@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0282_scheduled_job_service_grants",
+  "requiredSchemaVersion": "0310_provider_event_dead_letters",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1131,6 +1131,118 @@
     {
       "filename": "0282_scheduled_job_service_grants.sql",
       "sha256": "658e974c129058cc21f8c78e2a7f385b2370c257ba5b07de04c9bcd1fc8c9bab"
+    },
+    {
+      "filename": "0283_scheduled_job_outcome_reconciliation.sql",
+      "sha256": "c7a3fa4b4473649721f83d4cbf13f1508ad797f374deead1b923b09b83aa3df6"
+    },
+    {
+      "filename": "0284_kb_search_cache_freshness_generation.sql",
+      "sha256": "0f5c5e530a7452fc194a6600264bd85fbab3ac1a1d8d6bb940264b67379ee781"
+    },
+    {
+      "filename": "0285_whatsapp_member_channel_access.sql",
+      "sha256": "d05af01d8eb73e60cf0aa5673a7bb0b1b0eefc573799d55fe8461b67adcfcf2b"
+    },
+    {
+      "filename": "0286_whatsapp_member_contact_verification.sql",
+      "sha256": "959997b1cd1605754b4ec45c243adc5420f55c0946d9708c2cac25bbaf6e8ef1"
+    },
+    {
+      "filename": "0287_whatsapp_member_route_selection.sql",
+      "sha256": "2a012edef9bd8909397f33f91ad236f6c89955d221c72b56701c84e2bedb3eac"
+    },
+    {
+      "filename": "0288_whatsapp_member_routing_mode.sql",
+      "sha256": "18ba25880a763f614079fb1a79bf50042dd05c1c1b1c383abd440dfca2a0e009"
+    },
+    {
+      "filename": "0289_whatsapp_member_customer_test.sql",
+      "sha256": "daef8bcc8015ef3e5fa73c3bf7328514cca894e841493ba604218f139a7e29b3"
+    },
+    {
+      "filename": "0290_project_main_runtime_image_profiles.sql",
+      "sha256": "b6310037d60df76195b7bd80d160860362d8e32257f4be56c50158c1d4ffbc2a"
+    },
+    {
+      "filename": "0291_managed_offerings_agreements_resources.sql",
+      "sha256": "ab488b2ea04d3d0350571d5aac65e0fc3a2486cb70ecd5103283ac43f111e02c"
+    },
+    {
+      "filename": "0292_managed_offering_testing_allowlist_and_telnyx_classification.sql",
+      "sha256": "9de72cca7372e902e576d41f90d2852585c5034957b125c7889b89827970c8a9"
+    },
+    {
+      "filename": "0293_agentport_organization_orgs_link.sql",
+      "sha256": "28c9d467a11763d7038c4dddcc064f05cbb2168ba4e4942fadb9078ca3ad37c8"
+    },
+    {
+      "filename": "0294_naelao_email_core.sql",
+      "sha256": "d46024ed89ab7f9e03c89d87c2e93ffa633c05ea993c3a3c4fecafcacb73dd79"
+    },
+    {
+      "filename": "0295_naelao_email_inbound.sql",
+      "sha256": "592f4941353f2dfc7259c1300db3e3661a024d783fad69525616dee883640e9e"
+    },
+    {
+      "filename": "0296_naelao_email_outbound.sql",
+      "sha256": "df5540686fab520ed2b177c7edfb2bb8fee1b4ce16bfcc287df8975c5eead5d4"
+    },
+    {
+      "filename": "0297_naelao_email_webhooks.sql",
+      "sha256": "c3ee327317cb6b18230d7bcf55d63fa6af4609019bd327f2c7321e4e7fce943a"
+    },
+    {
+      "filename": "0298_naelao_email_webhook_inbox_scope.sql",
+      "sha256": "665eb9801757cba5bcf96892d942d8628697811937124afa351932f549ff0025"
+    },
+    {
+      "filename": "0299_agentport_naelao_email_link.sql",
+      "sha256": "cbbdf5f85ac3b896abf32a4e58a19a5d23f6d3c878c2d624d1ac747ebfdc8f4a"
+    },
+    {
+      "filename": "0300_managed_naelao_email_tenants.sql",
+      "sha256": "e984a6829b93d8a69947c0a528af5861c20d6501b13cd97344b3dd3f7b2d23d9"
+    },
+    {
+      "filename": "0301_managed_service_subscriptions.sql",
+      "sha256": "905bc1a6445ba7f9d9eae0dba66be68a690d9cc1ada7735601613692bb72995c"
+    },
+    {
+      "filename": "0302_managed_service_offering_quotes.sql",
+      "sha256": "064a486ee1bf399f3c43365e0a79a6bb75191370aabf9aae1c1927d5abd4f5dc"
+    },
+    {
+      "filename": "0303_managed_service_reconciliation_findings.sql",
+      "sha256": "3ad408fff38c456085e225021aa0c4b42975289b502cfbdd46927a763bd5bb43"
+    },
+    {
+      "filename": "0304_managed_service_composed_limits.sql",
+      "sha256": "0367e8dbcdc49de0f681d538c7cec03a7941d01b98de78f276b49c3351349ad0"
+    },
+    {
+      "filename": "0305_managed_subscription_charges.sql",
+      "sha256": "ec5fbbecc1a71438489c88dc04364049e816a8ff338bde8c45feb2adab2faf02"
+    },
+    {
+      "filename": "0306_naelao_email_inbox_pause_reason.sql",
+      "sha256": "607e00dd792e37d2653e02c1cec8ea2cf719a21d2f89969210f3352c73fe10cb"
+    },
+    {
+      "filename": "0307_agentport_outcome_receipts.sql",
+      "sha256": "f56431d03502eb6a46130eef3e97f3a67f4a31ae3daec1db54209f87cffd2ac7"
+    },
+    {
+      "filename": "0308_managed_execution_approvals.sql",
+      "sha256": "d0c696db69f1d16181be44e8a4efb87493e33f1f193cfd25e55cf63e9c446508"
+    },
+    {
+      "filename": "0309_usage_events_metadata.sql",
+      "sha256": "c75574e2a29ef2b4d7dcb3820721d2cf7cfb1e8bec09cf5caa8566d3b8d3f7dc"
+    },
+    {
+      "filename": "0310_provider_event_dead_letters.sql",
+      "sha256": "91f6fa5114caed9eacb38fd290aabd41f98784868393c437dc6871f23c202e6f"
     }
   ]
 }

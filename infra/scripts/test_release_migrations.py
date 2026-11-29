@@ -88,6 +88,9 @@ class MemoryD1:
             return [{"name": name} for name in self.managed_cost_email_delivery_columns]
         if sql.startswith("PRAGMA table_info('agentport_channel_message_refs')"):
             return [{"name": name} for name in self.agentport_message_ref_columns]
+        match = re.match(r"PRAGMA table_info\('([^']+)'\)", sql)
+        if match and match.group(1) in release.POST_0282_SCHEMA_EXPECTATIONS:
+            return [{"name": name} for name in sorted(release.POST_0282_SCHEMA_EXPECTATIONS[match.group(1)])]
         return []
 
     def execute_file(self, sql):
@@ -181,6 +184,33 @@ class ReleaseMigrationTests(unittest.TestCase):
                 database_id="db-1",
                 manifest=self.manifest,
             )
+
+    def test_empty_database_baseline_is_emitted_only_for_an_empty_database(self):
+        d1 = SQLiteD1()
+        try:
+            document = release.build_empty_baseline(
+                d1, environment="production", database_id="db-new", manifest=self.manifest,
+                verified_by="owner", evidence_ref="change-1",
+            )
+            release.validate_baseline_document(
+                document, environment="production", database_id="db-new", manifest=self.manifest
+            )
+            self.assertEqual(document["migrations"], [])
+            self.assertIsNone(document["attestedSchemaVersion"])
+            self.assertEqual(document["schemaFingerprint"], release.schema_fingerprint([]))
+            with self.assertRaisesRegex(release.ReleaseError, "required"):
+                release.build_empty_baseline(
+                    d1, environment="production", database_id="db-new", manifest=self.manifest,
+                    verified_by="", evidence_ref="",
+                )
+            d1.connection.execute("CREATE TABLE spaces(id TEXT)")
+            with self.assertRaisesRegex(release.ReleaseError, "not empty"):
+                release.build_empty_baseline(
+                    d1, environment="production", database_id="db-new", manifest=self.manifest,
+                    verified_by="owner", evidence_ref="change-1",
+                )
+        finally:
+            d1.close()
 
     def test_rejects_baseline_checksum_drift(self):
         first = dict(self.entries[0], sha256="0" * 64, status="applied")
@@ -346,6 +376,19 @@ class ReleaseMigrationTests(unittest.TestCase):
         altered["migrations"] = [dict(first, sha256="f" * 64), *self.entries[1:]]
         with self.assertRaisesRegex(release.ReleaseError, "checksum drift"):
             release.validate_ledger([row], altered)
+
+    def test_required_schema_probe_checks_migrations_0283_through_0310(self):
+        d1 = SQLiteD1()
+        original = d1.query
+        d1.query = lambda sql: [] if "table_info('provider_event_dead_letters')" in sql else original(sql)
+        try:
+            with self.assertRaisesRegex(release.ReleaseError, "provider_event_dead_letters"):
+                release.run_migrations(
+                    d1, environment="staging", database_id="db-1", execution_id="probe-0310",
+                    manifest=self.manifest, baseline=self.baseline([], database_id="db-1"),
+                )
+        finally:
+            d1.close()
 
     def test_required_schema_probe_checks_provider_receipt_storage(self):
         required = self.entries[-1]["filename"]

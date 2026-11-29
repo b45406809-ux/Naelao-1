@@ -6,6 +6,10 @@ reviewed baseline document under infra/release/baselines/<environment>.json.
 The document is based on a read-only inspection of that exact database and includes
 its schema fingerprint and every migration known to have been applied or explicitly
 skipped. No database operation is attempted when that adoption record is missing.
+
+A brand-new, empty D1 database has nothing to attest. For that case only,
+``--emit-empty-baseline`` performs read-only queries, refuses unless the database holds no
+schema objects, and writes the empty baseline document for human review and commit.
 """
 
 from __future__ import annotations
@@ -19,7 +23,7 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Protocol
 
@@ -45,6 +49,29 @@ SPECIAL_SKIP_SCHEMA_DEPENDENCIES = {
         "reference_table": "agentport_channel_message_refs",
         "next_migration": "0229_agentport_sender_principal_refs.sql",
     },
+}
+
+
+# Objects introduced by migrations 0283-0310. A schema probe (not a source-history guess) proves they
+# exist before Workers deploy; keep in step with the checked-in migrations when requiredSchemaVersion moves.
+POST_0282_SCHEMA_EXPECTATIONS: dict[str, frozenset[str]] = {
+    "scheduled_job_runs": frozenset({"run_id", "outcome_status", "attempt_receipt"}),
+    "scheduled_job_dispatches": frozenset({"run_id", "attempt_receipt", "resolved_at"}),
+    "kb_search_cache_freshness": frozenset({"tenant_id", "space_id", "generation"}),
+    "assistant_channel_member_access": frozenset({"tenant_id", "space_id", "user_id", "channel", "status"}),
+    "managed_service_offerings": frozenset({"id", "provider", "service_id", "resource_type"}),
+    "managed_service_subscriptions": frozenset({"id", "tenant_id", "offering_id", "price_version"}),
+    "managed_service_reconciliation_findings": frozenset({"id", "kind", "provider", "tenant_id"}),
+    "managed_service_subscription_charges": frozenset({"id", "subscription_id", "tenant_id", "credits"}),
+    "managed_execution_approvals": frozenset({"id", "tenant_id", "payload_sha256"}),
+    "nemail_tenants": frozenset({"id", "org_id", "status", "sending_paused_reason"}),
+    "nemail_inboxes": frozenset({"id", "nemail_tenant_id", "address", "sending_paused"}),
+    "nemail_messages": frozenset({"id", "nemail_tenant_id", "inbox_id", "thread_id"}),
+    "nemail_webhook_deliveries": frozenset({"id", "webhook_id", "event_id", "next_attempt_at"}),
+    "agentport_naelao_email_tenants": frozenset({"tenant_id", "nemail_tenant_id"}),
+    "managed_naelao_email_tenants": frozenset({"tenant_id", "nemail_tenant_id"}),
+    "usage_events": frozenset({"metadata_json"}),
+    "provider_event_dead_letters": frozenset({"id", "provider", "event_id", "body_sha256"}),
 }
 
 
@@ -487,6 +514,14 @@ def _required_schema_check(d1: D1, manifest: dict, ledger: dict[str, dict[str, A
     }
     if not managed_cost_email_expected.issubset(managed_cost_email_columns):
         raise ReleaseError("required schema check failed for managed_service_cost_budget_email_deliveries")
+    for table, expected_columns in POST_0282_SCHEMA_EXPECTATIONS.items():
+        actual_columns = {
+            row.get("name")
+            for row in d1.query(f"PRAGMA table_info('{table}')")
+            if isinstance(row.get("name"), str)
+        }
+        if not expected_columns.issubset(actual_columns):
+            raise ReleaseError(f"required schema check failed for {table}")
     d1.execute_file(
         f"INSERT INTO {META_TABLE}(key,value) VALUES('current_schema_version',{sql_quote(manifest['requiredSchemaVersion'])}) "
         "ON CONFLICT(key) DO UPDATE SET value=excluded.value;\n"
@@ -608,6 +643,53 @@ def inspect_baseline(d1: D1, *, environment: str, database_id: str, manifest: di
     }
 
 
+def build_empty_baseline(
+    d1: D1,
+    *,
+    environment: str,
+    database_id: str,
+    manifest: dict,
+    verified_by: str,
+    evidence_ref: str,
+    now: datetime | None = None,
+) -> dict:
+    """Build the baseline for a brand-new empty D1 database from read-only queries.
+
+    Refuses unless the database has no schema objects (Cloudflare-internal ``_cf_*`` tables are
+    tolerated and fingerprinted) and no native ``d1_migrations`` history, so it can never attest
+    an existing database. The output still needs human review before it is committed.
+    """
+    if not verified_by.strip() or not evidence_ref.strip():
+        raise ReleaseError("--verified-by and --evidence-ref are required to emit an empty baseline")
+    schema_rows = d1.query(
+        "SELECT type,name,tbl_name,sql FROM sqlite_master "
+        "WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name"
+    )
+    unexpected = [
+        str(row.get("name")) for row in schema_rows if not str(row.get("name", "")).startswith("_cf_")
+    ]
+    if unexpected:
+        raise ReleaseError(
+            "database is not empty; refusing to attest it as a fresh database. Existing objects: "
+            + ", ".join(unexpected[:10])
+            + (" ..." if len(unexpected) > 10 else "")
+        )
+    moment = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    return {
+        "formatVersion": 1,
+        "environment": environment,
+        "databaseId": database_id,
+        "manifestSha256": sha256_bytes(MANIFEST_PATH.read_bytes()),
+        "verifiedAt": moment.strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "verifiedBy": verified_by.strip(),
+        "evidenceRef": evidence_ref.strip(),
+        "schemaFingerprint": schema_fingerprint(schema_rows),
+        "attestedSchemaVersion": None,
+        "nativeMigrationNames": [],
+        "migrations": [],
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--environment", choices=("staging", "production"), required=True)
@@ -620,6 +702,15 @@ def main() -> int:
         action="store_true",
         help="read schema fingerprint and native D1 migration names without changing the database",
     )
+    parser.add_argument(
+        "--emit-empty-baseline",
+        type=Path,
+        metavar="PATH",
+        help="read-only: write the baseline for a brand-new EMPTY database to PATH (never overwrites; "
+        "refuses a database that holds any schema object)",
+    )
+    parser.add_argument("--verified-by", default="", help="operator identity recorded by --emit-empty-baseline")
+    parser.add_argument("--evidence-ref", default="", help="change record recorded by --emit-empty-baseline")
     args = parser.parse_args()
     try:
         manifest = load_manifest()
@@ -634,6 +725,23 @@ def main() -> int:
                 database_id=args.database_id,
                 manifest=manifest,
             ), indent=2, sort_keys=True))
+            return 0
+        if args.emit_empty_baseline:
+            document = build_empty_baseline(
+                d1,
+                environment=args.environment,
+                database_id=args.database_id,
+                manifest=manifest,
+                verified_by=args.verified_by,
+                evidence_ref=args.evidence_ref,
+            )
+            validate_baseline_document(
+                document, environment=args.environment, database_id=args.database_id, manifest=manifest
+            )
+            args.emit_empty_baseline.parent.mkdir(parents=True, exist_ok=True)
+            with args.emit_empty_baseline.open("x", encoding="utf-8") as handle:
+                handle.write(json.dumps(document, indent=2, sort_keys=True) + "\n")
+            print(f"wrote empty-database baseline to {args.emit_empty_baseline}; review it before committing")
             return 0
         baseline_path = args.baseline or (BASELINE_DIR / f"{args.environment}.json")
         # Do not contact Cloudflare until source integrity and the explicit first-run
