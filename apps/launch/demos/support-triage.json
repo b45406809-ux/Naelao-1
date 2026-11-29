@@ -1,0 +1,270 @@
+{
+ "id": "support-triage",
+ "title": "Support inbox triage",
+ "company": "Fieldnote (fictional SaaS)",
+ "goal": "Triage 30 overnight support emails, draft replies, and send a morning digest.",
+ "steps": [
+  {
+   "phase": "plan",
+   "title": "Planner builds the plan",
+   "kind": "list",
+   "items": [
+    "Read 30 new emails from the Fieldnote support inbox",
+    "Classify each as billing, bug, how-to or urgent",
+    "Draft a reply per email in the support voice, flag urgent ones for a human",
+    "Compile a daily digest for the support lead"
+   ]
+  },
+  {
+   "phase": "workers",
+   "title": "Workers run in parallel",
+   "kind": "workers",
+   "items": [
+    {
+     "name": "Reader",
+     "log": "Loaded 30 emails, no attachments"
+    },
+    {
+     "name": "Classifier",
+     "log": "Categorized 30 of 30: 5 urgent, 8 billing, 8 bug, 9 how-to"
+    },
+    {
+     "name": "Drafter",
+     "log": "Wrote 30 draft replies, 0 sent (human review required)"
+    },
+    {
+     "name": "Digest writer",
+     "log": "Summarized by category and listed 5 urgent items"
+    }
+   ]
+  },
+  {
+   "phase": "output",
+   "title": "Categorized emails and drafted replies",
+   "kind": "emails",
+   "items": [
+    {
+     "id": 1,
+     "from": "Priya Raman <priya.raman@example.test>",
+     "subject": "Charged twice for March invoice",
+     "category": "billing",
+     "reply": "Hi Priya, I'm sorry about the double charge. I've flagged both March payments for review and the duplicate will be refunded to your card within 5 business days. You'll get a confirmation email once it's processed."
+    },
+    {
+     "id": 2,
+     "from": "Tomas Eriksen <tomas.eriksen@example.test>",
+     "subject": "Export to CSV button does nothing",
+     "category": "bug",
+     "reply": "Hi Tomas, thanks for the report. I could reproduce this on Safari; it works on Chrome and Firefox as a workaround. I've logged it with engineering and will update you when a fix ships."
+    },
+    {
+     "id": 3,
+     "from": "Aiko Tanaka <aiko.tanaka@example.test>",
+     "subject": "How do I invite a teammate?",
+     "category": "how-to",
+     "reply": "Hi Aiko, go to Settings > Team > Invite, enter their email and pick a role. They'll get a link that is valid for 7 days. Happy to walk you through roles if useful."
+    },
+    {
+     "id": 4,
+     "from": "Marcus Webb <marcus.webb@example.test>",
+     "subject": "URGENT: dashboard down for whole team",
+     "category": "urgent",
+     "reply": "Hi Marcus, I'm escalating this right now to our on-call engineer. Could you tell me the exact error you see and the time it began? I'll update you within 30 minutes."
+    },
+    {
+     "id": 5,
+     "from": "Lena Fischer <lena.fischer@example.test>",
+     "subject": "Can I get an invoice with our VAT number?",
+     "category": "billing",
+     "reply": "Hi Lena, yes. Add your VAT number under Billing > Company details and I'll regenerate the last three invoices with it included."
+    },
+    {
+     "id": 6,
+     "from": "Diego Alvarez <diego.alvarez@example.test>",
+     "subject": "Login loop after password reset",
+     "category": "bug",
+     "reply": "Hi Diego, sorry for the trouble. Please clear cookies for fieldnote.example and try once more. If it still loops, send me the browser name and I'll check your session logs."
+    },
+    {
+     "id": 7,
+     "from": "Sana Qureshi <sana.qureshi@example.test>",
+     "subject": "How do I connect Slack notifications?",
+     "category": "how-to",
+     "reply": "Hi Sana, open Integrations > Slack, click Connect and choose the channel. You can pick which events post under Notification rules."
+    },
+    {
+     "id": 8,
+     "from": "Ben Okafor <ben.okafor@example.test>",
+     "subject": "Cancel my plan before renewal",
+     "category": "billing",
+     "reply": "Hi Ben, I can do that. You can cancel yourself under Billing > Plan > Cancel, and you keep access until the period ends. Let me know if you'd prefer I handle it."
+    },
+    {
+     "id": 9,
+     "from": "Ingrid Holm <ingrid.holm@example.test>",
+     "subject": "Data not syncing since this morning",
+     "category": "urgent",
+     "reply": "Hi Ingrid, thank you for flagging. I've asked engineering to check the sync queue for your workspace and will report back within the hour."
+    },
+    {
+     "id": 10,
+     "from": "Raj Patel <raj.patel@example.test>",
+     "subject": "Dark mode flickers on load",
+     "category": "bug",
+     "reply": "Hi Raj, thanks, this is a known cosmetic issue we're fixing in the next release. No data is affected."
+    },
+    {
+     "id": 11,
+     "from": "Chloe Martin <chloe.martin@example.test>",
+     "subject": "Where do I find API keys?",
+     "category": "how-to",
+     "reply": "Hi Chloe, API keys live under Settings > Developer. Create one, copy it right away, since it's only shown once."
+    },
+    {
+     "id": 12,
+     "from": "Omar Haddad <omar.haddad@example.test>",
+     "subject": "Refund request for annual plan",
+     "category": "billing",
+     "reply": "Hi Omar, I'm sorry it wasn't a fit. Annual plans are refundable within 30 days of purchase, and you're inside that window. I've started the refund; expect it in 5-7 business days."
+    },
+    {
+     "id": 13,
+     "from": "Yuki Sato <yuki.sato@example.test>",
+     "subject": "Webhook retries not firing",
+     "category": "bug",
+     "reply": "Hi Yuki, thanks for the detail. I can see two failed deliveries on our side. I've passed the endpoint logs to engineering and will confirm the retry behavior shortly."
+    },
+    {
+     "id": 14,
+     "from": "Hannah Berg <hannah.berg@example.test>",
+     "subject": "How do I change the workspace name?",
+     "category": "how-to",
+     "reply": "Hi Hannah, Settings > Workspace > Name. Changes apply instantly and don't affect your URLs."
+    },
+    {
+     "id": 15,
+     "from": "Victor Lopez <victor.lopez@example.test>",
+     "subject": "SECURITY: unknown login from another country",
+     "category": "urgent",
+     "reply": "Hi Victor, thanks for acting fast. I've signed out all sessions and forced a password reset. Please enable two-factor under Security. I'm looping in our security lead now."
+    },
+    {
+     "id": 16,
+     "from": "Nadia Petrova <nadia.petrova@example.test>",
+     "subject": "Upgrade to Team plan mid-cycle?",
+     "category": "billing",
+     "reply": "Hi Nadia, yes. Upgrading mid-cycle prorates the difference automatically, so you only pay for the remaining days."
+    },
+    {
+     "id": 17,
+     "from": "Felix Braun <felix.braun@example.test>",
+     "subject": "Report PDF cuts off last column",
+     "category": "bug",
+     "reply": "Hi Felix, thanks for the screenshot. Landscape orientation is the workaround for now; I've logged the layout bug with engineering."
+    },
+    {
+     "id": 18,
+     "from": "Zoe Campbell <zoe.campbell@example.test>",
+     "subject": "Can I schedule a weekly report?",
+     "category": "how-to",
+     "reply": "Hi Zoe, open any report, click Schedule, and pick weekday, time and recipients. They arrive as a PDF by email."
+    },
+    {
+     "id": 19,
+     "from": "Arjun Mehta <arjun.mehta@example.test>",
+     "subject": "Payment failed but card is valid",
+     "category": "billing",
+     "reply": "Hi Arjun, sorry about that. Some banks block our first retry. Please try again from Billing > Retry payment, and I'll watch for it on our side."
+    },
+    {
+     "id": 20,
+     "from": "Elif Kaya <elif.kaya@example.test>",
+     "subject": "App crashes when I upload a 50MB file",
+     "category": "bug",
+     "reply": "Hi Elif, uploads over 25MB currently fail on the free tier. Splitting the file works for now; I've noted the missing error message as a bug."
+    },
+    {
+     "id": 21,
+     "from": "Sven Larsen <sven.larsen@example.test>",
+     "subject": "How do I delete my account data?",
+     "category": "how-to",
+     "reply": "Hi Sven, Settings > Privacy > Delete account removes your data within 30 days. I can also start this for you if you confirm by reply."
+    },
+    {
+     "id": 22,
+     "from": "Mia Rossi <mia.rossi@example.test>",
+     "subject": "URGENT: invoice needed for audit today",
+     "category": "urgent",
+     "reply": "Hi Mia, I'm prioritizing this. I'll send all 2025 invoices as a single PDF within two hours."
+    },
+    {
+     "id": 23,
+     "from": "Kwame Mensah <kwame.mensah@example.test>",
+     "subject": "Do you offer a nonprofit discount?",
+     "category": "billing",
+     "reply": "Hi Kwame, we do offer a nonprofit rate. Reply with your registration details and I'll apply it to your next invoice."
+    },
+    {
+     "id": 24,
+     "from": "Julia Novak <julia.novak@example.test>",
+     "subject": "Search returns no results for exact quotes",
+     "category": "bug",
+     "reply": "Hi Julia, thanks. Exact-phrase search currently ignores quotes. I've logged it and will share a timeline once engineering confirms."
+    },
+    {
+     "id": 25,
+     "from": "Hugo Dubois <hugo.dubois@example.test>",
+     "subject": "How do I restore a deleted project?",
+     "category": "how-to",
+     "reply": "Hi Hugo, open Trash in the sidebar and click Restore. Projects stay there for 30 days."
+    },
+    {
+     "id": 26,
+     "from": "Farah Khan <farah.khan@example.test>",
+     "subject": "Wrong plan shown on my invoice",
+     "category": "billing",
+     "reply": "Hi Farah, thanks for catching that. I've corrected the plan name and will email you the revised invoice today."
+    },
+    {
+     "id": 27,
+     "from": "Liam O'Brien <liam.o.brien@example.test>",
+     "subject": "Can't upload avatar",
+     "category": "bug",
+     "reply": "Hi Liam, please try a PNG under 2MB. JPEGs with unusual color profiles fail right now; I've logged it."
+    },
+    {
+     "id": 28,
+     "from": "Tessa Grant <tessa.grant@example.test>",
+     "subject": "How do I set up SSO?",
+     "category": "how-to",
+     "reply": "Hi Tessa, SSO is under Settings > Security > Single sign-on on the Business plan. I can share the SAML setup guide and a checklist."
+    },
+    {
+     "id": 29,
+     "from": "Andrei Popescu <andrei.popescu@example.test>",
+     "subject": "URGENT: customers seeing each other's names",
+     "category": "urgent",
+     "reply": "Hi Andrei, this is being treated as a possible privacy issue. I've escalated to our security lead immediately and will contact you within 15 minutes."
+    },
+    {
+     "id": 30,
+     "from": "Grace Lin <grace.lin@example.test>",
+     "subject": "Thanks, the new editor is great",
+     "category": "how-to",
+     "reply": "Hi Grace, thank you, that means a lot. I've shared your note with the team. Tell me if anything feels off."
+    }
+   ]
+  },
+  {
+   "phase": "output",
+   "title": "Daily digest",
+   "kind": "text",
+   "paragraphs": [
+    "Fieldnote support digest (sample). 30 emails received overnight: 5 urgent, 8 billing, 8 bug, 9 how-to.",
+    "Needs a human first: #4 URGENT: dashboard down for whole team; #9 Data not syncing since this morning; #15 SECURITY: unknown login from another country; #22 URGENT: invoice needed for audit today; #29 URGENT: customers seeing each other's names.",
+    "Patterns: Safari-specific bugs appear in 3 tickets (CSV export, login loop, PDF layout); billing questions are mostly proration and invoice details. Consider a help article on VAT invoices.",
+    "All 30 replies are drafts. Nothing was sent."
+   ]
+  }
+ ]
+}

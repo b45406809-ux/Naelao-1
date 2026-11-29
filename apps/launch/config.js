@@ -1,0 +1,10 @@
+// Single config block. Replace the placeholders before deploying.
+window.NAELAO_CONFIG = {
+  WHOP_CHECKOUT_URL_EARLY_ACCESS: "WHOP_CHECKOUT_URL_EARLY_ACCESS",
+  WHOP_CHECKOUT_URL_PILOT_250: "WHOP_CHECKOUT_URL_PILOT_250",
+  WHOP_CHECKOUT_URL_IMPLEMENTATION_500: "WHOP_CHECKOUT_URL_IMPLEMENTATION_500",
+  CONTACT_EMAIL: "hello@example.com", // placeholder
+  EST_ACCESS_DATE: "[ESTIMATED: access date TBD]",
+  EST_PILOT_DATE: "[ESTIMATED: pilot start date TBD]",
+  EST_IMPLEMENTATION_DATE: "[ESTIMATED: implementation start date TBD]"
+};

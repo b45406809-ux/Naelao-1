@@ -1,0 +1,125 @@
+{
+ "id": "lead-research",
+ "title": "Lead research",
+ "company": "Northbeam Agency (fictional) prospecting small businesses",
+ "goal": "Research 10 prospects and write a personalized opener for each.",
+ "steps": [
+  {
+   "phase": "plan",
+   "title": "Planner builds the plan",
+   "kind": "list",
+   "items": [
+    "Take a list of 10 target businesses",
+    "Find one recent public signal per prospect",
+    "Write a short, personalized opening message for each",
+    "Return a table ready for human review"
+   ]
+  },
+  {
+   "phase": "workers",
+   "title": "Workers run in parallel",
+   "kind": "workers",
+   "items": [
+    {
+     "name": "Researcher",
+     "log": "Found one recent signal for 10 of 10 prospects"
+    },
+    {
+     "name": "Opener writer",
+     "log": "Wrote 10 openers under 50 words each"
+    },
+    {
+     "name": "Quality checker",
+     "log": "No claims beyond the signals found; 0 messages sent"
+    }
+   ]
+  },
+  {
+   "phase": "output",
+   "title": "Prospects and personalized openers (all fictional)",
+   "kind": "prospects",
+   "items": [
+    {
+     "id": 1,
+     "name": "Dana Whitfield",
+     "title": "Head of Growth",
+     "company": "Brightpath Tutoring",
+     "signal": "just opened a second location and posted about hiring tutors",
+     "opener": "Hi Dana, congratulations on opening the second Brightpath location. Hiring tutors fast usually means enquiry follow-up gets squeezed. We help agencies like ours tidy that up with simple automated replies. Open to a quick idea swap?"
+    },
+    {
+     "id": 2,
+     "name": "Marco Ellison",
+     "title": "Founder",
+     "company": "Ellison & Daughters Plumbing",
+     "signal": "wrote a blog post on emergency call response times",
+     "opener": "Hi Marco, loved your post on emergency call response times. Speed is clearly your edge. We build call-and-text follow-up flows that keep that promise at night too. Worth a short chat?"
+    },
+    {
+     "id": 3,
+     "name": "Sofia Lindgren",
+     "title": "Marketing Lead",
+     "company": "Nordhaven Outdoor",
+     "signal": "launched a spring gear collection last week",
+     "opener": "Hi Sofia, the spring collection looks great. Launches create a spike of questions in the inbox. We help teams answer them quickly without hiring. Would a two-minute demo help?"
+    },
+    {
+     "id": 4,
+     "name": "Kenji Watanabe",
+     "title": "Operations Manager",
+     "company": "Pixel & Pine Studio",
+     "signal": "mentioned they are drowning in client reporting",
+     "opener": "Hi Kenji, you mentioned monthly client reporting eats days at Pixel & Pine. We automate that into a draft each month for your review. Happy to show a sample."
+    },
+    {
+     "id": 5,
+     "name": "Amara Nwosu",
+     "title": "CEO",
+     "company": "Greenleaf Dental Group",
+     "signal": "announced a new patient booking app",
+     "opener": "Hi Amara, congratulations on the new booking app. A lot of practices see no-show rates drop with smart reminders. Would you like to see how we handle that?"
+    },
+    {
+     "id": 6,
+     "name": "Oliver Grant",
+     "title": "Partner",
+     "company": "Grant Halloran Accounting",
+     "signal": "is hosting a tax-season webinar",
+     "opener": "Hi Oliver, saw your tax-season webinar. Webinars bring in leads that need quick follow-up. We draft those follow-ups for you to approve. Interested in an example?"
+    },
+    {
+     "id": 7,
+     "name": "Preeti Shah",
+     "title": "Director",
+     "company": "Lumen Yoga Collective",
+     "signal": "opened enrollment for a teacher-training cohort",
+     "opener": "Hi Preeti, enrollment for your teacher-training cohort looks exciting. Prospective students often need several nudges. We help studios send them without extra admin. Open to a quick look?"
+    },
+    {
+     "id": 8,
+     "name": "Jonas Weber",
+     "title": "Co-founder",
+     "company": "Hollow Oak Furniture",
+     "signal": "received a local press feature",
+     "opener": "Hi Jonas, congrats on the local press feature. After press, inquiries tend to pile up. We can draft replies and quotes for you to approve. Shall I send an example?"
+    },
+    {
+     "id": 9,
+     "name": "Rina Kapoor",
+     "title": "Head of Sales",
+     "company": "Cobalt Courier Services",
+     "signal": "posted about expanding to two new cities",
+     "opener": "Hi Rina, expanding into two new cities means quoting many new customers. We automate quote follow-ups so none go cold. Want a short walkthrough?"
+    },
+    {
+     "id": 10,
+     "name": "Theo Mbeki",
+     "title": "Owner",
+     "company": "Mbeki Fitness Studio",
+     "signal": "shared a members' milestone post",
+     "opener": "Hi Theo, the members' milestone post was great. Celebrating members is a sign of strong retention. We help gyms spot who is drifting before they leave. Curious to see how?"
+    }
+   ]
+  }
+ ]
+}

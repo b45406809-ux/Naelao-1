@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Naelao - AI agents that do real business work</title>
+<meta name="description" content="Naelao is an AI operating system that runs agents to do real business work. Join the prepaid early-access waitlist and try three recorded demos.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="wrap top">
+  <strong class="brand">Naelao</strong>
+  <nav aria-label="Primary"><a href="#demos">Demos</a> <a href="#waitlist">Waitlist</a> <a href="#terms">Terms</a> <a href="#contact">Contact</a></nav>
+</header>
+<main id="main">
+  <section class="wrap hero">
+    <p class="eyebrow">Early access, built by an independent founder</p>
+    <h1>An AI operating system that runs agents to do real business work.</h1>
+    <p class="lead">Describe the outcome. Naelao plans it, runs workers on it and hands you the finished work: triaged inboxes, weekly reports, researched leads. You review before anything goes out.</p>
+    <p><a class="btn" href="#waitlist">Join the prepaid waitlist</a> <a class="btn ghost" href="#demos">Watch a recorded demo</a></p>
+    <p class="note">Naelao is early. There are no customer counts or testimonials here because there is nothing honest to show yet.</p>
+  </section>
+
+  <section id="demos" class="wrap" aria-labelledby="demos-h">
+    <h2 id="demos-h">Three demos that cost nothing to run</h2>
+    <p class="lead">Each demo replays a recorded run step by step: planner plan, workers running, outputs. No live AI is called, and all names and companies are fictional.</p>
+    <div class="tabs" role="tablist" aria-label="Demos" id="tabs"></div>
+    <div class="demo" id="demo" aria-live="polite">
+      <div class="demo-head">
+        <span class="badge">Recorded demo - sample data</span>
+        <button class="btn small" id="replay" type="button">Replay</button>
+      </div>
+      <h3 id="demo-title"></h3>
+      <p id="demo-goal" class="note"></p>
+      <div id="demo-steps"></div>
+      <noscript><p>Demos need JavaScript to replay.</p></noscript>
+    </div>
+  </section>
+
+  <section id="waitlist" class="wrap" aria-labelledby="wl-h">
+    <h2 id="wl-h">Prepaid waitlist</h2>
+    <p class="lead">Pay now to secure a place in line. Payment is handled by Whop. Fully refundable on request until access is delivered.</p>
+    <div class="grid">
+      <article class="card"><h3>Early access</h3><p class="price">Waitlist spot</p><p>A place in the first access group, with the self-serve product when it opens. Price: set at checkout.</p><a class="btn" data-checkout="WHOP_CHECKOUT_URL_EARLY_ACCESS" href="#">Reserve early access</a></article>
+      <article class="card"><h3>Done-for-you pilot</h3><p class="price">$250</p><p>We set up one workflow of your choice (for example inbox triage) and run it with you for a pilot period.</p><a class="btn" data-checkout="WHOP_CHECKOUT_URL_PILOT_250" href="#">Book the pilot</a></article>
+      <article class="card"><h3>Implementation</h3><p class="price">$500</p><p>A deeper setup: up to a few connected workflows tailored to your business, with a handover walkthrough.</p><a class="btn" data-checkout="WHOP_CHECKOUT_URL_IMPLEMENTATION_500" href="#">Book implementation</a></article>
+    </div>
+  </section>
+
+  <section id="terms" class="wrap" aria-labelledby="t-h">
+    <h2 id="t-h">Terms, in plain language</h2>
+    <dl class="terms">
+      <dt>What you get</dt><dd>Early access: a reserved spot and access to the product when it opens. Pilot and Implementation: hands-on setup of the workflows described above. Outputs are drafts for your review; nothing is sent on your behalf without your approval.</dd>
+      <dt>When</dt><dd>Estimated dates (placeholders, not promises): <span data-est="EST_ACCESS_DATE"></span> for early access; <span data-est="EST_PILOT_DATE"></span> for pilots; <span data-est="EST_IMPLEMENTATION_DATE"></span> for implementation. We will email you if estimates change.</dd>
+      <dt>Refunds</dt><dd>Ask for a full refund at any time before access is delivered and you get one. Email us from the contact address below.</dd>
+      <dt>Payment</dt><dd>Payments are processed by Whop. Naelao does not see or store your card details.</dd>
+      <dt>Honesty</dt><dd>Naelao is run by an independent founder and is in early access. Features and timing can change.</dd>
+    </dl>
+  </section>
+
+  <section id="contact" class="wrap" aria-labelledby="c-h">
+    <h2 id="c-h">Contact</h2>
+    <p>Questions or refund requests: <a id="mail" href="#">email us</a>.</p>
+  </section>
+</main>
+<footer class="wrap foot"><p>&copy; Naelao. Demo data is fictional.</p></footer>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
