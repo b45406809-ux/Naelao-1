@@ -164,7 +164,10 @@ export async function apiFetch<T>(
     headers.set("Authorization", `Bearer ${token}`);
   }
 
-  const res = await fetch(`${API_URL}${path}`, {
+  // The router serves every public route under /v1. Older call sites pass bare paths
+  // ("/auth/login", "/spaces/..."), which 404 with "Route not found" — normalise here.
+  const versioned = path.startsWith("/v1/") || path === "/v1" ? path : `/v1${path}`;
+  const res = await fetch(`${API_URL}${versioned}`, {
     ...options,
     headers,
   });
@@ -223,14 +226,14 @@ export async function register(
 // password permanently locked a builder out of their own business. Same shape as the product
 // end-user reset flow (apps/shell's productAccount.ts).
 export async function requestPasswordReset(email: string): Promise<{ ok: boolean; message: string }> {
-  return apiFetch("/auth/request-password-reset", {
+  return apiFetch("/v1/auth/request-password-reset", {
     method: "POST",
     body: JSON.stringify({ email }),
   });
 }
 
 export async function resetPassword(token: string, newPassword: string): Promise<{ ok: boolean; message: string }> {
-  return apiFetch("/auth/reset-password", {
+  return apiFetch("/v1/auth/reset-password", {
     method: "POST",
     body: JSON.stringify({ token, new_password: newPassword }),
   });
