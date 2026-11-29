@@ -1,0 +1,4 @@
+# Real prospect data stays local (personal info). Only the template is tracked.
+prospects.csv
+reports/
+drafts/
