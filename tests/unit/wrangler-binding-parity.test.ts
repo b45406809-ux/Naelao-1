@@ -64,6 +64,18 @@ function getTableEntries(toml: string, table: string): string[] {
   return entries;
 }
 
+/** Top-level (legacy/dev) bindings that staging/production deliberately do not carry, with the reason. */
+const INTENTIONALLY_UNBOUND_IN_RELEASE_ENVS: Record<string, string[]> = {
+  // naelao-calls has no Worker in this repo and no resolved owner; the code treats VOICE_CALLS as optional
+  // (workers/agents/src/env.ts, outbound-reminder-workflow.ts). See the B5 comment in agents/wrangler.toml.
+  agents: ["binding:VOICE_CALLS"],
+};
+
+/** Release environments suffix queue names (`naelao-analytics-staging`); compare the stem. */
+function releaseIdentity(identity: string | null): string | null {
+  return identity?.startsWith("queue:") ? identity.replace(/-(staging|production)$/, "") : identity;
+}
+
 function entryIdentity(entry: string): string | null {
   const binding = entry.match(/^\s*binding\s*=\s*"([^"]+)"/m)?.[1];
   if (binding) return `binding:${binding}`;
@@ -122,10 +134,12 @@ describe("wrangler.toml declares every binding the worker's code actually uses",
     for (const environment of ["", "env.staging.", "env.production."]) {
       const consumerTable = `${environment}queues.consumers`;
       const producerTable = `${environment}queues.producers`;
-      expect(getTableEntries(analytics, consumerTable).map((entry) => entry.match(/^\s*queue\s*=\s*"([^"]+)"/m)?.[1]))
+      const stem = (queue: string | undefined) => queue?.replace(/-(staging|production)$/, "");
+      expect(getTableEntries(analytics, consumerTable).map((entry) => stem(entry.match(/^\s*queue\s*=\s*"([^"]+)"/m)?.[1])))
         .toContain("naelao-analytics");
       expect(getTableEntries(workflows, producerTable).some((entry) =>
-        /^\s*binding\s*=\s*"ANALYTICS_QUEUE"/m.test(entry) && /^\s*queue\s*=\s*"naelao-analytics"/m.test(entry)
+        /^\s*binding\s*=\s*"ANALYTICS_QUEUE"/m.test(entry) &&
+        stem(entry.match(/^\s*queue\s*=\s*"([^"]+)"/m)?.[1]) === "naelao-analytics"
       )).toBe(true);
     }
   });
@@ -136,10 +150,11 @@ describe("wrangler.toml declares every binding the worker's code actually uses",
     for (const environment of ["staging", "production"]) {
       for (const table of tables) {
         const expected = getTableEntries(toml, table)
-          .map(entryIdentity)
-          .filter((identity): identity is string => identity !== null);
+          .map((entry) => releaseIdentity(entryIdentity(entry)))
+          .filter((identity): identity is string => identity !== null)
+          .filter((identity) => !(INTENTIONALLY_UNBOUND_IN_RELEASE_ENVS[dir] ?? []).includes(identity));
         const configured = new Set(
-          getTableEntries(toml, `env.${environment}.${table}`).map(entryIdentity)
+          getTableEntries(toml, `env.${environment}.${table}`).map((entry) => releaseIdentity(entryIdentity(entry)))
         );
         for (const identity of expected) {
           expect(
@@ -149,8 +164,11 @@ describe("wrangler.toml declares every binding the worker's code actually uses",
         }
       }
       for (const table of regularBindingTables(toml)) {
-        const expected = getTableEntries(toml, table).map(entryIdentity).filter(Boolean);
-        const configured = getTableEntries(toml, `env.${environment}.${table}`).map(entryIdentity);
+        const expected = getTableEntries(toml, table)
+          .map((entry) => releaseIdentity(entryIdentity(entry)))
+          .filter(Boolean)
+          .filter((identity) => !(INTENTIONALLY_UNBOUND_IN_RELEASE_ENVS[dir] ?? []).includes(identity as string));
+        const configured = getTableEntries(toml, `env.${environment}.${table}`).map((entry) => releaseIdentity(entryIdentity(entry)));
         for (const identity of expected) {
           expect(
             configured,

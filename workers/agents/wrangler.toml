@@ -712,10 +712,14 @@ class_name = "ScheduledReminderWorkflow"
 binding = "SCHEDULED_REMINDER_WORKFLOW"
 
 
-[[env.staging.services]]
-binding = "VOICE_CALLS"
-service = "naelao-calls"
-
+# B5: VOICE_CALLS -> naelao-calls is intentionally NOT bound in [env.staging]. No `workers/calls`
+# Worker exists in this repo and the owner of `naelao-calls` is unresolved, so a deploy would reference
+# a script that may not exist. Code tolerates the absence: `VOICE_CALLS?: Fetcher` in src/env.ts and
+# the `!this.env.VOICE_CALLS` guard in src/workflows/outbound-reminder-workflow.ts skip phone reminder
+# calls. To enable them, deploy a calls Worker named `naelao-calls-staging` and add:
+#   [[env.staging.services]]
+#   binding = "VOICE_CALLS"
+#   service = "naelao-calls-staging"
 
 [[env.staging.kv_namespaces]]
 binding = "AGENT_CACHE"
@@ -1009,10 +1013,14 @@ class_name = "ScheduledReminderWorkflow"
 binding = "SCHEDULED_REMINDER_WORKFLOW"
 
 
-[[env.production.services]]
-binding = "VOICE_CALLS"
-service = "naelao-calls"
-
+# B5: VOICE_CALLS -> naelao-calls is intentionally NOT bound in [env.production]. No `workers/calls`
+# Worker exists in this repo and the owner of `naelao-calls` is unresolved, so a deploy would reference
+# a script that may not exist. Code tolerates the absence: `VOICE_CALLS?: Fetcher` in src/env.ts and
+# the `!this.env.VOICE_CALLS` guard in src/workflows/outbound-reminder-workflow.ts skip phone reminder
+# calls. To enable them, deploy a calls Worker named `naelao-calls-production` and add:
+#   [[env.production.services]]
+#   binding = "VOICE_CALLS"
+#   service = "naelao-calls-production"
 
 [[env.production.kv_namespaces]]
 binding = "AGENT_CACHE"
