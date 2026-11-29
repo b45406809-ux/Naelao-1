@@ -3871,6 +3871,8 @@ export interface SpaceTemplateListing {
     extensions: Array<{ id: string; version?: string }>;
     credentials: Array<{ name: string; description: string; required: boolean }>;
     runtimes: Array<{ project_id: string; id: string; required: boolean; capabilities: string[] }>;
+    /** Declared Project runtime: approved image profile, size, plan floor and allocation credits per hour (MS-51). */
+    runtime_profiles?: Array<{ project_id: string; image_profile: string; size_profile: string | null; required: boolean; minimum_plan: string | null; credits_per_hour: number | null }>;
   };
 }
 

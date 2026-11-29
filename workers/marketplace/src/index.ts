@@ -1,4 +1,5 @@
 import { validateMarketplacePricing, type MarketplacePricingModel } from "@naelao/billing-core";
+import { executionProfileCreditsPerHour, isExecutionProfileName, minimumPlanForExecutionProfile } from "@naelao/entitlements";
 import { errorResponse, mintInternalToken, parseBoundedInteger, requestId, requireInternalHmac, readBoundedRequestText, RequestBodyTooLargeError } from "@naelao/http";
 import { verifyArtifactCertificate, type ConformanceCertificate } from "@naelao/security";
 import { Hono } from "hono";
@@ -54,9 +55,9 @@ function publicPlanGatedFeatures(raw: string): string[] {
   return [...new Set(value.filter((feature): feature is string => typeof feature === "string")
     .map(feature => feature.trim().slice(0, 120)).filter(Boolean))].slice(0, 64);
 }
-function publicTemplateRequirements(raw: string | null) {
+export function publicTemplateRequirements(raw: string | null) {
   const value = parse(raw);
-  if (!value || typeof value !== "object" || Array.isArray(value)) return { extensions: [], credentials: [], runtimes: [] };
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { extensions: [], credentials: [], runtimes: [], runtime_profiles: [] };
   const blueprint = value as Record<string, unknown>;
   const extensionIds = Array.isArray(blueprint.requiredExtensions)
     ? [...new Set(blueprint.requiredExtensions.filter((id): id is string => typeof id === "string" && /^ext_[a-z0-9_-]{2,62}$/.test(id)))].sort()
@@ -84,7 +85,20 @@ function publicTemplateRequirements(raw: string | null) {
         capabilities: (runtime.capabilities as string[]).map(capability => capability.slice(0, 64)) }];
     });
   }).slice(0, 128) : [];
-  return { extensions, credentials, runtimes };
+  // MS-51: the template's declared Project runtime. The plan floor and credit rate come from the same entitlement helpers the
+  // allocation meter uses; the publish gate already filled in the size, so this needs no call to Agents.
+  const runtime_profiles = Array.isArray(blueprint.projects) ? blueprint.projects.flatMap(project => {
+    if (!project || typeof project !== "object" || Array.isArray(project)) return [];
+    const record = project as Record<string, unknown>, runtime = record.runtime;
+    if (!runtime || typeof runtime !== "object" || Array.isArray(runtime)) return [];
+    const declared = runtime as Record<string, unknown>;
+    if (typeof declared.imageProfile !== "string" || !/^[a-z][a-z0-9-]{0,39}$/.test(declared.imageProfile)) return [];
+    const size = isExecutionProfileName(declared.sizeProfile) ? declared.sizeProfile : null;
+    return [{ project_id: typeof record.id === "string" ? record.id.slice(0, 128) : typeof record.name === "string" ? record.name.slice(0, 128) : "project",
+      image_profile: declared.imageProfile, size_profile: size, required: declared.required !== false,
+      minimum_plan: size ? minimumPlanForExecutionProfile(size) : null, credits_per_hour: size ? Math.round(executionProfileCreditsPerHour(size) * 100) / 100 : null }];
+  }).slice(0, 128) : [];
+  return { extensions, credentials, runtimes, runtime_profiles };
 }
 function publicListing(row: Listing) {
   // Explicit allowlist: `SELECT *` may acquire internal columns as migrations evolve.

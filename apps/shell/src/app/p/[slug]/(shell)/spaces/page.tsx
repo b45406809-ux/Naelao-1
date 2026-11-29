@@ -883,6 +883,7 @@ export default function SpacesPage() {
                 ? selectedTemplate.requirements.credentials.map(item => `${item.name} (${item.required ? "required" : "optional"}) — ${item.description}`).join("; ") : "none declared"}</div>
               <div>Project runtimes: {selectedTemplate.requirements.runtimes.length
                 ? selectedTemplate.requirements.runtimes.map(item => `${item.project_id} · ${item.id}${item.required ? " (required)" : " (optional)"}${item.capabilities.length ? ` [${item.capabilities.join(", ")}]` : ""}`).join("; ") : "none declared"}</div>
+              {selectedTemplate.requirements.runtime_profiles?.length ? <div>Runtime size: {selectedTemplate.requirements.runtime_profiles.map(item => `${item.project_id} · ${item.image_profile}${item.size_profile ? ` (${item.size_profile})` : ""}${item.minimum_plan && item.minimum_plan !== "free" ? ` needs the ${item.minimum_plan} plan or higher` : ""}${item.credits_per_hour !== null ? `, about ${item.credits_per_hour} credits per hour while running` : ""}${item.required ? "" : " (optional)"}`).join("; ")}</div> : null}
             </> : <p style={{ margin: "5px 0 0" }}>This marketplace listing does not include prerequisite details.</p>}
             <p style={{ margin: "6px 0 0", color: "var(--text3)" }}>This is the template’s declared setup. Naelao checks availability and asks you to review access before activation.</p>
           </div>}
