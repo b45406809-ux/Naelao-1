@@ -3,7 +3,10 @@ main = "src/index.ts"
 compatibility_date = "2026-09-29"
 compatibility_flags = ["nodejs_compat"]
 
+# B7: /health returns `env: c.env.ENVIRONMENT` and the router's /health/dependencies requires it to equal the
+# router's own ENVIRONMENT. Vars do not inherit into [env.*], so every block must define it.
 [vars]
+ENVIRONMENT = "development"
 DATA_JURISDICTION = "global"
 
 [triggers]
@@ -31,12 +34,13 @@ service = "agentport-api"
 name = "naelao-sandboxes-staging"
 
 [env.staging.vars]
+ENVIRONMENT = "staging"
 DATA_JURISDICTION = "global"
 
 [[env.staging.d1_databases]]
 binding = "PLATFORM_DB"
-database_name = "naelao-platform"
-database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
+database_name = "naelao-platform-staging"
+database_id = "REPLACE_WITH_STAGING_D1_ID"
 migrations_dir = "../../infra/migrations"
 
 [[env.staging.services]]
@@ -58,12 +62,13 @@ dataset = "naelao_agent_events"
 name = "naelao-sandboxes-production"
 
 [env.production.vars]
+ENVIRONMENT = "production"
 DATA_JURISDICTION = "global"
 
 [[env.production.d1_databases]]
 binding = "PLATFORM_DB"
-database_name = "naelao-platform"
-database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
+database_name = "naelao-platform-production"
+database_id = "REPLACE_WITH_PROD_D1_ID"
 migrations_dir = "../../infra/migrations"
 
 [[env.production.services]]

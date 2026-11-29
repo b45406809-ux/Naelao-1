@@ -106,32 +106,32 @@ binding = "AI"
 
 [[env.staging.d1_databases]]
 binding = "PLATFORM_DB"
-database_name = "naelao-platform"
-database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
+database_name = "naelao-platform-staging"
+database_id = "REPLACE_WITH_STAGING_D1_ID"
 migrations_dir = "../../infra/migrations"
 
 
 [[env.staging.kv_namespaces]]
 binding = "SESSION_REVOCATION"
-id = "3f2a9f17b80d48db915bc8261f606155"
+id = "REPLACE_WITH_STAGING_KV_SESSION_REVOCATION_ID"
 preview_id = "3f2a9f17b80d48db915bc8261f606155"
 
 
 [[env.staging.kv_namespaces]]
 binding = "CONFIG"
-id = "8af2d30b39db44ffa3ec8aca10d2ef8a"
+id = "REPLACE_WITH_STAGING_KV_CONFIG_ID"
 preview_id = "8af2d30b39db44ffa3ec8aca10d2ef8a"
 
 
 [[env.staging.kv_namespaces]]
 binding = "NONCE_STORE"
-id = "d9668899b225423a980124f4ff38eeb0"
+id = "REPLACE_WITH_STAGING_KV_NONCE_STORE_ID"
 preview_id = "d9668899b225423a980124f4ff38eeb0"
 
 
 [[env.staging.kv_namespaces]]
 binding = "QUOTA_CACHE"
-id = "0b8cfd9b3d4c4aa5a7b14c343aeab8fe"
+id = "REPLACE_WITH_STAGING_KV_QUOTA_CACHE_ID"
 preview_id = "0b8cfd9b3d4c4aa5a7b14c343aeab8fe"
 
 
@@ -203,32 +203,32 @@ binding = "AI"
 
 [[env.production.d1_databases]]
 binding = "PLATFORM_DB"
-database_name = "naelao-platform"
-database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
+database_name = "naelao-platform-production"
+database_id = "REPLACE_WITH_PROD_D1_ID"
 migrations_dir = "../../infra/migrations"
 
 
 [[env.production.kv_namespaces]]
 binding = "SESSION_REVOCATION"
-id = "3f2a9f17b80d48db915bc8261f606155"
+id = "REPLACE_WITH_PROD_KV_SESSION_REVOCATION_ID"
 preview_id = "3f2a9f17b80d48db915bc8261f606155"
 
 
 [[env.production.kv_namespaces]]
 binding = "CONFIG"
-id = "8af2d30b39db44ffa3ec8aca10d2ef8a"
+id = "REPLACE_WITH_PROD_KV_CONFIG_ID"
 preview_id = "8af2d30b39db44ffa3ec8aca10d2ef8a"
 
 
 [[env.production.kv_namespaces]]
 binding = "NONCE_STORE"
-id = "d9668899b225423a980124f4ff38eeb0"
+id = "REPLACE_WITH_PROD_KV_NONCE_STORE_ID"
 preview_id = "d9668899b225423a980124f4ff38eeb0"
 
 
 [[env.production.kv_namespaces]]
 binding = "QUOTA_CACHE"
-id = "0b8cfd9b3d4c4aa5a7b14c343aeab8fe"
+id = "REPLACE_WITH_PROD_KV_QUOTA_CACHE_ID"
 preview_id = "0b8cfd9b3d4c4aa5a7b14c343aeab8fe"
 
 

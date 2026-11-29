@@ -145,8 +145,8 @@ crons = ["*/30 * * * *"]
 
 [[env.staging.d1_databases]]
 binding = "PLATFORM_DB"
-database_name = "naelao-platform"
-database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
+database_name = "naelao-platform-staging"
+database_id = "REPLACE_WITH_STAGING_D1_ID"
 
 
 [[env.staging.r2_buckets]]
@@ -173,7 +173,7 @@ index_name = "naelao-kb-prod-staging"
 
 [[env.staging.kv_namespaces]]
 binding = "QUOTA_CACHE"
-id = "0b8cfd9b3d4c4aa5a7b14c343aeab8fe"
+id = "REPLACE_WITH_STAGING_KV_QUOTA_CACHE_ID"
 
 
 [[env.staging.queues.producers]]
@@ -249,8 +249,8 @@ crons = ["*/30 * * * *"]
 
 [[env.production.d1_databases]]
 binding = "PLATFORM_DB"
-database_name = "naelao-platform"
-database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
+database_name = "naelao-platform-production"
+database_id = "REPLACE_WITH_PROD_D1_ID"
 
 
 [[env.production.r2_buckets]]
@@ -277,7 +277,7 @@ index_name = "naelao-kb-prod"
 
 [[env.production.kv_namespaces]]
 binding = "QUOTA_CACHE"
-id = "0b8cfd9b3d4c4aa5a7b14c343aeab8fe"
+id = "REPLACE_WITH_PROD_KV_QUOTA_CACHE_ID"
 
 
 [[env.production.queues.producers]]

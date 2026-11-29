@@ -106,7 +106,7 @@ binding = "AI"
 
 [[env.staging.kv_namespaces]]
 binding = "KB_CACHE"
-id = "bd6fe7b9c8eb40c8922c85249888add7"
+id = "REPLACE_WITH_STAGING_KV_KB_CACHE_ID"
 
 
 [[env.staging.r2_buckets]]
@@ -126,7 +126,7 @@ index_name = "naelao-semantic-cache-staging"
 
 [[env.staging.kv_namespaces]]
 binding = "SEMANTIC_CACHE_KV"
-id = "10ca4ecaba3e40deaf7e7cb53ed7c5cf"
+id = "REPLACE_WITH_STAGING_KV_SEMANTIC_CACHE_KV_ID"
 
 
 [[env.staging.analytics_engine_datasets]]
@@ -136,8 +136,8 @@ dataset = "naelao_knowledge_retrieval"
 
 [[env.staging.d1_databases]]
 binding = "PLATFORM_DB"
-database_name = "naelao-platform"
-database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
+database_name = "naelao-platform-staging"
+database_id = "REPLACE_WITH_STAGING_D1_ID"
 migrations_dir = "../../infra/migrations"
 
 
@@ -147,7 +147,7 @@ binding = "AI"
 
 [[env.production.kv_namespaces]]
 binding = "KB_CACHE"
-id = "bd6fe7b9c8eb40c8922c85249888add7"
+id = "REPLACE_WITH_PROD_KV_KB_CACHE_ID"
 
 
 [[env.production.r2_buckets]]
@@ -167,7 +167,7 @@ index_name = "naelao-semantic-cache"
 
 [[env.production.kv_namespaces]]
 binding = "SEMANTIC_CACHE_KV"
-id = "10ca4ecaba3e40deaf7e7cb53ed7c5cf"
+id = "REPLACE_WITH_PROD_KV_SEMANTIC_CACHE_KV_ID"
 
 
 [[env.production.analytics_engine_datasets]]
@@ -177,6 +177,6 @@ dataset = "naelao_knowledge_retrieval"
 
 [[env.production.d1_databases]]
 binding = "PLATFORM_DB"
-database_name = "naelao-platform"
-database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
+database_name = "naelao-platform-production"
+database_id = "REPLACE_WITH_PROD_D1_ID"
 migrations_dir = "../../infra/migrations"

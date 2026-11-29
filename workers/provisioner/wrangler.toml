@@ -85,13 +85,13 @@ dead_letter_queue = "naelao-provisioning-dlq-staging"
 
 [[env.staging.d1_databases]]
 binding = "PLATFORM_DB"
-database_name = "naelao-platform"
-database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
+database_name = "naelao-platform-staging"
+database_id = "REPLACE_WITH_STAGING_D1_ID"
 
 
 [[env.staging.kv_namespaces]]
 binding = "SPACES_KV"
-id = "0fdaabda06a64e1f911c32fddde5718c"
+id = "REPLACE_WITH_STAGING_KV_SPACES_KV_ID"
 
 # Service binding to naelao-spaces — provisioner registers each installed agent in the
 # SpaceDO agent_definitions index (the code expects env.SPACES_WORKER, not an HTTP URL).
@@ -105,7 +105,7 @@ bucket_name = "naelao-agent-scripts-staging"
 
 [[env.staging.kv_namespaces]]
 binding = "PORTAL_KV"
-id = "50fe6d17439d4b8082cdc827393fc87f"
+id = "REPLACE_WITH_STAGING_KV_PORTAL_KV_ID"
 
 
 [[env.production.queues.consumers]]
@@ -119,13 +119,13 @@ dead_letter_queue = "naelao-provisioning-dlq"
 
 [[env.production.d1_databases]]
 binding = "PLATFORM_DB"
-database_name = "naelao-platform"
-database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
+database_name = "naelao-platform-production"
+database_id = "REPLACE_WITH_PROD_D1_ID"
 
 
 [[env.production.kv_namespaces]]
 binding = "SPACES_KV"
-id = "0fdaabda06a64e1f911c32fddde5718c"
+id = "REPLACE_WITH_PROD_KV_SPACES_KV_ID"
 
 # Service binding to naelao-spaces — provisioner registers each installed agent in the
 # SpaceDO agent_definitions index (the code expects env.SPACES_WORKER, not an HTTP URL).
@@ -139,4 +139,4 @@ bucket_name = "naelao-agent-scripts"
 
 [[env.production.kv_namespaces]]
 binding = "PORTAL_KV"
-id = "50fe6d17439d4b8082cdc827393fc87f"
+id = "REPLACE_WITH_PROD_KV_PORTAL_KV_ID"

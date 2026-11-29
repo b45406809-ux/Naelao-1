@@ -321,8 +321,8 @@ class_name = "MicroAppDO"
 
 [[env.staging.d1_databases]]
 binding = "PLATFORM_DB"
-database_name = "naelao-platform"
-database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
+database_name = "naelao-platform-staging"
+database_id = "REPLACE_WITH_STAGING_D1_ID"
 migrations_dir = "../../infra/migrations"
 
 
@@ -346,7 +346,7 @@ bucket_name = "naelao-kb-staging"
 
 [[env.staging.kv_namespaces]]
 binding = "NAELAO_CONFIG_KV"
-id = "2816ec20283b4ecd8c5b43e3ebe18b77"
+id = "REPLACE_WITH_STAGING_KV_NAELAO_CONFIG_KV_ID"
 
 # Producer to the provisioning queue — on space creation we enqueue a space_provision
 # message; naelao-provisioner consumes it and installs the SpaceType's agents.
@@ -442,8 +442,8 @@ class_name = "MicroAppDO"
 
 [[env.production.d1_databases]]
 binding = "PLATFORM_DB"
-database_name = "naelao-platform"
-database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
+database_name = "naelao-platform-production"
+database_id = "REPLACE_WITH_PROD_D1_ID"
 migrations_dir = "../../infra/migrations"
 
 
@@ -467,7 +467,7 @@ bucket_name = "naelao-kb"
 
 [[env.production.kv_namespaces]]
 binding = "NAELAO_CONFIG_KV"
-id = "2816ec20283b4ecd8c5b43e3ebe18b77"
+id = "REPLACE_WITH_PROD_KV_NAELAO_CONFIG_KV_ID"
 
 # Producer to the provisioning queue — on space creation we enqueue a space_provision
 # message; naelao-provisioner consumes it and installs the SpaceType's agents.

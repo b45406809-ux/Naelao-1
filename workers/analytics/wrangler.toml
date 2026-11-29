@@ -51,13 +51,13 @@ dataset = "naelao_analytics"
 
 [[env.staging.kv_namespaces]]
 binding = "METRICS_CACHE"
-id = "6e38f2bdab314df480fc82d0f2c2adbb"
+id = "REPLACE_WITH_STAGING_KV_METRICS_CACHE_ID"
 
 
 [[env.staging.d1_databases]]
 binding = "PLATFORM_DB"
-database_name = "naelao-platform"
-database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
+database_name = "naelao-platform-staging"
+database_id = "REPLACE_WITH_STAGING_D1_ID"
 
 [[env.staging.queues.consumers]]
 queue = "naelao-analytics-staging"
@@ -75,13 +75,13 @@ dataset = "naelao_analytics"
 
 [[env.production.kv_namespaces]]
 binding = "METRICS_CACHE"
-id = "6e38f2bdab314df480fc82d0f2c2adbb"
+id = "REPLACE_WITH_PROD_KV_METRICS_CACHE_ID"
 
 
 [[env.production.d1_databases]]
 binding = "PLATFORM_DB"
-database_name = "naelao-platform"
-database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
+database_name = "naelao-platform-production"
+database_id = "REPLACE_WITH_PROD_D1_ID"
 
 [[env.production.queues.consumers]]
 queue = "naelao-analytics"

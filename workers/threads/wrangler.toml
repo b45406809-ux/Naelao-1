@@ -29,8 +29,8 @@ vars = { ENVIRONMENT = "production", LLM_GATEWAY_URL = "https://llm.naelao.com" 
 
 [[env.staging.d1_databases]]
 binding = "PLATFORM_DB"
-database_name = "naelao-platform"
-database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
+database_name = "naelao-platform-staging"
+database_id = "REPLACE_WITH_STAGING_D1_ID"
 
 
 [[env.staging.queues.producers]]
@@ -40,8 +40,8 @@ queue = "naelao-channel-sessions-staging"
 
 [[env.production.d1_databases]]
 binding = "PLATFORM_DB"
-database_name = "naelao-platform"
-database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
+database_name = "naelao-platform-production"
+database_id = "REPLACE_WITH_PROD_D1_ID"
 
 
 [[env.production.queues.producers]]

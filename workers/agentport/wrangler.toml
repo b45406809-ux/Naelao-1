@@ -34,8 +34,8 @@ vars = { ENVIRONMENT = "staging", AGENTPORT_ISSUER = "https://agentport-staging.
 crons = ["* * * * *"]
 [[env.staging.d1_databases]]
 binding = "PLATFORM_DB"
-database_name = "naelao-platform"
-database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
+database_name = "naelao-platform-staging"
+database_id = "REPLACE_WITH_STAGING_D1_ID"
 migrations_dir = "../../infra/migrations"
 [[env.staging.services]]
 binding = "NAELAO_EMAIL"
@@ -50,8 +50,8 @@ vars = { ENVIRONMENT = "production", AGENTPORT_ISSUER = "https://agentport.naela
 crons = ["* * * * *"]
 [[env.production.d1_databases]]
 binding = "PLATFORM_DB"
-database_name = "naelao-platform"
-database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
+database_name = "naelao-platform-production"
+database_id = "REPLACE_WITH_PROD_D1_ID"
 migrations_dir = "../../infra/migrations"
 [[env.production.services]]
 binding = "NAELAO_EMAIL"
