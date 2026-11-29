@@ -12,15 +12,13 @@ export function prepareDynamicConfig(source, registry, environment) {
   if (!Array.isArray(registry) || registry.length > 99) throw new Error('registry must contain at most 99 entries (base uses one image slot)');
   const pins = new Set();
   for (const entry of registry) {
-    if (!entry || !['TOOL_SANDBOX', 'DOCUMENT_SANDBOX', 'MEDIA_SANDBOX'].includes(entry.binding)
+    if (!entry || entry.binding !== 'DYNAMIC_SANDBOX' || entry.schedulingPolicy !== 'durable_object'
       || entry.networkPolicy !== 'none' || typeof entry.image !== 'string' || !/^[a-z0-9][a-z0-9./:_-]*@sha256:[a-f0-9]{64}$/.test(entry.image) || pins.has(entry.image)
       || !Number.isFinite(entry.cpuCores) || entry.cpuCores <= 0 || entry.cpuCores > 4
       || !Number.isSafeInteger(entry.memoryMb) || entry.memoryMb <= 0 || entry.memoryMb > 12288) throw new Error('invalid or duplicate registry entry');
     pins.add(entry.image);
-    if (entry.schedulingPolicy === 'durable_object') {
-      if (entry.schedulingPolicy !== 'durable_object' || !/^registry\.cloudflare\.com\/[a-f0-9]{32}\/[a-z0-9][a-z0-9._/-]{0,127}@sha256:[a-f0-9]{64}$/.test(entry.image))
-        throw new Error('dynamic images must be digest-pinned in the Cloudflare registry with durable_object policy');
-    } else if (entry.binding === 'TOOL_SANDBOX' || entry.schedulingPolicy !== 'default' || entry.cpuCores !== .5 || entry.memoryMb !== 4096) throw new Error('invalid fixed resource envelope');
+    if (!/^registry\.cloudflare\.com\/[a-f0-9]{32}\/[a-z0-9][a-z0-9._/-]{0,127}@sha256:[a-f0-9]{64}$/.test(entry.image))
+      throw new Error('dynamic images must be digest-pinned in the Cloudflare registry with durable_object policy');
   }
   const prefix = environment === 'default' ? '' : `env.${environment}.`;
   const marker = prefix || 'default';
@@ -28,7 +26,7 @@ export function prepareDynamicConfig(source, registry, environment) {
   const end = `# END GENERATED DYNAMIC IMAGES ${marker}`;
   const start = source.indexOf(begin), finish = source.indexOf(end);
   if (start < 0 || finish < start || source.indexOf(begin, start + 1) >= 0) throw new Error('missing or ambiguous dynamic application markers');
-  const images = registry.filter(entry => entry.schedulingPolicy === 'durable_object').sort((a, b) => a.image.localeCompare(b.image));
+  const images = [...registry].sort((a, b) => a.image.localeCompare(b.image));
   // Index plus digest prefix: deterministic names even if two repositories share image bytes.
   const lines = images.map((entry, index) => `[${prefix}containers.images.approved_${index}_${entry.image.slice(-12)}]\nimage = ${JSON.stringify(entry.image)}\n`).join('\n');
   let config = source.slice(0, start) + begin + '\n' + lines + end + source.slice(finish + end.length);

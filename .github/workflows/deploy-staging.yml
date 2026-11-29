@@ -190,8 +190,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
         run: npx wrangler deploy --env=staging --config=workers/agentport/wrangler.toml
 
-      # B8: the agents Worker builds four container images (ToolSandboxDO, DynamicSandboxDO,
-      # DocumentSandboxDO, MediaSandboxDO). Wrangler needs a Docker daemon (ubuntu-latest has one) and
+      # B8: the agents Worker builds one container image (DynamicSandboxDO, Dockerfile.sandbox: node,
+      # python, ffmpeg, poppler) plus any operator-pinned registry images. Wrangler needs a Docker daemon (ubuntu-latest has one) and
       # the gitignored container/.vendor/node_modules produced by this script. Fail early and clearly.
       - name: Stage agents container build inputs (staging)
         run: |

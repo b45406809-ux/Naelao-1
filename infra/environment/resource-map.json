@@ -12,7 +12,7 @@
     },
     {
       "path": "workers/agents/wrangler.toml",
-      "sha256": "25fe31d0c6546179bedaa7457458a8a1bf97a88b28c6575b61361da5d51353fe"
+      "sha256": "d395f3a6d892c544c7f147cd09d67aef7384c2d00ff14f9994ea74c5b30b89a5"
     },
     {
       "path": "workers/analytics/wrangler.toml",
@@ -282,28 +282,6 @@
     },
     {
       "kind": "durable_object",
-      "binding": "DOCUMENT_SANDBOX",
-      "environments": {
-        "staging": [
-          {
-            "id_or_name": "DocumentSandboxDO",
-            "workers": [
-              "workers/agents/wrangler.toml"
-            ]
-          }
-        ],
-        "production": [
-          {
-            "id_or_name": "DocumentSandboxDO",
-            "workers": [
-              "workers/agents/wrangler.toml"
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "kind": "durable_object",
       "binding": "DYNAMIC_SANDBOX",
       "environments": {
         "staging": [
@@ -429,28 +407,6 @@
             "id_or_name": "LockDO",
             "workers": [
               "workers/spaces/wrangler.toml"
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "kind": "durable_object",
-      "binding": "MEDIA_SANDBOX",
-      "environments": {
-        "staging": [
-          {
-            "id_or_name": "MediaSandboxDO",
-            "workers": [
-              "workers/agents/wrangler.toml"
-            ]
-          }
-        ],
-        "production": [
-          {
-            "id_or_name": "MediaSandboxDO",
-            "workers": [
-              "workers/agents/wrangler.toml"
             ]
           }
         ]
@@ -691,28 +647,6 @@
         "production": [
           {
             "id_or_name": "TaskDO",
-            "workers": [
-              "workers/agents/wrangler.toml"
-            ]
-          }
-        ]
-      }
-    },
-    {
-      "kind": "durable_object",
-      "binding": "TOOL_SANDBOX",
-      "environments": {
-        "staging": [
-          {
-            "id_or_name": "ToolSandboxDO",
-            "workers": [
-              "workers/agents/wrangler.toml"
-            ]
-          }
-        ],
-        "production": [
-          {
-            "id_or_name": "ToolSandboxDO",
             "workers": [
               "workers/agents/wrangler.toml"
             ]
@@ -2782,7 +2716,6 @@
       "routes": [],
       "variable_names": [
         "AGENTMAIL_SEND_BILLING_ENABLED",
-        "DYNAMIC_CONTAINERS_ENABLED",
         "DYNAMIC_CONTAINER_BASE_PROFILE",
         "DYNAMIC_CONTAINER_MAX_INSTANCES",
         "DYNAMIC_CONTAINER_SNAPSHOTS_ENABLED",
@@ -2848,7 +2781,6 @@
       "routes": [],
       "variable_names": [
         "AGENTMAIL_SEND_BILLING_ENABLED",
-        "DYNAMIC_CONTAINERS_ENABLED",
         "DYNAMIC_CONTAINER_BASE_PROFILE",
         "DYNAMIC_CONTAINER_MAX_INSTANCES",
         "DYNAMIC_CONTAINER_SNAPSHOTS_ENABLED",
@@ -4189,12 +4121,6 @@
     {
       "kind": "durable_object",
       "environment": "production",
-      "id_or_name": "DocumentSandboxDO",
-      "status": "unverified"
-    },
-    {
-      "kind": "durable_object",
-      "environment": "production",
       "id_or_name": "DynamicSandboxDO",
       "status": "unverified"
     },
@@ -4226,12 +4152,6 @@
       "kind": "durable_object",
       "environment": "production",
       "id_or_name": "LockDO",
-      "status": "unverified"
-    },
-    {
-      "kind": "durable_object",
-      "environment": "production",
-      "id_or_name": "MediaSandboxDO",
       "status": "unverified"
     },
     {
@@ -4298,12 +4218,6 @@
       "kind": "durable_object",
       "environment": "production",
       "id_or_name": "TaskDO",
-      "status": "unverified"
-    },
-    {
-      "kind": "durable_object",
-      "environment": "production",
-      "id_or_name": "ToolSandboxDO",
       "status": "unverified"
     },
     {
@@ -4363,12 +4277,6 @@
     {
       "kind": "durable_object",
       "environment": "staging",
-      "id_or_name": "DocumentSandboxDO",
-      "status": "unverified"
-    },
-    {
-      "kind": "durable_object",
-      "environment": "staging",
       "id_or_name": "DynamicSandboxDO",
       "status": "unverified"
     },
@@ -4400,12 +4308,6 @@
       "kind": "durable_object",
       "environment": "staging",
       "id_or_name": "LockDO",
-      "status": "unverified"
-    },
-    {
-      "kind": "durable_object",
-      "environment": "staging",
-      "id_or_name": "MediaSandboxDO",
       "status": "unverified"
     },
     {
@@ -4472,12 +4374,6 @@
       "kind": "durable_object",
       "environment": "staging",
       "id_or_name": "TaskDO",
-      "status": "unverified"
-    },
-    {
-      "kind": "durable_object",
-      "environment": "staging",
-      "id_or_name": "ToolSandboxDO",
       "status": "unverified"
     },
     {

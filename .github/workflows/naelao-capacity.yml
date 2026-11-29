@@ -81,13 +81,11 @@ jobs:
           done
           if ! kill -0 "$stack_pid" 2>/dev/null; then ready=0; fi
           if [ "$ready" = 1 ]; then
-            for kind in toolsandboxdo documentsandboxdo mediasandboxdo; do
+            for kind in dynamicsandboxdo; do
               image=$(docker images --format '{{.Repository}}:{{.Tag}}' "cloudflare-dev/$kind" | head -1)
               if [ -z "$image" ]; then echo "Missing image: $kind"; ready=0; continue; fi
               case "$kind" in
-                toolsandboxdo) check='node --version && python3 --version' ;;
-                documentsandboxdo) check='soffice --version && pdftotext -v' ;;
-                mediasandboxdo) check='ffmpeg -version | head -1' ;;
+                dynamicsandboxdo) check='node --version && python3 --version && ffmpeg -version | head -1 && pdftoppm -v' ;;
               esac
               echo "Starting $kind standalone container"
               if docker run -d --name "capacity-$kind" --entrypoint /bin/sh "$image" -c "$check; result=\$?; sleep 8; exit \$result"; then
