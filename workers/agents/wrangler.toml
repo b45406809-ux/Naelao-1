@@ -729,7 +729,7 @@ binding = "SCHEDULED_REMINDER_WORKFLOW"
 
 [[env.staging.kv_namespaces]]
 binding = "AGENT_CACHE"
-id = "REPLACE_WITH_STAGING_KV_AGENT_CACHE_ID"
+id = "6eef0308f9c1471dbab84df98ab343e7"
 
 
 [[env.staging.analytics_engine_datasets]]
@@ -825,7 +825,7 @@ service = "naelao-ws-gateway-staging"
 [[env.staging.d1_databases]]
 binding = "PLATFORM_DB"
 database_name = "naelao-platform-staging"
-database_id = "REPLACE_WITH_STAGING_D1_ID"
+database_id = "fb529e0e-47a5-4358-92f9-f2238796a0d3"
 migrations_dir = "../../infra/migrations"
 
 # Optional hosted-connector settings: PIPEDREAM_CLIENT_ID, PIPEDREAM_CLIENT_SECRET and
@@ -1030,7 +1030,7 @@ binding = "SCHEDULED_REMINDER_WORKFLOW"
 
 [[env.production.kv_namespaces]]
 binding = "AGENT_CACHE"
-id = "REPLACE_WITH_PROD_KV_AGENT_CACHE_ID"
+id = "61a5c5fc4fa64f41999a846036f851eb"
 
 
 [[env.production.analytics_engine_datasets]]
@@ -1126,7 +1126,7 @@ service = "naelao-ws-gateway-production"
 [[env.production.d1_databases]]
 binding = "PLATFORM_DB"
 database_name = "naelao-platform-production"
-database_id = "REPLACE_WITH_PROD_D1_ID"
+database_id = "68b9a0a0-98b2-407c-8b67-56e28b20abbb"
 migrations_dir = "../../infra/migrations"
 
 # Optional hosted-connector settings: PIPEDREAM_CLIENT_ID, PIPEDREAM_CLIENT_SECRET and

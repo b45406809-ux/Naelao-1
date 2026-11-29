@@ -4,19 +4,19 @@
   "source_files": [
     {
       "path": "workers/admin/wrangler.toml",
-      "sha256": "4e4c87b978ff288d3598da1938b29b44cea42738d04ae188b7490e9dec499874"
+      "sha256": "bafaaf361f3d453d3569fd0dc45e837658bc2ba31aecc1f829bc91f4f4fd4771"
     },
     {
       "path": "workers/agentport/wrangler.toml",
-      "sha256": "c4716b0798722e34239836025ffec38171e57c7aee8f678d993f17129a2b3aa0"
+      "sha256": "4f1af6f67294d51a0faa12f5d2d90b389296f0c95a837538014af4f3a43a9dab"
     },
     {
       "path": "workers/agents/wrangler.toml",
-      "sha256": "d9a629a8e908487ce8e95989881fdbb3548fecc61b7d22a3ef30d1670e092fc9"
+      "sha256": "6b8409b19bc95c50a7c81e8bfb06255acc8ff37a0ced6ab8ecd5b622572b12b9"
     },
     {
       "path": "workers/analytics/wrangler.toml",
-      "sha256": "12e7f3fe58a02c2b65be4103fa03933ac0f97a56440691e7cf4e0b33e166258f"
+      "sha256": "cd1480b636f1c2321a4964f78f097f8275521de6896b71ef2ac4c40010c3e4ea"
     },
     {
       "path": "workers/artifact/wrangler.toml",
@@ -24,19 +24,19 @@
     },
     {
       "path": "workers/assistant/wrangler.toml",
-      "sha256": "4fbd01bfa6aa2a6f1e9125ffa9e38e24fdff3308f429c6c273843c28b6310074"
+      "sha256": "24664f3f978bba96e6fab37b290ebf1b6a824694fa549eaeb00b5961ea9e2b9b"
     },
     {
       "path": "workers/auth/wrangler.toml",
-      "sha256": "90673d276f264717a3f95e7b8d5fd1bb139991ac48d05cd2eb57a3170d13ec72"
+      "sha256": "7b83e20f39f6b50135b9ea15b819d00d81fae90dfef5a50b1e2940a2d0c0f4ec"
     },
     {
       "path": "workers/billing/wrangler.toml",
-      "sha256": "c7fc0ebb89cb8bc1eba00888d2dc2e88f073073cf6ac9321912c781faf339f6a"
+      "sha256": "085d91259a3f4cb69654c64b4bcd9f364129d1cc695a74fbbe240104719e84e2"
     },
     {
       "path": "workers/browser/wrangler.toml",
-      "sha256": "e2e0a95812ee3dd23be9ed3110c889f3db088e070660f074bb2ece530fa86c00"
+      "sha256": "0e3ec4a893f2c0b70e202d8f959bec7453630c9e4bc12bd05c7f45b39f56de77"
     },
     {
       "path": "workers/connector-gumroad/wrangler.toml",
@@ -48,71 +48,71 @@
     },
     {
       "path": "workers/credentials/wrangler.toml",
-      "sha256": "7bfdf98d0f56dfcac0f91309cb124ae2625f5cf7edd178d006e78b06594ba27a"
+      "sha256": "42b6e9899c62e385456db4c89737e2d0e5d7aaac97b965a231af057ae23d8e58"
     },
     {
       "path": "workers/email/wrangler.toml",
-      "sha256": "a6824ac67e388bf013597b6d8e21aadae288fb04de380a69515ccb42598e24e9"
+      "sha256": "4a94cf47057c5522a3c750cef09d4026d3b8ddfca7a7ea476eddfb56f6837cfc"
     },
     {
       "path": "workers/eval/wrangler.toml",
-      "sha256": "e8f824446e28ccc8d1519ddce4db0ffbbf14c8c2cdcda59c40ce436fa03f8a79"
+      "sha256": "94e34e6ad86eb5f89005e1fa39329b1f9f48d5ed80ae7c9587c676865822a048"
     },
     {
       "path": "workers/knowledge/wrangler.toml",
-      "sha256": "2171cc384e2d18600bcb9d73ca82da58477d1669390c7fc8a1ef4c983879629f"
+      "sha256": "36ef138f780b2fee7e8b323eb7870ea5eff899e7b20bd1b68c2a1375c724d4b3"
     },
     {
       "path": "workers/marketplace/wrangler.toml",
-      "sha256": "4a7a9c0c64ce39254209fd39a8e831d018b19077cb870b7283f6cd23235bfd3a"
+      "sha256": "03e0492dd6f502930fc1be1cda54a256444d6fdac2d79643afc8a214b2a95531"
     },
     {
       "path": "workers/mcp-hub/wrangler.toml",
-      "sha256": "0c1ccb96ce794de8f5e9b8677656f2d7525b58e1ebad63ab7a6d5a542625f41d"
+      "sha256": "15dc57a26d636858c8a2af696622ffa7fdc6c297abe9d51909d3daf6c5fe2a2f"
     },
     {
       "path": "workers/notifications/wrangler.toml",
-      "sha256": "f0966f482b9bec998d266e0e058d42fa1ad1f6fdf7560ab01025804e7b1727ad"
+      "sha256": "355a920995ccda632d69e8edbcb57eb4e217b03af13e85e2a1af9c0c0d4fcb3e"
     },
     {
       "path": "workers/portal-router/wrangler.toml",
-      "sha256": "c2f2c675d5926fcd418669c92a8c52c608b5dfba59f5db46801ce4070c6647c5"
+      "sha256": "ac6365acda7b945284a2a8bd6e16ad364878f386b176b29a59d7a08ea22385c4"
     },
     {
       "path": "workers/provisioner/wrangler.toml",
-      "sha256": "bb62eb0a4ef7f40845f01a16f870eb76870bee9c7e9e123db77eb35fb6c07c61"
+      "sha256": "eaf63b7e3aade6f26675c92f92304332b9350e654c49b5e5e57db86297cb9fe3"
     },
     {
       "path": "workers/router/wrangler.toml",
-      "sha256": "298196487e05647c32b7e4220d0c20928019a7378debe18ebfb8aa8d92dd3cce"
+      "sha256": "e29c51a4d9752d3e2737c18776a750e8c8005c5df9a34fa315ecffd1289bdcee"
     },
     {
       "path": "workers/sandboxes/wrangler.toml",
-      "sha256": "68785a7de689bdbd5c85c0c7e34e8586d9ddd3bd8584ff56eef99dfa4146f81a"
+      "sha256": "95d54ff3904b545407a359e5565bf86161b422800e184cf905c97fda810f17f1"
     },
     {
       "path": "workers/security-gateway/wrangler.toml",
-      "sha256": "65733e651c62017f0b96e2795e01ddbbb5a37dd393c72730081b3e32fd5a7f40"
+      "sha256": "24a53eb179a972430be11ae52a9ddc16c26f896d02c6643444fad4136cc1e038"
     },
     {
       "path": "workers/spaces/wrangler.toml",
-      "sha256": "f87e177fa8d0e106409cb0d55e8ccd39cdd5f6b246db0ac807b75d763d3b32dd"
+      "sha256": "dfec2976f222a4ee2eb5b2c6370ddfc7585fdcc1ffc57b934ce7a4dd15515425"
     },
     {
       "path": "workers/sweeper/wrangler.toml",
-      "sha256": "3137b13ac9d91c6c01820069c57221ff8aecc01dc6aa51c183e730e4cb022418"
+      "sha256": "2f0186358c4621e34db74071a15b70bf797c101e7bbb601b584ef531a223ad84"
     },
     {
       "path": "workers/synthetics/wrangler.toml",
-      "sha256": "6bd8d75130b82001a4f0cf132d102f5cf3bd7cdbdc8b15c6bcbbe0f92f597de3"
+      "sha256": "624f89723043fd42a4a1d183a3dd42b4eabfd52dbaba88bdd81944fc319db31f"
     },
     {
       "path": "workers/threads/wrangler.toml",
-      "sha256": "80b71fedeb5b710ada09ab327e8d4ce8ce7ab1d10b43b1f1379616e7bd5906a3"
+      "sha256": "7f5ef1e9a65abf96b83d2cb529fae8186eb1cb490cf9dfb12702166533ab7abc"
     },
     {
       "path": "workers/workflows/wrangler.toml",
-      "sha256": "c262fa795a663d49d9261ce1a6e0b9922ae1482b425824583b9fee4b42777f0b"
+      "sha256": "199957672082eb0703f613bbe69ee62cee0af1f872db78486f0cc434423b2094"
     },
     {
       "path": "workers/ws-gateway/wrangler.toml",
@@ -126,7 +126,7 @@
       "environments": {
         "staging": [
           {
-            "id_or_name": "REPLACE_WITH_STAGING_D1_ID",
+            "id_or_name": "fb529e0e-47a5-4358-92f9-f2238796a0d3",
             "workers": [
               "workers/admin/wrangler.toml",
               "workers/agentport/wrangler.toml",
@@ -158,7 +158,7 @@
         ],
         "production": [
           {
-            "id_or_name": "REPLACE_WITH_PROD_D1_ID",
+            "id_or_name": "68b9a0a0-98b2-407c-8b67-56e28b20abbb",
             "workers": [
               "workers/admin/wrangler.toml",
               "workers/agentport/wrangler.toml",
@@ -904,7 +904,7 @@
       "environments": {
         "staging": [
           {
-            "id_or_name": "REPLACE_WITH_STAGING_KV_AGENT_CACHE_ID",
+            "id_or_name": "6eef0308f9c1471dbab84df98ab343e7",
             "workers": [
               "workers/agents/wrangler.toml"
             ]
@@ -912,7 +912,7 @@
         ],
         "production": [
           {
-            "id_or_name": "REPLACE_WITH_PROD_KV_AGENT_CACHE_ID",
+            "id_or_name": "61a5c5fc4fa64f41999a846036f851eb",
             "workers": [
               "workers/agents/wrangler.toml"
             ]
@@ -926,7 +926,7 @@
       "environments": {
         "staging": [
           {
-            "id_or_name": "REPLACE_WITH_STAGING_KV_CONFIG_ID",
+            "id_or_name": "9e5dee6f53b94200a47dae2df2ebded4",
             "workers": [
               "workers/router/wrangler.toml"
             ]
@@ -934,7 +934,7 @@
         ],
         "production": [
           {
-            "id_or_name": "REPLACE_WITH_PROD_KV_CONFIG_ID",
+            "id_or_name": "a0d0d1e87ea946809f90510387b11a1f",
             "workers": [
               "workers/router/wrangler.toml"
             ]
@@ -948,7 +948,7 @@
       "environments": {
         "staging": [
           {
-            "id_or_name": "REPLACE_WITH_STAGING_KV_KB_CACHE_ID",
+            "id_or_name": "f4e4af456ef946b8b076bcfe11d8bbf2",
             "workers": [
               "workers/knowledge/wrangler.toml"
             ]
@@ -956,7 +956,7 @@
         ],
         "production": [
           {
-            "id_or_name": "REPLACE_WITH_PROD_KV_KB_CACHE_ID",
+            "id_or_name": "f195305d66b54de3a5d25e1963679f44",
             "workers": [
               "workers/knowledge/wrangler.toml"
             ]
@@ -970,7 +970,7 @@
       "environments": {
         "staging": [
           {
-            "id_or_name": "REPLACE_WITH_STAGING_KV_METRICS_CACHE_ID",
+            "id_or_name": "1afc6bbbd5a34ea9a2b73c86c8660a54",
             "workers": [
               "workers/analytics/wrangler.toml"
             ]
@@ -978,7 +978,7 @@
         ],
         "production": [
           {
-            "id_or_name": "REPLACE_WITH_PROD_KV_METRICS_CACHE_ID",
+            "id_or_name": "84edf12afc8147959fb75453b0b7f091",
             "workers": [
               "workers/analytics/wrangler.toml"
             ]
@@ -992,7 +992,7 @@
       "environments": {
         "staging": [
           {
-            "id_or_name": "REPLACE_WITH_STAGING_KV_NAELAO_CONFIG_KV_ID",
+            "id_or_name": "5cb5c3dbd1a44a32a64fa3d11e742197",
             "workers": [
               "workers/spaces/wrangler.toml"
             ]
@@ -1000,7 +1000,7 @@
         ],
         "production": [
           {
-            "id_or_name": "REPLACE_WITH_PROD_KV_NAELAO_CONFIG_KV_ID",
+            "id_or_name": "0067a692edcd462882adcb07c2d626ee",
             "workers": [
               "workers/spaces/wrangler.toml"
             ]
@@ -1014,7 +1014,7 @@
       "environments": {
         "staging": [
           {
-            "id_or_name": "REPLACE_WITH_STAGING_KV_NONCE_STORE_ID",
+            "id_or_name": "ed92c345f6fd47039b1a6ccf962931e2",
             "workers": [
               "workers/router/wrangler.toml"
             ]
@@ -1022,7 +1022,7 @@
         ],
         "production": [
           {
-            "id_or_name": "REPLACE_WITH_PROD_KV_NONCE_STORE_ID",
+            "id_or_name": "714b3a25758b4ca98690f495759ba499",
             "workers": [
               "workers/router/wrangler.toml"
             ]
@@ -1036,7 +1036,7 @@
       "environments": {
         "staging": [
           {
-            "id_or_name": "REPLACE_WITH_STAGING_KV_PORTAL_KV_ID",
+            "id_or_name": "5b7a1c6a3ead48e798fe2a14b97a8f8a",
             "workers": [
               "workers/provisioner/wrangler.toml"
             ]
@@ -1044,7 +1044,7 @@
         ],
         "production": [
           {
-            "id_or_name": "REPLACE_WITH_PROD_KV_PORTAL_KV_ID",
+            "id_or_name": "53a3a72c693c432abb2b98223d6e6df2",
             "workers": [
               "workers/provisioner/wrangler.toml"
             ]
@@ -1058,7 +1058,7 @@
       "environments": {
         "staging": [
           {
-            "id_or_name": "REPLACE_WITH_STAGING_KV_QUOTA_CACHE_ID",
+            "id_or_name": "a4b0fb987beb49b085fe373195cc8f7d",
             "workers": [
               "workers/billing/wrangler.toml",
               "workers/router/wrangler.toml",
@@ -1068,7 +1068,7 @@
         ],
         "production": [
           {
-            "id_or_name": "REPLACE_WITH_PROD_KV_QUOTA_CACHE_ID",
+            "id_or_name": "fd38db4440694b38ae1dafb98136fac0",
             "workers": [
               "workers/billing/wrangler.toml",
               "workers/router/wrangler.toml",
@@ -1084,7 +1084,7 @@
       "environments": {
         "staging": [
           {
-            "id_or_name": "REPLACE_WITH_STAGING_KV_SEMANTIC_CACHE_KV_ID",
+            "id_or_name": "7c39ab8a11bc4c819b660b518db8f2f9",
             "workers": [
               "workers/knowledge/wrangler.toml"
             ]
@@ -1092,7 +1092,7 @@
         ],
         "production": [
           {
-            "id_or_name": "REPLACE_WITH_PROD_KV_SEMANTIC_CACHE_KV_ID",
+            "id_or_name": "0a6f957d6cd640fcb7de0e6dfec797f2",
             "workers": [
               "workers/knowledge/wrangler.toml"
             ]
@@ -1106,7 +1106,7 @@
       "environments": {
         "staging": [
           {
-            "id_or_name": "REPLACE_WITH_STAGING_KV_SESSION_REVOCATION_ID",
+            "id_or_name": "fc222619cc3f407db0b61a679e5b0342",
             "workers": [
               "workers/router/wrangler.toml"
             ]
@@ -1114,7 +1114,7 @@
         ],
         "production": [
           {
-            "id_or_name": "REPLACE_WITH_PROD_KV_SESSION_REVOCATION_ID",
+            "id_or_name": "26684be7ee4c49639e504c4cc0b8b807",
             "workers": [
               "workers/router/wrangler.toml"
             ]
@@ -1128,7 +1128,7 @@
       "environments": {
         "staging": [
           {
-            "id_or_name": "REPLACE_WITH_STAGING_KV_SPACES_KV_ID",
+            "id_or_name": "8fa2f08d287049a699b1c7285bcf27a3",
             "workers": [
               "workers/provisioner/wrangler.toml"
             ]
@@ -1136,7 +1136,7 @@
         ],
         "production": [
           {
-            "id_or_name": "REPLACE_WITH_PROD_KV_SPACES_KV_ID",
+            "id_or_name": "e5276817f86640818262cc7dc6d16ce1",
             "workers": [
               "workers/provisioner/wrangler.toml"
             ]
@@ -4151,13 +4151,13 @@
     {
       "kind": "d1",
       "environment": "production",
-      "id_or_name": "REPLACE_WITH_PROD_D1_ID",
+      "id_or_name": "68b9a0a0-98b2-407c-8b67-56e28b20abbb",
       "status": "unverified"
     },
     {
       "kind": "d1",
       "environment": "staging",
-      "id_or_name": "REPLACE_WITH_STAGING_D1_ID",
+      "id_or_name": "fb529e0e-47a5-4358-92f9-f2238796a0d3",
       "status": "unverified"
     },
     {
@@ -4511,133 +4511,133 @@
     {
       "kind": "kv",
       "environment": "production",
-      "id_or_name": "REPLACE_WITH_PROD_KV_AGENT_CACHE_ID",
+      "id_or_name": "0067a692edcd462882adcb07c2d626ee",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "production",
-      "id_or_name": "REPLACE_WITH_PROD_KV_CONFIG_ID",
+      "id_or_name": "0a6f957d6cd640fcb7de0e6dfec797f2",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "production",
-      "id_or_name": "REPLACE_WITH_PROD_KV_KB_CACHE_ID",
+      "id_or_name": "26684be7ee4c49639e504c4cc0b8b807",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "production",
-      "id_or_name": "REPLACE_WITH_PROD_KV_METRICS_CACHE_ID",
+      "id_or_name": "53a3a72c693c432abb2b98223d6e6df2",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "production",
-      "id_or_name": "REPLACE_WITH_PROD_KV_NAELAO_CONFIG_KV_ID",
+      "id_or_name": "61a5c5fc4fa64f41999a846036f851eb",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "production",
-      "id_or_name": "REPLACE_WITH_PROD_KV_NONCE_STORE_ID",
+      "id_or_name": "714b3a25758b4ca98690f495759ba499",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "production",
-      "id_or_name": "REPLACE_WITH_PROD_KV_PORTAL_KV_ID",
+      "id_or_name": "84edf12afc8147959fb75453b0b7f091",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "production",
-      "id_or_name": "REPLACE_WITH_PROD_KV_QUOTA_CACHE_ID",
+      "id_or_name": "a0d0d1e87ea946809f90510387b11a1f",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "production",
-      "id_or_name": "REPLACE_WITH_PROD_KV_SEMANTIC_CACHE_KV_ID",
+      "id_or_name": "e5276817f86640818262cc7dc6d16ce1",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "production",
-      "id_or_name": "REPLACE_WITH_PROD_KV_SESSION_REVOCATION_ID",
+      "id_or_name": "f195305d66b54de3a5d25e1963679f44",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "production",
-      "id_or_name": "REPLACE_WITH_PROD_KV_SPACES_KV_ID",
+      "id_or_name": "fd38db4440694b38ae1dafb98136fac0",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "staging",
-      "id_or_name": "REPLACE_WITH_STAGING_KV_AGENT_CACHE_ID",
+      "id_or_name": "1afc6bbbd5a34ea9a2b73c86c8660a54",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "staging",
-      "id_or_name": "REPLACE_WITH_STAGING_KV_CONFIG_ID",
+      "id_or_name": "5b7a1c6a3ead48e798fe2a14b97a8f8a",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "staging",
-      "id_or_name": "REPLACE_WITH_STAGING_KV_KB_CACHE_ID",
+      "id_or_name": "5cb5c3dbd1a44a32a64fa3d11e742197",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "staging",
-      "id_or_name": "REPLACE_WITH_STAGING_KV_METRICS_CACHE_ID",
+      "id_or_name": "6eef0308f9c1471dbab84df98ab343e7",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "staging",
-      "id_or_name": "REPLACE_WITH_STAGING_KV_NAELAO_CONFIG_KV_ID",
+      "id_or_name": "7c39ab8a11bc4c819b660b518db8f2f9",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "staging",
-      "id_or_name": "REPLACE_WITH_STAGING_KV_NONCE_STORE_ID",
+      "id_or_name": "8fa2f08d287049a699b1c7285bcf27a3",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "staging",
-      "id_or_name": "REPLACE_WITH_STAGING_KV_PORTAL_KV_ID",
+      "id_or_name": "9e5dee6f53b94200a47dae2df2ebded4",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "staging",
-      "id_or_name": "REPLACE_WITH_STAGING_KV_QUOTA_CACHE_ID",
+      "id_or_name": "a4b0fb987beb49b085fe373195cc8f7d",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "staging",
-      "id_or_name": "REPLACE_WITH_STAGING_KV_SEMANTIC_CACHE_KV_ID",
+      "id_or_name": "ed92c345f6fd47039b1a6ccf962931e2",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "staging",
-      "id_or_name": "REPLACE_WITH_STAGING_KV_SESSION_REVOCATION_ID",
+      "id_or_name": "f4e4af456ef946b8b076bcfe11d8bbf2",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "staging",
-      "id_or_name": "REPLACE_WITH_STAGING_KV_SPACES_KV_ID",
+      "id_or_name": "fc222619cc3f407db0b61a679e5b0342",
       "status": "unverified"
     },
     {

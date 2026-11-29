@@ -1,0 +1,13 @@
+{
+  "attestedSchemaVersion": null,
+  "databaseId": "68b9a0a0-98b2-407c-8b67-56e28b20abbb",
+  "environment": "production",
+  "evidenceRef": "session_01VKFZu9JjW31Dmp1Yzj7vk6 fresh empty D1 naelao-platform-production",
+  "formatVersion": 1,
+  "manifestSha256": "9546310dac5e9295efe89427874f3cb6e75fd13492fdc1ca6eecac95d9cb3259",
+  "migrations": [],
+  "nativeMigrationNames": [],
+  "schemaFingerprint": "14271a517a341c46e8a0ba829bdee75b1efa10093f9eef83ddc8937b432d96a7",
+  "verifiedAt": "2026-11-29T17:02:09Z",
+  "verifiedBy": "claude-agent (owner-authorized resource creation)"
+}

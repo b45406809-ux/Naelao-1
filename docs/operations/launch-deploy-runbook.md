@@ -602,6 +602,28 @@ answer decides which option and whether a data migration plan is required.
 
 ---
 
+## Staging deploy log (2026-11-29, owner-authorized, live evidence)
+
+Account `12e352db...` is on **Workers Free** (live API errors: Containers require Workers Paid; 5 cron triggers per account).
+Pre-change inventory (legacy resources only) was saved outside the repo; no existing resource was touched.
+
+**Created (new):**
+- Staging: D1 `naelao-platform-staging` (`fb529e0e-47a5-4358-92f9-f2238796a0d3`), 11 KV `naelao-<binding>-staging`, 14 queues (`*-staging`), 7 R2 (`*-staging`), 7 Vectorize (`*-staging`, dims 768/1024/1536 cosine copied from the legacy index of the same stem).
+- Production (resources only, nothing deployed or migrated): D1 `naelao-platform-production`, 11 KV `naelao-<binding>-production`, queues `naelao-analytics`, `naelao-channel-sessions-dlq`, `naelao-events-production`, `naelao-events-dlq-production`, `naelao-notifications-queue-production`, `naelao-notifications-dlq-production`; R2 `naelao-browser-artifacts`, `naelao-email-raw-production`, `naelao-repository-objects`.
+- **Production names that ALREADY EXIST in the account (legacy; not reused, not created)**: queues `naelao-agent-ticks`, `naelao-agent-ticks-dlq`, `naelao-billing-events`, `naelao-billing-events-dlq`, `naelao-channel-sessions`, `naelao-dlq`, `naelao-provisioning-dlq`, `naelao-provisioning-queue`; R2 `naelao-agent-scripts`, `naelao-artifacts`, `naelao-exports`, `naelao-kb`; all 7 Vectorize indexes. The production config names collide with the legacy stack; owner must decide on renaming the production stems (for example `-production` suffix) before a production deploy.
+- IDs applied with `apply_stack_ids.py` (0 placeholders remain, both envs). Baselines `infra/release/baselines/{staging,production}.json` emitted for the empty DBs. Staging migrated 0001-0310 (310 ledger rows, runner verified). Production D1 not migrated.
+
+**Deployed (staging):** email, ws-gateway, analytics, portal-router, agentport (script uploaded; route failed, zone `naelao.com` not in account), spaces, auth, knowledge, billing, credentials, notifications, browser, mcp-hub, sandboxes, eval, marketplace, provisioner, workflows, router. Cron triggers failed to attach on billing, spaces, sandboxes, workflows (Free plan 5-cron limit); code versions are live.
+`naelao-agents-staging` is a **placeholder** Worker (503) so service bindings resolve; the real agents deploy built all four images locally but failed at `containers/me` (Workers Paid required). `artifact` not deployed (needs agents DO classes). Not deployed: admin, assistant, threads, sweeper, synthetics, security-gateway, connectors.
+Service-binding rule confirmed live: a binding to a missing script is rejected (code 10143); placeholder bootstrap for cycles was only needed for agents.
+Pages: `naelao-dashboard-staging` created and deployed (https://naelao-dashboard-staging.pages.dev, HTTP 200, built with API URL = router workers.dev). Shell build fails: every `/p/[slug]/*` route lacks `export const runtime = 'edge'` (repo fix needed), so `naelao-shell-staging` was not created. `next-on-pages` also needs `pnpm turbo run build --filter=...^...` first (`@naelao/ui` unresolved otherwise).
+Secrets set on staging workers: `PLATFORM_SECRET` (all deployed), `JWT_SECRET` (router, auth), `CREDENTIAL_ENCRYPTION_KEY`, `AGENTPORT_JWT_SECRET`, `WEBHOOK_SIGNING_SECRET`, `NEMAIL_WEBHOOK_KEY` (random, values kept outside the repo).
+Owner-needed: RESEND/ANTHROPIC/COHERE/LEMON_SQUEEZY keys, CF_ACCOUNT_ID/CF_API_TOKEN for workflows, Workers Paid plan, `naelao.com` zone for routes and CORS (router CORS allowlist does not include the pages.dev origin), production resource-name decision.
+
+**Smoke:** router `/health` 200 `{"status":"ok","env":"staging"}`; `/health/dependencies` 503 `checked:11 failed:3` (agents is the placeholder; the other two are not identified, aggregate response only); agentport `/health` unreachable (`workers_dev=false`, route not attached). `collect_cloudflare_resource_receipts.py` stops on production Durable Objects (production workers not deployed), so no receipts were committed.
+
+---
+
 ## Appendix A. Migration list (infra/migrations, 310 files, lexical order)
 
 Files 0283-0310 are not in `infra/release/schema-manifest.json` (B3).

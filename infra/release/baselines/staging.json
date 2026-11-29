@@ -1,0 +1,13 @@
+{
+  "attestedSchemaVersion": null,
+  "databaseId": "fb529e0e-47a5-4358-92f9-f2238796a0d3",
+  "environment": "staging",
+  "evidenceRef": "session_01VKFZu9JjW31Dmp1Yzj7vk6 fresh empty D1 naelao-platform-staging",
+  "formatVersion": 1,
+  "manifestSha256": "9546310dac5e9295efe89427874f3cb6e75fd13492fdc1ca6eecac95d9cb3259",
+  "migrations": [],
+  "nativeMigrationNames": [],
+  "schemaFingerprint": "14271a517a341c46e8a0ba829bdee75b1efa10093f9eef83ddc8937b432d96a7",
+  "verifiedAt": "2026-11-29T17:02:07Z",
+  "verifiedBy": "claude-agent (owner-authorized staging deploy)"
+}
