@@ -2,14 +2,21 @@
 import { badRequest, errorResponse, mintInternalToken, requestId, requireInternalHmac, readBoundedRequestText, readBoundedResponseJson, readBoundedResponseText, RequestBodyTooLargeError } from "@naelao/http";
 import { Hono, type Context } from "hono";
 import { checkSsrf, isSpaceNetworkEgressDenied } from "@naelao/security";
+import { buildCloudflareEmail, selectEmailProvider, sendViaCloudflareEmail, type CloudflareEmailBinding } from "./email-provider.js";
 import { decryptSubscription, deliverWebPush, encryptSubscription, hashEndpoint, validatePushSubscription, type BrowserPushSubscription } from "./web-push.js";
 
 // ── Env ───────────────────────────────────────────────────────────────────────
 
 export interface NotificationsEnv {
   ENVIRONMENT: string;
-  RESEND_API_KEY: string;
-  RESEND_API_URL: string;
+  /** Cloudflare Email Service `send_email` binding (unrestricted). Preferred transport. */
+  EMAIL?: CloudflareEmailBinding;
+  /** `Name <addr>` sender for the Cloudflare provider; default `Naelao <no-reply@naelao.com>`. */
+  EMAIL_FROM?: string;
+  EMAIL_REPLY_TO?: string;
+  /** Legacy fallback only; used when no `EMAIL` binding is present. */
+  RESEND_API_KEY?: string;
+  RESEND_API_URL?: string;
   /** Domain-verification gap, live-confirmed 2026-08-07 (`wrangler tail`): this account owns
    *  ZERO DNS zones (CLAUDE.md Live Deployment Facts), so `naelao.com` — the address every send
    *  used to hardcode — was never verified in Resend and every real send 403'd
@@ -314,7 +321,7 @@ async function sendChatMessage(
 }
 
 function validateEnv(env: NotificationsEnv): void {
-  if (!env.RESEND_API_KEY) throw new Error("Missing required secret: RESEND_API_KEY");
+  if (!selectEmailProvider(env)) console.error("[notifications] no email provider configured (EMAIL binding or RESEND_API_KEY); email sends will fail");
   if (!env.WEBHOOK_SIGNING_SECRET) throw new Error("Missing required secret: WEBHOOK_SIGNING_SECRET");
 }
 
@@ -349,10 +356,13 @@ interface NotificationMessage {
 }
 
 type NotificationDeliveryOutcome = "provider_accepted" | "provider_rejected" | "attempt_ambiguous" | "not_sent" | "dead_lettered" | "persisted";
-type NotificationDeliveryProvider = "resend" | "internal" | "webhook" | "apns" | "web_push"
+type NotificationDeliveryProvider = "resend" | "cloudflare_email" | "internal" | "webhook" | "apns" | "web_push"
   | "slack" | "discord" | "whatsapp" | "telegram" | "fcm" | "other";
-function notificationProvider(type: NotificationMessage["type"]): NotificationDeliveryProvider {
-  return type === "email" ? "resend" : type === "in_app" ? "internal" : type === "push" ? "apns" : type;
+function emailProviderLabel(env: NotificationsEnv): NotificationDeliveryProvider {
+  return selectEmailProvider(env) === "resend" ? "resend" : "cloudflare_email";
+}
+function notificationProvider(type: NotificationMessage["type"], env?: NotificationsEnv): NotificationDeliveryProvider {
+  return type === "email" ? (env ? emailProviderLabel(env) : "cloudflare_email") : type === "in_app" ? "internal" : type === "push" ? "apns" : type;
 }
 
 /** Durable, non-PII status for general notification channels. Dunning provider attempts remain in
@@ -803,65 +813,82 @@ async function sendEmailNow(
 
   if (!msg.email) return { ok: false };
   html = plainTextToHtml(html);
-  const from = env.RESEND_FROM_ADDRESS || "onboarding@resend.dev";
+  const provider = selectEmailProvider(env);
+  let from: string;
+  let status: number;
+  let providerReceiptId: string | undefined;
+  const failure = async (outcome: "attempt_ambiguous" | "provider_rejected", httpStatus?: number) => recordDunningProviderAttempt(env, {
+    tenantId: msg.tenantId,
+    notificationId,
+    subscriptionScope: msg.subscriptionScope,
+    productId: msg.productId,
+    endUserId: msg.endUserId,
+    subscriptionProvider: msg.subscriptionProvider,
+    providerSubscriptionId: msg.providerSubscriptionId,
+    outcome,
+    ...(httpStatus === undefined ? {} : { httpStatus }),
+  });
 
-  let res: Response;
-  try {
-    res = await fetch(`${env.RESEND_API_URL}/emails`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${env.RESEND_API_KEY}`,
-        ...(notificationId && /^[A-Za-z0-9._:-]{1,200}$/.test(notificationId) ? { "Idempotency-Key": notificationId } : {}),
-      },
-      body: JSON.stringify({
-        from,
-        to: msg.email,
-        ...(msg.replyTo ? { reply_to: msg.replyTo } : {}),
-        subject,
-        html,
-      }),
-      redirect: "error",
-      signal: AbortSignal.timeout(15_000),
-    });
-  } catch (error) {
-    await recordDunningProviderAttempt(env, {
-      tenantId: msg.tenantId,
-      notificationId,
-      subscriptionScope: msg.subscriptionScope,
-      productId: msg.productId,
-      endUserId: msg.endUserId,
-      subscriptionProvider: msg.subscriptionProvider,
-      providerSubscriptionId: msg.providerSubscriptionId,
-      outcome: "attempt_ambiguous",
-    });
-    throw error;
+  if (provider === "cloudflare_email") {
+    const payload = buildCloudflareEmail(env, { to: msg.email, replyTo: msg.replyTo, subject, html });
+    from = typeof payload.from === "string" ? payload.from : payload.from.email;
+    let result: Awaited<ReturnType<typeof sendViaCloudflareEmail>>;
+    try {
+      result = await sendViaCloudflareEmail(env.EMAIL!, payload);
+    } catch (error) {
+      await failure("attempt_ambiguous");
+      throw error;
+    }
+    if (!result.ok) {
+      await failure("provider_rejected", result.status);
+      return { ok: false, status: result.status };
+    }
+    status = 200;
+    providerReceiptId = result.messageId;
+  } else if (provider === "resend") {
+    from = env.RESEND_FROM_ADDRESS || "onboarding@resend.dev";
+    let res: Response;
+    try {
+      res = await fetch(`${env.RESEND_API_URL ?? "https://api.resend.com"}/emails`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${env.RESEND_API_KEY}`,
+          ...(notificationId && /^[A-Za-z0-9._:-]{1,200}$/.test(notificationId) ? { "Idempotency-Key": notificationId } : {}),
+        },
+        body: JSON.stringify({
+          from,
+          to: msg.email,
+          ...(msg.replyTo ? { reply_to: msg.replyTo } : {}),
+          subject,
+          html,
+        }),
+        redirect: "error",
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch (error) {
+      await failure("attempt_ambiguous");
+      throw error;
+    }
+    if (!res.ok) {
+      await failure("provider_rejected", res.status);
+      // eslint-disable-next-line no-console -- diagnostic only, Resend never echoes secrets back
+      console.error("resend send failed", res.status);
+      return { ok: false, status: res.status };
+    }
+    status = res.status;
+    // Resend's HTTP 2xx means the provider accepted the send request, not that the message reached
+    // an inbox. Preserve its request receipt when present.
+    const providerResponse = await readProviderJson<{ id?: unknown }>(res);
+    providerReceiptId = typeof providerResponse?.id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(providerResponse.id)
+      ? providerResponse.id
+      : undefined;
+  } else {
+    console.error("[notifications/email] send refused: no email provider configured (EMAIL binding or RESEND_API_KEY)");
+    await failure("provider_rejected", 503);
+    return { ok: false, status: 503 };
   }
-
-  if (!res.ok) {
-    await recordDunningProviderAttempt(env, {
-      tenantId: msg.tenantId,
-      notificationId,
-      subscriptionScope: msg.subscriptionScope,
-      productId: msg.productId,
-      endUserId: msg.endUserId,
-      subscriptionProvider: msg.subscriptionProvider,
-      providerSubscriptionId: msg.providerSubscriptionId,
-      outcome: "provider_rejected",
-      httpStatus: res.status,
-    });
-    // eslint-disable-next-line no-console -- diagnostic only, Resend never echoes secrets back
-    console.error("resend send failed", res.status);
-    return { ok: false, status: res.status };
-  }
-
-  // Resend's HTTP 2xx means the provider accepted the send request, not that the message reached
-  // an inbox. Preserve its request receipt when present; callers must keep the outcome labeled as
-  // provider acceptance rather than delivery.
-  const providerResponse = await readProviderJson<{ id?: unknown }>(res);
-  const providerReceiptId = typeof providerResponse?.id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(providerResponse.id)
-    ? providerResponse.id
-    : undefined;
+  if (provider === "cloudflare_email") console.log(`[notifications/email] cloudflare email accepted notification=${notificationId ?? "n/a"} message_id=${providerReceiptId ?? "n/a"}`);
   await recordDunningProviderAttempt(env, {
     tenantId: msg.tenantId,
     notificationId,
@@ -871,7 +898,7 @@ async function sendEmailNow(
     subscriptionProvider: msg.subscriptionProvider,
     providerSubscriptionId: msg.providerSubscriptionId,
     outcome: "provider_accepted",
-    httpStatus: res.status,
+    httpStatus: status,
     ...(providerReceiptId ? { providerReceiptId } : {}),
   });
 
@@ -891,7 +918,7 @@ async function sendEmailNow(
       .run();
   }
 
-  return { ok: true, from, status: res.status, ...(providerReceiptId ? { providerReceiptId } : {}) };
+  return { ok: true, from, status, ...(providerReceiptId ? { providerReceiptId } : {}) };
 }
 
 // ── Queue consumer ────────────────────────────────────────────────────────────
@@ -907,7 +934,7 @@ export async function queue(
       ? msg.notificationId
       : `${msg.type === "in_app" ? "in-app" : msg.type}:${message.id}`.slice(0, 200);
     if (deadLetterBatch) {
-      await recordNotificationDeliveryAttempt(env, msg, notificationId, notificationProvider(msg.type), "dead_lettered", message.attempts, {
+      await recordNotificationDeliveryAttempt(env, msg, notificationId, notificationProvider(msg.type, env), "dead_lettered", message.attempts, {
         failureCode: "queue_dead_lettered",
       });
       message.ack();
@@ -919,7 +946,7 @@ export async function queue(
         : null;
       if (tenant?.status !== "active") {
         console.warn(`[notifications/queue] dropped delivery for inactive or unknown tenant ${msg.tenantId || "(missing)"}`);
-        await recordNotificationDeliveryAttempt(env, msg, notificationId, notificationProvider(msg.type), "not_sent", message.attempts, {
+        await recordNotificationDeliveryAttempt(env, msg, notificationId, notificationProvider(msg.type, env), "not_sent", message.attempts, {
           failureCode: tenant ? "tenant_inactive" : "tenant_unavailable",
         });
         message.ack();
@@ -942,7 +969,7 @@ export async function queue(
       }
       if (msg.type !== "in_app" && msg.spaceId && await isSpaceNetworkEgressDenied(env.PLATFORM_DB, msg.spaceId)) {
         console.warn(`[notifications/queue] blocked ${msg.type} egress for air-gapped space ${msg.spaceId}`);
-        await recordNotificationDeliveryAttempt(env, msg, notificationId, notificationProvider(msg.type), "not_sent", message.attempts, {
+        await recordNotificationDeliveryAttempt(env, msg, notificationId, notificationProvider(msg.type, env), "not_sent", message.attempts, {
           failureCode: "space_egress_blocked",
         });
         message.ack();
@@ -950,7 +977,7 @@ export async function queue(
       }
       if (msg.type === "webhook" && !msg.spaceId) {
         console.warn("[notifications/queue] scoped webhook missing spaceId; denying egress");
-        await recordNotificationDeliveryAttempt(env, msg, notificationId, notificationProvider(msg.type), "not_sent", message.attempts, {
+        await recordNotificationDeliveryAttempt(env, msg, notificationId, notificationProvider(msg.type, env), "not_sent", message.attempts, {
           failureCode: "webhook_space_required",
         });
         message.ack();
@@ -958,7 +985,7 @@ export async function queue(
       }
       if (msg.type === "web_push" && !msg.spaceId) {
         console.warn("[notifications/queue] browser push missing spaceId; denying egress");
-        await recordNotificationDeliveryAttempt(env, msg, notificationId, notificationProvider(msg.type), "not_sent", message.attempts, {
+        await recordNotificationDeliveryAttempt(env, msg, notificationId, notificationProvider(msg.type, env), "not_sent", message.attempts, {
           failureCode: "web_push_space_required",
         });
         message.ack();
@@ -968,7 +995,7 @@ export async function queue(
         case "email": {
           if (!msg.email) {
             console.warn("[notifications/queue] email message missing email address, acking");
-            await recordNotificationDeliveryAttempt(env, msg, notificationId, "resend", "not_sent", message.attempts, {
+            await recordNotificationDeliveryAttempt(env, msg, notificationId, emailProviderLabel(env), "not_sent", message.attempts, {
               failureCode: "email_recipient_missing",
             });
             message.ack();
@@ -979,7 +1006,7 @@ export async function queue(
           try {
             result = await sendEmailNow(env, msg, notificationId);
           } catch {
-            await recordNotificationDeliveryAttempt(env, msg, notificationId, "resend", "attempt_ambiguous", message.attempts, {
+            await recordNotificationDeliveryAttempt(env, msg, notificationId, emailProviderLabel(env), "attempt_ambiguous", message.attempts, {
               failureCode: "provider_request_ambiguous",
             });
             message.retry();
@@ -987,9 +1014,9 @@ export async function queue(
           }
           if (!result.ok) {
             console.error(
-              `[notifications/queue] Resend API error ${result.status ?? "unknown"} notification=${notificationId}`
+              `[notifications/queue] Email provider error ${result.status ?? "unknown"} notification=${notificationId}`
             );
-            await recordNotificationDeliveryAttempt(env, msg, notificationId, "resend", "provider_rejected", message.attempts, {
+            await recordNotificationDeliveryAttempt(env, msg, notificationId, emailProviderLabel(env), "provider_rejected", message.attempts, {
               ...(result.status === undefined ? {} : { httpStatus: result.status }),
               failureCode: "provider_rejected",
             });
@@ -997,7 +1024,7 @@ export async function queue(
             break;
           }
 
-          await recordNotificationDeliveryAttempt(env, msg, notificationId, "resend", "provider_accepted", message.attempts, {
+          await recordNotificationDeliveryAttempt(env, msg, notificationId, emailProviderLabel(env), "provider_accepted", message.attempts, {
             ...(result.status === undefined ? {} : { httpStatus: result.status }),
             ...(result.providerReceiptId ? { providerReceiptId: result.providerReceiptId } : {}),
           });
@@ -1215,9 +1242,9 @@ type SynchronousNotificationDescriptor = {
   provider: NotificationDeliveryProvider;
 };
 
-function synchronousNotificationDescriptor(value: unknown): SynchronousNotificationDescriptor {
+function synchronousNotificationDescriptor(value: unknown, env: NotificationsEnv): SynchronousNotificationDescriptor {
   const requested = typeof value === "string" ? value.trim().toLowerCase() : "";
-  if (requested === "email") return { channel: "email", provider: "resend" };
+  if (requested === "email") return { channel: "email", provider: emailProviderLabel(env) };
   if (requested === "web_push") return { channel: "web_push", provider: "web_push" };
   if (requested === "apns" || requested === "fcm") return { channel: "push", provider: requested };
   if (["slack", "discord", "whatsapp", "telegram"].includes(requested)) {
@@ -1348,7 +1375,7 @@ app.post("/internal/notify", async (c) => {
   }
   const notificationId = synchronousNotificationId(body.notification_id);
   if (!notificationId) return c.json({ error_code: "invalid_notification_id" }, 400);
-  const descriptor = synchronousNotificationDescriptor(body.channel);
+  const descriptor = synchronousNotificationDescriptor(body.channel, c.env);
   let claim: { claimed: boolean; existing: ExistingNotificationOutcome | null };
   try {
     claim = await claimSynchronousNotification(c.env, tenantId, notificationId, descriptor);

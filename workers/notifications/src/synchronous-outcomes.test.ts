@@ -86,6 +86,30 @@ describe("synchronous notification outcome ledger", () => {
     expect(JSON.stringify(stored)).not.toContain("example.test");
   });
 
+  it("sends through the Cloudflare Email binding in preference to Resend and records provider_accepted", async () => {
+    const fixture = env();
+    const send = vi.fn(async (_m: unknown) => ({ messageId: "cf-msg-1" }));
+    const egress = vi.fn();
+    vi.stubGlobal("fetch", egress);
+    const e = { ...fixture.notificationsEnv, EMAIL: { send } } as NotificationsEnv;
+    const res = await worker.fetch!(request("cf:op-1"), e, {} as ExecutionContext);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ outcome: "provider_accepted", provider_receipt_id: "cf-msg-1" });
+    expect(send).toHaveBeenCalledOnce();
+    expect(send.mock.calls[0]![0]).toMatchObject({ from: { email: "no-reply@naelao.com", name: "Naelao" }, replyTo: "owner@naelao.com", to: "private-recipient@example.test" });
+    expect(egress).not.toHaveBeenCalled();
+    expect([...fixture.rows.values()]).toEqual([expect.objectContaining({ outcome: "provider_accepted" })]);
+  });
+
+  it("records a Cloudflare Email rejection as provider_rejected", async () => {
+    const fixture = env();
+    const send = vi.fn(async (_m: unknown): Promise<{ messageId?: string }> => { throw Object.assign(new Error("nope"), { code: "E_SENDER_NOT_VERIFIED" }); });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const res = await worker.fetch!(request("cf:op-2"), { ...fixture.notificationsEnv, EMAIL: { send } } as NotificationsEnv, {} as ExecutionContext);
+    expect(res.status).toBe(502);
+    expect(await res.json()).toMatchObject({ outcome: "provider_rejected" });
+  });
+
   it("holds a lost provider response as ambiguous and does not automatically resend", async () => {
     const fixture = env();
     const egress = vi.fn(async () => { throw new Error("socket closed"); });

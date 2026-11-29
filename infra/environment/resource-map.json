@@ -72,7 +72,7 @@
     },
     {
       "path": "workers/notifications/wrangler.toml",
-      "sha256": "355a920995ccda632d69e8edbcb57eb4e217b03af13e85e2a1af9c0c0d4fcb3e"
+      "sha256": "894e3f22d2a254ba4f29c08182663e951455784da10fa9a19f3a42db4e8b1747"
     },
     {
       "path": "workers/portal-router/wrangler.toml",
@@ -3463,6 +3463,8 @@
       "source": "workers/notifications/wrangler.toml",
       "routes": [],
       "variable_names": [
+        "EMAIL_FROM",
+        "EMAIL_REPLY_TO",
         "ENVIRONMENT",
         "RESEND_API_URL"
       ],
@@ -3491,6 +3493,8 @@
       "source": "workers/notifications/wrangler.toml",
       "routes": [],
       "variable_names": [
+        "EMAIL_FROM",
+        "EMAIL_REPLY_TO",
         "ENVIRONMENT",
         "RESEND_API_URL"
       ],
