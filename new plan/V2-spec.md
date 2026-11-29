@@ -8,6 +8,41 @@ This document turns `V2.md` into a buildable specification for Sonnet- and Haiku
 
 **Nothing in this document is implemented yet.**
 
+## 2.1 Scope cut: two steps (supersedes §17 ordering)
+
+Revised 2026-11-29 after the skill prototype and comparison test
+([`V2-skill-comparison.md`](V2-skill-comparison.md)).
+
+**What the test showed.** On 3 goals, the 3-planner skill scored higher than one planner
+(0.96/0.91/0.95 vs 0.89/0.84/0.86) and its validator caught one over-budget plan. That gain is
+mostly an artifact: every valid plan scored 1.0 on coverage, structure, risk and verifiability,
+so §8.5 only ranked plans by their *self-reported* token estimate. Cost was ~3× calls and ~18×
+dollars (the Sonnet planner dominated). Verdict: inconclusive. The §8.5 formula cannot tell a
+better plan from a cheaper one, so it must not decide between valid plans.
+
+**Step 1 — skill only (no engine code).** Ship
+[`skills/competitive-planning/SKILL.md`](skills/competitive-planning/SKILL.md) as a lead-planner
+skill using existing worker spawning. Before trusting it, fix selection quality:
+- §8.5 becomes a *gate-and-penalty* score only (validity, caps, cycles, coverage, budget fit).
+  Efficiency is computed from the engine's cost estimate, never the planner's own number.
+- Choosing between valid plans uses a blind judge (anonymized slots, different model family
+  from the authors, fixed rubric), and rotates slot order to cancel position bias.
+- Re-run the comparison on ≥ 10 goals, ≥ 2 runs each, and score **executed outcomes**
+  (verified tasks, fixer rounds, credits) not plan shape. Separate model from perspective.
+
+**Step 2 — build only what a prompt cannot enforce**, and only if Step 1 beats the single
+planner on executed outcomes at ≤ 3× credits:
+| Task | Why a prompt can't do it |
+|---|---|
+| SWT-04 validator + gate score | Hard rejection of cycles, ungranted permissions, over-budget plans |
+| SWT-05 persistence | Trustworthy record of candidates, critiques and selection reason |
+| SWT-07 tool-less planners | Planners physically cannot act; repair-once; fallback to standard |
+| SWT-11 planning budget | Hard cap on planning credits and rounds |
+
+The skill then calls these as tools. SWT-01–03, 06, 08–10 and 12–15 (config hierarchy,
+model pool, strategy seam, debate, synthesis, competitive replan, UI) are **deferred** until
+Step 2 data justifies them. Flags shrink to `SWARM_COMPETITIVE_ENABLED` (default off).
+
 ---
 
 ## 0. Conventions
@@ -200,7 +235,7 @@ interface CandidatePlanV1 {
   id: string; runId: string; slot: string /* anonymized "A","B",… */; version: number;
   summary: string;                                   // ≤ 1,200 chars
   assumptions: { id: string; text: string }[];       // ≤ 12
-  risks: { id: string; text: string; severity: "low"|"medium"|"high" }[]; // ≤ 12
+  risks: { id: string; text: string; severity: "low"|"medium"|"high"; mitigationTaskIds: string[] }[]; // ≤ 12; refs must exist in tasks
   acceptanceCoverage: { criterionId: string; taskIds: string[] }[];
   tasks: GoalTask[];                                  // validated by validateGoalDag
   estimatedTokens: number;                            // planner estimate, not trusted
