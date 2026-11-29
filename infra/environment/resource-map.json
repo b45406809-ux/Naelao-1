@@ -16,7 +16,7 @@
     },
     {
       "path": "workers/analytics/wrangler.toml",
-      "sha256": "cd1480b636f1c2321a4964f78f097f8275521de6896b71ef2ac4c40010c3e4ea"
+      "sha256": "7e8cd65335bd6a312ee92b48e05d34a64d6bf58c0de84de3e2de81558546825f"
     },
     {
       "path": "workers/artifact/wrangler.toml",
@@ -28,7 +28,7 @@
     },
     {
       "path": "workers/auth/wrangler.toml",
-      "sha256": "7b83e20f39f6b50135b9ea15b819d00d81fae90dfef5a50b1e2940a2d0c0f4ec"
+      "sha256": "5040293965900cafec314b7b90edb93f62355846686ccd95644ac34c8c098e1d"
     },
     {
       "path": "workers/billing/wrangler.toml",
@@ -84,7 +84,7 @@
     },
     {
       "path": "workers/router/wrangler.toml",
-      "sha256": "77280b32588a454e55e963de8bf28b751476b17baf5629b18d231ac6752e3b3f"
+      "sha256": "c4ba90bb91cb8213811a689a8ba8a4bae76405c60a73f6935e07d4d457398298"
     },
     {
       "path": "workers/sandboxes/wrangler.toml",
@@ -2846,7 +2846,6 @@
       "routes": [],
       "variable_names": [
         "CF_ACCOUNT_ID",
-        "CF_ANALYTICS_API_TOKEN",
         "ENVIRONMENT"
       ],
       "endpoint_variables": [],
@@ -2868,7 +2867,6 @@
       "routes": [],
       "variable_names": [
         "CF_ACCOUNT_ID",
-        "CF_ANALYTICS_API_TOKEN",
         "ENVIRONMENT"
       ],
       "endpoint_variables": [],
@@ -2987,7 +2985,7 @@
         {
           "name": "BUILDER_DASHBOARD_URL",
           "hostnames": [
-            "dashboard.naelao.com"
+            "dash.naelao.com"
           ]
         }
       ],
@@ -3016,7 +3014,7 @@
         {
           "name": "BUILDER_DASHBOARD_URL",
           "hostnames": [
-            "staging-dashboard.naelao.com"
+            "staging-dash.naelao.com"
           ]
         }
       ],
@@ -3629,7 +3627,7 @@
           "name": "CORS_ALLOWLIST",
           "hostnames": [
             "app.naelao.com",
-            "dashboard.naelao.com",
+            "dash.naelao.com",
             "naelao-marketplace.pages.dev",
             "portal.naelao.com"
           ]
@@ -3671,7 +3669,7 @@
             "naelao-marketplace-staging.pages.dev",
             "naelao-shell-staging.pages.dev",
             "staging-app.naelao.com",
-            "staging-dashboard.naelao.com",
+            "staging-dash.naelao.com",
             "staging-portal.naelao.com"
           ]
         },

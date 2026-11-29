@@ -22,12 +22,12 @@ describe("router — CORS allowlist", () => {
   it("echoes Access-Control-Allow-Origin for an allowlisted origin", async () => {
     const res = await routerWorker.fetch(
       new Request("https://router.naelao.com/health", {
-        headers: { origin: "https://dashboard.naelao.com" },
+        headers: { origin: "https://dash.naelao.com" },
       }),
-      makeEnv("https://dashboard.naelao.com,https://portal.naelao.com") as never,
+      makeEnv("https://dash.naelao.com,https://portal.naelao.com") as never,
       execCtx
     );
-    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("https://dashboard.naelao.com");
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("https://dash.naelao.com");
   });
 
   it("does not set Access-Control-Allow-Origin for a non-allowlisted origin", async () => {
@@ -35,7 +35,7 @@ describe("router — CORS allowlist", () => {
       new Request("https://router.naelao.com/health", {
         headers: { origin: "https://evil.example.com" },
       }),
-      makeEnv("https://dashboard.naelao.com,https://portal.naelao.com") as never,
+      makeEnv("https://dash.naelao.com,https://portal.naelao.com") as never,
       execCtx
     );
     expect(res.headers.get("Access-Control-Allow-Origin")).toBeNull();
@@ -46,7 +46,7 @@ describe("router — CORS allowlist", () => {
       new Request("https://router.naelao.com/health", {
         headers: { origin: "https://evil.example.com" },
       }),
-      makeEnv("https://dashboard.naelao.com") as never,
+      makeEnv("https://dash.naelao.com") as never,
       execCtx
     );
     expect(res.headers.get("Access-Control-Allow-Origin")).not.toBe("*");
@@ -58,7 +58,7 @@ describe("router — CORS allowlist", () => {
         method: "OPTIONS",
         headers: { origin: "https://evil.example.com" },
       }),
-      makeEnv("https://dashboard.naelao.com") as never,
+      makeEnv("https://dash.naelao.com") as never,
       execCtx
     );
     expect(res.status).toBe(204);
@@ -69,12 +69,12 @@ describe("router — CORS allowlist", () => {
     const res = await routerWorker.fetch(
       new Request("https://router.naelao.com/v1/spaces", {
         method: "OPTIONS",
-        headers: { origin: "https://dashboard.naelao.com" },
+        headers: { origin: "https://dash.naelao.com" },
       }),
-      makeEnv("https://dashboard.naelao.com") as never,
+      makeEnv("https://dash.naelao.com") as never,
       execCtx
     );
     expect(res.status).toBe(204);
-    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("https://dashboard.naelao.com");
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("https://dash.naelao.com");
   });
 });

@@ -10,7 +10,7 @@ interface Env {
   PLATFORM_SECRET: string;
   WS_HUB: DurableObjectNamespace<WsHubDO>;
   PLATFORM_APEX?: string; // default "naelao.com"; any https subdomain of it is an allowed origin
-  ALLOWED_ORIGINS?: string; // comma-separated list, e.g. "https://app.naelao.com,https://dashboard.naelao.com"
+  ALLOWED_ORIGINS?: string; // comma-separated list, e.g. "https://app.naelao.com,https://dash.naelao.com"
   AGENTS_WORKER?: Fetcher;
 }
 

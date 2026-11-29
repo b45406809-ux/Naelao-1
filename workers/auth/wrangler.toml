@@ -42,14 +42,14 @@ service = "agentport-api"
 # ([[d1_databases]], [[services]]) DO inherit from the top level, so they don't.
 [env.staging]
 name = "naelao-auth-staging"
-vars = { ENVIRONMENT = "staging", JWT_EXPIRY_SECONDS = "3600", BUILDER_DASHBOARD_URL = "https://staging-dashboard.naelao.com" }
+vars = { ENVIRONMENT = "staging", JWT_EXPIRY_SECONDS = "3600", BUILDER_DASHBOARD_URL = "https://staging-dash.naelao.com" }
 
 [env.staging.triggers]
 crons = ["*/5 * * * *"]
 
 [env.production]
 name = "naelao-auth-production"
-vars = { ENVIRONMENT = "production", JWT_EXPIRY_SECONDS = "3600", BUILDER_DASHBOARD_URL = "https://dashboard.naelao.com" }
+vars = { ENVIRONMENT = "production", JWT_EXPIRY_SECONDS = "3600", BUILDER_DASHBOARD_URL = "https://dash.naelao.com" }
 
 [env.production.triggers]
 crons = ["*/5 * * * *"]

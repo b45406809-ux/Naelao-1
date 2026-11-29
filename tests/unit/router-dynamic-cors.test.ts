@@ -42,7 +42,7 @@ function makeEnv(opts: { withDb?: boolean; withKv?: boolean } = {}) {
     ENVIRONMENT: "test",
     JWT_SECRET: "test-jwt-secret",
     PLATFORM_SECRET: "test-platform-secret",
-    CORS_ALLOWLIST: "https://dashboard.naelao.com",
+    CORS_ALLOWLIST: "https://dash.naelao.com",
     ...(opts.withDb !== false ? { PLATFORM_DB: fakeDb } : {}),
     ...(opts.withKv !== false ? { CONFIG: kv } : {}),
     __db: fakeDb,
@@ -130,8 +130,8 @@ describe("router — dynamic CORS origin resolution", () => {
 
   it("still honors the static allowlist alongside dynamic resolution", async () => {
     const env = makeEnv();
-    const res = await routerWorker.fetch(healthReq("https://dashboard.naelao.com"), env as never, execCtx);
-    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("https://dashboard.naelao.com");
+    const res = await routerWorker.fetch(healthReq("https://dash.naelao.com"), env as never, execCtx);
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe("https://dash.naelao.com");
   });
 
   it("degrades to static-allowlist-only (never crashes) when PLATFORM_DB isn't wired", async () => {

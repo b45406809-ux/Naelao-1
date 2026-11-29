@@ -472,7 +472,7 @@ active on the same Cloudflare account [UNVERIFIED-LIVE].
 | Public API (router) | `api.naelao.com` (prod), `api.staging.naelao.com` (staging) - `infra/release/deployment-manifest.json` `healthProbes.apiBaseUrl`; `workers/synthetics/wrangler.toml:24,35` | **Not declared** in router toml (B11): add a Custom Domain in the dashboard or `routes = [{ pattern = "api.<apex>", custom_domain = true }]` in `[env.production]` |
 | AgentPort | `agentport.naelao.com` / `agentport-staging.naelao.com` | **Declared**: `workers/agentport/wrangler.toml:43-45, 59-61` (`zone_name = "naelao.com"`) |
 | Shell | `app.naelao.com` / `staging-app.naelao.com` | Pages custom domain (not in any config) |
-| Dashboard | `dashboard.naelao.com` / `staging-dashboard.naelao.com` | Pages custom domain |
+| Dashboard | `dash.naelao.com` / `staging-dash.naelao.com` | Pages custom domain |
 | Portal | `portal.naelao.com` / `staging-portal.naelao.com` (+ `portal.naelao.app` in portal-router) | Pages custom domain |
 | WebSocket gateway | none declared; shell reads `NEXT_PUBLIC_WS_GATEWAY_URL` and opens `<base>/ws` | Add a Custom Domain (e.g. `ws.<apex>`) and use a `wss://` base |
 | MCP hub | `mcp.naelao.com/connectors/{whop,gumroad}` hard-coded (`workers/mcp-hub/src/index.ts:53`, `workers/agents/src/connectors/catalogue.ts:185`) | Only if connectors are used; deferrable |
@@ -483,7 +483,7 @@ pick one scheme and edit the manifest, CORS lists and routes together.
 
 ### 7.2 Code and config to change for a new domain (file:line)
 
-- **Router CORS allowlist** (exact-match, never `*`): `workers/router/wrangler.toml:11` (dev, includes `*.pages.dev`), `:97` (staging), `:101` (production: `https://dashboard.naelao.com,https://portal.naelao.com,https://app.naelao.com,https://naelao-marketplace.pages.dev`). The check lives in `workers/router/src/index.ts:192-215` (preflight/ACAO, `Allow-Credentials: true`) and is re-applied to cookie-authenticated mutations at `:1011-1015` (`"Cookie requests require an authorized origin"`). Also `PRODUCT_SHELL_URL` at `:12, :97, :101`.
+- **Router CORS allowlist** (exact-match, never `*`): `workers/router/wrangler.toml:11` (dev, includes `*.pages.dev`), `:97` (staging), `:101` (production: `https://dash.naelao.com,https://portal.naelao.com,https://app.naelao.com,https://naelao-marketplace.pages.dev`). The check lives in `workers/router/src/index.ts:192-215` (preflight/ACAO, `Allow-Credentials: true`) and is re-applied to cookie-authenticated mutations at `:1011-1015` (`"Cookie requests require an authorized origin"`). Also `PRODUCT_SHELL_URL` at `:12, :97, :101`.
 - **Dynamic origins**: `isDynamicOriginAllowed` (`workers/router/src/index.ts:155-190`) allows `{slug}.<apex>` for active `products.product_slug` and custom hosts in `space_domains`; apex comes from `PRODUCT_SUBDOMAIN_APEX` (type at `:19`, default `"naelao.com"` at `:170`, not set in any toml). Set it for a non-`naelao.com` apex. Results are cached 60 s in KV `CONFIG`.
 - **Spaces**: `workers/spaces/wrangler.toml:48` (top), `:208` (staging, currently `""`), `:231` (**production still `https://naelao-shell.pages.dev`**) `PRODUCT_SHELL_URL` - used to build sign-in/verify links (`workers/spaces/src/product-end-user-routes.ts:29`). `workers/spaces/src/cf-saas.ts:85` forbids tenant custom hostnames under `naelao.com`; change the literal if the apex changes.
 - **WebSocket origin check**: `workers/ws-gateway/src/index.ts:12` (`ALLOWED_ORIGINS` var, not in toml) and `:43` (hard-coded default: any `*.naelao.com`). A new apex needs `ALLOWED_ORIGINS` in both `[env.*].vars`.
