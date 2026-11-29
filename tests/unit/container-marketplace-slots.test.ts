@@ -42,6 +42,22 @@ describe("GET /container-images (agents worker catalogue)", () => {
     // ffmpeg ships in the single Dynamic base image; there is no fixed MEDIA_SANDBOX profile anymore.
     expect(configuredBody.images.find(image => image.id === "ffmpeg")?.available).toBe(false);
   });
+
+  it("MS-51: lists the eligible Project image profiles a template may name (base plus deployed approved pins only)", async () => {
+    const deployed = `registry.cloudflare.com/${"2".repeat(32)}/fde/video@sha256:` + "b".repeat(64);
+    const undeployed = `registry.cloudflare.com/${"2".repeat(32)}/fde/other@sha256:` + "c".repeat(64);
+    const entry = (image: string, id: string, memoryMb: number, cpuCores: number) => ({ image, binding: "DYNAMIC_SANDBOX", memoryMb, cpuCores, schedulingPolicy: "durable_object", networkPolicy: "none",
+      projectRuntime: { id, capabilities: ["media.frame_extract", "extension.native_execute"] } });
+    const res = await agentsApp.fetch(new Request("https://agents.naelao.com/container-images"), makeAgentsEnv({
+      CONTAINER_IMAGE_REGISTRY: JSON.stringify([entry(deployed, "video-editing", 6144, 1), entry(undeployed, "not-deployed", 4096, 0.5)]),
+      DYNAMIC_SANDBOX: { idFromName: (name: string) => name, get: () => ({ fetch: async () => Response.json({ enabled: true, images: [deployed] }) }) },
+    }) as never, execCtx);
+    const body = await res.json() as { project_runtime_profiles: Array<{ id: string; capabilities: string[]; minimum_profile: string }> };
+    expect(body.project_runtime_profiles.map(profile => profile.id)).toEqual(["base", "video-editing"]);
+    expect(body.project_runtime_profiles[1]).toMatchObject({ minimum_profile: "standard-2", capabilities: ["media.frame_extract", "extension.native_execute"] });
+    const none = await agentsApp.fetch(new Request("https://agents.naelao.com/container-images"), makeAgentsEnv() as never, execCtx);
+    expect((await none.json() as { project_runtime_profiles: Array<{ id: string }> }).project_runtime_profiles.map(profile => profile.id)).toEqual(["base"]);
+  });
 });
 
 const SPACES_TABLE_SQL = `

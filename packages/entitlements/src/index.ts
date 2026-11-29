@@ -228,3 +228,43 @@ export function assertExecutionPlanResources(plan: string, requested: { cpuCores
   if (!max || requested.cpuCores > max.cpuCores || requested.memoryMb > max.memoryMb)
     throw new Error("container_subscription_resource_limit");
 }
+
+// ---- Template runtime profiles (MS-51) ------------------------------------------------------
+// A template may ask for a size profile of the Project's single DynamicSandboxDO container. These pure helpers
+// are the one place that maps a size profile to a plan floor and a credit rate, so the Marketplace listing, the
+// activation preview and the Agents allocation meter cannot disagree.
+
+/** Provisioned disk per size profile (Cloudflare durable_object-policy instance types). */
+export const EXECUTION_PROFILE_DISK_GB = Object.freeze({
+  lite: 2, "standard-1": 8, "standard-2": 12, "standard-3": 16, "standard-4": 20,
+} as const);
+export type ExecutionProfileName = keyof typeof EXECUTION_PROFILES;
+export const EXECUTION_PROFILE_NAMES = Object.freeze(Object.keys(EXECUTION_PROFILES) as ExecutionProfileName[]);
+export function isExecutionProfileName(value: unknown): value is ExecutionProfileName {
+  return typeof value === "string" && Object.hasOwn(EXECUTION_PROFILES, value);
+}
+const PROFILE_PLAN_ORDER = ["free", "growth", "business", "enterprise"] as const;
+/** Lowest plan whose execution ceiling admits the size profile. */
+export function minimumPlanForExecutionProfile(profile: ExecutionProfileName): typeof PROFILE_PLAN_ORDER[number] {
+  const rank = EXECUTION_PROFILE_NAMES.indexOf(profile);
+  for (const plan of PROFILE_PLAN_ORDER)
+    if (EXECUTION_PROFILE_NAMES.indexOf(getExecutionLimits(plan).maxProfile as ExecutionProfileName) >= rank) return plan;
+  return "enterprise";
+}
+/** Upper-bound provider allocation estimate (full CPU + provisioned RAM and disk, plus 15%). Naelao's published allocation tariff. */
+export function executionProfileCreditsPerHour(profile: ExecutionProfileName): number {
+  const size = EXECUTION_PROFILES[profile];
+  return 3600 * (size.cpuCores * .000020 + size.memoryMb / 1024 * .0000025 + EXECUTION_PROFILE_DISK_GB[profile] * .00000007) * 115;
+}
+export type TemplateRuntimeAdmission =
+  | { ok: true; sizeProfile: ExecutionProfileName; minimumPlan: string; creditsPerHour: number }
+  | { ok: false; reason: "size_below_image_minimum" | "plan_required"; sizeProfile: ExecutionProfileName; minimumPlan: string; creditsPerHour: number };
+/** Admission for a template-declared size on a tenant plan. The image must already be an eligible approved profile. */
+export function admitTemplateRuntimeSize(input: { plan: string; sizeProfile?: ExecutionProfileName | undefined; imageMinimumProfile: ExecutionProfileName }): TemplateRuntimeAdmission {
+  const sizeProfile = input.sizeProfile ?? input.imageMinimumProfile;
+  const base = { sizeProfile, minimumPlan: minimumPlanForExecutionProfile(sizeProfile), creditsPerHour: executionProfileCreditsPerHour(sizeProfile) };
+  const names = EXECUTION_PROFILE_NAMES;
+  if (names.indexOf(sizeProfile) < names.indexOf(input.imageMinimumProfile)) return { ok: false, reason: "size_below_image_minimum", ...base };
+  if (!isPlanTierAtLeast(input.plan, base.minimumPlan)) return { ok: false, reason: "plan_required", ...base };
+  return { ok: true, ...base };
+}

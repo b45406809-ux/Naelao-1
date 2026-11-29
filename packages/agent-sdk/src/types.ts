@@ -220,6 +220,8 @@ export interface BlueprintStarterFile {
 }
 
 export interface BlueprintProject {
+  /** MS-51: approved image profile and size for this Project's single runtime container. Data only; see template-project-runtime.ts. */
+  runtime?: import("./template-project-runtime.js").TemplateProjectRuntime;
   runtimeRequirements?: readonly import("./execution-environments.js").TemplateRuntimeRequirement[];
   /** Stable, data-only installer fields. Provider credentials are not accepted here. */
   setupFields?: BlueprintSetupField[];

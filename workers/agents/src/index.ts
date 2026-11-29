@@ -11689,9 +11689,12 @@ app.post("/skills/promote", async (c) => {
 // slot-creation validation — never a hand-maintained duplicate.
 app.get("/container-images", async (c) => {
   try {
+    const deployedImages = await deployedDynamicImages(c.env.DYNAMIC_SANDBOX, c.env.PLATFORM_SECRET);
     return c.json({ images: deployedContainerCatalogue(c.env.CONTAINER_IMAGE_REGISTRY,
-      [c.env.DYNAMIC_SANDBOX ? "DYNAMIC_SANDBOX" : ""],
-      await deployedDynamicImages(c.env.DYNAMIC_SANDBOX, c.env.PLATFORM_SECRET)) });
+      [c.env.DYNAMIC_SANDBOX ? "DYNAMIC_SANDBOX" : ""], deployedImages),
+      // MS-51: the same eligible Project image profiles the owner settings route offers. Templates may only name these ids.
+      project_runtime_profiles: eligibleProjectRuntimeImageProfiles(c.env.CONTAINER_IMAGE_REGISTRY, deployedImages)
+        .map(profile => ({ id: profile.id, capabilities: [...profile.capabilities], minimum_profile: profile.minimumProfile })) });
   } catch {
     return c.json({ error_code: "container_registry_invalid", message: "Runtime deployment configuration is invalid" }, 503);
   }
