@@ -622,6 +622,41 @@ Owner-needed: RESEND/ANTHROPIC/COHERE/LEMON_SQUEEZY keys, CF_ACCOUNT_ID/CF_API_T
 
 **Smoke:** router `/health` 200 `{"status":"ok","env":"staging"}`; `/health/dependencies` 503 `checked:11 failed:3` (agents is the placeholder; the other two are not identified, aggregate response only); agentport `/health` unreachable (`workers_dev=false`, route not attached). `collect_cloudflare_resource_receipts.py` stops on production Durable Objects (production workers not deployed), so no receipts were committed.
 
+### Production resource names to create (renamed 2026-11-29; repo-only change, nothing created or deployed)
+
+The legacy account stack already owns the unsuffixed names listed above, so the `[env.production]` blocks of the Wrangler TOMLs (producers, consumers, dead-letter queues, R2 and Vectorize bindings), `infra/environment/resource-map.json` and `infra/terraform/main.tf` now use a `-production` suffix, matching the `-staging` convention. Legacy top-level blocks and staging are unchanged. Run `wrangler login` against the target account and create these before the first production deploy (all are new names, so none of them touches a legacy resource):
+
+```bash
+# Queues (consumer and producer names are identical; DLQs are named in dead_letter_queue)
+for q in naelao-agent-ticks-production naelao-agent-ticks-dlq-production \
+         naelao-billing-events-production naelao-billing-events-dlq-production \
+         naelao-channel-sessions-production naelao-dlq-production \
+         naelao-provisioning-queue-production naelao-provisioning-dlq-production; do
+  npx wrangler queues create "$q"
+done
+
+# R2 buckets
+for b in naelao-agent-scripts-production naelao-artifacts-production \
+         naelao-exports-production naelao-kb-production; do
+  npx wrangler r2 bucket create "$b"
+done
+
+# Vectorize: dimensions and metric must equal the staging index of the same stem
+# (staging indexes were copied from the legacy index; read them with `npx wrangler vectorize get <name>-staging`).
+# Replace each DIMS with 768, 1024 or 1536 as reported there; metric is cosine.
+npx wrangler vectorize create naelao-kb-vectors-production      --dimensions=DIMS --metric=cosine
+npx wrangler vectorize create naelao-kb-prod-production         --dimensions=DIMS --metric=cosine
+npx wrangler vectorize create naelao-semantic-cache-production  --dimensions=DIMS --metric=cosine
+npx wrangler vectorize create naelao-agent-memory-production    --dimensions=DIMS --metric=cosine
+npx wrangler vectorize create naelao-agent-scripts-production   --dimensions=DIMS --metric=cosine
+npx wrangler vectorize create naelao-platform-docs-production   --dimensions=DIMS --metric=cosine
+npx wrangler vectorize create naelao-space-types-production     --dimensions=DIMS --metric=cosine
+```
+
+Already created with their final names and kept unchanged: queues `naelao-analytics`, `naelao-channel-sessions-dlq`, `naelao-events-production`, `naelao-events-dlq-production`, `naelao-notifications-queue-production`, `naelao-notifications-dlq-production`; R2 `naelao-browser-artifacts`, `naelao-email-raw-production`, `naelao-repository-objects`. After creating the new resources, re-run `python3 infra/scripts/validate_environment_resources.py --write-source-map` only if Wrangler TOMLs change again, then collect receipts.
+
+Code note: the agents queue handler now recognises the channel-sessions queue in every environment (`naelao-channel-sessions`, `-staging`, `-production`); before this it matched only the unsuffixed name. Router staging CORS now also allows `https://naelao-dashboard-staging.pages.dev` and `https://naelao-shell-staging.pages.dev`. The shell `/p/[slug]/*` routes run on the Edge Runtime (segment config on `apps/shell/src/app/p/[slug]/layout.tsx`), so `next-on-pages` builds.
+
 ---
 
 ## Appendix A. Migration list (infra/migrations, 310 files, lexical order)
