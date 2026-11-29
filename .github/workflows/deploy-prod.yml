@@ -153,6 +153,22 @@ jobs:
           npx wrangler d1 execute "$DB_ID" --command="SELECT email_alerts_enabled,email_recipient_kind FROM managed_service_cost_budgets LIMIT 0" --remote
           npx wrangler d1 execute "$DB_ID" --command="SELECT id,alert_id,tenant_id,space_id,project_id,user_id,recipient_kind,status,attempts,next_at,lease_token,lease_until,last_error,created_at,updated_at,accepted_at FROM managed_service_cost_budget_email_deliveries LIMIT 0" --remote
           npx wrangler d1 execute "$DB_ID" --command="SELECT product_id,end_user_id,subscription_provider,provider_subscription_id FROM dunning_notification_attempts LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT run_id,outcome_status,attempt_receipt FROM scheduled_job_runs LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT tenant_id,space_id,generation FROM kb_search_cache_freshness LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT id,provider,service_id,resource_type FROM managed_service_offerings LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT id,tenant_id,offering_id,price_version FROM managed_service_subscriptions LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT id,nemail_tenant_id,address,sending_paused FROM nemail_inboxes LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT id,org_id,status,sending_paused_reason FROM nemail_tenants LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT id,tenant_id,payload_sha256 FROM managed_execution_approvals LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT metadata_json FROM usage_events LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT id,provider,event_id,body_sha256 FROM provider_event_dead_letters LIMIT 0" --remote
+
+      # B8: the agents Worker builds four container images, so wrangler needs a Docker daemon
+      # (ubuntu-latest has one) and the gitignored container/.vendor/node_modules from this script.
+      - name: Stage agents container build inputs (production)
+        run: |
+          docker info > /dev/null
+          node scripts/stage-agent-container-deps.mjs
 
       - name: Deploy all workers (production)
         env:
@@ -163,7 +179,8 @@ jobs:
           # F-16: a bash `for` loop's exit code is the LAST iteration's, so a mid-loop deploy
           # failure was silently masked by a later success — production could half-deploy and still
           # report green. Track every failure and fail the step (with a run summary) if any occurred.
-          WORKERS=(admin agentport agents analytics artifact assistant auth billing browser \
+          # B4: naelao-email goes first because agentport and agents bind it as a service.
+          WORKERS=(email admin agentport agents analytics artifact assistant auth billing browser \
                    connector-gumroad connector-whop credentials eval knowledge marketplace \
                    mcp-hub notifications portal-router provisioner router sandboxes \
                    security-gateway spaces sweeper synthetics threads workflows ws-gateway)
@@ -221,6 +238,7 @@ jobs:
 
       - name: Build all frontends
         run: |
+          pnpm --filter @naelao/shell exec next-on-pages
           pnpm --filter @naelao/dashboard exec next-on-pages
           pnpm --filter @naelao/portal exec next-on-pages
           pnpm --filter @naelao/marketplace-web exec next-on-pages
@@ -228,13 +246,16 @@ jobs:
         env:
           NEXT_PUBLIC_API_URL: ${{ vars.API_URL_PROD }}
           NEXT_PUBLIC_DASHBOARD_URL: ${{ vars.DASHBOARD_URL_PROD }}
-          NEXT_PUBLIC_PRODUCT_SHELL_URL: https://app.naelao.com
+          NEXT_PUBLIC_PRODUCT_SHELL_URL: ${{ vars.SHELL_URL_PROD || 'https://app.naelao.com' }}
+          NEXT_PUBLIC_WS_GATEWAY_URL: ${{ vars.WS_GATEWAY_URL_PROD }}
 
       - name: Deploy to CF Pages (production)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_PAGES_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
         run: |
+          npx wrangler pages deploy apps/shell/.vercel/output/static \
+            --project-name=naelao-shell --branch=main
           npx wrangler pages deploy apps/dashboard/.vercel/output/static \
             --project-name=naelao-dashboard --branch=main
           npx wrangler pages deploy apps/portal/.vercel/output/static \

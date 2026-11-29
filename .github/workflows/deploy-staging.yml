@@ -149,6 +149,15 @@ jobs:
           npx wrangler d1 execute "$DB_ID" --command="SELECT email_alerts_enabled,email_recipient_kind FROM managed_service_cost_budgets LIMIT 0" --remote
           npx wrangler d1 execute "$DB_ID" --command="SELECT id,alert_id,tenant_id,space_id,project_id,user_id,recipient_kind,status,attempts,next_at,lease_token,lease_until,last_error,created_at,updated_at,accepted_at FROM managed_service_cost_budget_email_deliveries LIMIT 0" --remote
           npx wrangler d1 execute "$DB_ID" --command="SELECT product_id,end_user_id,subscription_provider,provider_subscription_id FROM dunning_notification_attempts LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT run_id,outcome_status,attempt_receipt FROM scheduled_job_runs LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT tenant_id,space_id,generation FROM kb_search_cache_freshness LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT id,provider,service_id,resource_type FROM managed_service_offerings LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT id,tenant_id,offering_id,price_version FROM managed_service_subscriptions LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT id,nemail_tenant_id,address,sending_paused FROM nemail_inboxes LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT id,org_id,status,sending_paused_reason FROM nemail_tenants LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT id,tenant_id,payload_sha256 FROM managed_execution_approvals LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT metadata_json FROM usage_events LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT id,provider,event_id,body_sha256 FROM provider_event_dead_letters LIMIT 0" --remote
 
       - name: Deploy router worker (staging)
         env:
@@ -162,11 +171,26 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
         run: npx wrangler deploy --env=staging --config=workers/spaces/wrangler.toml
 
+      # B4: AgentPort and agents bind naelao-email-staging as a service, so deploy it first.
+      - name: Deploy Naelao Email worker (staging)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+        run: npx wrangler deploy --env=staging --config=workers/email/wrangler.toml
+
       - name: Deploy AgentPort standalone API (staging)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
         run: npx wrangler deploy --env=staging --config=workers/agentport/wrangler.toml
+
+      # B8: the agents Worker builds four container images (ToolSandboxDO, DynamicSandboxDO,
+      # DocumentSandboxDO, MediaSandboxDO). Wrangler needs a Docker daemon (ubuntu-latest has one) and
+      # the gitignored container/.vendor/node_modules produced by this script. Fail early and clearly.
+      - name: Stage agents container build inputs (staging)
+        run: |
+          docker info > /dev/null
+          node scripts/stage-agent-container-deps.mjs
 
       - name: Deploy agents worker (staging)
         env:
@@ -250,6 +274,7 @@ jobs:
         run: pnpm --filter @naelao/dashboard exec next-on-pages
         env:
           NEXT_PUBLIC_API_URL: ${{ vars.API_URL_STAGING }}
+          NEXT_PUBLIC_PRODUCT_SHELL_URL: ${{ vars.SHELL_URL_STAGING || 'https://staging-app.naelao.com' }}
 
       - name: Deploy to CF Pages (dashboard)
         env:
@@ -258,6 +283,43 @@ jobs:
         run: |
           npx wrangler pages deploy apps/dashboard/.vercel/output/static \
             --project-name=naelao-dashboard-staging \
+            --branch=main
+
+  deploy-shell-staging:
+    name: Deploy product shell to staging (CF Pages)
+    runs-on: ubuntu-latest
+    environment: staging
+    needs: [deploy-workers-staging]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # NEXT_PUBLIC_* values are baked into the bundle; the shell edge proxy falls back to
+      # NEXT_PUBLIC_API_URL when the runtime NAELAO_API_URL is unset, and to http://localhost:8787
+      # when both are missing, so never build without them.
+      - name: Build shell
+        run: pnpm --filter @naelao/shell exec next-on-pages
+        env:
+          NEXT_PUBLIC_API_URL: ${{ vars.API_URL_STAGING }}
+          NEXT_PUBLIC_DASHBOARD_URL: ${{ vars.DASHBOARD_URL_STAGING }}
+          NEXT_PUBLIC_WS_GATEWAY_URL: ${{ vars.WS_GATEWAY_URL_STAGING }}
+
+      - name: Deploy to CF Pages (shell)
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_PAGES_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+        run: |
+          npx wrangler pages deploy apps/shell/.vercel/output/static \
+            --project-name=naelao-shell-staging \
             --branch=main
 
   deploy-portal-staging:
@@ -282,7 +344,7 @@ jobs:
         run: pnpm --filter @naelao/portal exec next-on-pages
         env:
           NEXT_PUBLIC_API_URL: ${{ vars.API_URL_STAGING }}
-          NEXT_PUBLIC_PRODUCT_SHELL_URL: https://staging-app.naelao.com
+          NEXT_PUBLIC_PRODUCT_SHELL_URL: ${{ vars.SHELL_URL_STAGING || 'https://staging-app.naelao.com' }}
 
       - name: Deploy to CF Pages (portal)
         env:

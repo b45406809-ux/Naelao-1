@@ -1,0 +1,19 @@
+# Cloudflare Pages config for the Product Shell (end-user UI; blocker B10).
+#
+# Deployed by .github/workflows/deploy-prod.yml (project naelao-shell) and deploy-staging.yml
+# (project naelao-shell-staging) with `wrangler pages deploy apps/shell/.vercel/output/static`, which
+# overrides `name` via --project-name. Create both Pages projects once (owner step, see
+# docs/operations/launch-deploy-runbook.md) before the first deploy.
+#
+# NEXT_PUBLIC_API_URL / NEXT_PUBLIC_DASHBOARD_URL / NEXT_PUBLIC_WS_GATEWAY_URL are baked into the
+# bundle at build time by the workflow, and the edge proxy (src/app/api/naelao/[...path]/route.ts)
+# falls back to NEXT_PUBLIC_API_URL when the runtime NAELAO_API_URL is unset. Because this file makes
+# wrangler the source of truth for the project's vars, do not define NAELAO_API_URL here: the same
+# file serves both projects, so a per-environment value would be wrong for one of them.
+name = "naelao-shell"
+pages_build_output_dir = ".vercel/output/static"
+compatibility_date = "2024-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+ENVIRONMENT = "production"

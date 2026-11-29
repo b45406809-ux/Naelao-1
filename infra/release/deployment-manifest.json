@@ -39,6 +39,7 @@
           "components": [
             "router",
             "spaces",
+            "email",
             "agentport",
             "agents",
             "auth",
@@ -92,6 +93,16 @@
           ],
           "components": [
             "dashboard"
+          ]
+        },
+        {
+          "id": "shell",
+          "job": "deploy-shell-staging",
+          "dependsOn": [
+            "worker_health"
+          ],
+          "components": [
+            "shell"
           ]
         },
         {
@@ -176,6 +187,7 @@
             "migrations_and_schema_probes"
           ],
           "components": [
+            "email",
             "admin",
             "agentport",
             "agents",
@@ -221,6 +233,7 @@
             "worker_health"
           ],
           "components": [
+            "shell",
             "dashboard",
             "portal",
             "marketplace-web",

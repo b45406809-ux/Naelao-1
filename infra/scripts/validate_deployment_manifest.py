@@ -102,6 +102,9 @@ def validate_data(
         agentport_sender_probe = "SELECT id,sender_principal_id FROM agentport_channel_message_refs LIMIT 0"
         if agentport_sender_probe not in workflow:
             errors.append(f"{environment} deployment workflow is missing the AgentPort sender-principal schema probe")
+        provider_dead_letter_probe = "SELECT id,provider,event_id,body_sha256 FROM provider_event_dead_letters LIMIT 0"
+        if provider_dead_letter_probe not in workflow:
+            errors.append(f"{environment} deployment workflow is missing the 0283-0310 schema probes")
         phases = env_manifest.get("phases")
         if not isinstance(phases, list) or not phases:
             errors.append(f"{environment} manifest phases must be a non-empty ordered list")
