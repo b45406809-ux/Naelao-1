@@ -102,12 +102,13 @@ service = "naelao-agents"
 
 [vars]
 ENVIRONMENT = "development"
+CF_ACCOUNT_ID = "12e352dbea64627949c5e808c1ea92c3"
 
 [env.staging]
-vars = { ENVIRONMENT = "staging" }
+vars = { ENVIRONMENT = "staging", CF_ACCOUNT_ID = "12e352dbea64627949c5e808c1ea92c3" }
 
 [env.production]
-vars = { ENVIRONMENT = "production" }
+vars = { ENVIRONMENT = "production", CF_ACCOUNT_ID = "12e352dbea64627949c5e808c1ea92c3" }
 
 [[env.staging.workflows]]
 name = "SpaceProvisioningWorkflow-staging"

@@ -112,7 +112,7 @@
     },
     {
       "path": "workers/workflows/wrangler.toml",
-      "sha256": "fddde79992f8ea98001acd50ba7f0fc3cb0c2b1f7724be804a764ee43a81612d"
+      "sha256": "682263c1e68c673a0d183023d9e3ab01bac7cb386da7142833c830bde48af38c"
     },
     {
       "path": "workers/ws-gateway/wrangler.toml",
@@ -4007,6 +4007,7 @@
       "source": "workers/workflows/wrangler.toml",
       "routes": [],
       "variable_names": [
+        "CF_ACCOUNT_ID",
         "ENVIRONMENT"
       ],
       "endpoint_variables": [],
@@ -4027,6 +4028,7 @@
       "source": "workers/workflows/wrangler.toml",
       "routes": [],
       "variable_names": [
+        "CF_ACCOUNT_ID",
         "ENVIRONMENT"
       ],
       "endpoint_variables": [],
