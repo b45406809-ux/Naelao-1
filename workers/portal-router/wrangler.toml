@@ -10,14 +10,15 @@ database_name = "naelao-platform"
 database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
 
 [vars]
+PORTAL_APEX = "naelao.app"
 ENVIRONMENT = "development"
 PORTAL_ORIGIN = "https://portal.naelao.app"
 
 [env.staging]
-vars = { ENVIRONMENT = "staging", PORTAL_ORIGIN = "https://portal.staging.naelao.app" }
+vars = { PORTAL_APEX = "naelao.app", ENVIRONMENT = "staging", PORTAL_ORIGIN = "https://portal.staging.naelao.app" }
 
 [env.production]
-vars = { ENVIRONMENT = "production", PORTAL_ORIGIN = "https://portal.naelao.app" }
+vars = { PORTAL_APEX = "naelao.app", ENVIRONMENT = "production", PORTAL_ORIGIN = "https://portal.naelao.app" }
 
 [[env.staging.d1_databases]]
 binding = "PLATFORM_DB"

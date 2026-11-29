@@ -7,6 +7,7 @@ compatibility_flags = ["nodejs_compat"]
 binding = "AI"
 
 [vars]
+PLATFORM_APEX = "naelao.com"
 ENVIRONMENT = "development"
 CORS_ALLOWLIST = "http://localhost:3000,http://localhost:3001,http://localhost:3100,https://naelao-dashboard.pages.dev,https://naelao-portal.pages.dev,https://naelao-shell.pages.dev,https://naelao-marketplace.pages.dev,https://naelao-marketplace-staging.pages.dev"
 PRODUCT_SHELL_URL = "http://localhost:3100"
@@ -94,11 +95,25 @@ service = "naelao-sandboxes"
 
 [env.staging]
 name = "naelao-router-staging"
-vars = { ENVIRONMENT = "staging", CORS_ALLOWLIST = "https://staging-dashboard.naelao.com,https://staging-portal.naelao.com,https://staging-app.naelao.com,https://naelao-marketplace-staging.pages.dev", PRODUCT_SHELL_URL = "https://staging-app.naelao.com" }
+vars = { PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", CORS_ALLOWLIST = "https://staging-dashboard.naelao.com,https://staging-portal.naelao.com,https://staging-app.naelao.com,https://naelao-marketplace-staging.pages.dev", PRODUCT_SHELL_URL = "https://staging-app.naelao.com" }
+# B11: public API hostname. Left commented because a Custom Domain needs the zone to be active in this
+# account (the DNS record and certificate are created by Cloudflare on deploy) and the health probe in
+# infra/release/deployment-manifest.json (healthProbes.apiBaseUrl) pins this exact host. Uncomment after
+# the owner confirms the zone, then set `workers_dev = false` for this env once the domain answers /health.
+# [[env.staging.routes]]
+# pattern = "api.staging.naelao.com"
+# custom_domain = true
 
 [env.production]
 name = "naelao-router-production"
-vars = { ENVIRONMENT = "production", CORS_ALLOWLIST = "https://dashboard.naelao.com,https://portal.naelao.com,https://app.naelao.com,https://naelao-marketplace.pages.dev", PRODUCT_SHELL_URL = "https://app.naelao.com" }
+vars = { PLATFORM_APEX = "naelao.com", ENVIRONMENT = "production", CORS_ALLOWLIST = "https://dashboard.naelao.com,https://portal.naelao.com,https://app.naelao.com,https://naelao-marketplace.pages.dev", PRODUCT_SHELL_URL = "https://app.naelao.com" }
+# B11: public API hostname. Left commented because a Custom Domain needs the zone to be active in this
+# account (the DNS record and certificate are created by Cloudflare on deploy) and the health probe in
+# infra/release/deployment-manifest.json (healthProbes.apiBaseUrl) pins this exact host. Uncomment after
+# the owner confirms the zone, then set `workers_dev = false` for this env once the domain answers /health.
+# [[env.production.routes]]
+# pattern = "api.naelao.com"
+# custom_domain = true
 
 [env.staging.ai]
 binding = "AI"

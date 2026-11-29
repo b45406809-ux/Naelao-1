@@ -9,6 +9,7 @@ interface Env {
   ENVIRONMENT: string;
   PLATFORM_SECRET: string;
   WS_HUB: DurableObjectNamespace<WsHubDO>;
+  PLATFORM_APEX?: string; // default "naelao.com"; any https subdomain of it is an allowed origin
   ALLOWED_ORIGINS?: string; // comma-separated list, e.g. "https://app.naelao.com,https://dashboard.naelao.com"
   AGENTS_WORKER?: Fetcher;
 }
@@ -38,9 +39,10 @@ function isAllowedOrigin(origin: string | null, env: Env): boolean {
     if (allowed.includes(origin)) return true;
   }
 
-  // Default: allow any subdomain of naelao.com (exact .naelao.com suffix, not substring match)
+  // Default: allow any subdomain of the platform apex (exact suffix, not substring match)
+  const apex = (env.PLATFORM_APEX ?? "naelao.com").trim().toLowerCase();
   const hostname = parsedOrigin.hostname;
-  return hostname === "naelao.com" || hostname.endsWith(".naelao.com");
+  return hostname === apex || hostname.endsWith(`.${apex}`);
 }
 
 interface PresenceState extends Record<string, SqlStorageValue> { user_id: string; file_path: string | null; cursor_line: number | null; cursor_col: number | null; last_seen: number }

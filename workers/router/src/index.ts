@@ -17,6 +17,8 @@ export interface Env {
   /** Apex domain product subdomains hang off, e.g. "naelao.com" → {slug}.naelao.com. Used only
    *  by the dynamic CORS origin resolver (isDynamicOriginAllowed); defaults to "naelao.com". */
   PRODUCT_SUBDOMAIN_APEX?: string;
+  /** Platform apex (default "naelao.com"); PRODUCT_SUBDOMAIN_APEX wins when both are set. */
+  PLATFORM_APEX?: string;
   SESSION_REVOCATION: KVNamespace;
   CONFIG: KVNamespace;
   NONCE_STORE: KVNamespace;
@@ -167,7 +169,7 @@ async function isDynamicOriginAllowed(env: Env, origin: string): Promise<boolean
   }
 
   let allowed = false;
-  const apex = env.PRODUCT_SUBDOMAIN_APEX ?? "naelao.com";
+  const apex = env.PRODUCT_SUBDOMAIN_APEX ?? env.PLATFORM_APEX ?? "naelao.com";
   const slug = productSubdomainSlug(hostname, apex);
   if (slug) {
     const row = await env.PLATFORM_DB.prepare(

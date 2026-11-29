@@ -44,6 +44,9 @@ jobs:
       - name: Test stack resource ID helper
         run: python3 -m unittest discover -s infra/scripts -p "test_apply_stack_ids.py"
 
+      - name: Test platform apex rewrite helper
+        run: python3 -m unittest discover -s infra/scripts -p "test_set_platform_apex.py"
+
       - name: Test GET-only Cloudflare resource receipt collector
         run: python3 -m unittest discover -s infra/scripts -p "test_collect_cloudflare_resource_receipts.py"
 

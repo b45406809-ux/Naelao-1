@@ -8,11 +8,11 @@
     },
     {
       "path": "workers/agentport/wrangler.toml",
-      "sha256": "56ce4b01d883f41d7feed6c50c0ae8ca3e0205e68be22eaa6b2764f89dd9ad9e"
+      "sha256": "c4716b0798722e34239836025ffec38171e57c7aee8f678d993f17129a2b3aa0"
     },
     {
       "path": "workers/agents/wrangler.toml",
-      "sha256": "b1d21ca130a3dae525ee1066d8f2d5579c7de846108f8365cdeae85afbce97f3"
+      "sha256": "d9a629a8e908487ce8e95989881fdbb3548fecc61b7d22a3ef30d1670e092fc9"
     },
     {
       "path": "workers/analytics/wrangler.toml",
@@ -32,7 +32,7 @@
     },
     {
       "path": "workers/billing/wrangler.toml",
-      "sha256": "759171d84656554b61a95de81ac98fd0e7b22c608926c908587db3ada24321f1"
+      "sha256": "c7fc0ebb89cb8bc1eba00888d2dc2e88f073073cf6ac9321912c781faf339f6a"
     },
     {
       "path": "workers/browser/wrangler.toml",
@@ -76,7 +76,7 @@
     },
     {
       "path": "workers/portal-router/wrangler.toml",
-      "sha256": "36f173fb68b93410ff82a12b02fbae0d79d0eb5ccd75a895f6a6b07e0cc4a294"
+      "sha256": "c2f2c675d5926fcd418669c92a8c52c608b5dfba59f5db46801ce4070c6647c5"
     },
     {
       "path": "workers/provisioner/wrangler.toml",
@@ -84,11 +84,11 @@
     },
     {
       "path": "workers/router/wrangler.toml",
-      "sha256": "b64c3ff08af34b7dafb4962d42992aba44fa3818539c72ad888ffc66835c3d06"
+      "sha256": "298196487e05647c32b7e4220d0c20928019a7378debe18ebfb8aa8d92dd3cce"
     },
     {
       "path": "workers/sandboxes/wrangler.toml",
-      "sha256": "5fd2e06f94ff172910bc8b480a272a85c7adf117f3dab3c4d71cb1cd8793dcae"
+      "sha256": "68785a7de689bdbd5c85c0c7e34e8586d9ddd3bd8584ff56eef99dfa4146f81a"
     },
     {
       "path": "workers/security-gateway/wrangler.toml",
@@ -96,7 +96,7 @@
     },
     {
       "path": "workers/spaces/wrangler.toml",
-      "sha256": "56f40f938dc005a306d3cafe05f40e440d0980ab2f95bfa587337403f97b9195"
+      "sha256": "f87e177fa8d0e106409cb0d55e8ccd39cdd5f6b246db0ac807b75d763d3b32dd"
     },
     {
       "path": "workers/sweeper/wrangler.toml",
@@ -116,7 +116,7 @@
     },
     {
       "path": "workers/ws-gateway/wrangler.toml",
-      "sha256": "3d7bff3f61f14beb1254e4725ceb8ce16c34dd5f7aa87dc47e32d87e07751747"
+      "sha256": "ad9589c758f7586f4c6345792d570d2b09e40fee1f4349f428251cdc32222d89"
     }
   ],
   "bindings": [
@@ -2677,7 +2677,8 @@
         "AGENTPORT_ISSUER",
         "AGENTPORT_ORG_LINK_ENABLED",
         "EMAIL_PROVISIONING_ENABLED",
-        "ENVIRONMENT"
+        "ENVIRONMENT",
+        "PLATFORM_APEX"
       ],
       "endpoint_variables": [
         {
@@ -2712,7 +2713,8 @@
         "AGENTPORT_ISSUER",
         "AGENTPORT_ORG_LINK_ENABLED",
         "EMAIL_PROVISIONING_ENABLED",
-        "ENVIRONMENT"
+        "ENVIRONMENT",
+        "PLATFORM_APEX"
       ],
       "endpoint_variables": [
         {
@@ -2805,6 +2807,8 @@
         "MANAGED_SUBSCRIPTIONS_ENABLED",
         "NAELAO_ACCOUNT_ID",
         "NAELAO_GATEWAY_ID",
+        "PLATFORM_APEX",
+        "PORTAL_APEX",
         "PROVIDER_EVENT_MODULE_ENABLED",
         "RUN_LOG_RETENTION_ENABLED",
         "TELNYX_EXTENSION_AUDIO_MAX_COST_USD",
@@ -2869,6 +2873,8 @@
         "MANAGED_SUBSCRIPTIONS_ENABLED",
         "NAELAO_ACCOUNT_ID",
         "NAELAO_GATEWAY_ID",
+        "PLATFORM_APEX",
+        "PORTAL_APEX",
         "PROVIDER_EVENT_MODULE_ENABLED",
         "RUN_LOG_RETENTION_ENABLED",
         "TELNYX_EXTENSION_AUDIO_MAX_COST_USD",
@@ -3102,7 +3108,8 @@
         "ALLOW_DEV_CHECKOUTS",
         "ENVIRONMENT",
         "MANAGED_LIMITS_COMPOSED_ENABLED",
-        "MANAGED_OFFERINGS_ENABLED"
+        "MANAGED_OFFERINGS_ENABLED",
+        "PLATFORM_APEX"
       ],
       "endpoint_variables": [],
       "jurisdiction": null,
@@ -3125,7 +3132,8 @@
         "ALLOW_DEV_CHECKOUTS",
         "ENVIRONMENT",
         "MANAGED_LIMITS_COMPOSED_ENABLED",
-        "MANAGED_OFFERINGS_ENABLED"
+        "MANAGED_OFFERINGS_ENABLED",
+        "PLATFORM_APEX"
       ],
       "endpoint_variables": [],
       "jurisdiction": null,
@@ -3582,6 +3590,7 @@
       "routes": [],
       "variable_names": [
         "ENVIRONMENT",
+        "PORTAL_APEX",
         "PORTAL_ORIGIN"
       ],
       "endpoint_variables": [
@@ -3610,6 +3619,7 @@
       "routes": [],
       "variable_names": [
         "ENVIRONMENT",
+        "PORTAL_APEX",
         "PORTAL_ORIGIN"
       ],
       "endpoint_variables": [
@@ -3679,6 +3689,7 @@
       "variable_names": [
         "CORS_ALLOWLIST",
         "ENVIRONMENT",
+        "PLATFORM_APEX",
         "PRODUCT_SHELL_URL"
       ],
       "endpoint_variables": [
@@ -3717,6 +3728,7 @@
       "variable_names": [
         "CORS_ALLOWLIST",
         "ENVIRONMENT",
+        "PLATFORM_APEX",
         "PRODUCT_SHELL_URL"
       ],
       "endpoint_variables": [
@@ -3842,6 +3854,7 @@
       "routes": [],
       "variable_names": [
         "ENVIRONMENT",
+        "PLATFORM_APEX",
         "PRODUCT_SHELL_URL",
         "PROJECT_MEMORY_RETENTION_ENABLED",
         "SUBSPACE_RESOURCE_LINKS_ENABLED",
@@ -3853,7 +3866,7 @@
         {
           "name": "PRODUCT_SHELL_URL",
           "hostnames": [
-            "naelao-shell.pages.dev"
+            "app.naelao.com"
           ]
         }
       ],
@@ -3875,6 +3888,7 @@
       "routes": [],
       "variable_names": [
         "ENVIRONMENT",
+        "PLATFORM_APEX",
         "PRODUCT_SHELL_URL",
         "PROJECT_MEMORY_RETENTION_ENABLED",
         "SUBSPACE_RESOURCE_LINKS_ENABLED",
@@ -3885,7 +3899,9 @@
       "endpoint_variables": [
         {
           "name": "PRODUCT_SHELL_URL",
-          "hostnames": []
+          "hostnames": [
+            "staging-app.naelao.com"
+          ]
         }
       ],
       "jurisdiction": null,
@@ -4097,7 +4113,8 @@
       "source": "workers/ws-gateway/wrangler.toml",
       "routes": [],
       "variable_names": [
-        "ENVIRONMENT"
+        "ENVIRONMENT",
+        "PLATFORM_APEX"
       ],
       "endpoint_variables": [],
       "jurisdiction": null,
@@ -4112,7 +4129,8 @@
       "source": "workers/ws-gateway/wrangler.toml",
       "routes": [],
       "variable_names": [
-        "ENVIRONMENT"
+        "ENVIRONMENT",
+        "PLATFORM_APEX"
       ],
       "endpoint_variables": [],
       "jurisdiction": null,

@@ -6,6 +6,8 @@ interface Env {
   ENVIRONMENT: string;
   PLATFORM_SECRET: string;
   PORTAL_ORIGIN: string;
+  /** Vanity-portal apex (default "naelao.app"): {subdomain}.<apex> resolves to a Space portal. */
+  PORTAL_APEX?: string;
   PLATFORM_DB: D1Database;
 }
 
@@ -127,7 +129,7 @@ app.post("/v1/subdomains", async (c) => {
   return c.json(
     {
       subdomain: body.subdomain,
-      url: `https://${body.subdomain}.naelao.app`,
+      url: `https://${body.subdomain}.${(c.env.PORTAL_APEX ?? "naelao.app").trim().toLowerCase()}`,
       space_id: body.space_id,
       status: "active",
     },
@@ -188,7 +190,7 @@ async function resolvePortal(host: string, env: Env): Promise<DomainMapping | nu
   if (custom) return { tenantId: custom.tenant_id, spaceId: custom.space_id };
   // 2. Fallback to subdomain lookup
   // Never let a first-label match on an unrelated/custom hostname select a tenant.
-  const ownedSuffix = ".naelao.app";
+  const ownedSuffix = `.${(env.PORTAL_APEX ?? "naelao.app").trim().toLowerCase()}`;
   if (normalizedHost.endsWith(ownedSuffix)) {
     const subdomain = normalizedHost.slice(0, -ownedSuffix.length);
     if (!subdomain || subdomain.includes(".")) return null;

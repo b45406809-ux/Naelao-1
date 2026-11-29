@@ -8,7 +8,7 @@ import { WEBHOOK_SECRET_PURPOSE, deleteNaelaoEmailMailbox, naelaoEmailRequest, n
 import { eventWebhookSecret } from "../notifications.js";
 
 interface AgentPortEnv {
-  PLATFORM_DB: D1Database; PLATFORM_SECRET: string; AGENTPORT_JWT_SECRET?: string; AGENTPORT_ISSUER?: string;
+  PLATFORM_DB: D1Database; PLATFORM_SECRET: string; AGENTPORT_JWT_SECRET?: string; AGENTPORT_ISSUER?: string; PLATFORM_APEX?: string;
   NAELAO_EMAIL?: Fetcher;
   EMAIL_PROVISIONING_ENABLED?: string;
 }
@@ -152,7 +152,7 @@ routes.post("/agents", async (c) => {
   let identity: { kid: string; publicJwk: string } | undefined;
   if (c.env.AGENTPORT_JWT_SECRET) {
     try {
-      const issuer = c.env.AGENTPORT_ISSUER ?? "https://agentport.naelao.com";
+      const issuer = c.env.AGENTPORT_ISSUER ?? `https://agentport.${c.env.PLATFORM_APEX ?? "naelao.com"}`;
       const existingKey = await db.prepare("SELECT id,public_jwk_json FROM agentport_identity_keys WHERE tenant_id=? AND agent_id=? AND status='active' LIMIT 1").bind(tenantId, agentId).first<{ id: string; public_jwk_json: string }>();
       if (existingKey) identity = { kid: existingKey.id, publicJwk: existingKey.public_jwk_json };
       else {
@@ -203,7 +203,7 @@ routes.post("/agents/:agentId/credentials", async c => {
   const ttlSeconds = Math.max(60, Math.min(900, Math.floor(body.ttlSeconds ?? 300)));
   const credential = await signAgentCredential({
     secret: c.env.AGENTPORT_JWT_SECRET, agentId, kid: key.id, ciphertext: key.private_key_ciphertext, iv: key.private_key_iv,
-    issuer: c.env.AGENTPORT_ISSUER ?? "https://agentport.naelao.com", audience: audience.origin,
+    issuer: c.env.AGENTPORT_ISSUER ?? `https://agentport.${c.env.PLATFORM_APEX ?? "naelao.com"}`, audience: audience.origin,
     principal: { id: agent.external_id, type: agent.principal_type, verificationLevel: agent.verification_level },
     host: { platform: agent.host_platform, resourceId: agent.host_resource_id }, actions: [...new Set(body.actions)], ttlSeconds,
   });

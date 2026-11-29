@@ -149,6 +149,8 @@ export interface Env {
   /** Knowledge Worker — Foundry source-reference checks and grant-authorized document reads. */
   KNOWLEDGE_WORKER?: Fetcher;
   PRODUCT_SHELL_URL?: string;
+  /** Platform apex (default "naelao.com"); tenant custom hostnames beneath it are rejected. */
+  PLATFORM_APEX?: string;
   TELEGRAM_BOT_USERNAME?: string;
   WHATSAPP_PHONE_NUMBER?: string;
   /** Either Meta Cloud API or Twilio may deliver passwordless WhatsApp challenges. */

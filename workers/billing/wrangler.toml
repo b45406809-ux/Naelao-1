@@ -61,6 +61,7 @@ binding = "SPACES_WORKER"
 service = "naelao-spaces"
 
 [vars]
+PLATFORM_APEX = "naelao.com"
 ENVIRONMENT = "development"
 # Explicit local-only simulation switch. Named environments repeat this as false below.
 ALLOW_DEV_CHECKOUTS = "true"
@@ -72,7 +73,7 @@ MANAGED_LIMITS_COMPOSED_ENABLED = "false"
 [env.staging]
 # wrangler does NOT merge [env.X].vars with the top-level [vars] block — it replaces it
 # entirely; any var added above must be repeated per environment.
-vars = { ENVIRONMENT = "staging", ALLOW_DEV_CHECKOUTS = "false", MANAGED_OFFERINGS_ENABLED = "false", MANAGED_LIMITS_COMPOSED_ENABLED = "false" }
+vars = { PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", ALLOW_DEV_CHECKOUTS = "false", MANAGED_OFFERINGS_ENABLED = "false", MANAGED_LIMITS_COMPOSED_ENABLED = "false" }
 
 [[env.staging.services]]
 binding = "AGENTS_WORKER"
@@ -84,7 +85,7 @@ service = "naelao-spaces-staging"
 
 [env.production]
 # See [env.staging]'s comment above — same wrangler vars-replacement gotcha.
-vars = { ENVIRONMENT = "production", ALLOW_DEV_CHECKOUTS = "false", MANAGED_OFFERINGS_ENABLED = "false", MANAGED_LIMITS_COMPOSED_ENABLED = "false" }
+vars = { PLATFORM_APEX = "naelao.com", ENVIRONMENT = "production", ALLOW_DEV_CHECKOUTS = "false", MANAGED_OFFERINGS_ENABLED = "false", MANAGED_LIMITS_COMPOSED_ENABLED = "false" }
 
 [[env.production.services]]
 binding = "AGENTS_WORKER"

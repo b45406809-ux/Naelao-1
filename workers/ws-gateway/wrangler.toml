@@ -12,13 +12,14 @@ tag = "v1"
 new_sqlite_classes = ["WsHubDO"]
 
 [vars]
+PLATFORM_APEX = "naelao.com"
 ENVIRONMENT = "development"
 
 [env.staging]
-vars = { ENVIRONMENT = "staging" }
+vars = { PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging" }
 
 [env.production]
-vars = { ENVIRONMENT = "production" }
+vars = { PLATFORM_APEX = "naelao.com", ENVIRONMENT = "production" }
 
 [[env.staging.durable_objects.bindings]]
 name = "WS_HUB"

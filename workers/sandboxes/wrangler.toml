@@ -31,6 +31,8 @@ binding = "AGENTPORT_WORKER"
 service = "agentport-api"
 
 [env.staging]
+# B11: internal Worker, reached only through service bindings; keep the public workers.dev URL off.
+workers_dev = false
 name = "naelao-sandboxes-staging"
 
 [env.staging.vars]
@@ -59,6 +61,8 @@ binding = "ANALYTICS"
 dataset = "naelao_agent_events"
 
 [env.production]
+# B11: internal Worker, reached only through service bindings; keep the public workers.dev URL off.
+workers_dev = false
 name = "naelao-sandboxes-production"
 
 [env.production.vars]

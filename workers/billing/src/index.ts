@@ -36,6 +36,7 @@ export interface BillingEnv {
   ENVIRONMENT: string;
   /** Explicit local/test-only opt-in for the simulated platform-plan checkout URL. */
   ALLOW_DEV_CHECKOUTS?: string;
+  PLATFORM_APEX?: string;
   /** MS-29: "true" resolves managed reserve admission and quote policy from offerings (default off). */
   MANAGED_OFFERINGS_ENABLED?: string;
   /** MS-39: "true" composes every applicable spending limit into the managed reserve admission (default off). */
@@ -328,7 +329,7 @@ app.post("/billing/checkout", async (c) => {
       return c.json({ error_code: "checkout_provider_unavailable", message: "Checkout is not configured for this environment" }, 503);
     }
     return c.json({
-      checkout_url: `https://checkout.naelao.com/dev/platform-plan/${body.plan}`,
+      checkout_url: `https://checkout.${c.env.PLATFORM_APEX ?? "naelao.com"}/dev/platform-plan/${body.plan}`,
       plan: body.plan,
       dev: true,
     });

@@ -505,6 +505,9 @@ export interface AgentsEnv extends Cloudflare.Env {
    *  route degrades honestly when unset (a redirect_uri must be an exact match, so a guess would
    *  silently fail at Whop's end instead). */
   PUBLIC_AGENTS_URL?: string;
+  /** Platform apex (default "naelao.com") and vanity-portal apex (default "naelao.app") trusted as connector return URLs. */
+  PLATFORM_APEX?: string;
+  PORTAL_APEX?: string;
   /** Universal-tools doctrine (CLAUDE.md item 42) — Naelao holds ONE Composio API key so a
    *  `composio`-routed connector's "click Install" flow (composio.ts) needs zero builder
    *  configuration to INITIATE the hosted-auth redirect. mcp-hub holds its own copy of this same
@@ -7075,7 +7078,8 @@ function isTrustedConnectorReturnUrl(raw: string, env: AgentsEnv): boolean {
     const url = new URL(raw);
     if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password) return false;
     if (env.PUBLIC_AGENTS_URL && url.origin === new URL(env.PUBLIC_AGENTS_URL).origin) return true;
-    if (url.protocol === "https:" && (url.hostname === "naelao.com" || url.hostname.endsWith(".naelao.com") || url.hostname === "naelao.app" || url.hostname.endsWith(".naelao.app"))) return true;
+    const trustedApexes = [env.PLATFORM_APEX ?? "naelao.com", env.PORTAL_APEX ?? "naelao.app"].map((apex) => apex.trim().toLowerCase());
+    if (url.protocol === "https:" && trustedApexes.some((apex) => url.hostname === apex || url.hostname.endsWith(`.${apex}`))) return true;
     return env.ENVIRONMENT === "development" && (url.hostname === "localhost" || url.hostname === "127.0.0.1");
   } catch {
     return false;
