@@ -1236,12 +1236,8 @@ export interface AgentDOEnv {
   DYNAMIC_PYTHON_ENABLED?: string;
   /** naelao-browser service binding — Tier 4 (CF Browser Rendering proxy). */
   BROWSER_WORKER?: Fetcher;
-  /** ToolSandboxDO namespace — Tier 5 (CF Container, full Linux). */
-  TOOL_SANDBOX?: DurableObjectNamespace;
+  /** DynamicSandboxDO namespace — Tier 6, the single per-Project container (CF Container, full Linux). */
   DYNAMIC_SANDBOX?: DurableObjectNamespace;
-  DYNAMIC_CONTAINERS_ENABLED?: string;
-  DOCUMENT_SANDBOX?: DurableObjectNamespace;
-  MEDIA_SANDBOX?: DurableObjectNamespace;
   /** Operator-approved image digests and fixed deployment resource envelopes. */
   CONTAINER_IMAGE_REGISTRY?: string;
   /** §A1.17 Phase M — local-machine-as-container. One DO per (spaceId, userId); the
@@ -1279,7 +1275,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // approvals, sandboxes, risk guards, and concurrency locks cannot escape an
     // EU namespace from inside a running agent.
     applyDurableObjectJurisdiction(env as unknown as Record<string, unknown>, env.DATA_JURISDICTION, [
-      "HITL_APPROVAL_DO", "TOOL_SANDBOX", "DYNAMIC_SANDBOX", "LOCAL_TUNNEL", "RISK_GUARD", "NAELAO_AGENT_DO", "CONCURRENCY_DO", "WORKFLOW_RUN_DO", "WORKSPACE_COORDINATOR",
+      "HITL_APPROVAL_DO", "DYNAMIC_SANDBOX", "LOCAL_TUNNEL", "RISK_GUARD", "NAELAO_AGENT_DO", "CONCURRENCY_DO", "WORKFLOW_RUN_DO", "WORKSPACE_COORDINATOR",
     ]);
   }
   /** Layer 1: wake-local working context. Never shared across structural thread keys. */
@@ -3200,7 +3196,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (this.env.ARTIFACT_WORKER) env.artifactWorker = this.env.ARTIFACT_WORKER;
 
     // Execution ladder Tiers 2-6 (code-runner.ts) — degrades tier-by-tier when a binding
-    // (LOADER / BROWSER_WORKER / TOOL_SANDBOX) is absent; Tier 1 (R2) never needs this.
+    // (LOADER / BROWSER_WORKER / DYNAMIC_SANDBOX) is absent; Tier 1 (R2) never needs this.
     // Loopback custom bindings are optional on older pinned runtimes. No plain object or raw
     // service binding is substituted when the provider cannot serialize this capability.
     const loopbacks = (this.ctx as unknown as { exports?: { CodeRpcBroker?: (input: { props: { invocationId: string } }) => CodeRpcBinding } }).exports;
@@ -3295,8 +3291,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       return containers;
     };
     const containerRuntimeInventory = async () => {
-      const bound = [this.env.DOCUMENT_SANDBOX ? "DOCUMENT_SANDBOX" : "", this.env.MEDIA_SANDBOX ? "MEDIA_SANDBOX" : "",
-        this.env.DYNAMIC_CONTAINERS_ENABLED === "true" && this.env.DYNAMIC_SANDBOX ? "TOOL_SANDBOX" : ""];
+      const bound = [this.env.DYNAMIC_SANDBOX ? "DYNAMIC_SANDBOX" : ""];
       const dynamicImages = await deployedDynamicImages(this.env.DYNAMIC_SANDBOX, this.env.PLATFORM_SECRET);
       const projectRuntimeImages = projectId ? deployedProjectRuntimeImages(this.env.CONTAINER_IMAGE_REGISTRY, bound, dynamicImages) : undefined;
       const installed = await installedContainers();
@@ -3382,9 +3377,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         const installation = (await installedContainers()).find(item => item.installationId === params.installationId && item.contract.image === params.containerImage && (!item.projectId || item.projectId === projectId) && (!item.userId || item.userId === userId));
         if (!installation) throw new Error("container_active_installation_required");
         const approved = approvedContainer(installation, parseApprovedContainerImages(this.env.CONTAINER_IMAGE_REGISTRY));
-        const namespace = approved.schedulingPolicy === "durable_object" ? (this.env.DYNAMIC_CONTAINERS_ENABLED === "true" ? this.env.DYNAMIC_SANDBOX : undefined) : this.env[approved.binding];
+        const namespace = this.env.DYNAMIC_SANDBOX;
         if (!namespace) throw new Error("container_binding_unavailable");
-        return { installation, namespace, dynamicImage: approved.schedulingPolicy === "durable_object" };
+        return { installation, namespace, dynamicImage: true };
       },
       resolveProjectRuntimeExtension: async params => {
         if (!params.projectId || params.projectId !== projectId || !params.projectRuntimeInstallationId
@@ -3395,10 +3390,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           && (!item.userId || item.userId === params.userId));
         if (!installation) throw new Error("project_extension_active_installation_required");
         const approved = approvedContainer(installation, parseApprovedContainerImages(this.env.CONTAINER_IMAGE_REGISTRY));
-        if (approved.binding !== "TOOL_SANDBOX" || approved.schedulingPolicy !== "durable_object"
+        if (approved.binding !== "DYNAMIC_SANDBOX" || approved.schedulingPolicy !== "durable_object"
           || !approved.projectRuntime?.capabilities.includes("extension.native_execute"))
           throw new Error("project_extension_image_not_project_runtime_eligible");
-        if (this.env.DYNAMIC_CONTAINERS_ENABLED !== "true" || !this.env.DYNAMIC_SANDBOX)
+        if (!this.env.DYNAMIC_SANDBOX)
           throw new Error("project_extension_main_runtime_unavailable");
         return installation;
       },
@@ -3464,9 +3459,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         && (!item.userId || item.userId === userId));
       if (!installation) throw new Error("container_active_installation_required");
       const approved = approvedContainer(installation, parseApprovedContainerImages(this.env.CONTAINER_IMAGE_REGISTRY));
-      const namespace = approved.schedulingPolicy === "durable_object"
-        ? this.env.DYNAMIC_CONTAINERS_ENABLED === "true" ? this.env.DYNAMIC_SANDBOX : undefined
-        : this.env[approved.binding];
+      const namespace = this.env.DYNAMIC_SANDBOX;
       if (!namespace) throw new Error("container_binding_unavailable");
       const scope: ContainerInvocationScope = { tenantId, spaceId, ...(projectId ? { projectId } : {}), actorId: userId,
         agentId, runId, executionId: `artifact-${requestId}`, ...(env.workspaceBranch ? { workspaceBranch: env.workspaceBranch } : {}),
@@ -3931,7 +3924,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       await finalizeWorkflowBudget(this.env as unknown as import("../env.js").Env, tenantId, reservationId, action, usedCredits);
     };
     env.executionSessions = new ExecutionSessions(this.ctx.storage);
-    env.managedEnvironmentsUnavailable = !(this.env.DYNAMIC_CONTAINERS_ENABLED === "true" ? this.env.DYNAMIC_SANDBOX : this.env.TOOL_SANDBOX) && !this.env.DOCUMENT_SANDBOX && !this.env.MEDIA_SANDBOX;
+    env.managedEnvironmentsUnavailable = !this.env.DYNAMIC_SANDBOX;
     // Every dispatch selects a live, visible named machine; identity comes from this host.
     if (this.env.LOCAL_TUNNEL) {
       env.localTunnel = createNamedTunnelGateway(this.env, { tenantId, spaceId, actorId: userId ?? "",

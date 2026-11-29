@@ -3,7 +3,7 @@ import { getDOName } from "@naelao/crypto";
 import { RepositoryDO } from "../../artifact/src/RepositoryDO.js";
 import { repositoryName, type RepositoryScope } from "../../artifact/src/repository.js";
 import { ConcurrencyDO } from "../src/do/ConcurrencyDO.js";
-import { ToolSandboxDO } from "../src/do/ToolSandboxDO.js";
+import { SandboxRuntimeBase } from "../src/do/SandboxRuntimeBase.js";
 import { WorkspaceCoordinatorDO } from "../src/workspace/WorkspaceCoordinatorDO.js";
 
 interface Env {
@@ -19,7 +19,7 @@ interface Env {
   WORKSPACE_COORDINATOR: DurableObjectNamespace<WorkspaceCoordinatorDO>;
   REPOSITORY_DO: DurableObjectNamespace<RepositoryDO>;
   REPOSITORY_JOURNAL_DO: DurableObjectNamespace<WorkspaceSmokeJournalRepositoryDO>;
-  TOOL_SANDBOX: DurableObjectNamespace<WorkspaceSmokeToolSandboxDO>;
+  SMOKE_SANDBOX: DurableObjectNamespace<WorkspaceSmokeSandboxDO>;
   CONCURRENCY_DO: DurableObjectNamespace<ConcurrencyDO>;
 }
 
@@ -75,8 +75,9 @@ export class WorkspaceSmokeJournalRepositoryDO extends RepositoryDO {
   }
 }
 
-/** Smoke-only free metering profile; the attached container and ToolSandbox lifecycle are real. */
-export class WorkspaceSmokeToolSandboxDO extends ToolSandboxDO {
+/** Smoke-only free metering profile; the attached container and the shared sandbox harness lifecycle are real.
+ * It runs the harness protocol without the D1 Project-main registry, so it is not DynamicSandboxDO. */
+export class WorkspaceSmokeSandboxDO extends SandboxRuntimeBase {
   private readonly smokeStorage: DurableObjectStorage;
 
   constructor(ctx: DurableObjectState, env: object) {
@@ -85,6 +86,7 @@ export class WorkspaceSmokeToolSandboxDO extends ToolSandboxDO {
   }
 
   protected override allocationCreditsPerHour(): number { return 0; }
+  protected override projectMainRuntimeEnabled(): boolean { return false; }
 
   override async fetch(request: Request): Promise<Response> {
     const path = new URL(request.url).pathname;
@@ -181,10 +183,10 @@ export default {
       }
       return Response.json({ seeded: entries.length });
     }
-    if (url.pathname.startsWith("/__smoke/toolsandbox/")) {
-      const operation = url.pathname.slice("/__smoke/toolsandbox/".length);
-      if (!["prewarm", "shell", "lifecycle", "status", "stop"].includes(operation)) return Response.json({ error: "unsupported_toolsandbox_smoke_operation" }, { status: 404 });
-      const stub = env.TOOL_SANDBOX.get(env.TOOL_SANDBOX.idFromName(`${scope.tenantId}:${scope.spaceId}:${scope.projectId}`));
+    if (url.pathname.startsWith("/__smoke/sandbox/")) {
+      const operation = url.pathname.slice("/__smoke/sandbox/".length);
+      if (!["prewarm", "shell", "lifecycle", "status", "stop"].includes(operation)) return Response.json({ error: "unsupported_sandbox_smoke_operation" }, { status: 404 });
+      const stub = env.SMOKE_SANDBOX.get(env.SMOKE_SANDBOX.idFromName(`${scope.tenantId}:${scope.spaceId}:${scope.projectId}`));
       const executionId = url.searchParams.get("executionId") ?? crypto.randomUUID();
       if (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/.test(executionId)) return Response.json({ error: "invalid_smoke_execution_id" }, { status: 400 });
       const containerScope = {
@@ -197,7 +199,7 @@ export default {
       if (!statusOnly) headers.set("content-type", "application/json");
       const body = statusOnly || !request.body ? undefined : await request.arrayBuffer();
       const target = operation === "status" ? "/__smoke/status" : operation === "stop" ? "/__smoke/stop" : `/${operation}`;
-      return stub.fetch(new Request(`https://tool-sandbox.internal${target}`, {
+      return stub.fetch(new Request(`https://sandbox.internal${target}`, {
         method: statusOnly ? "GET" : "POST", headers, ...(body === undefined ? {} : { body }),
       }));
     }

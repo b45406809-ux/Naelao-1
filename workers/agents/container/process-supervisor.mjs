@@ -69,7 +69,7 @@ export function runGuest(command, argv, { id, cwd = "/workspace", env, signal, t
       settled = true; clearTimeout(timer); active.delete(id); signal?.removeEventListener("abort", abort);
       // Kill ordinary descendants by process group, then sweep the dedicated guest UID so
       // descendants that called setsid() cannot survive into another request. If their death
-      // cannot be confirmed, fail closed; ToolSandboxDO tears down the container on this error.
+      // cannot be confirmed, fail closed; DynamicSandboxDO tears down the container on this error.
       kill();
       try { await killProcessesForUid(); }
       catch (error) { failure ??= error; }

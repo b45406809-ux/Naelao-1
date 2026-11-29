@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { ToolSandboxDO } from "../../workers/agents/src/do/ToolSandboxDO.js";
+import { SandboxRuntimeBase } from "../../workers/agents/src/do/SandboxRuntimeBase.js";
+class BaseHarness extends SandboxRuntimeBase {
+  protected override projectMainRuntimeEnabled(): boolean { return false; }
+}
 
-// ToolSandboxDO requests require an authenticated, time-bounded invocation scope before the DO
+// BaseHarness requests require an authenticated, time-bounded invocation scope before the DO
 // can start or proxy to the container. These tests assert the unauthenticated boundary; the
 // workspace prebuilt and CodeRunner suites cover the authorized workspace/runtime contracts.
 
@@ -24,10 +27,10 @@ function makeDO(container: ReturnType<typeof makeHarness> | undefined) {
       setAlarm: async () => undefined,
     },
   };
-  return new ToolSandboxDO(ctx as never, {} as never);
+  return new BaseHarness(ctx as never, {} as never);
 }
 
-describe("ToolSandboxDO — fail-closed invocation boundary", () => {
+describe("BaseHarness — fail-closed invocation boundary", () => {
   it("rejects an unscoped /exec without forwarding its body to the harness", async () => {
     let receivedBody: unknown;
     const harness = makeHarness(async (req) => {

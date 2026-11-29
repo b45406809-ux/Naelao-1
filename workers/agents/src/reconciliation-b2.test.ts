@@ -1,6 +1,6 @@
 import { describe,expect,it,vi } from "vitest";
 import { selectContainerBackend, type ContainerBackend } from "@naelao/agent-sdk";
-import { isPortableWorkspacePath } from "./do/ToolSandboxDO.js";
+import { isPortableWorkspacePath } from "./do/SandboxRuntimeBase.js";
 import { evaluateOrderRisk, scoreOrderRisk } from "./do/RiskGuardDO.js";
 import { handleExecutiveInbound } from "./channels/executive-channel.js";
 

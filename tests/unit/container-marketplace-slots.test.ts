@@ -6,7 +6,7 @@ import { mintInternalToken } from "@naelao/http";
 import { makeStatefulDoNamespace } from "./helpers/fake-do-namespace.js";
 import { createFakeD1 } from "../stubs/d1-sqlite.js";
 
-// §A1.17 Phase L: catalogue visibility is derived from an exact deployment pin and fixed binding.
+// §A1.17 Phase L: catalogue visibility is derived from an exact deployment pin on the Dynamic binding.
 // Slot CRUD remains separately tested below; it must not imply that an image is deployed.
 
 const execCtx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
@@ -23,7 +23,7 @@ function makeAgentsEnv(extra: Record<string, unknown> = {}) {
 }
 
 describe("GET /container-images (agents worker catalogue)", () => {
-  it("fails closed without an approved pin and reflects a uniquely pinned binding", async () => {
+  it("fails closed without an approved pin and reflects a deployed DYNAMIC_SANDBOX marketplace pin", async () => {
     const res = await agentsApp.fetch(new Request("https://agents.naelao.com/container-images"), makeAgentsEnv() as never, execCtx);
     expect(res.status).toBe(200);
     const body = await res.json() as { images: Array<{ id: string; available: boolean }> };
@@ -31,13 +31,16 @@ describe("GET /container-images (agents worker catalogue)", () => {
     expect(body.images.every((i) => i.available === false)).toBe(true);
     expect(body.images.map((i) => i.id)).toContain("postgres-16");
 
-    const pin = "registry.example/media@sha256:" + "a".repeat(64);
+    const pin = `registry.cloudflare.com/${"1".repeat(32)}/fde/pdf@sha256:` + "a".repeat(64);
     const configured = await agentsApp.fetch(new Request("https://agents.naelao.com/container-images"), makeAgentsEnv({
-      CONTAINER_IMAGE_REGISTRY: JSON.stringify([{ image: pin, binding: "MEDIA_SANDBOX", memoryMb: 4096, cpuCores: 0.5, schedulingPolicy: "default", networkPolicy: "none" }]),
-      MEDIA_SANDBOX: {},
+      CONTAINER_IMAGE_REGISTRY: JSON.stringify([{ image: pin, binding: "DYNAMIC_SANDBOX", memoryMb: 4096, cpuCores: 0.5, schedulingPolicy: "durable_object", networkPolicy: "none",
+        marketplace: { id: "pdf-processor", name: "PDF processor", description: "Pinned PDF tools.", category: "compute", exportedBinaries: ["pdf-tool"] } }]),
+      DYNAMIC_SANDBOX: { idFromName: (name: string) => name, get: () => ({ fetch: async () => Response.json({ enabled: true, images: [pin] }) }) },
     }) as never, execCtx);
     const configuredBody = await configured.json() as { images: Array<{ id: string; available: boolean; image?: string }> };
-    expect(configuredBody.images.find(image => image.id === "ffmpeg")).toMatchObject({ available: true, image: pin });
+    expect(configuredBody.images.find(image => image.id === "pdf-processor")).toMatchObject({ available: true, image: pin });
+    // ffmpeg ships in the single Dynamic base image; there is no fixed MEDIA_SANDBOX profile anymore.
+    expect(configuredBody.images.find(image => image.id === "ffmpeg")?.available).toBe(false);
   });
 });
 

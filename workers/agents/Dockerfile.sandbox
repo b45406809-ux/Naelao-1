@@ -1,6 +1,8 @@
-# Tier-5 build/test container for the Whop micro-tool. Node for the build/test
-# harness; Python available for tools/scripts that need it. Spun up on demand by
-# ToolSandboxDO and slept when idle.
+# The single Tier-6 container image: the per-Project DynamicSandboxDO base image. Node for the
+# build/test harness; Python for scripts; ffmpeg (audio extraction, frame sampling) and poppler
+# (pdftoppm, scanned-PDF rendering) are preinstalled so agents need no install time. Heavier tools
+# such as LibreOffice are operator-pinned images, not part of this base.
+# BASE_IMAGE_CAPABILITIES in script-engine/container-policy.ts mirrors the media and PDF binaries below.
 FROM node:22-slim@sha256:c3de60bf2f9dd0ac6370e6117950ff62d6e339527e7472301c9c78a017978392
 
 WORKDIR /app
@@ -18,6 +20,7 @@ COPY container/.vendor/node_modules container/server.mjs container/workspace-pat
 # Keep OS dependencies and final filesystem setup in one layer for VFS-backed local builds.
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-pip util-linux \
       xvfb fluxbox xdotool imagemagick x11vnc websockify \
+      ffmpeg poppler-utils fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/* \
     && groupadd -g 10001 runtime && useradd -u 10001 -g 10001 -d /home/runtime -s /bin/bash runtime \
     && mkdir -p /workspace /home/runtime /tmp/guest /tmp/naelao-control \

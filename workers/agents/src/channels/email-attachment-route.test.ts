@@ -72,7 +72,6 @@ function smallPng(): Uint8Array {
 function makeOcrEnv(options: { matchingTask?: boolean; enabled?: boolean; airGapped?: boolean; active?: boolean; mime?: string; attemptAllowed?: boolean; bytes?: Uint8Array; oversizedPdf?: boolean; renderedPageCount?: number; oversizedRenderResponse?: boolean; dynamicRuntime?: boolean; mainRuntimeAvailable?: boolean; runtimeCapabilityDenied?: boolean } = {}) {
   let r2Reads = 0;
   let r2BodyReads = 0;
-  let documentSandboxCalls = 0;
   let projectRuntimeCalls = 0;
   const projectRuntimeNames: string[] = [];
   const ai = { run: vi.fn(async () => ({ answer: "Invoice 42\nTotal $10.00" })) };
@@ -144,41 +143,10 @@ function makeOcrEnv(options: { matchingTask?: boolean; enabled?: boolean; airGap
         } };
       },
     },
-    TOOL_SANDBOX: options.dynamicRuntime === true || options.mainRuntimeAvailable === false ? undefined : projectRuntime,
-    ...(options.dynamicRuntime === true && options.mainRuntimeAvailable !== false
-      ? { DYNAMIC_CONTAINERS_ENABLED: "true", DYNAMIC_SANDBOX: projectRuntime } : {}),
-    DOCUMENT_SANDBOX: {
-      idFromName: (name: string) => name,
-      get: (id: string) => ({
-        async fetch(request: Request) {
-          documentSandboxCalls++;
-          expect(id).toBe("sandbox:space-1:_assistant");
-          expect(request.url).toBe("http://document-sandbox/pdf/render");
-          expect(request.headers.get("x-naelao-internal-token")).toBeTruthy();
-          expect(JSON.parse(request.headers.get("x-naelao-container-scope") ?? "{}")).toMatchObject({
-            tenantId: "tenant-1", spaceId: "space-1", actorId: "attachment-reader", runId: "task-1", timeoutMs: 45_000,
-          });
-          const input = await request.json() as { firstPage: number; lastPage: number; pdfBase64: string };
-          expect(input).toMatchObject({ firstPage: 1, lastPage: 5 });
-          expect(input.pdfBase64).toBeTruthy();
-          if (options.oversizedRenderResponse) {
-            let chunks = 0;
-            return new Response(new ReadableStream<Uint8Array>({
-              pull(controller) {
-                chunks++;
-                if (chunks <= 3) controller.enqueue(new Uint8Array(3 * 1024 * 1024));
-                else controller.close();
-              },
-            }));
-          }
-          return Response.json({ pages: [{ page: 1, width: 5, height: 5, pngBase64: btoa(String.fromCharCode(...smallPng())) }], output_bytes: 24 });
-        },
-      }),
-    },
+    ...(options.mainRuntimeAvailable !== false ? { DYNAMIC_SANDBOX: projectRuntime } : {}),
     AI: ai,
   };
-  return { env: env as never, r2Reads: () => r2Reads, r2BodyReads: () => r2BodyReads, ai, documentSandboxCalls: () => documentSandboxCalls,
-    projectRuntimeCalls: () => projectRuntimeCalls, projectRuntimeNames };
+  return { env: env as never, r2Reads: () => r2Reads, r2BodyReads: () => r2BodyReads, ai, projectRuntimeCalls: () => projectRuntimeCalls, projectRuntimeNames };
 }
 
 async function readAttachment(env: never, overrides: Partial<typeof owned> = {}) {
@@ -287,7 +255,6 @@ describe("explicit task-scoped email image OCR endpoint", () => {
     expect(response.status).toBe(403);
     expect(await response.json()).toMatchObject({ error_code: "tenant_suspended" });
     expect(state.r2Reads()).toBe(0);
-    expect(state.documentSandboxCalls()).toBe(0);
     expect(state.ai.run).not.toHaveBeenCalled();
   });
 
@@ -329,7 +296,6 @@ describe("explicit task-scoped email image OCR endpoint", () => {
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ error_code: "scanned_pdf_project_required" });
     expect(state.r2BodyReads()).toBe(0);
-    expect(state.documentSandboxCalls()).toBe(0);
     expect(state.projectRuntimeCalls()).toBe(0);
     expect(state.ai.run).not.toHaveBeenCalled();
   });
@@ -339,7 +305,6 @@ describe("explicit task-scoped email image OCR endpoint", () => {
     const response = await ocrAttachment(state.env, { projectId: "project-a", agentId: "agent-a" });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ mime_type: "application/pdf", pages: [{ page: 1, text: "Invoice 42\nTotal $10.00" }] });
-    expect(state.documentSandboxCalls()).toBe(0);
     expect(state.projectRuntimeCalls()).toBe(1);
     expect(state.projectRuntimeNames).toEqual(["sandbox:space-1:project-a"]);
     expect(state.ai.run).toHaveBeenCalledTimes(1);
@@ -355,11 +320,10 @@ describe("explicit task-scoped email image OCR endpoint", () => {
     expect(state.ai.run).not.toHaveBeenCalled();
   });
 
-  it("selects DynamicSandbox for Project PDF rendering and surfaces missing capability admission", async () => {
-    const dynamic = makeOcrEnv({ mime: "application/pdf", dynamicRuntime: true });
+  it("renders Project PDFs on DynamicSandbox and surfaces missing capability admission", async () => {
+    const dynamic = makeOcrEnv({ mime: "application/pdf" });
     expect((await ocrAttachment(dynamic.env, { projectId: "project-a" })).status).toBe(200);
     expect(dynamic.projectRuntimeCalls()).toBe(1);
-    expect(dynamic.documentSandboxCalls()).toBe(0);
 
     const denied = makeOcrEnv({ mime: "application/pdf", runtimeCapabilityDenied: true });
     const response = await ocrAttachment(denied.env, { projectId: "project-a" });
@@ -367,16 +331,14 @@ describe("explicit task-scoped email image OCR endpoint", () => {
     expect(await response.json()).toEqual({ error_code: "project_runtime_capability_unavailable",
       missing_capabilities: ["document.pdf_render"], eligible_profiles: ["media-documents"] });
     expect(denied.ai.run).not.toHaveBeenCalled();
-    expect(denied.documentSandboxCalls()).toBe(0);
   });
 
-  it("fails closed when a Project runtime binding is unavailable instead of falling back to DocumentSandbox", async () => {
-    const state = makeOcrEnv({ mime: "application/pdf", dynamicRuntime: true, mainRuntimeAvailable: false });
+  it("fails closed when a Project runtime binding is unavailable with no fallback container", async () => {
+    const state = makeOcrEnv({ mime: "application/pdf", mainRuntimeAvailable: false });
     const response = await ocrAttachment(state.env, { projectId: "project-a" });
     expect(response.status).toBe(503);
     expect(await response.json()).toMatchObject({ error_code: "scanned_pdf_ocr_unavailable" });
     expect(state.r2BodyReads()).toBe(0);
-    expect(state.documentSandboxCalls()).toBe(0);
     expect(state.projectRuntimeCalls()).toBe(0);
     expect(state.ai.run).not.toHaveBeenCalled();
   });

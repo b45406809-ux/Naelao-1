@@ -23,8 +23,8 @@ name = "CONCURRENCY_DO"
 class_name = "ConcurrencyDO"
 
 [[durable_objects.bindings]]
-name = "TOOL_SANDBOX"
-class_name = "WorkspaceSmokeToolSandboxDO"
+name = "SMOKE_SANDBOX"
+class_name = "WorkspaceSmokeSandboxDO"
 
 [[migrations]]
 tag = "v1"
@@ -38,9 +38,13 @@ new_sqlite_classes = ["RepositoryDO", "WorkspaceSmokeJournalRepositoryDO", "Conc
 tag = "v3"
 new_sqlite_classes = ["WorkspaceSmokeToolSandboxDO"]
 
+[[migrations]]
+tag = "v4-rename-sandbox"
+renamed_classes = [{ from = "WorkspaceSmokeToolSandboxDO", to = "WorkspaceSmokeSandboxDO" }]
+
 [[containers]]
-class_name = "WorkspaceSmokeToolSandboxDO"
-image = "../Dockerfile.toolsandbox"
+class_name = "WorkspaceSmokeSandboxDO"
+image = "../Dockerfile.sandbox"
 max_instances = 1
 instance_type = "basic"
 

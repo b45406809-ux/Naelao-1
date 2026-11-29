@@ -77,17 +77,17 @@ describe("container capability resolution", () => {
     expect(() => validateContainerScope({ ...project, requiredCapabilities: ["media.audio_extract", "media.audio_extract"] })).toThrow("project_runtime_capability_requirements_invalid");
     expect(() => validateContainerScope({ ...project, requiredCapabilities: ["native-execution"] as never })).toThrow("project_runtime_capability_requirements_invalid");
     const image = `registry.cloudflare.com/${"1".repeat(32)}/media-docs@sha256:${"a".repeat(64)}`;
-    const pins = parseApprovedContainerImages(JSON.stringify([{ image, binding: "TOOL_SANDBOX", schedulingPolicy: "durable_object",
+    const pins = parseApprovedContainerImages(JSON.stringify([{ image, binding: "DYNAMIC_SANDBOX", schedulingPolicy: "durable_object",
       networkPolicy: "none", cpuCores: .25, memoryMb: 1024,
       projectRuntime: { id: "media-documents", capabilities: ["media.audio_extract", "media.frame_extract", "document.pdf_render"] } }]));
     expect(pins[0]?.projectRuntime).toEqual({ id: "media-documents", capabilities: ["media.audio_extract", "media.frame_extract", "document.pdf_render"] });
-    expect(parseApprovedContainerImages(JSON.stringify([{ image, binding: "TOOL_SANDBOX", schedulingPolicy: "durable_object", networkPolicy: "none",
+    expect(parseApprovedContainerImages(JSON.stringify([{ image, binding: "DYNAMIC_SANDBOX", schedulingPolicy: "durable_object", networkPolicy: "none",
       cpuCores: .25, memoryMb: 1024, projectRuntime: { id: "native-tools", capabilities: ["extension.native_execute"] } }]))[0]?.projectRuntime)
       .toEqual({ id: "native-tools", capabilities: ["extension.native_execute"] });
-    expect(() => parseApprovedContainerImages(JSON.stringify([{ image, binding: "TOOL_SANDBOX", schedulingPolicy: "durable_object",
+    expect(() => parseApprovedContainerImages(JSON.stringify([{ image, binding: "DYNAMIC_SANDBOX", schedulingPolicy: "durable_object",
       networkPolicy: "none", cpuCores: .25, memoryMb: 1024, projectRuntime: { id: "bad", capabilities: ["shell.root"] } }]))).toThrow("container_project_runtime_profile_invalid");
     expect(() => parseApprovedContainerImages(JSON.stringify([0, 1].map(index => ({ image: `registry.cloudflare.com/${"1".repeat(32)}/runtime-${index}@sha256:${String(index + 1).repeat(64)}`,
-      binding: "TOOL_SANDBOX", schedulingPolicy: "durable_object", networkPolicy: "none", cpuCores: .25, memoryMb: 1024,
+      binding: "DYNAMIC_SANDBOX", schedulingPolicy: "durable_object", networkPolicy: "none", cpuCores: .25, memoryMb: 1024,
       projectRuntime: { id: "duplicate-profile", capabilities: ["media.audio_extract"] } }))))).toThrow("container_project_runtime_profile_invalid");
     let error: unknown;
     try { assertProjectRuntimeCapabilities(["media.audio_extract", "document.pdf_render"], [], [

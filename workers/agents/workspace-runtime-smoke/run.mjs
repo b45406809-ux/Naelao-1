@@ -86,7 +86,7 @@ console.log("Workspace runtime smoke passed: SQLite DO transactions, alarm, conc
 if (process.env.WORKSPACE_SMOKE_PHASE4 === "true") await runMigrationSmoke();
 if (process.env.WORKSPACE_SMOKE_GIT === "true") await runGitSmoke();
 if (process.env.WORKSPACE_SMOKE_LARGE_FILE === "true") await runLargeFileSmoke();
-if (process.env.WORKSPACE_SMOKE_TOOLSANDBOX === "true") await runToolSandboxSmoke();
+if (process.env.WORKSPACE_SMOKE_SANDBOX === "true") await runSandboxSmoke();
 
 async function envlessR2Object(key) {
   const keys = await listAllR2(`workspace-v1/${key}`);
@@ -393,13 +393,13 @@ async function runLargeFileSmoke() {
   console.log(`Workspace transfer smoke passed: ${size} bytes traversed Worker → Durable Object → R2 and read back with matching SHA-256.`);
 }
 
-async function runToolSandboxSmoke() {
-  const instance = "toolsandbox";
+async function runSandboxSmoke() {
+  const instance = "sandbox";
   const call = async (operation, executionId, body, method = "POST") => {
     const headers = smokeHeaders(instance);
     if (body !== undefined) headers["content-type"] = "application/json";
     const query = executionId ? `?executionId=${encodeURIComponent(executionId)}` : "";
-    const response = await fetch(`${base}/__smoke/toolsandbox/${operation}${query}`, {
+    const response = await fetch(`${base}/__smoke/sandbox/${operation}${query}`, {
       method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const parsed = await response.json().catch(() => ({}));
@@ -416,11 +416,11 @@ async function runToolSandboxSmoke() {
   assert.equal(warm.parsed.running, true, "prewarm must start an actual local container runtime");
 
   const executionId = `shell-${runId}`;
-  const shellBody = { command: "printf '%s' 'tool-sandbox-runtime-ok'" };
+  const shellBody = { command: "printf '%s' 'sandbox-runtime-ok'" };
   const executed = await call("shell", executionId, shellBody);
   assert.equal(executed.response.status, 200, JSON.stringify(executed.parsed));
   assert.equal(executed.parsed.ok, true, JSON.stringify(executed.parsed));
-  assert.ok(executed.parsed.stdout.includes("tool-sandbox-runtime-ok"), "the real container must execute a command");
+  assert.ok(executed.parsed.stdout.includes("sandbox-runtime-ok"), "the real container must execute a command");
   const replay = await call("shell", executionId, shellBody);
   assert.equal(replay.response.status, 200, JSON.stringify(replay.parsed));
   assert.deepEqual(replay.parsed, executed.parsed, "the completed execution must replay idempotently");
@@ -446,5 +446,5 @@ async function runToolSandboxSmoke() {
   assert.equal(warmAgain.parsed.running, true, "the same Durable Object must be able to cold restart");
   const finalStop = await call("stop", undefined, undefined, "GET");
   assert.equal(finalStop.parsed.running, false);
-  console.log("ToolSandbox real-container smoke passed locally: cold start, prewarm, shell execution, idempotent replay/conflict, terminal lifecycle transitions, stop, and restart.");
+  console.log("Sandbox harness real-container smoke passed locally: cold start, prewarm, shell execution, idempotent replay/conflict, terminal lifecycle transitions, stop, and restart.");
 }

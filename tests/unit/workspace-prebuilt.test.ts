@@ -6,7 +6,7 @@ import type { ScriptEngineEnv, ContainerWorkspaceGateway } from "../../workers/a
 // §A1.17 Phase R: the agent explicitly moves files between the R2 workspace (always available,
 // durable) and the Tier-5 container's own local disk (persists only while warm) — this
 // replaces the old implicit full-sync-every-/exec-call behavior (see
-// container-per-project.test.ts for the corresponding ToolSandboxDO-side change).
+// container-per-project.test.ts for the corresponding DynamicSandboxDO-side change).
 
 function makeFakeR2() {
   const store = new Map<string, string>();
@@ -105,7 +105,7 @@ describe("workspace prebuilt", () => {
       expect(result).toEqual({ workspace: "container", files: ["out.csv"] });
     });
 
-    it("fails closed when asked to list the container but TOOL_SANDBOX isn't configured", async () => {
+    it("fails closed when asked to list the container but DYNAMIC_SANDBOX isn't configured", async () => {
       const ctx = makeCtx({});
       await expect(call(ctx, "workspace.list", { name: "container" })).rejects.toThrow(/container workspace unavailable/);
     });
@@ -217,7 +217,7 @@ describe("workspace prebuilt", () => {
       expect(container.store.has("docs/readme.md")).toBe(false);
     });
 
-    it("fails closed when TOOL_SANDBOX isn't configured", async () => {
+    it("fails closed when DYNAMIC_SANDBOX isn't configured", async () => {
       const ctx = makeCtx({});
       await expect(call(ctx, "workspace.sync_to_container", {})).rejects.toThrow(/container workspace unavailable/);
     });
@@ -236,7 +236,7 @@ describe("workspace prebuilt", () => {
       expect(r2.store.get("spaces/space-1/workspace/nested/report.json")).toBe("{}");
     });
 
-    it("fails closed when TOOL_SANDBOX isn't configured", async () => {
+    it("fails closed when DYNAMIC_SANDBOX isn't configured", async () => {
       const ctx = makeCtx({});
       await expect(call(ctx, "workspace.sync_from_container", {})).rejects.toThrow(/container workspace unavailable/);
     });

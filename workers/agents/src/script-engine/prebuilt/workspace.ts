@@ -8,7 +8,7 @@
  * This is deliberately NOT an implicit sync — the agent reasons about which workspace has what
  * and moves files on purpose, the same way it would think about two different machines. The R2
  * side of every op is an ordinary read/write against the SAME bucket/prefix r2-workspace.ts
- * already uses; the container side goes through ContainerWorkspaceGateway (ToolSandboxDO).
+ * already uses; the container side goes through ContainerWorkspaceGateway (DynamicSandboxDO).
  */
 
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
@@ -65,7 +65,7 @@ async function readOne(ctx: PrebuiltOpContext, ws: WorkspaceName, path: string):
     const obj = await readBytesWithHash(bucket(ctx), key(ctx, path));
     return obj ? new TextDecoder().decode(obj.bytes) : null;
   }
-  if (!ctx.env.containerWorkspace) throw new Error("container workspace unavailable: TOOL_SANDBOX not configured");
+  if (!ctx.env.containerWorkspace) throw new Error("container workspace unavailable: DYNAMIC_SANDBOX not configured");
   const { files } = await ctx.env.containerWorkspace.read([path]);
   return files[path] ?? null;
 }
@@ -76,7 +76,7 @@ async function writeOne(ctx: PrebuiltOpContext, ws: WorkspaceName, path: string,
     await writeR2Cas(ctx, path, content, current?.hash ?? null);
     return;
   }
-  if (!ctx.env.containerWorkspace) throw new Error("container workspace unavailable: TOOL_SANDBOX not configured");
+  if (!ctx.env.containerWorkspace) throw new Error("container workspace unavailable: DYNAMIC_SANDBOX not configured");
   const existing = await ctx.env.containerWorkspace.read([path]);
   const prior = existing.files[path];
   await ctx.env.containerWorkspace.write({ [path]: content }, { [path]: prior === undefined ? null : await contentHash(prior) });
@@ -87,7 +87,7 @@ async function deleteOne(ctx: PrebuiltOpContext, ws: WorkspaceName, path: string
     await deleteR2Cas(ctx, path, expectedHash ?? null);
     return;
   }
-  if (!ctx.env.containerWorkspace) throw new Error("container workspace unavailable: TOOL_SANDBOX not configured");
+  if (!ctx.env.containerWorkspace) throw new Error("container workspace unavailable: DYNAMIC_SANDBOX not configured");
   const existing = await ctx.env.containerWorkspace.read([path]);
   const prior = existing.files[path];
   await ctx.env.containerWorkspace.remove([path], { [path]: expectedHash ?? (prior === undefined ? null : await contentHash(prior)) });
@@ -252,7 +252,7 @@ export const workspace: PrebuiltScript = {
     },
 
     async "workspace.sync_to_container"(args, ctx) {
-      if (!ctx.env.containerWorkspace) throw new Error("container workspace unavailable: TOOL_SANDBOX not configured");
+      if (!ctx.env.containerWorkspace) throw new Error("container workspace unavailable: DYNAMIC_SANDBOX not configured");
       const pathPrefix = typeof args["path"] === "string" ? (args["path"] as string) : "";
       return withWorkspaceLock(ctx, `r2-to-container:${pathPrefix}`, async () => {
         const { files, skipped_count, skipped_reason, revision } = await readAllR2(ctx, pathPrefix);
@@ -267,7 +267,7 @@ export const workspace: PrebuiltScript = {
     },
 
     async "workspace.sync_from_container"(_args, ctx) {
-      if (!ctx.env.containerWorkspace) throw new Error("container workspace unavailable: TOOL_SANDBOX not configured");
+      if (!ctx.env.containerWorkspace) throw new Error("container workspace unavailable: DYNAMIC_SANDBOX not configured");
       return withWorkspaceLock(ctx, "container-to-r2", async () => {
         const { files } = await ctx.env.containerWorkspace!.read();
         // Always process multi-file syncs in one canonical order. The current projection uses a
@@ -314,7 +314,7 @@ export const workspace: PrebuiltScript = {
         }
         return { workspace: "r2", files: out, ...(revision ? { revision } : {}) };
       }
-      if (!ctx.env.containerWorkspace) throw new Error("container workspace unavailable: TOOL_SANDBOX not configured");
+      if (!ctx.env.containerWorkspace) throw new Error("container workspace unavailable: DYNAMIC_SANDBOX not configured");
       const { files } = await ctx.env.containerWorkspace.list();
       return { workspace: "container", files };
     },

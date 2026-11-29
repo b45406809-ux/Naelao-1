@@ -18,7 +18,6 @@ async function fixture(role: "owner" | "admin" | "member" = "owner") {
     PLATFORM_SECRET: secret,
     PLATFORM_DB: db,
     SPACES_WORKER: { fetch: async () => Response.json({ project_id: "project-a" }) },
-    DYNAMIC_CONTAINERS_ENABLED: "false",
   } as never;
   const headers = { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a", "x-naelao-user-id": "user-a",
     "x-naelao-role": role, "x-naelao-internal-token": await mintInternalToken(secret, "tenant-a") };

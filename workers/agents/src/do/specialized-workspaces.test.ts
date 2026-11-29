@@ -3,7 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import { mintInternalToken } from "@naelao/http";
 import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.js";
 import { ConcurrencyDO } from "./ConcurrencyDO.js";
-import { sandboxWorkspacePrefix, ToolSandboxDO } from "./ToolSandboxDO.js";
+import { sandboxWorkspacePrefix, SandboxRuntimeBase } from "./SandboxRuntimeBase.js";
+class BaseHarness extends SandboxRuntimeBase {
+  protected override projectMainRuntimeEnabled(): boolean { return false; }
+}
 import { sidecarKey, validateContainerScope } from "../script-engine/container-policy.js";
 import { sandboxInstanceName, workspaceBranchScope } from "../script-engine/sandbox-routing.js";
 import { readBytesWithHash, sha256Bytes } from "../script-engine/r2-cas.js";
@@ -90,7 +93,7 @@ function runtime(store: ReturnType<typeof workspace>, deployedImage = image, uni
       run: async () => ({ meta: { changes: 1 } }),
     }) }) },
     BILLING_WORKER: { fetch: async () => Response.json({ ok: true }) } };
-  const make = () => new ToolSandboxDO(ctx as never, env as never);
+  const make = () => new BaseHarness(ctx as never, env as never);
   let sandbox = make();
   const exec = async (args = {}, sidecar = false, bodyScope = { spaceId: "space", projectId: "project" }, installationScope?: "SPACE_SHARED" | "PROJECT_SHARED",
     sharedFilesystemGrants?: Array<{ path: string; access: "READ" | "READ_WRITE" }>) => {
@@ -373,7 +376,7 @@ describe("specialized project workspaces", () => {
 });
 
 
-describe("signed workspace gateway through real ToolSandboxDO and ConcurrencyDO", () => {
+describe("signed workspace gateway through real BaseHarness and ConcurrencyDO", () => {
   it("reads canonical files cold, publishes edits immediately, and rejects stale writes and deletes", async () => {
     const store = workspace(); await store.seed(prefix + "report.txt", new TextEncoder().encode("old"));
     const r = runtime(store), gateway = r.gateway();

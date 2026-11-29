@@ -23,9 +23,12 @@ export interface EligibleProjectRuntimeImageProfile extends ProjectRuntimeImageP
   minimumProfile: keyof typeof DYNAMIC_PROFILES;
 }
 export const BASE_PROJECT_RUNTIME_PROFILE_ID = "base";
+/** Binaries preinstalled in Dockerfile.sandbox: ffmpeg (audio and frame extraction) and poppler pdftoppm (PDF render).
+ * `extension.native_execute` stays a pinned-image capability. A test reads the Dockerfile to keep this honest. */
+export const BASE_IMAGE_CAPABILITIES: readonly ProjectRuntimeCapability[] = ["media.audio_extract", "media.frame_extract", "document.pdf_render"];
 /** Expose only the built-in base plus capability profiles whose immutable pin is in the deployed map. */
 export function eligibleProjectRuntimeImageProfiles(registryJson: string | undefined, deployedImages: readonly string[]): EligibleProjectRuntimeImageProfile[] {
-  const profiles: EligibleProjectRuntimeImageProfile[] = [{ id: BASE_PROJECT_RUNTIME_PROFILE_ID, capabilities: [], minimumProfile: "lite" }];
+  const profiles: EligibleProjectRuntimeImageProfile[] = [{ id: BASE_PROJECT_RUNTIME_PROFILE_ID, capabilities: BASE_IMAGE_CAPABILITIES, minimumProfile: "lite" }];
   for (const pin of parseApprovedContainerImages(registryJson)) {
     if (!pin.projectRuntime || !deployedImages.includes(pin.image)) continue;
     profiles.push({ ...pin.projectRuntime, minimumProfile: selectDynamicProfile(pin.cpuCores, pin.memoryMb) });
@@ -77,13 +80,13 @@ export function containerWorkerConcurrency(item: InstalledContainer | undefined,
   return Number.isSafeInteger(requested) ? Math.max(1, Math.min(4, requested)) : 1;
 }
 export interface ApprovedContainerImage {
-  image: string; binding: "DOCUMENT_SANDBOX" | "MEDIA_SANDBOX" | "TOOL_SANDBOX";
+  image: string; binding: "DYNAMIC_SANDBOX";
   memoryMb: number; cpuCores: number;
-  /** Static specialist deployments or versioned dynamic image selection. */
-  schedulingPolicy: "default" | "durable_object"; networkPolicy: "none";
+  /** Every image runs in DynamicSandboxDO under Cloudflare's immutable durable_object policy. */
+  schedulingPolicy: "durable_object"; networkPolicy: "none";
   /** Optional owner-selectable Project image profile with capabilities verified from its Dockerfile. */
   projectRuntime?: ProjectRuntimeImageProfile;
-  /** Optional owner-reviewed marketplace card. TOOL_SANDBOX images must implement the
+  /** Optional owner-reviewed marketplace card. DYNAMIC_SANDBOX images must implement the
    *  Naelao sandbox harness protocol and are still pinned to this immutable digest. */
   marketplace?: { id: string; name: string; description: string; category: "media" | "compute" | "browser"; exportedBinaries: string[] };
 }
@@ -138,14 +141,12 @@ export function parseApprovedContainerImages(json: string | undefined): Approved
   const ids = new Set(["postgres-16", "redis-7", "chrome-headless", "ffmpeg", "blender-cli", "pytorch-gpu", "r-statistical", "libreoffice"]);
   return value.map(item => {
     if (!item || typeof item !== "object" || !/^[a-z0-9][a-z0-9./:_-]*@sha256:[a-f0-9]{64}$/.test(item.image)
-      || !["DOCUMENT_SANDBOX", "MEDIA_SANDBOX", "TOOL_SANDBOX"].includes(item.binding)
-      || !["default", "durable_object"].includes(item.schedulingPolicy)
-      || (item.binding === "TOOL_SANDBOX" && item.schedulingPolicy !== "durable_object") || item.networkPolicy !== "none"
+      || item.binding !== "DYNAMIC_SANDBOX" || item.schedulingPolicy !== "durable_object" || item.networkPolicy !== "none"
       || !Number.isFinite(item.cpuCores) || !Number.isSafeInteger(item.memoryMb) || pins.has(item.image))
       throw new Error("container_registry_invalid");
     if (item.projectRuntime !== undefined) {
       const profile = item.projectRuntime;
-      if (item.binding !== "TOOL_SANDBOX" || item.schedulingPolicy !== "durable_object" || !profile || typeof profile !== "object"
+      if (!profile || typeof profile !== "object"
         || Object.keys(profile).some(key => !["id", "capabilities"].includes(key))
         || typeof profile.id !== "string" || !/^[a-z][a-z0-9-]{0,39}$/.test(profile.id)
         || !Array.isArray(profile.capabilities) || profile.capabilities.length < 1 || profile.capabilities.length > PROJECT_RUNTIME_CAPABILITIES.length
@@ -155,11 +156,10 @@ export function parseApprovedContainerImages(json: string | undefined): Approved
       projectProfileIds.add(profile.id);
     }
     const size = DYNAMIC_PROFILES[selectDynamicProfile(item.cpuCores, item.memoryMb)];
-    if (item.schedulingPolicy === "durable_object" && !CLOUDFLARE_IMAGE_PIN.test(item.image)) throw new Error("container_cloudflare_registry_required");
-    if (item.schedulingPolicy === "default" && (item.memoryMb !== 4096 || item.cpuCores !== .5)) throw new Error("container_fixed_resource_mismatch");
+    if (!CLOUDFLARE_IMAGE_PIN.test(item.image)) throw new Error("container_cloudflare_registry_required");
     if (item.marketplace !== undefined) {
       const card = item.marketplace;
-      if (item.binding !== "TOOL_SANDBOX" || !card || typeof card !== "object"
+      if (!card || typeof card !== "object"
         || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(card.id) || ids.has(card.id)
         || typeof card.name !== "string" || card.name.trim().length < 1 || card.name.length > 100
         || typeof card.description !== "string" || card.description.trim().length < 1 || card.description.length > 500
@@ -170,7 +170,7 @@ export function parseApprovedContainerImages(json: string | undefined): Approved
         throw new Error("container_marketplace_entry_invalid");
       ids.add(card.id);
     }
-    pins.add(item.image); return { ...item, ...(item.schedulingPolicy === "durable_object" ? { memoryMb: size.memoryMb, cpuCores: size.cpuCores } : {}) } as ApprovedContainerImage;
+    pins.add(item.image); return { ...item, memoryMb: size.memoryMb, cpuCores: size.cpuCores } as ApprovedContainerImage;
   });
 }
 /** Resolve actual active installations visible to this actor; never infer a grant from a CLI name. */
@@ -226,7 +226,6 @@ export function resolveContainerCapabilities(
 export function approvedContainer(item: InstalledContainer, registry: readonly ApprovedContainerImage[]): ApprovedContainerImage {
   const approved = registry.find(entry => entry.image === item.contract.image);
   if (!approved) throw new Error("container_image_not_approved");
-  if (approved.binding === "TOOL_SANDBOX" && approved.schedulingPolicy !== "durable_object") throw new Error("container_scheduling_policy_mismatch");
   if (item.contract.resources.memoryMb > approved.memoryMb || item.contract.resources.cpuCores > approved.cpuCores) throw new Error("container_resources_exceed_binding");
   if ((item.contract.networkPolicy ?? "none") !== approved.networkPolicy) throw new Error("container_network_proxy_unavailable");
   // These images expose exactly these writable directories. More restrictive mounts need a

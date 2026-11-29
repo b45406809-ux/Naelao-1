@@ -37,10 +37,7 @@ export function dynamicCreditsPerHour(profile: DynamicProfile): number {
   const s = DYNAMIC_PROFILES[profile];
   return 3600 * (s.cpuCores * .000020 + s.memoryMb / 1024 * .0000025 + s.diskGb * .00000007) * 115;
 }
-export function dynamicSandboxNamespace<T>(env: { DYNAMIC_CONTAINERS_ENABLED?: string; DYNAMIC_SANDBOX?: T; TOOL_SANDBOX?: T }): T | undefined {
-  if (env.DYNAMIC_CONTAINERS_ENABLED === "true") {
-    if (!env.DYNAMIC_SANDBOX) throw new Error("dynamic_container_binding_unavailable");
-    return env.DYNAMIC_SANDBOX;
-  }
-  return env.TOOL_SANDBOX;
+/** The one per-Project container. No rollout flag: a bound DYNAMIC_SANDBOX namespace is the runtime. */
+export function dynamicSandboxNamespace<T>(env: { DYNAMIC_SANDBOX?: T }): T | undefined {
+  return env.DYNAMIC_SANDBOX;
 }

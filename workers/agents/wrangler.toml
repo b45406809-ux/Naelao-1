@@ -26,20 +26,8 @@ name = "TASK_DO"
 class_name = "TaskDO"
 
 [[durable_objects.bindings]]
-name = "TOOL_SANDBOX"
-class_name = "ToolSandboxDO"
-
-[[durable_objects.bindings]]
 name = "DYNAMIC_SANDBOX"
 class_name = "DynamicSandboxDO"
-
-[[durable_objects.bindings]]
-name = "DOCUMENT_SANDBOX"
-class_name = "DocumentSandboxDO"
-
-[[durable_objects.bindings]]
-name = "MEDIA_SANDBOX"
-class_name = "MediaSandboxDO"
 
 # §A1.17 Phase M — local-machine-as-container (spec gap G-3). One instance per (spaceId, userId);
 # holds the WebSocket to a builder's own Naelao Local Agent client. No [[containers]] binding —
@@ -142,36 +130,22 @@ new_sqlite_classes = ["WorkspaceCoordinatorDO"]
 tag = "v17-live-runtime-control"
 new_sqlite_classes = ["LiveRuntimeControlDO"]
 
-# Tier-5 micro-tool build/test compute (WG-01). A Cloudflare Container attached to
-# ToolSandboxDO — the agent spins it up on demand to build + test the micro-tool's
-# code (Node, and Python for scripts that need it), and it sleeps when idle.
-[[containers]]
-class_name = "ToolSandboxDO"
-image = "./Dockerfile.toolsandbox"
-max_instances = 5
-instance_type = "basic"
+# Owner decision 2026-11-29: DynamicSandboxDO is the only container class. The Tool, Document and
+# Media sandboxes held no live runtimes, so Cloudflare may decommission their storage. Earlier tags
+# (v5, v11-containers) stay untouched. Staging and production inherit this list.
+[[migrations]]
+tag = "v18-retire-tool-document-media-sandboxes"
+deleted_classes = ["ToolSandboxDO", "DocumentSandboxDO", "MediaSandboxDO"]
 
-# Legacy static applications remain available while dynamic execution is staged.
-# Dynamic images are versioned with the Worker. The legacy apps remain for rollback.
+# The only container: DynamicSandboxDO, one per Project (owner decision 2026-11-29). The base image is
+# Dockerfile.sandbox (node, python, ffmpeg, poppler); pinned profiles are generated below.
 [[containers]]
 class_name = "DynamicSandboxDO"
 scheduling_policy = "durable_object"
 [containers.images.base]
-dockerfile = "./Dockerfile.toolsandbox"
+dockerfile = "./Dockerfile.sandbox"
 # BEGIN GENERATED DYNAMIC IMAGES default
 # END GENERATED DYNAMIC IMAGES default
-
-[[containers]]
-class_name = "DocumentSandboxDO"
-image = "./Dockerfile.documents"
-max_instances = 3
-instance_type = "standard-1"
-
-[[containers]]
-class_name = "MediaSandboxDO"
-image = "./Dockerfile.media"
-max_instances = 3
-instance_type = "standard-1"
 
 # Script-first engine (authoritative agent model; spec appendix ~6672k):
 # skill library + agent 4-file config + agent workspace, all keyed by space.
@@ -397,7 +371,6 @@ MANAGED_EXECUTION_PIPELINE_ENABLED = "false"
 PROVIDER_EVENT_MODULE_ENABLED = "false"
 WORKER_BRANCH_RETENTION_ENABLED = "false"
 RUN_LOG_RETENTION_ENABLED = "false"
-DYNAMIC_CONTAINERS_ENABLED = "false"
 UNIFIED_WORKSPACE_ENABLED = "false"
 WORKSPACE_DUAL_READ_ENABLED = "false"
 LIVE_WORKSPACE_ENABLED = "false"
@@ -472,7 +445,7 @@ workers_dev = false
 # staging silently falls back to the direct Anthropic API (resolveAnthropicUrl treats a missing
 # accountId the same as "placeholder") — the CF AI Gateway wiring in shared/ai-client.ts would
 # never actually activate.
-vars = { PLATFORM_APEX = "naelao.com", PORTAL_APEX = "naelao.app", KNOWLEDGE_RESPONSE_CACHE_ENABLED = "false", EXTENSION_RESOURCE_PRICING_ENABLED = "false", GOAL_CREDIT_CEILING_ENABLED = "false", WORKER_PREFERENCES_ENABLED = "false", MANAGED_OFFERINGS_ENABLED = "false", MANAGED_SUBSCRIPTIONS_ENABLED = "false", MANAGED_RECONCILIATION_ENABLED = "false", MANAGED_LIMITS_COMPOSED_ENABLED = "false", MANAGED_RESOURCES_PANEL_ENABLED = "false", AGENTMAIL_SEND_BILLING_ENABLED = "false", MANAGED_EXECUTION_PIPELINE_ENABLED = "false", PROVIDER_EVENT_MODULE_ENABLED = "false", WORKER_BRANCH_RETENTION_ENABLED = "false", RUN_LOG_RETENTION_ENABLED = "false", DYNAMIC_CONTAINERS_ENABLED = "false", UNIFIED_WORKSPACE_ENABLED = "false", WORKSPACE_DUAL_READ_ENABLED = "false", LIVE_WORKSPACE_ENABLED = "false", HIGGSFIELD_BYO_ENABLED = "false", TELNYX_MANAGED_ENABLED = "false", TELNYX_EXTENSION_STREAMING_ENABLED = "false", TELNYX_EXTENSION_STREAMING_ACCEPTED = "false", TELNYX_EXTENSION_AUDIO_MAX_COST_USD = "0.25", DYNAMIC_CONTAINER_BASE_PROFILE = "standard-1", DYNAMIC_CONTAINER_MAX_INSTANCES = "5", DYNAMIC_CONTAINER_SNAPSHOTS_ENABLED = "false", DYNAMIC_PRIVATE_STATE_BACKUP_ENABLED = "false", DYNAMIC_PRIVATE_STATE_BACKUP_JURISDICTION = "global", DYNAMIC_PRIVATE_STATE_BACKUP_RETENTION_DAYS = "30", DYNAMIC_PRIVATE_STATE_BACKUP_QUOTA_BYTES = "5242880", ENVIRONMENT = "staging", DYNAMIC_PYTHON_ENABLED = "true", NAELAO_ACCOUNT_ID = "12e352dbea64627949c5e808c1ea92c3", NAELAO_GATEWAY_ID = "naelao-gateway", EMAIL_SENDING_DOMAIN = "", EMAIL_INGRESS_DOMAIN = "" }
+vars = { PLATFORM_APEX = "naelao.com", PORTAL_APEX = "naelao.app", KNOWLEDGE_RESPONSE_CACHE_ENABLED = "false", EXTENSION_RESOURCE_PRICING_ENABLED = "false", GOAL_CREDIT_CEILING_ENABLED = "false", WORKER_PREFERENCES_ENABLED = "false", MANAGED_OFFERINGS_ENABLED = "false", MANAGED_SUBSCRIPTIONS_ENABLED = "false", MANAGED_RECONCILIATION_ENABLED = "false", MANAGED_LIMITS_COMPOSED_ENABLED = "false", MANAGED_RESOURCES_PANEL_ENABLED = "false", AGENTMAIL_SEND_BILLING_ENABLED = "false", MANAGED_EXECUTION_PIPELINE_ENABLED = "false", PROVIDER_EVENT_MODULE_ENABLED = "false", WORKER_BRANCH_RETENTION_ENABLED = "false", RUN_LOG_RETENTION_ENABLED = "false", UNIFIED_WORKSPACE_ENABLED = "false", WORKSPACE_DUAL_READ_ENABLED = "false", LIVE_WORKSPACE_ENABLED = "false", HIGGSFIELD_BYO_ENABLED = "false", TELNYX_MANAGED_ENABLED = "false", TELNYX_EXTENSION_STREAMING_ENABLED = "false", TELNYX_EXTENSION_STREAMING_ACCEPTED = "false", TELNYX_EXTENSION_AUDIO_MAX_COST_USD = "0.25", DYNAMIC_CONTAINER_BASE_PROFILE = "standard-1", DYNAMIC_CONTAINER_MAX_INSTANCES = "5", DYNAMIC_CONTAINER_SNAPSHOTS_ENABLED = "false", DYNAMIC_PRIVATE_STATE_BACKUP_ENABLED = "false", DYNAMIC_PRIVATE_STATE_BACKUP_JURISDICTION = "global", DYNAMIC_PRIVATE_STATE_BACKUP_RETENTION_DAYS = "30", DYNAMIC_PRIVATE_STATE_BACKUP_QUOTA_BYTES = "5242880", ENVIRONMENT = "staging", DYNAMIC_PYTHON_ENABLED = "true", NAELAO_ACCOUNT_ID = "12e352dbea64627949c5e808c1ea92c3", NAELAO_GATEWAY_ID = "naelao-gateway", EMAIL_SENDING_DOMAIN = "", EMAIL_INGRESS_DOMAIN = "" }
 # CF_API_TOKEN is a secret (not a var) — set via `wrangler secret put CF_API_TOKEN --env staging`
 
 [[env.staging.send_email]]
@@ -506,7 +479,7 @@ service = "naelao-browser-staging"
 # B11: internal Worker, reached only through service bindings; keep the public workers.dev URL off.
 workers_dev = false
 # See [env.staging]'s comment above — same wrangler vars-replacement gotcha.
-vars = { PLATFORM_APEX = "naelao.com", PORTAL_APEX = "naelao.app", KNOWLEDGE_RESPONSE_CACHE_ENABLED = "false", EXTENSION_RESOURCE_PRICING_ENABLED = "false", GOAL_CREDIT_CEILING_ENABLED = "false", WORKER_PREFERENCES_ENABLED = "false", MANAGED_OFFERINGS_ENABLED = "false", MANAGED_SUBSCRIPTIONS_ENABLED = "false", MANAGED_RECONCILIATION_ENABLED = "false", MANAGED_LIMITS_COMPOSED_ENABLED = "false", MANAGED_RESOURCES_PANEL_ENABLED = "false", AGENTMAIL_SEND_BILLING_ENABLED = "false", MANAGED_EXECUTION_PIPELINE_ENABLED = "false", PROVIDER_EVENT_MODULE_ENABLED = "false", WORKER_BRANCH_RETENTION_ENABLED = "false", RUN_LOG_RETENTION_ENABLED = "false", DYNAMIC_CONTAINERS_ENABLED = "false", UNIFIED_WORKSPACE_ENABLED = "false", WORKSPACE_DUAL_READ_ENABLED = "false", LIVE_WORKSPACE_ENABLED = "false", HIGGSFIELD_BYO_ENABLED = "false", TELNYX_MANAGED_ENABLED = "false", TELNYX_EXTENSION_STREAMING_ENABLED = "false", TELNYX_EXTENSION_STREAMING_ACCEPTED = "false", TELNYX_EXTENSION_AUDIO_MAX_COST_USD = "0.25", DYNAMIC_CONTAINER_BASE_PROFILE = "standard-1", DYNAMIC_CONTAINER_MAX_INSTANCES = "5", DYNAMIC_CONTAINER_SNAPSHOTS_ENABLED = "false", DYNAMIC_PRIVATE_STATE_BACKUP_ENABLED = "false", DYNAMIC_PRIVATE_STATE_BACKUP_JURISDICTION = "global", DYNAMIC_PRIVATE_STATE_BACKUP_RETENTION_DAYS = "30", DYNAMIC_PRIVATE_STATE_BACKUP_QUOTA_BYTES = "5242880", ENVIRONMENT = "production", DYNAMIC_PYTHON_ENABLED = "true", NAELAO_ACCOUNT_ID = "12e352dbea64627949c5e808c1ea92c3", NAELAO_GATEWAY_ID = "naelao-gateway", EMAIL_SENDING_DOMAIN = "", EMAIL_INGRESS_DOMAIN = "" }
+vars = { PLATFORM_APEX = "naelao.com", PORTAL_APEX = "naelao.app", KNOWLEDGE_RESPONSE_CACHE_ENABLED = "false", EXTENSION_RESOURCE_PRICING_ENABLED = "false", GOAL_CREDIT_CEILING_ENABLED = "false", WORKER_PREFERENCES_ENABLED = "false", MANAGED_OFFERINGS_ENABLED = "false", MANAGED_SUBSCRIPTIONS_ENABLED = "false", MANAGED_RECONCILIATION_ENABLED = "false", MANAGED_LIMITS_COMPOSED_ENABLED = "false", MANAGED_RESOURCES_PANEL_ENABLED = "false", AGENTMAIL_SEND_BILLING_ENABLED = "false", MANAGED_EXECUTION_PIPELINE_ENABLED = "false", PROVIDER_EVENT_MODULE_ENABLED = "false", WORKER_BRANCH_RETENTION_ENABLED = "false", RUN_LOG_RETENTION_ENABLED = "false", UNIFIED_WORKSPACE_ENABLED = "false", WORKSPACE_DUAL_READ_ENABLED = "false", LIVE_WORKSPACE_ENABLED = "false", HIGGSFIELD_BYO_ENABLED = "false", TELNYX_MANAGED_ENABLED = "false", TELNYX_EXTENSION_STREAMING_ENABLED = "false", TELNYX_EXTENSION_STREAMING_ACCEPTED = "false", TELNYX_EXTENSION_AUDIO_MAX_COST_USD = "0.25", DYNAMIC_CONTAINER_BASE_PROFILE = "standard-1", DYNAMIC_CONTAINER_MAX_INSTANCES = "5", DYNAMIC_CONTAINER_SNAPSHOTS_ENABLED = "false", DYNAMIC_PRIVATE_STATE_BACKUP_ENABLED = "false", DYNAMIC_PRIVATE_STATE_BACKUP_JURISDICTION = "global", DYNAMIC_PRIVATE_STATE_BACKUP_RETENTION_DAYS = "30", DYNAMIC_PRIVATE_STATE_BACKUP_QUOTA_BYTES = "5242880", ENVIRONMENT = "production", DYNAMIC_PYTHON_ENABLED = "true", NAELAO_ACCOUNT_ID = "12e352dbea64627949c5e808c1ea92c3", NAELAO_GATEWAY_ID = "naelao-gateway", EMAIL_SENDING_DOMAIN = "", EMAIL_INGRESS_DOMAIN = "" }
 # CF_API_TOKEN is a secret (not a var) — set via `wrangler secret put CF_API_TOKEN --env production`
 
 [[env.production.send_email]]
@@ -557,24 +530,9 @@ class_name = "HITLApprovalDO"
 name = "TASK_DO"
 class_name = "TaskDO"
 
-
-[[env.staging.durable_objects.bindings]]
-name = "TOOL_SANDBOX"
-class_name = "ToolSandboxDO"
-
 [[env.staging.durable_objects.bindings]]
 name = "DYNAMIC_SANDBOX"
 class_name = "DynamicSandboxDO"
-
-
-[[env.staging.durable_objects.bindings]]
-name = "DOCUMENT_SANDBOX"
-class_name = "DocumentSandboxDO"
-
-
-[[env.staging.durable_objects.bindings]]
-name = "MEDIA_SANDBOX"
-class_name = "MediaSandboxDO"
 
 # §A1.17 Phase M — local-machine-as-container (spec gap G-3). One instance per (spaceId, userId);
 # holds the WebSocket to a builder's own Naelao Local Agent client. No [[containers]] binding —
@@ -609,36 +567,14 @@ class_name = "LiveRuntimeControlDO"
 name = "WORKFLOW_RUN_DO"
 class_name = "WorkflowRunDO"
 
-
-[[env.staging.containers]]
-class_name = "ToolSandboxDO"
-image = "./Dockerfile.toolsandbox"
-max_instances = 5
-instance_type = "basic"
-
-# Legacy static applications remain available while dynamic execution is staged.
-
-# Dynamic images are versioned with the Worker. The legacy apps remain for rollback.
+# The only container: DynamicSandboxDO, one per Project. Base image is Dockerfile.sandbox.
 [[env.staging.containers]]
 class_name = "DynamicSandboxDO"
 scheduling_policy = "durable_object"
 [env.staging.containers.images.base]
-dockerfile = "./Dockerfile.toolsandbox"
+dockerfile = "./Dockerfile.sandbox"
 # BEGIN GENERATED DYNAMIC IMAGES env.staging.
 # END GENERATED DYNAMIC IMAGES env.staging.
-
-[[env.staging.containers]]
-class_name = "DocumentSandboxDO"
-image = "./Dockerfile.documents"
-max_instances = 3
-instance_type = "standard-1"
-
-
-[[env.staging.containers]]
-class_name = "MediaSandboxDO"
-image = "./Dockerfile.media"
-max_instances = 3
-instance_type = "standard-1"
 
 # Script-first engine (authoritative agent model; spec appendix ~6672k):
 # skill library + agent 4-file config + agent workspace, all keyed by space.
@@ -858,24 +794,9 @@ class_name = "HITLApprovalDO"
 name = "TASK_DO"
 class_name = "TaskDO"
 
-
-[[env.production.durable_objects.bindings]]
-name = "TOOL_SANDBOX"
-class_name = "ToolSandboxDO"
-
 [[env.production.durable_objects.bindings]]
 name = "DYNAMIC_SANDBOX"
 class_name = "DynamicSandboxDO"
-
-
-[[env.production.durable_objects.bindings]]
-name = "DOCUMENT_SANDBOX"
-class_name = "DocumentSandboxDO"
-
-
-[[env.production.durable_objects.bindings]]
-name = "MEDIA_SANDBOX"
-class_name = "MediaSandboxDO"
 
 # §A1.17 Phase M — local-machine-as-container (spec gap G-3). One instance per (spaceId, userId);
 # holds the WebSocket to a builder's own Naelao Local Agent client. No [[containers]] binding —
@@ -910,36 +831,14 @@ class_name = "LiveRuntimeControlDO"
 name = "WORKFLOW_RUN_DO"
 class_name = "WorkflowRunDO"
 
-
-[[env.production.containers]]
-class_name = "ToolSandboxDO"
-image = "./Dockerfile.toolsandbox"
-max_instances = 5
-instance_type = "basic"
-
-# Legacy static applications remain available while dynamic execution is staged.
-
-# Dynamic images are versioned with the Worker. The legacy apps remain for rollback.
+# The only container: DynamicSandboxDO, one per Project. Base image is Dockerfile.sandbox.
 [[env.production.containers]]
 class_name = "DynamicSandboxDO"
 scheduling_policy = "durable_object"
 [env.production.containers.images.base]
-dockerfile = "./Dockerfile.toolsandbox"
+dockerfile = "./Dockerfile.sandbox"
 # BEGIN GENERATED DYNAMIC IMAGES env.production.
 # END GENERATED DYNAMIC IMAGES env.production.
-
-[[env.production.containers]]
-class_name = "DocumentSandboxDO"
-image = "./Dockerfile.documents"
-max_instances = 3
-instance_type = "standard-1"
-
-
-[[env.production.containers]]
-class_name = "MediaSandboxDO"
-image = "./Dockerfile.media"
-max_instances = 3
-instance_type = "standard-1"
 
 # Script-first engine (authoritative agent model; spec appendix ~6672k):
 # skill library + agent 4-file config + agent workspace, all keyed by space.

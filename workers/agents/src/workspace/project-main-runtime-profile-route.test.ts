@@ -8,9 +8,9 @@ const secret = "project-main-runtime-profile-route-test-secret";
 const image = `registry.cloudflare.com/${"1".repeat(32)}/media-documents@sha256:${"a".repeat(64)}`;
 const undiscoveredImage = `registry.cloudflare.com/${"2".repeat(32)}/not-deployed@sha256:${"b".repeat(64)}`;
 const registry = JSON.stringify([
-  { image, binding: "TOOL_SANDBOX", schedulingPolicy: "durable_object", networkPolicy: "none", cpuCores: .25, memoryMb: 1024,
+  { image, binding: "DYNAMIC_SANDBOX", schedulingPolicy: "durable_object", networkPolicy: "none", cpuCores: .25, memoryMb: 1024,
     projectRuntime: { id: "media-documents", capabilities: ["media.audio_extract", "media.frame_extract", "document.pdf_render"] } },
-  { image: undiscoveredImage, binding: "TOOL_SANDBOX", schedulingPolicy: "durable_object", networkPolicy: "none", cpuCores: .25, memoryMb: 1024,
+  { image: undiscoveredImage, binding: "DYNAMIC_SANDBOX", schedulingPolicy: "durable_object", networkPolicy: "none", cpuCores: .25, memoryMb: 1024,
     projectRuntime: { id: "not-deployed", capabilities: ["media.audio_extract"] } },
 ]);
 
@@ -31,7 +31,7 @@ async function fixture(role: "owner" | "admin" | "member" = "owner") {
   await db.prepare("INSERT INTO spaces(id,tenant_id) VALUES('space-a','tenant-a')").run();
   await db.prepare("INSERT INTO org_members(org_id,user_id,role) VALUES('tenant-a','user-a',?)").bind(role).run();
   const env = {
-    PLATFORM_SECRET: secret, PLATFORM_DB: db, DYNAMIC_CONTAINERS_ENABLED: "true", DYNAMIC_CONTAINER_BASE_PROFILE: "standard-1",
+    PLATFORM_SECRET: secret, PLATFORM_DB: db, DYNAMIC_CONTAINER_BASE_PROFILE: "standard-1",
     CONTAINER_IMAGE_REGISTRY: registry,
     DYNAMIC_SANDBOX: { idFromName: (name: string) => name, get: () => ({ fetch: async () => Response.json({ enabled: true, images: [image] }) }) },
     SPACES_WORKER: { fetch: async () => Response.json({ project_id: "project-a" }) },
@@ -48,7 +48,7 @@ describe("Project main runtime profile routes", () => {
     const read = await app.request(path, { headers: f.headers }, f.env);
     expect(read.status).toBe(200);
     expect(await read.json()).toMatchObject({ imageProfileId: "base", profile: "standard-1", eligibleImageProfiles: [
-      { id: "base", minimumProfile: "lite", capabilities: [] },
+      { id: "base", minimumProfile: "lite", capabilities: ["media.audio_extract", "media.frame_extract", "document.pdf_render"] },
       { id: "media-documents", minimumProfile: "standard-1", capabilities: ["media.audio_extract", "media.frame_extract", "document.pdf_render"] },
     ] });
 

@@ -1,7 +1,7 @@
 import { applyDurableObjectJurisdiction } from "@naelao/security";
 import { mintInternalToken, verifyInternalToken, readBoundedResponseJson } from "@naelao/http";
 import { EntitlementsChecker } from "@naelao/entitlements";
-import { ToolSandboxDO, type ContainerRuntime } from "./ToolSandboxDO.js";
+import { SandboxRuntimeBase, type ContainerRuntime } from "./SandboxRuntimeBase.js";
 import { assertProjectRuntimeCapabilities, eligibleProjectRuntimeImageProfiles, parseApprovedContainerImages, type ContainerInvocationScope,
   type ProjectRuntimeCapability } from "../script-engine/container-policy.js";
 import { assertDynamicPlan, DYNAMIC_PROFILES, dynamicCreditsPerHour, dynamicPlanLimits, isDynamicProfile, selectDynamicProfile, type DynamicProfile } from "../script-engine/dynamic-containers.js";
@@ -16,7 +16,6 @@ interface DynamicBindings {
   PLATFORM_DB?: D1Database;
   CONCURRENCY_DO?: DurableObjectNamespace;
   CONTAINER_IMAGE_REGISTRY?: string;
-  DYNAMIC_CONTAINERS_ENABLED?: string;
   DYNAMIC_CONTAINER_BASE_PROFILE?: string;
   DYNAMIC_CONTAINER_MAX_INSTANCES?: string;
   DYNAMIC_CONTAINER_SNAPSHOTS_ENABLED?: string;
@@ -65,11 +64,11 @@ async function digest(value: string): Promise<string> {
   return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)))].map(v => v.toString(16).padStart(2, "0")).join("");
 }
 
-/** New application for Cloudflare's immutable durable_object scheduling policy. All execution,
- * CAS workspace publication, authorization, cancellation and billing stay in ToolSandboxDO.
+/** The only Tier-6 container class, on Cloudflare's immutable durable_object scheduling policy. All execution,
+ * CAS workspace publication, authorization, cancellation and billing stay in SandboxRuntimeBase.
  */
-export class DynamicSandboxDO extends ToolSandboxDO {
-  constructor(ctx: DurableObjectState, env: ConstructorParameters<typeof ToolSandboxDO>[1]) {
+export class DynamicSandboxDO extends SandboxRuntimeBase {
+  constructor(ctx: DurableObjectState, env: ConstructorParameters<typeof SandboxRuntimeBase>[1]) {
     super(ctx, env);
     const bindings = env as DynamicBindings;
     applyDurableObjectJurisdiction(env as Record<string, unknown>, bindings.DATA_JURISDICTION, ["CONCURRENCY_DO"]);
@@ -84,8 +83,6 @@ export class DynamicSandboxDO extends ToolSandboxDO {
       eligibleProjectRuntimeImageProfiles(this.bindings.CONTAINER_IMAGE_REGISTRY, Object.values(this.container?.images ?? {})));
     if (scope.requiredImage && selected.image !== scope.requiredImage) throw new Error("project_runtime_extension_image_unselected");
   }
-
-  protected override workspaceRuntimeKind(): "dynamic_sandbox" { return "dynamic_sandbox"; }
 
   protected override async blockErasedProject(scope: { tenantId: string; spaceId: string; projectId?: string }): Promise<void> {
     await super.blockErasedProject(scope);
@@ -168,7 +165,7 @@ export class DynamicSandboxDO extends ToolSandboxDO {
     if (new URL(request.url).pathname === "/_internal/images") {
       if (!this.bindings.PLATFORM_SECRET || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined,
         "naelao-container-catalogue", this.bindings.PLATFORM_SECRET)) return new Response(null, { status: 403 });
-      return Response.json({ enabled: this.bindings.DYNAMIC_CONTAINERS_ENABLED === "true", images: Object.values(this.container?.images ?? {}) });
+      return Response.json({ enabled: true, images: Object.values(this.container?.images ?? {}) });
     }
     const response = await super.fetch(request);
     const restoreCandidate = await this.ctx.storage.get<string>("dynamic_snapshot_restore_candidate");
@@ -280,7 +277,6 @@ export class DynamicSandboxDO extends ToolSandboxDO {
 
   protected override async prepareAllocation(scope: ContainerInvocationScope): Promise<void> {
     const env = this.bindings;
-    if (env.DYNAMIC_CONTAINERS_ENABLED !== "true") throw new Error("dynamic_containers_disabled");
     // The authoritative plan is read at execution time; model/tool arguments cannot raise it.
     if (!env.PLATFORM_DB) throw new Error("container_subscription_service_unavailable");
     // A crash after the D1 retention receipt committed but before the local pointer update leaves
@@ -447,7 +443,6 @@ export class DynamicSandboxDO extends ToolSandboxDO {
 
   private async resolveProjectMainImage(scope: ContainerInvocationScope, knownTier?: string): Promise<ProjectMainImageSelection> {
     const env = this.bindings;
-    if (env.DYNAMIC_CONTAINERS_ENABLED !== "true") throw new Error("dynamic_containers_disabled");
     const db = env.PLATFORM_DB;
     if (!db) throw new Error("container_subscription_service_unavailable");
     const tier = knownTier ?? await new EntitlementsChecker(db).getTenantTier(scope.tenantId);
@@ -470,7 +465,7 @@ export class DynamicSandboxDO extends ToolSandboxDO {
     if (imageProfileId === "base") image = this.container?.images?.base;
     else {
       const pin = parseApprovedContainerImages(env.CONTAINER_IMAGE_REGISTRY).find(candidate => candidate.projectRuntime?.id === imageProfileId
-        && candidate.binding === "TOOL_SANDBOX" && candidate.schedulingPolicy === "durable_object"
+        && candidate.binding === "DYNAMIC_SANDBOX" && candidate.schedulingPolicy === "durable_object"
         && deployedImages.includes(candidate.image));
       if (!pin?.projectRuntime || JSON.stringify(pin.projectRuntime.capabilities) !== JSON.stringify(descriptor.capabilities))
         throw new Error("project_runtime_image_profile_unavailable");

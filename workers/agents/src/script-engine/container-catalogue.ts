@@ -135,37 +135,17 @@ export function findContainerImage(imageId: string): ContainerImageManifest | un
  */
 export function deployedContainerCatalogue(registryJson: string | undefined, bound: readonly string[], dynamicImages: readonly string[] = []): ContainerImageManifest[] {
   const registry = parseApprovedContainerImages(registryJson);
-  const profiles = [
-    { id: "ffmpeg", binding: "MEDIA_SANDBOX", binaries: ["ffmpeg", "ffprobe"], name: "FFmpeg", category: "media" as const },
-    { id: "libreoffice", binding: "DOCUMENT_SANDBOX", binaries: ["soffice", "libreoffice"], name: "LibreOffice", category: "compute" as const },
-  ];
   const images = CONTAINER_IMAGE_CATALOGUE.map(entry => ({ ...entry }));
-  for (const profile of profiles) {
-    const pins = registry.filter(entry => entry.binding === profile.binding && bound.includes(entry.binding));
-    const existing = images.find(entry => entry.id === profile.id);
-    const entry: ContainerImageManifest = existing ?? { id: profile.id, name: profile.name, description: "Bounded document conversion in an approved specialized runtime.", category: profile.category,
-      exposed_ops: [], persisted_paths: [], network_policy: "none", billing_tier: "free", available: false };
-    if (!existing) images.push(entry);
-    if (pins.length !== 1 || pins[0]!.schedulingPolicy === "durable_object" && !dynamicImages.includes(pins[0]!.image)) continue;
-    const pin = pins[0]!;
-    entry.available = true;
-    entry.image = pin.image;
-    entry.exported_binaries = [...profile.binaries];
-    entry.install_manifest = {
-      // A changed deployment digest is a new immutable extension revision. Keeping the old
-      // manifest id would either mutate existing grants or silently reuse a revoked image.
-      id: `ext_runtime_${profile.id}_${pin.image.slice(-12)}`, type: "extension", declaredPermissions: ["container:execute"], capabilityRequirements: ["native-execution"], gadgets: [], daemons: [], commands: [],
-      containers: [{ schemaVersion: "1.0", kind: "container", id: profile.id, version: "1.0.0", permissions: [{ scope: "PROJECT_BOUND", actions: ["execute"], resource: "workspace" }],
-        capabilityRequirements: ["native-execution"], lifecycle: {}, image: pin.image, resources: { memoryMb: pin.memoryMb, cpuCores: pin.cpuCores, timeoutSeconds: 60 }, exportedBinaries: profile.binaries, networkPolicy: "none" }],
-    };
-  }
+  // ffmpeg and poppler are preinstalled in the single Dynamic base image (Dockerfile.sandbox), so the
+  // former fixed MEDIA_SANDBOX/DOCUMENT_SANDBOX marketplace profiles no longer exist. Heavier tools such as
+  // LibreOffice are offered only as operator-pinned DYNAMIC_SANDBOX marketplace images below.
   // FDE-built images enter the customer marketplace only after an operator pins the reviewed
   // immutable digest in CONTAINER_IMAGE_REGISTRY. Images implement the sandbox harness protocol;
-  // execution still uses the same bounded, no-network ToolSandbox boundary. An FDE manifest or
+  // execution still uses the same bounded, no-network Dynamic sandbox boundary. An FDE manifest or
   // planner text never acts as deployment authority.
-  for (const pin of registry.filter(entry => entry.binding === "TOOL_SANDBOX" && entry.marketplace)) {
+  for (const pin of registry.filter(entry => entry.binding === "DYNAMIC_SANDBOX" && entry.marketplace)) {
     const card = pin.marketplace!;
-    if (pin.schedulingPolicy !== "durable_object" || !dynamicImages.includes(pin.image) || !bound.includes("TOOL_SANDBOX") || images.some(entry => entry.id === card.id)) continue;
+    if (pin.schedulingPolicy !== "durable_object" || !dynamicImages.includes(pin.image) || !bound.includes("DYNAMIC_SANDBOX") || images.some(entry => entry.id === card.id)) continue;
     images.push({
       id: card.id, name: card.name, description: card.description, category: card.category,
       exposed_ops: [], persisted_paths: [], network_policy: "none", billing_tier: "pro", available: true,
@@ -181,15 +161,15 @@ export function deployedContainerCatalogue(registryJson: string | undefined, bou
   return images;
 }
 
-/** Exact deployed TOOL_SANDBOX pins that can host Project native extensions on the main runtime. */
+/** Exact deployed DYNAMIC_SANDBOX pins that can host Project native extensions on the main runtime. */
 export function deployedProjectRuntimeImages(
   registryJson: string | undefined,
   bound: readonly string[],
   dynamicImages: readonly string[],
 ): Array<{ image: string; capabilities: readonly ProjectRuntimeCapability[] }> {
   return parseApprovedContainerImages(registryJson)
-    .filter(pin => pin.binding === "TOOL_SANDBOX" && pin.schedulingPolicy === "durable_object"
-      && bound.includes("TOOL_SANDBOX") && dynamicImages.includes(pin.image)
+    .filter(pin => pin.binding === "DYNAMIC_SANDBOX" && pin.schedulingPolicy === "durable_object"
+      && bound.includes("DYNAMIC_SANDBOX") && dynamicImages.includes(pin.image)
       && pin.projectRuntime?.capabilities.includes("extension.native_execute"))
     .map(pin => ({ image: pin.image, capabilities: [...pin.projectRuntime!.capabilities] }));
 }

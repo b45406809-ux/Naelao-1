@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mintInternalToken } from "@naelao/http";
 import { DynamicSandboxDO } from "./DynamicSandboxDO.js";
-import { ToolSandboxDO } from "./ToolSandboxDO.js";
 import { assertDynamicPlan, dynamicCreditsPerHour, selectDynamicProfile } from "../script-engine/dynamic-containers.js";
 import { sidecarKey } from "../script-engine/container-policy.js";
 import { sandboxInstanceName, workspaceBranchScope } from "../script-engine/sandbox-routing.js";
@@ -56,7 +55,7 @@ function capacityService() {
     return Response.json({ error_code: "not_found" }, { status: 404 });
   } }) }, admissions, markQueueFull: () => { fullNextRequest = true; } };
 }
-function runtime(options: { tier?: string; cpu?: number; memory?: number; profile?: string; capacity?: ReturnType<typeof capacityService>; enabled?: boolean;
+function runtime(options: { tier?: string; cpu?: number; memory?: number; profile?: string; capacity?: ReturnType<typeof capacityService>;
   capacityServiceUnavailable?: boolean;
   snapshots?: boolean; erased?: boolean; writerAdmissionFails?: boolean; loseMainClaimAck?: boolean; omitBudgetReservationReceipt?: boolean;
   budgetProjectId?: string; recoveryStore?: boolean; projectRuntime?: { id: string; capabilities: string[] }; projectRuntimeDeployed?: boolean;
@@ -135,8 +134,7 @@ function runtime(options: { tier?: string; cpu?: number; memory?: number; profil
     },
     list: async ({ prefix = "" }: { prefix?: string } = {}) => new Map([...records.entries()].filter(([key]) => key.startsWith(prefix))),
   } };
-  const env = { PLATFORM_SECRET: "secret", DYNAMIC_CONTAINERS_ENABLED: options.enabled === false ? "false" : "true",
-    DYNAMIC_CONTAINER_SNAPSHOTS_ENABLED: options.snapshots ? "true" : "false",
+  const env = { PLATFORM_SECRET: "secret", DYNAMIC_CONTAINER_SNAPSHOTS_ENABLED: options.snapshots ? "true" : "false",
     CONCURRENCY_DO: options.capacityServiceUnavailable ? undefined : capacity.namespace,
     PLATFORM_DB: { prepare: (sql: string) => ({ bind: (...values: unknown[]) => ({
       first: async () => sql.includes("workflow_budget_reservations") ? (() => {
@@ -214,9 +212,9 @@ function runtime(options: { tier?: string; cpu?: number; memory?: number; profil
       },
     }) }) },
     CONTAINER_IMAGE_REGISTRY: JSON.stringify([
-      { image, binding: "TOOL_SANDBOX", schedulingPolicy: "durable_object", networkPolicy: "none",
+      { image, binding: "DYNAMIC_SANDBOX", schedulingPolicy: "durable_object", networkPolicy: "none",
         cpuCores: options.cpu ?? .0625, memoryMb: options.memory ?? 256 },
-      ...(options.projectRuntime ? [{ image: projectProfileImage, binding: "TOOL_SANDBOX", schedulingPolicy: "durable_object", networkPolicy: "none",
+      ...(options.projectRuntime ? [{ image: projectProfileImage, binding: "DYNAMIC_SANDBOX", schedulingPolicy: "durable_object", networkPolicy: "none",
         cpuCores: .25, memoryMb: 1024, projectRuntime: options.projectRuntime }] : []),
     ]),
       ...(options.recoveryStore ? { SCRIPTS_R2: { put: async (key: string, value: string) => { recoveryObjects.set(key, value); },
@@ -280,18 +278,18 @@ function runtime(options: { tier?: string; cpu?: number; memory?: number; profil
     setInfo: (v: any) => { info = v; }, hangBuild: () => { taskStarted = new Promise<void>(resolve => { markTaskStarted = resolve; }); task = new Promise<Response>(resolve => { releaseTask = resolve; }); },
     waitForExecution: () => taskStarted,
     releaseExecution: () => { releaseTask?.(Response.json({ ok: true })); task = undefined; },
-    setControlReady: (value: boolean) => { controlReady = value; }, setWorkspaceErased: (value: boolean) => { workspaceErased = value; }, eraseProject,
-    legacy: () => new ToolSandboxDO(ctx as never, env as never) };
+    setControlReady: (value: boolean) => { controlReady = value; }, setWorkspaceErased: (value: boolean) => { workspaceErased = value; }, eraseProject
+    };
 }
 afterEach(() => vi.restoreAllMocks());
 
 describe("Cloudflare dynamic execution", () => {
   it("denies a Project operation missing from the current image before recording or reserving work", async () => {
     const r = runtime();
-    const response = await r.invoke("/build", { mainComputer: true, requiredCapabilities: ["media.audio_extract"] });
+    const response = await r.invoke("/build", { mainComputer: true, requiredCapabilities: ["extension.native_execute"] });
     expect(response.status).toBe(409);
     expect(await response.json()).toEqual({ ok: false, error_code: "project_runtime_capability_unavailable",
-      missing_capabilities: ["media.audio_extract"], eligible_profiles: [] });
+      missing_capabilities: ["extension.native_execute"], eligible_profiles: [] });
     expect(r.capacity.calls).toHaveLength(0);
     expect(r.billing.filter(v => v.path.endsWith("/reserve"))).toHaveLength(0);
     expect(r.transport.start).not.toHaveBeenCalled();
@@ -299,19 +297,19 @@ describe("Cloudflare dynamic execution", () => {
   });
 
   it("reports only deployed approved image profiles that satisfy every requested Project capability", async () => {
-    const r = runtime({ projectRuntime: { id: "media-documents", capabilities: ["media.audio_extract", "media.frame_extract", "document.pdf_render"] } });
-    const response = await r.invoke("/exec", { mainComputer: true, requiredCapabilities: ["media.audio_extract", "document.pdf_render"] });
+    const r = runtime({ projectRuntime: { id: "native-tools", capabilities: ["extension.native_execute", "media.audio_extract"] } });
+    const response = await r.invoke("/exec", { mainComputer: true, requiredCapabilities: ["extension.native_execute", "media.audio_extract"] });
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ error_code: "project_runtime_capability_unavailable",
-      missing_capabilities: ["media.audio_extract", "document.pdf_render"], eligible_profiles: ["media-documents"] });
+      missing_capabilities: ["extension.native_execute"], eligible_profiles: ["native-tools"] });
     expect(r.capacity.calls).toHaveLength(0);
     expect(r.billing.filter(v => v.path.endsWith("/reserve"))).toHaveLength(0);
     expect(r.transport.start).not.toHaveBeenCalled();
   });
 
   it("does not advertise a Project profile absent from the deployed image map", async () => {
-    const r = runtime({ projectRuntime: { id: "media-documents", capabilities: ["media.audio_extract", "document.pdf_render"] }, projectRuntimeDeployed: false });
-    const response = await r.invoke("/exec", { mainComputer: true, requiredCapabilities: ["media.audio_extract"] });
+    const r = runtime({ projectRuntime: { id: "native-tools", capabilities: ["extension.native_execute", "media.audio_extract"] }, projectRuntimeDeployed: false });
+    const response = await r.invoke("/exec", { mainComputer: true, requiredCapabilities: ["extension.native_execute"] });
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ error_code: "project_runtime_capability_unavailable", eligible_profiles: [] });
     expect(r.capacity.calls).toHaveLength(0);
@@ -462,11 +460,11 @@ describe("Cloudflare dynamic execution", () => {
 
   it("does not start a different eligible Project image when the saved profile lacks a requested capability", async () => {
     const r = runtime({ profile: "standard-1", imageProfileId: "media-documents",
-      projectRuntime: { id: "media-documents", capabilities: ["media.audio_extract"] } });
-    const response = await r.invoke("/exec", { mainComputer: true, requiredCapabilities: ["document.pdf_render"] });
+      projectRuntime: { id: "media-documents", capabilities: ["extension.native_execute"] } });
+    const response = await r.invoke("/exec", { mainComputer: true, requiredCapabilities: ["media.audio_extract"] });
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({ error_code: "project_runtime_capability_unavailable",
-      missing_capabilities: ["document.pdf_render"], eligible_profiles: [] });
+      missing_capabilities: ["media.audio_extract"], eligible_profiles: ["base"] });
     expect(r.transport.start).not.toHaveBeenCalled();
     expect(r.capacity.calls).toHaveLength(0);
     expect(r.billing.filter(v => v.path.endsWith("/reserve"))).toHaveLength(0);
@@ -816,8 +814,8 @@ describe("Cloudflare dynamic execution", () => {
     expect(r.records.get("dynamic_capacity")).toBeUndefined();
     expect(r.transport.start).not.toHaveBeenCalled();
   });
-  it("fails closed on disabled rollout, unapproved images, or subscription limits before allocation", async () => {
-    for (const r of [runtime({ enabled: false }), runtime({ cpu: 1, memory: 6144 })]) {
+  it("fails closed on unapproved images or subscription limits before allocation", async () => {
+    for (const r of [runtime({ cpu: 1, memory: 6144 })]) {
       expect((await r.invoke()).status).toBe(409); expect(r.transport.start).not.toHaveBeenCalled();
       expect(r.billing).toHaveLength(0);
     }

@@ -60,7 +60,6 @@ import { NaelaoAgentDO, ASSISTANT_MEMORY_SCOPE, citationsFromTrace } from "./do/
 import type { TraceStep } from "./script-engine/types.js";
 import { HITLApprovalDO } from "./do/HITLApprovalDO.js";
 import { TaskDO } from "./do/TaskDO.js";
-import { ToolSandboxDO } from "./do/ToolSandboxDO.js";
 import { LocalTunnelDO } from "./do/LocalTunnelDO.js";
 import { namedTunnelStub } from "./tunnels/host.js";
 export { CodeRpcBroker } from "./script-engine/code-rpc-broker.js";
@@ -369,8 +368,6 @@ async function recordOpenRouterInferenceEvidence(
 export { NaelaoAgentDO } from "./do/NaelaoAgentDO.js";
 export { HITLApprovalDO } from "./do/HITLApprovalDO.js";
 export { TaskDO } from "./do/TaskDO.js";
-export { ToolSandboxDO } from "./do/ToolSandboxDO.js";
-export { DocumentSandboxDO, MediaSandboxDO } from "./do/ToolSandboxDO.js";
 export { LocalTunnelDO } from "./do/LocalTunnelDO.js";
 export { ConcurrencyDO } from "./do/ConcurrencyDO.js";
 export { RiskGuardDO } from "./do/RiskGuardDO.js";
@@ -441,9 +438,7 @@ export interface AgentsEnv extends Cloudflare.Env {
   OWNER_VOICE_AGENT: DurableObjectNamespace<OwnerVoiceAgent>;
   HITL_APPROVAL_DO: DurableObjectNamespace<HITLApprovalDO>;
   TASK_DO: DurableObjectNamespace<TaskDO>;
-  TOOL_SANDBOX: DurableObjectNamespace<ToolSandboxDO>;
   DYNAMIC_SANDBOX?: DurableObjectNamespace<DynamicSandboxDO>;
-  DYNAMIC_CONTAINERS_ENABLED?: string;
   DYNAMIC_CONTAINER_BASE_PROFILE?: string;
   DYNAMIC_CONTAINER_MAX_INSTANCES?: string;
   DYNAMIC_CONTAINER_SNAPSHOTS_ENABLED?: string;
@@ -456,8 +451,6 @@ export interface AgentsEnv extends Cloudflare.Env {
   DYNAMIC_PRIVATE_STATE_BACKUP_QUOTA_BYTES?: string;
   DYNAMIC_PRIVATE_STATE_BACKUP_GLOBAL_R2?: R2Bucket;
   DYNAMIC_PRIVATE_STATE_BACKUP_EU_R2?: R2Bucket;
-  DOCUMENT_SANDBOX?: DurableObjectNamespace<ToolSandboxDO>;
-  MEDIA_SANDBOX?: DurableObjectNamespace<ToolSandboxDO>;
   CONTAINER_IMAGE_REGISTRY?: string;
   /** §A1.17 Phase M — local-machine-as-container. One DO per (spaceId, userId); optional, like
    *  every other execution-ladder binding — the local-machine prebuilt fails closed without it. */
@@ -1110,7 +1103,7 @@ async function interceptWhatsappCustomerTest(
 function validateEnv(env: AgentsEnv): void {
   if (!env.PLATFORM_SECRET) throw new Error("Missing required secret: PLATFORM_SECRET");
   applyDurableObjectJurisdiction(env as unknown as Record<string, unknown>, env.DATA_JURISDICTION, [
-    "NAELAO_AGENT_DO", "OWNER_VOICE_AGENT", "HITL_APPROVAL_DO", "TASK_DO", "TOOL_SANDBOX", "DYNAMIC_SANDBOX", "LOCAL_TUNNEL", "RISK_GUARD", "WORKFLOW_RUN_DO", "WORKSPACE_COORDINATOR", "LIVE_RUNTIME_CONTROL_DO",
+    "NAELAO_AGENT_DO", "OWNER_VOICE_AGENT", "HITL_APPROVAL_DO", "TASK_DO", "DYNAMIC_SANDBOX", "LOCAL_TUNNEL", "RISK_GUARD", "WORKFLOW_RUN_DO", "WORKSPACE_COORDINATOR", "LIVE_RUNTIME_CONTROL_DO",
   ]);
 }
 
@@ -1323,7 +1316,7 @@ app.post("/internal/workspaces/delete-project", async c => {
       (body.cursor !== undefined && (typeof body.cursor !== "string" || body.cursor.length > 1024))) return c.json({ error_code: "invalid_workspace_cleanup_request" }, 400);
   return withWorkspaceMigrationLease(c.env, body.scope, `delete-project:${body.scope.projectId.slice(-72)}`, signal =>
     handleWorkspaceProjectCleanup(c.req.raw, c.env as unknown as WorkspaceCoordinatorBindings & { PLATFORM_SECRET?: string; PLATFORM_DB?: D1Database; SCRIPTS_R2?: R2Bucket;
-      TOOL_SANDBOX?: DurableObjectNamespace; DYNAMIC_SANDBOX?: DurableObjectNamespace; DOCUMENT_SANDBOX?: DurableObjectNamespace; MEDIA_SANDBOX?: DurableObjectNamespace }
+      DYNAMIC_SANDBOX?: DurableObjectNamespace }
       & import("./workspace/erasure-backup.js").WorkspaceErasureBackupBindings & PrivateStateBackupBindings, signal));
 });
 async function withWorkspaceMigrationLease(
@@ -5906,7 +5899,7 @@ async function fetchInstalledConnectionContext(env: AgentsEnv, tenantId: string,
 }
 
 async function managedRuntimeProfileTarget(env: AgentsEnv, input: { tenantId: string; spaceId: string; projectId: string; installationId: string; containerId: string; actorId: string; branch?: string }, requireRuntime = true) {
-  if (!env.SPACES_WORKER || requireRuntime && (!env.DYNAMIC_SANDBOX || env.DYNAMIC_CONTAINERS_ENABLED !== "true")) throw new Error("managed_runtime_profiles_unavailable");
+  if (!env.SPACES_WORKER || requireRuntime && !env.DYNAMIC_SANDBOX) throw new Error("managed_runtime_profiles_unavailable");
   if (![input.spaceId, input.projectId, input.installationId].every(value => /^[A-Za-z0-9._:-]{1,160}$/.test(value))
     || !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(input.containerId)) throw badRequest("Invalid runtime profile scope");
   let branchSuffix: string;
@@ -5933,7 +5926,7 @@ async function managedRuntimeProfileTarget(env: AgentsEnv, input: { tenantId: st
   let approved;
   try { approved = approvedContainer(installed, parseApprovedContainerImages(env.CONTAINER_IMAGE_REGISTRY)); }
   catch { throw new Error("managed_runtime_profile_provider_unsupported"); }
-  if (approved.binding !== "TOOL_SANDBOX" || approved.schedulingPolicy !== "durable_object") throw new Error("managed_runtime_profile_provider_unsupported");
+  if (approved.binding !== "DYNAMIC_SANDBOX" || approved.schedulingPolicy !== "durable_object") throw new Error("managed_runtime_profile_provider_unsupported");
   const now = Date.now();
   const scope: ContainerInvocationScope = { tenantId: input.tenantId, spaceId: input.spaceId, projectId: input.projectId, actorId: input.actorId,
     agentId: "runtime-profile-control", runId: `profile:${crypto.randomUUID()}`, executionId: crypto.randomUUID(), installationId: input.installationId,
@@ -5957,7 +5950,7 @@ async function requireProjectAccessForManagedProfile(c: Context<{ Bindings: Agen
 }
 
 async function projectMainRuntimeImageProfiles(env: AgentsEnv): Promise<EligibleProjectRuntimeImageProfile[]> {
-  const deployedImages = env.DYNAMIC_CONTAINERS_ENABLED === "true"
+  const deployedImages = env.DYNAMIC_SANDBOX
     ? await deployedDynamicImages(env.DYNAMIC_SANDBOX, env.PLATFORM_SECRET) : [];
   return eligibleProjectRuntimeImageProfiles(env.CONTAINER_IMAGE_REGISTRY, deployedImages);
 }
@@ -6091,7 +6084,7 @@ app.get("/spaces/:spaceId/projects/:projectId/main-runtime-profile", async c => 
     planTier, c.env.DYNAMIC_CONTAINER_BASE_PROFILE, imageProfiles);
   const runtimeStatus = await readProjectMainRuntimeStatus(c.env.PLATFORM_DB, { tenantId, spaceId, projectId });
   const snapshotRetention = await readLatestRuntimeSnapshotRetention(c.env.PLATFORM_DB,{tenantId,spaceId,projectId});
-  return c.json({ ...profile, runtimeStatus, snapshotRetention, runtimeEnabled: c.env.DYNAMIC_CONTAINERS_ENABLED === "true", provider: "cloudflare" });
+  return c.json({ ...profile, runtimeStatus, snapshotRetention, runtimeEnabled: Boolean(c.env.DYNAMIC_SANDBOX), provider: "cloudflare" });
 });
 
 app.get("/spaces/:spaceId/projects/:projectId/modal-operations", async c => {
@@ -6182,7 +6175,7 @@ app.get("/spaces/:spaceId/projects/:projectId/main-runtime-private-state", async
     toolchainFingerprint: row.toolchain_fingerprint, ciphertextBytes: row.ciphertext_bytes,
     fileCount: row.file_count, state: row.state === "available" && Date.parse(row.expires_at) <= Date.now() ? "expired" : row.state,
     createdAt: row.created_at, expiresAt: row.expires_at })),
-    backupAvailability: availability, runtimeEnabled: c.env.DYNAMIC_CONTAINERS_ENABLED === "true",
+    backupAvailability: availability, runtimeEnabled: Boolean(c.env.DYNAMIC_SANDBOX),
     restoreBehavior: "add_missing_files_only", privatePath: ".naelao/private/", providerSnapshotPurgeSupported: false });
 });
 
@@ -6206,7 +6199,7 @@ app.put("/spaces/:spaceId/projects/:projectId/main-runtime-private-state", async
 async function invokeProjectMainPrivateState(c: Context<{ Bindings: AgentsEnv }>, input: {
   spaceId: string; projectId: string; tenantId: string; body: Record<string, unknown>;
 }): Promise<Response> {
-  if (!c.env.DYNAMIC_SANDBOX || c.env.DYNAMIC_CONTAINERS_ENABLED !== "true")
+  if (!c.env.DYNAMIC_SANDBOX)
     return c.json({ error_code: "managed_runtime_profiles_unavailable" }, 503);
   const stub = c.env.DYNAMIC_SANDBOX.get(c.env.DYNAMIC_SANDBOX.idFromName(`sandbox:${input.spaceId}:${input.projectId}`));
   return stub.fetch(new Request("http://sandbox/_internal/private-state", { method: "POST",
@@ -6248,7 +6241,7 @@ app.put("/spaces/:spaceId/projects/:projectId/main-runtime-profile", async c => 
         expectedVersion: body.expected_version, actorId: userId, eligibleImageProfiles: imageProfiles });
     const runtimeStatus = await readProjectMainRuntimeStatus(c.env.PLATFORM_DB, { tenantId, spaceId, projectId });
     const snapshotRetention = await readLatestRuntimeSnapshotRetention(c.env.PLATFORM_DB,{tenantId,spaceId,projectId});
-    return c.json({ ...result, runtimeStatus, snapshotRetention, runtimeEnabled: c.env.DYNAMIC_CONTAINERS_ENABLED === "true", provider: "cloudflare" });
+    return c.json({ ...result, runtimeStatus, snapshotRetention, runtimeEnabled: Boolean(c.env.DYNAMIC_SANDBOX), provider: "cloudflare" });
   } catch (error) {
     const code = error instanceof Error ? error.message : "project_main_runtime_profile_failed";
     if (code === "project_main_runtime_profile_version_conflict") return c.json({ error_code: code }, 409);
@@ -6266,7 +6259,7 @@ app.get("/spaces/:spaceId/projects/:projectId/main-runtime-restart-recipes", asy
   const { tenantId } = await requireProjectAccessForManagedProfile(c, spaceId, projectId, true);
   try {
     const restartRecipes = await readProjectMainRestartRecipes(c.env.PLATFORM_DB, { tenantId, spaceId, projectId });
-    return c.json({ ...restartRecipes, runtimeEnabled: c.env.DYNAMIC_CONTAINERS_ENABLED === "true" });
+    return c.json({ ...restartRecipes, runtimeEnabled: Boolean(c.env.DYNAMIC_SANDBOX) });
   } catch (error) {
     const code = error instanceof Error ? error.message : "project_main_restart_recipes_failed";
     if (code === "project_main_restart_recipes_corrupt") return c.json({ error_code: code }, 503);
@@ -6287,7 +6280,7 @@ app.put("/spaces/:spaceId/projects/:projectId/main-runtime-restart-recipes", asy
   try {
     const result = await saveProjectMainRestartRecipes(c.env.PLATFORM_DB, { tenantId, spaceId, projectId },
       { recipes: body.recipes, expectedVersion: body.expected_version, actorId: userId });
-    return c.json({ ...result, runtimeEnabled: c.env.DYNAMIC_CONTAINERS_ENABLED === "true" });
+    return c.json({ ...result, runtimeEnabled: Boolean(c.env.DYNAMIC_SANDBOX) });
   } catch (error) {
     const code = error instanceof Error ? error.message : "project_main_restart_recipes_failed";
     if (code === "project_main_restart_recipes_invalid") return c.json({ error_code: code }, 400);
@@ -8933,7 +8926,7 @@ app.post("/internal/attachments/transcribe", async (c) => {
   if (!mimeType.startsWith("audio/") && !isVideo) return c.json({ error_code: "attachment_transcription_mime_unsupported" }, 415);
   if (isVideo && !body.projectId) return c.json({ error_code: "video_audio_project_required" }, 409);
   if (row.size_bytes > (isVideo ? 6 : 8) * 1024 * 1024) return c.json({ error_code: isVideo ? "video_input_too_large" : "audio_input_too_large", max_bytes: (isVideo ? 6 : 8) * 1024 * 1024 }, 413);
-  const projectRuntimeNamespace = c.env.DYNAMIC_CONTAINERS_ENABLED === "true" ? c.env.DYNAMIC_SANDBOX : c.env.TOOL_SANDBOX;
+  const projectRuntimeNamespace = c.env.DYNAMIC_SANDBOX;
   if (isVideo && !projectRuntimeNamespace) return c.json({ error_code: "video_audio_runtime_unavailable" }, 503);
   if (!c.env.SCRIPTS_R2) return c.json({ error_code: "attachment_storage_unavailable" }, 503);
   if (!c.env.AI) return c.json({ error_code: "modality_provider_unavailable" }, 503);
@@ -9116,7 +9109,7 @@ app.post("/internal/attachments/describe-video", async (c) => {
   const maxVideoBytes = 6 * 1024 * 1024;
   if (row.size_bytes <= 0 || row.size_bytes > maxVideoBytes) return c.json({ error_code: "video_input_too_large", max_bytes: maxVideoBytes }, 413);
   if (!c.env.SCRIPTS_R2) return c.json({ error_code: "attachment_storage_unavailable" }, 503);
-  const projectRuntimeNamespace = c.env.DYNAMIC_CONTAINERS_ENABLED === "true" ? c.env.DYNAMIC_SANDBOX : c.env.TOOL_SANDBOX;
+  const projectRuntimeNamespace = c.env.DYNAMIC_SANDBOX;
   if (!projectRuntimeNamespace) return c.json({ error_code: "video_frame_runtime_unavailable" }, 503);
   if (!c.env.AI) return c.json({ error_code: "attachment_video_frame_analysis_provider_unavailable" }, 503);
   const scope: ContainerInvocationScope = {
@@ -9442,7 +9435,7 @@ app.post("/internal/attachments/ocr", async (c) => {
       if (object.size > EMAIL_PDF_MAX_BYTES) return c.json({ error_code: "attachment_pdf_too_large", max_bytes: EMAIL_PDF_MAX_BYTES }, 413);
       const projectId = body.projectId;
       if (!projectId) return c.json({ error_code: "scanned_pdf_project_required" }, 409);
-      const projectRuntimeNamespace = c.env.DYNAMIC_CONTAINERS_ENABLED === "true" ? c.env.DYNAMIC_SANDBOX : c.env.TOOL_SANDBOX;
+      const projectRuntimeNamespace = c.env.DYNAMIC_SANDBOX;
       if (!projectRuntimeNamespace) return c.json({ error_code: "scanned_pdf_ocr_unavailable" }, 503);
       const initialAttemptAdmitted = await reserveEmailOcrAttempt(c.env.PLATFORM_DB, {
         id: crypto.randomUUID(), tenantId, spaceId: body.spaceId, now: new Date(),
@@ -11697,7 +11690,7 @@ app.post("/skills/promote", async (c) => {
 app.get("/container-images", async (c) => {
   try {
     return c.json({ images: deployedContainerCatalogue(c.env.CONTAINER_IMAGE_REGISTRY,
-      [c.env.DOCUMENT_SANDBOX ? "DOCUMENT_SANDBOX" : "", c.env.MEDIA_SANDBOX ? "MEDIA_SANDBOX" : "", c.env.DYNAMIC_CONTAINERS_ENABLED === "true" && c.env.DYNAMIC_SANDBOX ? "TOOL_SANDBOX" : ""],
+      [c.env.DYNAMIC_SANDBOX ? "DYNAMIC_SANDBOX" : ""],
       await deployedDynamicImages(c.env.DYNAMIC_SANDBOX, c.env.PLATFORM_SECRET)) });
   } catch {
     return c.json({ error_code: "container_registry_invalid", message: "Runtime deployment configuration is invalid" }, 503);

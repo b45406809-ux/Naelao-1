@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { defineContainer, validateExtensionManifest, type ContainerContract } from "../../packages/agent-sdk/src/extensions.js";
 import { approvedContainer, assertBrowserContainerLease, parseApprovedContainerImages, resolveContainerBinary, sidecarKey, validateContainerScope, type ContainerInvocationScope, type InstalledContainer } from "../../workers/agents/src/script-engine/container-policy.js";
 import { buildCodeRunner } from "../../workers/agents/src/script-engine/code-runner.js";
-import { ToolSandboxDO } from "../../workers/agents/src/do/ToolSandboxDO.js";
+import { SandboxRuntimeBase } from "../../workers/agents/src/do/SandboxRuntimeBase.js";
+class BaseHarness extends SandboxRuntimeBase {
+  protected override projectMainRuntimeEnabled(): boolean { return false; }
+}
 import { mintInternalToken } from "@naelao/http";
 
 const image = "registry.example/media@sha256:" + "a".repeat(64);
@@ -30,11 +33,14 @@ describe("Step 14 bounded general and extension containers", () => {
     expect(sidecarKey({ ...scope(), installationId: "one", image })).not.toBe(sidecarKey({ ...scope(), installationId: "two", image }));
   });
   it("rejects undeployed images, mutable registry entries and unsupported mount/network profiles", () => {
-    const registry = parseApprovedContainerImages(JSON.stringify([{ image, binding: "MEDIA_SANDBOX", memoryMb: 4096, cpuCores: 0.5, schedulingPolicy: "default", networkPolicy: "none" }]));
-    expect(approvedContainer(installed(), registry).binding).toBe("MEDIA_SANDBOX");
-    expect(() => approvedContainer({ ...installed(), contract: { ...contract(), image: image.replace(/a/g, "b") } }, registry)).toThrow("approved");
-    expect(() => approvedContainer({ ...installed(), contract: { ...contract(), mounts: [{ path: "/workspace", writable: false }] } }, registry)).toThrow("mount");
-    expect(() => parseApprovedContainerImages(JSON.stringify([{ ...registry[0], schedulingPolicy: "durable_object" }]))).toThrow("registry");
+    const pinned = `registry.cloudflare.com/${"1".repeat(32)}/media@sha256:` + "a".repeat(64);
+    const withPin = (item: ContainerContract) => ({ ...item, image: pinned });
+    const registry = parseApprovedContainerImages(JSON.stringify([{ image: pinned, binding: "DYNAMIC_SANDBOX", memoryMb: 4096, cpuCores: 0.5, schedulingPolicy: "durable_object", networkPolicy: "none" }]));
+    expect(approvedContainer({ ...installed(), contract: withPin(contract()) }, registry).binding).toBe("DYNAMIC_SANDBOX");
+    expect(() => approvedContainer({ ...installed(), contract: { ...withPin(contract()), image: pinned.replace(/a/g, "b") } }, registry)).toThrow("approved");
+    expect(() => approvedContainer({ ...installed(), contract: { ...withPin(contract()), mounts: [{ path: "/workspace", writable: false }] } }, registry)).toThrow("mount");
+    expect(() => parseApprovedContainerImages(JSON.stringify([{ ...registry[0], schedulingPolicy: "default" }]))).toThrow("registry");
+    expect(() => parseApprovedContainerImages(JSON.stringify([{ ...registry[0], binding: "MEDIA_SANDBOX" }]))).toThrow("registry");
   });
   it("requires a live consenting browser and never moves local-only work to cloud", async () => {
     const lease = { ...owner, actorId: "user", runId: "run", expiresAt: Date.now() + 30000, live: true, consent: true, crossOriginIsolated: true };
@@ -84,7 +90,7 @@ describe("production container lifecycle", () => {
       getTcpPort: () => ({ fetch: async (request: Request) => { requests.push(request); return Response.json({ ok: true, result: { stdout: "built" } }); } }) };
     const ctx = { container: runtime, exports: { PackageEgress: () => ({ fetch: async () => Response.json({ ok: true }) }) }, storage: { get: async (key: string) => records.get(key), put: async (key: string, value: unknown) => { records.set(key, structuredClone(value)); }, delete: async (key: string) => records.delete(key), setAlarm: vi.fn(async () => undefined) } };
     const env = { PLATFORM_SECRET: "secret", BILLING_WORKER: { fetch: async (request: Request) => { billing.push(request); return Response.json({ reservation_id: (await request.clone().json()).reservation_id }); } } };
-    return { sandbox: new ToolSandboxDO(ctx as never, env as never), runtime, records, requests, billing, ctx, env };
+    return { sandbox: new BaseHarness(ctx as never, env as never), runtime, records, requests, billing, ctx, env };
   }
   async function request(path: string, identity = scope(), body = {}) {
     return new Request("http://sandbox" + path, { method: "POST", headers: { "content-type": "application/json", "x-naelao-container-scope": JSON.stringify(identity), "x-naelao-internal-token": await mintInternalToken("secret", "tenant") }, body: JSON.stringify(body) });
@@ -106,7 +112,7 @@ describe("production container lifecycle", () => {
     const f = fixture(); const identity = scope();
     await f.sandbox.fetch(await request("/prewarm", identity));
     const count = f.requests.length;
-    const recovered = new ToolSandboxDO(f.ctx as never, f.env as never);
+    const recovered = new BaseHarness(f.ctx as never, f.env as never);
     const replay = await recovered.fetch(await request("/prewarm", identity));
     expect(replay.ok).toBe(true); expect(f.requests).toHaveLength(count);
     // Persisted prepared/indeterminate records never run automatically after a restart.
@@ -122,7 +128,7 @@ describe("production container lifecycle", () => {
   });
   it("refuses allocation when quota cannot be reserved", async () => {
     const f = fixture();
-    const denied = new ToolSandboxDO({ container: f.runtime, storage: { get: async (key: string) => f.records.get(key), put: async (key: string, value: unknown) => { f.records.set(key, value); }, delete: async (key: string) => f.records.delete(key), setAlarm: async () => undefined } } as never,
+    const denied = new BaseHarness({ container: f.runtime, storage: { get: async (key: string) => f.records.get(key), put: async (key: string, value: unknown) => { f.records.set(key, value); }, delete: async (key: string) => f.records.delete(key), setAlarm: async () => undefined } } as never,
       { PLATFORM_SECRET: "secret", BILLING_WORKER: { fetch: async () => Response.json({ error: "quota_exhausted" }, { status: 429 }) } } as never);
     expect((await denied.fetch(await request("/prewarm"))).ok).toBe(false); expect(f.runtime.start).not.toHaveBeenCalled();
   });

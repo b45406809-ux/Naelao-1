@@ -879,7 +879,7 @@ export interface LocalTunnelGateway {
  * `workspace` prebuilt's copy/move/list ops, rather than one being silently kept in sync with
  * the other on every call. This gateway is only the container half; the R2 half of a copy is an
  * ordinary R2 read/write in that same prebuilt (same bucket/prefix Tier 1's r2-workspace uses) —
- * there is no DO-side R2 logic left in ToolSandboxDO at all. Addressed the SAME way
+ * there is no DO-side R2 logic left in DynamicSandboxDO at all. Addressed the SAME way
  * code-runner.ts's runContainer addresses the DO for /exec (sandbox:{space}:{project|_assistant}),
  * so copy/list/exec all operate on the one container instance a project's threads share.
  */
@@ -1165,7 +1165,7 @@ export interface ScriptEngineEnv {
   /** Settle accepted external work or release a reservation proven not to have dispatched. */
   finalizeExternalEnvironment?: (reservationId: string, action: "settle" | "release", usedCredits?: number) => Promise<void>;
   /** §A1.17 Phase R — the container half of the explicit multi-workspace model. Present when
-   *  TOOL_SANDBOX is wired up; the `workspace` prebuilt reports itself unavailable, not
+   *  DYNAMIC_SANDBOX is wired up; the `workspace` prebuilt reports itself unavailable, not
    *  degraded, when absent (same posture as localTunnel — no safe fallback for "pretend the
    *  container exists"). */
   containerWorkspace?: ContainerWorkspaceGateway;

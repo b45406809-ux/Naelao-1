@@ -19,10 +19,9 @@ async function fixture(role: "owner" | "admin" | "member" = "owner", runtimeEnab
     PLATFORM_SECRET: secret,
     PLATFORM_DB: db,
     SPACES_WORKER: { fetch: async () => Response.json({ project_id: "project-a" }) },
-    DYNAMIC_CONTAINERS_ENABLED: runtimeEnabled ? "true" : "false",
-    DYNAMIC_SANDBOX: { idFromName: (name: string) => name, get: () => ({ fetch: async (request: Request) => {
+    ...(runtimeEnabled ? { DYNAMIC_SANDBOX: { idFromName: (name: string) => name, get: () => ({ fetch: async (request: Request) => {
       forwarded.push(request.clone()); return Response.json({ backup: { backupId: "pmsb_test", fileCount: 1 }, encrypted: true });
-    } }) },
+    } }) } } : {}),
   } as never;
   const headers = { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a", "x-naelao-user-id": "user-a",
     "x-naelao-role": role, "x-naelao-internal-token": await mintInternalToken(secret, "tenant-a") };

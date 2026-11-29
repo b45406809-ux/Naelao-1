@@ -10,10 +10,7 @@ type CleanupEnv = WorkspaceCoordinatorBindings & WorkspaceErasureBackupBindings 
   PLATFORM_DB?: D1Database;
   BROWSER_WORKER?: Fetcher;
   SCRIPTS_R2?: R2Bucket;
-  TOOL_SANDBOX?: DurableObjectNamespace;
   DYNAMIC_SANDBOX?: DurableObjectNamespace;
-  DOCUMENT_SANDBOX?: DurableObjectNamespace;
-  MEDIA_SANDBOX?: DurableObjectNamespace;
 };
 
 interface RuntimeRegistryRow { runtime_kind: string; object_name: string }
@@ -148,10 +145,7 @@ async function notifyWorkspaceRuntimes(env: CleanupEnv, scope: WorkspaceScope): 
   // retryable inventory before cleanup so old snapshots/private caches receive the tombstone.
   // A candidate is added only for a namespace that is actually bound in this deployment.
   const legacyNames: Array<{ kind: RuntimeRegistryRow["runtime_kind"]; objectName: string; bound: boolean }> = [
-    { kind: "tool_sandbox", objectName: `sandbox:${scope.spaceId}:${scope.projectId}`, bound: Boolean(env.TOOL_SANDBOX) },
     { kind: "dynamic_sandbox", objectName: `sandbox:${scope.spaceId}:${scope.projectId}`, bound: Boolean(env.DYNAMIC_SANDBOX) },
-    { kind: "document_sandbox", objectName: `sandbox:${scope.spaceId}:${scope.projectId}`, bound: Boolean(env.DOCUMENT_SANDBOX) },
-    { kind: "media_sandbox", objectName: `attachment-media:${scope.spaceId}:${scope.projectId}`, bound: Boolean(env.MEDIA_SANDBOX) },
   ];
   const discoveredAt = new Date().toISOString();
   for (const candidate of legacyNames) {
@@ -166,10 +160,9 @@ async function notifyWorkspaceRuntimes(env: CleanupEnv, scope: WorkspaceScope): 
     ORDER BY last_seen_at LIMIT 100`).bind(scope.tenantId, scope.spaceId, scope.projectId).all<RuntimeRegistryRow>();
   let notified = 0;
   for (const row of page.results ?? []) {
-    const namespace = (row.runtime_kind === "tool_sandbox" ? env.TOOL_SANDBOX
-      : row.runtime_kind === "dynamic_sandbox" ? env.DYNAMIC_SANDBOX
-        : row.runtime_kind === "document_sandbox" ? env.DOCUMENT_SANDBOX
-          : row.runtime_kind === "media_sandbox" ? env.MEDIA_SANDBOX : undefined) as RuntimeNamespace | undefined;
+    // Tool, Document and Media sandbox classes were removed (owner decision 2026-11-29, no live
+    // runtimes). Only DynamicSandboxDO is addressable; any other recorded kind stays unresolved.
+    const namespace = (row.runtime_kind === "dynamic_sandbox" ? env.DYNAMIC_SANDBOX : undefined) as RuntimeNamespace | undefined;
     let errorCode = "runtime_namespace_unavailable";
     if (namespace) {
       try {

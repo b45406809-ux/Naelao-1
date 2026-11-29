@@ -159,7 +159,7 @@ function fixture() {
       },
       async get(key: string) { const value = backupObjects.get(key); return value ? { async json() { return structuredClone(value); } } : null; },
     },
-    TOOL_SANDBOX: { idFromName: (name: string) => name, get: () => ({ fetch: async (request: Request) => {
+    DYNAMIC_SANDBOX: { idFromName: (name: string) => name, get: () => ({ fetch: async (request: Request) => {
       runtimeNotifications.push(request);
       return Response.json({ erased: true, localStatePurged: true, providerSnapshotPurge: "not_supported" });
     } }) },
@@ -200,73 +200,25 @@ describe("retryable project workspace cleanup", () => {
     expect(db.tombstone).toMatchObject({ status: "complete", cleanup_phase: "complete", cleanup_cursor: null });
   });
 
-  it("discovers the stable legacy project runtime names before the retryable erasure barrier", async () => {
+  it("discovers the stable stable project runtime names before the retryable erasure barrier", async () => {
     const { env, db, runtimeNotifications } = fixture();
     const response = await handleWorkspaceProjectCleanup(await request(), env);
     expect(response.status).toBe(200);
     expect(db.runtimeRows).toContainEqual(expect.objectContaining({
-      runtime_kind: "tool_sandbox", object_name: "sandbox:space-a:project-a", erasure_notified_at: expect.any(String),
+      runtime_kind: "dynamic_sandbox", object_name: "sandbox:space-a:project-a", erasure_notified_at: expect.any(String),
     }));
     expect(runtimeNotifications).toHaveLength(1);
     expect(await runtimeNotifications[0]!.clone().json()).toMatchObject({ scope, confirm: true });
-  });
-
-  it("seeds and dispatches legacy Document/Media names alongside registered historical objects", async () => {
-    const { env, db } = fixture();
-    const addresses: Array<{ kind: string; name: string }> = [];
-    const notifications: Array<{ kind: string; name: string; request: Request }> = [];
-    let rejectHistoricalDocumentOnce = true;
-    const namespace = (kind: string) => ({
-      idFromName: (name: string) => { addresses.push({ kind, name }); return name; },
-      get: (id: string) => ({ fetch: async (request: Request) => {
-        notifications.push({ kind, name: id, request });
-        if (kind === "document_sandbox" && id.endsWith(":historical-document") && rejectHistoricalDocumentOnce) {
-          rejectHistoricalDocumentOnce = false;
-          return Response.json({ error_code: "runtime_erasure_retry_required" }, { status: 503 });
-        }
-        return Response.json({ erased: true, localStatePurged: true, providerSnapshotPurge: "not_supported" });
-      } }),
-    });
-    const bindings = env as unknown as Record<string, unknown>;
-    bindings.DOCUMENT_SANDBOX = namespace("document_sandbox");
-    bindings.MEDIA_SANDBOX = namespace("media_sandbox");
-    db.runtimeRows.push(
-      { tenant_id: scope.tenantId, space_id: scope.spaceId, project_id: scope.projectId, runtime_kind: "document_sandbox",
-        object_name: "sandbox:space-a:project-a:historical-document", branch: "", installation_id: null, erasure_attempts: 0 },
-      { tenant_id: scope.tenantId, space_id: scope.spaceId, project_id: scope.projectId, runtime_kind: "media_sandbox",
-        object_name: "attachment-media:space-a:project-a:historical-media", branch: "", installation_id: null, erasure_attempts: 0 },
-    );
-
-    const first = await handleWorkspaceProjectCleanup(await request(), env);
-    expect(first.status).toBe(503);
-    expect(await first.json()).toMatchObject({ error_code: "workspace_runtime_erasure_pending", pending: 1 });
-    expect(db.runtimeRows.find(row => row.object_name === "sandbox:space-a:project-a:historical-document"))
-      .toMatchObject({ erasure_attempts: 1, last_erasure_error: "runtime_erasure_retry_required" });
-
-    const retried = await handleWorkspaceProjectCleanup(await request(), env);
-    expect(retried.status).toBe(200);
-    expect(await retried.json()).toMatchObject({ erased: true });
-    expect(new Set(addresses.filter(item => item.kind === "document_sandbox").map(item => item.name))).toEqual(new Set([
-      "sandbox:space-a:project-a", "sandbox:space-a:project-a:historical-document",
-    ]));
-    expect(new Set(addresses.filter(item => item.kind === "media_sandbox").map(item => item.name))).toEqual(new Set([
-      "attachment-media:space-a:project-a", "attachment-media:space-a:project-a:historical-media",
-    ]));
-    expect(addresses.filter(item => item.kind === "document_sandbox" && item.name.endsWith(":historical-document"))).toHaveLength(2);
-    expect(notifications.filter(item => ["document_sandbox", "media_sandbox"].includes(item.kind))).toHaveLength(5);
-    expect(db.runtimeRows.filter(row => ["document_sandbox", "media_sandbox"].includes(String(row.runtime_kind)))
-      .every(row => typeof row.erasure_notified_at === "string" && row.last_erasure_error === null)).toBe(true);
-    expect(await notifications[0]!.request.clone().json()).toMatchObject({ scope, confirm: true });
   });
 
   it("dispatches a registered Project sidecar by its exact historical object name", async () => {
     const { env, db } = fixture();
     const objectName = `sidecar:${JSON.stringify([scope.tenantId, scope.spaceId, scope.projectId, "install-a", null, "image-ref"])}`;
     db.runtimeRows.push({ tenant_id: scope.tenantId, space_id: scope.spaceId, project_id: scope.projectId,
-      runtime_kind: "tool_sandbox", object_name: objectName, branch: "", installation_id: "install-a", erasure_attempts: 0 });
+      runtime_kind: "dynamic_sandbox", object_name: objectName, branch: "", installation_id: "install-a", erasure_attempts: 0 });
     const names: string[] = [];
     const notifications: Request[] = [];
-    (env as unknown as Record<string, unknown>).TOOL_SANDBOX = {
+    (env as unknown as Record<string, unknown>).DYNAMIC_SANDBOX = {
       idFromName: (name: string) => name,
       get: (id: string) => ({ fetch: async (request: Request) => {
         names.push(id);
@@ -290,8 +242,6 @@ describe("retryable project workspace cleanup", () => {
     db.mainRuntimeRegistry = { tenant_id: scope.tenantId, space_id: scope.spaceId, project_id: scope.projectId,
       runtime_kind: "dynamic_sandbox", runtime_object_name: `sandbox:${scope.spaceId}:${scope.projectId}`,
       state: "active", allocation_generation: 4, last_seen_at: "2026-11-11T00:00:00.000Z" };
-    const mutableEnv = env as unknown as Record<string, unknown>;
-    mutableEnv.DYNAMIC_SANDBOX = mutableEnv.TOOL_SANDBOX;
 
     const response = await handleWorkspaceProjectCleanup(await request(), env);
     expect(response.status).toBe(200);
@@ -609,8 +559,8 @@ describe("retryable project workspace cleanup", () => {
   it("retries exact runtime erasure notifications before deleting canonical workspace data", async () => {
     const { env, db, eraseCalls, runtimeNotifications, objects } = fixture();
     db.runtimeRows.push({ tenant_id: scope.tenantId, space_id: scope.spaceId, project_id: scope.projectId,
-      runtime_kind: "tool_sandbox", object_name: "sandbox:space-a:project-a:branch:main", erasure_attempts: 0 });
-    const namespace = (env as unknown as { TOOL_SANDBOX: { get: () => { fetch: (request: Request) => Promise<Response> } } }).TOOL_SANDBOX;
+      runtime_kind: "dynamic_sandbox", object_name: "sandbox:space-a:project-a:branch:main", erasure_attempts: 0 });
+    const namespace = (env as unknown as { DYNAMIC_SANDBOX: { get: () => { fetch: (request: Request) => Promise<Response> } } }).DYNAMIC_SANDBOX;
     const originalGet = namespace.get;
     let rejectOnce = true;
     namespace.get = () => ({ fetch: async request => {

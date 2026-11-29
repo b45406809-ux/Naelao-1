@@ -1,5 +1,8 @@
 /**
- * ToolSandboxDO — Tier-6 compute. A Cloudflare Container attached to this Durable
+ * SandboxRuntimeBase — shared harness protocol behind DynamicSandboxDO, the only Tier-6 container.
+ * It is internal: not exported from the Worker entry, never bound, never migrated. Historically
+ * named ToolSandboxDO; Document/Media/Tool sandbox classes were removed (docs/research/sandbox-consolidation.md).
+ * Tier-6 compute. A Cloudflare Container attached to this Durable
  * Object (via `[[containers]]` in wrangler.toml). The agent spins one up on demand to actually
  * build and test the micro-tool's code — including scripts that need a real runtime (Node,
  * Python). This is CF-native: no external service, the DO owns the container lifecycle and
@@ -247,7 +250,7 @@ function isSyncableWorkspacePath(path: string): boolean {
   );
 }
 
-export class ToolSandboxDO extends DurableObject {
+export abstract class SandboxRuntimeBase extends DurableObject {
   private lastUsedAt = Date.now();
   private executionQueue: Promise<void> = Promise.resolve();
   private activeExecution: { id: string; scope: ContainerInvocationScope; controller: AbortController; workspaceMetrics: ExecutionWorkspaceMetrics } | undefined;
@@ -308,15 +311,10 @@ export class ToolSandboxDO extends DurableObject {
   /** Called only after the Project registry confirms the newly started generation is active. */
   protected async afterProjectMainGenerationActivated(_scope: ContainerInvocationScope): Promise<void> {}
   /** Validate host-selected image requirements before recording work or reserving resources. */
-  protected async validateAllocationRequest(scope: ContainerInvocationScope): Promise<void> {
-    if (scope.projectId && ["document_sandbox", "media_sandbox"].includes(this.workspaceRuntimeKind()))
-      throw new Error("project_runtime_specialist_retired");
-    if (this.workspaceRuntimeKind() !== "tool_sandbox" || !scope.projectId || scope.installationId || !scope.requiredCapabilities?.length) return;
-    // The legacy ToolSandbox base image also lacks media/PDF tools. Until an approved Project
-    // profile is selected, it must reject those operations before creating an execution receipt.
-    assertProjectRuntimeCapabilities(scope.requiredCapabilities, [], []);
-  }
-  protected workspaceRuntimeKind(): "tool_sandbox" | "dynamic_sandbox" | "document_sandbox" | "media_sandbox" { return "tool_sandbox"; }
+  protected async validateAllocationRequest(_scope: ContainerInvocationScope): Promise<void> {}
+  /** Always true in DynamicSandboxDO. Exists only so the harness-level unit tests can exercise the shared
+   * protocol without the D1 Project-main registry. */
+  protected projectMainRuntimeEnabled(): boolean { return true; }
   protected async reserveCapacity(_scope: ContainerInvocationScope, _holder: string, _expiresAt: number): Promise<void> {}
   protected async releaseCapacity(): Promise<void> {}
 
@@ -454,7 +452,7 @@ export class ToolSandboxDO extends DurableObject {
     if (state !== "erased") return Response.json({ error_code: "workspace_erasure_tombstone_required" }, { status: 409 });
     try {
       await this.blockErasedProject(scope);
-      return Response.json({ erased: true, runtimeKind: this.workspaceRuntimeKind(), localStatePurged: true, providerSnapshotPurge: "not_supported" }, { headers: { "cache-control": "no-store" } });
+      return Response.json({ erased: true, runtimeKind: "dynamic_sandbox", localStatePurged: true, providerSnapshotPurge: "not_supported" }, { headers: { "cache-control": "no-store" } });
     } catch {
       return Response.json({ error_code: "runtime_erasure_retry_required" }, { status: 503 });
     }
@@ -465,9 +463,7 @@ export class ToolSandboxDO extends DurableObject {
     const objectName = request.headers.get("x-naelao-runtime-object-name");
     const expectedObjectName = scope.installationId
       ? sidecarKey(scope) + workspaceBranchScope(scope.workspaceBranch)
-      : this.workspaceRuntimeKind() === "media_sandbox"
-        ? `attachment-media:${scope.spaceId}:${scope.projectId}`
-        : sandboxInstanceName(scope.spaceId, scope.projectId, scope.workspaceBranch);
+      : sandboxInstanceName(scope.spaceId, scope.projectId, scope.workspaceBranch);
     const db = (this.env as SandboxBindings).PLATFORM_DB;
     // Project work must be discoverable by the retryable erasure inventory. Bind the registration
     // to the same identity the host used to address this DO; a missing or mismatched name must not
@@ -486,7 +482,7 @@ export class ToolSandboxDO extends DurableObject {
       ) ON CONFLICT(tenant_id,space_id,project_id,runtime_kind,object_name)
       DO UPDATE SET branch=excluded.branch,installation_id=excluded.installation_id,last_seen_at=excluded.last_seen_at,
         erasure_notified_at=NULL,last_erasure_error=NULL`)
-      .bind(scope.tenantId, scope.spaceId, scope.projectId, this.workspaceRuntimeKind(), objectName,
+      .bind(scope.tenantId, scope.spaceId, scope.projectId, "dynamic_sandbox", objectName,
         scope.workspaceBranch ?? "", scope.installationId ?? null, now, now,
         scope.tenantId, scope.spaceId, scope.projectId).run();
     if (!inserted.meta.changes) throw new Error("workspace_runtime_registry_write_failed");
@@ -583,7 +579,7 @@ export class ToolSandboxDO extends DurableObject {
   }
 
   private isProjectMainRuntimeScope(scope: ContainerInvocationScope, request: Request): boolean {
-    if (this.workspaceRuntimeKind() !== "dynamic_sandbox" || !scope.projectId || scope.installationId) return false;
+    if (!this.projectMainRuntimeEnabled() || !scope.projectId || scope.installationId) return false;
     return request.headers.get("x-naelao-runtime-object-name") === `sandbox:${scope.spaceId}:${scope.projectId}`;
   }
 
@@ -644,7 +640,7 @@ export class ToolSandboxDO extends DurableObject {
     }
     const now = Date.now();
     const creditsPerHour = this.allocationCreditsPerHour();
-    const mainAttempt = this.workspaceRuntimeKind() === "dynamic_sandbox" && scope.projectId && !scope.installationId
+    const mainAttempt = this.projectMainRuntimeEnabled() && scope.projectId && !scope.installationId
       ? await this.ctx.storage.get<ProjectMainGenerationAttempt>("project_main_generation_attempt") : undefined;
     const reuseReservationId = mainAttempt?.branch === (scope.workspaceBranch ?? "main") ? mainAttempt.budgetReservationId : undefined;
     const meter: ContainerMeter = { ...(creditsPerHour === undefined ? {} : { creditsPerHour }), tenantId: scope.tenantId, spaceId: scope.spaceId,
@@ -784,7 +780,7 @@ export class ToolSandboxDO extends DurableObject {
     if (erasure === "erased") return Response.json({ ok: false, error: "workspace_project_erased" }, { status: 410 });
     if (erasure === "unavailable") return Response.json({ ok: false, error: "workspace_erasure_check_unavailable" }, { status: 503 });
     const mainWriter = this.isProjectMainRuntimeScope(scope, request);
-    if (this.workspaceRuntimeKind() === "dynamic_sandbox" && scope.projectId && !scope.installationId && !mainWriter) {
+    if (this.projectMainRuntimeEnabled() && scope.projectId && !scope.installationId && !mainWriter) {
       return Response.json({ ok: false, error: "project_main_runtime_identity_mismatch" }, { status: 409 });
     }
     try { await this.validateAllocationRequest(scope); }
@@ -2291,13 +2287,4 @@ export class ToolSandboxDO extends DurableObject {
     await this.storeSidecarArtifactTransferReceipt(key, receipt);
     return Response.json({ status: receipt.status, request_id: receipt.requestId }, { headers: { "cache-control": "no-store" } });
   }
-}
-
-/** Fixed default-policy bindings. Deployment pins are validated through inspect() before
- * execution; neither this subclass nor a manifest can select an arbitrary image at runtime. */
-export class DocumentSandboxDO extends ToolSandboxDO {
-  protected override workspaceRuntimeKind(): "document_sandbox" { return "document_sandbox"; }
-}
-export class MediaSandboxDO extends ToolSandboxDO {
-  protected override workspaceRuntimeKind(): "media_sandbox" { return "media_sandbox"; }
 }

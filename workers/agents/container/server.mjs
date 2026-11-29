@@ -55,7 +55,7 @@ const execFileAsync = promisify(execFile);
 const PORT = 8080;
 const EXEC_TIMEOUT_MS = 55_000;
 const WORKSPACE_DIR = "/workspace";
-// Mirrors ToolSandboxDO's own sync bounds — the harness enforces its side independently so a
+// Mirrors SandboxRuntimeBase's own sync bounds — the harness enforces its side independently so a
 // runaway script can't OOM/hang the container even if the DO's caps were somehow bypassed.
 const MAX_WORKSPACE_FILES = 300;
 const MAX_WORKSPACE_FILE_BYTES = 20 * 1024 * 1024;

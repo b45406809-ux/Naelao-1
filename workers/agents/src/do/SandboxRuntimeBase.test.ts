@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { mintInternalToken } from "@naelao/http";
-import { DocumentSandboxDO, MediaSandboxDO, sandboxWorkspacePrefix, ToolSandboxDO } from "./ToolSandboxDO.js";
+import { sandboxWorkspacePrefix, SandboxRuntimeBase } from "./SandboxRuntimeBase.js";
+
+/** Exercises the shared harness protocol without the D1 Project-main registry. */
+class BaseHarness extends SandboxRuntimeBase {
+  protected override projectMainRuntimeEnabled(): boolean { return false; }
+}
 import { WorkspaceCoordinatorDO } from "../workspace/WorkspaceCoordinatorDO.js";
 import { workspaceCoordinatorRequest } from "../workspace/workspace-client.js";
 import { sidecarKey } from "../script-engine/container-policy.js";
@@ -20,8 +25,8 @@ describe("sandbox workspace ownership", () => {
   });
 });
 
-describe("ToolSandboxDO Runtime and State Coordination", () => {
-  async function createTestSandbox(options: { timeoutMs?: number; hangExecution?: boolean; taintedExecution?: boolean; actorId?: string; runId?: string; sidecar?: boolean; specialist?: "document" | "media"; sidecarExecutionSeconds?: number; platformDb?: boolean; hangReservation?: boolean; airGapped?: boolean; unifiedWorkspace?: boolean; workspaceProject?: boolean; workspaceProjectUnmigrated?: boolean; failCheckpointOnce?: boolean; rejectWorkspaceRuntimeRegistration?: boolean; workspaceBranch?: string; workspaceRevision?: number; workspaceManifestHash?: string; requiredCapabilities?: string[] } = {}) {
+describe("SandboxRuntimeBase Runtime and State Coordination", () => {
+  async function createTestSandbox(options: { timeoutMs?: number; hangExecution?: boolean; taintedExecution?: boolean; actorId?: string; runId?: string; sidecar?: boolean; sidecarExecutionSeconds?: number; platformDb?: boolean; hangReservation?: boolean; airGapped?: boolean; unifiedWorkspace?: boolean; workspaceProject?: boolean; workspaceProjectUnmigrated?: boolean; failCheckpointOnce?: boolean; rejectWorkspaceRuntimeRegistration?: boolean; workspaceBranch?: string; workspaceRevision?: number; workspaceManifestHash?: string; requiredCapabilities?: string[] } = {}) {
     const storage = new Map();
     const analyticsPoints: Array<{ blobs?: string[]; doubles?: number[] }> = [];
     let alarmTime = null;
@@ -205,8 +210,7 @@ describe("ToolSandboxDO Runtime and State Coordination", () => {
         }),
       } } : {}),
     } as never;
-    const createRuntime = () => options.specialist === "document" ? new DocumentSandboxDO(mockCtx, sandboxEnv)
-      : options.specialist === "media" ? new MediaSandboxDO(mockCtx, sandboxEnv) : new ToolSandboxDO(mockCtx, sandboxEnv);
+    const createRuntime = () => new BaseHarness(mockCtx, sandboxEnv);
     let realSandbox = createRuntime();
     const sandbox = { alarm: () => realSandbox.alarm(), fetch: async (request: Request) => {
       const headers = new Headers(request.headers);
@@ -239,47 +243,6 @@ describe("ToolSandboxDO Runtime and State Coordination", () => {
     expect(await response.json()).toMatchObject({ ok: false, error: "tenant_suspended" });
     expect(storage.get("container_meter")?.reservationId).toBe(reservationId);
     expect(mockContainer.start).toHaveBeenCalledTimes(starts);
-  });
-
-  it("denies unsupported capabilities on the legacy Project base before reservation or startup", async () => {
-    const { sandbox, mockContainer, storage, billingCalls } = await createTestSandbox({
-      workspaceProject: true, hangReservation: true, requiredCapabilities: ["media.audio_extract"],
-    });
-    const response = await sandbox.fetch(new Request("https://sandbox/build", { method: "POST", body: "{}" }));
-    expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ error_code: "project_runtime_capability_unavailable",
-      missing_capabilities: ["media.audio_extract"], eligible_profiles: [] });
-    expect(mockContainer.start).not.toHaveBeenCalled();
-    expect(billingCalls.filter(path => path.endsWith("/reserve"))).toHaveLength(0);
-    expect([...storage.keys()].some(key => String(key).startsWith("execution:"))).toBe(false);
-  });
-
-  it("denies Project PDF rendering on the legacy base before reservation or startup", async () => {
-    const { sandbox, mockContainer, storage, billingCalls } = await createTestSandbox({
-      workspaceProject: true, hangReservation: true, requiredCapabilities: ["document.pdf_render"],
-    });
-    const response = await sandbox.fetch(new Request("https://sandbox/pdf/render", { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ spaceId: "space", projectId: "project", firstPage: 1, lastPage: 5, pdfBase64: "AQID" }) }));
-    expect(response.status).toBe(409);
-    expect(await response.json()).toMatchObject({ error_code: "project_runtime_capability_unavailable",
-      missing_capabilities: ["document.pdf_render"], eligible_profiles: [] });
-    expect(mockContainer.start).not.toHaveBeenCalled();
-    expect(billingCalls.filter(path => path.endsWith("/reserve"))).toHaveLength(0);
-    expect([...storage.keys()].some(key => String(key).startsWith("execution:"))).toBe(false);
-  });
-
-  it.each(["document", "media"] as const)("retires Project-scoped %s execution and prewarm before reservation", async specialist => {
-    const { sandbox, mockContainer, storage, billingCalls } = await createTestSandbox({
-      specialist, workspaceProject: true, hangReservation: true,
-    });
-    for (const path of ["/exec", "/prewarm"]) {
-      const response = await sandbox.fetch(new Request("https://sandbox" + path, { method: "POST", body: "{}" }));
-      expect(response.status).toBe(409);
-      expect(await response.json()).toMatchObject({ ok: false, error_code: "project_runtime_specialist_retired" });
-    }
-    expect(mockContainer.start).not.toHaveBeenCalled();
-    expect(billingCalls.filter(path => path.endsWith("/reserve"))).toHaveLength(0);
-    expect([...storage.keys()].some(key => String(key).startsWith("execution:"))).toBe(false);
   });
 
   it("blocks execution after project erasure and preserves the local barrier through a database restore", async () => {

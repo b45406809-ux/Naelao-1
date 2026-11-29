@@ -78,9 +78,9 @@ export interface CodeRunnerOptions {
   /** Used to mint short-lived internal tokens for the browser/mcp-hub loopbacks — never handed
    *  to the isolate directly. */
   platformSecret?: string;
-  /** ToolSandboxDO namespace (Tier 6, the Phase K base per-project sandbox). */
+  /** DynamicSandboxDO namespace (Tier 6, the single per-Project sandbox). */
   toolSandbox?: DurableObjectNamespace;
-  /** Marks container calls as part of a still-active Task DAG run. ToolSandboxDO uses this to
+  /** Marks container calls as part of a still-active Task DAG run. DynamicSandboxDO uses this to
    *  hold the warm container for five minutes between edit/build/test steps. */
   activeTask?: boolean;
   /** Browser-owned WebContainer bridge, when a live tab advertises one. */
@@ -312,7 +312,7 @@ async function runContainer(
     return {
       ok: false,
       error:
-        "Tier 6 is unavailable: no ToolSandboxDO (TOOL_SANDBOX) binding configured",
+        "Tier 6 is unavailable: no DynamicSandboxDO (DYNAMIC_SANDBOX) binding configured",
       tier: 6,
       actual_tier: 6,
       engine: "container",
