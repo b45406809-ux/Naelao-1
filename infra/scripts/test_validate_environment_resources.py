@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from validate_environment_resources import (
+    ROOT,
     _resource_conflicts,
     _validate_receipts,
     build_source_map,
@@ -17,9 +18,9 @@ ACCOUNT_ID = "a" * 32
 class EnvironmentResourceMapTests(unittest.TestCase):
     def test_current_source_inventory_is_explicit_and_unverified(self):
         source_map = build_source_map()
-        self.assertEqual(len(source_map["source_files"]), 28)
+        self.assertEqual(len(source_map["source_files"]), 29)
         self.assertEqual(source_map["status"], "source_inventory_only")
-        self.assertEqual(source_map["unresolved_service_targets"], ["naelao-calls"])
+        self.assertEqual(source_map["unresolved_service_targets"], [])
         self.assertEqual(source_map["unresolved_durable_object_script_targets"], [])
         self.assertGreater(len(source_map["required_existence_receipts"]), 0)
         self.assertTrue(all(row["status"] == "unverified" for row in source_map["required_existence_receipts"]))
@@ -29,11 +30,18 @@ class EnvironmentResourceMapTests(unittest.TestCase):
         self.assertIn(("durable_object", "staging"), required)
         self.assertIn(("durable_object", "production"), required)
 
-    def test_current_worktree_fails_closed_for_shared_ids_unresolved_service_and_missing_receipts(self):
+    def test_current_worktree_fails_closed_until_real_ids_and_receipts_replace_placeholders(self):
         errors = validate()
-        self.assertTrue(any("d1 PLATFORM_DB shares" in error for error in errors))
-        self.assertTrue(any("kv " in error and "shares" in error for error in errors))
-        self.assertTrue(any("naelao-calls" in error for error in errors))
+        # Fresh-stack design: staging/production no longer share IDs, but unfilled REPLACE_WITH_* placeholders
+        # and absent read-only receipts must keep the preflight red until the owner creates the resources.
+        self.assertFalse(any("shares" in error for error in errors))
+        placeholders_remain = any(
+            "REPLACE_WITH_" in path.read_text(encoding="utf-8")
+            for path in (ROOT / "workers").glob("*/wrangler.toml")
+        )
+        if placeholders_remain:
+            self.assertTrue(any("d1 PLATFORM_DB production resource ID is not a real-format ID" in error for error in errors))
+            self.assertTrue(any("kv " in error and "not a real-format ID" in error for error in errors))
         self.assertTrue(any("missing read-only staging existence receipt" in error for error in errors))
 
     def test_accepts_fresh_complete_read_only_receipts(self):

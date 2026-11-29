@@ -67,8 +67,14 @@ class WranglerEnvironmentIsolationTests(unittest.TestCase):
                 for kind in ("service", "queue", "workflow", "durable_object_script", "r2", "vectorize")
             )
         ]
-        self.assertEqual(len(unscoped), 1)
-        self.assertIn("service resource naelao-calls", unscoped[0])
+        self.assertEqual(unscoped, [])
+
+    def test_current_staging_and_production_use_distinct_placeholder_or_real_stacks(self):
+        errors = []
+        for path in sorted((ROOT / "workers").glob("*/wrangler.toml")):
+            config = tomllib.loads(path.read_text(encoding="utf-8"))
+            errors.extend(find_shared_mutable_bindings(config, str(path.relative_to(ROOT))))
+        self.assertEqual(errors, [])
 
     def test_eval_targets_named_agents_worker_environments(self):
         config = tomllib.loads((ROOT / "workers/eval/wrangler.toml").read_text(encoding="utf-8"))
@@ -97,7 +103,8 @@ class WranglerEnvironmentIsolationTests(unittest.TestCase):
                     name = service.get("service")
                     if name not in known_targets:
                         unresolved.add(name)
-        self.assertEqual(unresolved, {"naelao-calls"})
+        # B5: the unresolved naelao-calls binding was removed from the release environments.
+        self.assertEqual(unresolved, set())
 
 
 if __name__ == "__main__":
