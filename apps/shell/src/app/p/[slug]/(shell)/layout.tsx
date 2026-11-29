@@ -85,6 +85,9 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
   const { session, isHydrated, isAuthenticated } = useProductAuth();
   const router = useRouter();
   const pathname = usePathname();
+  // Single-product mode (NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG) serves the product at "/", so the browser
+  // pathname has no /p/<slug> prefix. Compare on the route below the prefix so both forms match.
+  const route = (pathname ?? "/").replace(`/p/${product.slug}`, "") || "/";
   const { toast, show } = useToast();
   useTheme();
 
@@ -166,8 +169,8 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
     if (spaces.some((space) => space.id === activeSpaceId)) return;
     const first = spaces.find((space) => space.space_status === "active");
     if (first) setActiveSpace(first.id, first.name);
-    else if (pathname !== `/p/${product.slug}/spaces`) router.replace(`/p/${product.slug}/spaces`);
-  }, [activeSpaceHydrated, spacesLoaded, spacesError, spaces, activeSpaceId, setActiveSpace, pathname, product.slug, router]);
+    else if (route !== "/spaces") router.replace(`/p/${product.slug}/spaces`);
+  }, [activeSpaceHydrated, spacesLoaded, spacesError, spaces, activeSpaceId, setActiveSpace, route, product.slug, router]);
 
   // Every data call below reads `activeSpaceId` (the selected Space,
   // or the product root by default) — NOT `product.space_id` directly. Previously these were all
@@ -251,7 +254,7 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
 
   if (spacesError) return <div role="alert" style={{ padding: 24 }}>Could not load your Spaces. <button onClick={() => window.location.reload()}>Try again</button></div>;
   const selectedSpaceAvailable = spaces.some((space) => space.id === activeSpaceId);
-  if (!selectedSpaceAvailable && pathname !== `/p/${product.slug}/spaces`) {
+  if (!selectedSpaceAvailable && route !== "/spaces") {
     return <div style={{ padding: 24 }}>Opening your Spaces…</div>;
   }
 
@@ -263,7 +266,7 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
       : []),
   ];
   const moreNav = DEFAULT_MORE_NAV.filter((item) => !hidden.has(item.key));
-  const rawKey = pathname?.split("/").filter(Boolean)[2] ?? "new";
+  const rawKey = route.split("/").filter(Boolean)[0] ?? "new";
   // /new and /sessions are the conversation flow, which deliberately has no nav item of its own
   // (the "new session" button and the recent list below it are its entry points), so neither
   // should light up a nav entry.

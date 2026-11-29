@@ -664,6 +664,17 @@ Code note: the agents queue handler now recognises the channel-sessions queue in
 - **Shell**: `pnpm turbo run build --filter='@naelao/shell^...'` then `next-on-pages` from `apps/shell` built. New Pages project `naelao-shell-staging` (production branch `main`) created and deployed: https://naelao-shell-staging.pages.dev returns HTTP 200. Note: `wrangler pages project create` delegated to Workers deploy and failed in this wrangler (4.149.0) until `--force` was passed once (create) and for deploy.
 - **Smoke**: router `/health` 200 `{"status":"ok","env":"staging"}`; `/health/dependencies` 503 `checked:11 failed:3` (unchanged). The endpoint returns only counts. Per-worker `/health` could not be probed: all staging workers have `workers_dev=false` (workers.dev returns 404 / error 1042). Router checks 11 bindings (auth, spaces, knowledge, eval, agents, credentials, analytics, billing, marketplace, portal-router, sandboxes) and requires `status=ok`, `service` equal to the binding name and `env` equal to `staging`. Source of all 11 workers returns that shape and every staging block sets `ENVIRONMENT`, so the two non-agents failures are **not identified**: agents is the 503 placeholder (known cause). Next step: temporarily log per-service results or add a staging-only authenticated diagnostics route, or `wrangler tail` each worker while hitting `/health/dependencies`.
 
+### Default product and test account on a fresh stack (staging done 2026-11-29, live evidence)
+
+Product creation through the API is retired (`POST /v1/spaces` returns 410) and `ensureLaunchpad` only creates slug `launchpad`, so the shell's default product (`NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG=naelao`, which rewrites `/` to `/p/naelao`) is seeded as a registry row. Repeatable steps (production needs separate owner authorization and `CONFIRM_PRODUCTION=yes`):
+
+1. Register the owner: `POST $ROUTER/v1/auth/register {email,password,org_name}`. It needs no email service (staging returned 201 with RESEND unset) and creates the org that becomes the product tenant.
+2. Seed the product: `infra/scripts/seed_default_product.sh <staging|production> <owner-email> [slug] [name]`. It inserts `products(id, tenant_id, spacetype_id='launchpad', name, product_slug, status='active', config_json='{}')` with `ON CONFLICT(product_slug) DO NOTHING`, mirroring `workers/spaces/src/launchpad-bootstrap.ts`, then prints the row.
+3. Check: `GET $ROUTER/v1/products/by-slug/naelao` returns 200 with `product_name`.
+4. Build and deploy the shell with `NEXT_PUBLIC_API_URL=$ROUTER NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG=naelao`, then end users sign up at `/signup`. Signup returns a session immediately; email verification only gates the signup-credit grant (banner "Verify your email address" stays, `RESEND_API_KEY` is still missing).
+
+Staging result: product `naelao` id `98fbb3f1-8635-4faa-b203-84a9437a9525`; `/` loads the sign-in page, signup succeeds, and `/spaces` renders the workspace (Spaces list, model benchmarks, New Space dialog). No LLM key is involved in these pages; creating a Space and chat runs were not exercised. Fixed in `apps/shell/.../(shell)/layout.tsx`: in single-product mode the browser pathname has no `/p/<slug>` prefix, so a user with no Spaces was stuck on "Opening your Spaces..."; routes are now compared below the prefix. One benign 401 remains on `GET /api/naelao/v1/desk-drop/session` while signed out. Test credentials are kept outside the repo.
+
 ---
 
 ## Appendix A. Migration list (infra/migrations, 310 files, lexical order)
