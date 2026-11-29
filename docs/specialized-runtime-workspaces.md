@@ -1,9 +1,10 @@
 # Specialized runtimes and project files
 
-Naelao retains the general native sandbox and provides separate document/media
-image bindings. `Dockerfile.documents` and `Dockerfile.media` use a slim Node
-base plus the required toolchain. They are specialized Linux user-space images,
-not full Ubuntu servers or operating-system-free binaries. Their actual size,
+Naelao runs one container class, `DynamicSandboxDO` (owner decision 2026-11-29; the
+separate Document, Media and Tool sandbox bindings were removed). Its image,
+`Dockerfile.sandbox`, is a slim Node base with python, ffmpeg and poppler preinstalled.
+Heavier toolchains are operator-pinned image profiles. These are Linux user-space
+images, not full Ubuntu servers or operating-system-free binaries. Their actual size,
 startup performance and billing need measurements; no transcript figures are
 promised.
 

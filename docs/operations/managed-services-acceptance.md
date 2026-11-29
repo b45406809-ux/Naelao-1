@@ -6,9 +6,10 @@ provider, Cloudflare account, billing, or deployment acceptance.
 
 ## Current rollout state
 
-Keep `UNIFIED_WORKSPACE_ENABLED`, `DYNAMIC_CONTAINERS_ENABLED`,
+Keep `UNIFIED_WORKSPACE_ENABLED`,
 `DYNAMIC_CONTAINER_SNAPSHOTS_ENABLED`, `LIVE_WORKSPACE_ENABLED`, and
-`HIGGSFIELD_BYO_ENABLED` false. `LIVE_RUNTIME_AGENT` is unbound. `AGENT37_RUNTIME_ENABLED` is not
+`HIGGSFIELD_BYO_ENABLED` false. `DYNAMIC_CONTAINERS_ENABLED` no longer exists: a bound `DYNAMIC_SANDBOX` is the runtime
+(owner decision 2026-11-29). No deploy has been performed. `LIVE_RUNTIME_AGENT` is unbound. `AGENT37_RUNTIME_ENABLED` is not
 enabled in Wrangler. Do not change these settings as part of local acceptance.
 
 Recovery commits and fast-forward pushes to the user-selected `origin/Mcbt5s-Backup-2` branch are

@@ -19,7 +19,7 @@ the drop-in path so we adopt Think rather than re-deriving its machinery.
 | `runFiber()` + `ctx.stash()` durable execution | `tool_call_log` WAL + `checkpoints` + `fiber_status` mutex | Same intent: survive eviction mid-cycle, resume safely (WG-09/WG-11). |
 | `getSkills()` — skill catalog auto-added to prompt | `whop/skills.ts` (`renderSkillsPrompt`) | Prebuilt skills + instructions, threaded into the model prompt. |
 | `getTools()` — Vercel AI SDK ToolSet | `whop/actions.ts` host-action allow-list | Fixed, name-addressed, never `eval`'d (WG-02). |
-| `createExecuteTool()` (`@cloudflare/codemode`, runs JS/TS/Python/Bash) | `ToolSandboxDO` + CF Container (`Dockerfile.toolsandbox`) | Our Tier-5 sandbox is the script-native execution surface. |
+| `createExecuteTool()` (`@cloudflare/codemode`, runs JS/TS/Python/Bash) | `DynamicSandboxDO` + CF Container (`Dockerfile.sandbox`) | Our Tier-5 sandbox is the script-native execution surface. |
 | Sub-agents / Facets (`subAgent(...).chat()`) | Not yet — single agent per business | Add when a niche needs parallel sub-tasks. |
 | `getScheduledTasks()` | wrangler cron → `handleScheduled` | Nightly cycle. |
 

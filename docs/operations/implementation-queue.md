@@ -213,6 +213,13 @@ execution and erasure work. Reuse the managed-services ledger for overlapping ev
   unregistered Durable Object IDs are not enumerable through the available namespace API. No live
   operation or deployment ran; keep rollout gated.
 
+**Owner decision 2026-11-29 (sandbox consolidation):** `DynamicSandboxDO` is the only container. The Tool,
+Document and Media sandbox classes, bindings, container entries and Dockerfiles were deleted, the base
+image preinstalls ffmpeg and poppler, `DYNAMIC_CONTAINERS_ENABLED` was removed, and wrangler migration
+`v18-retire-tool-document-media-sandboxes` deletes the three classes. No legacy erasure inventory is kept for
+them (owner confirmed no live runtimes). Local evidence only; see
+[sandbox-consolidation](../research/sandbox-consolidation.md). Deployment and live acceptance stay separate.
+
 **Latest checkpoint:** SPR05.7 records all seven plan criteria against local fixtures and separates
 local evidence from live evidence in the [SPR ledger](../research/single-project-tier-6-runtime-progress.md).
 SPR05.1–SPR05.6 test counts and results remain on their checked task rows. Agents typecheck and

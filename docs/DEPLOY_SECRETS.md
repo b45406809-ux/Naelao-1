@@ -96,7 +96,7 @@ Adding the next connector after this is, again, a catalogue row + a sibling shim
 |---|---|---|
 | `LOADER` (`[[worker_loaders]]`) | CF Worker Loader — dynamically spins up a fresh V8 isolate per `script.run` call. Beta CF primitive; without it Tiers 2-4 report "unavailable" (Tier 1 R2 ops and Tier 5 container are unaffected). | 2, 3, 4 |
 | `BROWSER_WORKER` (`[[services]]` → `naelao-browser`) | The pre-existing CF Browser Rendering proxy, now reachable from inside a Tier-4 isolate via an injected `ctx.browser.navigate(...)` capability. | 4 |
-| `TOOL_SANDBOX` (`durable_objects.bindings` → `ToolSandboxDO`) | Already declared — its container harness gained a generic `POST /exec` route alongside the legacy `/build` route. | 5 |
+| `DYNAMIC_SANDBOX` (`durable_objects.bindings` → `DynamicSandboxDO`) | The only container binding. Replaces `TOOL_SANDBOX`, `DOCUMENT_SANDBOX` and `MEDIA_SANDBOX`, which were removed (migration `v18-retire-tool-document-media-sandboxes`). Its harness serves `/exec`, `/build`, `/pdf/render` and `/media/*`. | 5 |
 
 No new secrets — these are bindings, not credentials.
 

@@ -3,11 +3,20 @@
 The pending MarketplaceSidecarDO implementation was saved outside Git at
 `/workspace/naelao-container-policy-before-dynamic.patch` and reverted before this implementation.
 
-`DynamicSandboxDO` is a new Container application with `scheduling_policy = "durable_object"`.
-It inherits ToolSandboxDO's authenticated execution, canonical R2 workspace hydration and fenced
-publication, cancellation, bounded steps, and billing lifecycle. Legacy applications remain during
-migration because Cloudflare does not allow changing an application's scheduling policy in place.
-This is one reusable application selecting images, not one DO class per extension.
+`DynamicSandboxDO` is the **only** Container application (`scheduling_policy = "durable_object"`).
+Owner decision 2026-11-29 removed ToolSandboxDO, DocumentSandboxDO and MediaSandboxDO (classes,
+bindings, container entries, Dockerfiles). The owner confirmed no live runtimes existed in them,
+so the wrangler migration `v18-retire-tool-document-media-sandboxes` deletes those classes with no
+drain. The shared harness protocol (authenticated execution, canonical R2 workspace hydration and
+fenced publication, cancellation, bounded steps, billing) lives in the internal
+`SandboxRuntimeBase`, which is not bound, exported or migrated. There is no rollout flag: a bound
+`DYNAMIC_SANDBOX` namespace is the runtime. This is one reusable application selecting images, not
+one DO class per extension. See [sandbox-consolidation](research/sandbox-consolidation.md).
+
+The base image (`workers/agents/Dockerfile.sandbox`) includes node, python, ffmpeg and poppler,
+so video audio/frame extraction and scanned-PDF rendering run on the Project runtime with no
+install step. The base profile declares `media.audio_extract`, `media.frame_extract` and
+`document.pdf_render`. LibreOffice is not preinstalled; an operator may pin a larger image profile.
 
 ## Resource selection and subscriptions
 
@@ -40,7 +49,7 @@ that a smaller allocation is sufficient. Do not assume lite is suitable for arbi
 Each dynamic reservation stores a credits/hour tariff based on full active CPU, provisioned RAM
 and disk at the October 2026 Cloudflare rates, plus 15%. Reservation and settlement use that same
 stored tariff. This is a conservative allocation charge, not measured provider CPU usage.
-Legacy allocations retain their existing tariff. Warm time and startup time count as allocation
+Warm time and startup time count as allocation
 time; the six-minute hold covers startup, executions and short warm windows.
 
 ## Image publishing and migration
@@ -48,10 +57,9 @@ time; the six-minute hold covers startup, executions and short warm windows.
 1. Build and review an image implementing the Naelao harness. Push it to Cloudflare's managed
    registry and obtain its immutable digest. Review provenance and dependencies before approval.
 2. Create a registry JSON array using the format in runtime-discovery-and-installation.md. Set
-   `schedulingPolicy` to `durable_object` for every image routed to the new application. Existing
-   FFmpeg/LibreOffice installations can keep their image digest and logical MEDIA_SANDBOX or
-   DOCUMENT_SANDBOX binding while changing the policy to durable_object; their namespace then
-   resolves to DYNAMIC_SANDBOX. `default` entries keep using their legacy specialist binding.
+   `binding` to `DYNAMIC_SANDBOX` and `schedulingPolicy` to `durable_object` for every image. The
+   parser rejects the retired `TOOL_SANDBOX`, `DOCUMENT_SANDBOX` and `MEDIA_SANDBOX` bindings and
+   the `default` policy.
    A reviewed, owner-selectable Project image may also declare
    `projectRuntime: { "id": "media-documents", "capabilities": ["media.audio_extract", "media.frame_extract", "document.pdf_render"] }`.
    Declare only capabilities verified from that exact pinned image. This metadata makes a profile
@@ -64,16 +72,14 @@ time; the six-minute hold covers startup, executions and short warm windows.
    operator-approved catalogue; this is not unlimited self-service image hosting.
 4. Run `pnpm exec wrangler deploy --dry-run --env=staging --config=workers/agents/wrangler.toml`.
    Deploy using the configured Cloudflare account after validating the reviewed image digests.
-5. Drain existing sandbox work and confirm all successful mutations are published to canonical R2.
-   Avoid changing the rollout flag during a workspace write. Never copy a live writable rootfs
-   between tenants. Images include their tools; R2 stores durable user workspace files.
-6. Set staging's `DYNAMIC_CONTAINERS_ENABLED` to `true` and deploy. The base workspace and all
-   dynamic-policy installations use DYNAMIC_SANDBOX. Discovery checks the current deployed map;
-   images absent from it are not installable, even if a registry entry claims availability.
-7. Complete the live checklist below, then prepare production's registry independently and repeat
-   the drain/enable sequence. Keep legacy applications until active sessions have finished.
-   Rollback: drain and publish dynamic work, disable the flag, restore legacy registry entries for
-   specialist runtimes, and redeploy. Dynamic-only installations are unavailable during rollback.
+5. Never copy a live writable rootfs between tenants. Images include their tools; R2 stores
+   durable user workspace files.
+6. Deploy (separate authorization). The base workspace and all installations use DYNAMIC_SANDBOX.
+   Discovery checks the current deployed map; images absent from it are not installable, even if
+   a registry entry claims availability.
+7. Complete the live checklist below, then prepare production's registry independently and repeat.
+   Rollback is a redeploy of the previous Worker version. The `v18` class deletion is not
+   reversible for the deleted classes, which held no live runtimes.
 
 ## Optional filesystem checkpoints
 
@@ -102,11 +108,11 @@ they do not establish live Cloudflare startup latency, CPU performance or actual
 Live staging checks still required before enabling production:
 
 - [ ] Deploy the new application and approved real image digests; verify actual image and size.
-- [ ] Exercise native FFmpeg/LibreOffice commands through installed grants and canonical workspaces.
+- [ ] Exercise the preinstalled ffmpeg and pdftoppm paths (video audio, frames, scanned-PDF OCR) on a Project runtime, and any operator-pinned LibreOffice profile.
 - [ ] Measure cold/warm p50/p95/p99, including snapshot save/restore time and failure behavior.
 - [ ] Run concurrent jobs, cancel during startup/execution, evict the DO, and verify all leases release.
 - [ ] Verify air-gap changes, tenant suspension, removed image pins and cross-project isolation.
 - [ ] Compare ledger reservations/settlements with provider allocation time and account billing.
 - [ ] Enable snapshots in staging only, then verify image changes, egress changes and stale snapshots.
 
-No live deployment is performed merely by preparing this code. Current rollout flags remain false.
+No live deployment is performed merely by preparing this code. Snapshot and private-state backup flags remain false.

@@ -9,6 +9,21 @@ Reuse the existing checkpoints for main runtime admission and historical erasure
 replaces the older option to start a separate first-party Cloudflare specialist container for
 Project work. Existing runtimes remain in the erasure inventory until cleanup is reconciled.
 
+## Owner decision, 2026-11-29: one container class
+
+Only **`DynamicSandboxDO`** remains as the per-Project container. `ToolSandboxDO`,
+`DocumentSandboxDO` and `MediaSandboxDO` were deleted (classes, bindings, container entries,
+Dockerfiles, tests) in every Wrangler environment, with an appended `deleted_classes` migration tag
+`v18-retire-tool-document-media-sandboxes`. The owner confirmed there is no live old system with
+runtimes in them, so this supersedes the retirement and erasure-drain steps of SPR04 for those three
+classes: no historical inventory, registry kinds or cleanup dispatch are kept for them. Cleanup
+addresses `dynamic_sandbox` only. The single image (`Dockerfile.sandbox`) preinstalls ffmpeg and
+poppler, so the base profile declares `media.audio_extract`, `media.frame_extract` and
+`document.pdf_render` and needs no install time. `DYNAMIC_CONTAINERS_ENABLED` is removed; a bound
+`DYNAMIC_SANDBOX` is the runtime. Analysis and the capability diff are in
+[sandbox-consolidation](sandbox-consolidation.md). Text below that mentions the retired classes
+describes the earlier baseline.
+
 ## Product decision
 
 A Project has **one Naelao-managed Tier 6 compute allocation at a time**, across its branches,
