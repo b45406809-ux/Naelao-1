@@ -251,6 +251,7 @@ jobs:
           pnpm --filter @naelao/widget build
         env:
           NEXT_PUBLIC_API_URL: ${{ vars.API_URL_PROD }}
+          NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG: ${{ vars.DEFAULT_PRODUCT_SLUG }}
           NEXT_PUBLIC_DASHBOARD_URL: ${{ vars.DASHBOARD_URL_PROD }}
           NEXT_PUBLIC_PRODUCT_SHELL_URL: ${{ vars.SHELL_URL_PROD || 'https://app.naelao.com' }}
           NEXT_PUBLIC_WS_GATEWAY_URL: ${{ vars.WS_GATEWAY_URL_PROD }}
