@@ -49,8 +49,30 @@ exists at `infra/release/baselines/staging.json` or `production.json`.
 The schema fingerprint is an identity check for database structure, not proof that a
 particular historical data migration ran. The human review and linked evidence must
 cover data-only migration effects and any historical `wrangler d1 execute` records.
-No baseline currently exists in this checkout, so both deployment migration steps
-stop before contacting Cloudflare.
+No baseline is committed in this checkout, so both deployment migration steps
+stop before contacting Cloudflare until the owner commits one per environment.
+
+## Fresh, empty database (new staging or production stack)
+
+A brand-new D1 database has no legacy state to attest. Do not hand-write its baseline; let the runner
+produce it from read-only queries, then review and commit it:
+
+```sh
+python3 infra/scripts/release_migrations.py \
+  --environment production \
+  --database-id "$D1_DATABASE_ID_PROD" \
+  --emit-empty-baseline infra/release/baselines/production.json \
+  --verified-by "<operator>" --evidence-ref "<change record>"
+```
+
+Repeat with `--environment staging`, the staging ID and `infra/release/baselines/staging.json`.
+The command refuses (and writes nothing) if the database holds any schema object other than
+Cloudflare-internal `_cf_*` tables, if `--verified-by` or `--evidence-ref` is missing, or if the output
+file already exists. The emitted document has `migrations: []`, `nativeMigrationNames: []`,
+`attestedSchemaVersion: null` and the fingerprint of the empty schema, so the first
+`release_migrations.py` run applies every migration in the manifest (0001 through
+`requiredSchemaVersion`), journals each checksum and runs the schema probes. It never infers anything
+about a non-empty database; existing databases still need the manual process above.
 
 ## Retry and lock recovery
 

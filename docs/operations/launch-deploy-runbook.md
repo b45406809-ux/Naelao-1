@@ -1,7 +1,8 @@
 # Launch deploy-readiness runbook (Workers Paid, custom domain)
 
-Status: read-only readiness document, written 2026-11-29 against checkout `08468602`
-(branch `ccr-f0eba57a-z1ovyr`). **Nothing in this document was executed against Cloudflare.** No
+Status: readiness document, written 2026-11-29 against checkout `08468602`; section 0.1 records the
+engineering fixes made afterwards (local only). Sections 1-9 describe the pre-fix state unless 0.1 says otherwise.
+Branch `ccr-f0eba57a-z1ovyr`. **Nothing in this document was executed against Cloudflare.** No
 deploy, remote `wrangler` call, remote migration or secret write was made while writing it.
 
 Evidence labels used throughout:
@@ -49,6 +50,76 @@ reproduced locally (validators) or read from source. Do not bypass the validator
 
 If B1-B6 are not resolved the CI path is blocked by design; the manual path in this runbook still
 must honour the same gates (separate databases, baseline, receipts).
+
+### 0.1 Engineering resolution status (2026-11-29 repo pass; local only)
+
+Target design assumed: a **fresh, separate production stack and a separate staging stack**, each with its
+own D1 and KV; legacy unsuffixed live scripts and the top-level (dev/legacy) config blocks are untouched.
+Nothing below was run against Cloudflare: no wrangler remote call, deploy, migration or secret write.
+Commits are on `ccr-f0eba57a-z1ovyr`.
+
+| # | Status | What changed / what remains |
+|---|--------|-----------------------------|
+| B1 | **FIXED in repo** (`2b785463`); resources **REMAIN** (owner) | Every `[env.staging]`/`[env.production]` D1 and KV id is now a distinct marker `REPLACE_WITH_{STAGING,PROD}_D1_ID` / `REPLACE_WITH_{STAGING,PROD}_KV_<BINDING>_ID` (12 per env; Wrangler cannot interpolate, so one marker per binding, filled in one command by `infra/scripts/apply_stack_ids.py`). `database_name` is `naelao-platform-{staging,production}`. `validate_wrangler_env_isolation.py` and `validate_rendered_environment_resources.mjs` now pass. `validate_environment_resources.py` stays **red by design** until the owner replaces the markers and records receipts (it rejects non-real-format ids). Note staging was also moved off the legacy shared D1/KV so a push to `main` can never run migrations against the live database. See 0.2. |
+| B2 | **REMAINS** (tool FIXED, `1a99cec7`) | `release_migrations.py --emit-empty-baseline PATH --verified-by .. --evidence-ref ..` now writes the reviewed-format baseline for a brand-new **empty** D1 (read-only queries; refuses a non-empty database, refuses to overwrite). Documented in `d1-release-migration-baseline.md`. The baseline files themselves need the real database ids, so the owner generates, reviews and commits `infra/release/baselines/{staging,production}.json` (0.2). Adopting the existing live DB is not covered and stays a manual, reviewed process. |
+| B3 | **FIXED** (`1a99cec7`) | `schema-manifest.json` has all 310 entries (sha256 computed from the files); `requiredSchemaVersion` and `deployment-manifest.json` are `0310_provider_event_dead_letters`. `validate_release_manifest.py` passes. Added runner probes (`POST_0282_SCHEMA_EXPECTATIONS`, 17 tables/columns from 0283-0310, unit tested) and 9 matching `LIMIT 0` consumer probes in both workflows (`5aae1568`; the deployment-manifest validator now requires them). |
+| B4 | **FIXED** (`5aae1568`) | `naelao-email` deploys first in the production `WORKERS` list and as its own staging step before AgentPort, and is in the deployment manifest in both environments. `validate_deployment_manifest.py` passes; `worker-deployment-coverage` test passes. |
+| B5 | **FIXED** (`5cff8047`) | `VOICE_CALLS -> naelao-calls` removed from `[env.staging]` and `[env.production]` (top-level legacy block kept). Code tolerates absence: `VOICE_CALLS?: Fetcher` (`workers/agents/src/env.ts:34`) and the `!this.env.VOICE_CALLS` guard in `outbound-reminder-workflow.ts:26` skip phone reminder calls. A comment in the toml shows how to re-add it once a `naelao-calls-<env>` Worker exists. Owner: decide later whether a calls Worker will be built. |
+| B6 | **REMAINS** (owner) | Receipts are live evidence and cannot be produced offline. Run `collect_cloudflare_resource_receipts.py` (GET-only) after the resources exist (0.2). |
+| B7 | **FIXED** (`2b785463`) | `ENVIRONMENT` added to sandboxes' top-level (`development`), staging and production vars, so `/health` reports the right env and the router dependency check can pass. Sandboxes tests pass (73). Not exercised against a deployment. |
+| B8 | **FIXED in workflows**; **not runnable here** (`5aae1568`) | Both workflows now run `docker info` and `node scripts/stage-agent-container-deps.mjs` immediately before the agents deploy (GitHub `ubuntu-latest` has Docker). No Docker daemon exists in this environment, so the container build, `wrangler deploy --dry-run` for agents and the staging script's output were **not** executed here. Owner/CI must confirm the first agents deploy builds all four images. |
+| B9 | **REMAINS** (owner decision) | Triggers unchanged: staging on push to `main`, production on tag `vX.Y.Z`; neither fires from `Mcbt5s-Backup-2`. Choose between merging to `main`, tagging, or adding a reviewed `workflow_dispatch`; adding one to the production workflow is a release-policy decision, so it was not made. |
+| B10 | **FIXED in repo** (`5aae1568`); Pages projects **REMAIN** (owner) | Added `apps/shell/wrangler.toml` (Pages config, same shape as portal), a `deploy-shell-staging` job (`naelao-shell-staging`) and shell build + deploy in the production frontend job (`naelao-shell`); shell is in both manifests. New optional GitHub variables: `SHELL_URL_PROD/_STAGING` (default to the current hosts), `WS_GATEWAY_URL_PROD/_STAGING`. The Pages projects must be created and custom domains attached (0.2). next-on-pages build success was not verified here. |
+| B11 | **PARTLY FIXED** (`bb53fea3`) | Router: commented `[[env.*.routes]]` custom-domain blocks (`api.naelao.com`, `api.staging.naelao.com`) added, left commented because the zone must be active and the health probe pins the host. `agents` and `sandboxes` now set `workers_dev = false` in both release envs (internal, service-binding only). **Remains**: owner uncomments the router route, adds `ws.<apex>` for ws-gateway, then sets `workers_dev = false` on router once the domain answers `/health`. |
+| B12 | **RESOLVED by the fresh-stack design** (owner decision B12 option 1 taken) | Release configs deploy new `-production`/`-staging` scripts against new D1/KV; legacy unsuffixed scripts and the shared DB are not touched. DO state in legacy scripts does not transfer (intended: fresh stack). No data migration plan is needed unless the owner later wants legacy customer data in the new stack. |
+| Domain | **FIXED in repo** (`bb53fea3`) | New vars `PLATFORM_APEX` (default `naelao.com`) and `PORTAL_APEX` (default `naelao.app`) consumed by router (`PRODUCT_SUBDOMAIN_APEX` still wins), spaces (reserved custom-hostname check), ws-gateway (default origin rule), agents (connector return-URL trust), portal-router (vanity subdomain), agentport (default issuer) and billing (dev checkout URL). Defaults equal today's values, so behaviour and tests are unchanged. `infra/scripts/set_platform_apex.py --apex X [--portal-apex Y]` rewrites the literal hostnames in worker TOMLs, the deployment manifest, workflow shell-URL defaults and `apps/*/wrangler.toml` and regenerates the resource map. Spaces `PRODUCT_SHELL_URL` is now `https://app.naelao.com` (production) / `https://staging-app.naelao.com` (staging) instead of `pages.dev`/empty. **Not rewritten**: SDK/CLI default base URLs (`packages/agentport-sdk`, `packages/agentport-cli`), app `NEXT_PUBLIC_*` fallbacks (already env-configurable), `mcp.naelao.com` connector endpoints, `llm.naelao.com`, support mailto, docs. |
+
+Validator and test state after this pass (all local): `validate_release_manifest.py`,
+`validate_deployment_manifest.py`, `validate_wrangler_env_isolation.py` and
+`validate_rendered_environment_resources.mjs` pass; `validate_environment_resources.py` fails only on the
+placeholder ids and missing receipts (expected until 0.2 is done). `tests/unit/wrangler-vars-parity.test.ts`
+and `wrangler-binding-parity.test.ts` pass (the 8 pre-existing binding-parity failures were release-env
+queue-name suffixes; the test now compares the queue stem and carries an explicit allow-list for the
+removed `VOICE_CALLS`).
+
+### 0.2 Exact owner commands remaining
+
+Authorize each; none was run. Use a token that can create D1/KV/Pages in the target account.
+
+```sh
+# 1. Create resources (repeat with -staging names for staging)
+npx wrangler d1 create naelao-platform-production            # note database_id (uuid)
+for n in AGENT_CACHE CONFIG KB_CACHE METRICS_CACHE NAELAO_CONFIG_KV NONCE_STORE PORTAL_KV \
+         QUOTA_CACHE SEMANTIC_CACHE_KV SESSION_REVOCATION SPACES_KV; do
+  npx wrangler kv namespace create "naelao-$(echo $n | tr 'A-Z_' 'a-z-')-production"   # note id
+done
+# queues, R2 buckets, Vectorize indexes, as listed in section 1.3 (names unchanged)
+
+# 2. Put the ids in one file and fill the TOMLs (local edit + regenerates the resource map)
+python3 infra/scripts/apply_stack_ids.py --environment production --template > production-ids.json   # edit values
+python3 infra/scripts/apply_stack_ids.py --environment production --ids production-ids.json
+python3 infra/scripts/apply_stack_ids.py --environment production --list    # must report 0 remaining
+
+# 3. Baselines for the new empty databases (read-only; review the JSON, then commit)
+python3 infra/scripts/release_migrations.py --environment production --database-id "$D1_PROD_ID" \
+  --emit-empty-baseline infra/release/baselines/production.json --verified-by "<you>" --evidence-ref "<change record>"
+
+# 4. Read-only receipts, then the full resource preflight
+python3 infra/scripts/collect_cloudflare_resource_receipts.py --observer "<you>" --output infra/environment/resource-receipts.json
+python3 infra/scripts/validate_environment_resources.py
+
+# 5. Pages projects (shell and dashboard shown; staging twins end in -staging) and custom domains
+npx wrangler pages project create naelao-shell --production-branch=main
+npx wrangler pages project create naelao-dashboard --production-branch=main
+
+# 6. Agents containers (Docker needed; CI does steps a-b automatically)
+docker info && node scripts/stage-agent-container-deps.mjs
+npx wrangler deploy --dry-run --env=production --config=workers/agents/wrangler.toml
+```
+
+Also owner-only: set GitHub environment variables `D1_DATABASE_ID_STAGING/_PROD`, `API_URL_*`,
+`DASHBOARD_URL_*` (+ optional `SHELL_URL_*`, `WS_GATEWAY_URL_*`); `wrangler secret put` per section 6;
+uncomment the router route after the zone is active; decide B9; then continue with sections 3 and 8.
 
 ---
 
