@@ -1,4 +1,5 @@
 import { registerAssistantVoiceRoutes } from "./routes/assistant-voice.js";
+import { applyTemplateRuntimeProfiles, attachBlueprintRuntimeProfiles, evaluateTemplateRuntimeProfiles, loadApprovedImageProfiles, normalizeBlueprintRuntimeProfiles, templateRuntimeProfileEnabled } from "./template-runtime-profile.js";
 import { buildResourceRequirementPreview, decideTemplateResourceProposal, parseResourceProposalDecision, proposalsFromRequirements, templateResourceRequirementsEnabled } from "./template-resource-requirements.js";
 import { registerSpaceCoordinationRoutes } from "./routes/space-coordination.js";
 import { standingBlackboardPeer } from "./blackboard-sharing.js";
@@ -108,6 +109,8 @@ export interface Env {
   SUBSPACE_RESOURCE_LINKS_ENABLED?: string;
   /** MS-44: template resource requirements (preview options, pending proposals, owner approval). Off by default. */
   TEMPLATE_RESOURCE_REQUIREMENTS_ENABLED?: string;
+  /** MS-51: template-declared Project runtime (approved image profile and size): publish gate, activation admission, selection. Off by default. */
+  TEMPLATE_RUNTIME_PROFILE_ENABLED?: string;
   /** Opt-in bounded hash-only verification; does not change the read source. */
   WORKSPACE_DUAL_READ_ENABLED?: string;
   PROJECT_MEMORY_RETENTION_ENABLED?: string;
@@ -817,7 +820,7 @@ app.post("/spaces/:spaceId/export-template", async (c) => {
   const owned = await c.env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE id = ? AND tenant_id = ? AND status != 'deleted'").bind(spaceId, tenantId).first();
   if (!owned) throw notFound("Space");
   if (!c.env.SCRIPTS_R2) return c.json({ error_code: "unavailable", message: "Blueprint storage not configured" }, 503);
-  const exportOptions = await c.req.json<{ requestId?: string; projectId?: string; projectIds?: string[]; requiredExtensions?: string[]; requiredExtensionVersions?: Record<string, string>; name?: string; description?: string; templateCategory?: string; setupSchemaVersion?: unknown; setupFields?: unknown; setupFieldsByProject?: unknown; assistantChannels?: unknown; coordinationDefaults?: unknown; expectedUsage?: unknown; extensionRequirements?: unknown; businessRolesSchemaVersion?: unknown; businessRoles?: unknown; stateDeltaSuite?: StateDeltaSuite; entries?: Record<string, string> }>().catch(() => ({} as { requestId?: string; projectId?: string; projectIds?: string[]; requiredExtensions?: string[]; requiredExtensionVersions?: Record<string, string>; name?: string; description?: string; templateCategory?: string; setupSchemaVersion?: unknown; setupFields?: unknown; setupFieldsByProject?: unknown; assistantChannels?: unknown; coordinationDefaults?: unknown; expectedUsage?: unknown; extensionRequirements?: unknown; businessRolesSchemaVersion?: unknown; businessRoles?: unknown; stateDeltaSuite?: StateDeltaSuite; entries?: Record<string, string> }));
+  const exportOptions = await c.req.json<{ requestId?: string; projectId?: string; projectIds?: string[]; requiredExtensions?: string[]; requiredExtensionVersions?: Record<string, string>; name?: string; description?: string; templateCategory?: string; setupSchemaVersion?: unknown; setupFields?: unknown; setupFieldsByProject?: unknown; assistantChannels?: unknown; coordinationDefaults?: unknown; expectedUsage?: unknown; runtimeProfiles?: unknown; extensionRequirements?: unknown; businessRolesSchemaVersion?: unknown; businessRoles?: unknown; stateDeltaSuite?: StateDeltaSuite; entries?: Record<string, string> }>().catch(() => ({} as { requestId?: string; projectId?: string; projectIds?: string[]; requiredExtensions?: string[]; requiredExtensionVersions?: Record<string, string>; name?: string; description?: string; templateCategory?: string; setupSchemaVersion?: unknown; setupFields?: unknown; setupFieldsByProject?: unknown; assistantChannels?: unknown; coordinationDefaults?: unknown; expectedUsage?: unknown; runtimeProfiles?: unknown; extensionRequirements?: unknown; businessRolesSchemaVersion?: unknown; businessRoles?: unknown; stateDeltaSuite?: StateDeltaSuite; entries?: Record<string, string> }));
   if (exportOptions.requestId !== undefined && (typeof exportOptions.requestId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(exportOptions.requestId))) return c.json({ error_code: "invalid_export_request_id" }, 400);
   const requestId = exportOptions.requestId;
   const requestPayload = { ...exportOptions };
@@ -900,6 +903,16 @@ app.post("/spaces/:spaceId/export-template", async (c) => {
   if (exportOptions.businessRoles !== undefined) {
     try { rawBlueprint = attachBlueprintBusinessRoles(rawBlueprint, exportOptions.businessRoles); }
     catch { return c.json({ error_code: "blueprint_business_roles_invalid" }, 422); }
+  }
+  if (exportOptions.runtimeProfiles !== undefined || rawBlueprint.projects.some(project => project.runtime)) {
+    // MS-51 publish gate: only an operator-approved, deployed image profile id may be named; the image minimum size is filled in.
+    if (!templateRuntimeProfileEnabled(c.env)) return c.json({ error_code: "template_runtime_profile_disabled" }, 409);
+    try { if (exportOptions.runtimeProfiles !== undefined) rawBlueprint = attachBlueprintRuntimeProfiles(rawBlueprint, exportOptions.runtimeProfiles); }
+    catch (error) { return c.json({ error_code: (error as Error).message }, 422); }
+    const approvedProfiles = await loadApprovedImageProfiles(c.env);
+    if (!approvedProfiles) return c.json({ error_code: "template_runtime_profile_unavailable" }, 503);
+    try { rawBlueprint = normalizeBlueprintRuntimeProfiles(rawBlueprint, approvedProfiles); }
+    catch (error) { return c.json({ error_code: (error as Error).message }, 422); }
   }
   if (rawBlueprint.extensionRequirements) {
     const requirementValidation = await validateBlueprintExtensionRequirementPins(c.env.SPACE_DO.get(sourceId), rawBlueprint);
@@ -1569,7 +1582,10 @@ app.get("/spaces/:spaceId/blueprints/:blueprintId/activation-preview", async c =
   // MS-44: list options per requirement (reuse first, then create with prices, connect, skip). Nothing is created or granted here.
   const resourceRequirements = templateResourceRequirementsEnabled(c.env) && blueprint.resourceRequirements?.length
     ? await buildResourceRequirementPreview(c.env, { tenantId, spaceId, userId: identity.userId, role: identity.role }, blueprint) : null;
-  return c.json({ ...preview, ...(resourceRequirements ? { resource_requirements: resourceRequirements } : {}), subspace_mapping_options: subspaceMappingOptions, coordination_policy_current: coordinationPolicyCurrent,
+  // MS-51: what the template's runtime would cost and need on this Space's plan. Nothing is selected or billed here.
+  const runtimeProfiles = templateRuntimeProfileEnabled(c.env) && blueprint.projects.some(project => project.runtime)
+    ? evaluateTemplateRuntimeProfiles(blueprint, await new EntitlementsChecker(c.env.PLATFORM_DB).getTenantTier(tenantId), await loadApprovedImageProfiles(c.env) ?? []) : null;
+  return c.json({ ...preview, ...(resourceRequirements ? { resource_requirements: resourceRequirements } : {}), ...(runtimeProfiles ? { runtime_profiles: runtimeProfiles } : {}), subspace_mapping_options: subspaceMappingOptions, coordination_policy_current: coordinationPolicyCurrent,
     coordination_singleton_policy_current: coordinationSingletonPolicyCurrent, blueprint_id: blueprint.id, target_space_id: spaceId, security,
     evaluation: { passed: value.conformanceCertificate.passed, total: value.conformanceCertificate.total,
       evidence: value.conformanceCertificate.evidence ?? "literal-lint", issued_at: value.conformanceCertificate.issuedAt },
@@ -1797,6 +1813,13 @@ app.post("/spaces/:spaceId/blueprints/:blueprintId/activate", async (c) => {
     if (pinBlockers.length) return c.json({ error_code: "required_extension_version_unpinned", dependencies: readiness.dependencies, blockers: pinBlockers }, 422);
     return c.json({ error_code: "required_extension_unavailable", blockers: readiness.blockers }, 422);
   }
+  // MS-51: admit the template's runtime before any side effect. A required runtime the plan or the approved registry cannot satisfy
+  // refuses activation; an optional one keeps the default runtime and says why. Nothing is selected or billed until the Project exists.
+  const runtimeDecisions = templateRuntimeProfileEnabled(c.env) && blueprint.projects.some(project => project.runtime)
+    ? evaluateTemplateRuntimeProfiles(blueprint, await new EntitlementsChecker(c.env.PLATFORM_DB).getTenantTier(tenantId), await loadApprovedImageProfiles(c.env) ?? []) : [];
+  const blockedRuntime = runtimeDecisions.find(decision => decision.status === "blocked");
+  if (blockedRuntime) return c.json({ error_code: blockedRuntime.reason === "plan_required" ? "template_runtime_plan_required" : "template_runtime_profile_unavailable",
+    runtime_profiles: runtimeDecisions }, blockedRuntime.reason === "plan_required" ? 402 : 422);
   const newlyInstalledDependencies: Array<{ extensionId: string; instanceId: string }> = [];
   const rollbackNewDependencies = async () => {
     const failures: string[] = [];
@@ -1834,6 +1857,11 @@ app.post("/spaces/:spaceId/blueprints/:blueprintId/activate", async (c) => {
     return new Response(response.body, { status: response.status, headers: { "content-type": "application/json" } });
   }
   const activation = await response.clone().json<{ projectIds?: string[] }>().catch(() => ({} as { projectIds?: string[] }));
+  const runtimeProfileResults = runtimeDecisions.length ? await applyTemplateRuntimeProfiles(c.env, { tenantId, userId: identity.userId, role: identity.role ?? "owner" }, spaceId,
+    runtimeDecisions.flatMap(decision => {
+      const projectId = activation.projectIds?.[decision.project_index];
+      return decision.status === "selected" && decision.size_profile && projectId ? [{ projectId, label: decision.project_id, imageProfile: decision.image_profile, sizeProfile: decision.size_profile }] : [];
+    })) : [];
   if (hasRuntimeRequirements) {
     const projectIds = activation.projectIds ?? [];
     for (const [index, project] of blueprint.projects.entries()) {
@@ -1993,7 +2021,7 @@ app.post("/spaces/:spaceId/blueprints/:blueprintId/activate", async (c) => {
       if (result) resourceProposals = { created: result.created ?? 0, existing: result.existing ?? 0, status: "stored" };
     } catch { /* stays retry_required */ }
   }
-  return Response.json({...((await response.json<Record<string,unknown>>().catch(()=>({})))),assistantEmailSetups,coordinationPolicyApplication,coordinationSingletonPolicyApplication,subspaceRouteProposals,...(resourceProposals?{resourceProposals}:{})},{status:response.status});
+  return Response.json({...((await response.json<Record<string,unknown>>().catch(()=>({})))),assistantEmailSetups,coordinationPolicyApplication,coordinationSingletonPolicyApplication,subspaceRouteProposals,...(resourceProposals?{resourceProposals}:{}),...(runtimeDecisions.length?{runtimeProfiles:{decisions:runtimeDecisions,applied:runtimeProfileResults}}:{})},{status:response.status});
 });
 
 async function installFirstPartySpaceExtension(env: Env, tenantId: string, spaceId: string, installedBy: string, extensionId: string,
