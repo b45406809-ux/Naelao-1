@@ -114,14 +114,14 @@ resource "cloudflare_queue" "sessions" {
 # none of which use the name_prefix template either.
 resource "cloudflare_queue" "agent_ticks" {
   account_id = var.account_id
-  name       = "naelao-agent-ticks"
+  name       = "naelao-agent-ticks-production"
 }
 
 # Legacy channel and trigger producers publish here. The Agents worker consumes both
 # inbound_channel and space_trigger messages and sends poison deliveries to the DLQ.
 resource "cloudflare_queue" "channel_sessions" {
   account_id = var.account_id
-  name       = "naelao-channel-sessions"
+  name       = "naelao-channel-sessions-production"
 }
 
 resource "cloudflare_queue" "channel_sessions_dlq" {

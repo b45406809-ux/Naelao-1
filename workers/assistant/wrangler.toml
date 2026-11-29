@@ -49,4 +49,4 @@ migrations_dir = "../../infra/migrations"
 
 [[env.production.vectorize]]
 binding = "PLATFORM_DOCS_INDEX"
-index_name = "naelao-platform-docs"
+index_name = "naelao-platform-docs-production"

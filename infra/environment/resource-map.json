@@ -4,7 +4,7 @@
   "source_files": [
     {
       "path": "workers/admin/wrangler.toml",
-      "sha256": "bafaaf361f3d453d3569fd0dc45e837658bc2ba31aecc1f829bc91f4f4fd4771"
+      "sha256": "6d6762b99e2cc5b34200e0884d4a1135664c55e28ebb23bda2aeb87b686b3233"
     },
     {
       "path": "workers/agentport/wrangler.toml",
@@ -12,7 +12,7 @@
     },
     {
       "path": "workers/agents/wrangler.toml",
-      "sha256": "6b8409b19bc95c50a7c81e8bfb06255acc8ff37a0ced6ab8ecd5b622572b12b9"
+      "sha256": "25fe31d0c6546179bedaa7457458a8a1bf97a88b28c6575b61361da5d51353fe"
     },
     {
       "path": "workers/analytics/wrangler.toml",
@@ -20,11 +20,11 @@
     },
     {
       "path": "workers/artifact/wrangler.toml",
-      "sha256": "d7ffabe1a093afe4ebdab67e4a4ea7e1e7891bbd6579383d66369e68255d7c19"
+      "sha256": "da149b419f8a1008fa620f406e1dc23ccbaf41c74d0cfa424abb7d6364f313bf"
     },
     {
       "path": "workers/assistant/wrangler.toml",
-      "sha256": "24664f3f978bba96e6fab37b290ebf1b6a824694fa549eaeb00b5961ea9e2b9b"
+      "sha256": "7e35d94047defdec487d45e24fe4bfdec64c3dfe853c6e5091a646597d3f4938"
     },
     {
       "path": "workers/auth/wrangler.toml",
@@ -32,7 +32,7 @@
     },
     {
       "path": "workers/billing/wrangler.toml",
-      "sha256": "085d91259a3f4cb69654c64b4bcd9f364129d1cc695a74fbbe240104719e84e2"
+      "sha256": "25321f64706f54cf1448d9c6ed47e0196eebf690c6785c1d019249cb487c1efd"
     },
     {
       "path": "workers/browser/wrangler.toml",
@@ -60,11 +60,11 @@
     },
     {
       "path": "workers/knowledge/wrangler.toml",
-      "sha256": "36ef138f780b2fee7e8b323eb7870ea5eff899e7b20bd1b68c2a1375c724d4b3"
+      "sha256": "1e4de081b139b5f5024b7e01f7d0a60711a3288b5cc9cc1dc524f29e3baf3abb"
     },
     {
       "path": "workers/marketplace/wrangler.toml",
-      "sha256": "03e0492dd6f502930fc1be1cda54a256444d6fdac2d79643afc8a214b2a95531"
+      "sha256": "19a6036eaf88053f1536ea17bf3355f398d66d69870ded7e06338d1b8553a95b"
     },
     {
       "path": "workers/mcp-hub/wrangler.toml",
@@ -80,11 +80,11 @@
     },
     {
       "path": "workers/provisioner/wrangler.toml",
-      "sha256": "eaf63b7e3aade6f26675c92f92304332b9350e654c49b5e5e57db86297cb9fe3"
+      "sha256": "4a867d1e2f2fc6f58b3e2f9221951e010d7cc27bba6b688dfbb3543e60576548"
     },
     {
       "path": "workers/router/wrangler.toml",
-      "sha256": "e29c51a4d9752d3e2737c18776a750e8c8005c5df9a34fa315ecffd1289bdcee"
+      "sha256": "77280b32588a454e55e963de8bf28b751476b17baf5629b18d231ac6752e3b3f"
     },
     {
       "path": "workers/sandboxes/wrangler.toml",
@@ -96,11 +96,11 @@
     },
     {
       "path": "workers/spaces/wrangler.toml",
-      "sha256": "dfec2976f222a4ee2eb5b2c6370ddfc7585fdcc1ffc57b934ce7a4dd15515425"
+      "sha256": "f8eb63905e4c412f3f17178b1daac9dc690d87a47ea272a3c627c3d839e1780f"
     },
     {
       "path": "workers/sweeper/wrangler.toml",
-      "sha256": "2f0186358c4621e34db74071a15b70bf797c101e7bbb601b584ef531a223ad84"
+      "sha256": "f7584f0619ac0e98971573d12b27a414489308a8221be83f8d4ab595012144ba"
     },
     {
       "path": "workers/synthetics/wrangler.toml",
@@ -108,11 +108,11 @@
     },
     {
       "path": "workers/threads/wrangler.toml",
-      "sha256": "7f5ef1e9a65abf96b83d2cb529fae8186eb1cb490cf9dfb12702166533ab7abc"
+      "sha256": "2c735e56518ca044785945e40d385043ba70f73e642f34e604bea521337f8513"
     },
     {
       "path": "workers/workflows/wrangler.toml",
-      "sha256": "199957672082eb0703f613bbe69ee62cee0af1f872db78486f0cc434423b2094"
+      "sha256": "fddde79992f8ea98001acd50ba7f0fc3cb0c2b1f7724be804a764ee43a81612d"
     },
     {
       "path": "workers/ws-gateway/wrangler.toml",
@@ -1158,7 +1158,7 @@
         ],
         "production": [
           {
-            "id_or_name": "naelao-agent-ticks",
+            "id_or_name": "naelao-agent-ticks-production",
             "workers": [
               "workers/agents/wrangler.toml"
             ]
@@ -1202,7 +1202,7 @@
         ],
         "production": [
           {
-            "id_or_name": "naelao-billing-events",
+            "id_or_name": "naelao-billing-events-production",
             "workers": [
               "workers/billing/wrangler.toml"
             ]
@@ -1224,7 +1224,7 @@
         ],
         "production": [
           {
-            "id_or_name": "naelao-channel-sessions",
+            "id_or_name": "naelao-channel-sessions-production",
             "workers": [
               "workers/agents/wrangler.toml"
             ]
@@ -1316,7 +1316,7 @@
         ],
         "production": [
           {
-            "id_or_name": "naelao-provisioning-queue",
+            "id_or_name": "naelao-provisioning-queue-production",
             "workers": [
               "workers/spaces/wrangler.toml"
             ]
@@ -1338,7 +1338,7 @@
         ],
         "production": [
           {
-            "id_or_name": "naelao-channel-sessions",
+            "id_or_name": "naelao-channel-sessions-production",
             "workers": [
               "workers/threads/wrangler.toml"
             ]
@@ -1391,13 +1391,13 @@
         ],
         "production": [
           {
-            "id_or_name": "naelao-agent-ticks-dlq",
+            "id_or_name": "naelao-agent-ticks-dlq-production",
             "workers": [
               "workers/agents/wrangler.toml"
             ]
           },
           {
-            "id_or_name": "naelao-billing-events-dlq",
+            "id_or_name": "naelao-billing-events-dlq-production",
             "workers": [
               "workers/billing/wrangler.toml"
             ]
@@ -1422,7 +1422,7 @@
             ]
           },
           {
-            "id_or_name": "naelao-provisioning-dlq",
+            "id_or_name": "naelao-provisioning-dlq-production",
             "workers": [
               "workers/provisioner/wrangler.toml"
             ]
@@ -1492,7 +1492,7 @@
         ],
         "production": [
           {
-            "id_or_name": "naelao-agent-ticks",
+            "id_or_name": "naelao-agent-ticks-production",
             "workers": [
               "workers/agents/wrangler.toml"
             ]
@@ -1504,19 +1504,19 @@
             ]
           },
           {
-            "id_or_name": "naelao-billing-events",
+            "id_or_name": "naelao-billing-events-production",
             "workers": [
               "workers/billing/wrangler.toml"
             ]
           },
           {
-            "id_or_name": "naelao-channel-sessions",
+            "id_or_name": "naelao-channel-sessions-production",
             "workers": [
               "workers/agents/wrangler.toml"
             ]
           },
           {
-            "id_or_name": "naelao-dlq",
+            "id_or_name": "naelao-dlq-production",
             "workers": [
               "workers/admin/wrangler.toml"
             ]
@@ -1540,7 +1540,7 @@
             ]
           },
           {
-            "id_or_name": "naelao-provisioning-queue",
+            "id_or_name": "naelao-provisioning-queue-production",
             "workers": [
               "workers/provisioner/wrangler.toml"
             ]
@@ -1562,7 +1562,7 @@
         ],
         "production": [
           {
-            "id_or_name": "naelao-artifacts",
+            "id_or_name": "naelao-artifacts-production",
             "workers": [
               "workers/artifact/wrangler.toml"
             ]
@@ -1584,7 +1584,7 @@
         ],
         "production": [
           {
-            "id_or_name": "naelao-artifacts",
+            "id_or_name": "naelao-artifacts-production",
             "workers": [
               "workers/workflows/wrangler.toml"
             ]
@@ -1628,7 +1628,7 @@
         ],
         "production": [
           {
-            "id_or_name": "naelao-exports",
+            "id_or_name": "naelao-exports-production",
             "workers": [
               "workers/spaces/wrangler.toml"
             ]
@@ -1653,7 +1653,7 @@
         ],
         "production": [
           {
-            "id_or_name": "naelao-kb",
+            "id_or_name": "naelao-kb-production",
             "workers": [
               "workers/knowledge/wrangler.toml",
               "workers/spaces/wrangler.toml",
@@ -1728,7 +1728,7 @@
         ],
         "production": [
           {
-            "id_or_name": "naelao-agent-scripts",
+            "id_or_name": "naelao-agent-scripts-production",
             "workers": [
               "workers/agents/wrangler.toml",
               "workers/provisioner/wrangler.toml",
@@ -1754,7 +1754,7 @@
         ],
         "production": [
           {
-            "id_or_name": "naelao-agent-scripts",
+            "id_or_name": "naelao-agent-scripts-production",
             "workers": [
               "workers/artifact/wrangler.toml"
             ]
@@ -2293,13 +2293,13 @@
         ],
         "production": [
           {
-            "id_or_name": "naelao-kb-prod",
+            "id_or_name": "naelao-kb-prod-production",
             "workers": [
               "workers/workflows/wrangler.toml"
             ]
           },
           {
-            "id_or_name": "naelao-kb-vectors",
+            "id_or_name": "naelao-kb-vectors-production",
             "workers": [
               "workers/knowledge/wrangler.toml",
               "workers/sweeper/wrangler.toml"
@@ -2322,7 +2322,7 @@
         ],
         "production": [
           {
-            "id_or_name": "naelao-agent-memory",
+            "id_or_name": "naelao-agent-memory-production",
             "workers": [
               "workers/agents/wrangler.toml"
             ]
@@ -2344,7 +2344,7 @@
         ],
         "production": [
           {
-            "id_or_name": "naelao-platform-docs",
+            "id_or_name": "naelao-platform-docs-production",
             "workers": [
               "workers/assistant/wrangler.toml"
             ]
@@ -2366,7 +2366,7 @@
         ],
         "production": [
           {
-            "id_or_name": "naelao-agent-scripts",
+            "id_or_name": "naelao-agent-scripts-production",
             "workers": [
               "workers/agents/wrangler.toml"
             ]
@@ -2388,7 +2388,7 @@
         ],
         "production": [
           {
-            "id_or_name": "naelao-semantic-cache",
+            "id_or_name": "naelao-semantic-cache-production",
             "workers": [
               "workers/knowledge/wrangler.toml"
             ]
@@ -2410,7 +2410,7 @@
         ],
         "production": [
           {
-            "id_or_name": "naelao-space-types",
+            "id_or_name": "naelao-space-types-production",
             "workers": [
               "workers/marketplace/wrangler.toml"
             ]
@@ -3735,7 +3735,9 @@
         {
           "name": "CORS_ALLOWLIST",
           "hostnames": [
+            "naelao-dashboard-staging.pages.dev",
             "naelao-marketplace-staging.pages.dev",
+            "naelao-shell-staging.pages.dev",
             "staging-app.naelao.com",
             "staging-dashboard.naelao.com",
             "staging-portal.naelao.com"
@@ -4643,13 +4645,13 @@
     {
       "kind": "queue",
       "environment": "production",
-      "id_or_name": "naelao-agent-ticks",
+      "id_or_name": "naelao-agent-ticks-dlq-production",
       "status": "unverified"
     },
     {
       "kind": "queue",
       "environment": "production",
-      "id_or_name": "naelao-agent-ticks-dlq",
+      "id_or_name": "naelao-agent-ticks-production",
       "status": "unverified"
     },
     {
@@ -4661,19 +4663,13 @@
     {
       "kind": "queue",
       "environment": "production",
-      "id_or_name": "naelao-billing-events",
+      "id_or_name": "naelao-billing-events-dlq-production",
       "status": "unverified"
     },
     {
       "kind": "queue",
       "environment": "production",
-      "id_or_name": "naelao-billing-events-dlq",
-      "status": "unverified"
-    },
-    {
-      "kind": "queue",
-      "environment": "production",
-      "id_or_name": "naelao-channel-sessions",
+      "id_or_name": "naelao-billing-events-production",
       "status": "unverified"
     },
     {
@@ -4685,7 +4681,13 @@
     {
       "kind": "queue",
       "environment": "production",
-      "id_or_name": "naelao-dlq",
+      "id_or_name": "naelao-channel-sessions-production",
+      "status": "unverified"
+    },
+    {
+      "kind": "queue",
+      "environment": "production",
+      "id_or_name": "naelao-dlq-production",
       "status": "unverified"
     },
     {
@@ -4715,13 +4717,13 @@
     {
       "kind": "queue",
       "environment": "production",
-      "id_or_name": "naelao-provisioning-dlq",
+      "id_or_name": "naelao-provisioning-dlq-production",
       "status": "unverified"
     },
     {
       "kind": "queue",
       "environment": "production",
-      "id_or_name": "naelao-provisioning-queue",
+      "id_or_name": "naelao-provisioning-queue-production",
       "status": "unverified"
     },
     {
@@ -4811,13 +4813,13 @@
     {
       "kind": "r2",
       "environment": "production",
-      "id_or_name": "naelao-agent-scripts",
+      "id_or_name": "naelao-agent-scripts-production",
       "status": "unverified"
     },
     {
       "kind": "r2",
       "environment": "production",
-      "id_or_name": "naelao-artifacts",
+      "id_or_name": "naelao-artifacts-production",
       "status": "unverified"
     },
     {
@@ -4835,13 +4837,13 @@
     {
       "kind": "r2",
       "environment": "production",
-      "id_or_name": "naelao-exports",
+      "id_or_name": "naelao-exports-production",
       "status": "unverified"
     },
     {
       "kind": "r2",
       "environment": "production",
-      "id_or_name": "naelao-kb",
+      "id_or_name": "naelao-kb-production",
       "status": "unverified"
     },
     {
@@ -4895,43 +4897,43 @@
     {
       "kind": "vectorize",
       "environment": "production",
-      "id_or_name": "naelao-agent-memory",
+      "id_or_name": "naelao-agent-memory-production",
       "status": "unverified"
     },
     {
       "kind": "vectorize",
       "environment": "production",
-      "id_or_name": "naelao-agent-scripts",
+      "id_or_name": "naelao-agent-scripts-production",
       "status": "unverified"
     },
     {
       "kind": "vectorize",
       "environment": "production",
-      "id_or_name": "naelao-kb-prod",
+      "id_or_name": "naelao-kb-prod-production",
       "status": "unverified"
     },
     {
       "kind": "vectorize",
       "environment": "production",
-      "id_or_name": "naelao-kb-vectors",
+      "id_or_name": "naelao-kb-vectors-production",
       "status": "unverified"
     },
     {
       "kind": "vectorize",
       "environment": "production",
-      "id_or_name": "naelao-platform-docs",
+      "id_or_name": "naelao-platform-docs-production",
       "status": "unverified"
     },
     {
       "kind": "vectorize",
       "environment": "production",
-      "id_or_name": "naelao-semantic-cache",
+      "id_or_name": "naelao-semantic-cache-production",
       "status": "unverified"
     },
     {
       "kind": "vectorize",
       "environment": "production",
-      "id_or_name": "naelao-space-types",
+      "id_or_name": "naelao-space-types-production",
       "status": "unverified"
     },
     {

@@ -255,11 +255,11 @@ database_id = "68b9a0a0-98b2-407c-8b67-56e28b20abbb"
 
 [[env.production.r2_buckets]]
 binding = "KB_BUCKET"
-bucket_name = "naelao-kb"
+bucket_name = "naelao-kb-production"
 
 [[env.production.r2_buckets]]
 binding = "ARTIFACT_R2_BUCKET"
-bucket_name = "naelao-artifacts"
+bucket_name = "naelao-artifacts-production"
 
 [[env.production.r2_buckets]]
 binding = "REPOSITORY_OBJECTS"
@@ -267,12 +267,12 @@ bucket_name = "naelao-repository-objects"
 
 [[env.production.r2_buckets]]
 binding = "SCRIPTS_R2"
-bucket_name = "naelao-agent-scripts"
+bucket_name = "naelao-agent-scripts-production"
 
 
 [[env.production.vectorize]]
 binding = "KB_VECTORS"
-index_name = "naelao-kb-prod"
+index_name = "naelao-kb-prod-production"
 
 
 [[env.production.kv_namespaces]]

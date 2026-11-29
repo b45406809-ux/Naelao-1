@@ -947,14 +947,14 @@ instance_type = "standard-1"
 
 [[env.production.r2_buckets]]
 binding = "SCRIPTS_R2"
-bucket_name = "naelao-agent-scripts"
+bucket_name = "naelao-agent-scripts-production"
 
 # Vectorize index for script.find semantic search (spec §16). Optional — the engine
 # degrades to a tag/text scan when absent.
 
 [[env.production.vectorize]]
 binding = "SCRIPTS_VECTORIZE"
-index_name = "naelao-agent-scripts"
+index_name = "naelao-agent-scripts-production"
 
 # Vectorize index for the Memory OS semantic layer (episodic facts promoted to long-term
 # semantic memory, queried by embedding + user_id filter). Separate vector space/lifecycle
@@ -962,7 +962,7 @@ index_name = "naelao-agent-scripts"
 
 [[env.production.vectorize]]
 binding = "MEMORY_VECTORIZE"
-index_name = "naelao-agent-memory"
+index_name = "naelao-agent-memory-production"
 
 # CF Worker Loader (beta) — dynamically spins up a fresh V8 isolate per script.run call for
 # execution Tiers 2-4 (script-engine/code-runner.ts). Not yet in @cloudflare/workers-types;
@@ -1045,23 +1045,23 @@ dataset = "naelao_agent_events"
 
 [[env.production.queues.producers]]
 binding = "AGENT_TICKS"
-queue = "naelao-agent-ticks"
+queue = "naelao-agent-ticks-production"
 
 [[env.production.queues.producers]]
 binding = "CHANNEL_SESSIONS"
-queue = "naelao-channel-sessions"
+queue = "naelao-channel-sessions-production"
 
 
 [[env.production.queues.consumers]]
-queue = "naelao-agent-ticks"
+queue = "naelao-agent-ticks-production"
 max_batch_size = 1
 max_batch_timeout = 5
 max_retries = 3
 max_concurrency = 50
-dead_letter_queue = "naelao-agent-ticks-dlq"
+dead_letter_queue = "naelao-agent-ticks-dlq-production"
 
 [[env.production.queues.consumers]]
-queue = "naelao-channel-sessions"
+queue = "naelao-channel-sessions-production"
 max_batch_size = 1
 max_batch_timeout = 5
 max_retries = 3

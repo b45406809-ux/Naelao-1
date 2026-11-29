@@ -109,12 +109,12 @@ id = "5b7a1c6a3ead48e798fe2a14b97a8f8a"
 
 
 [[env.production.queues.consumers]]
-queue = "naelao-provisioning-queue"
+queue = "naelao-provisioning-queue-production"
 max_batch_size = 1
 max_batch_timeout = 30
 max_retries = 3
 max_concurrency = 10
-dead_letter_queue = "naelao-provisioning-dlq"
+dead_letter_queue = "naelao-provisioning-dlq-production"
 
 
 [[env.production.d1_databases]]
@@ -132,7 +132,7 @@ id = "e5276817f86640818262cc7dc6d16ce1"
 
 [[env.production.r2_buckets]]
 binding = "SCRIPTS_R2"
-bucket_name = "naelao-agent-scripts"
+bucket_name = "naelao-agent-scripts-production"
 
 # Portal slug→spaceId mapping written during external portal provisioning (step 7).
 # Read by naelao-portal-router worker at request time. Optional — skipped if unbound.

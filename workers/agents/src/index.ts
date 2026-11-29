@@ -12728,7 +12728,7 @@ async function handleAgentTicksQueue(batch: MessageBatch<AgentTickMessage>, env:
 }
 
 async function handleWorkerQueue(batch: MessageBatch<AgentTickMessage | ChannelSessionQueueMessage>, env: AgentsEnv): Promise<void> {
-  if (batch.queue !== "naelao-channel-sessions") {
+  if (!/^naelao-channel-sessions(?:-(?:staging|production))?$/.test(batch.queue)) {
     await handleAgentTicksQueue(batch as MessageBatch<AgentTickMessage>, env);
     return;
   }

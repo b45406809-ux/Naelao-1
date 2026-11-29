@@ -9,7 +9,7 @@ describe("Provisioner queue consumer limits", () => {
     const consumers = [...config.matchAll(/^\[\[([^\]]+)\]\]([\s\S]*?)(?=^\[|$(?![\s\S]))/gm)]
       .filter((match) => match[1]?.endsWith("queues.consumers"))
       .map((match) => match[2] ?? "")
-      .filter((block) => /^queue\s*=\s*"naelao-provisioning-queue"$/m.test(block));
+      .filter((block) => /^queue\s*=\s*"naelao-provisioning-queue(?:-staging|-production)?"$/m.test(block));
 
     expect(consumers).toHaveLength(3);
     for (const block of consumers) {

@@ -162,7 +162,7 @@ id = "fd38db4440694b38ae1dafb98136fac0"
 
 [[env.production.queues.producers]]
 binding = "BILLING_EVENTS"
-queue = "naelao-billing-events"
+queue = "naelao-billing-events-production"
 
 [[env.production.queues.producers]]
 binding = "DUNNING_EVENTS"
@@ -170,12 +170,12 @@ queue = "naelao-events-production"
 
 
 [[env.production.queues.consumers]]
-queue = "naelao-billing-events"
+queue = "naelao-billing-events-production"
 max_batch_size = 100
 max_batch_timeout = 5
 max_retries = 3
 max_concurrency = 50
-dead_letter_queue = "naelao-billing-events-dlq"
+dead_letter_queue = "naelao-billing-events-dlq-production"
 
 # Billing provider: Lemon Squeezy ONLY (Stripe removed in the vendor cutover).
 # Secrets (set via `wrangler secret put`, per environment):
