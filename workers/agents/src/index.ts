@@ -49,7 +49,7 @@ import { transcribeDictation, dictationSettingsView, MAX_DICTATION_AUDIO_BYTES }
 import { planSttCatalog, DEFAULT_STT_MODEL } from "@naelao/billing-core";
 import { readBoundedResponseJson, errorResponse, requestId, notFound, badRequest, unauthorized, forbidden, mintInternalToken, parseBoundedInteger, verifyInternalToken } from "@naelao/http";
 import { EntitlementsChecker, getPlanLimits } from "@naelao/entitlements";
-import { contextWindowForModel, normalizeCatalogPlan, evaluatePlanModelAccess, planModelCatalog, defaultModelForPlan, PLAN_CATALOG_SNAPSHOT, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M, isAllowedModel, ALLOWED_MODELS, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, isPlatformPaidModel, platformModelPricing, resolveOpenRouterPayer, isValidReasoningLevel, capabilityForModel, isValidEffortLevel, type EffortLevel } from "@naelao/billing-core";
+import { contextWindowForModel, normalizeCatalogPlan, evaluatePlanModelAccess, planModelCatalog, defaultModelForPlan, PLAN_CATALOG_SNAPSHOT, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M, isAllowedModel, ALLOWED_MODELS, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, isPlatformPaidModel, planAllowsPlatformExtraModels, platformModelPricing, resolveOpenRouterPayer, isValidReasoningLevel, capabilityForModel, isValidEffortLevel, type EffortLevel } from "@naelao/billing-core";
 import { isValidWorkerUsageSelector } from "./worker-usage-selector.js";
 import { getDOName } from "@naelao/crypto";
 import { detectPromptInjection, detectPolicyViolations } from "@naelao/moderation";
@@ -5426,8 +5426,16 @@ export async function validateDynamicOpenRouterPlannerModel(
   const platformKeyConfigured = Boolean(env.OPENROUTER_API_KEY);
   const needsByokLookup = useOwnKey || !platformKeyConfigured || !isPlatformPaidModel(plan, model);
   const byokKey = needsByokLookup ? await activeOpenRouterByokKey(env, tenantId, spaceId) : null;
-  const decision = resolveOpenRouterPayer({ model, plan, useOwnKey, hasByokKey: Boolean(byokKey), platformKeyConfigured });
+  const decision = resolveOpenRouterPayer({ model, plan, useOwnKey, hasByokKey: Boolean(byokKey), platformKeyConfigured,
+    extraModelAllowed: planAllowsPlatformExtraModels(plan) });
   if (!decision.ok) throw new Error(decision.error_code);
+  if (decision.payer === "platform" && decision.reason === "plan_extra_model_platform") {
+    // An extra model on the platform key: capability and price come from the live catalog read
+    // with the platform key; the run route then applies the plan's price ceiling to that price.
+    const catalog = await fetchOpenRouterCatalog(env.OPENROUTER_API_KEY!);
+    const candidate = catalog.find((item) => item.model === model);
+    return isOpenRouterPlannerCandidate(candidate) ? { ...candidate!, payer: "platform", payerPlan: normalizeCatalogPlan(plan) } : null;
+  }
   if (decision.payer === "platform") return platformCandidateForModel(model, normalizeCatalogPlan(plan), platformModelPricing(model)) ?? null;
   return validateByokOpenRouterModel(env, tenantId, spaceId, model, byokKey);
 }

@@ -5,6 +5,7 @@
 // ten is offered only when the plan's price ceiling permits; otherwise the reason and an upgrade
 // hint are shown instead of a select button. The server re-checks on save and on every run.
 import * as React from "react";
+import { createPortal } from "react-dom";
 import type { PlanCatalogModel } from "@naelao/billing-core";
 import { accessForCatalogModel, formatUsdPer1M, searchCatalogModels, type ModelCatalogResponse } from "@/lib/model-catalog";
 
@@ -60,16 +61,24 @@ export function ShowMoreModelsDialog({ catalog, selectedModel, onSelect, onClose
 }) {
   const [query, setQuery] = React.useState("");
   const results = React.useMemo(() => searchCatalogModels(catalog.models, query), [catalog.models, query]);
-  return (
+  // Rendered into <body>: inside a side panel (backdrop-filter / transform) a fixed overlay would be
+  // clipped to that panel instead of covering the page.
+  React.useEffect(() => {
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  const dialog = (
     <div role="dialog" aria-modal="true" aria-label="All OpenRouter models" onClick={onClose}
-      style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.45)", zIndex: 200, display: "flex", alignItems: "center", justifyContent: "center" }}>
+      style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.45)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 12 }}>
       <div onClick={(event) => event.stopPropagation()}
-        style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", width: "min(640px, 94vw)", maxHeight: "80vh", display: "flex", flexDirection: "column", padding: 14 }}>
+        style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", width: "min(640px, 100%)", maxHeight: "min(80vh, calc(100dvh - 24px))", boxShadow: "var(--shadow-lg)", display: "flex", flexDirection: "column", padding: 14 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
           <strong>All OpenRouter models</strong>
           <button type="button" onClick={onClose} aria-label="Close" style={{ background: "none", border: "none", color: "var(--text2)", cursor: "pointer", fontSize: 16 }}>×</button>
         </div>
-        <input type="search" autoFocus placeholder="Search models…" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Search models" />
+        <input type="search" autoFocus placeholder="Search models…" value={query} onChange={(event) => setQuery(event.target.value)} aria-label="Search models"
+          style={{ width: "100%", padding: "8px 10px", border: "1px solid var(--border)", borderRadius: 8, background: "var(--bg)", color: "var(--text)", fontSize: 13 }} />
         {!catalog.catalog_available && <p role="status" style={{ fontSize: 12 }}>The full catalog is temporarily unavailable. Your plan's recommended models are still listed.</p>}
         {catalog.catalog_stale && <p role="status" style={{ fontSize: 11.5, color: "var(--text3)" }}>Showing a cached catalog from {catalog.catalog_observed_at}.</p>}
         <div style={{ overflowY: "auto", marginTop: 8 }}>
@@ -85,7 +94,7 @@ export function ShowMoreModelsDialog({ catalog, selectedModel, onSelect, onClose
                   {!access.allowed && <span style={{ display: "block", fontSize: 11, color: "var(--text3)" }}>{access.message}{access.upgradeTo ? ` (${access.upgradeTo} plan)` : ""}</span>}
                 </span>
                 {browseOnly ? null : access.allowed
-                  ? <button type="button" className="dock-pill" onClick={() => onSelect(m.model)}>Select</button>
+                  ? <button type="button" className="dock-pill" style={{ alignSelf: "center", flex: "none", padding: "6px 12px", borderRadius: 999 }} onClick={() => onSelect(m.model)}>Select</button>
                   : <span aria-label="Not available on this plan" style={{ fontSize: 11, color: "var(--text3)", whiteSpace: "nowrap" }}>Upgrade</span>}
               </div>
             );
@@ -95,4 +104,5 @@ export function ShowMoreModelsDialog({ catalog, selectedModel, onSelect, onClose
       </div>
     </div>
   );
+  return typeof document === "undefined" ? dialog : createPortal(dialog, document.body);
 }

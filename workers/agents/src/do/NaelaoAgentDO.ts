@@ -84,7 +84,7 @@ import type { LlmTool, LlmFunctionTool, LlmMessage, ContentBlock } from "@naelao
 import { callLlm, moderateInput, moderateOutput } from "@naelao/llm-gateway";
 import type { SystemBlock } from "@naelao/llm-gateway";
 import { moderateText } from "@naelao/moderation";
-import { isPlatformPaidModel, platformModelPricing, tokensToCredits, tokensToCreditsAtPrice, estimateRequestCostCredits, infraTimeToCredits, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, resolveEscalationModel, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
+import { isPlatformPaidModel, evaluatePlanModelAccess, platformModelPricing, tokensToCredits, tokensToCreditsAtPrice, estimateRequestCostCredits, infraTimeToCredits, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, resolveEscalationModel, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
 import { getExecutionLimits, getPlanLimits } from "@naelao/entitlements";
 import { externalAnswerCredits, releaseExternalAnswerSpend, settleExternalAnswerSpend } from "./external-channel-spend.js";
 import { channelConnectorCallUsageEvent, projectLlmUsageEvent } from "./project-llm-usage.js";
@@ -14813,7 +14813,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   private openRouterPayerFor(model: string | undefined, evidence?: OpenRouterModelCandidate): { payer: "platform" | "byok"; platformEvidence?: OpenRouterModelCandidate } | null {
     if (!model?.startsWith("openrouter/")) return null;
     if (evidence?.payer === "platform" && evidence.model === model && this.env.OPENROUTER_API_KEY
-      && isPlatformPaidModel(evidence.payerPlan, model)) return { payer: "platform", platformEvidence: evidence };
+      && (isPlatformPaidModel(evidence.payerPlan, model) || platformExtraModelAdmitted(evidence))) return { payer: "platform", platformEvidence: evidence };
     return { payer: "byok" };
   }
 
@@ -14827,7 +14827,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (!model.startsWith("openrouter/")) return undefined;
     if (platformEvidence) {
       // Platform payer: the plan-catalog snapshot's cheapest-endpoint price, never a Space key read.
-      const snapshot = platformModelPricing(model);
+      const snapshot = platformModelPricing(model) ?? livePlatformPricing(platformEvidence);
       if (!snapshot) throw new Error("Platform-paid pricing is unavailable for this model");
       return { inputUsdPerToken: snapshot.inputUsdPerToken, outputUsdPerToken: snapshot.outputUsdPerToken,
         rateCardVersion: snapshot.rateCardVersion,
@@ -15291,4 +15291,22 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
     return Response.json({ id: runId, status: "cancelled", updatedAt: now });
   }
+}
+
+
+/** A plan's extra model admitted onto the platform key: its live-catalog price is within the plan's ceiling. */
+function platformExtraModelAdmitted(evidence: OpenRouterModelCandidate): boolean {
+  const pricing = livePlatformPricing(evidence);
+  if (!pricing || !evidence.payerPlan) return false;
+  return evaluatePlanModelAccess(evidence.payerPlan, evidence.model, {
+    inUsdPer1M: pricing.inputUsdPerToken * 1e6, outUsdPer1M: pricing.outputUsdPerToken * 1e6,
+  }).allowed;
+}
+
+/** Live-catalog price carried by admission evidence for a platform-paid extra model. */
+function livePlatformPricing(evidence: OpenRouterModelCandidate): { inputUsdPerToken: number; outputUsdPerToken: number; rateCardVersion: string } | undefined {
+  const input = evidence.promptPriceUsdPerToken;
+  const output = evidence.completionPriceUsdPerToken;
+  if (typeof input !== "number" || typeof output !== "number" || !Number.isFinite(input) || !Number.isFinite(output) || input < 0 || output < 0) return undefined;
+  return { inputUsdPerToken: input, outputUsdPerToken: output, rateCardVersion: `openrouter:${evidence.catalogObservedAt ?? "admission"}` };
 }

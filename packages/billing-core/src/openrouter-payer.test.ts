@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GLM_5_3_FLASH_MODEL, planModelCatalog } from "./openrouter-plan-catalog.js";
-import { isPlatformPaidModel, platformModelPricing, resolveOpenRouterPayer, OPENROUTER_PLAN_CATALOG_RATE_CARD } from "./openrouter-payer.js";
+import { isPlatformPaidModel, planAllowsPlatformExtraModels, platformModelPricing, resolveOpenRouterPayer, OPENROUTER_PLAN_CATALOG_RATE_CARD } from "./openrouter-payer.js";
 
 const base = { useOwnKey: false, hasByokKey: false, platformKeyConfigured: true };
 
@@ -52,5 +52,21 @@ describe("platformModelPricing", () => {
     for (const plan of ["free", "growth", "business", "enterprise"]) for (const m of planModelCatalog(plan)) {
       expect(platformModelPricing(m.model)!.contextLength, m.model).toBeGreaterThanOrEqual(200_000);
     }
+  });
+
+  it("runs a paid plan's extra models on the platform key when the Space has no key (free plans still need one)", () => {
+    const outside = "openrouter/thinkingmachines/inkling-2-mini";
+    for (const plan of ["growth", "business", "enterprise"]) {
+      expect(planAllowsPlatformExtraModels(plan)).toBe(true);
+      expect(resolveOpenRouterPayer({ ...base, plan, model: outside, extraModelAllowed: true }))
+        .toMatchObject({ ok: true, payer: "platform", reason: "plan_extra_model_platform" });
+      expect(resolveOpenRouterPayer({ ...base, plan, model: outside, extraModelAllowed: true, hasByokKey: true }))
+        .toMatchObject({ ok: true, payer: "byok", reason: "byok_outside_plan" });
+    }
+    expect(planAllowsPlatformExtraModels("free")).toBe(false);
+    expect(resolveOpenRouterPayer({ ...base, plan: "free", model: outside, extraModelAllowed: false }))
+      .toMatchObject({ ok: false, error_code: "byok_key_required" });
+    expect(resolveOpenRouterPayer({ ...base, plan: "enterprise", model: outside, extraModelAllowed: true, useOwnKey: true }))
+      .toMatchObject({ ok: false, error_code: "byok_toggle_requires_key" });
   });
 });
