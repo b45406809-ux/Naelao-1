@@ -162,7 +162,7 @@ import type { SpaceContext } from "../launchpad/space-context.js";
 import type { TemplateMode, UniversalAgentManifest, UniversalAgentRole } from "@naelao/agent-sdk";
 import { composeUniversalPrompt } from "../script-engine/index.js";
 import { framePlannerFirstGoal } from "../script-engine/planner-first.js";
-import { UNIVERSAL_AGENT_BASELINE_PREBUILTS, UNIVERSAL_PLANNER_PREBUILTS } from "../script-engine/agent-topology.js";
+import { isNamedProjectSpecialist as isProjectSpecialistFromRoster, UNIVERSAL_AGENT_BASELINE_PREBUILTS, UNIVERSAL_PLANNER_PREBUILTS } from "../script-engine/agent-topology.js";
 import { prioritizeWorkerSkillNames, selectDefaultWorkerCapabilities } from "../script-engine/worker-capabilities.js";
 import {
   sanitizeSubAgentOutput,
@@ -8307,6 +8307,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // it shares one filesystem") — absent means this run is the Space Assistant, operating
     // space-wide. Never inferred; a caller that wants project scoping must say so explicitly.
     const projectId = body.projectId ?? request.headers.get("x-naelao-project-id") ?? undefined;
+    // The default agent is the Project lead. A different agent is a leaf specialist only when
+    // the authenticated SpaceDO roster confirms it is allowed in this Project.
+    const namedProjectSpecialist = projectId && typeof body.context?.["sub_agent_id"] !== "string"
+      ? await this.isNamedProjectSpecialist(spaceId, projectId, agentId, tenantId)
+      : false;
     // The role is forwarded from verified router claims to apply the appropriate Space access
     // policy. It is never inferred from script arguments supplied by the caller.
     const callerRole = request.headers.get("x-naelao-role") ?? undefined;
@@ -8547,7 +8552,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // workers receive an execution contract instead, otherwise they would recursively plan the
     // leaf task they were specifically dispatched to finish.
     const isLeaf = isSubAgent && !delegation?.planner;
-    body.goal = framePlannerFirstGoal(body.goal, { worker: isLeaf });
+    const executionTurn = isLeaf || namedProjectSpecialist;
+    body.goal = framePlannerFirstGoal(body.goal, { worker: executionTurn });
     if (!body.goal) return this.finishScriptFailure(runId, "goal requires an objective", 400, "bad_request");
 
     // Go-live monetization pass: a business that opted into revenue-cut billing (productConfig.
@@ -8677,7 +8683,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     engineEnv.delegationPlanner = !isLeaf;
     engineEnv.rootRunId = delegation?.rootRunId ?? runId;
     engineEnv.workerPrebuiltCapabilities = config.scripts.prebuilt.slice(0, 128);
-    const enabledPrebuilts = isLeaf
+    const enabledPrebuilts = executionTurn
       ? config.scripts.prebuilt.filter((name) =>
           !(UNIVERSAL_PLANNER_PREBUILTS as readonly string[]).includes(name)
           && (delegation?.workerCapabilities === undefined || delegation.workerCapabilities.enabledPrebuilts.includes(name)))
@@ -8765,6 +8771,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const tools = new ScriptToolSurface(engineEnv, assembled.manifest.capabilities.enabledPrebuilts, {
       ...(body.roomType ? { roomType: body.roomType } : {}),
       role: assembled.manifest.role,
+      assistantRole: isLeaf ? "worker" : namedProjectSpecialist ? "project_specialist" : projectId ? "project_assistant" : "space_assistant",
       defaultSkills: isLeaf && delegation?.workerCapabilities !== undefined
         ? delegation.workerCapabilities.selectedSkills
         : config.skills.skills.filter(skill => skill.tier === "platform").map(skill => skill.name),
@@ -8772,7 +8779,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // Persistent Space and Project agents plan and coordinate. The workers they dispatch keep
       // the configured tool set and use the same execution ladder, but do not receive this
       // planner-only boundary.
-      ...(!isLeaf ? { plannerScope: projectId ? "project" as const : "space" as const } : {}),
+      ...(!executionTurn ? { plannerScope: projectId ? "project" as const : "space" as const } : {}),
     });
     // A sub-agent spawned mid-task inherits the SAME project scoping as its parent — it's
     // conceptually a subthread of the same project, not a different workspace. Built after
@@ -11487,6 +11494,23 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       ));
     } catch {
       /* best-effort — never fails the caller's own run/approval flow */
+    }
+  }
+
+  private async isNamedProjectSpecialist(spaceId: string, projectId: string, agentId: string, tenantId: string): Promise<boolean> {
+    if (!this.env.SPACES_WORKER || !tenantId) return false;
+    try {
+      const response = await this.env.SPACES_WORKER.fetch(new Request(
+        `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}`,
+        { headers: await this.internalHeaders(tenantId) },
+      ));
+      if (!response.ok) return false;
+      const project = await readBoundedResponseJson<{ default_agent_id?: string | null; allowed_agent_ids?: string[] | null }>(response, 2 * 1024 * 1024);
+      return isProjectSpecialistFromRoster({ projectId, agentId, defaultAgentId: project.default_agent_id ?? null,
+        allowedAgentIds: Array.isArray(project.allowed_agent_ids) ? project.allowed_agent_ids : [] });
+    } catch {
+      // If the roster cannot be verified, retain the Project lead boundary; never infer a leaf role.
+      return false;
     }
   }
 

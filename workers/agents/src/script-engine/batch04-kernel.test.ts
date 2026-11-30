@@ -6,7 +6,7 @@ import { isToolAllowedForRole, sanitizeToolsForRole } from "./agent-firewall.js"
 import { goalPlanner, validateGoalDag } from "./prebuilt/goal-planner.js";
 import { framePlannerFirstGoal, PLANNER_FIRST_PROTOCOL } from "./planner-first.js";
 import { approvalSubjectForAction } from "./loop.js";
-import { isPlannerOperationAllowed, UNIVERSAL_AGENT_BASELINE_PREBUILTS } from "./agent-topology.js";
+import { isNamedProjectSpecialist, isPlannerOperationAllowed, UNIVERSAL_AGENT_BASELINE_PREBUILTS } from "./agent-topology.js";
 import { ScriptToolSurface } from "./tool-surface.js";
 import type { ScriptEngineEnv } from "./types.js";
 
@@ -61,6 +61,29 @@ describe("Batch 04 universal kernel", () => {
     expect(UNIVERSAL_AGENT_BASELINE_PREBUILTS).toContain("executive-cabinet");
     expect(UNIVERSAL_AGENT_BASELINE_PREBUILTS).not.toContain("code-exec");
     expect(UNIVERSAL_AGENT_BASELINE_PREBUILTS).not.toContain("runtime-discovery");
+  });
+
+  it("derives named specialists only from the trusted allowed-project roster", () => {
+    expect(isNamedProjectSpecialist({ projectId: "p", agentId: "lead", defaultAgentId: "lead", allowedAgentIds: ["lead", "researcher"] })).toBe(false);
+    expect(isNamedProjectSpecialist({ projectId: "p", agentId: "researcher", defaultAgentId: "lead", allowedAgentIds: ["lead", "researcher"] })).toBe(true);
+    expect(isNamedProjectSpecialist({ projectId: "p", agentId: "stranger", defaultAgentId: "lead", allowedAgentIds: ["lead", "researcher"] })).toBe(false);
+    expect(isNamedProjectSpecialist({ projectId: "p", agentId: "naelao-agent", allowedAgentIds: ["naelao-agent", "researcher"] })).toBe(false);
+    expect(isNamedProjectSpecialist({ agentId: "researcher", defaultAgentId: "lead", allowedAgentIds: ["researcher"] })).toBe(false);
+  });
+
+  it("gives Space, Project and named specialist turns distinct operating guidance", async () => {
+    const env: ScriptEngineEnv = { scriptsBucket: { list: vi.fn(async () => ({ objects: [], truncated: false })) } as unknown as R2Bucket };
+    const space = await new ScriptToolSurface(env, [], { plannerScope: "space", assistantRole: "space_assistant" }).activeCatalog();
+    const project = await new ScriptToolSurface(env, [], { plannerScope: "project", assistantRole: "project_assistant" }).activeCatalog();
+    const specialist = await new ScriptToolSurface(env, [], { assistantRole: "project_specialist" }).activeCatalog();
+    expect(space).toContain("Space Assistant — concierge and router");
+    expect(space).toContain("route bounded work");
+    expect(space).not.toContain("You lead the current Project");
+    expect(project).toContain("Project Assistant — project lead");
+    expect(project).toContain("Inspect its files read-only");
+    expect(project).not.toContain("Space Assistant — concierge and router");
+    expect(specialist).toContain("named Project specialist");
+    expect(specialist).toContain("Do not act as the Project planner");
   });
 
   it("keeps worker-owned domain actions behind the parent planner boundary", () => {

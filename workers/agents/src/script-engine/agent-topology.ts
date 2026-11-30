@@ -1,6 +1,23 @@
 /** The public capability boundary between persistent planners and leaf workers. */
 export type PlannerScope = "space" | "project";
 
+/** Roles derived from the authenticated project roster, never a model supplied label. */
+export type AssistantInteractionRole = "space_assistant" | "project_assistant" | "project_specialist" | "worker";
+
+/** Named project agents are leaf specialists only when the trusted project roster confirms them. */
+export function isNamedProjectSpecialist(input: {
+  projectId?: string;
+  agentId: string;
+  defaultAgentId?: string | null;
+  allowedAgentIds?: readonly string[] | null;
+}): boolean {
+  if (!input.projectId || !input.agentId) return false;
+  if (input.agentId === (input.defaultAgentId ?? null)) return false;
+  // Older projects can lack a default binding; the general assistant remains the safe lead.
+  if (!input.defaultAgentId && input.agentId === "naelao-agent") return false;
+  return input.allowedAgentIds?.includes(input.agentId) ?? false;
+}
+
 /** Installed on persistent planners; domain execution tools are granted by explicit profiles/tasks. */
 export const UNIVERSAL_PLANNER_PREBUILTS = [
   "execution-environments", "goal-planner", "sub-agent", "project-coordination", "model-race", "executive-cabinet",

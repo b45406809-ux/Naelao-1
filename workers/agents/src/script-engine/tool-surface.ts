@@ -37,7 +37,7 @@ import { isLegacyShellSyntaxError } from "./shell-parser.js";
 import { machinePrefix } from "./types.js";
 import { validProviderUsage, type UniversalAgentRole } from "@naelao/agent-sdk";
 import { isToolAllowedForRole } from "./agent-firewall.js";
-import { isPlannerOperationAllowed, type PlannerScope } from "./agent-topology.js";
+import { isPlannerOperationAllowed, type AssistantInteractionRole, type PlannerScope } from "./agent-topology.js";
 
 function executionEngine(value: unknown): ScriptRunResult["engine"] | undefined {
   return typeof value === "string" && Object.values(EXECUTION_ENGINES).includes(value as NonNullable<ScriptRunResult["engine"]>)
@@ -87,7 +87,7 @@ export const PLANNER_SHELL_COMMANDS: ReadonlySet<string> = new Set([
   "cut", "tr", "column", "stat", "file", "basename", "dirname", "nl", "tac", "rev", "md5sum", "sha256sum", "date", "seq",
 ]);
 
-export interface ToolSurfaceContext { roomType?: RoomType; role?: UniversalAgentRole; plannerScope?: PlannerScope; defaultSkills?: string[]; skillAllowlist?: string[] }
+export interface ToolSurfaceContext { roomType?: RoomType; role?: UniversalAgentRole; plannerScope?: PlannerScope; assistantRole?: AssistantInteractionRole; defaultSkills?: string[]; skillAllowlist?: string[] }
 const PRIVATE_SCRIPT_NAMES = new Set(["schedule", "local-machine", "file-manager", "r2-workspace", "code-exec"]);
 const HIGH_PRIVILEGE_OPERATIONS = /(?:^|\.)(?:send|delete|write|edit|bash|execute|provision|add_destination|transfer|payout)(?:$|\.)/i;
 const BUILTIN_PLATFORM_SKILLS = [
@@ -368,6 +368,7 @@ export class ScriptToolSurface {
   private missStreak = 0;
   private readonly role: UniversalAgentRole;
   private readonly plannerScope: PlannerScope | undefined;
+  private readonly assistantRole: AssistantInteractionRole | undefined;
   private readonly defaultSkills: Set<string>;
   private readonly skillAllowlist: Set<string> | undefined;
 
@@ -393,6 +394,7 @@ export class ScriptToolSurface {
   ) {
     this.role = context.role ?? "DEV_OPERATOR";
     this.plannerScope = context.plannerScope;
+    this.assistantRole = context.assistantRole;
     this.defaultSkills = new Set(["reusable-command-authoring", ...(context.defaultSkills ?? [])]);
     this.skillAllowlist = context.skillAllowlist === undefined ? undefined : new Set(context.skillAllowlist);
     this.library = new SkillLibrary(env.scriptsBucket, env.spaceId);
@@ -566,8 +568,23 @@ export class ScriptToolSurface {
       rows.push("Use `naelao environment list` for scoped capability cards. The planner delegates execution and includes capability, account, filesystem model and same-environment requirements in the worker task. A machine-local card means that computer keeps its own files and applications; it is never the Naelao workspace mount.");
       if (!this.plannerScope) rows.push("Use `naelao environment execute --session-id <stable-session> --action-id <stable-step> --command <command>` for dependent native work. Reuse the session; group commands needing shell variables/process state into one command. On an external machine, set `--cwd` only to an owner-consented folder. Its independent filesystem is the default; never mount or sync the workspace there. Move a selected file only through `environment.artifact_import` or `environment.artifact_export` (16 MiB maximum, resumable 8 KiB chunks); export creates a new file and refuses to overwrite. Choose mode capability for an explicitly consented external resource such as CUDA. Choose fallback only as a last resort; the host permits it only when no compatible managed target is eligible and the owner explicitly granted fallback use. Never retry uncertain actions on another machine. Use `naelao environment status --session-id <id> --action-id <id>` to reconcile execution receipts and the returned `request_id` with `tunnel.status` for file-transfer receipts. Pending is not success. Managed sessions require explicit restoration before continuing in a new run; an installed runtime is not a permanent computer. Never copy account credentials.");
     }
-    if (this.plannerScope) {
-      rows.push("## planner coordination Bash commands");
+    if (this.plannerScope === "space") {
+      rows.push("## Space Assistant — concierge and router");
+      rows.push("You own the Space-wide conversation. Clarify the user's goal, identify which Project or specialist should handle it, and route bounded work through the listed Projects/worker operations. Keep Space-wide context here; do not claim a Project's files or decisions as Space state.");
+      rows.push("## read-only inspection and coordination commands");
+      rows.push("- Read-only inspection is allowed: cat, ls, tree, head, tail, wc, grep, rg, jq, yq, find, diff, sort, uniq, cut. Writing files, python3/node, curl, sqlite3 and archives are worker work: delegate them.");
+      rows.push("- `naelao workers list` / `naelao workers show <id>` - the specialist workers you can delegate to and what each can do");
+      rows.push("- `naelao workers delegate --worker <id> --task <text>` - hand one bounded task to that specialist");
+      rows.push("- `naelao workers build --name <name> --tools <op,op> --skills <skill,skill> --task <text>` - assemble a one-off worker from Naelao tools and skills, then run the task");
+      rows.push("- `naelao tools search <query>` / `naelao tools describe <operation>` - find Naelao tools; `naelao skills list|search <query>|read <name>` - find skills");
+      rows.push("- Use the available Project listing and `thread.list_project_agents` operations to find a Project lead or named specialist; ask the Project Assistant to own Project planning and file decisions.");
+      rows.push("- In a selected Project, `naelao project agents list` lists its allowed agents; route Project work to that Project's lead.");
+      rows.push("## Space Assistant interaction");
+      rows.push("- `AskUser` - open a questionnaire with one to five related questions when required information is missing; the run resumes after the person answers");
+    } else if (this.plannerScope === "project") {
+      rows.push("## Project Assistant — project lead");
+      rows.push("You lead the current Project. Inspect its files read-only, keep its decisions and task DAG coherent, and delegate implementation or research to named Project agents or roster specialists. Preserve the Project workspace boundary; do not treat the whole Space as your workspace.");
+      rows.push("## read-only inspection and project coordination commands");
       rows.push("- Read-only inspection is allowed: cat, ls, tree, head, tail, wc, grep, rg, jq, yq, find, diff, sort, uniq, cut. Writing files, python3/node, curl, sqlite3 and archives are worker work: delegate them.");
       rows.push("- `naelao workers list` / `naelao workers show <id>` - the specialist workers you can delegate to and what each can do");
       rows.push("- `naelao workers delegate --worker <id> --task <text>` - hand one bounded task to that specialist");
@@ -584,6 +601,11 @@ export class ScriptToolSurface {
       rows.push("- `tool help <operation>` - inspect an operation's exact parameters");
       rows.push("## planner interaction");
       rows.push("- `AskUser` - open a questionnaire with one to five related questions when required information is missing; the run resumes after the person answers");
+    } else if (this.assistantRole === "project_specialist") {
+      rows.push("## named Project specialist");
+      rows.push("You are a leaf specialist configured for this Project, with your own instructions and tools. Follow the user's request within that configured capability set; produce the requested result for the Project lead. Do not act as the Project planner, create worker DAGs, or assume tools outside the operations listed for this turn.");
+      rows.push("## specialist interaction");
+      rows.push("Use only the scoped operations listed in this turn's `available_operations`; use `tools.describe` for exact parameters. Planner coordination commands are unavailable to named Project specialists.");
     } else {
       rows.push("## worker interaction");
       rows.push("Use only the scoped operations listed in this turn's `available_operations`; use `tools.describe` for exact parameters. Planner coordination commands are unavailable to leaf workers.");
