@@ -42,8 +42,8 @@ migrations_dir = "../../infra/migrations"
 binding = "NAELAO_EMAIL"
 service = "naelao-email-staging"
 [[env.staging.routes]]
-pattern = "agentport-staging.naelao.com/*"
-zone_name = "naelao.com"
+pattern = "agentport-staging.naelao.com"
+custom_domain = true
 
 [env.production]
 vars = { PLATFORM_APEX = "naelao.com", ENVIRONMENT = "production", AGENTPORT_ISSUER = "https://agentport.naelao.com", EMAIL_PROVISIONING_ENABLED = "false", AGENTPORT_ORG_LINK_ENABLED = "false" }
@@ -58,8 +58,8 @@ migrations_dir = "../../infra/migrations"
 binding = "NAELAO_EMAIL"
 service = "naelao-email-production"
 [[env.production.routes]]
-pattern = "agentport.naelao.com/*"
-zone_name = "naelao.com"
+pattern = "agentport.naelao.com"
+custom_domain = true
 
 # NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
 [observability]

@@ -8,7 +8,7 @@
     },
     {
       "path": "workers/agentport/wrangler.toml",
-      "sha256": "2da73904a78913d855c1522ffdfc5bf0b4dc11481a3e0e4e35125df56b645398"
+      "sha256": "9d6da748961992c4d4275a073dd3c74d33a60a5814805debd665854227189014"
     },
     {
       "path": "workers/agents/wrangler.toml",
@@ -2625,8 +2625,7 @@
       "source": "workers/agentport/wrangler.toml",
       "routes": [
         {
-          "pattern": "agentport.naelao.com/*",
-          "zone_name": "naelao.com"
+          "pattern": "agentport.naelao.com"
         }
       ],
       "variable_names": [
@@ -2661,8 +2660,7 @@
       "source": "workers/agentport/wrangler.toml",
       "routes": [
         {
-          "pattern": "agentport-staging.naelao.com/*",
-          "zone_name": "naelao.com"
+          "pattern": "agentport-staging.naelao.com"
         }
       ],
       "variable_names": [
