@@ -116,7 +116,7 @@ export function Sidebar({
         </div>
         <span
           className="sidebar-text"
-          style={{ fontFamily: "'Instrument Serif',serif", fontSize: 16, fontWeight: 400, letterSpacing: "-0.01em" }}
+          style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 15, fontWeight: 600, letterSpacing: "-0.01em" }}
         >
           {brandName}
         </span>
