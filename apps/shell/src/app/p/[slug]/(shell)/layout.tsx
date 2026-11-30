@@ -69,6 +69,8 @@ const DEFAULT_MORE_NAV: SidebarNavEntry[] = [
   { key: "notifications", icon: "explore", label: "Notifications" },
   // Read-only usage records; the page itself explains when the caller is not an owner/admin.
   { key: "usage", icon: "analytics", label: "Usage" },
+  // Current plan, the template's plan ladder and plan changes.
+  { key: "plan", icon: "marketplace", label: "Plan" },
   { key: "settings", icon: "settings", label: "Settings" },
 ];
 
