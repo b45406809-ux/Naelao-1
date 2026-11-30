@@ -1,0 +1,84 @@
+/**
+ * Who pays for an OpenRouter call: Naelao's platform key (metered against the org's plan) or the
+ * Space's own BYOK key (no platform charge). Pure and dependency-free; the agents worker calls it
+ * once per run and records the answer (`payer`) in usage records.
+ *
+ * Owner decision 2026-11-30 (option A + toggle):
+ *  - a plan's curated models run on the platform key by default;
+ *  - models outside the plan's list need a BYOK key (as before);
+ *  - the Space toggle "Use my own OpenRouter key" forces BYOK for every OpenRouter call.
+ *
+ * "In the plan's list" means the plan's own ten OR any lower plan's ten, so upgrading never takes
+ * a model away (the free default GLM 5.3 Flash stays platform-paid on every plan).
+ */
+import {
+  CATALOG_PLANS, OPENROUTER_MODEL_PREFIX, PLAN_CATALOG_SNAPSHOT, isInPlanOrLowerCatalog,
+  planModelCatalog, type PlanCatalogModel,
+} from "./openrouter-plan-catalog.js";
+
+export type OpenRouterPayer = "platform" | "byok";
+
+/** Usage-record rate card version for platform-paid OpenRouter calls priced from the snapshot. */
+export const OPENROUTER_PLAN_CATALOG_RATE_CARD = `openrouter-plan-catalog:${PLAN_CATALOG_SNAPSHOT}`;
+
+/** True when the platform key may serve `model` for `plan` (the plan's ten or a lower plan's ten). */
+export function isPlatformPaidModel(plan: string | null | undefined, model: string): boolean {
+  if (!model.startsWith(OPENROUTER_MODEL_PREFIX)) return false;
+  return isInPlanOrLowerCatalog(plan, model);
+}
+
+export interface PlatformModelPricing {
+  inputUsdPerToken: number;
+  outputUsdPerToken: number;
+  contextLength: number;
+  rateCardVersion: string;
+  label: string;
+}
+
+/** Cheapest-endpoint (floor) price from the catalog snapshot, per token, for a curated model. */
+export function platformModelPricing(model: string): PlatformModelPricing | undefined {
+  let hit: PlanCatalogModel | undefined;
+  for (const plan of CATALOG_PLANS) {
+    hit = planModelCatalog(plan).find((entry) => entry.model === model);
+    if (hit) break;
+  }
+  if (!hit) return undefined;
+  return {
+    inputUsdPerToken: hit.floorInUsdPer1M / 1_000_000,
+    outputUsdPerToken: hit.floorOutUsdPer1M / 1_000_000,
+    contextLength: hit.contextLength,
+    rateCardVersion: OPENROUTER_PLAN_CATALOG_RATE_CARD,
+    label: hit.label,
+  };
+}
+
+export interface OpenRouterPayerInput {
+  model: string;
+  /** The plan that pays: the Space's owning organization's plan tier. */
+  plan: string | null | undefined;
+  /** Space setting "Use my own OpenRouter key (BYOK)". */
+  useOwnKey: boolean;
+  /** An active BYOK OpenRouter key exists in the Space vault. */
+  hasByokKey: boolean;
+  /** The agents worker has OPENROUTER_API_KEY configured. */
+  platformKeyConfigured: boolean;
+}
+
+export type OpenRouterPayerDecision =
+  | { ok: true; payer: OpenRouterPayer; reason: "toggle_byok" | "plan_model_platform" | "byok_outside_plan" | "byok_platform_key_unavailable" }
+  | { ok: false; error_code: "byok_toggle_requires_key" | "byok_key_required" | "platform_key_unavailable"; message: string };
+
+export function resolveOpenRouterPayer(input: OpenRouterPayerInput): OpenRouterPayerDecision {
+  if (input.useOwnKey) {
+    return input.hasByokKey
+      ? { ok: true, payer: "byok", reason: "toggle_byok" }
+      : { ok: false, error_code: "byok_toggle_requires_key",
+        message: "\"Use my own OpenRouter key\" is on but this Space has no OpenRouter key. Add a key in Space settings or turn the setting off." };
+  }
+  const inPlan = isPlatformPaidModel(input.plan, input.model);
+  if (inPlan && input.platformKeyConfigured) return { ok: true, payer: "platform", reason: "plan_model_platform" };
+  if (input.hasByokKey) return { ok: true, payer: "byok", reason: inPlan ? "byok_platform_key_unavailable" : "byok_outside_plan" };
+  return inPlan
+    ? { ok: false, error_code: "platform_key_unavailable", message: "Naelao's model connection for this plan is temporarily unavailable. Try again shortly or add your own OpenRouter key in Space settings." }
+    : { ok: false, error_code: "byok_key_required", message: "This model is outside your plan's included models. Add your own OpenRouter key in Space settings to use it, or choose one of the included models." };
+}

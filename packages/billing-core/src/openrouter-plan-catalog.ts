@@ -106,6 +106,12 @@ export function isInPlanCatalog(plan: string | null | undefined, model: string):
   return PLAN_CATALOG_DATA[normalizeCatalogPlan(plan)].some((entry) => entry.id === id);
 }
 
+/** In the plan's own ten or any lower plan's ten (an upgrade never removes a model). */
+export function isInPlanOrLowerCatalog(plan: string | null | undefined, model: string): boolean {
+  const upTo = CATALOG_PLANS.indexOf(normalizeCatalogPlan(plan));
+  return CATALOG_PLANS.slice(0, upTo + 1).some((candidate) => isInPlanCatalog(candidate, model));
+}
+
 /**
  * Maximum blended list price (USD per 1M tokens, 3 parts input : 1 part output) of a model OUTSIDE
  * the plan's ten that the plan may still select. Free: none (the ten only). The caps equal the
@@ -141,7 +147,7 @@ export function evaluatePlanModelAccess(
   price?: { inUsdPer1M: number; outUsdPer1M: number } | null,
 ): PlanModelAccess {
   const key = normalizeCatalogPlan(plan);
-  if (isInPlanCatalog(key, model)) return { allowed: true, reason: "in_plan_catalog" };
+  if (isInPlanOrLowerCatalog(key, model)) return { allowed: true, reason: "in_plan_catalog" };
   const cap = PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M[key];
   if (cap === 0) {
     return { allowed: false, reason: "plan_does_not_include_extra_models", upgradeTo: nextPlan(key),
