@@ -47,12 +47,12 @@ import { resolveEndUserSpaceRole } from "../../spaces/src/space-auth.js";
 import { roleRankFor } from "./script-engine/project-memory-client.js";
 import { readBoundedResponseJson, errorResponse, requestId, notFound, badRequest, unauthorized, forbidden, mintInternalToken, parseBoundedInteger, verifyInternalToken } from "@naelao/http";
 import { EntitlementsChecker, getPlanLimits } from "@naelao/entitlements";
-import { contextWindowForModel, isAllowedModel, ALLOWED_MODELS, DEFAULT_WORKING_MODEL, isValidReasoningLevel, capabilityForModel, isValidEffortLevel, type EffortLevel } from "@naelao/billing-core";
+import { contextWindowForModel, normalizeCatalogPlan, evaluatePlanModelAccess, planModelCatalog, defaultModelForPlan, PLAN_CATALOG_SNAPSHOT, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M, isAllowedModel, ALLOWED_MODELS, DEFAULT_WORKING_MODEL, isValidReasoningLevel, capabilityForModel, isValidEffortLevel, type EffortLevel } from "@naelao/billing-core";
 import { isValidWorkerUsageSelector } from "./worker-usage-selector.js";
 import { getDOName } from "@naelao/crypto";
 import { detectPromptInjection, detectPolicyViolations } from "@naelao/moderation";
 import { expireToolOutputs } from "./script-engine/tool-output-expiry.js";
-import { fetchOpenRouterCatalog, isOpenRouterPlannerCandidate, type OpenRouterModelCandidate } from "./shared/openrouter-model-catalog.js";
+import { fetchOpenRouterCatalog, fetchPublicOpenRouterCatalog, isOpenRouterPlannerCandidate, type OpenRouterModelCandidate } from "./shared/openrouter-model-catalog.js";
 import { runOpenRouterEntitlementPreflight } from "./shared/openrouter-entitlement.js";
 import { recommendOpenRouterModels } from "./shared/openrouter-model-recommendations.js";
 import { parseMentions, detectImplicitSignals, classifyFailure, type MentionableAgent } from "@naelao/events";
@@ -2352,6 +2352,14 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
       return c.json({ error_code: code, message: status === 409 ? "The selected OpenRouter key was rejected; replace it in Space settings" : "Dynamic model metadata could not be verified" }, status);
     }
     if (!dynamicModelCandidate) return c.json({ error_code: "model_not_eligible", message: "The OpenRouter catalog does not declare fresh text input/output, tool support, context, and pricing for this model" }, 400);
+    // Plan policy: a plan's ten curated models are always allowed; others only within the plan's
+    // blended price ceiling (free: none). Fails closed when the plan cannot be read.
+    const planRow = await c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>().catch(() => null);
+    const access = evaluatePlanModelAccess(planRow ? planRow.plan_tier : "free", policyModel, {
+      inUsdPer1M: (dynamicModelCandidate.promptPriceUsdPerToken ?? Number.NaN) * 1e6,
+      outUsdPer1M: (dynamicModelCandidate.completionPriceUsdPerToken ?? Number.NaN) * 1e6,
+    });
+    if (!access.allowed) return c.json({ error_code: "model_not_in_plan", message: access.message, upgrade_to: access.upgradeTo }, 403);
   }
 
   let modelConfig: { model?: string; effort?: string; progressiveToolDisclosure?: boolean } = {};
@@ -5388,6 +5396,31 @@ async function selectByokCredential(
     scope: "space",
   });
 }
+
+// GET /models/catalog (router: GET /v1/models/catalog) — the caller's plan, that plan's ten curated
+// OpenRouter models with their build-time price snapshot, and the FULL public OpenRouter catalog
+// (no key; cached in KV ~6h) for the shell's "Show more models" dialog. Any verified tenant may
+// read it; selection is still enforced where the model is saved (spaces model-config).
+app.get("/models/catalog", async (c) => {
+  const tenantId = await requireVerifiedTenant(c);
+  const row = await c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>().catch(() => null);
+  const plan = normalizeCatalogPlan(row?.plan_tier);
+  let catalog: Awaited<ReturnType<typeof fetchPublicOpenRouterCatalog>> | null = null;
+  try { catalog = await fetchPublicOpenRouterCatalog(c.env.AGENT_CACHE); } catch { catalog = null; }
+  c.header("cache-control", "private, max-age=300");
+  return c.json({
+    plan_tier: plan,
+    default_model: defaultModelForPlan(plan),
+    plan_models: planModelCatalog(plan),
+    plan_snapshot_date: PLAN_CATALOG_SNAPSHOT,
+    extra_model_blend_cap_usd_per_1m: Number.isFinite(PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M[plan]) ? PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M[plan] : null,
+    catalog_source: "openrouter_public_catalog",
+    catalog_available: catalog !== null,
+    catalog_observed_at: catalog?.observedAt ?? null,
+    catalog_stale: catalog?.stale ?? false,
+    models: catalog?.models ?? [],
+  });
+});
 
 app.get("/spaces/:spaceId/llm-byok", async (c) => {
   const tenantId = await requireVerifiedTenant(c);

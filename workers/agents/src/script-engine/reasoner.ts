@@ -18,7 +18,7 @@ import type { UniversalAgentManifest } from "@naelao/agent-sdk";
 import { composeUniversalPrompt } from "./prompt-assembly.js";
 import type { PlannerQuestion, Reasoner, ReasonDecision, ReasonerUsage } from "./loop.js";
 import type { Embedder } from "./types.js";
-import { contextWindowForModel } from "@naelao/billing-core";
+import { contextWindowForModel, openRouterProviderRouting } from "@naelao/billing-core";
 import { boundReasonerRequestContext } from "./request-context-budget.js";
 import { isOpenRouterPlannerCandidate, type OpenRouterModelCandidate } from "../shared/openrouter-model-catalog.js";
 
@@ -816,7 +816,8 @@ export class GatewayReasoner implements Reasoner {
       response = await this.fetcher(gateway, { method: "POST", headers,
         body: buildUniversalBody({ apiKey: this.deps.apiKey, ...(this.deps.gateway.cfApiToken ? { cfApiToken: this.deps.gateway.cfApiToken } : {}),
           gatewayOpts: this.deps.gateway, ctx: { ...this.deps.ctx, skipCache: true },
-          query: byok ? { ...query, model: compatProviderModelId(model) } : query }),
+          query: byok ? { ...query, model: compatProviderModelId(model) } : query,
+          ...(openRouterProviderRouting(model) ? { providerRouting: openRouterProviderRouting(model)! } : {}) }),
       });
     }
     if (!response.ok) throw new Error(`external_answer_provider_error:${response.status}`);
@@ -1142,6 +1143,7 @@ export class GatewayReasoner implements Reasoner {
             query: { ...query, model: directModel },
             tools: decisionTools(query.model, input.availableOperations),
             toolChoice: "auto",
+            ...(openRouterProviderRouting(query.model) ? { providerRouting: openRouterProviderRouting(query.model)! } : {}),
             ...(this.deps.reasoning ? { reasoning: this.deps.reasoning } : {}),
             ...(compatibilityRetries ? { compatibilityMode: "minimal" as const } : {}),
             ...(streaming ? { stream: true } : {}),
@@ -1158,6 +1160,7 @@ export class GatewayReasoner implements Reasoner {
           query: isByok ? { ...query, model: compatProviderModelId(query.model) } : query,
           tools: decisionTools(query.model, input.availableOperations),
           toolChoice: "auto",
+          ...(openRouterProviderRouting(query.model) ? { providerRouting: openRouterProviderRouting(query.model)! } : {}),
           ...(this.deps.fallbacks && this.deps.fallbacks.length > 0 ? { fallbacks: this.deps.fallbacks } : {}),
           ...(this.deps.reasoning ? { reasoning: this.deps.reasoning } : {}),
           ...(compatibilityRetries ? { compatibilityMode: "minimal" as const } : {}),

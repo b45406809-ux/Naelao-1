@@ -376,6 +376,9 @@ export function buildUniversalBody(opts: {
    * loop's budget accounting (and per-run billing) depends on real numbers, not estimates.
    */
   stream?: boolean;
+  /** OpenRouter provider routing (cheapest endpoint first). Set only for curated plan-catalog
+   *  OpenRouter models, from `openRouterProviderRouting(<openrouter/... id>)`. */
+  providerRouting?: { provider: { sort: string; require_parameters: boolean } };
 }): string {
   const { query, tools, reasoning } = opts;
   const minimal = opts.compatibilityMode === "minimal";
@@ -391,6 +394,7 @@ export function buildUniversalBody(opts: {
     ...(!minimal && reasoning?.param === "reasoning_effort" ? { reasoning_effort: reasoning.level } : {}),
     ...(!minimal && reasoning?.param === "kimi_thinking" ? { chat_template_kwargs: { thinking: reasoning.level === "on" } } : {}),
     ...(opts.stream ? { stream: true, ...(!minimal ? { stream_options: { include_usage: true } } : {}) } : {}),
+    ...(opts.providerRouting ?? {}),
   });
 }
 

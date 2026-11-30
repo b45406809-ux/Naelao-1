@@ -30,7 +30,7 @@ import { dispatchPendingProductAccountSecurityOutbox } from "./product-account-s
 import { dispatchPendingProductAuthEmails } from "./product-auth-email-outbox.js";
 import type { ProvisionMessage } from "./create-space.js";
 import { requireSpaceMembership, resolveEndUserSpaceRole } from "./space-auth.js";
-import { ALLOWED_MODELS, isAllowedModel, isValidEffortLevel, priceExtensionResourceUnits } from "@naelao/billing-core";
+import { ALLOWED_MODELS, isAllowedModel, evaluatePlanModelAccess, isValidEffortLevel, priceExtensionResourceUnits } from "@naelao/billing-core";
 import { registerProjectMcpRoutes } from "./routes/mcp.js";
 import { extensionRuntimeWork, registerGadgetMcpRoutes } from "./routes/gadget-mcp.js";
 import { registerExtensionGadgetRoutes } from "./routes/extension-gadget.js";
@@ -9749,8 +9749,26 @@ app.patch("/spaces/:spaceId/model-config", async (c) => {
 
   const body = await c.req.json<{ model?: string; effort?: string }>().catch(() => ({}) as { model?: string; effort?: string });
   const isCustomModel = Boolean(body.model?.startsWith("custom/"));
-  if (!body.model || (!isCustomModel && !isAllowedModel(body.model))) {
-    return c.json({ error_code: "bad_request", message: `model must be one of ${ALLOWED_MODELS.join(", ")}` }, 400);
+  const isOpenRouterSelection = Boolean(body.model && !isAllowedModel(body.model) && /^openrouter\/[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/.test(body.model));
+  if (!body.model || (!isCustomModel && !isOpenRouterSelection && !isAllowedModel(body.model))) {
+    return c.json({ error_code: "bad_request", message: `model must be one of ${ALLOWED_MODELS.join(", ")}, or an OpenRouter catalog model` }, 400);
+  }
+  if (isOpenRouterSelection) {
+    // OpenRouter catalog selection is plan-gated: the plan's ten always, others within the plan's
+    // price ceiling (free: none). The agents worker still validates the Space key and the live
+    // catalog card at run time.
+    const planRow = await c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(owned.tenantId).first<{ plan_tier: string | null }>().catch(() => null);
+    let price: { inUsdPer1M: number; outUsdPer1M: number } | null = null;
+    if (planRow && !isAllowedModel(body.model)) {
+      try {
+        const res = await fetch("https://openrouter.ai/api/v1/models", { signal: AbortSignal.timeout(10_000), redirect: "error" });
+        const rows = res.ok ? ((await res.json()) as { data?: Array<{ id?: string; pricing?: { prompt?: string; completion?: string }; supported_parameters?: string[] }> }).data ?? [] : [];
+        const hit = rows.find((row) => `openrouter/${row.id}` === body.model);
+        if (hit && hit.supported_parameters?.includes("tools")) price = { inUsdPer1M: Number(hit.pricing?.prompt) * 1e6, outUsdPer1M: Number(hit.pricing?.completion) * 1e6 };
+      } catch { price = null; }
+    }
+    const access = evaluatePlanModelAccess(planRow ? planRow.plan_tier : "free", body.model, price);
+    if (!access.allowed) return c.json({ error_code: "model_not_in_plan", message: access.message, upgrade_to: access.upgradeTo }, 403);
   }
   if (isCustomModel) {
     if (airGappedOnlyFromConfig(owned.configJson)) return c.json({ error_code: "compliance_violation", message: "Air-gapped spaces cannot select Workers AI adapters" }, 403);

@@ -111,3 +111,25 @@ describe("OpenRouter model catalog", () => {
     expect(unknown.input.size).toBe(0);
   });
 });
+
+describe("fetchPublicOpenRouterCatalog (keyless, KV cached)", () => {
+  const payload = { data: [{ id: "z-ai/glm-5.3-flash", name: "Z.ai: GLM 5.3 Flash", created: 1787752741, context_length: 1048576,
+    pricing: { prompt: "0.000000105", completion: "0.00000034" }, architecture: { input_modalities: ["text"], output_modalities: ["text"] }, supported_parameters: ["tools"] }] };
+  const kv = () => { const m = new Map<string, string>(); return { m, get: async (k: string) => m.get(k) ?? null, put: async (k: string, v: string) => { m.set(k, v); } }; };
+  it("fetches once, caches ~6h in KV, and serves stale on failure", async () => {
+    const { fetchPublicOpenRouterCatalog, PUBLIC_CATALOG_TTL_MS } = await import("./openrouter-model-catalog.js");
+    const store = kv(); let calls = 0; let fail = false;
+    const fetcher = (async (url: string, init?: RequestInit) => {
+      calls++; expect(String(url)).toBe("https://openrouter.ai/api/v1/models"); expect(new Headers(init?.headers).has("authorization")).toBe(false);
+      return fail ? new Response("no", { status: 500 }) : Response.json(payload);
+    }) as unknown as typeof fetch;
+    const first = await fetchPublicOpenRouterCatalog(store as never, { fetch: fetcher, now: 1_000 });
+    expect(first.models[0]).toMatchObject({ model: "openrouter/z-ai/glm-5.3-flash", inUsdPer1M: 0.105, outUsdPer1M: 0.34, tools: true });
+    await fetchPublicOpenRouterCatalog(store as never, { fetch: fetcher, now: 1_000 + PUBLIC_CATALOG_TTL_MS - 1 });
+    expect(calls).toBe(1);
+    fail = true;
+    const stale = await fetchPublicOpenRouterCatalog(store as never, { fetch: fetcher, now: 1_000 + PUBLIC_CATALOG_TTL_MS + 1 });
+    expect(calls).toBe(2); expect(stale.stale).toBe(true); expect(stale.models).toHaveLength(1);
+    await expect(fetchPublicOpenRouterCatalog(undefined, { fetch: fetcher })).rejects.toThrow();
+  });
+});

@@ -41,3 +41,15 @@ describe("OpenRouter BYOK routing", () => {
     expect(authorizedFailoversForModel("@cf/meta/llama-3.3-70b-instruct-fp8-fast", chain)).toEqual(chain);
   });
 });
+
+describe("OpenRouter cheapest-provider routing in the request body", () => {
+  it("merges provider routing only when supplied", async () => {
+    const { buildUniversalBody } = await import("./ai-client.js");
+    const base = { apiKey: "", gatewayOpts: { accountId: "a", gatewayId: "g" }, ctx: {} as never,
+      query: { model: "z-ai/glm-5.3-flash", max_tokens: 10, system: "s", messages: [{ role: "user", content: "hi" }] } };
+    expect(JSON.parse(buildUniversalBody(base)).provider).toBeUndefined();
+    const routed = JSON.parse(buildUniversalBody({ ...base, providerRouting: { provider: { sort: "price", require_parameters: true } } }));
+    expect(routed.provider).toEqual({ sort: "price", require_parameters: true });
+    expect(routed.model).toBe("z-ai/glm-5.3-flash");
+  });
+});

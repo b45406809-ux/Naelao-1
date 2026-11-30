@@ -1530,6 +1530,8 @@ for (const path of [
 
 // Customer-bot channel observability + human-takeover admin control → agents worker
 // (proxies straight through to the space's agent DO).
+// Plan model catalog + cached public OpenRouter catalog (agents worker; any authenticated caller).
+api.get("/models/catalog", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 // AgentPort registry, account grants and event delivery use the same authenticated Space and
 // agent-key boundary as the rest of the platform API.
 api.all("/spaces/:spaceId/agentport", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));

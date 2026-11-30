@@ -244,3 +244,72 @@ export function isOpenRouterPlannerCandidate(candidate: OpenRouterModelCandidate
     && capability.inputUsdPerToken !== null
     && capability.outputUsdPerToken !== null);
 }
+
+/** Slim, key-free projection of one public catalog model for the shell's "Show more models" dialog. */
+export interface PublicCatalogModel {
+  /** Naelao id (`openrouter/<id>`). */
+  model: string;
+  id: string;
+  name: string;
+  contextLength: number | null;
+  inUsdPer1M: number | null;
+  outUsdPer1M: number | null;
+  tools: boolean;
+  inputModalities: string[];
+  createdAt: number | null;
+}
+
+export interface PublicCatalogSnapshot { models: PublicCatalogModel[]; observedAt: string; stale: boolean }
+
+export const PUBLIC_CATALOG_KV_KEY = "openrouter:public-catalog:v1";
+export const PUBLIC_CATALOG_TTL_MS = 6 * 60 * 60_000;
+/** Beyond this age a failed refresh no longer serves the old copy. */
+const PUBLIC_CATALOG_MAX_STALE_MS = 7 * 24 * 60 * 60_000;
+
+function per1M(token: number | undefined): number | null {
+  return token === undefined ? null : Math.round(token * 1e6 * 1e6) / 1e6;
+}
+
+export function toPublicCatalogModel(item: OpenRouterModelCandidate): PublicCatalogModel {
+  return {
+    model: item.model, id: item.id, name: item.name,
+    contextLength: item.contextLength ?? null,
+    inUsdPer1M: per1M(item.promptPriceUsdPerToken), outUsdPer1M: per1M(item.completionPriceUsdPerToken),
+    tools: item.supportedParameters?.includes("tools") ?? false,
+    inputModalities: item.inputModalities ?? [],
+    createdAt: item.createdAt ?? null,
+  };
+}
+
+/**
+ * The full public OpenRouter catalog (no key), cached in KV for ~6 hours so the shell dialog never
+ * hits OpenRouter per view. A failed refresh serves the previous copy (marked `stale`) for up to a
+ * week; with nothing cached it throws. Never sends any tenant data.
+ */
+export async function fetchPublicOpenRouterCatalog(
+  kv: Pick<KVNamespace, "get" | "put"> | undefined,
+  options: { fetch?: typeof globalThis.fetch; now?: number } = {},
+): Promise<PublicCatalogSnapshot> {
+  const now = options.now ?? Date.now();
+  let cached: { observedAt: number; models: PublicCatalogModel[] } | null = null;
+  try {
+    const raw = kv ? await kv.get(PUBLIC_CATALOG_KV_KEY) : null;
+    const parsed = raw ? JSON.parse(raw) as { observedAt?: number; models?: PublicCatalogModel[] } : null;
+    if (parsed && Number.isFinite(parsed.observedAt) && Array.isArray(parsed.models)) cached = { observedAt: parsed.observedAt!, models: parsed.models };
+  } catch { cached = null; }
+  if (cached && now - cached.observedAt < PUBLIC_CATALOG_TTL_MS) {
+    return { models: cached.models, observedAt: new Date(cached.observedAt).toISOString(), stale: false };
+  }
+  try {
+    const response = await (options.fetch ?? globalThis.fetch)(`${API}/models`, { method: "GET", redirect: "error", signal: AbortSignal.timeout(12_000) });
+    if (!response.ok) throw new Error(`openrouter_catalog_unavailable_${response.status}`);
+    const models = parseCatalog(await boundedJson(response, MAX_CATALOG_BYTES)).map(toPublicCatalogModel);
+    try { await kv?.put(PUBLIC_CATALOG_KV_KEY, JSON.stringify({ observedAt: now, models }), { expirationTtl: PUBLIC_CATALOG_MAX_STALE_MS / 1000 }); } catch { /* cache is best effort */ }
+    return { models, observedAt: new Date(now).toISOString(), stale: false };
+  } catch (error) {
+    if (cached && now - cached.observedAt < PUBLIC_CATALOG_MAX_STALE_MS) {
+      return { models: cached.models, observedAt: new Date(cached.observedAt).toISOString(), stale: true };
+    }
+    throw error instanceof Error ? error : new Error("openrouter_catalog_unavailable");
+  }
+}
