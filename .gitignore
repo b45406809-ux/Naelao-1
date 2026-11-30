@@ -30,3 +30,6 @@ workers/agents/container/.vendor/
 workers/*/wrangler.dev.generated.toml
 test-results/
 tests/.plan-state/
+
+# Claude Code helper-agent worktrees (temporary, never committed)
+.claude/worktrees/
