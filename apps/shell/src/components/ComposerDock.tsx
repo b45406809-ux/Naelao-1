@@ -115,6 +115,7 @@ export function ComposerDock({
   onAgentChange,
   threadMode = false,
   ideas,
+  trailingAction,
   children,
 }: {
   spaceId: string;
@@ -138,6 +139,8 @@ export function ComposerDock({
   /** A tip card is clickable: it drops its example straight into the composer. */
   onUseTip?: (text: string) => void;
   onDictation?: (text: string) => void;
+  /** Extra icon button rendered in the bar immediately right of the mic (e.g. planner voice call). */
+  trailingAction?: React.ReactNode;
   /** Mints (or reuses) the real session id an upload needs to know where in the workspace it
    *  landed — a fresh thread/Home has no session yet (lazy creation), so attaching a file before
    *  the first message still needs somewhere real to put it. */
@@ -879,6 +882,7 @@ export function ComposerDock({
         <button type="button" className={`dock-btn${recording ? " open" : ""}`} onClick={toggleDictation} disabled={transcribing} aria-pressed={recording} title={recording ? "Stop dictation" : transcribing ? "Transcribing…" : "Dictate message"}>
           <span aria-hidden="true">{recording ? "■" : transcribing ? "…" : "🎙"}</span>
         </button>
+        {trailingAction}
 
         {!threadMode && <div className="dock-spacer" />}
 

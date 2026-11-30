@@ -2032,12 +2032,6 @@ export function Chat({
         </div>
 
         <div className="chat-input-area">
-          {chatSessionId && <OwnerVoiceCall
-            spaceId={spaceId}
-            sessionId={chatSessionId}
-            session={session}
-            {...(projectId ? { projectId } : {})}
-          />}
           {chatSessionId && (
             <ContextUsageMeter
               spaceId={spaceId}
@@ -2059,6 +2053,14 @@ export function Chat({
             effort={selectedEffort}
             onEffortChange={handleEffortChange}
             threadMode={conversationMode}
+            trailingAction={chatSessionId ? (
+              <OwnerVoiceCall
+                spaceId={spaceId}
+                sessionId={chatSessionId}
+                session={session}
+                {...(projectId ? { projectId } : {})}
+              />
+            ) : null}
             ideas={!threadId && visibleMessages.length === 0 && !input.trim() ? (
               <div className="composer-ideas" aria-label="Ideas">
                 {['Draft a plan for this venture', 'Review the latest project context', 'Create a useful first deliverable'].map((idea) => (

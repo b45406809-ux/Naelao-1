@@ -117,7 +117,10 @@ async function dispatchOne(db: Db, env: ProductAuthEmailDispatcherEnv, operation
       headers: { "content-type": "application/json", "x-naelao-tenant-id": row.tenant_id },
       body: JSON.stringify({
         channel: "email",
-        space_id: row.product_space_id,
+        // Deliberately no `space_id`: product_space_id is a `products` id. /internal/notify validates
+        // space_id against the `spaces` table (and its air-gap policy), which has no row for a
+        // product, so passing it made every verification/reset email fail with 403 space_inactive.
+        // The tenant header is already checked there, and these mails are tenant transactional mail.
         to: payload.recipient,
         subject,
         body,

@@ -191,6 +191,49 @@ describe("product end-user recovery token replay boundary", () => {
     expect(fakeDb.db.prepare("SELECT status, attempt_count, last_error_code, provider_receipt_id FROM product_auth_email_outbox WHERE operation_id = ?").get(operationId.operation_id)).toEqual({ status: "accepted", attempt_count: 2, last_error_code: null, provider_receipt_id: "email_receipt_123" });
   });
 
+  it("signup sends the verification email immediately and never passes the product id as space_id", async () => {
+    const { fakeDb, env, app } = authHarness();
+    fakeDb.db.exec("DELETE FROM spaces WHERE id = 'product'"); // live: products are not rows of `spaces`
+    const sent: Array<Record<string, unknown>> = [];
+    env.NOTIFICATIONS_WORKER = { fetch: vi.fn(async (input: RequestInfo | URL) => {
+      sent.push(await (input as Request).json() as Record<string, unknown>);
+      return Response.json({ delivered: true, accepted: true, provider_receipt_id: "cf_msg_1" });
+    }) } as unknown as Fetcher;
+    env.PRODUCT_SHELL_URL = "https://app.example.test";
+    const response = await app.request("/spaces/product/end-users/signup", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ email: "New@Example.com", password: "a secure test password" }),
+    }, env);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ email_verification_required: true });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ channel: "email", to: "new@example.com", subject: "Verify your email" });
+    expect(sent[0]).not.toHaveProperty("space_id");
+    expect(String(sent[0]?.body)).toContain("https://app.example.test/p/launchpad/verify-email#token=");
+    expect(fakeDb.db.prepare("SELECT status, provider_receipt_id FROM product_auth_email_outbox WHERE message_kind = 'email_verification'").get()).toEqual({ status: "accepted", provider_receipt_id: "cf_msg_1" });
+  });
+
+  it("resend-verification sends a fresh email for an unverified existing user and nothing for a verified one", async () => {
+    const { fakeDb, env, app } = authHarness();
+    const sent: Array<Record<string, unknown>> = [];
+    env.NOTIFICATIONS_WORKER = { fetch: vi.fn(async (input: RequestInfo | URL) => {
+      sent.push(await (input as Request).json() as Record<string, unknown>);
+      return Response.json({ delivered: true, accepted: true });
+    }) } as unknown as Fetcher;
+    const resend = (email: string) => app.request("/spaces/product/end-users/resend-verification", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email }),
+    }, env);
+    const first = await resend("user@example.com");
+    expect(first.status).toBe(200);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ channel: "email", to: "user@example.com", subject: "Verify your email" });
+    expect(sent[0]).not.toHaveProperty("space_id");
+    fakeDb.db.exec("UPDATE product_end_users SET email_verified_at = datetime('now') WHERE end_user_id = 'user'");
+    const second = await resend("user@example.com");
+    expect(await second.json()).toEqual(await first.json());
+    expect(sent).toHaveLength(1);
+  });
+
   it("does not expose email-operation diagnostics without an internal HMAC", async () => {
     const { env, app } = authHarness();
     const response = await app.request("/internal/product-auth-email-operations", {}, env);
