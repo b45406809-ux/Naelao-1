@@ -131,10 +131,30 @@ test("J2.3: switching Spaces ignores stale requests and persists the selection a
     route.fulfill({ json: { data: [{ id: `current-${second.id}`, name: secondProject }], count: 1 } }));
 
   await page.goto(`/p/${productSlug}/dashboard`, { waitUntil: "domcontentloaded" });
-  await expect(page.getByRole("button", { name: "Open sidebar" })).toBeVisible();
-  await page.getByRole("button", { name: "Open sidebar" }).click();
   const switchTo = async (name: string) => {
-    await page.locator(".space-row").click();
+    if ((page.viewportSize()?.width ?? 1280) <= 900) {
+      // Mobile uses an off-canvas drawer; the sidebar's Open sidebar control only changes
+      // its desktop collapsed state and does not open this drawer.
+      const sidebar = page.locator("#sidebar");
+      if (!(await sidebar.evaluate((element) => element.classList.contains("mobile-open")))) {
+        const homeMenu = page.locator(".home-mobile-menu-btn");
+        if (await homeMenu.isVisible()) await homeMenu.click();
+        else await page.locator(".shell-mobile-topbar button").click();
+        await expect(sidebar).toHaveClass(/mobile-open/);
+      }
+    } else {
+      const openSidebar = page.getByRole("button", { name: "Open sidebar" });
+      if (await openSidebar.isVisible()) await openSidebar.click();
+    }
+    // On mobile the Space switcher sits after the long navigation/history list in the
+    // scrollable sidebar. Scroll that container so Playwright can perform a real click.
+    await page.locator(".sidebar-nav").evaluate((element) => { element.scrollTop = element.scrollHeight; });
+    const spaceRow = page.locator(".space-row");
+    await spaceRow.click();
+    // The first click on a collapsed sidebar only expands it; a second click opens the
+    // switcher. Read the rendered state so both starting states use the same journey.
+    if (await spaceRow.getAttribute("aria-expanded") !== "true") await spaceRow.click();
+    await expect(spaceRow).toHaveAttribute("aria-expanded", "true");
     await page.locator(".space-item-name", { hasText: name }).click();
     await expect(page.locator(".space-name")).toHaveText(name);
   };
