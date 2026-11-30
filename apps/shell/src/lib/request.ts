@@ -1,6 +1,6 @@
 /** Bounded JSON requests for interactive pages. Never replay a mutation automatically. */
 export class ApiError extends Error {
-  constructor(message: string, public status: number, public errorCode?: string, public requestId?: string) {
+  constructor(message: string, public status: number, public errorCode?: string, public requestId?: string, public body?: unknown) {
     super(message);
     this.name = "ApiError";
   }
@@ -36,7 +36,7 @@ export async function requestJson<T>(url: string, options: RequestInit = {}, pol
       const response = await fetch(url, { ...options, signal: controller.signal });
       if (!response.ok) {
         const body = await response.json().catch(() => ({})) as { message?: string; error?: string; error_code?: string; request_id?: string };
-        throw new ApiError(body.message ?? body.error ?? `Request failed (${response.status})`, response.status, body.error_code, readRequestId(response, body));
+        throw new ApiError(body.message ?? body.error ?? `Request failed (${response.status})`, response.status, body.error_code, readRequestId(response, body), body);
       }
       return response.status === 204 ? undefined as T : await response.json() as T;
     } catch (error) {

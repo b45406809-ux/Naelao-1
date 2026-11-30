@@ -1,6 +1,7 @@
 import { validateTemplateRuntimes } from "./execution-environments.js";
 import { validateTemplateProjectRuntime } from "./template-project-runtime.js";
 import { validateTemplateStt } from "./template-stt.js";
+import type { TemplateBillingDeclaration } from "./types.js";
 import type { BlueprintExpectedUsageV1, BlueprintExtensionActionRequirement, BlueprintExtensionKnowledgeRequirement, BlueprintExtensionRequirements, GadgetScope, PermissionAction, SpaceBlueprint } from "./types.js";
 import { validateAssistantChannelDefaults, validateAssistantChannelPatch, validateAssistantEmailProvisioning } from "./assistant-channels.js";
 import { PROJECT_KINDS } from "./canvas-runtime.js";
@@ -14,6 +15,26 @@ const BLUEPRINT_EXTENSION_SCOPES = new Set<GadgetScope>(["USER_PRIVATE", "SPACE_
 const BLUEPRINT_PERMISSION_ACTIONS = new Set<PermissionAction>(["read", "write", "execute", "network", "admin"]);
 
 /** Validate only bounded workload assumptions. Authors cannot publish prices or customer budgets. */
+/** Shape check only; the plan class and plan ids are checked server side against the operator's current classes. */
+export function validateBlueprintBilling(value: unknown): TemplateBillingDeclaration {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("template_billing_invalid");
+  const raw = value as Record<string, unknown>;
+  if (Object.keys(raw).some((key) => !["classId", "shownPlans", "markupPct", "defaultPlan"].includes(key))) throw new Error("template_billing_invalid");
+  const { classId, shownPlans, markupPct, defaultPlan } = raw;
+  if (typeof classId !== "string" || !/^[a-z][a-z0-9_]{1,47}$/.test(classId)) throw new Error("template_billing_class_invalid");
+  const planId = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
+  if (!Array.isArray(shownPlans) || shownPlans.length < 1 || shownPlans.length > 3 || new Set(shownPlans).size !== shownPlans.length
+    || shownPlans.some((id) => typeof id !== "string" || !planId.test(id))) throw new Error("template_billing_shown_plans_invalid");
+  if (typeof markupPct !== "number" || !Number.isFinite(markupPct) || markupPct < 0 || markupPct > 100) throw new Error("template_billing_markup_invalid");
+  if (defaultPlan !== undefined && (typeof defaultPlan !== "string" || !shownPlans.includes(defaultPlan))) throw new Error("template_billing_default_plan_invalid");
+  return { classId, shownPlans: [...shownPlans as string[]], markupPct, ...(defaultPlan !== undefined ? { defaultPlan: defaultPlan as string } : {}) };
+}
+
+/** The `productConfig` fragment a template contributes when it is registered as a Space type (spaces registry POST /register). */
+export function blueprintProductConfig(blueprint: Pick<SpaceBlueprint, "billing">): { billing?: TemplateBillingDeclaration } {
+  return blueprint.billing === undefined ? {} : { billing: validateBlueprintBilling(blueprint.billing) };
+}
+
 export function validateBlueprintExpectedUsage(value: unknown): BlueprintExpectedUsageV1 {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid expected usage");
   const raw = value as Record<string, unknown>;
@@ -156,6 +177,7 @@ export function instantiateBlueprint(blueprint: SpaceBlueprint, targetSpaceId: s
   }
   if (copy.assistantChannels !== undefined) copy.assistantChannels = validateAssistantChannelDefaults(copy.assistantChannels);
   if (copy.stt !== undefined) copy.stt = validateTemplateStt(copy.stt);
+  if (copy.billing !== undefined) copy.billing = validateBlueprintBilling(copy.billing);
   for (const project of copy.projects) {
     if (project.stt !== undefined) project.stt = validateTemplateStt(project.stt);
     if (project.runtimeRequirements !== undefined) validateTemplateRuntimes(project.runtimeRequirements);

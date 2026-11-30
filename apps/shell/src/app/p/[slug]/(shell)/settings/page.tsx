@@ -26,6 +26,9 @@ import { useActiveSpace } from "@/lib/active-space-context";
 import { useRouter } from "next/navigation";
 import { canManageSpaceSettings } from "@/lib/roles";
 import { PRESENTATION_PROFILE_LABELS, usePresentationProfile, type PresentationProfile, type TechnicalDetailFilter } from "@/lib/presentation-profile";
+import { PlanLimitNotice } from "@/components/PlanLimitNotice";
+import { previewEffort } from "@/lib/plan-api";
+import { readPlanLimitInfo, type PlanLimitInfo } from "@/lib/plan-format";
 import { AssistantChannelsPanel } from "@/components/AssistantChannelsPanel";
 import { AssistantVoicePanel } from "@/components/AssistantVoicePanel";
 import { SpaceCoordinationPanel } from "@/components/SpaceCoordinationPanel";
@@ -45,6 +48,7 @@ import {
   getAssistantPolicy,
   updateAssistantPolicy,
   updateModelConfig,
+  ApiError,
   getByokStatus,
   setByokKey,
   selectByokKey,
@@ -482,6 +486,8 @@ function AiTab({
   const [savingModel, setSavingModel] = React.useState(false);
   const [savingEffort, setSavingEffort] = React.useState(false);
   const [savingPolicy, setSavingPolicy] = React.useState(false);
+  const [planNotice, setPlanNotice] = React.useState<(PlanLimitInfo & { blocked: boolean }) | null>(null);
+  const planHref = `/p/${useProduct().slug}/plan`;
   const [byok, setByok] = React.useState<ByokProviderStatus[]>([]);
   const [byokProvider] = React.useState("openrouter");
   const [byokLabel, setByokLabel] = React.useState("");
@@ -601,26 +607,34 @@ function AiTab({
     } catch { /* the toggle just reverts visually since policy state didn't change */ } finally { setSavingPolicy(false); }
   }
 
-  async function saveModel() {
+  // Preview against the plan first (PATCH ?preview=1); only a clean preview is saved. A save may
+  // still come back with plan_warnings (shadow mode) or a 402 plan_limit_exceeded.
+  async function saveModelConfig(withEffort: boolean, setBusy: (busy: boolean) => void) {
     if (!creds || !model) return;
-    setSavingModel(true);
+    setBusy(true); setPlanNotice(null);
     try {
-      await updateModelConfig(spaceId, creds, model);
-    } catch { /* no-op */ } finally { setSavingModel(false); }
+      const preview = withEffort && effort ? await previewEffort(spaceId, creds, effort).catch(() => null) : null;
+      if (preview && !preview.ok && preview.violations.length) {
+        setPlanNotice({ violations: preview.violations, upgradeTo: preview.upgradeTo, blocked: true });
+        return;
+      }
+      const saved = await updateModelConfig(spaceId, creds, model, withEffort ? effort : undefined);
+      const warn = readPlanLimitInfo(saved);
+      if (warn) setPlanNotice({ ...warn, blocked: false });
+    } catch (e) {
+      const limit = e instanceof ApiError && e.status === 402 ? readPlanLimitInfo(e.body) : null;
+      if (limit) setPlanNotice({ ...limit, blocked: true });
+    } finally { setBusy(false); }
   }
 
-  async function saveEffort() {
-    if (!creds || !model) return;
-    setSavingEffort(true);
-    try {
-      await updateModelConfig(spaceId, creds, model, effort);
-    } catch { /* no-op */ } finally { setSavingEffort(false); }
-  }
+  const saveModel = () => saveModelConfig(false, setSavingModel);
+  const saveEffort = () => saveModelConfig(true, setSavingEffort);
 
   return (
     <div>
       <div className="settings-section-title">AI & Models</div>
       <div className="settings-section-sub">Default model behavior for this space.</div>
+      {planNotice && <PlanLimitNotice {...planNotice} planHref={planHref} />}
 
       <div className="settings-block">
         <div className="settings-row">

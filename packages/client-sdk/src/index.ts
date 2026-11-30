@@ -20,6 +20,32 @@ export interface ApiError {
 
 export type ApiResult<T> = ApiResponse<T> | ApiError;
 
+// ── Plan classes ─────────────────────────────────────────────────────────────
+
+export interface TemplateBillingInput { classId: string; shownPlans: string[]; markupPct: number; defaultPlan?: string }
+
+export interface PlanClassSummary {
+  id: string;
+  name: string;
+  description: string;
+  /** Ordered lowest to highest. Each plan: level (id), name, naelaoMonthlyUsd, includedCredits, modelCatalog, maxEffort, capacity, windows. */
+  plans: Array<{ level: string; name: string; naelaoMonthlyUsd: number; includedCredits: number } & Record<string, unknown>>;
+  archived: boolean;
+  revision: number;
+  source: "seed" | "stored";
+}
+
+export interface TemplatePlanOffer {
+  level: string; name: string; retailMonthlyUsd: number; naelaoMonthlyUsd: number; builderMonthlyUsd: number;
+  includedCredits: number; isDefault: boolean;
+}
+
+export interface TemplateBillingPreview {
+  billing: Required<TemplateBillingInput>;
+  plan_class: { id: string; name: string; description: string };
+  offers: Array<TemplatePlanOffer & Record<string, unknown>>;
+}
+
 // ── Space types ──────────────────────────────────────────────────────────────
 
 export interface Space {
@@ -92,6 +118,17 @@ export class NaelaoClient {
       this.post<{ id: string; key: string; name: string }>("/v1/api-keys", params),
     revoke: (keyId: string) => this.delete<{ revoked: boolean }>(`/v1/api-keys/${keyId}`),
   };
+
+  // Platform plan classes (usage billing). Readable with a dashboard session or a builder API key; editing is the operator's dashboard.
+  /** The plan classes a template can choose from (archived ones included, flagged). */
+  listPlanClasses() {
+    return this.get<{ classes: PlanClassSummary[]; can_edit: boolean }>("/v1/platform/plan-classes");
+  }
+
+  /** Prices a template's billing declaration: priced offers with Naelao's and the builder's share of each plan. */
+  previewTemplateBilling(billing: TemplateBillingInput) {
+    return this.post<TemplateBillingPreview>("/v1/platform/plan-classes/preview", billing);
+  }
 
   // ── HTTP helpers ─────────────────────────────────────────────────────────
 

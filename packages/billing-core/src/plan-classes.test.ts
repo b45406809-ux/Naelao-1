@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
-  PLAN_CLASSES, PLAN_LEVELS, SANDBOX_PROFILE_ORDER, BUILDER_MARKUP_RANGE, classPlan, drawCredits, evaluateSpaceUsage,
+  DEFAULT_PLAN_CATALOG, PLAN_CLASSES, PLAN_LEVELS, SANDBOX_PROFILE_ORDER, buildPlanCatalog, validatePlanClass, BUILDER_MARKUP_RANGE, classPlan, drawCredits, evaluateSpaceUsage,
   quotePlanChange, retailMonthlyUsd, templatePlanOffers, validateTemplateBilling, windowCredits,
 } from "./plan-classes.js";
 
 describe("plan classes catalog", () => {
   it("every class has four plans that only go up: price, credits, capacity", () => {
     for (const cls of Object.values(PLAN_CLASSES)) {
-      for (let i = 1; i < PLAN_LEVELS.length; i++) {
-        const lo = cls.plans[PLAN_LEVELS[i - 1]!], hi = cls.plans[PLAN_LEVELS[i]!];
+      for (let i = 1; i < cls.plans.length; i++) {
+        const lo = cls.plans[i - 1]!, hi = cls.plans[i]!;
         expect(hi.naelaoMonthlyUsd, `${cls.id} ${hi.level} price`).toBeGreaterThan(lo.naelaoMonthlyUsd);
         expect(hi.includedCredits, `${cls.id} ${hi.level} credits`).toBeGreaterThan(lo.includedCredits);
         for (const key of ["concurrentRuns", "workersPerRun", "projects", "seats", "alwaysOnSandboxes", "scheduledWorkflows", "phoneLines", "storageGb"] as const) {
@@ -21,7 +21,7 @@ describe("plan classes catalog", () => {
     }
   });
   it("no plan starts at zero credits", () => {
-    for (const cls of Object.values(PLAN_CLASSES)) for (const level of PLAN_LEVELS) expect(cls.plans[level].includedCredits).toBeGreaterThan(0);
+    for (const cls of Object.values(PLAN_CLASSES)) for (const plan of cls.plans) expect(plan.includedCredits).toBeGreaterThan(0);
   });
 });
 
@@ -84,5 +84,42 @@ describe("plan changes and credits", () => {
     ];
     expect(drawCredits(buckets, 80, at)).toEqual({ draws: [{ id: "plan", credits: 50 }, { id: "topup", credits: 30 }], shortfall: 0 });
     expect(drawCredits(buckets, 2000, at).shortfall).toBe(950);
+  });
+});
+
+describe("operator-defined classes", () => {
+  const base = DEFAULT_PLAN_CATALOG.personal_assistant!.plans;
+  const custom = {
+    id: "real_estate", name: "Real estate", description: "Agents for brokers",
+    plans: [
+      { ...base[0], level: "solo", name: "Solo" },
+      { ...base[1], level: "team", name: "Team" },
+      { ...base[2], level: "office", name: "Office" },
+      { ...base[3], level: "brokerage", name: "Brokerage" },
+      { ...base[3], level: "network", name: "Network", naelaoMonthlyUsd: 999, includedCredits: 90000 },
+    ],
+  };
+  it("accepts any number of plans with custom ids and drives offers, gating and quotes", () => {
+    const v = validatePlanClass(custom);
+    expect(v.ok).toBe(true);
+    const { catalog, rejected } = buildPlanCatalog([custom, { id: "Bad Id" }]);
+    expect(rejected.map((r) => r.id)).toEqual(["Bad Id"]);
+    expect(validateTemplateBilling({ classId: "real_estate", shownPlans: ["team", "network", "office"], markupPct: 10 }, catalog))
+      .toMatchObject({ ok: true, config: { shownPlans: ["team", "office", "network"], defaultPlan: "team" } });
+    expect(evaluateSpaceUsage("real_estate", "solo", { voice: true }, undefined, catalog)).toMatchObject({ ok: false, upgradeTo: "office" });
+    const cycle = { start: new Date("2026-12-01T00:00:00Z"), end: new Date("2026-12-31T00:00:00Z") };
+    expect(quotePlanChange({ classId: "real_estate", from: "network", to: "solo", markupPct: 0, cycle, at: cycle.start, catalog }).kind).toBe("downgrade");
+  });
+  it("rejects plans that do not rise, drop capacity, or have bad windows", () => {
+    const cheaper = { ...custom, plans: [custom.plans[1], { ...custom.plans[0], level: "x" }] };
+    expect(validatePlanClass(cheaper)).toMatchObject({ ok: false });
+    const dropsVoice = { ...custom, plans: [custom.plans[2], { ...custom.plans[3], capacity: { ...custom.plans[3]!.capacity, voice: false } }] };
+    expect(validatePlanClass(dropsVoice).ok).toBe(false);
+    const badWindows = { ...custom, plans: [{ ...custom.plans[0], windows: { per5hPct: 50, perDayPct: 10, perWeekPct: 40 } }] };
+    expect(validatePlanClass(badWindows).ok).toBe(false);
+    expect(validatePlanClass({ ...custom, plans: [{ ...custom.plans[0], includedCredits: 0 }] }).ok).toBe(false);
+  });
+  it("the seed catalog itself is valid", () => {
+    for (const cls of Object.values(DEFAULT_PLAN_CATALOG)) expect(validatePlanClass(cls), cls.id).toMatchObject({ ok: true });
   });
 });

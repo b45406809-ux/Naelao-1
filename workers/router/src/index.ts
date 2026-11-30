@@ -872,6 +872,10 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // Which model this business's assistant/agents run on — admin-gated by requireSpaceMembership
   // on the spaces worker, same identity-here-authorization-there split as every route above.
   /^\/spaces\/([^/]+)\/model-config$/,
+  // Plan classes: member-level read of the Space's plan, admin-level quote/change and plan-limited settings
+  // (requireSpaceMembership on the spaces worker).
+  /^\/spaces\/([^/]+)\/plan(?:\/(?:quote|change))?$/,
+  /^\/spaces\/([^/]+)\/product-config$/,
   // Phase 3 item 27/28: a self-serve Crons editing UI needs write access too, not just the list
   // — the trailing `(\/[^/]+)?` also allows the single-job PATCH/DELETE path (`:jobId`), gated
   // by requireSpaceMembership's admin floor on the spaces worker exactly like model-config
@@ -1107,7 +1111,9 @@ api.use("*", async (c, next) => {
   // path: ordinary Space APIs require a user session or an explicitly scoped agent key.
   const builderKeyMatch = /^Bearer\s+(nbk_[a-f0-9]{32})$/.exec(authHeader);
   const authPath = c.req.path.replace(/^\/v1(?=\/|$)/, "") || "/";
-  if (/^\/builder(?:\/|$)/.test(authPath) && builderKeyMatch?.[1]) {
+  // Template builders' SDK keys may also read the plan classes and preview template pricing (never edit: their role is team_api_key).
+  const planClassKeyPath = (c.req.method === "GET" && authPath === "/platform/plan-classes") || (c.req.method === "POST" && authPath === "/platform/plan-classes/preview");
+  if ((/^\/builder(?:\/|$)/.test(authPath) || planClassKeyPath) && builderKeyMatch?.[1]) {
     const claims = await resolveBuilderApiKeyClaims(c.env, builderKeyMatch[1]);
     if (!claims) throw unauthorized("Invalid, expired or revoked team API key");
     c.set("claims", claims);
@@ -1723,6 +1729,9 @@ api.get("/builder/operator/health", async (c) => {
   return c.json({ ok, checked: results.length, failed: results.filter((r) => !r.ok).length,
     request_id: c.get("requestId"), dependencies: results }, ok ? 200 : 503);
 });
+// Platform plan classes (usage billing v3): dashboard JWT read/edit; the Spaces worker decides who may edit.
+api.all("/platform/plan-classes", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
+api.all("/platform/plan-classes/*", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.all("/builder/*", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.all("/builder", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 

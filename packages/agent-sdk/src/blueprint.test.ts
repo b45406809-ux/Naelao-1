@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { instantiateBlueprint, validateBlueprintExpectedUsage, validateBlueprintExtensionRequirements } from "./blueprint.js";
+import { blueprintProductConfig, instantiateBlueprint, validateBlueprintBilling, validateBlueprintExpectedUsage, validateBlueprintExtensionRequirements } from "./blueprint.js";
 import type { SpaceBlueprint } from "./types.js";
 
 const valid: SpaceBlueprint = { id: "bp", schemaVersion: "2.0", metadata: {}, templateCategory: "venture", requiredExtensions: [], requiredCredentials: [], projects: [{ name: "App", kind: "DualPane", templateMode: "cowork_studio", viewports: {}, systemPrompt: "Build safely", initialTasks: [{ title: "Start" }], starterFiles: [{ path: "/workspace/src/index.ts", content: "export {};" }] }] };
@@ -57,5 +57,17 @@ describe("blueprint compiler", () => {
       .toThrow("Duplicate knowledge requirement");
     expect(() => validateBlueprintExtensionRequirements({ ...requirements, privileged: true }, ["ext_support"]))
       .toThrow("Invalid extension requirements");
+  });
+});
+
+describe("blueprint plan billing", () => {
+  it("validates the shape, keeps free-form plan ids, and exposes productConfig.billing", () => {
+    expect(validateBlueprintBilling({ classId: "studio_5", shownPlans: ["small", "mid"], markupPct: 12.5, defaultPlan: "mid" })).toEqual({ classId: "studio_5", shownPlans: ["small", "mid"], markupPct: 12.5, defaultPlan: "mid" });
+    expect(() => validateBlueprintBilling({ classId: "Bad Id", shownPlans: ["a"], markupPct: 1 })).toThrow("template_billing_class_invalid");
+    expect(() => validateBlueprintBilling({ classId: "ok_class", shownPlans: ["a", "b", "c", "d"], markupPct: 1 })).toThrow("template_billing_shown_plans_invalid");
+    expect(() => validateBlueprintBilling({ classId: "ok_class", shownPlans: ["a"], markupPct: 101 })).toThrow("template_billing_markup_invalid");
+    expect(() => validateBlueprintBilling({ classId: "ok_class", shownPlans: ["a"], markupPct: 1, defaultPlan: "z" })).toThrow("template_billing_default_plan_invalid");
+    expect(blueprintProductConfig({ billing: { classId: "ok_class", shownPlans: ["a"], markupPct: 0 } })).toEqual({ billing: { classId: "ok_class", shownPlans: ["a"], markupPct: 0 } });
+    expect(instantiateBlueprint({ ...valid, billing: { classId: "ok_class", shownPlans: ["a"], markupPct: 5 } }, "space-1").billing).toEqual({ classId: "ok_class", shownPlans: ["a"], markupPct: 5 });
   });
 });

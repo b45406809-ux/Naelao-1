@@ -5,6 +5,7 @@ import { useRouter, usePathname } from "next/navigation";
 import { Sidebar, TopBar, useTheme, type SidebarNavEntry } from "@naelao/ui";
 import { useAuth } from "@/lib/auth-provider";
 import { listApiKeys, withErrorRef } from "@/lib/api";
+import { listPlanClasses } from "@/lib/plan-classes-api";
 
 const NAV_ITEMS: SidebarNavEntry[] = [
   { key: "dashboard", icon: "home", label: "Overview" },
@@ -13,9 +14,12 @@ const NAV_ITEMS: SidebarNavEntry[] = [
   { key: "settings", icon: "settings", label: "Settings" },
 ];
 
+const PLAN_CLASSES_NAV: SidebarNavEntry = { key: "plan-classes", icon: "marketplace", label: "Plan classes" };
+
 function activeKeyFor(pathname: string | null): string {
   if (pathname?.startsWith("/dashboard/notifications")) return "notifications";
   if (pathname?.startsWith("/dashboard/templates")) return "templates";
+  if (pathname?.startsWith("/dashboard/plan-classes")) return "plan-classes";
   if (pathname?.startsWith("/dashboard/settings") || pathname?.startsWith("/dashboard/api-keys")) return "settings";
   return "dashboard";
 }
@@ -24,6 +28,7 @@ const ROUTE_FOR_KEY: Record<string, string> = {
   dashboard: "/dashboard",
   notifications: "/dashboard/notifications",
   templates: "/dashboard/templates",
+  "plan-classes": "/dashboard/plan-classes",
   settings: "/dashboard/settings",
 };
 
@@ -33,6 +38,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const pathname = usePathname();
   useTheme();
   const [teamAccess, setTeamAccess] = useState<"checking" | "allowed" | "denied">("checking");
+  const [canEditPlans, setCanEditPlans] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [logoutError, setLogoutError] = useState<string | null>(null);
 
@@ -58,6 +64,8 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     listApiKeys()
       .then(() => { if (active) setTeamAccess("allowed"); })
       .catch(() => { if (active) setTeamAccess("denied"); });
+    // The Plan classes link shows only for accounts that may edit the catalog.
+    listPlanClasses().then((value) => { if (active) setCanEditPlans(value.can_edit); }).catch(() => { if (active) setCanEditPlans(false); });
     return () => { active = false; };
   }, [isHydrated, isAuthenticated]);
 
@@ -84,7 +92,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         brandName="Naelao"
         activeKey={activeKeyFor(pathname)}
         onNavigate={(key) => router.push(ROUTE_FOR_KEY[key] ?? "/dashboard")}
-        primaryNav={NAV_ITEMS}
+        primaryNav={canEditPlans ? [...NAV_ITEMS.slice(0, 3), PLAN_CLASSES_NAV, ...NAV_ITEMS.slice(3)] : NAV_ITEMS}
       />
       <div id="main">
         <TopBar left={<span style={{ fontSize: 13, color: "var(--text2)" }}>Naelao Dashboard</span>}>

@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0312_usage_events_token_split",
+  "requiredSchemaVersion": "0313_plan_classes",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1251,6 +1251,10 @@
     {
       "filename": "0312_usage_events_token_split.sql",
       "sha256": "36faf6afe6b0e5eefe0073be2861c2484d84a22b83e57503dca20c10f6659feb"
+    },
+    {
+      "filename": "0313_plan_classes.sql",
+      "sha256": "4cd47ea35b2b21a20bf901cd020c50d59050899d7e9afaf37a79bafb3a4a27cc"
     }
   ]
 }

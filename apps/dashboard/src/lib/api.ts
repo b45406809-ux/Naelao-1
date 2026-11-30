@@ -150,7 +150,7 @@ export async function markMyPlatformNotificationRead(notificationId: string): Pr
 
 /** Error thrown for a non-2xx API response; `requestId` is the router's correlation id (NQA07). */
 export class ApiRequestError extends Error {
-  constructor(message: string, public status: number, public requestId?: string, public errorCode?: string) {
+  constructor(message: string, public status: number, public requestId?: string, public errorCode?: string, public body?: unknown) {
     super(message);
     this.name = "ApiRequestError";
   }
@@ -191,8 +191,10 @@ export async function apiFetch<T>(
     let message = `API error ${res.status}`;
     let requestId: string | undefined;
     let errorCode: string | undefined;
+    let parsedBody: unknown;
     try {
       const body = await res.json() as { message?: string; error?: string; error_code?: string; request_id?: unknown };
+      parsedBody = body;
       message = body.message ?? body.error ?? message;
       errorCode = body.error_code;
       if (typeof body.request_id === "string") requestId = body.request_id;
@@ -201,7 +203,7 @@ export async function apiFetch<T>(
     }
     const headerId = res.headers.get("x-request-id");
     requestId = [requestId, headerId].find((v): v is string => typeof v === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(v));
-    throw new ApiRequestError(message, res.status, requestId, errorCode);
+    throw new ApiRequestError(message, res.status, requestId, errorCode, parsedBody);
   }
 
   // Handle 204 No Content
