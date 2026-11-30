@@ -2,6 +2,7 @@ import hashlib
 import json
 import re
 import sqlite3
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -184,6 +185,27 @@ class ReleaseMigrationTests(unittest.TestCase):
                 database_id="db-1",
                 manifest=self.manifest,
             )
+
+    def test_wrangler_stdout_error_is_reported_without_partial_d1_rows(self):
+        result = subprocess.CompletedProcess(
+            args=["wrangler"],
+            returncode=1,
+            stdout=json.dumps([{
+                "success": False,
+                "error": "D1_ERROR: duplicate column name: input_tokens",
+                "results": [{"email": "private@example.test"}],
+            }]),
+            stderr="",
+        )
+        d1 = release.WranglerD1(
+            database_id="db-test",
+            wrangler=["wrangler"],
+            environment="staging",
+            run=lambda *_args, **_kwargs: result,
+        )
+        with self.assertRaisesRegex(release.ReleaseError, "duplicate column name: input_tokens") as caught:
+            d1.query("SELECT email FROM users")
+        self.assertNotIn("private@example.test", str(caught.exception))
 
     def test_empty_database_baseline_is_emitted_only_for_an_empty_database(self):
         d1 = SQLiteD1()

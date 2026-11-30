@@ -224,7 +224,22 @@ class WranglerD1:
         command = [*self.wrangler, "d1", "execute", self.database_id, "--remote", "--json", *args]
         result = self.run(command, cwd=ROOT, text=True, capture_output=True, check=False)
         if result.returncode:
-            raise ReleaseError(result.stderr.strip() or f"Wrangler exited {result.returncode}")
+            detail = result.stderr.strip()
+            if not detail:
+                # Wrangler may emit API/SQLite failures as JSON on stdout. Read only explicit
+                # error fields so a partial query result cannot leak D1 row contents to CI logs.
+                try:
+                    payload = json.loads(result.stdout)
+                except json.JSONDecodeError:
+                    payload = None
+                responses = payload if isinstance(payload, list) else [payload]
+                errors = [
+                    str(value.get("error") or value.get("message"))
+                    for value in responses
+                    if isinstance(value, dict) and (value.get("error") or value.get("message"))
+                ]
+                detail = "; ".join(errors)
+            raise ReleaseError(detail or f"Wrangler exited {result.returncode}")
         return _extract_json(result.stdout)
 
     def query(self, sql: str) -> list[dict[str, Any]]:
