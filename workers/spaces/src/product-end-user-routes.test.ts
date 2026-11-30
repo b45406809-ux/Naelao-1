@@ -147,6 +147,13 @@ describe("product end-user recovery token replay boundary", () => {
     const { fakeDb, env, app } = authHarness();
     const stored = await hashPassword("correct password");
     fakeDb.db.prepare("UPDATE product_end_users SET password_hash = ? WHERE end_user_id = 'user'").run(JSON.stringify(stored));
+    env.PRODUCT_SHELL_URL = "https://app.example.test";
+    const emails: Array<{ subject: string; body: string }> = [];
+    env.NOTIFICATIONS_WORKER = { fetch: async (request: Request) => {
+      const payload = await request.json() as { subject: string; body: string };
+      emails.push(payload);
+      return Response.json({ delivered: true, provider_receipt_id: `qa-${emails.length}` });
+    } } as unknown as Fetcher;
     const request = () => app.request("/spaces/product/end-users/request-password-reset", {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "user@example.com" }),
     }, env);
@@ -156,13 +163,16 @@ describe("product end-user recovery token replay boundary", () => {
     expect(first.status).toBe(200);
     expect(firstBody).toEqual({ ok: true, message: "If an account with that email exists, a reset link has been sent." });
     expect(firstOperation.encrypted_payload).not.toContain("user@example.com");
-    expect(firstOperation.status).toBe("pending");
-    expect(firstOperation.last_error_code).toBe("notification_binding_unavailable");
+    expect(firstOperation.status).toBe("accepted");
+    expect(firstOperation.last_error_code).toBeNull();
+    expect(emails[0]).toMatchObject({ subject: "Reset your password" });
+    expect(emails[0]?.body).toMatch(/Reset your password: https:\/\/app\.example\.test\/p\/launchpad\/reset-password#token=/);
 
     const second = await request();
     expect(await second.json()).toEqual(firstBody);
     expect(fakeDb.db.prepare("SELECT COUNT(*) AS count FROM password_reset_tokens WHERE used_at IS NULL").get()).toEqual({ count: 1 });
-    expect(fakeDb.db.prepare("SELECT status FROM product_auth_email_outbox WHERE operation_id = ?").get(firstOperation.operation_id)).toEqual({ status: "cancelled" });
+    expect(fakeDb.db.prepare("SELECT status FROM product_auth_email_outbox WHERE operation_id = ?").get(firstOperation.operation_id)).toEqual({ status: "accepted" });
+    expect(emails).toHaveLength(2);
   });
 
   it("reuses one provider idempotency key after an ambiguous mail response", async () => {

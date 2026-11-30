@@ -48,6 +48,14 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
     },
+    {
+      command:
+        "NEXT_PUBLIC_API_URL=http://127.0.0.1:8787 ./node_modules/.bin/next dev -p 3000",
+      cwd: path.join(repoRoot, "apps", "dashboard"),
+      url: "http://127.0.0.1:3000/login",
+      reuseExistingServer: !process.env.CI,
+      timeout: 120_000,
+    },
   ],
   projects: [
     { name: "desktop-chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },

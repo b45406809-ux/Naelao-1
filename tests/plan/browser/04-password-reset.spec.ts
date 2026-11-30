@@ -1,0 +1,155 @@
+import { expect, test } from "@playwright/test";
+
+type QaFixture = { spaceId: string; productSlug: string };
+type ResetMail = { provider_accepted: boolean; status: string; provider_receipt_id: string; token: string; reset_url: string | null };
+
+async function getQaFixture(page: import("@playwright/test").Page): Promise<QaFixture> {
+  const response = await page.request.get("http://127.0.0.1:8787/__test/browser/qa-fixture");
+  expect(response.ok()).toBeTruthy();
+  return response.json() as Promise<QaFixture>;
+}
+
+async function createVerifiedAccount(page: import("@playwright/test").Page, spaceId: string, email: string) {
+  const signup = await page.request.post(`http://127.0.0.1:8787/v1/spaces/${spaceId}/end-users/signup`, {
+    data: { email, password: "old-browser-password" },
+  });
+  expect(signup.status()).toBe(201);
+  const account = await signup.json() as { end_user_id: string };
+  const verificationResponse = await page.request.get(
+    `http://127.0.0.1:8787/__test/browser/verification-email?spaceId=${encodeURIComponent(spaceId)}&endUserId=${encodeURIComponent(account.end_user_id)}`,
+  );
+  expect(verificationResponse.ok()).toBeTruthy();
+  const verification = await verificationResponse.json() as { token: string };
+  const verified = await page.request.post(`http://127.0.0.1:8787/v1/spaces/${spaceId}/end-users/verify-email`, { data: { token: verification.token } });
+  expect(verified.status()).toBe(200);
+  return account;
+}
+
+async function getResetMail(page: import("@playwright/test").Page, spaceId: string, endUserId: string): Promise<ResetMail> {
+  const response = await page.request.get(
+    `http://127.0.0.1:8787/__test/browser/password-reset-email?spaceId=${encodeURIComponent(spaceId)}&endUserId=${encodeURIComponent(endUserId)}`,
+  );
+  expect(response.ok()).toBeTruthy();
+  const mail = await response.json() as ResetMail;
+  expect(mail).toMatchObject({ provider_accepted: true, status: "accepted" });
+  expect(mail.provider_receipt_id).toMatch(/^qa-mail-/);
+  return mail;
+}
+
+async function requestResetFromShell(page: import("@playwright/test").Page, productSlug: string, email: string) {
+  await page.goto(`/p/${productSlug}/login`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("link", { name: "Forgot password?" }).click();
+  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/forgot-password$`));
+  await page.waitForLoadState("networkidle");
+  await page.getByPlaceholder("Email").fill(email);
+  await page.getByRole("button", { name: "Send reset link" }).click();
+  await expect(page.getByText("If an account with that email exists, a reset link has been sent.")).toBeVisible();
+}
+
+test("J1.4: Product and Builder password reset links work once and reject expired links", async ({ page }, testInfo) => {
+  const { productSlug, spaceId } = await getQaFixture(page);
+  const email = `j1-4-reset-${testInfo.project.name}-${crypto.randomUUID()}@example.test`;
+  const account = await createVerifiedAccount(page, spaceId, email);
+
+  await requestResetFromShell(page, productSlug, email);
+  const mail = await getResetMail(page, spaceId, account.end_user_id);
+  expect(mail.reset_url).toContain(`/p/${productSlug}/reset-password#token=`);
+
+  await page.goto(mail.reset_url!, { waitUntil: "domcontentloaded" });
+  await expect(page.getByPlaceholder("Reset token")).toHaveCount(0);
+  await page.getByPlaceholder("New password (min 8 characters)").fill("new-browser-password");
+  await page.getByRole("button", { name: "Update password" }).click();
+  await expect(page.getByText("Password updated. Sign in with your new password.")).toBeVisible();
+  const reused = await page.request.post(`http://127.0.0.1:8787/v1/spaces/${spaceId}/end-users/reset-password`, {
+    data: { token: mail.token, new_password: "another-browser-password" },
+  });
+  expect(reused.status()).toBe(400);
+  await page.goto(mail.reset_url!, { waitUntil: "domcontentloaded" });
+  await expect(page.getByPlaceholder("Reset token")).toHaveCount(0);
+  await page.getByPlaceholder("New password (min 8 characters)").fill("another-browser-password");
+  await page.getByRole("button", { name: "Update password" }).click();
+  await expect(page.locator("p[role='alert']")).toContainText("This reset link is invalid or has expired");
+  await expect(page.getByPlaceholder("New password (min 8 characters)")).toHaveCount(1);
+  const login = await page.request.post(`http://127.0.0.1:8787/v1/spaces/${spaceId}/end-users/login`, {
+    data: { email, password: "new-browser-password" },
+  });
+  expect(login.status()).toBe(200);
+
+  const expiredEmail = `j1-4-expired-${testInfo.project.name}-${crypto.randomUUID()}@example.test`;
+  const expiredAccount = await createVerifiedAccount(page, spaceId, expiredEmail);
+  await requestResetFromShell(page, productSlug, expiredEmail);
+  const expiredMail = await getResetMail(page, spaceId, expiredAccount.end_user_id);
+  const expire = await page.request.post("http://127.0.0.1:8787/__test/browser/expire-password-reset", {
+    data: { spaceId, endUserId: expiredAccount.end_user_id },
+  });
+  expect(await expire.json()).toEqual({ expired: true });
+  await page.goto(expiredMail.reset_url!, { waitUntil: "domcontentloaded" });
+  await expect(page.getByPlaceholder("Reset token")).toHaveCount(0);
+  await page.getByPlaceholder("New password (min 8 characters)").fill("another-browser-password");
+  await page.getByRole("button", { name: "Update password" }).click();
+  await expect(page.getByText("This reset link is invalid or has expired")).toBeVisible();
+
+  // The Builder UI now talks to the real local Auth Worker, D1 token store, and outbox dispatcher.
+  const builderEmail = `j1-4-builder-${crypto.randomUUID()}@example.test`;
+  const builderPassword = "builder-old-password";
+  const registered = await page.request.post("http://127.0.0.1:8787/v1/auth/register", {
+    data: { email: builderEmail, password: builderPassword },
+  });
+  expect(registered.status()).toBe(201);
+  await page.goto("http://127.0.0.1:3000/login", { waitUntil: "domcontentloaded" });
+  await page.getByRole("link", { name: "Forgot password?" }).click();
+  await expect(page).toHaveURL("http://127.0.0.1:3000/reset-password");
+  await page.waitForLoadState("networkidle");
+  await page.getByPlaceholder("you@example.com").fill(builderEmail);
+  await page.getByRole("button", { name: "Send reset link" }).click();
+  await expect(page.getByText("If an account with that email exists, a reset link has been sent.")).toBeVisible();
+
+  const builderEmailResponse = await page.request.get(`http://127.0.0.1:8787/__test/browser/builder-reset-email?email=${encodeURIComponent(builderEmail)}`);
+  expect(builderEmailResponse.ok()).toBeTruthy();
+  const builderMail = await builderEmailResponse.json() as { provider_accepted: boolean; status: string; provider_receipt_id: string; body: string };
+  expect(builderMail).toMatchObject({ provider_accepted: true, status: "accepted" });
+  expect(builderMail.provider_receipt_id).toMatch(/^qa-auth-mail-/);
+  const builderResetUrl = builderMail.body.match(/http:\/\/127\.0\.0\.1:3000\/reset-password#token=[^\s]+/)?.[0];
+  expect(builderResetUrl).toBeTruthy();
+  await page.goto("http://127.0.0.1:3000/login", { waitUntil: "domcontentloaded" });
+  await page.goto(builderResetUrl!, { waitUntil: "domcontentloaded" });
+  await expect(page.getByLabel("New password")).toHaveCount(1);
+  await page.getByLabel("New password").fill("builder-new-password");
+  await page.getByRole("button", { name: "Reset password" }).click();
+  await expect(page.getByText("Your password has been updated.")).toBeVisible();
+  await page.goto("http://127.0.0.1:3000/login", { waitUntil: "domcontentloaded" });
+  await page.goto(builderResetUrl!, { waitUntil: "domcontentloaded" });
+  await page.getByLabel("New password").fill("builder-another-password");
+  await page.getByRole("button", { name: "Reset password" }).click();
+  await expect(page.locator("p[role='alert']")).toContainText("This reset link is invalid or has expired");
+
+  const builderLogin = await page.request.post("http://127.0.0.1:8787/v1/auth/login", {
+    data: { email: builderEmail, password: "builder-new-password" },
+  });
+  expect(builderLogin.status()).toBe(200);
+
+  const expiredBuilderEmail = `j1-4-builder-expired-${crypto.randomUUID()}@example.test`;
+  const expiredBuilderSignup = await page.request.post("http://127.0.0.1:8787/v1/auth/register", {
+    data: { email: expiredBuilderEmail, password: builderPassword },
+  });
+  expect(expiredBuilderSignup.status()).toBe(201);
+  const expiredBuilderResetRequest = await page.request.post("http://127.0.0.1:8787/v1/auth/request-password-reset", {
+    data: { email: expiredBuilderEmail },
+  });
+  expect(expiredBuilderResetRequest.status()).toBe(200);
+  const expiredMailResponse = await page.request.get(`http://127.0.0.1:8787/__test/browser/builder-reset-email?email=${encodeURIComponent(expiredBuilderEmail)}`);
+  expect(expiredMailResponse.ok()).toBeTruthy();
+  const builderExpiredMail = await expiredMailResponse.json() as { body: string; status: string };
+  expect(builderExpiredMail.status).toBe("accepted");
+  const expiredBuilderResetUrl = builderExpiredMail.body.match(/http:\/\/127\.0\.0\.1:3000\/reset-password#token=[^\s]+/)?.[0];
+  expect(expiredBuilderResetUrl).toBeTruthy();
+  const expireBuilder = await page.request.post("http://127.0.0.1:8787/__test/browser/expire-builder-reset", {
+    data: { email: expiredBuilderEmail },
+  });
+  expect(await expireBuilder.json()).toEqual({ expired: true });
+  await page.goto("http://127.0.0.1:3000/login", { waitUntil: "domcontentloaded" });
+  await page.goto(expiredBuilderResetUrl!, { waitUntil: "domcontentloaded" });
+  await page.getByLabel("New password").fill("builder-another-password");
+  await page.getByRole("button", { name: "Reset password" }).click();
+  await expect(page.locator("p[role='alert']")).toContainText("This reset link is invalid or has expired");
+});

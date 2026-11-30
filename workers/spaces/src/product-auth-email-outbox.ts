@@ -1,4 +1,4 @@
-type ProductAuthEmailPayload = { token: string; recipient: string; verify_url?: string };
+type ProductAuthEmailPayload = { token: string; recipient: string; verify_url?: string; reset_url?: string };
 type Db = Pick<D1Database, "prepare">;
 
 export const MAX_ATTEMPTS = 12;
@@ -58,7 +58,8 @@ export async function decryptProductAuthEmailPayload(platformSecret: string, env
   const payload: unknown = JSON.parse(new TextDecoder().decode(plaintext));
   if (!payload || typeof payload !== "object" || typeof (payload as ProductAuthEmailPayload).token !== "string" ||
       typeof (payload as ProductAuthEmailPayload).recipient !== "string" ||
-      ((payload as ProductAuthEmailPayload).verify_url !== undefined && typeof (payload as ProductAuthEmailPayload).verify_url !== "string")) throw new Error("invalid_email_payload");
+      ((payload as ProductAuthEmailPayload).verify_url !== undefined && typeof (payload as ProductAuthEmailPayload).verify_url !== "string") ||
+      ((payload as ProductAuthEmailPayload).reset_url !== undefined && typeof (payload as ProductAuthEmailPayload).reset_url !== "string")) throw new Error("invalid_email_payload");
   return payload as ProductAuthEmailPayload;
 }
 
@@ -120,7 +121,7 @@ async function dispatchOne(db: Db, env: ProductAuthEmailDispatcherEnv, operation
     if (await sha256Hex(payload.recipient.trim().toLowerCase()) !== row.recipient_hash) throw new Error("recipient_integrity_failed");
     const subject = row.message_kind === "password_reset" ? "Reset your password" : "Verify your email";
     const body = row.message_kind === "password_reset"
-      ? `Reset token: ${payload.token}\n\nThis token expires in 1 hour. If you did not request this, ignore this email.`
+      ? `${payload.reset_url ? `Reset your password: ${payload.reset_url}` : `Reset token: ${payload.token}`}\n\nThis link expires in 1 hour. If you did not request this, ignore this email.`
       : `Verification token: ${payload.token}${payload.verify_url ? `\n\nVerify your email: ${payload.verify_url}` : ""}\n\nThis token expires in 24 hours. Verifying helps secure your account and confirm email ownership.`;
     const response = await env.NOTIFICATIONS_WORKER.fetch(new Request("http://notifications-worker/internal/notify", {
       method: "POST",

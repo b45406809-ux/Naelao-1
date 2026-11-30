@@ -43,11 +43,38 @@ const server = createServer(async (request, response) => {
   const path = url.pathname;
   if (path === "/__health") return json(response, 200, { ok: true });
   if (path === "/__test/browser/qa-fixture" && request.method === "GET") return json(response, 200, qaFixture);
-  if (path === "/__test/browser/verification-email" && request.method === "GET") {
+  if (["/__test/browser/verification-email", "/__test/browser/password-reset-email"].includes(path) && request.method === "GET") {
     const upstream = await fetch(`${realSpaceBackend}${path}${url.search}`);
     return json(response, upstream.status, await upstream.json().catch(() => ({ error_code: "fixture_invalid_json" })));
   }
-  const isProductRuntimeRoute = /^\/v1\/(?:products\/by-slug\/|desk-drop\/(?:session|logout)|spaces\/[^/]+\/(?:end-users\/(?:signup|login|logout|verify-email|resend-verification)|shell\/manifest|my-spaces|spaces|memberships|product-users\/me|projects(?:\/[^/]+)?|agent-definitions(?:\/.*)?|threads(?:\/.*)?))/.test(path);
+  if (path === "/__test/browser/expire-password-reset" && request.method === "POST") {
+    const body = await readJson(request);
+    const upstream = await fetch(`${realSpaceBackend}${path}`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    });
+    return json(response, upstream.status, await upstream.json().catch(() => ({ error_code: "fixture_invalid_json" })));
+  }
+  if (path === "/__test/browser/builder-reset-email" && request.method === "GET") {
+    const upstream = await fetch(`${realSpaceBackend}${path}${url.search}`);
+    return json(response, upstream.status, await upstream.json().catch(() => ({ error_code: "fixture_invalid_json" })));
+  }
+  if (path === "/__test/browser/expire-builder-reset" && request.method === "POST") {
+    const body = await readJson(request);
+    const upstream = await fetch(`${realSpaceBackend}${path}`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    });
+    return json(response, upstream.status, await upstream.json().catch(() => ({ error_code: "fixture_invalid_json" })));
+  }
+  if (/^\/v1\/auth\/(?:register|login|request-password-reset|reset-password)$/.test(path)) {
+    const body = await readJson(request);
+    const upstream = await fetch(`${realSpaceBackend}${path}`, {
+      method: request.method,
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return json(response, upstream.status, await upstream.json().catch(() => ({ error_code: "auth_invalid_json" })));
+  }
+  const isProductRuntimeRoute = /^\/v1\/(?:products\/by-slug\/|desk-drop\/(?:session|logout)|spaces\/[^/]+\/(?:end-users\/(?:signup|login|logout|verify-email|resend-verification|request-password-reset|reset-password)|shell\/manifest|my-spaces|spaces|memberships|product-users\/me|projects(?:\/[^/]+)?|agent-definitions(?:\/.*)?|threads(?:\/.*)?))/.test(path);
   if (realSpaceBackend && isProductRuntimeRoute) {
     const headers = new Headers();
     for (const name of ["authorization", "x-naelao-end-user-id", "content-type", "origin"]) {
