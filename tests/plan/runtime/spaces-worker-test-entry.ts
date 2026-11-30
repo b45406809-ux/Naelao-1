@@ -1,5 +1,6 @@
 import { getDOName } from "@naelao/crypto";
 import { mintInternalToken } from "@naelao/http";
+import { decryptProductAuthEmailPayload } from "../../../workers/spaces/src/product-auth-email-outbox.js";
 import spacesWorker, { ProductUserDO, SpaceTypeRegistryDO, SpaceDO as BaseSpaceDO } from "../../../workers/spaces/src/index.js";
 import routerWorker, { RateLimitDO } from "../../../workers/router/src/index.js";
 
@@ -46,6 +47,13 @@ export { RuntimeTestSpaceDO as SpaceDO, ProductUserDO, RateLimitDO, SpaceTypeReg
 export default {
   async fetch(request: Request, env: Record<string, unknown>, ctx: ExecutionContext) {
     const url = new URL(request.url);
+    const testEnv = {
+      ...env,
+      PRODUCT_SHELL_URL: env.PRODUCT_SHELL_URL ?? "http://127.0.0.1:3100",
+      NOTIFICATIONS_WORKER: env.NOTIFICATIONS_WORKER ?? {
+        fetch: async () => Response.json({ delivered: true, provider_receipt_id: `qa-mail-${crypto.randomUUID()}` }),
+      },
+    };
     if (url.pathname === "/__runtime_ready")
       return Response.json({ ok: true });
     if (url.pathname === "/__test/browser/bootstrap" && request.method === "POST") {
@@ -95,6 +103,23 @@ export default {
       }), env as never, ctx);
       if (!member.ok) return Response.json({ error_code: "qa_space_member_seed_failed", status: member.status }, { status: 500 });
       return Response.json({ tenantId, spaceId, userId, productSlug });
+    }
+    if (url.pathname === "/__test/browser/verification-email" && request.method === "GET") {
+      const spaceId = url.searchParams.get("spaceId") ?? "";
+      const endUserId = url.searchParams.get("endUserId") ?? "";
+      if (!/^qa-space-[0-9a-f-]{36}$/i.test(spaceId) || !/^[0-9a-f-]{36}$/i.test(endUserId))
+        return Response.json({ error_code: "invalid_qa_account" }, { status: 400 });
+      const row = await (env.PLATFORM_DB as D1Database).prepare(
+        `SELECT outbox.status, outbox.provider_receipt_id, outbox.encrypted_payload
+         FROM product_auth_email_outbox AS outbox
+         JOIN email_verification_tokens AS token ON token.id=outbox.token_id
+         WHERE outbox.product_space_id=? AND outbox.end_user_id=? AND outbox.message_kind='email_verification'
+         ORDER BY outbox.created_at DESC LIMIT 1`
+      ).bind(spaceId, endUserId).first<{ status: string; provider_receipt_id: string | null; encrypted_payload: string }>();
+      if (!row) return Response.json({ error_code: "verification_email_not_found" }, { status: 404 });
+      if (row.status !== "accepted") return Response.json({ error_code: "verification_email_not_accepted", status: row.status }, { status: 409 });
+      const payload = await decryptProductAuthEmailPayload(String(env.PLATFORM_SECRET ?? ""), row.encrypted_payload);
+      return Response.json({ provider_accepted: true, status: row.status, provider_receipt_id: row.provider_receipt_id, token: payload.token, verify_url: payload.verify_url ?? null });
     }
     if (url.pathname === "/__test/browser/platform-roster-check" && request.method === "POST") {
       const body = await request.json<{ endUserId?: string }>().catch(() => ({}));
@@ -215,14 +240,14 @@ export default {
       });
     }
     const routerEnv = {
-      ...env,
-      SPACES_WORKER: { fetch: (upstream: Request) => spacesWorker.fetch(upstream, env as never, ctx) },
+      ...testEnv,
+      SPACES_WORKER: { fetch: (upstream: Request) => spacesWorker.fetch(upstream, testEnv as never, ctx) },
     };
     // Browser product API requests exercise Router auth/session handling. The runtime acceptance
     // harness also calls Spaces' internal worker routes directly; preserve that boundary rather
     // than exposing internal `/spaces/*` routes through Router.
     return url.pathname.startsWith("/v1/")
       ? routerWorker.fetch(request, routerEnv as never, ctx)
-      : spacesWorker.fetch(request, env as never, ctx);
+      : spacesWorker.fetch(request, testEnv as never, ctx);
   },
 };

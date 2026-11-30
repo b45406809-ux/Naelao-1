@@ -47,7 +47,7 @@ export async function encryptProductAuthEmailPayload(platformSecret: string, pay
   return `v1.${bytesToBase64(nonce)}.${bytesToBase64(new Uint8Array(encrypted))}`;
 }
 
-async function decryptProductAuthEmailPayload(platformSecret: string, envelope: string): Promise<ProductAuthEmailPayload> {
+export async function decryptProductAuthEmailPayload(platformSecret: string, envelope: string): Promise<ProductAuthEmailPayload> {
   const [version, noncePart, ciphertextPart, extra] = envelope.split(".");
   if (version !== "v1" || !noncePart || !ciphertextPart || extra !== undefined) throw new Error("invalid_encrypted_payload");
   const plaintext = await crypto.subtle.decrypt(

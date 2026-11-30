@@ -43,7 +43,11 @@ const server = createServer(async (request, response) => {
   const path = url.pathname;
   if (path === "/__health") return json(response, 200, { ok: true });
   if (path === "/__test/browser/qa-fixture" && request.method === "GET") return json(response, 200, qaFixture);
-  const isProductRuntimeRoute = /^\/v1\/(?:products\/by-slug\/|spaces\/[^/]+\/(?:end-users\/(?:signup|login)|shell\/manifest|my-spaces|spaces|memberships|product-users\/me|projects(?:\/[^/]+)?|agent-definitions(?:\/.*)?|threads(?:\/.*)?))/.test(path);
+  if (path === "/__test/browser/verification-email" && request.method === "GET") {
+    const upstream = await fetch(`${realSpaceBackend}${path}${url.search}`);
+    return json(response, upstream.status, await upstream.json().catch(() => ({ error_code: "fixture_invalid_json" })));
+  }
+  const isProductRuntimeRoute = /^\/v1\/(?:products\/by-slug\/|spaces\/[^/]+\/(?:end-users\/(?:signup|login|verify-email)|shell\/manifest|my-spaces|spaces|memberships|product-users\/me|projects(?:\/[^/]+)?|agent-definitions(?:\/.*)?|threads(?:\/.*)?))/.test(path);
   if (realSpaceBackend && isProductRuntimeRoute) {
     const headers = new Headers();
     for (const name of ["authorization", "x-naelao-end-user-id", "content-type", "origin"]) {

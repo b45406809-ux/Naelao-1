@@ -40,7 +40,13 @@ export function ProductAuthProvider({
       const api = "/api/naelao";
       void fetch(`${api}/v1/desk-drop/session?productId=${encodeURIComponent(spaceId)}`, { credentials: "include" })
         .then(async res => res.ok ? await res.json() as ProductEndUser : null)
-        .then(next => { if (!cancelled) setSessionState(next); })
+        .then(next => {
+          if (cancelled) return;
+          // Signup can finish while the Desk Drop session lookup is still in flight. Its
+          // anonymous response must not overwrite the new Product session saved by signUp().
+          const productSession = getProductSession(spaceId);
+          setSessionState(productSession && isSignedIn(spaceId) ? productSession : next);
+        })
         .catch(() => {})
         .finally(() => { if (!cancelled) setIsHydrated(true); });
     }
