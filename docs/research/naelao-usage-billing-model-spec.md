@@ -1,4 +1,25 @@
-# Naelao usage billing model (design, v2 2026-11-30)
+# Naelao usage billing model (design, v3 2026-11-30)
+
+## v3 owner decision: plan classes + credits + builder markup (supersedes §3 below)
+
+- **Naelao defines plan classes** (`packages/billing-core/src/plan-classes.ts`, version
+  `plan-classes-2026-11-30`): Personal assistant, Business operations, Developer and coding, Voice and phone,
+  Team workspace. Each class has four plans **A (simplest) → D (most capable)**. A plan unlocks capacity and
+  capabilities (concurrent runs, workers per run, projects, seats, Agent37 sandbox size via AgentPort
+  Naelao-managed, always-on sandboxes, scheduled workflows, phone lines, browser, voice, storage, model
+  catalog, effort ceiling, limit windows) and **includes monthly credits** (never zero).
+- **Plan price = Naelao's profit + fixed reserved cost.** Credits pay for usage at cost × margin. Sandboxes
+  sleep when idle; only "always-on" sandboxes are a fixed cost.
+- **Builder** picks one class, shows 1–3 of its plans, and adds a **markup of 0–100 %** on top of Naelao's
+  plan price (`BUILDER_MARKUP_RANGE`). Customer price = Naelao price × (1 + markup). The markup is the
+  builder's earning.
+- **Customer** chooses a plan and can buy extra credits (`CREDIT_TOPUP_PACKS`). Plan credits expire at
+  cycle end; bought credits last 12 months; plan credits are spent first (`drawCredits`).
+- **Settings above the plan** are refused with "needs Plan X — upgrade" (`evaluateSpaceUsage`), first in
+  shadow mode (`PLAN_GATING_ENFORCED=false`), then enforced.
+- **Plan changes**: upgrade now with prorated price and prorated extra credits; downgrade at cycle end
+  (`quotePlanChange`). Self-serve changes stay off (`PLAN_CHANGE_SELF_SERVE_ENABLED=false`) until checkout.
+- All prices and limits in the catalog are placeholders until the owner confirms provider costs.
 
 Status: design for owner review. Steps B1–B3 (rate card, single plan table, token split, Usage page) are
 built and record only. Nothing charges money until the owner approves prices and enables the wallet flag.
