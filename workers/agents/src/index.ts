@@ -620,6 +620,8 @@ interface AgentTickMessage {
   connectorId?: string;
   connectorAuthorizationRevision?: string;
   runDay?: string;
+  /** Correlates this queued invocation with worker and Durable Object logs across retries. */
+  request_id?: string;
 }
 
 // ── DB row types ──────────────────────────────────────────────────────────────
@@ -2112,11 +2114,11 @@ async function getAgentDOForSpace(
   tenantId: string,
   spaceId: string,
   agentId: string,
-  _reqId?: string
+  reqId?: string
 ): Promise<DurableObjectStub<NaelaoAgentDO>> {
   const doName = await getDOName("agent", `${spaceId}:${agentId}`, tenantId, env.PLATFORM_SECRET);
   const doId = env.NAELAO_AGENT_DO.idFromName(doName);
-  return env.NAELAO_AGENT_DO.get(doId);
+  return withStubRequestId(env.NAELAO_AGENT_DO.get(doId), reqId);
 }
 
 export function resolveActorAddress(input: {
@@ -12188,7 +12190,7 @@ async function enqueueAgentTicks(env: AgentsEnv): Promise<void> {
       ).bind(...connectorIds, cursor, AGENT_TICKS_PAGE_SIZE).all<{ id: string; space_id: string; tenant_id: string; name: string; updated_at: string }>();
       if (results.length === 0) break;
       for (const row of results) {
-        messages.push({ body: { kind: "connector_poll", spaceId: row.space_id, tenantId: row.tenant_id,
+        messages.push({ body: { kind: "connector_poll", spaceId: row.space_id, tenantId: row.tenant_id, request_id: crypto.randomUUID(),
           connectorName: row.name, connectorId: row.id, connectorAuthorizationRevision: row.updated_at } });
       }
       totalEnumerated += results.length;
@@ -12214,7 +12216,7 @@ async function enqueueAgentTicks(env: AgentsEnv): Promise<void> {
         ) AS roster WHERE roster.space_id>? ORDER BY roster.space_id LIMIT ?
       `).bind(cursor, AGENT_TICKS_PAGE_SIZE).all<{ space_id: string; tenant_id: string }>();
       if (results.length === 0) break;
-      for (const row of results) messages.push({ body: { kind: "heartbeat", spaceId: row.space_id, tenantId: row.tenant_id } });
+      for (const row of results) messages.push({ body: { kind: "heartbeat", spaceId: row.space_id, tenantId: row.tenant_id, request_id: crypto.randomUUID() } });
       totalEnumerated += results.length;
       if (results.length < AGENT_TICKS_PAGE_SIZE) break;
       cursor = results[results.length - 1]!.space_id;
@@ -12251,7 +12253,7 @@ async function enqueueAgentTicks(env: AgentsEnv): Promise<void> {
           const lastRunAt = row.last_run_at ?? createdAtMs ?? now;
           if (!isCronDue(row.cron_expression, lastRunAt, now)) continue;
           if (isWithinScheduledQuietHours({ start: row.quiet_hours_start, end: row.quiet_hours_end, timeZone: row.quiet_hours_timezone }, now)) continue;
-        messages.push({ body: { kind: "scheduled_job", spaceId: row.space_id, tenantId: row.tenant_id, jobId: row.id, sweepKey: Math.floor(now / 3_600_000) } });
+        messages.push({ body: { kind: "scheduled_job", spaceId: row.space_id, tenantId: row.tenant_id, jobId: row.id, sweepKey: Math.floor(now / 3_600_000), request_id: crypto.randomUUID() } });
         } catch (err) {
           // A malformed cron_expression would throw on every future sweep too — record it as a
           // failure right away so it auto-disables like any other broken job, rather than
@@ -12301,7 +12303,7 @@ async function enqueueAgentTicks(env: AgentsEnv): Promise<void> {
         if (!enabled) continue;
         const lastSentMs = row.last_digest_sent_at ? Date.parse(row.last_digest_sent_at) : 0;
         if (now - lastSentMs < 24 * 60 * 60 * 1000) continue; // not due yet
-        messages.push({ body: { kind: "daily_digest", spaceId: row.id, tenantId: row.tenant_id, runDay } });
+        messages.push({ body: { kind: "daily_digest", spaceId: row.id, tenantId: row.tenant_id, runDay, request_id: crypto.randomUUID() } });
       }
       totalEnumerated += rootRows.length;
       if (rootRows.length < AGENT_TICKS_PAGE_SIZE) break;
@@ -12328,7 +12330,7 @@ async function enqueueAgentTicks(env: AgentsEnv): Promise<void> {
           ORDER BY s.id LIMIT ?`
       ).bind(cursor, dayStart, now, runDay, AGENT_TICKS_PAGE_SIZE).all<{ space_id: string; tenant_id: string }>();
       if (results.length === 0) break;
-      for (const row of results) messages.push({ body: { kind: "project_steward_review", spaceId: row.space_id, tenantId: row.tenant_id, runDay } });
+      for (const row of results) messages.push({ body: { kind: "project_steward_review", spaceId: row.space_id, tenantId: row.tenant_id, runDay, request_id: crypto.randomUUID() } });
       totalEnumerated += results.length;
       if (results.length < AGENT_TICKS_PAGE_SIZE) break;
       cursor = results[results.length - 1]!.space_id;
@@ -12439,7 +12441,7 @@ async function handleAgentTick(env: AgentsEnv, msg: AgentTickMessage): Promise<v
   if (msg.kind === "extension_job") {
     if (!msg.jobId) return;
     await handleExtensionJobTick(env as unknown as ExtensionJobEnvironment, { kind: "extension_job", jobId: msg.jobId,
-      tenantId: msg.tenantId, spaceId: msg.spaceId });
+      tenantId: msg.tenantId, spaceId: msg.spaceId, ...(msg.request_id ? { request_id: msg.request_id } : {}) });
     return;
   }
   if (msg.kind === "connector_poll") {
@@ -12461,6 +12463,7 @@ async function handleAgentTick(env: AgentsEnv, msg: AgentTickMessage): Promise<v
       const headers = {
         "x-naelao-tenant-id": msg.tenantId,
         "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, msg.tenantId),
+        ...(msg.request_id ? { "x-request-id": msg.request_id } : {}),
       };
       const installationResponse = await env.SPACES_WORKER.fetch(new Request(
         `http://spaces-worker/internal/spaces/${encodeURIComponent(msg.spaceId)}/project-steward/installation`,
@@ -12524,7 +12527,7 @@ async function handleAgentTick(env: AgentsEnv, msg: AgentTickMessage): Promise<v
     case "heartbeat": {
       if (wakePolicy.airGappedOnly) return; // channel drains and notification delivery are egress
       void sweepUndeliveredNotifications(env, msg.spaceId, msg.tenantId);
-      const stub = await getAgentDOForSpace(env, msg.tenantId, msg.spaceId, "naelao-agent");
+      const stub = await getAgentDOForSpace(env, msg.tenantId, msg.spaceId, "naelao-agent", msg.request_id);
       const links = await env.PLATFORM_DB.prepare(
         "SELECT channel, model_override FROM channel_links WHERE space_id=? AND tenant_id=? AND enabled=1 ORDER BY channel"
       ).bind(msg.spaceId, msg.tenantId).all<{ channel: string; model_override: string | null }>();
@@ -12563,7 +12566,7 @@ async function handleAgentTick(env: AgentsEnv, msg: AgentTickMessage): Promise<v
       if (!msg.connectorName) return;
       const kvKey = `connector-poll:${msg.spaceId}:${msg.connectorName}`;
       const since = (await env.AGENT_CACHE.get(kvKey)) ?? new Date(Date.now() - 86_400_000).toISOString();
-      const stub = await getAgentDOForSpace(env, msg.tenantId, msg.spaceId, "naelao-agent");
+      const stub = await getAgentDOForSpace(env, msg.tenantId, msg.spaceId, "naelao-agent", msg.request_id);
       const pollBrief = await buildWakeUpBrief(env, msg.spaceId, msg.tenantId);
       const runResponse = await stub.fetch(new Request("http://agent-do/script/run", {
         method: "POST",
@@ -12599,6 +12602,7 @@ async function handleAgentTick(env: AgentsEnv, msg: AgentTickMessage): Promise<v
       const internalHeaders = {
         "x-naelao-tenant-id": msg.tenantId,
         "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, msg.tenantId),
+        ...(msg.request_id ? { "x-request-id": msg.request_id } : {}),
       };
 
       const contactRes = await env.SPACES_WORKER.fetch(new Request(
@@ -12923,7 +12927,8 @@ async function handleAgentTicksQueue(batch: MessageBatch<AgentTickMessage>, env:
       await handleAgentTick(env, message.body);
       message.ack();
     } catch (err) {
-      console.error(`[agent-ticks] tick failed kind=${message.body.kind} space=${message.body.spaceId}:`, (err as Error).message);
+      console.error(JSON.stringify({ event: "agent_tick_failed", request_id: message.body.request_id ?? null,
+        kind: message.body.kind, space_id: message.body.spaceId, error: (err as Error).message }));
       // Let CF Queues retry (up to max_retries in wrangler.toml) before landing in the DLQ.
       message.retry();
     }

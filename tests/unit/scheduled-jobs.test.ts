@@ -493,7 +493,8 @@ describe("enqueueAgentTicks (agents worker hourly cron — enumerate-and-enqueue
     await enqueueAgentTicks(env);
     const messages = batches.flat();
     expect(messages).toHaveLength(1);
-    expect(messages[0]).toEqual({ kind: "connector_poll", spaceId: "space-1", tenantId: "tenant-1", connectorName: "gumroad" });
+    expect(messages[0]).toMatchObject({ kind: "connector_poll", spaceId: "space-1", tenantId: "tenant-1", connectorName: "gumroad",
+      request_id: expect.stringMatching(/^[0-9a-f-]{36}$/i) });
   });
 
   it("enqueues a scheduled_job message only for jobs isCronDue considers due", async () => {
@@ -503,7 +504,8 @@ describe("enqueueAgentTicks (agents worker hourly cron — enumerate-and-enqueue
     await enqueueAgentTicks(env);
     const messages = batches.flat();
     expect(messages).toHaveLength(1);
-    expect(messages[0]).toMatchObject({ kind: "scheduled_job", spaceId: "space-1", tenantId: "tenant-1", jobId: "job-due", sweepKey: expect.any(Number) });
+    expect(messages[0]).toMatchObject({ kind: "scheduled_job", spaceId: "space-1", tenantId: "tenant-1", jobId: "job-due", sweepKey: expect.any(Number),
+      request_id: expect.stringMatching(/^[0-9a-f-]{36}$/i) });
   });
 
   it("defers due jobs during quiet hours and coalesces them into one wake after the window", async () => {
@@ -645,11 +647,11 @@ describe("handleAgentTicksQueue (agents worker queue consumer)", () => {
     projectActive?: boolean;
   }): {
     env: AgentsEnv;
-    fireCalls: Array<{ url: string; body: unknown }>;
+    fireCalls: Array<{ url: string; body: unknown; request_id: string | null }>;
     updates: Array<{ id: string; last_run_at: number; consecutive_failures?: number; last_error?: string | null; enabled?: number }>;
     eventFireCalls: Array<{ url: string; body: unknown }>;
   } {
-    const fireCalls: Array<{ url: string; body: unknown }> = [];
+    const fireCalls: Array<{ url: string; body: unknown; request_id: string | null }> = [];
     const updates: Array<{ id: string; last_run_at: number; consecutive_failures?: number; last_error?: string | null; enabled?: number }> = [];
     const db = {
       prepare(sql: string) {
@@ -658,6 +660,7 @@ describe("handleAgentTicksQueue (agents worker queue consumer)", () => {
           bind(...a: unknown[]) { args = a; return stmt; },
           async first() {
             if (/INSERT INTO scheduled_job_dispatches/.test(sql)) return { claim_token: "claim-test" };
+            if (/SELECT 1 AS current FROM mcp_servers/.test(sql)) return { current: 1 };
             if (/FROM scheduled_jobs WHERE id = \? AND space_id = \? AND tenant_id = \? AND enabled = 1/.test(sql)) return opts.jobRow ?? null;
             if (/FROM spaces s WHERE s.id =/.test(sql)) return { id: "space-1" };
             if (/SELECT name, config_json FROM spaces/.test(sql)) return { name: "Test Space", config_json: "{}" };
@@ -684,7 +687,7 @@ describe("handleAgentTicksQueue (agents worker queue consumer)", () => {
       async fetch(reqInput: Request | string, init?: RequestInit) {
         const url = typeof reqInput === "string" ? reqInput : reqInput.url;
         const body = init?.body ? JSON.parse(init.body as string) : await (reqInput as Request).json().catch(() => null);
-        fireCalls.push({ url, body });
+        fireCalls.push({ url, body, request_id: typeof reqInput === "string" ? null : reqInput.headers.get("x-request-id") });
         return new Response(status === 200 ? JSON.stringify({ result: { ok: true, output: { done: true } } }) : "boom", { status });
       },
     };
@@ -730,20 +733,23 @@ describe("handleAgentTicksQueue (agents worker queue consumer)", () => {
 
   it("a heartbeat tick calls both channels/heartbeat and memory/maintenance for that space", async () => {
     const { env, fireCalls } = makeConsumerEnv({});
-    const { batch, acked } = makeBatch([{ kind: "heartbeat", spaceId: "space-1", tenantId: "tenant-1" }]);
+    const { batch, acked } = makeBatch([{ kind: "heartbeat", spaceId: "space-1", tenantId: "tenant-1", request_id: "tick-heartbeat-1" }]);
     await handleAgentTicksQueue(batch as never, env);
     expect(fireCalls).toHaveLength(2);
     expect(fireCalls[0]!.url).toBe("http://agent-do/channels/heartbeat");
     expect(fireCalls[1]!.url).toBe("http://agent-do/memory/maintenance");
+    expect(fireCalls.map((call) => call.request_id)).toEqual(["tick-heartbeat-1", "tick-heartbeat-1"]);
     expect(acked).toHaveLength(1);
   });
 
   it("a connector_poll tick fires script/run with the connector name in the goal and context", async () => {
     const { env, fireCalls } = makeConsumerEnv({});
-    const { batch } = makeBatch([{ kind: "connector_poll", spaceId: "space-1", tenantId: "tenant-1", connectorName: "gumroad" }]);
+    const { batch } = makeBatch([{ kind: "connector_poll", spaceId: "space-1", tenantId: "tenant-1", connectorName: "gumroad",
+      connectorId: "conn-1", connectorAuthorizationRevision: "2026-11-30T00:00:00.000Z", request_id: "tick-connector-1" }]);
     await handleAgentTicksQueue(batch as never, env);
     expect(fireCalls).toHaveLength(1);
     expect(fireCalls[0]!.url).toBe("http://agent-do/script/run");
+    expect(fireCalls[0]!.request_id).toBe("tick-connector-1");
     const body = fireCalls[0]!.body as { goal: string; context: { platform: string } };
     expect(body.goal).toContain("gumroad");
     expect(body.context.platform).toBe("gumroad");
@@ -877,10 +883,13 @@ describe("handleAgentTicksQueue (agents worker queue consumer)", () => {
       PLATFORM_DB: { prepare() { throw new Error("unreachable in this test"); } },
       NAELAO_AGENT_DO: { idFromName: () => ({}), get: () => ({ async fetch() { throw new Error("DO unreachable"); } }) },
     } as unknown as AgentsEnv;
-    const { batch, acked, retried } = makeBatch([{ kind: "heartbeat", spaceId: "space-1", tenantId: "tenant-1" }]);
+    const { batch, acked, retried } = makeBatch([{ kind: "heartbeat", spaceId: "space-1", tenantId: "tenant-1", request_id: "tick-req-1" }]);
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
     await handleAgentTicksQueue(batch as never, throwingEnv);
     expect(acked).toHaveLength(0);
     expect(retried).toHaveLength(1);
+    expect(JSON.parse(String(log.mock.calls[0]?.[0]))).toMatchObject({ event: "agent_tick_failed", request_id: "tick-req-1", kind: "heartbeat", space_id: "space-1" });
+    log.mockRestore();
   });
 });
 

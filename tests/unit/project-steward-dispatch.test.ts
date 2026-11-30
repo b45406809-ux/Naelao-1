@@ -54,6 +54,7 @@ describe("daily Project Steward dispatch claims", () => {
     const messages = batches.flat().filter((message) => message.kind === "project_steward_review");
     expect(messages.map((message) => message.spaceId)).toEqual(["space-a", "space-b"]);
     expect(messages.every((message) => message.runDay === new Date().toISOString().slice(0, 10))).toBe(true);
+    expect(messages.every((message) => /^[0-9a-f-]{36}$/i.test(message.request_id ?? ""))).toBe(true);
   });
 
   it("generates and persists an advisory report using only the scoped summary grant", async () => {
