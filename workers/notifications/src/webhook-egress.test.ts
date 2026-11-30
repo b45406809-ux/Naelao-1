@@ -82,7 +82,7 @@ describe("notification webhook egress", () => {
 
     expect(fetch).toHaveBeenCalledTimes(3);
     expect(webhookSignal).toBeInstanceOf(AbortSignal);
-    expect(webhookRedirect).toBe("error");
+    expect(webhookRedirect).toBe("manual");
     expect(webhookHeaders?.get("x-naelao-event-id")).toBe("event-abc");
     expect(webhookHeaders?.get("idempotency-key")).toBe("event-abc");
     expect(webhookHeaders?.get("x-naelao-signature-version")).toBe("2");

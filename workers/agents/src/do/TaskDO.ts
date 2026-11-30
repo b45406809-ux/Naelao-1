@@ -469,7 +469,7 @@ export class TaskDO extends DurableObject {
       if (destination.blocked) throw new Error("callback_destination_blocked");
       const response = await fetch(parsed, {
         method: "POST",
-        redirect: "error",
+        redirect: "manual",
         signal: AbortSignal.timeout(10_000),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ task_id: taskId, status, result: result ? JSON.parse(result) : null, error }),

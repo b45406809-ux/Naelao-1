@@ -2330,7 +2330,11 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   // Product customers inherit their Space's activated model. Only Space operators may submit a
   // one-run override, preventing end-user payloads from turning the dynamic BYOK catalog into a
   // model-selection capability.
-  if (callerRole === "product_end_user" && rawBody.model && rawBody.model !== configuredModel) {
+  // Product customers may pick any OpenRouter model their plan admits (the plan's curated list,
+  // or the full catalog within the plan's price ceiling): the openrouter/ branch below re-validates
+  // the model against the live catalog and evaluatePlanModelAccess on every run, so the shell's
+  // model picker works for them. Anything else (built-in ids, custom/, local/) stays owner-selected.
+  if (callerRole === "product_end_user" && rawBody.model && rawBody.model !== configuredModel && !rawBody.model.startsWith("openrouter/")) {
     return c.json({ error_code: "model_override_forbidden", message: "This Space's model is selected by its owner" }, 403);
   }
   const implicitDefaultModel = implicitSpaceDefaultModel(c.env);

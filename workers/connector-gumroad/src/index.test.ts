@@ -46,7 +46,7 @@ describe("Gumroad MCP shim boundaries", () => {
     }), env, {} as ExecutionContext);
     expect(response.status).toBe(200);
     const init = fetch.mock.calls[0]?.[1] as RequestInit | undefined;
-    expect(init?.redirect).toBe("error");
+    expect(init?.redirect).toBe("manual");
     expect(init?.signal).toBeInstanceOf(AbortSignal);
   });
 });

@@ -32,7 +32,7 @@ describe("custom provisioner egress", () => {
     const response = await callCustomProvisioner("https://hooks.example.test/provision", { action: "provision" }, fetch);
     expect(response.status).toBe(200);
     const delivery = requests.find(({ url }) => url.startsWith("https://hooks.example.test/"));
-    expect(delivery?.init?.redirect).toBe("error");
+    expect(delivery?.init?.redirect).toBe("manual");
     expect(delivery?.init?.signal).toBeInstanceOf(AbortSignal);
     expect(JSON.parse(String(delivery?.init?.body))).toEqual({ action: "provision" });
   });

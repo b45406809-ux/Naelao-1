@@ -127,7 +127,7 @@ export async function exchangeCodeForTokens(params: {
 }): Promise<OAuthTokens> {
   const resp = await fetch(params.tokenUrl, {
     method: "POST",
-    redirect: "error",
+    redirect: "manual",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       grant_type: "authorization_code",
@@ -157,7 +157,7 @@ export async function refreshTokens(params: {
 }): Promise<OAuthTokens> {
   const resp = await fetch(params.tokenUrl, {
     method: "POST",
-    redirect: "error",
+    redirect: "manual",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       grant_type: "refresh_token",
@@ -184,7 +184,7 @@ interface UserinfoResponse {
  *  failed identity lookup must never block the underlying connection from completing. */
 export async function fetchOAuthIdentity(userinfoUrl: string, accessToken: string): Promise<string | null> {
   try {
-    const resp = await fetch(userinfoUrl, { redirect: "error", headers: { authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(OAUTH_REQUEST_TIMEOUT_MS) });
+    const resp = await fetch(userinfoUrl, { redirect: "manual", headers: { authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(OAUTH_REQUEST_TIMEOUT_MS) });
     if (!resp.ok) return null;
     const json = await readBoundedResponseJson<UserinfoResponse>(resp, MAX_OAUTH_USERINFO_RESPONSE_BYTES);
     return typeof json.sub === "string" && json.sub.length <= 512 ? json.sub : null;

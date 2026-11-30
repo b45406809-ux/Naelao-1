@@ -36,7 +36,7 @@ export function createModalHostClient(input: {
     ]);
     const response = await fetcher(new Request(new URL(path, base), {
       method,
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(5000),
       headers: {
         "x-naelao-tenant-id": input.scope.tenantId,

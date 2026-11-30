@@ -215,7 +215,7 @@ async function sendChatMessage(
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ chat_id: to, text: message, ...(opts.messageThreadId ? { message_thread_id: opts.messageThreadId } : {}), ...(actions.length ? { reply_markup: { inline_keyboard: [actions.map(action => ({ text: action.label, callback_data: action.id }))] } } : {}) }),
-        redirect: "error",
+        redirect: "manual",
         signal: AbortSignal.timeout(CHANNEL_SEND_TIMEOUT_MS),
       });
       if (resp.status === 401 && opts.installationId && opts.providerConnectionId) {
@@ -226,7 +226,7 @@ async function sendChatMessage(
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bearer ${cred}` },
         body: JSON.stringify({ channel: to, text: message, ...(opts.threadTs ? { thread_ts: opts.threadTs } : {}) }),
-        redirect: "error",
+        redirect: "manual",
         signal: AbortSignal.timeout(CHANNEL_SEND_TIMEOUT_MS),
       });
       // Slack answers 200 with ok:false for real failures (bad token, not in channel), so the
@@ -244,7 +244,7 @@ async function sendChatMessage(
         method: "POST",
         headers: { "content-type": "application/json", authorization: `Bot ${cred}` },
         body: JSON.stringify({ content: message }),
-        redirect: "error",
+        redirect: "manual",
         signal: AbortSignal.timeout(CHANNEL_SEND_TIMEOUT_MS),
       });
     } else if (viaTwilio) {
@@ -263,7 +263,7 @@ async function sendChatMessage(
           To: `whatsapp:+${to.replace(/^\+/, "")}`,
           Body: actions.length ? message+"\n"+actions.map(action=>`${action.label}: ${action.id}`).join("\n") : message,
         }),
-        redirect: "error",
+        redirect: "manual",
         signal: AbortSignal.timeout(CHANNEL_SEND_TIMEOUT_MS),
       });
     } else if (channel === "whatsapp") {
@@ -290,7 +290,7 @@ async function sendChatMessage(
         body: JSON.stringify(actions.length ? { messaging_product: "whatsapp", to, type: "interactive", interactive: {
           type: "button", body: { text: message.slice(0, 1024) }, action: { buttons: actions.map(action => ({ type: "reply", reply: { id: action.id, title: action.label } })) },
         } } : { messaging_product: "whatsapp", to, type: "text", text: { body: message } }),
-        redirect: "error",
+        redirect: "manual",
         signal: AbortSignal.timeout(CHANNEL_SEND_TIMEOUT_MS),
       });
       if ((resp.status === 401 || resp.status === 403) && opts.installationId && opts.providerConnectionId) {
@@ -506,7 +506,7 @@ async function sendApnsPush(
       "content-type": "application/json",
     },
     body: payload,
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(8_000),
   });
 
@@ -864,7 +864,7 @@ async function sendEmailNow(
           subject,
           html,
         }),
-        redirect: "error",
+        redirect: "manual",
         signal: AbortSignal.timeout(15_000),
       });
     } catch (error) {
@@ -1115,7 +1115,7 @@ export async function queue(
                 "Idempotency-Key": eventId,
               },
               body,
-              redirect: "error",
+              redirect: "manual",
               signal: AbortSignal.timeout(10_000),
             });
           } catch {

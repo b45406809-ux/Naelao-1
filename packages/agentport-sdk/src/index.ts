@@ -325,6 +325,6 @@ export class AgentPortServiceClient {
     if(!path.startsWith("/")||path.startsWith("//")||path.includes(".."))throw new AgentPortError("invalid_internal_path",400,"invalid_internal_path");
     const headers=new Headers(this.options.headers);new Headers(init.headers).forEach((value,key)=>headers.set(key,value));
     if(init.body&&!headers.has("content-type"))headers.set("content-type","application/json");
-    return this.options.fetch(`${this.baseUrl}${path}`,{...init,headers,redirect:"error"});
+    return this.options.fetch(`${this.baseUrl}${path}`,{...init,headers,redirect: "manual"});
   }
 }

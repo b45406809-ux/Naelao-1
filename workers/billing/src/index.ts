@@ -490,7 +490,7 @@ app.post("/billing/portal", async (c) => {
 
   // LS exposes a signed customer-portal URL on the customer object itself.
   const resp = await fetch(`https://api.lemonsqueezy.com/v1/customers/${encodeURIComponent(customerId)}`, {
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(10_000),
     headers: {
       Authorization: `Bearer ${c.env.LEMON_SQUEEZY_API_KEY}`,

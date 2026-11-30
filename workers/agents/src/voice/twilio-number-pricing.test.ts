@@ -15,7 +15,7 @@ describe("Twilio phone number pricing", () => {
     const result = await fetchTwilioLocalMonthlyPrice({ credentials, country: "us", fetcher });
     expect(result).toMatchObject({ monthlyCostMinor: 125, currency: "USD", numberType: "local" });
     expect(result.quotedAt).toMatch(/^\d{4}-/);
-    expect(fetcher).toHaveBeenCalledWith("https://pricing.twilio.com/v1/PhoneNumbers/Countries/US", expect.objectContaining({ redirect: "error" }));
+    expect(fetcher).toHaveBeenCalledWith("https://pricing.twilio.com/v1/PhoneNumbers/Countries/US", expect.objectContaining({ redirect: "manual" }));
   });
 
   it("resolves an owned number's provider-declared type before reading its monthly rate", async () => {

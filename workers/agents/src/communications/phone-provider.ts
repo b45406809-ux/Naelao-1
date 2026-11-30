@@ -44,7 +44,7 @@ export async function phoneProvider(
             : {}),
         },
         ...(form ? { body: form } : {}),
-        redirect: "error",
+        redirect: "manual",
         signal: AbortSignal.timeout(12000),
       }
     );

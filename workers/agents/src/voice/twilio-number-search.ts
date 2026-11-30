@@ -27,7 +27,7 @@ export async function searchTwilioLocalNumbers(input: {
   try {
     response = await (input.fetcher ?? fetch)(`https://api.twilio.com/2010-04-01/Accounts/${input.credentials.accountSid}/AvailablePhoneNumbers/${country}/Local.json?${query}`, {
       headers: { authorization: `Basic ${btoa(`${input.credentials.accountSid}:${input.credentials.authToken}`)}` },
-      redirect: "error", signal: AbortSignal.timeout(10_000),
+      redirect: "manual", signal: AbortSignal.timeout(10_000),
     });
   } catch {
     return { ok: false, status: 503, error: "twilio_number_search_unavailable" };

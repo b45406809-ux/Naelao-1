@@ -154,7 +154,7 @@ describe("POST /billing/portal — Lemon Squeezy customer portal", () => {
         execCtx
       );
       expect(res.status).toBe(200);
-      expect(captured?.redirect).toBe("error");
+      expect(captured?.redirect).toBe("manual");
       expect(captured?.signal).toBeInstanceOf(AbortSignal);
     } finally {
       globalThis.fetch = originalFetch;

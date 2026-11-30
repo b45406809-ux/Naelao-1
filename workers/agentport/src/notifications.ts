@@ -73,7 +73,7 @@ export async function deliverEventNotifications(env: { PLATFORM_DB: D1Database; 
         threadRef: row.thread_ref, dataRef: row.payload_ref, ...(sessionBinding ? { sessionBinding } : {}) });
       const timestamp = String(Math.floor(Date.now() / 1000));
       const secret = await eventWebhookSecret(env.AGENTPORT_JWT_SECRET, row.tenant_id, row.subscription_id);
-      const response = await fetcher(routing.webhookUrl, { method: "POST", redirect: "error", signal: AbortSignal.timeout(5000),
+      const response = await fetcher(routing.webhookUrl, { method: "POST", redirect: "manual", signal: AbortSignal.timeout(5000),
         headers: { "content-type": "application/json", "x-agentport-timestamp": timestamp,
           "x-agentport-signature": await eventWebhookSignature(secret, timestamp, payload) }, body: payload });
       success = response.ok;

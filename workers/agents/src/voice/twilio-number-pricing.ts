@@ -44,7 +44,7 @@ async function getCountryPrice(input: {
   fetcher: typeof fetch; auth: string;
 }): Promise<{ monthlyCostMinor: number; currency: "USD" }> {
   const response = await input.fetcher(`https://pricing.twilio.com/v1/PhoneNumbers/Countries/${encodeURIComponent(input.country)}`, {
-    headers: { authorization: input.auth }, redirect: "error", signal: AbortSignal.timeout(8_000),
+    headers: { authorization: input.auth }, redirect: "manual", signal: AbortSignal.timeout(8_000),
   });
   const body = await boundedJson(response);
   const prices = Array.isArray(body.phone_number_prices) ? body.phone_number_prices.slice(0, 20) : [];
@@ -73,7 +73,7 @@ export async function fetchTwilioNumberPrice(input: {
   const fetcher = input.fetcher ?? fetch;
   const auth = `Basic ${btoa(`${input.credentials.accountSid}:${input.credentials.authToken}`)}`;
   const response = await fetcher(`https://pricing.twilio.com/v2/Voice/Numbers/${encodeURIComponent(input.phoneNumber)}`, {
-    headers: { authorization: auth }, redirect: "error", signal: AbortSignal.timeout(8_000),
+    headers: { authorization: auth }, redirect: "manual", signal: AbortSignal.timeout(8_000),
   });
   const voice = await boundedJson(response);
   const inbound = voice.inbound_call_price && typeof voice.inbound_call_price === "object" ? voice.inbound_call_price as Record<string, unknown> : {};

@@ -75,7 +75,7 @@ describe("Stripe payout provider response boundaries", () => {
       .toMatchObject({ paid: 1, deferred: 0 });
     expect(requests).toHaveLength(2);
     for (const request of requests) {
-      expect(request.redirect).toBe("error");
+      expect(request.redirect).toBe("manual");
       expect(request.signal).toBeInstanceOf(AbortSignal);
     }
   });

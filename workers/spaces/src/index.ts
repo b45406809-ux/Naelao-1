@@ -9811,7 +9811,7 @@ app.patch("/spaces/:spaceId/model-config", async (c) => {
     let price: { inUsdPer1M: number; outUsdPer1M: number } | null = null;
     if (planRow && !isAllowedModel(body.model)) {
       try {
-        const res = await fetch("https://openrouter.ai/api/v1/models", { signal: AbortSignal.timeout(10_000), redirect: "error" });
+        const res = await fetch("https://openrouter.ai/api/v1/models", { signal: AbortSignal.timeout(10_000), redirect: "manual" });
         const rows = res.ok ? ((await res.json()) as { data?: Array<{ id?: string; pricing?: { prompt?: string; completion?: string }; supported_parameters?: string[] }> }).data ?? [] : [];
         const hit = rows.find((row) => `openrouter/${row.id}` === body.model);
         if (hit && hit.supported_parameters?.includes("tools")) price = { inUsdPer1M: Number(hit.pricing?.prompt) * 1e6, outUsdPer1M: Number(hit.pricing?.completion) * 1e6 };

@@ -127,7 +127,7 @@ describe("interactive mobile approval delivery", () => {
     expect(payload.reply_to).toBe("reply-a1@example.test");
     expect(new Headers((outbound.mock.calls[0] as unknown as [string, RequestInit])[1].headers).get("Idempotency-Key")).toBe("product-auth:operation-1");
     expect((outbound.mock.calls[0] as unknown as [string, RequestInit])[1].signal).toBeInstanceOf(AbortSignal);
-    expect((outbound.mock.calls[0] as unknown as [string, RequestInit])[1].redirect).toBe("error");
+    expect((outbound.mock.calls[0] as unknown as [string, RequestInit])[1].redirect).toBe("manual");
   });
 
   for (const channel of ["telegram", "whatsapp"]) it(`sends provider-format review buttons for ${channel}`, async () => {
@@ -210,7 +210,7 @@ describe("interactive mobile approval delivery", () => {
         expect(String(outbound.mock.calls[0]?.[0])).toContain("botprovider-token");
       }
       expect(outbound.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
-      expect(outbound.mock.calls[0]?.[1]?.redirect).toBe("error");
+      expect(outbound.mock.calls[0]?.[1]?.redirect).toBe("manual");
     });
   }
 

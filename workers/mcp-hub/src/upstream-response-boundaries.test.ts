@@ -141,6 +141,6 @@ describe("MCP server response boundaries", () => {
       ...(method === "POST" ? { body: JSON.stringify({ tool_name: "search", input: {} }) } : {}),
     }), env(), {} as ExecutionContext);
     expect(response.status).toBe(200);
-    expect(redirect).toBe("error");
+    expect(redirect).toBe("manual");
   });
 });

@@ -105,15 +105,16 @@ export async function apiFetch<T>(path: string, options: RequestInit & {
   session?: SessionCredentials;
   onRetry?: (attempt: number, max: number) => void;
   retries?: number;
+  timeoutMs?: number;
 } = {}): Promise<T> {
-  const { session, onRetry, retries, ...fetchOptions } = options;
+  const { session, onRetry, retries, timeoutMs, ...fetchOptions } = options;
   const headers = new Headers(fetchOptions.headers);
   headers.set("Content-Type", "application/json");
   if (session) {
     if (session.sessionToken !== "cookie") headers.set("Authorization", `Bearer ${session.sessionToken}`);
     headers.set("x-naelao-end-user-id", session.endUserId);
   }
-  return requestJson<T>(`${session?.sessionToken === "cookie" ? "/api/naelao" : API_URL}${path}`, { ...fetchOptions, headers, ...(session?.sessionToken === "cookie" ? { credentials: "include" as const } : {}) }, { onRetry, retries });
+  return requestJson<T>(`${session?.sessionToken === "cookie" ? "/api/naelao" : API_URL}${path}`, { ...fetchOptions, headers, ...(session?.sessionToken === "cookie" ? { credentials: "include" as const } : {}) }, { onRetry, retries, timeoutMs });
 }
 
 export interface ArchiveRewrapJob { job_id: string; status: "active" | "blocked" | "completed"; scanned_count: number; rewrapped_count: number; last_error?: string | null; updated_at?: string }
@@ -978,7 +979,11 @@ export async function sendMessage(
         ...(modelOptions?.uploadNames?.length ? { upload_names: modelOptions.uploadNames } : {}),
       }),
       session,
-      ...(onRetry ? { onRetry } : {}),
+      // Starting a run can take well over the 10 s default while the planner admits the model and
+      // plans; aborting at 10 s cancelled real runs ("server didn't confirm"). No automatic retry:
+      // a timed-out start may still be running, and a retry would start a duplicate run.
+      timeoutMs: 120_000,
+      retries: 0,
     }
   );
   return { userMessage, agentRunId: agentRun.id ?? agentRun.run_id ?? agentRun.task_id ?? "" };
