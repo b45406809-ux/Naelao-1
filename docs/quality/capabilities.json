@@ -1042,8 +1042,8 @@
           "source": "https://docs.openclaw.ai/concepts/memory"
         }
       },
-      "naelao_entry_point": "workers/agents/src/script-engine/memory-os.ts (episodic_log, user_id scope); workers/agents/src/script-engine/project-memory-client.ts",
-      "naelao_status": "partial (ambiguous)",
+      "naelao_entry_point": "workers/agents/src/script-engine/memory-os.ts:103-115 (structured_facts keyed by user_id, entity, relation, trust_score); memory-os.ts:250-273 (remember merges on user_id+entity+relation); workers/agents/src/script-engine/prebuilt/memory.ts:35-40",
+      "naelao_status": "partial",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1060,6 +1060,10 @@
         {
           "label": "naelao source-read (not executed)",
           "ref": "Per-user episodic notes are stored and scoped (memory-os.ts ~288-294, ~390-394), but no explicit user preference or user-model object that accumulates across sessions was found."
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "User-scoped facts accumulate across sessions and re-statements merge instead of duplicating. No explicit user-preference or user-model object was found, so the row stays partial."
         }
       ],
       "next_action": "Define an explicit user-model schema and an accumulation path, or confirm that scoped memory is the intended equivalent."
@@ -1330,8 +1334,8 @@
           "source": "https://docs.openclaw.ai/automation"
         }
       },
-      "naelao_entry_point": "workers/agents/src/communications/delivery-policy.ts (~line 191, quiet_hours deferral); workers/agents/src/communications/heartbeat-scope.ts",
-      "naelao_status": "partial (ambiguous)",
+      "naelao_entry_point": "workers/agents/src/script-engine/prebuilt/schedule.ts:12-15 (hourly platform heartbeat); workers/agents/src/do/NaelaoAgentDO.ts:2390-2391 (/heartbeat); workers/agents/src/communications/delivery-policy.ts:22-32 (quiet hours 22:00-08:00), :191 (deferral)",
+      "naelao_status": "partial",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1348,6 +1352,10 @@
         {
           "label": "naelao source-read (not executed)",
           "ref": "Quiet-hours deferral exists for outbound delivery (delivery-policy.ts ~191) and a heartbeat session kind is checked (heartbeat-scope.ts). No scheduler that proactively runs heartbeat checks with idle gating was found."
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "Heartbeat scheduling and quiet-hours deferral exist. No idle gating was found in the heartbeat paths; channel-heartbeat-suspension tests cover tenant suspension only."
         }
       ],
       "next_action": "Locate or build the proactive heartbeat scheduler and add idle gating before marking this present."
@@ -1378,8 +1386,8 @@
           "source": "https://docs.openclaw.ai/tools"
         }
       },
-      "naelao_entry_point": "workers/agents/src/script-engine/modal-host-client.ts; workers/agents/src/script-engine/prebuilt/code-exec.ts and computer-use.ts (Tier 6 codeRunner container); workers/agents/src/script-engine/prebuilt/local-machine.ts (tunnel)",
-      "naelao_status": "partial (ambiguous)",
+      "naelao_entry_point": "workers/agents/src/script-engine/modal-host-client.ts; workers/agents/src/script-engine/prebuilt/code-exec.ts (tier-selected runTier); workers/agents/src/script-engine/prebuilt/local-machine.ts:20-21 (tier 2 tunnel); workers/agents/src/script-engine/prebuilt/agent37.ts:57-58",
+      "naelao_status": "partial",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1396,6 +1404,10 @@
         {
           "label": "naelao source-read (not executed)",
           "ref": "Several execution backends exist: Modal host (modal-host-client.ts), a Tier 6 container (computer-use.ts), and tunnel machines (local-machine.ts). They are selected by tier and policy, not offered as a user-selectable shell backend set."
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "Several backends exist (Modal, tier container, tunnel, Agent37), but they are chosen by tier and policy. There is no user-selectable shell backend list."
         }
       ],
       "next_action": "Document the backend routing matrix and decide whether a user-selectable backend list is required."
@@ -1810,8 +1822,8 @@
           "source": "https://docs.openclaw.ai/web/control-ui"
         }
       },
-      "naelao_entry_point": "apps/shell (chat and control UI, src/app/p/[slug]/(shell)/*); apps/dashboard (src/app/dashboard/*)",
-      "naelao_status": "present-unverified (ambiguous)",
+      "naelao_entry_point": "apps/shell/src/app/p/[slug]/(shell)/ (agents, analytics, approvals routes); apps/dashboard/src/app/dashboard/ (api-keys, notifications)",
+      "naelao_status": "present-unverified",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1828,6 +1840,10 @@
         {
           "label": "naelao source-read (not executed)",
           "ref": "Browser-based control surfaces exist: the shell chat and project pages, and the dashboard app. No native desktop app was found."
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "Browser control surfaces exist in both apps. No native desktop app was found, so the desktop variant is out of scope unless planned."
         }
       ],
       "next_action": "Browser dashboard is covered; record the desktop app as out of scope unless it is planned."
@@ -2002,8 +2018,8 @@
           "source": "https://docs.openclaw.ai/automation"
         }
       },
-      "naelao_entry_point": "workers/agents/src/workflows/AgentTaskWorkflow.ts; workers/agents/src/workflows/workflow-compiler.ts; workers/agents/src/do/NaelaoAgentDO.ts (requestApproval, ~2793)",
-      "naelao_status": "partial (ambiguous)",
+      "naelao_entry_point": "workers/agents/src/workflows/AgentTaskWorkflow.ts:83-97 (durable workflow steps); workers/agents/src/script-engine/loop.ts:206-219 and 824-845 (approval suspend with expiresAt)",
+      "naelao_status": "partial",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -2020,6 +2036,10 @@
         {
           "label": "naelao source-read (not executed)",
           "ref": "Durable Cloudflare Workflows resume work, and approvals are requested mid-run through hitlGateway.requestApproval (NaelaoAgentDO.ts ~2793). These are cloud workflows, not resumable local pipelines."
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "Durable cloud workflows suspend on approval and resume. These are cloud workflows, not local pipelines, and a pause-and-resume after a staging run is still unverified."
         }
       ],
       "next_action": "Confirm that a workflow pauses for approval and resumes after a staging run before marking this present."
@@ -2170,8 +2190,8 @@
         "hermes": null,
         "openclaw": null
       },
-      "naelao_entry_point": "none found (HITL approval only: script-engine/loop.ts ~211; workers/agents/src/do/NaelaoAgentDO.ts ~2793)",
-      "naelao_status": "missing (ambiguous)",
+      "naelao_entry_point": "none (human approval only: workers/agents/src/script-engine/loop.ts:177-206 hitlGate); workers/agents/src/do/RiskGuardDO.ts:19, 59 (deterministic and advisory risk; model text excluded)",
+      "naelao_status": "missing",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -2180,6 +2200,10 @@
         {
           "label": "naelao source-read (not executed)",
           "ref": "Approval is human-gated (loop.ts ~211 'Review the parameters and approve or reject'). RiskGuardDO.ts is trading risk, not action review. No model-based pre-action reviewer was found in script-engine or do."
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "No model-based pre-action reviewer was found. RiskGuardDO scores risk deterministically and excludes model text as an input, so it is not an action reviewer."
         }
       ],
       "next_action": "Record as not built; a model reviewer would need its own cost gate under the NQA02 budget."
@@ -2198,8 +2222,8 @@
         "hermes": null,
         "openclaw": null
       },
-      "naelao_entry_point": "workers/agents/src/script-engine/browser-demonstrations.ts (BrowserDemoSkill schema, steps); workers/agents/src/script-engine/distill.ts (demonstration trace to skill)",
-      "naelao_status": "partial (ambiguous)",
+      "naelao_entry_point": "apps/shell/src/components/WebsiteConnections.tsx:42-43, 99-125, 233-240 (learning-draft save), 387-411 (record, pause, discard UI); workers/agents/src/communications/routes.ts:587-617 (learning-list, learning-enable); workers/agents/src/script-engine/prebuilt/browser-demonstrations.ts (enabled and digest check before replay)",
+      "naelao_status": "present-unverified",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -2208,6 +2232,10 @@
         {
           "label": "naelao source-read (not executed)",
           "ref": "A demonstration schema and distill path compile recorded steps into a reusable skill (browser-demonstrations.ts header, distill.ts). No end-user capture UI that records a live workflow was confirmed."
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "A user-facing recording UI exists, saves a draft, and requires enablement before replay. Source-read only; the end-to-end recording was not executed."
         }
       ],
       "next_action": "Find or build the user-facing recording capture before marking this present."
@@ -2351,6 +2379,332 @@
         }
       ],
       "next_action": "Confirm the published tier table matches the entitlements values before marking this present."
+    },
+    {
+      "id": "C-56",
+      "outcome": "Interrupt and redirect a running agent turn with new instructions",
+      "comparators": {
+        "grok_bot": {
+          "support": "unknown",
+          "how": "Not found in the Grok Bot pages read for this pass.",
+          "tag": "first-party",
+          "evidence": "not-found-in-pages-read",
+          "source": "https://docs.x.ai/grok-bot/"
+        },
+        "hermes": {
+          "support": "yes",
+          "how": "Terminal UI supports interrupt-and-redirect of a running turn.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "unknown",
+          "how": "Not found on the OpenClaw tools page read.",
+          "tag": "first-party",
+          "evidence": "not-found-in-pages-read",
+          "source": "https://docs.openclaw.ai/tools"
+        }
+      },
+      "naelao_entry_point": "workers/agents/src/script-engine/worker-steering.ts (receiveSteering/drainSteering, imported at workers/agents/src/do/NaelaoAgentDO.ts:3)",
+      "naelao_status": "partial",
+      "evidence": [
+        {
+          "label": "grok_bot not-found-in-pages-read",
+          "ref": "https://docs.x.ai/grok-bot/"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw not-found-in-pages-read",
+          "ref": "https://docs.openclaw.ai/tools"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "Backend steering queue is wired into the agent DO, but no shell call site was found in apps/shell/src/components/Chat.tsx (grep for steer returned nothing)."
+        }
+      ],
+      "next_action": "Confirm the UI sends steering messages, then verify on staging."
+    },
+    {
+      "id": "C-57",
+      "outcome": "Script calls agent tools over RPC to collapse multi-step pipelines into one turn",
+      "comparators": {
+        "grok_bot": {
+          "support": "unknown",
+          "how": "Not found in the Grok Bot pages read.",
+          "tag": "first-party",
+          "evidence": "not-found-in-pages-read",
+          "source": "https://docs.x.ai/grok-bot/"
+        },
+        "hermes": {
+          "support": "yes",
+          "how": "Python scripts call Hermes tools via RPC, collapsing multi-step pipelines into a single turn.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "unknown",
+          "how": "Not found on the OpenClaw tools page read.",
+          "tag": "first-party",
+          "evidence": "not-found-in-pages-read",
+          "source": "https://docs.openclaw.ai/tools"
+        }
+      },
+      "naelao_entry_point": "workers/agents/src/script-engine/code-rpc-broker.ts (bindCodeRpc, 64-invocation cap); workers/agents/src/script-engine/code-mode.test.ts",
+      "naelao_status": "present-unverified",
+      "evidence": [
+        {
+          "label": "grok_bot not-found-in-pages-read",
+          "ref": "https://docs.x.ai/grok-bot/"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw not-found-in-pages-read",
+          "ref": "https://docs.openclaw.ai/tools"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "A scoped code-RPC broker exists with invocation-bound authorization and a concurrency cap. It is covered only by source and tests, not a live run."
+        }
+      ],
+      "next_action": "Run one tiny code-mode script on staging that calls two tools."
+    },
+    {
+      "id": "C-58",
+      "outcome": "Delegated sub-agent runs get a host-selected tool subset and a per-agent sandbox policy",
+      "comparators": {
+        "grok_bot": {
+          "support": "unknown",
+          "how": "Not found in the Grok Bot pages read.",
+          "tag": "first-party",
+          "evidence": "not-found-in-pages-read",
+          "source": "https://docs.x.ai/grok-bot/"
+        },
+        "hermes": {
+          "support": "partial",
+          "how": "Subagents have provider, model and limits set in Desktop Settings; no per-subagent tool or sandbox restriction is described.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "Per-agent sandbox and tool restrictions limit tools for delegated runs.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/tools"
+        }
+      },
+      "naelao_entry_point": "workers/agents/src/script-engine/delegation-contract.ts:20 (host-selected subset of tools and learned skills); workers/agents/src/script-engine/sub-agent.ts",
+      "naelao_status": "partial",
+      "evidence": [
+        {
+          "label": "grok_bot not-found-in-pages-read",
+          "ref": "https://docs.x.ai/grok-bot/"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/tools"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "The tool subset is host-selected (delegation-contract.ts:20). No per-delegate sandbox profile was found in the files read."
+        }
+      ],
+      "next_action": "Check whether sub-agent runs can carry a sandbox or container profile; if not, record the gap."
+    },
+    {
+      "id": "C-59",
+      "outcome": "Standing allow rules and ask-first rules with fixed precedence, plus expiring background approval cards",
+      "comparators": {
+        "grok_bot": {
+          "support": "yes",
+          "how": "Up to 20 Allow and 20 Ask-first rules; Ask-first wins on conflict; background cards expire after 30 minutes, chat cards wait.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/approvals-security-and-privacy.md"
+        },
+        "hermes": {
+          "support": "unknown",
+          "how": "Not found in the Hermes README read.",
+          "tag": "first-party",
+          "evidence": "not-found-in-pages-read",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "partial",
+          "how": "Exec approvals control the host command approval policy; rule precedence and card expiry are not documented on the tools page.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/tools"
+        }
+      },
+      "naelao_entry_point": "workers/agents/src/script-engine/loop.ts:164, 206-219 (pending verdict with expiresAt); workers/agents/src/script-engine/loop.ts:689-701 (checkStanding standing allow)",
+      "naelao_status": "partial",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/approvals-security-and-privacy.md"
+        },
+        {
+          "label": "hermes not-found-in-pages-read",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/tools"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "Approval gates carry expiry and a standing-allow check exists (loop.ts:689-701). No user-authored ask-first rule set with precedence was found."
+        }
+      ],
+      "next_action": "Decide whether user-authored allow and ask-first rules are in scope."
+    },
+    {
+      "id": "C-60",
+      "outcome": "Explicit context compaction that tells the model what was compacted",
+      "comparators": {
+        "grok_bot": {
+          "support": "unknown",
+          "how": "Not found in the Grok Bot pages read.",
+          "tag": "first-party",
+          "evidence": "not-found-in-pages-read",
+          "source": "https://docs.x.ai/grok-bot/"
+        },
+        "hermes": {
+          "support": "partial",
+          "how": "/compress command compresses context; the README does not present it as a headline feature.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "unknown",
+          "how": "Not found on the OpenClaw tools page read.",
+          "tag": "first-party",
+          "evidence": "not-found-in-pages-read",
+          "source": "https://docs.openclaw.ai/tools"
+        }
+      },
+      "naelao_entry_point": "workers/agents/src/script-engine/conversation-context.ts:16-24 (explicit compaction, flagged compacted:true, model told a recovery tool exists)",
+      "naelao_status": "present-unverified",
+      "evidence": [
+        {
+          "label": "grok_bot not-found-in-pages-read",
+          "ref": "https://docs.x.ai/grok-bot/"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw not-found-in-pages-read",
+          "ref": "https://docs.openclaw.ai/tools"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "Compaction is explicit and the model is told about it (conversation-context.ts:16-24). Source-read only; no user-invoked compress command was found."
+        }
+      ],
+      "next_action": "Verify the recovery tool on a long staging session."
+    },
+    {
+      "id": "C-61",
+      "outcome": "Batch trajectory generation for research runs",
+      "comparators": {
+        "grok_bot": null,
+        "hermes": {
+          "support": "yes",
+          "how": "Batch runs generate batch trajectories for research.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "unknown",
+          "how": "Not found on the OpenClaw tools page read.",
+          "tag": "first-party",
+          "evidence": "not-found-in-pages-read",
+          "source": "https://docs.openclaw.ai/tools"
+        }
+      },
+      "naelao_entry_point": "none found (grep for 'trajector' across workers/*/src, apps/*/src, packages/*/src returned no matches)",
+      "naelao_status": "missing",
+      "evidence": [
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw not-found-in-pages-read",
+          "ref": "https://docs.openclaw.ai/tools"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "No trajectory export or batch-run generator exists in the searched source."
+        }
+      ],
+      "next_action": "Mark out of scope unless a research or eval use case is planned."
+    },
+    {
+      "id": "C-62",
+      "outcome": "Team-thread approval rules: only the requester approves, and group cards omit Always allow",
+      "comparators": {
+        "grok_bot": {
+          "support": "yes",
+          "how": "In Team Bot threads only the requesting teammate can approve; group chat cards do not offer Always allow.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/approvals-security-and-privacy.md"
+        },
+        "hermes": {
+          "support": "unknown",
+          "how": "Not found in the Hermes README read.",
+          "tag": "first-party",
+          "evidence": "not-found-in-pages-read",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "unknown",
+          "how": "Not found on the OpenClaw tools page read.",
+          "tag": "first-party",
+          "evidence": "not-found-in-pages-read",
+          "source": "https://docs.openclaw.ai/tools"
+        }
+      },
+      "naelao_entry_point": "none found (workers/agents/src/script-engine/prebuilt/approvals.ts searched for requester, approver and always-allow terms)",
+      "naelao_status": "missing",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/approvals-security-and-privacy.md"
+        },
+        {
+          "label": "hermes not-found-in-pages-read",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw not-found-in-pages-read",
+          "ref": "https://docs.openclaw.ai/tools"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "No requester-only approval or always-allow suppression was found in the approval prebuilt searched."
+        }
+      ],
+      "next_action": "Record for the shared-chat approvals design; not needed before team chat ships."
     }
   ]
 }
