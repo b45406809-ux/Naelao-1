@@ -157,6 +157,9 @@ test("J2.3: switching Spaces ignores stale requests and persists the selection a
     await expect(spaceRow).toHaveAttribute("aria-expanded", "true");
     await page.locator(".space-item-name", { hasText: name }).click();
     await expect(page.locator(".space-name")).toHaveText(name);
+    // The selection updates before the Shell finishes routing home. Wait for that navigation
+    // so the route-change effect has closed the previous mobile drawer before the next switch.
+    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}$`));
   };
   await switchTo(firstName);
   await firstStarted;
