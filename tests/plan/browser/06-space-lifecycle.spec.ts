@@ -146,20 +146,25 @@ test("J2.3: switching Spaces ignores stale requests and persists the selection a
       const openSidebar = page.getByRole("button", { name: "Open sidebar" });
       if (await openSidebar.isVisible()) await openSidebar.click();
     }
-    // On mobile the Space switcher sits after the long navigation/history list in the
-    // scrollable sidebar. Scroll that container so Playwright can perform a real click.
-    await page.locator(".sidebar-nav").evaluate((element) => { element.scrollTop = element.scrollHeight; });
     const spaceRow = page.locator(".space-row");
     await spaceRow.click();
     // The first click on a collapsed sidebar only expands it; a second click opens the
     // switcher. Read the rendered state so both starting states use the same journey.
     if (await spaceRow.getAttribute("aria-expanded") !== "true") await spaceRow.click();
     await expect(spaceRow).toHaveAttribute("aria-expanded", "true");
-    await page.locator(".space-item-name", { hasText: name }).click();
+    const spaceOption = page.locator(".space-item").filter({ hasText: name });
+    await spaceOption.scrollIntoViewIfNeeded();
+    await expect(spaceOption).toBeInViewport();
+    await spaceOption.click();
     await expect(page.locator(".space-name")).toHaveText(name);
     // The selection updates before the Shell finishes routing home. Wait for that navigation
-    // so the route-change effect has closed the previous mobile drawer before the next switch.
-    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}$`));
+    // and the root route may redirect to the new-session surface for this fixture.
+    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}(?:/new)?$`));
+    if ((page.viewportSize()?.width ?? 1280) <= 900) {
+      // Flush the pathname effect that closes the off-canvas drawer before inspecting it for
+      // the next switch. URL assertions can resolve before React's passive effect runs.
+      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+    }
   };
   await switchTo(firstName);
   await firstStarted;
