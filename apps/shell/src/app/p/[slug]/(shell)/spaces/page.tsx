@@ -12,6 +12,8 @@ import { isBlueprintSetupFieldVisible, resolveBlueprintSetupFieldHelpText, resol
 import { createLatestRequestFence, parseTemplateExpectedUsageInput } from "@/lib/template-usage-estimate";
 import { safeTemplateProjectIds } from "@/lib/template-installation-review";
 import { modelLabel } from "@/components/ModelSelector";
+import { ShowMoreModelsDialog } from "@/components/PlanModelPicker";
+import { useModelCatalog, formatUsdPer1M } from "@/lib/model-catalog";
 
 const COST_TIER_LABEL: Record<CostTier, string> = { economy: "Economy", standard: "Standard", premium: "Premium" };
 const COST_TIER_BADGE: Record<CostTier, "green" | "blue" | "amber"> = { economy: "green", standard: "blue", premium: "amber" };
@@ -108,6 +110,7 @@ export default function SpacesPage() {
   const [activityLoading, setActivityLoading] = React.useState(false);
   const [query, setQuery] = React.useState("");
   const [showAllModels, setShowAllModels] = React.useState(false);
+  const [showCatalogDialog, setShowCatalogDialog] = React.useState(false);
   const [createOpen, setCreateOpen] = React.useState(false);
   // Set when the shell redirected here because another page needs a Space and the user has none.
   const [needsSpaceFor, setNeedsSpaceFor] = React.useState<string | null>(null);
@@ -163,6 +166,7 @@ export default function SpacesPage() {
   const expectedUsageSpaceId = activationReview?.spaceId ?? null;
   const expectedUsageBlueprintId = activationReview?.blueprintId ?? null;
   const creds = React.useMemo(() => session ? { sessionToken: session.session_token, endUserId: session.end_user_id } : null, [session]);
+  const { catalog: planCatalog } = useModelCatalog(creds);
   const selectedTemplate = templates.find(template => template.id === templateId);
 
   React.useEffect(() => {
@@ -858,7 +862,26 @@ export default function SpacesPage() {
       <p style={{ fontSize: 12, color: "var(--text3)", margin: "-6px 0 12px" }}>
         Model strengths and costs based on measured Naelao runs where available, otherwise published estimates.
       </p>
-      <div className="grid-3">
+      {planCatalog && <>
+        <p style={{ fontSize: 12, color: "var(--text3)", margin: "-6px 0 12px" }}>
+          Your {planCatalog.plan_tier} plan's 10 recommended models. Prices are USD per 1M input / output tokens at the cheapest provider (snapshot {planCatalog.plan_snapshot_date}).
+        </p>
+        <div className="grid-3" data-testid="plan-model-benchmarks">
+          {planCatalog.plan_models.map((entry) => (
+            <Card key={entry.model} interactive={false}>
+              <CardTitle>{entry.label}{entry.model === planCatalog.default_model && <span style={{ marginLeft: 6, fontSize: 10.5, color: "var(--accent)", fontWeight: 600 }}>DEFAULT</span>}</CardTitle>
+              <CardDesc>Best for: {entry.bestFor}</CardDesc>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                <Badge color="blue">{formatUsdPer1M(entry.floorInUsdPer1M)} in / {formatUsdPer1M(entry.floorOutUsdPer1M)} out</Badge>
+                <Badge color="green">{Math.round(entry.contextLength / 1000)}k context</Badge>
+              </div>
+            </Card>
+          ))}
+        </div>
+        <button type="button" onClick={() => setShowCatalogDialog(true)} style={{ marginTop: 10, background: "none", border: "none", padding: 0, color: "var(--accent)", cursor: "pointer", fontSize: 12.5, textDecoration: "underline" }}>Show more models</button>
+        {showCatalogDialog && <ShowMoreModelsDialog catalog={planCatalog} selectedModel={planCatalog.default_model} browseOnly onSelect={() => undefined} onClose={() => setShowCatalogDialog(false)} />}
+      </>}
+      {!planCatalog && <><div className="grid-3">
         {(showAllModels ? listModelBenchmarks() : listModelBenchmarks().slice(0, 6)).map((benchmark) => (
           <Card key={benchmark.id} interactive={false}>
             <CardTitle>{modelLabel(benchmark.id)}{benchmark.id === DEFAULT_WORKING_MODEL && <span style={{ marginLeft: 6, fontSize: 10.5, color: "var(--accent)", fontWeight: 600 }}>DEFAULT</span>}</CardTitle>
@@ -878,7 +901,7 @@ export default function SpacesPage() {
           </Card>
         ))}
       </div>
-      {!showAllModels && listModelBenchmarks().length > 6 && <Button variant="secondary" onClick={() => setShowAllModels(true)} style={{ marginTop: 10 }}>Show all {listModelBenchmarks().length} models</Button>}
+      {!showAllModels && listModelBenchmarks().length > 6 && <Button variant="secondary" onClick={() => setShowAllModels(true)} style={{ marginTop: 10 }}>Show all {listModelBenchmarks().length} models</Button>}</>}
 
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title={activationReview ? "Review Space Template" : "Create a Space"} footer={activationReview ? <>
         <Button variant="secondary" onClick={() => { setCreateOpen(false); setActivationReview(null); }}>Later</Button>

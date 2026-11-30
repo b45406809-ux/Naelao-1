@@ -82,6 +82,8 @@ import type { InspectedElement } from "./HtmlPreviewFrame";
 import { useActiveSpace } from "@/lib/active-space-context";
 import type { ThreadSummary, ConsultedThread } from "@/lib/api";
 import { modelLabel } from "./ModelSelector";
+import { PlanModelList } from "./PlanModelPicker";
+import { useModelCatalog } from "@/lib/model-catalog";
 import { userFacingErrorMessage } from "@/lib/user-facing-errors";
 import { isTrustedDomInspectionMessage } from "@/lib/dom-inspector-message";
 import { OwnerVoiceCall } from "./OwnerVoiceCall";
@@ -439,6 +441,7 @@ export function Chat({
   const [modelProvider, setModelProvider] = React.useState("all");
   const [workspaceMembers, setWorkspaceMembers] = React.useState<SpaceMember[] | null>(null);
   const [workspaceConnectors, setWorkspaceConnectors] = React.useState<ConnectorInfo[] | null>(null);
+  const { catalog: planCatalog } = useModelCatalog(session);
   const modelProviders = React.useMemo(() => Array.from(new Set(ALLOWED_MODELS.map(providerForModel))).sort(), []);
   const filteredModels = React.useMemo(() => ALLOWED_MODELS.filter((model) => {
     const matchesProvider = modelProvider === "all" || providerForModel(model) === modelProvider;
@@ -2282,6 +2285,7 @@ export function Chat({
                 <div className="tp-section">Planner model</div>
                 <div className="workspace-active-model">{modelLabel(selectedModel)} <span>· {effortOptionsForModel(selectedModel).find((option) => option.level === selectedEffort)?.label ?? selectedEffort}</span></div>
                 <p className="workspace-tab-empty">This choice sets the lead planner. Leaf workers are selected automatically from task context and the Effort cost ceiling. Cost tiers are relative; actual cost varies with usage.</p>
+                {planCatalog && <PlanModelList catalog={planCatalog} selectedModel={selectedModel} onSelect={handleModelChange} />}
                 <div className="workspace-model-filters">
                   <input type="search" placeholder="Search models…" value={modelSearch} onChange={(event) => setModelSearch(event.target.value)} />
                   <select aria-label="Filter models by provider" value={modelProvider} onChange={(event) => setModelProvider(event.target.value)}><option value="all">All providers</option>{modelProviders.map((provider) => <option key={provider} value={provider}>{provider}</option>)}</select>

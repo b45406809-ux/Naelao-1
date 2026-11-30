@@ -34,6 +34,8 @@ import {
 } from "@/lib/api";
 import { startConnectorConnect, startDirectoryConnect, submitManualConnectorKey } from "@/lib/connectorActions";
 import { modelLabel } from "./ModelSelector";
+import { PlanModelList } from "./PlanModelPicker";
+import { useModelCatalog } from "@/lib/model-catalog";
 
 type DockPanel = "compose" | "model" | "effort" | "agent" | "apps" | "uploads" | "tips" | "members";
 
@@ -161,6 +163,7 @@ export function ComposerDock({
   // The composer is a toolbar until the user explicitly opens a panel. This keeps the thread
   // canvas clear while preserving one-click access to the message input.
   const [panel, setPanel] = React.useState<DockPanel | null>(null);
+  const { catalog: planCatalog } = useModelCatalog(session);
   const [connectors, setConnectors] = React.useState<ConnectorInfo[]>([]);
   const [modes, setModes] = React.useState<Record<string, "business" | "personal">>({});
   const [busyId, setBusyId] = React.useState<string | null>(null);
@@ -386,7 +389,8 @@ export function ComposerDock({
             <span className="dock-panel-note">{modelLabel(model)}</span>
           </div>
           <div className="dock-panel-body">
-            {ALLOWED_MODELS.map((m) => {
+            {planCatalog && <PlanModelList catalog={planCatalog} selectedModel={model} onSelect={onModelChange} />}
+            {!planCatalog && ALLOWED_MODELS.map((m) => {
               const cap = capabilityForModel(m);
               const isActive = m === model;
               return (

@@ -8,7 +8,9 @@
 // control, rather than a dead/disabled one.
 
 import * as React from "react";
-import { ALLOWED_MODELS, benchmarkForModel, capabilityForModel } from "@naelao/billing-core";
+import { ALLOWED_MODELS, benchmarkForModel, capabilityForModel, labelForCatalogModel } from "@naelao/billing-core";
+import { PlanModelList } from "./PlanModelPicker";
+import type { ModelCatalogResponse } from "@/lib/model-catalog";
 
 const MODEL_LABELS: Record<string, string> = {
   "claude-haiku-4-5-20251001": "Claude Haiku 4.5",
@@ -33,7 +35,7 @@ const MODEL_LABELS: Record<string, string> = {
 };
 
 export function modelLabel(model: string): string {
-  return MODEL_LABELS[model] ?? model;
+  return MODEL_LABELS[model] ?? labelForCatalogModel(model) ?? (model.startsWith("openrouter/") ? model.slice("openrouter/".length) : model);
 }
 
 const LEVEL_LABELS: Record<string, string> = {
@@ -44,7 +46,10 @@ export function ModelSelector({
   model,
   reasoningLevel,
   onChange,
+  catalog,
 }: {
+  /** The plan's curated catalog (GET /v1/models/catalog); when absent the built-in list is shown. */
+  catalog?: ModelCatalogResponse | null;
   model: string;
   reasoningLevel: string | null;
   /** Called whenever either the model or the reasoning level changes. Switching model always
@@ -106,7 +111,9 @@ export function ModelSelector({
           <div style={{ fontSize: 11, fontWeight: 600, color: "var(--text3)", textTransform: "uppercase", letterSpacing: 0.4, padding: "4px 8px" }}>
             Model · relative cost
           </div>
-          {ALLOWED_MODELS.map((m) => (
+          {catalog ? (
+            <PlanModelList catalog={catalog} selectedModel={model} onSelect={(m) => { const cap = capabilityForModel(m); onChange(m, cap.reasoningLevels[0] ?? null); }} compact />
+          ) : ALLOWED_MODELS.map((m) => (
             (() => {
               const benchmark = benchmarkForModel(m);
               const tier = benchmark?.costTier ?? "standard";
