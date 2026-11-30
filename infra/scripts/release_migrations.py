@@ -224,7 +224,22 @@ class WranglerD1:
         command = [*self.wrangler, "d1", "execute", self.database_id, "--remote", "--json", *args]
         result = self.run(command, cwd=ROOT, text=True, capture_output=True, check=False)
         if result.returncode:
-            raise ReleaseError(result.stderr.strip() or f"Wrangler exited {result.returncode}")
+            detail = result.stderr.strip()
+            if not detail:
+                # Wrangler may emit API/SQLite failures as JSON on stdout. Read only explicit
+                # error fields so a partial query result cannot leak D1 row contents to CI logs.
+                try:
+                    payload = json.loads(result.stdout)
+                except json.JSONDecodeError:
+                    payload = None
+                responses = payload if isinstance(payload, list) else [payload]
+                errors = [
+                    str(value.get("error") or value.get("message"))
+                    for value in responses
+                    if isinstance(value, dict) and (value.get("error") or value.get("message"))
+                ]
+                detail = "; ".join(errors)
+            raise ReleaseError(detail or f"Wrangler exited {result.returncode}")
         return _extract_json(result.stdout)
 
     def query(self, sql: str) -> list[dict[str, Any]]:
@@ -311,6 +326,31 @@ def verify_meta(d1: D1, environment: str, database_id: str) -> None:
     metadata = {row.get("key"): row.get("value") for row in rows}
     if metadata.get("environment") != environment or metadata.get("database_id") != database_id:
         raise ReleaseError("release ledger belongs to a different environment or D1 database")
+
+
+def inspect_lock_state(
+    d1: D1,
+    *,
+    environment: str,
+    database_id: str,
+    required_migration: str,
+) -> dict[str, Any]:
+    """Read release lock and target migration receipt without writing to D1."""
+    tables = _metadata(d1)
+    if META_TABLE in tables:
+        verify_meta(d1, environment, database_id)
+    lock_rows = _table_rows(d1, LOCK_TABLE) if LOCK_TABLE in tables else []
+    migration_rows = _table_rows(d1, MIGRATION_TABLE) if MIGRATION_TABLE in tables else []
+    migration = next(
+        (row for row in migration_rows if row.get("filename") == required_migration),
+        None,
+    )
+    return {
+        "environment": environment,
+        "databaseId": database_id,
+        "lock": lock_rows[0] if lock_rows else None,
+        "requiredMigration": migration,
+    }
 
 
 def acquire_lock(d1: D1, execution_id: str) -> None:
@@ -704,6 +744,12 @@ def main() -> int:
         help="read schema fingerprint and native D1 migration names without changing the database",
     )
     parser.add_argument(
+        "--inspect-lock",
+        action="store_true",
+        help="read the release lock and requested migration receipt without changing D1",
+    )
+    parser.add_argument("--inspect-migration", default="", help="migration filename included by --inspect-lock")
+    parser.add_argument(
         "--emit-empty-baseline",
         type=Path,
         metavar="PATH",
@@ -719,6 +765,17 @@ def main() -> int:
         if errors:
             raise ReleaseError("; ".join(errors))
         d1 = WranglerD1(args.database_id, args.wrangler, args.environment)
+        if args.inspect_lock:
+            state = inspect_lock_state(
+                d1,
+                environment=args.environment,
+                database_id=args.database_id,
+                required_migration=args.inspect_migration,
+            )
+            print(json.dumps(state, indent=2, sort_keys=True))
+            if state["lock"]:
+                raise ReleaseError("D1 migration lock exists; inspect its owner and ledger before resuming")
+            return 0
         if args.inspect_baseline:
             print(json.dumps(inspect_baseline(
                 d1,

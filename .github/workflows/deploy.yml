@@ -110,6 +110,13 @@ jobs:
           python3 infra/scripts/release_migrations.py \
             --environment "$TARGET" \
             --database-id "$DB_ID" \
+            --inspect-lock \
+            --inspect-migration 0312_usage_events_token_split.sql \
+            --baseline "$BASELINE" \
+            --wrangler npx wrangler
+          python3 infra/scripts/release_migrations.py \
+            --environment "$TARGET" \
+            --database-id "$DB_ID" \
             --execution-id "${GITHUB_WORKFLOW}-${GITHUB_RUN_ID}" \
             --baseline "$BASELINE" \
             --wrangler npx wrangler

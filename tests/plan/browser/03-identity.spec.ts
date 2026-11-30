@@ -58,13 +58,18 @@ async function createAccount(
   };
 }
 
-async function resend(page: import("@playwright/test").Page, spaceId: string, email: string) {
+async function resend(page: import("@playwright/test").Page, spaceId: string, email: string, clientKey: string) {
   return page.request.post(`http://127.0.0.1:8787/v1/spaces/${spaceId}/end-users/resend-verification`, {
     data: { email },
+    headers: { "x-naelao-test-client": clientKey },
   });
 }
 
 test("J1.2: resend accepted, rate-limited, and neutral after verification", async ({ page }, testInfo) => {
+  const rateLimitClientKey = crypto.randomUUID();
+  await page.route("http://127.0.0.1:8787/**", (route) => route.continue({
+    headers: { ...route.request().headers(), "x-naelao-test-client": rateLimitClientKey },
+  }));
   const { productSlug, spaceId } = await getQaFixture(page);
 
   // Exercise the actual unverified-user UI. Opening Verify now auto-resends once for the
@@ -110,7 +115,7 @@ test("J1.2: resend accepted, rate-limited, and neutral after verification", asyn
     data: { token: verified.mail.token },
   });
   expect(verifyResponse.status()).toBe(200);
-  const verifiedResend = await resend(page, spaceId, verified.email);
+  const verifiedResend = await resend(page, spaceId, verified.email, rateLimitClientKey);
   expect(verifiedResend.status()).toBe(200);
   expect(await verifiedResend.json()).toEqual({
     ok: true,
@@ -124,10 +129,10 @@ test("J1.2: resend accepted, rate-limited, and neutral after verification", asyn
   // resend is the first denied request when run as a quick burst, not the 6th.
   const exhausted = await createAccount(page, spaceId, "j1-2-rate-limit");
   for (let index = 0; index < 7; index += 1) {
-    const allowed = await resend(page, spaceId, exhausted.email);
+    const allowed = await resend(page, spaceId, exhausted.email, rateLimitClientKey);
     expect(allowed.status(), `same-IP resend ${index + 4} should fit in the 10-token burst`).toBe(200);
   }
-  const limited = await resend(page, spaceId, exhausted.email);
+  const limited = await resend(page, spaceId, exhausted.email, rateLimitClientKey);
   expect(limited.status()).toBe(429);
   expect(await limited.json()).toMatchObject({ error_code: "rate_limited", message: "Too many requests" });
   const rateLimitMail = await getVerificationMail(page, spaceId, exhausted.endUserId);
