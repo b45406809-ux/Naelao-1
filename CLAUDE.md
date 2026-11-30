@@ -2,7 +2,7 @@
 
 ## Current task
 
-V-spec P0–P4 and cleanups are complete locally (MS-27..MS-50). P5 is parked by OD-1. Remaining work is owner rollout: apply migrations, Naelao Email domain/R2/secret/routing, operator approvals and prices, then enable flags in staging one at a time. Keep this pointer and `CLAUDE.md` in sync (`cp AGENTS.md CLAUDE.md`).
+OpenRouter STT now defaults to Whisper Large v3 Turbo; Qwen3 0.6B (Free+) and 1.7B (Growth+) remain selectable. Local tests and typechecks pass. The owner authorized production, but the runbook requires an authenticated staging transcription and matching `stt_seconds` row first. This workspace has no Wrangler authentication or staging session/Space ID. Resume with connected Wrangler credentials and an existing staging session/Space ID, verify transcription and usage, then deploy to production. Keep this pointer and `CLAUDE.md` in sync (`cp AGENTS.md CLAUDE.md`).
 
 ## Start or resume
 

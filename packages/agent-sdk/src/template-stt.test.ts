@@ -11,16 +11,16 @@ const bp = (stt?: unknown, projectStt?: unknown): SpaceBlueprint => ({ id: "bp_s
 
 describe("template stt.defaultModel", () => {
   it("accepts any id from the full OpenRouter STT list, even one a low plan cannot use", () => {
-    expect(validateTemplateStt({ defaultModel: "x-ai/grok-stt-2.0" })).toEqual({ defaultModel: "x-ai/grok-stt-2.0" });
+    expect(validateTemplateStt({ defaultModel: "openai/whisper-large-v3-turbo" })).toEqual({ defaultModel: "openai/whisper-large-v3-turbo" });
     expect(validateTemplateStt({ defaultModel: "assemblyai/universal-3-6-pro" })).toEqual({ defaultModel: "assemblyai/universal-3-6-pro" });
   });
-  it("rejects unknown ids, bare grok-stt, extra keys and non-objects", () => {
-    expect(() => validateTemplateStt({ defaultModel: "x-ai/grok-stt" })).toThrow("template_stt_model_unknown");
-    expect(() => validateTemplateStt({ defaultModel: "openrouter/x-ai/grok-stt-2.0" })).toThrow("template_stt_model_unknown");
-    for (const value of [null, [], "x", { defaultModel: "x-ai/grok-stt-2.0", extra: 1 }]) expect(() => validateTemplateStt(value)).toThrow("template_stt_invalid");
+  it("rejects unknown ids, prefixed IDs, extra keys and non-objects", () => {
+    expect(() => validateTemplateStt({ defaultModel: "openai/not-a-model" })).toThrow("template_stt_model_unknown");
+    expect(() => validateTemplateStt({ defaultModel: "openrouter/openai/whisper-large-v3-turbo" })).toThrow("template_stt_model_unknown");
+    for (const value of [null, [], "x", { defaultModel: "openai/whisper-large-v3-turbo", extra: 1 }]) expect(() => validateTemplateStt(value)).toThrow("template_stt_invalid");
   });
   it("is validated on the Space and on each Project by instantiateBlueprint", () => {
-    expect(instantiateBlueprint(bp({ defaultModel: "x-ai/grok-stt-2.0" }, { defaultModel: "openai/whisper-large-v3" }), "space-1").projects[0]!.stt).toEqual({ defaultModel: "openai/whisper-large-v3" });
+    expect(instantiateBlueprint(bp({ defaultModel: "openai/whisper-large-v3-turbo" }, { defaultModel: "qwen/qwen3-asr-0.6b" }), "space-1").projects[0]!.stt).toEqual({ defaultModel: "qwen/qwen3-asr-0.6b" });
     expect(() => instantiateBlueprint(bp({ defaultModel: "nope/model" }), "space-1")).toThrow("template_stt_model_unknown");
     expect(() => instantiateBlueprint(bp(undefined, { defaultModel: "nope/model" }), "space-1")).toThrow("template_stt_model_unknown");
   });

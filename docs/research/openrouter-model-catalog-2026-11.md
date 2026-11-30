@@ -251,3 +251,17 @@ Root cause, from code (not guessed): the shell mic (`ComposerDock` -> `transcrib
 Fix: the mic records in the first format the browser really supports (`audio/webm;codecs=opus`, `audio/webm`, `audio/ogg;codecs=opus`, `audio/mp4`), uploads the bytes untouched with their real content type to `POST /v1/spaces/:spaceId/voice/transcribe` (agents worker), which sends them as `input_audio` with the matching OpenRouter `format` (`webm`, `ogg`, `m4a`) to `x-ai/grok-stt-2.0` (plan default) via the platform key or the Space's own key, metered through the billing worker's STT reservation. The old router route and its Workers AI binding are left in place but unused by the shell.
 
 Evidence level (be exact): catalog, ids, prices and API shape are LIVE reads of OpenRouter's public endpoints on 2026-11-30 (the response shape and usage fields come from OpenRouter's STT guide, not from a request Naelao made). Unit tests (mock) cover the catalog, payer table, hour/day/week caps against real SQLite, the billing routes, template validation and activation fallback, and the capture encoding. Staging deploys: billing `769f9f3d`, spaces `3b2e9c0e`, router `730a17e8`, agents `daa8bae0`, shell Pages `naelao-shell-staging`; unauthenticated calls to both new routes return 401 through the staging router (routes are wired). NOT done: a live transcription of a clip (a flite-generated 3.5 s phrase, `ffmpeg flite` -> webm/opus, 12 KB, was prepared) and the usage-row check, because they need a staging account session and creating a test account was not authorized in this run. Resume: with a staging session token and Space id, `POST $ROUTER/v1/spaces/$SPACE/voice/transcribe` with `content-type: audio/webm;codecs=opus` and the clip; expect `{ok:true,text,model:"x-ai/grok-stt-2.0",payer:"platform"}`, then `GET .../voice/stt-models` usage shows >0 seconds and `usage_events` has an `stt_seconds` row. Production deploys were held until that check passes.
+
+### Owner model change — 2026-11-30
+
+The owner selected `openai/whisper-large-v3-turbo` as the plan default. Qwen3 ASR 0.6B remains
+selectable on Free and above; Qwen3 ASR 1.7B remains selectable on Growth and above. Grok is no
+longer the default. The default/fallback, template activation and request tests now expect Whisper
+Turbo, with estimated catalog cost about $0.012/hour at the 2026-11-30 snapshot; settled billing
+continues to use the provider usage receipt's actual cost.
+
+The owner authorized production deployment. The authenticated staging transcription and usage-row
+check is still a pre-production acceptance gate: staging's unauthenticated 401 route probe does not
+prove provider transcription or billing. Resume with a staging session and Space ID, run the
+transcription and verify the corresponding `stt_seconds` usage row, then deploy this model change to
+production under the approved workflow. Do not claim production deployed before that gate passes.

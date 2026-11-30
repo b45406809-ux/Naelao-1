@@ -16,8 +16,9 @@ describe("STT catalog", () => {
     expect(sttCatalogRow("x-ai/grok-stt-2.0")).toMatchObject({ billing: "second", floorProvider: "xAI" });
     expect(sttCatalogRow("x-ai/grok-stt-2.0")!.usdPerSecond * 3600).toBeCloseTo(0.1, 3);
   });
-  it("default is grok-stt-2.0 and is allowed on every plan; lists only grow with the plan", () => {
-    expect(DEFAULT_STT_MODEL).toBe("x-ai/grok-stt-2.0");
+  it("defaults to Whisper Turbo, keeps Qwen3 selectable, and grows model access by plan", () => {
+    expect(DEFAULT_STT_MODEL).toBe("openai/whisper-large-v3-turbo");
+    expect(DEFAULT_STT_MODEL).not.toBe("x-ai/grok-stt-2.0");
     CATALOG_PLANS.forEach((plan, index) => {
       expect(STT_PLAN_MODEL_IDS[plan]).toContain(DEFAULT_STT_MODEL);
       expect(planSttCatalog(plan).filter((model) => model.isDefault).map((model) => model.id)).toEqual([DEFAULT_STT_MODEL]);
@@ -25,6 +26,8 @@ describe("STT catalog", () => {
       if (index > 0) for (const id of STT_PLAN_MODEL_IDS[CATALOG_PLANS[index - 1]!]) expect(STT_PLAN_MODEL_IDS[plan]).toContain(id);
     });
     expect(STT_PLAN_MODEL_IDS.free.length).toBeLessThan(STT_PLAN_MODEL_IDS.growth.length);
+    expect(STT_PLAN_MODEL_IDS.free).toContain("qwen/qwen3-asr-0.6b");
+    expect(STT_PLAN_MODEL_IDS.growth).toContain("qwen/qwen3-asr-1.7b");
     expect(STT_PLAN_MODEL_IDS.enterprise).not.toContain("microsoft/mai-transcribe-2");
     expect(isSttModelAllowedForPlan("pro", "assemblyai/universal-3-6-pro")).toBe(false);
     expect(isSttModelAllowedForPlan("business", "assemblyai/universal-3-6-pro")).toBe(true);
@@ -34,6 +37,8 @@ describe("STT catalog", () => {
 describe("resolveSttModel (template activation and mic fallback)", () => {
   it("keeps an allowed model and falls back to the plan default with a reason otherwise", () => {
     expect(resolveSttModel({ plan: "free", requested: "openai/whisper-large-v3-turbo" })).toEqual({ model: "openai/whisper-large-v3-turbo", source: "requested" });
+    expect(resolveSttModel({ plan: "free", requested: "qwen/qwen3-asr-0.6b" })).toEqual({ model: "qwen/qwen3-asr-0.6b", source: "requested" });
+    expect(resolveSttModel({ plan: "growth", requested: "qwen/qwen3-asr-1.7b" })).toEqual({ model: "qwen/qwen3-asr-1.7b", source: "requested" });
     expect(resolveSttModel({ plan: "free", requested: "deepgram/nova-3" })).toEqual({ model: DEFAULT_STT_MODEL, source: "plan_default", fellBackFrom: "deepgram/nova-3", reason: "not_in_plan" });
     expect(resolveSttModel({ plan: "business", requested: "not/a-model" })).toMatchObject({ model: DEFAULT_STT_MODEL, reason: "unknown_model" });
     expect(resolveSttModel({ plan: "free", requested: null })).toEqual({ model: DEFAULT_STT_MODEL, source: "plan_default" });
@@ -62,7 +67,7 @@ describe("resolveSttPayer (same table as chat, STT plan list)", () => {
 
 describe("pricing and formats", () => {
   it("estimates cost per second and converts to credits (115 per USD, minimum 1)", () => {
-    expect(estimateSttCostUsd(DEFAULT_STT_MODEL, 3600)).toBeCloseTo(0.1, 3);
+    expect(estimateSttCostUsd(DEFAULT_STT_MODEL, 3600)).toBeCloseTo(0.012, 3);
     expect(sttCostToCredits(0.1)).toBe(12);
     expect(sttCostToCredits(0.0000001)).toBe(1);
     expect(sttCostToCredits(0)).toBe(0);

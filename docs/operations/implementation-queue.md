@@ -1285,6 +1285,8 @@ ledgers when moving to another plan.
 
 20. [ ] **Active; MS-01 to MS-13 verified locally and pushed; MS-14 to MS-25 queued from owner decisions D8 (prices/caps), D9 (retention), D10 (preferences) approved 2026-11-25.** [Master implementation spec](master-implementation-spec.md). Commits 1ace1e7d (MS-01) through the MS-13 commit; each task's result line is in the spec. MS-12 fixed a real AgentMail bug: a malformed recipient in a mixed list was dropped before the allowlist check and could be dispatched. MS-13 fixed task detail so a Space member can no longer read another Project's task by ID, and allowlisted durable tasks and Stop for product end users on the router. Local only; no deployment or live acceptance.
 
+23. [ ] **STT default changed and locally verified; authenticated staging acceptance blocks production.** [OpenRouter model catalog](../research/openrouter-model-catalog-2026-11.md). The plan default is Whisper Large v3 Turbo; Qwen3 ASR 0.6B is selectable on Free+ and 1.7B on Growth+. Billing, Agents, Spaces, Agent SDK, and model-list parity tests pass (9+13+5+4+1); the four package typechecks and diff check pass. The owner approved production, but the documented pre-production gate still requires an authenticated staging transcription and a matching `stt_seconds` usage row. This workspace has no Wrangler login or staging session/Space ID. Exact next action: connect Wrangler credentials and provide access to an existing staging session and Space ID; run the transcription and verify its usage row, then deploy to production under the approved workflow. No production deployment or migration was run.
+
 ## Latest plan checkpoint — Subspace Blackboard Coordination
 
 See the [plan](../research/subspace-blackboard-coordination-plan.md).

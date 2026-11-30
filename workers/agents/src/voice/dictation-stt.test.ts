@@ -16,7 +16,7 @@ function harness(opts: { reserve?: Response; provider?: (body: Record<string, un
   const fetchImpl = (async (url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
     providerCalls.push({ url, auth: new Headers(init.headers).get("authorization"), body });
-    return (opts.provider ?? (() => new Response(JSON.stringify({ text: " add milk ", usage: { seconds: 3.5, cost: 0.0000972 } }), { headers: { "content-type": "application/json", "x-generation-id": "gen-abc" } })))(body, new Headers(init.headers));
+    return (opts.provider ?? (() => new Response(JSON.stringify({ text: " add milk ", usage: { seconds: 3.5, cost: 0.000011655 } }), { headers: { "content-type": "application/json", "x-generation-id": "gen-abc" } })))(body, new Headers(init.headers));
   }) as unknown as typeof fetch;
   const env = { BILLING_WORKER, PLATFORM_SECRET: "s", OPENROUTER_API_KEY: "platform-key" };
   const input = (over: Partial<DictationInput> = {}): DictationInput => ({ tenantId: "t1", spaceId: "sp1", plan: "free", configJson: "{}", bytes: audio, contentType: "audio/webm;codecs=opus",
@@ -31,12 +31,12 @@ describe("dictation via OpenRouter STT", () => {
     expect(result).toMatchObject({ ok: true, status: 200, body: { text: "add milk", model: DEFAULT_STT_MODEL, payer: "platform", seconds: 3.5, generation_id: "gen-abc" } });
     const [call] = h.providerCalls;
     expect(call).toMatchObject({ url: "https://openrouter.ai/api/v1/audio/transcriptions", auth: "Bearer platform-key" });
-    expect(call!.body).toMatchObject({ model: "x-ai/grok-stt-2.0", input_audio: { format: "webm" } });
+    expect(call!.body).toMatchObject({ model: "openai/whisper-large-v3-turbo", input_audio: { format: "webm" } });
     expect(Buffer.from((call!.body.input_audio as { data: string }).data, "base64").equals(Buffer.from(audio))).toBe(true);
     expect(call!.body).not.toHaveProperty("language");
     expect(h.billingCalls.map((c) => c.path)).toEqual(["reserve", "settle"]);
     expect(h.billingCalls[0]!.body).toMatchObject({ run_id: "stt:test-1", space_id: "sp1", seconds: 1 });
-    expect(h.billingCalls[1]!.body).toMatchObject({ seconds: 3.5, model_id: DEFAULT_STT_MODEL, cost_usd: 0.0000972, cost_credits: 1, generation_id: "gen-abc" });
+    expect(h.billingCalls[1]!.body).toMatchObject({ seconds: 3.5, model_id: DEFAULT_STT_MODEL, cost_usd: 0.000011655, cost_credits: 1, generation_id: "gen-abc" });
   });
 
   it("maps Safari mp4 to m4a and passes language", async () => {
