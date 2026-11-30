@@ -85,6 +85,14 @@ the work already saved, and a condition for retrying. Preserve unpushed work whe
 survives. After local data loss, fetch the recovery branch and pick up from its latest saved
 handoff. Anything that had yet to reach that branch may need to be redone.
 
+## Proposed plan — Quality, reliability, and competitive parity
+
+See the [spec](../research/naelao-quality-and-competitive-parity-spec.md) for the audit and repair
+loop, comparison with Grok Bot, Hermes Agent, and OpenClaw, and campaign-wide OpenRouter spend
+admission. This checkpoint delivers the requested spec. When activated, begin NQA01 by mapping the
+Playwright fixtures to the reported Space, Settings, and mobile journeys and inventorying OpenRouter
+dispatch paths. Live model cases depend on the shared stop gate in NQA02 and a dedicated capped key.
+
 ## Paused plan — Single Project Tier 6 runtime
 
 See the [plan](../research/single-project-tier-6-runtime-plan.md). It governs S4 and related S3/U10
