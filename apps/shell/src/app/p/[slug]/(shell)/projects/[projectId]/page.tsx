@@ -18,7 +18,6 @@ import { ManagedRuntimeProfilesPanel } from "@/components/ManagedRuntimeProfiles
 import { ProjectComputersPanel } from "@/components/ProjectComputersPanel";
 import { ProjectCoordinationProposalPanel } from "@/components/ProjectCoordinationProposalPanel";
 import { ProjectDecisionReviewPanel } from "@/components/ProjectDecisionReviewPanel";
-import { ProjectKindPanel } from "@/components/ProjectKindPanel";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useProduct } from "@/lib/product-context";
@@ -894,6 +893,7 @@ export default function ProjectDetailPage() {
   const lastActivityAt = threads.length > 0
     ? threads.reduce((latest, t) => (t.updated_at > latest ? t.updated_at : latest), threads[0]!.updated_at)
     : null;
+  const latestThread = threads.length > 0 ? threads.reduce((latest, t) => (t.updated_at > latest.updated_at ? t : latest), threads[0]!) : null;
   const visibleThreads = threadQuery.trim()
     ? threads.filter((t) => (t.title ?? "Untitled thread").toLowerCase().includes(threadQuery.trim().toLowerCase()))
     : threads;
@@ -912,7 +912,7 @@ export default function ProjectDetailPage() {
           project (the one count already fetched here) — fetching every OTHER project's thread
           count just to populate this rail would be an N+1 for a cosmetic number, so those are
           left off rather than fabricated or paid for. */}
-      <div className="spaces-sidebar">
+      <div className="spaces-sidebar project-tree-rail">
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "2px 4px 6px" }}>
           <span style={{ fontSize: 10.5, fontWeight: 500, color: "var(--text3)", letterSpacing: "0.07em", textTransform: "uppercase" }}>
             Projects
@@ -987,87 +987,6 @@ export default function ProjectDetailPage() {
         </div>
       </div>
 
-      <section aria-label="Project subspaces" style={{ margin: "0 0 20px", padding: 14, border: "1px solid var(--border)", borderRadius: 10 }}>
-        <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Subspaces</div>
-        {departmentLoadError ? <output style={{ color: "var(--text3)", fontSize: 12 }}>Subspace links are unavailable. Refresh to try again.</output> : (
-          <>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <button type="button" className={`btn btn-sm ${selectedDepartmentId ? "btn-ghost" : "btn-secondary"}`} onClick={() => {
-                const next = new URLSearchParams(searchParams.toString()); next.delete("departmentId");
-                router.push(`?${next.toString()}`);
-              }}>All project context</button>
-              {departments.map((department) => {
-                const next = new URLSearchParams(searchParams.toString()); next.set("departmentId", department.id);
-                return <button key={department.id} type="button" className={`btn btn-sm ${selectedDepartmentId === department.id ? "btn-secondary" : "btn-ghost"}`} aria-pressed={selectedDepartmentId === department.id} onClick={() => router.push(`?${next.toString()}`)}>
-                  {department.name}{department.is_primary ? " · Primary" : ""}
-                </button>;
-              })}
-              {departments.length === 0 && <span style={{ fontSize: 12, color: "var(--text3)" }}>No subspace is linked to this project.</span>}
-            </div>
-            {selectedDepartmentId && <div style={{ marginTop: 8, fontSize: 12, color: "var(--text3)" }}>
-              Subspace selected: {departments.find((department) => department.id === selectedDepartmentId)?.name}. Project identity and its data remain shared across its linked subspaces.
-              {departments.some((department) => department.id === selectedDepartmentId) && <Link href={`/p/${product.slug}/spaces/${activeSpaceId}/departments/${encodeURIComponent(selectedDepartmentId)}`} style={{ marginLeft: 8, color: "var(--accent)" }}>Open subspace projects →</Link>}
-            </div>}
-            {departmentOptions.some((option) => !departments.some((department) => department.id === option.id)) && (
-              <form style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 12, flexWrap: "wrap" }} onSubmit={(event) => { event.preventDefault(); void attachDepartment(departmentToAdd); }}>
-                <label htmlFor="project-department-add" style={{ fontSize: 12, color: "var(--text2)" }}>Link another subspace</label>
-                <select id="project-department-add" value={departmentToAdd} onChange={(event) => setDepartmentToAdd(event.target.value)} style={{ maxWidth: 240 }}>
-                  <option value="">Choose a subspace</option>
-                  {departmentOptions.filter((option) => !departments.some((department) => department.id === option.id)).map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
-                </select>
-                <button type="submit" className="btn btn-secondary btn-sm" disabled={!departmentToAdd || departmentBusy}>{departmentBusy ? "Linking…" : "Link subspace"}</button>
-              </form>
-            )}
-            <form style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, flexWrap: "wrap" }} onSubmit={(event) => { event.preventDefault(); void createAndAttachDepartment(); }}>
-              <label htmlFor="project-department-new" style={{ fontSize: 12, color: "var(--text2)" }}>Create a subspace</label>
-              <input id="project-department-new" value={newDepartmentName} onChange={(event) => setNewDepartmentName(event.target.value)} maxLength={120} placeholder="Subspace name" style={{ maxWidth: 240 }} />
-              <button type="submit" className="btn btn-secondary btn-sm" disabled={!newDepartmentName.trim() || departmentBusy}>{departmentBusy ? "Creating…" : "Create and link"}</button>
-            </form>
-          </>
-        )}
-      </section>
-
-      {/* F-40: the kind-specific panel (wallet ledger, etc.) + F-39 files viewer, above the shared
-          shell's generic Settings/Threads/KB scaffolding. */}
-      {creds && <ProjectKindPanel project={project} spaceId={activeSpaceId} creds={creds} />}
-
-      {session && <section className="settings-block" style={{ marginTop: 24, padding: 16 }}>
-        <div className="section-label" style={{ marginTop: 0 }}>Project extensions and channels</div>
-        <p style={{ color: "var(--text3)", fontSize: 13, margin: "0 0 12px" }}>
-          External conversations run through installed, project-scoped extensions. They do not open or act as internal Project Bot threads.
-        </p>
-        <AssistantSidePanelBody
-          tab="channels"
-          spaceId={activeSpaceId}
-          projectId={project.id}
-          session={creds!}
-          isChildSpace={activeSpaceId !== product.space_id}
-        />
-      </section>}
-
-      {creds && <ManagedRuntimeProfilesPanel spaceId={activeSpaceId} projectId={project.id} session={creds} />}
-      {creds && <ProjectComputersPanel spaceId={activeSpaceId} projectId={project.id} session={creds} />}
-
-      {/* Real data only — no fabricated "credits used" tile the way the mockup's equivalent had. */}
-      <div className="grid-4">
-        <Card interactive={false}>
-          <CardLabel>Threads</CardLabel>
-          <CardValue>{threads.length}</CardValue>
-        </Card>
-        <Card interactive={false}>
-          <CardLabel>Agents</CardLabel>
-          <CardValue>{agents.length}</CardValue>
-        </Card>
-        <Card interactive={false}>
-          <CardLabel>Project Bot planner</CardLabel>
-          <CardValue><span style={{ fontSize: 14 }}>{agents.find((a) => a.id === project.default_agent_id)?.name ?? "Project Bot default"}</span></CardValue>
-        </Card>
-        <Card interactive={false}>
-          <CardLabel>Last activity</CardLabel>
-          <CardValue><span style={{ fontSize: 16 }}>{lastActivityAt ? relativeTime(lastActivityAt) : "—"}</span></CardValue>
-        </Card>
-      </div>
-
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
         <div className="section-label" style={{ margin: 0 }}>Threads</div>
         {threads.length > 0 && (
@@ -1085,6 +1004,7 @@ export default function ProjectDetailPage() {
         <div style={{ marginBottom: 24, display: "grid", gap: 16 }}>
           {threadTiers.map((tier) => {
             const rows = visibleThreads.filter((thread) => (thread.thread_tier ?? "tier_2_task") === tier.id);
+            if (rows.length === 0 && tier.id !== "tier_2_task") return null;
             return <section key={tier.id} className="settings-block" style={{ padding: 12 }}><div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 6 }}><strong style={{ fontSize: 13 }}>{tier.label}</strong><span style={{ fontSize: 10.5, color: "var(--text3)" }}>{tier.description}</span></div>{rows.length === 0 ? <p style={{ color: "var(--text3)", fontSize: 12, margin: 0 }}>No {tier.label.toLowerCase()}.</p> : rows.map((t) => (
             <Link key={t.id} href={`/p/${product.slug}/threads/${t.id}`} style={{ textDecoration: "none" }}>
               <div className="workflow-item">
@@ -1109,6 +1029,54 @@ export default function ProjectDetailPage() {
           })}
         </div>
       )}
+
+      <Link
+        className="project-files-row"
+        href={latestThread ? `/p/${product.slug}/threads/${latestThread.id}?panel=canvas:deliverable` : `/p/${product.slug}/projects/${project.id}`}
+        aria-disabled={!latestThread}
+        onClick={(event) => { if (!latestThread) event.preventDefault(); }}
+      >
+        <span className="project-files-row-title">Files &amp; canvases</span>
+        <span className="project-files-row-sub">{latestThread ? "Open in the latest thread's side panel" : "Start a thread to create files and canvases"}</span>
+        <span aria-hidden="true">›</span>
+      </Link>
+
+      {/* Real data only — no fabricated "credits used" tile the way the mockup's equivalent had. */}
+      <div className="grid-4">
+        <Card interactive={false}>
+          <CardLabel>Threads</CardLabel>
+          <CardValue>{threads.length}</CardValue>
+        </Card>
+        <Card interactive={false}>
+          <CardLabel>Agents</CardLabel>
+          <CardValue>{agents.length}</CardValue>
+        </Card>
+        <Card interactive={false}>
+          <CardLabel>Project Bot planner</CardLabel>
+          <CardValue><span style={{ fontSize: 14 }}>{agents.find((a) => a.id === project.default_agent_id)?.name ?? "Project Bot default"}</span></CardValue>
+        </Card>
+        <Card interactive={false}>
+          <CardLabel>Last activity</CardLabel>
+          <CardValue><span style={{ fontSize: 16 }}>{lastActivityAt ? relativeTime(lastActivityAt) : "—"}</span></CardValue>
+        </Card>
+      </div>
+
+      {session && <section className="settings-block" style={{ marginTop: 24, padding: 16 }}>
+        <div className="section-label" style={{ marginTop: 0 }}>Project extensions and channels</div>
+        <p style={{ color: "var(--text3)", fontSize: 13, margin: "0 0 12px" }}>
+          External conversations run through installed, project-scoped extensions. They do not open or act as internal Project Bot threads.
+        </p>
+        <AssistantSidePanelBody
+          tab="channels"
+          spaceId={activeSpaceId}
+          projectId={project.id}
+          session={creds!}
+          isChildSpace={activeSpaceId !== product.space_id}
+        />
+      </section>}
+
+      {creds && <ManagedRuntimeProfilesPanel spaceId={activeSpaceId} projectId={project.id} session={creds} />}
+      {creds && <ProjectComputersPanel spaceId={activeSpaceId} projectId={project.id} session={creds} />}
 
       <div className="section-label">Workers in this project</div>
       {agents.length === 0 ? (
@@ -1234,6 +1202,49 @@ export default function ProjectDetailPage() {
           </Button>
         </div>
       </div>
+
+      <details className="project-advanced" open={Boolean(selectedDepartmentId)}>
+        <summary>Advanced: subspaces</summary>
+      <section aria-label="Project subspaces" style={{ margin: "0 0 20px", padding: 14, border: "1px solid var(--border)", borderRadius: 10 }}>
+        <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Subspaces</div>
+        {departmentLoadError ? <output style={{ color: "var(--text3)", fontSize: 12 }}>Subspace links are unavailable. Refresh to try again.</output> : (
+          <>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <button type="button" className={`btn btn-sm ${selectedDepartmentId ? "btn-ghost" : "btn-secondary"}`} onClick={() => {
+                const next = new URLSearchParams(searchParams.toString()); next.delete("departmentId");
+                router.push(`?${next.toString()}`);
+              }}>All project context</button>
+              {departments.map((department) => {
+                const next = new URLSearchParams(searchParams.toString()); next.set("departmentId", department.id);
+                return <button key={department.id} type="button" className={`btn btn-sm ${selectedDepartmentId === department.id ? "btn-secondary" : "btn-ghost"}`} aria-pressed={selectedDepartmentId === department.id} onClick={() => router.push(`?${next.toString()}`)}>
+                  {department.name}{department.is_primary ? " · Primary" : ""}
+                </button>;
+              })}
+              {departments.length === 0 && <span style={{ fontSize: 12, color: "var(--text3)" }}>No subspace is linked to this project.</span>}
+            </div>
+            {selectedDepartmentId && <div style={{ marginTop: 8, fontSize: 12, color: "var(--text3)" }}>
+              Subspace selected: {departments.find((department) => department.id === selectedDepartmentId)?.name}. Project identity and its data remain shared across its linked subspaces.
+              {departments.some((department) => department.id === selectedDepartmentId) && <Link href={`/p/${product.slug}/spaces/${activeSpaceId}/departments/${encodeURIComponent(selectedDepartmentId)}`} style={{ marginLeft: 8, color: "var(--accent)" }}>Open subspace projects →</Link>}
+            </div>}
+            {departmentOptions.some((option) => !departments.some((department) => department.id === option.id)) && (
+              <form style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 12, flexWrap: "wrap" }} onSubmit={(event) => { event.preventDefault(); void attachDepartment(departmentToAdd); }}>
+                <label htmlFor="project-department-add" style={{ fontSize: 12, color: "var(--text2)" }}>Link another subspace</label>
+                <select id="project-department-add" value={departmentToAdd} onChange={(event) => setDepartmentToAdd(event.target.value)} style={{ maxWidth: 240 }}>
+                  <option value="">Choose a subspace</option>
+                  {departmentOptions.filter((option) => !departments.some((department) => department.id === option.id)).map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+                </select>
+                <button type="submit" className="btn btn-secondary btn-sm" disabled={!departmentToAdd || departmentBusy}>{departmentBusy ? "Linking…" : "Link subspace"}</button>
+              </form>
+            )}
+            <form style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, flexWrap: "wrap" }} onSubmit={(event) => { event.preventDefault(); void createAndAttachDepartment(); }}>
+              <label htmlFor="project-department-new" style={{ fontSize: 12, color: "var(--text2)" }}>Create a subspace</label>
+              <input id="project-department-new" value={newDepartmentName} onChange={(event) => setNewDepartmentName(event.target.value)} maxLength={120} placeholder="Subspace name" style={{ maxWidth: 240 }} />
+              <button type="submit" className="btn btn-secondary btn-sm" disabled={!newDepartmentName.trim() || departmentBusy}>{departmentBusy ? "Creating…" : "Create and link"}</button>
+            </form>
+          </>
+        )}
+      </section>
+      </details>
 
       <div className="page-header" style={{ marginTop: 24 }}>
         <div className="section-label" style={{ marginBottom: 0 }}>Project usage</div>
