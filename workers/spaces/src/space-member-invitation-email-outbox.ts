@@ -1,4 +1,5 @@
-type Payload = { token: string; recipient: string; invite_url: string; product_name: string; role: string };
+export type SpaceMemberInvitationEmailPayload = { token: string; recipient: string; invite_url: string; product_name: string; role: string };
+type Payload = SpaceMemberInvitationEmailPayload;
 type Db = Pick<D1Database, "prepare">;
 
 const MAX_ATTEMPTS = 12;
@@ -22,14 +23,14 @@ async function outboxKey(secret: string): Promise<CryptoKey> {
   );
 }
 
-export async function encryptSpaceMemberInvitationEmailPayload(secret: string, payload: Payload): Promise<string> {
+export async function encryptSpaceMemberInvitationEmailPayload(secret: string, payload: SpaceMemberInvitationEmailPayload): Promise<string> {
   const nonce = crypto.getRandomValues(new Uint8Array(12));
   const encrypted = await crypto.subtle.encrypt({ name: "AES-GCM", iv: nonce }, await outboxKey(secret),
     new TextEncoder().encode(JSON.stringify(payload)));
   return `v1.${bytesToBase64(nonce)}.${bytesToBase64(new Uint8Array(encrypted))}`;
 }
 
-async function decryptPayload(secret: string, envelope: string): Promise<Payload> {
+export async function decryptSpaceMemberInvitationEmailPayload(secret: string, envelope: string): Promise<Payload> {
   const [version, nonce, ciphertext, extra] = envelope.split(".");
   if (version !== "v1" || !nonce || !ciphertext || extra !== undefined) throw new Error("invalid_encrypted_payload");
   const plaintext = await crypto.subtle.decrypt({ name: "AES-GCM", iv: base64ToBytes(nonce) }, await outboxKey(secret), base64ToBytes(ciphertext));
@@ -79,8 +80,18 @@ async function dispatchOne(db: Db, env: SpaceMemberInvitationEmailEnv, operation
   let errorCode = "notification_binding_unavailable";
   try {
     const live = await db.prepare(
-      `SELECT 1 FROM space_member_invitations WHERE id=? AND tenant_id=? AND space_id=? AND status='pending'
-        AND expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now')`
+      `SELECT 1 FROM space_member_invitations i
+        JOIN spaces s ON s.id=i.space_id AND s.tenant_id=i.tenant_id AND s.status='active'
+        JOIN products p ON p.id=i.product_id AND p.tenant_id=i.tenant_id AND p.status='active'
+        JOIN space_members inviter
+          ON inviter.space_id=i.space_id AND inviter.tenant_id=i.tenant_id AND inviter.end_user_id=i.inviter_user_id
+        JOIN product_end_users inviter_product
+          ON inviter_product.product_space_id=i.product_id AND inviter_product.end_user_id=i.inviter_user_id
+          AND inviter_product.email_verified_at IS NOT NULL AND inviter_product.suspended_at IS NULL
+          AND inviter_product.deleted_at IS NULL AND inviter_product.erasure_started_at IS NULL
+        WHERE i.id=? AND i.tenant_id=? AND i.space_id=? AND i.status='pending'
+          AND i.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now') AND inviter.suspended_at IS NULL
+          AND inviter.role IN ('owner','admin') AND (i.role!='admin' OR inviter.role='owner')`
     ).bind(row.invitation_id, row.tenant_id, row.space_id).first();
     if (!live) {
       await db.prepare(`UPDATE space_member_invitation_email_outbox SET status='cancelled',updated_at=datetime('now'),
@@ -89,13 +100,13 @@ async function dispatchOne(db: Db, env: SpaceMemberInvitationEmailEnv, operation
       return false;
     }
     if (!env.NOTIFICATIONS_WORKER) throw new Error(errorCode);
-    const payload = await decryptPayload(env.PLATFORM_SECRET, row.encrypted_payload);
+    const payload = await decryptSpaceMemberInvitationEmailPayload(env.PLATFORM_SECRET, row.encrypted_payload);
     if (await sha256Hex(payload.recipient.trim().toLowerCase()) !== row.recipient_hash) throw new Error("recipient_integrity_failed");
     const response = await env.NOTIFICATIONS_WORKER.fetch(new Request("http://notifications-worker/internal/notify", {
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": row.tenant_id },
       body: JSON.stringify({
-        channel: "email", to: payload.recipient,
+        channel: "email", space_id: row.space_id, to: payload.recipient,
         subject: `Invitation to join ${payload.product_name}`,
         body: `You have been invited to join ${payload.product_name} as a ${payload.role}. Accept your invitation: ${payload.invite_url}\n\nThis link is single-use and expires in 7 days. Sign in to a Product account with this verified email to accept it. If you did not expect this invitation, you can ignore this email.`,
         notification_id: `space-member-invite:${row.operation_id}`,

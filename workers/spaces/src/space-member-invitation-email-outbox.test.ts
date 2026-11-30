@@ -12,10 +12,18 @@ const secret = "space-member-invitation-email-test-secret";
 
 function setup() {
   const { db, ...platformDb } = createFakeD1([
-    `CREATE TABLE space_member_invitations(id TEXT PRIMARY KEY,tenant_id TEXT,space_id TEXT,status TEXT,expires_at TEXT)`,
+    `CREATE TABLE space_member_invitations(id TEXT PRIMARY KEY,tenant_id TEXT,space_id TEXT,product_id TEXT,inviter_user_id TEXT,role TEXT,status TEXT,expires_at TEXT)`,
+    `CREATE TABLE spaces(id TEXT,tenant_id TEXT,status TEXT)`,
+    `CREATE TABLE products(id TEXT,tenant_id TEXT,status TEXT)`,
+    `CREATE TABLE space_members(space_id TEXT,tenant_id TEXT,end_user_id TEXT,role TEXT,suspended_at TEXT)`,
+    `CREATE TABLE product_end_users(product_space_id TEXT,end_user_id TEXT,email_verified_at TEXT,suspended_at TEXT,deleted_at TEXT,erasure_started_at TEXT)`,
   ]);
   db.exec(readFileSync(join(__dirname, "../../../infra/migrations/0311_space_member_invitation_email_outbox.sql"), "utf8"));
-  db.exec("INSERT INTO space_member_invitations VALUES('invite-a','tenant-a','space-a','pending','2099-01-01T00:00:00.000Z')");
+  db.exec("INSERT INTO spaces VALUES('space-a','tenant-a','active')");
+  db.exec("INSERT INTO products VALUES('product-a','tenant-a','active')");
+  db.exec("INSERT INTO space_member_invitations VALUES('invite-a','tenant-a','space-a','product-a','owner-a','owner','pending','2099-01-01T00:00:00.000Z')");
+  db.exec("INSERT INTO space_members VALUES('space-a','tenant-a','owner-a','owner',NULL)");
+  db.exec("INSERT INTO product_end_users VALUES('product-a','owner-a','2026-01-01T00:00:00.000Z',NULL,NULL,NULL)");
   const payload = { token: "A".repeat(43), recipient: "member@example.test", invite_url: "https://app.example.test/p/demo/accept-invitation#token=" + "A".repeat(43), product_name: "Demo", role: "member" };
   return { db, platformDb, payload };
 }
@@ -35,8 +43,8 @@ describe("Space member invitation email outbox", () => {
     const encrypted = await seed(platformDb, payload);
     expect(encrypted).not.toContain(payload.token);
     const fetch = vi.fn(async (request: Request) => {
-      const message = await request.json() as { to: string; body: string; notification_id: string };
-      expect(message).toMatchObject({ to: payload.recipient, notification_id: "space-member-invite:op-a" });
+      const message = await request.json() as { to: string; body: string; notification_id: string; space_id: string };
+      expect(message).toMatchObject({ to: payload.recipient, notification_id: "space-member-invite:op-a", space_id: "space-a" });
       expect(message.body).toContain(payload.invite_url);
       return Response.json({ delivered: true, provider_receipt_id: "mail_receipt_456" });
     });
@@ -46,14 +54,22 @@ describe("Space member invitation email outbox", () => {
       .toEqual({ status: "accepted", provider_receipt_id: "mail_receipt_456", attempt_count: 1 });
   });
 
-  it("cancels delivery after an invitation is revoked and retries transient provider errors", async () => {
+  it("cancels delivery after inviter authority is revoked and retries transient provider errors", async () => {
     const revoked = setup();
     await seed(revoked.platformDb, revoked.payload);
-    revoked.db.exec("UPDATE space_member_invitations SET status='revoked' WHERE id='invite-a'");
+    revoked.db.exec("UPDATE space_members SET suspended_at='now' WHERE end_user_id='owner-a'");
     const never = vi.fn();
     expect(await dispatchSpaceMemberInvitationEmail(revoked.platformDb, { PLATFORM_SECRET: secret, NOTIFICATIONS_WORKER: { fetch: never } as never }, "op-a")).toBe(false);
     expect(never).not.toHaveBeenCalled();
     expect(revoked.db.prepare("SELECT status FROM space_member_invitation_email_outbox WHERE operation_id='op-a'").get()).toEqual({ status: "cancelled" });
+
+    const erased = setup();
+    await seed(erased.platformDb, erased.payload);
+    erased.db.exec("UPDATE product_end_users SET erasure_started_at='now' WHERE end_user_id='owner-a'");
+    const noSend = vi.fn();
+    expect(await dispatchSpaceMemberInvitationEmail(erased.platformDb, { PLATFORM_SECRET: secret, NOTIFICATIONS_WORKER: { fetch: noSend } as never }, "op-a")).toBe(false);
+    expect(noSend).not.toHaveBeenCalled();
+    expect(erased.db.prepare("SELECT status FROM space_member_invitation_email_outbox WHERE operation_id='op-a'").get()).toEqual({ status: "cancelled" });
 
     const retrying = setup();
     await seed(retrying.platformDb, retrying.payload);

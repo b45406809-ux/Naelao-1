@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildSpaceInvitationLink, parseSpaceInvitationFragment } from "./space-invitation-link";
 
-describe("copy-only Space invitation link", () => {
+describe("Space invitation email link", () => {
   it("keeps the bearer token in the URL fragment and round-trips only bounded fields", () => {
     const token = "A".repeat(43);
     const link = new URL(buildSpaceInvitationLink({ origin: "https://example.test", productSlug: "pharmacy",

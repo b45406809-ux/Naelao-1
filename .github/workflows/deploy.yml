@@ -9,7 +9,7 @@ name: Deploy (launch stack)
 #                 GitHub environment for a second gate.
 # Secrets (repository or environment): CF_API_TOKEN (Workers, Pages, D1 read, Workers custom
 # domains), optional CF_ACCOUNT_ID (defaults to the Naelao account).
-# Not included: D1 schema migrations (apply them separately when a task adds one).
+# D1 schema changes use the reviewed release-migration manifest and baseline before Workers deploy.
 
 on:
   push:
@@ -89,6 +89,33 @@ jobs:
 
       - name: Check Cloudflare auth
         run: npx wrangler whoami
+
+      - name: Apply ordered D1 migrations and verify required schema
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
+        run: |
+          if [ "$TARGET" = production ]; then
+            BASELINE=infra/release/baselines/production.json
+          else
+            BASELINE=infra/release/baselines/staging.json
+          fi
+          DB_ID="$(python3 - "$BASELINE" <<'PY'
+          import json, sys
+          with open(sys.argv[1], encoding="utf-8") as source:
+              print(json.load(source)["databaseId"])
+          PY
+          )"
+          : "${DB_ID:?D1 baseline must declare its database ID}"
+          python3 infra/scripts/release_migrations.py \
+            --environment "$TARGET" \
+            --database-id "$DB_ID" \
+            --execution-id "${GITHUB_WORKFLOW}-${GITHUB_RUN_ID}" \
+            --baseline "$BASELINE" \
+            --wrangler npx wrangler
+          npx wrangler d1 execute "$DB_ID" \
+            --command="SELECT operation_id,status,provider_receipt_id FROM space_member_invitation_email_outbox LIMIT 0" \
+            --remote
 
       - name: Deploy Workers
         run: |
