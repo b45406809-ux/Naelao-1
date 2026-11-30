@@ -87,6 +87,7 @@ import { useModelCatalog } from "@/lib/model-catalog";
 import { splitErrorRef, userFacingErrorMessage } from "@/lib/user-facing-errors";
 import { isTrustedDomInspectionMessage } from "@/lib/dom-inspector-message";
 import { OwnerVoiceCall } from "./OwnerVoiceCall";
+import { applyAnswerDelta, resolveFinalAnswer, THINKING_LABEL } from "./stream-render";
 
 const POLL_INTERVAL_MS = 1500;
 // A STALL deadline, not a total cap. It used to be a flat 60s ceiling on the whole run, which
@@ -1113,10 +1114,7 @@ export function Chat({
             // correct exactly once: a reconnect, or attaching to a run already in progress,
             // would otherwise concatenate text that is already there. `offset` is absent on
             // older servers, where appending remains the right behaviour.
-            accumulated =
-              typeof data.offset === "number"
-                ? accumulated.slice(0, data.offset) + data.content
-                : accumulated + data.content;
+            accumulated = applyAnswerDelta(accumulated, data);
             setStreamingContent(accumulated);
           } else if (data.type === "done") {
             if (doneHandled) return;
@@ -1133,7 +1131,7 @@ export function Chat({
             // render as though it had answered normally.
             const status = data.status ?? "completed";
             setLastRun({ id: data.run_id ?? runId, status, final_answer: data.final_answer ?? accumulated });
-            const answerText = data.final_answer ?? accumulated;
+            const answerText = resolveFinalAnswer(data.final_answer, accumulated);
             if ((status === "completed" || status === "awaiting_approval") && answerText) {
               finalizeAnswer(data.run_id ?? runId, answerText, activitySteps, data.pending_approval, data.pending_question, data.deferred_approvals, accumulated);
             } else if (status === "failed" || status === "cancelled") {
@@ -1890,7 +1888,7 @@ export function Chat({
               </div>
               <div style={{ minWidth: 0 }}>
                 {liveActivity.length > 0 && <ActivitySequence steps={liveActivity} animate live />}
-                <div className="bubble"><RevealText text={streamingContent} animate markdown onAction={handleWidgetAction} /></div>
+                <div className="bubble streaming-bubble"><RevealText text={streamingContent} animate markdown onAction={handleWidgetAction} /><span className="typing-cursor" aria-hidden="true" style={{ opacity: 0.55, marginLeft: 1 }}>▍</span></div>
               </div>
             </div>
           )}
@@ -1906,10 +1904,11 @@ export function Chat({
                   <ActivitySequence steps={liveActivity} animate live />
                 </div>
               ) : (
-                <div className="bubble typing-indicator">
+                <div className="bubble typing-indicator" role="status">
                   <span className="typing-dot" />
                   <span className="typing-dot" />
                   <span className="typing-dot" />
+                  <span style={{ marginLeft: 8, color: "var(--text3)", fontSize: 13 }}>{THINKING_LABEL}</span>
                 </div>
               )}
             </div>
