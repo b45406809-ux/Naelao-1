@@ -1054,6 +1054,25 @@ export async function runScriptLoop(
        *  below. Only ever set once the outcome is actually known (never for a merely "pending"
        *  gate, which never reaches here). */
       const attemptedCalls = new Map<string, { ok: boolean; output?: unknown; error?: string }>();
+      // An approved resume runs the EXACT approved action first, deterministically, then lets the model
+      // summarise. Waiting for the model to re-issue the identical call failed with small models (it
+      // produced no valid decision and gave up). Gate + ledger still apply, so policy changes re-ask and a
+      // call that already ran under this task returns its recorded result instead of running twice.
+      for (const evidence of opts.preApprovedActions ?? []) {
+        let approvedParams: unknown;
+        try { approvedParams = JSON.parse(evidence.actionInputJson); } catch { continue; }
+        if (!approvedParams || typeof approvedParams !== "object" || Array.isArray(approvedParams)) continue;
+        const actionParams = approvedParams as Record<string, unknown>;
+        const gate = await gateCurrentPolicy(evidence.actionName, actionParams);
+        if (gate.verdict !== "proceed") continue;
+        const result = await runOnce(evidence.actionName, actionParams);
+        const outcome = { ok: result.ok, ...(result.output !== undefined ? { output: result.output } : {}), ...(result.error !== undefined ? { error: result.error } : {}) };
+        attemptedCalls.set(`${evidence.actionName}:${stableStringify(actionParams)}`, outcome);
+        priorSteps.push({ name: evidence.actionName, params: actionParams, ...outcome });
+        notes.push(`HITL: ran the approved '${evidence.actionName}' on resume`);
+        void reportProgress(opts, { phase: "run", name: evidence.actionName, params: actionParams, ok: result.ok, detail: result.ok ? "approved action ran" : (result.error ?? "failed") });
+        if (result.ok) lastGoodRun = { name: evidence.actionName, result };
+      }
       // Explicit protocol state: two consultation rounds is the hard horizon. A third consult
       // transitions to BLOCKED_AWAITING_HUMAN instead of spending tokens without new authority.
       for (let step = 0; ; step++) {
