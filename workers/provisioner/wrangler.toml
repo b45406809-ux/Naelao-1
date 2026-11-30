@@ -140,3 +140,13 @@ bucket_name = "naelao-agent-scripts-production"
 [[env.production.kv_namespaces]]
 binding = "PORTAL_KV"
 id = "53a3a72c693c432abb2b98223d6e6df2"
+
+# NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
+[observability]
+enabled = true
+
+[env.staging.observability]
+enabled = true
+
+[env.production.observability]
+enabled = true

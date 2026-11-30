@@ -1055,3 +1055,13 @@ migrations_dir = "../../infra/migrations"
 
 [env.production.ai]
 binding = "AI"
+
+# NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
+[observability]
+enabled = true
+
+[env.staging.observability]
+enabled = true
+
+[env.production.observability]
+enabled = true

@@ -4,6 +4,7 @@ import * as React from "react";
 import type { ArchiveRewrapJob, SessionCredentials, SpaceArchiveRecord, SpaceArchiveRestore, SpaceArchiveRestorePreview } from "@/lib/api";
 import { applySpaceArchiveRestore, exportSpaceArchive, getSpaceDataOps, previewSpaceArchiveRestore, resumeArchiveRewrap, startArchiveRewrap } from "@/lib/api";
 import { clearPendingSpaceArchiveExportRequest, getOrCreateSpaceArchiveExportRequest, readPendingSpaceArchiveExportRequest, spaceArchiveExportRequestKey } from "@/lib/archive-export-request";
+import { userFacingErrorMessage } from "../lib/user-facing-errors";
 
 export function ArchiveKeyRotationPanel({ spaceId, session, canManage }: { spaceId: string; session: SessionCredentials | null; canManage: boolean }) {
   const [jobs, setJobs] = React.useState<ArchiveRewrapJob[]>([]);
@@ -22,7 +23,7 @@ export function ArchiveKeyRotationPanel({ spaceId, session, canManage }: { space
     setArchives(result.archives ?? []);
     setRestores(result.restores ?? []);
   }, [canManage, session, spaceId]);
-  React.useEffect(() => { void refresh().catch((e) => setError(e instanceof Error ? e.message : "Could not load archive rotation jobs")); }, [refresh]);
+  React.useEffect(() => { void refresh().catch((e) => setError(userFacingErrorMessage(e, undefined, "Could not load archive rotation jobs"))); }, [refresh]);
   React.useEffect(() => {
     if (!session || !exportRequestKey) { setPendingExport(null); return; }
     try {
@@ -87,7 +88,7 @@ export function ArchiveKeyRotationPanel({ spaceId, session, canManage }: { space
       await refresh();
       setMessage(latest?.status === "completed" ? `Archive rotation complete: ${latest.rewrapped_count} rewritten across ${latest.scanned_count} archives.` : "Archive rotation paused safely. Resume it here to continue.");
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Archive rotation could not continue");
+      setError(userFacingErrorMessage(e, undefined, "Archive rotation could not continue"));
       await refresh().catch(() => undefined);
     } finally { setBusy(false); }
   }
@@ -96,7 +97,7 @@ export function ArchiveKeyRotationPanel({ spaceId, session, canManage }: { space
     if (!session) return;
     setBusy(true); setError(""); setMessage(""); setRestorePreview(null);
     try { setRestorePreview(await previewSpaceArchiveRestore(spaceId, session, archiveId)); }
-    catch (e) { setError(e instanceof Error ? e.message : "Restore preview could not be created"); }
+    catch (e) { setError(userFacingErrorMessage(e, undefined, "Restore preview could not be created")); }
     finally { setBusy(false); }
   }
 
@@ -116,7 +117,7 @@ export function ArchiveKeyRotationPanel({ spaceId, session, canManage }: { space
       setMessage(`Restore completed in merge mode. ${insertedRows} Space rows added, ${skippedRows} archived rows skipped by existing keys/constraints, ${result.restored_object_count} workspace objects verified; ${runtimeSettings?.restored?.main_runtime_profile ?? 0} main runtime profiles and ${runtimeSettings?.restored?.restart_recipes ?? 0} inert restart recipe sets restored; ${runtimeSettings?.preserved_current?.main_runtime_profile ?? 0} current profiles and ${runtimeSettings?.preserved_current?.restart_recipes ?? 0} current recipe sets preserved; ${knowledge?.restoredDocuments ?? 0} Knowledge documents and ${knowledge?.restoredChunks ?? 0} chunks restored, ${knowledge?.preservedCurrentDocuments ?? 0} current documents preserved, ${knowledge?.blockedByDeletionDocuments ?? 0} blocked by deletion and ${knowledge?.requiresReindexDocuments ?? 0} require reindexing; ${microApps?.restored_rows ?? 0} MicroApp rows restored and ${microApps?.preserved_rows ?? 0} current MicroApp rows preserved across ${microApps?.completed ?? 0} app snapshots; ${result.safety_actions.restored_event_triggers_inserted_disabled} restored event triggers were inserted disabled; ${result.safety_actions.restored_tasks_blocked_for_human_intervention} active tasks were blocked for human review; ${grantsNotRestored} archived owner-managed grant rows were not restored.`);
       await refresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Restore could not complete. A partial restore can be resumed below.");
+      setError(userFacingErrorMessage(e, undefined, "Restore could not complete. A partial restore can be resumed below."));
       await refresh().catch(() => undefined);
     } finally { setBusy(false); }
   }

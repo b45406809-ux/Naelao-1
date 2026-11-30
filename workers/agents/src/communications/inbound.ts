@@ -278,6 +278,7 @@ export async function receiveAssistantEmail(
       space_id: identity.space_id,
       tenant_id: identity.tenant_id,
       ...(identity.project_id ? { project_id: identity.project_id } : {}),
+      request_id: crypto.randomUUID(),
       end_user_id: parsed.from.toLowerCase(),
       content: `Subject: ${subject}\n\n${parsed.text.replace(/\[naelao:[a-f0-9]{64}\]/gi, "[owner command]").slice(0, 8_000)}`,
       metadata: {

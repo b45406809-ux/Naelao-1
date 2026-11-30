@@ -316,3 +316,13 @@ service = "naelao-knowledge-production"
 [[env.production.services]]
 binding = "AGENTS_WORKER"
 service = "naelao-agents-production"
+
+# NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
+[observability]
+enabled = true
+
+[env.staging.observability]
+enabled = true
+
+[env.production.observability]
+enabled = true

@@ -9,7 +9,7 @@
 import { useEffect, useState, FormEvent, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { requestPasswordReset, resetPassword } from "@/lib/api";
+import { requestPasswordReset, resetPassword, withErrorRef } from "@/lib/api";
 
 function ResetPasswordInner() {
   const router = useRouter();
@@ -63,7 +63,7 @@ function ResetPasswordInner() {
       await resetPassword(token, newPassword);
       setResetDone(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "This reset link is invalid or has expired");
+      setError(withErrorRef(err, "This reset link is invalid or has expired"));
     } finally {
       setLoading(false);
     }

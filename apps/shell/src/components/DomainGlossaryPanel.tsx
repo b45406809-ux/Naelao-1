@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Button, FormInput } from "@naelao/ui";
 import { deleteDomainGlossary, getDomainGlossary, putDomainGlossary, type DomainGlossaryEntry, type SessionCredentials } from "@/lib/api";
+import { userFacingErrorMessage } from "../lib/user-facing-errors";
 
 export function DomainGlossaryPanel({ spaceId, creds, canEdit }: { spaceId: string; creds: SessionCredentials; canEdit: boolean }) {
   const [entries, setEntries] = React.useState<DomainGlossaryEntry[]>([]);
@@ -20,14 +21,14 @@ export function DomainGlossaryPanel({ spaceId, creds, canEdit }: { spaceId: stri
     try {
       await putDomainGlossary(spaceId, creds, { term, meaning, locale: locale.trim() || "und", ...(notes.trim() ? { notes: notes.trim() } : {}) });
       setTerm(""); setMeaning(""); setNotes(""); await refresh();
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn't save the glossary entry."); }
+    } catch (cause) { setError(userFacingErrorMessage(cause, undefined, "Couldn't save the glossary entry.")); }
     finally { setBusy(false); }
   }
 
   async function remove(entry: DomainGlossaryEntry) {
     setBusy(true); setError("");
     try { await deleteDomainGlossary(spaceId, creds, entry.term, entry.locale); await refresh(); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn't remove the glossary entry."); }
+    catch (cause) { setError(userFacingErrorMessage(cause, undefined, "Couldn't remove the glossary entry.")); }
     finally { setBusy(false); }
   }
 

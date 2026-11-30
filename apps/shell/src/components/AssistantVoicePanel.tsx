@@ -3,6 +3,7 @@ import * as React from "react";
 import { FormSelect } from "@naelao/ui";
 import { DEFAULT_ASSISTANT_VOICE, type AssistantVoicePreferences } from "@naelao/agent-sdk";
 import { getAssistantVoice, listProjects, saveAssistantVoice, type AssistantVoiceSettings, type Project, type SessionCredentials } from "@/lib/api";
+import { userFacingErrorMessage } from "../lib/user-facing-errors";
 
 export function AssistantVoicePanel({ spaceId, session, canManage = false, onboarding = false }: {
   spaceId: string; session: SessionCredentials; canManage?: boolean; onboarding?: boolean;
@@ -27,7 +28,7 @@ export function AssistantVoicePanel({ spaceId, session, canManage = false, onboa
       setSettings(value);
       setDraft(value.preferences);
       setError("");
-    }).catch(e => { if (active) setError(e instanceof Error ? e.message : "Could not load voice settings"); });
+    }).catch(e => { if (active) setError(userFacingErrorMessage(e, undefined, "Could not load voice settings")); });
     return () => { active = false; };
   }, [spaceId, session, projectId]);
   React.useEffect(() => { void listProjects(spaceId, session).then(setProjects).catch(() => setProjects([])); }, [spaceId, session]);
@@ -38,7 +39,7 @@ export function AssistantVoicePanel({ spaceId, session, canManage = false, onboa
     try {
       const updated = await saveAssistantVoice(spaceId, session, draft, settings.revision, projectId);
       setSettings(updated); setDraft(updated.preferences);
-    } catch (e) { setError(e instanceof Error ? e.message : "Could not save voice settings"); }
+    } catch (e) { setError(userFacingErrorMessage(e, undefined, "Could not save voice settings")); }
     finally { setBusy(false); }
   }
   function update<K extends keyof AssistantVoicePreferences>(key: K, value: AssistantVoicePreferences[K]) {

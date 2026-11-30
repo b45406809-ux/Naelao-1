@@ -4,6 +4,7 @@ import * as React from "react";
 import { Button } from "@naelao/ui";
 import type { BusinessActionObjectSchema } from "@naelao/agent-sdk";
 import { ApiError, callSpaceSharedExtensionBusinessAction, type SessionCredentials } from "@/lib/api";
+import { userFacingErrorMessage } from "../lib/user-facing-errors";
 
 type ActionField = BusinessActionObjectSchema["properties"][string];
 export interface BusinessActionDefinition {
@@ -216,7 +217,7 @@ export function BusinessActionsPanel({ spaceId, appIds, session }: { spaceId: st
       const response = await callSpaceSharedExtensionBusinessAction(spaceId, appId, session, {});
       return parseBusinessActionList(response).map(action => ({ appId, action }));
     })).then(groups => { if (current) setActions(groups.flat()); })
-      .catch(cause => { if (current) setError(cause instanceof Error ? cause.message : "Could not load signed business actions."); })
+      .catch(cause => { if (current) setError(userFacingErrorMessage(cause, undefined, "Could not load signed business actions.")); })
       .finally(() => { if (current) setLoading(false); });
     return () => { current = false; };
   }, [appKey, session, spaceId]);

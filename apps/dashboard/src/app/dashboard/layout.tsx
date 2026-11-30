@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { Sidebar, TopBar, useTheme, type SidebarNavEntry } from "@naelao/ui";
 import { useAuth } from "@/lib/auth-provider";
-import { listApiKeys } from "@/lib/api";
+import { listApiKeys, withErrorRef } from "@/lib/api";
 
 const NAV_ITEMS: SidebarNavEntry[] = [
   { key: "dashboard", icon: "home", label: "Overview" },
@@ -42,7 +42,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     try {
       await logout();
     } catch (error) {
-      setLogoutError(error instanceof Error ? error.message : "Could not sign out. Try again.");
+      setLogoutError(withErrorRef(error, "Could not sign out. Try again."));
     } finally {
       setLoggingOut(false);
     }

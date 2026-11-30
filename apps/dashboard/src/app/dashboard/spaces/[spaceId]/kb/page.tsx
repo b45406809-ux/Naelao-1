@@ -5,7 +5,7 @@ export const runtime = "edge";
 import { useEffect, useState, FormEvent, useCallback, useRef } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { listKbDocs, uploadKbDoc, previewKbDocPdf, deleteKbDoc, getSpace } from "@/lib/api";
+import { listKbDocs, uploadKbDoc, previewKbDocPdf, deleteKbDoc, getSpace, withErrorRef } from "@/lib/api";
 import type { KbDocument, KbPdfPreview, Space } from "@/lib/api";
 
 // G-BE30: KB management — upload, list, delete, status polling
@@ -86,7 +86,7 @@ export default function KbPage() {
       const data = await listKbDocs(spaceId);
       setDocs(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load documents");
+      setError(withErrorRef(err, "Failed to load documents"));
     }
   }, [spaceId]);
 
@@ -128,7 +128,7 @@ export default function KbPage() {
         setSpace(spaceData);
         setDocs(docsData);
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to load data");
+        setError(withErrorRef(err, "Failed to load data"));
       } finally {
         setLoading(false);
       }
@@ -193,7 +193,7 @@ export default function KbPage() {
       setTimeout(() => setUploadSuccess(false), 3000);
     } catch (err) {
       setUploadError(
-        err instanceof Error ? err.message : "Upload failed"
+        withErrorRef(err, "Upload failed")
       );
     } finally {
       setUploading(false);
@@ -216,7 +216,7 @@ export default function KbPage() {
       setContent(receipt.content);
       setPdfPreview({ base64, receipt });
     } catch (err) {
-      setUploadError(err instanceof Error ? err.message : "Could not preview that PDF.");
+      setUploadError(withErrorRef(err, "Could not preview that PDF."));
     } finally {
       setPreviewingPdf(false);
     }
@@ -229,7 +229,7 @@ export default function KbPage() {
       await deleteKbDoc(spaceId, docId);
       await loadDocs();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Delete failed");
+      setError(withErrorRef(err, "Delete failed"));
     } finally {
       setDeletingId(null);
     }

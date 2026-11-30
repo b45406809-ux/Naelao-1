@@ -18,7 +18,7 @@ export const runtime = "edge";
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, withErrorRef } from "@/lib/api";
 import ByokKeysPanel from "@/components/ByokKeysPanel";
 
 interface Credential {
@@ -90,7 +90,7 @@ export default function CredentialsPage() {
       setForm({ name: "", value: "", description: "", scope: "space", isOverride: false, shareMode: "everyone", selectedUserIds: "" });
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save credential.");
+      setError(withErrorRef(err, "Failed to save credential."));
     } finally {
       setSaving(false);
     }

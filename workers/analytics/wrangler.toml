@@ -89,3 +89,13 @@ max_batch_timeout = 10
 max_retries = 3
 max_concurrency = 20
 dead_letter_queue = "naelao-events-dlq-production"
+
+# NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
+[observability]
+enabled = true
+
+[env.staging.observability]
+enabled = true
+
+[env.production.observability]
+enabled = true

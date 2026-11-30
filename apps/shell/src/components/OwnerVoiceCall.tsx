@@ -3,6 +3,7 @@
 import * as React from "react";
 import { VoiceClient, type VoiceStatus } from "agents/voice/client";
 import { ApiError, getAgentVoiceHost, requestOwnerVoiceTicket, type SessionCredentials } from "@/lib/api";
+import { userFacingErrorMessage } from "../lib/user-facing-errors";
 
 /** Owner/admin voice call for the currently open planner session. The short-lived ticket is
  * fetched only after an explicit click and is never persisted in browser storage. */
@@ -55,7 +56,7 @@ export function OwnerVoiceCall({
       setStatus("idle");
       setError(cause instanceof ApiError && cause.status === 403
         ? "Owner or admin access is required for planner voice calls."
-        : cause instanceof Error ? cause.message : "Could not start the voice call.");
+        : userFacingErrorMessage(cause, undefined, "Could not start the voice call."));
     } finally {
       setBusy(false);
     }

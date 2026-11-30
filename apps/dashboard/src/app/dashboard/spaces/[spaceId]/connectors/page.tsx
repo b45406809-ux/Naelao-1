@@ -11,7 +11,7 @@ export const runtime = "edge";
 import { useEffect, useState, FormEvent } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { getConnectorStatus, connectPlatform } from "@/lib/api";
+import { getConnectorStatus, connectPlatform, withErrorRef } from "@/lib/api";
 import type { Connector } from "@/lib/api";
 
 const CATEGORY_LABEL: Record<string, string> = {
@@ -40,7 +40,7 @@ function ConnectForm({ connector, spaceId, onDone }: { connector: Connector; spa
       setApiKey("");
       onDone();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to connect");
+      setError(withErrorRef(err, "Failed to connect"));
     } finally {
       setBusy(false);
     }
@@ -126,7 +126,7 @@ export default function ConnectorsPage() {
       setConnectors(await getConnectorStatus(spaceId));
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load connectors");
+      setError(withErrorRef(err, "Failed to load connectors"));
     } finally {
       setLoading(false);
     }

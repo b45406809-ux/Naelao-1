@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-provider";
+import { withErrorRef } from "@/lib/api";
 
 export default function LoginPage() {
   const { login, isAuthenticated } = useAuth();
@@ -26,7 +27,7 @@ export default function LoginPage() {
       await login(email, password);
       router.replace("/dashboard");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Sign in failed");
+      setError(withErrorRef(err, "Sign in failed"));
     } finally {
       setLoading(false);
     }

@@ -5,6 +5,7 @@
 
 import * as React from "react";
 import { Button, Badge, FormInput, useToast, Toast } from "@naelao/ui";
+import { userFacingErrorMessage } from "../lib/user-facing-errors";
 import {
   getByokStatus,
   setByokKey,
@@ -91,7 +92,7 @@ export function ByokKeysPanel({
       setUseOwnKey(saved.use_own_openrouter_key);
       show(next ? "OpenRouter calls now use your own key." : "OpenRouter calls now use the plan's included connection.");
     } catch (err) {
-      show(err instanceof Error ? err.message : "Couldn't change that setting.");
+      show(userFacingErrorMessage(err, undefined, "Couldn't change that setting."));
     } finally {
       setBusy(false);
     }
@@ -143,7 +144,7 @@ export function ByokKeysPanel({
       show(`${providerLabel(provider)} key saved and selected as preferred.`);
       await refresh();
     } catch (err) {
-      show(err instanceof Error ? err.message : "Couldn't save the provider key.");
+      show(userFacingErrorMessage(err, undefined, "Couldn't save the provider key."));
     } finally {
       setBusy(false);
     }
@@ -156,7 +157,7 @@ export function ByokKeysPanel({
       show("Preferred key updated.");
       await refresh();
     } catch (err) {
-      show(err instanceof Error ? err.message : "Couldn't select that key.");
+      show(userFacingErrorMessage(err, undefined, "Couldn't select that key."));
     } finally {
       setBusy(false);
     }
@@ -169,7 +170,7 @@ export function ByokKeysPanel({
       show("Provider key removed.");
       await refresh();
     } catch (err) {
-      show(err instanceof Error ? err.message : "Couldn't remove the provider key.");
+      show(userFacingErrorMessage(err, undefined, "Couldn't remove the provider key."));
     } finally {
       setBusy(false);
     }
@@ -183,7 +184,7 @@ export function ByokKeysPanel({
       setActiveModel(model);
       show("The selected key accepted the bounded test request and the model was activated.");
     } catch (err) {
-      show(err instanceof Error ? err.message : "Couldn't activate that model.");
+      show(userFacingErrorMessage(err, undefined, "Couldn't activate that model."));
     } finally {
       setBusy(false);
     }

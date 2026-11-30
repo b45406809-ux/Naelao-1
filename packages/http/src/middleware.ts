@@ -29,8 +29,27 @@ export const requestId = createMiddleware(async (c, next) => {
   const freshHeaders = new Headers();
   for (const [k, v] of c.res.headers.entries()) freshHeaders.append(k, v);
   freshHeaders.set("x-request-id", id);
-  c.res = new Response(c.res.body, {
-    status: c.res.status,
+  const status = c.res.status;
+  let body: BodyInit | null = c.res.body;
+  if (status >= 500 && /^application\/(?:[a-z0-9.+-]*\+)?json/i.test(freshHeaders.get("content-type") ?? "")) {
+    // NQA07: a JSON 5xx body names its correlation id so the UI can show "Ref: <id>"; responses built
+    // inline (not via errorResponse) used to omit it. 4xx bodies keep their exact shape (the id stays
+    // available in the x-request-id header). Additive field only.
+    try {
+      const text = await c.res.clone().text();
+      const parsed = JSON.parse(text) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed) && !("request_id" in parsed)
+        && ("error_code" in parsed || "error" in parsed || "message" in parsed)) {
+        body = JSON.stringify({ ...(parsed as Record<string, unknown>), request_id: id });
+        freshHeaders.delete("content-length");
+      } else body = text;
+    } catch { /* leave the original body untouched */ }
+  }
+  if (status >= 500) {
+    console.error({ event: "http_5xx", request_id: id, status, method: c.req.method, path: new URL(c.req.url).pathname });
+  }
+  c.res = new Response(body, {
+    status,
     statusText: c.res.statusText,
     headers: freshHeaders,
   });

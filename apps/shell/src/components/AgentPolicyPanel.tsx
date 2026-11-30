@@ -11,6 +11,7 @@ import { getAgentPolicy, updateAgentPolicy, getAssistantCapabilities, type Agent
 import type { SessionCredentials } from "@/lib/api";
 import { ApprovedActionsEditor } from "./ApprovedActionsEditor";
 import { presentAutonomyPolicy } from "@naelao/agent-sdk";
+import { userFacingErrorMessage } from "../lib/user-facing-errors";
 
 export function AgentPolicyPanel({
   spaceId,
@@ -40,7 +41,7 @@ export function AgentPolicyPanel({
     try {
       setPolicy(await getAgentPolicy(spaceId, agentId, session));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't load this agent's settings");
+      setError(userFacingErrorMessage(err, undefined, "Couldn't load this agent's settings"));
     } finally {
       setLoading(false);
     }
@@ -62,7 +63,7 @@ export function AgentPolicyPanel({
     try {
       setPolicy(await updateAgentPolicy(spaceId, agentId, session, { approval_mode: mode }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't update autonomy");
+      setError(userFacingErrorMessage(err, undefined, "Couldn't update autonomy"));
     } finally {
       setSaving(false);
     }
@@ -75,7 +76,7 @@ export function AgentPolicyPanel({
     try {
       setPolicy(await updateAgentPolicy(spaceId, agentId, session, { auto_approved_actions: [...policy.auto_approved_actions, action] }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't update the allowlist");
+      setError(userFacingErrorMessage(err, undefined, "Couldn't update the allowlist"));
     } finally {
       setSaving(false);
     }
@@ -88,7 +89,7 @@ export function AgentPolicyPanel({
     try {
       setPolicy(await updateAgentPolicy(spaceId, agentId, session, { auto_approved_actions: policy.auto_approved_actions.filter((a) => a !== action) }));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't update the allowlist");
+      setError(userFacingErrorMessage(err, undefined, "Couldn't update the allowlist"));
     } finally {
       setSaving(false);
     }

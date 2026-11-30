@@ -5,6 +5,7 @@ import { assistantMailApi, type SessionCredentials } from "@/lib/api";
 import { spaceCompatibilityHref } from "@/lib/space-extension-dashboard";
 import { phoneExtensionLineReadiness } from "./phone-extension-readiness";
 import { ASSISTANT_VOICE_CATALOG, ASSISTANT_VOICE_CATALOG_RESEARCH } from "@naelao/agent-sdk";
+import { userFacingErrorMessage } from "../lib/user-facing-errors";
 interface Phone {
   provider?: "twilio" | "telnyx";
   provider_number_id?: string | null;
@@ -222,7 +223,7 @@ export function AssistantPhonePanel({
       }
     } catch (e) {
       if (g === generation.current)
-        setError(e instanceof Error ? e.message : "Phone unavailable");
+        setError(userFacingErrorMessage(e, undefined, "Phone unavailable"));
     }
   }, [call]);
   async function loadOlderHistory(kind: "actions" | "events") {
@@ -243,7 +244,7 @@ export function AssistantPhonePanel({
         setEventsCursor(page.next_cursor);
       }
     } catch (e) {
-      if (g === generation.current) setError(e instanceof Error ? e.message : "Could not load older phone activity");
+      if (g === generation.current) setError(userFacingErrorMessage(e, undefined, "Could not load older phone activity"));
     } finally {
       if (g === generation.current) {
         historyLoadingRef.current = null;
@@ -347,7 +348,7 @@ export function AssistantPhonePanel({
       await refresh();
     } catch (e) {
       if (g === generation.current)
-        setError(e instanceof Error ? e.message : "Phone action failed");
+        setError(userFacingErrorMessage(e, undefined, "Phone action failed"));
     } finally {
       setBusy(false);
     }

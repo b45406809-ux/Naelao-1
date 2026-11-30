@@ -60,3 +60,13 @@ service = "naelao-email-production"
 [[env.production.routes]]
 pattern = "agentport.naelao.com/*"
 zone_name = "naelao.com"
+
+# NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
+[observability]
+enabled = true
+
+[env.staging.observability]
+enabled = true
+
+[env.production.observability]
+enabled = true

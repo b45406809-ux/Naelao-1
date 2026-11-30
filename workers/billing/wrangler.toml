@@ -188,3 +188,13 @@ dead_letter_queue = "naelao-billing-events-dlq-production"
 #   PLATFORM_SECRET                   — shared inter-worker HMAC secret (same value everywhere)
 # The plan variants are created ONCE in the Naelao LS store (Products → New → subscription);
 # without them /billing/checkout degrades to the dev-placeholder flow.
+
+# NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
+[observability]
+enabled = true
+
+[env.staging.observability]
+enabled = true
+
+[env.production.observability]
+enabled = true

@@ -59,3 +59,13 @@ database_id = "68b9a0a0-98b2-407c-8b67-56e28b20abbb"
 [[env.production.vectorize]]
 binding = "SPACE_TYPES_INDEX"
 index_name = "naelao-space-types-production"
+
+# NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
+[observability]
+enabled = true
+
+[env.staging.observability]
+enabled = true
+
+[env.production.observability]
+enabled = true

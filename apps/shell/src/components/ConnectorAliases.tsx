@@ -13,6 +13,7 @@ import {
 } from "@/lib/api";
 import { Button, FormInput } from "@naelao/ui";
 import * as React from "react";
+import { userFacingErrorMessage } from "../lib/user-facing-errors";
 
 export function ConnectorAliases({
   spaceId,
@@ -88,7 +89,7 @@ export function ConnectorAliases({
       setAgentPortSelected((current) => ({ ...current,
         [alias.id]: (current[alias.id] ?? names).filter((name) => names.includes(name)) }));
     } catch (error) {
-      onError(error instanceof Error ? error.message : "Couldn't discover AgentPort actions");
+      onError(userFacingErrorMessage(error, undefined, "Couldn't discover AgentPort actions"));
     } finally { setAgentPortBusy(""); }
   }
 
@@ -101,7 +102,7 @@ export function ConnectorAliases({
         ...(alias.scope === "project" && alias.project_id ? { projectId: alias.project_id } : {}) }, true);
       await refresh();
     } catch (error) {
-      onError(error instanceof Error ? error.message : "Couldn't sync this connector with AgentPort");
+      onError(userFacingErrorMessage(error, undefined, "Couldn't sync this connector with AgentPort"));
     } finally { setAgentPortBusy(""); }
   }
 
@@ -113,7 +114,7 @@ export function ConnectorAliases({
         ...(alias.scope === "project" && alias.project_id ? { projectId: alias.project_id } : {}) }, true);
       await refresh();
     } catch (error) {
-      const message=error instanceof Error ? error.message : "Couldn't revoke the AgentPort connector link";
+      const message=userFacingErrorMessage(error, undefined, "Couldn't revoke the AgentPort connector link");
       onError(message === "userport_agentport_sync_cleanup_pending"
         ? "AgentPort access is blocked while scheduled cleanup finishes. Retry the revoke after the connector status refreshes."
         : message);
@@ -130,7 +131,7 @@ export function ConnectorAliases({
       if (result.cleanupPending) setAgentPortNotice(`Owner link disconnected. ${result.cleanupPending} connector cleanup operation${result.cleanupPending === 1 ? " is" : "s are"} queued; AgentPort access is blocked until cleanup completes.`);
       await refresh();
     } catch (error) {
-      const message=error instanceof Error ? error.message : "Couldn't disconnect the organization from AgentPort";
+      const message=userFacingErrorMessage(error, undefined, "Couldn't disconnect the organization from AgentPort");
       onError(message === "userport_agentport_sync_pending"
         ? "A connector sync is still being reconciled. AgentPort remains linked until that operation is safe to finish; try again shortly."
         : message);
@@ -228,7 +229,7 @@ export function ConnectorAliases({
               </Button>}
               <Button size="sm" variant="secondary" onClick={() => void deleteConnectorAlias(spaceId, alias.id, session)
                 .then(refresh).catch((error) => {
-                  const message=error instanceof Error ? error.message : "Couldn't remove alias";
+                  const message=userFacingErrorMessage(error, undefined, "Couldn't remove alias");
                   onError(message === "userport_agentport_sync_cleanup_pending"
                     ? "AgentPort access is blocked while scheduled cleanup finishes. Retry removing this alias after the connector status refreshes."
                     : message);

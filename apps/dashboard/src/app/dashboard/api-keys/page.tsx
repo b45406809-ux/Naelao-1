@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { listApiKeys, createApiKey, revokeApiKey } from "@/lib/api";
+import { listApiKeys, createApiKey, revokeApiKey, withErrorRef } from "@/lib/api";
 import type { ApiKey } from "@/lib/api";
 import { MAX_API_KEY_EXPIRY_DAYS, parseApiKeyExpiryDays } from "@/lib/api-key-form";
 
@@ -35,7 +35,7 @@ export default function ApiKeysPage() {
     try {
       setKeys(await listApiKeys());
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load API keys");
+      setError(withErrorRef(err, "Could not load API keys"));
     } finally { setLoading(false); }
   }
 
@@ -60,7 +60,7 @@ export default function ApiKeysPage() {
       setForm({ name: "", scopes: [], expires_in_days: "" });
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create API key");
+      setError(withErrorRef(err, "Could not create API key"));
     } finally {
       setCreating(false);
     }
@@ -75,7 +75,7 @@ export default function ApiKeysPage() {
       await revokeApiKey(id);
       setKeys((prev) => prev.filter((k) => k.id !== id));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not revoke API key");
+      setError(withErrorRef(err, "Could not revoke API key"));
     } finally {
       setRevoking(null);
     }

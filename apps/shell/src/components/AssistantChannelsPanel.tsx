@@ -2,6 +2,7 @@
 import * as React from "react";
 import { AssistantDeliveryPanel } from "./AssistantDeliveryPanel";
 import { Button, FormSelect } from "@naelao/ui";
+import { userFacingErrorMessage } from "../lib/user-facing-errors";
 import {
   ASSISTANT_CHANNELS,
   resolveAssistantChannels,
@@ -96,7 +97,7 @@ export function AssistantChannelsPanel({
         )
       );
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not save channels");
+      setError(userFacingErrorMessage(e, undefined, "Could not save channels"));
     } finally {
       setBusy(false);
     }
@@ -109,7 +110,7 @@ export function AssistantChannelsPanel({
       setSettings(await saveAssistantChannels(spaceId,session,template
         ?{templateDefaults:{...settings.templateDefaults,emailProvisioning:{...settings.templateDefaults.emailProvisioning,[target==="template-space"?"spaceAssistant":"projectAssistants"]:config}}}
         :{emailProvisioning:config},scope));
-    }catch(e){setError(e instanceof Error?e.message:"Could not save email provisioning");}
+    }catch(e){setError(userFacingErrorMessage(e, undefined, "Could not save email provisioning"));}
     finally{setBusy(false);}
   }
   const emailProvisioning=template

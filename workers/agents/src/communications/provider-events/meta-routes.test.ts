@@ -149,7 +149,7 @@ describe("Meta per-channel route /channels/whatsapp/inbound/:spaceId through the
       messages: [{ id: "wamid.v", from: "15551230000", timestamp: String(Math.floor(Date.now() / 1000)), type: "audio", audio: { id: "media-1", voice: true } }] } }] }] });
     h.env.CREDENTIALS_WORKER = { fetch: async (r: Request) => r.url.includes("WHATSAPP_APP_SECRET") ? Response.json({ value: appSecret }) : Response.json({}, { status: 404 }) };
     const response = await h.send(path, body);
-    expect(response.status).toBe(503); expect(await response.json()).toEqual({ error_code: "whatsapp_media_access_token_missing" });
+    expect(response.status).toBe(503); expect(await response.json()).toEqual({ error_code: "whatsapp_media_access_token_missing", request_id: expect.any(String) });
     expect(await h.rows("SELECT * FROM processed_webhook_events")).toEqual([]);
   });
 });

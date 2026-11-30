@@ -37,6 +37,7 @@ import { startConnectorConnect, startDirectoryConnect, submitManualConnectorKey 
 import { modelLabel } from "./ModelSelector";
 import { PlanModelList } from "./PlanModelPicker";
 import { useModelCatalog } from "@/lib/model-catalog";
+import { userFacingErrorMessage } from "../lib/user-facing-errors";
 
 type DockPanel = "compose" | "model" | "effort" | "agent" | "apps" | "uploads" | "tips" | "members";
 
@@ -230,7 +231,7 @@ export function ComposerDock({
           const result = await transcribeVoice(spaceId, blob, session, { ...(projectId ? { projectId } : {}), durationMs });
           if (result.text) { onDictation?.(result.text); setPanel("compose"); }
           else onNotice?.("No speech was heard. Try again, closer to the microphone.");
-        } catch (error) { onNotice?.(error instanceof Error ? error.message : "Voice transcription failed"); }
+        } catch (error) { onNotice?.(userFacingErrorMessage(error, undefined, "Voice transcription failed")); }
         finally { setTranscribing(false); }
       };
       recorder.start(250);
@@ -286,7 +287,7 @@ export function ComposerDock({
       await startDirectoryConnect(spaceId, session, app.id, window.location.href);
       // The browser is navigating away to the provider's own consent page; leave it busy.
     } catch (err) {
-      onNotice?.(err instanceof Error ? err.message : `Failed to start connecting ${app.name}`);
+      onNotice?.(userFacingErrorMessage(err, undefined, `Failed to start connecting ${app.name}`));
       setBusyId(null);
     }
   }
@@ -366,7 +367,7 @@ export function ComposerDock({
       const uploaded = await uploadChatFiles(spaceId, sid, chosen, session, projectId);
       onUploadsChange([...(pendingUploads ?? []), ...uploaded]);
     } catch (err) {
-      onNotice?.(err instanceof Error ? err.message : "Upload failed");
+      onNotice?.(userFacingErrorMessage(err, undefined, "Upload failed"));
     } finally {
       setUploading(false);
     }
@@ -378,7 +379,7 @@ export function ComposerDock({
       await deleteChatUpload(spaceId, sessionId, name, session, projectId);
       setPriorUploads((prev) => prev.filter((f) => f.name !== name));
     } catch (err) {
-      onNotice?.(err instanceof Error ? err.message : `Couldn't remove "${name}"`);
+      onNotice?.(userFacingErrorMessage(err, undefined, `Couldn't remove "${name}"`));
     }
   }
 

@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { mintInternalToken, verifyInternalToken } from "@naelao/http";
+import { errorResponse, mintInternalToken, requestId, verifyInternalToken } from "@naelao/http";
 import { signJwt, verifyJwt } from "@naelao/auth";
 import { agentPortRoutes } from "./core/routes.js";
 import { deleteNaelaoEmailMailbox } from "./naelao-email.js";
@@ -20,6 +20,8 @@ interface ApiKeyRow { id: string; tenant_id: string; owner_type: string; owner_i
 interface DeveloperTokenClaims { sub: string; tid: string; email: string; role: string; scopes: string[]; iat: number; exp: number; jti: string; tv?: number; }
 interface AuthContext { key?: ApiKeyRow; tenantId: string; ownerId: string; ownerType: string; scopes: string[]; userClaims?: DeveloperTokenClaims; developerId?: string; }
 const app = new Hono<{ Bindings: Env; Variables: { auth: AuthContext } }>();
+app.use("*", requestId);
+app.onError((err, c) => errorResponse(err, c.get("requestId") ?? "unknown"));
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
 const now = () => new Date().toISOString();
 const id = () => crypto.randomUUID().replaceAll("-", "");
@@ -614,7 +616,7 @@ app.post("/mcp", async c => {
   const required = requiredScope(method, `/v1${path.split("?")[0]}`);
   if (!hasScope(auth.scopes, required)) return c.json({ jsonrpc: "2.0", id: request.id ?? null, error: { code: -32003, message: `Missing scope ${required}` } }, 403);
   const url = new URL(`/v1${path}`, c.req.url);
-  const headers = new Headers({ authorization: c.req.header("authorization") ?? "" });
+  const headers = new Headers({ authorization: c.req.header("authorization") ?? "", "x-request-id": c.get("requestId") });
   if (method !== "GET") headers.set("content-type", "application/json");
   const result = await app.fetch(new Request(url, { method, headers, ...(method === "GET" ? {} : { body: JSON.stringify(args) }) }), c.env);
   const text = await result.text();

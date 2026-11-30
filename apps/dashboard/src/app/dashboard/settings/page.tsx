@@ -1,6 +1,6 @@
 "use client";
 
-import { createBillingPortal, getBillingDunningNotificationAttempts, getBillingNotificationDeliveries, getBillingSubscription, getMyPreferences, updateMyPreferences, type BillingDunningNotificationAttempt, type BillingNotificationDelivery } from "@/lib/api";
+import { createBillingPortal, getBillingDunningNotificationAttempts, getBillingNotificationDeliveries, getBillingSubscription, getMyPreferences, updateMyPreferences, type BillingDunningNotificationAttempt, type BillingNotificationDelivery, withErrorRef } from "@/lib/api";
 import { useAuth } from "@/lib/auth-provider";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -50,7 +50,7 @@ export default function SettingsPage() {
     void getMyPreferences().then((preferences) => {
       if (active) setLanguage(preferences.preferred_language ?? "");
     }).catch((err: unknown) => {
-      if (active) setLanguageMessage(err instanceof Error ? err.message : "Could not load language preference.");
+      if (active) setLanguageMessage(withErrorRef(err, "Could not load language preference."));
     }).finally(() => { if (active) setLanguageLoading(false); });
     return () => { active = false; };
   }, []);
@@ -98,7 +98,7 @@ export default function SettingsPage() {
     void getBillingSubscription().then((result) => {
       if (active) setBilling(result);
     }).catch((err: unknown) => {
-      if (active) setBillingError(err instanceof Error ? err.message : "Could not load subscription status.");
+      if (active) setBillingError(withErrorRef(err, "Could not load subscription status."));
     }).finally(() => { if (active) setBillingLoading(false); });
     return () => { active = false; };
   }, []);
@@ -110,7 +110,7 @@ export default function SettingsPage() {
       const portal = await createBillingPortal();
       window.location.assign(portal.portal_url);
     } catch (err) {
-      setBillingError(err instanceof Error ? err.message : "Could not open the billing portal.");
+      setBillingError(withErrorRef(err, "Could not open the billing portal."));
     } finally {
       setBillingPortalOpening(false);
     }
@@ -123,7 +123,7 @@ export default function SettingsPage() {
       await updateMyPreferences({ preferred_language: language.trim() || null });
       setLanguageMessage("Language preference saved.");
     } catch (err) {
-      setLanguageMessage(err instanceof Error ? err.message : "Could not save language preference.");
+      setLanguageMessage(withErrorRef(err, "Could not save language preference."));
     } finally { setLanguageSaving(false); }
   }
 

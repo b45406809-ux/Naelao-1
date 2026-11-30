@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useAuth } from "@/lib/auth-provider";
-import { listSpaces } from "@/lib/api";
+import { listSpaces, withErrorRef } from "@/lib/api";
 import type { Space } from "@/lib/api";
 
 interface ServiceHealth { service: string; status: number; latency_ms: number; ok: boolean }
@@ -27,7 +27,7 @@ export default function DashboardPage() {
         if (!data || typeof data !== "object" || !Array.isArray((data as HealthReport).services)) throw new Error("Invalid health response");
         setReport(data as HealthReport);
       })
-      .catch((reason: unknown) => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : "Health check unavailable"); })
+      .catch((reason: unknown) => { if (!controller.signal.aborted) setError(withErrorRef(reason, "Health check unavailable")); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, []);
@@ -36,7 +36,7 @@ export default function DashboardPage() {
     let active = true;
     listSpaces()
       .then((items) => { if (active) setSpaces(items); })
-      .catch((reason: unknown) => { if (active) setSpacesError(reason instanceof Error ? reason.message : "Space list unavailable"); })
+      .catch((reason: unknown) => { if (active) setSpacesError(withErrorRef(reason, "Space list unavailable")); })
       .finally(() => { if (active) setSpacesLoading(false); });
     return () => { active = false; };
   }, []);

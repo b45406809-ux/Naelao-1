@@ -3,6 +3,7 @@
 import * as React from "react";
 import { Toggle } from "@naelao/ui";
 import { getAttachmentOcrSettings, updateAttachmentOcrSettings, type SessionCredentials } from "@/lib/api";
+import { userFacingErrorMessage } from "../lib/user-facing-errors";
 
 export function AttachmentOcrSettings({ spaceId, session, canManage }: {
   spaceId: string;
@@ -19,7 +20,7 @@ export function AttachmentOcrSettings({ spaceId, session, canManage }: {
     if (!session) return;
     getAttachmentOcrSettings(spaceId, session)
       .then((result) => { if (active) setEnabled(result.enabled === true); })
-      .catch((err) => { if (active) setError(err instanceof Error ? err.message : "Unable to load OCR settings"); })
+      .catch((err) => { if (active) setError(userFacingErrorMessage(err, undefined, "Unable to load OCR settings")); })
       .finally(() => { if (active) setLoaded(true); });
     return () => { active = false; };
   }, [spaceId, session]);
@@ -34,7 +35,7 @@ export function AttachmentOcrSettings({ spaceId, session, canManage }: {
       const result = await updateAttachmentOcrSettings(spaceId, session, next);
       setEnabled(result.enabled);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to save OCR settings");
+      setError(userFacingErrorMessage(err, undefined, "Unable to save OCR settings"));
     } finally { setBusy(false); }
   }
 

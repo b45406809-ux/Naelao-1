@@ -97,3 +97,13 @@ service = "agentport-api-production"
 # ENVIRONMENT="development" config (localhost links) even in production. wrangler REPLACES (not
 # merges) top-level [vars] for a named env, so every var must be repeated here. Binding tables
 # ([[d1_databases]], [[services]]) DO inherit from the top level, so they don't.
+
+# NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
+[observability]
+enabled = true
+
+[env.staging.observability]
+enabled = true
+
+[env.production.observability]
+enabled = true

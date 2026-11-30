@@ -1922,14 +1922,16 @@ export async function fetchAgentsRequest(request: Request, env: AgentsEnv, ctx: 
   const contentType = request.headers.get("content-type") ?? "";
   const isJson = /^application\/(?:[a-z0-9.+-]*\+)?json(?:\s*;|$)/i.test(contentType);
   if (!isJson || request.method === "GET" || request.method === "HEAD") return app.fetch(request, env, ctx);
+  const incomingRequestId = /^[A-Za-z0-9._:-]{1,128}$/.test(request.headers.get("x-request-id") ?? "") ? request.headers.get("x-request-id")! : crypto.randomUUID();
   const pathname = new URL(request.url).pathname;
   const bodyLimit = pathname === "/internal/workspaces/checked-publish" || pathname === "/internal/workspaces/legacy-write" || pathname === "/internal/sandbox-agent37-workspaces" || pathname.startsWith("/internal/sandbox-workspaces/")
     ? 30 * 1024 * 1024 : MAX_JSON_REQUEST_BYTES;
   let body: string;
   try { body = await readBoundedRequestText(request, bodyLimit); }
-  catch { return Response.json({ error_code: "payload_too_large" }, { status: 413 }); }
+  catch { return Response.json({ error_code: "payload_too_large" }, { status: 413, headers: { "x-request-id": incomingRequestId } }); }
   const headers = new Headers(request.headers);
   headers.delete("content-length");
+  headers.set("x-request-id", incomingRequestId);
   return app.fetch(new Request(request, { body, headers }), env, ctx);
 }
 
@@ -2058,11 +2060,28 @@ async function getAgentDO(
   env: AgentsEnv,
   tenantId: string,
   sessionId: string,
-  _reqId?: string
+  reqId?: string
 ): Promise<DurableObjectStub<NaelaoAgentDO>> {
   const doName = await getDOName("agent", sessionId, tenantId, env.PLATFORM_SECRET);
   const doId = env.NAELAO_AGENT_DO.idFromName(doName);
-  return env.NAELAO_AGENT_DO.get(doId);
+  return withStubRequestId(env.NAELAO_AGENT_DO.get(doId), reqId);
+}
+
+/** NQA07: forward the caller's correlation id on Durable Object fetches so DO logs can be tied to the request. */
+export function withStubRequestId<T extends object>(stub: T, requestId?: string): T {
+  if (!requestId || !/^[A-Za-z0-9._:-]{1,128}$/.test(requestId)) return stub;
+  return new Proxy(stub, {
+    get(target, key) {
+      if (key === "fetch") {
+        return (input: RequestInfo | URL, init?: RequestInit) => {
+          const request = new Request(input as RequestInfo, init);
+          if (!request.headers.has("x-request-id")) request.headers.set("x-request-id", requestId);
+          return (target as unknown as { fetch: (r: Request) => Promise<Response> }).fetch(request);
+        };
+      }
+      return Reflect.get(target, key, target) as unknown;
+    },
+  });
 }
 
 // Short-lived HMAC credential token (mirrors workers/credentials generateCredentialToken) — lets

@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { assistantMailApi, type SessionCredentials } from "@/lib/api";
+import { userFacingErrorMessage } from "../lib/user-facing-errors";
 import {
   describeComponent, parseManagedResources, parseResourceOptions, parseResourceQuote, parseResourceTypes, resourceLifecycleActions, resourceModeLabel, resourceTitle,
   type ResourceLifecycleAction, type ResourceTypeView,
@@ -19,7 +20,7 @@ function AddResourceFlow({ spaceId, session, onAdded }: { spaceId: string; sessi
   const [quote, setQuote] = React.useState<ResourceQuoteView | null>(null);
   const [message, setMessage] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState(false);
-  const fail = (error: unknown) => setMessage(error instanceof Error ? error.message : "That did not work. Try again.");
+  const fail = (error: unknown) => setMessage(userFacingErrorMessage(error, undefined, "That did not work. Try again."));
 
   // MS-47: the types come from the offerings; the server decides again on every quote.
   React.useEffect(() => {
@@ -135,7 +136,7 @@ export function ManagedResourcesSection({ spaceId, session }: { spaceId: string;
     try {
       await assistantMailApi<unknown>(spaceId, session, { action: `resource-${action}`, resource_id: resource.id }, true);
       setReload((value) => value + 1);
-    } catch (error) { setNotice(error instanceof Error ? error.message : "That did not work. Try again."); } finally { setBusyId(null); }
+    } catch (error) { setNotice(userFacingErrorMessage(error, undefined, "That did not work. Try again.")); } finally { setBusyId(null); }
   };
   return (
     <div className="settings-block" data-testid="managed-resources">

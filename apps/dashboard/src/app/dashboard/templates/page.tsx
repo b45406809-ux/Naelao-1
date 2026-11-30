@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { listTeamPrivateTemplates, type TeamPrivateSpaceTemplate } from "@/lib/api";
+import { listTeamPrivateTemplates, type TeamPrivateSpaceTemplate, withErrorRef } from "@/lib/api";
 
 export default function TeamTemplatesPage() {
   const [items, setItems] = useState<TeamPrivateSpaceTemplate[]>([]);
@@ -11,7 +11,7 @@ export default function TeamTemplatesPage() {
   useEffect(() => {
     let active = true;
     listTeamPrivateTemplates().then(value => { if (active) setItems(value); })
-      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : "Team template access is unavailable."); })
+      .catch(reason => { if (active) setError(withErrorRef(reason, "Team template access is unavailable.")); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);

@@ -5,7 +5,7 @@ export const runtime = "edge";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { getAgentActivity } from "@/lib/api";
+import { getAgentActivity, withErrorRef } from "@/lib/api";
 import type { AgentActivityEntry } from "@/lib/api";
 import { groupAgentActivity } from "@/lib/agent-activity";
 
@@ -36,7 +36,7 @@ export default function ActivityPage() {
       const result = await getAgentActivity(spaceId, { limit: 200, ...(rootRunId.trim() ? { rootRunId: rootRunId.trim() } : {}) });
       setEntries(result.data ?? []);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Could not load assistant activity.");
+      setError(withErrorRef(reason, "Could not load assistant activity."));
     } finally {
       setLoading(false);
     }

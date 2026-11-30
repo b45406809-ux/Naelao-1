@@ -110,3 +110,13 @@ script_name = "naelao-agents-production"
 name = "CONCURRENCY_DO"
 class_name = "ConcurrencyDO"
 script_name = "naelao-agents-production"
+
+# NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
+[observability]
+enabled = true
+
+[env.staging.observability]
+enabled = true
+
+[env.production.observability]
+enabled = true

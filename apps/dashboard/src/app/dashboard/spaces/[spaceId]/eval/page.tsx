@@ -4,7 +4,7 @@ export const runtime = "edge";
 
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, withErrorRef } from "@/lib/api";
 
 interface EvalSuite {
   id: string;
@@ -109,7 +109,7 @@ export default function EvalPage() {
       await loadSuites();
       await loadResults(suiteId);
     } catch (error) {
-      setRunError(error instanceof Error ? error.message : "Agent evaluation failed.");
+      setRunError(withErrorRef(error, "Agent evaluation failed."));
     } finally { setRunning(null); }
   }
 
@@ -136,7 +136,7 @@ export default function EvalPage() {
       setMatrixProgress("Comparison complete. Runs were sequential and are retained in suite history.");
       await loadSuites(); await loadResults(suiteId);
     } catch (error) {
-      setRunError(error instanceof Error ? error.message : "Model comparison failed.");
+      setRunError(withErrorRef(error, "Model comparison failed."));
       setMatrixProgress(`Stopped after ${completed.length} of ${models.length} runs; completed results are retained.`);
     } finally { setRunning(null); }
   }
@@ -166,7 +166,7 @@ export default function EvalPage() {
       setForm(current => ({ ...current, test_cases: JSON.stringify(result.cases, null, 2) }));
       setFixtureMessage(`Generated ${result.count} synthetic cases. Review and edit them before creating the suite; generation does not run or certify them.`);
     } catch (error) {
-      setFixtureError(error instanceof Error ? error.message : "Fixture generation failed.");
+      setFixtureError(withErrorRef(error, "Fixture generation failed."));
     } finally { setGeneratingFixtures(false); }
   }
 

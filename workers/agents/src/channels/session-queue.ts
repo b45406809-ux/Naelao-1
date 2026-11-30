@@ -7,6 +7,8 @@ export interface SessionQueueMessage {
   end_user_id: string;
   content: string;
   metadata: Record<string, unknown>;
+  /** Correlation id of the request that produced this message (NQA07); consumers log it. */
+  request_id?: string;
 }
 
 export interface SpaceTriggerQueueMessage {
@@ -15,6 +17,7 @@ export interface SpaceTriggerQueueMessage {
   projectId: string;
   tenantId: string;
   message: string;
+  request_id?: string;
 }
 export interface ProviderEventReferenceQueueMessage {
   type:"provider_event_reference";
@@ -31,6 +34,7 @@ export interface ProviderEventReferenceQueueMessage {
   eventType:string;
   threadRef:string;
   dataRef:string;
+  request_id?:string;
 }
 
 export type ChannelSessionQueueMessage =
@@ -120,7 +124,7 @@ export async function handleChannelSessionQueue(
       message.ack();
     } catch (error) {
       deps.logError(
-        `[channel-sessions] dispatch failed type=${message.body.type}`,
+        `[channel-sessions] dispatch failed type=${message.body.type}${message.body.request_id ? ` request_id=${message.body.request_id}` : ""}`,
         error
       );
       message.retry();
