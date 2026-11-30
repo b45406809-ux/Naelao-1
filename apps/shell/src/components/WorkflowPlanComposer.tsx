@@ -8,6 +8,7 @@ import { Button } from "@naelao/ui";
 import { getProjectExtensionUpdateReceipt, installProjectCanvasExtension, listContainerInstallations, listExtensionPublisherKeys, reviewProjectExtensionUpdate,
   saveWorkflowPlanDraft, type ExtensionPublisherKey, type SessionCredentials } from "@/lib/api";
 import { previewExtensionPublisherProvenance } from "@/lib/extension-publisher-provenance";
+import { describeWorkflowError } from "@/lib/workflow-error-message";
 
 type DraftStep = { id: string; operation: string; args: string; mockResponse: string };
 const newStep = (index: number): DraftStep => ({ id: `step-${index}`, operation: "", args: "{}", mockResponse: JSON.stringify({ simulated: true, step: `step-${index}` }, null, 2) });
@@ -65,7 +66,7 @@ export function WorkflowPlanComposer({ spaceId, projectId, session }: { spaceId:
       if (!safeName) throw new Error("Enter a workflow name using letters, numbers, hyphens, or underscores.");
       const result = await saveWorkflowPlanDraft(spaceId, projectId, session, { path: `workflows/${safeName}.ts`, plan: compiled.plan });
       setSaved({ path: result.path, digest: result.digest, bytes: result.bytes });
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn't validate or save this workflow draft."); }
+    } catch (cause) { setError(describeWorkflowError(cause, "Couldn't validate or save this workflow draft.")); }
     finally { setBusy(false); }
   };
 
@@ -85,7 +86,7 @@ export function WorkflowPlanComposer({ spaceId, projectId, session }: { spaceId:
         catch { throw new Error(`Step “${step.id || "?"}” has invalid mock output JSON.`); }
       }
       setOfflineRun(runMockWorkflowPlan({ plan, allowedCapabilities: plan.steps.map(step => step.operation), responses }));
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn't run the offline workflow check."); }
+    } catch (cause) { setError(describeWorkflowError(cause, "Couldn't run the offline workflow check.")); }
   };
 
   const preview = (() => { try { return build(); } catch { return null; } })();
@@ -98,7 +99,7 @@ export function WorkflowPlanComposer({ spaceId, projectId, session }: { spaceId:
       const artifacts = { [release.artifactPath]: release.source };
       const manifestJson = canonicalExtensionManifestForPublisher(release.manifest);
       return { ...release, manifestJson, artifacts, signingPayload: extensionPublisherSigningPayload(manifestJson, artifacts) };
-    } catch (cause) { return { error: cause instanceof Error ? cause.message : "Couldn't prepare an internal workflow release." }; }
+    } catch (cause) { return { error: describeWorkflowError(cause, "Couldn't prepare an internal workflow release.") }; }
   })();
   const releaseManifestJson = releaseDraft && !("error" in releaseDraft) ? releaseDraft.manifestJson : "";
   const releaseArtifactsJson = releaseDraft && !("error" in releaseDraft) ? JSON.stringify(releaseDraft.artifacts) : "";
@@ -146,7 +147,7 @@ export function WorkflowPlanComposer({ spaceId, projectId, session }: { spaceId:
       const updateReceipt = updateReviewRequestId && result.installationId
         ? await getProjectExtensionUpdateReceipt(spaceId, projectId, result.installationId, updateReviewRequestId, session) : null;
       setInstallResult(`Installed ${extensionId} v${version} as instance ${result.installationId ?? instanceKey}.${updateReceipt ? ` Update receipt ${updateReceipt.request_id} is ${updateReceipt.status}.` : ""} This is an internal project workflow; it does not expose a customer channel.`);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Couldn't install the signed workflow extension."); }
+    } catch (cause) { setError(describeWorkflowError(cause, "Couldn't install the signed workflow extension.")); }
     finally { setBusy(false); }
   };
 

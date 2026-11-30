@@ -12545,26 +12545,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const runsCompleted = counts["run_completed"] ?? 0;
     const runsFailed = counts["run_failed"] ?? 0;
     const runsTotal = runsCompleted + runsFailed;
-    // Approval requests are the durable, user-visible proxy for human interruptions. Correlate
-    // only rows with a run_id; older records without one remain in the general run totals but do
-    // not inflate the autonomy rate with guessed joins.
-    const autonomy = queryOne<{ tracked_runs: number; approval_interrupted_runs: number; completed_with_approval: number; completed_without_approval: number; approval_requests: number }>(
-      sql,
-      `SELECT
-        (SELECT COUNT(DISTINCT run_id) FROM agent_activity_log WHERE created_at >= ${since} AND event_type IN ('run_completed','run_failed') AND run_id IS NOT NULL) AS tracked_runs,
-        (SELECT COUNT(DISTINCT run_id) FROM agent_activity_log completed WHERE created_at >= ${since} AND event_type IN ('run_completed','run_failed') AND run_id IS NOT NULL AND EXISTS (SELECT 1 FROM agent_activity_log approvals WHERE approvals.run_id=completed.run_id AND approvals.event_type='approval_requested')) AS approval_interrupted_runs,
-        (SELECT COUNT(DISTINCT run_id) FROM agent_activity_log completed WHERE created_at >= ${since} AND event_type='run_completed' AND run_id IS NOT NULL AND EXISTS (SELECT 1 FROM agent_activity_log approvals WHERE approvals.run_id=completed.run_id AND approvals.event_type='approval_requested')) AS completed_with_approval,
-        (SELECT COUNT(DISTINCT run_id) FROM agent_activity_log completed WHERE created_at >= ${since} AND event_type='run_completed' AND run_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM agent_activity_log approvals WHERE approvals.run_id=completed.run_id AND approvals.event_type='approval_requested')) AS completed_without_approval,
-        (SELECT COUNT(*) FROM agent_activity_log WHERE created_at >= ${since} AND event_type='approval_requested') AS approval_requests`
-    ) ?? { tracked_runs: 0, approval_interrupted_runs: 0, completed_with_approval: 0, completed_without_approval: 0, approval_requests: 0 };
-    const reliability = queryOne<{ avg_completion_duration_ms: number | null; recovered_runs: number; completed_runs_with_duration: number; repeated_mutation_calls: number }>(
-      sql,
-      `SELECT
-        (SELECT AVG(duration_ms) FROM agent_activity_log WHERE created_at >= ${since} AND event_type='run_completed' AND duration_ms IS NOT NULL) AS avg_completion_duration_ms,
-        (SELECT COUNT(*) FROM agent_activity_log WHERE created_at >= ${since} AND event_type='run_completed' AND recovery_count > 0) AS recovered_runs,
-        (SELECT COUNT(*) FROM agent_activity_log WHERE created_at >= ${since} AND event_type='run_completed' AND duration_ms IS NOT NULL) AS completed_runs_with_duration,
-        (SELECT COALESCE(SUM(repeated_mutation_calls),0) FROM agent_activity_log WHERE created_at >= ${since} AND event_type IN ('run_completed','run_failed')) AS repeated_mutation_calls`
-    ) ?? { avg_completion_duration_ms: null, recovered_runs: 0, completed_runs_with_duration: 0, repeated_mutation_calls: 0 };
+    const { autonomy, reliability } = this.computeAutonomyAndReliability(since);
 
     return Response.json({
       window_hours: windowHours,
@@ -12575,18 +12556,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         error_rate:
           runsTotal > 0 ? Number((runsFailed / runsTotal).toFixed(3)) : 0,
       },
-      autonomy: {
-        ...autonomy,
-        completion_without_approval_rate: autonomy.completed_without_approval + autonomy.completed_with_approval > 0
-          ? Number((autonomy.completed_without_approval / (autonomy.completed_without_approval + autonomy.completed_with_approval)).toFixed(3))
-          : null,
-      },
-      reliability: {
-        ...reliability,
-        recovery_rate: reliability.completed_runs_with_duration > 0
-          ? Number((reliability.recovered_runs / reliability.completed_runs_with_duration).toFixed(3))
-          : null,
-      },
+      autonomy,
+      reliability,
       spend: { tokens_used: totalTokens, credits: totalCredits },
       approvals: {
         requested: counts["approval_requested"] ?? 0,
@@ -12617,6 +12588,46 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         unread_critical: criticalUnread,
       },
     });
+  }
+
+  // Shared by agent-diagnostics and agent-analytics so both responses carry the same
+  // `autonomy` / `reliability` shape (the Analytics page reads both unconditionally).
+  private computeAutonomyAndReliability(since: string) {
+    const sql = this.ctx.storage.sql as never;
+    // Approval requests are the durable, user-visible proxy for human interruptions. Correlate
+    // only rows with a run_id; older records without one remain in the general run totals but do
+    // not inflate the autonomy rate with guessed joins.
+    const autonomy = queryOne<{ tracked_runs: number; approval_interrupted_runs: number; completed_with_approval: number; completed_without_approval: number; approval_requests: number }>(
+      sql,
+      `SELECT
+        (SELECT COUNT(DISTINCT run_id) FROM agent_activity_log WHERE created_at >= ${since} AND event_type IN ('run_completed','run_failed') AND run_id IS NOT NULL) AS tracked_runs,
+        (SELECT COUNT(DISTINCT run_id) FROM agent_activity_log completed WHERE created_at >= ${since} AND event_type IN ('run_completed','run_failed') AND run_id IS NOT NULL AND EXISTS (SELECT 1 FROM agent_activity_log approvals WHERE approvals.run_id=completed.run_id AND approvals.event_type='approval_requested')) AS approval_interrupted_runs,
+        (SELECT COUNT(DISTINCT run_id) FROM agent_activity_log completed WHERE created_at >= ${since} AND event_type='run_completed' AND run_id IS NOT NULL AND EXISTS (SELECT 1 FROM agent_activity_log approvals WHERE approvals.run_id=completed.run_id AND approvals.event_type='approval_requested')) AS completed_with_approval,
+        (SELECT COUNT(DISTINCT run_id) FROM agent_activity_log completed WHERE created_at >= ${since} AND event_type='run_completed' AND run_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM agent_activity_log approvals WHERE approvals.run_id=completed.run_id AND approvals.event_type='approval_requested')) AS completed_without_approval,
+        (SELECT COUNT(*) FROM agent_activity_log WHERE created_at >= ${since} AND event_type='approval_requested') AS approval_requests`
+    ) ?? { tracked_runs: 0, approval_interrupted_runs: 0, completed_with_approval: 0, completed_without_approval: 0, approval_requests: 0 };
+    const reliability = queryOne<{ avg_completion_duration_ms: number | null; recovered_runs: number; completed_runs_with_duration: number; repeated_mutation_calls: number }>(
+      sql,
+      `SELECT
+        (SELECT AVG(duration_ms) FROM agent_activity_log WHERE created_at >= ${since} AND event_type='run_completed' AND duration_ms IS NOT NULL) AS avg_completion_duration_ms,
+        (SELECT COUNT(*) FROM agent_activity_log WHERE created_at >= ${since} AND event_type='run_completed' AND recovery_count > 0) AS recovered_runs,
+        (SELECT COUNT(*) FROM agent_activity_log WHERE created_at >= ${since} AND event_type='run_completed' AND duration_ms IS NOT NULL) AS completed_runs_with_duration,
+        (SELECT COALESCE(SUM(repeated_mutation_calls),0) FROM agent_activity_log WHERE created_at >= ${since} AND event_type IN ('run_completed','run_failed')) AS repeated_mutation_calls`
+    ) ?? { avg_completion_duration_ms: null, recovered_runs: 0, completed_runs_with_duration: 0, repeated_mutation_calls: 0 };
+    return {
+      autonomy: {
+        ...autonomy,
+        completion_without_approval_rate: autonomy.completed_without_approval + autonomy.completed_with_approval > 0
+          ? Number((autonomy.completed_without_approval / (autonomy.completed_without_approval + autonomy.completed_with_approval)).toFixed(3))
+          : null,
+      },
+      reliability: {
+        ...reliability,
+        recovery_rate: reliability.completed_runs_with_duration > 0
+          ? Number((reliability.recovered_runs / reliability.completed_runs_with_duration).toFixed(3))
+          : null,
+      },
+    };
   }
 
   // GET /agent-analytics?window=7d|30d|90d — the Analytics page's data (apps/shell's Settings-
@@ -12752,6 +12763,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       )?.cnt ?? 0;
     const wakeFailedTotal = wakeFailures.reduce((sum, w) => sum + w.failed, 0);
 
+    const { autonomy, reliability } = this.computeAutonomyAndReliability(since);
     const projectsTotal =
       queryOne<{ cnt: number }>(
         sql,
@@ -12784,6 +12796,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
             : null,
       },
       tokens_used: totalTokens,
+      autonomy,
+      reliability,
       by_agent: byAgent.map((a) => ({
         agent_id: a.agent_id,
         runs: a.completed + a.failed,

@@ -62,6 +62,16 @@ describe("browser Web Push", () => {
     expect(delivery.retry).not.toHaveBeenCalled();
   });
 
+  it("reports unconfigured push as a 200 config probe, not a 5xx", async () => {
+    const env = { ENVIRONMENT: "test", RESEND_API_KEY: "test", WEBHOOK_SIGNING_SECRET: "secret", PLATFORM_SECRET: "platform-secret" } as unknown as NotificationsEnv;
+    const token = await mintInternalToken("platform-secret", "tenant-a");
+    const response = await worker.fetch!(new Request("https://notifications/internal/push/config", {
+      headers: { "x-naelao-tenant-id": "tenant-a", "x-naelao-user-id": "user-a", "x-naelao-internal-token": token },
+    }), env, {} as ExecutionContext);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ enabled: false, configured: false });
+  });
+
   it("requires a tenant-bound internal token and encrypts subscriptions before D1 storage", async () => {
     const writes: unknown[][] = [];
     const db = { prepare: (sql: string) => ({ bind: (...args: unknown[]) => ({ first: async () => sql.includes("FROM orgs") ? { status: "active" } : { count: 0 }, run: async () => { writes.push([sql, ...args]); return { meta: { changes: 1 } }; } }) }) };

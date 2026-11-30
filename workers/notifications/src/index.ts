@@ -1552,7 +1552,7 @@ app.post("/internal/reconcile/delivery-attempts", async (c) => {
 });
 app.use("/internal/push/*", requireInternalHmac((c) => c.env.PLATFORM_SECRET ?? ""));
 app.get("/internal/push/config", (c) => {
-  if (!c.env.WEB_PUSH_VAPID_PUBLIC_KEY) return c.json({ enabled: false }, 503);
+  if (!c.env.WEB_PUSH_VAPID_PUBLIC_KEY) return c.json({ enabled: false, configured: false });
   return c.json({ enabled: true, publicKey: c.env.WEB_PUSH_VAPID_PUBLIC_KEY });
 });
 app.put("/internal/push/subscription", async (c) => {

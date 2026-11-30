@@ -13,6 +13,7 @@ import * as React from "react";
 import { useSessionCredentials } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { getSpaceAnalytics, type SpaceAnalytics } from "@/lib/api";
+import { normalizeSpaceAnalytics } from "@/lib/analytics-normalize";
 import { usePresentationProfile } from "@/lib/presentation-profile";
 
 type Window = "7d" | "30d" | "90d";
@@ -37,7 +38,7 @@ export default function AnalyticsPage() {
     setLoading(true);
     setError(false);
     getSpaceAnalytics(activeSpaceId, creds, win)
-      .then(setData)
+      .then((raw) => setData(normalizeSpaceAnalytics(raw)))
       .catch(() => setError(true))
       .finally(() => setLoading(false));
   }, [creds, activeSpaceId, win]);

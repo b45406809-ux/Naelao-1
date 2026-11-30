@@ -9,6 +9,7 @@ import { useActiveSpace } from "@/lib/active-space-context";
 import { listProjects, type Project } from "@/lib/api";
 import { AssistantSidePanelBody } from "@/components/AssistantSidePanels";
 import { WorkflowPlanComposer } from "@/components/WorkflowPlanComposer";
+import { describeWorkflowError } from "@/lib/workflow-error-message";
 
 export default function WorkflowsPage() {
   const product = useProduct();
@@ -27,7 +28,7 @@ export default function WorkflowsPage() {
       if (!live) return;
       const active = items.filter(p => p.status !== "archived");
       setProjects(active); setProjectId(active[0]?.id ?? "");
-    }).catch(cause => { if (live) setError(cause instanceof Error ? cause.message : "Couldn't load projects."); })
+    }).catch(cause => { if (live) setError(describeWorkflowError(cause, "Couldn't load projects.")); })
       .finally(() => { if (live) setLoading(false); });
     return () => { live = false; };
   }, [activeSpaceId, session, retry]);

@@ -10040,6 +10040,8 @@ app.all("/spaces/:spaceId/push-notifications", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? getCallerIdentity(c).tenantId;
   const userId = c.req.header("x-naelao-user-id") ?? "";
   if (!tenantId || !userId || !c.env.NOTIFICATIONS_WORKER) {
+    // Config probe: "push is not available here" is a normal state, not a server fault.
+    if (c.req.method === "GET") return c.json({ enabled: false, configured: false });
     return c.json({ error_code: "unavailable", message: "Push service or authenticated user unavailable" }, 503);
   }
   const path = c.req.method === "GET" ? "/internal/push/config" : "/internal/push/subscription";
@@ -10062,6 +10064,8 @@ app.all("/spaces/:spaceId/push-notifications", async (c) => {
   const response = await c.env.NOTIFICATIONS_WORKER.fetch(new Request(`http://notifications-worker${path}`, {
     method: c.req.method, headers, ...(body ? { body } : {}),
   }));
+  // Push not configured upstream (no VAPID key) is reported as a normal 200 for the config probe.
+  if (c.req.method === "GET" && response.status === 503) return c.json({ enabled: false, configured: false });
   return new Response(response.body, { status: response.status, headers: { "content-type": "application/json" } });
 });
 
