@@ -39,7 +39,9 @@ describe("project steward review route", () => {
       PLATFORM_DB: platformDb,
       SPACE_DO: {
         idFromName: (name: string) => name,
-        get: () => ({ fetch: async (request: Request) => request.url.includes("project-steward-facts")
+        get: () => ({ fetch: async (request: Request) => request.url.includes("extension-service-identity")
+          ? Response.json({ installation_id: "inst-1", generation: 1, status: "active", capabilities: ["space.project_steward.read_summary"] })
+          : request.url.includes("project-steward-facts")
           ? Response.json({ data: [{ project_id: "project-visible", project_name: "Visible project", created_at: "2025-01-01T00:00:00Z", last_activity_at: null, pending_task_count: 0, in_progress_task_count: 0, blocked_task_count: 0, active_extension_count: 0 }] })
           : Response.json({ data: visibleProjects }) }),
       },
@@ -95,7 +97,7 @@ describe("project steward review route", () => {
       VALUES ('${SPACE}','${TENANT}',1792195200000,'{"run_day":"2026-10-17","generated_at":1792195200000,"advisory_only":true,"data":[{"project_id":"project-visible","project_name":"Visible project","recommendation":"owner_check_in","confidence":"low","priority":30,"evidence":[{"kind":"inactivity","days":30,"last_activity_at":null}]},{"project_id":"project-hidden","project_name":"Hidden project","recommendation":"inspect_routine","confidence":"high","priority":100,"evidence":[{"kind":"routine_failures","count":2}]}]}',1792195200000)`);
     const env = {
       PLATFORM_SECRET: SECRET, ENVIRONMENT: "test", PLATFORM_DB: platformDb,
-      SPACE_DO: { idFromName: (name: string) => name, get: () => ({ fetch: async (request: Request) => request.url.includes("project-steward-facts")
+      SPACE_DO: { idFromName: (name: string) => name, get: () => ({ fetch: async (request: Request) => request.url.includes("extension-service-identity") ? Response.json({ installation_id: "inst-1", generation: 1, status: "active", capabilities: ["space.project_steward.read_summary"] }) : request.url.includes("project-steward-facts")
         ? Response.json({ data: [{ project_id: "project-visible", project_name: "Visible", created_at: "2025-01-01T00:00:00Z", last_activity_at: null, pending_task_count: 0, in_progress_task_count: 0, blocked_task_count: 0, active_extension_count: 0 }] })
         : Response.json({ data: [{ id: "project-visible", name: "Visible", status: "active", created_at: "2025-01-01T00:00:00Z", last_activity_at: null }] }) }) },
     };
@@ -115,7 +117,7 @@ describe("project steward review route", () => {
     const platformDb = database();
     const env = {
       PLATFORM_SECRET: SECRET, ENVIRONMENT: "test", PLATFORM_DB: platformDb,
-      SPACE_DO: { idFromName: (name: string) => name, get: () => ({ fetch: async (request: Request) => request.url.includes("project-steward-facts")
+      SPACE_DO: { idFromName: (name: string) => name, get: () => ({ fetch: async (request: Request) => request.url.includes("extension-service-identity") ? Response.json({ installation_id: "inst-1", generation: 1, status: "active", capabilities: ["space.project_steward.read_summary"] }) : request.url.includes("project-steward-facts")
         ? Response.json({ data: [{ project_id: "project-visible", project_name: "Visible project", created_at: "2025-01-01T00:00:00Z", last_activity_at: null, pending_task_count: 0, in_progress_task_count: 0, blocked_task_count: 0, active_extension_count: 0 }] })
         : Response.json({ data: [{ id: "project-visible", name: "Visible project", status: "active", created_at: "2025-01-01T00:00:00Z", last_activity_at: null }] }) }) },
     };

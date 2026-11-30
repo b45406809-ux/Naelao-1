@@ -830,6 +830,10 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // on the spaces worker). Previously builder-JWT-only; a business admin had no reachable way to
   // configure a project agent's own approvals at all.
   /^\/spaces\/([^/]+)\/agents\/[^/]+\/policy$/,
+  // Project Bots page: advisory portfolio review signals (member GET) and owner/admin decisions
+  // (admin POST). Both are gated by requireSpaceMembership on the spaces worker, which resolves
+  // the end user's real Space role — identity here, authorization there.
+  /^\/spaces\/([^/]+)\/project-steward\/reviews(?:\/decision)?$/,
 ];
 
 /** Resolve productId from the path if it matches an end-user-reachable route pattern. Strips the
