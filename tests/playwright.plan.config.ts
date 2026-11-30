@@ -50,22 +50,9 @@ export default defineConfig({
     },
   ],
   projects: [
-    { name: "desktop", use: { ...devices["Desktop Chrome"] } },
-    {
-      name: "mobile-338",
-      use: {
-        ...devices["Desktop Chrome"],
-        viewport: { width: 338, height: 646 },
-        isMobile: false,
-      },
-    },
-    {
-      name: "mobile-740",
-      use: {
-        ...devices["Desktop Chrome"],
-        viewport: { width: 740, height: 646 },
-        isMobile: false,
-      },
-    },
+    { name: "desktop-chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } },
+    { name: "mobile-chromium", use: { ...devices["Pixel 7"] } },
+    { name: "mobile-webkit", use: { ...devices["iPhone 13"] } },
+    { name: "tablet", use: { ...devices["iPad (gen 7)"] } },
   ],
 });
