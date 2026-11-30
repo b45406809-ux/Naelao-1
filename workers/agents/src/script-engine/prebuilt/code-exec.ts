@@ -434,6 +434,7 @@ async function runBash(
         guard: async (path) => { assertWorkspaceFileAllowed(ctx.env.workspaceFileScope, path); },
         ...(ctx.env.airGappedOnly ? {} : { egress: shellEgress }),
         extensions: shellExtensions(ctx, fileCallbacks.write),
+        onFallback: (reason) => console.warn(`[shell] just-bash fallback reason=${reason} runner=${Boolean(ctx.env.codeRunner)} scope=${ctx.env.workspaceFileScope !== undefined} sqlite=${Boolean(ctx.env.shellSqlite)}`),
       });
       if (result) shell = "just-bash";
     }

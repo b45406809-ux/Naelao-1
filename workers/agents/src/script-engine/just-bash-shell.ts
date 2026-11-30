@@ -401,6 +401,8 @@ export interface JustBashOptions extends Pick<VirtualPosixOptions, "cli" | "envi
   egress?: (request: Request) => Promise<Response>;
   /** Host extension commands (python3/node via isolates, sqlite3 via Durable Objects...). */
   extensions?: JustBashExtensionCommands;
+  /** Called with the reason whenever the shell hands the script back to the caller (returns null). */
+  onFallback?: (reason: string) => void;
 }
 
 export interface JustBashResult extends VirtualShellResult {
@@ -421,7 +423,7 @@ export async function executeJustBash(command: string, io: VirtualFileSystem, op
   const extensionNames = options.extensions ? await justBashExtraNames(options.extensions) : [];
   // curl is only registered by just-bash when a network config is passed; without egress the script escalates.
   const analysis = await analyzeJustBashCommand(command, isPlatform, options.egress ? [...extensionNames, "curl"] : extensionNames);
-  if (!analysis.runnable) return null;
+  if (!analysis.runnable) { options.onFallback?.(analysis.reason ?? "not_runnable"); return null; }
 
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -497,7 +499,7 @@ export async function executeJustBash(command: string, io: VirtualFileSystem, op
     // A command we could not see statically (command substitution inside a heredoc, `xargs foo`...) was missing:
     // nothing was committed and no external effect happened yet, so the container tier can take over safely.
     if (denial) throw denial;
-    if (!external && NOT_FOUND.test(result.stderr)) return null;
+    if (!external && NOT_FOUND.test(result.stderr)) { options.onFallback?.(`runtime_${NOT_FOUND.exec(result.stderr)?.[0] ?? "not_found"}`); return null; }
 
     await workspace.commit();
     const stderr = limit(result.stderr);
