@@ -994,8 +994,8 @@
           "source": "https://docs.openclaw.ai/tools/skills"
         }
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "workers/agents/src/script-engine/prebuilt/skill-manager.ts; workers/agents/src/script-engine/skill-library.ts",
+      "naelao_status": "partial",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1008,9 +1008,13 @@
         {
           "label": "openclaw documented",
           "ref": "https://docs.openclaw.ai/tools/skills"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "skill-manager.ts header and skill.promote (~lines 17, 222) publish a proven skill to a shared template library that every business on the template inherits. No public registry or install-from-hub flow was found."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Decide whether a public skill hub is in scope; if so, design install and listing on top of skill.promote."
     },
     {
       "id": "C-24",
@@ -1038,8 +1042,8 @@
           "source": "https://docs.openclaw.ai/concepts/memory"
         }
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "workers/agents/src/script-engine/memory-os.ts (episodic_log, user_id scope); workers/agents/src/script-engine/project-memory-client.ts",
+      "naelao_status": "partial (ambiguous)",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1052,9 +1056,13 @@
         {
           "label": "openclaw documented",
           "ref": "https://docs.openclaw.ai/concepts/memory"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "Per-user episodic notes are stored and scoped (memory-os.ts ~288-294, ~390-394), but no explicit user preference or user-model object that accumulates across sessions was found."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Define an explicit user-model schema and an accumulation path, or confirm that scoped memory is the intended equivalent."
     },
     {
       "id": "C-25",
@@ -1082,8 +1090,8 @@
           "source": "https://docs.openclaw.ai/concepts/memory"
         }
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "workers/agents/src/script-engine/memory-os.ts (runMemoryMaintenance, PROMOTE_IMPORTANCE_FLOOR at ~86)",
+      "naelao_status": "partial",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1096,9 +1104,13 @@
         {
           "label": "openclaw documented",
           "ref": "https://docs.openclaw.ai/concepts/memory"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "runMemoryMaintenance auto-promotes high-importance episodic rows (>=0.7, batch 25) to semantic memory with no human review step. No review queue or approval for promotions was found."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Add a human-review queue for promotions, gated behind a flag, before enabling promotion for users."
     },
     {
       "id": "C-26",
@@ -1126,8 +1138,8 @@
           "source": "https://docs.openclaw.ai/concepts/memory"
         }
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "workers/agents/src/script-engine/prebuilt/conversation.ts (conversation.research op, description ~line 275-286)",
+      "naelao_status": "present-unverified",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1140,9 +1152,13 @@
         {
           "label": "openclaw documented",
           "ref": "https://docs.openclaw.ai/concepts/memory"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "The conversation prebuilt searches the full uncompacted thread transcript with bounded paging and optional process:'summarize'|'extract'|'compress' (conversation.ts header lines 1-20, ~286). Also surfaced in apps/shell chat components."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Run a staging check of conversation.research with a tiny GLM 5.3 Flash prompt to confirm the summarize path works end to end."
     },
     {
       "id": "C-27",
@@ -1170,8 +1186,8 @@
           "source": "https://docs.openclaw.ai/concepts/memory"
         }
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "none found",
+      "naelao_status": "missing",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1184,9 +1200,13 @@
         {
           "label": "openclaw documented",
           "ref": "https://docs.openclaw.ai/concepts/memory"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "Searched for memory import, memory export, import memory, chatgpt, and claude export across apps/*/src, workers/*/src and packages/*/src. No import path for memory exported from another assistant was found."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Scope an importer for a common export format as a new feature; no existing code to build on."
     },
     {
       "id": "C-28",
@@ -1214,8 +1234,8 @@
           "source": "https://docs.openclaw.ai/tools"
         }
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "workers/agents/src/script-engine/prebuilt/sub-agent.ts (tasks[].worker_model, ~line 39; model validation ~lines 55-157); workers/agents/src/script-engine/prebuilt/index.ts",
+      "naelao_status": "present-unverified",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1228,9 +1248,13 @@
         {
           "label": "openclaw documented",
           "ref": "https://docs.openclaw.ai/tools"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "The sub-agent spawn tool accepts per-task worker_model and model_requirements (sub-agent.ts ~39), validated against ALLOWED_MODELS and isAllowedModel (~13-19), with a provider-404 guard (~55)."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Confirm per-delegate model override in a staging run using the cheapest test model (z-ai/glm-5.3-flash)."
     },
     {
       "id": "C-29",
@@ -1258,8 +1282,8 @@
           "source": "https://docs.openclaw.ai/tools"
         }
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "workers/agents/src/communications/inbound.ts (~lines 274-282, CHANNEL_SESSIONS.send with end_user_id = parsed.from)",
+      "naelao_status": "present-unverified",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1272,9 +1296,13 @@
         {
           "label": "openclaw documented",
           "ref": "https://docs.openclaw.ai/tools"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "Inbound messages are dispatched to a channel session keyed by the sender's address (inbound.ts ~274-282, end_user_id from parsed.from). Session isolation per sender is implied by that key."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Verify session isolation per sender with a unit test on the channel session id derivation (channel-session-id.ts)."
     },
     {
       "id": "C-30",
@@ -1302,8 +1330,8 @@
           "source": "https://docs.openclaw.ai/automation"
         }
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "workers/agents/src/communications/delivery-policy.ts (~line 191, quiet_hours deferral); workers/agents/src/communications/heartbeat-scope.ts",
+      "naelao_status": "partial (ambiguous)",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1316,9 +1344,13 @@
         {
           "label": "openclaw documented",
           "ref": "https://docs.openclaw.ai/automation"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "Quiet-hours deferral exists for outbound delivery (delivery-policy.ts ~191) and a heartbeat session kind is checked (heartbeat-scope.ts). No scheduler that proactively runs heartbeat checks with idle gating was found."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Locate or build the proactive heartbeat scheduler and add idle gating before marking this present."
     },
     {
       "id": "C-31",
@@ -1346,8 +1378,8 @@
           "source": "https://docs.openclaw.ai/tools"
         }
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "workers/agents/src/script-engine/modal-host-client.ts; workers/agents/src/script-engine/prebuilt/code-exec.ts and computer-use.ts (Tier 6 codeRunner container); workers/agents/src/script-engine/prebuilt/local-machine.ts (tunnel)",
+      "naelao_status": "partial (ambiguous)",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1360,9 +1392,13 @@
         {
           "label": "openclaw documented",
           "ref": "https://docs.openclaw.ai/tools"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "Several execution backends exist: Modal host (modal-host-client.ts), a Tier 6 container (computer-use.ts), and tunnel machines (local-machine.ts). They are selected by tier and policy, not offered as a user-selectable shell backend set."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Document the backend routing matrix and decide whether a user-selectable backend list is required."
     },
     {
       "id": "C-32",
@@ -1390,8 +1426,8 @@
           "source": "https://docs.openclaw.ai/tools"
         }
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "apps/shell/src/components/AgentPolicyPanel.tsx (approval_mode; auto_approved_actions allowlist, ~lines 63-91); apps/shell/src/components/InlineApprovalCard.tsx",
+      "naelao_status": "present-unverified",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1404,9 +1440,13 @@
         {
           "label": "openclaw documented",
           "ref": "https://docs.openclaw.ai/tools"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "AgentPolicyPanel.tsx updates approval_mode and an auto_approved_actions allowlist (~63-91). Approvals are routed through the HITL inbox and approvals prebuilt (script-engine/prebuilt/approvals.ts)."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Confirm the allowlist is enforced server-side in workers/agents on a staging run, not only in the UI."
     },
     {
       "id": "C-33",
@@ -1434,8 +1474,8 @@
           "source": "https://docs.openclaw.ai/tools/browser"
         }
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "workers/browser/src/website-profile.ts (profileOwner scoped by tenant, space, project); workers/browser/src/WebsiteProfileDO.ts; workers/browser/src/BrowserSessionDO.ts",
+      "naelao_status": "present-unverified",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1448,9 +1488,13 @@
         {
           "label": "openclaw documented",
           "ref": "https://docs.openclaw.ai/tools/browser"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "WebsiteProfileDO holds sealed per-website cookies and localStorage keyed by tenant/space/project scope (website-profile.ts ~1-10). This is separate from the user's own browser. The agent-only profile is therefore distinct from a user's signed-in browser."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Verify lease and owner checks on WebsiteProfileDO with the existing browser tests."
     },
     {
       "id": "C-34",
@@ -1478,8 +1522,8 @@
           "source": "https://docs.openclaw.ai/tools/browser"
         }
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "workers/browser/src/BrowserSessionDO.ts (@cloudflare/puppeteer); packages/billing-core/src/credits.ts (browser_scrape meter, ~lines 10 and 84)",
+      "naelao_status": "partial",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1492,9 +1536,13 @@
         {
           "label": "openclaw documented",
           "ref": "https://docs.openclaw.ai/tools/browser"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "Hosted browser automation runs on @cloudflare/puppeteer in BrowserSessionDO.ts. Its usage is metered as browser_scrape credits (credits.ts ~10, ~84), not included in a plan subscription."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Decide whether a browser allowance belongs in the plan pricing (see C-55); no code change needed to record that."
     },
     {
       "id": "C-35",
@@ -1522,8 +1570,8 @@
           "source": "https://docs.openclaw.ai/tools"
         }
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "workers/agents/src/script-engine/prebuilt/web-search.ts (search, fetch_page, extract_content, grounded_answer)",
+      "naelao_status": "present-unverified",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1536,9 +1584,13 @@
         {
           "label": "openclaw documented",
           "ref": "https://docs.openclaw.ai/tools"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "web-search.ts header (lines 1-15) lists search, fetch_page (SSRF-guarded HTTP GET, no key needed) and grounded_answer. The search provider key is a platform secret, so no user key is needed."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Run one fetch_page and one search check against staging with minimal input; no LLM call is needed for fetch_page."
     },
     {
       "id": "C-36",
@@ -1566,8 +1618,8 @@
           "source": "https://docs.openclaw.ai/tools"
         }
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "workers/agents/src/communications/higgsfield-agentport.ts (higgsfield.video.estimate, higgsfield.video.generate); workers/agents/src/shared/ai-client.ts (failover, ~59, ~193)",
+      "naelao_status": "partial",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1580,9 +1632,13 @@
         {
           "label": "openclaw documented",
           "ref": "https://docs.openclaw.ai/tools"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "Only video generation is exposed, via the Higgsfield AgentPort managed service (higgsfield-agentport.ts ACTIONS). No image or music generation tool was found. Failover in ai-client.ts (~193) applies to LLM OpenRouter keys, not media generation."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Add image and music tools and extend failover to media providers, or record those as out of scope."
     },
     {
       "id": "C-37",
@@ -1610,8 +1666,8 @@
           "source": "https://docs.openclaw.ai/tools"
         }
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "workers/agents/src/voice/openrouter-live-tts.ts; workers/agents/src/voice/voice-pipeline.ts; workers/agents/src/voice/pcm-speech.ts",
+      "naelao_status": "partial",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1624,9 +1680,13 @@
         {
           "label": "openclaw documented",
           "ref": "https://docs.openclaw.ai/tools"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "TTS exists for live voice calls (openrouter-live-tts.ts, voice-pipeline.ts). No agent-callable text-to-speech output tool was found in script-engine/prebuilt."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Expose a bounded TTS output op in the prebuilt set, or confirm voice-only is the intended scope."
     },
     {
       "id": "C-38",
@@ -1654,8 +1714,8 @@
           "source": "https://docs.openclaw.ai/tools"
         }
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "workers/agents/src/script-engine/prebuilt/code-exec.ts (code.execute_python, code.execute_bash, code.run_js, Bash alias); packages/tool-runtime/src/index.ts",
+      "naelao_status": "present-unverified",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1668,9 +1728,13 @@
         {
           "label": "openclaw documented",
           "ref": "https://docs.openclaw.ai/tools"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "code-exec.ts header (lines 1-10) lists Python, bash and TS execution across Tier 2 isolate and Tier 6 container tiers."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Run one tiny run_js check on staging to confirm the isolate path returns output."
     },
     {
       "id": "C-39",
@@ -1698,8 +1762,8 @@
           "source": "https://docs.openclaw.ai/nodes/mcp-and-skills"
         }
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "workers/agents/src/script-engine/prebuilt/local-machine.ts (named-machine ops via LocalTunnelDO)",
+      "naelao_status": "present-unverified",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1712,9 +1776,13 @@
         {
           "label": "openclaw documented",
           "ref": "https://docs.openclaw.ai/nodes/mcp-and-skills"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "local-machine.ts (header, lines 1-12) dispatches operations to a named paired machine. Registry membership and grants are checked by the host gateway and LocalTunnelDO, independently of the daemon's local consent."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Verify the approval step for tool execution on a paired device in staging before marking this verified."
     },
     {
       "id": "C-40",
@@ -1742,8 +1810,8 @@
           "source": "https://docs.openclaw.ai/web/control-ui"
         }
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "apps/shell (chat and control UI, src/app/p/[slug]/(shell)/*); apps/dashboard (src/app/dashboard/*)",
+      "naelao_status": "present-unverified (ambiguous)",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1756,9 +1824,13 @@
         {
           "label": "openclaw documented",
           "ref": "https://docs.openclaw.ai/web/control-ui"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "Browser-based control surfaces exist: the shell chat and project pages, and the dashboard app. No native desktop app was found."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Browser dashboard is covered; record the desktop app as out of scope unless it is planned."
     },
     {
       "id": "C-41",
@@ -1786,8 +1858,8 @@
           "source": "https://github.com/openclaw/openclaw/releases"
         }
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "none found (apps/shell AssistantPhonePanel.tsx and workers/agents/src/communications/phones.ts are telephony, not hardware)",
+      "naelao_status": "missing",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1800,9 +1872,13 @@
         {
           "label": "openclaw documented",
           "ref": "https://github.com/openclaw/openclaw/releases"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "Searched for raspberry, low-cost hardware, edge device and phone-hardware runtime terms across apps, workers and packages. Only telephony hits were found, which is a different outcome."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Record as out of scope unless low-cost hardware is a product goal."
     },
     {
       "id": "C-42",
@@ -1830,8 +1906,8 @@
           "source": "https://github.com/openclaw/openclaw/releases"
         }
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "workers/agents/src/script-engine/loop-budget.ts (maxStallSteps, runaway step ceiling, ~lines 34-75, 105-109)",
+      "naelao_status": "present-unverified",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1844,9 +1920,13 @@
         {
           "label": "openclaw documented",
           "ref": "https://github.com/openclaw/openclaw/releases"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "loop-budget.ts defines a stall detector (maxStallSteps: 6) and a runaway step ceiling that returns exhausted (~lines 49-109). It is aimed at runaway loops, not argument-level JSON checks."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Add a unit test that feeds a repeated tool call and confirms the stall verdict fires."
     },
     {
       "id": "C-43",
@@ -1874,8 +1954,8 @@
           "source": "https://docs.openclaw.ai/channels"
         }
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "workers/agents/src/communications/ (WhatsApp, Telegram, Slack, SMS, email); workers/agents/src/script-engine/prebuilt/notifications.ts (notify.discord)",
+      "naelao_status": "partial",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1888,9 +1968,13 @@
         {
           "label": "openclaw documented",
           "ref": "https://docs.openclaw.ai/channels"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "Channels are built in for WhatsApp, Telegram, Slack, SMS and email. Discord appears only as notify.discord (notifications.ts header, lines 2-4). No channel plugin system was found."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Decide whether a plugin mechanism for more chat platforms is needed."
     },
     {
       "id": "C-44",
@@ -1918,8 +2002,8 @@
           "source": "https://docs.openclaw.ai/automation"
         }
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "workers/agents/src/workflows/AgentTaskWorkflow.ts; workers/agents/src/workflows/workflow-compiler.ts; workers/agents/src/do/NaelaoAgentDO.ts (requestApproval, ~2793)",
+      "naelao_status": "partial (ambiguous)",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1932,9 +2016,13 @@
         {
           "label": "openclaw documented",
           "ref": "https://docs.openclaw.ai/automation"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "Durable Cloudflare Workflows resume work, and approvals are requested mid-run through hitlGateway.requestApproval (NaelaoAgentDO.ts ~2793). These are cloud workflows, not resumable local pipelines."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Confirm that a workflow pauses for approval and resumes after a staging run before marking this present."
     },
     {
       "id": "C-45",
@@ -1962,8 +2050,8 @@
           "source": "https://docs.openclaw.ai/automation"
         }
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "workers/agents/src/script-engine/prebuilt/notifications.ts (notify.slack, notify.whatsapp, notify.telegram); workers/agents/src/script-engine/prebuilt/schedule.ts",
+      "naelao_status": "partial",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1976,9 +2064,13 @@
         {
           "label": "openclaw documented",
           "ref": "https://docs.openclaw.ai/automation"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "notifications.ts can send results to chat channels, but schedule.ts shows no delivery-target parameter tying a scheduled job's result to a chat channel."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Add a delivery target to scheduled jobs that calls notify.* on completion."
     },
     {
       "id": "C-46",
@@ -1994,15 +2086,19 @@
         "hermes": null,
         "openclaw": null
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "none found",
+      "naelao_status": "missing",
       "evidence": [
         {
           "label": "grok_bot documented",
           "ref": "https://x.ai/bot ; https://x.ai/news/grok-bot-1-0"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "Searched zoom, google meet, teams meeting and meetingbot or recall.ai across workers and packages src. No meeting-join capability was found."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Record as not built; scope a meeting bot only if it is a product goal."
     },
     {
       "id": "C-47",
@@ -2018,15 +2114,19 @@
         "hermes": null,
         "openclaw": null
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "workers/agents/src/script-engine/prebuilt/assistant-mail.ts (mail.draft, 'does not send', approved drafts, ~lines 42-77)",
+      "naelao_status": "partial",
       "evidence": [
         {
           "label": "grok_bot documented",
           "ref": "https://docs.x.ai/grok-bot/chat-and-collaboration.md"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "mail.draft creates a draft without sending (assistant-mail.ts ~53-54, ~77), with approved drafts (~42). No draft-before-send flow for Slack messages was found."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Extend draft-before-send to Slack, or record Slack as out of scope."
     },
     {
       "id": "C-48",
@@ -2042,15 +2142,19 @@
         "hermes": null,
         "openclaw": null
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "workers/credentials/src/index.ts (encrypted per-Space credential storage and resolution hierarchy, ~lines 1-12); workers/agents/src/script-engine/prebuilt/assistant-mail.ts (~42, no provider key enters the worker)",
+      "naelao_status": "partial",
       "evidence": [
         {
           "label": "grok_bot documented",
           "ref": "https://docs.x.ai/grok-bot/computer-and-apps.md ; https://docs.x.ai/grok-bot/approvals-security-and-privacy.md"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "Credentials are stored encrypted and resolved server-side (credentials/src/index.ts header). No agent-facing secure form that fills a secret without the value reaching the model was found. Searched request_credential, secure form and credential form."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Build a secure form that stores a secret server-side without the model seeing the value."
     },
     {
       "id": "C-49",
@@ -2066,15 +2170,19 @@
         "hermes": null,
         "openclaw": null
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "none found (HITL approval only: script-engine/loop.ts ~211; workers/agents/src/do/NaelaoAgentDO.ts ~2793)",
+      "naelao_status": "missing (ambiguous)",
       "evidence": [
         {
           "label": "grok_bot documented",
           "ref": "https://docs.x.ai/grok-bot/approvals-security-and-privacy.md"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "Approval is human-gated (loop.ts ~211 'Review the parameters and approve or reject'). RiskGuardDO.ts is trading risk, not action review. No model-based pre-action reviewer was found in script-engine or do."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Record as not built; a model reviewer would need its own cost gate under the NQA02 budget."
     },
     {
       "id": "C-50",
@@ -2090,15 +2198,19 @@
         "hermes": null,
         "openclaw": null
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "workers/agents/src/script-engine/browser-demonstrations.ts (BrowserDemoSkill schema, steps); workers/agents/src/script-engine/distill.ts (demonstration trace to skill)",
+      "naelao_status": "partial (ambiguous)",
       "evidence": [
         {
           "label": "grok_bot documented",
           "ref": "https://docs.x.ai/grok-bot/skills-routines-and-automations.md"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "A demonstration schema and distill path compile recorded steps into a reusable skill (browser-demonstrations.ts header, distill.ts). No end-user capture UI that records a live workflow was confirmed."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Find or build the user-facing recording capture before marking this present."
     },
     {
       "id": "C-51",
@@ -2114,15 +2226,19 @@
         "hermes": null,
         "openclaw": null
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "apps/shell/src/components/InlineArtifactCard.tsx; apps/shell/src/components/HtmlPreviewFrame.tsx; workers/agents/src/index.ts (artifacts routes)",
+      "naelao_status": "partial",
       "evidence": [
         {
           "label": "grok_bot documented",
           "ref": "https://x.ai/news/grok-bot-1-0"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "Interactive HTML artifacts render in-chat and in preview frames (HtmlPreviewFrame.tsx, InlineArtifactCard.tsx). No slide-deck or docx generator was found (searched pptx, slide deck, docx)."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Add a deck or document generator, or record decks as out of scope."
     },
     {
       "id": "C-52",
@@ -2138,15 +2254,19 @@
         "hermes": null,
         "openclaw": null
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "none found",
+      "naelao_status": "missing",
       "evidence": [
         {
           "label": "grok_bot documented",
           "ref": "https://docs.x.ai/grok-bot/faq.md"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "Searched twitter, x.com, X post and tag-the-bot terms across workers and packages src. No X ingress was found."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Record as not built; an X ingress would need a new webhook source."
     },
     {
       "id": "C-53",
@@ -2162,15 +2282,19 @@
         "hermes": null,
         "openclaw": null
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "packages/webhooks/src/ingress.ts (WebhookProvider = stripe | github | shopify, line 3); workers/agents/src/index.ts (Slack message path, not verified)",
+      "naelao_status": "partial",
       "evidence": [
         {
           "label": "grok_bot documented",
           "ref": "https://docs.x.ai/grok-bot/skills-routines-and-automations.md"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "The webhook ingress accepts GitHub, Stripe and Shopify (ingress.ts line 3, GitHub headers ~29-30). No Linear, Sentry or PagerDuty source was found. Slack-triggered routines were not confirmed."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Add Sentry, PagerDuty and Linear webhook providers, and confirm the Slack trigger path."
     },
     {
       "id": "C-54",
@@ -2186,15 +2310,19 @@
         "hermes": null,
         "openclaw": null
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "workers/marketplace/src/index.ts; apps/marketplace-web/src/app/listing/[id]/page.tsx; workers/agents/src/launchpad/bootstrap.ts (visibility: public, ~line 100)",
+      "naelao_status": "partial",
       "evidence": [
         {
           "label": "grok_bot documented",
           "ref": "https://docs.x.ai/grok-bot/bots.md"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "Templates have public listings (bootstrap.ts ~100 visibility public; marketplace-web listing page). No team-only shareable link was found."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Add a team-only share-link mode on the listing if that is a product requirement."
     },
     {
       "id": "C-55",
@@ -2210,15 +2338,19 @@
         "hermes": null,
         "openclaw": null
       },
-      "naelao_entry_point": "unassessed",
-      "naelao_status": "unassessed",
+      "naelao_entry_point": "packages/entitlements/src/index.ts (weekly_tokens pools, ~lines 27, 37, 65, 87)",
+      "naelao_status": "partial",
       "evidence": [
         {
           "label": "grok_bot documented",
           "ref": "https://x.ai/bot ; https://docs.x.ai/grok-bot/teams-and-enterprises.md"
+        },
+        {
+          "label": "naelao source-read (not executed)",
+          "ref": "Weekly token pools are implemented in entitlements (weekly_tokens at ~37, 65, 87). A published public pricing page with the tiers was not found; the weekly-usage text in apps/launchpad/src/index.html is UI mockup copy."
         }
       ],
-      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+      "next_action": "Confirm the published tier table matches the entitlements values before marking this present."
     }
   ]
 }
