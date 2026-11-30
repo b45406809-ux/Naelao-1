@@ -99,7 +99,7 @@ export default function SignupPage() {
             required
           />
           {error && <div style={{ color: "#dc2626", fontSize: 12.5 }}>{error}</div>}
-          <Button type="submit" disabled={submitting}>
+          <Button type="submit" disabled={!isHydrated || submitting}>
             {submitting ? "Creating account…" : "Create account"}
           </Button>
         </form>

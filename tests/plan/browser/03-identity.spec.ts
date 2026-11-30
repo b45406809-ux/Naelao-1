@@ -71,13 +71,17 @@ test("J1.2: resend accepted, rate-limited, and neutral after verification", asyn
   // authenticated signup; the explicit Resend action must create one more accepted email.
   const unverifiedEmail = `j1-2-unverified-${testInfo.project.name}-${crypto.randomUUID()}@example.test`;
   await page.goto(`/p/${productSlug}/signup`, { waitUntil: "domcontentloaded" });
+  const createAccountButton = page.getByRole("button", { name: "Create account" });
+  // The signup form is server rendered before its submit handler hydrates. Wait for the
+  // Product session check to finish so Playwright cannot trigger native GET form submission.
+  await expect(createAccountButton).toBeEnabled();
   await page.getByPlaceholder("Name (optional)").fill("J1.2 Unverified User");
   await page.getByPlaceholder("Email").fill(unverifiedEmail);
   await page.getByPlaceholder("Password (min 8 characters)").fill("browser-test-password");
   const signupResponsePromise = page.waitForResponse((response) =>
     response.request().method() === "POST" && response.url().endsWith("/end-users/signup"),
   );
-  await page.getByRole("button", { name: "Create account" }).click();
+  await createAccountButton.click();
   const signupResponse = await signupResponsePromise;
   expect(signupResponse.status()).toBe(201);
   const signup = await signupResponse.json() as { end_user_id: string };
