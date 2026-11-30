@@ -47,13 +47,16 @@ const server = createServer(async (request, response) => {
     const upstream = await fetch(`${realSpaceBackend}${path}${url.search}`);
     return json(response, upstream.status, await upstream.json().catch(() => ({ error_code: "fixture_invalid_json" })));
   }
-  const isProductRuntimeRoute = /^\/v1\/(?:products\/by-slug\/|spaces\/[^/]+\/(?:end-users\/(?:signup|login|verify-email)|shell\/manifest|my-spaces|spaces|memberships|product-users\/me|projects(?:\/[^/]+)?|agent-definitions(?:\/.*)?|threads(?:\/.*)?))/.test(path);
+  const isProductRuntimeRoute = /^\/v1\/(?:products\/by-slug\/|desk-drop\/(?:session|logout)|spaces\/[^/]+\/(?:end-users\/(?:signup|login|logout|verify-email|resend-verification)|shell\/manifest|my-spaces|spaces|memberships|product-users\/me|projects(?:\/[^/]+)?|agent-definitions(?:\/.*)?|threads(?:\/.*)?))/.test(path);
   if (realSpaceBackend && isProductRuntimeRoute) {
     const headers = new Headers();
     for (const name of ["authorization", "x-naelao-end-user-id", "content-type", "origin"]) {
       const value = request.headers[name];
       if (typeof value === "string") headers.set(name, value);
     }
+    // The local Router rate limiter keys pre-auth requests by Cloudflare's edge IP header.
+    // Give the isolated browser run one deterministic source IP so resend limits are testable.
+    headers.set("cf-connecting-ip", "127.0.0.1");
     const body = ["GET", "HEAD"].includes(request.method ?? "GET") ? undefined : await readJson(request);
     const upstream = await fetch(`${realSpaceBackend}${path}${url.search}`, {
       method: request.method,

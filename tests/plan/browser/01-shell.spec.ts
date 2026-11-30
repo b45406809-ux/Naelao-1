@@ -69,6 +69,9 @@ test("J1.3: signs in, reloads, and retains the Product session", async ({ page }
   await expect(page.getByText("Sign in to continue")).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled({ timeout: 30_000 });
   await page.getByPlaceholder("Email").fill(email);
+  await page.getByPlaceholder("Password").fill("incorrect-browser-password");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByText("Incorrect email or password")).toBeVisible();
   await page.getByPlaceholder("Password").fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces$`));
@@ -76,6 +79,47 @@ test("J1.3: signs in, reloads, and retains the Product session", async ({ page }
   await page.reload();
   await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces$`));
   await expect(page.getByRole("button", { name: "New Space" })).toBeVisible();
+
+  const originalToken = await page.evaluate((id) => {
+    const key = `naelao_product_session:${id}`;
+    const session = JSON.parse(localStorage.getItem(key) ?? "null") as { session_token: string; expires_at: string } | null;
+    if (!session) throw new Error("Product session was not persisted");
+    localStorage.setItem(key, JSON.stringify({ ...session, expires_at: "2000-01-01T00:00:00.000Z" }));
+    return session.session_token;
+  }, spaceId);
+  await page.reload();
+  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/login$`));
+  await page.getByPlaceholder("Email").fill(email);
+  await page.getByPlaceholder("Password").fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces$`));
+  const refreshedToken = await page.evaluate((id) => {
+    const session = JSON.parse(localStorage.getItem(`naelao_product_session:${id}`) ?? "null") as { session_token: string } | null;
+    return session?.session_token;
+  }, spaceId);
+  expect(refreshedToken).toBeTruthy();
+  expect(refreshedToken).not.toBe(originalToken);
+
+  const logout = await page.request.post(`http://127.0.0.1:8788/spaces/${spaceId}/end-users/logout`, {
+    headers: { authorization: `Bearer ${refreshedToken}` },
+  });
+  expect(logout.status()).toBe(204);
+  await page.evaluate((id) => localStorage.removeItem(`naelao_product_session:${id}`), spaceId);
+  await page.reload();
+  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/login$`));
+  await expect(page.getByText("Sign in to continue")).toBeVisible();
+
+  // J1.2 exercises the real pre-auth rate limiter. Inject its 429 here so J1.3 verifies
+  // the Shell presents the protected-account response without depending on a shared bucket.
+  await page.route(`**/v1/spaces/${spaceId}/end-users/login`, (route) => route.fulfill({
+    status: 429,
+    contentType: "application/json",
+    body: JSON.stringify({ error_code: "rate_limited", message: "Too many requests" }),
+  }));
+  await page.getByPlaceholder("Email").fill(`j1-3-rate-limited-${testInfo.project.name}@example.test`);
+  await page.getByPlaceholder("Password").fill("incorrect-browser-password");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByText("Too many requests")).toBeVisible();
   await expectNoSeriousAccessibilityViolations(page);
 });
 

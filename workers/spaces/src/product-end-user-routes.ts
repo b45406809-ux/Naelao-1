@@ -155,7 +155,7 @@ async function issueVerificationToken(env: ProductEndUserRoutesEnv, productId: s
   const encryptedPayload = await encryptedEmailPayload(env, token, email, verifyUrl);
   await env.PLATFORM_DB.batch([
     env.PLATFORM_DB.prepare(
-      `UPDATE email_verification_tokens SET used_at = datetime('now')
+      `UPDATE email_verification_tokens SET expires_at = datetime('now', '-1 second')
         WHERE product_space_id = ? AND end_user_id = ? AND used_at IS NULL`
     ).bind(productId, endUserId),
     env.PLATFORM_DB.prepare(

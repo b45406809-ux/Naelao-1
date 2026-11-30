@@ -225,13 +225,24 @@ describe("product end-user recovery token replay boundary", () => {
     }, env);
     const first = await resend("user@example.com");
     expect(first.status).toBe(200);
+    const firstBody = await first.json();
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ channel: "email", to: "user@example.com", subject: "Verify your email" });
     expect(sent[0]).not.toHaveProperty("space_id");
-    fakeDb.db.exec("UPDATE product_end_users SET email_verified_at = datetime('now') WHERE end_user_id = 'user'");
+    expect(fakeDb.db.prepare("SELECT email_verified_at FROM product_end_users WHERE end_user_id='user'").get()).toEqual({ email_verified_at: null });
+    const firstToken = /Verification token: (\S+)/.exec(String(sent[0]?.body))?.[1];
+    expect(firstToken).toBeTruthy();
     const second = await resend("user@example.com");
-    expect(await second.json()).toEqual(await first.json());
-    expect(sent).toHaveLength(1);
+    expect(await second.json()).toEqual(firstBody);
+    expect(sent).toHaveLength(2);
+    const oldToken = await app.request("/spaces/product/end-users/verify-email", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ token: firstToken }),
+    }, env);
+    expect(oldToken.status).toBe(400);
+    fakeDb.db.exec("UPDATE product_end_users SET email_verified_at = datetime('now') WHERE end_user_id = 'user'");
+    const verifiedResend = await resend("user@example.com");
+    expect(await verifiedResend.json()).toEqual(firstBody);
+    expect(sent).toHaveLength(2);
   });
 
   it("does not expose email-operation diagnostics without an internal HMAC", async () => {
