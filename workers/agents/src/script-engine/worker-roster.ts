@@ -15,23 +15,25 @@ export interface RosterWorker {
   /** Shell commands this worker typically uses inside Bash (just-bash shell). */
   shell: string[];
   skills: string[];
+  /** Host capability families permitted for this worker; this list is intersected with current config. */
+  prebuilts: string[];
   tier: "economy" | "standard" | "strong";
 }
 
 export const WORKER_ROSTER: readonly RosterWorker[] = [
   { id: "coder", title: "Coder", use_for: "write or change files, run scripts (python3/node), build, test, archives",
     tools: ["Bash", "Read", "Write", "Edit", "code.run_js", "code.execute_python"], shell: ["python3", "node", "tar", "zip", "yq", "jq", "sqlite3", "curl"],
-    skills: ["reusable-command-authoring"], tier: "standard" },
+    skills: ["reusable-command-authoring"], prebuilts: ["code-exec", "file-manager", "r2-workspace", "workspace", "runtime-discovery"], tier: "standard" },
   { id: "researcher", title: "Researcher", use_for: "search the web, read pages and documents, compare sources, cite",
-    tools: ["web-search.search", "web-search.fetch_page", "Bash"], shell: ["fetch-md", "curl", "jq"], skills: ["conversation-research-worker"], tier: "economy" },
+    tools: ["web-search.search", "web-search.fetch_page", "Bash"], shell: ["fetch-md", "curl", "jq"], skills: ["conversation-research-worker"], prebuilts: ["web-search", "knowledge-base", "conversation", "document-processing", "code-exec"], tier: "economy" },
   { id: "data", title: "Data analyst", use_for: "CSV/JSON/YAML/SQLite data: clean, query, summarise, chart-ready tables",
-    tools: ["Bash", "Read", "Write", "code.execute_python"], shell: ["sqlite3", "python3", "jq", "yq", "awk", "sort"], skills: [], tier: "economy" },
+    tools: ["Bash", "Read", "Write", "code.execute_python"], shell: ["sqlite3", "python3", "jq", "yq", "awk", "sort"], skills: [], prebuilts: ["attachments", "document-processing", "code-exec", "file-manager", "r2-workspace"], tier: "economy" },
   { id: "browser", title: "Browser operator", use_for: "operate websites: log in, click, fill forms, screenshot",
-    tools: ["browser-use.navigate", "browser-use.act", "browser-use.screenshot"], shell: ["browse", "see"], skills: [], tier: "standard" },
+    tools: ["browser-use.navigate", "browser-use.act", "browser-use.screenshot"], shell: ["browse", "see"], skills: [], prebuilts: ["browser-use", "browser-demonstrations", "web-search"], tier: "standard" },
   { id: "comms", title: "Communications", use_for: "draft and send email, SMS or calls (sending always needs approval)",
-    tools: ["business-email.draft", "business-email.send", "phone.draft", "phone.send"], shell: ["mail", "phone"], skills: [], tier: "economy" },
+    tools: ["business-email.draft", "business-email.send", "phone.draft", "phone.send"], shell: ["mail", "phone"], skills: [], prebuilts: ["assistant-mail", "assistant-phone", "notifications"], tier: "economy" },
   { id: "writer", title: "Writer", use_for: "documents, reports, canvases and deliverables in the workspace",
-    tools: ["Read", "Write", "Edit", "document-processing.convert"], shell: ["cat", "pandoc"], skills: [], tier: "standard" },
+    tools: ["Read", "Write", "Edit", "document-processing.convert"], shell: ["cat", "pandoc"], skills: [], prebuilts: ["document-processing", "knowledge-base", "file-manager", "r2-workspace", "artifacts"], tier: "standard" },
 ];
 
 export function findRosterWorker(id: string): RosterWorker | undefined {
@@ -47,4 +49,20 @@ export function workerBrief(worker: Pick<RosterWorker, "title" | "tools" | "shel
     worker.skills.length ? `Read these skills first (skill read <name>): ${worker.skills.join(", ")}.` : "",
     `Task: ${task}`,
   ].filter(Boolean).join("\n");
+}
+
+/** Restrict both fresh selection and resumed contracts to the worker's declared roster capabilities. */
+export function constrainRosterCapabilities<T extends { enabledPrebuilts: string[]; selectedSkills: string[] }>(
+  role: string,
+  selection: T,
+): T {
+  const worker = findRosterWorker(role);
+  if (!worker) return selection;
+  const allowedTools = new Set(worker.prebuilts);
+  const allowedSkills = new Set(worker.skills);
+  return {
+    ...selection,
+    enabledPrebuilts: selection.enabledPrebuilts.filter((name) => allowedTools.has(name)),
+    selectedSkills: selection.selectedSkills.filter((name) => allowedSkills.has(name)),
+  };
 }

@@ -175,6 +175,7 @@ describe("just-bash Tier 1 shell", () => {
     expect(await analyzeJustBashCommand("eval 'echo hi'")).toMatchObject({ runnable: false });
     expect(await analyzeJustBashCommand("$CMD arg")).toMatchObject({ runnable: false, reason: "dynamic_command_name" });
     expect(await analyzeJustBashCommand("cat a | xargs python3")).toMatchObject({ runnable: false });
+    expect(await analyzeJustBashCommand("CMD=python3; find . -exec \"$CMD\" -c 'print(1)' \\;")).toMatchObject({ runnable: false, reason: "find_exec_not_analyzable" });
     expect(await analyzeJustBashCommand("f() { echo hi; }; f; if [ -f x ]; then cat x; fi")).toMatchObject({ runnable: true });
     expect(await analyzeJustBashCommand("naelao project agents list")).toMatchObject({ runnable: true });
   });

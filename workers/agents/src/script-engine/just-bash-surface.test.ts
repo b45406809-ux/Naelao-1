@@ -36,11 +36,29 @@ describe("Bash tool with just-bash enabled", () => {
     const env = { scriptsBucket: memoryBucket(), spaceId: "space", agentId: "agent", tenantId: "tenant", justBashEnabled: true,
       withProjectWorkspaceMutation: async <T>(operation: () => Promise<T>) => operation() } as unknown as ScriptEngineEnv;
     const writer = new ScriptToolSurface(env, ["code-exec"]);
-    await writer.run("Bash", { commands: "echo 'hello planner' > notes.txt" });
+    await writer.run("Bash", { commands: "printf 'alpha 1\\nbeta 2\\n' > notes.txt; printf '{\"a\":1}\\n' > notes.json" });
     const planner = new ScriptToolSurface(env, ["code-exec", "goal-planner"], { plannerScope: "space" });
-    await expect(planner.run("Bash", { commands: "cat notes.txt | wc -w" })).resolves.toMatchObject({ ok: true, output: { stdout: "2\n" } });
+    await expect(planner.run("Bash", { commands: "cat notes.txt | wc -w" })).resolves.toMatchObject({ ok: true, output: { stdout: "4\n" } });
+    for (const command of [
+      "ls .", "tree .", "grep alpha notes.txt", "rg alpha notes.txt", "head -n 1 notes.txt", "tail -n 1 notes.txt",
+      "wc -l notes.txt", "jq -r .a notes.json", "yq -r .a notes.json",
+      "diff notes.txt notes.txt", "sort notes.txt", "uniq notes.txt", "cut -d ' ' -f 1 notes.txt",
+    ]) {
+      await expect(planner.run("Bash", { commands: command }), command).resolves.toMatchObject({ ok: true, output: { shell: "just-bash" } });
+    }
+    const found = await planner.run("Bash", { commands: "find . -name notes.txt" });
+    expect(found).toMatchObject({ ok: true });
+    expect(String((found as { output?: { stdout?: string } }).output?.stdout).trim()).toBe("./notes.txt");
     await expect(planner.run("Bash", { commands: "echo x > other.txt" })).resolves.toMatchObject({ ok: false });
-    await expect(planner.run("Bash", { commands: "python3 -c 'print(1)'" })).resolves.toMatchObject({ ok: false });
+    for (const command of [
+      "python3 -c 'print(1)'", "node -e 'console.log(1)'", "curl https://example.com", "sqlite3 db.sqlite 'select 1'",
+      "env python3 -c 'print(1)'", "timeout 1 python3 -c 'print(1)'", "find . -exec python3 -c 'print(1)' \\;",
+      "CMD=python3; find . -exec \"$CMD\" -c 'print(1)' \\;", "yq -i '.a=2' notes.json",
+    ]) {
+      await expect(planner.run("Bash", { commands: command }), command).resolves.toMatchObject({ ok: false });
+    }
+    await expect(planner.run("Read", { path: "notes.txt" })).resolves.toMatchObject({ ok: false });
+    await expect(planner.run("Bash", { commands: "cat notes.txt > copied.txt" })).resolves.toMatchObject({ ok: false });
     const list = await planner.run("Bash", { commands: "naelao workers list" });
     expect(JSON.stringify(list)).toContain("researcher");
     const show = await planner.run("Bash", { commands: "naelao workers show coder" });

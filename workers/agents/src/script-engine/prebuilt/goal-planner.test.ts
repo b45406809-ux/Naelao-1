@@ -54,4 +54,26 @@ describe("goal planner hierarchy limits", () => {
       .rejects.toThrow("invalid redundancy_group");
     expect(invalid.executeGoalDag).not.toHaveBeenCalled();
   });
+
+  it("carries custom worker tool and skill limits into the validated host task", async () => {
+    const invoke = vi.fn(async (_name: string, input: Record<string, unknown>) => input);
+    const commands = new Map([
+      ["attachments.read", { operation: "attachments.read", requiresTier: 2 as const, usage: "read" }],
+      ["code.execute_python", { operation: "code.execute_python", requiresTier: 2 as const, usage: "python" }],
+    ]);
+    await goalPlanner.operations["workers.build"]!({ name: "csv", tools: "attachments.read,code.execute_python", skills: "csv-review", task: "Analyze rows" }, {
+      env: { workerTokenBudget: 1_000, delegationDepth: 1 } as never, commands, run: invoke,
+    });
+    const payload = invoke.mock.calls[0]![1];
+    const validation = harness(1, 1_000);
+    await validation.run(payload.tasks as unknown[]);
+    const custom = validation.executeGoalDag.mock.calls[0]![1][0];
+    // The host receives the declarative allowlist in the delegated task payload.
+    expect(custom).toMatchObject({ assigned_role: "custom:csv", worker_tools: ["attachments.read", "code.execute_python"], worker_skills: ["csv-review"] });
+  });
+
+  it("rejects custom worker limits on ordinary planner-authored roles", async () => {
+    const h = harness(1, 1_000);
+    await expect(h.run([task("a", { worker_tools: ["code-exec"] })])).rejects.toThrow("worker limits require a custom worker role");
+  });
 });

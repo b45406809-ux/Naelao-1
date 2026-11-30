@@ -130,7 +130,15 @@ export async function analyzeJustBashCommand(command: string, isPlatform: (name:
         if (entry.name === null) continue;
         const names = [entry.name];
         if (COMMAND_WRAPPERS.has(entry.name)) {
-          for (const arg of entry.args) if (arg && (known.has(arg) || SHELL_BUILTINS.has(arg) || isPlatform(arg) || NOT_ANALYZABLE.has(arg) || NATIVE_HINTS.has(arg))) names.push(arg);
+          // `find -exec` can evaluate a variable or other dynamic word as the command, which
+          // bypasses the literal child-name scan below. It has no read-only use for planners;
+          // let the normal native-command path handle it in worker contexts.
+          if (entry.name === "find" && entry.args.some((arg) => arg === "-exec" || arg === "-execdir")) {
+            failure ??= "find_exec_not_analyzable";
+          }
+          if (entry.name !== "find") {
+            for (const arg of entry.args) if (arg && (known.has(arg) || SHELL_BUILTINS.has(arg) || isPlatform(arg) || NOT_ANALYZABLE.has(arg) || NATIVE_HINTS.has(arg))) names.push(arg);
+          }
         }
         for (const name of names) if (!commands.includes(name)) commands.push(name);
       }
