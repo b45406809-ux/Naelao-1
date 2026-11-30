@@ -76,6 +76,11 @@ jobs:
       - name: Run conformance checks
         run: pnpm test:conformance
 
+      # NQA03: generated surface inventory must match source (regenerate with
+      # `node infra/scripts/quality-inventory.mjs`).
+      - name: Check quality inventory is current
+        run: node infra/scripts/quality-inventory.mjs --check
+
   lint:
     name: Lint
     runs-on: ubuntu-latest
