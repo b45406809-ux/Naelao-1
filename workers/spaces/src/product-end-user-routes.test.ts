@@ -4,7 +4,7 @@ import { Hono } from "hono";
 import { errorResponse } from "@naelao/http";
 import { createFakeD1 } from "../../../tests/stubs/d1-sqlite.js";
 import { hashPassword } from "@naelao/crypto";
-import { normalizeE164, registerProductEndUserRoutes, type ProductEndUserRoutesEnv } from "./product-end-user-routes.js";
+import { isProductWhatsAppLoginAvailable, normalizeE164, registerProductEndUserRoutes, type ProductEndUserRoutesEnv } from "./product-end-user-routes.js";
 import { dispatchPendingProductAuthEmails } from "./product-auth-email-outbox.js";
 
 const AUTH_SCHEMA = [
@@ -54,6 +54,21 @@ function authHarness(config = '{"productConfig":{"authProvider":{"provider":"nae
 afterEach(() => vi.unstubAllGlobals());
 
 describe("WhatsApp passwordless identity", () => {
+  it("advertises WhatsApp sign-in only with a native provider, sender config and allowed Space egress", async () => {
+    const { fakeDb, env } = authHarness();
+    await expect(isProductWhatsAppLoginAvailable(env, "product", "naelao-native")).resolves.toBe(true);
+    await expect(isProductWhatsAppLoginAvailable(env, "product", "external-oidc")).resolves.toBe(false);
+
+    delete env.WHATSAPP_ACCESS_TOKEN;
+    delete env.WHATSAPP_PHONE_NUMBER_ID;
+    await expect(isProductWhatsAppLoginAvailable(env, "product", "naelao-native")).resolves.toBe(false);
+
+    env.WHATSAPP_ACCESS_TOKEN = "test-token";
+    env.WHATSAPP_PHONE_NUMBER_ID = "123456789";
+    fakeDb.db.exec(`UPDATE spaces SET config_json='{"productConfig":{"compliance":{"airGappedOnly":true}}}' WHERE id='product'`);
+    await expect(isProductWhatsAppLoginAvailable(env, "product", "naelao-native")).resolves.toBe(false);
+  });
+
   it.each([
     ["+27821234567", "+27821234567"],
     ["00 27 82 123 4567", "+27821234567"],

@@ -114,10 +114,10 @@ export default function LoginPage() {
         <p style={{ color: "var(--text2)", fontSize: 13, marginBottom: 20 }}>Sign in to continue</p>
         <DeskDropLogin productId={product.space_id} />
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 14, padding: 4, background: "var(--bg)", borderRadius: 10 }}>
+        {product.whatsapp_login_available && <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 14, padding: 4, background: "var(--bg)", borderRadius: 10 }}>
           <button type="button" disabled={!isHydrated} onClick={() => { setMode("password"); setError(null); }} style={{ padding: 8, border: 0, borderRadius: 7, background: mode === "password" ? "var(--surface)" : "transparent", color: "var(--text)", cursor: "pointer" }}>Password</button>
           <button type="button" disabled={!isHydrated} onClick={() => { setMode("whatsapp"); setError(null); }} style={{ padding: 8, border: 0, borderRadius: 7, background: mode === "whatsapp" ? "var(--surface)" : "transparent", color: "var(--text)", cursor: "pointer" }}>WhatsApp</button>
-        </div>
+        </div>}
 
         {mode === "password" ? <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <input

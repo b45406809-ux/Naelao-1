@@ -28,7 +28,7 @@ import { PROJECT_STEWARD_EXTENSION_ID } from "./project-steward-extension.js";
 import { cfSaasConfig, createCustomHostname, deleteCustomHostname, getCustomHostname, normalizeCustomHostname } from "./cf-saas.js";
 import { validateCronExpression, computeNextRun } from "@naelao/events";
 import { registerBuilderRoutes } from "./builder-routes.js";
-import { registerProductEndUserRoutes } from "./product-end-user-routes.js";
+import { isProductWhatsAppLoginAvailable, registerProductEndUserRoutes } from "./product-end-user-routes.js";
 import { createSpaceRecord, SpaceCreationError } from "./create-space.js";
 import { ensureLaunchpad } from "./launchpad-bootstrap.js";
 import { dispatchPendingProvisioningOutbox } from "./provisioning-outbox.js";
@@ -10920,12 +10920,14 @@ app.get("/products/by-slug/:slug", async (c) => {
   if (!space) return c.json({ error_code: "not_found", message: "Product not found" }, 404);
 
   const pc = await loadEffectiveProductConfig(c.env, space.spacetype_id, space.config_json);
+  const authProvider = pc?.authProvider?.provider ?? "naelao-native";
   return c.json({
     space_id: space.id,
     product_name: space.name,
     brand_color: pc?.branding?.brandColor ?? null,
     logo_url: pc?.branding?.logoUrl ?? null,
-    auth_provider: pc?.authProvider?.provider ?? "naelao-native",
+    auth_provider: authProvider,
+    whatsapp_login_available: await isProductWhatsAppLoginAvailable(c.env, space.id, authProvider),
   });
 });
 

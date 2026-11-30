@@ -112,6 +112,22 @@ export function normalizeE164(input: string): string | null {
   return /^\+[1-9]\d{7,14}$/.test(normalized) ? normalized : null;
 }
 
+export async function isProductWhatsAppLoginAvailable(
+  env: Pick<ProductEndUserRoutesEnv, "PLATFORM_DB" | "TWILIO_ACCOUNT_SID" | "TWILIO_AUTH_TOKEN" | "TWILIO_WHATSAPP_NUMBER" | "WHATSAPP_ACCESS_TOKEN" | "WHATSAPP_PHONE_NUMBER_ID">,
+  productId: string,
+  authProvider: string,
+): Promise<boolean> {
+  if (authProvider !== "naelao-native") return false;
+  const twilioNumber = env.TWILIO_WHATSAPP_NUMBER?.trim() ?? "";
+  const twilioNumberValid = Boolean(normalizeE164(twilioNumber) || /^\d{8,15}$/.test(twilioNumber));
+  const twilioConfigured = Boolean(env.TWILIO_ACCOUNT_SID && /^AC[a-f0-9]{32}$/i.test(env.TWILIO_ACCOUNT_SID) &&
+    env.TWILIO_AUTH_TOKEN && twilioNumberValid);
+  const metaConfigured = Boolean(env.WHATSAPP_ACCESS_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID &&
+    /^\d{5,32}$/.test(env.WHATSAPP_PHONE_NUMBER_ID));
+  if (!twilioConfigured && !metaConfigured) return false;
+  return !(await isSpaceNetworkEgressDenied(env.PLATFORM_DB, productId));
+}
+
 function whatsappChallengeDigest(env: ProductEndUserRoutesEnv, kind: "otp" | "magic", value: string): Promise<string> {
   return signHmac(`whatsapp-auth:${kind}:${value}`, env.PLATFORM_SECRET);
 }

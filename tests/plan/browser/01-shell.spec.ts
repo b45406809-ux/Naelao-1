@@ -56,6 +56,13 @@ test("J1.1: signup sends a verification email and verifying removes the banner",
   await expectNoSeriousAccessibilityViolations(page);
 });
 
+test("J1.6: WhatsApp sign-in is hidden when no sender is configured", async ({ page }) => {
+  const { productSlug } = await getQaFixture(page);
+  await page.goto(`/p/${productSlug}/login`, { waitUntil: "domcontentloaded" });
+  await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "WhatsApp", exact: true })).toHaveCount(0);
+});
+
 test("J1.3: signs in, reloads, and retains the Product session", async ({ page }, testInfo) => {
   const { spaceId, productSlug } = await getQaFixture(page);
   const email = `shell-${testInfo.project.name}-${crypto.randomUUID()}@example.test`;
