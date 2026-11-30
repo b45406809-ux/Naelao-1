@@ -126,3 +126,11 @@ export async function verifyEmail(spaceId: string, token: string): Promise<{ ok:
 export async function resendVerification(spaceId: string, email: string): Promise<{ ok: boolean; message: string }> {
   return call(`/v1/spaces/${spaceId}/end-users/resend-verification`, { email });
 }
+
+export async function requestPasswordReset(spaceId: string, email: string): Promise<{ ok: boolean; message: string }> {
+  return call(`/v1/spaces/${spaceId}/end-users/request-password-reset`, { email });
+}
+
+export async function resetPassword(spaceId: string, token: string, newPassword: string): Promise<{ ok: boolean; message: string }> {
+  return call(`/v1/spaces/${spaceId}/end-users/reset-password`, { token, new_password: newPassword });
+}

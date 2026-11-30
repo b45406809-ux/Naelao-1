@@ -142,6 +142,9 @@ export default function LoginPage() {
           <button type="submit" disabled={submitting || !isHydrated} style={{ padding: "10px 12px", border: 0, borderRadius: 8, background: "var(--accent)", color: "white", fontWeight: 600, cursor: submitting || !isHydrated ? "default" : "pointer" }}>
             {submitting ? "Signing in…" : "Sign in"}
           </button>
+          <Link href={`/p/${product.slug}/forgot-password`} style={{ color: "var(--accent)", fontSize: 12.5, textAlign: "right" }}>
+            Forgot password?
+          </Link>
         </form> : <form onSubmit={handleWhatsApp} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <input
             type="tel"

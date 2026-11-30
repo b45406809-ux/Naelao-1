@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/browser-plan.yml"
       - "apps/shell/**"
+      - "apps/dashboard/**"
       - "packages/ui/**"
       - "tests/plan/browser/**"
       - "tests/plan/runtime/spaces-worker-test-entry.ts"
@@ -36,8 +37,8 @@ jobs:
         run: pnpm exec turbo run build --filter=./packages/* --concurrency=2
       - name: Install Chromium and WebKit with system dependencies
         run: pnpm --filter @naelao/tests exec playwright install --with-deps chromium webkit
-      - name: Run J1.3 and J2.1 in all browser projects
-        run: pnpm --filter @naelao/tests exec playwright test --config playwright.plan.config.ts --grep 'J1.3|J2.1'
+      - name: Run J1.2 through J1.4 and J2.1 in all browser projects
+        run: pnpm --filter @naelao/tests exec playwright test --config playwright.plan.config.ts --grep 'J1.2|J1.3|J1.4|J2.1'
       - name: Upload browser traces on failure
         if: failure()
         uses: actions/upload-artifact@v4

@@ -89,11 +89,16 @@ async function recipientHash(email: string): Promise<string> {
   return sha256Hex(email.trim().toLowerCase());
 }
 
-async function encryptedEmailPayload(env: ProductEndUserRoutesEnv, token: string, recipient: string, verifyUrl?: string): Promise<string> {
+async function encryptedEmailPayload(
+  env: ProductEndUserRoutesEnv,
+  token: string,
+  recipient: string,
+  links?: { verify_url?: string; reset_url?: string },
+): Promise<string> {
   return encryptProductAuthEmailPayload(env.PLATFORM_SECRET, {
     token,
     recipient: recipient.trim().toLowerCase(),
-    ...(verifyUrl ? { verify_url: verifyUrl } : {}),
+    ...links,
   });
 }
 
@@ -152,7 +157,7 @@ async function issueVerificationToken(env: ProductEndUserRoutesEnv, productId: s
   const verifyUrl = env.PRODUCT_SHELL_URL && slug
     ? `${env.PRODUCT_SHELL_URL.replace(/\/$/, "")}/p/${encodeURIComponent(slug)}/verify-email#token=${encodeURIComponent(token)}`
     : undefined;
-  const encryptedPayload = await encryptedEmailPayload(env, token, email, verifyUrl);
+  const encryptedPayload = await encryptedEmailPayload(env, token, email, verifyUrl ? { verify_url: verifyUrl } : undefined);
   await env.PLATFORM_DB.batch([
     env.PLATFORM_DB.prepare(
       `UPDATE email_verification_tokens SET expires_at = datetime('now', '-1 second')
@@ -492,7 +497,10 @@ export function registerProductEndUserRoutes(app: Hono<any>): void { // eslint-d
     const tokenId = crypto.randomUUID();
     const operationId = crypto.randomUUID();
     try {
-      const encryptedPayload = await encryptedEmailPayload(env, token, email);
+      const resetUrl = env.PRODUCT_SHELL_URL && resolved.product.product_slug
+        ? `${env.PRODUCT_SHELL_URL.replace(/\/$/, "")}/p/${encodeURIComponent(resolved.product.product_slug)}/reset-password#token=${encodeURIComponent(token)}`
+        : undefined;
+      const encryptedPayload = await encryptedEmailPayload(env, token, email, resetUrl ? { reset_url: resetUrl } : undefined);
       await env.PLATFORM_DB.batch([
         env.PLATFORM_DB.prepare(
           `UPDATE password_reset_tokens SET used_at = datetime('now')
@@ -546,9 +554,10 @@ export function registerProductEndUserRoutes(app: Hono<any>): void { // eslint-d
           SET used_at = datetime('now'), pending_password_hash = ?
         WHERE id = ? AND used_at IS NULL AND julianday(expires_at) > julianday('now')
           AND EXISTS (SELECT 1 FROM product_end_users u WHERE u.product_space_id = password_reset_tokens.product_space_id
-            AND u.end_user_id = password_reset_tokens.end_user_id AND u.deleted_at IS NULL)`
-    ).bind(JSON.stringify(hashed), row.id).run();
-    if ((consumed.meta.changes ?? 0) !== 1) {
+            AND u.end_user_id = password_reset_tokens.end_user_id AND u.deleted_at IS NULL)
+       RETURNING id`
+    ).bind(JSON.stringify(hashed), row.id).first<{ id: string }>();
+    if (!consumed) {
       return c.json({ error_code: "invalid_token", message: "This reset link is invalid or has expired" }, 400);
     }
     // Migration 0227's SQLite trigger updates the password, advances security_generation and

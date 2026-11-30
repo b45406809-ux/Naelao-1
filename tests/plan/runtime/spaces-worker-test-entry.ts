@@ -3,6 +3,9 @@ import { mintInternalToken } from "@naelao/http";
 import { decryptProductAuthEmailPayload } from "../../../workers/spaces/src/product-auth-email-outbox.js";
 import spacesWorker, { ProductUserDO, SpaceTypeRegistryDO, SpaceDO as BaseSpaceDO } from "../../../workers/spaces/src/index.js";
 import routerWorker, { RateLimitDO } from "../../../workers/router/src/index.js";
+import authWorker from "../../../workers/auth/src/index.js";
+
+const builderResetMessages = new Map<string, { body: string; subject: string; receiptId: string }>();
 
 /** Test-only bulk fixture seeding keeps the scale experiment on the real local SpaceDO. */
 class RuntimeTestSpaceDO extends BaseSpaceDO {
@@ -54,6 +57,56 @@ export default {
         fetch: async () => Response.json({ delivered: true, provider_receipt_id: `qa-mail-${crypto.randomUUID()}` }),
       },
     };
+    if (url.pathname === "/__test/browser/builder-reset-email" && request.method === "GET") {
+      const email = (url.searchParams.get("email") ?? "").trim().toLowerCase();
+      if (!/^j1-4-builder-[a-z0-9-]+@example\.test$/.test(email))
+        return Response.json({ error_code: "invalid_builder_qa_account" }, { status: 400 });
+      const user = await (env.PLATFORM_DB as D1Database).prepare(
+        `SELECT u.id, o.status, o.provider_receipt_id
+           FROM users AS u
+           JOIN builder_password_reset_email_outbox AS o ON o.user_id=u.id
+          WHERE lower(u.email)=? AND o.status='accepted'
+          ORDER BY o.created_at DESC LIMIT 1`
+      ).bind(email).first<{ id: string; status: string; provider_receipt_id: string | null }>();
+      const message = builderResetMessages.get(email);
+      if (!user || !message) return Response.json({ error_code: "builder_reset_email_not_accepted" }, { status: 404 });
+      if (user.provider_receipt_id !== message.receiptId)
+        return Response.json({ error_code: "builder_reset_email_receipt_mismatch" }, { status: 409 });
+      return Response.json({ provider_accepted: true, status: user.status, provider_receipt_id: user.provider_receipt_id, body: message.body, subject: message.subject });
+    }
+    if (url.pathname === "/__test/browser/expire-builder-reset" && request.method === "POST") {
+      const body = await request.json<{ email?: string }>().catch(() => ({}));
+      const email = (body.email ?? "").trim().toLowerCase();
+      if (!/^j1-4-builder-[a-z0-9-]+@example\.test$/.test(email))
+        return Response.json({ error_code: "invalid_builder_qa_account" }, { status: 400 });
+      const result = await (env.PLATFORM_DB as D1Database).prepare(
+        `UPDATE builder_password_reset_tokens SET expires_at=datetime('now','-1 second')
+          WHERE user_id=(SELECT id FROM users WHERE lower(email)=?) AND used_at IS NULL`
+      ).bind(email).run();
+      return Response.json({ expired: result.meta.changes === 1 });
+    }
+    if (url.pathname.startsWith("/__test/auth/") || url.pathname.startsWith("/v1/auth/")) {
+      const authPath = url.pathname.replace(/^\/(?:__test\/auth|v1\/auth)/, "") || "/";
+      const authInit: RequestInit = { method: request.method, headers: new Headers(request.headers) };
+      if (request.method !== "GET" && request.method !== "HEAD") authInit.body = await request.arrayBuffer();
+      const authRequest = new Request(new URL(authPath + url.search, request.url), authInit);
+      const authEnv = {
+        ...testEnv,
+        JWT_SECRET: String(env.JWT_SECRET ?? "browser-runtime-test-jwt-secret"),
+        BUILDER_DASHBOARD_URL: "http://127.0.0.1:3000",
+        NOTIFICATIONS_WORKER: {
+          fetch: async (notification: Request) => {
+            const payload = await notification.json() as { to?: string; subject?: string; body?: string };
+            const receiptId = `qa-auth-mail-${crypto.randomUUID()}`;
+            if (payload.to) builderResetMessages.set(payload.to.trim().toLowerCase(), {
+              body: payload.body ?? "", subject: payload.subject ?? "", receiptId,
+            });
+            return Response.json({ delivered: true, provider_receipt_id: receiptId });
+          },
+        },
+      };
+      return authWorker.fetch(authRequest, authEnv as never, ctx);
+    }
     if (url.pathname === "/__runtime_ready")
       return Response.json({ ok: true });
     if (url.pathname === "/__test/browser/bootstrap" && request.method === "POST") {
@@ -124,6 +177,36 @@ export default {
       if (row.status !== "accepted") return Response.json({ error_code: "verification_email_not_accepted", status: row.status }, { status: 409 });
       const payload = await decryptProductAuthEmailPayload(String(env.PLATFORM_SECRET ?? ""), row.encrypted_payload);
       return Response.json({ provider_accepted: true, status: row.status, accepted_count: row.accepted_count, provider_receipt_id: row.provider_receipt_id, token: payload.token, verify_url: payload.verify_url ?? null });
+    }
+    if (url.pathname === "/__test/browser/password-reset-email" && request.method === "GET") {
+      const spaceId = url.searchParams.get("spaceId") ?? "";
+      const endUserId = url.searchParams.get("endUserId") ?? "";
+      if (!/^qa-space-[0-9a-f-]{36}$/i.test(spaceId) || !/^[0-9a-f-]{36}$/i.test(endUserId))
+        return Response.json({ error_code: "invalid_qa_account" }, { status: 400 });
+      const row = await (env.PLATFORM_DB as D1Database).prepare(
+        `SELECT outbox.status, outbox.provider_receipt_id, outbox.encrypted_payload
+         FROM product_auth_email_outbox AS outbox
+         JOIN password_reset_tokens AS token ON token.id=outbox.token_id
+         WHERE outbox.product_space_id=? AND outbox.end_user_id=? AND outbox.message_kind='password_reset'
+         ORDER BY outbox.created_at DESC LIMIT 1`
+      ).bind(spaceId, endUserId).first<{ status: string; provider_receipt_id: string | null; encrypted_payload: string }>();
+      if (!row) return Response.json({ error_code: "password_reset_email_not_found" }, { status: 404 });
+      if (row.status !== "accepted") return Response.json({ error_code: "password_reset_email_not_accepted", status: row.status }, { status: 409 });
+      const payload = await decryptProductAuthEmailPayload(String(env.PLATFORM_SECRET ?? ""), row.encrypted_payload);
+      return Response.json({ provider_accepted: true, status: row.status, provider_receipt_id: row.provider_receipt_id, token: payload.token, reset_url: payload.reset_url ?? null });
+    }
+    if (url.pathname === "/__test/browser/expire-password-reset" && request.method === "POST") {
+      const body = await request.json<{ spaceId?: string; endUserId?: string }>().catch(() => ({}));
+      const spaceId = body.spaceId ?? "";
+      const endUserId = body.endUserId ?? "";
+      if (!/^qa-space-[0-9a-f-]{36}$/i.test(spaceId) || !/^[0-9a-f-]{36}$/i.test(endUserId))
+        return Response.json({ error_code: "invalid_qa_account" }, { status: 400 });
+      const updated = await (env.PLATFORM_DB as D1Database).prepare(
+        `UPDATE password_reset_tokens SET expires_at=datetime('now','-1 second')
+         WHERE id=(SELECT token_id FROM product_auth_email_outbox WHERE product_space_id=? AND end_user_id=?
+           AND message_kind='password_reset' ORDER BY created_at DESC LIMIT 1) AND used_at IS NULL`
+      ).bind(spaceId, endUserId).run();
+      return Response.json({ expired: updated.meta.changes === 1 });
     }
     if (url.pathname === "/__test/browser/platform-roster-check" && request.method === "POST") {
       const body = await request.json<{ endUserId?: string }>().catch(() => ({}));

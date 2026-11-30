@@ -2,7 +2,7 @@
 
 // Launch-readiness audit follow-up: builders had no account-recovery path at all. Reachable two
 // ways: (1) the emailed reset link, when BUILDER_DASHBOARD_URL is configured server-side, carries
-// ?token= and lands directly on the "set a new password" form; (2) from the login page's "Forgot
+// #token= and lands directly on the "set a new password" form; (2) from the login page's "Forgot
 // password?" link, with no token — shows a "request a reset email" form instead. Deliberately not
 // gated behind auth — a forgotten password means there's no session to gate behind.
 
