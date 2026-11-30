@@ -193,7 +193,10 @@ export async function seedOwnerMember(env: Env, spaceId: string, tenantId: strin
 
 // ── 10-step transactional provisioner ───────────────────────────────────────
 
-export async function provisionSpace(msg: ProvisionMessage, env: Env): Promise<void> {
+type SpaceProvisionMessage = Extract<ProvisionMessage, { type: "space_provision" }>;
+type SpaceDeprovisionMessage = Extract<ProvisionMessage, { type: "space_deprovision" }>;
+
+export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Promise<void> {
   const { spaceId, tenantId, spaceTypeId, spaceName, userId } = msg;
   const now = new Date().toISOString();
   const provisioned: string[] = [];
@@ -561,7 +564,7 @@ export async function rollbackSpace(
 
 // ── Deprovisioner ────────────────────────────────────────────────────────────
 
-async function deprovisionSpace(msg: ProvisionMessage, env: Env): Promise<void> {
+async function deprovisionSpace(msg: SpaceDeprovisionMessage, env: Env): Promise<void> {
   const { spaceId, tenantId } = msg;
   const now = new Date().toISOString();
 

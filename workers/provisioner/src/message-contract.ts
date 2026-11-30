@@ -1,15 +1,6 @@
-export interface ProvisionMessage {
-  type: "space_provision" | "space_deprovision";
-  spaceId: string;
-  tenantId: string;
-  spaceTypeId: string;
-  spaceName: string;
-  templateId?: string;
-  templateIds?: string[];
-  blueprintId?: string;
-  requestedAt: string;
-  userId?: string;
-}
+import type { ProvisionMessage as SharedProvisionMessage } from "@naelao/types/contracts";
+
+export type ProvisionMessage = SharedProvisionMessage;
 
 const ID_MAX = 128;
 const TEMPLATE_MAX = 100;

@@ -2,6 +2,7 @@
 
 import { getDOName } from "@naelao/crypto";
 import { scopedInstallationId, type InstallationScope } from "@naelao/agent-sdk";
+import type { ProvisionMessage as SharedProvisionMessage } from "@naelao/types/contracts";
 import { deliverProvisioningOutboxEntry } from "./provisioning-outbox.js";
 
 /** Stable identity used by SpaceDO-owned extension records. A project is included only for
@@ -17,19 +18,7 @@ export function deriveSpaceInstallationId(input: {
   return scopedInstallationId(input);
 }
 
-export interface ProvisionMessage {
-  type: "space_provision" | "space_deprovision";
-  spaceId: string;
-  tenantId: string;
-  spaceTypeId: string;
-  spaceName: string;
-  templateId?: string;
-  /** Certified FDE marketplace blueprint to activate after this Space is provisioned. */
-  blueprintId?: string;
-  templateIds?: string[];
-  requestedAt: string;
-  userId?: string;
-}
+export type ProvisionMessage = SharedProvisionMessage;
 
 export interface CreateSpaceEnv {
   PLATFORM_SECRET?: string;
