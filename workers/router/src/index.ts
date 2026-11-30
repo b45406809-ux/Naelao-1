@@ -7,6 +7,7 @@ import { transcribeAudio } from "./routes/transcribe";
 import { readBoundedRequestBytes } from "./routes/bounded-request-body";
 import { listPlatformNotifications, markPlatformNotificationRead } from "./platform-notifications";
 import { isErasureLifecycleAccess, isTenantActive } from "./tenant-status";
+import { evictProductSessionToken, productSessionCacheKey, resolveProductSessionCached } from "./product-session-cache";
 export { RateLimitDO } from "./RateLimitDO";
 
 export interface Env {
@@ -338,6 +339,10 @@ app.all("/v1/desk-drop/:action", async c => {
     if (!allowed) return c.json({ error_code: "origin_required" }, 403);
   }
   const url = new URL(c.req.url); url.pathname = url.pathname.replace(/^\/v1/, "");
+  if (c.req.param("action") === "logout") {
+    const deskToken = readDeskSession(c.req.header("cookie"))?.token;
+    if (deskToken) await evictProductSessionToken(deskToken);
+  }
   let body: Uint8Array | undefined;
   if (c.req.method !== "GET" && c.req.method !== "HEAD") {
     try { body = await readBoundedRequestBytes(c.req.raw, 64 * 1024); }
@@ -576,6 +581,11 @@ app.all("/v1/spaces/:spaceId/end-users/*", async (c) => {
   u.pathname = u.pathname.replace(/^\/v1(?=\/|$)/, "") || "/";
   const suffix = Object.keys(END_USER_ROUTE_LIMITS).find((s) => u.pathname.endsWith(`/${s}`));
   const endUserLimits = suffix ? END_USER_ROUTE_LIMITS[suffix] : undefined;
+  // A logout through this isolate stops its short-lived session cache from honoring the token at once.
+  if (u.pathname.endsWith("/end-users/logout")) {
+    const bearer = /^Bearer\s+(nps_\S+)$/.exec(c.req.header("authorization") ?? "")?.[1];
+    if (bearer) await evictProductSessionToken(bearer);
+  }
   if (endUserLimits) {
     const [routeKey, limit] = endUserLimits;
     const rl = await checkPreAuthRateLimit(c, routeKey, limit);
@@ -939,14 +949,16 @@ function matchProductEndUserPath(path: string): string | null {
  *  by a direct platform-secret header, not requireInternalHmac — same precedent as
  *  /internal/space-types/seed. */
 async function resolveProductEndUserProductId(env: Env, productId: string): Promise<string | null> {
-  const direct = await env.PLATFORM_DB.prepare(
-    "SELECT id FROM products WHERE id = ? AND status = 'active'"
-  ).bind(productId).first<{ id: string }>();
+  // The product and Space lookups are independent reads of the same id: issue them together (each D1
+  // round trip is ~250 ms in production) and keep the original precedence — a direct active product
+  // wins, otherwise the Space's own product link decides.
+  const [direct, requested] = await Promise.all([
+    env.PLATFORM_DB.prepare("SELECT id FROM products WHERE id = ? AND status = 'active'")
+      .bind(productId).first<{ id: string }>(),
+    env.PLATFORM_DB.prepare("SELECT tenant_id, product_id FROM spaces WHERE id = ? AND status != 'deleted'")
+      .bind(productId).first<{ tenant_id: string; product_id: string | null }>(),
+  ]);
   if (direct?.id) return direct.id;
-
-  const requested = await env.PLATFORM_DB.prepare(
-    "SELECT tenant_id, product_id FROM spaces WHERE id = ? AND status != 'deleted'"
-  ).bind(productId).first<{ tenant_id: string; product_id: string | null }>();
   if (!requested) return null;
   if (!requested.product_id) return productId;
 
@@ -972,40 +984,52 @@ function isProductUserErasureRetry(method: string, path: string): boolean {
   return method.toUpperCase() === "DELETE" && /^\/spaces\/[^/]+\/product-users\/me$/.test(stripped);
 }
 
-async function resolveProductEndUserClaims(
+function productEndUserClaims(endUserId: string, tenantId: string): NaelaoJwtClaims {
+  const now = Math.floor(Date.now() / 1000);
+  return { sub: endUserId, tid: tenantId, email: "", role: "product_end_user", scopes: [], iat: now, exp: now + 3600, jti: "" };
+}
+
+type ProductSessionOutcome =
+  | { status: "invalid" }
+  | { status: "unavailable" }
+  | { status: "ok"; tenantId: string; productId: string; erasureStarted: boolean };
+
+/**
+ * Full Product-session admission: resolve the Product, verify the token with the spaces worker and read
+ * the erasure flag. The erasure read only needs the resolved product id, so it runs while the (slower)
+ * token verification is in flight; the verification result still decides first, preserving the
+ * 401-before-503 precedence. Concurrent identical requests share one resolution, and a verified,
+ * non-erased result is reused for a few seconds (see product-session-cache.ts for the revocation bound).
+ */
+async function admitProductEndUserSession(
   env: Env,
   productId: string,
   endUserId: string,
   sessionToken: string
-): Promise<{ claims: NaelaoJwtClaims; productId: string } | null> {
-  // Product sessions establish identity; end-user Spaces still require their own membership.
-  const sessionProductId = await resolveProductEndUserProductId(env, productId);
-  if (!sessionProductId) return null;
-  const res = await env.SPACES_WORKER.fetch(
-    new Request("http://spaces/internal/product-sessions/verify", {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-naelao-platform-secret": env.PLATFORM_SECRET },
-      body: JSON.stringify({ productId: sessionProductId, endUserId, sessionToken }),
-    })
-  );
-  if (!res.ok) return null;
-  const result = await res.json<{ valid: boolean; tenant_id?: string }>();
-  if (!result.valid || !result.tenant_id) return null;
-
-  const now = Math.floor(Date.now() / 1000);
-  return {
-    productId: sessionProductId,
-    claims: {
-      sub: endUserId,
-      tid: result.tenant_id,
-      email: "",
-      role: "product_end_user",
-      scopes: [],
-      iat: now,
-      exp: now + 3600,
-      jti: "",
-    },
+): Promise<ProductSessionOutcome> {
+  const resolveOnce = async (): Promise<ProductSessionOutcome> => {
+    // Product sessions establish identity; end-user Spaces still require their own membership.
+    const sessionProductId = await resolveProductEndUserProductId(env, productId);
+    if (!sessionProductId) return { status: "invalid" };
+    const erasure = productEndUserErasureStarted(env, sessionProductId, endUserId);
+    erasure.catch(() => undefined);
+    const res = await env.SPACES_WORKER.fetch(
+      new Request("http://spaces/internal/product-sessions/verify", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-naelao-platform-secret": env.PLATFORM_SECRET },
+        body: JSON.stringify({ productId: sessionProductId, endUserId, sessionToken }),
+      })
+    );
+    if (!res.ok) return { status: "invalid" };
+    const result = await res.json<{ valid: boolean; tenant_id?: string }>();
+    if (!result.valid || !result.tenant_id) return { status: "invalid" };
+    const erasureStarted = await erasure;
+    if (erasureStarted === null) return { status: "unavailable" };
+    return { status: "ok", tenantId: result.tenant_id, productId: sessionProductId, erasureStarted };
   };
+  let key: string;
+  try { key = await productSessionCacheKey(productId, endUserId, sessionToken); } catch { return resolveOnce(); }
+  return resolveProductSessionCached(key, resolveOnce, (outcome) => outcome.status === "ok" && !outcome.erasureStarted);
 }
 
 // §A1.17 Phase O: "make an API for the whole platform — what a builder/user can do manually, an
@@ -1140,6 +1164,12 @@ api.use("*", async (c, next) => {
   if (queryStreamTicket && queryEndUserId) {
     const productId = matchProductEndUserPath(c.req.path);
     if (productId) {
+      // Product and erasure status only depend on the path's product id, so resolve them while the
+      // ticket is consumed instead of after it. An invalid ticket still answers 401 before any status
+      // result is looked at.
+      const statusPromise = resolveProductEndUserProductId(c.env, productId).catch(() => null)
+        .then(async (resolvedId) => ({ resolvedId, erasure: resolvedId ? await productEndUserErasureStarted(c.env, resolvedId, queryEndUserId) : null }));
+      statusPromise.catch(() => undefined);
       const ticketRes = await c.env.SPACES_WORKER.fetch(new Request("http://spaces/internal/stream-tickets/consume", {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-platform-secret": c.env.PLATFORM_SECRET },
@@ -1148,13 +1178,10 @@ api.use("*", async (c, next) => {
       if (!ticketRes.ok) throw unauthorized("Invalid or expired stream ticket");
       const { valid, tenant_id } = await ticketRes.json<{ valid: boolean; tenant_id?: string }>();
       if (!valid || !tenant_id) throw unauthorized("Invalid or expired stream ticket");
-      const sessionProductId = await resolveProductEndUserProductId(c.env, productId).catch(() => null);
-      if (!sessionProductId) return c.json({ error_code: "product_user_status_unavailable" }, 503);
-      const erasureStarted = await productEndUserErasureStarted(c.env, sessionProductId, queryEndUserId);
-      if (erasureStarted === null) return c.json({ error_code: "product_user_status_unavailable" }, 503);
+      const { resolvedId: sessionProductId, erasure: erasureStarted } = await statusPromise;
+      if (!sessionProductId || erasureStarted === null) return c.json({ error_code: "product_user_status_unavailable" }, 503);
       if (erasureStarted) return c.json({ error_code: "product_user_erasure_started" }, 410);
-      const now = Math.floor(Date.now() / 1000);
-      c.set("claims", { sub: queryEndUserId, tid: tenant_id, email: "", role: "product_end_user" as const, scopes: [], iat: now, exp: now + 3600, jti: "" });
+      c.set("claims", productEndUserClaims(queryEndUserId, tenant_id));
       return next();
     }
   }
@@ -1164,13 +1191,12 @@ api.use("*", async (c, next) => {
   const productId = matchProductEndUserPath(c.req.path);
 
   if (sessionToken && endUserId && productId) {
-    const resolved = await resolveProductEndUserClaims(c.env, productId, endUserId, sessionToken);
-    if (!resolved) throw unauthorized("Invalid or expired product session");
-    const erasureStarted = await productEndUserErasureStarted(c.env, resolved.productId, endUserId);
-    if (erasureStarted === null) return c.json({ error_code: "product_user_status_unavailable" }, 503);
-    if (erasureStarted && !isProductUserErasureRetry(c.req.method, c.req.path))
+    const admitted = await admitProductEndUserSession(c.env, productId, endUserId, sessionToken);
+    if (admitted.status === "invalid") throw unauthorized("Invalid or expired product session");
+    if (admitted.status === "unavailable") return c.json({ error_code: "product_user_status_unavailable" }, 503);
+    if (admitted.erasureStarted && !isProductUserErasureRetry(c.req.method, c.req.path))
       return c.json({ error_code: "product_user_erasure_started" }, 410);
-    c.set("claims", resolved.claims);
+    c.set("claims", productEndUserClaims(endUserId, admitted.tenantId));
     return next();
   }
 

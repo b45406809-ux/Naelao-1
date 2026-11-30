@@ -1,0 +1,222 @@
+import { describe, expect, it, vi } from "vitest";
+import { codeExec } from "./prebuilt/code-exec.js";
+import { analyzeJustBashCommand, executeJustBash, justBashEnabled } from "./just-bash-shell.js";
+import { virtualFsRead, virtualFsWrite } from "./r2-workspace.js";
+import { workspacePrefix } from "./types.js";
+
+function createEnv(extra: Record<string, unknown> = {}) {
+  const store = new Map<string, Uint8Array>();
+  const metadata = new Map<string, Record<string, string>>();
+  const etags = new Map<string, string>();
+  let counter = 0;
+  const bucket = {
+    get: async (key: string) => {
+      const data = store.get(key);
+      return data ? { size: data.byteLength, customMetadata: metadata.get(key), httpMetadata: undefined, arrayBuffer: async () => data.slice().buffer, text: async () => new TextDecoder().decode(data) } : null;
+    },
+    head: async (key: string) => (store.has(key) ? { customMetadata: metadata.get(key), etag: etags.get(key) } : null),
+    put: async (key: string, value: Uint8Array, options?: { onlyIf?: { etagMatches?: string; etagDoesNotMatch?: string }; customMetadata?: Record<string, string> }) => {
+      if (options?.onlyIf?.etagMatches && etags.get(key) !== options.onlyIf.etagMatches) return undefined;
+      if (options?.onlyIf?.etagDoesNotMatch === "*" && store.has(key)) return undefined;
+      store.set(key, value);
+      metadata.set(key, options?.customMetadata ?? {});
+      const etag = `etag-${++counter}`;
+      etags.set(key, etag);
+      return { etag };
+    },
+    delete: async (key: string) => { store.delete(key); },
+    list: async ({ prefix }: { prefix: string }) => ({
+      objects: [...store.keys()].filter((key) => key.startsWith(prefix)).map((key) => ({ key, size: store.get(key)!.byteLength, customMetadata: metadata.get(key) })),
+      truncated: false,
+    }),
+  };
+  const env = {
+    scriptsBucket: bucket,
+    workspaceBucket: bucket,
+    spaceId: "space-1",
+    projectId: "proj-1",
+    agentId: "agent-1",
+    tenantId: "tenant-1",
+    withProjectWorkspaceMutation: async <T>(operation: () => Promise<T>) => operation(),
+    workspaceFileScope: undefined as string[] | undefined,
+    justBashEnabled: true,
+    ...extra,
+  };
+  return { env, store, key: (path: string) => `${workspacePrefix(env as never)}${path}` };
+}
+
+const bash = (env: ReturnType<typeof createEnv>["env"], commands: string, extra: Record<string, unknown> = {}) =>
+  (codeExec.operations.Bash as (args: Record<string, unknown>, ctx: unknown) => Promise<Record<string, unknown>>)({ commands, ...extra }, { env, run: async () => undefined });
+
+describe("just-bash Tier 1 shell", () => {
+  it("runs the owner's heredoc + mkdir -p + redirection example against the virtual FS", async () => {
+    const { env } = createEnv();
+    const out = await bash(env, "mkdir -p /workspace/artifacts && cat > /workspace/artifacts/x.md << 'EOF'\n# Title\n\nbody $HOME `date`\nEOF\ncat /workspace/artifacts/x.md | wc -l");
+    expect(out).toMatchObject({ virtual: true, shell: "just-bash", actual_tier: 1, engine: "sqlite_fs" });
+    expect(String(out["stdout"]).trim()).toBe("3");
+    expect(await virtualFsRead(env as never, "artifacts/x.md")).toBe("# Title\n\nbody $HOME `date`\n");
+  });
+
+  it("supports append, nested relative writes, pipes, &&/|| and text tools", async () => {
+    const { env } = createEnv();
+    await virtualFsWrite(env as never, "data.txt", "alpha 1\nbeta 2\nalpha 3\n", null);
+    await virtualFsWrite(env as never, "cfg.json", '{"a":{"b":[1,2,3]},"name":"n"}', null);
+    const out = await bash(env, [
+      "cat data.txt | grep alpha | awk '{s+=$2} END {print s}'",
+      "jq -r '.a.b[1]' cfg.json",
+      "sed 's/alpha/ALPHA/' data.txt | head -n 1",
+      "false || echo fallback",
+      "true && echo chained",
+      "echo line >> log/out.txt && echo again >> log/out.txt",
+      "cat log/out.txt | wc -l",
+    ].join("\n"));
+    expect(String(out["stdout"]).split("\n").filter(Boolean)).toEqual(["4", "2", "ALPHA 1", "fallback", "chained", "2"]);
+    expect(await virtualFsRead(env as never, "log/out.txt")).toBe("line\nagain\n");
+  });
+
+  it("refuses writes and reads outside the delegated workspace file scope", async () => {
+    const { env } = createEnv({ workspaceFileScope: ["src/allowed.ts"] });
+    await virtualFsWrite({ ...env, workspaceFileScope: undefined } as never, "src/other.ts", "secret", null);
+    await expect(bash(env, "cat src/other.ts")).rejects.toThrow("worker_file_scope_denied");
+    await expect(bash(env, "echo hi > src/new.ts")).rejects.toThrow("worker_file_scope_denied");
+    await expect(bash(env, "echo hi > .avos/bin/x.ts")).rejects.toThrow();
+    expect(await virtualFsRead({ ...env, workspaceFileScope: undefined } as never, "src/new.ts")).toBeNull();
+    await expect(bash(env, "echo hi > src/allowed.ts")).resolves.toMatchObject({ virtual: true });
+    expect(await virtualFsRead(env as never, "src/allowed.ts")).toBe("hi\n");
+  });
+
+  it("conflicts when another writer changed a file after the script first read it", async () => {
+    const { env } = createEnv();
+    await virtualFsWrite(env as never, "doc.md", "v1", null);
+    const racing = {
+      ...env,
+      // The concurrent writer lands while the script is between its read and its commit.
+      onWorkspaceChange: undefined,
+    };
+    const original = env.workspaceBucket.get;
+    let injected = false;
+    racing.workspaceBucket = {
+      ...env.workspaceBucket,
+      get: async (key: string) => {
+        const value = await original(key);
+        if (!injected && key.endsWith("doc.md")) {
+          injected = true;
+          const head = await env.workspaceBucket.head(key);
+          await virtualFsWrite(env as never, "doc.md", "v2-by-someone-else", await hashOf("v1"));
+          expect(head).toBeTruthy();
+        }
+        return value;
+      },
+    } as never;
+    racing.scriptsBucket = racing.workspaceBucket;
+    await expect(bash(racing, "cat doc.md > /dev/null; echo mine > doc.md")).rejects.toThrow(/Conflict/i);
+    expect(await virtualFsRead(env as never, "doc.md")).toBe("v2-by-someone-else");
+  });
+
+  it("never commits a script that is cancelled by the deadline", async () => {
+    const { env } = createEnv();
+    await expect(bash(env, "echo partial > out.txt; sleep 5; echo done > out2.txt", { timeout: 0.05 })).rejects.toThrow(/cancelled|deadline/);
+    expect(await virtualFsRead(env as never, "out.txt")).toBeNull();
+  });
+
+  it("truncates oversized output with an output_limit event", async () => {
+    const result = await executeJustBash("seq 1 5000", { read: async () => undefined, list: async () => [] }, { maxOutputBytes: 100 });
+    expect(result?.stdout.length).toBeLessThanOrEqual(100);
+    expect(result?.events).toContainEqual(expect.objectContaining({ type: "output_limit" }));
+  });
+
+  it("has no network or native runtimes and reports them as not runnable so the caller escalates", async () => {
+    for (const command of ["curl https://example.com", "wget https://example.com", "python3 -c 'print(1)'", "node app.js", "git status", "npm install", "echo hi | python3", "cat x && pip install y"]) {
+      expect(await analyzeJustBashCommand(command)).toMatchObject({ runnable: false });
+    }
+    expect(await analyzeJustBashCommand("eval 'echo hi'")).toMatchObject({ runnable: false });
+    expect(await analyzeJustBashCommand("$CMD arg")).toMatchObject({ runnable: false, reason: "dynamic_command_name" });
+    expect(await analyzeJustBashCommand("cat a | xargs python3")).toMatchObject({ runnable: false });
+    expect(await analyzeJustBashCommand("f() { echo hi; }; f; if [ -f x ]; then cat x; fi")).toMatchObject({ runnable: true });
+    expect(await analyzeJustBashCommand("naelao project agents list")).toMatchObject({ runnable: true });
+  });
+
+  it("escalates a native command through the normal container path instead of running it here", async () => {
+    const run = vi.fn(async () => ({ ok: true, output: "from container", tier: 6, duration_ms: 1, tokens_used: 0 }));
+    const { env } = createEnv({ codeRunner: { run }, maxTier: 6 });
+    // No container configured in this harness: the legacy ladder is reached (and refuses), proving just-bash did not run python.
+    await expect(bash(env, "echo hi > a.txt; python3 -c 'print(1)'")).rejects.toThrow();
+    expect(await virtualFsRead(env as never, "a.txt")).toBeNull();
+  });
+
+  it("routes platform CLI words through resolve/cli first and refuses further re-runs", async () => {
+    const { env } = createEnv();
+    const fetchMarkdown = vi.fn(async () => ({ url: "https://example.com/g", status: 200, content: "# Guide", content_type: "text/markdown", format: "markdown" }));
+    const result = await executeJustBash("fetch-md https://example.com/g | tee guide.md | head -n 1", { read: async () => undefined, list: async () => [], write: async () => undefined }, {
+      cli: { execute: async (words: string[]) => { await fetchMarkdown(); return { exit_code: 0, stdout: "# Guide" }; } } as never,
+    });
+    expect(result).toMatchObject({ exit_code: 0, external_effects: true });
+    expect(result?.stdout.trim()).toBe("# Guide");
+    expect(fetchMarkdown).toHaveBeenCalledOnce();
+    void env;
+  });
+
+  it("does not run platform effects twice when a missing command is only discovered at run time", async () => {
+    const execute = vi.fn(async () => ({ exit_code: 0, stdout: "ok" }));
+    const result = await executeJustBash("api request GET https://x.test/a\ncat <<'EOF'\n$(nopesuchtool)\nEOF", { read: async () => undefined, list: async () => [] }, { cli: { execute } as never });
+    expect(result).not.toBeNull();
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
+  it("returns null for a run-time missing command when nothing external happened", async () => {
+    const write = vi.fn(async () => undefined);
+    const result = await executeJustBash("echo staged > a.txt\ncat <<EOF\n$(nopesuchtool)\nEOF", { read: async () => undefined, list: async () => [], write }, {});
+    expect(result).toBeNull();
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("enforces shell authorization for command names and files", async () => {
+    const authorize = vi.fn(async (resource: { kind: string; name: string }) => resource.name !== "sort");
+    const denied = await executeJustBash("echo a | sort", { read: async () => undefined, list: async () => [] }, { authorize });
+    expect(denied).toMatchObject({ exit_code: 1, stderr: "shell_permission_denied:sort" });
+    const fileDenied = await executeJustBash("echo a > f.txt", { read: async () => undefined, list: async () => [], write: async () => undefined }, { authorize: async (resource) => resource.kind !== "file" });
+    expect(fileDenied?.stderr).toMatch(/shell_permission_denied:f\.txt/);
+  });
+
+  it("pipes and redirects platform CLI output inside the shell (naelao, skill, registered commands)", async () => {
+    const { env } = createEnv();
+    const run = vi.fn(async (operation: string, params: Record<string, unknown>) => {
+      if (operation === "agent.list" || operation === "project.agents.list") return "alpha-agent\nbeta-agent\n";
+      if (operation === "skill.list") return "pdf\nxlsx\nseo-audit";
+      if (operation === "custom.report") return { stdin: params["stdin"], argv: params["argv"] };
+      return "unexpected:" + operation;
+    });
+    const ctx = { env, run, commands: new Map([["report", { operation: "custom.report", requiresTier: 1 as const, usage: "report" }]]) };
+    const exec = codeExec.operations.Bash as (a: Record<string, unknown>, c: unknown) => Promise<Record<string, unknown>>;
+    const piped = await exec({ commands: "skill list | grep x" }, ctx);
+    expect(String(piped["stdout"]).trim()).toBe("xlsx");
+    await exec({ commands: "mkdir -p out && skill list > out/skills.txt && naelao project agents list >> out/agents.txt" }, ctx);
+    expect(await virtualFsRead(env as never, "out/skills.txt")).toBe("pdf\nxlsx\nseo-audit\n");
+    expect(run).toHaveBeenCalledWith("skill.list", {});
+    expect((await virtualFsRead(env as never, "out/agents.txt"))?.length).toBeGreaterThan(0);
+    const custom = await exec({ commands: "echo hi | report a b" }, ctx);
+    expect(JSON.parse(String(custom["stdout"]))).toEqual({ stdin: "hi\n", argv: ["a", "b"] });
+    expect(piped).toMatchObject({ shell: "just-bash" });
+  });
+
+  it("reads the flag strictly", () => {
+    expect(justBashEnabled("true")).toBe(true);
+    expect(justBashEnabled(true)).toBe(true);
+    expect(justBashEnabled("false")).toBe(false);
+    expect(justBashEnabled(undefined)).toBe(false);
+  });
+
+  it("keeps the legacy emulator when the flag is off (heredoc is still unsupported there)", async () => {
+    const { env } = createEnv({ justBashEnabled: false });
+    await expect(bash(env, "mkdir -p /workspace/a && cat > /workspace/a/x.md << 'EOF'\nhi\nEOF")).rejects.toThrow();
+    const ok = await bash(env, "echo hello > legacy.txt");
+    expect(ok).toMatchObject({ virtual: true });
+    expect(ok["shell"]).toBeUndefined();
+    expect(await virtualFsRead(env as never, "legacy.txt")).toBe("hello");
+  });
+});
+
+async function hashOf(content: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(content));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}

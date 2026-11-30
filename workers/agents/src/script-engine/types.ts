@@ -1001,6 +1001,9 @@ export interface PlanState {
 
 /** Everything the engine needs from the host (NaelaoAgentDO) to operate. */
 export interface ScriptEngineEnv {
+  /** `JUST_BASH_ENABLED === "true"`, resolved by the host. Tier 1 `Bash` then runs in the real just-bash interpreter
+   * (heredocs, `mkdir -p`, full redirection, coreutils); anything it cannot run still escalates as before. */
+  justBashEnabled?: boolean;
   /** Host-observed chat widget events created during this run; handlers execute after the run. */
   widgetHostEvents?: WidgetHostEvent[];
   /** Host-verified, exact-card consent; absent until the publication approval bridge is wired. */

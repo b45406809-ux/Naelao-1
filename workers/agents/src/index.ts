@@ -2192,13 +2192,14 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
 
   const spaceId = c.req.param("spaceId");
   const sessionId = c.req.param("sessionId");
-  if (!await isActiveTenantSpace(c.env, spaceId, tenantId)) return c.json({ error_code: "tenant_suspended",
-    message: "This Space is not active (its setup failed or it is paused). Open the Space dashboard and use Retry setup, or switch to another Space." }, 403);
 
-  // Session scope is authoritative for all callers, including builder and product sessions.
-  // The result later binds durable task records to the Project owning this conversation.
-  if (!c.env.SPACES_WORKER) return c.json({ error_code: "session_scope_unavailable" }, 503);
-  const scopeResponse = await c.env.SPACES_WORKER.fetch(new Request(
+  // Latency: admission used to run ~8 D1/service round trips one after another (each ~250 ms in
+  // production, ~6 ms CPU). The reads below are independent and read-only, so they all start now and
+  // are awaited in the ORIGINAL order further down, which keeps every refusal and its precedence
+  // unchanged. `early` only prevents an unhandled rejection if an earlier refusal returns first.
+  const early = <T,>(promise: Promise<T>): Promise<T> => { promise.catch(() => undefined); return promise; };
+  const activeSpaceP = early((async () => isActiveTenantSpace(c.env, spaceId, tenantId))());
+  const scopeResponseP = c.env.SPACES_WORKER ? early((async () => c.env.SPACES_WORKER.fetch(new Request(
     `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/compact-scope`,
     { headers: {
       "x-naelao-tenant-id": tenantId,
@@ -2206,7 +2207,30 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
       "x-naelao-role": callerRole,
       "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId),
     } },
-  ));
+  )))()) : null;
+  const spaceRoleP = early(callerRole === "product_end_user" ? resolveCallerSpaceRole(c, spaceId) : Promise.resolve(undefined));
+  const rawBodyP = early(c.req.json<{ goal?: string; agent_definition_id?: string; project_id?: string; model?: string; reasoning_effort?: string; effort?: string; progressive_tool_disclosure?: boolean; upload_names?: string[] }>());
+  const resolvedGoalP = early(rawBodyP.then((b) => resolveRunGoal(c.env, tenantId, spaceId, sessionId, b.goal)));
+  const spaceRowP = early((async () => c.env.PLATFORM_DB.prepare("SELECT * FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<SpaceRow>())());
+  const planRowP = early((async () => c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>())().catch(() => null));
+  const monthStart = new Date();
+  monthStart.setUTCDate(1);
+  monthStart.setUTCHours(0, 0, 0, 0);
+  const quotaP = early(Promise.allSettled([
+    (async () => new EntitlementsChecker(c.env.PLATFORM_DB).getTenantTier(tenantId))(),
+    (async () => c.env.PLATFORM_DB.prepare(
+      `SELECT COALESCE(SUM(quantity), 0) as total FROM usage_events
+       WHERE org_id = ? AND event_type = 'llm_tokens' AND recorded_at >= ?`
+    ).bind(tenantId, monthStart.toISOString()).first<{ total: number }>())(),
+  ]));
+
+  if (!await activeSpaceP) return c.json({ error_code: "tenant_suspended",
+    message: "This Space is not active (its setup failed or it is paused). Open the Space dashboard and use Retry setup, or switch to another Space." }, 403);
+
+  // Session scope is authoritative for all callers, including builder and product sessions.
+  // The result later binds durable task records to the Project owning this conversation.
+  if (!scopeResponseP) return c.json({ error_code: "session_scope_unavailable" }, 503);
+  const scopeResponse = await scopeResponseP;
   if (!scopeResponse.ok) return c.json({ error_code: "session_unavailable" }, 404);
   const canonicalScope = await scopeResponse.json<{ project_id?: string | null; private_scratchpad?: boolean }>().catch(() => null);
   if (!canonicalScope) return c.json({ error_code: "session_scope_unavailable" }, 503);
@@ -2217,15 +2241,13 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   // resolving that, the F-36 clamp downgraded yolo for them unconditionally — so an owner who set
   // their own business to autonomous still had every action gated with nobody but themself to
   // approve it. Resolved from business_memberships server-side; a builder caller skips the lookup.
-  const spaceRole = callerRole === "product_end_user"
-    ? await resolveCallerSpaceRole(c, spaceId)
-    : undefined;
+  const spaceRole = await spaceRoleP;
 
-  const rawBody = await c.req.json<{ goal?: string; agent_definition_id?: string; project_id?: string; model?: string; reasoning_effort?: string; effort?: string; progressive_tool_disclosure?: boolean; upload_names?: string[] }>();
+  const rawBody = await rawBodyP;
   if (rawBody.upload_names !== undefined && (!Array.isArray(rawBody.upload_names) || rawBody.upload_names.length > 6 || rawBody.upload_names.some(name => typeof name !== "string" || name.length > 200))) {
     return c.json({ error_code: "chat_attachment_reference_invalid" }, 400);
   }
-  const resolvedGoal = await resolveRunGoal(c.env, tenantId, spaceId, sessionId, rawBody.goal);
+  const resolvedGoal = await resolvedGoalP;
   if (!resolvedGoal) {
     throw badRequest("goal is required and must be a string (or the session must already have a user message)");
   }
@@ -2299,11 +2321,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   }
 
   // Fetch space from D1 (validate tenant ownership)
-  const spaceRow = await c.env.PLATFORM_DB.prepare(
-    "SELECT * FROM spaces WHERE id = ? AND tenant_id = ?"
-  )
-    .bind(spaceId, tenantId)
-    .first<SpaceRow>();
+  const spaceRow = await spaceRowP;
 
   if (!spaceRow) {
     throw notFound("Space");
@@ -2376,7 +2394,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   if (!policyModel.startsWith("custom/") && !policyModel.startsWith("local/") && (!isAllowedModel(policyModel) || policyModel.startsWith("openrouter/"))) {
     if (!policyModel.startsWith("openrouter/")) throw badRequest(`model must be one of ${ALLOWED_MODELS.join(", ")}`);
     try {
-      dynamicModelCandidate = await validateDynamicOpenRouterPlannerModel(c.env, tenantId, spaceId, policyModel);
+      dynamicModelCandidate = await validateDynamicOpenRouterPlannerModel(c.env, tenantId, spaceId, policyModel,
+        { planRow: await planRowP, configJson: spaceRow.config_json });
     } catch (error) {
       const code = error instanceof Error ? error.message : "openrouter_catalog_unavailable";
       const refusal = openRouterRefusalMessage(code);
@@ -2387,7 +2406,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
     if (!dynamicModelCandidate) return c.json({ error_code: "model_not_eligible", message: "The OpenRouter catalog does not declare fresh text input/output, tool support, context, and pricing for this model" }, 400);
     // Plan policy: a plan's ten curated models are always allowed; others only within the plan's
     // blended price ceiling (free: none). Fails closed when the plan cannot be read.
-    const planRow = await c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>().catch(() => null);
+    const planRow = await planRowP;
     const access = evaluatePlanModelAccess(planRow ? planRow.plan_tier : "free", policyModel, {
       inUsdPer1M: (dynamicModelCandidate.promptPriceUsdPerToken ?? Number.NaN) * 1e6,
       outUsdPer1M: (dynamicModelCandidate.completionPriceUsdPerToken ?? Number.NaN) * 1e6,
@@ -2498,18 +2517,15 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
 
   // G-X04: Pre-run token quota check — reject if monthly limit exceeded
   // This prevents unbounded overspend from async billing lag
+  // The tier and monthly usage reads were started together with the other admission reads above.
   try {
-    const checker = new EntitlementsChecker(c.env.PLATFORM_DB);
-    const tier = await checker.getTenantTier(tenantId);
+    const [tierResult, usageResult] = await quotaP;
+    if (tierResult.status === "rejected") throw tierResult.reason;
+    const tier = tierResult.value;
     const limits = getPlanLimits(tier);
     workerTokenBudget = limits.max_worker_tokens;
-    const monthStart = new Date();
-    monthStart.setUTCDate(1);
-    monthStart.setUTCHours(0, 0, 0, 0);
-    const tokenUsageRow = await c.env.PLATFORM_DB.prepare(
-      `SELECT COALESCE(SUM(quantity), 0) as total FROM usage_events
-       WHERE org_id = ? AND event_type = 'llm_tokens' AND recorded_at >= ?`
-    ).bind(tenantId, monthStart.toISOString()).first<{ total: number }>();
+    if (usageResult.status === "rejected") throw usageResult.reason;
+    const tokenUsageRow = usageResult.value;
     const tokensUsed = tokenUsageRow?.total ?? 0;
     if (tokensUsed >= limits.monthly_tokens) {
       return c.json({
@@ -5419,12 +5435,17 @@ export async function validateDynamicOpenRouterPlannerModel(
   tenantId: string,
   spaceId: string,
   model: string,
+  /** Rows the caller already read for this same tenant and Space (the run route does), so admission
+   *  does not repeat two D1 round trips. Omit to read them here. */
+  known?: { planRow: { plan_tier: string | null } | null; configJson: string | null | undefined },
 ): Promise<OpenRouterModelCandidate | null> {
   if (!/^openrouter\/[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/.test(model)) return null;
-  const [planRow, spaceRow] = await Promise.all([
-    env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>().catch(() => null),
-    env.PLATFORM_DB.prepare("SELECT config_json FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<{ config_json: string | null }>().catch(() => null),
-  ]);
+  const [planRow, spaceRow] = known
+    ? [known.planRow, { config_json: known.configJson ?? null }]
+    : await Promise.all([
+        env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>().catch(() => null),
+        env.PLATFORM_DB.prepare("SELECT config_json FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<{ config_json: string | null }>().catch(() => null),
+      ]);
   const plan = planRow?.plan_tier ?? "free";
   const useOwnKey = spaceUsesOwnOpenRouterKey(spaceRow?.config_json);
   const platformKeyConfigured = Boolean(env.OPENROUTER_API_KEY);

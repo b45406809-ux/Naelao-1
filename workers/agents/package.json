@@ -30,6 +30,7 @@
     "fflate": "0.8.3",
     "franc-min": "6.2.0",
     "hono": "^4.6.0",
+    "just-bash": "3.6.1",
     "postal-mime": "^2.4.3",
     "shell-quote": "^1.8.1",
     "twilio": "6.2.0",

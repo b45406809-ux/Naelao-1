@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { clearProductSessionCacheForTests } from "./product-session-cache.js";
 import type { Env } from "./env.js";
 import worker from "./index.js";
 
@@ -57,6 +58,7 @@ async function request(env: Env, headers: Record<string, string> = {}, path = "/
 }
 
 describe("Product-user billing status router identity", () => {
+  beforeEach(() => clearProductSessionCacheForTests());
   it("forwards only verified session claims, overwriting all client identity headers", async () => {
     const context = environment();
     const response = await request(context.env, {
