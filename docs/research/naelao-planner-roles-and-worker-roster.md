@@ -27,7 +27,7 @@ update the checkpoint table after every pushed substep.
 | NPR4 | Enforce roster tools on delegated workers: map `assigned_role` (roster id or built worker) to the worker's allowed operations in the dispatch path (today "host selects a subset of the worker's configured tools") | todo |
 | NPR5 | Split roles: Space Assistant = concierge/router (space tools, projects list, roster); Project Assistant = project lead (project files read-only, project agents, goal DAG); named project agents = leaf specialists with their own instructions/tools (no planner scope when chatted directly). Separate prompt sections in `tool-surface.ts` (~555) per scope | todo |
 | NPR6 | Live proof on staging: a worker runs python3/node/sqlite3 through just-bash (one GLM 5.3 Flash run or owner in app), then flip `JUST_BASH_ENABLED` to "true" in `[env.production.vars]` of `workers/agents/wrangler.toml` | todo (owner approved deploys; flag flip after live proof) |
-| NPR7 | Production deploy: dispatch `deploy.yml` with ref = tested session branch, `environment=production`, `confirm=deploy-production`, `frontends=true` | owner approved 2026-11-30 |
+| NPR7 | Production deploy: dispatch `deploy.yml` with ref = tested session branch, `environment=production`, `confirm=deploy-production`, `frontends=true` | done 2026-11-30 (1f9249eb, run 46527338438, health 11/11) |
 
 ## Checkpoints
 
@@ -36,3 +36,4 @@ update the checkpoint table after every pushed substep.
 | 2026-11-30 | 0787e7cf | just-bash extras + approval-resume payer fix + heredoc pre-check fix on staging; ~800 script-engine tests | NPR1–NPR3 |
 | 2026-11-30 | 1f9249eb | NPR1–NPR3; agents suite green except 3 known pre-existing failures; staging deploy green | — |
 | 2026-11-30 | 1f9249eb | Production run 46527338438: agents deployed; provisioner hit a Cloudflare queues API 500 (code 10500), failed job re-run | If the re-run failed, re-run failed jobs again (transient). Then NPR4, NPR5, NPR6 |
+| 2026-11-30 | 1f9249eb | Production re-run green, /health/dependencies 11/11, app 200. JUST_BASH_ENABLED still false on production | Next: NPR4 (enforce roster tools in dispatch), NPR5 (role split), NPR6 (live worker proof, then flag flip) |
