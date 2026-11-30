@@ -63,12 +63,12 @@ const MAX_STAGED_BYTES = 8 * 1024 * 1024;
 const justBashNames = (mod: JustBashModule) => new Set(mod.getCommandNames().filter((name) => !NOT_ANALYZABLE.has(name)));
 type DefineCommand = JustBashModule["defineCommand"];
 /** Extension commands supplied by the host. `markExternal` must be called before any durable/remote effect. */
-export type JustBashExtensionCommands = (defineCommand: DefineCommand, markExternal: () => void) => Command[];
+export type JustBashExtensionCommands = (defineCommand: DefineCommand, markExternal: () => void, flush: () => Promise<void>) => Command[];
 const builtinExtras = (define: DefineCommand): Command[] => [createYqCommand(define), createTarCommand(define), createZipCommand(define), createUnzipCommand(define)];
 /** Names of the always-on extras plus host extensions, for static analysis. */
 export async function justBashExtraNames(extensions?: JustBashExtensionCommands): Promise<string[]> {
   const mod = await loadJustBash();
-  return [...builtinExtras(mod.defineCommand), ...(extensions?.(mod.defineCommand, () => undefined) ?? [])].map((command) => command.name);
+  return [...builtinExtras(mod.defineCommand), ...(extensions?.(mod.defineCommand, () => undefined, async () => undefined) ?? [])].map((command) => command.name);
 }
 
 export function justBashEnabled(flag: unknown): boolean {
@@ -358,6 +358,17 @@ export class StagedWorkspaceFs implements IFileSystem {
     return `/${this.rel(path)}`;
   }
 
+  /** Commit staged writes now (before a container step reads the workspace) and forget cached contents, which
+   * the container may change; later reads in the same script go back to the store. */
+  async flush(): Promise<void> {
+    await this.commit();
+    this.cache.clear();
+    this.touched.clear();
+    const paths = (await this.io.list()).map((path) => canonical(path));
+    this.original.clear(); this.present.clear();
+    for (const path of paths) { this.original.add(path); this.present.add(path); }
+  }
+
   /** Persist staged changes through the original callbacks (R2 CAS + hashes live there). */
   async commit(): Promise<void> {
     for (const [rel, value] of this.overlay) {
@@ -467,7 +478,7 @@ export async function executeJustBash(command: string, io: VirtualFileSystem, op
     }));
 
     const markExternal = () => { external = true; };
-    const extras = [...builtinExtras(mod.defineCommand), ...(options.extensions?.(mod.defineCommand, markExternal) ?? [])];
+    const extras = [...builtinExtras(mod.defineCommand), ...(options.extensions?.(mod.defineCommand, markExternal, () => workspace.flush()) ?? [])];
     const egress = options.egress;
     const bash = new mod.Bash({
       fs,

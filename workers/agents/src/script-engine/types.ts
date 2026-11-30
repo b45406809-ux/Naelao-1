@@ -521,6 +521,8 @@ export interface TieredCodeRunner {
     workspaceRevision?: number;
     workspaceManifestHash?: string;
     language?: "javascript" | "typescript" | "python";
+    /** Replaces the default Python Worker harness (e.g. the shell `python3` harness with a virtual filesystem). */
+    pythonHarness?: string;
     signal?: AbortSignal;
     onOutput?: (output: { stdout: string; stderr: string }) => void;
     /** Explicit invocation grant. Omission grants pure computation, never storage/network/tools. */

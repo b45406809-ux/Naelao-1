@@ -49,6 +49,20 @@ const bash = (env: ReturnType<typeof createEnv>["env"], commands: string, extra:
   (codeExec.operations.Bash as (args: Record<string, unknown>, ctx: unknown) => Promise<Record<string, unknown>>)({ commands, ...extra }, { env, run: async () => undefined });
 
 describe("just-bash Tier 1 shell", () => {
+  it("runs python3/node in an isolate and escalates package scripts to the container without the model choosing", async () => {
+    const calls: Array<{ tier: number; language?: string; name: string }> = [];
+    const codeRunner = { run: async (params: { tier: number; language?: string; name: string; args: Record<string, unknown> }) => {
+      calls.push({ tier: params.tier, language: params.language, name: params.name });
+      if (params.tier === 6) return { ok: true, output: { exit_code: 0, stdout: "container-ok", stderr: "" }, tier: 6, actual_tier: 6 };
+      return { ok: true, output: { exit_code: 0, stdout: `isolate:${params.language}\n`, stderr: "", files: { "/workspace/out.txt": "made" } }, tier: 2, actual_tier: 2 };
+    } };
+    const { env } = createEnv({ codeRunner, maxTier: 6 });
+    const out = await bash(env, "python3 -c 'print(1)'\nnode -e 'console.log(1)'\npython3 << 'EOF'\nimport pandas\nEOF\ncat out.txt");
+    expect(String(out["stdout"]).split("\n").filter(Boolean)).toEqual(["isolate:python", "isolate:javascript", "container-ok", "made"]);
+    expect(calls.map((c) => `${c.tier}:${c.language ?? c.name}`)).toEqual(["2:python", "2:javascript", "6:code-exec.execute_bash"]);
+    expect(await virtualFsRead(env as never, "out.txt")).toBe("made");
+  });
+
   it("runs yq, tar -z and zip in the workspace and keeps archives as binary", async () => {
     const { env, store, key } = createEnv();
     await virtualFsWrite(env as never, "cfg.yaml", "app:\n  name: demo\n  port: 8080\n", null);
@@ -169,7 +183,7 @@ describe("just-bash Tier 1 shell", () => {
     const run = vi.fn(async () => ({ ok: true, output: "from container", tier: 6, duration_ms: 1, tokens_used: 0 }));
     const { env } = createEnv({ codeRunner: { run }, maxTier: 6 });
     // No container configured in this harness: the legacy ladder is reached (and refuses), proving just-bash did not run python.
-    await expect(bash(env, "echo hi > a.txt; python3 -c 'print(1)'")).rejects.toThrow();
+    await expect(bash(env, "echo hi > a.txt; ffmpeg -version")).rejects.toThrow();
     expect(await virtualFsRead(env as never, "a.txt")).toBeNull();
   });
 

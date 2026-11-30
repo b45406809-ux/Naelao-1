@@ -32,6 +32,7 @@ import { machinePrefix, workspacePrefix, type ExecutionTier } from "../types.js"
 import { canRunVirtually, executeVirtualPosix } from "../virtual-posix.js";
 import { executeJustBash, justBashEnabled, type JustBashExtensionCommands } from "../just-bash-shell.js";
 import { createSqlite3Command, type Sqlite3Backend } from "../shell-extras/sqlite3.js";
+import { buildJsShellHarness, buildPythonShellHarness, createRuntimeCommands, type RuntimeRunResult } from "../shell-extras/runtime-commands.js";
 import { parseCliWords, interceptPlatformWords } from "../virtual-cli.js";
 import { parseShell } from "../shell-parser.js";
 import { virtualFsList, virtualFsWrite, virtualFsDelete } from "../r2-workspace.js";
@@ -240,10 +241,66 @@ async function shellEgress(request: Request): Promise<Response> {
   return fetch(request);
 }
 
-/** Host commands for the just-bash shell: sqlite3 on Durable Object SQLite (python3/node are added by the runtime router). */
-function shellExtensions(ctx: PrebuiltOpContext): JustBashExtensionCommands {
-  return (define, markExternal) => {
+const ISOLATE_IO_BYTES = 1_048_576;
+const asRunResult = (value: unknown): RuntimeRunResult => {
+  const out = (value ?? {}) as { exit_code?: unknown; stdout?: unknown; stderr?: unknown; files?: unknown };
+  return { exit_code: Number(out.exit_code ?? 0), stdout: String(out.stdout ?? ""), stderr: String(out.stderr ?? ""),
+    ...(out.files && typeof out.files === "object" ? { files: out.files as Record<string, string | null> } : {}) };
+};
+
+/**
+ * Host commands for the just-bash shell: python3/python/pip and node/js-exec through the runtime router (fresh V8
+ * isolate first, the project container when the script needs packages/native code or the isolate fails for a
+ * platform reason), and sqlite3 on Durable Object SQLite. The model never picks a tier.
+ */
+function shellExtensions(ctx: PrebuiltOpContext, writeFile: (path: string, contents: string) => Promise<void>): JustBashExtensionCommands {
+  return (define, markExternal, flush) => {
     const commands = [];
+    const runner = ctx.env.codeRunner;
+    if (runner && ctx.env.workspaceFileScope === undefined) {
+      const containerAllowed = ctx.env.maxTier === undefined || ctx.env.maxTier >= 6;
+      commands.push(...createRuntimeCommands(define, {
+        isolate: async (req) => {
+          const result = await runner.run({
+            name: req.language === "python" ? "code-exec.shell_python" : "code-exec.shell_node",
+            code: req.language === "python" ? "" : buildJsShellHarness(req.code, ISOLATE_IO_BYTES),
+            tier: 2, language: req.language,
+            ...(req.language === "python" ? { pythonHarness: buildPythonShellHarness(ISOLATE_IO_BYTES) } : {}),
+            args: { ...(req.language === "python" ? { code: req.code } : {}), stdin: req.stdin, argv: req.argv, files: req.files, cwd: req.cwd },
+            limits: { wallMs: 30_000, inputBytes: ISOLATE_IO_BYTES, outputBytes: ISOLATE_IO_BYTES },
+            spaceId: ctx.env.spaceId, agentId: ctx.env.agentId, tenantId: ctx.env.tenantId,
+            ...(ctx.env.maxTier !== undefined ? { maxTier: ctx.env.maxTier } : {}),
+            ...(ctx.env.humanInvokerId ? { userId: ctx.env.humanInvokerId } : {}),
+            ...(ctx.env.runId ? { runId: ctx.env.runId } : {}),
+            ...(ctx.env.taskId ? { taskId: ctx.env.taskId } : {}),
+            ...(ctx.env.projectId ? { projectId: ctx.env.projectId } : {}),
+            ...(ctx.env.executionSignal ? { signal: ctx.env.executionSignal } : {}),
+          });
+          // Platform error codes go to stderr so the router can decide to escalate.
+          return result.ok ? asRunResult(result.output) : { exit_code: 1, stdout: "", stderr: `${result.error ?? "isolate_failed"}\n` };
+        },
+        ...(containerAllowed ? {
+          container: async (req: { command: string; files: Record<string, string> }) => {
+            markExternal();
+            await flush();
+            for (const [path, contents] of Object.entries(req.files)) {
+              if (path.includes("/.naelao/tmp/")) await writeFile(path.replace(/^\/workspace\//, "").replace(/^\//, ""), contents);
+            }
+            try {
+              const result = asRunResult(await runTier(ctx, "code-exec.execute_bash", BASH_HARNESS, 6, { commands: req.command, timeout: 120 }));
+              // The container harness trims output; restore the trailing newline a real process prints.
+              if (result.stdout && !result.stdout.endsWith("\n")) result.stdout += "\n";
+              if (result.stderr && !result.stderr.endsWith("\n")) result.stderr += "\n";
+              return result;
+            } catch (error) {
+              const message = error instanceof Error ? error.message : String(error);
+              const code = /exit code (\d+)/.exec(message);
+              return { exit_code: code ? Number(code[1]) : 1, stdout: "", stderr: `${message}\n` };
+            }
+          },
+        } : {}),
+      }));
+    }
     const namespace = ctx.env.shellSqlite;
     if (namespace) {
       const scope = `${ctx.env.tenantId}:${ctx.env.projectId ? `project:${ctx.env.projectId}` : `space:${ctx.env.spaceId}`}`;
@@ -376,7 +433,7 @@ async function runBash(
         isPlatformCommand: (name) => ctx.commands?.has(name) ?? false,
         guard: async (path) => { assertWorkspaceFileAllowed(ctx.env.workspaceFileScope, path); },
         ...(ctx.env.airGappedOnly ? {} : { egress: shellEgress }),
-        extensions: shellExtensions(ctx),
+        extensions: shellExtensions(ctx, fileCallbacks.write),
       });
       if (result) shell = "just-bash";
     }

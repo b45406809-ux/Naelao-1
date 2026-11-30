@@ -130,7 +130,7 @@ async function runIsolateInternal(opts: CodeRunnerOptions, params: CodeRunParams
       if (new TextEncoder().encode(code).byteLength > 262_144) return codeFailure(params, started, "code_source_limit");
       const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("python-v1:" + code));
       digest = Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
-      modules["main.py"] = { py: buildPythonHarness(outputBytes) };
+      modules["main.py"] = { py: params.pythonHarness ?? buildPythonHarness(outputBytes) };
     } else {
       const compiled = await compileDynamicCode(params.code, params.language === "javascript" ? "javascript" : "typescript");
       digest = compiled.digest; modules["policy.js"] = ISOLATE_POLICY_MODULE;
