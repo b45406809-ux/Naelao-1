@@ -375,6 +375,7 @@ export { LocalTunnelDO } from "./do/LocalTunnelDO.js";
 export { ConcurrencyDO } from "./do/ConcurrencyDO.js";
 export { RiskGuardDO } from "./do/RiskGuardDO.js";
 export { AuditBudgetDO } from "./do/AuditBudgetDO.js";
+export { ShellSqliteDO } from "./do/ShellSqliteDO.js";
 export { AgentTaskWorkflow } from "./workflows/AgentTaskWorkflow.js";
 export { ScriptRunWorkflow } from "./workflows/ScriptRunWorkflow.js";
 export { WorkflowRunDO } from "./do/WorkflowRunDO.js";

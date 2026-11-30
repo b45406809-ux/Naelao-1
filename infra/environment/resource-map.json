@@ -12,7 +12,7 @@
     },
     {
       "path": "workers/agents/wrangler.toml",
-      "sha256": "f376af5da7c1f5349253bbdfb95e8495d425e36cdc228fa57915adc6f34a88ea"
+      "sha256": "e6b2fc99bb5510101542e54bd06f75a4a5571fc1b228294d1e43a9a00e2d8729"
     },
     {
       "path": "workers/analytics/wrangler.toml",
@@ -603,6 +603,28 @@
         "production": [
           {
             "id_or_name": "RiskGuardDO",
+            "workers": [
+              "workers/agents/wrangler.toml"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "durable_object",
+      "binding": "SHELL_SQLITE",
+      "environments": {
+        "staging": [
+          {
+            "id_or_name": "ShellSqliteDO",
+            "workers": [
+              "workers/agents/wrangler.toml"
+            ]
+          }
+        ],
+        "production": [
+          {
+            "id_or_name": "ShellSqliteDO",
             "workers": [
               "workers/agents/wrangler.toml"
             ]
@@ -4247,6 +4269,12 @@
     {
       "kind": "durable_object",
       "environment": "production",
+      "id_or_name": "ShellSqliteDO",
+      "status": "unverified"
+    },
+    {
+      "kind": "durable_object",
+      "environment": "production",
       "id_or_name": "SpaceDO",
       "status": "unverified"
     },
@@ -4404,6 +4432,12 @@
       "kind": "durable_object",
       "environment": "staging",
       "id_or_name": "RiskGuardDO",
+      "status": "unverified"
+    },
+    {
+      "kind": "durable_object",
+      "environment": "staging",
+      "id_or_name": "ShellSqliteDO",
       "status": "unverified"
     },
     {

@@ -59,6 +59,11 @@ class_name = "LiveRuntimeControlDO"
 name = "AUDIT_BUDGET"
 class_name = "AuditBudgetDO"
 
+# Agent shell sqlite3: one instance per (scope + database path); data lives in Durable Object SQLite.
+[[durable_objects.bindings]]
+name = "SHELL_SQLITE"
+class_name = "ShellSqliteDO"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["NaelaoAgentDO"]
@@ -145,6 +150,10 @@ deleted_classes = ["ToolSandboxDO", "DocumentSandboxDO", "MediaSandboxDO"]
 [[migrations]]
 tag = "v19-audit-budget"
 new_sqlite_classes = ["AuditBudgetDO"]
+
+[[migrations]]
+tag = "v20-shell-sqlite"
+new_sqlite_classes = ["ShellSqliteDO"]
 
 # The only container: DynamicSandboxDO, one per Project (owner decision 2026-11-29). The base image is
 # Dockerfile.sandbox (node, python, ffmpeg, poppler); pinned profiles are generated below.
@@ -657,6 +666,11 @@ class_name = "LiveRuntimeControlDO"
 name = "AUDIT_BUDGET"
 class_name = "AuditBudgetDO"
 
+# Agent shell sqlite3: one instance per (scope + database path); data lives in Durable Object SQLite.
+[[env.staging.durable_objects.bindings]]
+name = "SHELL_SQLITE"
+class_name = "ShellSqliteDO"
+
 
 [[env.staging.durable_objects.bindings]]
 name = "WORKFLOW_RUN_DO"
@@ -925,6 +939,11 @@ class_name = "LiveRuntimeControlDO"
 [[env.production.durable_objects.bindings]]
 name = "AUDIT_BUDGET"
 class_name = "AuditBudgetDO"
+
+# Agent shell sqlite3: one instance per (scope + database path); data lives in Durable Object SQLite.
+[[env.production.durable_objects.bindings]]
+name = "SHELL_SQLITE"
+class_name = "ShellSqliteDO"
 
 
 [[env.production.durable_objects.bindings]]

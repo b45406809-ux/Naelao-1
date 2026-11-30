@@ -1004,6 +1004,8 @@ export interface ScriptEngineEnv {
   /** `JUST_BASH_ENABLED === "true"`, resolved by the host. Tier 1 `Bash` then runs in the real just-bash interpreter
    * (heredocs, `mkdir -p`, full redirection, coreutils); anything it cannot run still escalates as before. */
   justBashEnabled?: boolean;
+  /** ShellSqliteDO namespace: backs `sqlite3` in the just-bash shell (one DO per scope + database path). */
+  shellSqlite?: DurableObjectNamespace;
   /** Host-observed chat widget events created during this run; handlers execute after the run. */
   widgetHostEvents?: WidgetHostEvent[];
   /** Host-verified, exact-card consent; absent until the publication approval bridge is wired. */

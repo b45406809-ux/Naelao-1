@@ -30,7 +30,8 @@
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 import { machinePrefix, workspacePrefix, type ExecutionTier } from "../types.js";
 import { canRunVirtually, executeVirtualPosix } from "../virtual-posix.js";
-import { executeJustBash, justBashEnabled } from "../just-bash-shell.js";
+import { executeJustBash, justBashEnabled, type JustBashExtensionCommands } from "../just-bash-shell.js";
+import { createSqlite3Command, type Sqlite3Backend } from "../shell-extras/sqlite3.js";
 import { parseCliWords, interceptPlatformWords } from "../virtual-cli.js";
 import { parseShell } from "../shell-parser.js";
 import { virtualFsList, virtualFsWrite, virtualFsDelete } from "../r2-workspace.js";
@@ -239,6 +240,23 @@ async function shellEgress(request: Request): Promise<Response> {
   return fetch(request);
 }
 
+/** Host commands for the just-bash shell: sqlite3 on Durable Object SQLite (python3/node are added by the runtime router). */
+function shellExtensions(ctx: PrebuiltOpContext): JustBashExtensionCommands {
+  return (define, markExternal) => {
+    const commands = [];
+    const namespace = ctx.env.shellSqlite;
+    if (namespace) {
+      const scope = `${ctx.env.tenantId}:${ctx.env.projectId ? `project:${ctx.env.projectId}` : `space:${ctx.env.spaceId}`}`;
+      commands.push(createSqlite3Command(define, (dbPath) => {
+        markExternal();
+        const stub = namespace.get(namespace.idFromName(`${scope}:${dbPath}`)) as unknown as Sqlite3Backend;
+        return { exec: (input) => stub.exec(input), drop: () => stub.drop!() };
+      }));
+    }
+    return commands;
+  };
+}
+
 async function runBash(
   args: Record<string, unknown>,
   ctx: PrebuiltOpContext
@@ -358,6 +376,7 @@ async function runBash(
         isPlatformCommand: (name) => ctx.commands?.has(name) ?? false,
         guard: async (path) => { assertWorkspaceFileAllowed(ctx.env.workspaceFileScope, path); },
         ...(ctx.env.airGappedOnly ? {} : { egress: shellEgress }),
+        extensions: shellExtensions(ctx),
       });
       if (result) shell = "just-bash";
     }
