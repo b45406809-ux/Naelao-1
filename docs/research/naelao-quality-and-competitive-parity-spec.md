@@ -1,79 +1,512 @@
-# Naelao quality, reliability, and competitive parity
+# Naelao quality, reliability, and competitive parity — implementation spec v2
 
-**Status** — Proposed implementation spec. Baseline source is `adb62c55` on `origin/Mcbt5s-Backup-2`, inspected 2026-11-30.
+**Status** — Planning spec, not implemented. v2 supersedes v1 (`317a169e`). Baseline:
+`origin/Mcbt5s-Backup-2` at `fd0c6579`, 2026-11-30. Written for an implementing agent (Codex,
+GPT-6 Luna) working one task at a time. Every task below has inputs, exact steps, files, outputs,
+and an exit test. Do not start a task until its "Depends on" tasks have pushed checkpoints.
 
-## 1. Goal
+**Ground rules for the implementer**
 
-Find where Naelao fails in real use, fix the causes, and measure whether users can achieve the same outcomes as with Grok Bot, Hermes Agent, and OpenClaw. Treat parity as a capability-by-capability target across the union of all three products. Count a Naelao workflow as equivalent when it delivers the same outcome with comparable setup effort, reliability, and control, even if the interface or architecture differs. Track prerequisites and deployment modes as capabilities in their own right, including offline operation, bring your own infrastructure, and device support where a competitor documents them.
+- Follow root `AGENTS.md` (identical to `CLAUDE.md`). Commit small verified slices; push with
+  `git push origin HEAD:refs/heads/Mcbt5s-Backup-2` after the ancestor check. Never force-push.
+- Production deploys, flag enablement, paid purchases, outward messages and destructive remote
+  migrations need owner authorization **per action**. This spec authorizes none of them.
+- All LLM calls in tests use the AGENTS.md *Test model*: `openrouter/z-ai/glm-5.3-flash` with
+  `OPENROUTER_CHEAPEST_PROVIDER_ROUTING`, tiny prompts, and only behind the NQA02 spend gate.
+- Label every piece of evidence `mock`, `local`, `staging-live` or `production-live`. Never upgrade
+  a label without a reproducible run.
+- When a fix touches a worker, run that worker's `tsc --noEmit` and vitest. Known pre-existing
+  failures (do not "fix" by skipping; do not count as regressions) are listed in §12.
 
-The audit is a repeatable loop. Inventory reachable capabilities, run the baseline, find the first failing boundary, fix one slice, replay the failure, rerun adjacent journeys, and update the parity matrix. Preserve the existing Space, Project, tenant, billing, approval, and workspace publication rules.
+---
 
-## 2. Inventory and competitor discovery
+## 1. Why v2
 
-| Product | Start with these workflows | Evidence source |
-| --- | --- | --- |
-| Grok Bot | Persistent teammate with a computer, inbox-to-app work, approvals during long jobs, memory across handoffs, and teams of bots. Record public claims and access requirements before testing. | [Grok Bot launch and workflow examples](https://x.ai/news/introducing-grok-bot) |
-| Hermes Agent | Skills learned and reused across sessions, persistent memory and past-session recall, CLI and messaging, scheduled delivery, MCP, and execution backends. | [Hermes Agent source](https://github.com/NousResearch/hermes-agent) · [Nous Research docs](https://hermes-agent.nousresearch.com/docs) |
-| OpenClaw | Gateway setup, channels and agent routing, cron and webhooks, skills and plugins, browser handoff, self-hosting, and paired desktop/mobile nodes. | [OpenClaw features](https://docs.openclaw.ai/concepts/features) · [Tools](https://docs.openclaw.ai/tools) · [Source](https://github.com/openclaw/openclaw) |
+v1 described the loop correctly but left the implementer to discover the surface. In one launch
+day (2026-11-29/30) we found **18 production defects** by hand that a proper audit would have
+caught (§3). Almost all share four root patterns:
 
-Build the full inventory from the pinned release, official docs, first-party integrations, and publicly documented workflows. Tag first-party, optional official plugin, and third-party features. Catalog third-party extensions by user outcome, recording unique outcomes separately from duplicate connectors. Record release or commit, retrieval date, plan, OS, prerequisites, and tested configuration. Use official docs to create candidate cases. Upgrade capability claims only with reproducible execution evidence. Record ambiguous, inaccessible, or undocumented cases explicitly and refresh the inventory each release cycle.
+| Pattern | Examples from §3 | Audit mechanism that catches it |
+|---|---|---|
+| **Contract drift between layers** (path, field, id shape) | dashboard calling `/auth/*` instead of `/v1/auth/*`; stream ticket stored a bare tenant id; outbox passed product id as `space_id` | NQA03 route/contract inventory + NQA05 cross-layer contract tests |
+| **Lifecycle/state-machine gaps** | owner-member insert rejected while Space `provisioning` → every Space ended `error` | NQA06 state-machine model + transition tests |
+| **Environment/config drift** | `NAELAO_DASHBOARD_TENANT_ID` unset → dashboard locked; empty plain var blocking a secret; `WORKFLOW_BUILD_ID` unpinned; AI Gateway token unset | NQA04 config/secret/binding audit + deploy preflight |
+| **Silent failure paths** | reset email "sent" but refused; transcription returned noise; Bots page swallowed a 401 | NQA07 failure-visibility rules + synthetic probes |
 
-Each capability row records an ID, user outcome, comparator test and evidence level, Naelao entry point and owning plan, required roles/plan/configuration, initial result, evidence links, regression test, and next action. Label Naelao coverage as `verified equivalent`, `verified stronger`, `partial`, `broken`, `missing`, or `blocked`. Keep a distinct `unverified` state for entries with no run. Track discoverability and setup burden even when the feature exists. Full parity requires evidence for every inventoried in-scope outcome. Any exclusion from the target needs an explicit decision, a reason, and an owner. Keep migration and onboarding friction visible alongside runtime capability.
+v2 therefore adds: a defect register seeded with real failures; a complete surface inventory
+(every route, page, worker, queue, cron, binding, secret, flag); contract tests per boundary; a
+state-machine audit; a config-drift audit and deploy preflight; observability and synthetic
+monitors; security/tenancy, billing, email, voice, mobile, accessibility and performance
+sub-audits; chaos/fault injection; a far richer competitor matrix; and a 20-task execution plan.
 
-## 3. First round of Naelao journeys
+---
 
-| Area | Acceptance cases and failure probes |
-| --- | --- |
-| Onboarding and Space lifecycle | Sign in and reload, create or switch a Space, observe provisioning, retry an errored Space with saved intent, handle a missing intent, and reopen the same Space with its Projects and threads intact. Exercise owner/admin/member and free/paid plan paths. |
-| Settings, mobile and model selection | Start with the reported mobile Dashboard, Settings and session screens. Check layout at 360, 390, and 768 CSS px and desktop, scrolling and keyboard focus, model catalog and provider filters, persisted defaults, plan locks, planner effort, loading/error states, and Space/Project switching during requests. Trace voice settings and coordination facts, proposal review, requests, disclosure and singleton policy through Shell → Router → Spaces → SpaceDO. Confirm forbidden or inactive operations present the correct explanation and preserve authorization. |
-| Conversation, voice and files | Stream, stop, reconnect, resume, and drop mid-response. Validate attachments, input bounds, Whisper Turbo default and selectable Qwen3 STT options, and the corresponding `stt_seconds` receipt with authorized synthetic audio. Test conversation continuity across entry points. |
-| Work and orchestration | Use a fixture repository and seeded apps to triage an issue, edit a file, run fixture tests, and publish a checked artifact. Exercise handoff, parallel worker isolation, owner approval, stop/pause/resume, interrupted runtime recovery, and the single Tier 6 allocation across Project branches. Check denied effects, duplicate queue delivery, and a lost acknowledgement using fixtures. |
-| Memory, Knowledge and skills | Recall a synthetic preference across sessions, correct and delete it, find a cited document, obey project boundaries, reuse a versioned skill on a held-out task, and roll it back. Measure retrieval accuracy and verify a removed source is no longer reachable in the permitted search paths. |
-| Tools, integrations and automation | Compare file, shell, browser, MCP and extension workflows. Connect, use and revoke a disposable integration. Exercise seeded inbox-to-CRM and schedule-to-report tasks, webhook → task → delivery, quiet hours, retries, provider outages, and approvals for test effects. Evaluate reachability and setup burden for each documented channel, runtime and device mode. |
-| Operations and billing | Verify usage and payer attribution, trial/free/paid entitlement boundaries, exhaustion and user-visible recovery, export/deletion with synthetic data, support diagnostics, version skew, restore and reconnection. Keep deployment and live acceptance as distinct queue items. |
+## 2. Goals and non-goals
 
-Reuse `tests/playwright.plan.config.ts` and `tests/plan/browser/` for browser flows. Reuse `workers/eval/src/trace-checks.ts`, `infra/scripts/run-eval-suite.mjs`, the retrieval dataset in `tests/eval-datasets/`, and the existing [planning evaluation](../benchmarks/2026-11-02-live-agent-planning-evaluation.md) where their results answer the case. Trace entry points before treating a passing unit test as integration coverage. Prefer deterministic browser, Worker binding, persistence, replay and synthetic provider fixtures for wide coverage. Use disposable tenants and fake downstream services for side effects. Add small authenticated staging checks for actual Worker bindings, queues, container lifecycle and provider receipts. Record unavailable access, flags, or credentials with the exact resume condition.
+**Goals**
 
-For each failure preserve the sanitized route, status/error code, correlation ID, app/Worker revisions, role/plan/flags, reproduction, expected outcome and the first failing boundary. Classify it as bug, missing feature, configuration or entitlement, deployment difference, provider failure, or unknown. Prioritize data integrity, billing/permission failures, and journeys that prevent users from getting started. Then rank remaining issues by user impact, recurrence, comparator relevance, and fix effort. Fix one issue at a time, record a regression that fails before and passes after where feasible, exercise adjacent roles/entry points, verify the result, and push the checkpoint with the exact next action.
+1. Every user-reachable journey on `app.naelao.com`, `dash.naelao.com`, `naelao.com` and the public
+   API works, or fails with a correct, actionable message — on desktop and on 360 px mobile.
+2. No failure is silent: each error reaches the user (if user-caused) or an operator signal
+   (if system-caused) with a correlation ID.
+3. Cross-layer contracts are machine-checked so the §1 patterns cannot recur.
+4. Configuration, secrets, bindings and flags are declared, checked before deploy, and identical
+   in shape across staging and production.
+5. A capability matrix vs **Grok Bot, Hermes Agent, OpenClaw** (plus reference rows for
+   Claude Code / ChatGPT agent mode where useful) with evidence per row, and a frozen benchmark.
+6. All live model spend is bounded by a shared, verified stop gate.
 
-## 4. Benchmark protocol
+**Non-goals**
 
-- **Controlled comparison.** Use one versioned task corpus with fixed fixtures, expected artifacts, tool/provider permissions, deadlines, and max attempts. Start with 12 tasks across the core journeys, then expand to at least 30 comparable tasks and 3 fresh runs per task/platform before making comparative quality claims. Separate cold and warm runs. Reset each fixture and randomize platform order. Maintain a holdout set that stays out of prompt tuning and bug fixing until a planned evaluation round. Keep prompts small and use synthetic data.
-- **Model control.** Run Naelao and comparator harnesses that support the prescribed OpenRouter route through the same capped test gateway. Record a minimal direct-model baseline through that gateway to help distinguish model errors from orchestration errors. Tool manifests and host prompts may differ across products, so record their sizes and settings. Inspect native product behavior using public evidence and model-free checks where possible. Mark Grok Bot or any comparator that requires an unapproved model or billing route as documented or blocked for model-backed execution. A future native comparison that uses another model requires an explicit exception and its own labeled results.
-- **Scoring.** Check final state and artifacts against versioned assertions, including approval and effect receipts where applicable. Use blinded human review for quality that assertions cannot score. Score completion, error/recovery rate, unintended or duplicate effects, manual interventions, time and steps to set up, time to first response, end-to-end p50/p95, tokens, billed USD, and cost per verified success. Add Recall@k and citation correctness for retrieval, and transcription accuracy for voice when model-specific checks are available.
-- **Reporting.** Publish a human-readable capability matrix and a machine-readable result bundle. Report per-task outcomes and counts, paired deltas and uncertainty intervals where sample size supports them, model/endpoint/configuration, and raw run manifest references. Keep incomplete runs, timeouts and budget stops visible. Report comparable-case success and inventory coverage with their denominators. Use the same cold/warm and eligibility rules on retest. A small smoke can catch a regression and is insufficient evidence for a parity claim.
-- **Release criteria.** Require all must-pass deterministic critical journeys, zero observed wrong-tenant or unauthorized effects, duplicate writes on recovery, and post-cap billable dispatches in the test suites. For each critical product outcome require an end-to-end pass at the claimed environment and all expected artifacts. Before holdout runs freeze intended reliability, latency, setup, and cost targets by family, with zero tolerance for the critical invariants above. Track any regression or statistically inconclusive comparative result with its sample size and next experiment. Declare coverage by row and never infer full parity from a composite score.
+- No new product features except where a parity row is marked `missing` **and** the owner
+  schedules it (NQA19). The audit records gaps; it does not build competitors' features.
+- No architecture rewrites. Fixes are minimal and local to the first failing boundary.
+- No production data inspection beyond aggregate counts and the owner's own test tenants.
 
-## 5. OpenRouter spend gate
+---
 
-**Default live budget is zero until enforcement is verified and a budget is configured.** Proposed pilot ceilings are **$0.10 USD and 20 billable requests per run**, **$1 and 200 requests per UTC day**, and **$5 and 1,000 requests across the entire campaign**, with **two concurrent billable calls** globally. The lowest remaining limit wins. Apply the campaign and daily limits across every process and test agent, including parallel CI jobs. These proposed pilot settings apply to the audit campaign. The operator configures the run, daily, and campaign limits together before enabling inference.
+## 3. Seed defect register (found 2026-11-29/30, all fixed unless noted)
 
-### Admission and routing
+Each becomes a **regression case** in NQA05/NQA06 so it can never silently return. IDs are stable.
 
-1. Use one trusted test gateway as the only holder of a dedicated OpenRouter inference key. Configure the key with a provider-side lifetime USD limit at or below the campaign cap and a short expiration. Keep it isolated from production and BYOK. Do not provide raw keys or generic billable network egress to code under test, comparator adapters, CI jobs, agent tools, or subprocesses. If a live environment cannot enforce the same boundary, leave live inference disabled there. Model-free CI runs with inference disabled by default.
-2. Force `z-ai/glm-5.3-flash` (Naelao ID `openrouter/z-ai/glm-5.3-flash`) and merge the existing `OPENROUTER_CHEAPEST_PROVIDER_ROUTING` policy with `allow_fallbacks: false` and verified `max_price` values for supported billable dimensions. This picks the cheapest eligible endpoint that supports the requested parameters. Reject caller overrides, model substitution, premium routing, and unsupported charge types. Compare actual endpoint and price evidence in reports because the cheapest eligible endpoint can change. Model-specific STT/TTS or paid third-party workflows need an explicitly scoped check and their own verified admission inside the campaign or deterministic fixtures.
-3. Trace the full call graph, including chat and streaming, planner, verifier, subagents, queues and resume, memory/rankers, eval scripts, direct and gateway adapters, and any paid tools or multimodal requests. Every billable OpenRouter dispatch enters the same barrier before provider fetch. Reuse Billing reservation patterns and provider usage parsing where suitable, starting with `workers/billing/src/index.ts` and `workers/agents/src/shared/openrouter-usage.ts`. Existing quotas and rounded Naelao credits are not the shared audit USD ceiling.
-4. Atomically reserve a conservative maximum cost in integer USD units from verified price bounds and the entire serialized input, including hidden prompts, tool schemas, attachments, output and reasoning allowance, and any fixed request charges. Bound request size, output and timeout. Count every possibly billable attempt and reserve again for any deliberate retry, with automatic client retries and OpenRouter fallback disabled. Use one transactional authority for committed cost, held cost, active calls and attempt counts across all scopes. Bind an idempotency record to the run and dispatch payload before the send. If maximum billable cost cannot be bounded, the endpoint prices are stale, or the authority is unavailable, deny admission.
+| ID | Surface | Symptom | Root cause (first failing boundary) | Fix commit | Regression to add |
+|---|---|---|---|---|---|
+| D-001 | Dashboard | Every login/reset/billing call "Route not found" | `apps/dashboard/src/lib/api.ts` bare paths, router only serves `/v1/*` | `bc32a0ba` | Contract test: every dashboard `apiFetch` path resolves to a router route |
+| D-002 | Dashboard | "Naelao team access required" for owner | `NAELAO_DASHBOARD_TENANT_ID` unset on spaces | secret set | Deploy preflight: required secrets per env |
+| D-003 | Shell | Stuck "Opening your Spaces…" | single-product mode pathname lacks `/p/<slug>` prefix | `51ea846f` | Layout test under both URL modes |
+| D-004 | Shell | Silent redirect to Spaces with no explanation | missing UX | `4cee6443` | Browser case |
+| D-005 | Spaces | Every new Space ends `error` | owner-member insert required `status='active'` during `provisioning` | `7735bb44` | State-machine transition test |
+| D-006 | Router | Bots page 401 "Malformed JWT" | `project-steward/reviews` missing from router allowlist | `7735bb44` | Route inventory diff test |
+| D-007 | Spaces→SpaceDO | Bots 503 | steward service identity not forwarded | `7735bb44` | Internal-auth contract test |
+| D-008 | Agents | Chat `agent_task_workflow_build_pin_required` | `WORKFLOW_BUILD_ID` not set at deploy | `deploy-agents.sh` | Preflight: deploy script is the only agents deploy path |
+| D-009 | Spaces/Agents | Stream 401 | stream ticket stored bare tenant id, consumer expects `{tenant_id, security_generation}` | `7735bb44` | Producer/consumer schema test |
+| D-010 | Billing | Owner org on `free` blocked all chat | plan not provisioned for house org | data fix | Bootstrap check: product org plan |
+| D-011 | Agents | Every provider call "Illegal invocation" | `GatewayReasoner` called global `fetch` unbound | `4f8ebccc` | Unit test with real `fetch` binding semantics |
+| D-012 | Agents | Gateway 401 code 2009 | `NAELAO_AIG_TOKEN` unset, no direct fallback | `4f8ebccc` | Preflight + fallback test |
+| D-013 | Router | Model catalog "Malformed JWT" for end users | route registered under builder-only auth | `4f8ebccc` | Route-by-principal matrix test |
+| D-014 | Notifications | Verification/reset emails never sent | outbox passed product id as `space_id`; notify rejects unknown space | `c6dd9963` | Contract test + delivery-ledger alert |
+| D-015 | Notifications | No email at all (pre-switch) | Resend key absent, no provider | `b4a3a495` | Preflight: an email provider must be bound |
+| D-016 | Agents (voice) | Mic transcribes noise | WebM/Opus bytes sent to Workers AI whisper as raw array | `36096d74` | Codec fixture tests per mime |
+| D-017 | Shell (voice) | Mic dead on iOS/Safari | `MediaRecorder` mimeType `audio/webm` unsupported | `36096d74` | Browser matrix case (WebKit) |
+| D-018 | Analytics/Workflows | Health 500 | `CF_ACCOUNT_ID` / tokens missing; empty plain var blocked secret | `1041dabe`, `6ddfbb0c` | Preflight: no `""` placeholder vars for secret names |
+| D-019 | Agentport | `agentport.naelao.com` 522 | CNAME to `workers_dev=false` worker | custom domain | DNS/route preflight |
+| D-020 | Shell | Workspace page "Couldn't load" on staging | shell built without `NEXT_PUBLIC_API_URL` | rebuild | Build preflight: required `NEXT_PUBLIC_*` per env |
+| D-021 | Production | 10 stale outbox rows stuck 409 | historical D-014 failures, no reconcile | **open** | Outbox reconcile job + operator view |
+| D-022 | Production | Old Spaces left in `error` | historical D-005 | **open** | Recovery path (`d451c59c` partial) verified for pre-existing rows |
+| D-023 | Router | Unused unauthenticated `/api/voice/transcribe` | leftover | **open** | Route inventory: unauthenticated routes must be allow-listed |
+| D-024 | Agents (voice) | Whisper timeout + Qwen success leaves unreconciled first call | design gap | **open** | Reconcile unknown STT dispatch |
+| D-025 | Billing | Platform cost uses 2026-11-30 snapshot prices | design gap | **open** | Drift monitor vs OpenRouter generation cost |
 
-### Stop and reconcile
+Register format (machine-readable, `docs/quality/defects.jsonl`, one object per line):
+`{id, surface, journey_ids[], symptom, root_cause, boundary, class, severity, status, fix_commits[], regression_test, evidence[{label, ref}], opened, closed}`.
+`class` ∈ `bug | missing_feature | config | entitlement | deploy_drift | provider | ux | unknown`.
+`severity` ∈ `S0 data/tenant/billing integrity | S1 blocks getting started | S2 blocks a journey | S3 degraded | S4 cosmetic`.
 
-- When the run, daily or campaign cap is exhausted, or a request cannot fit, deny before provider dispatch. Return an explicit budget stop for the run or a scoped pause for temporary held capacity. A global exhausted state stops all evaluation runs and queued model steps sharing that budget. Check before each model step, including worker spawn, queue redelivery and resume. Persist a terminal budget outcome for affected runs, stop new model-backed effects, preserve completed artifacts and surface usage and reason in UI, CLI and CI reports. A UTC day boundary may open a new budget window, but stopped runs require explicit restart. The campaign counter never resets on a restart or key rotation.
-- For already dispatched calls, attempt cancellation where available and retain their reservations until provider evidence resolves them. Release a reservation only for a confirmed non-dispatch or an authoritative nonbillable outcome. Settle success idempotently from response usage or a matching generation receipt. Keep a timeout, dropped stream, or missing receipt fully reserved and mark it unknown until reconciled. Include outstanding holds when reopening after a window boundary. No retry of an unknown dispatch. Unexpected cost above its bound or provider-ledger drift latches a global stop for operator review.
-- Record request and budget scope IDs, attempt, model/provider, verified price bounds, reserved/settled/uncertain USD, token counts, denial reason, and protected receipt references. Compare the campaign ledger with provider key usage and surface spend and remaining headroom at 50%, 80%, and stop. Monitor other paid integrations separately and use fixtures until their limits and credentials are verified. Never write tokens, secrets, request contents, or raw customer data into benchmark artifacts.
-- Verify with real concurrent admission tests and a fake provider that counts dispatches. Use a near-zero limit and exercise simultaneous last-budget claims, workers and alternate adapters, timeout or missing stream receipts, process crash and restart, replay, rate limit, UTC rollover, accounting failure, and admission with missing configuration. Require zero unauthorized dispatches and no post-cap dispatch from any path. Authenticate and run one bounded live smoke only after these pass. Reconcile its receipt and prove a deliberately exhausted local limit stops the next call without incurring provider usage.
+---
 
-References: [OpenRouter GLM 5.3 Flash model](https://openrouter.ai/z-ai/glm-5.3-flash) · [OpenRouter routing, parameter support and maximum prices](https://openrouter.ai/docs/guides/routing/provider-selection) · [OpenRouter API key limits and expiration](https://openrouter.ai/docs/api/api-reference/api-keys/create-a-new-api-key).
+## 4. Surface inventory (what "everything" means)
 
-## 6. Execution order and deliverables
+NQA03 must produce these inventories as generated files under `docs/quality/inventory/` and keep
+them current with a script (`infra/scripts/quality-inventory.mjs`). Hand-written lists rot.
 
-| Task | Deliverable and exit |
-| --- | --- |
-| NQA01 — Audit scaffold and source map | Snapshot the branch and test environments, define the parity matrix and result schema, inventory provider call sites, and document model-free commands. Seed the reported Space, Settings and mobile journeys. Link existing owning plans and issue IDs for overlap. |
-| NQA02 — Enforce spend and prove stop | Add the shared gateway and budget store or extend the existing Billing authority. Verify all billable entry points and cap exhaustion with model-free tests. Any live smoke waits for a dedicated scoped key, staging/test identity where relevant, and a configured budget. |
-| NQA03 — Baseline and repair critical journeys | Run core local/browser flows and authorized staging checks. Record each gap or concrete blocker. Start with Space recovery and Settings, then onboarding, streaming, permissions, and billing. Commit and push each independently verified fix with its next action. |
-| NQA04 — Competitive inventory and benchmark | Pin competitor versions, publish the capability matrix and frozen tasks, then run comparable cases within the cap. Record live, mock/local, documentation and blocked evidence. Report matched-task results and missing capability scope. |
-| NQA05 — Close gaps and prevent recurrence | Schedule the highest-impact gap under its owning plan. Repeat the fix and benchmark cycle, grow holdouts, add release checks and publish a new baseline after verified slices. Keep live acceptance and deployment tracked in the implementation queue. |
+### 4.1 Frontends and pages
 
-Run one active task per session. When a task is blocked, record the dependency and continue the next independent local task. Use a versioned case manifest and sanitized result bundle keyed by commit, environment and run ID. Store issues, remediation and evidence together so the next session can pick up from the pushed checkpoint.
+| App | Host | Pages to cover (from source at baseline) |
+|---|---|---|
+| Launch (`apps/launch`) | `naelao.com`, `www` | hero, 3 recorded demos (support triage, market report, lead research), waitlist tiers, terms, contact |
+| Shell (`apps/shell`) | `app.naelao.com` (single-product mode `/` ≡ `/p/naelao`) | `login`, `signup`, `verify-email`, `accept-invitation`, `dashboard`, `new`, `sessions`, `sessions/:id`, `threads`, `projects`, `projects/:id`, `projects/all`, `agents`, `bots`, `approvals`, `knowledge`, `connectors`, `extensions`, `plugins`, `workflows`, `notifications`, `analytics`, `settings`, `spaces` (+ create, template activation, setup draft, installations lifecycle, workspace cleanup, shared-extension import/install, model benchmarks, "Show more models", STT picker) |
+| Dashboard (`apps/dashboard`) | `dash.naelao.com` | `login`, `reset-password`, `dashboard`, `api-keys`, `notifications`, `settings`, `templates`, `spaces`, `spaces/:id` + `activity`, `connectors`, `credentials`, `eval`, `kb`, `sessions`, `webhooks` |
+| Portal, Marketplace-web, Widget, Launchpad, ui-sdk-poc | not deployed to production | inventory only; mark `out of scope until deployed` |
 
-**First implementation action when activated** — Start NQA01 by mapping the existing Playwright Space/Project fixtures and the reported three mobile screens to reproducible no-model cases. In the same task, list every potential OpenRouter dispatch path for NQA02. Initial cloud prerequisites are a disposable staging account and controllable fixture Space, plus a dedicated capped inference key for the later live model smoke. Record comparator access or model constraints in each relevant row.
+For each page record: route, required principal (anonymous / end user / builder owner|admin|member /
+team API key), required plan, required flags, API calls made (method + path), loading, empty,
+error and forbidden states, and mobile layout status.
+
+### 4.2 Workers, bindings, queues, crons
+
+Generate from every `workers/*/wrangler.toml` per env (`top-level`, `staging`, `production`):
+script name, routes/custom domains, `workers_dev`, service bindings (caller → callee), DO classes
+and migration tags, D1/KV/R2/Vectorize/queues (producer and consumer), `send_email`, containers,
+crons, vars and **declared** secrets. Then diff against the live account
+(`wrangler deployments list`, `wrangler secret list --env`, Cloudflare API for routes/domains)
+and record drift. Deployed at baseline: email, ws-gateway, analytics, portal-router, agentport,
+spaces, billing, credentials, notifications, knowledge, browser, mcp-hub, sandboxes, eval,
+marketplace, auth, provisioner, workflows, router, agents, artifact. Not deployed: sweeper,
+synthetics, admin, assistant, threads, security-gateway, connector-gumroad, connector-whop.
+
+### 4.3 API routes
+
+Generate the full route table from Hono registrations (router, spaces, agents, auth, billing,
+notifications, knowledge, agentport, email): method, path, auth middleware chain, principal
+types accepted, rate-limit key, upstream worker, and whether it is reachable from the public
+router. Output `routes.json`. This is the input to contract tests (NQA05) and to the
+unauthenticated-route allowlist (D-023).
+
+### 4.4 Data stores and state machines
+
+List every D1 table with a `status`/`state` column, every DO with lifecycle state, and every
+outbox (`*_outbox`, delivery ledgers). For each: allowed states, allowed transitions, who
+triggers each, and the reconciler for stuck states. Known starting set: Space (`provisioning →
+active | error → recovering → active`), Project, thread/session, run/task (goal DAG), approval,
+provisioning outbox, erasure outbox, product-auth-email outbox, builder password-reset outbox,
+notification delivery attempts, billing reservations (reserved → settled | released | unknown),
+STT/LLM usage holds, template installation lifecycle, workspace cleanup.
+
+### 4.5 Configuration
+
+Per worker per env: vars (with value class `public` / `id` / `url`), secrets (names only),
+flags (all `*_ENABLED`), and the frontends' `NEXT_PUBLIC_*` build vars. Mark each `required`,
+`optional`, `feature-gated(flag)`. Source of truth becomes `infra/environment/required-config.json`
+(new) consumed by the deploy preflight (NQA04).
+
+### 4.6 External dependencies
+
+OpenRouter (chat, STT), Cloudflare Workers AI, AI Gateway, Cloudflare Email Service (binding and
+SMTP), Email Routing, Whop (checkout, webhooks), Lemon Squeezy (dormant), Cohere (knowledge),
+Telnyx/WhatsApp/Slack/Discord channels, browser rendering, containers. For each: credential
+location, failure modes, timeout, retry policy, idempotency, and the user-visible message on failure.
+
+---
+
+## 5. Journey catalogue (acceptance cases)
+
+Each journey has an ID, steps, assertions, and probes (negative/edge cases). Every journey is run
+in: desktop Chromium, mobile Chromium 360×780, mobile WebKit 390×844 (iOS proxy), and tablet 768.
+Roles: anonymous, new end user (unverified), verified end user, Space owner, Space member,
+builder owner (dash), team API key. Plans: free, growth, business, enterprise (via test orgs —
+never mutate the real `naelao` org; create `qa-*` orgs).
+
+### J1 Onboarding and identity
+- J1.1 Sign up → auto verification email sent (ledger row `provider_accepted`) → verify link → banner gone.
+- J1.2 Unverified user: banner → Resend → second email; rate-limit after N; verified user resend sends nothing.
+- J1.3 Login, logout, reload, token expiry, refresh; wrong password message; locked/rate-limited message.
+- J1.4 Forgot password (shell end user and dash builder): email arrives, link works once, expired link message, used link message.
+- J1.5 Invitation: invite member → email → accept on mobile → correct role.
+- J1.6 WhatsApp sign-in tab: either works end-to-end or is hidden when not configured (no dead control).
+- Probes: duplicate signup, email case-folding, unicode names, very long inputs, CSRF/CORS from a foreign origin, cookie scope across `app.`/`dash.`.
+
+### J2 Space and Project lifecycle
+- J2.1 No Spaces → any nav item → "Create your first Space" dialog → create → provisioning visible → active.
+- J2.2 Provisioning failure injection (fake provisioner error) → Space `error` → retry with saved intent → active; missing intent → clear message.
+- J2.3 Switch Spaces during an in-flight request; active Space persisted across reload and devices.
+- J2.4 Create from template: runtime profile, STT default and model defaults applied; plan-denied fallbacks reported in `decisions`.
+- J2.5 Project create/archive/cleanup; single Tier 6 allocation reused across branches; cleanup status.
+- J2.6 Delete/leave Space; data no longer reachable; erasure outbox drains.
+- Probes: double-submit create, two tabs creating, provisioning queue redelivery, Space name collisions.
+
+### J3 Conversation
+- J3.1 New Session, send, stream tokens, stop, regenerate, edit-and-resend.
+- J3.2 Network drop mid-stream → reconnect/resume without duplicate assistant message.
+- J3.3 Model picker: plan's 10, DEFAULT badge, "Show more models" search, plan-gated selection shows reason + `upgrade_to`; BYOK toggle on without key → 409 prompt; with key → no credit charge.
+- J3.4 Planner effort (Low/…); "Talk to planner" phone icon; planner reply path.
+- J3.5 Attachments: image, PDF (scanned → OCR via Project runtime), audio, oversized, wrong type.
+- J3.6 Context meter and Compact; long conversation past window.
+- Probes: 429 from provider, provider 5xx, cap reached (`inference_budget_cap_reached` message), empty response, tool-call loop limit.
+
+### J4 Voice
+- J4.1 Mic on desktop Chrome, Firefox, Safari, iOS Safari, Android Chrome: permission prompt, denied permission message, record, stop, transcript inserted.
+- J4.2 Default `openai/whisper-large-v3-turbo`; forced 5xx → Qwen3 fallback with `fell_back_from`; both fail → hold released, message shown.
+- J4.3 Limits: hour/day/week caps per plan → `stt_quota_exceeded` copy; enterprise/overage exempt; BYOK unmetered.
+- J4.4 Accuracy: WER on a fixed 20-clip synthetic corpus (EN plus 2 other languages, accents, noise levels) per model (see §8.4).
+- J4.5 Space STT picker; template `stt.defaultModel` and plan fallback.
+
+### J5 Work and orchestration
+- J5.1 Fixture repo: triage issue → edit → run tests in DynamicSandbox → checked publication via WorkspaceCoordinatorDO.
+- J5.2 Goal DAG with parallel workers; isolation between workers; fixer escalation; approval gate mid-run; pause/resume/stop.
+- J5.3 Container cold start, eviction, interrupted runtime recovery, snapshot restore (flag-gated → record `blocked(flag)`).
+- J5.4 Template runtime image applied (flag-gated).
+- Probes: duplicate queue delivery, lost ack, stale generation write rejected, concurrent writers.
+
+### J6 Memory, Knowledge, skills
+- J6.1 Upload doc → indexed → cited answer; delete doc → no longer retrievable (all search paths).
+- J6.2 Preference memory across sessions; correct; delete.
+- J6.3 Project boundary: Project A data not visible in Project B or another Space.
+- J6.4 Skill learned/versioned, reused on held-out task, rolled back.
+- Metrics: Recall@5, citation correctness on `tests/eval-datasets/knowledge-retrieval-v1.jsonl`.
+
+### J7 Tools, integrations, automation
+- J7.1 Connectors connect/use/revoke (disposable accounts); MCP hub add server; extensions/plugins install/uninstall.
+- J7.2 Workflows: schedule → run → deliver; webhook in → task → delivery out; quiet hours; retries; provider outage.
+- J7.3 Channels: email inbox (Naelao Email), WhatsApp, Slack, Discord — reachability and setup burden; mark `blocked(credential)` where needed.
+- J7.4 Browser tool with handoff.
+
+### J8 Billing and plans
+- J8.1 Platform-paid chat and STT: reservation before call, settlement after, `usage_events` rows, payer attribution.
+- J8.2 Plan caps and `allow_quota_overage`; cap message copy; recovery after window.
+- J8.3 Whop checkout → webhook → plan change → entitlements reflect (test mode only).
+- J8.4 Drift: recorded cost vs OpenRouter generation cost within tolerance (D-025).
+- Probes: concurrent last-credit claims, webhook replay, refund, downgrade with resources over new limits.
+
+### J9 Builder dashboard (dash)
+- J9.1 Login, team access, API keys create/revoke, templates create/export (runtime + STT fields), spaces drill-down pages each load with real data and empty state.
+- J9.2 Non-team builder gets the correct forbidden copy.
+
+### J10 Launch site
+- J10.1 All three demos replay without console errors; waitlist buttons link to real Whop checkouts (blocked until owner provides links); terms render; contact mailto correct; Lighthouse ≥ 90 mobile.
+
+### J11 Operations
+- J11.1 `/health` and `/health/dependencies` = 11/11 on both envs; per-dependency detail available to operators (today only counts — gap).
+- J11.2 Export and deletion with synthetic data; support diagnostics with correlation ID.
+- J11.3 Version skew: shell N with API N-1 and N+1 behaves.
+
+---
+
+## 6. Cross-cutting audits
+
+### 6.1 Contract tests (stops pattern 1)
+For each boundary in §4.3 add a test that imports **both** sides' types or schemas:
+dashboard/shell `apiFetch` paths ↔ `routes.json`; outbox producers ↔ consumer handlers
+(notifications `/internal/notify`, stream tickets, provisioning queue, events queue);
+internal HMAC/identity headers ↔ verifiers. Prefer shared zod schemas in `packages/types`
+where a boundary lacks one. A path or field rename must fail CI.
+
+### 6.2 State-machine audit (pattern 2)
+For each machine in §4.4: encode allowed transitions as data; add property tests that apply
+random event sequences (including redelivery and out-of-order) and assert invariants (no stuck
+state without a reconciler; terminal states terminal; owner always present on active Space).
+
+### 6.3 Config and deploy preflight (pattern 3)
+`infra/scripts/deploy-preflight.mjs --env <env> [--worker <name>]`, run by every deploy script
+and CI job:
+- required vars present and non-empty; no secret name also declared as a var (D-018);
+- required secrets present (`wrangler secret list`), required bindings resolvable, callee
+  scripts exist (catches agents↔artifact cycle with a documented placeholder procedure);
+- frontend builds have every required `NEXT_PUBLIC_*` for the env (D-020);
+- agents deploys only via `infra/scripts/deploy-agents.sh` (D-008);
+- house product org exists with intended plan (D-010); `NAELAO_DASHBOARD_TENANT_ID` matches it (D-002);
+- an email provider is bound (D-015); custom domains/routes resolve (D-019).
+Output a table; non-zero exit blocks the deploy.
+
+### 6.4 Failure visibility (pattern 4)
+Rules, enforced by lint/test where possible:
+- Every catch that converts an error into UI copy must log the correlation ID and error code.
+- No "success" copy for an action whose effect is asynchronous unless the UI also exposes the
+  eventual outcome (e.g. reset email: ledger state visible to operators).
+- Outbox rows past N attempts or in terminal failure raise an operator signal (D-021).
+- Router `/health/dependencies` gains an authenticated operator detail view naming failing deps.
+
+### 6.5 Observability
+Structured logs with `request_id` propagated shell → router → workers → DOs → queues; Workers
+Logs/observability enabled in `wrangler.toml` (none have it at baseline); dashboards for error
+rate per route, p50/p95 latency, provider errors by model, outbox backlog, spend. Synthetic
+monitors (the `synthetics` worker, currently undeployed — owner decision; cron budget now fine
+on Workers Paid) running J1.3, J3.1 (GLM Flash, gated), J1.4 email ledger check every 15 min.
+
+### 6.6 Security and tenancy
+Run and extend `tests/isolation/tenant-isolation.test.ts` and `tests/plan/03-tenancy`,
+`04-authorization`: cross-tenant read/write attempts on every route in `routes.json` by every
+principal type; IDOR on Space/Project/thread/doc ids; JWT tamper/expiry/alg confusion; CORS
+allowlist per env; rate limits on auth routes; secrets never in logs or artifacts; unauthenticated
+route allowlist (D-023); email header injection; SSRF in browser/connector tools; container egress
+policy.
+
+### 6.7 Billing correctness
+Ledger invariants: every billable dispatch has exactly one reservation and one terminal outcome;
+no dispatch after cap; settled ≤ reserved + tolerance; BYOK never charged; payer recorded.
+Property test with concurrent claims. Reconcile job comparing OpenRouter generation receipts
+with ledger daily (D-025).
+
+### 6.8 Email deliverability
+SPF/DKIM/DMARC records for `naelao.com` and `email.naelao.com`; seed-inbox test (Gmail via the
+owner's catch-all, one message per run max); bounce/complaint handling; templates render in
+light/dark and plain text; links point at the right host per env.
+
+### 6.9 Mobile, accessibility, i18n
+Viewports from §5; no horizontal scroll; tap targets ≥ 44 px; focus order; axe-core zero
+serious/critical per page; screen-reader labels on icon buttons (mic, planner); reduced motion;
+dark mode. i18n: record current state (preferred-language test is a known failure) — scope only.
+
+### 6.10 Performance
+Budgets: shell first load JS, LCP < 2.5 s on mobile 4G profile, time to first token p50/p95,
+API p95 per route, container cold start. Use `tests/load/platform-health.js` (k6) at low rate on
+staging only.
+
+### 6.11 Chaos / fault injection
+Fake-provider and fault-injection harness (`packages/testing`): provider 429/5xx/timeout/partial
+stream, queue redelivery, DO eviction mid-run, D1 busy, KV stale, email provider rejection,
+container OOM. Each maps to an expected user message and an expected ledger state.
+
+---
+
+## 7. Competitive parity
+
+### 7.1 Inventory method (unchanged from v1, made concrete)
+Pin version/commit and retrieval date for each comparator. Sources:
+Grok Bot — x.ai launch post and docs; Hermes Agent — `NousResearch/hermes-agent` repo and
+docs; OpenClaw — docs.openclaw.ai (features, tools) and repo. Tag rows `first-party`,
+`official-plugin`, `third-party`. Evidence levels: `documented`, `observed-public`,
+`executed-local`, `executed-live`. Never mark parity from `documented` alone.
+
+### 7.2 Seed capability matrix (expand in NQA16)
+Row format: `id | outcome | Grok Bot | Hermes | OpenClaw | Naelao entry point | Naelao status | evidence | next action`.
+
+| ID | Outcome | Naelao entry point | Initial Naelao status |
+|---|---|---|---|
+| C-01 | Persistent assistant with its own computer | Space + DynamicSandbox per Project | partial (container live, runtime UX unverified) |
+| C-02 | Long jobs with approvals mid-run | goal DAG + approvals page | unverified |
+| C-03 | Teams of agents / parallel workers | goal DAG, sub-planners, redundancy groups | unverified live |
+| C-04 | Memory across sessions with recall | memory + knowledge | unverified |
+| C-05 | Skills learned and reused | skill library, skill-health | unverified |
+| C-06 | Scheduled delivery (cron) | workflows | unverified live |
+| C-07 | Webhooks in/out | webhooks + connectors | unverified |
+| C-08 | Messaging channels (WhatsApp, Slack, Discord, email, Telegram) | AgentPort + channels | partial; Telegram missing? verify |
+| C-09 | MCP servers | mcp-hub | unverified |
+| C-10 | Browser use with human handoff | browser worker | unverified |
+| C-11 | CLI | `packages/agentport-cli` / sdk | partial |
+| C-12 | Self-hosting / BYO infrastructure | tunnel computers, Agent37 via AgentPort | partial |
+| C-13 | Paired desktop/mobile nodes | tunnel + mobile web | partial (no native app) |
+| C-14 | Voice input | STT dictation | **verified staging-live** |
+| C-15 | Voice conversation (realtime) | owner-voice-agent | unverified |
+| C-16 | Plugin/extension ecosystem | extensions, plugins, marketplace | partial (marketplace undeployed) |
+| C-17 | Inbox-to-app workflows | Naelao Email + workflows | unverified |
+| C-18 | Model choice / BYOK | plan catalog + BYOK toggle | **verified live (platform path)**; BYOK mock only |
+| C-19 | Offline/local models | — | missing (decide scope) |
+| C-20 | Team collaboration / roles | Space members, roles | unverified |
+| C-21 | Cost transparency per task | Stats panel, usage | partial |
+| C-22 | Setup time to first useful result | onboarding | measure |
+
+### 7.3 Benchmark protocol
+Keep v1 §4 (controlled comparison, model control, scoring, reporting, release criteria) as is,
+with these additions: corpus lives in `tests/eval-datasets/parity-v1.jsonl` (task id, journey ids,
+capability ids, fixture, assertions, budget); 12 smoke tasks first, then ≥ 30 tasks × 3 fresh runs
+per platform; holdout of ≥ 20% never used for tuning; per-task setup-time measurement with a
+stopwatch protocol; results bundle `docs/quality/results/<date>-<run>.json` plus a rendered
+matrix. Comparators that require a model route other than the Test model are `blocked(model)`
+unless the owner grants an exception with its own budget.
+
+---
+
+## 8. Measurement definitions
+
+- 8.1 **Journey pass** = all assertions true, no console error, no 5xx in network log, correct copy on expected failures.
+- 8.2 **Silent failure** = user-visible success or no message while the effect failed (ledger/state disagrees). Target 0.
+- 8.3 **Time to first useful result** = signup click → first verified artifact, median of 5 fresh users (synthetic).
+- 8.4 **STT WER** = word error rate on the fixed 20-clip corpus; record per model, per language, per noise level; targets set after baseline (NQA12).
+- 8.5 **Cost per verified success** = settled USD ÷ passing tasks.
+- 8.6 **Contract coverage** = boundaries with a contract test ÷ boundaries in `routes.json` + queues.
+
+---
+
+## 9. OpenRouter spend gate
+
+Keep v1 §5 verbatim (default zero, pilot caps $0.10/run, $1/day, $5/campaign, 2 concurrent;
+admission, routing, stop and reconcile rules). Additions:
+
+- The gate covers **STT** calls too (`/api/v1/audio/transcriptions`), priced per second; reserve
+  from clip duration × max model price.
+- The platform key used by production (`OPENROUTER_API_KEY` on agents) is **not** the audit key.
+  Create a separate capped key; production key spend is out of the audit budget and must not be used by tests.
+- `allow_fallbacks: false` conflicts with the STT Whisper→Qwen fallback, which is an application
+  retry, not an OpenRouter fallback: each attempt is admitted separately.
+
+---
+
+## 10. Execution plan (tasks for the implementer)
+
+Each task: **Depends on · Inputs · Steps · Files · Output · Exit test · Evidence label · Model**.
+"Model" is a recommendation for which class of agent should do it (Luna fine for all; mark tasks
+needing extra care).
+
+### NQA01 — Scaffold
+- Depends on: —
+- Steps: create `docs/quality/` with `README.md` (how to run everything), `defects.jsonl` seeded from §3, `journeys.json` from §5 (ids, steps, assertions, roles, plans, viewports), `capabilities.json` from §7.2, result schema `results.schema.json`.
+- Output/exit: files validate against schemas via `node infra/scripts/quality-validate.mjs` (new). Evidence: local.
+
+### NQA02 — Spend gate (v1 NQA02, unchanged scope + §9 additions)
+- Depends on: NQA01. Exit: model-free concurrency tests prove zero post-cap dispatch on every path incl. STT; live smoke only after owner provides the capped audit key.
+
+### NQA03 — Inventory generators
+- Depends on: NQA01.
+- Steps: `infra/scripts/quality-inventory.mjs` producing `docs/quality/inventory/{pages,routes,workers,bindings,queues,crons,config,state-machines,externals}.json` from source (§4). Add `--live <env>` mode that queries Cloudflare (read-only) for deployments, secrets names, routes/domains and writes `drift-<env>.json`.
+- Exit: CI job fails if generated inventory differs from committed (forces updates). Evidence: local + staging-live (read-only).
+
+### NQA04 — Deploy preflight
+- Depends on: NQA03. Steps: `required-config.json` + `deploy-preflight.mjs` (§6.3); call from `deploy-agents.sh`, workflows and a new `infra/scripts/deploy-worker.sh`.
+- Exit: running against current staging and production prints all-green or lists real drift; each D-002/008/010/012/015/018/019/020 has a failing fixture case. Evidence: staging-live, production-live (read-only).
+
+### NQA05 — Contract tests
+- Depends on: NQA03. Steps: §6.1 for every boundary; start with D-001, D-009, D-013, D-014.
+- Exit: deliberately reverting each fix commit makes the matching test fail. Evidence: local.
+
+### NQA06 — State machines
+- Depends on: NQA03. Steps: §6.2; start with Space (D-005, D-022) and outboxes (D-021).
+- Exit: property tests green; reconciler exists for every non-terminal state; D-021/D-022 fixed in code with an **owner-authorized** production run of the reconciler (dry-run first, report counts).
+
+### NQA07 — Failure visibility and observability
+- Depends on: NQA03. Steps: §6.4 + §6.5 (request id propagation, observability blocks, operator health detail, outbox alerts).
+- Exit: injected failure in each layer shows a correlation id in UI and in logs; `/health/dependencies` detail lists failing deps for operators. Deploying observability config needs owner OK.
+
+### NQA08 — Browser harness and fixtures
+- Depends on: NQA01. Steps: extend `tests/playwright.plan.config.ts` with projects for the 4 viewports/engines (Chromium, WebKit); fixtures for disposable `qa-*` tenants (create/teardown via API on staging only), mocked `my-spaces`, fake provider; axe-core integration. Document proxy setup (`HTTPS_PROXY`) and playwright path.
+- Exit: J1.3 and J2.1 run on all 4 projects locally against a local stack and against staging.
+
+### NQA09 — J1 Onboarding/identity
+### NQA10 — J2 Space/Project lifecycle
+### NQA11 — J3 Conversation (gated live cases)
+### NQA12 — J4 Voice (corpus + WER baseline + browser matrix)
+### NQA13 — J5 Work/orchestration
+### NQA14 — J6/J7 Memory, knowledge, tools, automation
+### NQA15 — J8/J9/J10/J11 Billing, dashboard, launch, operations
+For NQA09–15 the steps are identical: implement every case of the journey group in §5 as
+Playwright/vitest cases with the assertions listed; run baseline; file defects in
+`defects.jsonl`; fix one defect at a time at its first failing boundary with a regression that
+fails before and passes after; rerun adjacent journeys; push each fix. Exit: group pass rate
+recorded, every failure has a defect id with status. Deploy fixes to staging freely only if the
+owner has granted standing staging authority; production deploys per owner OK.
+
+### NQA16 — Competitive inventory
+- Depends on: NQA01. Steps: §7.1–7.2 full matrix with pinned versions and sources; at least 60 rows.
+- Exit: every row has evidence level and a Naelao status; ambiguous rows listed.
+
+### NQA17 — Security and tenancy sweep
+- Depends on: NQA03, NQA08. Steps: §6.6 across all routes × principals. Exit: zero cross-tenant effects; findings filed S0.
+
+### NQA18 — Billing and email correctness
+- Depends on: NQA02, NQA05. Steps: §6.7, §6.8. Exit: ledger invariants hold under concurrency; deliverability report.
+
+### NQA19 — Benchmark rounds and gap scheduling
+- Depends on: NQA02, NQA08, NQA16. Steps: §7.3 smoke then full; owner reviews `missing`/`partial` rows and schedules builds under owning plans.
+
+### NQA20 — Release gate
+- Depends on: all. Steps: CI target `pnpm quality:gate` running preflight, inventory diff, contract, state-machine, critical journeys (model-free), security subset; publish baseline report.
+- Exit: gate green on `Mcbt5s-Backup-2`; documented as required before production deploys.
+
+**Order:** NQA01 → (NQA02 ∥ NQA03) → NQA04 → NQA05 ∥ NQA06 ∥ NQA07 → NQA08 → NQA09 → NQA10 → NQA11 → NQA12 → NQA13 → NQA14 → NQA15 ∥ NQA16 → NQA17 → NQA18 → NQA19 → NQA20.
+The first fixes worth doing even before the harness is complete: D-021, D-022, D-023 (small, S2–S3).
+
+---
+
+## 11. Owner prerequisites and decisions
+
+| Item | Needed by | Status |
+|---|---|---|
+| Separate capped OpenRouter audit key ($5 lifetime, short expiry) | NQA02 live smoke | not created |
+| Standing authority for staging deploys and disposable `qa-*` tenants on staging | NQA08–15 | ask |
+| Production reconciler runs (D-021/D-022) | NQA06 | per-run OK |
+| Deploy `synthetics` worker and observability config | NQA07 | decide |
+| Comparator access (Grok Bot account; Hermes/OpenClaw self-host on a scratch machine) | NQA16/19 | decide |
+| Whop checkout links (launch page) | J10 | pending |
+| Scope decision: offline/local models (C-19), native mobile (C-13) | NQA16 | decide |
+
+---
+
+## 12. Known pre-existing test failures at baseline
+
+Do not count as regressions; fix only under their own defect ids.
+agents: `email-ocr-settings-route`, `telnyx-webhook`, `scheduled-job-dispatch`, plus three
+script-engine tests that cannot import `cloudflare:workers` from repo root (`package-egress`,
+`task-blackboard-integration`, `modal-sandbox-operation-status-route`); spaces:
+`executive-contacts`, `gadget-mcp-crud` ×2, `project-extension-lifecycle`; router:
+`preferred-language`; agent-sdk: `foundry-space`; tests/unit: `notifications-internal-notify`,
+`channel-outbound-delivery` (11 tests), `usage-events-v2-migration` (4), two steward-route tests,
+`model-switcher-config-resolution` (import), `workspace-prebuilt` (1), `plan/14-containers` (4);
+shell tsc baseline ~142 errors in other configs. Record each as a defect in NQA01 with class `bug`
+and severity S3 unless investigation shows otherwise.
+
+---
+
+## 13. First action when activated
+
+NQA01: create `docs/quality/` with the seeded `defects.jsonl` (§3, 25 rows), `journeys.json` (§5),
+`capabilities.json` (§7.2) and schemas; add `infra/scripts/quality-validate.mjs`; push. Then
+NQA03's generator, because every later task consumes its inventories.

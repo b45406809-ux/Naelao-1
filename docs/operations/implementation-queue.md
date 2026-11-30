@@ -87,11 +87,12 @@ handoff. Anything that had yet to reach that branch may need to be redone.
 
 ## Proposed plan — Quality, reliability, and competitive parity
 
-See the [spec](../research/naelao-quality-and-competitive-parity-spec.md) for the audit and repair
-loop, comparison with Grok Bot, Hermes Agent, and OpenClaw, and campaign-wide OpenRouter spend
-admission. This checkpoint delivers the requested spec. When activated, begin NQA01 by mapping the
-Playwright fixtures to the reported Space, Settings, and mobile journeys and inventorying OpenRouter
-dispatch paths. Live model cases depend on the shared stop gate in NQA02 and a dedicated capped key.
+See the [spec v2](../research/naelao-quality-and-competitive-parity-spec.md): seed defect register
+(25 real launch defects as regressions), full surface inventory, 11 journey groups across 4
+viewports/engines and all roles/plans, contract, state-machine, config-preflight, failure-visibility,
+security, billing, email, voice, mobile/a11y, performance and chaos audits, a 22-row competitor matrix
+seed, and tasks NQA01–NQA20. Planning only; nothing implemented. When activated, begin NQA01
+(`docs/quality/` scaffold). Live model cases wait for NQA02 and a separate capped audit key.
 
 ## Paused plan — Single Project Tier 6 runtime
 
