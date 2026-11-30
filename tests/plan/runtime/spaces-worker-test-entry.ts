@@ -72,6 +72,30 @@ export default {
       if (!member.ok) return Response.json({ error: "space_member_seed_failed", status: member.status, body: await member.json().catch(() => null) }, { status: 500 });
       return Response.json({ tenantId, spaceId, userId });
     }
+    if (url.pathname === "/__test/browser/qa-bootstrap" && request.method === "POST") {
+      const runId = crypto.randomUUID();
+      const tenantId = `qa-${runId}`;
+      const spaceId = `qa-space-${runId}`;
+      const userId = `qa-owner-${runId}`;
+      const productSlug = `qa-${runId}`;
+      const db = env.PLATFORM_DB as D1Database;
+      await db.batch([
+        db.prepare("INSERT INTO orgs(id,name,owner_id,plan_tier,status) VALUES(?,?,?,'business','active')")
+          .bind(tenantId, `QA browser ${runId}`, userId),
+        db.prepare("INSERT INTO spaces(id,tenant_id,spacetype_id,name,status,config_json,product_slug) VALUES(?,?,? ,?,'active','{}',?)")
+          .bind(spaceId, tenantId, "launchpad", `QA browser ${runId}`, productSlug),
+        db.prepare("INSERT INTO products(id,tenant_id,spacetype_id,name,product_slug,status,config_json,created_at,updated_at) VALUES(?,?,?,? ,?,'active','{}',datetime('now'),datetime('now'))")
+          .bind(spaceId, tenantId, "launchpad", `QA browser ${runId}`, productSlug),
+      ]);
+      const token = await mintInternalToken(String(env.PLATFORM_SECRET ?? ""), tenantId);
+      const member = await spacesWorker.fetch(new Request(`http://spaces/spaces/${spaceId}/members`, {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId, "x-naelao-role": "owner", "x-naelao-internal-token": token },
+        body: JSON.stringify({ space_id: spaceId, user_id: userId, role: "owner" }),
+      }), env as never, ctx);
+      if (!member.ok) return Response.json({ error_code: "qa_space_member_seed_failed", status: member.status }, { status: 500 });
+      return Response.json({ tenantId, spaceId, userId, productSlug });
+    }
     if (url.pathname === "/__test/browser/platform-roster-check" && request.method === "POST") {
       const body = await request.json<{ endUserId?: string }>().catch(() => ({}));
       const tenantId = "tenant-project-bot-browser-test";
