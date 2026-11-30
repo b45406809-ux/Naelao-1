@@ -46,6 +46,15 @@ session, or a specific blocker leaves no ready work.
   and code for overlaps. Verify reachable callers and distinguish mock, local and live
   evidence.
 
+## Test model
+
+Every test or live check that calls an LLM uses GLM 5.3 Flash through OpenRouter on the cheapest
+provider: model id `z-ai/glm-5.3-flash` (stored in Naelao as `openrouter/z-ai/glm-5.3-flash`; not
+`-flashx`, `:batch` or `z-ai/glm-5.3`) with request body `provider: { sort: "price",
+require_parameters: true }` (`OPENROUTER_CHEAPEST_PROVIDER_ROUTING` in billing-core). It is also the
+free plan's default model. Keep test prompts tiny. Do not use another model for tests unless the
+test is specifically about that model.
+
 ## Repository rules
 
 - Read nested AGENTS.md files before editing their paths. Use the pinned Node and pnpm versions
