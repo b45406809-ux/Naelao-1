@@ -12,7 +12,7 @@
     },
     {
       "path": "workers/agents/wrangler.toml",
-      "sha256": "30f07515217faccaf87a0b8808685021b3f211ba56851ffebb9a8d218ff15d6c"
+      "sha256": "f376af5da7c1f5349253bbdfb95e8495d425e36cdc228fa57915adc6f34a88ea"
     },
     {
       "path": "workers/analytics/wrangler.toml",
