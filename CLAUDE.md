@@ -7,9 +7,10 @@
 that table after every pushed substep. The owner approved production deploys for this work; the production
 `JUST_BASH_ENABLED` flag flips only after the NPR6 live proof.
 
-Active plan: [Quality, reliability, competitive parity and usage/billing monitoring](docs/research/naelao-quality-and-competitive-parity-spec.md)
-(tasks NQA01–NQA21). Active task: **NQA10 — J2 Space/Project lifecycle**, starting with J2.4
-template activation defaults and plan-denied fallback decisions. Resume at the exact next action recorded in the queue. Carry-over items
+Active plan: [Planner roles, worker roster and the just-bash shell](docs/research/naelao-planner-roles-and-worker-roster.md),
+tasks NPR1–NPR7. Continue at NPR4/NPR5 after the NPR1–NPR3 read-only shell, roster and CLI checkpoint.
+After NPR7, resume the [Quality, reliability, competitive parity and usage/billing monitoring](docs/research/naelao-quality-and-competitive-parity-spec.md)
+plan at **NQA10 — J2 Space/Project lifecycle**, starting with J2.4 template activation defaults and plan-denied fallback decisions. Resume at the exact next action recorded in the queue. Carry-over items
 recorded in the queue: deploy/verify the Space recovery retry flow (`d451c59c`) when deploy
 authorization and Wrangler auth exist; production STT is live (staging clip verified, production
 route-only); remove unused `/api/voice/transcribe` (defect D-023). Keep this pointer and `CLAUDE.md`

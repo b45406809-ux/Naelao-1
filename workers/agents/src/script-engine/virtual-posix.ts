@@ -149,6 +149,8 @@ async function stage(
       .join("\n");
   }
   if (cmd === "find") {
+    if (args.some((arg) => ["-exec", "-execdir", "-delete", "-ok", "-okdir"].includes(arg)))
+      throw new Error("find: execution and deletion expressions are not supported in the workspace shell");
     const root =
       args[0] && !args[0]!.startsWith("-")
         ? normalizeWorkspacePath(`${args[0]}/_`).replace(/\/_$/, "")
