@@ -4037,10 +4037,15 @@ const handleSpaceMembers = async (c: Context<{ Bindings: Env }>) => {
     return errorResponse(forbidden("Missing or invalid internal token — this endpoint is not directly reachable"), c.get("requestId") ?? "unknown");
   }
 
+  // The provisioner seeds the creator's owner membership (step 5c) BEFORE it flips the Space to
+  // 'active', so a POST must also be accepted while the Space is 'provisioning'. Everything else
+  // (reads, role changes, removals) still requires an active Space and tenant.
+  const allowProvisioning = c.req.method === "POST";
   let activeSpace: { id: string } | null;
   try {
     activeSpace = await c.env.PLATFORM_DB.prepare(`SELECT s.id FROM spaces s JOIN orgs o ON o.id=s.tenant_id
-      WHERE s.id=? AND s.tenant_id=? AND s.status='active' AND o.status='active'`).bind(spaceId, tenantId).first<{ id: string }>();
+      WHERE s.id=? AND s.tenant_id=? AND (s.status='active' OR (?=1 AND s.status='provisioning')) AND o.status='active'`)
+      .bind(spaceId, tenantId, allowProvisioning ? 1 : 0).first<{ id: string }>();
   } catch {
     return c.json({ error_code: "tenant_status_unavailable" }, 503);
   }
@@ -4616,7 +4621,17 @@ const handleSpaceSessions = async (c: any) => {
     if (c.req.method === "POST" && stripped === "/sessions/stream-ticket") {
       const ticket = crypto.randomUUID();
       const key = `stream-ticket:${spaceId}:${userId}:${ticket}`;
-      await c.env.NAELAO_CONFIG_KV.put(key, tenantId, { expirationTtl: 60 });
+      // /internal/stream-tickets/consume reads {tenant_id, security_generation} and re-checks the
+      // product user's current generation, so a ticket for a product end user must carry both
+      // (a bare tenant id never parsed, and every end-user chat stream failed with a 401).
+      let payload: string = tenantId;
+      if (role === "product_end_user" && userId) {
+        const scope = await resolveProductScope(c.env, spaceId);
+        const generation = scope ? await isActiveProductUser(c.env, scope.id, scope.tenant_id, userId) : null;
+        if (!scope || generation === null) return c.json({ error_code: "unauthorized", message: "Product session is not active" }, 401);
+        payload = JSON.stringify({ tenant_id: scope.resource_tenant_id, security_generation: generation });
+      }
+      await c.env.NAELAO_CONFIG_KV.put(key, payload, { expirationTtl: 60 });
       return c.json({ ticket, expires_in: 60 });
     }
   }
@@ -9114,7 +9129,17 @@ app.get("/spaces/:spaceId/project-steward/reviews", async (c) => {
   if (visibleIds.length === 0) return c.json({ data: [], count: 0, generated_at: Date.now() });
 
   const stub = await spaceDoStub(c.env, spaceId, owned.tenantId);
-  const projectResponse = await forwardToSpaceDO(stub, `/project-steward-facts?${new URLSearchParams({ space_id: spaceId })}`, "GET");
+  // SpaceDO only serves project facts to the platform-managed Project Steward service identity
+  // (installation id + generation). Resolve it here; a Space whose Steward has not been
+  // installed yet (the daily scheduler installs it) simply has no review signals so far.
+  const identityResponse = await getProjectStewardServiceIdentity(c.env, spaceId, owned.tenantId);
+  if (identityResponse.status === 404) return c.json({ data: [], count: 0, generated_at: Date.now(), advisory_only: true });
+  if (!identityResponse.ok) return c.json({ error_code: "project_review_unavailable" }, 503);
+  const serviceIdentity = await identityResponse.json<ProjectStewardServiceIdentity>();
+  if (serviceIdentity.status !== "active" || !serviceIdentity.capabilities.includes("space.project_steward.read_summary"))
+    return c.json({ data: [], count: 0, generated_at: Date.now(), advisory_only: true });
+  const projectResponse = await forwardToSpaceDO(stub, `/project-steward-facts?${new URLSearchParams({ space_id: spaceId,
+    tenant_id: owned.tenantId, installation_id: serviceIdentity.installation_id, generation: String(serviceIdentity.generation) })}`, "GET");
   if (!projectResponse.ok) return c.json({ error_code: "project_review_unavailable" }, 503);
   const projectPayload = await projectResponse.json<{ data?: Array<{ project_id: string; project_name: string; created_at: string; last_activity_at: string | null; pending_task_count: number; in_progress_task_count: number; blocked_task_count: number; active_extension_count: number }> }>();
   const projects = (projectPayload.data ?? []).filter((project) => visibleIds.includes(project.project_id));
