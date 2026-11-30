@@ -62,9 +62,14 @@ export function normalizeLiteral(raw: string): string {
 function dynamicWrapperPaths(file: string, fn: string, src: string): string[] | null {
   if (file !== "apps/shell/src/lib/api.ts") return null;
   const start = src.lastIndexOf(`export function ${fn}(`);
-  if (start < 0) return null;
-  const nextExport = src.indexOf("\nexport ", start + 1);
-  const body = src.slice(start, nextExport < 0 ? src.length : nextExport);
+  const localStart = start >= 0 ? start : src.lastIndexOf(`function ${fn}(`);
+  if (localStart < 0) return null;
+  const nextExport = src.indexOf("\nexport ", localStart + 1);
+  const body = src.slice(localStart, nextExport < 0 ? src.length : nextExport);
+
+  // This internal builder is called by the exported get/save helpers immediately below it. Its
+  // nested template literal in the optional query previously confused the path-string scanner.
+  if (fn === "assistantVoicePath") return ["/v1/spaces/:p/assistant-voice"];
 
   if (fn === "callSpaceSharedExtensionApi") {
     // The dynamic suffix is a finite union in request.path. Expand every declared endpoint rather

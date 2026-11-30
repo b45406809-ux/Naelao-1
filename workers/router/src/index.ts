@@ -686,6 +686,9 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/durable-tasks(?:\/[^/]+)?$/,
   /^\/spaces\/([^/]+)\/projects\/[^/]+\/task-stop$/,
   /^\/spaces\/([^/]+)\/runtime-installations$/,
+  // The Shell lists the caller's container installations; disabled inventory still requires the
+  // Spaces worker's owner/admin or manageable-Project check.
+  /^\/spaces\/([^/]+)\/container-installations$/,
   /^\/spaces\/([^/]+)\/sessions(\/|$)/,
   /^\/spaces\/([^/]+)\/shell\/manifest$/,
   /^\/spaces\/([^/]+)\/my-spaces$/,
@@ -788,6 +791,14 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // Only this exact member-readable template setup path is available to product sessions;
   // owner/admin writes and installation/capability checks remain in the Spaces host.
   /^\/spaces\/([^/]+)\/apps\/([^/]+)\/api\/template-setup$/,
+  // Shared extension data, storage, settings, assistant voice and read-only MCP calls are
+  // Product Shell flows. Spaces checks active Space membership and installation/runtime state;
+  // settings/voice PATCH and MCP writes retain their stricter owner/admin checks there.
+  /^\/spaces\/([^/]+)\/apps\/([^/]+)\/api\/data$/,
+  /^\/spaces\/([^/]+)\/apps\/([^/]+)\/api\/storage$/,
+  /^\/spaces\/([^/]+)\/apps\/([^/]+)\/api\/settings$/,
+  /^\/spaces\/([^/]+)\/apps\/([^/]+)\/api\/assistant-voice$/,
+  /^\/spaces\/([^/]+)\/apps\/([^/]+)\/mcp$/,
   /^\/spaces\/([^/]+)\/website-connections$/,
   /^\/spaces\/([^/]+)\/website-browser$/,
   /^\/spaces\/([^/]+)\/blueprints\/([^/]+)\/activate$/,

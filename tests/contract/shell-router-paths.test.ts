@@ -68,6 +68,7 @@ describe("dictation routes for product sessions (same class as D-013)", () => {
 
 describe("reachable Space member routes for Product sessions (D-028)", () => {
   const routes = [
+    ["GET", "/v1/spaces/space-1/container-installations"],
     ["GET", "/v1/spaces/space-1/shared-extension-apps"],
     ["GET", "/v1/spaces/space-1/shared-extension-catalog"],
     ["GET", "/v1/spaces/space-1/pull-request-cards"],
@@ -90,6 +91,53 @@ describe("reachable Space member routes for Product sessions (D-028)", () => {
     expect(leaseAt).toBeGreaterThan(0);
     expect(leaseHandler).toContain('`/projects/${encodeURIComponent(projectId)}?viewer_id=${encodeURIComponent(identity.userId)}`');
     expect(leaseHandler).toMatch(/if\s*\(!access\.ok\)/);
+  });
+
+  it("container installation listing stays user-scoped; disabled inventory keeps its management gate", () => {
+    const spaces = read("workers/spaces/src/index.ts");
+    const routeAt = spaces.indexOf('app.get("/spaces/:spaceId/container-installations"');
+    const handler = spaces.slice(routeAt, routeAt + 2500);
+    expect(routeAt).toBeGreaterThan(0);
+    expect(handler).toContain('verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET)');
+    expect(handler).toContain('if (c.req.query("include_disabled") === "1")');
+    expect(handler).toContain("requireManageableAutomationProject");
+    expect(handler).toContain("canExportBlueprint");
+    expect(handler).toContain('user_id: userId');
+  });
+});
+
+describe("shared extension app routes for Product sessions (D-028)", () => {
+  const productRoutes = [
+    ["GET", "/v1/spaces/space-1/apps/inventory/api/data"],
+    ["POST", "/v1/spaces/space-1/apps/inventory/api/data"],
+    ["DELETE", "/v1/spaces/space-1/apps/inventory/api/data"],
+    ["GET", "/v1/spaces/space-1/apps/inventory/api/storage"],
+    ["GET", "/v1/spaces/space-1/apps/inventory/api/settings"],
+    ["PATCH", "/v1/spaces/space-1/apps/inventory/api/settings"],
+    ["GET", "/v1/spaces/space-1/apps/inventory/api/assistant-voice"],
+    ["PATCH", "/v1/spaces/space-1/apps/inventory/api/assistant-voice"],
+    ["POST", "/v1/spaces/space-1/apps/inventory/mcp"],
+    ["PATCH", "/v1/spaces/space-1/apps/inventory/api/template-setup"],
+  ] as const;
+
+  it.each(productRoutes)("%s %s is routed with Product identity", (method, path) => {
+    expect(routerServes(method, path), path).toBe(true);
+    expect(endUserAllowed(path), path).toBe(true);
+  });
+
+  it("keeps phone administration and Project storage behind their owner/admin and Project checks", () => {
+    for (const path of [
+      "/v1/spaces/space-1/apps/inventory/api/phone-dashboard",
+      "/v1/spaces/space-1/apps/inventory/api/phone-simulate",
+      "/v1/spaces/space-1/projects/project-1/apps/inventory/api/storage",
+    ]) expect(endUserAllowed(path), path).toBe(false);
+
+    const gadget = read("workers/spaces/src/routes/gadget-mcp.ts");
+    expect(gadget).toContain('"SELECT 1 FROM space_members WHERE space_id = ? AND tenant_id = ? AND end_user_id = ? AND suspended_at IS NULL"');
+    expect(gadget).toContain('if (c.req.method === "PATCH" && role !== "owner" && role !== "admin")');
+    expect(gadget).toContain('if (!readOnlyTool) return c.json({ error_code: "gadget_write_forbidden" }, 403)');
+    expect(gadget).toContain('app.get("/spaces/:spaceId/projects/:projectId/apps/:appId/api/storage"');
+    expect(gadget).toContain('if (role !== "owner" && role !== "admin") return c.json({ error_code: "forbidden" }, 403)');
   });
 });
 
