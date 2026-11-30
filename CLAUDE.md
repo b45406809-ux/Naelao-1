@@ -11,6 +11,15 @@ in sync (`cp AGENTS.md CLAUDE.md`).
 
 ## Autonomous run mode
 
+**Branch authority.** The source of truth is the fetched remote ref `origin/Mcbt5s-Backup-2`, never a
+local branch of the same name. Your checkout may be on any local branch (`work`, a worktree, a
+session branch). A stale local `Mcbt5s-Backup-2` is not a conflict: ignore it or fast-forward it
+to `origin/Mcbt5s-Backup-2`. Run `git fetch origin Mcbt5s-Backup-2`, confirm `HEAD` equals or
+contains `origin/Mcbt5s-Backup-2`, and push with `git push origin HEAD:refs/heads/Mcbt5s-Backup-2`.
+Files that the active plan says a task will create (for example `docs/quality/`) are expected to be
+missing until that task runs; creating them is the work, not a conflict.
+
+
 When started with **start**, **continue** or **run autonomously**, work without stopping until
 every task in the active plan, and then every ready task in the queue, is done.
 
