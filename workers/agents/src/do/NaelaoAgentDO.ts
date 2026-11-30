@@ -1852,6 +1852,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     try { this.ctx.storage.sql.exec(`ALTER TABLE suspended_runs ADD COLUMN approval_policy_fingerprint TEXT`); } catch { /* exists */ }
     try { this.ctx.storage.sql.exec(`ALTER TABLE suspended_runs ADD COLUMN delegation_json TEXT`); } catch { /* exists */ }
     try { this.ctx.storage.sql.exec(`ALTER TABLE suspended_runs ADD COLUMN context_json TEXT`); } catch { /* exists */ }
+    // Platform-payer admission evidence: without it a resumed/continued run on a plan-included model is
+    // re-priced as BYOK and fails with "needs your own OpenRouter key".
+    try { this.ctx.storage.sql.exec(`ALTER TABLE suspended_runs ADD COLUMN payer_evidence_json TEXT`); } catch { /* exists */ }
+    try { this.ctx.storage.sql.exec(`ALTER TABLE interrupted_runs ADD COLUMN payer_evidence_json TEXT`); } catch { /* exists */ }
     try { this.ctx.storage.sql.exec(`ALTER TABLE interrupted_runs ADD COLUMN deliberation_round INTEGER NOT NULL DEFAULT 0`); } catch { /* exists */ }
 
     // Background fibers
@@ -9178,7 +9182,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         this.persistSuspendedRun(parked, {
           runId, spaceId, tenantId, agentId, sessionId, projectId, userId, callerRole,
           model: body.model, goal: body.goal, deliberationRound: result.deliberation_round,
-          approvalPolicyFingerprint: currentApprovalPolicyFingerprint,
+          approvalPolicyFingerprint: currentApprovalPolicyFingerprint, payerEvidence: body.openRouterCapabilityEvidence,
           ...(runServiceContext ? { serviceContext: runServiceContext } : {}),
           ...(delegation ? { delegation } : {}),
         });
@@ -9193,7 +9197,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         this.persistSuspendedRun(result.pending_approval, {
           runId, spaceId, tenantId, agentId, sessionId, projectId, userId, callerRole,
           model: body.model, goal: body.goal, deliberationRound: result.deliberation_round,
-          approvalPolicyFingerprint: currentApprovalPolicyFingerprint,
+          approvalPolicyFingerprint: currentApprovalPolicyFingerprint, payerEvidence: body.openRouterCapabilityEvidence,
           ...(runServiceContext ? { serviceContext: runServiceContext } : {}),
           ...(delegation ? { delegation } : {}),
         });
@@ -9217,7 +9221,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         this.persistSuspendedRun(result.pending_question, {
           runId, spaceId, tenantId, agentId, sessionId, projectId, userId, callerRole,
           model: body.model, goal: body.goal, deliberationRound: result.deliberation_round,
-          approvalPolicyFingerprint: currentApprovalPolicyFingerprint,
+          approvalPolicyFingerprint: currentApprovalPolicyFingerprint, payerEvidence: body.openRouterCapabilityEvidence,
           ...(runServiceContext ? { serviceContext: runServiceContext } : {}),
           ...(delegation ? { delegation } : {}),
         });
@@ -9315,6 +9319,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           deliberationRound: result.deliberation_round,
           reason: result.result.error ?? "the run did not finish",
           steps: result.steps_completed ?? [],
+          payerEvidence: body.openRouterCapabilityEvidence,
         });
       }
 
@@ -10647,6 +10652,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       approvalPolicyFingerprint: string;
       serviceContext?: Record<string, unknown>;
       delegation?: DelegationContract;
+      payerEvidence?: OpenRouterModelCandidate | undefined;
     }
   ): void {
     try {
@@ -10657,15 +10663,16 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         `INSERT OR REPLACE INTO suspended_runs
            (approval_id, run_id, space_id, tenant_id, agent_id, session_id, project_id, user_id,
             caller_role, model, goal, action_name, action_input_json, approval_policy_fingerprint,
-            steps_json, deliberation_round, status, delegation_json, context_json, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'suspended', ?, ?, ?)`,
+            steps_json, deliberation_round, status, delegation_json, context_json, created_at, payer_evidence_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'suspended', ?, ?, ?, ?)`,
         approvalId, ctx.runId, ctx.spaceId, ctx.tenantId, ctx.agentId, ctx.sessionId,
         ctx.projectId ?? null, ctx.userId ?? null, ctx.callerRole ?? null, ctx.model ?? null,
         ctx.goal, actionName, stableStringify(params), ctx.approvalPolicyFingerprint,
         JSON.stringify(pending.steps_completed ?? []), ctx.deliberationRound ?? 0,
         ctx.delegation ? JSON.stringify(ctx.delegation) : null,
         ctx.serviceContext ? JSON.stringify(ctx.serviceContext) : null,
-        new Date().toISOString()
+        new Date().toISOString(),
+        payerEvidenceJson(ctx.payerEvidence, ctx.model)
       );
     } catch {
       /* the run is already correctly paused; losing the checkpoint must not fail it */
@@ -10684,6 +10691,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     projectId?: string | undefined; userId?: string | undefined; callerRole?: string | undefined;
     model?: string | undefined; goal: string; deliberationRound?: number | undefined; reason: string;
     steps: Array<{ name: string; params: Record<string, unknown>; ok: boolean; output?: unknown; error?: string }>;
+    payerEvidence?: OpenRouterModelCandidate | undefined;
   }): void {
     try {
       this.ctx.storage.sql.exec(
@@ -10693,11 +10701,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       this.ctx.storage.sql.exec(
         `INSERT OR REPLACE INTO interrupted_runs
            (run_id, space_id, tenant_id, agent_id, session_id, project_id, user_id, caller_role,
-            model, goal, reason, steps_json, deliberation_round, status, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?)`,
+            model, goal, reason, steps_json, deliberation_round, status, created_at, payer_evidence_json)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?)`,
         ctx.runId, ctx.spaceId, ctx.tenantId, ctx.agentId, ctx.sessionId,
         ctx.projectId ?? null, ctx.userId ?? null, ctx.callerRole ?? null, ctx.model ?? null,
-        ctx.goal, ctx.reason.slice(0, 2000), JSON.stringify(ctx.steps), ctx.deliberationRound ?? 0, Date.now()
+        ctx.goal, ctx.reason.slice(0, 2000), JSON.stringify(ctx.steps), ctx.deliberationRound ?? 0, Date.now(),
+        payerEvidenceJson(ctx.payerEvidence, ctx.model)
       );
     } catch {
       /* the failure is already reported to the caller; losing the checkpoint must not add to it */
@@ -10795,6 +10804,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         sessionId: row["session_id"], projectId: row["project_id"] ?? undefined,
         userId: row["user_id"] ?? undefined, callerRole: row["caller_role"] ?? undefined,
         model: row["model"] ?? undefined, goal: row["goal"],
+        openRouterCapabilityEvidence: storedPayerEvidence(row["payer_evidence_json"] as string | null, row["model"] as string | null),
         runId: continuedRunId,
       }),
     }), {
@@ -11073,6 +11083,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       ...(row["project_id"] ? { projectId: row["project_id"] } : {}),
       ...(row["user_id"] ? { userId: row["user_id"] } : {}),
       ...(row["model"] ? { model: row["model"] } : {}),
+      ...(storedPayerEvidence(row["payer_evidence_json"], row["model"]) ? { openRouterCapabilityEvidence: storedPayerEvidence(row["payer_evidence_json"], row["model"]) } : {}),
       ...(resumeDelegation ? { functionalRole: resumeDelegation.role, airGappedOnly: resumeDelegation.localOnly,
         ...(resumeDelegation.localModelMachine ? { localMachineId: resumeDelegation.localModelMachine } : {}) } : {}),
       ...(resumeDelegation?.workspaceBranch ? { workspaceBranch: resumeDelegation.workspaceBranch } : {}),
@@ -15306,6 +15317,18 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
 
 /** A plan's extra model admitted onto the platform key: its live-catalog price is within the plan's ceiling. */
+/** Only platform-payer evidence for the run's own model is kept; openRouterPayerFor re-checks the plan on use. */
+function payerEvidenceJson(evidence: OpenRouterModelCandidate | undefined, model: string | undefined): string | null {
+  return evidence?.payer === "platform" && model && evidence.model === model ? JSON.stringify(evidence) : null;
+}
+function storedPayerEvidence(json: string | null | undefined, model: string | null | undefined): OpenRouterModelCandidate | undefined {
+  if (!json || !model) return undefined;
+  try {
+    const value = JSON.parse(json) as OpenRouterModelCandidate;
+    return value && value.payer === "platform" && value.model === model ? value : undefined;
+  } catch { return undefined; }
+}
+
 function platformExtraModelAdmitted(evidence: OpenRouterModelCandidate): boolean {
   const pricing = livePlatformPricing(evidence);
   if (!pricing || !evidence.payerPlan) return false;
