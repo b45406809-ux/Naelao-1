@@ -30,6 +30,7 @@
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 import { machinePrefix, workspacePrefix, type ExecutionTier } from "../types.js";
 import { canRunVirtually, executeVirtualPosix } from "../virtual-posix.js";
+import { executeJustBash, justBashEnabled } from "../just-bash-shell.js";
 import { parseCliWords, interceptPlatformWords } from "../virtual-cli.js";
 import { parseShell } from "../shell-parser.js";
 import { virtualFsList, virtualFsWrite, virtualFsDelete } from "../r2-workspace.js";
@@ -239,7 +240,10 @@ async function runBash(
     args["commands"] ?? args["command"] ?? args["cmd"] ?? ""
   ).trim();
   if (!command) throw new Error("commands is required");
-  const admittedShell = parseAdmittedShell(command);
+  // just-bash parses heredocs and command substitution itself, so with the flag on the legacy admission
+  // parse (which rejects both) only runs if the script has to leave Tier 1.
+  const useJustBash = justBashEnabled(ctx.env.justBashEnabled);
+  const earlyShell = useJustBash ? undefined : parseAdmittedShell(command);
   await inspectMutation(command, {
     kind: "shell",
     ...(ctx.env.mutationGrant ? { token: ctx.env.mutationGrant } : {}),
@@ -250,8 +254,8 @@ async function runBash(
   const prefix = workspacePrefix(ctx.env);
   const observed = new Map<string, string | null>();
   let actualTier: ExecutionTier = 1;
-  if (canRunVirtually(command, (name) => ctx.commands?.has(name) ?? false)) {
-    const cli = (ctx.env.credentialsWorker || ctx.env.knowledgeWorker) && ctx.env.platformSecret
+  if (useJustBash || canRunVirtually(command, (name) => ctx.commands?.has(name) ?? false)) {
+    const cli =(ctx.env.credentialsWorker || ctx.env.knowledgeWorker) && ctx.env.platformSecret
       ? new VirtualCliDispatcher({
           ...(ctx.env.credentialsWorker ? { vault: createVaultProxy({ credentialsWorker: ctx.env.credentialsWorker, platformSecret: ctx.env.platformSecret, tenantId: ctx.env.tenantId, spaceId: ctx.env.spaceId, agentId: ctx.env.agentId, ...(ctx.env.projectId ? { projectId: ctx.env.projectId } : {}), ...(ctx.env.userId ? { userId: ctx.env.userId } : {}), ...(ctx.env.runId ? { runId: ctx.env.runId } : {}), ...(ctx.env.taskId ? { taskId: ctx.env.taskId } : {}) }) } : {}),
           tenantId: ctx.env.tenantId,
@@ -274,27 +278,28 @@ async function runBash(
           },
         })
       : undefined;
-    const result = await executeVirtualPosix(command, {
-      read: async (path) => {
+    const fileCallbacks = {
+      read: async (path: string) => {
         const scopedPath = assertWorkspaceFileAllowed(ctx.env.workspaceFileScope, path);
         const value = await readBytesWithHash(bucket, `${prefix}${scopedPath}`);
         observed.set(scopedPath, value?.hash ?? null);
         return value ? new TextDecoder().decode(value.bytes) : undefined;
       },
       list: async () => (await virtualFsList(ctx.env)).map((entry) => entry.path),
-      write: async (path, contents) => {
+      write: async (path: string, contents: string) => {
         const scopedPath = assertWorkspaceFileAllowed(ctx.env.workspaceFileScope, path);
         if (!observed.has(scopedPath)) observed.set(scopedPath, (await readBytesWithHash(bucket, `${prefix}${scopedPath}`))?.hash ?? null);
         await virtualFsWrite(ctx.env, scopedPath, contents, observed.get(scopedPath)!);
         observed.set(scopedPath, await sha256Text(contents));
       },
-      remove: async (path) => {
+      remove: async (path: string) => {
         const scopedPath = assertWorkspaceFileAllowed(ctx.env.workspaceFileScope, path);
         if (!observed.has(scopedPath)) observed.set(scopedPath, (await readBytesWithHash(bucket, `${prefix}${scopedPath}`))?.hash ?? null);
         await virtualFsDelete(ctx.env, scopedPath, observed.get(scopedPath)!);
         observed.set(scopedPath, null);
       },
-    }, {
+    };
+    const shellOptions: NonNullable<Parameters<typeof executeVirtualPosix>[2]> = {
       ...(cli ? { cli } : {}),
       ...(ctx.authorizeShell ? { authorize: ctx.authorizeShell } : {}),
       deadline: Date.now() + Math.max(1, Math.min(120, Number(args["timeout"]) || 30)) * 1000,
@@ -322,13 +327,31 @@ async function runBash(
           ...(operation === "delegate_to_space_worker" || operation === "thread.delegate" ? { events: [{ type: "worker" as const, name: operation, data: value }] } : {}),
         };
       },
-    });
-    if (result.exit_code !== 0)
-      throw new Error(result.stderr ?? "virtual command failed");
-    return { ...result, virtual: true, actual_tier: actualTier, engine: actualTier === 1 ? "sqlite_fs" : undefined };
+    };
+    let result: { exit_code: number; stdout: string; stderr?: string; events?: unknown[] } | null = null;
+    let shell: "just-bash" | undefined;
+    if (useJustBash) {
+      // null = the script needs something just-bash does not have (python, git, npm, native tools...):
+      // fall through to the legacy path and then the container tiers, exactly as with the flag off.
+      result = await executeJustBash(command, fileCallbacks, {
+        ...shellOptions,
+        isPlatformCommand: (name) => ctx.commands?.has(name) ?? false,
+        guard: async (path) => { assertWorkspaceFileAllowed(ctx.env.workspaceFileScope, path); },
+      });
+      if (result) shell = "just-bash";
+    }
+    if (!result && canRunVirtually(command, (name) => ctx.commands?.has(name) ?? false)) {
+      result = await executeVirtualPosix(command, fileCallbacks, shellOptions);
+    }
+    if (result) {
+      if (result.exit_code !== 0)
+        throw new Error(result.stderr ?? "virtual command failed");
+      return { ...result, virtual: true, ...(shell ? { shell } : {}), actual_tier: actualTier, engine: actualTier === 1 ? "sqlite_fs" : undefined };
+    }
   }
 
   // /.avos is deliberately a sibling namespace in R2, never under the deliverable prefix.
+  const admittedShell = earlyShell ?? parseAdmittedShell(command);
   const parsedShell = admittedShell;
   const first = parsedShell[0]?.commands[0]?.argv[0];
   if (parsedShell.length === 1 && parsedShell[0]!.commands.length === 1 && !parsedShell[0]!.commands[0]!.redirects.length && first && /^[a-zA-Z][\w-]*$/.test(first)) {

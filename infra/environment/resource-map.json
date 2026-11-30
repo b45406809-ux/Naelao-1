@@ -12,7 +12,7 @@
     },
     {
       "path": "workers/agents/wrangler.toml",
-      "sha256": "b91ca0b867fe6528ea4c8c0b15c9fb2d2dad0ed8f266d9e902e6e6b532f183aa"
+      "sha256": "30f07515217faccaf87a0b8808685021b3f211ba56851ffebb9a8d218ff15d6c"
     },
     {
       "path": "workers/analytics/wrangler.toml",
@@ -2751,6 +2751,7 @@
         "EXTENSION_RESOURCE_PRICING_ENABLED",
         "GOAL_CREDIT_CEILING_ENABLED",
         "HIGGSFIELD_BYO_ENABLED",
+        "JUST_BASH_ENABLED",
         "KNOWLEDGE_RESPONSE_CACHE_ENABLED",
         "LIVE_WORKSPACE_ENABLED",
         "MANAGED_EXECUTION_PIPELINE_ENABLED",
@@ -2817,6 +2818,7 @@
         "EXTENSION_RESOURCE_PRICING_ENABLED",
         "GOAL_CREDIT_CEILING_ENABLED",
         "HIGGSFIELD_BYO_ENABLED",
+        "JUST_BASH_ENABLED",
         "KNOWLEDGE_RESPONSE_CACHE_ENABLED",
         "LIVE_WORKSPACE_ENABLED",
         "MANAGED_EXECUTION_PIPELINE_ENABLED",

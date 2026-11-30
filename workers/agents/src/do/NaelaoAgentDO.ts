@@ -2636,6 +2636,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       airGappedOnly,
       ...(commitContext?.threadId ? { currentSessionId: commitContext.threadId } : {}),
       specialistCompactionEnabled: this.env.SCALEDOWN_AUTO_COMPACTION_ENABLED === "true",
+      // Tier 1 Bash through the real just-bash interpreter (rollout flag, default off).
+      justBashEnabled: (this.env as { JUST_BASH_ENABLED?: string }).JUST_BASH_ENABLED === "true",
       ...(templateMode ? { templateMode: resolveOperatingMode({ templateMode }).templateMode } : {}),
       platformSecret: this.env.PLATFORM_SECRET,
       ...(userId ? { userId } : {}),
