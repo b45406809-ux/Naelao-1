@@ -68,3 +68,10 @@ export function shellWords(source: string): string[] {
   if (tree.length !== 1 || tree[0]!.commands.length !== 1 || tree[0]!.commands[0]!.redirects.length) throw new Error("simple_cli_command_required");
   return tree[0]!.commands[0]!.argv;
 }
+
+/** Errors that only mean "the legacy subset parser cannot read this" (heredocs, $(...), &, globs...). The just-bash
+ * interpreter parses full bash, so with it enabled these must not reject a script before it runs. */
+export function isLegacyShellSyntaxError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /^(unsupported_shell_operator|shell_substitution_not_supported|unterminated_shell_quote|empty_pipeline_stage|shell_redirect_target_required|simple_cli_command_required)/.test(message);
+}

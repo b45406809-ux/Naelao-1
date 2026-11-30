@@ -33,6 +33,7 @@ import { buildOperationMap, type PrebuiltOp, type PrebuiltScript } from "./prebu
 import { isReadSafeOperation } from "./assistant-access.js";
 import { enforceWriteGuardWithSentry } from "@naelao/agent-sdk";
 import { interceptPlatformCli } from "./virtual-cli.js";
+import { isLegacyShellSyntaxError } from "./shell-parser.js";
 import { machinePrefix } from "./types.js";
 import { validProviderUsage, type UniversalAgentRole } from "@naelao/agent-sdk";
 import { isToolAllowedForRole } from "./agent-firewall.js";
@@ -950,7 +951,9 @@ export class ScriptToolSurface {
           return this.run(intercepted.operation, intercepted.params);
         }
       } catch (error) {
-        return { ok: false, error: error instanceof Error ? error.message : "invalid_cli_command", tier: 2, duration_ms: Date.now() - started, tokens_used: 0 };
+        // Full bash syntax is the interpreter's job when just-bash is on; only the legacy subset parser chokes here.
+        if (!(this.env.justBashEnabled && isLegacyShellSyntaxError(error)))
+          return { ok: false, error: error instanceof Error ? error.message : "invalid_cli_command", tier: 2, duration_ms: Date.now() - started, tokens_used: 0 };
       }
     }
 
@@ -980,7 +983,11 @@ export class ScriptToolSurface {
       this.missStreak = 0;
       // Bash first attempts the in-isolate virtual POSIX/$PATH runtime (Tier 2); only an
       // unsupported command promotes itself to the container from inside the operation.
-      const route = name === "Bash" ? await classifyExecutionRouteWithSentry(mutationIntent, this.env.fastDecision) : undefined;
+      const route = name === "Bash" ? await classifyExecutionRouteWithSentry(mutationIntent, this.env.fastDecision).catch((error: unknown) => {
+        // just-bash reads full bash; the Bash op itself escalates when the script needs more than Tier 1.
+        if (this.env.justBashEnabled && isLegacyShellSyntaxError(error)) return { tier: 1 as ExecutionTier, engine: EXECUTION_ENGINES[1], reason: "just_bash" };
+        throw error;
+      }) : undefined;
       const effectiveTier = route?.tier ?? prebuilt.prebuilt.requires_tier;
       if (this.env.maxTier !== undefined && effectiveTier > this.env.maxTier) {
         return {
