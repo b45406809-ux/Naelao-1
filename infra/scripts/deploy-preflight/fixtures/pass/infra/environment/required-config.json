@@ -1,0 +1,294 @@
+{
+ "_meta": {
+  "purpose": "passing fixture config"
+ },
+ "external_services": {},
+ "cycle_placeholders": [],
+ "house_org": {
+  "product_slug": "naelao",
+  "status": "active",
+  "plan_tiers_allowed": [
+   "growth",
+   "business",
+   "enterprise"
+  ],
+  "config_worker": "spaces",
+  "db": {
+   "staging": "naelao-platform-staging",
+   "production": "naelao-platform-production"
+  }
+ },
+ "email": {
+  "worker": "notifications",
+  "binding": "EMAIL",
+  "fallback_secret": "RESEND_API_KEY"
+ },
+ "domains": {
+  "production": [
+   {
+    "hostname": "app.naelao.com",
+    "kind": "pages",
+    "target": "naelao-shell",
+    "declared_in": "dashboard"
+   },
+   {
+    "hostname": "api.naelao.com",
+    "kind": "worker",
+    "target": "naelao-router-production",
+    "declared_in": "dashboard"
+   },
+   {
+    "hostname": "agentport.naelao.com",
+    "kind": "worker",
+    "target": "agentport-api-production",
+    "worker": "agentport",
+    "declared_in": "toml"
+   }
+  ],
+  "staging": [
+   {
+    "hostname": "agentport-staging.naelao.com",
+    "kind": "worker",
+    "target": "agentport-api-staging",
+    "worker": "agentport",
+    "declared_in": "toml"
+   }
+  ]
+ },
+ "frontends": {
+  "shell": {
+   "workflows": {
+    "staging": "deploy-staging.yml",
+    "production": "deploy-prod.yml"
+   },
+   "env": {
+    "staging": {
+     "NEXT_PUBLIC_API_URL": {
+      "pattern": "^https://.+"
+     },
+     "NEXT_PUBLIC_DASHBOARD_URL": {
+      "pattern": "^https://.+"
+     },
+     "NEXT_PUBLIC_WS_GATEWAY_URL": {
+      "pattern": "^wss://.+"
+     },
+     "NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG": {
+      "value": "naelao"
+     }
+    },
+    "production": {
+     "NEXT_PUBLIC_API_URL": {
+      "value": "https://api.naelao.com"
+     },
+     "NEXT_PUBLIC_DASHBOARD_URL": {
+      "value": "https://dash.naelao.com"
+     },
+     "NEXT_PUBLIC_WS_GATEWAY_URL": {
+      "value": "wss://ws.naelao.com"
+     },
+     "NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG": {
+      "value": "naelao"
+     }
+    }
+   }
+  }
+ },
+ "workers": {
+  "router": {
+   "status": "required",
+   "secrets": {
+    "required": [
+     "JWT_SECRET",
+     "PLATFORM_SECRET"
+    ]
+   },
+   "staging": {
+    "vars": {
+     "required": [
+      "ENVIRONMENT",
+      "PLATFORM_APEX"
+     ]
+    },
+    "bindings": {
+     "required": [
+      "SPACES_WORKER"
+     ]
+    }
+   },
+   "production": {
+    "vars": {
+     "required": [
+      "ENVIRONMENT",
+      "PLATFORM_APEX"
+     ]
+    },
+    "bindings": {
+     "required": [
+      "SPACES_WORKER"
+     ]
+    }
+   }
+  },
+  "notifications": {
+   "status": "required",
+   "secrets": {
+    "optional": [
+     "RESEND_API_KEY"
+    ]
+   },
+   "staging": {
+    "vars": {
+     "required": [
+      "ENVIRONMENT",
+      "EMAIL_FROM"
+     ]
+    },
+    "bindings": {
+     "required": [
+      "EMAIL"
+     ]
+    }
+   },
+   "production": {
+    "vars": {
+     "required": [
+      "ENVIRONMENT",
+      "EMAIL_FROM"
+     ]
+    },
+    "bindings": {
+     "required": [
+      "EMAIL"
+     ]
+    }
+   }
+  },
+  "spaces": {
+   "status": "required",
+   "secrets": {
+    "required": [
+     "NAELAO_DASHBOARD_TENANT_ID",
+     "PLATFORM_SECRET"
+    ]
+   },
+   "staging": {
+    "vars": {
+     "required": [
+      "ENVIRONMENT",
+      "PLATFORM_APEX"
+     ]
+    },
+    "bindings": {
+     "required": [
+      "PLATFORM_DB"
+     ]
+    }
+   },
+   "production": {
+    "vars": {
+     "required": [
+      "ENVIRONMENT",
+      "PLATFORM_APEX"
+     ]
+    },
+    "bindings": {
+     "required": [
+      "PLATFORM_DB"
+     ]
+    }
+   }
+  },
+  "agents": {
+   "status": "required",
+   "secrets": {
+    "required": [
+     "PLATFORM_SECRET"
+    ],
+    "any_of": [
+     [
+      "NAELAO_AIG_TOKEN",
+      "ANTHROPIC_API_KEY"
+     ]
+    ]
+   },
+   "staging": {
+    "vars": {
+     "required": [
+      "ENVIRONMENT"
+     ]
+    },
+    "bindings": {
+     "required": [
+      "SPACES_WORKER"
+     ]
+    }
+   },
+   "production": {
+    "vars": {
+     "required": [
+      "ENVIRONMENT"
+     ]
+    },
+    "bindings": {
+     "required": [
+      "SPACES_WORKER"
+     ]
+    }
+   }
+  },
+  "analytics": {
+   "status": "required",
+   "secrets": {
+    "required": [
+     "CF_ANALYTICS_API_TOKEN"
+    ]
+   },
+   "staging": {
+    "vars": {
+     "required": [
+      "ENVIRONMENT",
+      "CF_ACCOUNT_ID"
+     ]
+    },
+    "bindings": {
+     "required": []
+    }
+   },
+   "production": {
+    "vars": {
+     "required": [
+      "ENVIRONMENT",
+      "CF_ACCOUNT_ID"
+     ]
+    },
+    "bindings": {
+     "required": []
+    }
+   }
+  },
+  "agentport": {
+   "status": "required",
+   "secrets": {},
+   "staging": {
+    "vars": {
+     "required": [
+      "ENVIRONMENT"
+     ]
+    },
+    "bindings": {
+     "required": []
+    }
+   },
+   "production": {
+    "vars": {
+     "required": [
+      "ENVIRONMENT"
+     ]
+    },
+    "bindings": {
+     "required": []
+    }
+   }
+  }
+ }
+}

@@ -1,0 +1,15 @@
+name: staging
+jobs:
+  agents:
+    steps:
+      - name: Deploy agents worker (staging)
+        run: infra/scripts/deploy-agents.sh staging
+  shell:
+    steps:
+      - name: Build shell
+        run: pnpm --filter @naelao/shell exec next-on-pages
+        env:
+          NEXT_PUBLIC_API_URL: ${{ vars.API_URL_STAGING }}
+          NEXT_PUBLIC_DASHBOARD_URL: ${{ vars.DASHBOARD_URL_STAGING }}
+          NEXT_PUBLIC_WS_GATEWAY_URL: ${{ vars.WS_GATEWAY_URL_STAGING }}
+          NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG: ${{ vars.DEFAULT_PRODUCT_SLUG }}

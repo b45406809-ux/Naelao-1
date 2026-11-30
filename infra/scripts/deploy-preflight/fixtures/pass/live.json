@@ -1,0 +1,38 @@
+{
+  "staging": {
+    "scripts": ["naelao-router-staging", "naelao-notifications-staging", "naelao-spaces-staging", "naelao-agents-staging", "naelao-analytics-staging", "agentport-api-staging"],
+    "secrets": {
+      "naelao-router-staging": ["PLATFORM_SECRET", "JWT_SECRET"],
+      "naelao-spaces-staging": ["PLATFORM_SECRET", "NAELAO_DASHBOARD_TENANT_ID"],
+      "naelao-agents-staging": ["PLATFORM_SECRET", "NAELAO_AIG_TOKEN"],
+      "naelao-analytics-staging": ["CF_ANALYTICS_API_TOKEN"]
+    },
+    "domains": [
+      { "hostname": "staging-app.naelao.com", "target": "naelao-shell-staging" },
+      { "hostname": "agentport-staging.naelao.com", "target": "agentport-api-staging" }
+    ],
+    "routesChecked": true,
+    "houseOrg": [{ "tenant_id": "org-house-stg", "plan_tier": "enterprise", "status": "active" }],
+    "env": { "NAELAO_DASHBOARD_TENANT_ID": "org-house-stg" }
+  },
+  "production": {
+    "scripts": ["naelao-router-production", "naelao-notifications-production", "naelao-spaces-production", "naelao-agents-production", "naelao-analytics-production", "agentport-api-production"],
+    "secrets": {
+      "naelao-router-production": ["PLATFORM_SECRET", "JWT_SECRET"],
+      "naelao-spaces-production": ["PLATFORM_SECRET", "NAELAO_DASHBOARD_TENANT_ID"],
+      "naelao-agents-production": ["PLATFORM_SECRET", "NAELAO_AIG_TOKEN"],
+      "naelao-analytics-production": ["CF_ANALYTICS_API_TOKEN"]
+    },
+    "domains": [
+      { "hostname": "app.naelao.com", "target": "naelao-shell" },
+      { "hostname": "dash.naelao.com", "target": "naelao-dashboard" },
+      { "hostname": "api.naelao.com", "target": "naelao-router-production" },
+      { "hostname": "ws.naelao.com", "target": "naelao-ws-gateway-production" },
+      { "hostname": "agentport.naelao.com", "target": "agentport-api-production" },
+      { "hostname": "naelao.com", "target": "naelao-portal" }
+    ],
+    "routesChecked": true,
+    "houseOrg": [{ "tenant_id": "org-house-prod", "plan_tier": "enterprise", "status": "active" }],
+    "env": { "NAELAO_DASHBOARD_TENANT_ID": "org-house-prod" }
+  }
+}

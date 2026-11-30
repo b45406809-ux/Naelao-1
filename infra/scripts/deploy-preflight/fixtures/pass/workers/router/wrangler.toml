@@ -1,0 +1,16 @@
+name = "naelao-router"
+main = "src/index.ts"
+[vars]
+ENVIRONMENT = "development"
+[env.staging]
+name = "naelao-router-staging"
+vars = { ENVIRONMENT = "staging", PLATFORM_APEX = "naelao.com" }
+[[env.staging.services]]
+binding = "SPACES_WORKER"
+service = "naelao-spaces-staging"
+[env.production]
+name = "naelao-router-production"
+vars = { ENVIRONMENT = "production", PLATFORM_APEX = "naelao.com" }
+[[env.production.services]]
+binding = "SPACES_WORKER"
+service = "naelao-spaces-production"

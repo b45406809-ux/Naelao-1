@@ -176,6 +176,9 @@ jobs:
           docker info > /dev/null
           node scripts/stage-agent-container-deps.mjs
 
+      - name: Deploy preflight (production, offline)
+        run: node infra/scripts/deploy-preflight.mjs --env production --offline
+
       - name: Deploy all workers (production)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
@@ -198,14 +201,18 @@ jobs:
               # (ENVIRONMENT="development", localhost CORS) to production. Every worker defines an
               # [env.production] block (parity enforced by wrangler-vars-parity.test.ts).
               if [ "$w" = "agents" ]; then
-                deploy_args=()
+                # D-008: agents deploys only through deploy-agents.sh (WORKFLOW_BUILD_ID pin + preflight).
+                agent_args=()
                 if [ -n "$EMAIL_INGRESS_DOMAIN" ]; then
-                  deploy_args=(--var "EMAIL_INGRESS_DOMAIN:${EMAIL_INGRESS_DOMAIN}")
+                  agent_args=(--var "EMAIL_INGRESS_DOMAIN:${EMAIL_INGRESS_DOMAIN}")
                 fi
-              else
-                deploy_args=()
+                if ! infra/scripts/deploy-agents.sh production "${agent_args[@]}"; then
+                  echo "❌ $w deploy failed"
+                  failed+=("$w")
+                fi
+                continue
               fi
-              if ! npx wrangler deploy "${deploy_args[@]}" --env=production --config="workers/$w/wrangler.toml"; then
+              if ! npx wrangler deploy --env=production --config="workers/$w/wrangler.toml"; then
                 echo "❌ $w deploy failed"
                 failed+=("$w")
               fi

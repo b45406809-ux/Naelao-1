@@ -165,6 +165,9 @@ jobs:
           npx wrangler d1 execute "$DB_ID" --command="SELECT metadata_json FROM usage_events LIMIT 0" --remote
           npx wrangler d1 execute "$DB_ID" --command="SELECT id,provider,event_id,body_sha256 FROM provider_event_dead_letters LIMIT 0" --remote
 
+      - name: Deploy preflight (staging, offline)
+        run: node infra/scripts/deploy-preflight.mjs --env staging --offline
+
       - name: Deploy router worker (staging)
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
@@ -203,11 +206,12 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
           EMAIL_INGRESS_DOMAIN: ${{ vars.EMAIL_INGRESS_DOMAIN }}
+        # D-008: agents deploys only through deploy-agents.sh (WORKFLOW_BUILD_ID pin + preflight).
         run: |
           if [ -n "$EMAIL_INGRESS_DOMAIN" ]; then
-            npx wrangler deploy --var "EMAIL_INGRESS_DOMAIN:${EMAIL_INGRESS_DOMAIN}" --env=staging --config=workers/agents/wrangler.toml
+            infra/scripts/deploy-agents.sh staging --var "EMAIL_INGRESS_DOMAIN:${EMAIL_INGRESS_DOMAIN}"
           else
-            npx wrangler deploy --env=staging --config=workers/agents/wrangler.toml
+            infra/scripts/deploy-agents.sh staging
           fi
 
       - name: Deploy auth worker (staging)

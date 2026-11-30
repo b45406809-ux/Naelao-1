@@ -1,0 +1,11 @@
+name = "naelao-notifications"
+main = "src/index.ts"
+workers_dev = false
+[env.staging]
+vars = { ENVIRONMENT = "staging", EMAIL_FROM = "Naelao <no-reply@naelao.com>" }
+[[env.staging.send_email]]
+name = "EMAIL"
+[env.production]
+vars = { ENVIRONMENT = "production", EMAIL_FROM = "Naelao <no-reply@naelao.com>" }
+[[env.production.send_email]]
+name = "EMAIL"
