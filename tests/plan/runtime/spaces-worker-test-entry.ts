@@ -110,16 +110,20 @@ export default {
       if (!/^qa-space-[0-9a-f-]{36}$/i.test(spaceId) || !/^[0-9a-f-]{36}$/i.test(endUserId))
         return Response.json({ error_code: "invalid_qa_account" }, { status: 400 });
       const row = await (env.PLATFORM_DB as D1Database).prepare(
-        `SELECT outbox.status, outbox.provider_receipt_id, outbox.encrypted_payload
+        `SELECT outbox.status, outbox.provider_receipt_id, outbox.encrypted_payload,
+                (SELECT COUNT(*) FROM product_auth_email_outbox AS accepted
+                  WHERE accepted.product_space_id=outbox.product_space_id
+                    AND accepted.end_user_id=outbox.end_user_id
+                    AND accepted.message_kind='email_verification' AND accepted.status='accepted') AS accepted_count
          FROM product_auth_email_outbox AS outbox
          JOIN email_verification_tokens AS token ON token.id=outbox.token_id
          WHERE outbox.product_space_id=? AND outbox.end_user_id=? AND outbox.message_kind='email_verification'
          ORDER BY outbox.created_at DESC LIMIT 1`
-      ).bind(spaceId, endUserId).first<{ status: string; provider_receipt_id: string | null; encrypted_payload: string }>();
+      ).bind(spaceId, endUserId).first<{ status: string; provider_receipt_id: string | null; encrypted_payload: string; accepted_count: number }>();
       if (!row) return Response.json({ error_code: "verification_email_not_found" }, { status: 404 });
       if (row.status !== "accepted") return Response.json({ error_code: "verification_email_not_accepted", status: row.status }, { status: 409 });
       const payload = await decryptProductAuthEmailPayload(String(env.PLATFORM_SECRET ?? ""), row.encrypted_payload);
-      return Response.json({ provider_accepted: true, status: row.status, provider_receipt_id: row.provider_receipt_id, token: payload.token, verify_url: payload.verify_url ?? null });
+      return Response.json({ provider_accepted: true, status: row.status, accepted_count: row.accepted_count, provider_receipt_id: row.provider_receipt_id, token: payload.token, verify_url: payload.verify_url ?? null });
     }
     if (url.pathname === "/__test/browser/platform-roster-check" && request.method === "POST") {
       const body = await request.json<{ endUserId?: string }>().catch(() => ({}));
