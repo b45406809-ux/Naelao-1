@@ -64,13 +64,6 @@ describe("StreamTicketValueSchema: real /internal/stream-tickets/issue output <-
     }
   });
 
-  // FINDING (low): POST /spaces/:id/sessions/stream-ticket (spaces/src/index.ts:4645) stores the BARE tenant id for every
-  // non-`product_end_user` role. The only redeemer (router SSE auth -> /internal/stream-tickets/consume) JSON-parses the
-  // value, so those tickets can never be redeemed. Pinned so a fix (or a second redeemer) updates this test.
-  it("non-product roles still get a bare-tenant ticket value that the only redeemer cannot parse (pinned)", () => {
-    expect(read("workers/spaces/src/index.ts")).toContain("let payload: string = tenantId;");
-    expect(StreamTicketValueSchema.safeParse("tenant-1").success).toBe(false);
-  });
 });
 
 // ── NotifyRequest ─────────────────────────────────────────────────────────────────────────────────────

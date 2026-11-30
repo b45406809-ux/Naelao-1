@@ -4619,6 +4619,14 @@ const handleSpaceSessions = async (c: any) => {
     return errorResponse(forbidden("Missing or invalid internal token — this endpoint is not directly reachable"), c.get("requestId") ?? "unknown");
   }
 
+  // Stream-ticket redemption is Product-user only: the Router's query-ticket consumer rechecks
+  // Product membership and security_generation. A platform JWT has no such generation, so do not
+  // mint a ticket that the only consumer can never redeem.
+  const requestPath = new URL(c.req.url).pathname.replace(`/spaces/${spaceId}`, "");
+  if (c.req.method === "POST" && requestPath === "/sessions/stream-ticket" && role !== "product_end_user") {
+    return c.json({ error_code: "product_session_required" }, 403);
+  }
+
   // S0.1: For product_end_user callers, verify business membership.
   if (role === "product_end_user" && userId) {
     const memberRole = await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, userId);
