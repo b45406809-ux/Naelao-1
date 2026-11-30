@@ -32,6 +32,11 @@ binding = "ANALYTICS"
 dataset = "naelao_agent_events"
 
 # NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
+# Smart Placement: run this Worker near its D1 database (ENAM) instead of near the caller, so the
+# sequential D1 reads on every request are local (~250 ms -> a few ms each). Inherited by all envs.
+[placement]
+mode = "smart"
+
 [observability]
 enabled = true
 

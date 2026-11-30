@@ -4680,6 +4680,18 @@ const handleSpaceSessions = async (c: any) => {
     return c.json({ error_code: "product_session_required" }, 403);
   }
 
+  // Stream-ticket issuance also needs the Product scope and the user's current security generation.
+  // Those reads do not depend on the membership check, so start them together with it (each D1 round
+  // trip is ~250 ms) and apply the results in the original order: membership 403 first, then 401.
+  const ticketScopePromise = c.req.method === "POST" && requestPath === "/sessions/stream-ticket" && role === "product_end_user" && userId
+    ? (async () => {
+        const scope = await resolveProductScope(c.env, spaceId);
+        const generation = scope ? await isActiveProductUser(c.env, scope.id, scope.tenant_id, userId) : null;
+        return { scope, generation };
+      })()
+    : null;
+  ticketScopePromise?.catch(() => undefined);
+
   // S0.1: For product_end_user callers, verify business membership.
   if (role === "product_end_user" && userId) {
     const memberRole = await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, userId);
@@ -4704,9 +4716,8 @@ const handleSpaceSessions = async (c: any) => {
       // product user's current generation, so a ticket for a product end user must carry both
       // (a bare tenant id never parsed, and every end-user chat stream failed with a 401).
       let payload: string = tenantId;
-      if (role === "product_end_user" && userId) {
-        const scope = await resolveProductScope(c.env, spaceId);
-        const generation = scope ? await isActiveProductUser(c.env, scope.id, scope.tenant_id, userId) : null;
+      if (role === "product_end_user" && userId && ticketScopePromise) {
+        const { scope, generation } = await ticketScopePromise;
         if (!scope || generation === null) return c.json({ error_code: "unauthorized", message: "Product session is not active" }, 401);
         payload = JSON.stringify({ tenant_id: scope.resource_tenant_id, security_generation: generation });
       }
@@ -5429,13 +5440,17 @@ async function resolveProductScope(
   env: Env,
   resourceId: string
 ): Promise<{ id: string; tenant_id: string; resource_tenant_id: string } | null> {
-  const direct = await env.PLATFORM_DB.prepare(
-    "SELECT id, tenant_id FROM products WHERE id = ? AND status = 'active'"
-  ).bind(resourceId).first<{ id: string; tenant_id: string }>();
+  // The Product and Space lookups are independent reads of one id; issue them together (a D1 round
+  // trip is ~250 ms in production) and keep the original precedence: an active Product wins.
+  const [direct, space] = await Promise.all([
+    env.PLATFORM_DB.prepare(
+      "SELECT id, tenant_id FROM products WHERE id = ? AND status = 'active'"
+    ).bind(resourceId).first<{ id: string; tenant_id: string }>(),
+    env.PLATFORM_DB.prepare(
+      "SELECT tenant_id, product_id FROM spaces WHERE id = ? AND status != 'deleted'"
+    ).bind(resourceId).first<{ tenant_id: string; product_id: string | null }>(),
+  ]);
   if (direct) return { ...direct, resource_tenant_id: direct.tenant_id };
-  const space = await env.PLATFORM_DB.prepare(
-    "SELECT tenant_id, product_id FROM spaces WHERE id = ? AND status != 'deleted'"
-  ).bind(resourceId).first<{ tenant_id: string; product_id: string | null }>();
   if (!space) return null;
   if (space.product_id) {
     const product = await env.PLATFORM_DB.prepare(
@@ -10899,10 +10914,10 @@ app.post("/internal/stream-tickets/consume", async (c) => {
     ticketPayload = JSON.parse(encoded) as typeof ticketPayload;
     if (!ticketPayload.tenant_id || !Number.isSafeInteger(ticketPayload.security_generation) || ticketPayload.security_generation < 0) return c.json({ valid: false });
   } catch { return c.json({ valid: false }); }
-  // Single-use: delete immediately after reading.
-  await c.env.NAELAO_CONFIG_KV.delete(key);
+  // Single-use: the ticket is burned before any answer leaves this handler. The burn and the
+  // Product/user status reads are independent, so run them together instead of one after another.
   // Suspension or deletion after ticket issue takes effect before it can be redeemed.
-  const scope = await resolveProductScope(c.env, productId);
+  const [, scope] = await Promise.all([c.env.NAELAO_CONFIG_KV.delete(key), resolveProductScope(c.env, productId)]);
   const securityGeneration = scope ? await isActiveProductUser(c.env, scope.id, scope.tenant_id, endUserId) : null;
   if (!scope || scope.resource_tenant_id !== ticketPayload.tenant_id || securityGeneration !== ticketPayload.security_generation)
     return c.json({ valid: false });

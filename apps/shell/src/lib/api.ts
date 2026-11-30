@@ -960,6 +960,10 @@ export async function sendMessage(
     method: "POST",
     body: JSON.stringify({ role: "user", content, client_message_id: clientMessageId }),
     session,
+    // The 10 s default aborted sends behind a slow first request ("The server didn't confirm this
+    // change"). client_message_id makes retries safe, so allow a longer wait and two retries.
+    timeoutMs: 30_000,
+    retries: 2,
     ...(onRetry ? { onRetry } : {}),
   });
   // §A1.17 Phase Q: pass `goal` explicitly (the message just persisted above) — the backend
