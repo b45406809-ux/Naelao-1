@@ -65,7 +65,7 @@ export default function SignupPage() {
         ) : (
           <h1
             style={{
-              fontFamily: "'Instrument Serif',serif",
+              fontFamily: "'DM Sans',sans-serif", fontWeight: 600,
               fontSize: 24,
               marginBottom: 4,
               color: product.brand_color ?? "var(--text)",
