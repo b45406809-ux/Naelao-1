@@ -109,6 +109,13 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
   // avoids spending a second full-width row on a mobile-only shell header.
   const [mobileNavOpen, setMobileNavOpen] = React.useState(false);
   React.useEffect(() => { setMobileNavOpen(false); }, [pathname]);
+  // Escape closes the drawer (the backdrop tap and route change already do).
+  React.useEffect(() => {
+    if (!mobileNavOpen) return;
+    const onKey = (event: KeyboardEvent) => { if (event.key === "Escape") setMobileNavOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mobileNavOpen]);
   React.useEffect(() => {
     const toggle = () => setMobileNavOpen((current) => !current);
     window.addEventListener("naelao:toggle-mobile-nav", toggle);
@@ -360,6 +367,26 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
         }}
       />
       <div id="main">
+        {/* Phone/tablet top bar carrying the hamburger that opens the left-nav drawer. Hidden by
+            CSS (globals.css) on screens that already render their own hamburger (thread header,
+            new-conversation home) and at desktop widths. */}
+        <div className="mobile-topbar shell-mobile-topbar">
+          <button
+            type="button"
+            className="mobile-menu-btn"
+            aria-label="Open menu"
+            aria-expanded={mobileNavOpen}
+            aria-controls="sidebar"
+            onClick={() => setMobileNavOpen((current) => !current)}
+          >
+            <svg viewBox="0 0 16 16" fill="none" strokeWidth={1.5} stroke="currentColor">
+              <line x1="2" y1="4" x2="14" y2="4" />
+              <line x1="2" y1="8" x2="14" y2="8" />
+              <line x1="2" y1="12" x2="14" y2="12" />
+            </svg>
+          </button>
+          <span className="mt-logo">{manifest?.space_name ?? product.product_name}</span>
+        </div>
         {me && !me.email_verified && (
           <div
             style={{

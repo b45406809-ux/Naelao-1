@@ -84,7 +84,7 @@ function TemplateSetupInput({ projectId, field, value, onChange }: {
   React.useEffect(() => { if (typeof navigator !== "undefined") setLocale(navigator.language || "en"); }, []);
   const label = resolveBlueprintSetupFieldLabel(field, locale);
   const helpText = resolveBlueprintSetupFieldHelpText(field, locale);
-  return <label htmlFor={inputId} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(180px,1fr)", alignItems: "center", gap: 8, marginTop: 8 }}>
+  return <label className="m-stack" htmlFor={inputId} style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(180px,1fr)", alignItems: "center", gap: 8, marginTop: 8 }}>
     <span>{label}{field.required ? " *" : ""}{helpText && <small style={{ display: "block", color: "var(--text3)" }}>{helpText}</small>}</span>
     {field.type === "boolean" ? <select id={inputId} required={field.required} value={typeof value === "boolean" ? String(value) : ""} onChange={event => onChange(event.target.value === "" ? undefined : event.target.value === "true")}>
         <option value="">Choose…</option><option value="true">Yes</option><option value="false">No</option>

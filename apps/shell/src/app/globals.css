@@ -36,3 +36,41 @@ body {
   display: block;
 }
 .technical-filter-hint { display: none; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; color: var(--text3); font-size: 12px; }
+
+/* ── Mobile shell (≤900px, same breakpoint as the @naelao/ui off-canvas #sidebar drawer) ──
+   Every page under (shell) gets a top bar with the hamburger that opens the drawer. Screens that
+   already render their own hamburger (thread header, new-conversation home) hide the shared bar. */
+.shell-mobile-topbar{display:none}
+@media(max-width:900px){
+  #main>.shell-mobile-topbar{display:flex;position:sticky;top:0;z-index:20;background:var(--surface)}
+  .shell-mobile-topbar .mt-logo{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .mobile-menu-btn{width:40px;height:40px}
+  #main:has(.thread-mobile-menu,.home-mobile-menu-btn)>.shell-mobile-topbar{display:none!important}
+
+  /* Never let content push the page wider than the viewport. */
+  #main{max-width:100vw}
+  #main :where(img,video,canvas,svg,iframe){max-width:100%}
+  #main :where(pre){max-width:100%;overflow-x:auto}
+  #main :where(td,th,p,li,h1,h2,h3,h4,a,code,dd,dt,label){overflow-wrap:anywhere}
+  /* Wide tables scroll inside their own box instead of widening the page. */
+  #main :where(table){display:block;max-width:100%;overflow-x:auto}
+
+  /* Settings sub-nav becomes a horizontally scrolling tab row (base rule has no display:flex). */
+  .settings-nav,.spaces-sidebar{display:flex}
+  .settings-nav-item,.space-tree-item{min-height:40px}
+
+  /* Multi-column grids collapse to one column. */
+  .grid-2,.grid-3,.grid-4,.spaces-type-grid,.recent-grid,.home-cards-row{grid-template-columns:1fr}
+
+  /* Inline-styled two-column rows opt in with className="m-stack"; inline minWidths never exceed the screen. */
+  .m-stack{grid-template-columns:minmax(0,1fr)!important}
+  #main [style*="min-width"]{max-width:100%}
+
+  /* Dialogs fit the viewport and scroll internally; tap targets reach 40px. */
+  .modal,.space-dialog{overflow-y:auto}
+  #main :where(button,.btn,select,input:not([type=checkbox]):not([type=radio])){min-height:40px}
+}
+@media(max-width:560px){
+  .page-view,.settings-content,.spaces-content{padding-left:14px;padding-right:14px}
+  .page-header,.page-actions,.section-header,.topbar-actions{flex-wrap:wrap}
+}
