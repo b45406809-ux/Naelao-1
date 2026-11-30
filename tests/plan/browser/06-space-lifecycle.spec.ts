@@ -93,6 +93,14 @@ test("J2.3: switching Spaces ignores stale requests and persists the selection a
   });
   expect(signup.status()).toBe(201);
   const { end_user_id: userId } = await signup.json() as { end_user_id: string };
+  // Verification keeps the ownership banner from covering the mobile menu button.
+  const verificationEmail = await page.request.get(
+    `http://127.0.0.1:8787/__test/browser/verification-email?spaceId=${encodeURIComponent(spaceId)}&endUserId=${encodeURIComponent(userId)}`,
+  );
+  expect(verificationEmail.ok()).toBeTruthy();
+  const verification = await verificationEmail.json() as { token: string };
+  const verified = await page.request.post(`http://127.0.0.1:8788/spaces/${spaceId}/end-users/verify-email`, { data: { token: verification.token } });
+  expect(verified.status()).toBe(200);
   await page.goto(`/p/${productSlug}/login`, { waitUntil: "domcontentloaded" });
   await page.getByPlaceholder("Email").fill(email);
   await page.getByPlaceholder("Password").fill(password);
@@ -157,13 +165,12 @@ test("J2.3: switching Spaces ignores stale requests and persists the selection a
     await expect(spaceOption).toBeInViewport();
     await spaceOption.click();
     await expect(page.locator(".space-name")).toHaveText(name);
-    // The selection updates before the Shell finishes routing home. Wait for that navigation
-    // and the root route may redirect to the new-session surface for this fixture.
-    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}(?:/new)?$`));
+    // The selection updates before the Shell finishes routing home. This fixture's root route
+    // redirects to /new; wait for that final page so the pathname effect has closed the drawer.
+    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/new$`));
     if ((page.viewportSize()?.width ?? 1280) <= 900) {
-      // Flush the pathname effect that closes the off-canvas drawer before inspecting it for
-      // the next switch. URL assertions can resolve before React's passive effect runs.
-      await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+      await expect(page.locator(".home-mobile-menu-btn")).toBeVisible();
+      await expect(page.locator("#sidebar")).not.toHaveClass(/mobile-open/);
     }
   };
   await switchTo(firstName);
