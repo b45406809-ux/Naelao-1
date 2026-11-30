@@ -3,7 +3,8 @@
 ## Current task
 
 Active plan: [Quality, reliability, competitive parity and usage/billing monitoring](docs/research/naelao-quality-and-competitive-parity-spec.md)
-(tasks NQA01–NQA21). Resume at the active task and exact next action recorded in the queue. Carry-over items
+(tasks NQA01–NQA21). Active task: **NQA10 — J2 Space/Project lifecycle**, starting with J2.2
+provision-failure injection and saved-intent recovery. Resume at the exact next action recorded in the queue. Carry-over items
 recorded in the queue: deploy/verify the Space recovery retry flow (`d451c59c`) when deploy
 authorization and Wrangler auth exist; production STT is live (staging clip verified, production
 route-only); remove unused `/api/voice/transcribe` (defect D-023). Keep this pointer and `CLAUDE.md`
