@@ -60,6 +60,7 @@
     {"worker":"agents","kind":"prefix","path":"/","file":"workers/agents/src/sandboxes/workspace-bridge.ts","line":57},
     {"worker":"agents","kind":"prefix","path":"/","file":"workers/agents/src/script-engine/daemons/daemon-mcp.ts","line":9},
     {"worker":"agents","kind":"prefix","path":"/","file":"workers/agents/src/script-engine/goal-evidence.ts","line":42},
+    {"worker":"agents","kind":"prefix","path":"/","file":"workers/agents/src/script-engine/just-bash-shell.ts","line":312},
     {"worker":"agents","kind":"prefix","path":"/","file":"workers/agents/src/script-engine/prebuilt/attachments.ts","line":9},
     {"worker":"agents","kind":"prefix","path":"/","file":"workers/agents/src/script-engine/prebuilt/r2-workspace.ts","line":76},
     {"worker":"agents","kind":"exact","path":"/_internal/images","file":"workers/agents/src/do/DynamicSandboxDO.ts","line":165},
