@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "workers/*/wrangler.toml",
-    "rows": 620,
+    "rows": 624,
     "note": "KV/D1 ids are not emitted; only presence"
   },
   "service_edges": [
@@ -201,6 +201,7 @@
     {"worker":"agents","scope":"production","kind":"durable_object","binding":"NAELAO_AGENT_DO","target":"NaelaoAgentDO"},
     {"worker":"agents","scope":"production","kind":"durable_object","binding":"OWNER_VOICE_AGENT","target":"OwnerVoiceAgent"},
     {"worker":"agents","scope":"production","kind":"durable_object","binding":"RISK_GUARD","target":"RiskGuardDO"},
+    {"worker":"agents","scope":"production","kind":"durable_object","binding":"SHELL_SQLITE","target":"ShellSqliteDO"},
     {"worker":"agents","scope":"production","kind":"durable_object","binding":"TASK_DO","target":"TaskDO"},
     {"worker":"agents","scope":"production","kind":"durable_object","binding":"WORKFLOW_RUN_DO","target":"WorkflowRunDO"},
     {"worker":"agents","scope":"production","kind":"durable_object","binding":"WORKSPACE_COORDINATOR","target":"WorkspaceCoordinatorDO"},
@@ -246,6 +247,7 @@
     {"worker":"agents","scope":"staging","kind":"durable_object","binding":"NAELAO_AGENT_DO","target":"NaelaoAgentDO"},
     {"worker":"agents","scope":"staging","kind":"durable_object","binding":"OWNER_VOICE_AGENT","target":"OwnerVoiceAgent"},
     {"worker":"agents","scope":"staging","kind":"durable_object","binding":"RISK_GUARD","target":"RiskGuardDO"},
+    {"worker":"agents","scope":"staging","kind":"durable_object","binding":"SHELL_SQLITE","target":"ShellSqliteDO"},
     {"worker":"agents","scope":"staging","kind":"durable_object","binding":"TASK_DO","target":"TaskDO"},
     {"worker":"agents","scope":"staging","kind":"durable_object","binding":"WORKFLOW_RUN_DO","target":"WorkflowRunDO"},
     {"worker":"agents","scope":"staging","kind":"durable_object","binding":"WORKSPACE_COORDINATOR","target":"WorkspaceCoordinatorDO"},
@@ -294,6 +296,7 @@
     {"worker":"agents","scope":"top-level","kind":"do_migration","binding":"v18-retire-tool-document-media-sandboxes","target":null,"detail":{"deleted_classes":["ToolSandboxDO","DocumentSandboxDO","MediaSandboxDO"]}},
     {"worker":"agents","scope":"top-level","kind":"do_migration","binding":"v19-audit-budget","target":null,"detail":{"new_sqlite_classes":["AuditBudgetDO"]}},
     {"worker":"agents","scope":"top-level","kind":"do_migration","binding":"v2","target":null,"detail":{"new_sqlite_classes":["HITLApprovalDO"]}},
+    {"worker":"agents","scope":"top-level","kind":"do_migration","binding":"v20-shell-sqlite","target":null,"detail":{"new_sqlite_classes":["ShellSqliteDO"]}},
     {"worker":"agents","scope":"top-level","kind":"do_migration","binding":"v3","target":null,"detail":{"new_sqlite_classes":["TaskDO"]}},
     {"worker":"agents","scope":"top-level","kind":"do_migration","binding":"v4","target":null,"detail":{"new_sqlite_classes":["ProductDO","BusinessDO"]}},
     {"worker":"agents","scope":"top-level","kind":"do_migration","binding":"v5","target":null,"detail":{"new_sqlite_classes":["ToolSandboxDO"]}},
@@ -310,6 +313,7 @@
     {"worker":"agents","scope":"top-level","kind":"durable_object","binding":"NAELAO_AGENT_DO","target":"NaelaoAgentDO"},
     {"worker":"agents","scope":"top-level","kind":"durable_object","binding":"OWNER_VOICE_AGENT","target":"OwnerVoiceAgent"},
     {"worker":"agents","scope":"top-level","kind":"durable_object","binding":"RISK_GUARD","target":"RiskGuardDO"},
+    {"worker":"agents","scope":"top-level","kind":"durable_object","binding":"SHELL_SQLITE","target":"ShellSqliteDO"},
     {"worker":"agents","scope":"top-level","kind":"durable_object","binding":"TASK_DO","target":"TaskDO"},
     {"worker":"agents","scope":"top-level","kind":"durable_object","binding":"WORKFLOW_RUN_DO","target":"WorkflowRunDO"},
     {"worker":"agents","scope":"top-level","kind":"durable_object","binding":"WORKSPACE_COORDINATOR","target":"WorkspaceCoordinatorDO"},
