@@ -11,6 +11,7 @@
 // page.
 
 import * as React from "react";
+import { getPreferredProductSpace, savePreferredProductSpace, type SessionCredentials } from "./api";
 
 export interface ActiveSpaceContextValue {
   /** The space every shell data call (manifest/projects/threads/chat) should scope to. */
@@ -41,18 +42,26 @@ function storageKey(productSpaceId: string): string {
 
 export function ActiveSpaceProvider({
   productSpaceId,
+  session,
+  authHydrated,
   children,
 }: {
   productSpaceId: string;
+  session: SessionCredentials | null;
+  authHydrated: boolean;
   children: React.ReactNode;
 }) {
   const [activeSpaceId, setActiveSpaceId] = React.useState(productSpaceId);
   const [activeSpaceName, setActiveSpaceName] = React.useState<string | null>(null);
   const [supportContact, setSupportContact] = React.useState<string | null>(null);
   const [isHydrated, setIsHydrated] = React.useState(false);
+  const preferenceWrites = React.useRef<Promise<unknown>>(Promise.resolve());
 
-  // Hydrate from sessionStorage once, client-side only — avoids an SSR/first-paint mismatch.
+  // ProductUserDO is authoritative across devices. Keep sessionStorage as a local fallback if
+  // that preference endpoint is temporarily unavailable or an older client has not saved yet.
   React.useEffect(() => {
+    if (!authHydrated) return;
+    let cancelled = false;
     try {
       const stored = sessionStorage.getItem(storageKey(productSpaceId));
       if (stored) {
@@ -64,11 +73,31 @@ export function ActiveSpaceProvider({
       }
     } catch {
       /* sessionStorage unavailable (private mode, etc.) — stay on the product root */
-    } finally {
-      setIsHydrated(true);
     }
+    const hydrate = async () => {
+      if (session) {
+        try {
+          const preference = await getPreferredProductSpace(productSpaceId, session);
+          if (cancelled) return;
+          if (preference.active_space_id) {
+            setActiveSpaceId(preference.active_space_id);
+            setActiveSpaceName(null);
+            if (preference.active_space_id === productSpaceId) sessionStorage.removeItem(storageKey(productSpaceId));
+            else sessionStorage.setItem(storageKey(productSpaceId), JSON.stringify({ id: preference.active_space_id, name: null }));
+          }
+        } catch {
+          /* retain the browser-local choice if the account preference is unavailable */
+        }
+      } else if (!cancelled) {
+        setActiveSpaceId(productSpaceId);
+        setActiveSpaceName(null);
+      }
+      if (!cancelled) setIsHydrated(true);
+    };
+    void hydrate();
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [productSpaceId]);
+  }, [productSpaceId, session?.sessionToken, session?.endUserId, authHydrated]);
 
   const setActiveSpace = React.useCallback(
     (id: string, name?: string | null) => {
@@ -83,8 +112,14 @@ export function ActiveSpaceProvider({
       } catch {
         /* best-effort persistence only — in-memory state above still switches correctly */
       }
+      if (session) {
+        preferenceWrites.current = preferenceWrites.current
+          .catch(() => {})
+          .then(() => savePreferredProductSpace(productSpaceId, id, session))
+          .catch(() => {});
+      }
     },
-    [productSpaceId]
+    [productSpaceId, session?.sessionToken, session?.endUserId]
   );
 
   const value = React.useMemo<ActiveSpaceContextValue>(

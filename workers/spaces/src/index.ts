@@ -11146,6 +11146,58 @@ app.patch("/spaces/:spaceId/product-users/me", async (c) => {
   return c.json({ ok: true, ...(body.display_name !== undefined ? { display_name: body.display_name } : {}), ...(body.preferred_language !== undefined ? { preferred_language: body.preferred_language === null ? null : normalizePreferredLanguage(body.preferred_language) } : {}) });
 });
 
+// The Shell's active Space is an account-level Product-user preference, stored in the exact
+// ProductUserDO for the verified root Product and caller. Reads and writes revalidate current
+// membership so stale preferences cannot restore access after Space deletion or removal.
+app.get("/spaces/:spaceId/product-users/me/active-space", async (c) => {
+  const owner = await getProductSpaceOwner(c, c.req.param("spaceId"));
+  if (!owner) return c.json({ error_code: "forbidden", message: "A verified Space account is required" }, 403);
+  const stub = await productUserDoStub(c.env, owner.root.id, owner.userId, owner.tenantId);
+  const response = await stub.fetch(new Request("http://do/preferences"));
+  if (!response.ok) return c.json({ error_code: "active_space_preference_unavailable" }, 503);
+  const body = await response.json<{ preferences?: Record<string, unknown> }>();
+  const stored = body.preferences?.active_space_id;
+  if (typeof stored !== "string") return c.json({ active_space_id: null });
+  if (stored === owner.root.id) return c.json({ active_space_id: stored });
+  const membership = await c.env.PLATFORM_DB.prepare(
+    `SELECT s.id FROM spaces s JOIN space_members m ON m.space_id=s.id
+      WHERE s.id=? AND s.product_id=? AND s.tenant_id=? AND s.status!='deleted'
+        AND m.end_user_id=? AND m.suspended_at IS NULL LIMIT 1`
+  ).bind(stored, owner.root.id, owner.tenantId, owner.userId).first();
+  if (membership) return c.json({ active_space_id: stored });
+  const cleared = await stub.fetch(new Request("http://do/preferences", {
+    method: "PUT", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ key: "active_space_id", value: null }),
+  }));
+  if (!cleared.ok) return c.json({ error_code: "active_space_preference_unavailable" }, 503);
+  return c.json({ active_space_id: null });
+});
+
+app.put("/spaces/:spaceId/product-users/me/active-space", async (c) => {
+  const owner = await getProductSpaceOwner(c, c.req.param("spaceId"));
+  if (!owner) return c.json({ error_code: "forbidden", message: "A verified Space account is required" }, 403);
+  const body = await c.req.json<{ active_space_id?: unknown }>().catch(() => null);
+  if (!body || typeof body.active_space_id !== "string" || body.active_space_id.length > 160) {
+    return c.json({ error_code: "invalid_active_space" }, 400);
+  }
+  const spaceId = body.active_space_id;
+  if (spaceId !== owner.root.id) {
+    const membership = await c.env.PLATFORM_DB.prepare(
+      `SELECT s.id FROM spaces s JOIN space_members m ON m.space_id=s.id
+        WHERE s.id=? AND s.product_id=? AND s.tenant_id=? AND s.status!='deleted'
+          AND m.end_user_id=? AND m.suspended_at IS NULL LIMIT 1`
+    ).bind(spaceId, owner.root.id, owner.tenantId, owner.userId).first();
+    if (!membership) return c.json({ error_code: "active_space_not_available" }, 404);
+  }
+  const stub = await productUserDoStub(c.env, owner.root.id, owner.userId, owner.tenantId);
+  const response = await stub.fetch(new Request("http://do/preferences", {
+    method: "PUT", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ key: "active_space_id", value: spaceId }),
+  }));
+  if (!response.ok) return c.json({ error_code: "active_space_preference_unavailable" }, 503);
+  return c.json({ active_space_id: spaceId });
+});
+
 // GET /spaces/:spaceId/product-users/me/export — portability export for the authenticated
 // end user. The DO contains session metadata, credits, conversation references, and preferences;
 // D1 contains the user's roster/profile fields. Credentials and password hashes are never returned.

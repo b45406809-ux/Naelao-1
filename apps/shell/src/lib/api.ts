@@ -3924,6 +3924,17 @@ export async function listMySpaces(productSpaceId: string, session: SessionCrede
   return res.data;
 }
 
+/** Read or save this Product user's last selected Space across authenticated devices. */
+export function getPreferredProductSpace(productSpaceId: string, session: SessionCredentials): Promise<{ active_space_id: string | null }> {
+  return apiFetch(`/v1/spaces/${encodeURIComponent(productSpaceId)}/product-users/me/active-space`, { session });
+}
+
+export function savePreferredProductSpace(productSpaceId: string, activeSpaceId: string, session: SessionCredentials): Promise<{ active_space_id: string }> {
+  return apiFetch(`/v1/spaces/${encodeURIComponent(productSpaceId)}/product-users/me/active-space`, {
+    method: "PUT", body: JSON.stringify({ active_space_id: activeSpaceId }), session,
+  });
+}
+
 /** Retry a failed Space setup from its original durable provisioning intent. */
 export function retrySpaceProvisioning(spaceId: string, session: SessionCredentials): Promise<{ status: "retry_queued" }> {
   return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/provisioning/retry`, { method: "POST", session });

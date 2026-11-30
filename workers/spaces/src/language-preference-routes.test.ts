@@ -19,9 +19,9 @@ type Profile = {
 
 function testEnv() {
   const spaces = new Map([
-    ["product-a", { tenant_id: "tenant-a", product_id: null as string | null, parent_space_id: null as string | null }],
-    ["business-a", { tenant_id: "tenant-a", product_id: "product-a", parent_space_id: null }],
-    ["business-b", { tenant_id: "tenant-a", product_id: "product-a", parent_space_id: null }],
+    ["product-a", { tenant_id: "tenant-a", product_id: null as string | null, parent_space_id: null as string | null, status: "active" }],
+    ["business-a", { tenant_id: "tenant-a", product_id: "product-a", parent_space_id: null, status: "active" }],
+    ["business-b", { tenant_id: "tenant-a", product_id: "product-a", parent_space_id: null, status: "active" }],
     ["department-a", { tenant_id: "tenant-a", product_id: null, parent_space_id: "business-a" }],
     ["product-b", { tenant_id: "tenant-a", product_id: null as string | null, parent_space_id: null as string | null }],
     ["product-c", { tenant_id: "tenant-b", product_id: null as string | null, parent_space_id: null as string | null }],
@@ -31,6 +31,8 @@ function testEnv() {
     ["product-a:user-b", { email: "b@example.invalid", display_name: null, first_seen_at: "now", last_seen_at: null, suspended_at: null, email_verified_at: "now", deleted_at: null, preferred_language: null }],
     ["product-b:user-a", { email: "a@example.invalid", display_name: null, first_seen_at: "now", last_seen_at: null, suspended_at: null, email_verified_at: "now", deleted_at: null, preferred_language: null }],
   ]);
+  const spaceMemberships = new Set(["business-a:user-a", "business-b:user-b"]);
+  const productPreferences = new Map<string, Map<string, unknown>>();
   let currentDunning = true;
   const members = new Map([["member-a", null as string | null], ["member-b", null as string | null]]);
   const clearedAuthData: string[] = [];
@@ -47,6 +49,17 @@ function testEnv() {
                 const rootId = String(values[0]);
                 const root = spaces.get(rootId);
                 return root && root.product_id === null ? { id: rootId, tenant_id: root.tenant_id } : null;
+              }
+              if (sql.includes("SELECT id, tenant_id, spacetype_id FROM products")) {
+                const rootId = String(values[0]);
+                const root = spaces.get(rootId);
+                return root && root.product_id === null ? { id: rootId, tenant_id: root.tenant_id, spacetype_id: "product" } : null;
+              }
+              if (sql.includes("SELECT s.id FROM spaces s JOIN space_members m")) {
+                const key = `${String(values[0])}:${String(values[3])}`;
+                const space = spaces.get(String(values[0]));
+                return space && space.product_id === values[1] && space.tenant_id === values[2]
+                  && space.status !== "deleted" && spaceMemberships.has(key) ? { id: values[0] } : null;
               }
               if (sql.includes("FROM users WHERE id")) return members.has(String(values[0])) ? { preferred_language: members.get(String(values[0])) } : null;
               if (sql.includes("FROM product_end_users")) {
@@ -139,7 +152,7 @@ function testEnv() {
   const microAppErasureResponses: Response[] = [];
   const PRODUCT_USER_DO = {
     idFromName: (name: string) => name,
-    get: () => ({ fetch: async (request: Request) => {
+    get: (doId: string) => ({ fetch: async (request: Request) => {
       productUserCalls.push(new URL(request.url).pathname);
       if (new URL(request.url).pathname === "/export") return Response.json({ conversations: [], preferences: {}, notifications: [], inbox_notifications: [] });
       if (new URL(request.url).pathname === "/inbox-notifications") {
@@ -153,6 +166,16 @@ function testEnv() {
         const response = productUserEraseResponse ?? Response.json({ erased_at: "now", sessions_deleted: 1, conversations_deleted: 2, notifications_deleted: 3, inbox_notifications_deleted: 0 });
         productUserEraseResponse = null;
         return response;
+      }
+      if (new URL(request.url).pathname === "/preferences") {
+        const preferences = productPreferences.get(doId) ?? new Map<string, unknown>();
+        if (request.method === "PUT") {
+          const body = await request.json() as { key: string; value: unknown };
+          preferences.set(body.key, body.value);
+          productPreferences.set(doId, preferences);
+          return Response.json({ ok: true });
+        }
+        return Response.json({ preferences: Object.fromEntries(preferences) });
       }
       return Response.json({});
     } }),
@@ -476,5 +499,21 @@ describe("language preference profile routes", () => {
     expect(await cleared.json()).toMatchObject({ preferred_language: null });
     const invalid = await call(path, "PATCH", "owner", "member-a", { preferred_language: "en_US" });
     expect(invalid.status).toBe(400);
+  });
+});
+
+describe("Product user's active Space preference", () => {
+  it("persists the caller's accessible Space and rejects another user's Space", async () => {
+    const readPath = "/spaces/product-a/product-users/me/active-space";
+    expect(await (await call(readPath, "GET", "product_end_user", "user-a")).json()).toEqual({ active_space_id: null });
+    const saved = await call(readPath, "PUT", "product_end_user", "user-a", { active_space_id: "business-a" });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toEqual({ active_space_id: "business-a" });
+    expect(await (await call(readPath, "GET", "product_end_user", "user-a")).json()).toEqual({ active_space_id: "business-a" });
+
+    const crossUser = await call(readPath, "PUT", "product_end_user", "user-a", { active_space_id: "business-b" });
+    expect(crossUser.status).toBe(404);
+    expect(await (await call(readPath, "GET", "product_end_user", "user-b")).json()).toEqual({ active_space_id: null });
+    expect((await call(readPath, "GET", "owner", "user-a")).status).toBe(403);
   });
 });

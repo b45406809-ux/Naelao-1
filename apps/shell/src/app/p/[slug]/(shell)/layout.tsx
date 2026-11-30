@@ -76,8 +76,10 @@ const DEFAULT_MORE_NAV: SidebarNavEntry[] = [
 
 export default function ShellLayout({ children }: { children: React.ReactNode }) {
   const product = useProduct();
+  const { session, isHydrated: authHydrated } = useProductAuth();
+  const creds = session ? { sessionToken: session.session_token, endUserId: session.end_user_id } : null;
   return (
-    <ActiveSpaceProvider productSpaceId={product.space_id}>
+    <ActiveSpaceProvider productSpaceId={product.space_id} session={creds} authHydrated={authHydrated}>
       <PresentationProfileProvider><ShellLayoutInner>{children}</ShellLayoutInner></PresentationProfileProvider>
     </ActiveSpaceProvider>
   );
@@ -195,40 +197,44 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
   // access it (via /spaces/:id) but never actually work inside it.
   React.useEffect(() => {
     if (!creds) return;
+    let cancelled = false;
+    setManifest(null);
+    setSupportContact(null);
+    setProjects([]);
     getMe(product.space_id, creds).then(setMe).catch(() => {});
-    if (!spacesLoaded || spacesError || !spaces.some((space) => space.id === activeSpaceId)) return;
+    if (!spacesLoaded || spacesError || !spaces.some((space) => space.id === activeSpaceId)) return () => { cancelled = true; };
     getShellManifest(activeSpaceId, creds).then((m) => {
+      if (cancelled) return;
       setManifest(m);
       setSupportContact(m.legal?.support_contact ?? null);
-    }).catch(() => show("Couldn't load workspace"));
+    }).catch(() => { if (!cancelled) show("Couldn't load workspace"); });
     // …with one deliberate exception: `me` is the PERSON, not the workspace. A ProductUserDO is
     // one instance per (root Space × endUserId), so profile lookup stays on the product root.
-    listProjects(activeSpaceId, creds).then(setProjects).catch(() => {});
+    listProjects(activeSpaceId, creds).then((items) => { if (!cancelled) setProjects(items); }).catch(() => {});
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, activeSpaceId, product.space_id, product.slug, spacesLoaded, spacesError, spaces]);
 
-  // Keep both recent conversation groups live while the shell stays mounted. Chat dispatches this
-  // event immediately after lazy session creation, so the new session appears without a reload;
-  // the project-thread list is refreshed at the same time because a newly opened project thread
-  // should be available in the adjacent group immediately as well.
-  const refreshSidebarConversations = React.useCallback(() => {
-    if (!session || !spacesLoaded || spacesError || !spaces.some((space) => space.id === activeSpaceId)) return;
-    const sidebarCreds = { sessionToken: session.session_token, endUserId: session.end_user_id };
-    listSessions(activeSpaceId, sidebarCreds, SIDEBAR_RECENT_SESSIONS).then(setSessions).catch(() => {});
-    listThreads(activeSpaceId, sidebarCreds)
-      .then(setProjectThreads)
-      .catch(() => {});
-  }, [activeSpaceId, session?.session_token, session?.end_user_id, spacesLoaded, spacesError, spaces]);
-
+  // Keep both recent conversation groups live while the shell stays mounted. Ignore late results
+  // from a Space after switching; clear the prior Space's sidebar data as the new requests start.
   React.useEffect(() => {
-    refreshSidebarConversations();
+    if (!session || !spacesLoaded || spacesError || !spaces.some((space) => space.id === activeSpaceId)) return;
+    let cancelled = false;
+    setSessions([]);
+    setProjectThreads([]);
+    const sidebarCreds = { sessionToken: session.session_token, endUserId: session.end_user_id };
+    const refresh = () => {
+      listSessions(activeSpaceId, sidebarCreds, SIDEBAR_RECENT_SESSIONS).then((items) => { if (!cancelled) setSessions(items); }).catch(() => {});
+      listThreads(activeSpaceId, sidebarCreds).then((items) => { if (!cancelled) setProjectThreads(items); }).catch(() => {});
+    };
+    refresh();
     const onSessionCreated = (event: Event) => {
       const detail = (event as CustomEvent<{ spaceId?: string }>).detail;
-      if (!detail?.spaceId || detail.spaceId === activeSpaceId) refreshSidebarConversations();
+      if (!detail?.spaceId || detail.spaceId === activeSpaceId) refresh();
     };
     window.addEventListener("naelao:session-created", onSessionCreated);
-    return () => window.removeEventListener("naelao:session-created", onSessionCreated);
-  }, [activeSpaceId, refreshSidebarConversations]);
+    return () => { cancelled = true; window.removeEventListener("naelao:session-created", onSessionCreated); };
+  }, [activeSpaceId, session?.session_token, session?.end_user_id, spacesLoaded, spacesError, spaces]);
 
   // Approvals are scoped to a Space (HITLApprovalDO is addressed `hitl:{spaceId}`), so check the
   // root and each Space in the switcher rather than only the currently selected one. An approval
