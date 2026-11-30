@@ -108,6 +108,18 @@ test("J1.3: signs in, reloads, and retains the Product session", async ({ page }
   await page.reload();
   await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/login$`));
   await expect(page.getByText("Sign in to continue")).toBeVisible();
+
+  // J1.2 exercises the real pre-auth rate limiter. Inject its 429 here so J1.3 verifies
+  // the Shell presents the protected-account response without depending on a shared bucket.
+  await page.route(`**/v1/spaces/${spaceId}/end-users/login`, (route) => route.fulfill({
+    status: 429,
+    contentType: "application/json",
+    body: JSON.stringify({ error_code: "rate_limited", message: "Too many requests" }),
+  }));
+  await page.getByPlaceholder("Email").fill(`j1-3-rate-limited-${testInfo.project.name}@example.test`);
+  await page.getByPlaceholder("Password").fill("incorrect-browser-password");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByText("Too many requests")).toBeVisible();
   await expectNoSeriousAccessibilityViolations(page);
 });
 
