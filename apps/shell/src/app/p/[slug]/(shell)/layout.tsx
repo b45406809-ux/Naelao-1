@@ -176,7 +176,10 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
   React.useEffect(() => {
     if (!activeSpaceHydrated || !spacesLoaded || spacesError) return;
     if (spaces.some((space) => space.id === activeSpaceId)) return;
-    const first = spaces.find((space) => space.space_status === "active");
+    // Keep failed Spaces reachable so an owner can open the Dashboard's saved-intent retry
+    // control even when every Space is currently in an error state.
+    const first = spaces.find((space) => space.space_status === "active")
+      ?? spaces.find((space) => space.space_status === "error");
     if (first) setActiveSpace(first.id, first.name);
     else if (route !== "/spaces") {
       const section = route.split("/").filter(Boolean)[0] ?? "";

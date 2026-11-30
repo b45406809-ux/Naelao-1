@@ -7,6 +7,9 @@ import authWorker from "../../../workers/auth/src/index.js";
 
 const builderResetMessages = new Map<string, { body: string; subject: string; receiptId: string }>();
 const spaceInvitationMessages = new Map<string, { body: string; subject: string; receiptId: string }>();
+const fakeProvisioningAttempts = new Map<string, number>();
+const fakeProvisioningMessages = new Map<string, Array<Record<string, unknown>>>();
+let fakeProvisioningEnabled = false;
 
 /** Test-only bulk fixture seeding keeps the scale experiment on the real local SpaceDO. */
 class RuntimeTestSpaceDO extends BaseSpaceDO {
@@ -54,6 +57,29 @@ export default {
     const testEnv = {
       ...env,
       PRODUCT_SHELL_URL: env.PRODUCT_SHELL_URL ?? "http://127.0.0.1:3100",
+      ...(fakeProvisioningEnabled ? {
+        // Local-only queue consumer for J2.2. It is enabled by a loopback QA control route and
+        // accepts only the explicitly named disposable QA journey spaces below.
+        PROVISION_QUEUE: {
+          send: async (message: Record<string, unknown>) => {
+            const spaceId = String(message.spaceId ?? "");
+            const tenantId = String(message.tenantId ?? "");
+            const db = env.PLATFORM_DB as D1Database;
+            const space = await db.prepare("SELECT name,status FROM spaces WHERE id=? AND tenant_id=?")
+              .bind(spaceId, tenantId).first<{ name: string; status: string }>();
+            if (!space || !tenantId.startsWith("qa-") || !space.name.startsWith("QA J2.2 ") || space.status !== "provisioning") {
+              throw new Error("fake_provisioner_scope_rejected");
+            }
+            const messages = fakeProvisioningMessages.get(spaceId) ?? [];
+            messages.push(structuredClone(message));
+            fakeProvisioningMessages.set(spaceId, messages);
+            const attempt = (fakeProvisioningAttempts.get(spaceId) ?? 0) + 1;
+            fakeProvisioningAttempts.set(spaceId, attempt);
+            await db.prepare("UPDATE spaces SET status=?,updated_at=datetime('now') WHERE id=? AND tenant_id=? AND status='provisioning'")
+              .bind(attempt === 1 ? "error" : "active", spaceId, tenantId).run();
+          },
+        },
+      } : {}),
       // All browser-plan email uses this local fake provider; no test sends email externally.
       NOTIFICATIONS_WORKER: {
         fetch: async (notification: Request) => {
@@ -71,6 +97,33 @@ export default {
         },
       },
     };
+    if (url.pathname === "/__test/browser/qa-provisioning-mode" && request.method === "POST") {
+      const body = await request.json<{ enabled?: boolean }>().catch(() => ({}));
+      if (typeof body.enabled !== "boolean") return Response.json({ error_code: "invalid_qa_provisioning_mode" }, { status: 400 });
+      fakeProvisioningEnabled = body.enabled;
+      return Response.json({ enabled: fakeProvisioningEnabled });
+    }
+    if (url.pathname === "/__test/browser/qa-remove-provisioning-intent" && request.method === "POST") {
+      const body = await request.json<{ spaceId?: string }>().catch(() => ({}));
+      const spaceId = body.spaceId ?? "";
+      if (!/^[0-9a-f-]{36}$/i.test(spaceId)) return Response.json({ error_code: "invalid_qa_space" }, { status: 400 });
+      const result = await (env.PLATFORM_DB as D1Database).prepare(
+        "DELETE FROM space_provisioning_outbox WHERE space_id=? AND tenant_id LIKE 'qa-%' AND space_id IN (SELECT id FROM spaces WHERE name LIKE 'QA J2.2 %' AND status='error')"
+      ).bind(spaceId).run();
+      return Response.json({ removed: result.meta.changes === 1 });
+    }
+    if (url.pathname === "/__test/browser/qa-provisioning-messages" && request.method === "GET") {
+      const spaceId = url.searchParams.get("spaceId") ?? "";
+      if (!/^[0-9a-f-]{36}$/i.test(spaceId)) return Response.json({ error_code: "invalid_qa_space" }, { status: 400 });
+      const space = await (env.PLATFORM_DB as D1Database).prepare(
+        "SELECT 1 AS ok FROM spaces WHERE id=? AND tenant_id LIKE 'qa-%' AND name LIKE 'QA J2.2 %'"
+      ).bind(spaceId).first();
+      if (!space) return Response.json({ error_code: "qa_space_not_found" }, { status: 404 });
+      const saved = await (env.PLATFORM_DB as D1Database).prepare(
+        "SELECT payload_json FROM space_provisioning_outbox WHERE space_id=? AND tenant_id LIKE 'qa-%'"
+      ).bind(spaceId).first<{ payload_json: string }>();
+      return Response.json({ messages: fakeProvisioningMessages.get(spaceId) ?? [], savedIntent: saved ? JSON.parse(saved.payload_json) : null });
+    }
     if (url.pathname === "/__test/browser/builder-reset-email" && request.method === "GET") {
       const email = (url.searchParams.get("email") ?? "").trim().toLowerCase();
       if (!/^j1-4-builder-[a-z0-9-]+@example\.test$/.test(email))

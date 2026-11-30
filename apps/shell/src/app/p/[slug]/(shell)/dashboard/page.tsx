@@ -41,6 +41,7 @@ import {
   getMe,
   listMySpaces,
   retrySpaceProvisioning,
+  ApiError,
   getShellManifest,
   listSpaceMembers,
   getConnectorStatus,
@@ -237,7 +238,9 @@ export default function DashboardPage() {
       setSpace({ ...space, space_status: "provisioning" });
       setProvisioningNotice("Space setup was queued. Settings will be available when setup finishes.");
     } catch (error) {
-      setProvisioningNotice(error instanceof Error ? error.message : "Could not retry Space setup.");
+      setProvisioningNotice(error instanceof ApiError && error.errorCode === "provisioning_intent_unavailable"
+        ? "Saved Space setup details are unavailable, so this Space cannot be retried. Contact support to restore it."
+        : error instanceof Error ? error.message : "Could not retry Space setup.");
     } finally {
       setRetryingProvisioning(false);
     }

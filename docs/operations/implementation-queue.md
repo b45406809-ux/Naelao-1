@@ -52,6 +52,14 @@ Read-only staging inspection in run `46466656412` confirmed the lock belongs to 
 
 Browser run `46466123888` passed 22 runnable J1.2–J1.6/J2.1 cases across all four projects; two desktop/tablet skips are intentional because J1.5 invitation acceptance is mobile-only. J1.1 passed in run `46426820246`; J1.3 passed in `46431732938`; J1.4's four-project pass is recorded in `46444862448`. D-042 and D-043 are fixed with local and CI evidence. NQA09 J1 onboarding/identity is complete. Outside commits after `85c61e9a`: `7a059dd0` adds billing plan classes, `9bc786c7` merges branch history, and `bea4e417` records billing design decisions. They do not overlap the current change and add NQA02 work to the queue; merge commit `0acd5c32` integrates them with the guarded lock reconciliation. **Next ready task:** NQA10 J2 Space/Project lifecycle; start with J2.2 provision-failure injection, saved-intent retry, and missing-intent error coverage.
 
+## Quality plan resume checkpoint — NQA10 (2026-11-30)
+
+**NQA10 is active; J2.2 is implemented locally and awaiting the four-project Actions matrix.** The browser journey creates a run-scoped Space through the Shell, injects a fake local provisioner failure, retries through the real Router/Spaces retry API, verifies that both queue sends exactly match the durable outbox intent, and confirms a clear UI message plus no second send when the intent is removed. The fake queue and its controls exist only in the loopback browser runtime and accept only `qa-*` Spaces named for J2.2. No live provisioning or remote D1 write occurred.
+
+J2.2 exposed D-044: the shell redirected owners away from the Dashboard when all their Spaces were in error, hiding the recovery control. The active-Space selector now falls back to an error Space, and retry maps `provisioning_intent_unavailable` to a support instruction. Local checks pass: retry route tests 4/4; Spaces and Shell typechecks; desktop Chromium J2.2 1/1; `git diff --check`. The first local run found both the unreachable failed-only route and a test navigation race; the UI fallback fixed the product issue, and the journey now waits for the compatibility route to finish selection before opening Dashboard.
+
+**Next action:** verify the pushed J2.2 commit in GitHub Actions across desktop Chromium, mobile Chromium, mobile WebKit and tablet; then close D-044/J2.2 if the matrix passes, and move the pointer to J2.3. The separate staging deploy run `46468433240` completed successfully: ordered D1 migrations and required schema probe, all Workers, shell/dashboard Pages, and health probe passed. Outside changes after `85c61e9a` are recorded above; the intervening staging repair and billing commits were integrated through `0acd5c32` and `31041b6e`.
+
 ## Active task — Space error and settings recovery (2026-11-30)
 
 - [x] **Fix missing proposal identity routing.** Exact Space and Project coordination-proposal
