@@ -166,7 +166,7 @@ export default function SpacesPage() {
   const expectedUsageSpaceId = activationReview?.spaceId ?? null;
   const expectedUsageBlueprintId = activationReview?.blueprintId ?? null;
   const creds = React.useMemo(() => session ? { sessionToken: session.session_token, endUserId: session.end_user_id } : null, [session]);
-  const { catalog: planCatalog } = useModelCatalog(creds);
+  const { catalog: planCatalog } = useModelCatalog(creds, product.space_id);
   const selectedTemplate = templates.find(template => template.id === templateId);
 
   React.useEffect(() => {

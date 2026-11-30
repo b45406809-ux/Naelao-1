@@ -5465,8 +5465,18 @@ async function selectByokCredential(
 // OpenRouter models with their build-time price snapshot, and the FULL public OpenRouter catalog
 // (no key; cached in KV ~6h) for the shell's "Show more models" dialog. Any verified tenant may
 // read it; selection is still enforced where the model is saved (spaces model-config).
-app.get("/models/catalog", async (c) => {
+// Product end users reach the same read through their Space (the router only accepts product
+// sessions on Space-scoped paths); the plan is always the verified tenant organization's.
+app.get("/spaces/:spaceId/models/catalog", async (c) => {
+  const spaceId = c.req.param("spaceId");
   const tenantId = await requireVerifiedTenant(c);
+  const own = await c.env.PLATFORM_DB.prepare("SELECT 1 AS ok FROM spaces WHERE id = ? AND tenant_id = ? AND status != 'deleted' UNION SELECT 1 FROM products WHERE id = ? AND tenant_id = ?")
+    .bind(spaceId, tenantId, spaceId, tenantId).first<{ ok: number }>().catch(() => null);
+  if (!own) throw notFound("Space");
+  return modelCatalogResponse(c, tenantId);
+});
+app.get("/models/catalog", async (c) => modelCatalogResponse(c, await requireVerifiedTenant(c)));
+async function modelCatalogResponse(c: Context<{ Bindings: AgentsEnv }>, tenantId: string) {
   const row = await c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>().catch(() => null);
   const plan = normalizeCatalogPlan(row?.plan_tier);
   let catalog: Awaited<ReturnType<typeof fetchPublicOpenRouterCatalog>> | null = null;
@@ -5484,7 +5494,7 @@ app.get("/models/catalog", async (c) => {
     catalog_stale: catalog?.stale ?? false,
     models: catalog?.models ?? [],
   });
-});
+}
 
 app.get("/spaces/:spaceId/llm-byok", async (c) => {
   const tenantId = await requireVerifiedTenant(c);

@@ -634,6 +634,9 @@ app.get("/v1/spaces/:spaceId/shell/manifest", async (c) => {
 // Authenticated Product-user Space invitations and reviews are identity-routed here; owner/admin
 // authority, verified email and all durable invitation rules are enforced by the Spaces Worker.
 export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
+  // The plan's curated model list (and its owning organization's plan) is read-only, key-free
+  // data the Space model picker needs for product end users; Agents reads it by the verified tenant.
+  /^\/spaces\/([^/]+)\/models\/catalog$/,
   /^\/spaces\/([^/]+)\/runtime-catalog$/,
   // MS-13: Agents enforces Project access on durable task list/detail and on Stop.
   /^\/spaces\/([^/]+)\/durable-tasks(?:\/[^/]+)?$/,
@@ -1532,6 +1535,7 @@ for (const path of [
 // (proxies straight through to the space's agent DO).
 // Plan model catalog + cached public OpenRouter catalog (agents worker; any authenticated caller).
 api.get("/models/catalog", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
+api.get("/spaces/:spaceId/models/catalog", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 // AgentPort registry, account grants and event delivery use the same authenticated Space and
 // agent-key boundary as the rest of the platform API.
 api.all("/spaces/:spaceId/agentport", async (c) => proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));

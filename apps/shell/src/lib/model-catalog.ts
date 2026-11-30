@@ -30,22 +30,25 @@ export interface ModelCatalogResponse {
   models: PublicCatalogModel[];
 }
 
-export function getModelCatalog(session: SessionCredentials): Promise<ModelCatalogResponse> {
-  return apiFetch<ModelCatalogResponse>("/v1/models/catalog", { session });
+/** Product end-user sessions are only accepted on Space-scoped routes, so pass the Space (or the
+ *  product Space) whose organization's plan should be read; the builder path has no Space. */
+export function getModelCatalog(session: SessionCredentials, spaceId?: string): Promise<ModelCatalogResponse> {
+  const path = spaceId ? `/v1/spaces/${encodeURIComponent(spaceId)}/models/catalog` : "/v1/models/catalog";
+  return apiFetch<ModelCatalogResponse>(path, { session });
 }
 
 /** Loads the catalog once per mount. `catalog` stays null while loading or when it is unavailable,
  *  so callers fall back to their built-in list instead of showing an empty picker. */
-export function useModelCatalog(session: SessionCredentials | null | undefined): { catalog: ModelCatalogResponse | null; error: boolean } {
+export function useModelCatalog(session: SessionCredentials | null | undefined, spaceId?: string): { catalog: ModelCatalogResponse | null; error: boolean } {
   const [catalog, setCatalog] = React.useState<ModelCatalogResponse | null>(null);
   const [error, setError] = React.useState(false);
   React.useEffect(() => {
     if (!session) return;
     let cancelled = false;
-    getModelCatalog(session).then((value) => { if (!cancelled) setCatalog(value); }).catch(() => { if (!cancelled) setError(true); });
+    getModelCatalog(session, spaceId).then((value) => { if (!cancelled) setCatalog(value); }).catch(() => { if (!cancelled) setError(true); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session?.endUserId, session?.sessionToken]);
+  }, [session?.endUserId, session?.sessionToken, spaceId]);
   return { catalog, error };
 }
 

@@ -58,7 +58,7 @@ import {
   getPreferredEffort,
   storePreferredEffort,
 } from "@/lib/modelPreference";
-import { ALLOWED_MODELS, DEFAULT_WORKING_MODEL, benchmarkForModel, nativeReasoningForEffort, isValidEffortLevel, effortOptionsForModel, type EffortLevel } from "@naelao/billing-core";
+import { ALLOWED_MODELS, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, benchmarkForModel, nativeReasoningForEffort, isValidEffortLevel, effortOptionsForModel, type EffortLevel } from "@naelao/billing-core";
 import { ContextUsageMeter } from "./ContextUsageMeter";
 import { AssistantSidePanelBody, sidePanelTabs, type SidePanelTab } from "./AssistantSidePanels";
 import { SubthreadPanel, SubthreadEntry } from "./SubthreadPanel";
@@ -441,7 +441,7 @@ export function Chat({
   const [modelProvider, setModelProvider] = React.useState("all");
   const [workspaceMembers, setWorkspaceMembers] = React.useState<SpaceMember[] | null>(null);
   const [workspaceConnectors, setWorkspaceConnectors] = React.useState<ConnectorInfo[] | null>(null);
-  const { catalog: planCatalog } = useModelCatalog(session);
+  const { catalog: planCatalog } = useModelCatalog(session, spaceId);
   const modelProviders = React.useMemo(() => Array.from(new Set(ALLOWED_MODELS.map(providerForModel))).sort(), []);
   const filteredModels = React.useMemo(() => ALLOWED_MODELS.filter((model) => {
     const matchesProvider = modelProvider === "all" || providerForModel(model) === modelProvider;
@@ -479,7 +479,9 @@ export function Chat({
     let cancelled = false;
     getShellManifest(spaceId, session)
       .then((m) => {
-        if (!cancelled && m.model && !getPreferredModel(spaceId)) setSelectedModel(m.model);
+        // A Space with no configured model runs the free-plan default (GLM 5.3 Flash on Naelao's
+        // connection), so show that rather than the legacy placeholder.
+        if (!cancelled && !getPreferredModel(spaceId)) setSelectedModel(m.model ?? GLM_5_3_FLASH_MODEL);
       })
       .catch(() => { /* keep the placeholder — display only, never blocks sending */ });
     return () => { cancelled = true; };

@@ -771,7 +771,9 @@ export class GatewayReasoner implements Reasoner {
   constructor(private readonly deps: ReasonerDeps) {}
 
   private get fetcher(): typeof globalThis.fetch {
-    return this.deps.fetcher ?? globalThis.fetch;
+    // Never return the bare global: `this.fetcher(...)` would invoke it with the reasoner as
+    // `this`, which Workers rejects ("Illegal invocation") on every real provider call.
+    return this.deps.fetcher ?? ((input, init) => globalThis.fetch(input, init));
   }
 
   /** A single text-only response for an external channel principal. This path deliberately
@@ -811,12 +813,14 @@ export class GatewayReasoner implements Reasoner {
     } else {
       const byok = isCompatProviderModel(model);
       if (!canAuthenticateLlm(this.deps.gateway, this.deps.apiKey, model)) throw new Error("external_answer_provider_unavailable");
-      const gateway = byok ? compatGatewayUrl(this.deps.gateway) : universalGatewayUrl(this.deps.gateway);
-      const headers = byok ? compatGatewayHeaders(this.deps.gateway, model) : universalGatewayHeaders(this.deps.gateway);
+      const directOpenRouter = model.startsWith("openrouter/") && !this.deps.gateway.aigToken && Boolean(this.deps.gateway.openRouterApiKey);
+      const gateway = directOpenRouter ? "https://openrouter.ai/api/v1/chat/completions" : byok ? compatGatewayUrl(this.deps.gateway) : universalGatewayUrl(this.deps.gateway);
+      const headers = directOpenRouter ? { "content-type": "application/json", authorization: `Bearer ${this.deps.gateway.openRouterApiKey}` }
+        : byok ? compatGatewayHeaders(this.deps.gateway, model) : universalGatewayHeaders(this.deps.gateway);
       response = await this.fetcher(gateway, { method: "POST", headers,
         body: buildUniversalBody({ apiKey: this.deps.apiKey, ...(this.deps.gateway.cfApiToken ? { cfApiToken: this.deps.gateway.cfApiToken } : {}),
           gatewayOpts: this.deps.gateway, ctx: { ...this.deps.ctx, skipCache: true },
-          query: byok ? { ...query, model: compatProviderModelId(model) } : query,
+          query: directOpenRouter ? { ...query, model: model.slice("openrouter/".length) } : byok ? { ...query, model: compatProviderModelId(model) } : query,
           ...(openRouterProviderRouting(model) ? { providerRouting: openRouterProviderRouting(model)! } : {}) }),
       });
     }
@@ -1053,7 +1057,11 @@ export class GatewayReasoner implements Reasoner {
     // actually been resolved. The old condition selected this path for every BYOK model, even
     // when the vault lookup returned no key, which produced Google's misleading 400
     // "Missing or invalid Authorization header" response instead of the real configuration gap.
-    const useDirectByok = Boolean(this.deps.localDevelopment && isByok && hasByokKey);
+    // Also direct when the deployment has no Authenticated-Gateway token: an authenticated AI
+    // Gateway rejects the compat call with 401 (code 2009) without `cf-aig-authorization`, while
+    // OpenRouter itself only needs the provider key (the platform key for plan models, or the
+    // Space's own key for BYOK).
+    const useDirectByok = Boolean((this.deps.localDevelopment || !this.deps.gateway.aigToken) && isByok && hasByokKey);
     if (this.deps.airGappedOnly && !isLocalModel) {
       return { action: "give_up", reason: "compliance_violation: air-gapped spaces only permit local/* models" };
     }

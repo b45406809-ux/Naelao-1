@@ -163,7 +163,7 @@ export function ComposerDock({
   // The composer is a toolbar until the user explicitly opens a panel. This keeps the thread
   // canvas clear while preserving one-click access to the message input.
   const [panel, setPanel] = React.useState<DockPanel | null>(null);
-  const { catalog: planCatalog } = useModelCatalog(session);
+  const { catalog: planCatalog } = useModelCatalog(session, spaceId);
   const [connectors, setConnectors] = React.useState<ConnectorInfo[]>([]);
   const [modes, setModes] = React.useState<Record<string, "business" | "personal">>({});
   const [busyId, setBusyId] = React.useState<string | null>(null);
