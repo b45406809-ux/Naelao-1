@@ -328,6 +328,9 @@ export interface ShellManifest {
    *  unset) — a business that's explicitly set a non-"low" default isn't picked up here until a
    *  user first opens the Effort panel; a real, deliberately deferred refinement. */
   effort: string | null;
+  /** "Use my own OpenRouter key (BYOK)": when true every OpenRouter call for this Space uses its
+   *  own key and no platform credits are charged. Default false. */
+  use_own_openrouter_key?: boolean;
   sub_space_display: unknown;
   auth_provider: string;
   /** Legal & support config — builder-defined; drives the cookie consent banner and the
@@ -2615,6 +2618,19 @@ export async function updateModelConfig(
   return apiFetch(`/v1/spaces/${spaceId}/model-config`, {
     method: "PATCH",
     body: JSON.stringify({ model, ...(effort ? { effort } : {}) }),
+    session,
+  });
+}
+
+/** PATCH model-config, toggle only: "Use my own OpenRouter key (BYOK)". Owner/admin. */
+export async function setUseOwnOpenRouterKey(
+  spaceId: string,
+  session: SessionCredentials,
+  enabled: boolean,
+): Promise<{ model?: string; use_own_openrouter_key: boolean }> {
+  return apiFetch(`/v1/spaces/${spaceId}/model-config`, {
+    method: "PATCH",
+    body: JSON.stringify({ use_own_openrouter_key: enabled }),
     session,
   });
 }

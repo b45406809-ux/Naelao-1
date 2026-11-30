@@ -12,6 +12,8 @@ import {
   deleteByokKey,
   getOpenRouterModels,
   activateOpenRouterModel,
+  getShellManifest,
+  setUseOwnOpenRouterKey,
   type ByokProviderStatus,
   type OpenRouterModelCandidate,
   type OpenRouterModelRecommendation,
@@ -24,6 +26,32 @@ const PROVIDERS = [
 
 function providerLabel(provider: string): string {
   return PROVIDERS.find((item) => item.id === provider)?.label ?? provider;
+}
+
+/** Space setting "Use my own OpenRouter key (BYOK)". Default off: the plan's included models run
+ * on Naelao's connection and use plan credits. On: every OpenRouter call uses the Space's key. */
+export function OpenRouterKeyToggle({ enabled, hasKey, canEdit, busy, onChange }: {
+  enabled: boolean; hasKey: boolean; canEdit: boolean; busy: boolean; onChange: (next: boolean) => void;
+}) {
+  return (
+    <div className="settings-block" style={{ display: "grid", gap: 6 }}>
+      <label className="settings-row" style={{ alignItems: "center", gap: 8 }}>
+        <input type="checkbox" role="switch" aria-label="Use my own OpenRouter key (BYOK)" checked={enabled}
+          disabled={!canEdit || busy} onChange={(event) => onChange(event.target.checked)} />
+        <span className="settings-row-label">Use my own OpenRouter key (BYOK)</span>
+      </label>
+      <p className="settings-row-sub">
+        {enabled
+          ? "All OpenRouter calls for this Space use your key. Nothing is charged to your plan credits; OpenRouter bills your account."
+          : "Off: your plan's included models run on Naelao's connection and use your plan credits. Models outside the plan always need your own key."}
+      </p>
+      {enabled && !hasKey && (
+        <p role="alert" className="settings-row-sub" style={{ color: "var(--amber, #b45309)" }}>
+          Add your OpenRouter key below. Until you do, this Space cannot run OpenRouter models. Turn this setting off to use the plan's included models.
+        </p>
+      )}
+    </div>
+  );
 }
 
 export function ByokKeysPanel({
@@ -47,6 +75,27 @@ export function ByokKeysPanel({
   const [busy, setBusy] = React.useState(false);
   const [loadError, setLoadError] = React.useState<string | null>(null);
   const [modelsError, setModelsError] = React.useState<string | null>(null);
+  const [useOwnKey, setUseOwnKey] = React.useState(false);
+
+  React.useEffect(() => {
+    let cancelled = false;
+    getShellManifest(spaceId, creds).then((manifest) => { if (!cancelled) setUseOwnKey(manifest.use_own_openrouter_key === true); }).catch(() => undefined);
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spaceId]);
+
+  async function changeUseOwnKey(next: boolean) {
+    setBusy(true);
+    try {
+      const saved = await setUseOwnOpenRouterKey(spaceId, creds, next);
+      setUseOwnKey(saved.use_own_openrouter_key);
+      show(next ? "OpenRouter calls now use your own key." : "OpenRouter calls now use the plan's included connection.");
+    } catch (err) {
+      show(err instanceof Error ? err.message : "Couldn't change that setting.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const refreshModels = React.useCallback(async () => {
     setModelsError(null);
@@ -148,6 +197,7 @@ export function ByokKeysPanel({
 
   return (
     <div style={{ display: "grid", gap: 12 }}>
+      <OpenRouterKeyToggle enabled={useOwnKey} hasKey={status.some((item) => item.provider === "openrouter" && item.keys.length > 0)} canEdit={canEdit} busy={busy} onChange={(next) => void changeUseOwnKey(next)} />
       <p className="settings-row-sub">Add one or more OpenRouter keys. The selected key is tried first; eligible failures can rotate to another saved key.</p>
       {canEdit && (
         <div className="settings-block" style={{ display: "grid", gap: 8 }}>
@@ -168,7 +218,7 @@ export function ByokKeysPanel({
       {loadError ? <p role="alert" style={{ color: "var(--text3)", fontSize: 13 }}>{loadError}</p> : null}
       {!loading && status.map((item) => (
         <div key={item.provider} className="settings-block" style={{ display: "grid", gap: 8 }}>
-          <div className="settings-row-label">{providerLabel(item.provider)} <Badge color={item.keys.length ? "green" : "amber"}>{item.keys.length ? `${item.keys.length} key${item.keys.length === 1 ? "" : "s"}` : "Platform key"}</Badge></div>
+          <div className="settings-row-label">{providerLabel(item.provider)} <Badge color={item.keys.length ? "green" : "amber"}>{item.keys.length ? `${item.keys.length} key${item.keys.length === 1 ? "" : "s"}` : "Included models use Naelao"}</Badge></div>
           {item.keys.map((entry) => (
             <div key={entry.id} className="settings-row" style={{ alignItems: "center", gap: 8 }}>
               <span style={{ minWidth: 0, flex: 1, overflow: "hidden", textOverflow: "ellipsis" }}>{entry.label || "Unnamed key"}</span>

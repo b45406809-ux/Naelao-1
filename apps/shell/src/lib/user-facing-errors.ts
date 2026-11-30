@@ -4,6 +4,16 @@ export function userFacingErrorMessage(raw: unknown, errorCode?: string, fallbac
   const value = `${errorCode ?? ""} ${message}`.toLowerCase();
 
   if (value.includes("destructive_mutation_denied") || value.includes("egress_dlp_blocked")) return message;
+  // OpenRouter payer refusals (the plan's models run on Naelao's key; others and the BYOK setting need the Space's own).
+  if (value.includes("byok_toggle_requires_key") || (value.includes("use my own openrouter key") && value.includes("no openrouter key"))) {
+    return "\"Use my own OpenRouter key\" is on, but this Space has no OpenRouter key yet. Add a key in Space settings, or turn that setting off to use the plan's included models.";
+  }
+  if (value.includes("byok_key_required") || value.includes("outside your plan's included models") || value.includes("no active key configured for this provider")) {
+    return "This model needs your own OpenRouter key. Add one in Space settings, or choose one of the models included in your plan (they run without a key).";
+  }
+  if (value.includes("platform_key_unavailable")) {
+    return "The included model connection is temporarily unavailable. Try again shortly, or add your own OpenRouter key in Space settings.";
+  }
   if (value.includes("no active key") || value.includes("missing or invalid authorization") || value.includes("no credentials configured") || value.includes("unauthorized") || value.includes("401")) {
     return "This model connection is not authorized. Add or select the provider key in Space settings, and check the Cloudflare Gateway token if your space uses one.";
   }
@@ -53,7 +63,8 @@ export function userFacingErrorMessage(raw: unknown, errorCode?: string, fallbac
     return "The assistant ran out of steps before finishing. Try breaking the request into smaller parts.";
   }
   if (value.includes("no llm credentials") || value.includes("credential vault not bound")) {
-    return "No model connection is configured for this space. Add a provider key in Space settings or configure the space's Gateway credentials.";
+    // Plan models no longer need a provider key, so do not tell people to add one for them.
+    return "This space's model connection isn't available right now. Choose one of the plan's included models from the model menu (no key needed), or add your own OpenRouter key in Space settings.";
   }
 
   // Keep already useful application messages, but never surface a structured provider payload.

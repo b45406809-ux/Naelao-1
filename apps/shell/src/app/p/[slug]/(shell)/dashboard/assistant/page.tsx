@@ -307,7 +307,7 @@ export default function AssistantSettingsPage() {
 
       <SettingsSection
         title="Your own AI keys"
-        desc="Bring your own Google AI Studio (Gemini) or Groq key so this space runs on your own free/paid quota instead of the shared platform allowance. Optional — leave blank to keep using the platform's."
+        desc={"Your plan's included models work out of the box on Naelao's connection. Add your own OpenRouter key to use any other model, or switch on \"Use my own OpenRouter key\" to run everything on your own account."}
       >
         {creds && activeSpaceId ? (
           <ByokKeysPanel spaceId={activeSpaceId} creds={creds} canEdit={canEdit} />
