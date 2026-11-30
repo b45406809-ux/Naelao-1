@@ -2,9 +2,9 @@
   "_meta": {
     "source": "infra/migrations/*.sql CREATE TABLE / ALTER TABLE ADD COLUMN",
     "counts": {
-      "tables_with_state_columns": 191,
-      "outbox_tables": 8,
-      "with_check_values": 153
+      "tables_with_state_columns": 192,
+      "outbox_tables": 9,
+      "with_check_values": 154
     },
     "limitations": ["allowed_values is null when no inline CHECK(col IN (...)) exists (enforced in code only)","later table rebuilds may change CHECK lists; the first definition seen in migration order is overwritten by later ones","transitions, triggers and reconcilers are not derived (NQA09)"]
   },
@@ -182,6 +182,7 @@
     {"table":"space_blackboard_wakes","outbox":false,"state_columns":[{"column":"status","allowed_values":["pending","running","completed","held"],"default":null,"defined_in":"0149_blackboard_wake.sql"}],"migrations":["0149_blackboard_wake.sql"]},
     {"table":"space_business_role_reviews","outbox":false,"state_columns":[{"column":"status","allowed_values":["proposal_only","revoked"],"default":"proposal_only","defined_in":"0279_space_business_role_review_ledger.sql"}],"migrations":["0279_space_business_role_review_ledger.sql"]},
     {"table":"space_domains","outbox":false,"state_columns":[{"column":"status","allowed_values":["provisioning","active","pending_dns","suspended","deleted"],"default":null,"defined_in":"0151_retire_business_commerce.sql"}],"migrations":["0151_retire_business_commerce.sql"]},
+    {"table":"space_member_invitation_email_outbox","outbox":true,"state_columns":[{"column":"status","allowed_values":["pending","sending","accepted","failed","cancelled"],"default":"pending","defined_in":"0311_space_member_invitation_email_outbox.sql"}],"migrations":["0311_space_member_invitation_email_outbox.sql"]},
     {"table":"space_member_invitations","outbox":false,"state_columns":[{"column":"status","allowed_values":["pending","accepted","revoked","expired"],"default":"pending","defined_in":"0278_space_member_invitations.sql"}],"migrations":["0278_space_member_invitations.sql"]},
     {"table":"space_provisioning_outbox","outbox":true,"state_columns":[{"column":"status","allowed_values":["pending","sent","cancelled"],"default":"pending","defined_in":"0126_space_provisioning_outbox.sql"}],"migrations":["0126_space_provisioning_outbox.sql"]},
     {"table":"spaces","outbox":false,"state_columns":[{"column":"status","allowed_values":null,"default":"active","defined_in":"0003_spaces.sql"}],"migrations":["0003_spaces.sql"]},
