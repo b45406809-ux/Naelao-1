@@ -1,0 +1,50 @@
+import { describe, expect, it } from "vitest";
+import { parseUniversalStream, partialJsonString } from "./ai-client";
+
+function sse(frames: unknown[]): Response {
+  const body = frames.map((f) => `data: ${JSON.stringify(f)}\n\n`).join("") + "data: [DONE]\n\n";
+  return new Response(body, { headers: { "content-type": "text/event-stream" } });
+}
+const tc = (args: string, name?: string) => ({ choices: [{ delta: { tool_calls: [{ index: 0, function: { ...(name ? { name } : {}), arguments: args } }] } }] });
+
+describe("partialJsonString", () => {
+  const json = '{"text":"He said \\"hi\\" \\u00e9 \\ud83d\\ude00 done","x":1}';
+  it("never yields more than the final value, at every split point", () => {
+    const final = JSON.parse(json).text as string;
+    let prev = 0;
+    for (let i = 1; i <= json.length; i++) {
+      const got = partialJsonString(json.slice(0, i), "text");
+      if (got === undefined) continue;
+      // Only a trailing lone surrogate may differ from a prefix of the final text.
+      const clean = got.replace(/[\ud800-\udbff]$/, "");
+      expect(final.startsWith(clean)).toBe(true);
+      expect(clean.length).toBeGreaterThanOrEqual(prev);
+      prev = clean.length;
+    }
+    expect(partialJsonString(json, "text")).toBe(final);
+  });
+  it("distinguishes not-started from empty", () => {
+    expect(partialJsonString('{"te', "text")).toBeUndefined();
+    expect(partialJsonString('{"text":"', "text")).toBe("");
+  });
+});
+
+describe("parseUniversalStream with a fake streaming model", () => {
+  it("emits growing answer text and returns usage for billing", async () => {
+    const seen: string[] = [];
+    const resp = sse([
+      tc("", "answer"),
+      tc('{"text":"Hel'),
+      tc('lo \\"wor'),
+      tc('ld\\u00e9"}'),
+      { choices: [], usage: { prompt_tokens: 11, completion_tokens: 7 } },
+    ]);
+    const out = await parseUniversalStream(resp, (p) => {
+      if (p.toolName === "answer") seen.push(partialJsonString(p.toolArguments, "text") ?? "");
+    });
+    expect(seen.filter(Boolean)).toEqual(["Hel", 'Hello "wor', 'Hello "worldé']);
+    expect(out.usage).toEqual({ input_tokens: 11, output_tokens: 7 });
+    expect(out.toolCall?.name).toBe("answer");
+    expect(JSON.stringify(out.toolCall)).toContain("world");
+  });
+});

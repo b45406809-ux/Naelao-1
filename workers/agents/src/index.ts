@@ -4179,6 +4179,8 @@ app.get(
       // is bounded by MAX_LIVE_STEPS (60) so the map cannot grow.
       const sentSteps = new Map<number, string>();
       try {
+        // Immediate first byte: the client shows progress before the first DO lookup returns.
+        await sendEvent({ type: "status", run_id: runId, status: "running", steps: 0 });
         const deadline = Date.now() + 120_000;
         while (Date.now() < deadline) {
           const { body: run } = await fetchRunOrTaskStatus(c.env, tenantId, sessionId, spaceId, runId);
@@ -4247,7 +4249,9 @@ app.get(
           // Fast enough that streamed text arrives as a flowing sentence rather than one-second
           // blocks, slow enough that a two-minute run is a few hundred DO-local reads and not a
           // busy loop. The client smooths the remaining granularity when it renders.
-          await new Promise<void>((r) => setTimeout(r, 350));
+          // While the answer itself is being written, poll faster so text flows; idle thinking
+          // steps keep the cheaper cadence (the 2-minute deadline caps subrequests either way).
+          await new Promise<void>((r) => setTimeout(r, run.partial_answer ? 150 : 350));
         }
       } catch (err) {
         try {
