@@ -34,7 +34,7 @@ import { executeJustBash, justBashEnabled } from "../just-bash-shell.js";
 import { parseCliWords, interceptPlatformWords } from "../virtual-cli.js";
 import { parseShell } from "../shell-parser.js";
 import { virtualFsList, virtualFsWrite, virtualFsDelete } from "../r2-workspace.js";
-import { readBytesWithHash, sha256Text } from "../r2-cas.js";
+import { publishWorkspaceBytesCas, readBytesWithHash, sha256Text } from "../r2-cas.js";
 import { VirtualCliDispatcher } from "../virtual-cli.js";
 import { createVaultProxy } from "../vault-proxy.js";
 import { inspectMutation } from "@naelao/security";
@@ -284,6 +284,19 @@ async function runBash(
         const value = await readBytesWithHash(bucket, `${prefix}${scopedPath}`);
         observed.set(scopedPath, value?.hash ?? null);
         return value ? new TextDecoder().decode(value.bytes) : undefined;
+      },
+      readBytes: async (path: string) => {
+        const scopedPath = assertWorkspaceFileAllowed(ctx.env.workspaceFileScope, path);
+        const value = await readBytesWithHash(bucket, `${prefix}${scopedPath}`);
+        observed.set(scopedPath, value?.hash ?? null);
+        return value?.bytes;
+      },
+      writeBytes: async (path: string, contents: Uint8Array) => {
+        const scopedPath = assertWorkspaceFileAllowed(ctx.env.workspaceFileScope, path);
+        if (!observed.has(scopedPath)) observed.set(scopedPath, (await readBytesWithHash(bucket, `${prefix}${scopedPath}`))?.hash ?? null);
+        const { hash } = await publishWorkspaceBytesCas(ctx.env, bucket, `${prefix}${scopedPath}`, contents, observed.get(scopedPath)!);
+        await ctx.env.onWorkspaceChange?.({ path: scopedPath, operation: "write" });
+        observed.set(scopedPath, hash);
       },
       list: async () => (await virtualFsList(ctx.env)).map((entry) => entry.path),
       write: async (path: string, contents: string) => {

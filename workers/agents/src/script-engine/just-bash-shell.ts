@@ -150,14 +150,19 @@ function canonical(path: string): string {
   return out.join("/");
 }
 
+/** Text, or raw bytes when the workspace io can store binary (archives, images...). */
+type Content = string | Uint8Array;
+const size = (value: Content) => typeof value === "string" ? utf8.encode(value).byteLength : value.byteLength;
+const lenient = new TextDecoder();
+
 export type WorkspaceGuard = (path: string, access: "read" | "write") => Promise<void>;
 
 /** Flat-key (R2) workspace presented as a POSIX tree. Directories are implicit; writes are staged until {@link commit}. */
 export class StagedWorkspaceFs implements IFileSystem {
   private readonly original: Set<string>;
   private readonly present: Set<string>;
-  private readonly overlay = new Map<string, string | null>();
-  private readonly cache = new Map<string, string>();
+  private readonly overlay = new Map<string, Content | null>();
+  private readonly cache = new Map<string, Content>();
   private readonly touched = new Set<string>();
   private readonly dirs = new Set<string>();
   private stagedBytes = 0;
@@ -194,8 +199,11 @@ export class StagedWorkspaceFs implements IFileSystem {
     this.touched.add(rel);
     if (this.original.has(rel)) {
       await this.guard(rel, "read");
-      this.cache.set(rel, (await this.io.read(rel)) ?? "");
+      this.cache.set(rel, (await this.load(rel)) ?? "");
     }
+  }
+  private async load(rel: string): Promise<Content | undefined> {
+    return this.io.readBytes ? await this.io.readBytes(rel) : await this.io.read(rel);
   }
 
   /** Scope/namespace denial wins over ENOENT, so a worker cannot probe for files it was not granted. */
@@ -204,41 +212,55 @@ export class StagedWorkspaceFs implements IFileSystem {
   }
 
   async readFile(path: string): Promise<string> {
+    const value = await this.readRaw(path);
+    if (typeof value === "string") return value;
+    try { return strictUtf8.decode(value); } catch { return lenient.decode(value); }
+  }
+  private async readRaw(path: string): Promise<Content> {
     const rel = this.rel(path);
     await this.denyIfOutOfScope(rel);
     if (this.isDir(rel) && !this.present.has(rel)) throw fsError("EISDIR", "illegal operation on a directory, read", path);
     if (!this.present.has(rel)) throw fsError("ENOENT", "no such file or directory, open", path);
-    if (this.overlay.has(rel)) return this.overlay.get(rel) as string;
+    if (this.overlay.has(rel)) return this.overlay.get(rel) as Content;
     const cached = this.cache.get(rel);
     if (cached !== undefined) return cached;
     await this.guard(rel, "read");
-    const value = await this.io.read(rel);
+    const value = await this.load(rel);
     this.touched.add(rel);
     if (value === undefined) throw fsError("ENOENT", "no such file or directory, open", path);
     this.cache.set(rel, value);
     return value;
   }
-  async readFileBuffer(path: string): Promise<Uint8Array> { return utf8.encode(await this.readFile(path)); }
+  async readFileBuffer(path: string): Promise<Uint8Array> {
+    const value = await this.readRaw(path);
+    return typeof value === "string" ? utf8.encode(value) : value;
+  }
 
-  private async stage(path: string, rel: string, text: string): Promise<void> {
+  private async stage(path: string, rel: string, text: Content): Promise<void> {
     if (rel === "" || (this.isDir(rel) && !this.present.has(rel))) throw fsError("EISDIR", "illegal operation on a directory, open", path);
     await this.guard(rel, "write");
     await this.baseline(rel);
     const previous = this.overlay.get(rel);
-    this.stagedBytes += utf8.encode(text).byteLength - (typeof previous === "string" ? utf8.encode(previous).byteLength : 0);
+    this.stagedBytes += size(text) - (previous === undefined || previous === null ? 0 : size(previous));
     if (this.stagedBytes > MAX_STAGED_BYTES) throw fsError("ENOSPC", "workspace write budget exceeded for one command", path);
     this.overlay.set(rel, text);
     this.present.add(rel);
   }
-  private text(content: FileContent, path: string): string {
+  private text(content: FileContent, path: string): Content {
     if (typeof content === "string") return content;
-    try { return strictUtf8.decode(content); } catch { throw fsError("EINVAL", "binary content cannot be written to the text workspace from Tier 1; use a container tier", path); }
+    try { return strictUtf8.decode(content); } catch {
+      if (this.io.writeBytes) return content instanceof Uint8Array ? content : new Uint8Array(content as ArrayBufferLike);
+      throw fsError("EINVAL", "binary content cannot be written to the text workspace from Tier 1; use a container tier", path); }
   }
   async writeFile(path: string, content: FileContent): Promise<void> { await this.stage(path, this.rel(path), this.text(content, path)); }
   async appendFile(path: string, content: FileContent): Promise<void> {
     const rel = this.rel(path);
-    const existing = this.present.has(rel) ? await this.readFile(path) : "";
-    await this.stage(path, rel, existing + this.text(content, path));
+    const existing = this.present.has(rel) ? await this.readRaw(path) : "";
+    const added = this.text(content, path);
+    if (typeof existing === "string" && typeof added === "string") return this.stage(path, rel, existing + added);
+    const left = typeof existing === "string" ? utf8.encode(existing) : existing, right = typeof added === "string" ? utf8.encode(added) : added;
+    const joined = new Uint8Array(left.byteLength + right.byteLength); joined.set(left); joined.set(right, left.byteLength);
+    await this.stage(path, rel, joined);
   }
 
   async exists(path: string): Promise<boolean> { const rel = this.rel(path); await this.denyIfOutOfScope(rel); return this.present.has(rel) || this.isDir(rel); }
@@ -295,11 +317,11 @@ export class StagedWorkspaceFs implements IFileSystem {
   }
   async cp(src: string, dest: string, options?: CpOptions): Promise<void> {
     const from = this.rel(src), to = this.rel(dest);
-    if (this.present.has(from)) return this.stage(dest, to, await this.readFile(src));
+    if (this.present.has(from)) return this.stage(dest, to, await this.readRaw(src));
     if (!this.isDir(from)) throw fsError("ENOENT", "no such file or directory, cp", src);
     if (!options?.recursive) throw fsError("EISDIR", "is a directory, cp", src);
     if (to === from || to.startsWith(`${from}/`)) throw fsError("EINVAL", "cannot copy a directory into itself", dest);
-    for (const file of this.under(from)) await this.stage(dest, `${to}${file.slice(from.length)}`, await this.readFile(`/${file}`));
+    for (const file of this.under(from)) await this.stage(dest, `${to}${file.slice(from.length)}`, await this.readRaw(`/${file}`));
     this.dirs.add(to);
   }
   async mv(src: string, dest: string): Promise<void> {
@@ -328,6 +350,9 @@ export class StagedWorkspaceFs implements IFileSystem {
         if (!this.original.has(rel)) continue;
         if (!this.io.remove) throw new Error("filesystem_remove_unavailable");
         await this.io.remove(rel);
+      } else if (typeof value !== "string") {
+        if (!this.io.writeBytes) throw new Error("filesystem_binary_write_unavailable");
+        await this.io.writeBytes(rel, value);
       } else {
         if (!this.io.write) throw new Error("filesystem_write_unavailable");
         await this.io.write(rel, value);

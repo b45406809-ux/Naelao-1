@@ -5,6 +5,9 @@ import { parseShell } from "./shell-parser.js";
 
 export interface VirtualFileSystem {
   read(path: string): Promise<string | undefined>;
+  /** Optional raw-byte access; when present the just-bash workspace keeps binary files (archives, images) intact. */
+  readBytes?(path: string): Promise<Uint8Array | undefined>;
+  writeBytes?(path: string, contents: Uint8Array): Promise<void>;
   list(): Promise<string[]>;
   write?(path: string, contents: string, options?: { expectedHash?: string | null }): Promise<void>;
   remove?(path: string): Promise<void>;
