@@ -17,10 +17,14 @@
   and coordination settings. Keep the existing STT staging transcription/usage gate separate.
 
 **Latest checkpoint:** owner retry route, exact durable outbox recovery, product routing and
-dashboard action are locally verified. `workers/spaces/src/routes/space-provisioning-retry.test.ts`
-passes 4/4; router tests pass 116/116; Spaces, router and Shell typechecks pass. Next action: fetch,
-commit and push this verified slice, then resume the separately blocked live acceptance after the
-required deployment authorization and staging Space/session are available.
+dashboard action are locally verified and pushed at `d451c59c`. The retry suite passes 4/4; router
+tests pass 116/116; Spaces, router and Shell typechecks pass. `wrangler whoami` reports that this
+workspace is not authenticated. No retry or deployment ran live. Next action: after Wrangler
+authentication, separate deployment authorization for this recovery change, and an available
+staging Space/session, deploy the required Workers and Shell, then verify errored Space → retry →
+active and check voice/coordination Settings. Keep the STT acceptance separate: it also needs
+Wrangler authentication and an existing staging session/Space ID before transcription and
+`stt_seconds` verification.
 
 This is the live checklist for one session working through one plan at a time. The latest confirmed
 commit on `origin/Mcbt5s-Backup-2` is the recovery checkpoint; fetch the branch tip before resuming.
@@ -1387,6 +1391,22 @@ obtaining live/practitioner evidence. Keep unchecked plan rows open; do not mark
 | WhatsApp member routing | Local route and focused regression work is complete. Resume after authorization for migration 0289, a configured disposable test account, and separately authorized provider, browser/UI and live routing acceptance. |
 | Commercial cleaning template | Practitioner discovery must approve site/scope/visit/correction/inspection records, transitions and evidence; pilot scope/terms must be agreed before operational workflows or validation. No partner contact is authorized. |
 | Corporate recovery claims | Owner-approved functional scope and practitioner-validated status/checklist language, provenance and access contract are required before import/correction/export behavior; real claims data and practitioner outreach are not authorized. |
+| Managed Providers spec (V) | P5 is blocked on OD-1's accountant confirmation; P6 provider work awaits verified terms, APIs, payer/rates and region evidence. Live rollout remains separately gated. |
+| Space error/settings recovery | Local code and tests are complete at `d451c59c`; live acceptance requires Wrangler credentials, deployment authorization for this change and a staging Space/session. |
+| STT default change | Local implementation is complete; live acceptance requires Wrangler credentials plus an existing staging session/Space ID, followed by transcription and matching `stt_seconds` evidence before production deploy. |
+
+## Readiness follow-up — 2026-11-30 (after `d451c59c`)
+
+I rechecked the current ordered-plan summaries and the recorded blockers for every unfinished plan.
+The prior queue-wide review remains applicable: no parked plan's owner policy, provider contract,
+jurisdiction, test-account, practitioner, pricing or deployed-evidence dependency changed. The
+newly reported Space/settings failures did reveal independent local work, now completed and pushed
+at `d451c59c`; its focused local tests and three worker/app typechecks pass. No additional
+source-only implementation task is ready from the other unfinished plans. The Space recovery
+deployment and live acceptance are blocked by unauthenticated Wrangler, missing staging Space/session
+and separate authorization for this change. STT staging acceptance is blocked by unauthenticated
+Wrangler and missing existing staging session/Space ID. The queue remains open with work blocked;
+resume each live check when its exact dependencies are available.
 
 At this review, the queue was blocked with work remaining. APW07 classification, APW08 deadline
 and reusable-definition contracts, and deployed acceptance were gated as recorded above. The
