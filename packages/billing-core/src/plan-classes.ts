@@ -17,8 +17,14 @@ import type { CatalogPlan } from "./openrouter-plan-catalog.js";
 
 export const PLAN_CLASSES_VERSION = "plan-classes-2026-11-30";
 
-export type PlanLevel = "A" | "B" | "C" | "D";
+/** A plan id inside a class (the seed classes use "A".."D"; operator-defined classes may use any slug). */
+export type PlanLevel = string;
+/** Plan ids of the seed classes, lowest to highest. */
 export const PLAN_LEVELS: readonly PlanLevel[] = ["A", "B", "C", "D"];
+export const PLAN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$/;
+export const CLASS_ID_PATTERN = /^[a-z][a-z0-9_]{1,47}$/;
+export const MAX_PLANS_PER_CLASS = 12;
+export const MAX_SHOWN_PLANS = 3;
 
 /** Sandbox/container size profiles (same names as @naelao/entitlements EXECUTION_PROFILES). */
 export type SandboxProfile = "lite" | "standard-1" | "standard-2" | "standard-3" | "standard-4";
@@ -65,8 +71,12 @@ export interface PlanClass {
   id: string;
   name: string;
   description: string;
-  plans: Readonly<Record<PlanLevel, ClassPlan>>;
+  /** Ordered lowest to highest. */
+  plans: readonly ClassPlan[];
 }
+
+/** All classes by id. The platform operator edits this in the dashboard; DEFAULT_PLAN_CATALOG is the seed. */
+export type PlanCatalog = Readonly<Record<string, PlanClass>>;
 
 /** Builder markup bounds, as a percentage of Naelao's plan price. */
 export const BUILDER_MARKUP_RANGE = Object.freeze({ minPct: 0, maxPct: 100 });
@@ -90,14 +100,12 @@ function cap(partial: Partial<PlanCapacity> & Pick<PlanCapacity, "concurrentRuns
   };
 }
 
-function plans(defs: Record<PlanLevel, Omit<ClassPlan, "level">>): Readonly<Record<PlanLevel, ClassPlan>> {
-  const out = {} as Record<PlanLevel, ClassPlan>;
-  for (const level of PLAN_LEVELS) out[level] = Object.freeze({ level, ...defs[level] });
-  return Object.freeze(out);
+function plans(defs: Record<"A" | "B" | "C" | "D", Omit<ClassPlan, "level">>): readonly ClassPlan[] {
+  return Object.freeze((["A", "B", "C", "D"] as const).map((level) => Object.freeze({ level, ...defs[level] })));
 }
 
 // OWNER DECISION: every price, credit grant and limit below is a starting placeholder.
-export const PLAN_CLASSES: Readonly<Record<string, PlanClass>> = Object.freeze({
+export const DEFAULT_PLAN_CATALOG: PlanCatalog = Object.freeze({
   personal_assistant: {
     id: "personal_assistant",
     name: "Personal assistant",
@@ -175,12 +183,18 @@ export const PLAN_CLASSES: Readonly<Record<string, PlanClass>> = Object.freeze({
   },
 });
 
-export function planClass(classId: string): PlanClass | undefined {
-  return Object.hasOwn(PLAN_CLASSES, classId) ? PLAN_CLASSES[classId] : undefined;
+/** Back-compat alias for the seed catalog. */
+export const PLAN_CLASSES: PlanCatalog = DEFAULT_PLAN_CATALOG;
+
+export function planClass(classId: string, catalog: PlanCatalog = DEFAULT_PLAN_CATALOG): PlanClass | undefined {
+  return Object.hasOwn(catalog, classId) ? catalog[classId] : undefined;
 }
-export function classPlan(classId: string, level: string): ClassPlan | undefined {
-  const cls = planClass(classId);
-  return cls && (PLAN_LEVELS as readonly string[]).includes(level) ? cls.plans[level as PlanLevel] : undefined;
+export function classPlan(classId: string, level: string, catalog: PlanCatalog = DEFAULT_PLAN_CATALOG): ClassPlan | undefined {
+  return planClass(classId, catalog)?.plans.find((plan) => plan.level === level);
+}
+/** Plan ids of a class, lowest to highest. */
+export function classPlanIds(classId: string, catalog: PlanCatalog = DEFAULT_PLAN_CATALOG): PlanLevel[] {
+  return planClass(classId, catalog)?.plans.map((plan) => plan.level) ?? [];
 }
 
 // ---- Template billing (builder side) --------------------------------------------------------------
@@ -198,16 +212,17 @@ export interface TemplateBillingConfig {
 
 export type TemplateBillingValidation = { ok: true; config: Required<TemplateBillingConfig> } | { ok: false; errors: string[] };
 
-export function validateTemplateBilling(input: unknown): TemplateBillingValidation {
+export function validateTemplateBilling(input: unknown, catalog: PlanCatalog = DEFAULT_PLAN_CATALOG): TemplateBillingValidation {
   const errors: string[] = [];
   const raw = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
   const classId = typeof raw.classId === "string" ? raw.classId : "";
-  if (!planClass(classId)) errors.push(`unknown plan class '${classId}'`);
+  const ids = classPlanIds(classId, catalog);
+  if (!planClass(classId, catalog)) errors.push(`unknown plan class '${classId}'`);
   const shown = Array.isArray(raw.shownPlans) ? raw.shownPlans : [];
-  if (shown.length < 1 || shown.length > 3) errors.push("shownPlans must list 1 to 3 plans");
-  if (!shown.every((level) => typeof level === "string" && (PLAN_LEVELS as readonly string[]).includes(level))) errors.push("shownPlans may only contain A, B, C or D");
+  if (shown.length < 1 || shown.length > MAX_SHOWN_PLANS) errors.push(`shownPlans must list 1 to ${MAX_SHOWN_PLANS} plans`);
+  if (ids.length && !shown.every((level) => typeof level === "string" && ids.includes(level))) errors.push(`shownPlans may only contain plans of this class (${ids.join(", ")})`);
   if (new Set(shown).size !== shown.length) errors.push("shownPlans must not repeat a plan");
-  const shownPlans = PLAN_LEVELS.filter((level) => shown.includes(level));
+  const shownPlans = ids.filter((level) => shown.includes(level));
   const markupPct = typeof raw.markupPct === "number" ? raw.markupPct : Number.NaN;
   if (!Number.isFinite(markupPct) || markupPct < BUILDER_MARKUP_RANGE.minPct || markupPct > BUILDER_MARKUP_RANGE.maxPct) {
     errors.push(`markupPct must be between ${BUILDER_MARKUP_RANGE.minPct} and ${BUILDER_MARKUP_RANGE.maxPct}`);
@@ -240,12 +255,12 @@ export interface PlanOffer {
 }
 
 /** The plans a template shows its customers, priced. */
-export function templatePlanOffers(config: TemplateBillingConfig): PlanOffer[] {
-  const validation = validateTemplateBilling(config);
+export function templatePlanOffers(config: TemplateBillingConfig, catalog: PlanCatalog = DEFAULT_PLAN_CATALOG): PlanOffer[] {
+  const validation = validateTemplateBilling(config, catalog);
   if (!validation.ok) throw new Error(`template_billing_invalid: ${validation.errors.join("; ")}`);
   const { classId, shownPlans, markupPct, defaultPlan } = validation.config;
   return shownPlans.map((level) => {
-    const plan = classPlan(classId, level)!;
+    const plan = classPlan(classId, level, catalog)!;
     const retail = retailMonthlyUsd(plan, markupPct);
     return {
       level, name: plan.name, retailMonthlyUsd: retail, naelaoMonthlyUsd: plan.naelaoMonthlyUsd,
@@ -310,13 +325,15 @@ function violationsFor(plan: ClassPlan, usage: SpacePlanUsage): PlanViolation[] 
  * Whether a Space's proposed settings fit its plan. When they do not, `upgradeTo` is the lowest higher plan
  * (among `offeredPlans`, default all four) that admits every setting, or null when none does.
  */
-export function evaluateSpaceUsage(classId: string, level: PlanLevel, usage: SpacePlanUsage, offeredPlans: readonly PlanLevel[] = PLAN_LEVELS): PlanEvaluation {
-  const plan = classPlan(classId, level);
+export function evaluateSpaceUsage(classId: string, level: PlanLevel, usage: SpacePlanUsage, offeredPlans?: readonly PlanLevel[], catalog: PlanCatalog = DEFAULT_PLAN_CATALOG): PlanEvaluation {
+  const plan = classPlan(classId, level, catalog);
   if (!plan) throw new Error("plan_class_unknown");
   const violations = violationsFor(plan, usage);
   if (!violations.length) return { ok: true };
-  const higher = PLAN_LEVELS.slice(PLAN_LEVELS.indexOf(level) + 1).filter((l) => offeredPlans.includes(l));
-  const upgradeTo = higher.find((l) => violationsFor(classPlan(classId, l)!, usage).length === 0) ?? null;
+  const ids = classPlanIds(classId, catalog);
+  const offered = offeredPlans ?? ids;
+  const higher = ids.slice(ids.indexOf(level) + 1).filter((l) => offered.includes(l));
+  const upgradeTo = higher.find((l) => violationsFor(classPlan(classId, l, catalog)!, usage).length === 0) ?? null;
   return { ok: false, violations, upgradeTo };
 }
 
@@ -348,12 +365,14 @@ export interface PlanChangeQuote {
  * Plan change rules: an upgrade applies now, charging the prorated retail difference and granting the prorated
  * extra credits; a downgrade is scheduled for the end of the cycle (no mid-cycle refund).
  */
-export function quotePlanChange(input: { classId: string; from: PlanLevel; to: PlanLevel; markupPct: number; cycle: BillingCycle; at: Date }): PlanChangeQuote {
-  const from = classPlan(input.classId, input.from);
-  const to = classPlan(input.classId, input.to);
+export function quotePlanChange(input: { classId: string; from: PlanLevel; to: PlanLevel; markupPct: number; cycle: BillingCycle; at: Date; catalog?: PlanCatalog }): PlanChangeQuote {
+  const catalog = input.catalog ?? DEFAULT_PLAN_CATALOG;
+  const from = classPlan(input.classId, input.from, catalog);
+  const to = classPlan(input.classId, input.to, catalog);
   if (!from || !to) throw new Error("plan_class_unknown");
   const nextRenewalUsd = retailMonthlyUsd(to, input.markupPct);
-  const rank = PLAN_LEVELS.indexOf(input.to) - PLAN_LEVELS.indexOf(input.from);
+  const ids = classPlanIds(input.classId, catalog);
+  const rank = ids.indexOf(input.to) - ids.indexOf(input.from);
   if (rank === 0) return { kind: "none", dueNowUsd: 0, creditsNow: 0, nextRenewalUsd, effectiveAt: input.at };
   if (rank < 0) return { kind: "downgrade", dueNowUsd: 0, creditsNow: 0, nextRenewalUsd, effectiveAt: input.cycle.end };
   const fraction = remainingCycleFraction(input.cycle, input.at);
@@ -397,4 +416,87 @@ export function drawCredits(buckets: readonly CreditBucket[], amount: number, at
 /** Limit windows apply to plan credits only; bought credits are limited only per minute, by concurrency and per run. */
 export function windowsApplyTo(kind: CreditBucket["kind"]): boolean {
   return kind === "plan" || kind === "promo";
+}
+
+// ---- Operator editing (dashboard) ----------------------------------------------------------------
+
+const CAPACITY_NUMBERS = ["concurrentRuns", "workersPerRun", "projects", "seats", "alwaysOnSandboxes", "scheduledWorkflows", "phoneLines", "storageGb"] as const;
+const MODEL_CATALOGS: readonly CatalogPlan[] = ["free", "growth", "business", "enterprise"];
+
+export type PlanClassValidation = { ok: true; planClass: PlanClass } | { ok: false; errors: string[] };
+
+/**
+ * Validates one class as edited by the platform operator. Plans must be ordered lowest to highest: price and
+ * included credits strictly rise; every plan grants credits; windows are 5h <= day <= week <= 100 %.
+ * Capacity may stay level between plans but never drop (an upgrade must never take something away).
+ */
+export function validatePlanClass(input: unknown): PlanClassValidation {
+  const errors: string[] = [];
+  const raw = (input && typeof input === "object" ? input : {}) as Record<string, unknown>;
+  const id = typeof raw.id === "string" ? raw.id : "";
+  if (!CLASS_ID_PATTERN.test(id)) errors.push("class id must be lowercase letters, digits or _ (2-48 chars), starting with a letter");
+  const name = typeof raw.name === "string" ? raw.name.trim() : "";
+  if (!name || name.length > 80) errors.push("class name is required (max 80 chars)");
+  const description = typeof raw.description === "string" ? raw.description.trim().slice(0, 400) : "";
+  const list = Array.isArray(raw.plans) ? raw.plans : [];
+  if (list.length < 1 || list.length > MAX_PLANS_PER_CLASS) errors.push(`a class needs 1 to ${MAX_PLANS_PER_CLASS} plans`);
+  const plansOut: ClassPlan[] = [];
+  list.forEach((value, index) => {
+    const p = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+    const at = `plan ${index + 1}`;
+    const level = typeof p.level === "string" ? p.level : "";
+    if (!PLAN_ID_PATTERN.test(level)) errors.push(`${at}: id must be 1-32 letters, digits, - or _`);
+    const planName = typeof p.name === "string" ? p.name.trim() : "";
+    if (!planName || planName.length > 60) errors.push(`${at}: name is required (max 60 chars)`);
+    const price = p.naelaoMonthlyUsd;
+    if (typeof price !== "number" || !Number.isFinite(price) || price < 0 || price > 100_000) errors.push(`${at}: price must be 0-100000 USD`);
+    const credits = p.includedCredits;
+    if (typeof credits !== "number" || !Number.isInteger(credits) || credits < 1 || credits > 100_000_000) errors.push(`${at}: included credits must be a whole number of at least 1`);
+    const modelCatalog = p.modelCatalog as CatalogPlan;
+    if (!MODEL_CATALOGS.includes(modelCatalog)) errors.push(`${at}: model tier must be one of ${MODEL_CATALOGS.join(", ")}`);
+    const maxEffort = p.maxEffort as EffortCeiling;
+    if (!EFFORT_ORDER.includes(maxEffort)) errors.push(`${at}: max effort must be one of ${EFFORT_ORDER.join(", ")}`);
+    const c = (p.capacity && typeof p.capacity === "object" ? p.capacity : {}) as Record<string, unknown>;
+    for (const key of CAPACITY_NUMBERS) {
+      const v = c[key];
+      if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > 1_000_000) errors.push(`${at}: ${key} must be a whole number >= 0`);
+    }
+    if (!SANDBOX_PROFILE_ORDER.includes(c.sandboxProfile as SandboxProfile)) errors.push(`${at}: sandbox size must be one of ${SANDBOX_PROFILE_ORDER.join(", ")}`);
+    for (const key of ["browser", "voice"] as const) if (typeof c[key] !== "boolean") errors.push(`${at}: ${key} must be on or off`);
+    const w = (p.windows && typeof p.windows === "object" ? p.windows : {}) as Record<string, unknown>;
+    const w5 = w.per5hPct, wd = w.perDayPct, ww = w.perWeekPct;
+    if (![w5, wd, ww].every((v) => typeof v === "number" && v > 0 && v <= 100) || !((w5 as number) <= (wd as number) && (wd as number) <= (ww as number))) {
+      errors.push(`${at}: limits must be 1-100 % with 5 hours <= day <= week`);
+    }
+    plansOut.push(Object.freeze({
+      level, name: planName, naelaoMonthlyUsd: price as number, includedCredits: credits as number, modelCatalog, maxEffort,
+      capacity: Object.freeze({ ...Object.fromEntries(CAPACITY_NUMBERS.map((k) => [k, c[k]])), sandboxProfile: c.sandboxProfile, browser: c.browser, voice: c.voice } as PlanCapacity),
+      windows: Object.freeze({ per5hPct: w5, perDayPct: wd, perWeekPct: ww } as PlanWindows),
+    }));
+  });
+  if (new Set(plansOut.map((plan) => plan.level)).size !== plansOut.length) errors.push("plan ids must be unique within the class");
+  for (let i = 1; i < plansOut.length && !errors.length; i++) {
+    const lo = plansOut[i - 1]!, hi = plansOut[i]!;
+    if (!(hi.naelaoMonthlyUsd > lo.naelaoMonthlyUsd)) errors.push(`${hi.name}: price must be higher than ${lo.name}`);
+    if (!(hi.includedCredits > lo.includedCredits)) errors.push(`${hi.name}: included credits must be higher than ${lo.name}`);
+    for (const key of CAPACITY_NUMBERS) if (hi.capacity[key] < lo.capacity[key]) errors.push(`${hi.name}: ${key} must not be lower than ${lo.name}`);
+    if (SANDBOX_PROFILE_ORDER.indexOf(hi.capacity.sandboxProfile) < SANDBOX_PROFILE_ORDER.indexOf(lo.capacity.sandboxProfile)) errors.push(`${hi.name}: sandbox size must not be smaller than ${lo.name}`);
+    for (const key of ["browser", "voice"] as const) if (lo.capacity[key] && !hi.capacity[key]) errors.push(`${hi.name}: ${key} must stay on (it is on in ${lo.name})`);
+    if (MODEL_CATALOGS.indexOf(hi.modelCatalog) < MODEL_CATALOGS.indexOf(lo.modelCatalog)) errors.push(`${hi.name}: model tier must not be lower than ${lo.name}`);
+    if (EFFORT_ORDER.indexOf(hi.maxEffort) < EFFORT_ORDER.indexOf(lo.maxEffort)) errors.push(`${hi.name}: max effort must not be lower than ${lo.name}`);
+  }
+  if (errors.length) return { ok: false, errors };
+  return { ok: true, planClass: Object.freeze({ id, name, description, plans: Object.freeze(plansOut) }) };
+}
+
+/** Builds a catalog from stored classes; invalid entries are skipped (and reported) so one bad edit cannot break billing. */
+export function buildPlanCatalog(classes: readonly unknown[]): { catalog: PlanCatalog; rejected: { id: string; errors: string[] }[] } {
+  const out: Record<string, PlanClass> = {};
+  const rejected: { id: string; errors: string[] }[] = [];
+  for (const entry of classes) {
+    const result = validatePlanClass(entry);
+    if (result.ok) out[result.planClass.id] = result.planClass;
+    else rejected.push({ id: String((entry as { id?: unknown })?.id ?? "?"), errors: result.errors });
+  }
+  return { catalog: Object.freeze(out), rejected };
 }
