@@ -1,8 +1,18 @@
 type ProductAuthEmailPayload = { token: string; recipient: string; verify_url?: string };
 type Db = Pick<D1Database, "prepare">;
 
-const MAX_ATTEMPTS = 12;
+export const MAX_ATTEMPTS = 12;
+/** Operator signal: an unfinished row at or past this many attempts is logged on every sweep. */
+export const HIGH_ATTEMPT_ALERT_THRESHOLD = 6;
 const LEASE_SECONDS = 60;
+/**
+ * Errors that a retry cannot fix. A notify 409 is the stored-outcome replay for this stable
+ * `notification_id` (earlier attempt was not_sent/ambiguous/rejected): it will answer 409 forever,
+ * so retrying only burns 12 attempts and leaves the row pending for days (D-021).
+ */
+export const NON_RETRYABLE_ERROR_CODES: ReadonlySet<string> = new Set([
+  "notification_http_409", "recipient_integrity_failed", "invalid_encrypted_payload", "invalid_email_payload",
+]);
 
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = "";
@@ -148,7 +158,14 @@ async function dispatchOne(db: Db, env: ProductAuthEmailDispatcherEnv, operation
     if (error instanceof Error && /^[a-z0-9_]{1,64}$/.test(error.message)) errorCode = error.message;
   }
 
-  const terminal = row.attempt_count >= MAX_ATTEMPTS;
+  const nonRetryable = NON_RETRYABLE_ERROR_CODES.has(errorCode);
+  const terminal = row.attempt_count >= MAX_ATTEMPTS || nonRetryable;
+  console.warn(JSON.stringify({
+    event: terminal ? "product_auth_email_outbox_failed" : row.attempt_count >= HIGH_ATTEMPT_ALERT_THRESHOLD
+      ? "product_auth_email_outbox_high_attempts" : "product_auth_email_outbox_retry",
+    operation_id: row.operation_id, tenant_id: row.tenant_id, attempt_count: row.attempt_count,
+    error_code: errorCode, non_retryable: nonRetryable,
+  }));
   const retrySeconds = Math.min(21_600, 30 * 2 ** Math.min(row.attempt_count - 1, 9));
   await db.prepare(
     `UPDATE product_auth_email_outbox

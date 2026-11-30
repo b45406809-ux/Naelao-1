@@ -1,7 +1,7 @@
 import type { Hono } from "hono";
 import type { Env } from "../index.js";
 import { verifyInternalToken } from "@naelao/http";
-import { deliverProvisioningOutboxEntry } from "../provisioning-outbox.js";
+import { requeueSpaceProvisioning } from "../space-reconciler.js";
 import type { ProvisionMessage } from "../create-space.js";
 import { resolveEndUserSpaceRole } from "../space-auth.js";
 
@@ -46,24 +46,11 @@ export function registerSpaceProvisioningRetryRoute(app: Hono<{ Bindings: Env }>
       return c.json({ error_code: "provisioning_intent_unavailable" }, 409);
     }
 
-    const results = await c.env.PLATFORM_DB.batch([
-      c.env.PLATFORM_DB.prepare(
-        `UPDATE space_provisioning_outbox SET status='pending', next_attempt_at=datetime('now'),
-         sent_at=NULL,last_error=NULL,updated_at=datetime('now')
-         WHERE space_id=? AND tenant_id=? AND status IN ('sent','pending')
-           AND EXISTS (SELECT 1 FROM spaces WHERE id=? AND tenant_id=? AND status='error')`
-      ).bind(spaceId, tenantId, spaceId, tenantId),
-      c.env.PLATFORM_DB.prepare(
-        `UPDATE spaces SET status='provisioning',updated_at=datetime('now')
-         WHERE id=? AND tenant_id=? AND status='error'
-           AND EXISTS (SELECT 1 FROM space_provisioning_outbox WHERE space_id=? AND tenant_id=? AND status='pending')`
-      ).bind(spaceId, tenantId, spaceId, tenantId),
-    ]);
-    if (!results[1]?.meta.changes) return c.json({ error_code: "space_not_retryable" }, 409);
+    const queued = await requeueSpaceProvisioning(c.env.PLATFORM_DB, c.env.PROVISION_QUEUE, tenantId, spaceId);
+    if (!queued) return c.json({ error_code: "space_not_retryable" }, 409);
 
-    // The exact original intent is used. If this immediate send fails, the normal bounded
-    // outbox dispatcher retains and retries it; the provisioner lease fences duplicate delivery.
-    await deliverProvisioningOutboxEntry(c.env.PLATFORM_DB, c.env.PROVISION_QUEUE, spaceId);
+    // The exact original intent is used. If the immediate send fails, the normal bounded outbox
+    // dispatcher retains and retries it; the provisioner lease fences duplicate delivery.
     return c.json({ status: "retry_queued" }, 202, { "cache-control": "no-store" });
   });
 }

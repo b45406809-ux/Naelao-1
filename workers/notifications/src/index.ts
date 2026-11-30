@@ -1,4 +1,5 @@
 // G-N01: Notifications worker — email + in-app notification consumer
+import { reconcileDeliveryAttempts } from "./delivery-reconciler.js";
 import { badRequest, errorResponse, mintInternalToken, requestId, requireInternalHmac, readBoundedRequestText, readBoundedResponseJson, readBoundedResponseText, RequestBodyTooLargeError } from "@naelao/http";
 import { Hono, type Context } from "hono";
 import { checkSsrf, isSpaceNetworkEgressDenied } from "@naelao/security";
@@ -1538,6 +1539,17 @@ app.post("/internal/notify", async (c) => {
 
 // Browser subscriptions are reached through a Space membership-gated route which mints an
 // internal tenant HMAC before calling this worker. Subscription secrets are encrypted at rest.
+app.use("/internal/reconcile/*", requireInternalHmac((c) => c.env.PLATFORM_SECRET ?? ""));
+// Operator reconciler (NQA06): dry-run by default; only `dry_run:false` mutates. Tenant = header tenant.
+app.post("/internal/reconcile/delivery-attempts", async (c) => {
+  const body = await c.req.json().catch(() => ({})) as { dry_run?: unknown; older_than_minutes?: unknown; limit?: unknown };
+  const num = (v: unknown) => typeof v === "number" && Number.isFinite(v) ? v : undefined;
+  const report = await reconcileDeliveryAttempts(c.env.PLATFORM_DB, {
+    dryRun: body.dry_run !== false, tenantId: c.req.header("x-naelao-tenant-id") ?? "",
+    olderThanMinutes: num(body.older_than_minutes), limit: num(body.limit),
+  });
+  return c.json({ report }, 200, { "cache-control": "no-store" });
+});
 app.use("/internal/push/*", requireInternalHmac((c) => c.env.PLATFORM_SECRET ?? ""));
 app.get("/internal/push/config", (c) => {
   if (!c.env.WEB_PUSH_VAPID_PUBLIC_KEY) return c.json({ enabled: false }, 503);

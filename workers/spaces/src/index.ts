@@ -4,6 +4,10 @@ import { applyTemplateRuntimeProfiles, attachBlueprintRuntimeProfiles, evaluateT
 import { buildResourceRequirementPreview, decideTemplateResourceProposal, parseResourceProposalDecision, proposalsFromRequirements, templateResourceRequirementsEnabled } from "./template-resource-requirements.js";
 import { registerSpaceCoordinationRoutes } from "./routes/space-coordination.js";
 import { registerSpaceProvisioningRetryRoute } from "./routes/space-provisioning-retry.js";
+import { registerInternalReconcileRoutes } from "./routes/internal-reconcile.js";
+import { reconcileStuckSpaces } from "./space-reconciler.js";
+import { reconcileProductAuthEmailOutbox } from "./product-auth-email-reconciler.js";
+import { PATCHABLE_SPACE_STATUSES } from "./state-machines/space-status-machine.js";
 import { standingBlackboardPeer } from "./blackboard-sharing.js";
 import { persistBlackboardWakePolicy } from "./blackboard-wake-policy.js";
 import { createBlackboardRequestIfPublished, retireProjectCoordination, unpublishBlackboardProject } from "./project-coordination-retirement.js";
@@ -432,6 +436,7 @@ registerAssistantChannelRoutes(app);
 registerAssistantVoiceRoutes(app);
 registerSpaceCoordinationRoutes(app);
 registerSpaceProvisioningRetryRoute(app);
+registerInternalReconcileRoutes(app);
 
 // Extract caller identity from headers (set by router worker after JWT validation)
 function getCallerIdentity(c: { req: { header: (h: string) => string | undefined } }) {
@@ -3816,7 +3821,8 @@ app.patch("/spaces/:id", async (c) => {
   }
   if (body.status) {
     const updated = await c.env.PLATFORM_DB.prepare(
-      "UPDATE spaces SET status = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND suspension_reason IS NULL AND status != 'suspended'"
+      `UPDATE spaces SET status = ?, updated_at = ? WHERE id = ? AND tenant_id = ? AND suspension_reason IS NULL
+         AND status IN (${PATCHABLE_SPACE_STATUSES.map((status) => `'${status}'`).join(",")})`
     )
       .bind(body.status, now, spaceId, tenantId)
       .run();
@@ -11585,5 +11591,15 @@ export default {
     console.log(`[product-account-security-outbox] completed=${accountSecurity.completed} deferred=${accountSecurity.deferred}`);
     const authEmails = await dispatchPendingProductAuthEmails(env.PLATFORM_DB, env);
     console.log(`[product-auth-email-outbox] accepted=${authEmails.accepted} deferred=${authEmails.deferred}`);
+    // Read-only operator signal (NQA06): stuck Spaces and unfinishable outbox rows. Applying is operator-only.
+    try {
+      const stuck = await reconcileStuckSpaces(env.PLATFORM_DB, undefined, { dryRun: true });
+      if (stuck.retry.length || stuck.skipped.length) {
+        console.warn(JSON.stringify({ event: "stuck_spaces_detected", retry: stuck.retry.length, skipped: stuck.skipped.length,
+          by_status: stuck.by_status }));
+      }
+      const outbox = await reconcileProductAuthEmailOutbox(env.PLATFORM_DB, { dryRun: true });
+      if (outbox.terminalize.length) console.warn(JSON.stringify({ event: "stuck_auth_email_outbox_detected", count: outbox.terminalize.length, counts: outbox.counts }));
+    } catch (error) { console.error("[reconcile-dry-run] failed", error instanceof Error ? error.name : "unknown"); }
   },
 } satisfies ExportedHandler<Env>;
