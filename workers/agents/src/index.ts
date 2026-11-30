@@ -2190,7 +2190,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
 
   const spaceId = c.req.param("spaceId");
   const sessionId = c.req.param("sessionId");
-  if (!await isActiveTenantSpace(c.env, spaceId, tenantId)) return c.json({ error_code: "tenant_suspended" }, 403);
+  if (!await isActiveTenantSpace(c.env, spaceId, tenantId)) return c.json({ error_code: "tenant_suspended",
+    message: "This Space is not active (its setup failed or it is paused). Open the Space dashboard and use Retry setup, or switch to another Space." }, 403);
 
   // Session scope is authoritative for all callers, including builder and product sessions.
   // The result later binds durable task records to the Project owning this conversation.
