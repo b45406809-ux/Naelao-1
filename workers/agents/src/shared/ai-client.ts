@@ -379,6 +379,9 @@ export function buildUniversalBody(opts: {
   /** OpenRouter provider routing (cheapest endpoint first). Set only for curated plan-catalog
    *  OpenRouter models, from `openRouterProviderRouting(<openrouter/... id>)`. */
   providerRouting?: { provider: { sort: string; require_parameters: boolean } };
+  /** Ask the provider for a JSON object reply. Only set when the model's catalog entry declares
+   *  `response_format`/`structured_outputs` support; ignored in minimal compatibility mode. */
+  responseFormat?: { type: "json_object" };
 }): string {
   const { query, tools, reasoning } = opts;
   const minimal = opts.compatibilityMode === "minimal";
@@ -393,6 +396,7 @@ export function buildUniversalBody(opts: {
     ...(tools && tools.length > 0 ? { tools: toolsWire(tools), tool_choice: opts.toolChoice ?? "required" } : {}),
     ...(!minimal && reasoning?.param === "reasoning_effort" ? { reasoning_effort: reasoning.level } : {}),
     ...(!minimal && reasoning?.param === "kimi_thinking" ? { chat_template_kwargs: { thinking: reasoning.level === "on" } } : {}),
+    ...(!minimal && opts.responseFormat ? { response_format: opts.responseFormat } : {}),
     ...(opts.stream ? { stream: true, ...(!minimal ? { stream_options: { include_usage: true } } : {}) } : {}),
     ...(opts.providerRouting ?? {}),
   });

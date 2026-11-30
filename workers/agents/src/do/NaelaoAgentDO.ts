@@ -92,6 +92,7 @@ import { enqueueUsageEvent, flushUsageEventOutbox, initUsageEventOutbox, type Us
 import { classifyFailure } from "@naelao/events";
 import type { ReasoningRequest, GatewayOpts } from "../shared/ai-client.js";
 import { authorizedFailoversForModel, byokProviderForModel, BYOK_PROVIDER_KEY_FIELD } from "../shared/ai-client.js";
+import { inheritPlatformPayerEvidence } from "../shared/openrouter-child-payer.js";
 import { fetchOpenRouterCatalog, findFreshOpenRouterPriceCandidate, isOpenRouterPlannerCandidate, type OpenRouterModelCandidate } from "../shared/openrouter-model-catalog.js";
 import { fetchOpenRouterGenerationUsage, retryDelayMs } from "../shared/openrouter-usage.js";
 import {
@@ -4825,7 +4826,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         return hooks.spawnSubAgent!({ tasks: [{ ...continuation, sub_agent_id: id, resume: true }] });
       };
       hooks.consultAgent = async (params) => {
-        const result = await this.consultAgentImpl(params, tenantId, apiKey, agentDO);
+        const result = await this.consultAgentImpl(params, tenantId, apiKey, agentDO, runtimeEnv?.openRouterPayerEvidence);
         if (consultLog && result.thread_id) {
           consultLog.push({
             thread_id: result.thread_id,
@@ -4836,7 +4837,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         }
         return result;
       };
-      hooks.sendToThread = (params) => this.sendToThreadImpl(params, tenantId, apiKey, agentDO);
+      hooks.sendToThread = (params) => this.sendToThreadImpl(params, tenantId, apiKey, agentDO, runtimeEnv?.openRouterPayerEvidence);
     }
 
     if (hooks.persistGoalTasks && hooks.spawnSubAgent && this.env.SPACES_WORKER) {
@@ -6154,6 +6155,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               // launder a mutation through a spawn.
               ...(userId ? { userId } : {}),
               model: modelResolution.model,
+              ...(() => {
+                const inherited = inheritPlatformPayerEvidence(runtimeEnv?.openRouterPayerEvidence, modelResolution.model, Boolean(this.env.OPENROUTER_API_KEY));
+                return inherited ? { openRouterCapabilityEvidence: inherited } : {};
+              })(),
               functionalRole: contract.role,
               airGappedOnly: contract.localOnly,
               ...(contract.localModelMachine ? { localMachineId: contract.localModelMachine } : {}),
@@ -7208,6 +7213,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     return this.retireWorkerBranchBestEffort(id, "ended").then(() => true);
   }
 
+  /** Model + platform payer evidence a delegated run inherits from a platform-paid parent; {} otherwise. */
+  private inheritedPayerFields(parent: OpenRouterModelCandidate | undefined, model: string): { model?: string; openRouterCapabilityEvidence?: OpenRouterModelCandidate } {
+    const inherited = inheritPlatformPayerEvidence(parent, model, Boolean(this.env.OPENROUTER_API_KEY));
+    return inherited ? { model, openRouterCapabilityEvidence: inherited } : {};
+  }
+
   /**
    * Assistant<->project-agent consult (§A1.18 thread model). Unlike spawnSubAgent, this talks to
    * an EXISTING named agent definition (a real, addressable "Agent1" a builder configured), not a
@@ -7233,7 +7244,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     params: { agentId: string; message: string; spaceId: string; projectId?: string; parentThreadId?: string; threadId?: string },
     tenantId: string,
     apiKey: string,
-    agentDO: DurableObjectNamespace<NaelaoAgentDO>
+    agentDO: DurableObjectNamespace<NaelaoAgentDO>,
+    parentPayerEvidence?: OpenRouterModelCandidate,
   ): Promise<{ ok: boolean; thread_id?: string; session_id?: string; reply?: string; error?: string }> {
     const { agentId: targetAgentId, message, spaceId, projectId, parentThreadId } = params;
     if (!targetAgentId || !message) return { ok: false, error: "agent_id and message are required" };
@@ -7294,6 +7306,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         body: JSON.stringify({
           goal: message, spaceId, agentId: targetAgentId, tenantId, sessionId, apiKey,
           ...(projectId ? { projectId } : {}),
+          ...this.inheritedPayerFields(parentPayerEvidence, DEFAULT_WORKING_MODEL),
         }),
       }));
       const runBody = await readBoundedResponseJson<{
@@ -7334,7 +7347,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     params: { threadId: string; message: string; spaceId: string; agentId?: string; respond?: boolean; model?: string },
     tenantId: string,
     apiKey: string,
-    agentDO: DurableObjectNamespace<NaelaoAgentDO>
+    agentDO: DurableObjectNamespace<NaelaoAgentDO>,
+    parentPayerEvidence?: OpenRouterModelCandidate,
   ): Promise<{ ok: boolean; session_id?: string; reply?: string; dispatched: boolean; error?: string }> {
     const { threadId, message, spaceId } = params;
     if (!threadId || !message) return { ok: false, dispatched: false, error: "thread_id and message are required" };
@@ -7408,6 +7422,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           // and one doing real reasoning shouldn't be forced onto the same model. Omitted, the
           // target agent's own configured default applies, exactly as before.
           ...(params.model ? { model: params.model } : {}),
+          ...this.inheritedPayerFields(parentPayerEvidence, params.model ?? DEFAULT_WORKING_MODEL),
           ...(thread.project_id ? { projectId: thread.project_id } : {}),
         }),
       }));
@@ -8777,6 +8792,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // AFTER the env keys so it overrides; a business with none (or a default @cf/ model) gets the
     // platform key exactly as before — see resolveBusinessLlmOverride's own doc.
     const openRouterRoute = this.openRouterPayerFor(body.model, body.openRouterCapabilityEvidence);
+    if (openRouterRoute?.payer === "platform" && openRouterRoute.platformEvidence) engineEnv.openRouterPayerEvidence = openRouterRoute.platformEvidence;
     const byokOverride: Awaited<ReturnType<NaelaoAgentDO["resolveBusinessLlmOverride"]>> = openRouterRoute?.payer === "platform"
       ? {} : await this.resolveBusinessLlmOverride(spaceId, tenantId, body.model ?? DEFAULT_WORKING_MODEL);
     const workerOpenRouterKey = byokOverride.openRouterApiKey ?? (engineEnv.workerModelPool
@@ -14818,7 +14834,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         // Snapshot evidence has no live observation time; restamp so a delayed dispatch is not refused as stale.
         capabilityEvidence: { ...platformEvidence, catalogObservedAt: new Date().toISOString() } };
     }
-    if (!apiKey) throw new Error("The selected Space OpenRouter key is unavailable; no platform key fallback is allowed");
+    if (!apiKey) throw new Error("This model needs your own OpenRouter key, and this Space has none. Add a key in Space settings, or choose a model included in your plan.");
     const catalog = await fetchOpenRouterCatalog(apiKey);
     const candidate = catalog.find((entry) => entry.model === model);
     if (!candidate || !isOpenRouterPlannerCandidate(candidate)) {

@@ -1185,6 +1185,8 @@ export interface ScriptEngineEnv {
     inputUsdPerMillion?: number;
     outputUsdPerMillion?: number;
   };
+  /** Platform-payer admission evidence of THIS run; children inherit it (see inheritPlatformPayerEvidence). */
+  openRouterPayerEvidence?: import("../shared/openrouter-model-catalog.js").OpenRouterModelCandidate;
   workerModelCandidates?: Array<{
     model: string;
     name: string;

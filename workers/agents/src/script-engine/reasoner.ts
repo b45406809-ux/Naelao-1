@@ -386,6 +386,8 @@ function safeJsonObject(raw: string): unknown {
   }
 }
 
+const REPAIR_INSTRUCTION = "Your last reply was empty or was not a valid decision. Reply again with ONLY the JSON decision object (or call one of the decision tools), no other text. If you are finished, reply with action \"answer\" and your final answer in \"text\".";
+
 export function coerceDecision(parsed: unknown): ReasonDecision | null {
   if (!parsed || typeof parsed !== "object") return null;
   const o = parsed as Record<string, unknown>;
@@ -893,8 +895,32 @@ export class GatewayReasoner implements Reasoner {
   }
 
   private readonly seenVisionSteps = new WeakSet<object>();
+  /** Set for exactly one nested decide() call: the unusable reply being repaired. */
+  private pendingRepair: string | undefined;
+
+  /**
+   * One repair retry for an unusable (empty or truncated) reply. Re-enters decide(), so the retry
+   * goes through the same inference-cost reservation and audit gate as every other call. The nested
+   * call never repairs again (it sees `pendingRepair` set), so the cost is bounded to one extra call.
+   */
+  private async repairDecision(input: Parameters<Reasoner["decide"]>[0], badOutput: string): Promise<ReasonDecision | null> {
+    const { onDelta: _dropped, ...withoutStreaming } = input;
+    const usageBefore = this.lastUsage;
+    this.pendingRepair = badOutput;
+    try {
+      const decision = await this.decide(withoutStreaming);
+      return decision.action === "give_up" ? null : decision;
+    } catch {
+      return null;
+    } finally {
+      this.pendingRepair = undefined;
+      if (!this.lastUsage) this.lastUsage = usageBefore;
+    }
+  }
 
   async decide(input: Parameters<Reasoner["decide"]>[0]): Promise<ReasonDecision> {
+    const repairBad = this.pendingRepair;
+    this.pendingRepair = undefined;
     this.lastUsage = undefined;
     this.lastThinking = undefined;
     this.lastNarration = undefined;
@@ -1028,12 +1054,26 @@ export class GatewayReasoner implements Reasoner {
       this.deps.contextWindowTokens ?? contextWindowForModel(queryModel),
     );
     const boundedPayload = JSON.parse(boundedContext.user) as Record<string, unknown>;
-    const query = {
+    const query: { model: string; max_tokens: number; system: string; messages: Array<{ role: string; content: any }> } = {
       model: queryModel,
       max_tokens: 1500,
       system: boundedContext.system,
       messages: [{ role: "user", content: perception.imageUrl ? [{ type: "text" as const, text: JSON.stringify(boundedPayload) }, { type: "image_url" as const, image_url: { url: perception.imageUrl } }] : boundedContext.user }],
     };
+
+    // Repair retry: show the model its own unusable reply and ask for only the decision object.
+    let responseFormat: { type: "json_object" } | undefined;
+    if (repairBad !== undefined) {
+      query.messages = [
+        ...query.messages,
+        { role: "assistant", content: repairBad.trim() || "(empty reply)" },
+        { role: "user", content: REPAIR_INSTRUCTION },
+      ];
+      const supported = this.deps.openRouterCapabilityEvidence?.supportedParameters;
+      if (query.model.startsWith("openrouter/") && supported && (supported.includes("response_format") || supported.includes("structured_outputs"))) {
+        responseFormat = { type: "json_object" };
+      }
+    }
 
     // Dynamic models are admitted at /agent/run using the active Space key's fresh public
     // catalog snapshot. Carry that non-secret evidence all the way to dispatch and re-check it
@@ -1181,6 +1221,7 @@ export class GatewayReasoner implements Reasoner {
             ...(openRouterProviderRouting(query.model) ? { providerRouting: openRouterProviderRouting(query.model)! } : {}),
             ...(this.deps.reasoning ? { reasoning: this.deps.reasoning } : {}),
             ...(compatibilityRetries ? { compatibilityMode: "minimal" as const } : {}),
+            ...(responseFormat ? { responseFormat } : {}),
             ...(streaming ? { stream: true } : {}),
           }),
         });
@@ -1199,6 +1240,7 @@ export class GatewayReasoner implements Reasoner {
           ...(this.deps.fallbacks && this.deps.fallbacks.length > 0 ? { fallbacks: this.deps.fallbacks } : {}),
           ...(this.deps.reasoning ? { reasoning: this.deps.reasoning } : {}),
           ...(compatibilityRetries ? { compatibilityMode: "minimal" as const } : {}),
+          ...(responseFormat ? { responseFormat } : {}),
           ...(streaming ? { stream: true } : {}),
         }),
       });
@@ -1392,6 +1434,13 @@ export class GatewayReasoner implements Reasoner {
       }
       if (trimmed && !trimmed.startsWith("{")) {
         return { action: "answer", text: trimmed };
+      }
+      // Empty or truncated/invalid JSON reply (e.g. a reasoning model that spent its output budget
+      // thinking). One repair retry with the bad output and a JSON-only instruction; a prose reply
+      // to the repair is accepted as the final answer by the branch above.
+      if (repairBad === undefined) {
+        const repaired = await this.repairDecision(input, text);
+        if (repaired) return repaired;
       }
       return { action: "give_up", reason: `unparseable reasoner output: ${err instanceof Error ? err.message : String(err)}` };
     }
