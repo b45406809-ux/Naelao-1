@@ -674,6 +674,10 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // The Spaces worker resolves current membership for registry reads and owner/admin for writes;
   // each published fact is disclosed to every active member and remains advisory only.
   /^\/spaces\/([^/]+)\/coordination-registry(?:\/(?:preview|[^/]+)|\/v2(?:\/(?:preview|[^/]+))?)?$/,
+  // Product identity resolution is required for coordination proposal requests; Spaces rechecks
+  // the actual owner/admin or project-member permission on each operation.
+  /^\/spaces\/([^/]+)\/coordination-proposals(?:\/[^/]+)?$/,
+  /^\/spaces\/([^/]+)\/projects\/[^/]+\/coordination-proposals(?:\/[^/]+)?$/,
   /^\/spaces\/([^/]+)\/template-listings\/([^/]+)\/fork$/,
   /^\/spaces\/([^/]+)\/kb\/(documents|search)(\/|$)/,
   // The profile and export both resolve only the ProductUserDO identity verified from this

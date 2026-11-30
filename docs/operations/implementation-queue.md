@@ -1,5 +1,20 @@
 # Naelao implementation queue
 
+## Active task — Space error and settings recovery (2026-11-30)
+
+- [ ] **Recover the owner-reported errored Space and its blocked settings.** Router product-session
+  allowlists now include the exact Space and Project coordination-proposal paths; focused router
+  tests pass 114/114 and router typecheck passes. The remaining inactive-Space 404s are intentional
+  fail-closed behavior while provisioning is in `error`. Add an owner/admin-only retry from the
+  durable original provisioning outbox payload, with a visible Shell action and regression tests.
+  Keep deployment/live acceptance separate; do not create a replacement Space or alter workspace
+  data during recovery.
+
+**Latest checkpoint:** proposal-route allowlist fix and bounded path tests landed locally; no remote
+deployment or retry was attempted. Next action: implement an authorized retry route that only
+requeues the exact saved `space_provision` payload for an errored Space, then add its owner-facing
+action and focused tests.
+
 This is the live checklist for one session working through one plan at a time. The latest confirmed
 commit on `origin/Mcbt5s-Backup-2` is the recovery checkpoint; fetch the branch tip before resuming.
 The Tier 6 plan was activated first and its local acceptance work is verified; its separate live

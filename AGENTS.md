@@ -2,7 +2,7 @@
 
 ## Current task
 
-OpenRouter STT now defaults to Whisper Large v3 Turbo; Qwen3 0.6B (Free+) and 1.7B (Growth+) remain selectable. Local tests and typechecks pass. The owner authorized production, but the runbook requires an authenticated staging transcription and matching `stt_seconds` row first. This workspace has no Wrangler authentication or staging session/Space ID. Resume with connected Wrangler credentials and an existing staging session/Space ID, verify transcription and usage, then deploy to production. Keep this pointer and `CLAUDE.md` in sync (`cp AGENTS.md CLAUDE.md`).
+Fix the owner-reported errored Space and Settings 404s. The exact coordination-proposal router allowlist is fixed and verified locally (114/114 focused tests; router typecheck). Next, add an owner/admin retry that requeues only the original durable provisioning payload, expose it in the Shell, and verify with focused regressions. Keep this pointer and `CLAUDE.md` in sync (`cp AGENTS.md CLAUDE.md`). Afterward resume STT live acceptance: production was authorized, but the runbook requires an authenticated staging transcription and matching `stt_seconds` row first; this workspace previously had no Wrangler authentication or staging session/Space ID.
 
 ## Start or resume
 

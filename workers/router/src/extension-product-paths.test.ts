@@ -170,6 +170,25 @@ describe("Space coordination registry routing", () => {
   });
 });
 
+describe("Space coordination proposal routing", () => {
+  it.each([
+    "/spaces/s/coordination-proposals",
+    "/spaces/s/coordination-proposals/proposal-a",
+    "/spaces/s/projects/p/coordination-proposals",
+    "/spaces/s/projects/p/coordination-proposals/proposal-a",
+  ])("resolves product session identity for %s", path => {
+    expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path))).toBe(true);
+  });
+
+  it("does not allow nested or unrelated proposal operations", () => {
+    for (const path of [
+      "/spaces/s/coordination-proposals/proposal-a/private",
+      "/spaces/s/projects/p/coordination-proposals/proposal-a/private",
+      "/spaces/s/projects/p/coordination-proposals-admin",
+    ]) expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path))).toBe(false);
+  });
+});
+
 describe("Space Template activation and shared-extension lifecycle routing", () => {
   it.each([
     "/spaces/s/blueprints/tpl_demo/activation-preview",
