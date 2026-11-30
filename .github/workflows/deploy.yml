@@ -107,6 +107,20 @@ jobs:
           PY
           )"
           : "${DB_ID:?D1 baseline must declare its database ID}"
+          # Run 46462688813 failed with its 0312 migration transaction rolled back; its
+          # exact staging lock is reconciled only if the durable 0312 receipt is still absent.
+          if [ "$TARGET" = staging ]; then
+            python3 infra/scripts/release_migrations.py \
+              --environment "$TARGET" \
+              --database-id "$DB_ID" \
+              --reconcile-stale-staging-lock \
+              --inspect-migration 0312_usage_events_token_split.sql \
+              --expected-lock-owner "Deploy (launch stack)-46462688813" \
+              --expected-last-error "Wrangler exited 1" \
+              --expected-lock-acquired-at "2026-11-30 16:31:31" \
+              --baseline "$BASELINE" \
+              --wrangler npx wrangler
+          fi
           python3 infra/scripts/release_migrations.py \
             --environment "$TARGET" \
             --database-id "$DB_ID" \

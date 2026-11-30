@@ -353,6 +353,60 @@ def inspect_lock_state(
     }
 
 
+def reconcile_stale_staging_lock(
+    d1: D1,
+    *,
+    environment: str,
+    database_id: str,
+    required_migration: str,
+    expected_owner: str,
+    expected_last_error: str,
+    expected_acquired_at: str,
+) -> dict[str, Any]:
+    """Clear one terminal failed staging lock only when its migration receipt is absent."""
+    if environment != "staging":
+        raise ReleaseError("stale lock reconciliation is restricted to staging")
+    state = inspect_lock_state(
+        d1,
+        environment=environment,
+        database_id=database_id,
+        required_migration=required_migration,
+    )
+    lock = state["lock"]
+    if lock is None:
+        return {**state, "reconciled": False}
+    expected = {
+        "owner": expected_owner,
+        "last_migration": required_migration,
+        "last_error": expected_last_error,
+        "acquired_at": expected_acquired_at,
+    }
+    if any(lock.get(field) != value for field, value in expected.items()):
+        raise ReleaseError("staging D1 lock does not match the reviewed failed execution")
+    if state["requiredMigration"] is not None:
+        raise ReleaseError("failed migration has a durable ledger receipt; refusing lock reconciliation")
+    # Migration SQL and its ledger receipt execute in one atomic D1 file. A missing receipt means
+    # the failed 0312 attempt rolled back; the exact old owner is a completed failed Actions run.
+    d1.execute_file(
+        f"DELETE FROM {LOCK_TABLE} WHERE lock_id='schema' "
+        f"AND owner={sql_quote(expected_owner)} "
+        f"AND last_migration={sql_quote(required_migration)} "
+        f"AND last_error={sql_quote(expected_last_error)} "
+        f"AND acquired_at={sql_quote(expected_acquired_at)} "
+        f"AND NOT EXISTS (SELECT 1 FROM {MIGRATION_TABLE} "
+        f"WHERE filename={sql_quote(required_migration)});\n"
+    )
+    after = inspect_lock_state(
+        d1,
+        environment=environment,
+        database_id=database_id,
+        required_migration=required_migration,
+    )
+    if after["lock"] is not None:
+        raise ReleaseError("conditional staging lock reconciliation did not remove the reviewed lock")
+    return {**after, "reconciled": True, "previousOwner": expected_owner}
+
+
 def acquire_lock(d1: D1, execution_id: str) -> None:
     d1.execute_file(
         f"INSERT INTO {LOCK_TABLE}(lock_id,owner) VALUES('schema',{sql_quote(execution_id)}) "
@@ -749,6 +803,10 @@ def main() -> int:
         help="read the release lock and requested migration receipt without changing D1",
     )
     parser.add_argument("--inspect-migration", default="", help="migration filename included by --inspect-lock")
+    parser.add_argument("--reconcile-stale-staging-lock", action="store_true")
+    parser.add_argument("--expected-lock-owner", default="")
+    parser.add_argument("--expected-last-error", default="")
+    parser.add_argument("--expected-lock-acquired-at", default="")
     parser.add_argument(
         "--emit-empty-baseline",
         type=Path,
@@ -765,6 +823,18 @@ def main() -> int:
         if errors:
             raise ReleaseError("; ".join(errors))
         d1 = WranglerD1(args.database_id, args.wrangler, args.environment)
+        if args.reconcile_stale_staging_lock:
+            state = reconcile_stale_staging_lock(
+                d1,
+                environment=args.environment,
+                database_id=args.database_id,
+                required_migration=args.inspect_migration,
+                expected_owner=args.expected_lock_owner,
+                expected_last_error=args.expected_last_error,
+                expected_acquired_at=args.expected_lock_acquired_at,
+            )
+            print(json.dumps(state, indent=2, sort_keys=True))
+            return 0
         if args.inspect_lock:
             state = inspect_lock_state(
                 d1,
