@@ -19,6 +19,7 @@
 
 import { WorkflowEntrypoint, WorkflowStep, WorkflowEvent } from "cloudflare:workers";
 import { mintInternalToken } from "@naelao/http";
+import type { EventsQueueMessage } from "@naelao/types/contracts";
 import type { Env } from "../env";
 import {
   anonymizeOrgUsers,
@@ -334,12 +335,13 @@ export class DataErasureWorkflow extends WorkflowEntrypoint<Env, ErasureParams> 
       const completedAt = new Date().toISOString();
 
       // Emit org.erased event to the main event queue
-      await this.env.EVENTS_QUEUE.send({
+      const erasedEvent: Extract<EventsQueueMessage, { type: "org.erased" }> = {
         type: "org.erased",
         orgId: params.orgId,
         requestedBy: params.requestedBy,
         timestamp: completedAt,
-      });
+      };
+      await this.env.EVENTS_QUEUE.send(erasedEvent);
 
       // G-AZ34: Analytics Engine is append-only — cannot delete rows.
       // Emit an analytics.user_erased correction record so the analytics worker

@@ -213,12 +213,21 @@ describe("Space Template activation and shared-extension lifecycle routing", () 
     expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path))).toBe(true);
   });
 
-  it("allows only the exact template setup runtime API through product-session resolution", () => {
+  it("allows exact member-gated extension APIs and rejects nested or owner-only paths", () => {
     expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test("/spaces/s/apps/support_app/api/template-setup"))).toBe(true);
     for (const path of [
-      "/spaces/s/apps/support_app/api/template-setup/admin",
+      "/spaces/s/container-installations",
+      "/spaces/s/apps/support_app/api/data",
+      "/spaces/s/apps/support_app/api/storage",
       "/spaces/s/apps/support_app/api/settings",
+      "/spaces/s/apps/support_app/api/assistant-voice",
+      "/spaces/s/apps/support_app/mcp",
+    ]) expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path))).toBe(true);
+    for (const path of [
+      "/spaces/s/apps/support_app/api/template-setup/admin",
       "/spaces/s/apps/support_app/api/template-setup/secret",
+      "/spaces/s/apps/support_app/api/phone-dashboard",
+      "/spaces/s/apps/support_app/api/phone-simulate",
     ]) expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path))).toBe(false);
   });
 });

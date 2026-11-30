@@ -4619,6 +4619,14 @@ const handleSpaceSessions = async (c: any) => {
     return errorResponse(forbidden("Missing or invalid internal token — this endpoint is not directly reachable"), c.get("requestId") ?? "unknown");
   }
 
+  // Stream-ticket redemption is Product-user only: the Router's query-ticket consumer rechecks
+  // Product membership and security_generation. A platform JWT has no such generation, so do not
+  // mint a ticket that the only consumer can never redeem.
+  const requestPath = new URL(c.req.url).pathname.replace(`/spaces/${spaceId}`, "");
+  if (c.req.method === "POST" && requestPath === "/sessions/stream-ticket" && role !== "product_end_user") {
+    return c.json({ error_code: "product_session_required" }, 403);
+  }
+
   // S0.1: For product_end_user callers, verify business membership.
   if (role === "product_end_user" && userId) {
     const memberRole = await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, userId);
@@ -5205,7 +5213,8 @@ app.get("/spaces/:spaceId/domain-glossary", async (c) => {
   const spaceId = c.req.param("spaceId");
   const owned = await resolveGlossarySpace(c, spaceId);
   if (!owned) return c.json({ error_code: "not_found", message: "Space not found" }, 404);
-  return (await spaceDoStub(c.env, spaceId, c.req.header("x-naelao-tenant-id") ?? "")).fetch(new Request(`http://space/internal/domain-glossary?space_id=${encodeURIComponent(spaceId)}`));
+  return forwardToSpaceDO(await spaceDoStub(c.env, spaceId, c.req.header("x-naelao-tenant-id") ?? ""),
+    `/internal/domain-glossary?space_id=${encodeURIComponent(spaceId)}`, "GET", undefined, c.get("requestId"));
 });
 app.post("/spaces/:spaceId/domain-glossary", async (c) => {
   const spaceId = c.req.param("spaceId");
@@ -5213,9 +5222,8 @@ app.post("/spaces/:spaceId/domain-glossary", async (c) => {
   if (!owned) return c.json({ error_code: "not_found", message: "Space not found" }, 404);
   if (!await canEditGlossary(c, spaceId)) return c.json({ error_code: "forbidden", message: "Owner or admin role required" }, 403);
   const actorId = c.req.header("x-naelao-user-id") ?? "system";
-  return (await spaceDoStub(c.env, spaceId, c.req.header("x-naelao-tenant-id") ?? "")).fetch(new Request("http://space/internal/domain-glossary", {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ space_id: spaceId, actor_id: actorId, entry: await c.req.json().catch(() => null) }),
-  }));
+  return forwardToSpaceDO(await spaceDoStub(c.env, spaceId, c.req.header("x-naelao-tenant-id") ?? ""),
+    "/internal/domain-glossary", "POST", JSON.stringify({ space_id: spaceId, actor_id: actorId, entry: await c.req.json().catch(() => null) }), c.get("requestId"));
 });
 app.delete("/spaces/:spaceId/domain-glossary", async (c) => {
   const spaceId = c.req.param("spaceId");
@@ -5223,7 +5231,9 @@ app.delete("/spaces/:spaceId/domain-glossary", async (c) => {
   if (!owned) return c.json({ error_code: "not_found", message: "Space not found" }, 404);
   if (!await canEditGlossary(c, spaceId)) return c.json({ error_code: "forbidden", message: "Owner or admin role required" }, 403);
   const source = new URL(c.req.url);
-  return (await spaceDoStub(c.env, spaceId, c.req.header("x-naelao-tenant-id") ?? "")).fetch(new Request(`http://space/internal/domain-glossary?space_id=${encodeURIComponent(spaceId)}&term=${encodeURIComponent(source.searchParams.get("term") ?? "")}&locale=${encodeURIComponent(source.searchParams.get("locale") ?? "und")}`, { method: "DELETE" }));
+  return forwardToSpaceDO(await spaceDoStub(c.env, spaceId, c.req.header("x-naelao-tenant-id") ?? ""),
+    `/internal/domain-glossary?space_id=${encodeURIComponent(spaceId)}&term=${encodeURIComponent(source.searchParams.get("term") ?? "")}&locale=${encodeURIComponent(source.searchParams.get("locale") ?? "und")}`,
+    "DELETE", undefined, c.get("requestId"));
 });
 app.use("/internal/spaces/:spaceId/domain-glossary/lookup", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
 app.post("/internal/spaces/:spaceId/domain-glossary/lookup", async (c) => {
@@ -5231,9 +5241,8 @@ app.post("/internal/spaces/:spaceId/domain-glossary/lookup", async (c) => {
   const spaceId = c.req.param("spaceId");
   const owned = tenantId && await c.env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE id = ? AND tenant_id = ? AND status != 'deleted'").bind(spaceId, tenantId).first();
   if (!owned) return c.json({ error_code: "not_found", message: "Space not found" }, 404);
-  return (await spaceDoStub(c.env, spaceId, tenantId)).fetch(new Request("http://space/internal/domain-glossary/lookup", {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...(await c.req.json().catch(() => ({}))), space_id: spaceId }),
-  }));
+  return forwardToSpaceDO(await spaceDoStub(c.env, spaceId, tenantId), "/internal/domain-glossary/lookup", "POST",
+    JSON.stringify({ ...(await c.req.json().catch(() => ({}))), space_id: spaceId }), c.get("requestId"));
 });
 
 async function canManageCustomModel(c: { req: { header(name: string): string | undefined }; env: Env }, spaceId: string): Promise<boolean> {
@@ -5440,10 +5449,11 @@ async function forwardToSpaceDO(
   path: string,
   method: string,
   body?: BodyInit | null,
+  requestId?: string,
 ): Promise<Response> {
   return stub.fetch(new Request(`http://space-do${path}`, {
     method,
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...(requestId ? { "x-request-id": requestId } : {}) },
     ...(body !== undefined && body !== null ? { body, duplex: "half" as const } : {}),
   }));
 }

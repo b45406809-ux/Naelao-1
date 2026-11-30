@@ -577,9 +577,9 @@ export function registerProductEndUserRoutes(app: Hono<any>): void { // eslint-d
     }
 
     const consumed = await env.PLATFORM_DB.prepare(
-      "UPDATE email_verification_tokens SET used_at = datetime('now') WHERE id = ? AND used_at IS NULL AND julianday(expires_at) > julianday('now')"
-    ).bind(row.id).run();
-    if ((consumed.meta.changes ?? 0) !== 1) {
+      "UPDATE email_verification_tokens SET used_at = datetime('now') WHERE id = ? AND used_at IS NULL AND julianday(expires_at) > julianday('now') RETURNING id"
+    ).bind(row.id).first<{ id: string }>();
+    if (!consumed) {
       return c.json({ error_code: "invalid_token", message: "This verification link is invalid or has expired" }, 400);
     }
     // Migration 0227's trigger applies verified state inside the same token-consumption statement.

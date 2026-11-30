@@ -75,7 +75,8 @@ describe("enqueueAgentTicks — daily_digest roster", () => {
     await enqueueAgentTicks(env);
     const messages = batches.flat();
     expect(messages).toHaveLength(1);
-    expect(messages[0]).toEqual({ kind: "daily_digest", spaceId: "prod-1", tenantId: "tenant-1" });
+    expect(messages[0]).toMatchObject({ kind: "daily_digest", spaceId: "prod-1", tenantId: "tenant-1",
+      request_id: expect.stringMatching(/^[0-9a-f-]{36}$/i) });
   });
 
   it("does NOT enqueue for a product that never opted in", async () => {

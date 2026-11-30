@@ -1903,6 +1903,11 @@ app.post("/webhooks/whop-platform-plan", async (c) => {
 
 // ── Error handler ─────────────────────────────────────────────────────────────
 app.onError((err, c) => errorResponse(err, c.get("requestId") ?? "unknown"));
+app.notFound((c) => c.json({
+  error_code: "not_found",
+  message: "Route not found",
+  request_id: c.get("requestId"),
+}, 404));
 
 // ── Queue message type ────────────────────────────────────────────────────────
 interface BillingQueueMessage {

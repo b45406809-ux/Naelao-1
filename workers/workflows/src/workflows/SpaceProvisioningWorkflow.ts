@@ -13,6 +13,7 @@
 
 import { WorkflowEntrypoint, WorkflowStep, WorkflowEvent } from "cloudflare:workers";
 import { readBoundedResponseText } from "@naelao/http";
+import type { EventsQueueMessage } from "@naelao/types/contracts";
 import type { Env } from "../env";
 import { activateSpaceForActiveTenant } from "./space-provisioning-state.js";
 
@@ -119,7 +120,7 @@ export class SpaceProvisioningWorkflow extends WorkflowEntrypoint<Env, Provision
         tenantId: params.tenantId,
         orgId: params.orgId,
         timestamp: new Date().toISOString(),
-      };
+      } satisfies Extract<EventsQueueMessage, { type: "space.provisioned" }>;
 
       await this.env.EVENTS_QUEUE.send(eventPayload);
 

@@ -64,13 +64,6 @@ describe("StreamTicketValueSchema: real /internal/stream-tickets/issue output <-
     }
   });
 
-  // FINDING (low): POST /spaces/:id/sessions/stream-ticket (spaces/src/index.ts:4645) stores the BARE tenant id for every
-  // non-`product_end_user` role. The only redeemer (router SSE auth -> /internal/stream-tickets/consume) JSON-parses the
-  // value, so those tickets can never be redeemed. Pinned so a fix (or a second redeemer) updates this test.
-  it("non-product roles still get a bare-tenant ticket value that the only redeemer cannot parse (pinned)", () => {
-    expect(read("workers/spaces/src/index.ts")).toContain("let payload: string = tenantId;");
-    expect(StreamTicketValueSchema.safeParse("tenant-1").success).toBe(false);
-  });
 });
 
 // ── NotifyRequest ─────────────────────────────────────────────────────────────────────────────────────
@@ -133,18 +126,14 @@ describe("ProvisionMessageSchema <-> provisioner isProvisionMessage (differentia
     });
   });
 
-  it("the schema's field set equals both hand-written declarations (spaces create-space.ts, provisioner message-contract.ts)", () => {
-    const shape = [...new Set([
-      ...Object.keys((ProvisionMessageSchema.options[0] as { shape: object }).shape),
-      ...Object.keys((ProvisionMessageSchema.options[1] as { shape: object }).shape),
-      "templateId", "blueprintId", "templateIds", // deprovision strips these; they exist on the provision member
-    ])].sort();
-    const fromSource = (file: string) => {
+  it("both workers re-export the single shared schema type", () => {
+    const sharedTypeImport = 'import type { ProvisionMessage as SharedProvisionMessage } from "@naelao/types/contracts";';
+    const alias = "export type ProvisionMessage = SharedProvisionMessage;";
+    for (const file of ["workers/spaces/src/create-space.ts", "workers/provisioner/src/message-contract.ts"]) {
       const src = read(file);
-      return [...balancedGroup(src, src.indexOf("export interface ProvisionMessage")).matchAll(/^\s*([A-Za-z]+)\??:/gm)].map((m) => m[1] as string).sort();
-    };
-    expect(fromSource("workers/spaces/src/create-space.ts")).toEqual(shape);
-    expect(fromSource("workers/provisioner/src/message-contract.ts")).toEqual(shape);
+      expect(src).toContain(sharedTypeImport);
+      expect(src).toContain(alias);
+    }
   });
 
   it("the producer's literal (create-space.ts `const provisionMessage`) only writes schema fields", () => {
@@ -187,13 +176,15 @@ describe("EventsQueueMessageSchema: real producer output parses; schema and queu
       const src = read(file);
       const at = src.indexOf(anchor);
       expect(at, `${file} ${anchor}`).toBeGreaterThan(-1);
-      const keys = objectLiteralKeys(src, at);
+      const assignment = src.indexOf("= {", at);
+      const objectAt = assignment >= 0 && assignment - at < 500 ? assignment + 2 : src.indexOf("{", at);
+      const keys = objectLiteralKeys(src, objectAt);
       expect(keys.sort(), file).toEqual(Object.keys(sample).filter((k) => keys.includes(k)).sort());
       expect(keys.filter((k) => !(k in sample))).toEqual([]);
       expect(EventsQueueMessageSchema.safeParse(Object.fromEntries(keys.map((k) => [k, sample[k]]))).success, `${file} message`).toBe(true);
     };
     check("workers/workflows/src/workflows/SpaceProvisioningWorkflow.ts", "const eventPayload = {", provisioned);
-    check("workers/workflows/src/workflows/DataErasureWorkflow.ts", 'EVENTS_QUEUE.send({\n        type: "org.erased"', erased);
+    check("workers/workflows/src/workflows/DataErasureWorkflow.ts", "const erasedEvent:", erased);
     check("workers/knowledge/src/index.ts", 'EVENTS_QUEUE.send({\n        type: "kb.ingest"', kb);
   });
 

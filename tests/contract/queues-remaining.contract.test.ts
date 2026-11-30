@@ -90,9 +90,12 @@ describe("agent-ticks queue: enqueueAgentTicks / extension-jobs producers <-> ha
     for (const message of sent) {
       const required = REQUIRED[message.kind as string];
       expect(required, `unknown kind ${String(message.kind)}`).toBeDefined();
-      for (const field of ["spaceId", "tenantId", ...(required ?? [])]) expect(message[field], `${String(message.kind)}.${field}`).toEqual(expect.any(String));
+      for (const field of ["spaceId", "tenantId", "request_id", ...(required ?? [])]) expect(message[field], `${String(message.kind)}.${field}`).toEqual(expect.any(String));
       expect(Object.keys(message).filter((k) => !declared.includes(k)), `${String(message.kind)} sends undeclared fields`).toEqual([]);
     }
+    const queueConsumer = agents.slice(agents.indexOf("async function handleAgentTicksQueue("));
+    expect(queueConsumer).toContain('request_id: message.body.request_id ?? null');
+    expect(jobs).toContain('request_id: crypto.randomUUID()');
   });
 
   it("the static producer literals (all five roster builders) only use declared fields and kinds", () => {
@@ -113,9 +116,9 @@ describe("agent-ticks queue: enqueueAgentTicks / extension-jobs producers <-> ha
     const at = jobs.indexOf('queue.send({ kind: "extension_job"');
     expect(at).toBeGreaterThan(-1);
     const keys = objectLiteralKeys(jobs, at + "queue.send(".length);
-    expect(keys.sort()).toEqual(["jobId", "kind", "spaceId", "tenantId"]);
+    expect(keys.sort()).toEqual(["jobId", "kind", "request_id", "spaceId", "tenantId"]);
     expect(keys.filter((k) => !declared.includes(k))).toEqual([]);
-    expect(read("workers/agents/src/workflows/extension-jobs.ts")).toContain('interface ExtensionJobQueueMessage { kind: "extension_job"; tenantId: string; spaceId: string; jobId: string }');
+    expect(read("workers/agents/src/workflows/extension-jobs.ts")).toContain('interface ExtensionJobQueueMessage { kind: "extension_job"; tenantId: string; spaceId: string; jobId: string; request_id?: string }');
   });
 
   it("the agents consumer routes by queue name: agent-ticks queues vs channel-sessions queues never overlap", () => {

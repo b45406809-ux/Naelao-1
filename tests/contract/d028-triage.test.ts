@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildD028Triage } from "./helpers/d028-triage";
+import { PRODUCT_END_USER_PATH_PATTERNS } from "../../workers/router/src/index.js";
+import { buildD028Triage, normalizeLiteral } from "./helpers/d028-triage";
 import { ROOT } from "./helpers/repo";
 
 // D-028 triage aid. The fixture is generated from source (static analysis); this test fails when the shell, the router
@@ -27,6 +28,45 @@ describe("D-028 triage fixture", () => {
       expect(entry.shell_caller_file.length, path).toBeGreaterThan(0);
       expect(["likely_bug", "likely_owner_only", "unknown"]).toContain(entry.triage);
       expect(entry.router_route_exists, path).toBe(true);
+    }
+  });
+
+  it("does not count unused Shell tunnel API wrappers as proven Product-user flows", () => {
+    const expected: Array<[string, string]> = [
+      ["/v1/spaces/:p/tunnels", "listNamedTunnels"],
+      ["/v1/spaces/:p/tunnels/enrollment", "createTunnelEnrollment"],
+      ["/v1/spaces/:p/tunnels/:p/:p", "updateNamedTunnel"],
+    ];
+    for (const [path, fn] of expected) {
+      expect(built.paths[path]?.shell_functions, path).toContain(fn);
+      expect(built.paths[path]?.triage, path).toBe("unknown");
+      expect(built.paths[path]?.basis, path).toContain("no caller elsewhere under apps/shell/src");
+    }
+  });
+
+  it("keeps genuinely dynamic suffixes unknown and expands the two known Shell path builders", () => {
+    expect(normalizeLiteral("/v1/spaces/${spaceId}/apps/${appId}${suffix}"))
+      .toBe("/v1/spaces/:p/apps/*");
+    expect(built.paths["/v1/spaces/"]).toBeUndefined();
+    expect(built.paths["/v1/spaces/:p/apps/"]).toBeUndefined();
+    expect(built.paths["/v1/spaces/:p/apps/*"]).toBeUndefined();
+
+    const projectStorage = built.paths["/v1/spaces/:p/projects/:p/apps/:p/api/storage"];
+    expect(projectStorage?.shell_functions).toContain("callProjectExtensionStorageUsage");
+    expect(projectStorage?.router_route_exists).toBe(true);
+
+    for (const endpoint of [
+      "/api/data", "/api/storage", "/api/settings", "/api/assistant-voice",
+      "/api/template-setup", "/api/phone-dashboard", "/api/phone-simulate", "/mcp",
+    ]) {
+      const path = `/v1/spaces/:p/apps/:p${endpoint}`;
+      const allowed = PRODUCT_END_USER_PATH_PATTERNS.some((pattern) => pattern.test(path.replace(/^\/v1/, "").replace(/:p/g, "x")));
+      if (allowed) {
+        expect(built.paths[path], path).toBeUndefined();
+        continue;
+      }
+      expect(built.paths[path]?.shell_functions, path).toContain("callSpaceSharedExtensionApi");
+      expect(built.paths[path]?.router_route_exists, path).toBe(true);
     }
   });
 });

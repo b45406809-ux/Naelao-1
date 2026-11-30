@@ -48,7 +48,14 @@ URL = 'https://e.test'
     const files = generate() as Record<string, string>;
     const workers = JSON.parse(files["workers.json"]).workers as Array<{ worker: string }>;
     expect(workers.map((w) => w.worker)).toEqual(expect.arrayContaining(["router", "spaces", "agents", "billing"]));
-    const routes = JSON.parse(files["routes.json"]).routes as Array<{ worker: string; method: string; path: string }>;
+    const routeInventory = JSON.parse(files["routes.json"]);
+    const routes = routeInventory.routes as Array<{ worker: string; method: string; path: string }>;
+    expect(Object.keys(routeInventory._meta.counts)).toEqual(workers.map((w) => w.worker));
     expect(routes.some((r) => r.worker === "router" && r.method === "GET" && r.path === "/health")).toBe(true);
+    expect(routes.some((r) => r.worker === "eval" && r.method === "POST" && r.path === "/evals")).toBe(true);
+    expect(routes.some((r) => r.worker === "auth" && r.method === "POST" && r.path === "/login")).toBe(true);
+    expect(routes.some((r) => r.worker === "credentials" && r.method === "POST" && r.path === "/spaces/:spaceId/credentials")).toBe(true);
+    expect(routes.some((r) => r.worker === "router" && r.method === "ALL" && r.path === "/v1/webhooks/lemon-squeezy")).toBe(true);
+    expect(routes.some((r) => r.worker === "email" && r.method === "POST" && r.path === "/v1/webhooks")).toBe(true);
   });
 });

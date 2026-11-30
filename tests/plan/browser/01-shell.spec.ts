@@ -15,6 +15,47 @@ async function expectNoSeriousAccessibilityViolations(page: import("@playwright/
   expect(serious).toEqual([]);
 }
 
+test("J1.1: signup sends a verification email and verifying removes the banner", async ({ page }, testInfo) => {
+  const { productSlug, spaceId } = await getQaFixture(page);
+  const email = `signup-${testInfo.project.name}-${crypto.randomUUID()}@example.test`;
+  const password = "browser-test-password";
+
+  await page.goto(`/p/${productSlug}/signup`, { waitUntil: "domcontentloaded" });
+  await page.getByPlaceholder("Name (optional)").fill("Signup Journey User");
+  await page.getByPlaceholder("Email").fill(email);
+  await page.getByPlaceholder("Password (min 8 characters)").fill(password);
+  const signupResponsePromise = page.waitForResponse(response =>
+    response.request().method() === "POST" && response.url().endsWith("/end-users/signup"));
+  await page.getByRole("button", { name: "Create account" }).click();
+  const signupResponse = await signupResponsePromise;
+  expect(signupResponse.status()).toBe(201);
+  const signup = await signupResponse.json() as { end_user_id: string };
+  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}$`));
+  await expect(page.getByText("Verify your email address to confirm account ownership.")).toBeVisible();
+
+  const mailResponse = await page.request.get(
+    `http://127.0.0.1:8787/__test/browser/verification-email?spaceId=${encodeURIComponent(spaceId)}&endUserId=${encodeURIComponent(signup.end_user_id)}`
+  );
+  expect(mailResponse.ok()).toBeTruthy();
+  const mail = await mailResponse.json() as { provider_accepted: boolean; status: string; provider_receipt_id: string; token: string; verify_url: string | null };
+  expect(mail).toMatchObject({ provider_accepted: true, status: "accepted" });
+  expect(mail.provider_receipt_id).toMatch(/^qa-mail-/);
+  expect(mail.token).toBeTruthy();
+  expect(mail.verify_url).toContain(`/p/${productSlug}/verify-email#token=`);
+
+  const verifyResponsePromise = page.waitForResponse(response =>
+    response.request().method() === "POST" && response.url().endsWith("/end-users/verify-email"));
+  await page.goto(`/p/${productSlug}/verify-email#token=${encodeURIComponent(mail.token)}`, { waitUntil: "domcontentloaded" });
+  const verifyResponse = await verifyResponsePromise;
+  expect(verifyResponse.status()).toBe(200);
+  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/verify-email$`));
+  await expect(page.getByText("Your email is verified. Your free starting credits are now available.")).toBeVisible();
+  await page.getByRole("button", { name: /Continue to/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}$`));
+  await expect(page.getByText("Verify your email address to confirm account ownership.")).toHaveCount(0);
+  await expectNoSeriousAccessibilityViolations(page);
+});
+
 test("J1.3: signs in, reloads, and retains the Product session", async ({ page }, testInfo) => {
   const { spaceId, productSlug } = await getQaFixture(page);
   const email = `shell-${testInfo.project.name}-${crypto.randomUUID()}@example.test`;

@@ -140,6 +140,7 @@ describe("durable extension job broker", () => {
     expect(h.rows.size).toBe(1);
     expect(h.objects.size).toBe(1);
     expect(h.sent).toHaveLength(2);
+    expect(h.sent.every((message) => /^[0-9a-f-]{36}$/i.test((message as { request_id?: string }).request_id ?? ""))).toBe(true);
     expect(mocks.reserve).toHaveBeenCalledTimes(1);
     expect(mocks.reserve.mock.calls[0]?.[7]).toMatchObject({ installationBudgetCredits: 200, installationBudgetRevision: 3 });
   });
