@@ -30,6 +30,9 @@ export interface GoalTask {
   /** Stricter gate: these criteria cannot pass until the host supplies a human-review receipt. */
   human_review_required?: string[];
   assigned_role: UniversalAgentRole;
+  /** Optional custom worker limits. They are intersected with the host's current catalogue at dispatch. */
+  worker_tools?: string[];
+  worker_skills?: string[];
   context_affinity?: "shared" | "isolated";
   agent_id?: string;
   planner?: boolean;
@@ -74,6 +77,12 @@ export function validateGoalDag(tasks: GoalTask[]): void {
   for (const task of tasks) {
     if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(task.id) || !task.title || !task.subtask_spec || !Array.isArray(task.file_paths)) throw new Error(`invalid goal task '${task.id}'`);
     if (typeof task.assigned_role !== "string" || !task.assigned_role.trim() || task.assigned_role.length > 128) throw new Error(`task '${task.id}' has an invalid assigned_role`);
+    for (const [field, value] of [["worker_tools", task.worker_tools], ["worker_skills", task.worker_skills]] as const) {
+      if (value !== undefined && (!Array.isArray(value) || value.length > 32 || value.some((name) => typeof name !== "string" || !/^[A-Za-z][A-Za-z0-9_.:-]{0,180}$/.test(name)) || new Set(value).size !== value.length))
+        throw new Error(`task '${task.id}' has invalid ${field}`);
+    }
+    if ((task.worker_tools !== undefined || task.worker_skills !== undefined) && !task.assigned_role.startsWith("custom:"))
+      throw new Error(`task '${task.id}' worker limits require a custom worker role`);
     if (task.acceptance_criteria !== undefined && (!Array.isArray(task.acceptance_criteria) || task.acceptance_criteria.length < 1 || task.acceptance_criteria.length > 8 || task.acceptance_criteria.some(item => typeof item !== "string" || !item.trim() || item.length > 500))) throw new Error(`task '${task.id}' has invalid acceptance_criteria`);
     if (task.evidence_checks !== undefined && (!Array.isArray(task.evidence_checks) || task.evidence_checks.length > 8 || task.evidence_checks.some(check => !check || typeof check.criterion !== "string" || !task.acceptance_criteria?.includes(check.criterion) || typeof check.operation !== "string" || !/^(artifact\.sha256|workspace\.exists|workspace\.sha256):[^\s]{1,256}$/.test(check.operation)) || new Set(task.evidence_checks.map(check => check.criterion)).size !== task.evidence_checks.length)) throw new Error(`task '${task.id}' has invalid evidence_checks`);
     if (task.human_review_required !== undefined && (!Array.isArray(task.human_review_required) || task.human_review_required.length > 8 || task.human_review_required.some(criterion => typeof criterion !== "string" || !task.acceptance_criteria?.includes(criterion)) || new Set(task.human_review_required).size !== task.human_review_required.length)) throw new Error(`task '${task.id}' has invalid human_review_required`);
@@ -181,6 +190,8 @@ function parseTasks(value: unknown, planBudget: number, nestedBudgetPool: boolea
       ...(task.decision_refs !== undefined ? { decision_refs: task.decision_refs as Array<{ id: string; revision: number }> } : {}),
       ...(task.human_review_required !== undefined ? { human_review_required: task.human_review_required as string[] } : {}),
       assigned_role: String(task.assigned_role ?? "worker") as UniversalAgentRole,
+      ...(Array.isArray(task.worker_tools) ? { worker_tools: task.worker_tools.map(String) } : {}),
+      ...(Array.isArray(task.worker_skills) ? { worker_skills: task.worker_skills.map(String) } : {}),
       context_affinity: contextAffinity,
       ...(typeof task.agent_id === "string" ? { agent_id: task.agent_id } : {}),
       ...(task.planner === true ? { planner: true } : {}),
@@ -230,7 +241,8 @@ export const goalPlanner: PrebuiltScript = {
       const unknown = ctx.commands ? tools.filter((tool) => !ctx.commands!.has(tool)) : [];
       if (unknown.length) throw new Error(`unknown tools: ${unknown.join(", ")} (find them with: naelao tools search <query>)`);
       return ctx.run("engine.plan_and_delegate_goal", { objective: task, tasks: [{ id: "t1", title: `${name}: ${task.slice(0, 80)}`,
-        subtask_spec: workerBrief({ title: name, tools, shell: [], skills }, task), assigned_role: `custom:${name}` }] });
+        subtask_spec: workerBrief({ title: name, tools, shell: [], skills }, task), assigned_role: `custom:${name}`,
+        worker_tools: tools, worker_skills: skills }] });
     },
     async "engine.coordination_patterns"() {
       return { patterns: structuredClone(COORDINATION_PATTERNS), advisory: true };
