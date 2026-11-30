@@ -57,7 +57,8 @@ const EFFORT_LABELS: Record<EffortLevel, string> = { low: "Low", medium: "Medium
 function avatarColor(seed: string): string {
   let h = 0;
   for (let i = 0; i < seed.length; i++) h = (h * 31 + seed.charCodeAt(i)) % 360;
-  return `hsl(${h} 52% 45%)`;
+  // Keep white initials readable for every hue in both the member stack and member rows.
+  return `hsl(${h} 52% 30%)`;
 }
 
 function initials(value: string): string {
