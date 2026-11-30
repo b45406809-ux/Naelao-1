@@ -34,15 +34,60 @@ function toRegExp(honoPath: string): RegExp {
   return new RegExp(`^${source}$`);
 }
 
-/** `/v1/spaces/${encodeURIComponent(id)}/x${query}` -> `/v1/spaces/:p/x` (whole-segment interpolation = param, glued = dropped). */
+/** Normalize whole-segment ids; retain glued dynamic suffixes as `*` rather than losing them. */
 export function normalizeLiteral(raw: string): string {
-  const noQuery = raw.replace(/\$\{[^}]*$/, "");
+  // Strip the query delimiter outside `${...}` expressions, so a conditional expression in a
+  // template literal does not truncate the pathname at its own `?` token.
+  let queryAt = -1;
+  let interpolationDepth = 0;
+  for (let i = 0; i < raw.length; i++) {
+    if (interpolationDepth === 0 && raw[i] === "?") { queryAt = i; break; }
+    if (raw[i] === "$" && raw[i + 1] === "{") { interpolationDepth++; i++; continue; }
+    if (interpolationDepth > 0 && raw[i] === "{") interpolationDepth++;
+    else if (interpolationDepth > 0 && raw[i] === "}") interpolationDepth--;
+  }
+  const noQuery = queryAt >= 0 ? raw.slice(0, queryAt) : raw;
   const segments = noQuery.split("/").map((segment) => {
-    const bare = segment.split("?")[0] as string;
-    if (/^\$\{[\s\S]*\}$/.test(bare) && !/\}.*\$\{/.test(bare)) return ":p";
-    return bare.replace(/\$\{(?:[^{}]|\{[^{}]*\})*\}/g, "");
+    const expressions = [...segment.matchAll(/\$\{(?:[^{}]|\{[^{}]*\})*\}/g)];
+    if (expressions.length === 1 && expressions[0]?.[0] === segment) return ":p";
+    // A glued or path-valued interpolation cannot safely be reduced to the literal prefix. Keep
+    // a catch-all segment so this remains an explicit unknown instead of a false `/apps/` route.
+    if (expressions.length > 0) return "*";
+    return segment;
   });
   return segments.join("/");
+}
+
+/** Recover complete endpoint patterns from the two Shell wrappers that build paths dynamically. */
+function dynamicWrapperPaths(file: string, fn: string, src: string): string[] | null {
+  if (file !== "apps/shell/src/lib/api.ts") return null;
+  const start = src.lastIndexOf(`export function ${fn}(`);
+  if (start < 0) return null;
+  const nextExport = src.indexOf("\nexport ", start + 1);
+  const body = src.slice(start, nextExport < 0 ? src.length : nextExport);
+
+  if (fn === "callSpaceSharedExtensionApi") {
+    // The dynamic suffix is a finite union in request.path. Expand every declared endpoint rather
+    // than treating the whole API as the `/apps/` prefix or guessing one route.
+    const annotation = /path:\s*((?:"[^\"]+"\s*(?:\|\s*"[^\"]+"\s*)*)+);/.exec(body)?.[1];
+    if (!annotation) return null;
+    const suffixes = [...annotation.matchAll(/"([^\"]+)"/g)].map((m) => m[1] as string);
+    return suffixes.map((suffix) => `/v1/spaces/:p/apps/:p${suffix}`);
+  }
+
+  if (fn === "callProjectExtensionStorageUsage") {
+    // This wrapper assembles the URL from static quoted pieces and encoded identifiers. Preserve
+    // the complete route shape; discard its installation_id query because routing ignores it.
+    const expression = /const path\s*=\s*([\s\S]*?);\s*return apiFetch/.exec(body)?.[1];
+    if (!expression) return null;
+    const full = expression.split(/\s*\+\s*/).map((piece) => {
+      const literal = /^"(?:[^"\\]|\\.)*"$/.test(piece.trim()) ? JSON.parse(piece.trim()) as string : ":p";
+      return literal;
+    }).join("");
+    return [normalizeLiteral(full)];
+  }
+
+  return null;
 }
 
 interface Floor { worker: string; pattern: string; floors: Record<string, string> }
@@ -101,56 +146,58 @@ export function buildD028Triage(): { _meta: Record<string, unknown>; paths: Reco
     const src = read(file);
     for (const m of src.matchAll(/([`'"])(\/v1\/[^`'"\n]*)\1/g)) {
       const literal = m[2] as string;
-      const normalized = normalizeLiteral(literal);
-      const concrete = normalized.replace(/:p/g, "x");
-      if (preAuth.some((p) => p.test(concrete)) || endUserAllowed(concrete)) continue;
       const line = src.slice(0, m.index).split("\n").length;
       const before = src.slice(0, m.index as number);
       const fn = [...before.matchAll(/(?:export\s+)?(?:async\s+)?function\s+(\w+)/g)].pop()?.[1] ?? [...before.matchAll(/export\s+const\s+(\w+)\s*=/g)].pop()?.[1] ?? "(module)";
-      const existing = entries.get(normalized);
-      if (existing) {
-        existing.shell_caller_file.push(`${file}:${line}`);
-        if (!existing.shell_functions.includes(fn)) existing.shell_functions.push(fn);
-        continue;
-      }
+      const normalizedPaths = dynamicWrapperPaths(file, fn, src) ?? [normalizeLiteral(literal)];
+      for (const normalized of normalizedPaths) {
+        const concrete = normalized.replace(/:p/g, "x");
+        if (preAuth.some((p) => p.test(concrete)) || endUserAllowed(concrete)) continue;
+        const existing = entries.get(normalized);
+        if (existing) {
+          existing.shell_caller_file.push(`${file}:${line}`);
+          if (!existing.shell_functions.includes(fn)) existing.shell_functions.push(fn);
+          continue;
+        }
 
-      const match = routes.find((r) => toRegExp(r.path).test(concrete));
-      const spacesPath = concrete.replace(/^\/v1/, "");
-      const floor = floors.filter((f) => toRegExp(f.pattern).test(spacesPath));
-      const merged: Record<string, string> = {};
-      for (const f of floor) Object.assign(merged, f.floors);
-      const ranks = Object.values(merged);
-      const gate = ROUTER_OWNER_GATES.find((g) => g.re.test(concrete));
-      const uncalledApiWrapper = file === "apps/shell/src/lib/api.ts" && !hasExternalShellCaller(fn);
+        const match = routes.find((r) => toRegExp(r.path).test(concrete));
+        const spacesPath = concrete.replace(/^\/v1/, "");
+        const floor = floors.filter((f) => toRegExp(f.pattern).test(spacesPath));
+        const merged: Record<string, string> = {};
+        for (const f of floor) Object.assign(merged, f.floors);
+        const ranks = Object.values(merged);
+        const gate = ROUTER_OWNER_GATES.find((g) => g.re.test(concrete));
+        const uncalledApiWrapper = file === "apps/shell/src/lib/api.ts" && !hasExternalShellCaller(fn);
 
-      let principal: D028Entry["principal_required"];
-      let basis: string;
-      if (uncalledApiWrapper) { principal = "unknown"; basis = `exported API wrapper ${fn} has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow`; }
-      else if (!match) { principal = "unknown"; basis = "no router route matches"; }
-      else if (normalized.endsWith("/")) { principal = "unknown"; basis = "the literal ends before a dynamic tail (`${...}` path suffix), so the full route is not statically known"; }
-      else if (gate) { principal = "owner_jwt"; basis = gate.basis; }
-      else if (ranks.some((r) => r === "viewer" || r === "member")) {
-        principal = "end_user_member";
-        basis = `${floor[0]?.worker} requireSpaceMembership floors ${JSON.stringify(merged)} on ${floor.map((f) => f.pattern).join(", ")}: designed for end-user members, but the router allowlist rejects nps_ tokens here`;
-      } else if (ranks.length) {
-        principal = "end_user_admin";
-        basis = `${floor[0]?.worker} requireSpaceMembership floors ${JSON.stringify(merged)}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)`;
-      } else {
-        principal = "owner_jwt_default";
-        basis = "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction";
+        let principal: D028Entry["principal_required"];
+        let basis: string;
+        if (uncalledApiWrapper) { principal = "unknown"; basis = `exported API wrapper ${fn} has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow`; }
+        else if (!match) { principal = "unknown"; basis = "no router route matches"; }
+        else if (normalized.includes("*")) { principal = "unknown"; basis = "the path contains a genuinely dynamic suffix that cannot be resolved from the source literal"; }
+        else if (gate) { principal = "owner_jwt"; basis = gate.basis; }
+        else if (ranks.some((r) => r === "viewer" || r === "member")) {
+          principal = "end_user_member";
+          basis = `${floor[0]?.worker} requireSpaceMembership floors ${JSON.stringify(merged)} on ${floor.map((f) => f.pattern).join(", ")}: designed for end-user members, but the router allowlist rejects nps_ tokens here`;
+        } else if (ranks.length) {
+          principal = "end_user_admin";
+          basis = `${floor[0]?.worker} requireSpaceMembership floors ${JSON.stringify(merged)}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)`;
+        } else {
+          principal = "owner_jwt_default";
+          basis = "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction";
+        }
+        const triage: D028Entry["triage"] = principal === "end_user_member" ? "likely_bug"
+          : principal === "unknown" ? "unknown" : "likely_owner_only";
+        entries.set(normalized, {
+          router_route_exists: Boolean(match),
+          router_match: match ? { method: match.method, path: match.path, concrete: !match.path.endsWith("*") } : null,
+          principal_required: principal,
+          downstream: floor.length ? { worker: floor[0]?.worker as string, floors: merged } : null,
+          shell_caller_file: [`${file}:${line}`],
+          shell_functions: [fn],
+          triage,
+          basis,
+        });
       }
-      const triage: D028Entry["triage"] = principal === "end_user_member" ? "likely_bug"
-        : principal === "unknown" ? "unknown" : "likely_owner_only";
-      entries.set(normalized, {
-        router_route_exists: Boolean(match),
-        router_match: match ? { method: match.method, path: match.path, concrete: !match.path.endsWith("*") } : null,
-        principal_required: principal,
-        downstream: floor.length ? { worker: floor[0]?.worker as string, floors: merged } : null,
-        shell_caller_file: [`${file}:${line}`],
-        shell_functions: [fn],
-        triage,
-        basis,
-      });
     }
   }
   const paths = Object.fromEntries([...entries.entries()].sort(([a], [b]) => a.localeCompare(b)));
@@ -161,7 +208,9 @@ export function buildD028Triage(): { _meta: Record<string, unknown>; paths: Reco
       generated_by: "tests/contract/helpers/d028-triage.ts (static analysis; regenerate with UPDATE_D028=1)",
       note: "Heuristic. `likely_bug` = downstream spaces/agents declares an end-user member floor but the router allowlist (PRODUCT_END_USER_PATH_PATTERNS) does not list the path. `likely_owner_only` = admin/owner floor, explicit router gate, or no end-user floor at all. Verify against the shell UI that calls it before changing the allowlist.",
       unique_paths: Object.keys(paths).length,
-      call_sites: Object.values(paths).reduce((n, e) => n + e.shell_caller_file.length, 0),
+      // One dynamic wrapper can expand to several concrete endpoint patterns. Count its original
+      // source line once, so this remains a call-site count rather than a path-variant count.
+      call_sites: new Set(Object.values(paths).flatMap((e) => e.shell_caller_file)).size,
       by_triage: counts("triage"),
       by_principal: counts("principal_required"),
     },
