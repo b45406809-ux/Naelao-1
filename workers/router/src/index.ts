@@ -872,6 +872,10 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // Which model this business's assistant/agents run on — admin-gated by requireSpaceMembership
   // on the spaces worker, same identity-here-authorization-there split as every route above.
   /^\/spaces\/([^/]+)\/model-config$/,
+  // Plan classes: member-level read of the Space's plan, admin-level quote/change and plan-limited settings
+  // (requireSpaceMembership on the spaces worker).
+  /^\/spaces\/([^/]+)\/plan(?:\/(?:quote|change))?$/,
+  /^\/spaces\/([^/]+)\/product-config$/,
   // Phase 3 item 27/28: a self-serve Crons editing UI needs write access too, not just the list
   // — the trailing `(\/[^/]+)?` also allows the single-job PATCH/DELETE path (`:jobId`), gated
   // by requireSpaceMembership's admin floor on the spaces worker exactly like model-config

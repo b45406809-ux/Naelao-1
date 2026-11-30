@@ -146,6 +146,8 @@ export interface CreateSpaceParams {
   /** Three-Tier Platform Model: the platform-subdomain identity (migration 0044, unique). */
   productSlug?: string;
   configOverrides?: Record<string, unknown>;
+  /** Plan record for a Space made from a template with `billing`; stored at productConfig.planSubscription. */
+  planSubscription?: Record<string, unknown>;
   /** Initial owner index, committed atomically with the Space and its provisioning outbox. */
   initialMembership?: { productSpaceId: string; endUserId: string; role?: "owner" | "admin" | "member" };
 }
@@ -265,7 +267,11 @@ export async function createSpaceRecord(env: CreateSpaceEnv, params: CreateSpace
 
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
-  const mergedConfigOverrides = params.configOverrides ?? {};
+  const baseOverrides = params.configOverrides ?? {};
+  const baseProductConfig = baseOverrides.productConfig && typeof baseOverrides.productConfig === "object" && !Array.isArray(baseOverrides.productConfig) ? baseOverrides.productConfig as Record<string, unknown> : {};
+  const mergedConfigOverrides = params.planSubscription
+    ? { ...baseOverrides, productConfig: { ...baseProductConfig, planSubscription: params.planSubscription } }
+    : baseOverrides;
   const configJson = JSON.stringify({
     ...mergedConfigOverrides,
     ...(params.templateId ? { template_id: params.templateId } : {}),

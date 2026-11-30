@@ -65,3 +65,11 @@ describe("dictation voice routes for product end users (D-027)", () => {
     expect(ok("/spaces/s/voice/transcribe/x")).toBe(false);
   });
 });
+
+describe("plan class routes", () => {
+  it("reach product end users", () => {
+    const ok = (p: string) => PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(p));
+    for (const p of ["/spaces/s/plan", "/spaces/s/plan/quote", "/spaces/s/plan/change", "/spaces/s/product-config"]) expect(ok(p)).toBe(true);
+    for (const p of ["/spaces/s/plan/other", "/spaces/s/plan/quote/x"]) expect(ok(p)).toBe(false);
+  });
+});

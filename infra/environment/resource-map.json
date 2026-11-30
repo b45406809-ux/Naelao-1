@@ -96,7 +96,7 @@
     },
     {
       "path": "workers/spaces/wrangler.toml",
-      "sha256": "6631fdbc80d2db124ae54b0d1d13fcb2280ebfb10c0dab5bf8d4a0d68a42e3e0"
+      "sha256": "884e0972727d79d2ac7db607422f93bf5bf1d8468da6dd0e3e7ad2a0586f4ed7"
     },
     {
       "path": "workers/sweeper/wrangler.toml",
@@ -3812,6 +3812,8 @@
       "routes": [],
       "variable_names": [
         "ENVIRONMENT",
+        "PLAN_CHANGE_SELF_SERVE_ENABLED",
+        "PLAN_GATING_ENFORCED",
         "PLATFORM_APEX",
         "PRODUCT_SHELL_URL",
         "PROJECT_MEMORY_RETENTION_ENABLED",
@@ -3847,6 +3849,8 @@
       "routes": [],
       "variable_names": [
         "ENVIRONMENT",
+        "PLAN_CHANGE_SELF_SERVE_ENABLED",
+        "PLAN_GATING_ENFORCED",
         "PLATFORM_APEX",
         "PRODUCT_SHELL_URL",
         "PROJECT_MEMORY_RETENTION_ENABLED",

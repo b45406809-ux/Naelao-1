@@ -9,6 +9,7 @@
 import { DurableObject } from "cloudflare:workers";
 import { readBoundedRequestBytes, RequestBodyTooLargeError } from "@naelao/http";
 import { assertTemplateId } from "@naelao/agent-sdk";
+import { validateTemplateBilling, type TemplateBillingConfig } from "@naelao/billing-core";
 import { LAUNCHPAD_MANIFEST, WORKSPACE_MANIFEST } from "../workspace-manifest.js";
 
 // ── SpaceType Manifest v2 (spec §61) ─────────────────────────────────────────
@@ -118,6 +119,8 @@ export interface NaelaoSpaceTypeManifestV2 {
  *     (spec §05 default "one per user per Space") or a single shared one.
  */
 export interface SpaceTypeProductConfig {
+  /** Plan class billing the builder chose for this template (validated by validateTemplateBilling on register). */
+  billing?: TemplateBillingConfig;
   /** Owner-managed OpenRouter worker catalog. Card metadata is refreshed at dispatch time. */
   workerModelPool?: { modelIds: string[]; modelsByPlan?: Record<string, string[]>; selectionMode?: "automatic" | "planner"; inputUsdPerMillion?: number; outputUsdPerMillion?: number };
   /** Vertical certification policy, enforced again by the agents router at dispatch time. */
@@ -528,6 +531,13 @@ export class SpaceTypeRegistryDO extends DurableObject {
           typeof m.description !== "string" || m.description.length > 2000 || typeof m.version !== "string" || m.version.length > 64 ||
           JSON.stringify(m).length > 1024 * 1024 || !Number.isFinite(m.marketplace?.priceUsdPerMonth) || m.marketplace.priceUsdPerMonth < 0) {
         return Response.json({ accepted: false, reason: "Manifest fields are invalid or exceed limits." }, { status: 400 });
+      }
+      if (m.productConfig && m.productConfig.billing !== undefined) {
+        const billing = validateTemplateBilling(m.productConfig.billing);
+        if (!billing.ok) {
+          return Response.json({ accepted: false, reason: "Template billing is invalid.", error_code: "template_billing_invalid", errors: billing.errors }, { status: 400 });
+        }
+        m.productConfig.billing = billing.config;
       }
       this.registerManifest(m, body.authorId);
       return Response.json({ accepted: true });

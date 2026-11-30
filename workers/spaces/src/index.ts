@@ -53,6 +53,7 @@ import { registerAssistantChannelRoutes } from "./routes/assistant-channels.js";
 import { registerWebsiteConnectionRoutes } from "./routes/website-connections.js";
 import { registerRecipeRoutes } from "./routes/recipes.js";
 import { registerMarketplaceRoutes } from "./routes/marketplace.js";
+import { registerSpacePlanRoutes, readPlanSubscription, initialPlanSubscription, parseConfig, enforcePlanGate, gateSettingsChange, shellPlanProjection } from "./routes/space-plan.js";
 import { registerDeskDropRoutes } from "./routes/desk-drop.js";
 import { conformanceDigest, type BlueprintConformanceParams } from "./BlueprintConformanceWorkflow.js";
 import { loadCertifiedBlueprint } from "./certified-blueprint.js";
@@ -118,6 +119,10 @@ export interface Env {
   TEMPLATE_RESOURCE_REQUIREMENTS_ENABLED?: string;
   /** MS-51: template-declared Project runtime (approved image profile and size): publish gate, activation admission, selection. Off by default. */
   TEMPLATE_RUNTIME_PROFILE_ENABLED?: string;
+  /** Plan classes: refuse settings above the Space's plan (402). Off = shadow: save, log `plan_gating_shadow`, return `plan_warnings`. */
+  PLAN_GATING_ENFORCED?: string;
+  /** Plan classes, staging only: POST /spaces/:id/plan/change applies a change without payment. Off = 409 plan_change_requires_checkout. */
+  PLAN_CHANGE_SELF_SERVE_ENABLED?: string;
   /** Opt-in bounded hash-only verification; does not change the read source. */
   WORKSPACE_DUAL_READ_ENABLED?: string;
   PROJECT_MEMORY_RETENTION_ENABLED?: string;
@@ -361,6 +366,7 @@ registerProductUserMicroAppRoutes(app);
 registerDynamicPageRoutes(app);
 registerRecipeRoutes(app);
 registerMarketplaceRoutes(app);
+registerSpacePlanRoutes(app);
 registerDeskDropRoutes(app, {
   async verifyContact(rawEnv, spaceId, tenantId, channel, contact) {
     const env = rawEnv as Env;
@@ -706,8 +712,13 @@ app.post("/spaces/:spaceId/spaces", async (c) => {
     if (!fork) return c.json({ error_code: "space_template_fork_required" }, 402);
   }
   try {
+    const rootConfig = await c.env.PLATFORM_DB.prepare("SELECT config_json FROM products WHERE id = ? AND tenant_id = ?")
+      .bind(owner.root.id, owner.tenantId).first<{ config_json: string | null }>().catch(() => null);
+    const rootPc = await loadEffectiveProductConfig(c.env, owner.root.spacetype_id, rootConfig?.config_json ?? null).catch(() => null);
+    const planSubscription = rootPc?.billing ? initialPlanSubscription(rootPc.billing, new Date()) : null;
     const created = await createSpaceRecord(c.env, {
       tenantId: owner.tenantId,
+      ...(planSubscription ? { planSubscription: planSubscription as unknown as Record<string, unknown> } : {}),
       userId: owner.userId,
       name: body.name,
       spacetypeId: owner.root.spacetype_id,
@@ -9910,11 +9921,50 @@ app.patch("/spaces/:spaceId/model-config", async (c) => {
       ...(config.productConfig?.modelConfig?.sttModel ? { sttModel: config.productConfig.modelConfig.sttModel } : {}),
       ...(config.productConfig?.modelConfig?.projectSttModels ? { projectSttModels: config.productConfig.modelConfig.projectSttModels } : {}) },
   };
+  const gate = enforcePlanGate(c.env, spaceId, parseConfig(owned.configJson), config as Record<string, unknown>);
+  if (gate.refuse) return c.json(gate.body, 402);
   await c.env.PLATFORM_DB.prepare(
     "UPDATE spaces SET config_json = ?, updated_at = ? WHERE id = ? AND tenant_id = ?"
   ).bind(JSON.stringify(config), new Date().toISOString(), spaceId, owned.tenantId).run();
 
-  return c.json({ model: body.model, ...(body.effort ? { effort: body.effort } : {}), ...(keepOwnKey === true ? { use_own_openrouter_key: true } : {}) });
+  return c.json({ model: body.model, ...(body.effort ? { effort: body.effort } : {}), ...(keepOwnKey === true ? { use_own_openrouter_key: true } : {}),
+    ...(gate.warnings.length ? { plan_warnings: gate.warnings } : {}) });
+});
+
+// PATCH /spaces/:spaceId/product-config — the plan-limited Space settings the shell edits (voice, phone, browser,
+// sandbox, concurrency). Body {productConfig:{voice?:{enabled},phone?:{lines},browser?:{enabled},sandbox?:{profile},concurrency?}}
+// is shallow-merged into the Space's own productConfig override. `?preview=1` saves nothing and returns
+// {ok, violations, upgradeTo, upgrade_quote}. Saving is checked against productConfig.planSubscription (see enforcePlanGate).
+const PLAN_SETTINGS_KEYS = ["voice", "phone", "browser", "sandbox", "concurrency"] as const;
+app.use("/spaces/:spaceId/product-config", requireSpaceMembership({ PATCH: "admin" }));
+app.patch("/spaces/:spaceId/product-config", async (c) => {
+  const spaceId = c.req.param("spaceId");
+  const owned = await loadOwnedSpace(c, spaceId);
+  if (!owned.ok) return c.json({ error_code: owned.error_code, message: owned.message }, owned.status);
+  let body: unknown;
+  try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 16 * 1024)); }
+  catch (error) { return c.json({ error_code: error instanceof RequestBodyTooLargeError ? "payload_too_large" : "invalid_request_body" }, error instanceof RequestBodyTooLargeError ? 413 : 400); }
+  const patch = (body as { productConfig?: unknown } | null)?.productConfig;
+  if (!patch || typeof patch !== "object" || Array.isArray(patch)) return c.json({ error_code: "bad_request", message: "productConfig object required" }, 400);
+  // modelConfig (effort) is only previewable here; saving it goes through model-config, which validates the model ladder.
+  const preview = c.req.query("preview") === "1";
+  const unknownKeys = Object.keys(patch).filter((key) => !(PLAN_SETTINGS_KEYS as readonly string[]).includes(key) && !(preview && key === "modelConfig"));
+  if (unknownKeys.length) return c.json({ error_code: "bad_request", message: `Unsupported settings: ${unknownKeys.join(", ")}` }, 400);
+  const before = parseConfig(owned.configJson);
+  const beforePc = (before.productConfig && typeof before.productConfig === "object" ? before.productConfig : {}) as Record<string, unknown>;
+  const merged: Record<string, unknown> = { ...beforePc, ...(patch as Record<string, unknown>) };
+  if ((patch as Record<string, unknown>).modelConfig) merged.modelConfig = { ...((beforePc.modelConfig ?? {}) as Record<string, unknown>), ...((patch as Record<string, unknown>).modelConfig as Record<string, unknown>) };
+  const after = { ...before, productConfig: merged };
+  if (preview) {
+    const sub = readPlanSubscription(after);
+    const gate = gateSettingsChange(sub, before, after);
+    return c.json({ ok: gate.ok, violations: gate.violations, upgradeTo: gate.upgradeTo, upgrade_quote: gate.upgrade_quote });
+  }
+  const gate = enforcePlanGate(c.env, spaceId, before, after);
+  if (gate.refuse) return c.json(gate.body, 402);
+  await c.env.PLATFORM_DB.prepare("UPDATE spaces SET config_json = ?, updated_at = ? WHERE id = ? AND tenant_id = ?")
+    .bind(JSON.stringify(after), new Date().toISOString(), spaceId, owned.tenantId).run();
+  return c.json({ productConfig: after.productConfig, ...(gate.warnings.length ? { plan_warnings: gate.warnings } : {}) });
 });
 
 // Agent runs use this host endpoint to enforce the SpaceDO daily budget.
@@ -11027,6 +11077,8 @@ app.get("/spaces/:spaceId/shell/manifest", async (c) => {
       cookie_policy: pc?.legal?.cookiePolicy ?? "none",
       support_contact: pc?.legal?.supportContact ?? null,
     },
+    // Plan class and priced offers are public (the ladder is shown pre-login); nothing else from billing.
+    ...shellPlanProjection(pc?.billing),
   });
 });
 
