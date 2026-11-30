@@ -34,4 +34,5 @@ update the checkpoint table after every pushed substep.
 | When | Commit | What passed | Next action |
 |---|---|---|---|
 | 2026-11-30 | 0787e7cf | just-bash extras + approval-resume payer fix + heredoc pre-check fix on staging; ~800 script-engine tests | NPR1–NPR3 |
-| 2026-11-30 | (this commit) | NPR1–NPR3; agents suite green except 3 known pre-existing failures | staging deploy, then production deploy (NPR7), then NPR4 |
+| 2026-11-30 | 1f9249eb | NPR1–NPR3; agents suite green except 3 known pre-existing failures; staging deploy green | — |
+| 2026-11-30 | 1f9249eb | Production run 46527338438: agents deployed; provisioner hit a Cloudflare queues API 500 (code 10500), failed job re-run | If the re-run failed, re-run failed jobs again (transient). Then NPR4, NPR5, NPR6 |
