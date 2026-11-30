@@ -288,6 +288,11 @@ export interface SpaceTypeProductConfig {
      *  effort level a model doesn't offer is rejected, same posture as `model` above). Unset ->
      *  "low", the safest default for a business that's never configured this. */
     effort?: string;
+    /** Space setting "Use my own OpenRouter key (BYOK)". When true (and a Space key exists) every
+     *  OpenRouter call for this Space uses that key and no platform credits are charged. Unset or
+     *  false: the plan's curated models run on Naelao's key. Stored in the Space's config_json
+     *  only; no migration. */
+    useOwnOpenRouterKey?: boolean;
   };
 
   /** §A1 Harness Excellence Phase HX2: session token-budget guard. Same config_json-override

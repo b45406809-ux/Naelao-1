@@ -47,12 +47,12 @@ import { resolveEndUserSpaceRole } from "../../spaces/src/space-auth.js";
 import { roleRankFor } from "./script-engine/project-memory-client.js";
 import { readBoundedResponseJson, errorResponse, requestId, notFound, badRequest, unauthorized, forbidden, mintInternalToken, parseBoundedInteger, verifyInternalToken } from "@naelao/http";
 import { EntitlementsChecker, getPlanLimits } from "@naelao/entitlements";
-import { contextWindowForModel, normalizeCatalogPlan, evaluatePlanModelAccess, planModelCatalog, defaultModelForPlan, PLAN_CATALOG_SNAPSHOT, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M, isAllowedModel, ALLOWED_MODELS, DEFAULT_WORKING_MODEL, isValidReasoningLevel, capabilityForModel, isValidEffortLevel, type EffortLevel } from "@naelao/billing-core";
+import { contextWindowForModel, normalizeCatalogPlan, evaluatePlanModelAccess, planModelCatalog, defaultModelForPlan, PLAN_CATALOG_SNAPSHOT, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M, isAllowedModel, ALLOWED_MODELS, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, isPlatformPaidModel, platformModelPricing, resolveOpenRouterPayer, isValidReasoningLevel, capabilityForModel, isValidEffortLevel, type EffortLevel } from "@naelao/billing-core";
 import { isValidWorkerUsageSelector } from "./worker-usage-selector.js";
 import { getDOName } from "@naelao/crypto";
 import { detectPromptInjection, detectPolicyViolations } from "@naelao/moderation";
 import { expireToolOutputs } from "./script-engine/tool-output-expiry.js";
-import { fetchOpenRouterCatalog, fetchPublicOpenRouterCatalog, isOpenRouterPlannerCandidate, type OpenRouterModelCandidate } from "./shared/openrouter-model-catalog.js";
+import { fetchOpenRouterCatalog, fetchPublicOpenRouterCatalog, isOpenRouterPlannerCandidate, platformCandidateForModel, type OpenRouterModelCandidate } from "./shared/openrouter-model-catalog.js";
 import { runOpenRouterEntitlementPreflight } from "./shared/openrouter-entitlement.js";
 import { recommendOpenRouterModels } from "./shared/openrouter-model-recommendations.js";
 import { parseMentions, detectImplicitSignals, classifyFailure, type MentionableAgent } from "@naelao/events";
@@ -2309,7 +2309,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   if (callerRole === "product_end_user" && rawBody.model && rawBody.model !== configuredModel) {
     return c.json({ error_code: "model_override_forbidden", message: "This Space's model is selected by its owner" }, 403);
   }
-  const policyModel = rawBody.model ?? configuredModel ?? DEFAULT_WORKING_MODEL;
+  const implicitDefaultModel = implicitSpaceDefaultModel(c.env);
+  const policyModel = rawBody.model ?? configuredModel ?? implicitDefaultModel;
   let dynamicModelCandidate: OpenRouterModelCandidate | null = null;
   const policyResult = validateModelForSpacePolicy(policyModel, spacePolicy);
   if (!policyResult.ok) return c.json({ error_code: policyResult.error_code, message: policyResult.message }, 400);
@@ -2348,6 +2349,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
       dynamicModelCandidate = await validateDynamicOpenRouterPlannerModel(c.env, tenantId, spaceId, policyModel);
     } catch (error) {
       const code = error instanceof Error ? error.message : "openrouter_catalog_unavailable";
+      const refusal = openRouterRefusalMessage(code);
+      if (refusal) return c.json({ error_code: code, message: refusal.message }, refusal.status);
       const status = code === "openrouter_key_rejected" ? 409 : 503;
       return c.json({ error_code: code, message: status === 409 ? "The selected OpenRouter key was rejected; replace it in Space settings" : "Dynamic model metadata could not be verified" }, status);
     }
@@ -2403,7 +2406,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   // will actually run, not just what the client happened to send. An invalid pairing is rejected
   // outright rather than silently dropped, same posture as the model check above: a client that
   // thinks it configured reasoning should learn immediately if that request can't be honored.
-  const effectiveModelForReasoning = rawBody.model ?? modelConfig.model ?? DEFAULT_WORKING_MODEL;
+  const effectiveModelForReasoning = rawBody.model ?? modelConfig.model ?? implicitDefaultModel;
   if (rawBody.reasoning_effort && !isValidReasoningLevel(effectiveModelForReasoning, rawBody.reasoning_effort)) {
     throw badRequest(`reasoning_effort '${rawBody.reasoning_effort}' is not offered by model '${effectiveModelForReasoning}'`);
   }
@@ -2573,7 +2576,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         // agent's R2 config by agentId — systemPrompt/tools/kbContext are no longer meaningful.
         agentId,
         agentDoKey: doKey,
-        model: rawBody.model ?? modelConfig.model ?? DEFAULT_WORKING_MODEL,
+        model: rawBody.model ?? modelConfig.model ?? implicitDefaultModel,
         ...(dynamicModelCandidate ? { openRouterCapabilityEvidence: dynamicModelCandidate } : {}),
         taskDoName,
         ...(voiceExecutionKey ? { controlParentDoId: voiceParentDoId } : {}),
@@ -2658,7 +2661,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         userId,
         projectId: verifiedProjectId,
         apiKey: c.env.ANTHROPIC_API_KEY ?? "",
-        model: rawBody.model ?? modelConfig.model ?? DEFAULT_WORKING_MODEL,
+        model: rawBody.model ?? modelConfig.model ?? implicitDefaultModel,
         // The public, non-secret capability snapshot validated above. Rechecked at the actual
         // provider dispatch so media/tool requirements fail closed if evidence is missing/stale.
         ...(dynamicModelCandidate ? { openRouterCapabilityEvidence: dynamicModelCandidate } : {}),
@@ -3168,7 +3171,7 @@ async function resolveWakeContext(
       // otherwise reintroduce exactly the 404 this function exists to prevent.
       if (m && (isAllowedModel(m) || m.startsWith("local/") || m.startsWith("openrouter/"))) configured = m;
       const airGappedOnly = airGappedOnlyFromConfig(row.config_json);
-      let selectedModel = configured ?? DEFAULT_WORKING_MODEL;
+      let selectedModel = configured ?? implicitSpaceDefaultModel(env);
       if (channel) {
         const link = await env.PLATFORM_DB.prepare("SELECT model_override FROM channel_links WHERE space_id=? AND tenant_id=? AND channel=?").bind(spaceId, tenantId, channel).first<{ model_override: string | null }>();
         if (link?.model_override !== null && link?.model_override !== undefined) {
@@ -5322,17 +5325,15 @@ async function listByokCredentials(
   return (credentials ?? []).filter((cr) => BYOK_PROVIDERS.some((provider) => isByokKeyName(cr.name, provider) || cr.name === byokActiveCredentialName(provider)));
 }
 
-/** Dynamic OpenRouter model selection is resolved from the current public provider catalog and
- * the Space's own active secret. No user-supplied model slug can route through platform billing,
- * and unknown tool support is a fail-closed result. The actual completion still decides whether
- * this exact key has entitlement to that model. */
-async function validateDynamicOpenRouterPlannerModel(
-  env: AgentsEnv,
-  tenantId: string,
-  spaceId: string,
-  model: string,
-): Promise<OpenRouterModelCandidate | null> {
-  if (!/^openrouter\/[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/.test(model)) return null;
+/** Model a Space runs when none is configured: the free-plan default (GLM 5.3 Flash, paid by the
+ * platform key) when the platform key is configured, otherwise the legacy Workers AI default. */
+export function implicitSpaceDefaultModel(env: Pick<AgentsEnv, "OPENROUTER_API_KEY">): string {
+  return env.OPENROUTER_API_KEY ? GLM_5_3_FLASH_MODEL : DEFAULT_WORKING_MODEL;
+}
+
+/** The Space's active OpenRouter BYOK key, or null when none is stored. Never falls back to a
+ * platform key. */
+async function activeOpenRouterByokKey(env: AgentsEnv, tenantId: string, spaceId: string): Promise<string | null> {
   const rows = await listByokCredentials(env, tenantId, spaceId);
   const keys = rows.filter(row => isByokKeyName(row.name, NEW_BYOK_PROVIDER) && row.name !== byokActiveCredentialName(NEW_BYOK_PROVIDER));
   const pointer = rows.find(row => row.name === byokActiveCredentialName(NEW_BYOK_PROVIDER));
@@ -5343,9 +5344,72 @@ async function validateDynamicOpenRouterPlannerModel(
   if (!selected) return null;
   const key = await resolveConnectorCredential(env, tenantId, spaceId, selected.name);
   if (!key) throw new Error("credential_unavailable");
+  return key;
+}
+
+/** Validates a model against the Space's own BYOK key and the live catalog. Null when the Space
+ * has no key or the card is not eligible. */
+async function validateByokOpenRouterModel(
+  env: AgentsEnv,
+  tenantId: string,
+  spaceId: string,
+  model: string,
+  knownKey?: string | null,
+): Promise<OpenRouterModelCandidate | null> {
+  if (!/^openrouter\/[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/.test(model)) return null;
+  const key = knownKey === undefined ? await activeOpenRouterByokKey(env, tenantId, spaceId) : knownKey;
+  if (!key) return null;
   const catalog = await fetchOpenRouterCatalog(key);
   const candidate = catalog.find((item) => item.model === model);
-  return isOpenRouterPlannerCandidate(candidate) ? candidate! : null;
+  return isOpenRouterPlannerCandidate(candidate) ? { ...candidate!, payer: "byok" } : null;
+}
+
+/** Space setting "Use my own OpenRouter key (BYOK)", stored in `productConfig.modelConfig`. */
+export function spaceUsesOwnOpenRouterKey(configJson: string | null | undefined): boolean {
+  try {
+    return (JSON.parse(configJson || "{}") as { productConfig?: { modelConfig?: { useOwnOpenRouterKey?: unknown } } })
+      .productConfig?.modelConfig?.useOwnOpenRouterKey === true;
+  } catch { return false; }
+}
+
+/**
+ * Admission for an OpenRouter model: decides the payer (platform key metered against the owning
+ * organization's plan, or the Space's own key) and returns capability evidence tagged with it.
+ * Throws an Error whose message is the refusal code (`byok_toggle_requires_key`,
+ * `byok_key_required`, `platform_key_unavailable`) or a key error code. Returns null for an
+ * ineligible model. A platform decision never reads or uses a Space key; a BYOK decision never
+ * uses the platform key.
+ */
+export async function validateDynamicOpenRouterPlannerModel(
+  env: AgentsEnv,
+  tenantId: string,
+  spaceId: string,
+  model: string,
+): Promise<OpenRouterModelCandidate | null> {
+  if (!/^openrouter\/[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/.test(model)) return null;
+  const [planRow, spaceRow] = await Promise.all([
+    env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>().catch(() => null),
+    env.PLATFORM_DB.prepare("SELECT config_json FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<{ config_json: string | null }>().catch(() => null),
+  ]);
+  const plan = planRow?.plan_tier ?? "free";
+  const useOwnKey = spaceUsesOwnOpenRouterKey(spaceRow?.config_json);
+  const platformKeyConfigured = Boolean(env.OPENROUTER_API_KEY);
+  const needsByokLookup = useOwnKey || !platformKeyConfigured || !isPlatformPaidModel(plan, model);
+  const byokKey = needsByokLookup ? await activeOpenRouterByokKey(env, tenantId, spaceId) : null;
+  const decision = resolveOpenRouterPayer({ model, plan, useOwnKey, hasByokKey: Boolean(byokKey), platformKeyConfigured });
+  if (!decision.ok) throw new Error(decision.error_code);
+  if (decision.payer === "platform") return platformCandidateForModel(model, normalizeCatalogPlan(plan), platformModelPricing(model)) ?? null;
+  return validateByokOpenRouterModel(env, tenantId, spaceId, model, byokKey);
+}
+
+/** Customer-facing text for an OpenRouter admission refusal code, or undefined for other codes. */
+function openRouterRefusalMessage(code: string): { status: 409 | 503; message: string } | undefined {
+  switch (code) {
+    case "byok_toggle_requires_key": return { status: 409, message: "\"Use my own OpenRouter key\" is on but this Space has no OpenRouter key. Add a key in Space settings or turn the setting off." };
+    case "byok_key_required": return { status: 409, message: "This model is outside your plan's included models. Add your own OpenRouter key in Space settings to use it, or choose one of the included models." };
+    case "platform_key_unavailable": return { status: 503, message: "Naelao's model connection for this plan is temporarily unavailable. Try again shortly or add your own OpenRouter key in Space settings." };
+    default: return undefined;
+  }
 }
 
 function providerMetadata(provider: ByokProvider, rows: ByokCredentialRow[]) {
@@ -5489,7 +5553,7 @@ app.post("/spaces/:spaceId/llm-byok/models/activate", async (c) => {
   if (body.preflight_confirmed !== true) return c.json({ error_code: "explicit_confirmation_required", message: "Confirm the provider may charge the selected Space key for a fixed one-token model access check" }, 400);
 
   let candidate: OpenRouterModelCandidate | null;
-  try { candidate = await validateDynamicOpenRouterPlannerModel(c.env, tenantId, spaceId, body.model); }
+  try { candidate = await validateByokOpenRouterModel(c.env, tenantId, spaceId, body.model); }
   catch (error) {
     const code = error instanceof Error ? error.message : "openrouter_catalog_unavailable";
     const status = code === "openrouter_key_rejected" ? 409 : 503;

@@ -183,4 +183,26 @@ describe("usage events v2 migration", () => {
     expect(invalidPeriod.status).toBe(400);
     db.db.close();
   });
+
+  it("BYOK OpenRouter tokens are stored ledger-only (not_billable) and never reach subscription metering", async () => {
+    const db = createFakeD1([
+      `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
+      readFileSync(join(__dirname, "../../infra/migrations/0109_usage_events_v2.sql"), "utf8"),
+      "ALTER TABLE usage_events ADD COLUMN service_identity_id TEXT; ALTER TABLE usage_events ADD COLUMN service_authorization_revision TEXT;",
+    ]);
+    const metered: unknown[] = [];
+    const token = await mintInternalToken(SECRET, "tenant-a");
+    const response = await billingWorker.fetch(new Request("https://billing.naelao.com/billing/usage", {
+      method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a", "x-naelao-internal-token": token },
+      body: JSON.stringify({ schema_version: 2, event_type: "llm_tokens_byok", quantity: 900, unit: "tokens", cost_credits: 0,
+        space_id: "space-a", run_id: "run-a", provider: "openrouter", model_id: "openrouter/z-ai/glm-5.3-flash",
+        payer_kind: "unknown", decision: "not_billable", idempotency_key: "run:run-a:byok-llm" }),
+    }), { ENVIRONMENT: "test", PLATFORM_SECRET: SECRET, PLATFORM_DB: db, QUOTA_CACHE: { async get() { return null; }, async put() {}, async delete() {} },
+      BILLING_EVENTS: { async send(event: unknown) { metered.push(event); } } } as never, ctx);
+    expect(response.status).toBe(201);
+    expect(db.db.prepare("SELECT event_type,quantity,payer_kind,decision,cost_credits FROM usage_events").get())
+      .toEqual({ event_type: "llm_tokens_byok", quantity: 900, payer_kind: "unknown", decision: "not_billable", cost_credits: 0 });
+    expect(metered).toEqual([]);
+    db.db.close();
+  });
 });

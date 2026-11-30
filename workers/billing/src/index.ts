@@ -661,7 +661,10 @@ app.post("/billing/usage", async (c) => {
   }
 
   // Only plan/platform usage is forwarded to subscription metering.
-  if (schemaVersion === 1 || body.payer_kind === "plan_quota" || body.payer_kind === "platform" || body.payer_kind === "unknown") await c.env.BILLING_EVENTS.send({
+  // `not_billable` rows (for example Space BYOK OpenRouter tokens, which the customer's own key pays
+  // for) are ledger-only: they must never reach subscription metering.
+  if ((schemaVersion === 1 || body.payer_kind === "plan_quota" || body.payer_kind === "platform" || body.payer_kind === "unknown")
+    && body.decision !== "not_billable") await c.env.BILLING_EVENTS.send({
     type: "meter",
     org_id: orgId,
     space_id: body.space_id,

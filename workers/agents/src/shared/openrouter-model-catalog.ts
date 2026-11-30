@@ -17,6 +17,14 @@ export interface OpenRouterModelCandidate {
   supportedParameters?: string[];
   /** Timestamp when the public catalog snapshot was retrieved; emitted only by the live adapter. */
   catalogObservedAt?: string;
+  /**
+   * Who pays for calls to this model, decided once at admission (`resolveOpenRouterPayer`). Absent
+   * means the Space's own BYOK key (the pre-catalog behaviour). `platform` is set only by
+   * `platformCandidateForModel`, from the plan-catalog price snapshot, never from a live catalog.
+   */
+  payer?: "platform" | "byok";
+  /** Plan tier the platform payer was admitted under; the Agent DO re-checks the claim with it. */
+  payerPlan?: string;
 }
 
 export type ModelModality = "text" | "image" | "audio" | "video" | "speech";
@@ -313,3 +321,21 @@ export async function fetchPublicOpenRouterCatalog(
     throw error instanceof Error ? error : new Error("openrouter_catalog_unavailable");
   }
 }
+
+/**
+ * Capability evidence for a platform-paid, plan-catalog model, built from the generated snapshot
+ * (cheapest-endpoint price and context). Not a live catalog read: `catalogObservedAt` is the
+ * admission time so the reasoner's freshness window applies from admission, and `payer: "platform"`
+ * marks it. Returns undefined for a model outside the curated lists.
+ */
+export function platformCandidateForModel(model: string, plan: string, pricing: PlatformModelPricingLike | undefined, now = Date.now()): OpenRouterModelCandidate | undefined {
+  if (!pricing || !model.startsWith("openrouter/")) return undefined;
+  return {
+    id: model.slice("openrouter/".length), model, name: pricing.label,
+    contextLength: pricing.contextLength,
+    promptPriceUsdPerToken: pricing.inputUsdPerToken, completionPriceUsdPerToken: pricing.outputUsdPerToken,
+    inputModalities: ["text"], outputModalities: ["text"], supportedParameters: ["tools", "tool_choice"],
+    catalogObservedAt: new Date(now).toISOString(), payer: "platform", payerPlan: plan,
+  };
+}
+export interface PlatformModelPricingLike { inputUsdPerToken: number; outputUsdPerToken: number; contextLength: number; label: string }

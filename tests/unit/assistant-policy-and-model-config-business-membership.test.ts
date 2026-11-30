@@ -19,9 +19,14 @@ const SPACES_TABLE_SQL = `
   CREATE TABLE spaces (
     id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
     name TEXT NOT NULL DEFAULT '', spacetype_id TEXT NOT NULL DEFAULT 'launchpad',
-    config_json TEXT NOT NULL DEFAULT '{}', parent_space_id TEXT,
+    config_json TEXT NOT NULL DEFAULT '{}', parent_space_id TEXT, product_id TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now')), created_by TEXT
+  );
+`;
+const PRODUCT_END_USERS_SQL = `
+  CREATE TABLE product_end_users (
+    product_space_id TEXT NOT NULL, end_user_id TEXT NOT NULL, erasure_started_at TEXT, deleted_at TEXT
   );
 `;
 const SPACE_MEMBERS_SQL = `
@@ -32,7 +37,7 @@ const SPACE_MEMBERS_SQL = `
 `;
 
 function makeEnv() {
-  const fakeDb = createFakeD1([SPACES_TABLE_SQL, SPACE_MEMBERS_SQL]);
+  const fakeDb = createFakeD1([SPACES_TABLE_SQL, SPACE_MEMBERS_SQL, PRODUCT_END_USERS_SQL]);
   fakeDb.db.exec("INSERT INTO spaces (id, tenant_id, status, name) VALUES ('space-1', 'tenant-1', 'active', 'Team Space')");
   fakeDb.db.exec("INSERT INTO space_members (space_id, end_user_id, role) VALUES ('space-1', 'alice', 'owner'), ('space-1', 'alice-member', 'member')");
   return {
@@ -158,6 +163,39 @@ describe("model-config PATCH — Space membership gate + model validation", () =
     const parsed = JSON.parse(row.config_json);
     expect(parsed.productConfig.assistantMode).toBe("per-user");
     expect(parsed.productConfig.modelConfig.model).toBe("@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+  });
+});
+
+describe("model-config PATCH — Use my own OpenRouter key (BYOK) toggle", () => {
+  const patch = async (env: ReturnType<typeof makeEnv>, user: string, body: unknown) =>
+    spacesWorker.fetch(req("/spaces/space-1/model-config", await endUserHeaders("tenant-1", user), { method: "PATCH", body: JSON.stringify(body) }), env as never, execCtx);
+  const stored = (env: ReturnType<typeof makeEnv>) =>
+    JSON.parse((env.PLATFORM_DB.db.prepare("SELECT config_json FROM spaces WHERE id = 'space-1'").get() as { config_json: string }).config_json).productConfig?.modelConfig;
+
+  it("defaults off and persists a toggle-only update without touching the selected model", async () => {
+    const env = makeEnv();
+    expect(await (await patch(env, "alice", { model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" })).json()).not.toHaveProperty("use_own_openrouter_key");
+    const res = await patch(env, "alice", { use_own_openrouter_key: true });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", use_own_openrouter_key: true });
+    expect(stored(env)).toEqual({ model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", useOwnOpenRouterKey: true });
+  });
+
+  it("keeps the toggle when the model is changed later, and clears it when turned off", async () => {
+    const env = makeEnv();
+    await patch(env, "alice", { use_own_openrouter_key: true });
+    await patch(env, "alice", { model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" });
+    expect(stored(env).useOwnOpenRouterKey).toBe(true);
+    await patch(env, "alice", { use_own_openrouter_key: false });
+    expect(stored(env).useOwnOpenRouterKey).toBe(false);
+    await patch(env, "alice", { model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" });
+    expect(stored(env)).toEqual({ model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" });
+  });
+
+  it("is owner/admin only and rejects a non-boolean value", async () => {
+    const env = makeEnv();
+    expect((await patch(env, "alice-member", { use_own_openrouter_key: true })).status).toBe(403);
+    expect((await patch(env, "alice", { use_own_openrouter_key: "yes" })).status).toBe(400);
   });
 });
 

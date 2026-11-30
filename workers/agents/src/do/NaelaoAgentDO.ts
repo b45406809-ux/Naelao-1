@@ -83,7 +83,7 @@ import type { LlmTool, LlmFunctionTool, LlmMessage, ContentBlock } from "@naelao
 import { callLlm, moderateInput, moderateOutput } from "@naelao/llm-gateway";
 import type { SystemBlock } from "@naelao/llm-gateway";
 import { moderateText } from "@naelao/moderation";
-import { tokensToCredits, tokensToCreditsAtPrice, estimateRequestCostCredits, infraTimeToCredits, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, resolveEscalationModel, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
+import { isPlatformPaidModel, platformModelPricing, tokensToCredits, tokensToCreditsAtPrice, estimateRequestCostCredits, infraTimeToCredits, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, resolveEscalationModel, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
 import { getExecutionLimits, getPlanLimits } from "@naelao/entitlements";
 import { externalAnswerCredits, releaseExternalAnswerSpend, settleExternalAnswerSpend } from "./external-channel-spend.js";
 import { channelConnectorCallUsageEvent, projectLlmUsageEvent } from "./project-llm-usage.js";
@@ -8754,7 +8754,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // Step 28: a business's OWN Gemini/Groq key wins over the platform key for its own runs. Spread
     // AFTER the env keys so it overrides; a business with none (or a default @cf/ model) gets the
     // platform key exactly as before — see resolveBusinessLlmOverride's own doc.
-    const byokOverride = await this.resolveBusinessLlmOverride(spaceId, tenantId, body.model ?? DEFAULT_WORKING_MODEL);
+    const openRouterRoute = this.openRouterPayerFor(body.model, body.openRouterCapabilityEvidence);
+    const byokOverride: Awaited<ReturnType<NaelaoAgentDO["resolveBusinessLlmOverride"]>> = openRouterRoute?.payer === "platform"
+      ? {} : await this.resolveBusinessLlmOverride(spaceId, tenantId, body.model ?? DEFAULT_WORKING_MODEL);
     const workerOpenRouterKey = byokOverride.openRouterApiKey ?? (engineEnv.workerModelPool
       ? (await this.resolveBusinessLlmOverride(spaceId, tenantId, "openrouter/worker-pool" )).openRouterApiKey
       : undefined);
@@ -8778,7 +8780,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
     let modelPricing: { inputUsdPerToken: number; outputUsdPerToken: number; rateCardVersion?: string } | undefined;
     try {
-      const resolvedPricing = await this.resolveDynamicModelPricing(body.model ?? DEFAULT_WORKING_MODEL, byokOverride.openRouterApiKey);
+      const resolvedPricing = await this.resolveDynamicModelPricing(body.model ?? DEFAULT_WORKING_MODEL, byokOverride.openRouterApiKey, openRouterRoute?.platformEvidence);
       modelPricing = resolvedPricing;
       if (resolvedPricing?.capabilityEvidence) body.openRouterCapabilityEvidence = resolvedPricing.capabilityEvidence;
       if (isLeaf && !isWorkerPriceAllowed(requestedModel, resolvedPricing)) return this.finishScriptFailure(runId, "The economy worker's live price exceeds its pinned price ceiling; model policy needs review", 503, "worker_model_price_ceiling");
@@ -8881,6 +8883,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         ...(this.env.NAELAO_AIG_TOKEN ? { aigToken: this.env.NAELAO_AIG_TOKEN } : {}),
         ...(this.env.GOOGLE_AI_STUDIO_API_KEY ? { googleAiStudioApiKey: this.env.GOOGLE_AI_STUDIO_API_KEY } : {}), ...(this.env.GROQ_API_KEY ? { groqApiKey: this.env.GROQ_API_KEY } : {}), ...(this.env.OPENROUTER_API_KEY && !body.model?.startsWith("openrouter/") ? { openRouterApiKey: this.env.OPENROUTER_API_KEY } : {}),
         ...byokOverride,
+        // Platform payer: the plan's curated model runs on Naelao's key (metered below); never
+        // set for BYOK, so a Space key can never be replaced by the platform key.
+        ...(openRouterRoute?.payer === "platform" && this.env.OPENROUTER_API_KEY ? { openRouterApiKey: this.env.OPENROUTER_API_KEY } : {}),
       },
       ctx: { spaceId, agentId, model: body.model ?? DEFAULT_WORKING_MODEL },
       ...(body.model ? { model: body.model } : {}),
@@ -8901,6 +8906,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       manifest: assembled.manifest,
       airGappedOnly: body.airGappedOnly === true,
       ...(hasSpendCap && projectId || (callerRole === "product_end_user" || BUILDER_CALLER_ROLES.has(callerRole ?? "")) && !projectId ? { reserveInferenceCost: async (inference: { model: string; serializedRequestBytes: number; maxOutputTokens: number }) => {
+        // BYOK: the customer's own OpenRouter key pays, so no plan quota or project spend is held.
+        if (openRouterRoute?.payer === "byok" && inference.model === body.model) return true;
         const estimate = estimateRequestCostCredits(inference.serializedRequestBytes, inference.maxOutputTokens, inference.model,
           inference.model.startsWith("openrouter/") ? modelPricing : undefined);
         if (!projectId && (callerRole === "product_end_user" || BUILDER_CALLER_ROLES.has(callerRole ?? ""))) {
@@ -9204,6 +9211,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         outputTokens: result.result?.output_tokens ?? 0,
         model: body.model,
         modelPricing,
+        ...(openRouterRoute ? { openRouterPayer: openRouterRoute.payer } : {}),
         notes: result.notes,
         projectSpendReserved,
         llmQuotaReserved,
@@ -11901,6 +11909,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     modelPricing?: { inputUsdPerToken: number; outputUsdPerToken: number; rateCardVersion?: string } | undefined;
     projectSpendReserved?: boolean | undefined;
     llmQuotaReserved?: boolean | undefined;
+    /** OpenRouter payer boundary: `byok` records ledger-only usage (the Space's own key pays, no
+     *  platform credits, quota or project spend); `platform` is the ordinary plan-metered path. */
+    openRouterPayer?: "platform" | "byok" | undefined;
     /** §A1.26: the executed script's tier + wall-clock duration, when known (script-native runs
      *  only — the legacy ReAct path has no equivalent concept and omits these). */
     tier?: number | string | undefined; durationMs?: number | undefined;
@@ -11953,6 +11964,22 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           // Billing service unreachable — best-effort usage recording, never fails the run.
         }
       }
+    }
+
+    if (params.openRouterPayer === "byok" && model?.startsWith("openrouter/")) {
+      if (projectSpendReserved && projectId && this.env.SPACES_WORKER) await this.settleProjectSpendReservation(spaceId, tenantId, projectId, runId, 0,
+        { serviceIdentityId, serviceAuthorizationRevision });
+      if (llmQuotaReserved) await this.settleLlmTokenReservation(tenantId, runId, 0, notes);
+      if (tokensUsed > 0) {
+        // Ledger-only row: not_billable rows never reach subscription metering or quota counters.
+        await this.recordCanonicalUsageEvent(tenantId, {
+          schema_version: 2, event_type: "llm_tokens_byok", quantity: tokensUsed, unit: "tokens", cost_credits: 0,
+          rate_card_version: BILLING_CORE_RATE_CARD_VERSION, space_id: spaceId, ...(projectId ? { project_id: projectId } : {}),
+          run_id: runId, model_id: model, provider: "openrouter", payer_kind: "unknown", decision: "not_billable",
+          idempotency_key: `run:${runId}:byok-llm`, ...serviceAttribution,
+        });
+      }
+      return;
     }
 
     if (!tokensUsed && !infraCredits) {
@@ -13199,10 +13226,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const model = body.model ?? DEFAULT_WORKING_MODEL;
     // Step 28: same BYOK override as the interactive path — a customer messaging a business on a
     // channel is answered on the business's own Gemini/Groq key when it has one.
-    const byokOverride = await this.resolveBusinessLlmOverride(spaceId, tenantId, model);
+    const channelOpenRouterRoute = this.openRouterPayerFor(model, body.openRouterCapabilityEvidence);
+    const byokOverride: Awaited<ReturnType<NaelaoAgentDO["resolveBusinessLlmOverride"]>> = channelOpenRouterRoute?.payer === "platform"
+      ? {} : await this.resolveBusinessLlmOverride(spaceId, tenantId, model);
     let channelModelPricing: { inputUsdPerToken: number; outputUsdPerToken: number; rateCardVersion?: string } | undefined;
     try {
-      channelModelPricing = await this.resolveDynamicModelPricing(model, byokOverride.openRouterApiKey);
+      channelModelPricing = await this.resolveDynamicModelPricing(model, byokOverride.openRouterApiKey, channelOpenRouterRoute?.platformEvidence);
     } catch (error) {
       releasePendingClaims();
       return Response.json({ error_code: "model_price_unavailable", error: error instanceof Error ? error.message : "Fresh model price evidence unavailable" }, { status: 503 });
@@ -13213,7 +13242,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       ...(this.env.ENVIRONMENT === "test" && this.env.MODEL_GATEWAY ? {
         fetcher: (input, init) => this.env.MODEL_GATEWAY!.fetch(new Request(input, init)),
       } : {}),
-      gateway: { accountId: this.env.NAELAO_ACCOUNT_ID ?? "placeholder", gatewayId: this.env.NAELAO_GATEWAY_ID ?? "naelao-gateway", ...(this.env.CF_API_TOKEN ? { cfApiToken: this.env.CF_API_TOKEN } : {}), ...(this.env.NAELAO_AIG_TOKEN ? { aigToken: this.env.NAELAO_AIG_TOKEN } : {}), ...(this.env.GOOGLE_AI_STUDIO_API_KEY ? { googleAiStudioApiKey: this.env.GOOGLE_AI_STUDIO_API_KEY } : {}), ...(this.env.GROQ_API_KEY ? { groqApiKey: this.env.GROQ_API_KEY } : {}), ...(this.env.OPENROUTER_API_KEY && !model.startsWith("openrouter/") ? { openRouterApiKey: this.env.OPENROUTER_API_KEY } : {}), ...byokOverride },
+      gateway: { accountId: this.env.NAELAO_ACCOUNT_ID ?? "placeholder", gatewayId: this.env.NAELAO_GATEWAY_ID ?? "naelao-gateway", ...(this.env.CF_API_TOKEN ? { cfApiToken: this.env.CF_API_TOKEN } : {}), ...(this.env.NAELAO_AIG_TOKEN ? { aigToken: this.env.NAELAO_AIG_TOKEN } : {}), ...(this.env.GOOGLE_AI_STUDIO_API_KEY ? { googleAiStudioApiKey: this.env.GOOGLE_AI_STUDIO_API_KEY } : {}), ...(this.env.GROQ_API_KEY ? { groqApiKey: this.env.GROQ_API_KEY } : {}), ...(this.env.OPENROUTER_API_KEY && !model.startsWith("openrouter/") ? { openRouterApiKey: this.env.OPENROUTER_API_KEY } : {}), ...byokOverride,
+        ...(channelOpenRouterRoute?.payer === "platform" && this.env.OPENROUTER_API_KEY ? { openRouterApiKey: this.env.OPENROUTER_API_KEY } : {}) },
       ctx: { spaceId, agentId, model },
       model,
       ...(body.openRouterCapabilityEvidence ? { openRouterCapabilityEvidence: body.openRouterCapabilityEvidence } : {}),
@@ -14734,13 +14764,36 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     };
   }
 
+  /**
+   * Who pays for an OpenRouter run, from the admission evidence the Agents worker attached
+   * (`resolveOpenRouterPayer`). `platform` is honoured only when the claimed plan really includes
+   * the model and the platform key is configured; every other case (no evidence, workers, direct
+   * dispatches) stays on the Space's own BYOK key exactly as before. Null for non-OpenRouter models.
+   */
+  private openRouterPayerFor(model: string | undefined, evidence?: OpenRouterModelCandidate): { payer: "platform" | "byok"; platformEvidence?: OpenRouterModelCandidate } | null {
+    if (!model?.startsWith("openrouter/")) return null;
+    if (evidence?.payer === "platform" && evidence.model === model && this.env.OPENROUTER_API_KEY
+      && isPlatformPaidModel(evidence.payerPlan, model)) return { payer: "platform", platformEvidence: evidence };
+    return { payer: "byok" };
+  }
+
   /** Prices dynamic BYOK runs from a fresh, key-validated public catalog snapshot. This checks
    * the selected Space key but does not claim model entitlement or make a billable inference. */
   private async resolveDynamicModelPricing(
     model: string,
     apiKey: string | undefined,
+    platformEvidence?: OpenRouterModelCandidate,
   ): Promise<{ inputUsdPerToken: number; outputUsdPerToken: number; rateCardVersion?: string; capabilityEvidence: OpenRouterModelCandidate } | undefined> {
     if (!model.startsWith("openrouter/")) return undefined;
+    if (platformEvidence) {
+      // Platform payer: the plan-catalog snapshot's cheapest-endpoint price, never a Space key read.
+      const snapshot = platformModelPricing(model);
+      if (!snapshot) throw new Error("Platform-paid pricing is unavailable for this model");
+      return { inputUsdPerToken: snapshot.inputUsdPerToken, outputUsdPerToken: snapshot.outputUsdPerToken,
+        rateCardVersion: snapshot.rateCardVersion,
+        // Snapshot evidence has no live observation time; restamp so a delayed dispatch is not refused as stale.
+        capabilityEvidence: { ...platformEvidence, catalogObservedAt: new Date().toISOString() } };
+    }
     if (!apiKey) throw new Error("The selected Space OpenRouter key is unavailable; no platform key fallback is allowed");
     const catalog = await fetchOpenRouterCatalog(apiKey);
     const candidate = catalog.find((entry) => entry.model === model);

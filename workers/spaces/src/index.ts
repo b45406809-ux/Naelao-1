@@ -9747,7 +9747,21 @@ app.patch("/spaces/:spaceId/model-config", async (c) => {
   const owned = await loadOwnedSpace(c, spaceId);
   if (!owned.ok) return c.json({ error_code: owned.error_code, message: owned.message }, owned.status);
 
-  const body = await c.req.json<{ model?: string; effort?: string }>().catch(() => ({}) as { model?: string; effort?: string });
+  const body = await c.req.json<{ model?: string; effort?: string; use_own_openrouter_key?: unknown }>().catch(() => ({}) as { model?: string; effort?: string; use_own_openrouter_key?: unknown });
+  if (body.use_own_openrouter_key !== undefined && typeof body.use_own_openrouter_key !== "boolean") {
+    return c.json({ error_code: "bad_request", message: "use_own_openrouter_key must be a boolean" }, 400);
+  }
+  // Toggle-only update: "Use my own OpenRouter key (BYOK)" never changes the selected model. Turning
+  // it on needs no key here (the run prompts for one); the key check happens at admission.
+  if (!body.model && typeof body.use_own_openrouter_key === "boolean") {
+    let toggleConfig: { productConfig?: Partial<SpaceTypeProductConfig> } & Record<string, unknown> = {};
+    if (owned.configJson) { try { toggleConfig = JSON.parse(owned.configJson); } catch { /* start clean on malformed */ } }
+    const existing = toggleConfig.productConfig?.modelConfig ?? {};
+    toggleConfig.productConfig = { ...(toggleConfig.productConfig ?? {}), modelConfig: { ...existing, useOwnOpenRouterKey: body.use_own_openrouter_key } };
+    await c.env.PLATFORM_DB.prepare("UPDATE spaces SET config_json = ?, updated_at = ? WHERE id = ? AND tenant_id = ?")
+      .bind(JSON.stringify(toggleConfig), new Date().toISOString(), spaceId, owned.tenantId).run();
+    return c.json({ ...(existing.model ? { model: existing.model } : {}), use_own_openrouter_key: body.use_own_openrouter_key });
+  }
   const isCustomModel = Boolean(body.model?.startsWith("custom/"));
   const isOpenRouterSelection = Boolean(body.model && !isAllowedModel(body.model) && /^openrouter\/[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}$/.test(body.model));
   if (!body.model || (!isCustomModel && !isOpenRouterSelection && !isAllowedModel(body.model))) {
@@ -9790,15 +9804,16 @@ app.patch("/spaces/:spaceId/model-config", async (c) => {
   if (owned.configJson) {
     try { config = JSON.parse(owned.configJson); } catch { /* start clean on malformed */ }
   }
+  const keepOwnKey = typeof body.use_own_openrouter_key === "boolean" ? body.use_own_openrouter_key : config.productConfig?.modelConfig?.useOwnOpenRouterKey;
   config.productConfig = {
     ...(config.productConfig ?? {}),
-    modelConfig: { model: body.model, ...(body.effort ? { effort: body.effort } : {}) },
+    modelConfig: { model: body.model, ...(body.effort ? { effort: body.effort } : {}), ...(keepOwnKey === true ? { useOwnOpenRouterKey: true } : {}) },
   };
   await c.env.PLATFORM_DB.prepare(
     "UPDATE spaces SET config_json = ?, updated_at = ? WHERE id = ? AND tenant_id = ?"
   ).bind(JSON.stringify(config), new Date().toISOString(), spaceId, owned.tenantId).run();
 
-  return c.json({ model: body.model, ...(body.effort ? { effort: body.effort } : {}) });
+  return c.json({ model: body.model, ...(body.effort ? { effort: body.effort } : {}), ...(keepOwnKey === true ? { use_own_openrouter_key: true } : {}) });
 });
 
 // Agent runs use this host endpoint to enforce the SpaceDO daily budget.
@@ -10889,6 +10904,8 @@ app.get("/spaces/:spaceId/shell/manifest", async (c) => {
     // starting point for a session that's never chosen its own effort locally yet. Same
     // null-means-unset convention as model above (the dispatch layer's own default is "low").
     effort: pc?.modelConfig?.effort ?? null,
+    // "Use my own OpenRouter key (BYOK)"; default off.
+    use_own_openrouter_key: pc?.modelConfig?.useOwnOpenRouterKey === true,
     sub_space_display: pc?.subSpaceDisplay ?? null,
     auth_provider: pc?.authProvider?.provider ?? "naelao-native",
     // Legal & support — safe to surface pre-login (ToS/Privacy must be readable before signup).
