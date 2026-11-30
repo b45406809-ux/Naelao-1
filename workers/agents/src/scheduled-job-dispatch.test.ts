@@ -46,8 +46,8 @@ describe("scheduled job dispatch claims", () => {
     const { db, statements } = makeDb(null);
     await releaseScheduledJobDispatch(db, { jobId: "job-1", sweepKey: 10, claimToken: "claim-1", status: "completed", now: 2_000 });
     expect(statements).toHaveLength(1);
-    expect(statements[0]!.sql).toContain("claim_token = ? AND status = 'running'");
-    expect(statements[0]!.values).toEqual(["completed", 2_000, "job-1", 10, "claim-1"]);
+    expect(statements[0]!.sql).toContain("claim_token = ? AND status IN ('running', 'outcome_unknown')");
+    expect(statements[0]!.values).toEqual(["completed", null, null, 2_000, "job-1", 10, "claim-1"]);
   });
 
   it("revalidates the full owner authorization snapshot after claiming", async () => {

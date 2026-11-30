@@ -7,9 +7,10 @@ const secret = "ocr-settings-test-secret";
 
 function database(configJson: string, memberRole?: string) {
   const storage = createDOStorage();
-  storage.sql.exec("CREATE TABLE spaces(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,status TEXT NOT NULL,config_json TEXT,updated_at TEXT)");
+  storage.sql.exec("CREATE TABLE spaces(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,status TEXT NOT NULL,config_json TEXT,updated_at TEXT,product_id TEXT)");
   storage.sql.exec("INSERT INTO spaces(id,tenant_id,status,config_json) VALUES('space-1','tenant-1','active',?)", configJson);
   storage.sql.exec("CREATE TABLE space_members(space_id TEXT NOT NULL,end_user_id TEXT NOT NULL,role TEXT NOT NULL,suspended_at TEXT)");
+  storage.sql.exec("CREATE TABLE product_end_users(product_space_id TEXT NOT NULL,end_user_id TEXT NOT NULL,erasure_started_at TEXT,deleted_at TEXT)");
   if (memberRole) storage.sql.exec("INSERT INTO space_members(space_id,end_user_id,role) VALUES('space-1','user-1',?)", memberRole);
   const db = {
     prepare(sql: string) {
