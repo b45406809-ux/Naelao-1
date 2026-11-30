@@ -59,6 +59,8 @@ export default {
           .bind(tenantId, "Project Bot Browser Acceptance", userId),
         db.prepare("INSERT OR REPLACE INTO spaces(id,tenant_id,spacetype_id,name,status,config_json,product_slug) VALUES(?,?,? ,?,'active','{}',?)")
           .bind(spaceId, tenantId, "launchpad", "Project Bot Browser Acceptance", "launchpad-e2e"),
+        db.prepare("INSERT OR REPLACE INTO products(id,tenant_id,spacetype_id,name,product_slug,status,config_json,created_at,updated_at) VALUES(?,?,?,?,'launchpad-e2e','active','{}',datetime('now'),datetime('now'))")
+          .bind(spaceId, tenantId, "launchpad", "Project Bot Browser Acceptance"),
       ]);
       const token = await mintInternalToken(secret, tenantId);
       const callSpaces = (pathname: string, method: string, body?: unknown) => spacesWorker.fetch(new Request(`http://spaces${pathname}`, {
