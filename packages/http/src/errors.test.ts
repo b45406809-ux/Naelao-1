@@ -61,6 +61,7 @@ describe("HTTP error responses", () => {
       message: "An unexpected error occurred",
       request_id: "req-3",
     });
-    expect(log).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledTimes(2);
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({ event: "http_error", request_id: "req-3", code: "database_failure", status: 500 }));
   });
 });

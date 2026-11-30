@@ -246,38 +246,79 @@ app.get("/health", (c) =>
   c.json({ status: "ok", env: c.env.ENVIRONMENT, ts: Date.now() })
 );
 
-// A service-level canary complements the router's own health check. Keep this bounded to
-// fixed internal health paths and return only aggregate counts, never service names or bodies.
-app.get("/health/dependencies", async (c) => {
+// Every service-binding call made while handling a request carries the router's x-request-id so
+// downstream workers log and return the same correlation id (NQA07, spec 6.5). The wrapper is applied
+// per request to the Env the handlers see; it only intercepts `fetch` on bindings that expose one.
+export function withRequestId<T extends object>(env: T, id: string): T {
+  const wrapped = new Map<PropertyKey, unknown>();
+  return new Proxy(env, {
+    get(target, key) {
+      const value = Reflect.get(target, key, target) as unknown;
+      if (!value || typeof value !== "object" || typeof (value as { fetch?: unknown }).fetch !== "function") return value;
+      if (wrapped.has(key)) return wrapped.get(key);
+      const binding = value as { fetch: (request: Request) => Promise<Response> };
+      const proxy = new Proxy(binding, {
+        get(inner, innerKey) {
+          if (innerKey === "fetch") {
+            return (input: RequestInfo | URL, init?: RequestInit) => {
+              const request = new Request(input as RequestInfo, init);
+              request.headers.set("x-request-id", id);
+              return inner.fetch(request);
+            };
+          }
+          const member = Reflect.get(inner, innerKey, inner) as unknown;
+          return typeof member === "function" ? (member as (...a: unknown[]) => unknown).bind(inner) : member;
+        },
+      });
+      wrapped.set(key, proxy);
+      return proxy;
+    },
+  });
+}
+app.use("*", async (c, next) => { c.env = withRequestId(c.env, c.get("requestId")); await next(); });
+
+// A service-level canary complements the router's own health check. The anonymous summary is bounded
+// to aggregate counts, never service names or bodies; the authenticated operator view below names them.
+type DependencyReason = "missing_binding" | "http_error" | "wrong_service_or_environment" | "unreachable";
+type DependencyResult = { service: string; status: number; latency_ms: number; ok: boolean; reason?: DependencyReason };
+async function checkDependencies(env: Env): Promise<DependencyResult[]> {
   const checks = [
-    ["auth", c.env.AUTH_WORKER],
-    ["spaces", c.env.SPACES_WORKER],
-    ["knowledge", c.env.KNOWLEDGE_WORKER],
-    ["eval", c.env.EVAL_WORKER],
-    ["agents", c.env.AGENTS_WORKER],
-    ["credentials", c.env.CREDENTIALS_WORKER],
-    ["analytics", c.env.ANALYTICS_WORKER],
-    ["billing", c.env.BILLING_WORKER],
-    ["marketplace", c.env.MARKETPLACE_WORKER],
-    ["portal-router", c.env.PORTAL_ROUTER],
-    ["sandboxes", c.env.SANDBOXES_WORKER],
+    ["auth", env.AUTH_WORKER],
+    ["spaces", env.SPACES_WORKER],
+    ["knowledge", env.KNOWLEDGE_WORKER],
+    ["eval", env.EVAL_WORKER],
+    ["agents", env.AGENTS_WORKER],
+    ["credentials", env.CREDENTIALS_WORKER],
+    ["analytics", env.ANALYTICS_WORKER],
+    ["billing", env.BILLING_WORKER],
+    ["marketplace", env.MARKETPLACE_WORKER],
+    ["portal-router", env.PORTAL_ROUTER],
+    ["sandboxes", env.SANDBOXES_WORKER],
   ] as const;
-  const results = await Promise.all(checks.map(async ([service, worker]) => {
-    if (!worker) return { service, status: 0, latency_ms: 0, ok: false };
+  return Promise.all(checks.map(async ([service, worker]): Promise<DependencyResult> => {
+    if (!worker) return { service, status: 0, latency_ms: 0, ok: false, reason: "missing_binding" };
     const startedAt = Date.now();
     try {
       const response = await worker.fetch(new Request("http://internal/health", {
         method: "GET",
         signal: AbortSignal.timeout(2_500),
       }));
-      if (!response.ok) return { service, status: response.status, latency_ms: Date.now() - startedAt, ok: false };
+      if (!response.ok) return { service, status: response.status, latency_ms: Date.now() - startedAt, ok: false, reason: "http_error" };
       const health = await readBoundedResponseJson<{ status?: unknown; service?: unknown; env?: unknown }>(response, 4_096);
-      const ok = health.status === "ok" && health.service === service && health.env === c.env.ENVIRONMENT;
-      return { service, status: response.status, latency_ms: Date.now() - startedAt, ok };
+      const ok = health.status === "ok" && health.service === service && health.env === env.ENVIRONMENT;
+      return { service, status: response.status, latency_ms: Date.now() - startedAt, ok, ...(ok ? {} : { reason: "wrong_service_or_environment" as const }) };
     } catch {
-      return { service, status: 0, latency_ms: Date.now() - startedAt, ok: false };
+      return { service, status: 0, latency_ms: Date.now() - startedAt, ok: false, reason: "unreachable" };
     }
   }));
+}
+app.get("/health/dependencies", async (c) => {
+  // Detail is operator-only. A request that presents credentials is delegated to the authenticated
+  // team route (which enforces the Naelao team tenant); anonymous callers keep the aggregate summary.
+  if (c.req.query("detail") === "1" && (c.req.header("authorization") || c.req.header("cookie"))) {
+    return app.fetch(new Request(new URL("/v1/builder/operator/health", c.req.url), { headers: c.req.raw.headers }), c.env);
+  }
+  const results = await checkDependencies(c.env);
   const ok = results.every((result) => result.ok);
   return c.json({ ok, checked: results.length, failed: results.filter(result => !result.ok).length }, ok ? 200 : 503);
 });
@@ -1644,6 +1685,16 @@ api.all("/spaces", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.
 // with the builder JWT (this is inside the `api` group), so proxyTo mints the internal token from
 // verified claims. Without this route the ENTIRE builder dashboard 404'd — every management tab
 // (create product, users, analytics, pricing, domain, payouts) was dead.
+// Operator dependency health (NQA07): the Spaces worker's team gate (Naelao team tenant, owner/admin
+// or scoped team key) decides who may see failing dependency names; the router never decides alone.
+api.get("/builder/operator/health", async (c) => {
+  const gate = await proxyTo(c.env.SPACES_WORKER, c.get("claims"), new Request(new URL("/v1/builder/operator/whoami", c.req.url), { headers: c.req.raw.headers }), c.env.PLATFORM_SECRET);
+  if (!gate.ok) return gate;
+  const results = await checkDependencies(c.env);
+  const ok = results.every((result) => result.ok);
+  return c.json({ ok, checked: results.length, failed: results.filter((r) => !r.ok).length,
+    request_id: c.get("requestId"), dependencies: results }, ok ? 200 : 503);
+});
 api.all("/builder/*", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.all("/builder", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 

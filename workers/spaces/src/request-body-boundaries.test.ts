@@ -20,6 +20,7 @@ describe("Spaces Worker request boundary", () => {
     expect(await response.json()).toEqual({
       error_code: "request_body_too_large",
       message: "Request body exceeds the 8 MiB limit",
+      request_id: expect.any(String),
     });
   });
 

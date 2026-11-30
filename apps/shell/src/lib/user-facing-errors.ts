@@ -1,5 +1,5 @@
 /** Convert transport/provider failures into messages a person can act on. */
-export function userFacingErrorMessage(raw: unknown, errorCode?: string, fallback = "The assistant couldn't complete that request. Please try again."): string {
+function baseUserFacingErrorMessage(raw: unknown, errorCode?: string, fallback = "The assistant couldn't complete that request. Please try again."): string {
   const message = raw instanceof Error ? raw.message : typeof raw === "string" ? raw : "";
   const value = `${errorCode ?? ""} ${message}`.toLowerCase();
 
@@ -70,4 +70,22 @@ export function userFacingErrorMessage(raw: unknown, errorCode?: string, fallbac
   // Keep already useful application messages, but never surface a structured provider payload.
   if (message && !/[{\[]\s*["']?(?:error|success|code|message)["']?\s*:/.test(message)) return message;
   return fallback;
+}
+
+const REF_SUFFIX = /\s*\(Ref: ([A-Za-z0-9._:-]{1,128})\)$/;
+
+/** Split a message produced by `userFacingErrorMessage` into display text and its correlation id. */
+export function splitErrorRef(message: string): { text: string; ref?: string } {
+  const match = REF_SUFFIX.exec(message);
+  return match ? { text: message.slice(0, match.index), ref: match[1]! } : { text: message };
+}
+
+/** Same as before, plus a trailing "(Ref: <request id>)" when the failure carried a correlation id. */
+export function userFacingErrorMessage(raw: unknown, errorCode?: string, fallback?: string): string {
+  const message = baseUserFacingErrorMessage(raw, errorCode, fallback);
+  const requestId = raw && typeof raw === "object" ? (raw as { requestId?: unknown }).requestId : undefined;
+  if (typeof requestId !== "string" || !/^[A-Za-z0-9._:-]{1,128}$/.test(requestId)) return message;
+  // Security-boundary codes are matched by exact value to pick a dedicated card; keep them intact.
+  if (message === "destructive_mutation_denied" || message === "egress_dlp_blocked" || REF_SUFFIX.test(message)) return message;
+  return `${message} (Ref: ${requestId})`;
 }

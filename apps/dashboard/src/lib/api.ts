@@ -148,6 +148,21 @@ export async function markMyPlatformNotificationRead(notificationId: string): Pr
 
 // ── Core fetch wrapper ───────────────────────────────────────────────────────
 
+/** Error thrown for a non-2xx API response; `requestId` is the router's correlation id (NQA07). */
+export class ApiRequestError extends Error {
+  constructor(message: string, public status: number, public requestId?: string, public errorCode?: string) {
+    super(message);
+    this.name = "ApiRequestError";
+  }
+}
+
+/** Append "(Ref: <id>)" to a displayed error message when the failure carried a correlation id. */
+export function withErrorRef(error: unknown, fallback = "Something went wrong"): string {
+  const message = error instanceof Error && error.message ? error.message : fallback;
+  const id = (error as { requestId?: unknown } | null)?.requestId;
+  return typeof id === "string" && id && !message.includes(id) ? `${message} (Ref: ${id})` : message;
+}
+
 export async function apiFetch<T>(
   path: string,
   options: RequestInit = {}
@@ -174,13 +189,19 @@ export async function apiFetch<T>(
 
   if (!res.ok) {
     let message = `API error ${res.status}`;
+    let requestId: string | undefined;
+    let errorCode: string | undefined;
     try {
-      const body = await res.json() as { message?: string; error?: string };
+      const body = await res.json() as { message?: string; error?: string; error_code?: string; request_id?: unknown };
       message = body.message ?? body.error ?? message;
+      errorCode = body.error_code;
+      if (typeof body.request_id === "string") requestId = body.request_id;
     } catch {
       // use default message
     }
-    throw new Error(message);
+    const headerId = res.headers.get("x-request-id");
+    requestId = [requestId, headerId].find((v): v is string => typeof v === "string" && /^[A-Za-z0-9._:-]{1,128}$/.test(v));
+    throw new ApiRequestError(message, res.status, requestId, errorCode);
   }
 
   // Handle 204 No Content

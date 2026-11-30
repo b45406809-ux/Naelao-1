@@ -7,6 +7,7 @@ import {
   removeByokKey,
   selectByokKey,
   type ByokProviderStatus,
+  withErrorRef,
 } from "@/lib/api";
 
 const PROVIDERS = [
@@ -29,7 +30,7 @@ export default function ByokKeysPanel({ spaceId }: { spaceId: string }) {
     try {
       setProviders(await getByokStatus(spaceId));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to load model provider keys.");
+      setError(withErrorRef(err, "Unable to load model provider keys."));
     } finally {
       setLoading(false);
     }
@@ -49,7 +50,7 @@ export default function ByokKeysPanel({ spaceId }: { spaceId: string }) {
       await refresh();
       setNotice("Key added and selected as the preferred key. Additional keys for this provider remain available for automatic failover.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to save provider key.");
+      setError(withErrorRef(err, "Unable to save provider key."));
     } finally {
       setBusy(false);
     }
@@ -63,7 +64,7 @@ export default function ByokKeysPanel({ spaceId }: { spaceId: string }) {
       await refresh();
       setNotice("Preferred key updated. It will be tried first on the next run.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to select provider key.");
+      setError(withErrorRef(err, "Unable to select provider key."));
     } finally {
       setBusy(false);
     }
@@ -77,7 +78,7 @@ export default function ByokKeysPanel({ spaceId }: { spaceId: string }) {
       await refresh();
       setNotice("Provider key removed.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Unable to remove provider key.");
+      setError(withErrorRef(err, "Unable to remove provider key."));
     } finally {
       setBusy(false);
     }

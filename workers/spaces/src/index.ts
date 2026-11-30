@@ -11556,7 +11556,7 @@ registerBuilderRoutes(app);
 registerProductEndUserRoutes(app);
 
 app.onError((err, c) => err instanceof RequestBodyTooLargeError
-  ? c.json({ error_code: "request_body_too_large", message: "Request body exceeds the 1 MiB limit" }, 413)
+  ? c.json({ error_code: "request_body_too_large", message: "Request body exceeds the 1 MiB limit", request_id: c.get("requestId") ?? "unknown" }, 413)
   : errorResponse(err, c.get("requestId") ?? "unknown"));
 
 const MAX_SPACES_REQUEST_BYTES = 8 * 1024 * 1024;
@@ -11565,13 +11565,16 @@ export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     if (!request.body || request.method === "GET" || request.method === "HEAD")
       return app.fetch(request, env, ctx);
+    const incomingRequestId = /^[A-Za-z0-9._:-]{1,128}$/.test(request.headers.get("x-request-id") ?? "")
+      ? request.headers.get("x-request-id")! : crypto.randomUUID();
     try {
       const bytes = await readBoundedRequestBytes(request, MAX_SPACES_REQUEST_BYTES);
       return app.fetch(new Request(request, { body: bytes }), env, ctx);
     } catch (error) {
       if (error instanceof RequestBodyTooLargeError)
-        return Response.json({ error_code: "request_body_too_large", message: "Request body exceeds the 8 MiB limit" }, { status: 413 });
-      return errorResponse(error, "unknown");
+        return Response.json({ error_code: "request_body_too_large", message: "Request body exceeds the 8 MiB limit", request_id: incomingRequestId },
+          { status: 413, headers: { "x-request-id": incomingRequestId } });
+      return errorResponse(error, incomingRequestId);
     }
   },
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {

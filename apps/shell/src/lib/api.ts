@@ -1,4 +1,4 @@
-import { ApiError, requestJson } from "./request";
+import { ApiError, readRequestId, requestJson } from "./request";
 import type { ExtensionBusinessAction, ProjectKind } from "@naelao/agent-sdk";
 import type { SpaceCoordinationAuditHistoryPageV2, SpaceCoordinationDraftV2, SpaceCoordinationEntryV2, SpaceCoordinationPageV2, SpaceCoordinationPolicyHistoryPageV2, SpaceCoordinationPolicyV2, SpaceCoordinationPublicationProposal, SpaceCoordinationPublicationProposalPage, SpaceCoordinationProposalAction, SpaceCoordinationSingletonPolicy, SpaceCoordinationSingletonPolicyHistory, SpaceCoordinationUseRequestPage, SpaceCoordinationUseRequestResolution } from "@naelao/agent-sdk";
 import { assertKnowledgeContentWithinScope } from "./knowledge-upload-limits";
@@ -4889,7 +4889,7 @@ export async function uploadChatFiles(
     method: "POST", headers, body: form, ...(session.sessionToken === "cookie" ? { credentials: "include" as const } : {}),
   });
   const body = (await res.json()) as { uploaded?: ChatUpload[]; message?: string; error_code?: string };
-  if (!res.ok) throw new ApiError(body.message ?? "Upload failed", res.status, body.error_code);
+  if (!res.ok) throw new ApiError(body.message ?? "Upload failed", res.status, body.error_code, readRequestId(res, body as { request_id?: unknown }));
   return body.uploaded ?? [];
 }
 
@@ -5212,7 +5212,7 @@ export async function assistantMailAttachment(spaceId:string,session:SessionCred
   if(session.sessionToken!=="cookie")headers.set("Authorization",`Bearer ${session.sessionToken}`);
   headers.set("x-naelao-end-user-id",session.endUserId);
   const response=await fetch(`${session.sessionToken==="cookie"?"/api/naelao":API_URL}${path}`,{headers,...session.sessionToken==="cookie"?{credentials:"include" as const}:{}});
-  if(!response.ok){const error=await response.json().catch(()=>({})) as {message?:string;error?:string;error_code?:string};throw new ApiError(error.message??error.error??`Request failed (${response.status})`,response.status,error.error_code);}
+  if(!response.ok){const error=await response.json().catch(()=>({})) as {message?:string;error?:string;error_code?:string;request_id?:string};throw new ApiError(error.message??error.error??`Request failed (${response.status})`,response.status,error.error_code,readRequestId(response,error));}
   return response.blob();
 }
 

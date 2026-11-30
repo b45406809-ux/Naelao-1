@@ -6,6 +6,10 @@ compatibility_flags = ["nodejs_compat"]
 [ai]
 binding = "AI"
 
+# NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
+[observability]
+enabled = true
+
 [vars]
 PLATFORM_APEX = "naelao.com"
 ENVIRONMENT = "development"
@@ -307,3 +311,9 @@ service = "naelao-portal-router-production"
 [[env.production.services]]
 binding = "SANDBOXES_WORKER"
 service = "naelao-sandboxes-production"
+
+[env.staging.observability]
+enabled = true
+
+[env.production.observability]
+enabled = true

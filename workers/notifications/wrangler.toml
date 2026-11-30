@@ -28,6 +28,10 @@ binding = "PLATFORM_DB"
 database_name = "naelao-platform"
 database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
 
+# NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
+[observability]
+enabled = true
+
 [vars]
 ENVIRONMENT = "development"
 RESEND_API_URL = "https://api.resend.com"
@@ -120,3 +124,9 @@ name = "EMAIL"
 
 [[env.production.send_email]]
 name = "EMAIL"
+
+[env.staging.observability]
+enabled = true
+
+[env.production.observability]
+enabled = true

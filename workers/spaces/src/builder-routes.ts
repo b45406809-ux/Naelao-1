@@ -130,6 +130,8 @@ export function registerBuilderRoutes(app: Hono<any>): void {
     c.set("builderAuth", auth);
     return next();
   });
+  // Team gate probe used by the router's operator health view; the /builder/* middleware above does the checking.
+  app.get("/builder/operator/whoami", (c) => c.json({ operator: true }));
   // Foundry is distributed only inside the Naelao team tenant. Returning the portable blueprint
   // through this route keeps it out of the public marketplace/catalogue while allowing the team
   // dashboard and team-scoped API keys to inspect the exact dogfood artifact.

@@ -72,7 +72,7 @@
     },
     {
       "path": "workers/notifications/wrangler.toml",
-      "sha256": "894e3f22d2a254ba4f29c08182663e951455784da10fa9a19f3a42db4e8b1747"
+      "sha256": "2aa5a32bc56d5bbb63c7d94838c045000983f974c8f36a7adc3d3ea2a4a5c505"
     },
     {
       "path": "workers/portal-router/wrangler.toml",
@@ -84,7 +84,7 @@
     },
     {
       "path": "workers/router/wrangler.toml",
-      "sha256": "c4ba90bb91cb8213811a689a8ba8a4bae76405c60a73f6935e07d4d457398298"
+      "sha256": "1709347af7be0f0f2a40beabcfc094d83ade3f7d868aeeee602008bb1900bb08"
     },
     {
       "path": "workers/sandboxes/wrangler.toml",
@@ -96,7 +96,7 @@
     },
     {
       "path": "workers/spaces/wrangler.toml",
-      "sha256": "22c4f438508c72eb1787c98da44a0ef583d6f54e294474126bed5ed265466e22"
+      "sha256": "6631fdbc80d2db124ae54b0d1d13fcb2280ebfb10c0dab5bf8d4a0d68a42e3e0"
     },
     {
       "path": "workers/sweeper/wrangler.toml",

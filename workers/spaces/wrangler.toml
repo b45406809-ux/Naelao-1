@@ -31,6 +31,10 @@ service = "naelao-spaces"
 binding = "ANALYTICS"
 dataset = "naelao_agent_events"
 
+# NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
+[observability]
+enabled = true
+
 [vars]
 PLATFORM_APEX = "naelao.com"
 ENVIRONMENT = "development"
@@ -501,3 +505,9 @@ service = "naelao-browser-staging"
 [[env.production.services]]
 binding = "BROWSER_WORKER"
 service = "naelao-browser-production"
+
+[env.staging.observability]
+enabled = true
+
+[env.production.observability]
+enabled = true

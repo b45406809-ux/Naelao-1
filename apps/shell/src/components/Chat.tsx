@@ -84,7 +84,7 @@ import type { ThreadSummary, ConsultedThread } from "@/lib/api";
 import { modelLabel } from "./ModelSelector";
 import { PlanModelList } from "./PlanModelPicker";
 import { useModelCatalog } from "@/lib/model-catalog";
-import { userFacingErrorMessage } from "@/lib/user-facing-errors";
+import { splitErrorRef, userFacingErrorMessage } from "@/lib/user-facing-errors";
 import { isTrustedDomInspectionMessage } from "@/lib/dom-inspector-message";
 import { OwnerVoiceCall } from "./OwnerVoiceCall";
 
@@ -1966,7 +1966,13 @@ export function Chat({
               {error === "destructive_mutation_denied" || error === "egress_dlp_blocked" ? (
                 <SecurityBoundaryCard code={error} />
               ) : <div className="bubble" style={{ color: "#dc2626" }}>
-                {error}
+                {splitErrorRef(error).text}
+                {splitErrorRef(error).ref && (
+                  <span data-testid="error-ref" title="Support reference (select to copy)"
+                    style={{ display: "block", marginTop: 4, fontSize: "0.75em", opacity: 0.8, userSelect: "all" }}>
+                    Ref: {splitErrorRef(error).ref}
+                  </span>
+                )}
                 {/* Show support contact for billing/credit errors so a stuck user always has
                     a path to a human — driven by manifest.legal.support_contact. */}
                 {supportContact && (error.includes("credit") || error.includes("subscri") || error.includes("quota") || error.includes("402")) && (

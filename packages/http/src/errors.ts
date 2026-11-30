@@ -44,7 +44,10 @@ export function internalError(message = "Internal server error"): HttpError {
 export function errorResponse(err: unknown, requestId: string): Response {
   if (err instanceof HttpError) {
     const isServerError = err.status >= 500;
-    if (isServerError) console.error("HTTP server error:", err);
+    if (isServerError) {
+      console.error("HTTP server error:", err);
+      console.error({ event: "http_error", request_id: requestId, code: err.code, status: err.status, message: err.message });
+    }
     const body: ApiError = {
       error_code: isServerError ? "internal_error" : err.code,
       message: isServerError ? "An unexpected error occurred" : err.message,
@@ -57,6 +60,13 @@ export function errorResponse(err: unknown, requestId: string): Response {
   }
 
   console.error("Unhandled error:", err);
+  console.error({
+    event: "unhandled_error",
+    request_id: requestId,
+    code: "internal_error",
+    status: 500,
+    error_name: err instanceof Error ? err.name : typeof err,
+  });
   const body: ApiError = {
     error_code: "internal_error",
     message: "An unexpected error occurred",
