@@ -13,8 +13,10 @@
  *    writes, and a cancelled/timed-out script commits nothing;
  *  - platform CLI words (`naelao`, `api`, `fetch-md`, registered commands...) are registered as custom
  *    commands that call the same `resolve`/`cli` hooks first;
- *  - there is no `curl`/`wget`/`python`/`node`/`git`: those commands are simply not registered, so the
- *    static analysis refuses the script and the caller escalates exactly as before.
+ *  - extras: `yq` (yaml/json/toml), `tar`/`zip`/`unzip` always; `curl` through the caller's SSRF-guarded
+ *    egress; `python3`/`node`/`sqlite3`... through caller-supplied extension commands (V8 isolates, container
+ *    escalation, Durable Object SQLite). Anything else (git, npm, native tools) is not registered, so the static
+ *    analysis refuses the script and the caller escalates exactly as before.
  */
 import type {
   Command,
@@ -27,6 +29,9 @@ import type {
 } from "just-bash/browser";
 import { inspectMutation, type WriteGuardOptions } from "@naelao/security";
 import type { VirtualCliDispatcher } from "./virtual-cli.js";
+import { createTarCommand, createUnzipCommand, createZipCommand } from "./shell-extras/archive.js";
+import { createCurlNetwork } from "./shell-extras/curl-network.js";
+import { createYqCommand } from "./shell-extras/yq.js";
 import type { VirtualFileSystem, VirtualPosixOptions, VirtualShellResult } from "./virtual-posix.js";
 
 /** Same platform first words the old emulator accepted; registered capability commands are added by the caller. */
@@ -56,6 +61,15 @@ const COMMAND_WRAPPERS = new Set(["xargs", "timeout", "env", "time", "command", 
 const MAX_STAGED_BYTES = 8 * 1024 * 1024;
 
 const justBashNames = (mod: JustBashModule) => new Set(mod.getCommandNames().filter((name) => !NOT_ANALYZABLE.has(name)));
+type DefineCommand = JustBashModule["defineCommand"];
+/** Extension commands supplied by the host. `markExternal` must be called before any durable/remote effect. */
+export type JustBashExtensionCommands = (defineCommand: DefineCommand, markExternal: () => void) => Command[];
+const builtinExtras = (define: DefineCommand): Command[] => [createYqCommand(define), createTarCommand(define), createZipCommand(define), createUnzipCommand(define)];
+/** Names of the always-on extras plus host extensions, for static analysis. */
+export async function justBashExtraNames(extensions?: JustBashExtensionCommands): Promise<string[]> {
+  const mod = await loadJustBash();
+  return [...builtinExtras(mod.defineCommand), ...(extensions?.(mod.defineCommand, () => undefined) ?? [])].map((command) => command.name);
+}
 
 export function justBashEnabled(flag: unknown): boolean {
   return flag === true || flag === "true";
@@ -86,9 +100,10 @@ export interface JustBashAnalysis {
 }
 
 /** Static pre-flight: can every literal command in this script run inside just-bash (or the platform CLI layer)? */
-export async function analyzeJustBashCommand(command: string, isPlatform: (name: string) => boolean = () => false): Promise<JustBashAnalysis> {
+export async function analyzeJustBashCommand(command: string, isPlatform: (name: string) => boolean = () => false, extraNames: readonly string[] = []): Promise<JustBashAnalysis> {
   const mod = await loadJustBash();
   const known = justBashNames(mod);
+  for (const name of [...builtinExtras(mod.defineCommand).map((c) => c.name), ...extraNames]) known.add(name);
   const commands: string[] = [];
   const functions = new Set<string>();
   let failure: string | undefined;
@@ -371,6 +386,10 @@ export interface JustBashOptions extends Pick<VirtualPosixOptions, "cli" | "envi
   /** Extra first words handled by `resolve` (e.g. registered capability commands). */
   isPlatformCommand?: (name: string) => boolean;
   guard?: WorkspaceGuard;
+  /** SSRF-guarded egress for `curl`. Without it curl is not available and scripts using it escalate. */
+  egress?: (request: Request) => Promise<Response>;
+  /** Host extension commands (python3/node via isolates, sqlite3 via Durable Objects...). */
+  extensions?: JustBashExtensionCommands;
 }
 
 export interface JustBashResult extends VirtualShellResult {
@@ -388,7 +407,9 @@ const decodeStdin = (stdin: string) => { try { return strictUtf8.decode(Uint8Arr
 export async function executeJustBash(command: string, io: VirtualFileSystem, options: JustBashOptions = {}): Promise<JustBashResult | null> {
   const isPlatform = (name: string) => PLATFORM_COMMAND_NAMES.includes(name) || PLATFORM_PATTERN.test(name) || options.isPlatformCommand?.(name) === true;
   const mod = await loadJustBash();
-  const analysis = await analyzeJustBashCommand(command, isPlatform);
+  const extensionNames = options.extensions ? await justBashExtraNames(options.extensions) : [];
+  // curl is only registered by just-bash when a network config is passed; without egress the script escalates.
+  const analysis = await analyzeJustBashCommand(command, isPlatform, options.egress ? [...extensionNames, "curl"] : extensionNames);
   if (!analysis.runnable) return null;
 
   const controller = new AbortController();
@@ -445,11 +466,15 @@ export async function executeJustBash(command: string, io: VirtualFileSystem, op
       }
     }));
 
+    const markExternal = () => { external = true; };
+    const extras = [...builtinExtras(mod.defineCommand), ...(options.extensions?.(mod.defineCommand, markExternal) ?? [])];
+    const egress = options.egress;
     const bash = new mod.Bash({
       fs,
       cwd: "/workspace",
       env: { ...(options.environment ?? {}), HOME: "/workspace" },
-      customCommands: custom,
+      customCommands: [...extras, ...custom],
+      ...(egress ? { network: createCurlNetwork(async (request) => { markExternal(); return egress(request); }) } : {}),
       executionLimits: { maxCommandCount: 5_000, maxLoopIterations: 20_000 },
     });
     const cancelled = new Promise<never>((_, reject) => {

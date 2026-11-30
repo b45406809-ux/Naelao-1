@@ -37,7 +37,7 @@ import { virtualFsList, virtualFsWrite, virtualFsDelete } from "../r2-workspace.
 import { publishWorkspaceBytesCas, readBytesWithHash, sha256Text } from "../r2-cas.js";
 import { VirtualCliDispatcher } from "../virtual-cli.js";
 import { createVaultProxy } from "../vault-proxy.js";
-import { inspectMutation } from "@naelao/security";
+import { checkSsrf, inspectMutation } from "@naelao/security";
 import { isDeclaredNativeCommand } from "../execution-ladder.js";
 import { assertWorkspaceFileAllowed } from "../workspace-paths.js";
 import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
@@ -232,6 +232,13 @@ async function runTier(
     : { result: result.output, actual_tier: result.actual_tier, engine: result.engine, runtime_receipt: result.runtime_receipt };
 }
 
+/** `curl` egress for the just-bash shell: public http(s) only, DNS-verified per hop (redirects come back here). */
+async function shellEgress(request: Request): Promise<Response> {
+  const verdict = await checkSsrf(request.url);
+  if (verdict.blocked) throw new Error(`curl: destination blocked (${verdict.reason ?? "policy"})`);
+  return fetch(request);
+}
+
 async function runBash(
   args: Record<string, unknown>,
   ctx: PrebuiltOpContext
@@ -350,6 +357,7 @@ async function runBash(
         ...shellOptions,
         isPlatformCommand: (name) => ctx.commands?.has(name) ?? false,
         guard: async (path) => { assertWorkspaceFileAllowed(ctx.env.workspaceFileScope, path); },
+        ...(ctx.env.airGappedOnly ? {} : { egress: shellEgress }),
       });
       if (result) shell = "just-bash";
     }

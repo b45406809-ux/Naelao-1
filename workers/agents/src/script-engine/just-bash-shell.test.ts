@@ -49,6 +49,35 @@ const bash = (env: ReturnType<typeof createEnv>["env"], commands: string, extra:
   (codeExec.operations.Bash as (args: Record<string, unknown>, ctx: unknown) => Promise<Record<string, unknown>>)({ commands, ...extra }, { env, run: async () => undefined });
 
 describe("just-bash Tier 1 shell", () => {
+  it("runs yq, tar -z and zip in the workspace and keeps archives as binary", async () => {
+    const { env, store, key } = createEnv();
+    await virtualFsWrite(env as never, "cfg.yaml", "app:\n  name: demo\n  port: 8080\n", null);
+    await virtualFsWrite(env as never, "pyproject.toml", "[tool]\nname = \"x\"\n", null);
+    const out = await bash(env, [
+      "yq '.app.port' cfg.yaml",
+      "yq -o json '.tool.name' pyproject.toml",
+      "yq -i '.app.port = 9090' cfg.yaml",
+      "mkdir -p site && echo hi > site/a.txt && tar -czf site.tgz site && rm -r site",
+      "tar -xzf site.tgz && cat site/a.txt",
+      "zip -q -r site.zip site && unzip -l site.zip | grep -c a.txt",
+    ].join("\n"));
+    expect(String(out["stdout"]).split("\n").filter(Boolean)).toEqual(["8080", "\"x\"", "hi", "1"]);
+    expect(await virtualFsRead(env as never, "cfg.yaml")).toContain("port: 9090");
+    const tgz = store.get(key("site.tgz"))!;
+    expect([tgz[0], tgz[1]]).toEqual([0x1f, 0x8b]);
+    expect(store.get(key("site.zip"))![0]).toBe(0x50);
+  });
+
+  it("routes curl through the guarded egress and escalates without one", async () => {
+    const seen: string[] = [];
+    const egress = async (request: Request) => { seen.push(`${request.method} ${request.url}`); return new Response("pong"); };
+    const io = { read: async () => undefined, list: async () => [], write: async () => undefined };
+    const ok = await executeJustBash("curl -s https://example.com/ping", io, { egress });
+    expect(ok).toMatchObject({ exit_code: 0, stdout: "pong", external_effects: true });
+    expect(seen).toEqual(["GET https://example.com/ping"]);
+    expect(await executeJustBash("curl -s https://example.com/ping", io)).toBeNull();
+  });
+
   it("runs the owner's heredoc + mkdir -p + redirection example against the virtual FS", async () => {
     const { env } = createEnv();
     const out = await bash(env, "mkdir -p /workspace/artifacts && cat > /workspace/artifacts/x.md << 'EOF'\n# Title\n\nbody $HOME `date`\nEOF\ncat /workspace/artifacts/x.md | wc -l");

@@ -861,6 +861,9 @@ importers:
       shell-quote:
         specifier: ^1.8.1
         version: 1.12.0
+      smol-toml:
+        specifier: ^1.9.1
+        version: 1.9.1
       twilio:
         specifier: 6.2.0
         version: 6.2.0
@@ -870,6 +873,9 @@ importers:
       unpdf:
         specifier: 1.8.1
         version: 1.8.1
+      yaml:
+        specifier: ^2.9.1
+        version: 2.9.1
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^5.20261006.1
@@ -6305,7 +6311,9 @@ snapshots:
       protobufjs: 7.6.6
       yargs: 17.7.3
 
-  '@hono/node-server@2.1.5': {}
+  '@hono/node-server@2.1.5(hono@4.12.27)':
+    dependencies:
+      hono: 4.12.27
 
   '@img/colour@1.1.0': {}
 
@@ -6459,7 +6467,7 @@ snapshots:
 
   '@modelcontextprotocol/sdk@1.32.1(@cfworker/json-schema@4.1.1)(zod@4.6.7)':
     dependencies:
-      '@hono/node-server': 2.1.5
+      '@hono/node-server': 2.1.5(hono@4.12.27)
       ajv: 8.20.0
       ajv-formats: 3.0.1(ajv@8.20.0)
       content-type: 1.0.5
