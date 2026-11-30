@@ -36,13 +36,17 @@ export class AuditBudgetDO extends DurableObject<AuditBudgetEnv> {
     let body: Record<string, unknown>;
     try { body = await request.json() as Record<string, unknown>; } catch { return Response.json({ error: "invalid_json" }, { status: 400 }); }
     // Config is re-read per call so an operator change (or deletion) takes effect immediately; invalid => deny all.
-    const gate = new AuditSpendGate(this.store, parseAuditSpendConfig(this.env.AUDIT_SPEND_CONFIG));
+    const gate = new AuditSpendGate(this.store, parseAuditSpendConfig(this.env.AUDIT_SPEND_CONFIG), Date.now, (e) => console.log(JSON.stringify(e)));
     const id = typeof body.id === "string" ? body.id : "";
     switch (op) {
       case "reserve": return Response.json(await gate.reserve(body as unknown as ReserveRequest));
       case "settle": return Response.json(await gate.settle(id, body.micro as number));
       case "release": return Response.json({ ok: await gate.release(id, String(body.reason ?? "released")) });
       case "mark-unknown": return Response.json({ ok: await gate.markUnknown(id) });
+      case "check": return Response.json(await gate.check(String(body.runId ?? "")));
+      case "headroom": return Response.json(await gate.headroom(String(body.runId ?? "")) ?? null);
+      case "outcome": return Response.json({ outcome: await gate.getOutcome(String(body.key ?? "")) ?? null });
+      case "record-outcome": return Response.json({ ok: await gate.recordOutcome(String(body.key ?? ""), { status: Number(body.status), contentType: String(body.contentType ?? ""), body: String(body.body ?? "") }) });
       case "stop": await gate.latchStop(String(body.reason ?? "operator")); return Response.json({ ok: true });
       default: return Response.json({ error: "not_found" }, { status: 404 });
     }

@@ -1,4 +1,4 @@
-import { auditGateFor } from "../shared/audit-gate.js";
+import { auditBudgetCheck, auditGateFor } from "../shared/audit-gate.js";
 import {issueApprovalDecisions,applyApprovalDecision} from "../communications/approval-decisions.js";
 import {receiveSteering,drainSteering} from "../script-engine/worker-steering.js";
 import { createContainerWorkspaceGateway } from "../script-engine/container-workspace.js";
@@ -4709,6 +4709,14 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           return outbox?.cancel_requested_at !== null && outbox?.cancel_requested_at !== undefined;
         };
         if (dispatchCancelled()) return cancelledDispatchReceipt();
+        // NQA02: worker/subagent spawn, goal-DAG dispatch and parent-to-worker resume all enter here. A stopped budget
+        // never starts the step: confirmed non-dispatch, terminal outcome persisted for the run.
+        const auditStop = await auditBudgetCheck(this.env, `run:${parentRunId}`);
+        if (!auditStop.ok) {
+          this.persistAuditBudgetStop(parentRunId, auditStop);
+          return { id: "", results: rawTasks.map(task => ({ id: typeof task["sub_agent_id"] === "string" ? task["sub_agent_id"] as string : "",
+            ok: false, status: "budget_stopped", error: `budget_stopped:${auditStop.reason}`, failure_confirmed: true })) } as unknown as { id: string };
+        }
         const fanout = childFanout(runtimeEnv?.delegationDepth ?? 1, runtimeEnv?.delegationPlanner ?? true);
         if (!rawTasks.length || rawTasks.length > fanout) throw new Error(`sub-agent fan-out must be within 1..${fanout}`);
         // Project workers need a Coordinator revision pin. Reject before reserving the parent
@@ -7831,6 +7839,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     return Response.json({ error, ...(errorCode ? { error_code: errorCode } : {}) }, { status });
   }
 
+  /** Terminal outcome for a run stopped by the audit budget. Reuses the existing `failed` status with `error_code: "budget_stopped"`. */
+  private persistAuditBudgetStop(runId: string, check: { reason: string; scope: string }): Response {
+    console.warn(JSON.stringify({ event: "audit_budget_stopped", step: "run", runId, reason: check.reason, scope: check.scope }));
+    return this.finishScriptFailure(runId, `budget_stopped:${check.reason}`, 402, "budget_stopped");
+  }
+
   private async finishScriptFailureResponse(runId: string, response: Response): Promise<Response> {
     const body = await readBoundedResponseJson<Record<string, unknown>>(response.clone(), 64 * 1024).catch(() => ({} as Record<string, unknown>));
     const error = typeof body.error === "string"
@@ -8353,6 +8367,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       updatedAt: Date.now(),
     });
     this.openDurableRun(runId, sessionId);
+    // NQA02: run start, queue redelivery, approval resume, budget resume and interrupted-run continue all re-enter here.
+    const runBudget = await auditBudgetCheck(this.env, `run:${runId}`);
+    if (!runBudget.ok) return this.persistAuditBudgetStop(runId, runBudget);
 
     if (body.templateMode !== undefined && body.templateMode !== "autonomous_operator" && body.templateMode !== "autonomous_venture_os" && body.templateMode !== "cowork_studio") {
       return this.finishScriptFailure(runId, "invalid templateMode", 400, "bad_request");
@@ -8910,7 +8927,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         : {}),
       manifest: assembled.manifest,
       airGappedOnly: body.airGappedOnly === true,
-      ...(openRouterRoute?.payer === "platform" && auditGateFor(this.env) ? { auditGate: auditGateFor(this.env)!, auditRunId: `agent:${agentId}` } : {}),
+      ...(openRouterRoute?.payer === "platform" && auditGateFor(this.env) ? { auditGate: auditGateFor(this.env)!, auditRunId: `run:${runId}`, auditIdempotent: !!body.runId } : {}),
       ...(hasSpendCap && projectId || (callerRole === "product_end_user" || BUILDER_CALLER_ROLES.has(callerRole ?? "")) && !projectId ? { reserveInferenceCost: async (inference: { model: string; serializedRequestBytes: number; maxOutputTokens: number }) => {
         // BYOK: the customer's own OpenRouter key pays, so no plan quota or project spend is held.
         if (openRouterRoute?.payer === "byok" && inference.model === body.model) return true;

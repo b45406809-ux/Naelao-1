@@ -110,7 +110,7 @@ export interface SystemOneClientOptions {
   legacyProvider?: "jev" | "laya" | "clef";
   fetch?: typeof globalThis.fetch;
   /** NQA02 audit spend gate (host-injected; absent unless audit mode is on). Wraps every provider dispatch, retries included. */
-  auditGate?: (req: { runId: string; kind: string; reserveMicroUsd: number; payloadHash: string }, dispatch: () => Promise<Response>) => Promise<Response>;
+  auditGate?: (req: { runId: string; kind: string; payloadHash: string; body?: string; model?: string; maxOutputTokens?: number }, dispatch: (lockedBody?: string) => Promise<Response>) => Promise<Response>;
   auditRunId?: string;
   maxRetries?: number;
   /** Overall wall-clock budget across retries, including backoff. */
@@ -289,18 +289,18 @@ export class SystemOneDecisionClient implements FastDecisionGateway {
   }
 
   private async dispatchPost(model: string, body: string, signal: AbortSignal): Promise<Response> {
-    const send = () => this.fetcher(this.endpoint, {
+    const send = (sendBody: string = body) => this.fetcher(this.endpoint, {
       method: "POST",
       headers: { "content-type": "application/json", ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}) },
-      body,
+      body: sendBody,
       signal,
     });
     if (!this.auditGate) return send();
     const bytes = new TextEncoder().encode(body);
     const digest = await crypto.subtle.digest("SHA-256", bytes);
     const payloadHash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-    // Conservative unverified ceiling: 1 token per byte at $1/MTok in, 512 output tokens at $4/MTok.
-    return this.auditGate({ runId: this.auditRunId, kind: `decision:${model}`, reserveMicroUsd: bytes.byteLength + 2048, payloadHash }, send);
+    // The gate locks routing/model and sizes the reservation from the run config's price bounds (512 output tokens allowed).
+    return this.auditGate({ runId: this.auditRunId, kind: `decision:${model}`, model, body, maxOutputTokens: 512, payloadHash }, (locked) => send(locked));
   }
 
   private async post(model: string, state: SystemOneState, questions: Record<string, Record<string, unknown>>): Promise<{ response: Response; signal: AbortSignal }> {

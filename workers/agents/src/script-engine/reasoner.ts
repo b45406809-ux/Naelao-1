@@ -19,7 +19,7 @@ import { composeUniversalPrompt } from "./prompt-assembly.js";
 import type { PlannerQuestion, Reasoner, ReasonDecision, ReasonerUsage } from "./loop.js";
 import type { Embedder } from "./types.js";
 import { contextWindowForModel, openRouterProviderRouting } from "@naelao/billing-core";
-import { auditPayloadHash, chatReserveForBody, type AuditDispatchGate } from "../shared/audit-gate.js";
+import { auditPayloadHash, type AuditDispatchGate } from "../shared/audit-gate.js";
 import { boundReasonerRequestContext } from "./request-context-budget.js";
 import { isOpenRouterPlannerCandidate, type OpenRouterModelCandidate } from "../shared/openrouter-model-catalog.js";
 
@@ -124,6 +124,9 @@ export interface ReasonerDeps {
   auditGate?: AuditDispatchGate;
   /** Budget run scope for the audit gate. */
   auditRunId?: string;
+  /** True only when `auditRunId` names a stable externally supplied run id: model calls then carry a deterministic
+   *  (run, call sequence, attempt) key so a redelivered run replays recorded outcomes instead of re-dispatching. */
+  auditIdempotent?: boolean;
 }
 
 export function preferredLanguageContext(preferredLanguage?: string): {
@@ -776,12 +779,18 @@ export class GatewayReasoner implements Reasoner {
   constructor(private readonly deps: ReasonerDeps) {}
 
   /** Provider fetch for the main decision path; routed through the NQA02 audit gate only for OpenRouter models in audit mode. */
+  /** Per-reasoner call sequence for audit idempotency keys; a redelivered run restarts at 0 and so replays the same calls. */
+  private auditSeq = 0;
+  private auditStep(kind: string): { idempotency?: { stepId: string; attempt: number } } {
+    return this.deps.auditIdempotent ? { idempotency: { stepId: `${kind}#${this.auditSeq++}`, attempt: 1 } } : {};
+  }
   private async gatedFetch(model: string, maxTokens: number, url: string, init: RequestInit): Promise<Response> {
     const gate = this.deps.auditGate;
     if (!gate || !model.startsWith("openrouter/")) return this.fetcher(url, init);
     const body = typeof init.body === "string" ? init.body : "";
-    return gate({ runId: this.deps.auditRunId ?? `reasoner:${this.deps.ctx.spaceId}`, kind: "reasoner_decision",
-      reserveMicroUsd: body ? chatReserveForBody(body, maxTokens) : NaN, payloadHash: await auditPayloadHash(body) }, () => this.fetcher(url, init));
+    return gate({ runId: this.deps.auditRunId ?? `reasoner:${this.deps.ctx.spaceId}`, kind: "reasoner_decision", model,
+      body, maxOutputTokens: maxTokens, payloadHash: await auditPayloadHash(body), ...this.auditStep("reasoner_decision") },
+    (locked) => this.fetcher(url, locked === undefined ? init : { ...init, body: locked }));
   }
 
   private get fetcher(): typeof globalThis.fetch {
@@ -835,11 +844,11 @@ export class GatewayReasoner implements Reasoner {
           gatewayOpts: this.deps.gateway, ctx: { ...this.deps.ctx, skipCache: true },
           query: directOpenRouter ? { ...query, model: model.slice("openrouter/".length) } : byok ? { ...query, model: compatProviderModelId(model) } : query,
           ...(openRouterProviderRouting(model) ? { providerRouting: openRouterProviderRouting(model)! } : {}) });
-      const externalDispatch = () => this.fetcher(gateway, { method: "POST", headers, body: externalBody });
+      const externalDispatch = (locked?: string) => this.fetcher(gateway, { method: "POST", headers, body: locked ?? externalBody });
       response = this.deps.auditGate && model.startsWith("openrouter/")
-        ? await this.deps.auditGate({ runId: this.deps.auditRunId ?? `external:${this.deps.ctx.spaceId}`, kind: "external_answer",
-            reserveMicroUsd: chatReserveForBody(typeof externalBody === "string" ? externalBody : JSON.stringify(externalBody), maxTokens),
-            payloadHash: await auditPayloadHash(typeof externalBody === "string" ? externalBody : JSON.stringify(externalBody)) }, externalDispatch)
+        ? await this.deps.auditGate({ runId: this.deps.auditRunId ?? `external:${this.deps.ctx.spaceId}`, kind: "external_answer", model,
+            body: typeof externalBody === "string" ? externalBody : JSON.stringify(externalBody), maxOutputTokens: maxTokens,
+            payloadHash: await auditPayloadHash(typeof externalBody === "string" ? externalBody : JSON.stringify(externalBody)), ...this.auditStep("external_answer") }, externalDispatch)
         : await externalDispatch();
     }
     if (!response.ok) throw new Error(`external_answer_provider_error:${response.status}`);

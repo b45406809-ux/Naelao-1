@@ -3,11 +3,14 @@ import { SystemOneDecisionClient } from "@naelao/agent-sdk";
 import { AuditBudgetDO } from "../do/AuditBudgetDO.js";
 import { GatewayReasoner } from "../script-engine/reasoner.js";
 import { transcribeDictation } from "../voice/dictation-stt.js";
+import { DEFAULT_STT_MODEL, STT_FALLBACK_MODEL } from "@naelao/billing-core";
 import { auditGateFor, withAuditGate, type AuditGateEnv } from "./audit-gate.js";
 
-const CONFIG = (microUsd = 100_000, requests = 20) => JSON.stringify({
+const CONFIG = (microUsd = 100_000, requests = 20, extra: Record<string, unknown> = {}) => JSON.stringify({
   run: { maxMicroUsd: microUsd, maxRequests: requests }, day: { maxMicroUsd: 1_000_000, maxRequests: 200 },
   campaign: { maxMicroUsd: 5_000_000, maxRequests: 1_000 }, maxConcurrent: 2,
+  priceBounds: { inputUsdPerMTok: 1, outputUsdPerMTok: 1, sttUsdPerSecond: 0.0001 },
+  allowedModels: [DEFAULT_STT_MODEL, STT_FALLBACK_MODEL], ...extra,
 });
 
 /** Fake DO storage with real transaction rollback semantics, backing a real AuditBudgetDO behind a fake namespace. */
@@ -29,7 +32,8 @@ function budget(config: string | undefined, flag: string | undefined = "true") {
   return { env, get, state };
 }
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
-const req = (over = {}) => ({ runId: "r1", kind: "t", reserveMicroUsd: 1_000, payloadHash: "h", ...over });
+const CHAT_BODY = JSON.stringify({ model: "z-ai/glm-5.3-flash", messages: [{ role: "user", content: "hi" }] });
+const req = (over = {}) => ({ runId: "r1", kind: "t", body: CHAT_BODY, maxOutputTokens: 1_000, payloadHash: "h", ...over });
 
 describe("withAuditGate", () => {
   it("flag off: passthrough, zero gate calls", async () => {

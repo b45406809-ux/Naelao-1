@@ -8,7 +8,9 @@
  * When the flag is absent or not "true" the gate is a passthrough: `dispatch()` is called exactly as before.
  */
 import {
-  usdToMicro, type AuditDenyReason, type AuditSpendConfig, type ReserveRequest, type ReserveResult,
+  usdToMicro, chatReserveMicroUsd, sttReserveMicroUsd, validPriceBounds, AUDIT_DEFAULT_MODEL, OPENROUTER_CHEAPEST_PROVIDER_ROUTING,
+  type AuditCheckResult, type AuditDenyReason, type AuditHeadroom, type AuditPriceBounds, type AuditRecordedOutcome, type AuditSpendConfig,
+  type ReserveRequest, type ReserveResult,
 } from "@naelao/billing-core";
 
 export interface AuditGateEnv {
@@ -16,13 +18,30 @@ export interface AuditGateEnv {
   AUDIT_SPEND_CONFIG?: string;
   AUDIT_BUDGET?: DurableObjectNamespace;
 }
-export interface AuditGateRequest { runId: string; kind: string; reserveMicroUsd: number; payloadHash: string }
+/**
+ * `kind` selects the charge type: `stt:<model>` (per audio second), `tts:*` (unsupported, denied), anything else is a chat
+ * request whose JSON `body` is routing-locked and sized from the configured price bounds.
+ * `reserveMicroUsd` is only honoured for kinds with no verified dimension (none today); bounds always win otherwise.
+ */
+export interface AuditGateRequest {
+  runId: string; kind: string; payloadHash: string;
+  /** Serialized JSON request body (chat kinds, optionally STT). The gate validates the model and rewrites `provider`. */
+  body?: string;
+  /** Caller-declared model; must match the body model when both are present. */
+  model?: string;
+  /** Output allowance when the body carries no `max_tokens`. */
+  maxOutputTokens?: number;
+  /** Clip length for `stt:` kinds (rounded up when sized). */
+  sttSeconds?: number;
+  /** Stable (step, attempt) identity. A queue redelivery of the same attempt replays instead of re-dispatching; a deliberate retry passes attempt+1. */
+  idempotency?: { stepId: string; attempt: number };
+}
+/** `lockedBody` is the routing-locked body the gate admitted; dispatch must send it instead of the original. */
+export type AuditDispatch = (lockedBody?: string) => Promise<Response>;
 /** Injected into code that has no env (reasoner, voice factory). Undefined when audit mode is off. */
-export type AuditDispatchGate = (req: AuditGateRequest, dispatch: () => Promise<Response>) => Promise<Response>;
+export type AuditDispatchGate = (req: AuditGateRequest, dispatch: AuditDispatch) => Promise<Response>;
 
 export const AUDIT_BUDGET_NAME = "audit-budget";
-/** Unverified conservative USD per million token ceilings used only to size reservations (substep 3 verifies). */
-export const AUDIT_CHAT_PRICE_CEILING = { inputUsdPerMTokMax: 1, outputUsdPerMTokMax: 4 } as const;
 
 export const auditModeEnabled = (env: AuditGateEnv | undefined | null): boolean => env?.AUDIT_SPEND_ENABLED === "true";
 
@@ -56,43 +75,143 @@ async function call<T>(env: AuditGateEnv, op: string, body: unknown): Promise<T>
   return await res.json() as T;
 }
 
-/** Reserve a conservative bound for a chat request from its serialized body. */
-export function chatReserveForBody(serializedBody: string, maxOutputTokens: number): number {
-  const bytes = new TextEncoder().encode(serializedBody).byteLength;
-  const v = bytes * AUDIT_CHAT_PRICE_CEILING.inputUsdPerMTokMax + maxOutputTokens * AUDIT_CHAT_PRICE_CEILING.outputUsdPerMTokMax;
-  return Number.isFinite(v) && v >= 0 ? Math.max(1, Math.ceil(v - 1e-9)) : NaN;
+/** Normalise a Naelao/OpenRouter model id to the OpenRouter slug. */
+const slug = (m: string) => m.replace(/^openrouter\//, "");
+
+type Admission = { ok: true; body?: string; reserveMicroUsd: number } | { ok: false; reason: string };
+
+/** Routing lock + conservative sizing from configured price bounds. Pure; never dispatches. */
+export function admitRequest(config: AuditSpendConfig, req: AuditGateRequest): Admission {
+  const bounds = config.priceBounds;
+  if (!validPriceBounds(bounds)) return { ok: false, reason: "price_bounds_missing" };
+  const whitelist = new Set([AUDIT_DEFAULT_MODEL, ...(Array.isArray(config.allowedModels) ? config.allowedModels.filter((m): m is string => typeof m === "string").map(slug) : [])]);
+  if (req.kind.startsWith("tts:")) return { ok: false, reason: "unsupported_charge_type" };
+  if (req.kind.startsWith("stt:")) {
+    const model = slug(req.model ?? req.kind.slice(4));
+    // STT models are never the forced chat default: they must be explicitly whitelisted by the run config.
+    if (!config.allowedModels?.map(slug).includes(model)) return { ok: false, reason: "model_override_denied" };
+    if (bounds.sttUsdPerSecond === undefined) return { ok: false, reason: "price_bounds_missing" };
+    const reserve = sttReserveMicroUsd(req.sttSeconds ?? NaN, bounds.sttUsdPerSecond);
+    if (!Number.isSafeInteger(reserve) || reserve <= 0) return { ok: false, reason: "invalid_request" };
+    return { ok: true, reserveMicroUsd: reserve };
+  }
+  if (typeof req.body !== "string" || !req.body) return { ok: false, reason: "invalid_request" };
+  let parsed: Record<string, unknown>;
+  try { const v = JSON.parse(req.body); if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error("shape"); parsed = v as Record<string, unknown>; }
+  catch { return { ok: false, reason: "invalid_request" }; }
+  if (typeof parsed.model !== "string" || !whitelist.has(slug(parsed.model))) return { ok: false, reason: "model_override_denied" };
+  if (req.model !== undefined && slug(req.model) !== slug(parsed.model)) return { ok: false, reason: "model_override_denied" };
+  if (parsed.models !== undefined) return { ok: false, reason: "fallback_models_denied" };
+  const locked = {
+    ...parsed,
+    provider: { ...OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider, allow_fallbacks: false,
+      max_price: { prompt: bounds.inputUsdPerMTok, completion: bounds.outputUsdPerMTok } },
+  };
+  const lockedBody = JSON.stringify(locked);
+  const maxOut = typeof parsed.max_tokens === "number" ? parsed.max_tokens : typeof parsed.max_completion_tokens === "number" ? parsed.max_completion_tokens : req.maxOutputTokens;
+  if (typeof maxOut !== "number" || !Number.isFinite(maxOut) || maxOut <= 0) return { ok: false, reason: "invalid_request" };
+  const reserve = chatReserveMicroUsd({ serializedRequestBytes: new TextEncoder().encode(lockedBody).byteLength, maxOutputTokens: maxOut,
+    inputUsdPerMTokMax: bounds.inputUsdPerMTok, outputUsdPerMTokMax: bounds.outputUsdPerMTok });
+  if (!Number.isSafeInteger(reserve) || reserve <= 0) return { ok: false, reason: "invalid_request" };
+  return { ok: true, body: lockedBody, reserveMicroUsd: Math.max(1, reserve) };
 }
 
-async function actualMicro(response: Response): Promise<number | undefined> {
+/** Pre-step budget check (no reservation). Passthrough ok when audit mode is off; unconfigured/unbound audit mode is stopped. */
+export async function auditBudgetCheck(env: AuditGateEnv | undefined | null, runId: string): Promise<AuditCheckResult> {
+  if (!auditModeEnabled(env)) return { ok: true };
+  const e = env as AuditGateEnv;
+  if (!parseAuditSpendConfig(e.AUDIT_SPEND_CONFIG) || !e.AUDIT_BUDGET) return { ok: false, reason: "budget_unconfigured", scope: "global" };
+  try { return await call<AuditCheckResult>(e, "check", { runId }); } catch { return { ok: false, reason: "authority_unavailable", scope: "global" }; }
+}
+/** spent/held/limit per scope for reports; undefined when audit mode is off or unavailable. */
+export async function auditHeadroom(env: AuditGateEnv | undefined | null, runId: string): Promise<AuditHeadroom | undefined> {
+  if (!auditModeEnabled(env) || !env?.AUDIT_BUDGET) return undefined;
+  try { return await call<AuditHeadroom | null>(env, "headroom", { runId }) ?? undefined; } catch { return undefined; }
+}
+
+const MAX_RECORDED_OUTCOME_BYTES = 64 * 1024;
+
+const microFromUsage = (usage: unknown): number | undefined => {
+  const cost = (usage as { cost?: unknown } | undefined)?.cost;
+  return typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? usdToMicro(cost) : undefined;
+};
+
+/** JSON responses: settle from `usage.cost`. Returns the receipt and the body text (for replay) when small enough. */
+async function jsonReceipt(response: Response): Promise<{ micro: number | undefined; text?: string }> {
   const type = response.headers.get("content-type") ?? "";
-  if (!/json/i.test(type)) return undefined; // stream/audio: no receipt in hand, stays reserved
+  if (!/json/i.test(type)) return { micro: undefined }; // audio: no receipt in hand, stays reserved
   try {
-    const body = await response.clone().json() as { usage?: { cost?: unknown } };
-    const cost = body?.usage?.cost;
-    return typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? usdToMicro(cost) : undefined;
-  } catch { return undefined; }
+    const text = await response.clone().text();
+    const micro = microFromUsage((JSON.parse(text) as { usage?: unknown })?.usage);
+    return { micro, ...(new TextEncoder().encode(text).byteLength <= MAX_RECORDED_OUTCOME_BYTES ? { text } : {}) };
+  } catch { return { micro: undefined }; }
 }
 
-export async function withAuditGate(env: AuditGateEnv | undefined | null, req: AuditGateRequest, dispatch: () => Promise<Response>): Promise<Response> {
+/**
+ * Observe an SSE body without altering a byte: the chunk is enqueued before it is inspected. The final `usage` chunk
+ * (OpenRouter emits `usage.cost` there) settles the reservation; none seen, or a dropped stream, leaves it unknown.
+ */
+export function observeUsageStream(response: Response, finish: (micro: number | undefined) => Promise<void>): Response {
+  if (!response.body) return response;
+  const decoder = new TextDecoder();
+  let buffer = "", micro: number | undefined, done = false;
+  const settleOnce = async (value: number | undefined) => { if (done) return; done = true; await finish(value); };
+  const scanLine = (line: string) => {
+    const m = /^data:\s?(.*)$/.exec(line.replace(/\r$/, ""));
+    if (!m || !m[1] || m[1] === "[DONE]") return;
+    try { const v = microFromUsage((JSON.parse(m[1]) as { usage?: unknown }).usage); if (v !== undefined) micro = v; } catch { /* partial or non-JSON event */ }
+  };
+  const transformer: Transformer<Uint8Array, Uint8Array> & { cancel?: (reason?: unknown) => Promise<void> } = {
+    transform(chunk, controller) {
+      controller.enqueue(chunk);
+      buffer += decoder.decode(chunk, { stream: true });
+      let nl: number;
+      while ((nl = buffer.indexOf("\n")) >= 0) { scanLine(buffer.slice(0, nl)); buffer = buffer.slice(nl + 1); }
+    },
+    async flush() { buffer += decoder.decode(); if (buffer) scanLine(buffer); await settleOnce(micro); },
+    async cancel() { await settleOnce(undefined); },
+  };
+  const ts = new TransformStream<Uint8Array, Uint8Array>(transformer);
+  return new Response(response.body.pipeThrough(ts), { status: response.status, statusText: response.statusText, headers: response.headers });
+}
+
+export async function withAuditGate(env: AuditGateEnv | undefined | null, req: AuditGateRequest, dispatch: AuditDispatch): Promise<Response> {
   if (!auditModeEnabled(env)) return dispatch();
   const e = env as AuditGateEnv;
-  if (!parseAuditSpendConfig(e.AUDIT_SPEND_CONFIG) || !e.AUDIT_BUDGET) return denied("budget_unconfigured");
-  if (!Number.isSafeInteger(req.reserveMicroUsd) || req.reserveMicroUsd <= 0) return denied("invalid_request");
-  // A fresh key per attempt: every deliberate retry reserves again. Redelivery dedupe is substep 3.
-  const reserveReq: ReserveRequest = { runId: req.runId, idempotencyKey: `${req.runId}:${req.kind}:${crypto.randomUUID()}`, payloadHash: req.payloadHash, maxMicroUsd: req.reserveMicroUsd, kind: req.kind };
+  const config = parseAuditSpendConfig(e.AUDIT_SPEND_CONFIG);
+  if (!config || !e.AUDIT_BUDGET) return denied("budget_unconfigured");
+  // Routing lock and reserve sizing happen before any reservation: a denied admission never touches the ledger or the provider.
+  const admitted = admitRequest(config, req);
+  if (!admitted.ok) return denied(admitted.reason);
+  // Stable key per (run, step, attempt) lets a redelivery replay; otherwise a fresh key per attempt so every deliberate retry reserves again.
+  const key = req.idempotency ? `${req.runId}:${req.idempotency.stepId}:${req.idempotency.attempt}` : `${req.runId}:${req.kind}:${crypto.randomUUID()}`;
+  const reserveReq: ReserveRequest = { runId: req.runId, idempotencyKey: key, payloadHash: req.payloadHash, maxMicroUsd: admitted.reserveMicroUsd, kind: req.kind };
   let reserved: ReserveResult;
   try { reserved = await call<ReserveResult>(e, "reserve", reserveReq); } catch { return denied("authority_unavailable"); }
   if (!reserved.ok) return denied(reserved.reason);
+  if (reserved.replay) {
+    // Never dispatch the same attempt twice: replay the recorded outcome, or deny when none was recorded (in flight, stream, audio).
+    let outcome: AuditRecordedOutcome | undefined;
+    try { outcome = (await call<{ outcome?: AuditRecordedOutcome }>(e, "outcome", { key })).outcome; } catch { return denied("authority_unavailable"); }
+    if (!outcome) return denied("replay_without_outcome");
+    return new Response(outcome.body, { status: outcome.status, headers: { "content-type": outcome.contentType, "x-audit-gate": "replay" } });
+  }
   const id = reserved.reservationId;
   const quiet = (op: string, body: unknown) => call(e, op, body).catch(() => undefined);
   let response: Response;
-  try { response = await dispatch(); }
+  try { response = await dispatch(admitted.body); }
   catch (error) { await quiet("mark-unknown", { id }); throw error; }
   if (response.status >= 400 && response.status < 500) { await quiet("release", { id, reason: `status_${response.status}` }); return response; }
   if (!response.ok) { await quiet("mark-unknown", { id }); return response; }
-  const micro = await actualMicro(response);
+  if (/text\/event-stream/i.test(response.headers.get("content-type") ?? "")) {
+    return observeUsageStream(response, async (micro) => { await (micro === undefined ? quiet("mark-unknown", { id }) : quiet("settle", { id, micro })); });
+  }
+  const { micro, text } = await jsonReceipt(response);
   if (micro === undefined) await quiet("mark-unknown", { id });
-  else await quiet("settle", { id, micro });
+  else {
+    await quiet("settle", { id, micro });
+    if (req.idempotency && text !== undefined) await quiet("record-outcome", { key, status: response.status, contentType: response.headers.get("content-type") ?? "application/json", body: text });
+  }
   return response;
 }
 

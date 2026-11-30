@@ -135,3 +135,50 @@ describe("audit spend gate", () => {
     expect(AUDIT_PILOT_SPEND_CONFIG).toEqual({ run: { maxMicroUsd: 100_000, maxRequests: 20 }, day: { maxMicroUsd: 1_000_000, maxRequests: 200 }, campaign: { maxMicroUsd: 5_000_000, maxRequests: 1000 }, maxConcurrent: 2 });
   });
 });
+
+describe("audit spend gate: pre-step check, headroom and threshold signals (NQA02.3)", () => {
+  const cfg = () => big({ run: { maxMicroUsd: 1_000, maxRequests: 100 } });
+  it("check() reserves nothing and reports the stopped scope", async () => {
+    const { gate, store } = mk(cfg());
+    expect(await gate.check("r1")).toEqual({ ok: true });
+    expect(Object.keys(store.snapshot().reservations)).toHaveLength(0);
+    const a = await gate.reserve(req("a", 1_000)); // fills the run scope exactly
+    expect(a.ok).toBe(true);
+    expect(await gate.check("r1")).toEqual({ ok: false, reason: "run_cost_cap", scope: "run" });
+    expect(await gate.check("other-run")).toEqual({ ok: true }); // run scope only stops that run
+    await gate.latchStop("operator");
+    expect(await gate.check("other-run")).toEqual({ ok: false, reason: "global_stop", scope: "global" });
+    expect((await mk(undefined).gate.check("r1"))).toMatchObject({ ok: false, reason: "budget_unconfigured" });
+  });
+  it("shared day/campaign exhaustion stops every run", async () => {
+    const { gate } = mk(big({ campaign: { maxMicroUsd: 200, maxRequests: 100 } }));
+    await gate.reserve(req("a", 200, "r1"));
+    expect(await gate.check("r2")).toEqual({ ok: false, reason: "campaign_cost_cap", scope: "campaign" });
+  });
+  it("headroom exposes spent/held/limit per scope", async () => {
+    const { gate } = mk(cfg());
+    const a = await gate.reserve(req("a", 300)); const b = await gate.reserve(req("b", 200));
+    if (a.ok) await gate.settle(a.reservationId, 120);
+    expect(b.ok).toBe(true);
+    const h = (await gate.headroom("r1"))!;
+    expect(h.run).toMatchObject({ spentMicroUsd: 120, heldMicroUsd: 200, limitMicroUsd: 1_000, requests: 2 });
+    expect(h.campaign).toMatchObject({ spentMicroUsd: 120, heldMicroUsd: 200, limitMicroUsd: 100_000 });
+  });
+  it("emits 50%, 80% and stop once per scope", async () => {
+    const events: Array<{ scope: string; threshold: string }> = [];
+    const store = new InMemoryAuditSpendStore();
+    const gate = new AuditSpendGate(store, cfg(), () => Date.parse("2026-01-01T12:00:00Z"), (e) => events.push({ scope: e.scope, threshold: e.threshold }));
+    const r1 = await gate.reserve(req(1, 400));            // 40%: none
+    expect(events).toEqual([]);
+    await gate.settle((r1 as { reservationId: string }).reservationId, 400); // settle does not re-fire
+    await gate.reserve(req(2, 150));                        // 55%
+    await gate.reserve(req(3, 300));                        // 85%
+    await gate.reserve(req(4, 150));                        // 100%
+    await gate.reserve(req(5, 1));                          // denied; no extra events
+    const run = events.filter((e) => e.scope === "run:r1").map((e) => e.threshold);
+    expect(run).toEqual(["50", "80", "stop"]);
+    expect(events.filter((e) => e.scope === "campaign")).toEqual([]); // 1% of campaign
+    await gate.latchStop("x"); await gate.latchStop("y");
+    expect(events.filter((e) => e.scope === "global")).toEqual([{ scope: "global", threshold: "stop" }]);
+  });
+});

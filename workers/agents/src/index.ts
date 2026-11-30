@@ -147,6 +147,7 @@ import { EMAIL_PDF_MAX_BYTES, EMAIL_PDF_MAX_PAGES, EMAIL_PDF_MAX_TEXT_BYTES, Ema
 import { EMAIL_DOCX_MAX_BYTES, EMAIL_DOCX_MAX_ENTRIES, EMAIL_DOCX_MAX_XML_BYTES, EMAIL_DOCX_MAX_TEXT_BYTES, EmailDocxError, extractEmailDocxText } from "./channels/email-docx.js";
 import { EMAIL_OCR_MAX_BYTES, EMAIL_OCR_MODEL, VIDEO_FRAME_ANALYSIS_MAX_FRAMES, EmailOcrError, extractEmailImageOcr, queryEmailImage, rasterImageDimensions, reserveEmailOcrAttempt, reserveEmailOcrAttempts } from "./channels/email-ocr.js";
 import { revokeExtensionProviderAccess } from "./channels/provider-revocation.js";
+import { auditBudgetCheck, type AuditGateEnv } from "./shared/audit-gate.js";
 import { handleChannelSessionQueue, type ChannelSessionQueueMessage, type ProviderEventReferenceQueueMessage } from "./channels/session-queue.js";
 import { stableChannelSessionId as createStableChannelSessionId } from "./channels/channel-session-id.js";
 import { providerEventRuntimeAgentId } from "./channels/agentport-event-subscription.js";
@@ -12882,9 +12883,19 @@ async function handleAgentTick(env: AgentsEnv, msg: AgentTickMessage): Promise<v
   }
 }
 
+/** NQA02: consult the audit budget before a queued model step starts (including redeliveries). A stopped budget acks the
+ *  message without dispatch; any run it would have started is stopped terminally at its own entry check. */
+async function queueBudgetStopped(env: AgentsEnv, messageId: string, label: string): Promise<boolean> {
+  const check = await auditBudgetCheck(env as unknown as AuditGateEnv, `queue:${messageId}`);
+  if (check.ok) return false;
+  console.warn(JSON.stringify({ event: "audit_budget_stopped", step: "queue", label, reason: check.reason, scope: check.scope }));
+  return true;
+}
+
 async function handleAgentTicksQueue(batch: MessageBatch<AgentTickMessage>, env: AgentsEnv): Promise<void> {
   for (const message of batch.messages) {
     try {
+      if (await queueBudgetStopped(env, message.id, `tick:${message.body.kind}`)) { message.ack(); continue; }
       await handleAgentTick(env, message.body);
       message.ack();
     } catch (err) {
@@ -12901,7 +12912,10 @@ async function handleWorkerQueue(batch: MessageBatch<AgentTickMessage | ChannelS
     return;
   }
   await handleChannelSessionQueue(batch.messages, {
-    process: (message, queueMessageId) => dispatchChannelSessionMessage(env, message, queueMessageId),
+    process: async (message, queueMessageId) => {
+      if (await queueBudgetStopped(env, queueMessageId, `channel:${message.type}`)) return;
+      await dispatchChannelSessionMessage(env, message, queueMessageId);
+    },
     logError: (message, error) => console.error(message, error),
   });
 }

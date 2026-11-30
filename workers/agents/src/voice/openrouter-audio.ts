@@ -1,6 +1,5 @@
 import type { RuntimeVault } from "@naelao/agent-sdk";
 import { readBoundedResponseJson } from "@naelao/http";
-import { usdToMicro } from "@naelao/billing-core";
 import { auditPayloadHash, type AuditDispatchGate } from "../shared/audit-gate.js";
 export interface AudioReservation {
   settle(costUsd: number, generationId?: string, actualTokens?: number): Promise<void>;
@@ -58,7 +57,7 @@ export function createOpenRouterAudio(options: OpenRouterAudioOptions) {
       try {
         const send = () => options.vault.fetchWithAuth(`${BASE}/audio/transcriptions`, { credentialName: options.credentialName, method: "POST", headers: { "content-type": "application/json" }, body, idempotencyKey: input.requestId, ...(input.signal ? { signal: input.signal } : {}) });
         const response = options.auditGate
-          ? await options.auditGate({ runId: options.auditRunId ?? input.requestId, kind: `stt:${model}`, reserveMicroUsd: usdToMicro(estimatedCostUsd), payloadHash: await auditPayloadHash(JSON.stringify(body)) }, send)
+          ? await options.auditGate({ runId: options.auditRunId ?? input.requestId, kind: `stt:${model}`, model, sttSeconds: Math.ceil(durationSeconds), payloadHash: await auditPayloadHash(JSON.stringify(body)) }, () => send())
           : await send();
         const headerGenerationId = response.headers.get("x-generation-id");
         if (headerGenerationId && /^[A-Za-z0-9_-]{1,200}$/.test(headerGenerationId)) generationId = headerGenerationId;
@@ -95,7 +94,7 @@ export function createOpenRouterAudio(options: OpenRouterAudioOptions) {
       try {
         const send = () => options.vault.fetchWithAuth(`${BASE}/audio/speech`, { credentialName: options.credentialName, responseMode: "audio", method: "POST", headers: { "content-type": "application/json" }, body, idempotencyKey: input.requestId, ...(input.signal ? { signal: input.signal } : {}) });
         response = options.auditGate
-          ? await options.auditGate({ runId: options.auditRunId ?? input.requestId, kind: `tts:${model}`, reserveMicroUsd: usdToMicro(estimatedCostUsd), payloadHash: await auditPayloadHash(JSON.stringify(body)) }, send)
+          ? await options.auditGate({ runId: options.auditRunId ?? input.requestId, kind: `tts:${model}`, model, payloadHash: await auditPayloadHash(JSON.stringify(body)) }, send)
           : await send();
       }
       catch (error) { await reservation.pending(); throw error; }
