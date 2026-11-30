@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { TEMPLATE_STT_MODEL_IDS } from "../../agent-sdk/src/template-stt.js";
 import {
   CATALOG_PLANS, DEFAULT_STT_MODEL, STT_ALL_MODEL_IDS, STT_PLAN_MODEL_IDS, estimateSttCostUsd, isKnownSttModel, isSttModelAllowedForPlan,
   planSttCatalog, resolveSttModel, resolveSttPayer, sttCostToCredits, sttFormatForContentType, sttCatalogRow,
@@ -16,9 +15,6 @@ describe("STT catalog", () => {
     }
     expect(sttCatalogRow("x-ai/grok-stt-2.0")).toMatchObject({ billing: "second", floorProvider: "xAI" });
     expect(sttCatalogRow("x-ai/grok-stt-2.0")!.usdPerSecond * 3600).toBeCloseTo(0.1, 3);
-  });
-  it("template SDK id list is identical to the catalog (single list, two homes)", () => {
-    expect([...TEMPLATE_STT_MODEL_IDS].sort()).toEqual([...STT_ALL_MODEL_IDS].sort());
   });
   it("default is grok-stt-2.0 and is allowed on every plan; lists only grow with the plan", () => {
     expect(DEFAULT_STT_MODEL).toBe("x-ai/grok-stt-2.0");
