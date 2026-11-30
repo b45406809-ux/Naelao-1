@@ -109,6 +109,9 @@ export interface SystemOneClientOptions {
   /** Legacy selector retained for deployments; all aliases use Clef Flash for ordinary decisions. */
   legacyProvider?: "jev" | "laya" | "clef";
   fetch?: typeof globalThis.fetch;
+  /** NQA02 audit spend gate (host-injected; absent unless audit mode is on). Wraps every provider dispatch, retries included. */
+  auditGate?: (req: { runId: string; kind: string; reserveMicroUsd: number; payloadHash: string }, dispatch: () => Promise<Response>) => Promise<Response>;
+  auditRunId?: string;
   maxRetries?: number;
   /** Overall wall-clock budget across retries, including backoff. */
   timeoutMs?: number;
@@ -265,6 +268,8 @@ export class SystemOneDecisionClient implements FastDecisionGateway {
   private readonly timeoutMs: number;
   private readonly onDecision: SystemOneClientOptions["onDecision"];
   private readonly billing: SystemOneClientOptions["billing"];
+  private readonly auditGate: SystemOneClientOptions["auditGate"];
+  private readonly auditRunId: string;
 
   constructor(options: SystemOneClientOptions = {}) {
     this.apiKey = options.apiKey;
@@ -279,6 +284,23 @@ export class SystemOneDecisionClient implements FastDecisionGateway {
       : 5_000;
     this.onDecision = options.onDecision;
     this.billing = options.billing;
+    this.auditGate = options.auditGate;
+    this.auditRunId = options.auditRunId ?? "system-one-decisions";
+  }
+
+  private async dispatchPost(model: string, body: string, signal: AbortSignal): Promise<Response> {
+    const send = () => this.fetcher(this.endpoint, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}) },
+      body,
+      signal,
+    });
+    if (!this.auditGate) return send();
+    const bytes = new TextEncoder().encode(body);
+    const digest = await crypto.subtle.digest("SHA-256", bytes);
+    const payloadHash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+    // Conservative unverified ceiling: 1 token per byte at $1/MTok in, 512 output tokens at $4/MTok.
+    return this.auditGate({ runId: this.auditRunId, kind: `decision:${model}`, reserveMicroUsd: bytes.byteLength + 2048, payloadHash }, send);
   }
 
   private async post(model: string, state: SystemOneState, questions: Record<string, Record<string, unknown>>): Promise<{ response: Response; signal: AbortSignal }> {
@@ -287,12 +309,7 @@ export class SystemOneDecisionClient implements FastDecisionGateway {
     for (let attempt = 0; attempt <= retries; attempt++) {
       let response: Response;
       try {
-        response = await this.fetcher(this.endpoint, {
-          method: "POST",
-          headers: { "content-type": "application/json", ...(this.apiKey ? { authorization: `Bearer ${this.apiKey}` } : {}) },
-          body: JSON.stringify({ model, state, questions }),
-          signal,
-        });
+        response = await this.dispatchPost(model, JSON.stringify({ model, state, questions }), signal);
       } catch {
         if (signal.aborted) throw new Error("system_one_timeout");
         throw new Error("system_one_network_error");

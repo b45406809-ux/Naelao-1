@@ -12,7 +12,7 @@
     },
     {
       "path": "workers/agents/wrangler.toml",
-      "sha256": "d395f3a6d892c544c7f147cd09d67aef7384c2d00ff14f9994ea74c5b30b89a5"
+      "sha256": "acb490aadf426f2e6ea5fb2dc711beb372a93b4c00b7f5edac9efeca8edea023"
     },
     {
       "path": "workers/analytics/wrangler.toml",
@@ -185,6 +185,28 @@
               "workers/synthetics/wrangler.toml",
               "workers/threads/wrangler.toml",
               "workers/workflows/wrangler.toml"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "kind": "durable_object",
+      "binding": "AUDIT_BUDGET",
+      "environments": {
+        "staging": [
+          {
+            "id_or_name": "AuditBudgetDO",
+            "workers": [
+              "workers/agents/wrangler.toml"
+            ]
+          }
+        ],
+        "production": [
+          {
+            "id_or_name": "AuditBudgetDO",
+            "workers": [
+              "workers/agents/wrangler.toml"
             ]
           }
         ]
@@ -2716,6 +2738,7 @@
       "routes": [],
       "variable_names": [
         "AGENTMAIL_SEND_BILLING_ENABLED",
+        "AUDIT_SPEND_ENABLED",
         "DYNAMIC_CONTAINER_BASE_PROFILE",
         "DYNAMIC_CONTAINER_MAX_INSTANCES",
         "DYNAMIC_CONTAINER_SNAPSHOTS_ENABLED",
@@ -2781,6 +2804,7 @@
       "routes": [],
       "variable_names": [
         "AGENTMAIL_SEND_BILLING_ENABLED",
+        "AUDIT_SPEND_ENABLED",
         "DYNAMIC_CONTAINER_BASE_PROFILE",
         "DYNAMIC_CONTAINER_MAX_INSTANCES",
         "DYNAMIC_CONTAINER_SNAPSHOTS_ENABLED",
@@ -4103,6 +4127,12 @@
     {
       "kind": "durable_object",
       "environment": "production",
+      "id_or_name": "AuditBudgetDO",
+      "status": "unverified"
+    },
+    {
+      "kind": "durable_object",
+      "environment": "production",
       "id_or_name": "BrowserSessionDO",
       "status": "unverified"
     },
@@ -4254,6 +4284,12 @@
       "kind": "durable_object",
       "environment": "production",
       "id_or_name": "WsHubDO",
+      "status": "unverified"
+    },
+    {
+      "kind": "durable_object",
+      "environment": "staging",
+      "id_or_name": "AuditBudgetDO",
       "status": "unverified"
     },
     {

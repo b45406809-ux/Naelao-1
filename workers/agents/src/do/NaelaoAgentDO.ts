@@ -1,3 +1,4 @@
+import { auditGateFor } from "../shared/audit-gate.js";
 import {issueApprovalDecisions,applyApprovalDecision} from "../communications/approval-decisions.js";
 import {receiveSteering,drainSteering} from "../script-engine/worker-steering.js";
 import { createContainerWorkspaceGateway } from "../script-engine/container-workspace.js";
@@ -1124,6 +1125,9 @@ export function processAgentException(
 // ── NaelaoAgentDO ────────────────────────────────────────────────────────────
 
 export interface AgentDOEnv {
+  AUDIT_SPEND_ENABLED?: string;
+  AUDIT_SPEND_CONFIG?: string;
+  AUDIT_BUDGET?: DurableObjectNamespace;
   ENVIRONMENT?: string;
   /** Test-only mock model service; read only when ENVIRONMENT is exactly `test`. */
   MODEL_GATEWAY?: Fetcher;
@@ -2810,6 +2814,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         apiKey: openRouterDecisionKey,
         ...(this.env.SYSTEM_ONE_MODEL ? { model: this.env.SYSTEM_ONE_MODEL } : {}),
         legacyProvider: this.env.SYSTEM_ONE_PROVIDER === "clef" ? "clef" : this.env.SYSTEM_ONE_PROVIDER === "laya" ? "laya" : "jev",
+        ...(auditGateFor(this.env) ? { auditGate: auditGateFor(this.env)!, auditRunId: "system-one-decisions" } : {}),
         billing: {
           reserve: async ({ model, requestBytes, idempotencyKey }) => {
             const catalog = await fetchOpenRouterCatalog(openRouterDecisionKey).catch(() => []);
@@ -8905,6 +8910,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         : {}),
       manifest: assembled.manifest,
       airGappedOnly: body.airGappedOnly === true,
+      ...(openRouterRoute?.payer === "platform" && auditGateFor(this.env) ? { auditGate: auditGateFor(this.env)!, auditRunId: `agent:${agentId}` } : {}),
       ...(hasSpendCap && projectId || (callerRole === "product_end_user" || BUILDER_CALLER_ROLES.has(callerRole ?? "")) && !projectId ? { reserveInferenceCost: async (inference: { model: string; serializedRequestBytes: number; maxOutputTokens: number }) => {
         // BYOK: the customer's own OpenRouter key pays, so no plan quota or project spend is held.
         if (openRouterRoute?.payer === "byok" && inference.model === body.model) return true;
@@ -13247,6 +13253,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       ctx: { spaceId, agentId, model },
       model,
       ...(body.openRouterCapabilityEvidence ? { openRouterCapabilityEvidence: body.openRouterCapabilityEvidence } : {}),
+      ...(channelOpenRouterRoute?.payer === "platform" && auditGateFor(this.env) ? { auditGate: auditGateFor(this.env)!, auditRunId: `channel:${agentId}` } : {}),
       reserveInferenceCost: async (inference) => {
         const estimate = estimateRequestCostCredits(inference.serializedRequestBytes, inference.maxOutputTokens, inference.model,
           inference.model.startsWith("openrouter/") ? channelModelPricing : undefined);

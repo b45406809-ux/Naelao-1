@@ -12,6 +12,10 @@ export interface Env extends DurableWorkflowHostEnv, Cloudflare.Env {
   UNIFIED_WORKSPACE_ENABLED?: string;
   WORKSPACE_COORDINATOR?: DurableObjectNamespace;
   OPENROUTER_API_KEY?: string;
+  /** NQA02 audit spend gate: active only when "true"; config is JSON {run,day,campaign,maxConcurrent}. */
+  AUDIT_SPEND_ENABLED?: string;
+  AUDIT_SPEND_CONFIG?: string;
+  AUDIT_BUDGET?: DurableObjectNamespace;
   SYSTEM_ONE_MODEL?: string;
   SYSTEM_ONE_PROVIDER?: "jev" | "laya" | "clef" | "openrouter";
   ANTHROPIC_API_KEY: string;

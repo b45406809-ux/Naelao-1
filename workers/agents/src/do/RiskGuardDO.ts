@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { readBoundedRequestBytes, RequestBodyTooLargeError } from "@naelao/http";
+import { auditGateFor } from "../shared/audit-gate.js";
 import { deterministicNoul, SystemOneDecisionClient, type FastDecisionGateway, type ScoreDecision } from "@naelao/agent-sdk";
 
 export interface RiskLimits { stopLossBps: number; maxDrawdownBps: number; peakEquityMinor: number }
@@ -10,6 +11,9 @@ interface RiskGuardEnv {
   SYSTEM_ONE_MODEL?: string;
   SYSTEM_ONE_PROVIDER?: "jev" | "laya" | "clef" | "openrouter";
   ANALYTICS?: AnalyticsEngineDataset;
+  AUDIT_SPEND_ENABLED?: string;
+  AUDIT_SPEND_CONFIG?: string;
+  AUDIT_BUDGET?: DurableObjectNamespace;
 }
 
 /** Deterministic integer risk evaluation. Prompt/model text is deliberately not an input. */
@@ -76,6 +80,7 @@ export class RiskGuardDO extends DurableObject<RiskGuardEnv> {
         apiKey: env.OPENROUTER_API_KEY,
         ...(env.SYSTEM_ONE_MODEL ? { model: env.SYSTEM_ONE_MODEL } : {}),
         legacyProvider: env.SYSTEM_ONE_PROVIDER === "clef" ? "clef" : env.SYSTEM_ONE_PROVIDER === "laya" ? "laya" : "jev",
+        ...(auditGateFor(env) ? { auditGate: auditGateFor(env)!, auditRunId: "risk-guard" } : {}),
         ...(env.ANALYTICS ? { onDecision: (event) => {
           try { env.ANALYTICS!.writeDataPoint({ blobs: ["system_one.decision", "", "", "", "risk-guard", event.provider, "risk", event.policyCode, event.model], doubles: [event.latencyMs, event.usage.inputTokens, event.usage.outputTokens] }); } catch { /* best effort */ }
         } } : {}),

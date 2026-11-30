@@ -11,13 +11,16 @@
 import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
 import {
   estimateSttCostUsd, resolveSttModel, resolveSttPayer, sttCostToCredits, sttFormatForContentType, sttCatalogRow,
-  STT_RATE_CARD_VERSION, DEFAULT_STT_MODEL, STT_FALLBACK_MODEL, type SttModelResolution,
+  STT_RATE_CARD_VERSION, sttReserveMicroUsd, usdToMicro, DEFAULT_STT_MODEL, STT_FALLBACK_MODEL, type SttModelResolution,
 } from "@naelao/billing-core";
 
 export const MAX_DICTATION_AUDIO_BYTES = 4 * 1024 * 1024;
 export const MAX_DICTATION_SECONDS = 300;
 /** Highest plausible bitrate of a browser recording (192 kbps) used to bound the duration estimate from the size. */
 const MAX_PLAUSIBLE_BYTES_PER_SECOND = 24_000;
+import { auditModeEnabled, auditPayloadHash, withAuditGate } from "../shared/audit-gate.js";
+/** Unverified conservative STT ceiling (USD per audio second) used only to size audit reservations. */
+const AUDIT_STT_MAX_USD_PER_SECOND = 0.0001;
 const OPENROUTER_STT_URL = "https://openrouter.ai/api/v1/audio/transcriptions";
 
 export interface DictationConfig { useOwnOpenRouterKey: boolean; sttModel: string | null; projectSttModels: Record<string, string> }
@@ -42,7 +45,7 @@ export function effectiveSttModel(plan: string | null | undefined, config: Dicta
   return resolveSttModel({ plan, requested: config.sttModel, source: "space_setting", byokAllowsAnyModel });
 }
 
-export interface DictationEnv { BILLING_WORKER?: Fetcher; PLATFORM_SECRET: string; OPENROUTER_API_KEY?: string }
+export interface DictationEnv { BILLING_WORKER?: Fetcher; PLATFORM_SECRET: string; OPENROUTER_API_KEY?: string; AUDIT_SPEND_ENABLED?: string; AUDIT_SPEND_CONFIG?: string; AUDIT_BUDGET?: DurableObjectNamespace }
 export interface DictationInput {
   tenantId: string; spaceId: string; plan: string | null | undefined; configJson: string | null | undefined;
   projectId?: string | null; bytes: Uint8Array; contentType: string; language?: string | null; declaredSeconds?: number | null;
@@ -123,12 +126,18 @@ export async function transcribeDictation(env: DictationEnv, input: DictationInp
   const base64 = toBase64(input.bytes);
   const dispatch = async (model: string): Promise<Response | null> => {
     try {
-      return await (input.fetchImpl ?? fetch)(OPENROUTER_STT_URL, {
+      const body = JSON.stringify({ model, input_audio: { data: base64, format }, ...(input.language ? { language: input.language.toLowerCase() } : {}) });
+      const send = () => (input.fetchImpl ?? fetch)(OPENROUTER_STT_URL, {
         method: "POST",
         headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json", "x-title": "Naelao dictation" },
-        body: JSON.stringify({ model, input_audio: { data: base64, format }, ...(input.language ? { language: input.language.toLowerCase() } : {}) }),
+        body,
         signal: AbortSignal.timeout(55_000),
       });
+      // NQA02: only platform-paid dispatch is audit-gated (BYOK is the Space's own spend). Each attempt, including the
+      // Whisper -> Qwen retry, is admitted separately. Passthrough when audit mode is off.
+      if (payer.payer !== "platform" || !auditModeEnabled(env)) return await send();
+      const reserveMicroUsd = Math.max(sttReserveMicroUsd(seconds, AUDIT_STT_MAX_USD_PER_SECOND), usdToMicro(estimateSttCostUsd(model, seconds)));
+      return await withAuditGate(env, { runId, kind: `stt:${model}`, reserveMicroUsd, payloadHash: await auditPayloadHash(body) }, send);
     } catch { return null; }
   };
   // Provider/availability failure: network error or timeout (null), 5xx. Never 4xx (validation, auth, quota, rate limit).

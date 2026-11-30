@@ -19,6 +19,7 @@ import { composeUniversalPrompt } from "./prompt-assembly.js";
 import type { PlannerQuestion, Reasoner, ReasonDecision, ReasonerUsage } from "./loop.js";
 import type { Embedder } from "./types.js";
 import { contextWindowForModel, openRouterProviderRouting } from "@naelao/billing-core";
+import { auditPayloadHash, chatReserveForBody, type AuditDispatchGate } from "../shared/audit-gate.js";
 import { boundReasonerRequestContext } from "./request-context-budget.js";
 import { isOpenRouterPlannerCandidate, type OpenRouterModelCandidate } from "../shared/openrouter-model-catalog.js";
 
@@ -119,6 +120,10 @@ export interface ReasonerDeps {
   resolveCustomModel?: (modelId: string) => Promise<{ baseModel: string; loraAdapterId: string } | null>;
   /** Reserve the bounded, assembled inference request before any provider/local inference. */
   reserveInferenceCost?: (request: { model: string; serializedRequestBytes: number; maxOutputTokens: number }) => Promise<boolean>;
+  /** NQA02 audit spend gate. Set only when audit mode is on; absent means dispatch is untouched. BYOK is never gated. */
+  auditGate?: AuditDispatchGate;
+  /** Budget run scope for the audit gate. */
+  auditRunId?: string;
 }
 
 export function preferredLanguageContext(preferredLanguage?: string): {
@@ -770,6 +775,15 @@ export class GatewayReasoner implements Reasoner {
 
   constructor(private readonly deps: ReasonerDeps) {}
 
+  /** Provider fetch for the main decision path; routed through the NQA02 audit gate only for OpenRouter models in audit mode. */
+  private async gatedFetch(model: string, maxTokens: number, url: string, init: RequestInit): Promise<Response> {
+    const gate = this.deps.auditGate;
+    if (!gate || !model.startsWith("openrouter/")) return this.fetcher(url, init);
+    const body = typeof init.body === "string" ? init.body : "";
+    return gate({ runId: this.deps.auditRunId ?? `reasoner:${this.deps.ctx.spaceId}`, kind: "reasoner_decision",
+      reserveMicroUsd: body ? chatReserveForBody(body, maxTokens) : NaN, payloadHash: await auditPayloadHash(body) }, () => this.fetcher(url, init));
+  }
+
   private get fetcher(): typeof globalThis.fetch {
     // Never return the bare global: `this.fetcher(...)` would invoke it with the reasoner as
     // `this`, which Workers rejects ("Illegal invocation") on every real provider call.
@@ -817,12 +831,16 @@ export class GatewayReasoner implements Reasoner {
       const gateway = directOpenRouter ? "https://openrouter.ai/api/v1/chat/completions" : byok ? compatGatewayUrl(this.deps.gateway) : universalGatewayUrl(this.deps.gateway);
       const headers = directOpenRouter ? { "content-type": "application/json", authorization: `Bearer ${this.deps.gateway.openRouterApiKey}` }
         : byok ? compatGatewayHeaders(this.deps.gateway, model) : universalGatewayHeaders(this.deps.gateway);
-      response = await this.fetcher(gateway, { method: "POST", headers,
-        body: buildUniversalBody({ apiKey: this.deps.apiKey, ...(this.deps.gateway.cfApiToken ? { cfApiToken: this.deps.gateway.cfApiToken } : {}),
+      const externalBody = buildUniversalBody({ apiKey: this.deps.apiKey, ...(this.deps.gateway.cfApiToken ? { cfApiToken: this.deps.gateway.cfApiToken } : {}),
           gatewayOpts: this.deps.gateway, ctx: { ...this.deps.ctx, skipCache: true },
           query: directOpenRouter ? { ...query, model: model.slice("openrouter/".length) } : byok ? { ...query, model: compatProviderModelId(model) } : query,
-          ...(openRouterProviderRouting(model) ? { providerRouting: openRouterProviderRouting(model)! } : {}) }),
-      });
+          ...(openRouterProviderRouting(model) ? { providerRouting: openRouterProviderRouting(model)! } : {}) });
+      const externalDispatch = () => this.fetcher(gateway, { method: "POST", headers, body: externalBody });
+      response = this.deps.auditGate && model.startsWith("openrouter/")
+        ? await this.deps.auditGate({ runId: this.deps.auditRunId ?? `external:${this.deps.ctx.spaceId}`, kind: "external_answer",
+            reserveMicroUsd: chatReserveForBody(typeof externalBody === "string" ? externalBody : JSON.stringify(externalBody), maxTokens),
+            payloadHash: await auditPayloadHash(typeof externalBody === "string" ? externalBody : JSON.stringify(externalBody)) }, externalDispatch)
+        : await externalDispatch();
     }
     if (!response.ok) throw new Error(`external_answer_provider_error:${response.status}`);
     const normalized = normalizeUniversalResponse(await response.json());
@@ -1138,7 +1156,7 @@ export class GatewayReasoner implements Reasoner {
           : query.model.startsWith("groq/")
             ? "https://api.groq.com/openai/v1/chat/completions"
             : "https://openrouter.ai/api/v1/chat/completions";
-        resp = await this.fetcher(directUrl, {
+        resp = await this.gatedFetch(query.model, query.max_tokens, directUrl, {
           method: "POST",
           headers: {
             "content-type": "application/json",
@@ -1157,7 +1175,7 @@ export class GatewayReasoner implements Reasoner {
             ...(streaming ? { stream: true } : {}),
           }),
         });
-      } else resp = await this.fetcher(url, {
+      } else resp = await this.gatedFetch(query.model, query.max_tokens, url, {
         method: "POST",
         headers,
         body: buildUniversalBody({

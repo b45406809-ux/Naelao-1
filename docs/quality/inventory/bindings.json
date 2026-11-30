@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "workers/*/wrangler.toml",
-    "rows": 616,
+    "rows": 620,
     "note": "KV/D1 ids are not emitted; only presence"
   },
   "service_edges": [
@@ -192,6 +192,7 @@
     {"worker":"agents","scope":"production","kind":"analytics_engine","binding":"ANALYTICS","target":"naelao_agent_events"},
     {"worker":"agents","scope":"production","kind":"container","binding":"DynamicSandboxDO","target":null},
     {"worker":"agents","scope":"production","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-production","detail":{"migrations_dir":"../../infra/migrations","database_id_set":true}},
+    {"worker":"agents","scope":"production","kind":"durable_object","binding":"AUDIT_BUDGET","target":"AuditBudgetDO"},
     {"worker":"agents","scope":"production","kind":"durable_object","binding":"CONCURRENCY_DO","target":"ConcurrencyDO"},
     {"worker":"agents","scope":"production","kind":"durable_object","binding":"DYNAMIC_SANDBOX","target":"DynamicSandboxDO"},
     {"worker":"agents","scope":"production","kind":"durable_object","binding":"HITL_APPROVAL_DO","target":"HITLApprovalDO"},
@@ -236,6 +237,7 @@
     {"worker":"agents","scope":"staging","kind":"analytics_engine","binding":"ANALYTICS","target":"naelao_agent_events"},
     {"worker":"agents","scope":"staging","kind":"container","binding":"DynamicSandboxDO","target":null},
     {"worker":"agents","scope":"staging","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-staging","detail":{"migrations_dir":"../../infra/migrations","database_id_set":true}},
+    {"worker":"agents","scope":"staging","kind":"durable_object","binding":"AUDIT_BUDGET","target":"AuditBudgetDO"},
     {"worker":"agents","scope":"staging","kind":"durable_object","binding":"CONCURRENCY_DO","target":"ConcurrencyDO"},
     {"worker":"agents","scope":"staging","kind":"durable_object","binding":"DYNAMIC_SANDBOX","target":"DynamicSandboxDO"},
     {"worker":"agents","scope":"staging","kind":"durable_object","binding":"HITL_APPROVAL_DO","target":"HITLApprovalDO"},
@@ -290,6 +292,7 @@
     {"worker":"agents","scope":"top-level","kind":"do_migration","binding":"v16-workspace-coordinator","target":null,"detail":{"new_sqlite_classes":["WorkspaceCoordinatorDO"]}},
     {"worker":"agents","scope":"top-level","kind":"do_migration","binding":"v17-live-runtime-control","target":null,"detail":{"new_sqlite_classes":["LiveRuntimeControlDO"]}},
     {"worker":"agents","scope":"top-level","kind":"do_migration","binding":"v18-retire-tool-document-media-sandboxes","target":null,"detail":{"deleted_classes":["ToolSandboxDO","DocumentSandboxDO","MediaSandboxDO"]}},
+    {"worker":"agents","scope":"top-level","kind":"do_migration","binding":"v19-audit-budget","target":null,"detail":{"new_sqlite_classes":["AuditBudgetDO"]}},
     {"worker":"agents","scope":"top-level","kind":"do_migration","binding":"v2","target":null,"detail":{"new_sqlite_classes":["HITLApprovalDO"]}},
     {"worker":"agents","scope":"top-level","kind":"do_migration","binding":"v3","target":null,"detail":{"new_sqlite_classes":["TaskDO"]}},
     {"worker":"agents","scope":"top-level","kind":"do_migration","binding":"v4","target":null,"detail":{"new_sqlite_classes":["ProductDO","BusinessDO"]}},
@@ -298,6 +301,7 @@
     {"worker":"agents","scope":"top-level","kind":"do_migration","binding":"v7","target":null,"detail":{"new_sqlite_classes":["LocalTunnelDO"]}},
     {"worker":"agents","scope":"top-level","kind":"do_migration","binding":"v8","target":null,"detail":{"deleted_classes":["ProductDO","BusinessDO"]}},
     {"worker":"agents","scope":"top-level","kind":"do_migration","binding":"v9","target":null,"detail":{"new_sqlite_classes":["RiskGuardDO"]}},
+    {"worker":"agents","scope":"top-level","kind":"durable_object","binding":"AUDIT_BUDGET","target":"AuditBudgetDO"},
     {"worker":"agents","scope":"top-level","kind":"durable_object","binding":"CONCURRENCY_DO","target":"ConcurrencyDO"},
     {"worker":"agents","scope":"top-level","kind":"durable_object","binding":"DYNAMIC_SANDBOX","target":"DynamicSandboxDO"},
     {"worker":"agents","scope":"top-level","kind":"durable_object","binding":"HITL_APPROVAL_DO","target":"HITLApprovalDO"},

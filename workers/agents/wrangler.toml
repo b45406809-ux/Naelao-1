@@ -54,6 +54,11 @@ class_name = "WorkspaceCoordinatorDO"
 name = "LIVE_RUNTIME_CONTROL_DO"
 class_name = "LiveRuntimeControlDO"
 
+# NQA02 audit spend ledger: one global instance (idFromName "audit-budget"); inert unless AUDIT_SPEND_ENABLED="true".
+[[durable_objects.bindings]]
+name = "AUDIT_BUDGET"
+class_name = "AuditBudgetDO"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["NaelaoAgentDO"]
@@ -136,6 +141,10 @@ new_sqlite_classes = ["LiveRuntimeControlDO"]
 [[migrations]]
 tag = "v18-retire-tool-document-media-sandboxes"
 deleted_classes = ["ToolSandboxDO", "DocumentSandboxDO", "MediaSandboxDO"]
+
+[[migrations]]
+tag = "v19-audit-budget"
+new_sqlite_classes = ["AuditBudgetDO"]
 
 # The only container: DynamicSandboxDO, one per Project (owner decision 2026-11-29). The base image is
 # Dockerfile.sandbox (node, python, ffmpeg, poppler); pinned profiles are generated below.
@@ -372,6 +381,7 @@ PROVIDER_EVENT_MODULE_ENABLED = "false"
 WORKER_BRANCH_RETENTION_ENABLED = "false"
 RUN_LOG_RETENTION_ENABLED = "false"
 UNIFIED_WORKSPACE_ENABLED = "false"
+AUDIT_SPEND_ENABLED = "false"
 WORKSPACE_DUAL_READ_ENABLED = "false"
 LIVE_WORKSPACE_ENABLED = "false"
 HIGGSFIELD_BYO_ENABLED = "false"
@@ -445,7 +455,7 @@ workers_dev = false
 # staging silently falls back to the direct Anthropic API (resolveAnthropicUrl treats a missing
 # accountId the same as "placeholder") — the CF AI Gateway wiring in shared/ai-client.ts would
 # never actually activate.
-vars = { PLATFORM_APEX = "naelao.com", PORTAL_APEX = "naelao.app", KNOWLEDGE_RESPONSE_CACHE_ENABLED = "false", EXTENSION_RESOURCE_PRICING_ENABLED = "false", GOAL_CREDIT_CEILING_ENABLED = "false", WORKER_PREFERENCES_ENABLED = "false", MANAGED_OFFERINGS_ENABLED = "false", MANAGED_SUBSCRIPTIONS_ENABLED = "false", MANAGED_RECONCILIATION_ENABLED = "false", MANAGED_LIMITS_COMPOSED_ENABLED = "false", MANAGED_RESOURCES_PANEL_ENABLED = "false", AGENTMAIL_SEND_BILLING_ENABLED = "false", MANAGED_EXECUTION_PIPELINE_ENABLED = "false", PROVIDER_EVENT_MODULE_ENABLED = "false", WORKER_BRANCH_RETENTION_ENABLED = "false", RUN_LOG_RETENTION_ENABLED = "false", UNIFIED_WORKSPACE_ENABLED = "false", WORKSPACE_DUAL_READ_ENABLED = "false", LIVE_WORKSPACE_ENABLED = "false", HIGGSFIELD_BYO_ENABLED = "false", TELNYX_MANAGED_ENABLED = "false", TELNYX_EXTENSION_STREAMING_ENABLED = "false", TELNYX_EXTENSION_STREAMING_ACCEPTED = "false", TELNYX_EXTENSION_AUDIO_MAX_COST_USD = "0.25", DYNAMIC_CONTAINER_BASE_PROFILE = "standard-1", DYNAMIC_CONTAINER_MAX_INSTANCES = "5", DYNAMIC_CONTAINER_SNAPSHOTS_ENABLED = "false", DYNAMIC_PRIVATE_STATE_BACKUP_ENABLED = "false", DYNAMIC_PRIVATE_STATE_BACKUP_JURISDICTION = "global", DYNAMIC_PRIVATE_STATE_BACKUP_RETENTION_DAYS = "30", DYNAMIC_PRIVATE_STATE_BACKUP_QUOTA_BYTES = "5242880", ENVIRONMENT = "staging", DYNAMIC_PYTHON_ENABLED = "true", NAELAO_ACCOUNT_ID = "12e352dbea64627949c5e808c1ea92c3", NAELAO_GATEWAY_ID = "naelao-gateway", EMAIL_SENDING_DOMAIN = "", EMAIL_INGRESS_DOMAIN = "" }
+vars = { PLATFORM_APEX = "naelao.com", PORTAL_APEX = "naelao.app", KNOWLEDGE_RESPONSE_CACHE_ENABLED = "false", EXTENSION_RESOURCE_PRICING_ENABLED = "false", GOAL_CREDIT_CEILING_ENABLED = "false", WORKER_PREFERENCES_ENABLED = "false", MANAGED_OFFERINGS_ENABLED = "false", MANAGED_SUBSCRIPTIONS_ENABLED = "false", MANAGED_RECONCILIATION_ENABLED = "false", MANAGED_LIMITS_COMPOSED_ENABLED = "false", MANAGED_RESOURCES_PANEL_ENABLED = "false", AGENTMAIL_SEND_BILLING_ENABLED = "false", MANAGED_EXECUTION_PIPELINE_ENABLED = "false", PROVIDER_EVENT_MODULE_ENABLED = "false", WORKER_BRANCH_RETENTION_ENABLED = "false", RUN_LOG_RETENTION_ENABLED = "false", UNIFIED_WORKSPACE_ENABLED = "false", AUDIT_SPEND_ENABLED = "false", WORKSPACE_DUAL_READ_ENABLED = "false", LIVE_WORKSPACE_ENABLED = "false", HIGGSFIELD_BYO_ENABLED = "false", TELNYX_MANAGED_ENABLED = "false", TELNYX_EXTENSION_STREAMING_ENABLED = "false", TELNYX_EXTENSION_STREAMING_ACCEPTED = "false", TELNYX_EXTENSION_AUDIO_MAX_COST_USD = "0.25", DYNAMIC_CONTAINER_BASE_PROFILE = "standard-1", DYNAMIC_CONTAINER_MAX_INSTANCES = "5", DYNAMIC_CONTAINER_SNAPSHOTS_ENABLED = "false", DYNAMIC_PRIVATE_STATE_BACKUP_ENABLED = "false", DYNAMIC_PRIVATE_STATE_BACKUP_JURISDICTION = "global", DYNAMIC_PRIVATE_STATE_BACKUP_RETENTION_DAYS = "30", DYNAMIC_PRIVATE_STATE_BACKUP_QUOTA_BYTES = "5242880", ENVIRONMENT = "staging", DYNAMIC_PYTHON_ENABLED = "true", NAELAO_ACCOUNT_ID = "12e352dbea64627949c5e808c1ea92c3", NAELAO_GATEWAY_ID = "naelao-gateway", EMAIL_SENDING_DOMAIN = "", EMAIL_INGRESS_DOMAIN = "" }
 # CF_API_TOKEN is a secret (not a var) — set via `wrangler secret put CF_API_TOKEN --env staging`
 
 [[env.staging.send_email]]
@@ -479,7 +489,7 @@ service = "naelao-browser-staging"
 # B11: internal Worker, reached only through service bindings; keep the public workers.dev URL off.
 workers_dev = false
 # See [env.staging]'s comment above — same wrangler vars-replacement gotcha.
-vars = { PLATFORM_APEX = "naelao.com", PORTAL_APEX = "naelao.app", KNOWLEDGE_RESPONSE_CACHE_ENABLED = "false", EXTENSION_RESOURCE_PRICING_ENABLED = "false", GOAL_CREDIT_CEILING_ENABLED = "false", WORKER_PREFERENCES_ENABLED = "false", MANAGED_OFFERINGS_ENABLED = "false", MANAGED_SUBSCRIPTIONS_ENABLED = "false", MANAGED_RECONCILIATION_ENABLED = "false", MANAGED_LIMITS_COMPOSED_ENABLED = "false", MANAGED_RESOURCES_PANEL_ENABLED = "false", AGENTMAIL_SEND_BILLING_ENABLED = "false", MANAGED_EXECUTION_PIPELINE_ENABLED = "false", PROVIDER_EVENT_MODULE_ENABLED = "false", WORKER_BRANCH_RETENTION_ENABLED = "false", RUN_LOG_RETENTION_ENABLED = "false", UNIFIED_WORKSPACE_ENABLED = "false", WORKSPACE_DUAL_READ_ENABLED = "false", LIVE_WORKSPACE_ENABLED = "false", HIGGSFIELD_BYO_ENABLED = "false", TELNYX_MANAGED_ENABLED = "false", TELNYX_EXTENSION_STREAMING_ENABLED = "false", TELNYX_EXTENSION_STREAMING_ACCEPTED = "false", TELNYX_EXTENSION_AUDIO_MAX_COST_USD = "0.25", DYNAMIC_CONTAINER_BASE_PROFILE = "standard-1", DYNAMIC_CONTAINER_MAX_INSTANCES = "5", DYNAMIC_CONTAINER_SNAPSHOTS_ENABLED = "false", DYNAMIC_PRIVATE_STATE_BACKUP_ENABLED = "false", DYNAMIC_PRIVATE_STATE_BACKUP_JURISDICTION = "global", DYNAMIC_PRIVATE_STATE_BACKUP_RETENTION_DAYS = "30", DYNAMIC_PRIVATE_STATE_BACKUP_QUOTA_BYTES = "5242880", ENVIRONMENT = "production", DYNAMIC_PYTHON_ENABLED = "true", NAELAO_ACCOUNT_ID = "12e352dbea64627949c5e808c1ea92c3", NAELAO_GATEWAY_ID = "naelao-gateway", EMAIL_SENDING_DOMAIN = "", EMAIL_INGRESS_DOMAIN = "" }
+vars = { PLATFORM_APEX = "naelao.com", PORTAL_APEX = "naelao.app", KNOWLEDGE_RESPONSE_CACHE_ENABLED = "false", EXTENSION_RESOURCE_PRICING_ENABLED = "false", GOAL_CREDIT_CEILING_ENABLED = "false", WORKER_PREFERENCES_ENABLED = "false", MANAGED_OFFERINGS_ENABLED = "false", MANAGED_SUBSCRIPTIONS_ENABLED = "false", MANAGED_RECONCILIATION_ENABLED = "false", MANAGED_LIMITS_COMPOSED_ENABLED = "false", MANAGED_RESOURCES_PANEL_ENABLED = "false", AGENTMAIL_SEND_BILLING_ENABLED = "false", MANAGED_EXECUTION_PIPELINE_ENABLED = "false", PROVIDER_EVENT_MODULE_ENABLED = "false", WORKER_BRANCH_RETENTION_ENABLED = "false", RUN_LOG_RETENTION_ENABLED = "false", UNIFIED_WORKSPACE_ENABLED = "false", AUDIT_SPEND_ENABLED = "false", WORKSPACE_DUAL_READ_ENABLED = "false", LIVE_WORKSPACE_ENABLED = "false", HIGGSFIELD_BYO_ENABLED = "false", TELNYX_MANAGED_ENABLED = "false", TELNYX_EXTENSION_STREAMING_ENABLED = "false", TELNYX_EXTENSION_STREAMING_ACCEPTED = "false", TELNYX_EXTENSION_AUDIO_MAX_COST_USD = "0.25", DYNAMIC_CONTAINER_BASE_PROFILE = "standard-1", DYNAMIC_CONTAINER_MAX_INSTANCES = "5", DYNAMIC_CONTAINER_SNAPSHOTS_ENABLED = "false", DYNAMIC_PRIVATE_STATE_BACKUP_ENABLED = "false", DYNAMIC_PRIVATE_STATE_BACKUP_JURISDICTION = "global", DYNAMIC_PRIVATE_STATE_BACKUP_RETENTION_DAYS = "30", DYNAMIC_PRIVATE_STATE_BACKUP_QUOTA_BYTES = "5242880", ENVIRONMENT = "production", DYNAMIC_PYTHON_ENABLED = "true", NAELAO_ACCOUNT_ID = "12e352dbea64627949c5e808c1ea92c3", NAELAO_GATEWAY_ID = "naelao-gateway", EMAIL_SENDING_DOMAIN = "", EMAIL_INGRESS_DOMAIN = "" }
 # CF_API_TOKEN is a secret (not a var) — set via `wrangler secret put CF_API_TOKEN --env production`
 
 [[env.production.send_email]]
@@ -561,6 +571,11 @@ class_name = "WorkspaceCoordinatorDO"
 [[env.staging.durable_objects.bindings]]
 name = "LIVE_RUNTIME_CONTROL_DO"
 class_name = "LiveRuntimeControlDO"
+
+# NQA02 audit spend ledger: one global instance (idFromName "audit-budget"); inert unless AUDIT_SPEND_ENABLED="true".
+[[env.staging.durable_objects.bindings]]
+name = "AUDIT_BUDGET"
+class_name = "AuditBudgetDO"
 
 
 [[env.staging.durable_objects.bindings]]
@@ -825,6 +840,11 @@ class_name = "WorkspaceCoordinatorDO"
 [[env.production.durable_objects.bindings]]
 name = "LIVE_RUNTIME_CONTROL_DO"
 class_name = "LiveRuntimeControlDO"
+
+# NQA02 audit spend ledger: one global instance (idFromName "audit-budget"); inert unless AUDIT_SPEND_ENABLED="true".
+[[env.production.durable_objects.bindings]]
+name = "AUDIT_BUDGET"
+class_name = "AuditBudgetDO"
 
 
 [[env.production.durable_objects.bindings]]

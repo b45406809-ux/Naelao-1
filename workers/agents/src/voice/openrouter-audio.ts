@@ -1,5 +1,7 @@
 import type { RuntimeVault } from "@naelao/agent-sdk";
 import { readBoundedResponseJson } from "@naelao/http";
+import { usdToMicro } from "@naelao/billing-core";
+import { auditPayloadHash, type AuditDispatchGate } from "../shared/audit-gate.js";
 export interface AudioReservation {
   settle(costUsd: number, generationId?: string, actualTokens?: number): Promise<void>;
   /** Persist the reservation for reconciliation; do not release an unknown provider charge. */
@@ -8,6 +10,9 @@ export interface AudioReservation {
 export interface OpenRouterAudioOptions {
   vault: RuntimeVault;
   credentialName: string;
+  /** NQA02 audit gate for platform-paid audio. Not wired for Space-key (BYOK) call sites. Absent = untouched dispatch. */
+  auditGate?: AuditDispatchGate;
+  auditRunId?: string;
   /** Host-owned admission validates current scope, catalog capabilities, limits and entitlement. */
   authorize(input: { model: string; operation: "transcription" | "speech"; inputBytes: number; inputCharacters?: number; estimatedTokens: number; estimatedCostUsd: number; requestId: string }): Promise<AudioReservation>;
 }
@@ -51,7 +56,10 @@ export function createOpenRouterAudio(options: OpenRouterAudioOptions) {
       const reservation = await options.authorize({ model, operation: "transcription", inputBytes: new TextEncoder().encode(JSON.stringify(body)).length, estimatedTokens, estimatedCostUsd, requestId: input.requestId });
       let settled = false, generationId: string | undefined;
       try {
-        const response = await options.vault.fetchWithAuth(`${BASE}/audio/transcriptions`, { credentialName: options.credentialName, method: "POST", headers: { "content-type": "application/json" }, body, idempotencyKey: input.requestId, ...(input.signal ? { signal: input.signal } : {}) });
+        const send = () => options.vault.fetchWithAuth(`${BASE}/audio/transcriptions`, { credentialName: options.credentialName, method: "POST", headers: { "content-type": "application/json" }, body, idempotencyKey: input.requestId, ...(input.signal ? { signal: input.signal } : {}) });
+        const response = options.auditGate
+          ? await options.auditGate({ runId: options.auditRunId ?? input.requestId, kind: `stt:${model}`, reserveMicroUsd: usdToMicro(estimatedCostUsd), payloadHash: await auditPayloadHash(JSON.stringify(body)) }, send)
+          : await send();
         const headerGenerationId = response.headers.get("x-generation-id");
         if (headerGenerationId && /^[A-Za-z0-9_-]{1,200}$/.test(headerGenerationId)) generationId = headerGenerationId;
         const result = await readBoundedResponseJson<{ text?: unknown; usage?: { cost?: unknown; total_tokens?: unknown; input_tokens?: unknown; output_tokens?: unknown } }>(response, 128 * 1024);
@@ -84,7 +92,12 @@ export function createOpenRouterAudio(options: OpenRouterAudioOptions) {
       const estimatedTokens = Math.min(10_000, Math.max(256, Math.ceil(input.text.length * 2)));
       const reservation = await options.authorize({ model, operation: "speech", inputBytes: new TextEncoder().encode(JSON.stringify(body)).length, inputCharacters: input.text.length, estimatedTokens, estimatedCostUsd, requestId: input.requestId });
       let response: Response;
-      try { response = await options.vault.fetchWithAuth(`${BASE}/audio/speech`, { credentialName: options.credentialName, responseMode: "audio", method: "POST", headers: { "content-type": "application/json" }, body, idempotencyKey: input.requestId, ...(input.signal ? { signal: input.signal } : {}) }); }
+      try {
+        const send = () => options.vault.fetchWithAuth(`${BASE}/audio/speech`, { credentialName: options.credentialName, responseMode: "audio", method: "POST", headers: { "content-type": "application/json" }, body, idempotencyKey: input.requestId, ...(input.signal ? { signal: input.signal } : {}) });
+        response = options.auditGate
+          ? await options.auditGate({ runId: options.auditRunId ?? input.requestId, kind: `tts:${model}`, reserveMicroUsd: usdToMicro(estimatedCostUsd), payloadHash: await auditPayloadHash(JSON.stringify(body)) }, send)
+          : await send();
+      }
       catch (error) { await reservation.pending(); throw error; }
       const id = response.headers.get("x-generation-id"), contentType = response.headers.get("content-type") ?? "";
       if (!id || !/^[A-Za-z0-9_-]{1,200}$/.test(id) || !response.body || !/^(audio\/(pcm|l16)|application\/octet-stream)(;|$)/i.test(contentType)) {

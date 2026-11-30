@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "wrangler.toml vars; secrets from \"wrangler secret put\" comments and heuristic Env-interface scan (secret_candidate)",
-    "rows": 409,
+    "rows": 413,
     "todo": "required/optional/feature-gated classification moves to infra/environment/required-config.json (NQA04)"
   },
   "workers": [
@@ -28,6 +28,7 @@
     {"worker":"agentport","scope":"top-level","kind":"var","name":"ENVIRONMENT","class":"public","value":"development"},
     {"worker":"agentport","scope":"top-level","kind":"var","name":"PLATFORM_APEX","class":"public","value":"naelao.com"},
     {"worker":"agents","scope":"any","kind":"secret_candidate","name":"ANTHROPIC_API_KEY","optional":false,"source":"Env interface (heuristic): workers/agents/src/env.ts:7"},
+    {"worker":"agents","scope":"any","kind":"secret_candidate","name":"AUDIT_SPEND_CONFIG","optional":true,"source":"Env interface (heuristic): workers/agents/src/env.ts:7"},
     {"worker":"agents","scope":"any","kind":"secret_candidate","name":"PLATFORM_SECRET","optional":false,"source":"Env interface (heuristic): workers/agents/src/env.ts:7"},
     {"worker":"agents","scope":"any","kind":"secret_candidate","name":"SYSTEM_ONE_MODEL","optional":true,"source":"Env interface (heuristic): workers/agents/src/env.ts:7"},
     {"worker":"agents","scope":"any","kind":"secret_candidate","name":"WORKFLOW_BUILD_ID","optional":true,"source":"Env interface (heuristic): workers/agents/src/env.ts:7"},
@@ -36,6 +37,7 @@
     {"worker":"agents","scope":"any","kind":"secret_declared","name":"NAELAO_AIG_TOKEN","source":"wrangler.toml comments (wrangler secret put)"},
     {"worker":"agents","scope":"any","kind":"secret_declared","name":"OPENROUTER_API_KEY","source":"wrangler.toml comments (wrangler secret put)"},
     {"worker":"agents","scope":"production","kind":"var","name":"AGENTMAIL_SEND_BILLING_ENABLED","class":"public","flag":true,"value":"false"},
+    {"worker":"agents","scope":"production","kind":"var","name":"AUDIT_SPEND_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"production","kind":"var","name":"DYNAMIC_CONTAINER_BASE_PROFILE","class":"public","value":"standard-1"},
     {"worker":"agents","scope":"production","kind":"var","name":"DYNAMIC_CONTAINER_MAX_INSTANCES","class":"public","value":"5"},
     {"worker":"agents","scope":"production","kind":"var","name":"DYNAMIC_CONTAINER_SNAPSHOTS_ENABLED","class":"public","flag":true,"value":"false"},
@@ -73,6 +75,7 @@
     {"worker":"agents","scope":"production","kind":"var","name":"WORKER_PREFERENCES_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"production","kind":"var","name":"WORKSPACE_DUAL_READ_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"staging","kind":"var","name":"AGENTMAIL_SEND_BILLING_ENABLED","class":"public","flag":true,"value":"false"},
+    {"worker":"agents","scope":"staging","kind":"var","name":"AUDIT_SPEND_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"staging","kind":"var","name":"DYNAMIC_CONTAINER_BASE_PROFILE","class":"public","value":"standard-1"},
     {"worker":"agents","scope":"staging","kind":"var","name":"DYNAMIC_CONTAINER_MAX_INSTANCES","class":"public","value":"5"},
     {"worker":"agents","scope":"staging","kind":"var","name":"DYNAMIC_CONTAINER_SNAPSHOTS_ENABLED","class":"public","flag":true,"value":"false"},
@@ -110,6 +113,7 @@
     {"worker":"agents","scope":"staging","kind":"var","name":"WORKER_PREFERENCES_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"staging","kind":"var","name":"WORKSPACE_DUAL_READ_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"top-level","kind":"var","name":"AGENTMAIL_SEND_BILLING_ENABLED","class":"public","flag":true,"value":"false"},
+    {"worker":"agents","scope":"top-level","kind":"var","name":"AUDIT_SPEND_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"top-level","kind":"var","name":"DYNAMIC_CONTAINER_BASE_PROFILE","class":"public","value":"standard-1"},
     {"worker":"agents","scope":"top-level","kind":"var","name":"DYNAMIC_CONTAINER_MAX_INSTANCES","class":"public","value":"5"},
     {"worker":"agents","scope":"top-level","kind":"var","name":"DYNAMIC_CONTAINER_SNAPSHOTS_ENABLED","class":"public","flag":true,"value":"false"},
