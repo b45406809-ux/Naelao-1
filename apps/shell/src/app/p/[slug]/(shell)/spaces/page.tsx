@@ -109,6 +109,17 @@ export default function SpacesPage() {
   const [query, setQuery] = React.useState("");
   const [showAllModels, setShowAllModels] = React.useState(false);
   const [createOpen, setCreateOpen] = React.useState(false);
+  // Set when the shell redirected here because another page needs a Space and the user has none.
+  const [needsSpaceFor, setNeedsSpaceFor] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const section = params.get("needs_space");
+    if (!section) return;
+    setNeedsSpaceFor(section);
+    params.delete("needs_space");
+    const qs = params.toString();
+    window.history.replaceState(null, "", window.location.pathname + (qs ? `?${qs}` : ""));
+  }, []);
   const [newSpaceName, setNewSpaceName] = React.useState("");
   const [templateId, setTemplateId] = React.useState("");
   const [assistantEmailMode,setAssistantEmailMode]=React.useState<""|"none"|"naelao_managed"|"user_connected">("");
@@ -726,6 +737,20 @@ export default function SpacesPage() {
 
   return (
     <div className="page-view">
+      <Modal
+        open={Boolean(needsSpaceFor) && !loading && !listFailed && spaces.length === 0}
+        onClose={() => setNeedsSpaceFor(null)}
+        title="Create your first Space"
+        footer={<>
+          <Button variant="ghost" onClick={() => setNeedsSpaceFor(null)}>Not now</Button>
+          <Button onClick={() => { setNeedsSpaceFor(null); setCreateOpen(true); }}>Create a Space</Button>
+        </>}
+      >
+        <p>
+          {needsSpaceFor ? `${needsSpaceFor.charAt(0).toUpperCase()}${needsSpaceFor.slice(1).replace(/-/g, " ")} needs a Space. ` : ""}
+          A Space is your workspace: its agents, projects, chats and files live there. Create one to continue.
+        </p>
+      </Modal>
       <div className="page-header">
         <div>
           <div className="page-title">Spaces</div>

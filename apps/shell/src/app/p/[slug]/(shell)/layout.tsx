@@ -169,7 +169,10 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
     if (spaces.some((space) => space.id === activeSpaceId)) return;
     const first = spaces.find((space) => space.space_status === "active");
     if (first) setActiveSpace(first.id, first.name);
-    else if (route !== "/spaces") router.replace(`/p/${product.slug}/spaces`);
+    else if (route !== "/spaces") {
+      const section = route.split("/").filter(Boolean)[0] ?? "";
+      router.replace(`/p/${product.slug}/spaces${section ? `?needs_space=${encodeURIComponent(section)}` : ""}`);
+    }
   }, [activeSpaceHydrated, spacesLoaded, spacesError, spaces, activeSpaceId, setActiveSpace, route, product.slug, router]);
 
   // Every data call below reads `activeSpaceId` (the selected Space,
