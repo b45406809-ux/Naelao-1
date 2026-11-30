@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0311_space_member_invitation_email_outbox",
+  "requiredSchemaVersion": "0312_usage_events_token_split",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1247,6 +1247,10 @@
     {
       "filename": "0311_space_member_invitation_email_outbox.sql",
       "sha256": "3fce93e62f1b62acadc33405813173afd170989e1d76b9e2ea1dff7cfff9e93b"
+    },
+    {
+      "filename": "0312_usage_events_token_split.sql",
+      "sha256": "36faf6afe6b0e5eefe0073be2861c2484d84a22b83e57503dca20c10f6659feb"
     }
   ]
 }
