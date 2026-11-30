@@ -130,7 +130,24 @@ class MemoryD1:
             if last_migration:
                 self.lock["last_migration"] = last_migration.group(1)
         if self.lock and "DELETE FROM naelao_release_migration_lock" in sql:
-            self.lock = None
+            if "AND last_error=" not in sql:
+                self.lock = None
+            else:
+                owner = re.search(r"AND owner='((?:''|[^'])*)'", sql)
+                migration = re.search(r"AND last_migration='((?:''|[^'])*)'", sql)
+                error = re.search(r"AND last_error='((?:''|[^'])*)'", sql)
+                acquired = re.search(r"AND acquired_at='((?:''|[^'])*)'", sql)
+                target_receipt = re.search(r"WHERE filename='((?:''|[^'])*)'", sql)
+                expected = (
+                    self.lock.get("owner") == (owner.group(1).replace("''", "'") if owner else None)
+                    and self.lock.get("last_migration") == (migration.group(1) if migration else None)
+                    and self.lock.get("last_error") == (error.group(1).replace("''", "'") if error else None)
+                    and self.lock.get("acquired_at") == (acquired.group(1) if acquired else None)
+                    and target_receipt is not None
+                    and target_receipt.group(1) not in self.ledger
+                )
+                if expected:
+                    self.lock = None
 
 
 class SQLiteD1:
@@ -205,6 +222,68 @@ class ReleaseMigrationTests(unittest.TestCase):
         )
         self.assertEqual(state["lock"]["owner"], "Deploy (launch stack)-46462688813")
         self.assertIsNone(state["requiredMigration"])
+        self.assertFalse(d1.applied_sql)
+
+    def test_reconcile_stale_staging_lock_requires_exact_owner_and_absent_receipt(self):
+        d1 = MemoryD1()
+        d1.tables.update((release.META_TABLE, release.MIGRATION_TABLE, release.LOCK_TABLE))
+        d1.meta.update({"environment": "staging", "database_id": "db-1"})
+        d1.lock = {
+            "lock_id": "schema", "owner": "Deploy (launch stack)-46462688813",
+            "last_migration": "0312_usage_events_token_split.sql",
+            "last_error": "Wrangler exited 1", "acquired_at": "2026-11-30 16:31:31",
+        }
+        state = release.reconcile_stale_staging_lock(
+            d1,
+            environment="staging",
+            database_id="db-1",
+            required_migration="0312_usage_events_token_split.sql",
+            expected_owner="Deploy (launch stack)-46462688813",
+            expected_last_error="Wrangler exited 1",
+            expected_acquired_at="2026-11-30 16:31:31",
+        )
+        self.assertTrue(state["reconciled"])
+        self.assertIsNone(state["lock"])
+        self.assertEqual(len(d1.applied_sql), 1)
+
+        d1 = MemoryD1()
+        d1.tables.update((release.META_TABLE, release.MIGRATION_TABLE, release.LOCK_TABLE))
+        d1.meta.update({"environment": "staging", "database_id": "db-1"})
+        d1.lock = {
+            "lock_id": "schema", "owner": "other-run", "last_migration": "0312_usage_events_token_split.sql",
+            "last_error": "Wrangler exited 1", "acquired_at": "2026-11-30 16:31:31",
+        }
+        with self.assertRaisesRegex(release.ReleaseError, "does not match"):
+            release.reconcile_stale_staging_lock(
+                d1,
+                environment="staging",
+                database_id="db-1",
+                required_migration="0312_usage_events_token_split.sql",
+                expected_owner="Deploy (launch stack)-46462688813",
+                expected_last_error="Wrangler exited 1",
+                expected_acquired_at="2026-11-30 16:31:31",
+            )
+        self.assertEqual(d1.lock["owner"], "other-run")
+        self.assertFalse(d1.applied_sql)
+
+        d1.lock["owner"] = "Deploy (launch stack)-46462688813"
+        d1.ledger["0312_usage_events_token_split.sql"] = {
+            "filename": "0312_usage_events_token_split.sql",
+            "sha256": "a" * 64,
+            "status": "applied",
+            "execution_id": "prior-run",
+        }
+        with self.assertRaisesRegex(release.ReleaseError, "durable ledger receipt"):
+            release.reconcile_stale_staging_lock(
+                d1,
+                environment="staging",
+                database_id="db-1",
+                required_migration="0312_usage_events_token_split.sql",
+                expected_owner="Deploy (launch stack)-46462688813",
+                expected_last_error="Wrangler exited 1",
+                expected_acquired_at="2026-11-30 16:31:31",
+            )
+        self.assertIsNotNone(d1.lock)
         self.assertFalse(d1.applied_sql)
 
     def test_wrangler_stdout_error_is_reported_without_partial_d1_rows(self):
