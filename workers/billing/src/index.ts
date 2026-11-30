@@ -15,7 +15,7 @@ import {
 // checkout/portal (previously the last Stripe-backed path) now runs through the same LS store as
 // every other money path. stripe.ts is deleted; /webhooks/stripe removed.
 import { Hono } from "hono";
-import { checkQuota, checkWindowedQuota, recordUsageEvent, getUsageSummary, PLAN_LIMITS, llmReservationAdmission } from "./quota.js";
+import { checkQuota, checkWindowedQuota, recordUsageEvent, getUsageSummary, PLAN_LIMITS, llmReservationAdmission, sttReservationAdmission, getSttUsageSummary } from "./quota.js";
 import { handleLemonSqueezyWebhook, markEventProcessedOnce, recordPlatformPlanSubscription, recordProductUserPlanSubscription, sha256Hex, unmarkEventProcessed } from "./lemon-squeezy.js";
 import { normalizePlanTier, PLANS, BILLING_CORE_RATE_CARD_VERSION } from "@naelao/billing-core";
 import { registerPartnerPortalRoutes } from "./partner-portal.js";
@@ -844,6 +844,73 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
     });
   }
   return c.json({ settled: true, actual_tokens: body.actual_tokens, deduplicated: (batch[2]?.meta.changes ?? 0) === 0 });
+});
+
+// Dictation (speech-to-text) metering. Holds ride the existing llm_token_reservations table (run_id 'stt:...',
+// estimated_tokens = estimated SECONDS) so they share expiry, release and idempotency with every other hold; settle
+// writes a usage_events row 'stt_seconds' (unit 'seconds') carrying the credits cost. Caps are per hour/day/week in
+// seconds (PLAN_LIMITS maxSttSeconds*), honouring orgs.allow_quota_overage. BYOK calls never reach these routes.
+app.use("/internal/usage/stt/*", requireInternalHmac((c) => (c as unknown as { env: BillingEnv }).env.PLATFORM_SECRET));
+app.post("/internal/usage/stt/reserve", async (c) => {
+  const orgId = c.req.header("x-naelao-tenant-id") ?? "";
+  const body = await c.req.json<{ run_id?: string; space_id?: string; seconds?: number }>().catch(() => null);
+  const runId = body?.run_id ?? "", spaceId = body?.space_id ?? "", seconds = body?.seconds ?? 0;
+  if (!orgId || !/^stt:[A-Za-z0-9._:-]{1,120}$/.test(runId) || !spaceId || spaceId.length > 160 || !Number.isSafeInteger(seconds) || seconds < 1 || seconds > 3600) return c.json({ error_code: "bad_request" }, 400);
+  const existing = await c.env.PLATFORM_DB.prepare("SELECT estimated_tokens,status FROM llm_token_reservations WHERE id=? AND org_id=?").bind(runId, orgId).first<{ estimated_tokens: number; status: string }>();
+  if (existing) return existing.estimated_tokens === seconds && existing.status === "held" ? c.json({ reserved: true, deduplicated: true, run_id: runId }) : c.json({ error_code: "reservation_id_conflict" }, 409);
+  const planTier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
+  const allowOverage = await resolveAllowOverage(c.env.PLATFORM_DB, orgId);
+  const limits = PLAN_LIMITS[planTier] ?? PLAN_LIMITS.free!;
+  const admission = sttReservationAdmission(orgId, seconds, limits, allowOverage);
+  const result = await c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO llm_token_reservations(id,org_id,space_id,run_id,estimated_tokens,status,expires_at,created_at,updated_at)
+    SELECT ?,?,?,?,?,'held',?,datetime('now'),datetime('now') WHERE ${admission.predicate}`)
+    .bind(runId, orgId, spaceId, runId, seconds, new Date(Date.now() + 15 * 60_000).toISOString(), ...admission.bindings).run();
+  if (!result.meta.changes) {
+    const summary = await getSttUsageSummary(c.env.PLATFORM_DB, orgId, planTier);
+    const hit = summary.find((row) => row.used + seconds > row.limit) ?? summary[0]!;
+    return c.json({ error_code: "stt_quota_exceeded", message: `Dictation limit reached for the ${hit.window === "hour" ? "hour" : hit.window === "day" ? "day" : "week"}`, window: hit.window, used_seconds: hit.used, limit_seconds: hit.limit, requested_seconds: seconds, plan_tier: planTier, usage: summary }, 402);
+  }
+  return c.json({ reserved: true, run_id: runId, seconds, plan_tier: planTier, overage: allowOverage }, 201);
+});
+app.post("/internal/usage/stt/release", async (c) => {
+  const orgId = c.req.header("x-naelao-tenant-id") ?? "";
+  const body = await c.req.json<{ run_id?: string }>().catch(() => null);
+  if (!orgId || !body?.run_id?.startsWith("stt:")) return c.json({ error_code: "bad_request" }, 400);
+  const result = await c.env.PLATFORM_DB.prepare("UPDATE llm_token_reservations SET status='released',updated_at=datetime('now') WHERE org_id=? AND run_id=? AND status='held'").bind(orgId, body.run_id).run();
+  return c.json({ released: result.meta.changes > 0 });
+});
+app.post("/internal/usage/stt/settle", async (c) => {
+  const orgId = c.req.header("x-naelao-tenant-id") ?? "";
+  const body = await c.req.json<{ run_id?: string; seconds?: number; model_id?: string; cost_credits?: number; cost_usd?: number; rate_card_version?: string; generation_id?: string }>().catch(() => null);
+  if (!orgId || !body?.run_id || !/^stt:[A-Za-z0-9._:-]{1,120}$/.test(body.run_id) || typeof body.seconds !== "number" || !Number.isFinite(body.seconds) || body.seconds < 0 || body.seconds > 3600
+    || typeof body.model_id !== "string" || body.model_id.length < 1 || body.model_id.length > 160
+    || !Number.isSafeInteger(body.cost_credits) || (body.cost_credits ?? -1) < 0
+    || (body.rate_card_version !== undefined && (typeof body.rate_card_version !== "string" || body.rate_card_version.length > 80))) return c.json({ error_code: "bad_request" }, 400);
+  const prior = await c.env.PLATFORM_DB.prepare("SELECT actual_tokens FROM llm_token_run_settlements WHERE org_id=? AND run_id=?").bind(orgId, body.run_id).first<{ actual_tokens: number }>();
+  if (prior) return c.json({ settled: true, deduplicated: true, seconds: prior.actual_tokens });
+  const held = await c.env.PLATFORM_DB.prepare("SELECT space_id FROM llm_token_reservations WHERE org_id=? AND run_id=? AND status='held' LIMIT 1").bind(orgId, body.run_id).first<{ space_id: string }>();
+  if (!held) return c.json({ settled: false, error_code: "reservation_not_found" }, 409);
+  const seconds = Math.ceil(body.seconds);
+  const now = new Date().toISOString();
+  const hashBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`stt-run:${orgId}:${body.run_id}`));
+  const eventHash = Array.from(new Uint8Array(hashBytes)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const batch = await c.env.PLATFORM_DB.batch([
+    c.env.PLATFORM_DB.prepare("UPDATE llm_token_reservations SET status='settled',updated_at=? WHERE org_id=? AND run_id=? AND status='held'").bind(now, orgId, body.run_id),
+    c.env.PLATFORM_DB.prepare("INSERT OR IGNORE INTO llm_token_run_settlements(org_id,run_id,actual_tokens,settled_at) VALUES(?,?,?,?)").bind(orgId, body.run_id, seconds, now),
+    c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events
+      (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,metadata_json)
+      VALUES(?,?,?,'stt_seconds',?,?,?,2,'seconds',?,?,?,?,?,'plan_quota','charged',?)`)
+      .bind(`stt-run:${body.run_id}`, orgId, held.space_id, seconds, now, eventHash, body.rate_card_version ?? null, body.cost_credits,
+        body.model_id.split("/")[0] ?? "unknown", body.model_id, body.run_id,
+        JSON.stringify({ cost_usd: typeof body.cost_usd === "number" ? body.cost_usd : null, generation_id: body.generation_id ?? null, billed_seconds: body.seconds })),
+  ]);
+  return c.json({ settled: true, seconds, cost_credits: body.cost_credits, deduplicated: (batch[2]?.meta.changes ?? 0) === 0 });
+});
+app.get("/internal/usage/stt/summary", async (c) => {
+  const orgId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!orgId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
+  const planTier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
+  return c.json({ plan_tier: planTier, overage: await resolveAllowOverage(c.env.PLATFORM_DB, orgId), usage: await getSttUsageSummary(c.env.PLATFORM_DB, orgId, planTier) });
 });
 
 app.post("/internal/workflows/budget/reserve", async (c) => {

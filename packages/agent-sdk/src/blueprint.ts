@@ -1,5 +1,6 @@
 import { validateTemplateRuntimes } from "./execution-environments.js";
 import { validateTemplateProjectRuntime } from "./template-project-runtime.js";
+import { validateTemplateStt } from "./template-stt.js";
 import type { BlueprintExpectedUsageV1, BlueprintExtensionActionRequirement, BlueprintExtensionKnowledgeRequirement, BlueprintExtensionRequirements, GadgetScope, PermissionAction, SpaceBlueprint } from "./types.js";
 import { validateAssistantChannelDefaults, validateAssistantChannelPatch, validateAssistantEmailProvisioning } from "./assistant-channels.js";
 import { PROJECT_KINDS } from "./canvas-runtime.js";
@@ -154,7 +155,9 @@ export function instantiateBlueprint(blueprint: SpaceBlueprint, targetSpaceId: s
     }
   }
   if (copy.assistantChannels !== undefined) copy.assistantChannels = validateAssistantChannelDefaults(copy.assistantChannels);
+  if (copy.stt !== undefined) copy.stt = validateTemplateStt(copy.stt);
   for (const project of copy.projects) {
+    if (project.stt !== undefined) project.stt = validateTemplateStt(project.stt);
     if (project.runtimeRequirements !== undefined) validateTemplateRuntimes(project.runtimeRequirements);
     if (project.runtime !== undefined) project.runtime = validateTemplateProjectRuntime(project.runtime);
     if (project.configuration?.assistantChannels !== undefined) project.configuration.assistantChannels = validateAssistantChannelPatch(project.configuration.assistantChannels);

@@ -1,4 +1,5 @@
 import { registerAssistantVoiceRoutes } from "./routes/assistant-voice.js";
+import { applyTemplateStt, attachBlueprintStt, evaluateTemplateStt } from "./template-stt.js";
 import { applyTemplateRuntimeProfiles, attachBlueprintRuntimeProfiles, evaluateTemplateRuntimeProfiles, loadApprovedImageProfiles, normalizeBlueprintRuntimeProfiles, templateRuntimeProfileEnabled } from "./template-runtime-profile.js";
 import { buildResourceRequirementPreview, decideTemplateResourceProposal, parseResourceProposalDecision, proposalsFromRequirements, templateResourceRequirementsEnabled } from "./template-resource-requirements.js";
 import { registerSpaceCoordinationRoutes } from "./routes/space-coordination.js";
@@ -30,7 +31,7 @@ import { dispatchPendingProductAccountSecurityOutbox } from "./product-account-s
 import { dispatchPendingProductAuthEmails } from "./product-auth-email-outbox.js";
 import type { ProvisionMessage } from "./create-space.js";
 import { requireSpaceMembership, resolveEndUserSpaceRole } from "./space-auth.js";
-import { ALLOWED_MODELS, isAllowedModel, evaluatePlanModelAccess, isValidEffortLevel, priceExtensionResourceUnits } from "@naelao/billing-core";
+import { ALLOWED_MODELS, isAllowedModel, evaluatePlanModelAccess, isValidEffortLevel, priceExtensionResourceUnits, isKnownSttModel, isSttModelAllowedForPlan } from "@naelao/billing-core";
 import { registerProjectMcpRoutes } from "./routes/mcp.js";
 import { extensionRuntimeWork, registerGadgetMcpRoutes } from "./routes/gadget-mcp.js";
 import { registerExtensionGadgetRoutes } from "./routes/extension-gadget.js";
@@ -820,7 +821,7 @@ app.post("/spaces/:spaceId/export-template", async (c) => {
   const owned = await c.env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE id = ? AND tenant_id = ? AND status != 'deleted'").bind(spaceId, tenantId).first();
   if (!owned) throw notFound("Space");
   if (!c.env.SCRIPTS_R2) return c.json({ error_code: "unavailable", message: "Blueprint storage not configured" }, 503);
-  const exportOptions = await c.req.json<{ requestId?: string; projectId?: string; projectIds?: string[]; requiredExtensions?: string[]; requiredExtensionVersions?: Record<string, string>; name?: string; description?: string; templateCategory?: string; setupSchemaVersion?: unknown; setupFields?: unknown; setupFieldsByProject?: unknown; assistantChannels?: unknown; coordinationDefaults?: unknown; expectedUsage?: unknown; runtimeProfiles?: unknown; extensionRequirements?: unknown; businessRolesSchemaVersion?: unknown; businessRoles?: unknown; stateDeltaSuite?: StateDeltaSuite; entries?: Record<string, string> }>().catch(() => ({} as { requestId?: string; projectId?: string; projectIds?: string[]; requiredExtensions?: string[]; requiredExtensionVersions?: Record<string, string>; name?: string; description?: string; templateCategory?: string; setupSchemaVersion?: unknown; setupFields?: unknown; setupFieldsByProject?: unknown; assistantChannels?: unknown; coordinationDefaults?: unknown; expectedUsage?: unknown; runtimeProfiles?: unknown; extensionRequirements?: unknown; businessRolesSchemaVersion?: unknown; businessRoles?: unknown; stateDeltaSuite?: StateDeltaSuite; entries?: Record<string, string> }));
+  const exportOptions = await c.req.json<{ requestId?: string; projectId?: string; projectIds?: string[]; requiredExtensions?: string[]; requiredExtensionVersions?: Record<string, string>; name?: string; description?: string; templateCategory?: string; setupSchemaVersion?: unknown; setupFields?: unknown; setupFieldsByProject?: unknown; assistantChannels?: unknown; coordinationDefaults?: unknown; expectedUsage?: unknown; runtimeProfiles?: unknown; stt?: unknown; projectStt?: unknown; extensionRequirements?: unknown; businessRolesSchemaVersion?: unknown; businessRoles?: unknown; stateDeltaSuite?: StateDeltaSuite; entries?: Record<string, string> }>().catch(() => ({} as { requestId?: string; projectId?: string; projectIds?: string[]; requiredExtensions?: string[]; requiredExtensionVersions?: Record<string, string>; name?: string; description?: string; templateCategory?: string; setupSchemaVersion?: unknown; setupFields?: unknown; setupFieldsByProject?: unknown; assistantChannels?: unknown; coordinationDefaults?: unknown; expectedUsage?: unknown; runtimeProfiles?: unknown; stt?: unknown; projectStt?: unknown; extensionRequirements?: unknown; businessRolesSchemaVersion?: unknown; businessRoles?: unknown; stateDeltaSuite?: StateDeltaSuite; entries?: Record<string, string> }));
   if (exportOptions.requestId !== undefined && (typeof exportOptions.requestId !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(exportOptions.requestId))) return c.json({ error_code: "invalid_export_request_id" }, 400);
   const requestId = exportOptions.requestId;
   const requestPayload = { ...exportOptions };
@@ -903,6 +904,11 @@ app.post("/spaces/:spaceId/export-template", async (c) => {
   if (exportOptions.businessRoles !== undefined) {
     try { rawBlueprint = attachBlueprintBusinessRoles(rawBlueprint, exportOptions.businessRoles); }
     catch { return c.json({ error_code: "blueprint_business_roles_invalid" }, 422); }
+  }
+  if (exportOptions.stt !== undefined || exportOptions.projectStt !== undefined) {
+    // Dictation default (Space and per-Project): only an id from the full OpenRouter STT list is accepted. Plan fit is decided at activation.
+    try { rawBlueprint = attachBlueprintStt(rawBlueprint, exportOptions.stt, exportOptions.projectStt); }
+    catch (error) { return c.json({ error_code: (error as Error).message }, 422); }
   }
   if (exportOptions.runtimeProfiles !== undefined || rawBlueprint.projects.some(project => project.runtime)) {
     // MS-51 publish gate: only an operator-approved, deployed image profile id may be named; the image minimum size is filled in.
@@ -1862,6 +1868,10 @@ app.post("/spaces/:spaceId/blueprints/:blueprintId/activate", async (c) => {
       const projectId = activation.projectIds?.[decision.project_index];
       return decision.status === "selected" && decision.size_profile && projectId ? [{ projectId, label: decision.project_id, imageProfile: decision.image_profile, sizeProfile: decision.size_profile }] : [];
     })) : [];
+  // Dictation defaults: resolved against the buyer's plan (fallback to the plan default with a reason), then stored on the Space.
+  const sttDecisions = blueprint.stt || blueprint.projects.some(project => project.stt)
+    ? evaluateTemplateStt(blueprint, await new EntitlementsChecker(c.env.PLATFORM_DB).getTenantTier(tenantId)) : [];
+  const sttApplied = sttDecisions.length ? await applyTemplateStt(c.env.PLATFORM_DB, tenantId, spaceId, sttDecisions, activation.projectIds ?? []) : [];
   if (hasRuntimeRequirements) {
     const projectIds = activation.projectIds ?? [];
     for (const [index, project] of blueprint.projects.entries()) {
@@ -2021,7 +2031,7 @@ app.post("/spaces/:spaceId/blueprints/:blueprintId/activate", async (c) => {
       if (result) resourceProposals = { created: result.created ?? 0, existing: result.existing ?? 0, status: "stored" };
     } catch { /* stays retry_required */ }
   }
-  return Response.json({...((await response.json<Record<string,unknown>>().catch(()=>({})))),assistantEmailSetups,coordinationPolicyApplication,coordinationSingletonPolicyApplication,subspaceRouteProposals,...(resourceProposals?{resourceProposals}:{}),...(runtimeDecisions.length?{runtimeProfiles:{decisions:runtimeDecisions,applied:runtimeProfileResults}}:{})},{status:response.status});
+  return Response.json({...((await response.json<Record<string,unknown>>().catch(()=>({})))),assistantEmailSetups,coordinationPolicyApplication,coordinationSingletonPolicyApplication,subspaceRouteProposals,...(resourceProposals?{resourceProposals}:{}),...(runtimeDecisions.length?{runtimeProfiles:{decisions:runtimeDecisions,applied:runtimeProfileResults}}:{}),...(sttApplied.length?{stt:{decisions:sttApplied}}:{})},{status:response.status});
 });
 
 async function installFirstPartySpaceExtension(env: Env, tenantId: string, spaceId: string, installedBy: string, extensionId: string,
@@ -9747,9 +9757,27 @@ app.patch("/spaces/:spaceId/model-config", async (c) => {
   const owned = await loadOwnedSpace(c, spaceId);
   if (!owned.ok) return c.json({ error_code: owned.error_code, message: owned.message }, owned.status);
 
-  const body = await c.req.json<{ model?: string; effort?: string; use_own_openrouter_key?: unknown }>().catch(() => ({}) as { model?: string; effort?: string; use_own_openrouter_key?: unknown });
+  const body = await c.req.json<{ model?: string; effort?: string; use_own_openrouter_key?: unknown; stt_model?: unknown }>().catch(() => ({}) as { model?: string; effort?: string; use_own_openrouter_key?: unknown; stt_model?: unknown });
   if (body.use_own_openrouter_key !== undefined && typeof body.use_own_openrouter_key !== "boolean") {
     return c.json({ error_code: "bad_request", message: "use_own_openrouter_key must be a boolean" }, 400);
+  }
+  // Dictation (speech-to-text) model for this Space: an id from the plan's STT list, or null to return to the plan default.
+  if (body.stt_model !== undefined && !body.model) {
+    if (body.stt_model !== null && !isKnownSttModel(body.stt_model)) return c.json({ error_code: "bad_request", message: "stt_model must be an OpenRouter speech-to-text model id or null" }, 400);
+    if (typeof body.stt_model === "string") {
+      const sttPlanRow = await c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(owned.tenantId).first<{ plan_tier: string | null }>().catch(() => null);
+      if (!isSttModelAllowedForPlan(sttPlanRow?.plan_tier ?? "free", body.stt_model)) {
+        return c.json({ error_code: "stt_model_not_in_plan", message: "That dictation model is not included in your plan. Choose one from your plan's list or upgrade." }, 403);
+      }
+    }
+    let sttConfig: { productConfig?: Partial<SpaceTypeProductConfig> } & Record<string, unknown> = {};
+    if (owned.configJson) { try { sttConfig = JSON.parse(owned.configJson); } catch { /* start clean on malformed */ } }
+    const sttExisting = { ...(sttConfig.productConfig?.modelConfig ?? {}) } as Record<string, unknown>;
+    if (body.stt_model === null) delete sttExisting.sttModel; else sttExisting.sttModel = body.stt_model;
+    sttConfig.productConfig = { ...(sttConfig.productConfig ?? {}), modelConfig: sttExisting as NonNullable<SpaceTypeProductConfig["modelConfig"]> };
+    await c.env.PLATFORM_DB.prepare("UPDATE spaces SET config_json = ?, updated_at = ? WHERE id = ? AND tenant_id = ?")
+      .bind(JSON.stringify(sttConfig), new Date().toISOString(), spaceId, owned.tenantId).run();
+    return c.json({ stt_model: body.stt_model });
   }
   // Toggle-only update: "Use my own OpenRouter key (BYOK)" never changes the selected model. Turning
   // it on needs no key here (the run prompts for one); the key check happens at admission.
@@ -9807,7 +9835,9 @@ app.patch("/spaces/:spaceId/model-config", async (c) => {
   const keepOwnKey = typeof body.use_own_openrouter_key === "boolean" ? body.use_own_openrouter_key : config.productConfig?.modelConfig?.useOwnOpenRouterKey;
   config.productConfig = {
     ...(config.productConfig ?? {}),
-    modelConfig: { model: body.model, ...(body.effort ? { effort: body.effort } : {}), ...(keepOwnKey === true ? { useOwnOpenRouterKey: true } : {}) },
+    modelConfig: { model: body.model, ...(body.effort ? { effort: body.effort } : {}), ...(keepOwnKey === true ? { useOwnOpenRouterKey: true } : {}),
+      ...(config.productConfig?.modelConfig?.sttModel ? { sttModel: config.productConfig.modelConfig.sttModel } : {}),
+      ...(config.productConfig?.modelConfig?.projectSttModels ? { projectSttModels: config.productConfig.modelConfig.projectSttModels } : {}) },
   };
   await c.env.PLATFORM_DB.prepare(
     "UPDATE spaces SET config_json = ?, updated_at = ? WHERE id = ? AND tenant_id = ?"
@@ -10906,6 +10936,8 @@ app.get("/spaces/:spaceId/shell/manifest", async (c) => {
     effort: pc?.modelConfig?.effort ?? null,
     // "Use my own OpenRouter key (BYOK)"; default off.
     use_own_openrouter_key: pc?.modelConfig?.useOwnOpenRouterKey === true,
+    // Dictation model chosen for this Space (null: the plan default).
+    stt_model: pc?.modelConfig?.sttModel ?? null,
     sub_space_display: pc?.subSpaceDisplay ?? null,
     auth_provider: pc?.authProvider?.provider ?? "naelao-native",
     // Legal & support — safe to surface pre-login (ToS/Privacy must be readable before signup).

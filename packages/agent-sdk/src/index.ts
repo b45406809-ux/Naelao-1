@@ -205,6 +205,7 @@ export * from "./blueprint-business-roles.js";
 export * from "./blueprint-subspace-roles.js";
 export * from "./blueprint-resource-requirements.js";
 export * from "./template-project-runtime.js";
+export * from "./template-stt.js";
 export * from "./blueprint-setup-fields.js";
 export * from "./recipes.js";
 export * from "./no-code-subagent.js";

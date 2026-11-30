@@ -38,6 +38,7 @@ import {
 import { modelLabel } from "@/components/ModelSelector";
 import { ApprovedActionsEditor } from "@/components/ApprovedActionsEditor";
 import { ByokKeysPanel } from "@/components/ByokKeysPanel";
+import { DictationSettingsPanel } from "@/components/DictationSettingsPanel";
 import { SettingsSection, SettingsRow } from "@/components/SettingsSection";
 import { ChannelConnect } from "@/components/ChannelConnect";
 import { canManageSpaceSettings } from "@/lib/roles";
@@ -311,6 +312,15 @@ export default function AssistantSettingsPage() {
       >
         {creds && activeSpaceId ? (
           <ByokKeysPanel spaceId={activeSpaceId} creds={creds} canEdit={canEdit} />
+        ) : null}
+      </SettingsSection>
+
+      <SettingsSection
+        title="Voice dictation"
+        desc="Which speech-to-text model the microphone button uses, from the models your plan includes."
+      >
+        {creds && activeSpaceId ? (
+          <DictationSettingsPanel spaceId={activeSpaceId} creds={creds} canEdit={canEdit} />
         ) : null}
       </SettingsSection>
 

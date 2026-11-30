@@ -19,15 +19,63 @@ export interface SessionCredentials {
   endUserId: string;
 }
 
-export async function transcribeVoice(audio: Blob): Promise<string> {
-  const response = await fetch(`${API_URL}/api/voice/transcribe`, {
-    method: "POST",
-    headers: { "content-type": audio.type || "audio/webm" },
-    body: audio,
+export interface DictationResult {
+  text: string;
+  model: string;
+  payer: "platform" | "byok";
+  seconds: number;
+  fell_back_from?: string;
+  fallback_reason?: string;
+}
+
+/** Error from the dictation endpoint; `code` is the server's error_code (e.g. `stt_quota_exceeded`) and `message` is safe to show. */
+export class DictationError extends Error {
+  constructor(message: string, readonly code: string, readonly status: number) { super(message); this.name = "DictationError"; }
+}
+
+/**
+ * Dictation: send the recorded audio untouched (its own content type: webm/ogg/mp4) to the Space's OpenRouter speech-to-text
+ * endpoint. The model is chosen server side (Project or Space setting, else the plan default); the client never names one.
+ * `durationMs` is only a hint used to size the quota hold; the server measures the real duration from the provider receipt.
+ */
+export async function transcribeVoice(
+  spaceId: string,
+  audio: Blob,
+  session: SessionCredentials,
+  options: { projectId?: string; durationMs?: number; language?: string } = {},
+): Promise<DictationResult> {
+  const query = new URLSearchParams();
+  if (options.projectId) query.set("project_id", options.projectId);
+  if (options.durationMs && options.durationMs > 0) query.set("duration_ms", String(Math.round(options.durationMs)));
+  if (options.language) query.set("language", options.language);
+  const headers = new Headers({ "content-type": audio.type || "audio/webm" });
+  if (session.sessionToken !== "cookie") headers.set("Authorization", `Bearer ${session.sessionToken}`);
+  headers.set("x-naelao-end-user-id", session.endUserId);
+  const cookie = session.sessionToken === "cookie";
+  const response = await fetch(`${cookie ? "/api/naelao" : API_URL}/v1/spaces/${encodeURIComponent(spaceId)}/voice/transcribe${query.size ? `?${query}` : ""}`, {
+    method: "POST", headers, body: audio, ...(cookie ? { credentials: "include" as const } : {}),
   });
-  const result = await response.json() as { ok?: boolean; text?: string; error?: string };
-  if (!response.ok || !result.ok) throw new Error(result.error ?? "Voice transcription failed");
-  return result.text ?? "";
+  const result = await response.json().catch(() => ({})) as { ok?: boolean; text?: string; error?: string; error_code?: string; message?: string; model?: string; payer?: "platform" | "byok"; seconds?: number; fell_back_from?: string; fallback_reason?: string };
+  if (!response.ok || !result.ok) throw new DictationError(result.message ?? result.error ?? "Voice transcription failed", result.error_code ?? "transcription_failed", response.status);
+  return { text: result.text ?? "", model: result.model ?? "", payer: result.payer ?? "platform", seconds: result.seconds ?? 0,
+    ...(result.fell_back_from ? { fell_back_from: result.fell_back_from } : {}), ...(result.fallback_reason ? { fallback_reason: result.fallback_reason } : {}) };
+}
+
+export interface SttModelOption {
+  id: string; label: string; billing: "second" | "token"; usdPerSecond: number; floorProvider: string; isDefault: boolean;
+}
+export interface SttUsageWindow { window: "hour" | "day" | "week"; used: number; limit: number; remaining: number }
+export interface SttSettings {
+  plan_tier: string; default_model: string; selected_model: string | null; effective_model: string;
+  fell_back_from: string | null; fallback_reason: string | null; use_own_openrouter_key: boolean;
+  models: SttModelOption[]; usage: { plan_tier: string; overage: boolean; usage: SttUsageWindow[] } | null;
+}
+export function getSttSettings(spaceId: string, session: SessionCredentials): Promise<SttSettings> {
+  return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/voice/stt-models`, { session, cache: "no-store" });
+}
+/** PATCH model-config, dictation only. `null` returns the Space to the plan default. Owner/admin. */
+export function setSttModel(spaceId: string, session: SessionCredentials, model: string | null): Promise<{ stt_model: string | null }> {
+  return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/model-config`, { method: "PATCH", body: JSON.stringify({ stt_model: model }), session });
 }
 
 export interface OwnerVoiceTicket {

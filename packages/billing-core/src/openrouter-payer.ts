@@ -62,6 +62,8 @@ export interface OpenRouterPayerInput {
   hasByokKey: boolean;
   /** The agents worker has OPENROUTER_API_KEY configured. */
   platformKeyConfigured: boolean;
+  /** Overrides "is `model` in the plan's list" for catalogs other than the chat ten (the STT catalog). */
+  inPlan?: boolean;
 }
 
 export type OpenRouterPayerDecision =
@@ -75,7 +77,7 @@ export function resolveOpenRouterPayer(input: OpenRouterPayerInput): OpenRouterP
       : { ok: false, error_code: "byok_toggle_requires_key",
         message: "\"Use my own OpenRouter key\" is on but this Space has no OpenRouter key. Add a key in Space settings or turn the setting off." };
   }
-  const inPlan = isPlatformPaidModel(input.plan, input.model);
+  const inPlan = input.inPlan ?? isPlatformPaidModel(input.plan, input.model);
   if (inPlan && input.platformKeyConfigured) return { ok: true, payer: "platform", reason: "plan_model_platform" };
   if (input.hasByokKey) return { ok: true, payer: "byok", reason: inPlan ? "byok_platform_key_unavailable" : "byok_outside_plan" };
   return inPlan

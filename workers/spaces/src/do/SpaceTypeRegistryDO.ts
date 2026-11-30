@@ -293,6 +293,11 @@ export interface SpaceTypeProductConfig {
      *  false: the plan's curated models run on Naelao's key. Stored in the Space's config_json
      *  only; no migration. */
     useOwnOpenRouterKey?: boolean;
+    /** Dictation (speech-to-text) model id for this Space, from the plan's STT list (`@naelao/billing-core`
+     *  openrouter-stt-catalog). Unset: the plan default. Set by the Space settings picker or by template activation. */
+    sttModel?: string;
+    /** Per-Project dictation defaults (Project template `stt.defaultModel`), keyed by Project id. */
+    projectSttModels?: Record<string, string>;
   };
 
   /** §A1 Harness Excellence Phase HX2: session token-budget guard. Same config_json-override

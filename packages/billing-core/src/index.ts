@@ -246,3 +246,4 @@ export * from "./marketplace-policy.js";
 export * from "./managed-offering-admission.js";
 export * from "./openrouter-plan-catalog.js";
 export * from "./openrouter-payer.js";
+export * from "./openrouter-stt-catalog.js";

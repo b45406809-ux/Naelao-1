@@ -171,3 +171,81 @@ confirmed by OpenRouter only at request time.
   agent run that names an `openrouter/` model (`model_not_in_plan`, HTTP 403, with `upgrade_to`).
 - The keyless catalog route is `GET /v1/models/catalog` (router to agents), cached in the
   `AGENT_CACHE` KV for six hours, serving the last copy for up to seven days if OpenRouter fails.
+
+
+## 6. Speech-to-text (STT) models, snapshot 2026-11-30
+
+Added for the dictation (mic) work. Everything here was read from OpenRouter on 2026-11-30 unless marked unverified.
+
+Sources:
+- Public catalog filtered by output modality: `GET https://openrouter.ai/api/v1/models?output_modalities=transcription` (30 models). The default `GET /api/v1/models` (474 models) does NOT list STT models; only `voxtral-small-24b-2507` appears there as a chat model with an `audio` input price.
+- Per-model endpoints: `GET https://openrouter.ai/api/v1/models/<id>/endpoints` (provider list and per-endpoint price).
+- API reference: https://openrouter.ai/docs/guides/overview/multimodal/stt.md and https://openrouter.ai/docs/guides/overview/multimodal/audio ; skill README https://github.com/OpenRouterTeam/skills/tree/main/skills/openrouter-stt ; model page https://openrouter.ai/x-ai/grok-stt-2.0 .
+
+### 6.1 Does `x-ai/grok-stt-2.0` exist?
+
+Yes. The exact id is `x-ai/grok-stt-2.0` (name "SpaceXSI: Grok STT 2.0", successor to `x-ai/grok-stt-1.0`, listed 2026-11-10 by search results; one endpoint, provider xAI, tag `xai`, endpoint `x-ai/grok-stt-2.0-20260918`, uptime 100% over 1d/30m/5m at fetch time). Price $0.0000277778 per second input audio ($0.0017/min, $0.10/h). The ids `x-ai/grok-stt` and `x-ai/grok-stt-1.0` are not in the transcription catalog on this date (a search result for the 1.0 page says no provider has served it since 2026-11-15; unverified). `supports_diarization` is reported false on the endpoint although the model description mentions optional diarization (conflict, unverified).
+
+### 6.2 All 30 STT models (sorted by price)
+
+| id | price | endpoints (provider, price/s) | notes |
+|---|---|---|---|
+| `openai/gpt-4o-mini-transcribe` | $1.25/1M in, $5.00/1M out | OpenAI 1.25e-06 | |
+| `google/gemini-3.5-transcribe` | $2.00/1M in, $12.00/1M out | Google AI Studio 2e-06 | |
+| `openai/gpt-4o-transcribe` | $2.50/1M in, $10.00/1M out | OpenAI 2.5e-06 | |
+| `nvidia/nemotron-3.5-asr-streaming-multilingual-0.6b` | $3.33e-06/s ($0.0002/min, $0.01/h) | DeepInfra 3.33e-06 | |
+| `qwen/qwen3-asr-0.6b` | $3.33e-06/s ($0.0002/min, $0.01/h) | PrimeIntellect 3.33e-06, DeepInfra 3.33e-06 | |
+| `openai/whisper-large-v3-turbo` | $3.33e-06/s ($0.0002/min, $0.01/h) | DeepInfra 3.33e-06, PrimeIntellect 1.11e-05, Groq 1.11e-05 | |
+| `qwen/qwen3-asr-1.7b` | $7.5e-06/s ($0.0004/min, $0.03/h) | PrimeIntellect 7.5e-06, DeepInfra 7.5e-06 | |
+| `openai/whisper-large-v3` | $7.5e-06/s ($0.0004/min, $0.03/h) | DeepInfra 7.5e-06, Together 2.5e-05, Groq 3.08e-05 | |
+| `moondream/parakeet-ultra` | $1.67e-05/s ($0.0010/min, $0.06/h) | PrimeIntellect 1.67e-05 | |
+| `nvidia/nemotron-3.5-transcribe` | $1.67e-05/s ($0.0010/min, $0.06/h) | PrimeIntellect 1.67e-05, DeepInfra 3.33e-05 | |
+| `mistralai/voxtral-mini-3b-2507` | $1.67e-05/s ($0.0010/min, $0.06/h) | DeepInfra 1.67e-05 | |
+| `nvidia/parakeet-tdt-0.6b-v3` | $1.67e-05/s ($0.0010/min, $0.06/h) | PrimeIntellect 1.67e-05, Together 2.5e-05 | |
+| `x-ai/grok-stt-2.0` | $2.78e-05/s ($0.0017/min, $0.10/h) | xAI 2.78e-05 | |
+| `meta/muse-voice-transcribe-1.0` | $5e-05/s ($0.0030/min, $0.18/h) | Meta 5e-05 | |
+| `mistralai/voxtral-small-24b-2507-stt` | $5e-05/s ($0.0030/min, $0.18/h) | DeepInfra 5e-05 | |
+| `mistralai/voxtral-mini-transcribe` | $5e-05/s ($0.0030/min, $0.18/h) | Mistral 5e-05 | |
+| `mistralai/voxtral-mini-transcribe-3-0` | $5.83e-05/s ($0.0035/min, $0.21/h) | Mistral 5.83e-05 | |
+| `elevenlabs/scribe-v2` | $6.11e-05/s ($0.0037/min, $0.22/h) | ElevenLabs 6.11e-05 | |
+| `elevenlabs/scribe-v2-medical` | $6.11e-05/s ($0.0037/min, $0.22/h) | ElevenLabs 6.11e-05 | |
+| `mistralai/voxtral-small-transcribe-3-0` | $6.67e-05/s ($0.0040/min, $0.24/h) | Mistral 6.67e-05 | |
+| `deepgram/nova-3` | $7.17e-05/s ($0.0043/min, $0.26/h) | Deepgram 7.17e-05 | |
+| `openai/gpt-transcribe` | $7.5e-05/s ($0.0045/min, $0.27/h) | OpenAI 7.5e-05 | |
+| `assemblyai/universal-3-6-pro` | $8.33e-05/s ($0.0050/min, $0.30/h) | AssemblyAI 8.33e-05 | |
+| `assemblyai/universal-3-5-pro` | $8.33e-05/s ($0.0050/min, $0.30/h) | AssemblyAI 8.33e-05 | |
+| `fish-audio/transcribe-1-pro` | $0.0001/s ($0.0060/min, $0.36/h) | Fish Audio 0.0001 | |
+| `fish-audio/transcribe-1` | $0.0001/s ($0.0060/min, $0.36/h) | Fish Audio 0.0001 | |
+| `openai/whisper-1` | $0.0001/s ($0.0060/min, $0.36/h) | OpenAI 0.0001 | |
+| `google/chirp-3` | $0.000267/s ($0.0160/min, $0.96/h) | Google 0.000267 | |
+| `microsoft/mai-transcribe-2` | $0.1/s ($6.0000/min, $360.00/h) | Azure 0.1 | price field looks like a unit error, treat as unverified; |
+| `microsoft/mai-transcribe-1.5` | $0.36/s ($21.6000/min, $1296.00/h) | Azure 0.36 | price field looks like a unit error, treat as unverified; expires 2026-12-22; |
+
+Token-priced models (`google/gemini-3.5-transcribe`, `openai/gpt-4o-transcribe`, `openai/gpt-4o-mini-transcribe`) bill input and output tokens, so their per-minute cost depends on the audio and transcript length; Naelao reserves with an estimated per-second rate and settles from the response `usage.cost`.
+
+### 6.3 API shape
+
+- Dedicated endpoint, not chat: `POST https://openrouter.ai/api/v1/audio/transcriptions`. It is NOT OpenAI compatible for JSON bodies: send `{"model": "...", "input_audio": {"data": "<base64 raw bytes, not a data URI>", "format": "webm"}, "language": "en"}`. An OpenAI-style `multipart/form-data` (`file`, `model`, ...) is also accepted.
+- Optional fields: `language` (ISO-639-1, auto-detected when omitted), `prompt`, `temperature`, `response_format` (`json` | `verbose_json`), `timestamp_granularities`, `diarize`, `keyterms`, `provider`, `user`, `session_id`, `trace`.
+- Formats: wav, mp3, flac, m4a, ogg, webm, aac; support varies by provider and a format that does not match the bytes fails. Multipart cap 25 MB; upstream timeout 60 s per request.
+- Response: `{"text": "...", "usage": {"seconds": 9.2, "total_tokens": 113, "input_tokens": 83, "output_tokens": 30, "cost": 0.000508}}` plus header `X-Generation-Id`.
+- Billing: per second of input audio or per token depending on the model. BYOK requests are billed only the OpenRouter platform fee.
+- Chat with `input_audio` (Responses/Chat Completions) is a separate feature for audio-capable chat models and is not used for dictation.
+
+### 6.4 Cheapest-provider routing for STT
+
+The docs say `provider.order`, `only` and `ignore` are not applied to transcription requests; `provider.zdr` and `data_collection` are. Whether `provider.sort = "price"` is honoured for STT is not documented (unverified). Most STT models have one endpoint, so routing rarely matters; multi-provider cases (cheapest first): `openai/whisper-large-v3-turbo` DeepInfra 3.33e-6 < PrimeIntellect/Groq 1.11e-5; `openai/whisper-large-v3` DeepInfra 7.5e-6 < Together 2.5e-5 < Groq 3.08e-5; `qwen/qwen3-asr-0.6b` and `1.7b` tie. No `provider` block is sent for STT: OpenRouter's default routing already prefers the lowest price among healthy endpoints, `require_parameters` is meaningless without `supported_parameters` (all STT endpoints report an empty list) and an unknown routing field could be rejected. Metering uses the receipt (`usage.seconds`, `usage.cost`) so a dearer fallback endpoint is billed at what it really cost. Whether `sort: "price"` would be honoured for STT remains unverified.
+
+### 6.5 Why the old mic was wrong (summary; code facts in section 7)
+
+The dictation route used Workers AI `@cf/openai/whisper` (the original Whisper binding (not Whisper large v3; its language handling and accuracy are well below the OpenRouter STT models)) and fed it the browser's `audio/webm;codecs=opus` container bytes as a plain byte array, which that binding does not decode. Details and the fix are in section 7.
+
+### 6.6 Chosen default
+
+`x-ai/grok-stt-2.0` (the owner's choice; verified to exist, one live endpoint, $0.10/h). Cheapest verified alternatives for the free plan: `openai/whisper-large-v3-turbo` (DeepInfra, $0.012/h), `qwen/qwen3-asr-0.6b` ($0.012/h).
+
+## 7. Dictation: root cause, fix, live result (2026-11-30)
+
+Root cause, from code (not guessed): the shell mic (`ComposerDock` -> `transcribeVoice`) recorded `audio/webm;codecs=opus` with `MediaRecorder` and POSTed the container bytes to the router's unauthenticated `/api/voice/transcribe`, which ran Workers AI `@cf/openai/whisper` with `{ audio: [...bytes] }`. That binding was given a WebM container it does not decode (the route decoded only Ogg to WAV, and even that path is skipped inside workerd), so the model transcribed noise and returned plausible but wrong text. No `language` was passed and no duration or confidence was returned. Second defect: the recorder fell back to `new MediaRecorder(stream, { mimeType: "audio/webm" })`, which throws on Safari/iOS (they record `audio/mp4`), so dictation was unavailable there. Third: no authentication, plan, billing or per-Space model, so the model could not be chosen or metered.
+
+Fix: the mic records in the first format the browser really supports (`audio/webm;codecs=opus`, `audio/webm`, `audio/ogg;codecs=opus`, `audio/mp4`), uploads the bytes untouched with their real content type to `POST /v1/spaces/:spaceId/voice/transcribe` (agents worker), which sends them as `input_audio` with the matching OpenRouter `format` (`webm`, `ogg`, `m4a`) to `x-ai/grok-stt-2.0` (plan default) via the platform key or the Space's own key, metered through the billing worker's STT reservation. The old router route and its Workers AI binding are left in place but unused by the shell.

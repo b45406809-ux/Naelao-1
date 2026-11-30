@@ -1,4 +1,5 @@
 import type { ProjectKind } from "./types.js";
+import { validateTemplateStt } from "./template-stt.js";
 import type { BlueprintProject, BlueprintStarterFile, BlueprintTask, TemplateMode, ViewportConfiguration } from "./types.js";
 
 export type ProjectTemplateId = string;
@@ -17,6 +18,8 @@ export interface ProjectTemplate {
   starterFiles: readonly BlueprintStarterFile[];
   /** Small synthetic rows stored in the space's SQLite for an install-time audit demo. */
   demoFixtures?: readonly DemoFixtureRow[];
+  /** Default dictation model for Projects created from this template (validated against the full STT list). */
+  stt?: import("./template-stt.js").TemplateStt;
   /** Workspace JSON artifact the welcome action asks the project agent to audit. */
   sampleAuditPath?: string;
 }
@@ -105,7 +108,7 @@ export function getProjectTemplate(id: string): ProjectTemplate | undefined {
 }
 
 export function projectTemplateAsBlueprintProject(definition: ProjectTemplate, name = definition.name): BlueprintProject {
-  return { name, kind: definition.kind, templateMode: definition.templateMode, viewports: { ...definition.viewport },
+  return { ...(definition.stt ? { stt: validateTemplateStt(definition.stt) } : {}), name, kind: definition.kind, templateMode: definition.templateMode, viewports: { ...definition.viewport },
     systemPrompt: definition.systemPrompt, initialTasks: definition.tasks.map(task => ({ ...task, dependencies: [...(task.dependencies ?? [])] })),
     starterFiles: definition.starterFiles.map(file => ({ ...file })),
     configuration: { hydrationSeed: createProjectHydrationSeed(definition, name), ...(definition.demoFixtures ? { demoFixtures: definition.demoFixtures.map(row => ({ ...row, data: { ...row.data } })) } : {}) } };

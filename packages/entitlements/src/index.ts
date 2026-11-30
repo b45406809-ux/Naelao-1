@@ -35,6 +35,13 @@ export interface PlanLimits {
    *  two independently-maintained copies today — see that file's own comment. */
   readonly daily_tokens?: number;
   readonly weekly_tokens?: number;
+  /** Dictation (speech-to-text) caps in seconds of input audio per rolling window: hour = last 60 minutes,
+   *  day = since 00:00 UTC, week = last 7 days. Enforced by workers/billing's STT reservation (mirrored in
+   *  workers/billing/src/quota.ts PLAN_LIMITS; keep both in sync, a test asserts parity). The org's
+   *  allow_quota_overage toggle turns a breach into a soft pass, same as tokens. */
+  readonly stt_seconds_per_hour: number;
+  readonly stt_seconds_per_day: number;
+  readonly stt_seconds_per_week: number;
 }
 
 const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
@@ -56,6 +63,9 @@ const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     monthly_infra_credits: 5_000,
     daily_tokens: 20_000,
     weekly_tokens: 50_000,
+    stt_seconds_per_hour: 300,
+    stt_seconds_per_day: 900,
+    stt_seconds_per_week: 2_400,
   },
   growth: {
     spaces: 25,
@@ -75,6 +85,9 @@ const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     monthly_infra_credits: 100_000,
     daily_tokens: 200_000,
     weekly_tokens: 700_000,
+    stt_seconds_per_hour: 1_800,
+    stt_seconds_per_day: 7_200,
+    stt_seconds_per_week: 28_800,
   },
   business: {
     spaces: 100,
@@ -94,6 +107,9 @@ const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     monthly_infra_credits: 1_000_000,
     daily_tokens: 2_000_000,
     weekly_tokens: 7_000_000,
+    stt_seconds_per_hour: 7_200,
+    stt_seconds_per_day: 28_800,
+    stt_seconds_per_week: 144_000,
   },
   enterprise: {
     spaces: 1_000,
@@ -113,6 +129,9 @@ const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     monthly_infra_credits: 10_000_000,
     daily_tokens: 20_000_000,
     weekly_tokens: 70_000_000,
+    stt_seconds_per_hour: 36_000,
+    stt_seconds_per_day: 144_000,
+    stt_seconds_per_week: 720_000,
   },
 };
 

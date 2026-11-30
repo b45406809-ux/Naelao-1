@@ -220,6 +220,8 @@ export interface BlueprintStarterFile {
 }
 
 export interface BlueprintProject {
+  /** Default dictation (speech-to-text) model for this Project; see template-stt.ts. Applied per plan at activation. */
+  stt?: import("./template-stt.js").TemplateStt;
   /** MS-51: approved image profile and size for this Project's single runtime container. Data only; see template-project-runtime.ts. */
   runtime?: import("./template-project-runtime.js").TemplateProjectRuntime;
   runtimeRequirements?: readonly import("./execution-environments.js").TemplateRuntimeRequirement[];
@@ -337,6 +339,8 @@ export type BlueprintSetupField =
   | ({ id: string; type: "select"; label: string; helpText?: string; required?: boolean; defaultValue?: string; options: Array<{ value: string; label: string }> } & { localization?: BlueprintSetupFieldLocalization; visibleWhen?: BlueprintSetupVisibilityCondition });
 
 export interface SpaceBlueprint {
+  /** Default dictation (speech-to-text) model for the Space; see template-stt.ts. Applied per plan at activation. */
+  stt?: import("./template-stt.js").TemplateStt;
   /** Optional additive signed contract; absent on legacy blueprints. */
   businessRolesSchemaVersion?: 1;
   /** Template-authored role proposals. These never grant permissions by themselves. */

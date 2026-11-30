@@ -20,6 +20,10 @@ export interface QuotaLimits {
   // sets them.
   maxDailyTokens?: number;
   maxWeeklyTokens?: number;
+  /** Dictation caps (seconds of audio). Mirrors @naelao/entitlements stt_seconds_per_hour/day/week. */
+  maxSttSecondsPerHour: number;
+  maxSttSecondsPerDay: number;
+  maxSttSecondsPerWeek: number;
 }
 
 export const PLAN_LIMITS: Record<string, QuotaLimits> = {
@@ -31,6 +35,9 @@ export const PLAN_LIMITS: Record<string, QuotaLimits> = {
     maxMonthlyInfraCredits: 5_000,
     maxDailyTokens: 20_000,
     maxWeeklyTokens: 50_000,
+    maxSttSecondsPerHour: 300,
+    maxSttSecondsPerDay: 900,
+    maxSttSecondsPerWeek: 2_400,
   },
   growth: {
     maxSpaces: 10,
@@ -40,6 +47,9 @@ export const PLAN_LIMITS: Record<string, QuotaLimits> = {
     maxMonthlyInfraCredits: 100_000,
     maxDailyTokens: 200_000,
     maxWeeklyTokens: 700_000,
+    maxSttSecondsPerHour: 1_800,
+    maxSttSecondsPerDay: 7_200,
+    maxSttSecondsPerWeek: 28_800,
   },
   business: {
     maxSpaces: 50,
@@ -49,6 +59,9 @@ export const PLAN_LIMITS: Record<string, QuotaLimits> = {
     maxMonthlyInfraCredits: 1_000_000,
     maxDailyTokens: 2_000_000,
     maxWeeklyTokens: 7_000_000,
+    maxSttSecondsPerHour: 7_200,
+    maxSttSecondsPerDay: 28_800,
+    maxSttSecondsPerWeek: 144_000,
   },
   enterprise: {
     maxSpaces: 999_999,
@@ -58,6 +71,9 @@ export const PLAN_LIMITS: Record<string, QuotaLimits> = {
     maxMonthlyInfraCredits: 10_000_000,
     maxDailyTokens: 20_000_000,
     maxWeeklyTokens: 70_000_000,
+    maxSttSecondsPerHour: 36_000,
+    maxSttSecondsPerDay: 144_000,
+    maxSttSecondsPerWeek: 720_000,
   },
 };
 
@@ -207,7 +223,7 @@ export async function checkQuota(
     maxKbDocs: 0,
     maxApiCallsPerMonth: 0,
     maxMonthlyTokens: 0,
-    maxMonthlyInfraCredits: 0,
+    maxMonthlyInfraCredits: 0, maxSttSecondsPerHour: 0, maxSttSecondsPerDay: 0, maxSttSecondsPerWeek: 0,
   };
 
   let limit: number;
@@ -340,7 +356,7 @@ export async function getUsageSummary(
   planTier: string
 ): Promise<{ daily: UsageWindowSummary; weekly: UsageWindowSummary; monthly: UsageWindowSummary }> {
   const limits = PLAN_LIMITS[planTier] ?? {
-    maxSpaces: 0, maxKbDocs: 0, maxApiCallsPerMonth: 0, maxMonthlyTokens: 0, maxMonthlyInfraCredits: 0,
+    maxSpaces: 0, maxKbDocs: 0, maxApiCallsPerMonth: 0, maxMonthlyTokens: 0, maxMonthlyInfraCredits: 0, maxSttSecondsPerHour: 0, maxSttSecondsPerDay: 0, maxSttSecondsPerWeek: 0,
   };
   const monthlyLimit =
     metric === "llm_tokens" ? limits.maxMonthlyTokens
@@ -409,7 +425,7 @@ export async function checkWindowedQuota(
   allowOverage = false
 ): Promise<WindowedQuotaResult> {
   const limits = PLAN_LIMITS[planTier] ?? {
-    maxSpaces: 0, maxKbDocs: 0, maxApiCallsPerMonth: 0, maxMonthlyTokens: 0, maxMonthlyInfraCredits: 0,
+    maxSpaces: 0, maxKbDocs: 0, maxApiCallsPerMonth: 0, maxMonthlyTokens: 0, maxMonthlyInfraCredits: 0, maxSttSecondsPerHour: 0, maxSttSecondsPerDay: 0, maxSttSecondsPerWeek: 0,
   };
   const limitForWindow = (window: UsageWindow): number | undefined => {
     if (metric !== "llm_tokens") {
@@ -440,4 +456,44 @@ export async function checkWindowedQuota(
   const monthlyIdx = applicable.indexOf("month");
   const monthlyCurrent = monthlyIdx >= 0 ? usages[monthlyIdx]! : await getCurrentUsageForWindow(kv, db, orgId, metric, "month");
   return { allowed: true, current: monthlyCurrent, limit: limitForWindow("month") ?? 0, window: "month" };
+}
+
+// ── Dictation (speech-to-text) caps ─────────────────────────────────────────────────────────────
+// Seconds of input audio per org in a rolling hour, since 00:00 UTC, and a rolling week. Real usage is
+// `usage_events` rows with event_type 'stt_seconds' (written by the STT settle route); live holds are
+// `llm_token_reservations` rows whose run_id starts with 'stt:' (estimated_tokens carries SECONDS for those rows).
+export type SttWindow = "hour" | "day" | "week";
+const STT_WINDOW_START: Record<SttWindow, string> = {
+  hour: "datetime('now','-1 hour')",
+  day: "datetime('now','start of day')",
+  week: "datetime('now','-7 days')",
+};
+export function sttWindowLimits(limits: QuotaLimits): Record<SttWindow, number> {
+  return { hour: limits.maxSttSecondsPerHour, day: limits.maxSttSecondsPerDay, week: limits.maxSttSecondsPerWeek };
+}
+const sttUsedSql = (window: SttWindow) => `COALESCE((SELECT SUM(quantity) FROM usage_events WHERE org_id=? AND event_type='stt_seconds' AND recorded_at>=${STT_WINDOW_START[window]}),0) + COALESCE((SELECT SUM(estimated_tokens) FROM llm_token_reservations WHERE org_id=? AND status='held' AND run_id LIKE 'stt:%' AND julianday(expires_at)>julianday('now') AND created_at>=${STT_WINDOW_START[window]}),0)`;
+
+/** SQL gate for atomically holding `seconds` of dictation beside real usage and live holds in every window. */
+export function sttReservationAdmission(orgId: string, seconds: number, limits: QuotaLimits, allowOverage: boolean): { predicate: string; bindings: Array<string | number> } {
+  if (allowOverage) return { predicate: "1=1", bindings: [] };
+  const bindings: Array<string | number> = [];
+  const caps = sttWindowLimits(limits);
+  const predicates = (["hour", "day", "week"] as const).map((window) => {
+    bindings.push(seconds, orgId, orgId, caps[window]);
+    return `? + ${sttUsedSql(window)} <= ?`;
+  });
+  return { predicate: predicates.join(" AND "), bindings };
+}
+
+export interface SttUsageSummary { window: SttWindow; used: number; limit: number; remaining: number }
+/** Display / error detail: per-window seconds used (settled plus held) and the plan cap. Uncached on purpose. */
+export async function getSttUsageSummary(db: D1Database, orgId: string, planTier: string): Promise<SttUsageSummary[]> {
+  const caps = sttWindowLimits(PLAN_LIMITS[planTier] ?? PLAN_LIMITS.free!);
+  const out: SttUsageSummary[] = [];
+  for (const window of ["hour", "day", "week"] as const) {
+    const row = await db.prepare(`SELECT ${sttUsedSql(window)} AS used`).bind(orgId, orgId).first<{ used: number }>();
+    const used = Math.round(row?.used ?? 0);
+    out.push({ window, used, limit: caps[window], remaining: Math.max(0, caps[window] - used) });
+  }
+  return out;
 }

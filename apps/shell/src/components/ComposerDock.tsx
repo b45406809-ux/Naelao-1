@@ -14,6 +14,7 @@
 // invented — the same reason the builder dashboard reports `credits_consumed: null` rather than a
 // plausible number.
 
+import { DICTATION_AUDIO_CONSTRAINTS, MAX_DICTATION_MS, MIN_DICTATION_MS, dictationContentType, pickDictationMimeType } from "@/lib/dictation";
 import * as React from "react";
 import { ALLOWED_MODELS, capabilityForModel, effortOptionsForModel, nativeReasoningForEffort, type EffortLevel } from "@naelao/billing-core";
 import {
@@ -205,24 +206,30 @@ export function ComposerDock({
       onNotice?.("Voice dictation is not supported by this browser."); return;
     }
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: DICTATION_AUDIO_CONSTRAINTS });
       streamRef.current = stream;
       chunksRef.current = [];
-      const mimeType = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "audio/webm";
-      const recorder = new MediaRecorder(stream, { mimeType });
+      // Record in a format this browser can really encode (Safari has no WebM) and upload it untouched.
+      const mimeType = pickDictationMimeType((type) => MediaRecorder.isTypeSupported(type));
+      const recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
       recorderRef.current = recorder;
+      const startedAt = Date.now();
+      const limitTimer = window.setTimeout(() => { if (recorder.state === "recording") recorder.stop(); }, MAX_DICTATION_MS);
       recorder.ondataavailable = (event) => { if (event.data.size) chunksRef.current.push(event.data); };
       recorder.onerror = () => onNotice?.("Microphone recording failed.");
       recorder.onstop = async () => {
+        window.clearTimeout(limitTimer);
         setRecording(false);
         stream.getTracks().forEach((track) => track.stop());
         streamRef.current = null;
-        const blob = new Blob(chunksRef.current, { type: recorder.mimeType });
-        if (!blob.size) return;
+        const durationMs = Date.now() - startedAt;
+        const blob = new Blob(chunksRef.current, { type: dictationContentType(recorder.mimeType, chunksRef.current) });
+        if (!blob.size || durationMs < MIN_DICTATION_MS) return;
         setTranscribing(true);
         try {
-          const text = await transcribeVoice(blob);
-          if (text) { onDictation?.(text); setPanel("compose"); }
+          const result = await transcribeVoice(spaceId, blob, session, { ...(projectId ? { projectId } : {}), durationMs });
+          if (result.text) { onDictation?.(result.text); setPanel("compose"); }
+          else onNotice?.("No speech was heard. Try again, closer to the microphone.");
         } catch (error) { onNotice?.(error instanceof Error ? error.message : "Voice transcription failed"); }
         finally { setTranscribing(false); }
       };

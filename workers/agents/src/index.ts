@@ -45,6 +45,8 @@ import { encodeWorkspaceFileContent } from "./workspace/workspace-file-response.
 import { routeAgentRequest } from "agents";
 import { resolveEndUserSpaceRole } from "../../spaces/src/space-auth.js";
 import { roleRankFor } from "./script-engine/project-memory-client.js";
+import { transcribeDictation, dictationSettingsView, MAX_DICTATION_AUDIO_BYTES } from "./voice/dictation-stt.js";
+import { planSttCatalog, DEFAULT_STT_MODEL } from "@naelao/billing-core";
 import { readBoundedResponseJson, errorResponse, requestId, notFound, badRequest, unauthorized, forbidden, mintInternalToken, parseBoundedInteger, verifyInternalToken } from "@naelao/http";
 import { EntitlementsChecker, getPlanLimits } from "@naelao/entitlements";
 import { contextWindowForModel, normalizeCatalogPlan, evaluatePlanModelAccess, planModelCatalog, defaultModelForPlan, PLAN_CATALOG_SNAPSHOT, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M, isAllowedModel, ALLOWED_MODELS, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, isPlatformPaidModel, platformModelPricing, resolveOpenRouterPayer, isValidReasoningLevel, capabilityForModel, isValidEffortLevel, type EffortLevel } from "@naelao/billing-core";
@@ -5495,6 +5497,60 @@ async function modelCatalogResponse(c: Context<{ Bindings: AgentsEnv }>, tenantI
     models: catalog?.models ?? [],
   });
 }
+
+// Dictation (mic button): POST /spaces/:spaceId/voice/transcribe (router: /v1/...) sends the recorded audio to OpenRouter STT.
+// The model is never caller-selected: Project setting, Space setting (spaces PATCH model-config `stt_model`), then the plan default.
+async function loadDictationSpace(c: Context<{ Bindings: AgentsEnv }>, tenantId: string, spaceId: string) {
+  const [space, org] = await Promise.all([
+    c.env.PLATFORM_DB.prepare("SELECT config_json FROM spaces WHERE id = ? AND tenant_id = ? AND status != 'deleted'").bind(spaceId, tenantId).first<{ config_json: string | null }>().catch(() => null),
+    c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>().catch(() => null),
+  ]);
+  if (!space) throw notFound("Space");
+  return { configJson: space.config_json, plan: normalizeCatalogPlan(org?.plan_tier) };
+}
+app.post("/spaces/:spaceId/voice/transcribe", async (c) => {
+  const spaceId = c.req.param("spaceId");
+  const tenantId = await requireVerifiedTenant(c);
+  const { configJson, plan } = await loadDictationSpace(c, tenantId, spaceId);
+  const declaredLength = Number(c.req.header("content-length") ?? "0");
+  if (declaredLength > MAX_DICTATION_AUDIO_BYTES) return c.json({ ok: false, error_code: "audio_too_large", message: "Audio exceeds 4 MiB" }, 413);
+  const reader = c.req.raw.body?.getReader();
+  const chunks: Uint8Array[] = []; let total = 0;
+  while (reader) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > MAX_DICTATION_AUDIO_BYTES) { await reader.cancel().catch(() => undefined); return c.json({ ok: false, error_code: "audio_too_large", message: "Audio exceeds 4 MiB" }, 413); }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(total); let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  const durationMs = Number(c.req.query("duration_ms") ?? "");
+  const result = await transcribeDictation(c.env, {
+    tenantId, spaceId, plan, configJson, bytes, contentType: c.req.header("content-type") ?? "",
+    projectId: c.req.query("project_id") ?? null, language: c.req.query("language") ?? null,
+    declaredSeconds: Number.isFinite(durationMs) && durationMs > 0 ? durationMs / 1000 : null,
+    loadByokKey: () => activeOpenRouterByokKey(c.env, tenantId, spaceId),
+  });
+  return c.json(result.body, result.status as 200);
+});
+// Settings picker data: the plan's STT models, the effective model, the plan caps and current usage.
+app.get("/spaces/:spaceId/voice/stt-models", async (c) => {
+  const spaceId = c.req.param("spaceId");
+  const tenantId = await requireVerifiedTenant(c);
+  const { configJson, plan } = await loadDictationSpace(c, tenantId, spaceId);
+  const view = dictationSettingsView(plan, configJson, false);
+  let usage: unknown = null;
+  if (c.env.BILLING_WORKER) {
+    try {
+      const resp = await c.env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/usage/stt/summary", { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } }));
+      if (resp.ok) usage = await resp.json();
+    } catch { usage = null; }
+  }
+  return c.json({ plan_tier: plan, default_model: DEFAULT_STT_MODEL, selected_model: view.config.sttModel, effective_model: view.effective.model,
+    fell_back_from: view.effective.fellBackFrom ?? null, fallback_reason: view.effective.reason ?? null,
+    use_own_openrouter_key: view.config.useOwnOpenRouterKey, models: planSttCatalog(plan), usage });
+});
 
 app.get("/spaces/:spaceId/llm-byok", async (c) => {
   const tenantId = await requireVerifiedTenant(c);
