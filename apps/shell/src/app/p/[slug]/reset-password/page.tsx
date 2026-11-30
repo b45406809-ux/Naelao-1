@@ -44,7 +44,7 @@ export default function ResetPasswordPage() {
   return (
     <main style={{ minHeight: "100vh", display: "grid", placeItems: "center", padding: 24, background: "var(--bg)" }}>
       <section style={{ width: "100%", maxWidth: 400, padding: 28, border: "1px solid var(--border)", borderRadius: "var(--radius)", background: "var(--surface)", boxShadow: "var(--shadow-md)" }}>
-        <h1 style={{ margin: "0 0 8px", color: product.brand_color ?? "var(--text)", fontFamily: "'Instrument Serif',serif", fontSize: 24 }}>Choose a new password</h1>
+        <h1 style={{ margin: "0 0 8px", color: product.brand_color ?? "var(--text)", fontFamily: "'DM Sans',sans-serif", fontSize: 24, fontWeight: 600 }}>Choose a new password</h1>
         <p style={{ margin: "0 0 20px", color: "var(--text2)", fontSize: 13 }}>Reset links work once and expire after one hour.</p>
         <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           {!token && <input type="text" autoComplete="one-time-code" placeholder="Reset token" required value={token} onChange={(event) => setToken(event.target.value)} style={{ padding: "10px 12px", border: "1px solid var(--border)", borderRadius: 8, background: "var(--surface)", color: "var(--text)" }} />}
