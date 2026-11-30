@@ -1,0 +1,77 @@
+// B3: read-only Space usage summary built from usage_events. Records only; no money moves.
+// Scope: strictly org_id (tenant) AND space_id. usage_events has no per-row input/output token columns
+// (only `quantity` + unit), so by_model reports `tokens` = SUM(quantity) for token-unit rows.
+// Events recorded without a space_id are not attributable to a Space and are excluded.
+
+export const USAGE_MAX_DAYS = 93;
+
+export type UsageCategory = "models" | "compute" | "workflows" | "phone" | "transcription" | "storage" | "other";
+
+export function usageCategory(eventType: string): UsageCategory {
+  const t = eventType.toLowerCase();
+  if (t === "llm_tokens" || t === "project_llm_tokens") return "models";
+  if (t === "infra_credits" || t.startsWith("container")) return "compute";
+  if (t.startsWith("workflow")) return "workflows";
+  if (t.startsWith("telnyx") || t.startsWith("sms") || t.startsWith("call")) return "phone";
+  if (t === "stt_seconds") return "transcription";
+  if (t.startsWith("storage_bytes")) return "storage";
+  return "other";
+}
+
+interface Row { event_type: string; model_id: string | null; payer_kind: string | null; day: string; quantity: number; cost_credits: number; events: number }
+
+export interface UsageSummary {
+  tenant_id: string; space_id: string;
+  period: { from: string; to: string };
+  totals: { cost_credits: number; events: number };
+  by_category: Record<string, { cost_credits: number; events: number }>;
+  by_model: Array<{ model_id: string; tokens: number; cost_credits: number; events: number }>;
+  by_day: Record<string, number>;
+  by_payer_kind: Record<string, { cost_credits: number; events: number }>;
+}
+
+export function aggregateUsage(rows: Row[], base: { tenant_id: string; space_id: string; from: string; to: string }): UsageSummary {
+  const out: UsageSummary = { tenant_id: base.tenant_id, space_id: base.space_id, period: { from: base.from, to: base.to },
+    totals: { cost_credits: 0, events: 0 }, by_category: {}, by_model: [], by_day: {}, by_payer_kind: {} };
+  const models = new Map<string, { tokens: number; cost_credits: number; events: number }>();
+  for (const r of rows) {
+    const cost = Number(r.cost_credits) || 0, events = Number(r.events) || 0;
+    out.totals.cost_credits += cost; out.totals.events += events;
+    const cat = usageCategory(r.event_type);
+    const c = out.by_category[cat] ??= { cost_credits: 0, events: 0 }; c.cost_credits += cost; c.events += events;
+    const p = out.by_payer_kind[r.payer_kind ?? "unknown"] ??= { cost_credits: 0, events: 0 }; p.cost_credits += cost; p.events += events;
+    out.by_day[r.day] = (out.by_day[r.day] ?? 0) + cost;
+    if (cat === "models" && r.model_id) {
+      const m = models.get(r.model_id) ?? { tokens: 0, cost_credits: 0, events: 0 };
+      m.tokens += Number(r.quantity) || 0; m.cost_credits += cost; m.events += events; models.set(r.model_id, m);
+    }
+  }
+  out.by_model = [...models].map(([model_id, v]) => ({ model_id, ...v })).sort((a, b) => b.cost_credits - a.cost_credits || b.tokens - a.tokens).slice(0, 50);
+  return out;
+}
+
+const ISO = /^\d{4}-\d{2}-\d{2}(?:[T ][0-9:.]+Z?)?$/;
+const toSql = (d: Date) => d.toISOString().slice(0, 19).replace("T", " ");
+
+// Minimal structural context so tests and Hono share the handler.
+interface Ctx { env: { PLATFORM_DB: D1Database }; req: { header(n: string): string | undefined; query(n: string): string | undefined }; json(body: unknown, status?: number): Response }
+
+export async function usageSummaryHandler(c: Ctx): Promise<Response> {
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  const q = c.req.query("tenant_id");
+  const spaceId = c.req.query("space_id") ?? "";
+  // The HMAC-bound tenant header is authoritative; a differing tenant_id query param is refused.
+  if (!tenantId || (q && q !== tenantId) || !spaceId || spaceId.length > 160) return c.json({ error_code: "bad_request" }, 400);
+  const toRaw = c.req.query("to"), fromRaw = c.req.query("from");
+  if ((toRaw && !ISO.test(toRaw)) || (fromRaw && !ISO.test(fromRaw))) return c.json({ error_code: "bad_request" }, 400);
+  const to = toRaw ? new Date(toRaw.includes("T") || toRaw.length > 10 ? toRaw : `${toRaw}T23:59:59Z`) : new Date();
+  const from = fromRaw ? new Date(fromRaw.length > 10 ? fromRaw : `${fromRaw}T00:00:00Z`) : new Date(to.getTime() - 30 * 86_400_000);
+  if (Number.isNaN(to.getTime()) || Number.isNaN(from.getTime()) || from >= to) return c.json({ error_code: "bad_request" }, 400);
+  if (to.getTime() - from.getTime() > USAGE_MAX_DAYS * 86_400_000) return c.json({ error_code: "range_too_large", max_days: USAGE_MAX_DAYS }, 400);
+  const result = await c.env.PLATFORM_DB.prepare(`SELECT event_type, model_id, payer_kind, substr(recorded_at,1,10) AS day,
+      COALESCE(SUM(quantity),0) AS quantity, COALESCE(SUM(cost_credits),0) AS cost_credits, COUNT(*) AS events
+    FROM usage_events WHERE org_id=? AND space_id=? AND recorded_at>=? AND recorded_at<?
+    GROUP BY event_type, model_id, payer_kind, substr(recorded_at,1,10) LIMIT 5000`)
+    .bind(tenantId, spaceId, toSql(from), toSql(to)).all<Row>();
+  return c.json(aggregateUsage(result.results ?? [], { tenant_id: tenantId, space_id: spaceId, from: from.toISOString(), to: to.toISOString() }));
+}

@@ -10,6 +10,7 @@ import {
   RequestBodyTooLargeError,
   requireInternalHmac,
 } from "@naelao/http";
+import { usageSummaryHandler } from "./usage-summary.js";
 // G-D05: Billing worker — Lemon Squeezy webhooks, checkout, subscription sync.
 // Vendor cutover: Lemon Squeezy is the ONLY billing provider — the builder's own platform-plan
 // checkout/portal (previously the last Stripe-backed path) now runs through the same LS store as
@@ -1763,6 +1764,8 @@ app.get("/internal/usage/llm-tokens/summary", async (c) => {
 
 // Owner/admin display summary for a single Project. The Spaces Worker performs project membership
 // authorization before calling this service; HMAC authentication binds the tenant here.
+app.use("/internal/usage/summary", requireInternalHmac((c) => (c as unknown as { env: BillingEnv }).env.PLATFORM_SECRET));
+app.get("/internal/usage/summary", (c) => usageSummaryHandler(c as never));
 app.use("/internal/usage/project-summary", requireInternalHmac((c) => (c as unknown as { env: BillingEnv }).env.PLATFORM_SECRET));
 app.get("/internal/usage/project-summary", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";

@@ -1,0 +1,66 @@
+// Pure helpers for the Usage page (B3). 1 credit = $0.01.
+
+export interface UsageSummary {
+  period: { from: string; to: string };
+  totals: { cost_credits: number; events: number };
+  by_category: Record<string, { cost_credits: number; events: number }>;
+  by_model: Array<{ model_id: string; tokens: number; cost_credits: number; events: number }>;
+  by_day: Record<string, number>;
+  by_payer_kind: Record<string, { cost_credits: number; events: number }>;
+}
+
+export const CATEGORY_LABELS: Record<string, string> = {
+  models: "Models", compute: "Compute", workflows: "Workflows", phone: "Phone", transcription: "Transcription", storage: "Storage", other: "Other",
+};
+
+export function formatCredits(credits: number): string {
+  const n = Number.isFinite(credits) ? Math.max(0, Math.round(credits)) : 0;
+  return `${n.toLocaleString("en-US")} credits ($${(n / 100).toFixed(2)})`;
+}
+
+export function formatTokens(n: number): string {
+  if (!Number.isFinite(n) || n <= 0) return "0";
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
+  return String(Math.round(n));
+}
+
+export function normalizeUsage(raw: unknown): UsageSummary {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Partial<UsageSummary>;
+  return {
+    period: r.period ?? { from: "", to: "" },
+    totals: { cost_credits: Number(r.totals?.cost_credits) || 0, events: Number(r.totals?.events) || 0 },
+    by_category: r.by_category ?? {},
+    by_model: Array.isArray(r.by_model) ? r.by_model : [],
+    by_day: r.by_day ?? {},
+    by_payer_kind: r.by_payer_kind ?? {},
+  };
+}
+
+export function isUsageEmpty(u: UsageSummary): boolean {
+  return u.totals.events === 0 && u.totals.cost_credits === 0;
+}
+
+/** Category rows sorted by cost, each with a 0..1 share of the largest row for bar width. */
+export function categoryBars(u: UsageSummary): Array<{ key: string; label: string; cost_credits: number; share: number }> {
+  const rows = Object.entries(u.by_category).map(([key, v]) => ({ key, label: CATEGORY_LABELS[key] ?? key, cost_credits: v.cost_credits }));
+  rows.sort((a, b) => b.cost_credits - a.cost_credits);
+  const max = Math.max(1, ...rows.map((r) => r.cost_credits));
+  return rows.map((r) => ({ ...r, share: r.cost_credits / max }));
+}
+
+/** Every day in the period (UTC), zero-filled, so the bar chart has a stable axis. */
+export function dayBars(u: UsageSummary, from: Date, to: Date): Array<{ day: string; cost_credits: number; share: number }> {
+  const days: string[] = [];
+  for (let t = Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate()); t <= to.getTime() && days.length < 93; t += 86_400_000) days.push(new Date(t).toISOString().slice(0, 10));
+  const max = Math.max(1, ...days.map((d) => u.by_day[d] ?? 0));
+  return days.map((day) => ({ day, cost_credits: u.by_day[day] ?? 0, share: (u.by_day[day] ?? 0) / max }));
+}
+
+export type UsagePeriod = "month" | "30d";
+
+export function periodRange(period: UsagePeriod, now = new Date()): { from: string; to: string } {
+  const to = new Date(now.getTime() + 60_000);
+  const from = period === "month" ? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)) : new Date(now.getTime() - 30 * 86_400_000);
+  return { from: from.toISOString(), to: to.toISOString() };
+}

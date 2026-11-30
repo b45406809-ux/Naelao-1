@@ -67,6 +67,8 @@ const DEFAULT_MORE_NAV: SidebarNavEntry[] = [
   // connector needs setup) — distinct from Approvals (which needs a decision, not just a look).
   // No dedicated bell icon in this design system yet; "explore" is the closest unused glyph.
   { key: "notifications", icon: "explore", label: "Notifications" },
+  // Read-only usage records; the page itself explains when the caller is not an owner/admin.
+  { key: "usage", icon: "analytics", label: "Usage" },
   { key: "settings", icon: "settings", label: "Settings" },
 ];
 

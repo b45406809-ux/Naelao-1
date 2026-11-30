@@ -279,3 +279,10 @@ describe("owner/admin Space reads used by the Product Shell", () => {
     ]) expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path))).toBe(false);
   });
 });
+
+describe("B3 space usage path", () => {
+  it("exposes only the Space usage summary to product end users", () => {
+    expect(PRODUCT_END_USER_PATH_PATTERNS.some(p => p.test("/spaces/s/usage"))).toBe(true);
+    expect(PRODUCT_END_USER_PATH_PATTERNS.some(p => p.test("/spaces/s/usage/other"))).toBe(false);
+  });
+});

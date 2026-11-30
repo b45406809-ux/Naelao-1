@@ -7272,6 +7272,22 @@ app.get("/internal/spaces/:spaceId/projects/:projectId/extensions/:extensionId/a
 // project rule editor or customer-agent behavior in the Spaces kernel.
 app.use("/spaces/:spaceId/projects/:projectId/spend", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
 
+// B3: Space-wide read-only usage summary for owners/admins. Membership is checked for product end users;
+// the tenant comes from the router-verified header and billing scopes every query by tenant AND space.
+app.use("/spaces/:spaceId/usage", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use("/spaces/:spaceId/usage", requireSpaceMembership({ GET: "admin" }));
+app.get("/spaces/:spaceId/usage", async (c) => {
+  if (!c.env.BILLING_WORKER) return c.json({ error_code: "billing_unavailable" }, 503);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? getCallerIdentity(c).tenantId;
+  if (!tenantId) return c.json({ error_code: "unauthorized" }, 401);
+  const query = new URLSearchParams({ tenant_id: tenantId, space_id: c.req.param("spaceId") });
+  for (const key of ["from", "to"]) { const v = c.req.query(key); if (v) query.set(key, v); }
+  const response = await c.env.BILLING_WORKER.fetch(new Request(`http://billing-worker/internal/usage/summary?${query}`, {
+    headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
+  }));
+  return new Response(response.body, { status: response.status, headers: { "content-type": response.headers.get("content-type") ?? "application/json", "cache-control": "private, no-store" } });
+});
+
 app.use("/spaces/:spaceId/projects/:projectId/usage", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
 app.use("/spaces/:spaceId/projects/:projectId/usage", requireSpaceMembership({ GET: "admin" }));
 app.get("/spaces/:spaceId/projects/:projectId/usage", async (c) => {

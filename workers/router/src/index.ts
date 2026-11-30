@@ -694,6 +694,8 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/my-spaces$/,
   /^\/spaces\/([^/]+)\/customer-checkout$/,
   /^\/spaces\/([^/]+)\/customer-billing-status$/,
+  // B3: read-only Space usage summary; admin/owner only, enforced by requireSpaceMembership on Spaces.
+  /^\/spaces\/([^/]+)\/usage$/,
   /^\/spaces\/([^/]+)\/provisioning\/retry$/,
   /^\/spaces\/([^/]+)\/spaces$/,
   /^\/spaces\/([^/]+)\/memberships$/,

@@ -1,0 +1,26 @@
+import { describe, expect, it } from "vitest";
+import { categoryBars, dayBars, formatCredits, formatTokens, isUsageEmpty, normalizeUsage, periodRange } from "./usage-format";
+
+describe("usage formatting", () => {
+  it("shows credits and dollars", () => {
+    expect(formatCredits(1250)).toBe("1,250 credits ($12.50)");
+    expect(formatCredits(NaN)).toBe("0 credits ($0.00)");
+    expect(formatTokens(1_500_000)).toBe("1.5M");
+    expect(formatTokens(2500)).toBe("2.5K");
+  });
+  it("treats empty or malformed responses as empty", () => {
+    for (const raw of [undefined, null, {}, "x"]) expect(isUsageEmpty(normalizeUsage(raw))).toBe(true);
+    expect(isUsageEmpty(normalizeUsage({ totals: { cost_credits: 3, events: 1 } }))).toBe(false);
+  });
+  it("builds sorted category bars and zero-filled day bars", () => {
+    const u = normalizeUsage({ totals: { cost_credits: 15, events: 3 }, by_category: { compute: { cost_credits: 5, events: 1 }, models: { cost_credits: 10, events: 2 } }, by_day: { "2026-11-02": 10 } });
+    expect(categoryBars(u).map((r) => [r.label, r.share])).toEqual([["Models", 1], ["Compute", 0.5]]);
+    const days = dayBars(u, new Date("2026-11-01T00:00:00Z"), new Date("2026-11-03T12:00:00Z"));
+    expect(days.map((d) => d.cost_credits)).toEqual([0, 10, 0]);
+  });
+  it("computes period ranges", () => {
+    const now = new Date("2026-11-15T10:00:00Z");
+    expect(periodRange("month", now).from).toBe("2026-11-01T00:00:00.000Z");
+    expect(periodRange("30d", now).from).toBe("2026-10-16T10:00:00.000Z");
+  });
+});
