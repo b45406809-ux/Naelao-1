@@ -1,0 +1,47 @@
+name: Browser plan (J1/J2)
+
+on:
+  push:
+    branches: [Mcbt5s-Backup-2]
+    paths:
+      - ".github/workflows/browser-plan.yml"
+      - "apps/shell/**"
+      - "packages/ui/**"
+      - "tests/plan/browser/**"
+      - "tests/plan/runtime/spaces-worker-test-entry.ts"
+      - "tests/plan/support/**"
+      - "tests/playwright.plan.config.ts"
+      - "tests/package.json"
+      - "package.json"
+      - "pnpm-lock.yaml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser-plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Build workspace package prerequisites
+        run: pnpm exec turbo run build --filter=./packages/* --concurrency=2
+      - name: Install Chromium and WebKit with system dependencies
+        run: pnpm --filter @naelao/tests exec playwright install --with-deps chromium webkit
+      - name: Run J1.3 and J2.1 in all browser projects
+        run: pnpm --filter @naelao/tests exec playwright test --config playwright.plan.config.ts --grep 'J1.3|J2.1'
+      - name: Upload browser traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: browser-plan-traces
+          path: tests/test-results/
+          if-no-files-found: ignore
