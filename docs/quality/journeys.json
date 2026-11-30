@@ -1,0 +1,744 @@
+{
+  "roles": [
+    "anonymous",
+    "new end user (unverified)",
+    "verified end user",
+    "Space owner",
+    "Space member",
+    "builder owner (dash)",
+    "team API key"
+  ],
+  "plans": [
+    "free",
+    "growth",
+    "business",
+    "enterprise"
+  ],
+  "viewports": [
+    {
+      "id": "desktop-chromium",
+      "width": 1280,
+      "height": 800
+    },
+    {
+      "id": "mobile-chromium",
+      "width": 360,
+      "height": 780
+    },
+    {
+      "id": "mobile-webkit",
+      "width": 390,
+      "height": 844
+    },
+    {
+      "id": "tablet",
+      "width": 768,
+      "height": 1024
+    }
+  ],
+  "journeys": [
+    {
+      "id": "J1",
+      "name": "Onboarding and identity",
+      "cases": [
+        {
+          "id": "J1.1",
+          "steps": "Sign up → auto verification email sent (ledger row `provider_accepted`) → verify link → banner gone.",
+          "assertions": []
+        },
+        {
+          "id": "J1.2",
+          "steps": "Unverified user: banner → Resend → second email; rate-limit after N; verified user resend sends nothing.",
+          "assertions": []
+        },
+        {
+          "id": "J1.3",
+          "steps": "Login, logout, reload, token expiry, refresh; wrong password message; locked/rate-limited message.",
+          "assertions": []
+        },
+        {
+          "id": "J1.4",
+          "steps": "Forgot password (shell end user and dash builder): email arrives, link works once, expired link message, used link message.",
+          "assertions": []
+        },
+        {
+          "id": "J1.5",
+          "steps": "Invitation: invite member → email → accept on mobile → correct role.",
+          "assertions": []
+        },
+        {
+          "id": "J1.6",
+          "steps": "WhatsApp sign-in tab: either works end-to-end or is hidden when not configured (no dead control).",
+          "assertions": []
+        }
+      ],
+      "probes": [
+        "duplicate signup, email case-folding, unicode names, very long inputs, CSRF/CORS from a foreign origin, cookie scope across `app.`/`dash.`."
+      ],
+      "roles": [
+        "anonymous",
+        "new end user (unverified)",
+        "verified end user",
+        "Space owner",
+        "Space member",
+        "builder owner (dash)",
+        "team API key"
+      ],
+      "plans": [
+        "free",
+        "growth",
+        "business",
+        "enterprise"
+      ],
+      "viewports": [
+        {
+          "id": "desktop-chromium",
+          "width": 1280,
+          "height": 800
+        },
+        {
+          "id": "mobile-chromium",
+          "width": 360,
+          "height": 780
+        },
+        {
+          "id": "mobile-webkit",
+          "width": 390,
+          "height": 844
+        },
+        {
+          "id": "tablet",
+          "width": 768,
+          "height": 1024
+        }
+      ]
+    },
+    {
+      "id": "J2",
+      "name": "Space and Project lifecycle",
+      "cases": [
+        {
+          "id": "J2.1",
+          "steps": "No Spaces → any nav item → \"Create your first Space\" dialog → create → provisioning visible → active.",
+          "assertions": []
+        },
+        {
+          "id": "J2.2",
+          "steps": "Provisioning failure injection (fake provisioner error) → Space `error` → retry with saved intent → active; missing intent → clear message.",
+          "assertions": []
+        },
+        {
+          "id": "J2.3",
+          "steps": "Switch Spaces during an in-flight request; active Space persisted across reload and devices.",
+          "assertions": []
+        },
+        {
+          "id": "J2.4",
+          "steps": "Create from template: runtime profile, STT default and model defaults applied; plan-denied fallbacks reported in `decisions`.",
+          "assertions": []
+        },
+        {
+          "id": "J2.5",
+          "steps": "Project create/archive/cleanup; single Tier 6 allocation reused across branches; cleanup status.",
+          "assertions": []
+        },
+        {
+          "id": "J2.6",
+          "steps": "Delete/leave Space; data no longer reachable; erasure outbox drains.",
+          "assertions": []
+        }
+      ],
+      "probes": [
+        "double-submit create, two tabs creating, provisioning queue redelivery, Space name collisions."
+      ],
+      "roles": [
+        "anonymous",
+        "new end user (unverified)",
+        "verified end user",
+        "Space owner",
+        "Space member",
+        "builder owner (dash)",
+        "team API key"
+      ],
+      "plans": [
+        "free",
+        "growth",
+        "business",
+        "enterprise"
+      ],
+      "viewports": [
+        {
+          "id": "desktop-chromium",
+          "width": 1280,
+          "height": 800
+        },
+        {
+          "id": "mobile-chromium",
+          "width": 360,
+          "height": 780
+        },
+        {
+          "id": "mobile-webkit",
+          "width": 390,
+          "height": 844
+        },
+        {
+          "id": "tablet",
+          "width": 768,
+          "height": 1024
+        }
+      ]
+    },
+    {
+      "id": "J3",
+      "name": "Conversation",
+      "cases": [
+        {
+          "id": "J3.1",
+          "steps": "New Session, send, stream tokens, stop, regenerate, edit-and-resend.",
+          "assertions": []
+        },
+        {
+          "id": "J3.2",
+          "steps": "Network drop mid-stream → reconnect/resume without duplicate assistant message.",
+          "assertions": []
+        },
+        {
+          "id": "J3.3",
+          "steps": "Model picker: plan's 10, DEFAULT badge, \"Show more models\" search, plan-gated selection shows reason + `upgrade_to`; BYOK toggle on without key → 409 prompt; with key → no credit charge.",
+          "assertions": []
+        },
+        {
+          "id": "J3.4",
+          "steps": "Planner effort (Low/…); \"Talk to planner\" phone icon; planner reply path.",
+          "assertions": []
+        },
+        {
+          "id": "J3.5",
+          "steps": "Attachments: image, PDF (scanned → OCR via Project runtime), audio, oversized, wrong type.",
+          "assertions": []
+        },
+        {
+          "id": "J3.6",
+          "steps": "Context meter and Compact; long conversation past window.",
+          "assertions": []
+        }
+      ],
+      "probes": [
+        "429 from provider, provider 5xx, cap reached (`inference_budget_cap_reached` message), empty response, tool-call loop limit."
+      ],
+      "roles": [
+        "anonymous",
+        "new end user (unverified)",
+        "verified end user",
+        "Space owner",
+        "Space member",
+        "builder owner (dash)",
+        "team API key"
+      ],
+      "plans": [
+        "free",
+        "growth",
+        "business",
+        "enterprise"
+      ],
+      "viewports": [
+        {
+          "id": "desktop-chromium",
+          "width": 1280,
+          "height": 800
+        },
+        {
+          "id": "mobile-chromium",
+          "width": 360,
+          "height": 780
+        },
+        {
+          "id": "mobile-webkit",
+          "width": 390,
+          "height": 844
+        },
+        {
+          "id": "tablet",
+          "width": 768,
+          "height": 1024
+        }
+      ]
+    },
+    {
+      "id": "J4",
+      "name": "Voice",
+      "cases": [
+        {
+          "id": "J4.1",
+          "steps": "Mic on desktop Chrome, Firefox, Safari, iOS Safari, Android Chrome: permission prompt, denied permission message, record, stop, transcript inserted.",
+          "assertions": []
+        },
+        {
+          "id": "J4.2",
+          "steps": "Default `openai/whisper-large-v3-turbo`; forced 5xx → Qwen3 fallback with `fell_back_from`; both fail → hold released, message shown.",
+          "assertions": []
+        },
+        {
+          "id": "J4.3",
+          "steps": "Limits: hour/day/week caps per plan → `stt_quota_exceeded` copy; enterprise/overage exempt; BYOK unmetered.",
+          "assertions": []
+        },
+        {
+          "id": "J4.4",
+          "steps": "Accuracy: WER on a fixed 20-clip synthetic corpus (EN plus 2 other languages, accents, noise levels) per model (see §8.4).",
+          "assertions": []
+        },
+        {
+          "id": "J4.5",
+          "steps": "Space STT picker; template `stt.defaultModel` and plan fallback.",
+          "assertions": []
+        }
+      ],
+      "probes": [],
+      "roles": [
+        "anonymous",
+        "new end user (unverified)",
+        "verified end user",
+        "Space owner",
+        "Space member",
+        "builder owner (dash)",
+        "team API key"
+      ],
+      "plans": [
+        "free",
+        "growth",
+        "business",
+        "enterprise"
+      ],
+      "viewports": [
+        {
+          "id": "desktop-chromium",
+          "width": 1280,
+          "height": 800
+        },
+        {
+          "id": "mobile-chromium",
+          "width": 360,
+          "height": 780
+        },
+        {
+          "id": "mobile-webkit",
+          "width": 390,
+          "height": 844
+        },
+        {
+          "id": "tablet",
+          "width": 768,
+          "height": 1024
+        }
+      ]
+    },
+    {
+      "id": "J5",
+      "name": "Work and orchestration",
+      "cases": [
+        {
+          "id": "J5.1",
+          "steps": "Fixture repo: triage issue → edit → run tests in DynamicSandbox → checked publication via WorkspaceCoordinatorDO.",
+          "assertions": []
+        },
+        {
+          "id": "J5.2",
+          "steps": "Goal DAG with parallel workers; isolation between workers; fixer escalation; approval gate mid-run; pause/resume/stop.",
+          "assertions": []
+        },
+        {
+          "id": "J5.3",
+          "steps": "Container cold start, eviction, interrupted runtime recovery, snapshot restore (flag-gated → record `blocked(flag)`).",
+          "assertions": []
+        },
+        {
+          "id": "J5.4",
+          "steps": "Template runtime image applied (flag-gated).",
+          "assertions": []
+        }
+      ],
+      "probes": [
+        "duplicate queue delivery, lost ack, stale generation write rejected, concurrent writers."
+      ],
+      "roles": [
+        "anonymous",
+        "new end user (unverified)",
+        "verified end user",
+        "Space owner",
+        "Space member",
+        "builder owner (dash)",
+        "team API key"
+      ],
+      "plans": [
+        "free",
+        "growth",
+        "business",
+        "enterprise"
+      ],
+      "viewports": [
+        {
+          "id": "desktop-chromium",
+          "width": 1280,
+          "height": 800
+        },
+        {
+          "id": "mobile-chromium",
+          "width": 360,
+          "height": 780
+        },
+        {
+          "id": "mobile-webkit",
+          "width": 390,
+          "height": 844
+        },
+        {
+          "id": "tablet",
+          "width": 768,
+          "height": 1024
+        }
+      ]
+    },
+    {
+      "id": "J6",
+      "name": "Memory, Knowledge, skills",
+      "cases": [
+        {
+          "id": "J6.1",
+          "steps": "Upload doc → indexed → cited answer; delete doc → no longer retrievable (all search paths).",
+          "assertions": []
+        },
+        {
+          "id": "J6.2",
+          "steps": "Preference memory across sessions; correct; delete.",
+          "assertions": []
+        },
+        {
+          "id": "J6.3",
+          "steps": "Project boundary: Project A data not visible in Project B or another Space.",
+          "assertions": []
+        },
+        {
+          "id": "J6.4",
+          "steps": "Skill learned/versioned, reused on held-out task, rolled back.",
+          "assertions": []
+        }
+      ],
+      "probes": [],
+      "roles": [
+        "anonymous",
+        "new end user (unverified)",
+        "verified end user",
+        "Space owner",
+        "Space member",
+        "builder owner (dash)",
+        "team API key"
+      ],
+      "plans": [
+        "free",
+        "growth",
+        "business",
+        "enterprise"
+      ],
+      "viewports": [
+        {
+          "id": "desktop-chromium",
+          "width": 1280,
+          "height": 800
+        },
+        {
+          "id": "mobile-chromium",
+          "width": 360,
+          "height": 780
+        },
+        {
+          "id": "mobile-webkit",
+          "width": 390,
+          "height": 844
+        },
+        {
+          "id": "tablet",
+          "width": 768,
+          "height": 1024
+        }
+      ]
+    },
+    {
+      "id": "J7",
+      "name": "Tools, integrations, automation",
+      "cases": [
+        {
+          "id": "J7.1",
+          "steps": "Connectors connect/use/revoke (disposable accounts); MCP hub add server; extensions/plugins install/uninstall.",
+          "assertions": []
+        },
+        {
+          "id": "J7.2",
+          "steps": "Workflows: schedule → run → deliver; webhook in → task → delivery out; quiet hours; retries; provider outage.",
+          "assertions": []
+        },
+        {
+          "id": "J7.3",
+          "steps": "Channels: email inbox (Naelao Email), WhatsApp, Slack, Discord — reachability and setup burden; mark `blocked(credential)` where needed.",
+          "assertions": []
+        },
+        {
+          "id": "J7.4",
+          "steps": "Browser tool with handoff.",
+          "assertions": []
+        }
+      ],
+      "probes": [],
+      "roles": [
+        "anonymous",
+        "new end user (unverified)",
+        "verified end user",
+        "Space owner",
+        "Space member",
+        "builder owner (dash)",
+        "team API key"
+      ],
+      "plans": [
+        "free",
+        "growth",
+        "business",
+        "enterprise"
+      ],
+      "viewports": [
+        {
+          "id": "desktop-chromium",
+          "width": 1280,
+          "height": 800
+        },
+        {
+          "id": "mobile-chromium",
+          "width": 360,
+          "height": 780
+        },
+        {
+          "id": "mobile-webkit",
+          "width": 390,
+          "height": 844
+        },
+        {
+          "id": "tablet",
+          "width": 768,
+          "height": 1024
+        }
+      ]
+    },
+    {
+      "id": "J8",
+      "name": "Billing and plans",
+      "cases": [
+        {
+          "id": "J8.1",
+          "steps": "Platform-paid chat and STT: reservation before call, settlement after, `usage_events` rows, payer attribution.",
+          "assertions": []
+        },
+        {
+          "id": "J8.2",
+          "steps": "Plan caps and `allow_quota_overage`; cap message copy; recovery after window.",
+          "assertions": []
+        },
+        {
+          "id": "J8.3",
+          "steps": "Whop checkout → webhook → plan change → entitlements reflect (test mode only).",
+          "assertions": []
+        },
+        {
+          "id": "J8.4",
+          "steps": "Drift: recorded cost vs OpenRouter generation cost within tolerance (D-025).",
+          "assertions": []
+        }
+      ],
+      "probes": [
+        "concurrent last-credit claims, webhook replay, refund, downgrade with resources over new limits."
+      ],
+      "roles": [
+        "anonymous",
+        "new end user (unverified)",
+        "verified end user",
+        "Space owner",
+        "Space member",
+        "builder owner (dash)",
+        "team API key"
+      ],
+      "plans": [
+        "free",
+        "growth",
+        "business",
+        "enterprise"
+      ],
+      "viewports": [
+        {
+          "id": "desktop-chromium",
+          "width": 1280,
+          "height": 800
+        },
+        {
+          "id": "mobile-chromium",
+          "width": 360,
+          "height": 780
+        },
+        {
+          "id": "mobile-webkit",
+          "width": 390,
+          "height": 844
+        },
+        {
+          "id": "tablet",
+          "width": 768,
+          "height": 1024
+        }
+      ]
+    },
+    {
+      "id": "J9",
+      "name": "Builder dashboard (dash)",
+      "cases": [
+        {
+          "id": "J9.1",
+          "steps": "Login, team access, API keys create/revoke, templates create/export (runtime + STT fields), spaces drill-down pages each load with real data and empty state.",
+          "assertions": []
+        },
+        {
+          "id": "J9.2",
+          "steps": "Non-team builder gets the correct forbidden copy.",
+          "assertions": []
+        }
+      ],
+      "probes": [],
+      "roles": [
+        "anonymous",
+        "new end user (unverified)",
+        "verified end user",
+        "Space owner",
+        "Space member",
+        "builder owner (dash)",
+        "team API key"
+      ],
+      "plans": [
+        "free",
+        "growth",
+        "business",
+        "enterprise"
+      ],
+      "viewports": [
+        {
+          "id": "desktop-chromium",
+          "width": 1280,
+          "height": 800
+        },
+        {
+          "id": "mobile-chromium",
+          "width": 360,
+          "height": 780
+        },
+        {
+          "id": "mobile-webkit",
+          "width": 390,
+          "height": 844
+        },
+        {
+          "id": "tablet",
+          "width": 768,
+          "height": 1024
+        }
+      ]
+    },
+    {
+      "id": "J10",
+      "name": "Launch site",
+      "cases": [
+        {
+          "id": "J10.1",
+          "steps": "All three demos replay without console errors; waitlist buttons link to real Whop checkouts (blocked until owner provides links); terms render; contact mailto correct; Lighthouse ≥ 90 mobile.",
+          "assertions": []
+        }
+      ],
+      "probes": [],
+      "roles": [
+        "anonymous",
+        "new end user (unverified)",
+        "verified end user",
+        "Space owner",
+        "Space member",
+        "builder owner (dash)",
+        "team API key"
+      ],
+      "plans": [
+        "free",
+        "growth",
+        "business",
+        "enterprise"
+      ],
+      "viewports": [
+        {
+          "id": "desktop-chromium",
+          "width": 1280,
+          "height": 800
+        },
+        {
+          "id": "mobile-chromium",
+          "width": 360,
+          "height": 780
+        },
+        {
+          "id": "mobile-webkit",
+          "width": 390,
+          "height": 844
+        },
+        {
+          "id": "tablet",
+          "width": 768,
+          "height": 1024
+        }
+      ]
+    },
+    {
+      "id": "J11",
+      "name": "Operations",
+      "cases": [],
+      "probes": [],
+      "roles": [
+        "anonymous",
+        "new end user (unverified)",
+        "verified end user",
+        "Space owner",
+        "Space member",
+        "builder owner (dash)",
+        "team API key"
+      ],
+      "plans": [
+        "free",
+        "growth",
+        "business",
+        "enterprise"
+      ],
+      "viewports": [
+        {
+          "id": "desktop-chromium",
+          "width": 1280,
+          "height": 800
+        },
+        {
+          "id": "mobile-chromium",
+          "width": 360,
+          "height": 780
+        },
+        {
+          "id": "mobile-webkit",
+          "width": 390,
+          "height": 844
+        },
+        {
+          "id": "tablet",
+          "width": 768,
+          "height": 1024
+        }
+      ]
+    }
+  ]
+}

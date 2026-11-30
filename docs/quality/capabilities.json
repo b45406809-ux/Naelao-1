@@ -1,0 +1,290 @@
+{
+  "capabilities": [
+    {
+      "id": "C-01",
+      "outcome": "Persistent assistant with its own computer",
+      "comparators": {
+        "grok_bot": null,
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "Space + DynamicSandbox per Project",
+      "naelao_status": "partial (container live, runtime UX unverified)",
+      "evidence": [],
+      "next_action": "Expand and verify in NQA16"
+    },
+    {
+      "id": "C-02",
+      "outcome": "Long jobs with approvals mid-run",
+      "comparators": {
+        "grok_bot": null,
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "goal DAG + approvals page",
+      "naelao_status": "unverified",
+      "evidence": [],
+      "next_action": "Expand and verify in NQA16"
+    },
+    {
+      "id": "C-03",
+      "outcome": "Teams of agents / parallel workers",
+      "comparators": {
+        "grok_bot": null,
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "goal DAG, sub-planners, redundancy groups",
+      "naelao_status": "unverified live",
+      "evidence": [],
+      "next_action": "Expand and verify in NQA16"
+    },
+    {
+      "id": "C-04",
+      "outcome": "Memory across sessions with recall",
+      "comparators": {
+        "grok_bot": null,
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "memory + knowledge",
+      "naelao_status": "unverified",
+      "evidence": [],
+      "next_action": "Expand and verify in NQA16"
+    },
+    {
+      "id": "C-05",
+      "outcome": "Skills learned and reused",
+      "comparators": {
+        "grok_bot": null,
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "skill library, skill-health",
+      "naelao_status": "unverified",
+      "evidence": [],
+      "next_action": "Expand and verify in NQA16"
+    },
+    {
+      "id": "C-06",
+      "outcome": "Scheduled delivery (cron)",
+      "comparators": {
+        "grok_bot": null,
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "workflows",
+      "naelao_status": "unverified live",
+      "evidence": [],
+      "next_action": "Expand and verify in NQA16"
+    },
+    {
+      "id": "C-07",
+      "outcome": "Webhooks in/out",
+      "comparators": {
+        "grok_bot": null,
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "webhooks + connectors",
+      "naelao_status": "unverified",
+      "evidence": [],
+      "next_action": "Expand and verify in NQA16"
+    },
+    {
+      "id": "C-08",
+      "outcome": "Messaging channels (WhatsApp, Slack, Discord, email, Telegram)",
+      "comparators": {
+        "grok_bot": null,
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "AgentPort + channels",
+      "naelao_status": "partial; Telegram missing? verify",
+      "evidence": [],
+      "next_action": "Expand and verify in NQA16"
+    },
+    {
+      "id": "C-09",
+      "outcome": "MCP servers",
+      "comparators": {
+        "grok_bot": null,
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "mcp-hub",
+      "naelao_status": "unverified",
+      "evidence": [],
+      "next_action": "Expand and verify in NQA16"
+    },
+    {
+      "id": "C-10",
+      "outcome": "Browser use with human handoff",
+      "comparators": {
+        "grok_bot": null,
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "browser worker",
+      "naelao_status": "unverified",
+      "evidence": [],
+      "next_action": "Expand and verify in NQA16"
+    },
+    {
+      "id": "C-11",
+      "outcome": "CLI",
+      "comparators": {
+        "grok_bot": null,
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "`packages/agentport-cli` / sdk",
+      "naelao_status": "partial",
+      "evidence": [],
+      "next_action": "Expand and verify in NQA16"
+    },
+    {
+      "id": "C-12",
+      "outcome": "Self-hosting / BYO infrastructure",
+      "comparators": {
+        "grok_bot": null,
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "tunnel computers, Agent37 via AgentPort",
+      "naelao_status": "partial",
+      "evidence": [],
+      "next_action": "Expand and verify in NQA16"
+    },
+    {
+      "id": "C-13",
+      "outcome": "Paired desktop/mobile nodes",
+      "comparators": {
+        "grok_bot": null,
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "tunnel + mobile web",
+      "naelao_status": "partial (no native app)",
+      "evidence": [],
+      "next_action": "Expand and verify in NQA16"
+    },
+    {
+      "id": "C-14",
+      "outcome": "Voice input",
+      "comparators": {
+        "grok_bot": null,
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "STT dictation",
+      "naelao_status": "verified staging-live",
+      "evidence": [],
+      "next_action": "Expand and verify in NQA16"
+    },
+    {
+      "id": "C-15",
+      "outcome": "Voice conversation (realtime)",
+      "comparators": {
+        "grok_bot": null,
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "owner-voice-agent",
+      "naelao_status": "unverified",
+      "evidence": [],
+      "next_action": "Expand and verify in NQA16"
+    },
+    {
+      "id": "C-16",
+      "outcome": "Plugin/extension ecosystem",
+      "comparators": {
+        "grok_bot": null,
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "extensions, plugins, marketplace",
+      "naelao_status": "partial (marketplace undeployed)",
+      "evidence": [],
+      "next_action": "Expand and verify in NQA16"
+    },
+    {
+      "id": "C-17",
+      "outcome": "Inbox-to-app workflows",
+      "comparators": {
+        "grok_bot": null,
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "Naelao Email + workflows",
+      "naelao_status": "unverified",
+      "evidence": [],
+      "next_action": "Expand and verify in NQA16"
+    },
+    {
+      "id": "C-18",
+      "outcome": "Model choice / BYOK",
+      "comparators": {
+        "grok_bot": null,
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "plan catalog + BYOK toggle",
+      "naelao_status": "verified live (platform path); BYOK mock only",
+      "evidence": [],
+      "next_action": "Expand and verify in NQA16"
+    },
+    {
+      "id": "C-19",
+      "outcome": "Offline/local models",
+      "comparators": {
+        "grok_bot": null,
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "—",
+      "naelao_status": "missing (decide scope)",
+      "evidence": [],
+      "next_action": "Expand and verify in NQA16"
+    },
+    {
+      "id": "C-20",
+      "outcome": "Team collaboration / roles",
+      "comparators": {
+        "grok_bot": null,
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "Space members, roles",
+      "naelao_status": "unverified",
+      "evidence": [],
+      "next_action": "Expand and verify in NQA16"
+    },
+    {
+      "id": "C-21",
+      "outcome": "Cost transparency per task",
+      "comparators": {
+        "grok_bot": null,
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "Stats panel, usage",
+      "naelao_status": "partial",
+      "evidence": [],
+      "next_action": "Expand and verify in NQA16"
+    },
+    {
+      "id": "C-22",
+      "outcome": "Setup time to first useful result",
+      "comparators": {
+        "grok_bot": null,
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "onboarding",
+      "naelao_status": "measure",
+      "evidence": [],
+      "next_action": "Expand and verify in NQA16"
+    }
+  ]
+}
