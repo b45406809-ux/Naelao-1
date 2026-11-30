@@ -4,287 +4,2221 @@
       "id": "C-01",
       "outcome": "Persistent assistant with its own computer",
       "comparators": {
-        "grok_bot": null,
-        "hermes": null,
-        "openclaw": null
+        "grok_bot": {
+          "support": "yes",
+          "how": "Each Bot shares a persistent cloud computer with a browser, command line and filesystem, and each user's computer is dedicated and hardware-isolated.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/computer-and-apps.md"
+        },
+        "hermes": {
+          "support": "partial",
+          "how": "Runs as a persistent agent on local, Docker, SSH, Modal, Daytona or Vercel Sandbox backends, and is said to run on a $5 VPS; no per-user persistent computer is described.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "partial",
+          "how": "A single Gateway process runs on the user's own machine or server with a persistent workspace; the agent's own dedicated computer is not described.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/tools"
+        }
       },
       "naelao_entry_point": "Space + DynamicSandbox per Project",
       "naelao_status": "partial (container live, runtime UX unverified)",
-      "evidence": [],
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/computer-and-apps.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/tools"
+        }
+      ],
       "next_action": "Expand and verify in NQA16"
     },
     {
       "id": "C-02",
       "outcome": "Long jobs with approvals mid-run",
       "comparators": {
-        "grok_bot": null,
-        "hermes": null,
-        "openclaw": null
+        "grok_bot": {
+          "support": "yes",
+          "how": "Bots keep working in the background and raise approval cards when a sensitive action needs the user; background cards expire after 30 minutes.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/approvals-security-and-privacy.md"
+        },
+        "hermes": {
+          "support": "partial",
+          "how": "Command approval and authorization are documented on the Security page; approvals during a long multi-step job are not described.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://hermes-agent.nousresearch.com/docs/"
+        },
+        "openclaw": {
+          "support": "partial",
+          "how": "Lobster runs local pipelines with resumable approvals and exec approvals are documented; a long-job mid-run approval UX is not described in the pages read.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/automation"
+        }
       },
       "naelao_entry_point": "goal DAG + approvals page",
       "naelao_status": "unverified",
-      "evidence": [],
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/approvals-security-and-privacy.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://hermes-agent.nousresearch.com/docs/"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/automation"
+        }
+      ],
       "next_action": "Expand and verify in NQA16"
     },
     {
       "id": "C-03",
       "outcome": "Teams of agents / parallel workers",
       "comparators": {
-        "grok_bot": null,
-        "hermes": null,
-        "openclaw": null
+        "grok_bot": {
+          "support": "yes",
+          "how": "Multiple Bots run in parallel with their own jobs and hand work to each other asynchronously; a chief-of-staff Bot oversees specialists in the launch post.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/chat-and-collaboration.md ; https://x.ai/news/introducing-grok-bot"
+        },
+        "hermes": {
+          "support": "yes",
+          "how": "README says it spawns isolated subagents for parallel workstreams, with provider and model selectable for subagents in Hermes Desktop.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "Sub-agents handle delegated runs, sessions_spawn and agents_wait are listed, and multi-agent routing isolates sessions per agent.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/tools"
+        }
       },
       "naelao_entry_point": "goal DAG, sub-planners, redundancy groups",
       "naelao_status": "unverified live",
-      "evidence": [],
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/chat-and-collaboration.md ; https://x.ai/news/introducing-grok-bot"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/tools"
+        }
+      ],
       "next_action": "Expand and verify in NQA16"
     },
     {
       "id": "C-04",
       "outcome": "Memory across sessions with recall",
       "comparators": {
-        "grok_bot": null,
-        "hermes": null,
-        "openclaw": null
+        "grok_bot": {
+          "support": "yes",
+          "how": "Bots retain stable preferences, role context and dated work summaries in per-Bot memory across conversations.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/bots.md"
+        },
+        "hermes": {
+          "support": "yes",
+          "how": "README lists agent-curated memory, persistent user profiles and FTS5 session search with LLM summarization for cross-session recall.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "USER.md and MEMORY.md load each session, daily notes are kept, and memory_search, memory_get and sessions_search reach older context.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/concepts/memory"
+        }
       },
       "naelao_entry_point": "memory + knowledge",
       "naelao_status": "unverified",
-      "evidence": [],
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/bots.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/concepts/memory"
+        }
+      ],
       "next_action": "Expand and verify in NQA16"
     },
     {
       "id": "C-05",
       "outcome": "Skills learned and reused",
       "comparators": {
-        "grok_bot": null,
-        "hermes": null,
-        "openclaw": null
+        "grok_bot": {
+          "support": "yes",
+          "how": "Skills are created by asking a Bot to save a process or by Teach a task, then invoked by name from a shared private library.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/skills-routines-and-automations.md"
+        },
+        "hermes": {
+          "support": "yes",
+          "how": "Skills are created autonomously after complex tasks and self-improve during use, in the agentskills.io format.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "Skill Workshop lets an agent save and update its own SKILL.md skills, with version history and undo.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/tools/skills"
+        }
       },
       "naelao_entry_point": "skill library, skill-health",
       "naelao_status": "unverified",
-      "evidence": [],
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/skills-routines-and-automations.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/tools/skills"
+        }
+      ],
       "next_action": "Expand and verify in NQA16"
     },
     {
       "id": "C-06",
       "outcome": "Scheduled delivery (cron)",
       "comparators": {
-        "grok_bot": null,
-        "hermes": null,
-        "openclaw": null
+        "grok_bot": {
+          "support": "yes",
+          "how": "Routines run on plain-language schedules (minimum five minutes apart) in the user's timezone.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/skills-routines-and-automations.md"
+        },
+        "hermes": {
+          "support": "yes",
+          "how": "Built-in cron scheduler with delivery to any platform, including daily reports and nightly backups.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "Automations support one-shot reminders, recurring intervals and cron expressions, with output sent to a chat channel or webhook.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/automation"
+        }
       },
       "naelao_entry_point": "workflows",
       "naelao_status": "unverified live",
-      "evidence": [],
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/skills-routines-and-automations.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/automation"
+        }
+      ],
       "next_action": "Expand and verify in NQA16"
     },
     {
       "id": "C-07",
       "outcome": "Webhooks in/out",
       "comparators": {
-        "grok_bot": null,
-        "hermes": null,
-        "openclaw": null
+        "grok_bot": {
+          "support": "partial",
+          "how": "Inbound webhooks start routines via HTTP POST with a Bearer key; outbound webhook delivery is not described.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/skills-routines-and-automations.md"
+        },
+        "hermes": {
+          "support": "unknown",
+          "how": "Webhooks are not mentioned in the README or docs index read; no webhook page was found, so absence is not confirmed.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://hermes-agent.nousresearch.com/docs/"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "Automations accept authenticated inbound webhook triggers, and scheduled output can be delivered to a webhook endpoint.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/automation"
+        }
       },
       "naelao_entry_point": "webhooks + connectors",
       "naelao_status": "unverified",
-      "evidence": [],
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/skills-routines-and-automations.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://hermes-agent.nousresearch.com/docs/"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/automation"
+        }
+      ],
       "next_action": "Expand and verify in NQA16"
     },
     {
       "id": "C-08",
       "outcome": "Messaging channels (WhatsApp, Slack, Discord, email, Telegram)",
       "comparators": {
-        "grok_bot": null,
-        "hermes": null,
-        "openclaw": null
+        "grok_bot": {
+          "support": "partial",
+          "how": "Slack (Team Bot and personal Bot DM), Microsoft Teams, X, and the desktop and mobile apps are named; Telegram, WhatsApp and Discord are not stated; email works via the Bot's own address and Gmail/Outlook drafts.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/faq.md ; https://x.ai/bot"
+        },
+        "hermes": {
+          "support": "yes",
+          "how": "Telegram, Discord, Slack, WhatsApp and Signal are explicitly listed, with voice memo transcription; email appears in a quick-reference table only.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "Discord, Google Chat, iMessage, Matrix, Microsoft Teams, Signal, Slack, Telegram, WhatsApp and Zalo are offered through channel plugins.",
+          "tag": "official-plugin",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/channels"
+        }
       },
       "naelao_entry_point": "AgentPort + channels",
       "naelao_status": "partial; Telegram missing? verify",
-      "evidence": [],
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/faq.md ; https://x.ai/bot"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/channels"
+        }
+      ],
       "next_action": "Expand and verify in NQA16"
     },
     {
       "id": "C-09",
       "outcome": "MCP servers",
       "comparators": {
-        "grok_bot": null,
-        "hermes": null,
-        "openclaw": null
+        "grok_bot": {
+          "support": "yes",
+          "how": "A Bot can add an MCP server by URL or by a command run on its computer, and custom connectors of type Remote HTTPS or Command are supported.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/computer-and-apps.md"
+        },
+        "hermes": {
+          "support": "yes",
+          "how": "Stdio and HTTP MCP servers are configured under mcp_servers in config.yaml, with include/exclude tool filtering and OAuth 2.1 support.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://hermes-agent.nousresearch.com/docs/user-guide/features/mcp"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "The node host runs the MCP client, with servers set under nodeHost.mcp.servers in openclaw.json (command or remote url) and a per-server toolFilter.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/nodes/mcp-and-skills"
+        }
       },
       "naelao_entry_point": "mcp-hub",
       "naelao_status": "unverified",
-      "evidence": [],
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/computer-and-apps.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://hermes-agent.nousresearch.com/docs/user-guide/features/mcp"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/nodes/mcp-and-skills"
+        }
+      ],
       "next_action": "Expand and verify in NQA16"
     },
     {
       "id": "C-10",
       "outcome": "Browser use with human handoff",
       "comparators": {
-        "grok_bot": null,
-        "hermes": null,
-        "openclaw": null
+        "grok_bot": {
+          "support": "yes",
+          "how": "The Bot hands control to the user for SSO, passkeys, CAPTCHAs, bank verification and similar steps; the user takes control of the computer, finishes the step, and tells the Bot to continue.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/computer-and-apps.md"
+        },
+        "hermes": {
+          "support": "partial",
+          "how": "A cloud browser (Browser Use) is routed through the Nous Portal subscription; human takeover during a browser session is not documented.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "The Control UI offers Take control and Release control so a human can pause agent input for sign-ins, 2FA and CAPTCHAs.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/tools/browser"
+        }
       },
       "naelao_entry_point": "browser worker",
       "naelao_status": "unverified",
-      "evidence": [],
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/computer-and-apps.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/tools/browser"
+        }
+      ],
       "next_action": "Expand and verify in NQA16"
     },
     {
       "id": "C-11",
       "outcome": "CLI",
       "comparators": {
-        "grok_bot": null,
-        "hermes": null,
-        "openclaw": null
+        "grok_bot": {
+          "support": "unknown",
+          "how": "No CLI for Grok Bot is stated on the get-started or FAQ pages read.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/get-started.md"
+        },
+        "hermes": {
+          "support": "yes",
+          "how": "A full terminal TUI with multiline editing, slash-command autocomplete and streaming tool output is described as the primary CLI.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "An openclaw CLI with reference docs and an openclaw onboard setup command is documented.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/cli"
+        }
       },
       "naelao_entry_point": "`packages/agentport-cli` / sdk",
       "naelao_status": "partial",
-      "evidence": [],
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/get-started.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/cli"
+        }
+      ],
       "next_action": "Expand and verify in NQA16"
     },
     {
       "id": "C-12",
       "outcome": "Self-hosting / BYO infrastructure",
       "comparators": {
-        "grok_bot": null,
-        "hermes": null,
-        "openclaw": null
+        "grok_bot": {
+          "support": "unknown",
+          "how": "Self-hosting is not stated; only Enterprise admin network controls (proxies, certificates, network settings) are named.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/teams-and-enterprises.md"
+        },
+        "hermes": {
+          "support": "yes",
+          "how": "Self-hosting on a $5 VPS or GPU cluster is stated, with six terminal backends.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "The Gateway runs as a single process on the user's own machine or server, with install docs.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/gateway"
+        }
       },
       "naelao_entry_point": "tunnel computers, Agent37 via AgentPort",
       "naelao_status": "partial",
-      "evidence": [],
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/teams-and-enterprises.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/gateway"
+        }
+      ],
       "next_action": "Expand and verify in NQA16"
     },
     {
       "id": "C-13",
       "outcome": "Paired desktop/mobile nodes",
       "comparators": {
-        "grok_bot": null,
-        "hermes": null,
-        "openclaw": null
+        "grok_bot": {
+          "support": "yes",
+          "how": "Desktop apps for macOS, Windows and Linux plus iOS and Android companion apps use the same account; local-computer commands run on the user's machine under a local-computer policy.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/get-started.md ; https://docs.x.ai/grok-bot/computer-and-apps.md"
+        },
+        "hermes": {
+          "support": "partial",
+          "how": "Hermes Desktop app and an Android/Termux install are documented; paired-node control from a mobile device is not described.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "macOS app and iOS and Android nodes are documented, with camera, screen and voice workflows.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/nodes"
+        }
       },
       "naelao_entry_point": "tunnel + mobile web",
       "naelao_status": "partial (no native app)",
-      "evidence": [],
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/get-started.md ; https://docs.x.ai/grok-bot/computer-and-apps.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/nodes"
+        }
+      ],
       "next_action": "Expand and verify in NQA16"
     },
     {
       "id": "C-14",
       "outcome": "Voice input",
       "comparators": {
-        "grok_bot": null,
-        "hermes": null,
-        "openclaw": null
+        "grok_bot": {
+          "support": "yes",
+          "how": "Dictation is available on desktop (Start voice input, Cmd/Ctrl+D) and mobile (Start dictation).",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/chat-and-collaboration.md"
+        },
+        "hermes": {
+          "support": "yes",
+          "how": "Voice memo transcription on messaging platforms is stated in the README.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "partial",
+          "how": "Voice-enabled mobile node workflows and a tts tool are documented; a dedicated speech-input feature page was not read.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/tools"
+        }
       },
       "naelao_entry_point": "STT dictation",
       "naelao_status": "verified staging-live",
-      "evidence": [],
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/chat-and-collaboration.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/tools"
+        }
+      ],
       "next_action": "Expand and verify in NQA16"
     },
     {
       "id": "C-15",
       "outcome": "Voice conversation (realtime)",
       "comparators": {
-        "grok_bot": null,
-        "hermes": null,
-        "openclaw": null
+        "grok_bot": {
+          "support": "partial",
+          "how": "Voice chat ('Start voice chat') works with one Bot at a time and not in group chats; phone calls end when another app takes the audio.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/chat-and-collaboration.md"
+        },
+        "hermes": {
+          "support": "unknown",
+          "how": "Text-to-speech appears only as a Nous Portal tool; realtime voice conversation is not described.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "partial",
+          "how": "Realtime voice is listed as a plugin capability alongside speech and media generation; its conversation UX was not read.",
+          "tag": "official-plugin",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/tools"
+        }
       },
       "naelao_entry_point": "owner-voice-agent",
       "naelao_status": "unverified",
-      "evidence": [],
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/chat-and-collaboration.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/tools"
+        }
+      ],
       "next_action": "Expand and verify in NQA16"
     },
     {
       "id": "C-16",
       "outcome": "Plugin/extension ecosystem",
       "comparators": {
-        "grok_bot": null,
-        "hermes": null,
-        "openclaw": null
+        "grok_bot": {
+          "support": "partial",
+          "how": "A catalog of connectors ('Browse all apps') and custom connectors exist, and Bots and skills can be shared as templates; a third-party plugin route is not described.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/computer-and-apps.md ; https://docs.x.ai/grok-bot/bots.md"
+        },
+        "hermes": {
+          "support": "partial",
+          "how": "Plugins can be installed with hermes plugins install (agent-importers named), and a Skills Hub and GitHub Marketplace link are shown; a plugin marketplace is not confirmed.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "A plugin SDK, channel, provider and tool plugins, and the ClawHub public registry are documented.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/plugins/building-plugins"
+        }
       },
       "naelao_entry_point": "extensions, plugins, marketplace",
       "naelao_status": "partial (marketplace undeployed)",
-      "evidence": [],
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/computer-and-apps.md ; https://docs.x.ai/grok-bot/bots.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/plugins/building-plugins"
+        }
+      ],
       "next_action": "Expand and verify in NQA16"
     },
     {
       "id": "C-17",
       "outcome": "Inbox-to-app workflows",
       "comparators": {
-        "grok_bot": null,
-        "hermes": null,
-        "openclaw": null
+        "grok_bot": {
+          "support": "yes",
+          "how": "Email sent to the Bot's own address can trigger a routine, and Bots draft Gmail or Outlook messages that wait for approval before sending.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/skills-routines-and-automations.md ; https://docs.x.ai/grok-bot/chat-and-collaboration.md"
+        },
+        "hermes": {
+          "support": "partial",
+          "how": "Email is listed in the quick-reference table and an OpenMail plugin is named in release notes; inbox-to-workflow behaviour was not read.",
+          "tag": "third-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent/releases"
+        },
+        "openclaw": {
+          "support": "partial",
+          "how": "Email triggers that must come from an allowlisted mailbox appear only in beta release notes; the automation docs do not mention email.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/openclaw/openclaw/releases"
+        }
       },
       "naelao_entry_point": "Naelao Email + workflows",
       "naelao_status": "unverified",
-      "evidence": [],
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/skills-routines-and-automations.md ; https://docs.x.ai/grok-bot/chat-and-collaboration.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent/releases"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://github.com/openclaw/openclaw/releases"
+        }
+      ],
       "next_action": "Expand and verify in NQA16"
     },
     {
       "id": "C-18",
       "outcome": "Model choice / BYOK",
       "comparators": {
-        "grok_bot": null,
-        "hermes": null,
-        "openclaw": null
+        "grok_bot": {
+          "support": "no",
+          "how": "The docs say there is no model picker and 'Grok Bot picks the model for each task'; BYOK is not mentioned.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/faq.md"
+        },
+        "hermes": {
+          "support": "yes",
+          "how": "Works with Nous Portal, OpenRouter, OpenAI or any own endpoint as a model source.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "About 75 model providers are listed across major APIs, gateways and local services; API-key entry steps are not described on the providers page.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/providers"
+        }
       },
       "naelao_entry_point": "plan catalog + BYOK toggle",
       "naelao_status": "verified live (platform path); BYOK mock only",
-      "evidence": [],
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/faq.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/providers"
+        }
+      ],
       "next_action": "Expand and verify in NQA16"
     },
     {
       "id": "C-19",
       "outcome": "Offline/local models",
       "comparators": {
-        "grok_bot": null,
-        "hermes": null,
-        "openclaw": null
+        "grok_bot": {
+          "support": "unknown",
+          "how": "No local or offline model option is described; the FAQ says Grok Bot requires cloud data storage.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/faq.md"
+        },
+        "hermes": {
+          "support": "unknown",
+          "how": "Ollama, vLLM and offline operation are not mentioned in the README or docs index; a generic custom endpoint is listed.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://hermes-agent.nousresearch.com/docs/"
+        },
+        "openclaw": {
+          "support": "partial",
+          "how": "Ollama, LM Studio, vLLM, SGLang and llama.cpp are listed as providers; their setup steps are not on the providers page.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/providers"
+        }
       },
       "naelao_entry_point": "—",
       "naelao_status": "missing (decide scope)",
-      "evidence": [],
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/faq.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://hermes-agent.nousresearch.com/docs/"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/providers"
+        }
+      ],
       "next_action": "Expand and verify in NQA16"
     },
     {
       "id": "C-20",
       "outcome": "Team collaboration / roles",
       "comparators": {
-        "grok_bot": null,
-        "hermes": null,
-        "openclaw": null
+        "grok_bot": {
+          "support": "yes",
+          "how": "Teams and Enterprise plans have team Bots, admin dashboard enablement, group-limited access, SCIM 2.0 provisioning, audit logs (Enterprise), and team sharing defaults.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/teams-and-enterprises.md"
+        },
+        "hermes": {
+          "support": "unknown",
+          "how": "Team roles and shared workspaces are not described in the pages read.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "unknown",
+          "how": "Multi-agent routing isolates sessions per agent, workspace or sender, but team roles and permissions were not read.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/concepts/multi-agent"
+        }
       },
       "naelao_entry_point": "Space members, roles",
       "naelao_status": "unverified",
-      "evidence": [],
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/teams-and-enterprises.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/concepts/multi-agent"
+        }
+      ],
       "next_action": "Expand and verify in NQA16"
     },
     {
       "id": "C-21",
       "outcome": "Cost transparency per task",
       "comparators": {
-        "grok_bot": null,
-        "hermes": null,
-        "openclaw": null
+        "grok_bot": {
+          "support": "partial",
+          "how": "Usage is shown as a weekly pool with on-demand usage; test runs and each routine run consume usage, but no per-task cost view is described.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/skills-routines-and-automations.md ; https://docs.x.ai/grok-bot/faq.md"
+        },
+        "hermes": {
+          "support": "unknown",
+          "how": "Desktop lets users set subagent provider, model and limits, but per-task cost display is not documented in the pages read.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "unknown",
+          "how": "No per-task cost reporting was found in the pages read.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/tools"
+        }
       },
       "naelao_entry_point": "Stats panel, usage",
       "naelao_status": "partial",
-      "evidence": [],
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/skills-routines-and-automations.md ; https://docs.x.ai/grok-bot/faq.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/tools"
+        }
+      ],
       "next_action": "Expand and verify in NQA16"
     },
     {
       "id": "C-22",
       "outcome": "Setup time to first useful result",
       "comparators": {
-        "grok_bot": null,
-        "hermes": null,
-        "openclaw": null
+        "grok_bot": {
+          "support": "unknown",
+          "how": "Setup steps are listed (download app, sign in, first Bot created, first task, optional routine), but no time-to-result is stated.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/get-started.md"
+        },
+        "hermes": {
+          "support": "unknown",
+          "how": "Setup time was not measured; install steps were not timed.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "unknown",
+          "how": "Setup time was not measured; openclaw onboard is the documented entry point.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/cli"
+        }
       },
       "naelao_entry_point": "onboarding",
       "naelao_status": "measure",
-      "evidence": [],
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/get-started.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/cli"
+        }
+      ],
       "next_action": "Expand and verify in NQA16"
+    },
+    {
+      "id": "C-23",
+      "outcome": "Public skill registry or hub for installing shared skills",
+      "comparators": {
+        "grok_bot": {
+          "support": "partial",
+          "how": "Private skills can be published to a team and Bot templates can be shared by public link; no public skill registry is named.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/bots.md ; https://docs.x.ai/grok-bot/skills-routines-and-automations.md"
+        },
+        "hermes": {
+          "support": "yes",
+          "how": "Skills Hub is named and skills follow the agentskills.io open standard.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "ClawHub is the public skills registry, with openclaw skills install and a trust and security-scan status.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/tools/skills"
+        }
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/bots.md ; https://docs.x.ai/grok-bot/skills-routines-and-automations.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/tools/skills"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-24",
+      "outcome": "Explicit user model that accumulates preferences",
+      "comparators": {
+        "grok_bot": {
+          "support": "partial",
+          "how": "Memory saves preferences, rules and facts about the user, and a dated work log; no explicit user-model layer is described.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/bots.md"
+        },
+        "hermes": {
+          "support": "yes",
+          "how": "Honcho dialectic user modeling is stated in the README.",
+          "tag": "third-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "partial",
+          "how": "USER.md holds stable preferences that the agent is told to update in place.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/concepts/memory"
+        }
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/bots.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/concepts/memory"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-25",
+      "outcome": "Memory consolidation with human review of promotions",
+      "comparators": {
+        "grok_bot": {
+          "support": "partial",
+          "how": "On Team Bots the owner or a Manager approves what the Bot learns from teammates; personal Bots decide for themselves what to keep.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/bots.md"
+        },
+        "hermes": {
+          "support": "unknown",
+          "how": "No memory consolidation review flow was found in the pages read.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "Dreaming promotes qualified short-term recall into MEMORY.md and writes review summaries to DREAMS.md.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/concepts/memory"
+        }
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/bots.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/concepts/memory"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-26",
+      "outcome": "Search across past session transcripts with summarization",
+      "comparators": {
+        "grok_bot": {
+          "support": "unknown",
+          "how": "Searching past transcripts with summarization is not stated; only resetting a conversation (which keeps memory) is described.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/bots.md"
+        },
+        "hermes": {
+          "support": "yes",
+          "how": "FTS5 session search with LLM summarization is stated in the README.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "sessions_search and sessions_history retrieve transcript excerpts when session indexing is enabled.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/concepts/memory"
+        }
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/bots.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/concepts/memory"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-27",
+      "outcome": "Import of memory exported from another assistant",
+      "comparators": {
+        "grok_bot": {
+          "support": "yes",
+          "how": "Settings, General, 'Start import' imports memory from another assistant; the source assistants named were not read.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/bots.md"
+        },
+        "hermes": {
+          "support": "unknown",
+          "how": "An agent-importers plugin is named, but its contents were not read.",
+          "tag": "official-plugin",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "The Control UI imports Markdown memory from Codex, Claude Code and Hermes into memory/imports.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/concepts/memory"
+        }
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/bots.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/concepts/memory"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-28",
+      "outcome": "Per-delegate model and provider override for subagents",
+      "comparators": {
+        "grok_bot": {
+          "support": "no",
+          "how": "No per-subagent or per-delegate model choice is described; the model is picked automatically per task.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/faq.md"
+        },
+        "hermes": {
+          "support": "yes",
+          "how": "Hermes Desktop lets the user choose subagent provider and model.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "unknown",
+          "how": "Per-subagent model override was not found in the pages read.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/tools"
+        }
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/faq.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/tools"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-29",
+      "outcome": "Routing of inbound messages to isolated agent sessions by sender",
+      "comparators": {
+        "grok_bot": {
+          "support": "yes",
+          "how": "Each person's conversations stay private and memory is separate per user on Team Bots; a Team Bot acts for the teammate who mentioned it.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://x.ai/news/team-bots ; https://docs.x.ai/grok-bot/chat-and-collaboration.md"
+        },
+        "hermes": {
+          "support": "unknown",
+          "how": "Per-sender isolation is not described in the pages read.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "Multi-agent routing creates isolated sessions per agent, workspace or sender.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/tools"
+        }
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://x.ai/news/team-bots ; https://docs.x.ai/grok-bot/chat-and-collaboration.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/tools"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-30",
+      "outcome": "Proactive heartbeat checks with quiet hours and idle gating",
+      "comparators": {
+        "grok_bot": {
+          "support": "partial",
+          "how": "Bots work 24/7 and pursue tasks before being asked, and each Bot has a Notifications switch; quiet hours and idle gating are not stated.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://x.ai/bot ; https://docs.x.ai/grok-bot/chat-and-collaboration.md"
+        },
+        "hermes": {
+          "support": "unknown",
+          "how": "No heartbeat or quiet-hours feature was found in the pages read.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "Jobs use activeHours and idleOnly, can reply NO_REPLY when nothing needs attention, and a disabled Proactive check is created at setup.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/automation"
+        }
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://x.ai/bot ; https://docs.x.ai/grok-bot/chat-and-collaboration.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/automation"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-31",
+      "outcome": "Multiple remote execution backends for the agent's shell",
+      "comparators": {
+        "grok_bot": {
+          "support": "partial",
+          "how": "Two execution targets are documented: the shared cloud computer and a local computer gated by policy; no other remote backends are named.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/computer-and-apps.md"
+        },
+        "hermes": {
+          "support": "yes",
+          "how": "Six backends are listed: local, Docker, SSH, Modal, Daytona and Vercel Sandbox.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "partial",
+          "how": "A sandboxing layer that separates file and process access is documented; its backends were not enumerated in the pages read.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/tools"
+        }
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/computer-and-apps.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/tools"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-32",
+      "outcome": "Command approval policy with allowlist",
+      "comparators": {
+        "grok_bot": {
+          "support": "yes",
+          "how": "Ask first and Allow automatically rules (capped at 20 per type) govern actions, with Ask first taking precedence.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/approvals-security-and-privacy.md"
+        },
+        "hermes": {
+          "support": "yes",
+          "how": "Command approval, a command allowlist and DM pairing are documented on the Security page.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://hermes-agent.nousresearch.com/docs/"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "Exec-approvals documents host command approval policy.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/tools"
+        }
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/approvals-security-and-privacy.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://hermes-agent.nousresearch.com/docs/"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/tools"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-33",
+      "outcome": "Separate agent-only browser profile versus the user's signed-in browser",
+      "comparators": {
+        "grok_bot": {
+          "support": "partial",
+          "how": "The Bot browses on its own cloud computer with persistent sessions; the user's own browser is not the Bot's browser, though separation is not framed explicitly.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/computer-and-apps.md"
+        },
+        "hermes": {
+          "support": "unknown",
+          "how": "Browser profile separation was not described in the pages read.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "An isolated openclaw profile is agent-only, and a user profile attaches to the real signed-in Chrome session.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/tools/browser"
+        }
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/computer-and-apps.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/tools/browser"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-34",
+      "outcome": "Hosted browser automation included in a provider subscription",
+      "comparators": {
+        "grok_bot": {
+          "support": "yes",
+          "how": "The cloud computer and its browser are part of the paid plan (Premium, Super, Ultra, or Cursor plans).",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://x.ai/bot ; https://docs.x.ai/grok-bot/faq.md"
+        },
+        "hermes": {
+          "support": "partial",
+          "how": "Cloud browser (Browser Use) is routed through the Nous Portal subscription.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "unknown",
+          "how": "No hosted browser subscription was found in the pages read.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/tools/browser"
+        }
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://x.ai/bot ; https://docs.x.ai/grok-bot/faq.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/tools/browser"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-35",
+      "outcome": "Built-in web search and page fetch tools",
+      "comparators": {
+        "grok_bot": {
+          "support": "unknown",
+          "how": "Built-in web search and fetch tools are not named; a browser is included.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/computer-and-apps.md"
+        },
+        "hermes": {
+          "support": "partial",
+          "how": "Web tools are listed under key features; the specific tool names were not read.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://hermes-agent.nousresearch.com/docs/"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "web_search, x_search and web_fetch are documented tools.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/tools"
+        }
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/computer-and-apps.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://hermes-agent.nousresearch.com/docs/"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/tools"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-36",
+      "outcome": "Built-in image, music and video generation tools with failover",
+      "comparators": {
+        "grok_bot": {
+          "support": "unknown",
+          "how": "Image, music and video generation tools are not stated.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://x.ai/bot"
+        },
+        "hermes": {
+          "support": "partial",
+          "how": "Media tools appear only as Nous Portal Tool Gateway items.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "image_generate, music_generate and video_generate are documented, with provider selection and failover.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/tools"
+        }
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://x.ai/bot"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/tools"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-37",
+      "outcome": "Built-in text-to-speech output tool",
+      "comparators": {
+        "grok_bot": {
+          "support": "unknown",
+          "how": "Voice chat is described, but a text-to-speech output tool is not named.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/chat-and-collaboration.md"
+        },
+        "hermes": {
+          "support": "partial",
+          "how": "TTS (OpenAI) appears only as a Nous Portal tool.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "A tts tool is listed among the built-in tools.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/tools"
+        }
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/chat-and-collaboration.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/tools"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-38",
+      "outcome": "Code execution tool available to the agent",
+      "comparators": {
+        "grok_bot": {
+          "support": "yes",
+          "how": "Command-line access is included on the Bot's cloud computer.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/computer-and-apps.md"
+        },
+        "hermes": {
+          "support": "unknown",
+          "how": "A code-execution tool was not named in the pages read.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "code_execution is listed alongside exec, process and terminal.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/tools"
+        }
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/computer-and-apps.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/tools"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-39",
+      "outcome": "Skills and tools executed on a paired device under approval",
+      "comparators": {
+        "grok_bot": {
+          "support": "yes",
+          "how": "Local-computer commands run on the user's machine only when enabled and approved under the local-computer policy (default Ask every time).",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/computer-and-apps.md ; https://docs.x.ai/grok-bot/approvals-security-and-privacy.md"
+        },
+        "hermes": {
+          "support": "unknown",
+          "how": "Paired-device execution was not described in the pages read.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "Node-hosted skills run on the node, and the node must approve system.run before exec on host=node.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/nodes/mcp-and-skills"
+        }
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/computer-and-apps.md ; https://docs.x.ai/grok-bot/approvals-security-and-privacy.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/nodes/mcp-and-skills"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-40",
+      "outcome": "Browser-based control dashboard or desktop app",
+      "comparators": {
+        "grok_bot": {
+          "support": "yes",
+          "how": "A desktop app (macOS, Windows, Linux) and an admin dashboard for Team Bots exist.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/get-started.md ; https://docs.x.ai/grok-bot/teams-and-enterprises.md"
+        },
+        "hermes": {
+          "support": "yes",
+          "how": "Hermes Desktop is linked from the header and exposes provider, model and limit settings.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "A Web Control UI dashboard covers chat, config, sessions and nodes.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/web/control-ui"
+        }
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/get-started.md ; https://docs.x.ai/grok-bot/teams-and-enterprises.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/web/control-ui"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-41",
+      "outcome": "Runs on low-cost or phone hardware",
+      "comparators": {
+        "grok_bot": {
+          "support": "partial",
+          "how": "Bots run in the cloud; phone companions need iOS 18 or Android 9, but no phone-only runtime or low-cost self-run option is described.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/get-started.md"
+        },
+        "hermes": {
+          "support": "partial",
+          "how": "A $5 VPS and Android/Termux install are stated; no phone-only runtime is described.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "partial",
+          "how": "Release notes say small Linux hosts defer optional Gateway work under memory pressure; Node 24.22.1+ or 26 is required.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/openclaw/openclaw/releases"
+        }
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/get-started.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://github.com/openclaw/openclaw/releases"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-42",
+      "outcome": "Automatic stop of runaway tool-call arguments or repetitive model output",
+      "comparators": {
+        "grok_bot": {
+          "support": "unknown",
+          "how": "No loop-stop guard is described; routine rate limits (300 runs per hour overall, 200 per routine) are not a loop guard.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/skills-routines-and-automations.md"
+        },
+        "hermes": {
+          "support": "unknown",
+          "how": "Only a canary fix to stopped loops dropping queued ticks is noted; no general guard is documented.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent/releases"
+        },
+        "openclaw": {
+          "support": "partial",
+          "how": "Beta release notes say runaway tool arguments and repetitive output are stopped earlier.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/openclaw/openclaw/releases"
+        }
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/skills-routines-and-automations.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent/releases"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://github.com/openclaw/openclaw/releases"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-43",
+      "outcome": "Wide chat-platform coverage through channel plugins",
+      "comparators": {
+        "grok_bot": {
+          "support": "partial",
+          "how": "Slack, Microsoft Teams, X posts and X Chat, desktop and phone apps are named; no channel plugin route is described.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/faq.md ; https://x.ai/bot"
+        },
+        "hermes": {
+          "support": "unknown",
+          "how": "Only Telegram, Discord, Slack, WhatsApp, Signal and CLI are listed; no plugin route is documented.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "Google Chat, iMessage, Matrix, Teams and Zalo are offered through channel plugins.",
+          "tag": "official-plugin",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/channels"
+        }
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/faq.md ; https://x.ai/bot"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/channels"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-44",
+      "outcome": "Resumable local pipelines with approval checkpoints",
+      "comparators": {
+        "grok_bot": {
+          "support": "partial",
+          "how": "Routines and Bots pause for approval cards and can be paused, resumed and edited; resumable pipeline checkpoints are not described.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/skills-routines-and-automations.md ; https://docs.x.ai/grok-bot/approvals-security-and-privacy.md"
+        },
+        "hermes": {
+          "support": "unknown",
+          "how": "No resumable pipeline feature was found in the pages read.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://hermes-agent.nousresearch.com/docs/"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "Lobster runs local pipelines with resumable approvals.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/automation"
+        }
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/skills-routines-and-automations.md ; https://docs.x.ai/grok-bot/approvals-security-and-privacy.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://hermes-agent.nousresearch.com/docs/"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/automation"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-45",
+      "outcome": "Scheduled delivery of job results to a chat channel",
+      "comparators": {
+        "grok_bot": {
+          "support": "partial",
+          "how": "Routine results appear in the Bot's chat; delivery to other chat channels is not described beyond Slack posting requiring approval in an example.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/skills-routines-and-automations.md"
+        },
+        "hermes": {
+          "support": "yes",
+          "how": "The cron scheduler delivers to any connected platform.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://github.com/NousResearch/hermes-agent"
+        },
+        "openclaw": {
+          "support": "yes",
+          "how": "Automation output can go to a chat channel or webhook endpoint; quiet-result policy is not detailed.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.openclaw.ai/automation"
+        }
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/skills-routines-and-automations.md"
+        },
+        {
+          "label": "hermes documented",
+          "ref": "https://github.com/NousResearch/hermes-agent"
+        },
+        {
+          "label": "openclaw documented",
+          "ref": "https://docs.openclaw.ai/automation"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-46",
+      "outcome": "Joining video meetings (Zoom, Google Meet, Teams calls) to listen, post in chat and follow up",
+      "comparators": {
+        "grok_bot": {
+          "support": "yes",
+          "how": "Bots can join Zoom, Google Meet or Teams calls, listen, post in chat and follow up afterward.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://x.ai/bot ; https://x.ai/news/grok-bot-1-0"
+        },
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://x.ai/bot ; https://x.ai/news/grok-bot-1-0"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-47",
+      "outcome": "Draft-before-send approval for outbound email and Slack messages",
+      "comparators": {
+        "grok_bot": {
+          "support": "yes",
+          "how": "Outgoing email and Slack messages are drafted as 'Needs approval' cards; a draft is sent only after Send, and changed files require re-review.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/chat-and-collaboration.md"
+        },
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/chat-and-collaboration.md"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-48",
+      "outcome": "Credential vault and secure form so secrets are filled without reaching the model",
+      "comparators": {
+        "grok_bot": {
+          "support": "yes",
+          "how": "Vault and Secure Form values are filled into pages without being shown to the model; the login order is Vault, then a connected password manager, then Secure Form.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/computer-and-apps.md ; https://docs.x.ai/grok-bot/approvals-security-and-privacy.md"
+        },
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/computer-and-apps.md ; https://docs.x.ai/grok-bot/approvals-security-and-privacy.md"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-49",
+      "outcome": "Model-based automatic review of each action before it runs",
+      "comparators": {
+        "grok_bot": {
+          "support": "yes",
+          "how": "Auto Review checks each command, app use or computer action before it runs; the docs say it complements, not replaces, approval boundaries.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/approvals-security-and-privacy.md"
+        },
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/approvals-security-and-privacy.md"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-50",
+      "outcome": "Teach-by-demonstration recording that turns a workflow into a reusable skill",
+      "comparators": {
+        "grok_bot": {
+          "support": "yes",
+          "how": "Teach a task records visible computer interaction for up to ten minutes and turns it into a skill; microphone audio is not recorded.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/skills-routines-and-automations.md"
+        },
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/skills-routines-and-automations.md"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-51",
+      "outcome": "Interactive shared Pages and generated documents and slide decks",
+      "comparators": {
+        "grok_bot": {
+          "support": "yes",
+          "how": "Bots write documents and slide decks and can create interactive Pages that users edit together or keep updated.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://x.ai/news/grok-bot-1-0"
+        },
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://x.ai/news/grok-bot-1-0"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-52",
+      "outcome": "X as an entry point: tag a bot on X to hand it a post",
+      "comparators": {
+        "grok_bot": {
+          "support": "yes",
+          "how": "Tagging @bot on X hands a post to a Bot; Bots can also be reached in X Chat.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/faq.md"
+        },
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/faq.md"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-53",
+      "outcome": "Event-triggered routines from GitHub, Linear, Sentry, PagerDuty and Slack messages",
+      "comparators": {
+        "grok_bot": {
+          "support": "yes",
+          "how": "Routines can start on GitHub, Linear, Sentry and PagerDuty events, and on Slack mentions, reactions or messages, with only new activity counted.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/skills-routines-and-automations.md"
+        },
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/skills-routines-and-automations.md"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-54",
+      "outcome": "Shareable Bot templates with a public or team-only link",
+      "comparators": {
+        "grok_bot": {
+          "support": "yes",
+          "how": "A Bot can be shared as a template by public or team-only link; recipients get their own copy without logins or history.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://docs.x.ai/grok-bot/bots.md"
+        },
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://docs.x.ai/grok-bot/bots.md"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
+    },
+    {
+      "id": "C-55",
+      "outcome": "Published tiered subscription pricing with weekly usage pools",
+      "comparators": {
+        "grok_bot": {
+          "support": "yes",
+          "how": "Premium $30, Super $100 and Ultra $200 per month are listed on the product page, with weekly usage pools and additional usage billed by token cost on Enterprise.",
+          "tag": "first-party",
+          "evidence": "documented",
+          "source": "https://x.ai/bot ; https://docs.x.ai/grok-bot/teams-and-enterprises.md"
+        },
+        "hermes": null,
+        "openclaw": null
+      },
+      "naelao_entry_point": "unassessed",
+      "naelao_status": "unassessed",
+      "evidence": [
+        {
+          "label": "grok_bot documented",
+          "ref": "https://x.ai/bot ; https://docs.x.ai/grok-bot/teams-and-enterprises.md"
+        }
+      ],
+      "next_action": "NQA16 substep 2: locate Naelao entry point and status"
     }
   ]
 }

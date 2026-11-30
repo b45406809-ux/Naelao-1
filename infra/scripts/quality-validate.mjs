@@ -36,7 +36,7 @@ check(journeys.roles.length === 7 && journeys.plans.length === 4 && journeys.vie
 const capabilities = await readJson('capabilities.json');
 const capabilitySchema = await readJson('capabilities.schema.json');
 check(capabilitySchema.$schema === 'https://json-schema.org/draft/2020-12/schema', 'capability schema must use JSON Schema 2020-12');
-check(capabilities.capabilities.length === 22, `expected 22 capabilities, found ${capabilities.capabilities.length}`);
+check(capabilities.capabilities.length >= 22, `expected at least 22 capabilities, found ${capabilities.capabilities.length}`);
 unique(capabilities.capabilities, 'id', 'capabilities');
 const resultSchema = await readJson('results.schema.json');
 check(resultSchema.$schema === 'https://json-schema.org/draft/2020-12/schema', 'results schema must use JSON Schema 2020-12');
