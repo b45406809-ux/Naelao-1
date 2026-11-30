@@ -31,4 +31,21 @@ describe("Bash tool with just-bash enabled", () => {
     const result = await new ScriptToolSurface(env, []).run("Bash", { commands: "cat > a << 'EOF'\nx\nEOF" });
     expect(result).toMatchObject({ ok: false, error: expect.stringContaining("unsupported_shell_operator") });
   });
+
+  it("gives planners a read-only shell plus the worker roster, tools and skills commands", async () => {
+    const env = { scriptsBucket: memoryBucket(), spaceId: "space", agentId: "agent", tenantId: "tenant", justBashEnabled: true,
+      withProjectWorkspaceMutation: async <T>(operation: () => Promise<T>) => operation() } as unknown as ScriptEngineEnv;
+    const writer = new ScriptToolSurface(env, ["code-exec"]);
+    await writer.run("Bash", { commands: "echo 'hello planner' > notes.txt" });
+    const planner = new ScriptToolSurface(env, ["code-exec", "goal-planner"], { plannerScope: "space" });
+    await expect(planner.run("Bash", { commands: "cat notes.txt | wc -w" })).resolves.toMatchObject({ ok: true, output: { stdout: "2\n" } });
+    await expect(planner.run("Bash", { commands: "echo x > other.txt" })).resolves.toMatchObject({ ok: false });
+    await expect(planner.run("Bash", { commands: "python3 -c 'print(1)'" })).resolves.toMatchObject({ ok: false });
+    const list = await planner.run("Bash", { commands: "naelao workers list" });
+    expect(JSON.stringify(list)).toContain("researcher");
+    const show = await planner.run("Bash", { commands: "naelao workers show coder" });
+    expect(JSON.stringify(show)).toContain("python3");
+    const tools = await planner.run("Bash", { commands: "naelao tools search run a shell command" });
+    expect(tools).toMatchObject({ ok: true });
+  });
 });

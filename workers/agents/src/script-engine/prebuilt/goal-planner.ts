@@ -2,6 +2,7 @@ import type { UniversalAgentRole } from "@naelao/agent-sdk";
 import type { PrebuiltScript } from "./index.js";
 import { DEFAULT_SUB_AGENT_BUDGET_TOKENS, MAX_SUB_AGENT_BUDGET_TOKENS } from "../sub-agent-output.js";
 import { childFanout } from "../delegation-contract.js";
+import { WORKER_ROSTER, findRosterWorker, workerBrief } from "../worker-roster.js";
 
 /** Advisory patterns: the planner still supplies task specifications and authorized capabilities. */
 export const COORDINATION_PATTERNS = [
@@ -202,6 +203,35 @@ export const goalPlanner: PrebuiltScript = {
   description: "Persist a frontier-planned task DAG and concurrently dispatch isolated edge workers.",
   paramHints: { "engine.coordination_patterns": "List advisory, versioned coordination patterns. Instantiate tasks only when useful; patterns do not grant capabilities.", "engine.plan_and_delegate_goal": "objective and tasks required. Each task: id, title, subtask_spec (give the worker a detailed outcome and constraints; let it plan with its assigned capability subset), assigned_role, acceptance_criteria? (1-8 concrete outcomes, each at most 500 characters), evidence_checks? (bounded host operations only), decision_refs? (up to four {id,revision} references to currently active Project Journal decisions; host revalidates before dispatch and resume; stale references hold work for review), human_review_required? (list any acceptance criteria that require a human judgment or sign-off; these cannot pass until the host provides an approved human-review receipt), priority? (-10..10 queue preference; host applies aging), context_affinity? (shared|isolated; inferred from file_paths when omitted), resource_keys? (up to 8 shared mutable environment keys; tasks sharing one are scheduled serially within this DAG, while unrelated ready work can proceed; advisory scheduling only), redundancy_group? (explicitly mark at least two independent tasks as interchangeable investigations; the first completed-and-verified result makes the remaining group members redundant and eligible for cancellation), agent_id? (own configured worker), planner? (request a depth-2 subplanner; at most four planner children per root graph, with no deeper planner children), file_paths, dependencies?, budget_tokens up to your subscription plan's worker limit. Omit budget_tokens to use that limit. A nested planner's child-task budgets share the parent task's assigned worker-token ceiling; omitted budgets split the remaining pool across those tasks. The host Decisions service may grant bounded one-way peer blackboard sharing; the planner cannot choose recipients, and sharing never creates execution dependencies or grants authority. The host selects a subset of the worker's configured related tools and skills; selection never grants unconfigured tools. Keep dependent order intact and independent work parallel where useful. Worker model is selected by runtime policy, never by a task-supplied model id." },
   operations: {
+    /** NPR3: the specialist roster, one line per worker. */
+    async "workers.list"() {
+      return { workers: WORKER_ROSTER.map(({ id, title, use_for, tier }) => ({ id, title, use_for, tier })),
+        next: "naelao workers show <id> for tools and skills; naelao workers delegate --worker <id> --task <text>" };
+    },
+    async "workers.show"(args) {
+      const worker = findRosterWorker(String(args.id ?? args.worker ?? ""));
+      if (!worker) throw new Error(`unknown worker; known: ${WORKER_ROSTER.map((w) => w.id).join(", ")}`);
+      return worker;
+    },
+    async "workers.delegate"(args, ctx) {
+      const worker = findRosterWorker(String(args.worker ?? args.id ?? ""));
+      const task = String(args.task ?? "").trim();
+      if (!worker) throw new Error(`unknown worker; known: ${WORKER_ROSTER.map((w) => w.id).join(", ")}`);
+      if (!task) throw new Error("usage: naelao workers delegate --worker <id> --task <text>");
+      return ctx.run("engine.plan_and_delegate_goal", { objective: task, tasks: [{ id: "t1", title: `${worker.title}: ${task.slice(0, 80)}`,
+        subtask_spec: workerBrief(worker, task), assigned_role: worker.id }] });
+    },
+    /** Assemble a one-off worker from Naelao tools and skills (names are checked against the installed catalog). */
+    async "workers.build"(args, ctx) {
+      const list = (value: unknown) => (Array.isArray(value) ? value : String(value ?? "").split(",")).map((item) => String(item).trim()).filter(Boolean);
+      const name = String(args.name ?? "custom").trim().slice(0, 48) || "custom";
+      const tools = list(args.tools), skills = list(args.skills), task = String(args.task ?? "").trim();
+      if (!task || !tools.length) throw new Error("usage: naelao workers build --name <name> --tools <op,op> [--skills <a,b>] --task <text>");
+      const unknown = ctx.commands ? tools.filter((tool) => !ctx.commands!.has(tool)) : [];
+      if (unknown.length) throw new Error(`unknown tools: ${unknown.join(", ")} (find them with: naelao tools search <query>)`);
+      return ctx.run("engine.plan_and_delegate_goal", { objective: task, tasks: [{ id: "t1", title: `${name}: ${task.slice(0, 80)}`,
+        subtask_spec: workerBrief({ title: name, tools, shell: [], skills }, task), assigned_role: `custom:${name}` }] });
+    },
     async "engine.coordination_patterns"() {
       return { patterns: structuredClone(COORDINATION_PATTERNS), advisory: true };
     },

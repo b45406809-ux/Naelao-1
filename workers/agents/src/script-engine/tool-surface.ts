@@ -79,6 +79,14 @@ export interface OperationGroup {
 }
 
 export type RoomType = "public_team" | "public_channel" | "private_scratchpad";
+/** Planner shell: coordination words plus read-only inspection. No writes, interpreters, network or databases
+ * (python3/node/curl/sqlite3/tar...): that work is delegated to a worker. File writes are refused separately. */
+export const PLANNER_SHELL_COMMANDS: ReadonlySet<string> = new Set([
+  "naelao", "runtime", "skill", "tool", "echo", "printf", "pwd", "true", "false", "test", "[",
+  "cat", "ls", "tree", "head", "tail", "wc", "grep", "egrep", "fgrep", "rg", "jq", "yq", "find", "diff", "sort", "uniq",
+  "cut", "tr", "column", "stat", "file", "basename", "dirname", "nl", "tac", "rev", "md5sum", "sha256sum", "date", "seq",
+]);
+
 export interface ToolSurfaceContext { roomType?: RoomType; role?: UniversalAgentRole; plannerScope?: PlannerScope; defaultSkills?: string[]; skillAllowlist?: string[] }
 const PRIVATE_SCRIPT_NAMES = new Set(["schedule", "local-machine", "file-manager", "r2-workspace", "code-exec"]);
 const HIGH_PRIVILEGE_OPERATIONS = /(?:^|\.)(?:send|delete|write|edit|bash|execute|provision|add_destination|transfer|payout)(?:$|\.)/i;
@@ -560,6 +568,11 @@ export class ScriptToolSurface {
     }
     if (this.plannerScope) {
       rows.push("## planner coordination Bash commands");
+      rows.push("- Read-only inspection is allowed: cat, ls, tree, head, tail, wc, grep, rg, jq, yq, find, diff, sort, uniq, cut. Writing files, python3/node, curl, sqlite3 and archives are worker work: delegate them.");
+      rows.push("- `naelao workers list` / `naelao workers show <id>` - the specialist workers you can delegate to and what each can do");
+      rows.push("- `naelao workers delegate --worker <id> --task <text>` - hand one bounded task to that specialist");
+      rows.push("- `naelao workers build --name <name> --tools <op,op> --skills <skill,skill> --task <text>` - assemble a one-off worker from Naelao tools and skills, then run the task");
+      rows.push("- `naelao tools search <query>` / `naelao tools describe <operation>` - find Naelao tools; `naelao skills list|search <query>|read <name>` - find skills");
       rows.push("- `naelao project decision <decision-id> --revision <n>` - read one exact decision revision from the current Project; stale or unavailable workspace status is advisory");
       rows.push("- `naelao goal plan --json '<JSON object with objective and tasks>'` - validate, persist and execute a dependency-aware worker DAG; host policy selects worker capabilities and models");
       rows.push("- `naelao agent send --id <worker-id> --task <follow-up>` - continue that worker's saved session for a dependent step; scope, budget and capabilities are revalidated by the host");
@@ -1009,14 +1022,14 @@ export class ScriptToolSurface {
           }])),
           authorizeShell: async (resource) => {
             if (resource.kind === "file") {
-              if (this.plannerScope) return false;
+              // Planners may LOOK (read) before they delegate; they never write.
               if (resource.access === "write" && (this.plannerScope || this.env.effectiveRole === "viewer")) return false;
               return isToolAllowedForRole(this.role, resource.access === "write" ? "Edit" : "Read");
             }
             const installed = this.ops.get(resource.name);
             if (installed) return isToolAllowedForRole(this.role, resource.name, installed.prebuilt.requires_tier)
               && (!this.plannerScope || isPlannerOperationAllowed(this.plannerScope, resource.name));
-            if (this.plannerScope) return new Set(["naelao", "runtime", "echo", "printf", "pwd", "true", "false"]).has(resource.name);
+            if (this.plannerScope) return PLANNER_SHELL_COMMANDS.has(resource.name);
             return isToolAllowedForRole(this.role, "Bash");
           },
           // skills calling skills (§7): a prebuilt op may invoke another op/script.

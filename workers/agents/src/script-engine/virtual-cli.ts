@@ -56,6 +56,23 @@ function plannerCoordinationCli(words: string[], rawCommand?: string): CliDispat
     return { operation: "agent.send", params: { id: body.id, task: body.task } };
   }
 
+  if (words[1] === "workers") {
+    const action = words[2] ?? "list";
+    const { positional, body } = bodyAndFlags(words.slice(3));
+    if (action === "list") return { operation: "workers.list", params: {} };
+    if (action === "show" && (positional[0] || body.id)) return { operation: "workers.show", params: { id: positional[0] ?? body.id } };
+    if (action === "delegate") return { operation: "workers.delegate", params: { worker: body.worker ?? positional[0], task: body.task } };
+    if (action === "build") return { operation: "workers.build", params: body };
+    throw new Error("usage: naelao workers list | show <id> | delegate --worker <id> --task <text> | build --name <n> --tools <a,b> [--skills <a,b>] --task <text>");
+  }
+  if (words[1] === "tools") {
+    const query = words.slice(3).join(" ").trim();
+    if (words[2] === "search" && query) return { operation: "tools.search", params: { query } };
+    if (words[2] === "describe" && words[3]) return { operation: "tools.describe", params: { name: words[3] } };
+    throw new Error("usage: naelao tools search <query> | naelao tools describe <operation>");
+  }
+  if (words[1] === "skills") return interceptPlatformWordsSkill(words.slice(1));
+
   if (words[1] === "project" && words[2] === "agents") {
     const action = words[3] ?? "list";
     if (action === "list") {
@@ -227,7 +244,7 @@ export function interceptPlatformWords(words: string[], command?: string): CliDi
     }
     throw new Error("usage: attachment list | attachment inspect <id> | attachment read <id> | attachment ocr <id> | attachment copy <id> <workspace-path>");
   }
-  if (words[0] === "skill") {
+  if (words[0] === "skill" || words[0] === "skills") {
     const action = words[1] ?? "list";
     if (action === "list" && words.length <= 2) return { operation: "skill.list", params: {} };
     if (action === "search" && words.slice(2).join(" ").trim()) return { operation: "skill.search", params: { query: words.slice(2).join(" ").trim() } };
@@ -564,4 +581,13 @@ export class VirtualCliDispatcher {
     await this.store.write(path, source);
     return path;
   }
+}
+
+/** `naelao skills ...` is the same as the `skill ...` command. */
+function interceptPlatformWordsSkill(words: string[]): CliDispatch {
+  const action = words[1] ?? "list";
+  if (action === "list") return { operation: "skill.list", params: {} };
+  if (action === "search" && words.slice(2).join(" ").trim()) return { operation: "skill.search", params: { query: words.slice(2).join(" ").trim() } };
+  if (action === "read" && words[2]) return { operation: "skill.read", params: { name: words[2], args: words.slice(3) } };
+  throw new Error("usage: naelao skills list | search <query> | read <name>");
 }

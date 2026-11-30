@@ -21,9 +21,9 @@ update the checkpoint table after every pushed substep.
 
 | ID | Task | Status |
 |---|---|---|
-| NPR1 | Planner read-only shell: cat/ls/tree/grep/rg/head/tail/wc/jq/yq/find/diff/sort/uniq/cut + file READS allowed; no writes, no python/node/curl/sqlite3 | in progress |
-| NPR2 | Worker roster (`worker-roster.ts`): predefined specialists (coder, researcher, data, browser, comms, writer) with summary, tools, skills, tier | in progress |
-| NPR3 | `naelao workers list\|show <id>\|delegate --worker <id> --task <t>\|build --name --tools --skills --task`; `naelao skills list\|search\|read`; `naelao tools search <q>\|describe <op>` | in progress |
+| NPR1 | Planner read-only shell: cat/ls/tree/grep/rg/head/tail/wc/jq/yq/find/diff/sort/uniq/cut + file READS allowed; no writes, no python/node/curl/sqlite3 | done (`PLANNER_SHELL_COMMANDS` in tool-surface.ts) |
+| NPR2 | Worker roster (`worker-roster.ts`): predefined specialists (coder, researcher, data, browser, comms, writer) with summary, tools, skills, tier | done (`worker-roster.ts`) |
+| NPR3 | `naelao workers list\|show <id>\|delegate --worker <id> --task <t>\|build --name --tools --skills --task`; `naelao skills list\|search\|read`; `naelao tools search <q>\|describe <op>` | done (ops `workers.*` in goal-planner.ts, CLI in virtual-cli.ts, test just-bash-surface.test.ts) |
 | NPR4 | Enforce roster tools on delegated workers: map `assigned_role` (roster id or built worker) to the worker's allowed operations in the dispatch path (today "host selects a subset of the worker's configured tools") | todo |
 | NPR5 | Split roles: Space Assistant = concierge/router (space tools, projects list, roster); Project Assistant = project lead (project files read-only, project agents, goal DAG); named project agents = leaf specialists with their own instructions/tools (no planner scope when chatted directly). Separate prompt sections in `tool-surface.ts` (~555) per scope | todo |
 | NPR6 | Live proof on staging: a worker runs python3/node/sqlite3 through just-bash (one GLM 5.3 Flash run or owner in app), then flip `JUST_BASH_ENABLED` to "true" in `[env.production.vars]` of `workers/agents/wrangler.toml` | todo (owner approved deploys; flag flip after live proof) |
@@ -34,3 +34,4 @@ update the checkpoint table after every pushed substep.
 | When | Commit | What passed | Next action |
 |---|---|---|---|
 | 2026-11-30 | 0787e7cf | just-bash extras + approval-resume payer fix + heredoc pre-check fix on staging; ~800 script-engine tests | NPR1–NPR3 |
+| 2026-11-30 | (this commit) | NPR1–NPR3; agents suite green except 3 known pre-existing failures | staging deploy, then production deploy (NPR7), then NPR4 |

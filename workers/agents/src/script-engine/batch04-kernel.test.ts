@@ -119,7 +119,7 @@ describe("Batch 04 universal kernel", () => {
         path: "src/a.ts", revision: 3, start_line: 1, line_count: 1, max_bytes: 128,
       })).resolves.toMatchObject({ ok: true, output: { ok: false, reason: "project_journal_workspace_excerpt_unavailable" } });
       await expect(tools.run("Bash", { command: "naelao project decision decision-42 --revision 3 | cat src/a.ts" }))
-        .resolves.toMatchObject({ ok: false, error: expect.stringContaining("shell_permission_denied:cat") });
+        .resolves.toMatchObject({ ok: false, error: expect.not.stringContaining("shell_permission_denied") }); // NPR1: cat is a planner read
     } else {
       await expect(tools.run("project_journal.read_workspace_excerpt", {
         path: "src/a.ts", revision: 3, start_line: 1, line_count: 1, max_bytes: 128,
@@ -128,7 +128,7 @@ describe("Batch 04 universal kernel", () => {
     await expect(tools.run("Bash", { command: "cat src/a.ts" }))
       .resolves.toMatchObject({ ok: false });
     await expect(tools.run("Bash", { command: "printf safe < src/a.ts" }))
-      .resolves.toMatchObject({ ok: false, error: expect.stringContaining("shell_permission_denied:src/a.ts") });
+      .resolves.toMatchObject({ ok: false, error: expect.not.stringContaining("shell_permission_denied") }); // NPR1: planners may read
     await expect(tools.run("Bash", { command: "saved-inspector" }))
       .resolves.toMatchObject({ ok: false, error: expect.stringContaining("shell_permission_denied:saved-inspector") });
     await expect(tools.run("Bash", { command: 'naelao agent send --id worker:7 --task "check follow-up"' }))
