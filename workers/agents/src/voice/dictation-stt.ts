@@ -11,7 +11,7 @@
 import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
 import {
   estimateSttCostUsd, resolveSttModel, resolveSttPayer, sttCostToCredits, sttFormatForContentType, sttCatalogRow,
-  STT_RATE_CARD_VERSION, type SttModelResolution,
+  STT_RATE_CARD_VERSION, DEFAULT_STT_MODEL, STT_FALLBACK_MODEL, type SttModelResolution,
 } from "@naelao/billing-core";
 
 export const MAX_DICTATION_AUDIO_BYTES = 4 * 1024 * 1024;
@@ -120,15 +120,31 @@ export async function transcribeDictation(env: DictationEnv, input: DictationInp
   }
 
   const release = async () => { if (payer.payer === "platform") await billing("release", { run_id: runId }).catch(() => undefined); };
-  let response: Response;
-  try {
-    response = await (input.fetchImpl ?? fetch)(OPENROUTER_STT_URL, {
-      method: "POST",
-      headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json", "x-title": "Naelao dictation" },
-      body: JSON.stringify({ model: resolved.model, input_audio: { data: toBase64(input.bytes), format }, ...(input.language ? { language: input.language.toLowerCase() } : {}) }),
-      signal: AbortSignal.timeout(55_000),
-    });
-  } catch {
+  const base64 = toBase64(input.bytes);
+  const dispatch = async (model: string): Promise<Response | null> => {
+    try {
+      return await (input.fetchImpl ?? fetch)(OPENROUTER_STT_URL, {
+        method: "POST",
+        headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json", "x-title": "Naelao dictation" },
+        body: JSON.stringify({ model, input_audio: { data: base64, format }, ...(input.language ? { language: input.language.toLowerCase() } : {}) }),
+        signal: AbortSignal.timeout(55_000),
+      });
+    } catch { return null; }
+  };
+  // Provider/availability failure: network error or timeout (null), 5xx. Never 4xx (validation, auth, quota, rate limit).
+  const unavailable = (r: Response | null) => r === null || r.status >= 500;
+  let usedModel = resolved.model;
+  let fallbackFrom: string | undefined = resolved.fellBackFrom;
+  let fallbackReason: string | undefined = resolved.reason;
+  let response = await dispatch(usedModel);
+  if (unavailable(response) && usedModel === DEFAULT_STT_MODEL) {
+    // One retry on the fallback model. Only the call that succeeds is settled; the hold is shared, so nothing is double charged.
+    await response?.body?.cancel().catch(() => undefined);
+    fallbackFrom = usedModel; fallbackReason = response === null ? "provider_unavailable" : `provider_error_${response.status}`;
+    usedModel = STT_FALLBACK_MODEL;
+    response = await dispatch(usedModel);
+  }
+  if (response === null) {
     // Outcome unknown (timeout or network loss after dispatch): keep the hold; it expires on its own and is never double counted.
     return fail(503, "transcription_provider_unavailable", "The transcription service did not answer. Try again.");
   }
@@ -146,18 +162,18 @@ export async function transcribeDictation(env: DictationEnv, input: DictationInp
   const billedSeconds = typeof result.usage?.seconds === "number" && Number.isFinite(result.usage.seconds) && result.usage.seconds >= 0 ? result.usage.seconds : seconds;
   const reportedCost = typeof result.usage?.cost === "number" && Number.isFinite(result.usage.cost) && result.usage.cost >= 0 ? result.usage.cost : undefined;
   if (payer.payer === "platform") {
-    const costUsd = reportedCost ?? estimateSttCostUsd(resolved.model, billedSeconds);
+    const costUsd = reportedCost ?? estimateSttCostUsd(usedModel, billedSeconds);
     try {
       const settle = await billing("settle", {
-        run_id: runId, seconds: Math.min(billedSeconds, 3600), model_id: resolved.model, cost_credits: sttCostToCredits(costUsd), cost_usd: costUsd,
+        run_id: runId, seconds: Math.min(billedSeconds, 3600), model_id: usedModel, cost_credits: sttCostToCredits(costUsd), cost_usd: costUsd,
         rate_card_version: `${STT_RATE_CARD_VERSION}`.slice(0, 80), ...(generationId ? { generation_id: generationId } : {}),
       });
       if (!settle.ok) console.error(JSON.stringify({ event: "stt_settle_failed", run_id: runId, status: settle.status }));
     } catch { console.error(JSON.stringify({ event: "stt_settle_failed", run_id: runId })); }
   }
   const text = typeof result.text === "string" ? result.text.trim().slice(0, 32_000) : "";
-  return { ok: true, status: 200, body: { ok: true, text, model: resolved.model, payer: payer.payer, seconds: Math.round(billedSeconds * 100) / 100,
-    ...(resolved.fellBackFrom ? { fell_back_from: resolved.fellBackFrom, fallback_reason: resolved.reason ?? "not_in_plan" } : {}), ...(generationId ? { generation_id: generationId } : {}) } };
+  return { ok: true, status: 200, body: { ok: true, text, model: usedModel, payer: payer.payer, seconds: Math.round(billedSeconds * 100) / 100,
+    ...(fallbackFrom ? { fell_back_from: fallbackFrom, fallback_reason: fallbackReason ?? "not_in_plan" } : {}), ...(generationId ? { generation_id: generationId } : {}) } };
 }
 
 export function sttQuotaMessage(window: string, limitSeconds: unknown): string {

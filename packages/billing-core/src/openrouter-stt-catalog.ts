@@ -16,6 +16,8 @@ export { STT_CATALOG_SNAPSHOT_DATE };
 
 /** Platform default for every plan: Whisper Large v3 Turbo. Qwen3 ASR remains selectable by plan. */
 export const DEFAULT_STT_MODEL = "openai/whisper-large-v3-turbo";
+/** Automatic runtime fallback when the default model fails with a provider/availability error (5xx, timeout), not on 4xx. */
+export const STT_FALLBACK_MODEL = "qwen/qwen3-asr-0.6b";
 export const STT_RATE_CARD_VERSION = `openrouter-stt:${STT_CATALOG_SNAPSHOT_DATE}`;
 /** Credits per USD used by every audio meter in this repo (see workers/agents voice admission). */
 export const STT_CREDITS_PER_USD = 115;
@@ -24,7 +26,7 @@ export const STT_ALL_MODEL_IDS: readonly string[] = Object.freeze(STT_CATALOG_RO
 const BY_ID = new Map(STT_CATALOG_ROWS.map((row) => [row.id, row]));
 
 const FREE = [DEFAULT_STT_MODEL, "qwen/qwen3-asr-0.6b", "nvidia/nemotron-3.5-asr-streaming-multilingual-0.6b", "nvidia/parakeet-tdt-0.6b-v3"] as const;
-const GROWTH = [...FREE, "qwen/qwen3-asr-1.7b", "openai/whisper-large-v3", "nvidia/nemotron-3.5-transcribe", "openai/gpt-4o-mini-transcribe", "mistralai/voxtral-mini-3b-2507"] as const;
+const GROWTH = [...FREE, "x-ai/grok-stt-2.0", "qwen/qwen3-asr-1.7b", "openai/whisper-large-v3", "nvidia/nemotron-3.5-transcribe", "openai/gpt-4o-mini-transcribe", "mistralai/voxtral-mini-3b-2507"] as const;
 const BUSINESS = [...GROWTH, "deepgram/nova-3", "elevenlabs/scribe-v2", "mistralai/voxtral-mini-transcribe-3-0", "assemblyai/universal-3-6-pro", "openai/gpt-4o-transcribe", "meta/muse-voice-transcribe-1.0", "google/gemini-3.5-transcribe"] as const;
 // Enterprise: everything except the two Azure MAI models whose upstream price is implausible (unverified) and
 // the one that expires 2026-12-22.

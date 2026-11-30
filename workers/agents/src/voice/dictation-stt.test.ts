@@ -93,6 +93,41 @@ describe("dictation via OpenRouter STT", () => {
     expect(timeout.billingCalls.map((c) => c.path)).toEqual(["reserve"]);
   });
 
+  it("Whisper 5xx: retries once on qwen3-asr-0.6b, settles only that call, reports fell_back_from", async () => {
+    const h = harness({ provider: (body) => body.model === "openai/whisper-large-v3-turbo" ? new Response("{}", { status: 503 })
+      : new Response(JSON.stringify({ text: "ok", usage: { seconds: 2, cost: 0.00001 } }), { headers: { "x-generation-id": "gen-q" } }) });
+    const result = await transcribeDictation(h.env, h.input());
+    expect(result).toMatchObject({ ok: true, body: { text: "ok", model: "qwen/qwen3-asr-0.6b", fell_back_from: "openai/whisper-large-v3-turbo", fallback_reason: "provider_error_503" } });
+    expect(h.providerCalls.map((c) => c.body.model)).toEqual(["openai/whisper-large-v3-turbo", "qwen/qwen3-asr-0.6b"]);
+    expect(h.billingCalls.map((c) => c.path)).toEqual(["reserve", "settle"]);
+    expect(h.billingCalls[1]!.body).toMatchObject({ model_id: "qwen/qwen3-asr-0.6b", generation_id: "gen-q" });
+  });
+  it("Whisper timeout falls back too; a 4xx does not", async () => {
+    let n = 0;
+    const timeoutThenOk = harness();
+    const r = await transcribeDictation(timeoutThenOk.env, timeoutThenOk.input({ fetchImpl: (async (_u: string, init: RequestInit) => {
+      if (n++ === 0) throw new Error("timeout");
+      return new Response(JSON.stringify({ text: "hi", usage: { seconds: 1, cost: 0.00001 } }));
+    }) as unknown as typeof fetch }));
+    expect(r).toMatchObject({ ok: true, body: { model: "qwen/qwen3-asr-0.6b", fell_back_from: "openai/whisper-large-v3-turbo", fallback_reason: "provider_unavailable" } });
+    for (const status of [400, 402, 429]) {
+      const h = harness({ provider: () => new Response("{}", { status }) });
+      expect(await transcribeDictation(h.env, h.input())).toMatchObject({ ok: false });
+      expect(h.providerCalls).toHaveLength(1);
+    }
+  });
+  it("both fail: one hold released, nothing settled", async () => {
+    const h = harness({ provider: () => new Response("{}", { status: 502 }) });
+    expect(await transcribeDictation(h.env, h.input())).toMatchObject({ ok: false, status: 502 });
+    expect(h.providerCalls).toHaveLength(2);
+    expect(h.billingCalls.map((c) => c.path)).toEqual(["reserve", "release"]);
+  });
+  it("a Space-selected non-default model does not fall back", async () => {
+    const h = harness({ provider: () => new Response("{}", { status: 503 }) });
+    await transcribeDictation(h.env, h.input({ plan: "growth", configJson: JSON.stringify({ productConfig: { modelConfig: { sttModel: "x-ai/grok-stt-2.0" } } }) }));
+    expect(h.providerCalls).toHaveLength(1);
+  });
+
   it("validates type, size, language and duration before spending anything", async () => {
     const h = harness();
     expect(await transcribeDictation(h.env, h.input({ contentType: "text/plain" }))).toMatchObject({ status: 415 });
