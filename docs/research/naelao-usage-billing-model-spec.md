@@ -1,161 +1,264 @@
-# Naelao usage billing model (proposal, 2026-11-30)
+# Naelao usage billing model (design, v2 2026-11-30)
 
-Status: proposal for owner review. Nothing here moves money until the owner approves the numbers and
-the rollout flag (authorization gate: paid purchases / rollout enablement).
+Status: design for owner review. Steps B1–B3 (rate card, single plan table, token split, Usage page) are
+built and record only. Nothing charges money until the owner approves prices and enables the wallet flag.
+Provider prices in §6 are public list prices as remembered on 2026-11-30 and **must be re-verified** before
+any number is published.
 
-## 1. What exists today (audit summary)
+## 1. Words used in this document
 
-- 1 credit = US$0.01 (`CREDITS_PER_USD = 100`). Tokens → credits at provider cost × 1.15
-  (`tokensToCredits`, `tokensToCreditsAtPrice`). The 1.15 margin is hard-coded in four places.
-- There is **no wallet or balance**. Credits are a metering and cap unit. The org gate is a token
-  quota per plan (daily/weekly/monthly) plus reservation holds; `usage_events.cost_credits` is
-  observability only.
-- Plan tables exist three times and drift: `@naelao/entitlements` (free/growth/business/enterprise),
-  `workers/billing/src/quota.ts` (hand copy), and billing-core `PLANS` (FREE/STARTER/PRO/ENTERPRISE,
-  $0/29/99/299, `monthlyCredits` that nothing enforces).
-- **Template builders cannot set a price.** `pricingConfig` is a legacy stub; `memberBilling` exists
-  only in comments. End-user checkout sells Naelao-priced growth/business allowances.
-- Metered today: LLM tokens, isolate runs, workflow steps, container hours (flat 5 credits/h, and a
-  separate size-based `executionProfileCreditsPerHour` that disagrees), STT seconds, managed phone,
-  SMS and AgentMail via quotes. **Not priced:** browser minutes, Chromium snapshots, voice minutes,
-  phone line monthly fee, storage bytes, email sends, connector calls.
-- Platform-paid OpenRouter "extra" models (added 2026-11-30) are recorded at live price but only
-  consume the raw token quota, so an expensive model costs the plan the same as a cheap one.
-- Nothing reacts to a configuration change with a price change, and nothing shows the cost of a
-  setting before it is saved.
+| Word | Meaning |
+|---|---|
+| **Credit** | Naelao's unit of value. 1 credit = US$0.01 at Naelao **list price** (provider cost × Naelao margin). |
+| **Builder** | Person who publishes a template. Pays Naelao wholesale for what their Spaces use. |
+| **Customer** | Space owner who subscribes to a template plan. Pays the builder's retail price (Naelao collects it). |
+| **Template plan** | One priced version of a template (e.g. Starter / Pro / Team). A template has 1–5 plans. |
+| **Allowance** | Credits a plan grants each billing cycle. Expire at cycle end. |
+| **Top-up** | Credits a customer buys. Roll over for 12 months. |
+| **Capacity** | Things that cost money just by existing or being reserved: concurrency slots, always-on containers, phone lines, extra seats, stored GBs, scheduled workflows. Billed **monthly** in the subscription. |
+| **Consumption** | Things that cost money only when used: model tokens, container minutes, workflow steps, browser minutes, calls, emails. Paid **from credits**. |
+| **Limit window** | A cap over a time window (minute, 5 hours, day, week, month). |
 
-## 2. Proposed model in one paragraph
+## 2. The core rule
 
-Every billable action becomes a **meter event in credits** from one versioned rate card (cost ×
-margin). Credits are debited from a **wallet**. The template builder sets a **retail price** for a
-template that includes an **envelope**: the credits that the template's default configuration is
-expected to use per month. A Space that keeps the template defaults never pays more than the price
-the builder set (overage only beyond the envelope, at a rate the builder chose). When a Space user
-changes a setting beyond the template defaults (bigger model, phone line, more containers, a
-scheduled workflow), the settings screen shows the **price delta before saving**, and the change adds
-an **add-on line** to that Space's bill. Naelao bills the builder wholesale for all resource use.
+> **Capacity changes the subscription price. Consumption spends credits. Limit windows stop credits from
+> being spent too fast.**
 
-## 3. Three parties, two invoices
+Every setting in a Space falls into exactly one of three classes:
 
-| Who pays whom | What | Price set by |
+| Class | Example settings | What a change does |
 |---|---|---|
-| Builder → Naelao (wholesale) | Every credit consumed by Spaces created from the builder's templates, plus Naelao's platform fee | Naelao rate card + builder's own Naelao plan (included credits) |
-| Space customer → Builder (retail) | Template price (includes envelope) + add-ons + overage | Builder, with a floor of wholesale cost of the default envelope + platform fee (`validatePriceFloor` already exists) |
-| Owner's own Spaces (no builder) | Same as retail with Naelao as builder | Naelao plans |
+| **Capacity** | Max concurrent agent runs, number of always-on containers, container size when always-on, phone lines, seats, storage quota, number of scheduled workflows | Changes the monthly price. Above the plan's included amount → paid add-on (prorated now, full price at renewal). |
+| **Burn rate** | Model choice, effort level, worker count per run, browser use on/off, voice on/off | Does **not** change the monthly price. Changes how fast credits are spent. Shown as "≈ +N credits per day at your recent usage". Allowed only if the plan's model/effort list includes it. |
+| **Limits** | Daily/weekly spending caps, per-member caps | Free to lower. Raising above the plan's ceiling is a capacity change. |
 
-Naelao collects the retail payment (Lemon Squeezy / Whop, already integrated), keeps wholesale + fee,
-and pays the builder through the existing payout/settlement code.
+So the answer to "should credits be tied to the added features?" is **no**. Credits are one pool. What is
+tied to features is **capacity** (paid monthly), and capacity is what the customer buys when they raise a
+setting above the plan.
 
-## 4. One meter and one rate card
+## 3. Template plans (builder side)
 
-`packages/billing-core/src/rate-card.ts` (new, replaces the scattered constants):
-
-```ts
-type MeterKind =
-  | "llm_tokens"          // per model, input and output separately, live or snapshot price
-  | "container_vcpu_hour" | "container_gb_hour"   // by size profile; replaces flat 5/h
-  | "workflow_step" | "isolate_run"
-  | "browser_minute" | "browser_snapshot"
-  | "stt_second" | "tts_character" | "voice_minute"
-  | "phone_line_month" | "sms" | "call_minute"
-  | "email_send" | "storage_gb_month" | "kb_index_page" | "connector_call";
-
-interface RateCardEntry { kind: MeterKind; unitCostUsd: number; margin: number; version: string }
-function toCredits(kind: MeterKind, quantity: number, ctx?: { model?: string; priceEvidence?: ... }): number
-```
-
-- One margin per kind (default 1.15, LLM extras may differ), one version string, written on every
-  `usage_events` row (already has `rate_card_version`, `cost_credits`, `payer_kind`).
-- Add `input_tokens` / `output_tokens` to the LLM rows (today they are summed).
-- Unpriced meters (browser, voice, storage, email, connector calls) get real prices; until then they
-  are recorded with `cost_credits = 0` and `decision = 'not_billable'` so the gap is visible.
-
-## 5. Template envelope and price
-
-A template gains `billing` in its manifest (builder-edited in the dashboard):
+A template declares its plans in its manifest:
 
 ```jsonc
-"billing": {
-  "retail": { "monthlyUsd": 29, "currency": "USD" },
-  "envelope": {                       // what the price includes
-    "creditsPerMonth": 1500,          // computed from defaults, builder may raise it
-    "defaults": {                     // the template's configured defaults
-      "model": "openrouter/z-ai/glm-5.3-flash",
-      "agents": 2, "containers": 0, "phoneLines": 0,
-      "workflowRunsPerDay": 10, "storageGb": 1
-    }
+"plans": [
+  {
+    "id": "starter", "name": "Starter", "monthlyUsd": 29,
+    "allowanceCredits": 1500,                    // per cycle, expires
+    "capacity": {                                // included; more = add-on
+      "concurrentRuns": 1, "workersPerRun": 2, "projects": 3,
+      "alwaysOnContainers": 0, "containerMaxProfile": "standard-1",
+      "scheduledWorkflows": 3, "phoneLines": 0, "seats": 2, "storageGb": 2
+    },
+    "models": ["openrouter/z-ai/glm-5.3-flash", "..."],   // plan's allowed models; others = upgrade
+    "maxEffort": "medium",
+    "windows": { "per5hPct": 6, "perDayPct": 12, "perWeekPct": 40 },   // % of allowance, see §7
+    "overage": "block"                          // or "topup_required" / "auto_topup"
   },
-  "overage": { "mode": "block" | "charge", "usdPerCredit": 0.012 },
-  "addons": {                         // builder's retail price per add-on unit (≥ wholesale)
-    "phoneLine": { "monthlyUsd": 5 },
-    "container": { "monthlyUsd": 12, "sizeProfile": "standard-1" },
-    "model": { "mode": "metered" }    // model upgrades bill the price difference per token
-  }
-}
+  { "id": "pro", "name": "Pro", "monthlyUsd": 79, "allowanceCredits": 5000, "...": "..." }
+],
+"addons": {                                     // builder's retail price per extra unit per month
+  "concurrentRuns": 9, "alwaysOnContainer:standard-1": 75, "phoneLines": 4,
+  "seats": 6, "storageGb": 0.5, "scheduledWorkflows": 2
+},
+"topups": [ { "credits": 1000, "usd": 12 }, { "credits": 5000, "usd": 55 } ]
 ```
 
-- **Floor check** (existing `validatePriceFloor`): `monthlyUsd ≥ estimate(envelope.defaults) ×
-  wholesale + platform fee`. The dashboard shows the builder the estimate and margin.
-- **Estimate** reuses `template-cost-estimate.ts` (today partial by design) with the rate card.
+Publishing runs the **floor check** (code exists: `validatePriceFloor`):
 
-## 6. Configuration changes and the price delta
-
-New pure function in billing-core:
-
-```ts
-priceConfigDelta(template: TemplateBilling, current: SpaceConfig, proposed: SpaceConfig, rateCard)
-  → { lines: { setting, fromValue, toValue, monthlyUsdDelta | perUseNote }[], totalMonthlyUsdDelta, requiresConfirmation }
+```
+monthlyUsd ≥ allowanceCredits × $0.01            (credits at Naelao list price)
+           + included capacity at Naelao wholesale
+           + Naelao platform fee (% of retail)
+           + payment fee estimate (Lemon Squeezy ≈ 5% + $0.50)
 ```
 
-Rules:
-1. A setting at or below the template default → **no price change** (included).
-2. Above default with a fixed add-on (phone line, container slot, extra agent) → `+$X/month` line.
-3. Model above the default → metered: "about +$Y per 1M tokens (≈ +$Z/month at your last 30 days'
-   usage)". Back to the default → line removed.
-4. Turning features off never lowers below the template price (the price is the envelope).
+Add-on and top-up prices must each be ≥ wholesale + fee. The dashboard shows the builder their margin per
+plan before publishing.
 
-Settings UI: every save goes through `PATCH …/config?preview=1` first. When `totalMonthlyUsdDelta > 0`
-the shell shows "This change adds $X/month to your plan" with Confirm/Cancel; without a delta it saves
-directly. The server re-computes the delta on save (never trusts the client) and records accepted
-add-ons in `space_billing_addons`.
+## 4. Customer flows
 
-## 7. Wallet, debits and limits
+### 4.1 Choosing a plan
+The customer picks a plan when creating the Space. The Space starts with the plan's capacity and allowance.
+Template defaults equal the plan's included capacity, so **a Space left at defaults never costs more than the
+plan price**.
 
-- New `credit_wallets` (owner: org or Space) and `credit_ledger` (append-only: grant, purchase,
-  debit, refund, adjustment) in the billing worker. Monthly grants = plan or template envelope.
-- `settleRunBilling` / `/reservations/settle` debit the wallet by `cost_credits` (not raw tokens),
-  so expensive models drain faster. Reservation holds stay as they are.
-- At 80% of the envelope: warning (existing session-ceiling UX). At 100%: `overage.mode` decides,
-  block (clear message + top-up link) or charge (ledger line at the overage price).
-- Payer kinds already allowed: `space_wallet`, `consumer_credits`, `plan_quota`, `platform`.
+### 4.2 Changing a setting
+Every settings save first calls `PATCH …/config?preview=1`. The server computes:
 
-## 8. What a Space user sees
+1. **Capacity delta** = proposed capacity − plan capacity − already-paid add-ons.
+2. **Burn delta** = estimated credits/day of the new burn-rate settings − current (from the last 14 days of
+   `usage_events`, or the template estimate for a new Space).
+3. **Is it allowed by the plan?** (model in list, effort ≤ max, profile ≤ container max).
 
-- **Usage page** (shell `/usage`, missing today): credits used this month vs envelope, by category
-  (models, containers, workflows, phone, storage), by member, and the add-on lines.
-- **Model picker**: each model shows "Included" or "+$Y / 1M tokens over your plan".
-- **Settings**: the price delta banner described above.
-
-## 9. Rollout (each step is shippable alone)
-
-| Step | Change | Money moves? |
+| Result | What the customer sees | Save |
 |---|---|---|
-| B1 | Single rate card + plan table unification (one source, two consumers) | No |
-| B2 | Price every meter; LLM rows split input/output; record extras by cost | No (records only) |
-| B3 | `/usage` page from `usage_events` | No |
-| B4 | Template `billing` manifest + floor check + estimate in dashboard | No |
-| B5 | `priceConfigDelta` + settings preview banner | No (shows prices only) |
-| B6 | Wallet + ledger, debit by credits, behind `CREDIT_WALLET_ENABLED` | Yes, needs owner approval |
-| B7 | Retail checkout for template price and add-ons, builder payouts | Yes, needs owner approval |
+| No capacity delta, burn delta ≤ 0 | Nothing | Saves |
+| Burn delta > 0 | "This model uses credits about 3× faster (≈ +140 credits/day). Your allowance lasts ≈ 9 more days." | Saves after confirm |
+| Not allowed by plan, a higher plan allows it | "Available on Pro ($79/mo). Upgrade?" | Blocked until upgrade |
+| Capacity delta > 0 | "Adds 1 concurrent run: +$9/month. Due now: $2.70 (9 days left in this cycle)." | **Blocked until paid** |
+| Customer has unpaid balance | "Pay $X due to change settings" | Blocked |
 
-Testing: every live LLM check uses `openrouter/z-ai/glm-5.3-flash` with cheapest-provider routing and
-tiny prompts. A billing test asserts: one run → one `usage_events` row with input/output tokens,
-price evidence, `cost_credits = ceil(cost × margin × 100)`, and the right payer.
+The server re-computes on save (never trusts the client) and writes the add-on to `space_addons` with
+`effective_from`, `price_usd`, and `prorated_charge_usd`.
 
-## 10. Decisions the owner needs to make
+### 4.3 Month end and mid-cycle changes (the question in full)
 
-1. Margin per meter (default 15% everywhere?), and Naelao's platform fee on builder retail (code
-   default 500 bps).
-2. Overage default for new templates: block or charge.
-3. Whether the owner's own Spaces use the same envelope model (recommended) or flat plans.
-4. Prices for the unpriced meters (browser, voice, storage, email, connector calls).
+| Situation | Rule |
+|---|---|
+| **Add capacity mid-cycle** (e.g. day 21 of 30) | Charge now: `addonPrice × daysLeft / daysInCycle`. Capacity active immediately. At renewal the subscription renews at **base + all active add-ons**. |
+| **Add capacity on the last day** | Same rule: 1/30 of the price now, full price next cycle. No special case, no free month. |
+| **Remove capacity** | Takes effect at the end of the cycle (already paid). No mid-cycle refund. Customer sees "Ends on Dec 31". |
+| **Upgrade plan mid-cycle** | Charge the prorated price difference now. Grant the prorated **allowance difference** now: `(newAllowance − oldAllowance) × daysLeft / daysInCycle`. New limits apply immediately. |
+| **Downgrade plan** | Scheduled for renewal. 7 days before renewal: if current settings exceed the lower plan, the customer gets a list of what to reduce. At renewal, anything still above the lower plan stays as a paid add-on (shown on the renewal invoice), so nothing breaks silently. |
+| **Allowance credits left at cycle end** | Expire. (Builder may enable "roll over up to 1 month of allowance".) |
+| **Top-up credits** | Never expire inside 12 months. Spent **after** allowance credits. |
+| **Credits run out mid-cycle** | Consumption stops (see §8 for how a running job stops). Capacity stays (paid). Customer sees "Add credits or wait until Jan 1". With `auto_topup`, a saved card buys the smallest top-up when the balance drops below 10%. |
+| **Payment fails at renewal** | 3-day grace with full service, then read-only (chat history and files visible, no runs) until paid. After 30 days unpaid the Space is suspended (existing suspension flow). |
+| **Refunds** | Only by support/admin, as a ledger `refund` entry. |
+
+Credits are **not** tied to the add-ons that were bought. An add-on buys capacity (a slot, a line, a
+container); everything that capacity does is consumption from the one credit pool. The only add-ons that
+include credits are explicit "credit packs".
+
+## 5. Every resource, classified
+
+| Resource | Capacity part (monthly) | Consumption part (credits) | Meter kind(s) | Today |
+|---|---|---|---|---|
+| Model calls (chat, planner, workers) | Allowed model list, max effort | Input + output tokens × live/snapshot price | `llm_input_tokens`, `llm_output_tokens` | Recorded, split since B2 |
+| Concurrent agent runs | Slots (`concurrentRuns`) | — (each run consumes its own resources) | — | Plan concurrency 1/3/10/25 exists |
+| Workers per run (sub-agents) | Max per run | Tokens of each worker | as above | Partly enforced |
+| Projects | Count | — | — | Not priced |
+| Agents / bots | Count (cheap; mostly a UX limit) | — | — | Not priced |
+| Containers (sandbox, Agent37, dev envs) | Always-on count × profile; max profile | Active vCPU-h + GiB-h + disk-h while running | `container_vcpu_hour`, `container_gb_hour` | Allocation tariff exists; flat 5/h legacy |
+| Workflows | Scheduled workflow count, max parallel | Steps + CPU time | `workflow_step`, `isolate_run` | Recorded |
+| Extensions / MCP servers | Installed count | Their own requests/jobs/bytes | extension units (`ext-units-2026-11-25`) | Recorded, partly priced |
+| Browser | Max concurrent browsers | Browser minutes, snapshots | `browser_minute`, `browser_snapshot` | Not recorded |
+| Voice / phone | Phone lines | Call minutes, SMS, STT seconds, TTS characters | `phone_line_month`, `call_minute`, `sms`, `stt_second`, `tts_character` | Telnyx quotes; STT recorded |
+| Email | Mailboxes | Sends | `email_send` | Not recorded |
+| Knowledge / storage | GB quota | Indexing pages; GB-month above quota | `kb_index_page`, `storage_gb_month` | Bytes recorded, unpriced |
+| Connectors | Connected apps count | Calls | `connector_call` | Recorded, unpriced |
+| Seats / members | Seats | Per-member windows (§7) | — | Members exist |
+
+## 6. What things cost Naelao (cost basis to verify)
+
+Public list prices to re-check before publishing. Naelao list price = cost × margin.
+
+| Provider resource | Cost (verify) | Notes |
+|---|---|---|
+| OpenRouter tokens | Model's per-token price + OpenRouter fee on credit purchase (≈5.5%) | Snapshot floor price understates real routing; use live price + 10% buffer |
+| Cloudflare Containers | vCPU $0.000020/s, memory $0.0000025/GiB-s, disk $0.00000007/GB-s, plus egress | standard-1 (0.5 vCPU, 4 GiB, 8 GB) ≈ $0.074/h ≈ 8.5 credits/h at 1.15 → **≈ $61/month if always on** |
+| Workers | $0.30/M requests, $0.02/M CPU-ms (after $5 base) | Negligible per run; covered by margin |
+| Durable Objects | $0.15/M requests, $12.50/M GB-s | Agent DOs are long-lived; watch duration |
+| Workflows | Billed as Workers CPU + requests + state storage | Per-step meter covers it |
+| Browser Rendering | ≈ $0.09/browser-hour + per concurrent browser above included | Price per minute |
+| D1 / KV / R2 | D1 $0.001/M rows read, $1/M written; R2 $0.015/GB-month | Storage meter |
+| Workers AI | $0.011 / 1k neurons | Only for @cf models |
+| Telnyx | Number ≈ $1/month, SMS ≈ $0.004, voice ≈ $0.002–0.01/min | Existing quotes flow |
+| Payments (Lemon Squeezy) | ≈ 5% + $0.50 per transaction | Must be inside the margin or retail floor |
+
+**Biggest finding:** an always-on container costs ≈ $60/month at standard-1. Containers must sleep when idle
+and be billed per active minute; "always-on" is an explicit capacity add-on priced accordingly.
+
+## 7. Limit windows (stop a month being spent in a day)
+
+Every Space has rolling counters (in a per-Space budget Durable Object, extending the existing
+daily/weekly/monthly token windows and reservation holds):
+
+| Window | What it caps | Default (from plan allowance A) | Why |
+|---|---|---|---|
+| Per minute | Requests, new runs, tokens/min | Fixed: runs/min = 2 × concurrentRuns; tokens/min by plan | Abuse, loops, provider rate limits |
+| Concurrency | Running runs, containers, browsers, workflows | Plan capacity | Resource fairness |
+| **5-hour rolling** | Credits spent | 6% of A | Like AI-lab "5-hour" session limits; smooths bursts |
+| Per day | Credits spent | 12% of A | A month lasts at least ~8 days of heavy use |
+| Per week | Credits spent | 40% of A | |
+| Per cycle | Credits spent | Allowance + top-ups | Hard stop / top-up |
+| Per member (optional) | Same windows, per member | Owner sets | Team Spaces |
+| Per run (goal ceiling) | Credits per goal | Existing `GOAL_CREDIT_CEILING` (200) | Runaway single task |
+
+- Windows apply to **allowance** credits. Top-up credits are limited by per-minute, concurrency and per-run
+  only (the customer paid extra to go faster). Builders may change the percentages within Naelao bounds.
+- When a window is hit: the run is refused with "You've used today's limit. Resets at 14:00 (in 3h 12m).
+  Add credits to continue now" (top-up credits bypass the 5h/day/week windows).
+- The Usage page shows each window as a bar.
+
+## 8. How enforcement works at run time
+
+1. **Admission** (before any run, workflow, container start, call):
+   capacity check (slots free?) → plan check (model/effort/profile allowed?) → window check (5h/day/week
+   room?) → **reserve** estimated credits from the wallet (existing reservation holds, but in credits).
+2. **Long jobs** (containers, browsers, calls, long agent runs) reserve in **leases**: e.g. 10 minutes of
+   container time at a time. Each lease renewal re-checks the wallet and windows.
+3. **Settle**: actual usage → credits via the rate card → ledger debit; release the unused reservation.
+4. **Out of credits during a job**: the current step finishes (never killed mid-write), the next lease or step
+   is refused, the run pauses with a resumable "needs credits" state (existing HITL/interrupted flow), and
+   containers stop after a 2-minute grace so files are saved.
+
+## 9. Making a profit (three layers)
+
+```
+Customer pays builder's retail (e.g. $79 Pro)
+  ├─ Payment fee ≈ 5% + $0.50 ......................... $4.45
+  ├─ Naelao platform fee (e.g. 10% of retail) ......... $7.90
+  ├─ Credits actually consumed, at Naelao list price ... up to $50 (5,000 credits)
+  │     list price = provider cost × margin (e.g. 1.30)  → Naelao keeps ≈ 23% of that
+  ├─ Capacity add-ons at wholesale ...................... per add-on
+  └─ Builder keeps the rest ............................ ≈ $16.65 + unused allowance
+```
+
+- **Margin on consumption:** today 1.15 everywhere. Recommended: **1.30** for tokens and compute (covers
+  OpenRouter fees, failed/retried calls, free-tier usage and support), **1.5** for low-cost meters (storage,
+  emails, connector calls) where fixed overhead dominates.
+- **Breakage:** expired allowance credits are not refunded (normal for subscriptions). It is margin, but
+  windows make sure customers can actually use most of it.
+- **Naelao's own Spaces** (no builder) use the same structure with Naelao as builder.
+- **Free plan:** small allowance (e.g. 300 credits/month, GLM 5.3 Flash only), tight windows, no capacity
+  add-ons — the cost of acquisition.
+
+## 10. Data model (new tables, billing worker / PLATFORM_DB)
+
+| Table | Purpose |
+|---|---|
+| `template_plans` | Plan id, template id, price, allowance, capacity JSON, models, windows, version |
+| `space_subscriptions` | Space → plan, cycle start/end, status (active/grace/read_only/suspended), next renewal total |
+| `space_addons` | Space, capacity key, quantity, unit price, effective_from, ends_at, prorated charge |
+| `credit_wallets` | One per Space (and per org for builder wholesale) |
+| `credit_ledger` | Append-only: grant (allowance/top-up/promo, expires_at), debit (usage_event id), refund, adjustment |
+| `invoices` / `invoice_lines` | Renewal and proration lines; Lemon Squeezy order refs |
+| per-Space budget DO | Rolling window counters, reservations, leases |
+
+`usage_events` stays the source of truth for consumption; each debit references its usage event.
+
+## 11. Rollout
+
+| Step | Change | Money moves? | State |
+|---|---|---|---|
+| B1 | Rate card + single plan table | No | **Done** |
+| B2 | Token split, price-missing flag, unpriced meters stamped | No | **Done** |
+| B3 | Usage page | No | **Done** |
+| B4 | Record missing meters (browser, voice, email, storage GB-month, container active minutes) | No | Next |
+| B5 | Template plans in manifest + floor check + builder margin view | No | |
+| B6 | Settings preview (`?preview=1`) with capacity/burn deltas, plan gating | No (shows prices) | |
+| B7 | Wallet + ledger + windows (5h/day/week) + leases, in **shadow mode** (compute and log what would be blocked) | No | |
+| B8 | Enforce windows and wallet (flag `CREDIT_WALLET_ENABLED`) | Yes — owner approval | |
+| B9 | Checkout: plans, add-ons with proration, top-ups, auto top-up, renewals, grace/read-only | Yes — owner approval | |
+| B10 | Builder payouts and wholesale invoices | Yes — owner approval | |
+
+Testing: billing tests use `openrouter/z-ai/glm-5.3-flash` with cheapest-provider routing and one-line
+prompts. Shadow mode (B7) runs against real production usage for 1–2 weeks before B8.
+
+## 12. Decisions for the owner
+
+1. **Margins:** 1.30 on tokens/compute and 1.5 on small meters (recommended), or keep 1.15?
+2. **Platform fee** on builder retail: 10% recommended (code default 5%).
+3. **Window defaults:** 5h = 6%, day = 12%, week = 40% of allowance?
+4. **Allowance expiry:** expire at cycle end (recommended) or roll over one month?
+5. **Out of credits default:** block (recommended for new templates) or auto top-up?
+6. **Always-on containers:** sell only as an add-on (recommended), never included by default?
+7. **Free plan:** 300 credits/month, GLM 5.3 Flash only?
+8. Prices for the still-unpriced meters (§5 rows marked unpriced).
+
+## Appendix: measured today (production, 2026-11-30)
+
+- One "Reply with: ok" chat on GLM 5.3 Flash: 9,409 input + 58 output tokens, 1 credit, ≈30 s. Almost all
+  input is the fixed system prompt; trimming it is the cheapest way to lower every customer's burn rate.
