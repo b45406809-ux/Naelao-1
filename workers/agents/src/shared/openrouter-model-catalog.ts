@@ -169,7 +169,7 @@ export async function fetchOpenRouterCatalog(
   const now = options.now ?? Date.now();
   const fetcher = options.fetch ?? globalThis.fetch;
   const validated = await fetcher(`${API}/auth/key`, {
-    method: "GET", headers: { authorization: `Bearer ${apiKey}` }, redirect: "error", signal: AbortSignal.timeout(8_000),
+    method: "GET", headers: { authorization: `Bearer ${apiKey}` }, redirect: "manual", signal: AbortSignal.timeout(8_000),
   });
   if (!validated.ok) throw new Error(validated.status === 401 ? "openrouter_key_rejected" : `openrouter_key_validation_failed_${validated.status}`);
   const keyInfo = await boundedJson(validated, 64 * 1024) as { data?: unknown };
@@ -182,7 +182,7 @@ export async function fetchOpenRouterCatalog(
   }));
   if (!catalogPending) {
     catalogPending = (async () => {
-      const response = await fetcher(`${API}/models`, { method: "GET", redirect: "error", signal: AbortSignal.timeout(12_000) });
+      const response = await fetcher(`${API}/models`, { method: "GET", redirect: "manual", signal: AbortSignal.timeout(12_000) });
       if (!response.ok) throw new Error(`openrouter_catalog_unavailable_${response.status}`);
       return parseCatalog(await boundedJson(response, MAX_CATALOG_BYTES));
     })();
@@ -309,7 +309,7 @@ export async function fetchPublicOpenRouterCatalog(
     return { models: cached.models, observedAt: new Date(cached.observedAt).toISOString(), stale: false };
   }
   try {
-    const response = await (options.fetch ?? globalThis.fetch)(`${API}/models`, { method: "GET", redirect: "error", signal: AbortSignal.timeout(12_000) });
+    const response = await (options.fetch ?? globalThis.fetch)(`${API}/models`, { method: "GET", redirect: "manual", signal: AbortSignal.timeout(12_000) });
     if (!response.ok) throw new Error(`openrouter_catalog_unavailable_${response.status}`);
     const models = parseCatalog(await boundedJson(response, MAX_CATALOG_BYTES)).map(toPublicCatalogModel);
     try { await kv?.put(PUBLIC_CATALOG_KV_KEY, JSON.stringify({ observedAt: now, models }), { expirationTtl: PUBLIC_CATALOG_MAX_STALE_MS / 1000 }); } catch { /* cache is best effort */ }

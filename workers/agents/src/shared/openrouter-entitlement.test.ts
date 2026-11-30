@@ -9,7 +9,7 @@ describe("explicit OpenRouter entitlement preflight", () => {
       expect(JSON.parse(String(init?.body))).toEqual({
         model: "vendor/model-a", messages: [{ role: "user", content: "Reply with OK." }], max_tokens: 1, stream: false,
       });
-      expect(init?.redirect).toBe("error");
+      expect(init?.redirect).toBe("manual");
       return Response.json({ choices: [{ message: { content: "O" } }] });
     });
     await expect(runOpenRouterEntitlementPreflight({ apiKey: "space-key", modelId: "vendor/model-a", fetcher })).resolves.toEqual({ ok: true });

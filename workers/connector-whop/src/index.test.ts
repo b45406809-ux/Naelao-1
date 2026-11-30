@@ -45,7 +45,7 @@ describe("Whop MCP shim boundaries", () => {
       jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "list_members", arguments: {} },
     }), env, {} as ExecutionContext);
     expect(response.status).toBe(200);
-    expect(fetch.mock.calls[0]?.[1]).toMatchObject({ redirect: "error" });
+    expect(fetch.mock.calls[0]?.[1]).toMatchObject({ redirect: "manual" });
     expect((fetch.mock.calls[0]?.[1] as RequestInit).signal).toBeInstanceOf(AbortSignal);
   });
 });

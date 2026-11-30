@@ -178,7 +178,7 @@ export function createScaleDownProcessor(
     });
     const response = await fetcher(url, {
       method: "POST",
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(45_000),
       headers,
       body: serialized,

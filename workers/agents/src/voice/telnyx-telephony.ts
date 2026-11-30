@@ -29,7 +29,7 @@ export class TelnyxTelephony {
   private async requestData(path: string, method: "GET" | "POST" | "DELETE", body?: Record<string, unknown>, allowNotFound = false): Promise<unknown> {
     let response: Response;
     try {
-      response = await this.fetcher(`https://api.telnyx.com/v2${path}`, { method, redirect: "error", signal: AbortSignal.timeout(12000),
+      response = await this.fetcher(`https://api.telnyx.com/v2${path}`, { method, redirect: "manual", signal: AbortSignal.timeout(12000),
         headers: { authorization: `Bearer ${this.credentials.apiKey}`, "content-type": "application/json" },
         ...(body ? { body: JSON.stringify(body) } : {}) });
     } catch { throw new PhoneProviderError(method !== "GET", "telnyx_provider_outcome_unknown"); }

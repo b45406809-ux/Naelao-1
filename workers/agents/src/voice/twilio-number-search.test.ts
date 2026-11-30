@@ -12,7 +12,7 @@ describe("read-only Twilio number search", () => {
       expect(url.searchParams.get("PageSize")).toBe("20");
       expect(url.searchParams.get("AreaCode")).toBe("415");
       expect(new Headers(init?.headers).get("authorization")).toMatch(/^Basic /);
-      expect(init?.redirect).toBe("error");
+      expect(init?.redirect).toBe("manual");
       return Response.json({ available_phone_numbers: [
         { phone_number: "+14155550100", locality: "San Francisco", region: "CA", capabilities: { voice: true, sms: true } },
         { phone_number: "+14155550101", capabilities: { voice: false } },

@@ -105,7 +105,7 @@ async function providerRequest(
   let response: Response;
   try {
     response = await fetch(`${API_ORIGIN}${path}`, {
-      method, redirect: "error", signal: AbortSignal.timeout(20_000),
+      method, redirect: "manual", signal: AbortSignal.timeout(20_000),
       headers: { authorization: `Key ${key}`, accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }),
         ...(idempotencyKey ? { "idempotency-key": idempotencyKey } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),

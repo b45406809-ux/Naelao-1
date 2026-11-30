@@ -21,7 +21,7 @@ export async function runOpenRouterEntitlementPreflight(args: {
       method: "POST",
       headers: { authorization: `Bearer ${args.apiKey}`, "content-type": "application/json" },
       body: JSON.stringify({ model: args.modelId, messages: [{ role: "user", content: "Reply with OK." }], max_tokens: 1, stream: false }),
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(PREFLIGHT_TIMEOUT_MS),
     });
   } catch {

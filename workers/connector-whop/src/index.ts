@@ -122,7 +122,7 @@ async function callTool(name: string, args: Record<string, unknown>, bearer: str
   const init: RequestInit = {
     method: def.method,
     headers: { Authorization: `Bearer ${bearer}`, Accept: "application/json", "Content-Type": "application/json" },
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(15_000),
     ...(def.body ? { body: JSON.stringify(def.body(args)) } : {}),
   };

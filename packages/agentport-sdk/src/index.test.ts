@@ -6,7 +6,7 @@ describe("AgentPort public SDK", () => {
     const fetcher=vi.fn(async()=>Response.json({ok:true}));
     const client=new AgentPortServiceClient({headers:{"x-agentport-tenant-id":"tenant"},fetch:fetcher as typeof fetch});
     expect((await client.request("/accounts",{method:"GET"})).ok).toBe(true);
-    expect(fetcher).toHaveBeenCalledWith("https://agentport.internal/internal/agentport/accounts",expect.objectContaining({redirect:"error"}));
+    expect(fetcher).toHaveBeenCalledWith("https://agentport.internal/internal/agentport/accounts",expect.objectContaining({redirect: "manual"}));
     expect(()=>client.request("//evil.example/path")).toThrow("invalid_internal_path");
   });
   it("updates an existing provider thread's external session binding through the bounded API", async () => {

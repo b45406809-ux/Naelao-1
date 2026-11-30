@@ -162,7 +162,7 @@ export async function resolveHostnameIps(
       `https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(hostname)}&type=${type}`,
       {
         headers: { accept: "application/dns-json" },
-        redirect: "error",
+        redirect: "manual",
         signal: AbortSignal.timeout(5_000),
       }
     );

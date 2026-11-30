@@ -89,7 +89,7 @@ async function callTool(name: string, args: Record<string, unknown>, token: stri
   const resp = await fetch(url.toString(), {
     method: def.method,
     headers: { Accept: "application/json" },
-    redirect: "error",
+    redirect: "manual",
     signal: AbortSignal.timeout(15_000),
   });
   const text = await readBoundedResponseText(resp, 1024 * 1024);

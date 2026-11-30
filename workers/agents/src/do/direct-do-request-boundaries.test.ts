@@ -111,7 +111,7 @@ describe("TaskDO state and callback boundaries", () => {
     expect(pending).toHaveLength(1);
     await Promise.all(pending);
     const callback = fetcher.mock.calls.find(([input]) => String(input) === "https://example.com/hook");
-    expect(callback?.[1]).toMatchObject({ method: "POST", redirect: "error" });
+    expect(callback?.[1]).toMatchObject({ method: "POST", redirect: "manual" });
     expect(fetcher.mock.calls.filter(([input]) => String(input) === "https://example.com/hook")).toHaveLength(1);
     vi.unstubAllGlobals();
   });

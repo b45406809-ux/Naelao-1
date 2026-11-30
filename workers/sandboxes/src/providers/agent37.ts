@@ -142,7 +142,7 @@ export class Agent37Provider implements SandboxProvider {
     url.searchParams.set("to", to);
     let response: Response;
     try {
-      response = await this.fetcher(url, { method: "GET", redirect: "error", signal: AbortSignal.timeout(10_000),
+      response = await this.fetcher(url, { method: "GET", redirect: "manual", signal: AbortSignal.timeout(10_000),
         headers: { authorization: `Bearer ${this.credentials.apiKey}` } });
     } catch { throw new Error("agent37_usage_unavailable"); }
     if (!response.ok) throw new Error(`agent37_http_${response.status}`);
@@ -269,7 +269,7 @@ export class Agent37Provider implements SandboxProvider {
           },
           body,
           signal: controller.signal,
-          redirect: "error",
+          redirect: "manual",
         }
       );
       result = asObject(await readJson(response));
@@ -564,7 +564,7 @@ export class Agent37Provider implements SandboxProvider {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 30_000);
     try {
-      const response = await this.fetcher(url, { method, headers, ...(body ? { body } : {}), signal: controller.signal, redirect: "error" });
+      const response = await this.fetcher(url, { method, headers, ...(body ? { body } : {}), signal: controller.signal, redirect: "manual" });
       if (!response.body) { clearTimeout(timer); return response; }
       const reader = response.body.getReader();
       let finished = false;
@@ -599,7 +599,7 @@ export class Agent37Provider implements SandboxProvider {
     const response = await this.fetcher(new URL(path, API), {
       ...init,
       headers,
-      redirect: "error",
+      redirect: "manual",
     });
     // A 404 is authoritative absence for read-only reconciliation and does not need a
     // provider error body, which may be empty or non-JSON.
