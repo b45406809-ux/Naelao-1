@@ -96,7 +96,7 @@
     },
     {
       "path": "workers/spaces/wrangler.toml",
-      "sha256": "884e0972727d79d2ac7db607422f93bf5bf1d8468da6dd0e3e7ad2a0586f4ed7"
+      "sha256": "02b2950030fe2b2ba6619d11058ebb28ed8a03987013e2e0d0845e1cc341d640"
     },
     {
       "path": "workers/sweeper/wrangler.toml",
@@ -3815,6 +3815,7 @@
         "PLAN_CHANGE_SELF_SERVE_ENABLED",
         "PLAN_GATING_ENFORCED",
         "PLATFORM_APEX",
+        "PLATFORM_OPERATOR_ORG_IDS",
         "PRODUCT_SHELL_URL",
         "PROJECT_MEMORY_RETENTION_ENABLED",
         "SUBSPACE_RESOURCE_LINKS_ENABLED",
@@ -3852,6 +3853,7 @@
         "PLAN_CHANGE_SELF_SERVE_ENABLED",
         "PLAN_GATING_ENFORCED",
         "PLATFORM_APEX",
+        "PLATFORM_OPERATOR_ORG_IDS",
         "PRODUCT_SHELL_URL",
         "PROJECT_MEMORY_RETENTION_ENABLED",
         "SUBSPACE_RESOURCE_LINKS_ENABLED",

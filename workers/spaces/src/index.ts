@@ -53,6 +53,8 @@ import { registerAssistantChannelRoutes } from "./routes/assistant-channels.js";
 import { registerWebsiteConnectionRoutes } from "./routes/website-connections.js";
 import { registerRecipeRoutes } from "./routes/recipes.js";
 import { registerMarketplaceRoutes } from "./routes/marketplace.js";
+import { loadPlanCatalog } from "./plan-catalog.js";
+import { registerPlanClassRoutes } from "./routes/plan-classes.js";
 import { registerSpacePlanRoutes, readPlanSubscription, initialPlanSubscription, parseConfig, enforcePlanGate, gateSettingsChange, shellPlanProjection } from "./routes/space-plan.js";
 import { registerDeskDropRoutes } from "./routes/desk-drop.js";
 import { conformanceDigest, type BlueprintConformanceParams } from "./BlueprintConformanceWorkflow.js";
@@ -121,6 +123,8 @@ export interface Env {
   TEMPLATE_RUNTIME_PROFILE_ENABLED?: string;
   /** Plan classes: refuse settings above the Space's plan (402). Off = shadow: save, log `plan_gating_shadow`, return `plan_warnings`. */
   PLAN_GATING_ENFORCED?: string;
+  /** Comma list of tenant ids whose owners/admins may edit plan classes (/platform/plan-classes). */
+  PLATFORM_OPERATOR_ORG_IDS?: string;
   /** Plan classes, staging only: POST /spaces/:id/plan/change applies a change without payment. Off = 409 plan_change_requires_checkout. */
   PLAN_CHANGE_SELF_SERVE_ENABLED?: string;
   /** Opt-in bounded hash-only verification; does not change the read source. */
@@ -367,6 +371,7 @@ registerDynamicPageRoutes(app);
 registerRecipeRoutes(app);
 registerMarketplaceRoutes(app);
 registerSpacePlanRoutes(app);
+registerPlanClassRoutes(app);
 registerDeskDropRoutes(app, {
   async verifyContact(rawEnv, spaceId, tenantId, channel, contact) {
     const env = rawEnv as Env;
@@ -715,7 +720,7 @@ app.post("/spaces/:spaceId/spaces", async (c) => {
     const rootConfig = await c.env.PLATFORM_DB.prepare("SELECT config_json FROM products WHERE id = ? AND tenant_id = ?")
       .bind(owner.root.id, owner.tenantId).first<{ config_json: string | null }>().catch(() => null);
     const rootPc = await loadEffectiveProductConfig(c.env, owner.root.spacetype_id, rootConfig?.config_json ?? null).catch(() => null);
-    const planSubscription = rootPc?.billing ? initialPlanSubscription(rootPc.billing, new Date()) : null;
+    const planSubscription = rootPc?.billing ? initialPlanSubscription(rootPc.billing, new Date(), await loadPlanCatalog(c.env)) : null;
     const created = await createSpaceRecord(c.env, {
       tenantId: owner.tenantId,
       ...(planSubscription ? { planSubscription: planSubscription as unknown as Record<string, unknown> } : {}),
@@ -9921,7 +9926,7 @@ app.patch("/spaces/:spaceId/model-config", async (c) => {
       ...(config.productConfig?.modelConfig?.sttModel ? { sttModel: config.productConfig.modelConfig.sttModel } : {}),
       ...(config.productConfig?.modelConfig?.projectSttModels ? { projectSttModels: config.productConfig.modelConfig.projectSttModels } : {}) },
   };
-  const gate = enforcePlanGate(c.env, spaceId, parseConfig(owned.configJson), config as Record<string, unknown>);
+  const gate = enforcePlanGate(c.env, spaceId, parseConfig(owned.configJson), config as Record<string, unknown>, await loadPlanCatalog(c.env));
   if (gate.refuse) return c.json(gate.body, 402);
   await c.env.PLATFORM_DB.prepare(
     "UPDATE spaces SET config_json = ?, updated_at = ? WHERE id = ? AND tenant_id = ?"
@@ -9956,11 +9961,12 @@ app.patch("/spaces/:spaceId/product-config", async (c) => {
   if ((patch as Record<string, unknown>).modelConfig) merged.modelConfig = { ...((beforePc.modelConfig ?? {}) as Record<string, unknown>), ...((patch as Record<string, unknown>).modelConfig as Record<string, unknown>) };
   const after = { ...before, productConfig: merged };
   if (preview) {
-    const sub = readPlanSubscription(after);
-    const gate = gateSettingsChange(sub, before, after);
+    const catalog = await loadPlanCatalog(c.env);
+    const sub = readPlanSubscription(after, catalog);
+    const gate = gateSettingsChange(sub, before, after, catalog);
     return c.json({ ok: gate.ok, violations: gate.violations, upgradeTo: gate.upgradeTo, upgrade_quote: gate.upgrade_quote });
   }
-  const gate = enforcePlanGate(c.env, spaceId, before, after);
+  const gate = enforcePlanGate(c.env, spaceId, before, after, await loadPlanCatalog(c.env));
   if (gate.refuse) return c.json(gate.body, 402);
   await c.env.PLATFORM_DB.prepare("UPDATE spaces SET config_json = ?, updated_at = ? WHERE id = ? AND tenant_id = ?")
     .bind(JSON.stringify(after), new Date().toISOString(), spaceId, owned.tenantId).run();
@@ -11078,7 +11084,7 @@ app.get("/spaces/:spaceId/shell/manifest", async (c) => {
       support_contact: pc?.legal?.supportContact ?? null,
     },
     // Plan class and priced offers are public (the ladder is shown pre-login); nothing else from billing.
-    ...shellPlanProjection(pc?.billing),
+    ...shellPlanProjection(pc?.billing, await loadPlanCatalog(c.env)),
   });
 });
 

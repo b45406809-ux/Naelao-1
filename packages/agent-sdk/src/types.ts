@@ -338,7 +338,21 @@ export type BlueprintSetupField =
   | ({ id: string; type: "boolean"; label: string; helpText?: string; required?: boolean; defaultValue?: boolean } & { localization?: BlueprintSetupFieldLocalization; visibleWhen?: BlueprintSetupVisibilityCondition })
   | ({ id: string; type: "select"; label: string; helpText?: string; required?: boolean; defaultValue?: string; options: Array<{ value: string; label: string }> } & { localization?: BlueprintSetupFieldLocalization; visibleWhen?: BlueprintSetupVisibilityCondition });
 
+/**
+ * Plan billing a template builder chooses: one plan class, 1-3 of its plans to show customers, and the builder's markup
+ * (percent of Naelao's plan price). Plan ids come from the class, which the platform operator edits, so they are free
+ * strings. The registry validates this against the live class list when the template is registered.
+ */
+export interface TemplateBillingDeclaration {
+  classId: string;
+  shownPlans: string[];
+  markupPct: number;
+  defaultPlan?: string;
+}
+
 export interface SpaceBlueprint {
+  /** Plan class billing for this template; flows into the Space type's `productConfig.billing` on registration. */
+  billing?: TemplateBillingDeclaration;
   /** Default dictation (speech-to-text) model for the Space; see template-stt.ts. Applied per plan at activation. */
   stt?: import("./template-stt.js").TemplateStt;
   /** Optional additive signed contract; absent on legacy blueprints. */

@@ -2,13 +2,14 @@
 // `productConfig.planSubscription`; B9 checkout will move it to a table. Everything here is pure data plus three
 // Space-scoped routes (GET /plan, POST /plan/quote, POST /plan/change) and the shared settings gate.
 import {
-  PLAN_LEVELS, SANDBOX_PROFILE_ORDER, classPlan, evaluateSpaceUsage, planClass, quotePlanChange, retailMonthlyUsd,
+  DEFAULT_PLAN_CATALOG, SANDBOX_PROFILE_ORDER, classPlan, classPlanIds, evaluateSpaceUsage, planClass, quotePlanChange, retailMonthlyUsd,
   templatePlanOffers, validateTemplateBilling, windowCredits,
-  type EffortCeiling, type PlanLevel, type PlanOffer, type PlanViolation, type SandboxProfile, type SpacePlanUsage, type TemplateBillingConfig,
+  type EffortCeiling, type PlanCatalog, type PlanLevel, type PlanOffer, type PlanViolation, type SandboxProfile, type SpacePlanUsage, type TemplateBillingConfig,
 } from "@naelao/billing-core";
 import { requireInternalHmac } from "@naelao/http";
 import type { Hono } from "hono";
 import { requireSpaceMembership } from "../space-auth.js";
+import { loadPlanCatalog } from "../plan-catalog.js";
 
 export interface PlanSubscription {
   classId: string;
@@ -41,13 +42,15 @@ export function parseConfig(json: string | null | undefined): Record<string, unk
 const obj = (value: unknown): Record<string, unknown> => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 
 /** The Space's plan record, or null for Spaces without one (no gating). */
-export function readPlanSubscription(config: Record<string, unknown>): PlanSubscription | null {
+export function readPlanSubscription(config: Record<string, unknown>, catalog: PlanCatalog = DEFAULT_PLAN_CATALOG): PlanSubscription | null {
   const raw = obj(obj(config.productConfig).planSubscription);
   const level = raw.level as PlanLevel;
-  if (typeof raw.classId !== "string" || !planClass(raw.classId) || !(PLAN_LEVELS as readonly string[]).includes(level)) return null;
+  if (typeof raw.classId !== "string" || !planClass(raw.classId, catalog)) return null;
+  const ids: readonly string[] = classPlanIds(raw.classId, catalog);
+  if (!ids.includes(level)) return null;
   if (typeof raw.cycleStart !== "string" || typeof raw.cycleEnd !== "string" || !Number.isFinite(Date.parse(raw.cycleStart)) || !Number.isFinite(Date.parse(raw.cycleEnd))) return null;
-  const pending = (PLAN_LEVELS as readonly string[]).includes(raw.pendingDowngradeTo as string) ? raw.pendingDowngradeTo as PlanLevel : undefined;
-  const shown = Array.isArray(raw.shownPlans) ? (raw.shownPlans as unknown[]).filter((l): l is PlanLevel => (PLAN_LEVELS as readonly string[]).includes(l as string)) : undefined;
+  const pending = ids.includes(raw.pendingDowngradeTo as string) ? raw.pendingDowngradeTo as PlanLevel : undefined;
+  const shown = Array.isArray(raw.shownPlans) ? (raw.shownPlans as unknown[]).filter((l): l is PlanLevel => ids.includes(l as string)) : undefined;
   return {
     classId: raw.classId, level, markupPct: typeof raw.markupPct === "number" ? raw.markupPct : 0,
     cycleStart: raw.cycleStart, cycleEnd: raw.cycleEnd, status: raw.status === "active" ? "active" : "trial",
@@ -56,8 +59,8 @@ export function readPlanSubscription(config: Record<string, unknown>): PlanSubsc
 }
 
 /** The plan a new Space starts on for a template that has `billing`: default plan, trial, 30-day cycle. */
-export function initialPlanSubscription(billing: unknown, now: Date): PlanSubscription | null {
-  const checked = validateTemplateBilling(billing);
+export function initialPlanSubscription(billing: unknown, now: Date, catalog: PlanCatalog = DEFAULT_PLAN_CATALOG): PlanSubscription | null {
+  const checked = validateTemplateBilling(billing, catalog);
   if (!checked.ok) return null;
   const { classId, defaultPlan, markupPct, shownPlans } = checked.config;
   return { classId, level: defaultPlan, markupPct, cycleStart: now.toISOString(), cycleEnd: new Date(now.getTime() + PLAN_TRIAL_DAYS * DAY_MS).toISOString(), status: "trial", shownPlans };
@@ -96,8 +99,8 @@ export function planUsageFromConfig(config: Record<string, unknown>): SpacePlanU
 }
 
 export interface SerializedQuote { kind: string; dueNowUsd: number; creditsNow: number; nextRenewalUsd: number; effectiveAt: string }
-export function quoteFor(sub: PlanSubscription, to: PlanLevel, at = new Date()): SerializedQuote {
-  const q = quotePlanChange({ classId: sub.classId, from: sub.level, to, markupPct: sub.markupPct, cycle: { start: new Date(sub.cycleStart), end: new Date(sub.cycleEnd) }, at });
+export function quoteFor(sub: PlanSubscription, to: PlanLevel, at = new Date(), catalog: PlanCatalog = DEFAULT_PLAN_CATALOG): SerializedQuote {
+  const q = quotePlanChange({ classId: sub.classId, from: sub.level, to, markupPct: sub.markupPct, cycle: { start: new Date(sub.cycleStart), end: new Date(sub.cycleEnd) }, at, catalog });
   return { ...q, effectiveAt: q.effectiveAt.toISOString() };
 }
 
@@ -107,24 +110,24 @@ export interface PlanGateResult { ok: boolean; violations: PlanViolation[]; upgr
  * Compare a settings change with the Space's plan. Only settings the change actually altered are judged, so a
  * Space already past a limit (grandfathered) can still save unrelated settings.
  */
-export function gateSettingsChange(sub: PlanSubscription | null, before: Record<string, unknown>, after: Record<string, unknown>): PlanGateResult {
+export function gateSettingsChange(sub: PlanSubscription | null, before: Record<string, unknown>, after: Record<string, unknown>, catalog: PlanCatalog = DEFAULT_PLAN_CATALOG): PlanGateResult {
   if (!sub) return { ok: true, violations: [], upgradeTo: null, upgrade_quote: null };
   const prev = planUsageFromConfig(before), next = planUsageFromConfig(after);
   const changed: SpacePlanUsage = {};
   for (const key of Object.keys(next) as (keyof SpacePlanUsage)[]) if (next[key] !== prev[key]) (changed as Record<string, unknown>)[key] = next[key];
-  const result = evaluateSpaceUsage(sub.classId, sub.level, changed, sub.shownPlans);
+  const result = evaluateSpaceUsage(sub.classId, sub.level, changed, sub.shownPlans, catalog);
   if (result.ok) return { ok: true, violations: [], upgradeTo: null, upgrade_quote: null };
-  return { ok: false, violations: result.violations, upgradeTo: result.upgradeTo, upgrade_quote: result.upgradeTo ? quoteFor(sub, result.upgradeTo) : null };
+  return { ok: false, violations: result.violations, upgradeTo: result.upgradeTo, upgrade_quote: result.upgradeTo ? quoteFor(sub, result.upgradeTo, new Date(), catalog) : null };
 }
 
 /**
  * Apply the gate to a settings save. Returns a 402 body when enforcement is on and the change exceeds the plan;
  * otherwise null, with `warnings` filled (and a structured `plan_gating_shadow` log) when it would have been refused.
  */
-export function enforcePlanGate(env: Pick<SpacePlanEnv, "PLAN_GATING_ENFORCED">, spaceId: string, before: Record<string, unknown>, after: Record<string, unknown>):
+export function enforcePlanGate(env: Pick<SpacePlanEnv, "PLAN_GATING_ENFORCED">, spaceId: string, before: Record<string, unknown>, after: Record<string, unknown>, catalog: PlanCatalog = DEFAULT_PLAN_CATALOG):
   { refuse: false; warnings: PlanViolation[] } | { refuse: true; body: Record<string, unknown> } {
-  const sub = readPlanSubscription(after) ?? readPlanSubscription(before);
-  const gate = gateSettingsChange(sub, before, after);
+  const sub = readPlanSubscription(after, catalog) ?? readPlanSubscription(before, catalog);
+  const gate = gateSettingsChange(sub, before, after, catalog);
   if (gate.ok) return { refuse: false, warnings: [] };
   if (env.PLAN_GATING_ENFORCED === "true") {
     return { refuse: true, body: { error_code: "plan_limit_exceeded", message: "This setting is above the Space's plan", violations: gate.violations, upgradeTo: gate.upgradeTo, upgrade_quote: gate.upgrade_quote } };
@@ -138,16 +141,16 @@ export function publicOffers(offers: PlanOffer[]): Array<Omit<PlanOffer, "naelao
   return offers.map(({ naelaoMonthlyUsd: _n, builderMonthlyUsd: _b, ...rest }) => rest);
 }
 
-export function planClassSummary(config: TemplateBillingConfig): { id: string; name: string; description: string } | null {
-  const cls = planClass(config.classId);
+export function planClassSummary(config: TemplateBillingConfig, catalog: PlanCatalog = DEFAULT_PLAN_CATALOG): { id: string; name: string; description: string } | null {
+  const cls = planClass(config.classId, catalog);
   return cls ? { id: cls.id, name: cls.name, description: cls.description } : null;
 }
 
 /** Template billing as the shell may show it: public class and priced offers, or nulls when absent or invalid. */
-export function shellPlanProjection(billing: unknown): { plan_class: ReturnType<typeof planClassSummary>; plan_offers: ReturnType<typeof publicOffers> | null } {
-  const checked = validateTemplateBilling(billing);
+export function shellPlanProjection(billing: unknown, catalog: PlanCatalog = DEFAULT_PLAN_CATALOG): { plan_class: ReturnType<typeof planClassSummary>; plan_offers: ReturnType<typeof publicOffers> | null } {
+  const checked = validateTemplateBilling(billing, catalog);
   if (!checked.ok) return { plan_class: null, plan_offers: null };
-  return { plan_class: planClassSummary(checked.config), plan_offers: publicOffers(templatePlanOffers(checked.config)) };
+  return { plan_class: planClassSummary(checked.config, catalog), plan_offers: publicOffers(templatePlanOffers(checked.config, catalog)) };
 }
 
 async function loadSpace(env: SpacePlanEnv, spaceId: string, tenantId: string) {
@@ -155,12 +158,15 @@ async function loadSpace(env: SpacePlanEnv, spaceId: string, tenantId: string) {
     .bind(spaceId, tenantId).first<{ config_json: string | null }>();
 }
 
-function describePlan(sub: PlanSubscription) {
-  const plan = classPlan(sub.classId, sub.level)!;
-  const offers = templatePlanOffers({ classId: sub.classId, shownPlans: sub.shownPlans ?? [...PLAN_LEVELS], markupPct: sub.markupPct });
+function describePlan(sub: PlanSubscription, catalog: PlanCatalog) {
+  const plan = classPlan(sub.classId, sub.level, catalog)!;
+  // A subscription's shown plans were limited to three when it was made; without a snapshot show up to three from its own plan up.
+  const ids = classPlanIds(sub.classId, catalog);
+  const shown = sub.shownPlans ?? ids.slice(Math.max(0, Math.min(ids.indexOf(sub.level), ids.length - 3)), Math.max(0, Math.min(ids.indexOf(sub.level), ids.length - 3)) + 3);
+  const offers = templatePlanOffers({ classId: sub.classId, shownPlans: shown.filter((id) => ids.includes(id)), markupPct: sub.markupPct }, catalog);
   return {
     plan: {
-      class_id: sub.classId, class_name: planClass(sub.classId)!.name, level: sub.level, name: plan.name, status: sub.status, markup_pct: sub.markupPct,
+      class_id: sub.classId, class_name: planClass(sub.classId, catalog)!.name, level: sub.level, name: plan.name, status: sub.status, markup_pct: sub.markupPct,
       cycle_start: sub.cycleStart, cycle_end: sub.cycleEnd, pending_downgrade_to: sub.pendingDowngradeTo ?? null,
       retail_monthly_usd: retailMonthlyUsd(plan, sub.markupPct), included_credits: plan.includedCredits, window_credits: windowCredits(plan),
       capacity: plan.capacity, max_effort: plan.maxEffort,
@@ -183,24 +189,25 @@ export function registerSpacePlanRoutes<T extends SpacePlanEnv>(app: Hono<{ Bind
     const row = await loadSpace(c.env, spaceId, tenantId);
     if (!row) return c.json({ error_code: "not_found", message: "Space not found" }, 404);
     const config = parseConfig(row.config_json);
-    const sub = readPlanSubscription(config);
+    const catalog = await loadPlanCatalog(c.env);
+    const sub = readPlanSubscription(config, catalog);
     if (!sub) return c.json({ plan: null, offers: [], usage: null, gating: "none" });
     const members = await c.env.PLATFORM_DB.prepare("SELECT COUNT(*) AS n FROM space_members WHERE space_id = ? AND tenant_id = ? AND suspended_at IS NULL")
       .bind(spaceId, tenantId).first<{ n: number }>();
-    const described = describePlan(sub);
+    const described = describePlan(sub, catalog);
     const seats = members?.n ?? 0;
     return c.json({
       ...described,
       usage: { seats: { used: seats, allowed: described.plan.capacity.seats } },
-      settings_evaluation: evaluateSpaceUsage(sub.classId, sub.level, planUsageFromConfig(config), sub.shownPlans),
+      settings_evaluation: evaluateSpaceUsage(sub.classId, sub.level, planUsageFromConfig(config), sub.shownPlans, catalog),
       gating: c.env.PLAN_GATING_ENFORCED === "true" ? "enforced" : "shadow",
     });
   });
 
-  const readTarget = async (c: { req: { json: () => Promise<unknown> } }, sub: PlanSubscription): Promise<PlanLevel | null> => {
+  const readTarget = async (c: { req: { json: () => Promise<unknown> } }, sub: PlanSubscription, catalog: PlanCatalog): Promise<PlanLevel | null> => {
     const body = obj(await c.req.json().catch(() => ({})));
     const to = body.to as PlanLevel;
-    if (!(PLAN_LEVELS as readonly string[]).includes(to)) return null;
+    if (typeof to !== "string" || !classPlanIds(sub.classId, catalog).includes(to)) return null;
     if (sub.shownPlans && !sub.shownPlans.includes(to)) return null;
     return to;
   };
@@ -210,11 +217,12 @@ export function registerSpacePlanRoutes<T extends SpacePlanEnv>(app: Hono<{ Bind
     if (!tenantId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
     const row = await loadSpace(c.env, c.req.param("spaceId"), tenantId);
     if (!row) return c.json({ error_code: "not_found", message: "Space not found" }, 404);
-    const sub = readPlanSubscription(parseConfig(row.config_json));
+    const catalog = await loadPlanCatalog(c.env);
+    const sub = readPlanSubscription(parseConfig(row.config_json), catalog);
     if (!sub) return c.json({ error_code: "no_plan", message: "This Space has no plan" }, 404);
-    const to = await readTarget(c, sub);
+    const to = await readTarget(c, sub, catalog);
     if (!to) return c.json({ error_code: "bad_request", message: "to must be one of the plans offered to this Space" }, 400);
-    return c.json({ from: sub.level, to, quote: quoteFor(sub, to) });
+    return c.json({ from: sub.level, to, quote: quoteFor(sub, to, new Date(), catalog) });
   });
 
   app.post(`${path}/change`, async (c) => {
@@ -224,17 +232,18 @@ export function registerSpacePlanRoutes<T extends SpacePlanEnv>(app: Hono<{ Bind
     const row = await loadSpace(c.env, spaceId, tenantId);
     if (!row) return c.json({ error_code: "not_found", message: "Space not found" }, 404);
     const config = parseConfig(row.config_json);
-    const sub = readPlanSubscription(config);
+    const catalog = await loadPlanCatalog(c.env);
+    const sub = readPlanSubscription(config, catalog);
     if (!sub) return c.json({ error_code: "no_plan", message: "This Space has no plan" }, 404);
-    const to = await readTarget(c, sub);
+    const to = await readTarget(c, sub, catalog);
     if (!to) return c.json({ error_code: "bad_request", message: "to must be one of the plans offered to this Space" }, 400);
-    const quote = quoteFor(sub, to);
+    const quote = quoteFor(sub, to, new Date(), catalog);
     if (c.env.PLAN_CHANGE_SELF_SERVE_ENABLED !== "true") {
       return c.json({ error_code: "plan_change_requires_checkout", message: "Plan changes go through checkout", from: sub.level, to, quote }, 409);
     }
     if (quote.kind === "none") return c.json({ from: sub.level, to, quote, applied: false, plan: sub });
     if (quote.kind === "downgrade") {
-      const fit = evaluateSpaceUsage(sub.classId, to, planUsageFromConfig(config));
+      const fit = evaluateSpaceUsage(sub.classId, to, planUsageFromConfig(config), undefined, catalog);
       if (!fit.ok) return c.json({ error_code: "plan_downgrade_blocked", message: "Current settings exceed the lower plan", violations: fit.violations, quote }, 409);
     }
     const { pendingDowngradeTo: _cleared, ...rest } = sub;

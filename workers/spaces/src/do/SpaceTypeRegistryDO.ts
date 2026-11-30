@@ -10,6 +10,7 @@ import { DurableObject } from "cloudflare:workers";
 import { readBoundedRequestBytes, RequestBodyTooLargeError } from "@naelao/http";
 import { assertTemplateId } from "@naelao/agent-sdk";
 import { validateTemplateBilling, type TemplateBillingConfig } from "@naelao/billing-core";
+import { loadOfferablePlanCatalog, type PlanCatalogEnv } from "../plan-catalog.js";
 import { LAUNCHPAD_MANIFEST, WORKSPACE_MANIFEST } from "../workspace-manifest.js";
 
 // ── SpaceType Manifest v2 (spec §61) ─────────────────────────────────────────
@@ -533,7 +534,8 @@ export class SpaceTypeRegistryDO extends DurableObject {
         return Response.json({ accepted: false, reason: "Manifest fields are invalid or exceed limits." }, { status: 400 });
       }
       if (m.productConfig && m.productConfig.billing !== undefined) {
-        const billing = validateTemplateBilling(m.productConfig.billing);
+        // New registrations may only choose classes the operator currently offers; archived ones still resolve elsewhere.
+        const billing = validateTemplateBilling(m.productConfig.billing, await loadOfferablePlanCatalog((this as unknown as { env?: PlanCatalogEnv }).env ?? {}));
         if (!billing.ok) {
           return Response.json({ accepted: false, reason: "Template billing is invalid.", error_code: "template_billing_invalid", errors: billing.errors }, { status: 400 });
         }

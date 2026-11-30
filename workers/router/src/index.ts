@@ -1111,7 +1111,9 @@ api.use("*", async (c, next) => {
   // path: ordinary Space APIs require a user session or an explicitly scoped agent key.
   const builderKeyMatch = /^Bearer\s+(nbk_[a-f0-9]{32})$/.exec(authHeader);
   const authPath = c.req.path.replace(/^\/v1(?=\/|$)/, "") || "/";
-  if (/^\/builder(?:\/|$)/.test(authPath) && builderKeyMatch?.[1]) {
+  // Template builders' SDK keys may also read the plan classes and preview template pricing (never edit: their role is team_api_key).
+  const planClassKeyPath = (c.req.method === "GET" && authPath === "/platform/plan-classes") || (c.req.method === "POST" && authPath === "/platform/plan-classes/preview");
+  if ((/^\/builder(?:\/|$)/.test(authPath) || planClassKeyPath) && builderKeyMatch?.[1]) {
     const claims = await resolveBuilderApiKeyClaims(c.env, builderKeyMatch[1]);
     if (!claims) throw unauthorized("Invalid, expired or revoked team API key");
     c.set("claims", claims);
@@ -1727,6 +1729,9 @@ api.get("/builder/operator/health", async (c) => {
   return c.json({ ok, checked: results.length, failed: results.filter((r) => !r.ok).length,
     request_id: c.get("requestId"), dependencies: results }, ok ? 200 : 503);
 });
+// Platform plan classes (usage billing v3): dashboard JWT read/edit; the Spaces worker decides who may edit.
+api.all("/platform/plan-classes", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
+api.all("/platform/plan-classes/*", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.all("/builder/*", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 api.all("/builder", async (c) => proxyTo(c.env.SPACES_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET));
 
