@@ -1,5 +1,13 @@
 # Naelao implementation queue
 
+## Active task — Quality, reliability and competitive parity (2026-11-30)
+
+- [x] **NQA01 — Scaffold.** Seeded 25 defects, 11 journey groups / 45 cases, and 22 capability rows from spec v2. Added register schemas and `node infra/scripts/quality-validate.mjs`. Validator passes locally. Checkpoint `f75c0309` plus validation-completion checkpoint in current history.
+- [ ] **NQA02 — Spend gate.** Model-free concurrency proof across every OpenRouter dispatch path including STT. Live smoke remains gated on owner-provided capped audit key. Current source review shows 49 OpenRouter references across Agents, Billing and packages.
+- [ ] **NQA03 — Inventory generators.** Generate source inventories and read-only Cloudflare drift report.
+
+**Latest checkpoint:** NQA01 register validation passes with 25 defects, 45 cases and 22 capabilities. Ruling: assertions remain empty in the seed journey cases because §5 supplies journey steps and probes but no executable assertion granularity; NQA09–15 add case assertions as executable tests. Exact next action: inspect the v1 NQA02 spend-gate spec and current dispatch/admission paths, then implement the shared model-free budget authority and race tests.
+
 ## Active task — Space error and settings recovery (2026-11-30)
 
 - [x] **Fix missing proposal identity routing.** Exact Space and Project coordination-proposal

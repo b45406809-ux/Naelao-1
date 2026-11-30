@@ -1,23 +1,44 @@
 import { readFile } from 'node:fs/promises';
 
-const root = new URL('../../docs/quality/', import.meta.url);
-const readJson = async (name) => JSON.parse(await readFile(new URL(name, root), 'utf8'));
-const fail = (message) => { console.error(message); process.exitCode = 1; };
-const defects = (await readFile(new URL('defects.jsonl', root), 'utf8')).trim().split('\n').map((line, index) => {
-  try { return JSON.parse(line); } catch { fail(`defects.jsonl:${index + 1} is invalid JSON`); return null; }
-}).filter(Boolean);
+const quality = new URL('../../docs/quality/', import.meta.url);
+const readJson = async (name) => JSON.parse(await readFile(new URL(name, quality), 'utf8'));
+const issues = [];
+const check = (condition, message) => { if (!condition) issues.push(message); };
 const unique = (items, key, label) => {
-  const seen = new Set();
-  for (const item of items) { if (!item?.[key] || seen.has(item[key])) fail(`${label}: missing or duplicate ${key} ${item?.[key] ?? ''}`); seen.add(item?.[key]); }
+  const values = items.map((item) => item?.[key]);
+  check(values.every((value) => typeof value === 'string' && value.length > 0), `${label}: missing ${key}`);
+  check(new Set(values).size === values.length, `${label}: duplicate ${key}`);
 };
+const defects = (await readFile(new URL('defects.jsonl', quality), 'utf8')).trim().split('\n').map((line, index) => {
+  try { return JSON.parse(line); } catch { issues.push(`defects.jsonl:${index + 1}: invalid JSON`); return null; }
+}).filter(Boolean);
+const defectSchema = await readJson('defects.schema.json');
+check(defectSchema.$schema === 'https://json-schema.org/draft/2020-12/schema', 'defects schema must use JSON Schema 2020-12');
+check(defects.length === 25, `expected 25 defects, found ${defects.length}`);
 unique(defects, 'id', 'defects.jsonl');
-if (defects.length !== 25) fail(`expected 25 defects, found ${defects.length}`);
-for (const [file, key, count] of [['journeys.json', 'journeys', 11], ['capabilities.json', 'capabilities', 22]]) {
-  const data = await readJson(file); const items = data[key];
-  if (!Array.isArray(items) || items.length !== count) fail(`${file}: expected ${count} ${key}`);
-  else unique(items, 'id', file);
+const classes = new Set(['bug','missing_feature','config','entitlement','deploy_drift','provider','ux','unknown']);
+const severities = new Set(['S0','S1','S2','S3','S4']);
+for (const defect of defects) {
+  check(classes.has(defect.class), `${defect.id}: invalid class`);
+  check(severities.has(defect.severity), `${defect.id}: invalid severity`);
+  check(['open','fixed'].includes(defect.status), `${defect.id}: invalid status`);
+  check(Array.isArray(defect.evidence) && defect.evidence.length > 0, `${defect.id}: evidence required`);
 }
+const journeys = await readJson('journeys.json');
+const journeySchema = await readJson('journeys.schema.json');
+check(journeySchema.$schema === 'https://json-schema.org/draft/2020-12/schema', 'journey schema must use JSON Schema 2020-12');
+check(journeys.journeys.length === 11, `expected 11 journey groups, found ${journeys.journeys.length}`);
+unique(journeys.journeys, 'id', 'journeys');
+const cases = journeys.journeys.flatMap((journey) => journey.cases);
+check(cases.length === 45, `expected 45 journey cases, found ${cases.length}`);
+unique(cases, 'id', 'journey cases');
+check(journeys.roles.length === 7 && journeys.plans.length === 4 && journeys.viewports.length === 4, 'journey role, plan, or viewport matrix incomplete');
+const capabilities = await readJson('capabilities.json');
+const capabilitySchema = await readJson('capabilities.schema.json');
+check(capabilitySchema.$schema === 'https://json-schema.org/draft/2020-12/schema', 'capability schema must use JSON Schema 2020-12');
+check(capabilities.capabilities.length === 22, `expected 22 capabilities, found ${capabilities.capabilities.length}`);
+unique(capabilities.capabilities, 'id', 'capabilities');
 const resultSchema = await readJson('results.schema.json');
-if (resultSchema.$schema !== 'https://json-schema.org/draft/2020-12/schema') fail('results.schema.json has unsupported schema version');
-if (process.exitCode) process.exit(process.exitCode);
-console.log(`Quality registers valid: ${defects.length} defects, 11 journeys, 22 capabilities.`);
+check(resultSchema.$schema === 'https://json-schema.org/draft/2020-12/schema', 'results schema must use JSON Schema 2020-12');
+if (issues.length) { console.error(issues.join('\n')); process.exitCode = 1; }
+else console.log(`Quality registers valid: ${defects.length} defects, ${journeys.journeys.length} journey groups / ${cases.length} cases, ${capabilities.capabilities.length} capabilities.`);

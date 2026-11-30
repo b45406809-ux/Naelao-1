@@ -700,7 +700,23 @@
     {
       "id": "J11",
       "name": "Operations",
-      "cases": [],
+      "cases": [
+        {
+          "id": "J11.1",
+          "steps": "`/health` and `/health/dependencies` = 11/11 on both envs; per-dependency detail available to operators (today only counts — gap).",
+          "assertions": []
+        },
+        {
+          "id": "J11.2",
+          "steps": "Export and deletion with synthetic data; support diagnostics with correlation ID.",
+          "assertions": []
+        },
+        {
+          "id": "J11.3",
+          "steps": "Version skew: shell N with API N-1 and N+1 behaves.",
+          "assertions": []
+        }
+      ],
       "probes": [],
       "roles": [
         "anonymous",
