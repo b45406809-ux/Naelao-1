@@ -14,6 +14,13 @@ function baseUserFacingErrorMessage(raw: unknown, errorCode?: string, fallback =
   if (value.includes("platform_key_unavailable")) {
     return "The included model connection is temporarily unavailable. Try again shortly, or add your own OpenRouter key in Space settings.";
   }
+  // A session token the API could not verify (never show the raw JWT parser text).
+  if (value.includes("malformed jwt") || value.includes("invalid jwt") || value.includes("jwt expired") || value.includes("invalid_token")) {
+    return "Your session could not be verified. Sign in again to continue.";
+  }
+  if (errorCode === "owner_or_admin_required" || errorCode === "space_admin_required" || errorCode === "owner_authorization_required") {
+    return "Only the Space owner or an admin can manage this.";
+  }
   if (value.includes("no active key") || value.includes("missing or invalid authorization") || value.includes("no credentials configured") || value.includes("unauthorized") || value.includes("401")) {
     return "This model connection is not authorized. Add or select the provider key in Space settings, and check the Cloudflare Gateway token if your space uses one.";
   }

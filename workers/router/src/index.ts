@@ -813,6 +813,11 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // These two extension directory reads are used in the product extensions page; Spaces checks
   // current Space membership before returning the Space-scoped list or catalog.
   /^\/spaces\/([^/]+)\/shared-extension-apps$/,
+  // Owner/admin-only reads the Product Shell makes for the org owner, who signs in as a product_end_user.
+  // The router only resolves the product session; the Spaces Worker's requireSpaceMembership({ admin })
+  // plus canExportBlueprint/resolveEndUserSpaceRole reject every other role and Space (exact paths only).
+  /^\/spaces\/([^/]+)\/shared-extension-update-receipts$/,
+  /^\/spaces\/([^/]+)\/data-ops$/,
   /^\/spaces\/([^/]+)\/shared-extension-catalog$/,
   // Step 18: the public-within-the-product business directory (all active businesses under this
   // product; safe projection only + an is_mine flag). Identity here (which product's session to

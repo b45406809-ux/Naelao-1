@@ -2393,9 +2393,15 @@ export function applySpaceSharedExtensionUpdate(spaceId: string, installationId:
         confirm_schema_migrations_retained: confirmSchemaMigrationsRetained, confirm_dependency_expansion: confirmDependencyExpansion }),
     });
 }
-export function listSpaceSharedExtensionUpdateReceipts(spaceId: string, session: SessionCredentials) {
-  return apiFetch<{ receipts: SpaceSharedExtensionUpdateReceipt[] }>(
-    `/v1/spaces/${encodeURIComponent(spaceId)}/shared-extension-update-receipts`, { session, cache: "no-store" });
+/** Owner/admin history. A caller who may not read it (or a Space where it is not offered) sees an empty history, not an error. */
+export async function listSpaceSharedExtensionUpdateReceipts(spaceId: string, session: SessionCredentials): Promise<{ receipts: SpaceSharedExtensionUpdateReceipt[] }> {
+  try {
+    return await apiFetch<{ receipts: SpaceSharedExtensionUpdateReceipt[] }>(
+      `/v1/spaces/${encodeURIComponent(spaceId)}/shared-extension-update-receipts`, { session, cache: "no-store" });
+  } catch (error) {
+    if (error instanceof ApiError && [401, 403, 404].includes(error.status)) return { receipts: [] };
+    throw error;
+  }
 }
 export function previewSpaceSharedExtensionInstall(spaceId: string, extensionId: string, session: SessionCredentials, version: string,
   approvedSharedFilesystem: SharedFilesystemGrant[] = [], instanceKey = "default") {

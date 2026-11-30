@@ -209,6 +209,8 @@ describe("Space Template activation and shared-extension lifecycle routing", () 
     "/spaces/s/shared-extension-installations/instance-a",
     "/spaces/s/shared-extension-installations/instance-a/filesystem-grants",
     "/spaces/s/shared-extension-installations/instance-a/lifecycle",
+    "/spaces/s/shared-extension-update-receipts",
+    "/spaces/s/data-ops",
   ])("resolves product session identity for %s", path => {
     expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path))).toBe(true);
   });
@@ -266,5 +268,14 @@ describe("product session routes for worker preferences (MS-24)", () => {
     for (const path of ["/spaces/s/worker-preference-limits/p", "/spaces/s/worker-preference-limits/", "/spaces/s/worker-user-preferences/other-user",
       "/spaces/s/worker-preference-audit/export", "/spaces/s/worker-preferences", "/spaces/s/x/worker-preference-limits", "/worker-preference-limits"])
       expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path))).toBe(false);
+  });
+});
+
+describe("owner/admin Space reads used by the Product Shell", () => {
+  it("opens only the exact data-ops and update-receipts paths", () => {
+    for (const path of [
+      "/spaces/s/data-ops/archives", "/spaces/s/data-ops/", "/spaces/s/shared-extension-update-receipts/x",
+      "/spaces/s/projects/p/data-ops", "/spaces/s/data-ops-export",
+    ]) expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path))).toBe(false);
   });
 });
