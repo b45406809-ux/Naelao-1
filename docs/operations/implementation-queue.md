@@ -48,6 +48,8 @@ Browser run `46462254585` passed 18/24 but failed J1.2 in four projects: expecte
 
 The isolation regression now routes the test UUID only to local API requests, avoiding propagation to fonts or other origins. Rechecked after this change: helper unit tests 2/2; local desktop/mobile Chromium J1.2 2/2; bridge syntax and `git diff --check` pass. The staging run after diagnostic commit `8a8f8195` reports `D1 migration lock is owned by Deploy (launch stack)-46462688813`; it confirms the failed execution retains its lock. **Ruling:** inspect the durable staging ledger and lock through GitHub Actions before resuming; do not clear the lock or retry the D1 write without that evidence, because the failed migration's applied state is not yet confirmed. **Next action:** push the J1.2 isolation fix; then add a read-only GitHub Actions lock/ledger inspection before deciding whether the stale lock can be safely reconciled.
 
+The deploy workflow now runs `release_migrations.py --inspect-lock --inspect-migration 0312_usage_events_token_split.sql` before any migration write. It verifies the environment/database identity, reports only the schema lock plus the target migration receipt, and stops before the mutating runner if a lock exists. No lock is removed and no D1 write is added by this check. Tests: release migration suite 24/24, 312-file manifest validation, Python compile, and `git diff --check`. **Next action:** push the read-only inspection and use the staging Actions log to confirm the failed run's `last_migration`, `last_error`, and 0312 ledger state before choosing a safe resume.
+
 ## Active task — Space error and settings recovery (2026-11-30)
 
 - [x] **Fix missing proposal identity routing.** Exact Space and Project coordination-proposal

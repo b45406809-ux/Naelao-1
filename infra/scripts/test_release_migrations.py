@@ -60,6 +60,8 @@ class MemoryD1:
             return [{"key": key, "value": value} for key, value in self.meta.items()]
         if "SELECT * FROM naelao_release_migrations" in sql:
             return list(self.ledger.values())
+        if "SELECT * FROM naelao_release_migration_lock" in sql:
+            return [self.lock.copy()] if self.lock else []
         if "SELECT owner,last_migration FROM naelao_release_migration_lock" in sql:
             return [self.lock.copy()] if self.lock else []
         if "SELECT name FROM sqlite_master WHERE type='table' AND name=" in sql:
@@ -185,6 +187,25 @@ class ReleaseMigrationTests(unittest.TestCase):
                 database_id="db-1",
                 manifest=self.manifest,
             )
+
+    def test_inspect_lock_state_reads_owner_and_target_migration_without_writes(self):
+        d1 = MemoryD1()
+        d1.tables.update((release.META_TABLE, release.MIGRATION_TABLE, release.LOCK_TABLE))
+        d1.meta.update({"environment": "staging", "database_id": "db-1"})
+        d1.lock = {
+            "lock_id": "schema", "owner": "Deploy (launch stack)-46462688813",
+            "last_migration": "0312_usage_events_token_split.sql",
+            "last_error": "Wrangler exited 1", "acquired_at": "2026-11-30 16:30:00",
+        }
+        state = release.inspect_lock_state(
+            d1,
+            environment="staging",
+            database_id="db-1",
+            required_migration="0312_usage_events_token_split.sql",
+        )
+        self.assertEqual(state["lock"]["owner"], "Deploy (launch stack)-46462688813")
+        self.assertIsNone(state["requiredMigration"])
+        self.assertFalse(d1.applied_sql)
 
     def test_wrangler_stdout_error_is_reported_without_partial_d1_rows(self):
         result = subprocess.CompletedProcess(

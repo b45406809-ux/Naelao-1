@@ -328,6 +328,31 @@ def verify_meta(d1: D1, environment: str, database_id: str) -> None:
         raise ReleaseError("release ledger belongs to a different environment or D1 database")
 
 
+def inspect_lock_state(
+    d1: D1,
+    *,
+    environment: str,
+    database_id: str,
+    required_migration: str,
+) -> dict[str, Any]:
+    """Read release lock and target migration receipt without writing to D1."""
+    tables = _metadata(d1)
+    if META_TABLE in tables:
+        verify_meta(d1, environment, database_id)
+    lock_rows = _table_rows(d1, LOCK_TABLE) if LOCK_TABLE in tables else []
+    migration_rows = _table_rows(d1, MIGRATION_TABLE) if MIGRATION_TABLE in tables else []
+    migration = next(
+        (row for row in migration_rows if row.get("filename") == required_migration),
+        None,
+    )
+    return {
+        "environment": environment,
+        "databaseId": database_id,
+        "lock": lock_rows[0] if lock_rows else None,
+        "requiredMigration": migration,
+    }
+
+
 def acquire_lock(d1: D1, execution_id: str) -> None:
     d1.execute_file(
         f"INSERT INTO {LOCK_TABLE}(lock_id,owner) VALUES('schema',{sql_quote(execution_id)}) "
@@ -719,6 +744,12 @@ def main() -> int:
         help="read schema fingerprint and native D1 migration names without changing the database",
     )
     parser.add_argument(
+        "--inspect-lock",
+        action="store_true",
+        help="read the release lock and requested migration receipt without changing D1",
+    )
+    parser.add_argument("--inspect-migration", default="", help="migration filename included by --inspect-lock")
+    parser.add_argument(
         "--emit-empty-baseline",
         type=Path,
         metavar="PATH",
@@ -734,6 +765,17 @@ def main() -> int:
         if errors:
             raise ReleaseError("; ".join(errors))
         d1 = WranglerD1(args.database_id, args.wrangler, args.environment)
+        if args.inspect_lock:
+            state = inspect_lock_state(
+                d1,
+                environment=args.environment,
+                database_id=args.database_id,
+                required_migration=args.inspect_migration,
+            )
+            print(json.dumps(state, indent=2, sort_keys=True))
+            if state["lock"]:
+                raise ReleaseError("D1 migration lock exists; inspect its owner and ledger before resuming")
+            return 0
         if args.inspect_baseline:
             print(json.dumps(inspect_baseline(
                 d1,
