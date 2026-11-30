@@ -2,6 +2,7 @@
  * supplies fixtures only for ancillary UI routes outside this journey. It never connects to a
  * production Space or user account. */
 import { createServer } from "node:http";
+import { rateLimitTestIp } from "./rate-limit-test-ip.mjs";
 
 const realSpaceBackend = process.env.NAELAO_REAL_SPACE_BACKEND;
 if (!realSpaceBackend) throw new Error("NAELAO_REAL_SPACE_BACKEND is required for browser acceptance");
@@ -23,7 +24,7 @@ function json(response, status = 200, body = {}) {
     "access-control-allow-origin": "*",
     "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
     "access-control-allow-headers":
-      "authorization,content-type,x-naelao-end-user-id",
+      "authorization,content-type,x-naelao-end-user-id,x-naelao-test-client",
   });
   response.end(JSON.stringify(body));
 }
@@ -35,7 +36,7 @@ const server = createServer(async (request, response) => {
       "access-control-allow-origin": "*",
       "access-control-allow-methods": "GET,POST,PUT,PATCH,DELETE,OPTIONS",
       "access-control-allow-headers":
-        "authorization,content-type,x-naelao-end-user-id",
+        "authorization,content-type,x-naelao-end-user-id,x-naelao-test-client",
     });
     response.end();
     return;
@@ -93,8 +94,9 @@ const server = createServer(async (request, response) => {
       if (typeof value === "string") headers.set(name, value);
     }
     // The local Router rate limiter keys pre-auth requests by Cloudflare's edge IP header.
-    // Give the isolated browser run one deterministic source IP so resend limits are testable.
-    headers.set("cf-connecting-ip", "127.0.0.1");
+    // Isolate each browser test's bucket while keeping it deterministic across that test's UI
+    // and API requests; the proxy never forwards this test-only key to the Router.
+    headers.set("cf-connecting-ip", rateLimitTestIp(request.headers["x-naelao-test-client"]));
     const body = ["GET", "HEAD"].includes(request.method ?? "GET") ? undefined : await readJson(request);
     const upstream = await fetch(`${realSpaceBackend}${path}${url.search}`, {
       method: request.method,
