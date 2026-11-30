@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.js";
 import { SpaceDO } from "./SpaceDO.js";
 
@@ -34,5 +34,22 @@ describe("SpaceDO direct request body limit", () => {
         .exec("SELECT name FROM sqlite_master WHERE type='table'")
         .toArray()
     ).toHaveLength(0);
+  });
+
+  it("logs request IDs for caught errors without changing the response body", async () => {
+    const storage = createDOStorage();
+    const space = new SpaceDO({ storage } as never, {} as never);
+    (space as unknown as { ensureInit(): void }).ensureInit();
+    (space as unknown as { listDomainGlossary: () => Response }).listDomainGlossary = () => { throw new Error("forced test error"); };
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const response = await space.fetch(new Request("http://space/internal/domain-glossary?space_id=space-a", {
+      headers: { "x-request-id": "space-do-req-1" },
+    }));
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({ error_code: "internal_error", message: "Error: forced test error" });
+    expect(log).toHaveBeenCalledWith(expect.objectContaining({
+      event: "space_do_error", request_id: "space-do-req-1", error: "Error: forced test error",
+    }));
+    log.mockRestore();
   });
 });

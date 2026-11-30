@@ -7685,7 +7685,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         { status: 404 }
       );
     } catch (err) {
-      console.error("SpaceDO error:", err);
+      console.error({ event: "space_do_error", request_id: request.headers.get("x-request-id"), error: String(err) });
       return Response.json(
         { error_code: "internal_error", message: String(err) },
         { status: 500 }

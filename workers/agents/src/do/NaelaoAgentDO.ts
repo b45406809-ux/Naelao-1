@@ -2540,7 +2540,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         { status: 404 }
       );
     } catch (err) {
-      console.error("NaelaoAgentDO error:", err);
+      console.error({ event: "agent_do_error", request_id: request.headers.get("x-request-id"), error: String(err) });
       return Response.json(
         { error_code: "internal_error", message: String(err) },
         { status: 500 }
