@@ -116,6 +116,9 @@ jobs:
           npx wrangler d1 execute "$DB_ID" \
             --command="SELECT operation_id,status,provider_receipt_id FROM space_member_invitation_email_outbox LIMIT 0" \
             --remote
+          npx wrangler d1 execute "$DB_ID" \
+            --command="SELECT input_tokens,output_tokens FROM usage_events LIMIT 0" \
+            --remote
 
       - name: Deploy Workers
         run: |
