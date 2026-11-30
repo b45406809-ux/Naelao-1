@@ -3,18 +3,16 @@
     "defect": "D-028",
     "generated_by": "tests/contract/helpers/d028-triage.ts (static analysis; regenerate with UPDATE_D028=1)",
     "note": "Heuristic. `likely_bug` = downstream spaces/agents declares an end-user member floor but the router allowlist (PRODUCT_END_USER_PATH_PATTERNS) does not list the path. `likely_owner_only` = admin/owner floor, explicit router gate, or no end-user floor at all. Verify against the shell UI that calls it before changing the allowlist.",
-    "unique_paths": 103,
-    "call_sites": 124,
+    "unique_paths": 99,
+    "call_sites": 120,
     "by_triage": {
-      "likely_owner_only": 94,
-      "unknown": 2,
-      "likely_bug": 7
+      "likely_owner_only": 85,
+      "unknown": 14
     },
     "by_principal": {
-      "owner_jwt_default": 74,
-      "unknown": 2,
-      "end_user_admin": 20,
-      "end_user_member": 7
+      "owner_jwt_default": 66,
+      "unknown": 14,
+      "end_user_admin": 19
     }
   },
   "paths": {
@@ -772,7 +770,7 @@
         "path": "/v1/spaces/*",
         "concrete": false
       },
-      "principal_required": "owner_jwt_default",
+      "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
         "apps/shell/src/lib/api.ts:2294",
@@ -782,8 +780,8 @@
         "createCrossSpaceGrant",
         "listCrossSpaceGrants"
       ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
+      "triage": "unknown",
+      "basis": "exported API wrapper createCrossSpaceGrant has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
     },
     "/v1/spaces/:p/cross-space-grants/:p": {
       "router_route_exists": true,
@@ -792,7 +790,7 @@
         "path": "/v1/spaces/*",
         "concrete": false
       },
-      "principal_required": "owner_jwt_default",
+      "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
         "apps/shell/src/lib/api.ts:2300"
@@ -800,8 +798,8 @@
       "shell_functions": [
         "revokeCrossSpaceGrant"
       ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
+      "triage": "unknown",
+      "basis": "exported API wrapper revokeCrossSpaceGrant has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
     },
     "/v1/spaces/:p/custom-models/:p/lifecycle": {
       "router_route_exists": true,
@@ -1260,29 +1258,6 @@
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
-    "/v1/spaces/:p/projects/:p/document-nodes/:p/lease": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "end_user_member",
-      "downstream": {
-        "worker": "spaces",
-        "floors": {
-          "POST": "member"
-        }
-      },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:4392"
-      ],
-      "shell_functions": [
-        "updateDocumentNodeLease"
-      ],
-      "triage": "likely_bug",
-      "basis": "spaces requireSpaceMembership floors {\"POST\":\"member\"} on /spaces/:spaceId/projects/:projectId/document-nodes/:nodeId/lease: designed for end-user members, but the router allowlist rejects nps_ tokens here"
-    },
     "/v1/spaces/:p/projects/:p/extension-installations/:p/settings-audit": {
       "router_route_exists": true,
       "router_match": {
@@ -1395,7 +1370,7 @@
         "path": "/v1/spaces/:spaceId/projects/:projectId/main-runtime-private-state",
         "concrete": true
       },
-      "principal_required": "owner_jwt_default",
+      "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
         "apps/shell/src/lib/api.ts:2123"
@@ -1403,8 +1378,8 @@
       "shell_functions": [
         "projectMainPrivateStatePath"
       ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
+      "triage": "unknown",
+      "basis": "exported API wrapper projectMainPrivateStatePath has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
     },
     "/v1/spaces/:p/projects/:p/main-runtime-profile": {
       "router_route_exists": true,
@@ -1413,7 +1388,7 @@
         "path": "/v1/spaces/:spaceId/projects/:projectId/main-runtime-profile",
         "concrete": true
       },
-      "principal_required": "owner_jwt_default",
+      "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
         "apps/shell/src/lib/api.ts:2097"
@@ -1421,8 +1396,8 @@
       "shell_functions": [
         "projectMainRuntimeProfilePath"
       ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
+      "triage": "unknown",
+      "basis": "exported API wrapper projectMainRuntimeProfilePath has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
     },
     "/v1/spaces/:p/projects/:p/main-runtime-restart-recipes": {
       "router_route_exists": true,
@@ -1431,7 +1406,7 @@
         "path": "/v1/spaces/:spaceId/projects/:projectId/main-runtime-restart-recipes",
         "concrete": true
       },
-      "principal_required": "owner_jwt_default",
+      "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
         "apps/shell/src/lib/api.ts:2164"
@@ -1439,8 +1414,8 @@
       "shell_functions": [
         "projectMainRestartRecipesPath"
       ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
+      "triage": "unknown",
+      "basis": "exported API wrapper projectMainRestartRecipesPath has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
     },
     "/v1/spaces/:p/projects/:p/modal-operations": {
       "router_route_exists": true,
@@ -1521,7 +1496,7 @@
         "path": "/v1/spaces/:spaceId/projects/:projectId/runtime-installations/:installationId/containers/:containerId/:action",
         "concrete": true
       },
-      "principal_required": "owner_jwt_default",
+      "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
         "apps/shell/src/lib/api.ts:1990"
@@ -1529,8 +1504,8 @@
       "shell_functions": [
         "sidecarRuntimeExecutionProfilePath"
       ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
+      "triage": "unknown",
+      "basis": "exported API wrapper sidecarRuntimeExecutionProfilePath has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
     },
     "/v1/spaces/:p/projects/:p/runtime-installations/:p/containers/:p/profile": {
       "router_route_exists": true,
@@ -1539,7 +1514,7 @@
         "path": "/v1/spaces/:spaceId/projects/:projectId/runtime-installations/:installationId/containers/:containerId/:action",
         "concrete": true
       },
-      "principal_required": "owner_jwt_default",
+      "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
         "apps/shell/src/lib/api.ts:1972"
@@ -1547,8 +1522,8 @@
       "shell_functions": [
         "managedRuntimeProfilePath"
       ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
+      "triage": "unknown",
+      "basis": "exported API wrapper managedRuntimeProfilePath has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
     },
     "/v1/spaces/:p/projects/:p/runtime/compute-admissions": {
       "router_route_exists": true,
@@ -1557,7 +1532,7 @@
         "path": "/v1/spaces/*",
         "concrete": false
       },
-      "principal_required": "end_user_admin",
+      "principal_required": "unknown",
       "downstream": {
         "worker": "spaces",
         "floors": {
@@ -1571,8 +1546,8 @@
       "shell_functions": [
         "projectComputeAdmissionsPath"
       ],
-      "triage": "likely_owner_only",
-      "basis": "spaces requireSpaceMembership floors {\"GET\":\"admin\",\"POST\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
+      "triage": "unknown",
+      "basis": "exported API wrapper projectComputeAdmissionsPath has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
     },
     "/v1/spaces/:p/projects/:p/space-shared-channel-knowledge": {
       "router_route_exists": true,
@@ -1646,7 +1621,7 @@
         "path": "/v1/spaces/:spaceId/projects/:projectId/workspace-retention",
         "concrete": true
       },
-      "principal_required": "owner_jwt_default",
+      "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
         "apps/shell/src/lib/api.ts:2184"
@@ -1654,32 +1629,8 @@
       "shell_functions": [
         "workspaceRetentionPath"
       ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
-    },
-    "/v1/spaces/:p/pull-request-cards": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "end_user_member",
-      "downstream": {
-        "worker": "spaces",
-        "floors": {
-          "GET": "member",
-          "POST": "member"
-        }
-      },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:662"
-      ],
-      "shell_functions": [
-        "listPullRequestCards"
-      ],
-      "triage": "likely_bug",
-      "basis": "spaces requireSpaceMembership floors {\"GET\":\"member\",\"POST\":\"member\"} on /spaces/:spaceId/pull-request-cards: designed for end-user members, but the router allowlist rejects nps_ tokens here"
+      "triage": "unknown",
+      "basis": "exported API wrapper workspaceRetentionPath has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
     },
     "/v1/spaces/:p/scheduled-job-run-reconciliations": {
       "router_route_exists": true,
@@ -1703,52 +1654,6 @@
       ],
       "triage": "likely_owner_only",
       "basis": "spaces requireSpaceMembership floors {\"POST\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
-    },
-    "/v1/spaces/:p/shared-extension-apps": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "end_user_member",
-      "downstream": {
-        "worker": "spaces",
-        "floors": {
-          "GET": "member"
-        }
-      },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2371"
-      ],
-      "shell_functions": [
-        "listSpaceSharedExtensionApps"
-      ],
-      "triage": "likely_bug",
-      "basis": "spaces requireSpaceMembership floors {\"GET\":\"member\"} on /spaces/:spaceId/shared-extension-apps: designed for end-user members, but the router allowlist rejects nps_ tokens here"
-    },
-    "/v1/spaces/:p/shared-extension-catalog": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "end_user_member",
-      "downstream": {
-        "worker": "spaces",
-        "floors": {
-          "GET": "member"
-        }
-      },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2374"
-      ],
-      "shell_functions": [
-        "listSpaceSharedExtensionCatalog"
-      ],
-      "triage": "likely_bug",
-      "basis": "spaces requireSpaceMembership floors {\"GET\":\"member\"} on /spaces/:spaceId/shared-extension-catalog: designed for end-user members, but the router allowlist rejects nps_ tokens here"
     },
     "/v1/spaces/:p/shared-extension-imports": {
       "router_route_exists": true,
@@ -1949,7 +1854,7 @@
         "path": "/v1/spaces/*",
         "concrete": false
       },
-      "principal_required": "end_user_member",
+      "principal_required": "unknown",
       "downstream": {
         "worker": "spaces",
         "floors": {
@@ -1962,8 +1867,8 @@
       "shell_functions": [
         "listNamedTunnels"
       ],
-      "triage": "likely_bug",
-      "basis": "spaces requireSpaceMembership floors {\"GET\":\"member\"} on /spaces/:spaceId/tunnels: designed for end-user members, but the router allowlist rejects nps_ tokens here"
+      "triage": "unknown",
+      "basis": "exported API wrapper listNamedTunnels has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
     },
     "/v1/spaces/:p/tunnels/:p/:p": {
       "router_route_exists": true,
@@ -1972,7 +1877,7 @@
         "path": "/v1/spaces/*",
         "concrete": false
       },
-      "principal_required": "end_user_member",
+      "principal_required": "unknown",
       "downstream": {
         "worker": "spaces",
         "floors": {
@@ -1987,8 +1892,8 @@
       "shell_functions": [
         "updateNamedTunnel"
       ],
-      "triage": "likely_bug",
-      "basis": "spaces requireSpaceMembership floors {\"GET\":\"member\",\"POST\":\"admin\",\"DELETE\":\"admin\"} on /spaces/:spaceId/tunnels/*: designed for end-user members, but the router allowlist rejects nps_ tokens here"
+      "triage": "unknown",
+      "basis": "exported API wrapper updateNamedTunnel has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
     },
     "/v1/spaces/:p/tunnels/enrollment": {
       "router_route_exists": true,
@@ -1997,7 +1902,7 @@
         "path": "/v1/spaces/*",
         "concrete": false
       },
-      "principal_required": "end_user_member",
+      "principal_required": "unknown",
       "downstream": {
         "worker": "spaces",
         "floors": {
@@ -2012,8 +1917,8 @@
       "shell_functions": [
         "createTunnelEnrollment"
       ],
-      "triage": "likely_bug",
-      "basis": "spaces requireSpaceMembership floors {\"GET\":\"member\",\"POST\":\"admin\",\"DELETE\":\"admin\"} on /spaces/:spaceId/tunnels/*: designed for end-user members, but the router allowlist rejects nps_ tokens here"
+      "triage": "unknown",
+      "basis": "exported API wrapper createTunnelEnrollment has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
     },
     "/v1/spaces/:p/workspace-cleanup-status": {
       "router_route_exists": true,

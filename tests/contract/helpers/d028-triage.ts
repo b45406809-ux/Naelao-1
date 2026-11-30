@@ -85,6 +85,16 @@ export function buildD028Triage(): { _meta: Record<string, unknown>; paths: Reco
   const preAuth = [/^\/v1\/spaces\/[^/]+\/end-users\//, /^\/v1\/products\/by-slug\//, /^\/v1\/auth\//];
   const routes = routerRoutes();
   const floors = collectFloors();
+  const shellFiles = sourceFiles("apps/shell/src");
+
+  // A helper exported from api.ts is not proof of a product-user UI flow. Count it as reachable
+  // only when another Shell module actually references that exported function; this prevents
+  // abandoned tunnel wrappers from being treated as allowlist bugs.
+  const hasExternalShellCaller = (fn: string): boolean => {
+    const escaped = fn.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const ref = new RegExp(`\\b${escaped}\\b`);
+    return shellFiles.some((candidate) => candidate !== "apps/shell/src/lib/api.ts" && ref.test(read(candidate)));
+  };
 
   const entries = new Map<string, D028Entry>();
   for (const file of sourceFiles("apps/shell/src")) {
@@ -111,10 +121,12 @@ export function buildD028Triage(): { _meta: Record<string, unknown>; paths: Reco
       for (const f of floor) Object.assign(merged, f.floors);
       const ranks = Object.values(merged);
       const gate = ROUTER_OWNER_GATES.find((g) => g.re.test(concrete));
+      const uncalledApiWrapper = file === "apps/shell/src/lib/api.ts" && !hasExternalShellCaller(fn);
 
       let principal: D028Entry["principal_required"];
       let basis: string;
-      if (!match) { principal = "unknown"; basis = "no router route matches"; }
+      if (uncalledApiWrapper) { principal = "unknown"; basis = `exported API wrapper ${fn} has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow`; }
+      else if (!match) { principal = "unknown"; basis = "no router route matches"; }
       else if (normalized.endsWith("/")) { principal = "unknown"; basis = "the literal ends before a dynamic tail (`${...}` path suffix), so the full route is not statically known"; }
       else if (gate) { principal = "owner_jwt"; basis = gate.basis; }
       else if (ranks.some((r) => r === "viewer" || r === "member")) {

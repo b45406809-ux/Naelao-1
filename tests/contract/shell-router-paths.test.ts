@@ -66,6 +66,33 @@ describe("dictation routes for product sessions (same class as D-013)", () => {
   });
 });
 
+describe("reachable Space member routes for Product sessions (D-028)", () => {
+  const routes = [
+    ["GET", "/v1/spaces/space-1/shared-extension-apps"],
+    ["GET", "/v1/spaces/space-1/shared-extension-catalog"],
+    ["GET", "/v1/spaces/space-1/pull-request-cards"],
+    ["POST", "/v1/spaces/space-1/projects/project-1/document-nodes/node-1/lease"],
+  ] as const;
+
+  it.each(routes)("%s %s is routed to Spaces and accepts Product identity", (method, path) => {
+    expect(routerServes(method, path), path).toBe(true);
+    expect(endUserAllowed(path), path).toBe(true);
+  });
+
+  it("all four handlers retain their downstream member floor and document-node project ACL", () => {
+    const spaces = read("workers/spaces/src/index.ts");
+    expect(spaces).toContain('app.use("/spaces/:spaceId/shared-extension-apps", requireSpaceMembership({ GET: "member" }))');
+    expect(spaces).toContain('app.use("/spaces/:spaceId/shared-extension-catalog", requireSpaceMembership({ GET: "member" }))');
+    expect(spaces).toContain('app.use("/spaces/:spaceId/pull-request-cards", requireSpaceMembership({ GET: "member", POST: "member" }))');
+    expect(spaces).toContain('app.use("/spaces/:spaceId/projects/:projectId/document-nodes/:nodeId/lease", requireSpaceMembership({ POST: "member" }))');
+    const leaseAt = spaces.indexOf('app.post("/spaces/:spaceId/projects/:projectId/document-nodes/:nodeId/lease"');
+    const leaseHandler = spaces.slice(leaseAt, leaseAt + 5000);
+    expect(leaseAt).toBeGreaterThan(0);
+    expect(leaseHandler).toContain('`/projects/${encodeURIComponent(projectId)}?viewer_id=${encodeURIComponent(identity.userId)}`');
+    expect(leaseHandler).toMatch(/if\s*\(!access\.ok\)/);
+  });
+});
+
 describe("every literal /v1 path in the shell resolves to a router route", () => {
   const literals = sourceFiles("apps/shell/src").flatMap((file) => {
     const src = read(file);

@@ -29,4 +29,17 @@ describe("D-028 triage fixture", () => {
       expect(entry.router_route_exists, path).toBe(true);
     }
   });
+
+  it("does not count unused Shell tunnel API wrappers as proven Product-user flows", () => {
+    const expected: Array<[string, string]> = [
+      ["/v1/spaces/:p/tunnels", "listNamedTunnels"],
+      ["/v1/spaces/:p/tunnels/enrollment", "createTunnelEnrollment"],
+      ["/v1/spaces/:p/tunnels/:p/:p", "updateNamedTunnel"],
+    ];
+    for (const [path, fn] of expected) {
+      expect(built.paths[path]?.shell_functions, path).toContain(fn);
+      expect(built.paths[path]?.triage, path).toBe("unknown");
+      expect(built.paths[path]?.basis, path).toContain("no caller elsewhere under apps/shell/src");
+    }
+  });
 });
