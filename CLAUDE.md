@@ -94,6 +94,31 @@ require_parameters: true }` (`OPENROUTER_CHEAPEST_PROVIDER_ROUTING` in billing-c
 free plan's default model. Keep test prompts tiny. Do not use another model for tests unless the
 test is specifically about that model.
 
+## Parallel subagents
+
+When the runtime can run subagents (up to six at once), use them under these rules:
+
+1. **Lead owns git.** Only the lead agent commits, pushes, edits the queue, `AGENTS.md`,
+   `CLAUDE.md` and shared registers (`docs/quality/defects.jsonl`, inventories, `routes.json`).
+   Subagents work in their own worktree or on an assigned file set and return a patch, the commands
+   they ran and their results. They never push.
+2. **Disjoint file ownership.** Each assignment lists the paths the subagent may change. Two
+   concurrent subagents never own the same file. A patch that touches unowned paths is rejected.
+3. **Lead verifies before committing.** Apply one patch at a time, rerun its checks plus the
+   affected worker's `tsc`/vitest, review the diff, then commit and push it as one substep. If two
+   patches conflict, merge the first, then rebase the second subagent's task on the new tip.
+4. **Lead-only actions:** deploys (staging one at a time; production only with owner
+   authorization), Cloudflare/D1 writes, secrets, and anything under an authorization gate.
+5. **Shared spend.** All live model calls from every subagent go through the NQA02 gate; at most
+   two subagents may run billable calls at once. Without the gate, subagents run model-free only.
+6. **Read-only work is free to parallelize:** research, log reading, reproduction, inventory,
+   competitor analysis, drafting tests.
+7. **Fixes stay serial** unless their file sets are disjoint and independent; record the plan.
+8. **Outages:** subagents continue offline work; only the lead waits for the remote. Record each
+   subagent's assignment, files and returned result in the queue checkpoint.
+9. Within one task, split by role when it speeds things up: reproduce · read logs/trace ·
+   write failing regression · draft fix · review.
+
 ## Repository rules
 
 - Read nested AGENTS.md files before editing their paths. Use the pinned Node and pnpm versions

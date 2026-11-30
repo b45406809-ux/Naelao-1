@@ -452,6 +452,26 @@ Each task: **Depends on · Inputs · Steps · Files · Output · Exit test · Ev
 "Model" is a recommendation for which class of agent should do it (Luna fine for all; mark tasks
 needing extra care).
 
+### 10.0 Parallelism map (see AGENTS.md "Parallel subagents")
+
+| Task | Mode | Parallel with | Notes |
+|---|---|---|---|
+| NQA01 | lead-only | — | creates shared registers |
+| NQA02 | parallel-safe | NQA03, NQA16 | owns billing/agents gate files only |
+| NQA03 | parallel-safe | NQA02, NQA16 | owns `infra/scripts/quality-inventory.mjs`, `docs/quality/inventory/` |
+| NQA04 | parallel-safe | NQA05, NQA06, NQA07, NQA16 | owns preflight + `required-config.json` |
+| NQA05 | parallel-safe | NQA04, NQA06, NQA07 | owns contract tests; shared schema edits in `packages/types` go through lead |
+| NQA06 | parallel-safe | NQA04, NQA05, NQA07 | owns state-machine tests; reconciler production runs lead-only + owner OK |
+| NQA07 | parallel-safe | NQA04, NQA05, NQA06 | logging edits touch many workers: assign per-worker file sets |
+| NQA08 | lead-only | NQA16 | harness and fixtures everyone depends on |
+| NQA09–NQA15 | parallel-safe for test writing (one subagent per journey group, ≤6) | each other, NQA16 | fixes from findings are serial unless disjoint |
+| NQA16 | parallel-safe, read-only | anything | one subagent per competitor |
+| NQA17 | parallel-safe for probing | NQA18, NQA21 | S0 fixes serial, highest priority |
+| NQA18 | parallel-safe | NQA17, NQA21 | |
+| NQA21 | parallel-safe by substep (a–g) | NQA17, NQA18 | migration and cron enablement lead-only |
+| NQA19 | parallel-safe within NQA02 budget (≤2 billable) | — | |
+| NQA20 | lead-only | — | final gate |
+
 ### NQA01 — Scaffold
 - Depends on: —
 - Steps: create `docs/quality/` with `README.md` (how to run everything), `defects.jsonl` seeded from §3, `journeys.json` from §5 (ids, steps, assertions, roles, plans, viewports), `capabilities.json` from §7.2, result schema `results.schema.json`.
