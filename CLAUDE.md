@@ -4,6 +4,8 @@
 
 The owner-reported Space settings recovery is implemented and pushed at `d451c59c`: proposal router paths are covered, errored Spaces can be retried by the owner/admin from the exact durable provisioning intent, and the dashboard explains/retries setup. Focused tests pass (Spaces 4/4; router 116/116); Spaces/router/Shell typechecks pass. `wrangler whoami` reports that this workspace is not authenticated. Next, after Wrangler authentication, separate deployment authorization for this recovery change, and an available staging Space/session, deploy and verify the retry flow and Settings. Then resume STT live acceptance: production was authorized for STT, but the runbook requires an authenticated staging transcription and matching `stt_seconds` row first; this workspace also lacks Wrangler authentication and an existing staging session/Space ID. Keep this pointer and `CLAUDE.md` in sync (`cp AGENTS.md CLAUDE.md`).
 
+Dictation (mic) 2026-11-30: OpenRouter STT is live in staging and production. Default `openai/whisper-large-v3-turbo`, one automatic retry on `qwen/qwen3-asr-0.6b` for 5xx/timeout (not 4xx), per-plan STT lists and hour/day/week caps, template `stt.defaultModel`. Live staging check passed (3.5 s clip transcribed exactly, `stt_seconds` usage recorded); production verified only by 401 route wiring and the prod `OPENROUTER_API_KEY` secret, no live clip. Unused old router route `/api/voice/transcribe` can be removed. See docs/research/openrouter-model-catalog-2026-11.md sections 6-7.
+
 ## Start or resume
 
 When the user says **start** or **continue** in this repo, run the implementation queue on
