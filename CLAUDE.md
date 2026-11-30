@@ -2,6 +2,11 @@
 
 ## Current task
 
+**Priority override (owner, 2026-11-30):** finish the [planner roles / worker roster / just-bash plan](docs/research/naelao-planner-roles-and-worker-roster.md)
+(tasks NPR1–NPR7) before resuming NQA10. Read its checkpoint table first and continue from the last row; update
+that table after every pushed substep. The owner approved production deploys for this work; the production
+`JUST_BASH_ENABLED` flag flips only after the NPR6 live proof.
+
 Active plan: [Quality, reliability, competitive parity and usage/billing monitoring](docs/research/naelao-quality-and-competitive-parity-spec.md)
 (tasks NQA01–NQA21). Active task: **NQA10 — J2 Space/Project lifecycle**, starting with J2.4
 template activation defaults and plan-denied fallback decisions. Resume at the exact next action recorded in the queue. Carry-over items

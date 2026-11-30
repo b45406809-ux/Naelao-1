@@ -1,0 +1,36 @@
+# Planner roles, worker roster and the just-bash shell (NPR plan)
+
+Owner request (2026-11-30): planners should be able to look around cheaply, know exactly which workers
+exist and what each can do, delegate to them (or build one on the fly), and search Naelao's tools and
+skills. Space Assistant, Project Assistant and named project agents must stop behaving like the same
+agent. Then deploy. Work is handed between Claude Code and Codex through this file and AGENTS.md:
+update the checkpoint table after every pushed substep.
+
+## Context (what exists)
+
+- `workers/agents/src/script-engine/agent-topology.ts` — planner/worker boundary. Every non-leaf run
+  is a planner (`NaelaoAgentDO.ts` ~8775: `plannerScope: projectId ? "project" : "space"`).
+- `tool-surface.ts` `authorizeShell` (~1010) — planner shell allowlist; planner file reads were denied.
+- `virtual-cli.ts` `plannerCoordinationCli` — `naelao ...` words map to operations.
+- `prebuilt/goal-planner.ts` — `engine.plan_and_delegate_goal` (tasks carry `assigned_role`).
+- `prebuilt/sub-agent.ts` — `agent.spawn` / `agent.send` / `agent.list_models`.
+- just-bash shell: `just-bash-shell.ts`, `shell-extras/*` (yq, tar/zip, curl, python3/node router,
+  sqlite3 on `ShellSqliteDO`). Flag `JUST_BASH_ENABLED`: staging true, production false.
+
+## Tasks
+
+| ID | Task | Status |
+|---|---|---|
+| NPR1 | Planner read-only shell: cat/ls/tree/grep/rg/head/tail/wc/jq/yq/find/diff/sort/uniq/cut + file READS allowed; no writes, no python/node/curl/sqlite3 | in progress |
+| NPR2 | Worker roster (`worker-roster.ts`): predefined specialists (coder, researcher, data, browser, comms, writer) with summary, tools, skills, tier | in progress |
+| NPR3 | `naelao workers list\|show <id>\|delegate --worker <id> --task <t>\|build --name --tools --skills --task`; `naelao skills list\|search\|read`; `naelao tools search <q>\|describe <op>` | in progress |
+| NPR4 | Enforce roster tools on delegated workers: map `assigned_role` (roster id or built worker) to the worker's allowed operations in the dispatch path (today "host selects a subset of the worker's configured tools") | todo |
+| NPR5 | Split roles: Space Assistant = concierge/router (space tools, projects list, roster); Project Assistant = project lead (project files read-only, project agents, goal DAG); named project agents = leaf specialists with their own instructions/tools (no planner scope when chatted directly). Separate prompt sections in `tool-surface.ts` (~555) per scope | todo |
+| NPR6 | Live proof on staging: a worker runs python3/node/sqlite3 through just-bash (one GLM 5.3 Flash run or owner in app), then flip `JUST_BASH_ENABLED` to "true" in `[env.production.vars]` of `workers/agents/wrangler.toml` | todo (owner approved deploys; flag flip after live proof) |
+| NPR7 | Production deploy: dispatch `deploy.yml` with ref = tested session branch, `environment=production`, `confirm=deploy-production`, `frontends=true` | owner approved 2026-11-30 |
+
+## Checkpoints
+
+| When | Commit | What passed | Next action |
+|---|---|---|---|
+| 2026-11-30 | 0787e7cf | just-bash extras + approval-resume payer fix + heredoc pre-check fix on staging; ~800 script-engine tests | NPR1–NPR3 |
