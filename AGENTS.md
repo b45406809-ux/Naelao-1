@@ -2,9 +2,46 @@
 
 ## Current task
 
-The owner-reported Space settings recovery is implemented and pushed at `d451c59c`: proposal router paths are covered, errored Spaces can be retried by the owner/admin from the exact durable provisioning intent, and the dashboard explains/retries setup. Focused tests pass (Spaces 4/4; router 116/116); Spaces/router/Shell typechecks pass. `wrangler whoami` reports that this workspace is not authenticated. Next, after Wrangler authentication, separate deployment authorization for this recovery change, and an available staging Space/session, deploy and verify the retry flow and Settings. Then resume STT live acceptance: production was authorized for STT, but the runbook requires an authenticated staging transcription and matching `stt_seconds` row first; this workspace also lacks Wrangler authentication and an existing staging session/Space ID. Keep this pointer and `CLAUDE.md` in sync (`cp AGENTS.md CLAUDE.md`).
+Active plan: [Quality, reliability, competitive parity and usage/billing monitoring](docs/research/naelao-quality-and-competitive-parity-spec.md)
+(tasks NQA01–NQA21). Start at NQA01 unless the queue shows a later checkpoint. Carry-over items
+recorded in the queue: deploy/verify the Space recovery retry flow (`d451c59c`) when deploy
+authorization and Wrangler auth exist; production STT is live (staging clip verified, production
+route-only); remove unused `/api/voice/transcribe` (defect D-023). Keep this pointer and `CLAUDE.md`
+in sync (`cp AGENTS.md CLAUDE.md`).
 
-Dictation (mic) 2026-11-30: OpenRouter STT is live in staging and production. Default `openai/whisper-large-v3-turbo`, one automatic retry on `qwen/qwen3-asr-0.6b` for 5xx/timeout (not 4xx), per-plan STT lists and hour/day/week caps, template `stt.defaultModel`. Live staging check passed (3.5 s clip transcribed exactly, `stt_seconds` usage recorded); production verified only by 401 route wiring and the prod `OPENROUTER_API_KEY` secret, no live clip. Unused old router route `/api/voice/transcribe` can be removed. See docs/research/openrouter-model-catalog-2026-11.md sections 6-7.
+## Autonomous run mode
+
+When started with **start**, **continue** or **run autonomously**, work without stopping until
+every task in the active plan, and then every ready task in the queue, is done.
+
+1. **Substep commits.** Split each task into substeps that can be checked alone. After each
+   substep passes its checks, commit and push it immediately (fetch, integrate, ancestor check,
+   `git push origin HEAD:refs/heads/Mcbt5s-Backup-2`). Record in the queue checkpoint: task,
+   substep, commit, what passed, what remains, exact next action. Never batch many substeps.
+2. **Never stop to ask.** Make the reasonable decision, record it in the queue as
+   `Ruling: <decision> — <why> — <cost if wrong>`, and continue. Stop a task (not the run) only for
+   an action that needs separate authorization (below); record it as `Blocked: <action> — <resume
+   condition>` and move to the next independent substep or task.
+3. **Environment outages.** If the shell, network, git remote, package registry or Cloudflare API
+   fails, record the failure, then retry with backoff (30 s, 1, 2, 5, 10 min, then every 10 min).
+   While waiting, continue any work that does not need the failing resource. When it returns,
+   verify the remote contains your last commit (fetch; recover local commits if not), note what is
+   fine, and resume from the last pushed checkpoint. Never discard local work.
+4. **Outside commits.** Before every push and at every task boundary, fetch and inspect commits
+   you did not make (`git log --format='%h %an %s' <last-seen>..FETCH_HEAD`). Integrate them
+   without force or reset. Record them in the queue under `Outside changes seen`.
+   - A new plan or queue item that does not touch the active plan: note it and leave it queued;
+     do not switch.
+   - A change that updates, extends or contradicts the active plan or its spec: re-read it, update
+     the active plan's remaining tasks and the queue to match (the newer owner-authored text wins
+     over your earlier rulings), note the change and its effect, and keep going from the updated plan.
+   - A change to files you are editing: merge, rerun that substep's checks, then continue.
+5. **Authorization gates still apply.** Autonomy never authorizes production deploys, rollout flag
+   enablement, paid purchases, outward messages, destructive remote migrations, or new live-model
+   spend beyond an owner-configured budget. Skip and record these; do everything around them.
+6. **Finish.** When the active plan is complete, apply the queue's readiness review, point
+   *Current task* at the next ready plan and continue. End only when no ready work remains, and
+   leave a final checkpoint listing blocked items with resume conditions.
 
 ## Start or resume
 

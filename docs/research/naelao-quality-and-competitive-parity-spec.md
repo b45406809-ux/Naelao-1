@@ -1,4 +1,4 @@
-# Naelao quality, reliability, and competitive parity — implementation spec v2
+# Naelao quality, reliability, competitive parity and usage/billing monitoring — implementation spec v2
 
 **Status** — Planning spec, not implemented. v2 supersedes v1 (`317a169e`). Baseline:
 `origin/Mcbt5s-Backup-2` at `fd0c6579`, 2026-11-30. Written for an implementing agent (Codex,
@@ -326,6 +326,51 @@ Fake-provider and fault-injection harness (`packages/testing`): provider 429/5xx
 stream, queue redelivery, DO eviction mid-run, D1 busy, KV stale, email provider rejection,
 container OOM. Each maps to an expected user message and an expected ledger state.
 
+### 6.12 Usage and billing monitoring (pricing intelligence)
+
+Purpose: know exactly what each tenant, plan, feature and model costs Naelao and what it earns,
+so prices, plan caps and credit rates are set from data. Inputs already exist: `usage_events`
+(llm_tokens, llm_tokens_byok, stt_seconds, container time, provider meters), billing reservations,
+OpenRouter generation receipts, Cloudflare account analytics (Workers requests/CPU, D1, R2, KV,
+Queues, containers, Email Service), Whop payments.
+
+**Metrics (all per tenant, plan, Space, Project, feature, model/provider, payer; hourly → daily → monthly rollups):**
+- Volume: active users/Spaces/Projects; sessions, messages, runs, tool calls, STT seconds, container
+  minutes, emails sent, storage GB, knowledge docs/vectors.
+- Cost to Naelao (COGS): OpenRouter USD from generation receipts (not snapshot prices); Cloudflare
+  allocated cost (Workers requests + CPU ms, D1 rows read/written, R2 GB-month + ops, KV ops,
+  Queues ops, container vCPU/memory-seconds, Email Service sends, Vectorize queries) using a
+  versioned price table `packages/billing-core/src/cloudflare-cost-table.ts` with source + date;
+  fixed costs (domain, Workers Paid) amortized.
+- Revenue: Whop payments, plan MRR, credit top-ups, refunds, chargebacks, fees (Whop 2.7%+$0.30,
+  intl 1.5%, payout 5%+$1 as documented by owner; mark unverified until reconciled with a statement).
+- Margin: revenue − COGS per tenant and per plan; cost per verified task success; cost per active user.
+- Quality/limits: cap hits per limit type (LLM daily, STT hour/day/week, concurrency, containers),
+  overage usage, BYOK share, model mix, fallback rate (Whisper→Qwen), provider error rate.
+- Drift: ledger-recorded cost vs receipt cost (D-025), credits charged vs COGS per model.
+
+**Storage and pipeline:** a daily `usage_rollups` table (D1) plus Analytics Engine events for
+high-volume counters; a reconcile job (cron) pulling OpenRouter generation costs and Cloudflare
+GraphQL analytics (Account Analytics: Read token already on analytics/workflows) into rollups;
+idempotent by (date, source, key). Raw customer content is never stored.
+
+**Surfaces:**
+- Operator dashboard page on `dash.naelao.com` (team-only): MRR, COGS, margin by plan and tenant,
+  top cost drivers, model mix, cap hits, drift, forecast to month end, export CSV.
+- Customer-facing usage page per Space/org: usage vs plan limits by window, credits used, BYOK vs
+  platform, top consumers; matches the numbers the operator sees.
+- Alerts (operator email via Email Service): daily spend > threshold, a tenant > X% of daily COGS,
+  negative-margin tenant for 3 days, drift > 10%, provider error spike, OpenRouter key balance low.
+
+**Pricing simulator:** script `infra/scripts/pricing-simulate.mjs` that replays the last 30 days
+of rollups against candidate plan definitions (price, included credits, caps, overage rate,
+credit conversion) and outputs revenue, COGS, margin and how many tenants hit caps per candidate.
+This is how plan prices and the credit rate get decided; results go to `docs/quality/pricing/`.
+
+**Exit checks:** rollups reproduce raw `usage_events` totals exactly for a test day; COGS for a
+synthetic tenant matches provider receipts within 2%; customer and operator views agree; alerts
+fire in a fault-injection test; simulator reproduces current plan revenue for a known month.
+
 ---
 
 ## 7. Competitive parity
@@ -467,11 +512,22 @@ owner has granted standing staging authority; production deploys per owner OK.
 ### NQA19 — Benchmark rounds and gap scheduling
 - Depends on: NQA02, NQA08, NQA16. Steps: §7.3 smoke then full; owner reviews `missing`/`partial` rows and schedules builds under owning plans.
 
+### NQA21 — Usage and billing monitoring
+- Depends on: NQA02, NQA03, NQA18.
+- Steps: §6.12 in order: (a) Cloudflare cost table + OpenRouter receipt fetcher; (b) `usage_rollups`
+  migration + reconcile cron (idempotent); (c) metrics queries; (d) operator dashboard page;
+  (e) customer usage page; (f) alerts; (g) pricing simulator + first report.
+- Files: `workers/billing/src/rollups/*`, `infra/migrations/NNNN_usage_rollups.sql`,
+  `packages/billing-core/src/cloudflare-cost-table.ts`, `apps/dashboard/src/app/dashboard/usage/*`,
+  `apps/shell/src/app/p/[slug]/(shell)/settings/usage*`, `infra/scripts/pricing-simulate.mjs`.
+- Exit: §6.12 exit checks pass on staging data. Applying the migration and enabling the cron in
+  production need owner authorization. Evidence: local + staging-live.
+
 ### NQA20 — Release gate
 - Depends on: all. Steps: CI target `pnpm quality:gate` running preflight, inventory diff, contract, state-machine, critical journeys (model-free), security subset; publish baseline report.
 - Exit: gate green on `Mcbt5s-Backup-2`; documented as required before production deploys.
 
-**Order:** NQA01 → (NQA02 ∥ NQA03) → NQA04 → NQA05 ∥ NQA06 ∥ NQA07 → NQA08 → NQA09 → NQA10 → NQA11 → NQA12 → NQA13 → NQA14 → NQA15 ∥ NQA16 → NQA17 → NQA18 → NQA19 → NQA20.
+**Order:** NQA01 → (NQA02 ∥ NQA03) → NQA04 → NQA05 ∥ NQA06 ∥ NQA07 → NQA08 → NQA09 → NQA10 → NQA11 → NQA12 → NQA13 → NQA14 → NQA15 ∥ NQA16 → NQA17 → NQA18 → NQA21 → NQA19 → NQA20.
 The first fixes worth doing even before the harness is complete: D-021, D-022, D-023 (small, S2–S3).
 
 ---
