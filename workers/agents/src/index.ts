@@ -1888,6 +1888,14 @@ app.use("/spaces/:spaceId/sessions/:sessionId/*", async (c, next) => {
   }
   if (!c.env.SPACES_WORKER) return c.json({ error_code: "session_scope_unavailable" }, 503);
   const { spaceId, sessionId } = c.req.param();
+  // "inbox" is not a conversation: the shell uses it as the space-wide approvals list/decision
+  // path (see listApprovals in the shell). There is no session row to own, so ownership would
+  // always 404; require owner/admin of the Space instead, the same authority the approval
+  // handlers demand, so a plain member keeps today's 404.
+  if (sessionId === "inbox") {
+    const role = await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, userId);
+    return role === "owner" || role === "admin" ? next() : c.json({ error_code: "session_unavailable" }, 404);
+  }
   const response = await c.env.SPACES_WORKER.fetch(new Request(
     `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/compact-scope`,
     { headers: {
