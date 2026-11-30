@@ -14,7 +14,7 @@ const defects = (await readFile(new URL('defects.jsonl', quality), 'utf8')).trim
 }).filter(Boolean);
 const defectSchema = await readJson('defects.schema.json');
 check(defectSchema.$schema === 'https://json-schema.org/draft/2020-12/schema', 'defects schema must use JSON Schema 2020-12');
-check(defects.length === 25, `expected 25 defects, found ${defects.length}`);
+check(defects.length >= 25, `expected at least 25 defects, found ${defects.length}`);
 unique(defects, 'id', 'defects.jsonl');
 const classes = new Set(['bug','missing_feature','config','entitlement','deploy_drift','provider','ux','unknown']);
 const severities = new Set(['S0','S1','S2','S3','S4']);

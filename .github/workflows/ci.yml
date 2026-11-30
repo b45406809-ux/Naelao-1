@@ -67,6 +67,11 @@ jobs:
       - name: Run repository unit and integration tests
         run: pnpm exec vitest run --config tests/vitest.config.ts
 
+      # NQA05: cross-layer contract tests (both sides of each boundary imported/scanned, so a path or
+      # field rename fails here). Also part of the full run above; this step names the failing layer.
+      - name: Run cross-layer contract tests
+        run: pnpm exec vitest run --config tests/vitest.config.ts tests/contract
+
       - name: Run package and worker test projects
         run: pnpm exec vitest run --config vitest.workspace.ts
 

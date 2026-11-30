@@ -1,0 +1,105 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { getModelCatalog } from "../../apps/shell/src/lib/model-catalog";
+import { PRODUCT_END_USER_PATH_PATTERNS } from "../../workers/router/src/index.js";
+import { concretePath, read, sourceFiles } from "./helpers/repo";
+import { routerConcreteServes, routerServes, routerServesAnyMethod } from "./helpers/router-routes";
+
+// Shell -> router contract. D-013: the shell asked `/v1/models/catalog` with a product end-user
+// session; the router's JWT gate does not accept `nps_` end-user tokens on that path ("Malformed
+// JWT"). Product end-user sessions are accepted only on routes listed in PRODUCT_END_USER_PATH_PATTERNS,
+// so the path the shell actually sends for an end user must be BOTH a router route and on that list.
+
+const realFetch = globalThis.fetch;
+afterEach(() => { globalThis.fetch = realFetch; });
+
+async function shellWire(fn: () => Promise<unknown>): Promise<string> {
+  let seen = "";
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    seen = new URL(String(input), "http://shell.test").pathname;
+    return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  await fn();
+  return seen;
+}
+
+const endUserAllowed = (path: string) => {
+  const stripped = path.replace(/^\/v1(?=\/|$)/, "") || "/";
+  return PRODUCT_END_USER_PATH_PATTERNS.some((pattern) => pattern.test(stripped));
+};
+
+describe("model catalog route-by-principal (D-013)", () => {
+  const endUser = { sessionToken: "nps_test", endUserId: "user-1" };
+
+  it("the shell's end-user catalog call (Space scoped) is a router route accepted for product end users", async () => {
+    const wire = await shellWire(() => getModelCatalog(endUser, "space-1"));
+    expect(wire).toBe("/v1/spaces/space-1/models/catalog");
+    expect(routerServes("GET", wire)).toBe(true);
+    expect(endUserAllowed(wire)).toBe(true);
+  });
+
+  it("the account-level catalog is builder/team only, so the shell never sends it with an end-user Space", async () => {
+    expect(routerServes("GET", "/v1/models/catalog")).toBe(true);
+    expect(endUserAllowed("/v1/models/catalog")).toBe(false);
+    const wire = await shellWire(() => getModelCatalog(endUser, "space-1"));
+    expect(wire).not.toBe("/v1/models/catalog");
+  });
+});
+
+describe("dictation routes for product sessions (same class as D-013)", () => {
+  const endUser = { sessionToken: "nps_test", endUserId: "user-1" };
+  // KNOWN MISMATCH (finding): the shell sends these with `Authorization: Bearer nps_...` +
+  // `x-naelao-end-user-id`, but neither path is in PRODUCT_END_USER_PATH_PATTERNS, so the router
+  // falls through to jwtAuth and rejects an nps_ token as "Malformed JWT" (workers/router/src/index.ts:636-760).
+  // Works today only for callers whose desk cookie carries a platform JWT. `it.fails` keeps CI green
+  // and flips red the moment the allowlist is fixed, prompting removal of `.fails`.
+  it.fails("stt-models is reachable with a product end-user session", async () => {
+    const { getSttSettings } = await import("../../apps/shell/src/lib/api");
+    const wire = await shellWire(() => getSttSettings("space-1", endUser));
+    expect(routerServes("GET", wire)).toBe(true);
+    expect(endUserAllowed(wire)).toBe(true);
+  });
+  it.fails("voice/transcribe is reachable with a product end-user session", async () => {
+    const { transcribeVoice } = await import("../../apps/shell/src/lib/api");
+    const wire = await shellWire(() => transcribeVoice("space-1", new Blob(["x"], { type: "audio/webm" }), endUser).catch(() => undefined));
+    expect(routerServes("POST", wire)).toBe(true);
+    expect(endUserAllowed(wire)).toBe(true);
+  });
+});
+
+describe("every literal /v1 path in the shell resolves to a router route", () => {
+  const literals = sourceFiles("apps/shell/src").flatMap((file) => {
+    const src = read(file);
+    return [...src.matchAll(/([`'"])(\/v1\/[^`'"\n]*)\1/g)].map((m) => ({
+      file,
+      line: src.slice(0, m.index).split("\n").length,
+      path: concretePath((m[2] as string).replace(/\$\{[^}]*$/, "")),
+    }));
+  });
+
+  it("scanner finds the shell call sites", () => {
+    expect(literals.length).toBeGreaterThan(20);
+  });
+
+  it("each is served by some router route (method-agnostic)", () => {
+    const unresolved = literals.filter((l) => !routerServesAnyMethod(l.path)).map((l) => `${l.file}:${l.line} ${l.path}`);
+    expect(unresolved).toEqual([]);
+  });
+
+  // Ratchet (finding, needs triage): shell calls sent with a product `nps_` session whose path is NOT
+  // in PRODUCT_END_USER_PATH_PATTERNS fall through to jwtAuth and fail "Malformed JWT" (the D-013
+  // class; the same class was fixed for assistant panels, see tests/unit/router-assistant-panel-allowlist).
+  // Some may be intentionally owner/JWT-only or reached through the desk cookie; the count may only
+  // go DOWN. Lower BASELINE when an allowlist entry is added; a new unlisted shell path fails here.
+  it("count of shell paths not on the end-user allowlist does not grow (ratchet)", () => {
+    const preAuth = [/^\/v1\/spaces\/[^/]+\/end-users\//, /^\/v1\/products\/by-slug\//, /^\/v1\/auth\//];
+    const BASELINE = 136;
+    const offenders = literals
+      .filter((l) => !preAuth.some((p) => p.test(l.path)) && !endUserAllowed(l.path))
+      .map((l) => `${l.file}:${l.line} ${l.path}`);
+    expect(offenders.length, offenders.join("\n")).toBeLessThanOrEqual(BASELINE);
+  });
+
+  it("concrete (non-wildcard) route table is non-empty", () => {
+    expect(routerConcreteServes("/v1/models/catalog")).toBe(true);
+  });
+});
