@@ -55,3 +55,13 @@ describe("Shell durable task routing (MS-08)", () => {
     for (const path of ["/spaces/s/durable-tasks/t/x", "/spaces/s/durable-tasks/"]) expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path))).toBe(false);
   });
 });
+
+describe("dictation voice routes for product end users (D-027)", () => {
+  it("allowlists stt-models and transcribe only", () => {
+    const ok = (p: string) => PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(p));
+    expect(ok("/spaces/s/voice/stt-models")).toBe(true);
+    expect(ok("/spaces/s/voice/transcribe")).toBe(true);
+    expect(ok("/spaces/s/voice/other")).toBe(false);
+    expect(ok("/spaces/s/voice/transcribe/x")).toBe(false);
+  });
+});

@@ -87,6 +87,16 @@ export async function queue(
           break;
         }
 
+        // D-026: informational lifecycle events. Producers (SpaceProvisioningWorkflow, DataErasureWorkflow)
+        // emit them after their own durable state is final, and no consumer has a side effect to run
+        // (analytics/audit are written by the workflows themselves). Ack explicitly so they do not
+        // retry into the DLQ.
+        case "space.provisioned":
+        case "org.erased":
+          console.info(`[queue] informational event ${body.type} acknowledged`);
+          message.ack();
+          break;
+
         default:
           // The events queue has a configured DLQ. Preserve an unrecognized or misrouted event
           // there after bounded retries instead of silently acknowledging and losing it.

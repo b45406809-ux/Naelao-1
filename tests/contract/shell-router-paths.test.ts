@@ -47,18 +47,18 @@ describe("model catalog route-by-principal (D-013)", () => {
 
 describe("dictation routes for product sessions (same class as D-013)", () => {
   const endUser = { sessionToken: "nps_test", endUserId: "user-1" };
-  // KNOWN MISMATCH (finding): the shell sends these with `Authorization: Bearer nps_...` +
+  // D-027 fixed: the shell sends these with `Authorization: Bearer nps_...` +
   // `x-naelao-end-user-id`, but neither path is in PRODUCT_END_USER_PATH_PATTERNS, so the router
   // falls through to jwtAuth and rejects an nps_ token as "Malformed JWT" (workers/router/src/index.ts:636-760).
   // Works today only for callers whose desk cookie carries a platform JWT. `it.fails` keeps CI green
   // and flips red the moment the allowlist is fixed, prompting removal of `.fails`.
-  it.fails("stt-models is reachable with a product end-user session", async () => {
+  it("stt-models is reachable with a product end-user session", async () => {
     const { getSttSettings } = await import("../../apps/shell/src/lib/api");
     const wire = await shellWire(() => getSttSettings("space-1", endUser));
     expect(routerServes("GET", wire)).toBe(true);
     expect(endUserAllowed(wire)).toBe(true);
   });
-  it.fails("voice/transcribe is reachable with a product end-user session", async () => {
+  it("voice/transcribe is reachable with a product end-user session", async () => {
     const { transcribeVoice } = await import("../../apps/shell/src/lib/api");
     const wire = await shellWire(() => transcribeVoice("space-1", new Blob(["x"], { type: "audio/webm" }), endUser).catch(() => undefined));
     expect(routerServes("POST", wire)).toBe(true);

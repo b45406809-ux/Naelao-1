@@ -180,3 +180,20 @@ describe("unknown queue messages", () => {
     expect(msg.ack).not.toHaveBeenCalled();
   });
 });
+
+describe("informational lifecycle events (D-026)", () => {
+  it("acks space.provisioned and org.erased without retrying", async () => {
+    for (const body of [{ type: "space.provisioned", spaceId: "s", tenantId: "t" }, { type: "org.erased", orgId: "o" }]) {
+      const msg = message(body);
+      await queue({ messages: [msg] } as never, {} as never);
+      expect(msg.ack).toHaveBeenCalledTimes(1);
+      expect(msg.retry).not.toHaveBeenCalled();
+    }
+  });
+  it("still retries unknown event types", async () => {
+    const msg = message({ type: "something.else" });
+    await queue({ messages: [msg] } as never, {} as never);
+    expect(msg.retry).toHaveBeenCalledTimes(1);
+    expect(msg.ack).not.toHaveBeenCalled();
+  });
+});

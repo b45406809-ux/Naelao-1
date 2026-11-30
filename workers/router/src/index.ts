@@ -638,6 +638,9 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // data the Space model picker needs for product end users; Agents reads it by the verified tenant.
   /^\/spaces\/([^/]+)\/models\/catalog$/,
   /^\/spaces\/([^/]+)\/runtime-catalog$/,
+  // D-027: dictation (mic button) sends the shell's product end-user session. Agents resolves the
+  // verified tenant and plan; the STT model is never caller-selected and audio is size-capped.
+  /^\/spaces\/([^/]+)\/voice\/(?:stt-models|transcribe)$/,
   // MS-13: Agents enforces Project access on durable task list/detail and on Stop.
   /^\/spaces\/([^/]+)\/durable-tasks(?:\/[^/]+)?$/,
   /^\/spaces\/([^/]+)\/projects\/[^/]+\/task-stop$/,

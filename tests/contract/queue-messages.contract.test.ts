@@ -87,7 +87,7 @@ describe("events queue: producers' event types <-> workflows queue-consumer swit
   });
 
   it("consumer handles the four event types the platform relies on", () => {
-    expect([...handled].sort()).toEqual(["data.erasure", "dunning", "kb.ingest", "space.provision"]);
+    expect([...handled].sort()).toEqual(["data.erasure", "dunning", "kb.ingest", "org.erased", "space.provision", "space.provisioned"]);
   });
 
   // KNOWN MISMATCH (finding): SpaceProvisioningWorkflow.ts:117 emits `space.provisioned` and
@@ -95,7 +95,7 @@ describe("events queue: producers' event types <-> workflows queue-consumer swit
   // (workers/workflows/src/queue-consumer.ts:91-95) has no case for them: `message.retry()` until the
   // DLQ. Pinned as a set so a NEW unconsumed event fails CI and a fix (add a case or stop emitting)
   // fails this assertion until the entry is removed.
-  const KNOWN_UNCONSUMED = ["org.erased", "space.provisioned"];
+  const KNOWN_UNCONSUMED: string[] = [];
   it("every produced event type is consumed, except the pinned known gaps", () => {
     const unconsumed = produced.filter((p) => !handled.has(p.type)).map((p) => p.type).sort();
     expect(unconsumed).toEqual(KNOWN_UNCONSUMED);
