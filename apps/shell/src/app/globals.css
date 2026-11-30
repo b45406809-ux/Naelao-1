@@ -1,7 +1,7 @@
 @import "@naelao/ui/tokens.css";
 @import "@naelao/ui/styles.css";
 
-@import url("https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300;0,9..40,400;0,9..40,500;1,9..40,300&family=Instrument+Serif:ital@0;1&display=swap");
+@import url("https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,300..700;1,9..40,300..700&family=Instrument+Serif:ital@0;1&display=swap");
 
 html,
 body {
@@ -74,3 +74,13 @@ body {
   .page-view,.settings-content,.spaces-content{padding-left:14px;padding-right:14px}
   .page-header,.page-actions,.section-header,.topbar-actions{flex-wrap:wrap}
 }
+
+/* Typography consistency: every page uses DM Sans (body) and Instrument Serif (titles).
+   Form controls do not inherit fonts by default, and unstyled panel headings fell back to the
+   browser's synthesized bold, so panels looked like a different typeface. */
+button,input,select,textarea,optgroup{font-family:inherit;font-size:inherit;line-height:inherit;color:inherit}
+h1,h2,h3,h4,h5,h6{font-family:inherit}
+.settings-section>h3{font-size:15px;font-weight:500;color:var(--text);margin:0 0 4px;letter-spacing:-.01em}
+.settings-section>p,.settings-section>.settings-help{font-size:13px;color:var(--text2);line-height:1.55;margin:0 0 12px}
+.settings-section{margin-bottom:24px}
+.settings-section select,.settings-section input:not([type=checkbox]):not([type=radio]),.settings-section textarea{font-size:13px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);max-width:100%}
