@@ -164,6 +164,7 @@ describe("Telnyx extension ingress", () => {
     await f.db.prepare("INSERT INTO assistant_phone_extension_handlers(binding_id,installation_id,handler_sha256,status) VALUES('public-extension','ext-1',?,'active')")
       .bind("a".repeat(64)).run();
 
+    f.env.AGENTS_WORKER = { fetch: vi.fn(async () => Response.json({ settings_revision: null })) } as unknown as Fetcher;
     const carrier = vi.fn(async () => Response.json({ data: { result: "ok" } }));
     vi.stubGlobal("fetch", carrier);
     const raw = JSON.stringify({ data: { id: "public-call-1", event_type: "call.initiated", occurred_at: new Date().toISOString(), payload: {
