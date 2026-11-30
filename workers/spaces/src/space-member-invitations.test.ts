@@ -5,6 +5,7 @@ import { mintInternalToken } from "@naelao/http";
 import { createFakeD1 } from "../../../tests/stubs/d1-sqlite.js";
 import type { SpaceBlueprint } from "@naelao/agent-sdk";
 import { certifyStateDeltaArtifact } from "@naelao/security";
+import { decryptSpaceMemberInvitationEmailPayload } from "./space-member-invitation-email-outbox.js";
 import worker from "./index.js";
 
 const secret = "space-member-invites-test-secret";
@@ -12,7 +13,7 @@ const secret = "space-member-invites-test-secret";
 function setup() {
   const { db, ...platformDb } = createFakeD1([
     `CREATE TABLE orgs(id TEXT PRIMARY KEY,status TEXT NOT NULL)`,
-    `CREATE TABLE products(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,status TEXT NOT NULL)`,
+    `CREATE TABLE products(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,status TEXT NOT NULL,name TEXT,product_slug TEXT)`,
     `CREATE TABLE spaces(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,product_id TEXT,status TEXT NOT NULL)`,
     `CREATE TABLE product_end_users(
       product_space_id TEXT NOT NULL,end_user_id TEXT NOT NULL,email TEXT,display_name TEXT,
@@ -26,16 +27,27 @@ function setup() {
   db.exec(readFileSync(join(__dirname, "../../../infra/migrations/0278_space_member_invitations.sql"), "utf8"));
   db.exec(readFileSync(join(__dirname, "../../../infra/migrations/0279_space_business_role_review_ledger.sql"), "utf8"));
   db.exec(readFileSync(join(__dirname, "../../../infra/migrations/0280_space_invitation_business_roles.sql"), "utf8"));
+  db.exec(readFileSync(join(__dirname, "../../../infra/migrations/0311_space_member_invitation_email_outbox.sql"), "utf8"));
   db.exec("INSERT INTO orgs VALUES('tenant-a','active')");
-  db.exec("INSERT INTO products VALUES('product-a','tenant-a','active')");
+  db.exec("INSERT INTO products VALUES('product-a','tenant-a','active','Demo Product','demo-product')");
   db.exec("INSERT INTO spaces VALUES('space-a','tenant-a','product-a','active')");
   db.exec(`INSERT INTO product_end_users VALUES
     ('product-a','owner-a','owner@example.test','Owner','verified',NULL,NULL,NULL),
     ('product-a','member-a','member@example.test','Member','verified',NULL,NULL,NULL),
     ('product-a','other-a','other@example.test','Other','verified',NULL,NULL,NULL)`);
   db.exec("INSERT INTO space_members(id,space_id,tenant_id,end_user_id,role) VALUES('owner-membership','space-a','tenant-a','owner-a','owner')");
-  const env = { PLATFORM_SECRET: secret, PLATFORM_DB: platformDb, ENVIRONMENT: "test" } as never;
-  return { db, env };
+  const delivered: Array<{ to: string; subject: string; body: string }> = [];
+  const env = { PLATFORM_SECRET: secret, PLATFORM_DB: platformDb, ENVIRONMENT: "test", PRODUCT_SHELL_URL: "https://app.example.test",
+    NOTIFICATIONS_WORKER: { fetch: async (request: Request) => {
+      delivered.push(await request.json() as { to: string; subject: string; body: string });
+      return Response.json({ delivered: true, provider_receipt_id: `qa-invite-${delivered.length}` });
+    } } } as never;
+  return { db, env, delivered };
+}
+
+async function invitationToken(db: ReturnType<typeof setup>["db"], invitationId: string): Promise<string> {
+  const row = db.prepare("SELECT encrypted_payload FROM space_member_invitation_email_outbox WHERE invitation_id=?").get(invitationId) as { encrypted_payload: string };
+  return (await decryptSpaceMemberInvitationEmailPayload(secret, row.encrypted_payload)).token;
 }
 
 async function inviteRequest(env: never, userId: string, path: string, method: string, body?: unknown) {
@@ -77,18 +89,22 @@ describe("Space Product-user invitations", () => {
   });
 
   it("redeems once for the matching verified identity and keeps it out of SpaceDO", async () => {
-    const { db, env } = setup();
+    const { db, env, delivered } = setup();
     const created = await inviteRequest(env, "owner-a", "/spaces/space-a/member-invitations", "POST", { email: " MEMBER@example.test " });
     expect(created.status).toBe(201);
-    const invitation = await created.json() as { id: string; token: string; delivery: string };
-    expect(invitation.delivery).toBe("not_sent");
+    const invitation = await created.json() as { id: string; delivery: string; status: string };
+    expect(invitation).toMatchObject({ delivery: "accepted", status: "pending" });
+    expect(invitation).not.toHaveProperty("token");
+    expect(delivered[0]).toMatchObject({ to: "member@example.test", subject: "Invitation to join Demo Product" });
+    expect(delivered[0]?.body).toContain(`/p/demo-product/accept-invitation#space_id=space-a&invitation_id=${invitation.id}&token=`);
     const duplicate = await inviteRequest(env, "owner-a", "/spaces/space-a/member-invitations", "POST", { email: "member@example.test" });
     expect(duplicate.status).toBe(409);
     const path = `/spaces/space-a/member-invitations/${invitation.id}/redeem`;
-    const redeemed = await inviteRequest(env, "member-a", path, "POST", { token: invitation.token });
+    const token = await invitationToken(db, invitation.id);
+    const redeemed = await inviteRequest(env, "member-a", path, "POST", { token });
     expect(redeemed.status).toBe(200);
     expect(await redeemed.json()).toMatchObject({ status: "accepted", role: "member", replayed: false });
-    const replay = await inviteRequest(env, "member-a", path, "POST", { token: invitation.token });
+    const replay = await inviteRequest(env, "member-a", path, "POST", { token });
     expect(await replay.json()).toMatchObject({ status: "accepted", replayed: true });
     expect(db.prepare("SELECT role FROM space_members WHERE space_id='space-a' AND end_user_id='member-a'").get()).toEqual({ role: "member" });
   });
@@ -112,16 +128,17 @@ describe("Space Product-user invitations", () => {
       email: "member@example.test", blueprint_id: artifact.id, business_role_id: "stock_lead",
     });
     expect(created.status).toBe(201);
-    const invitation = await created.json() as { id: string; token: string; business_role_id: string; grants_applied: boolean };
+    const invitation = await created.json() as { id: string; business_role_id: string; grants_applied: boolean };
     expect(invitation).toMatchObject({ business_role_id: "stock_lead", grants_applied: false });
     expect(db.prepare("SELECT blueprint_id,artifact_sha256,business_role_id FROM space_member_invitations WHERE id=?").get(invitation.id))
       .toEqual({ blueprint_id: artifact.id, artifact_sha256: artifactSha256, business_role_id: "stock_lead" });
-    const redeemed = await inviteRequest(env, "member-a", `/spaces/space-a/member-invitations/${invitation.id}/redeem`, "POST", { token: invitation.token });
+    const token = await invitationToken(db, invitation.id);
+    const redeemed = await inviteRequest(env, "member-a", `/spaces/space-a/member-invitations/${invitation.id}/redeem`, "POST", { token });
     expect(redeemed.status, JSON.stringify(await redeemed.clone().json())).toBe(200);
     expect(await redeemed.json()).toMatchObject({
       role: "member", business_role_id: "stock_lead", role_review: { status: "proposal_only", grants_applied: false },
     });
-    const replay = await inviteRequest(env, "member-a", `/spaces/space-a/member-invitations/${invitation.id}/redeem`, "POST", { token: invitation.token });
+    const replay = await inviteRequest(env, "member-a", `/spaces/space-a/member-invitations/${invitation.id}/redeem`, "POST", { token });
     expect(await replay.json()).toMatchObject({
       status: "accepted", business_role_id: "stock_lead", role_review: { status: "proposal_only", grants_applied: false }, replayed: true,
     });
@@ -141,11 +158,11 @@ describe("Space Product-user invitations", () => {
     const staleInvite = await inviteRequest(env, "owner-a", "/spaces/space-a/member-invitations", "POST", {
       email: "other@example.test", blueprint_id: artifact.id, business_role_id: "stock_lead",
     });
-    const stale = await staleInvite.json() as { id: string; token: string };
+    const stale = await staleInvite.json() as { id: string };
     platform.SPACE_DO = { idFromName: (name: string) => name, get: () => ({ fetch: async () => Response.json({ installations: [{
       blueprint_id: artifact.id, artifact_sha256: "f".repeat(64), status: "installed", lifecycle_state: "active", listing_id: null,
     }] }) }) };
-    const staleRedeem = await inviteRequest(env, "other-a", `/spaces/space-a/member-invitations/${stale.id}/redeem`, "POST", { token: stale.token });
+    const staleRedeem = await inviteRequest(env, "other-a", `/spaces/space-a/member-invitations/${stale.id}/redeem`, "POST", { token: await invitationToken(db, stale.id) });
     expect(staleRedeem.status).toBe(409);
     expect(db.prepare("SELECT status FROM space_member_invitations WHERE id=?").get(stale.id)).toEqual({ status: "pending" });
     expect(db.prepare("SELECT count(*) AS count FROM space_members WHERE end_user_id='other-a'").get()).toEqual({ count: 0 });
@@ -192,12 +209,13 @@ describe("Space Product-user invitations", () => {
     const { db, env } = setup();
     const admin = await inviteRequest(env, "owner-a", "/spaces/space-a/member-invitations", "POST", { email: "member@example.test", role: "admin" });
     expect(admin.status).toBe(201);
-    const invitation = await admin.json() as { id: string; token: string };
+    const invitation = await admin.json() as { id: string };
     const path = `/spaces/space-a/member-invitations/${invitation.id}/redeem`;
-    const forwarded = await inviteRequest(env, "other-a", path, "POST", { token: invitation.token });
+    const token = await invitationToken(db, invitation.id);
+    const forwarded = await inviteRequest(env, "other-a", path, "POST", { token });
     expect(forwarded.status).toBe(403);
     db.exec("UPDATE space_members SET suspended_at='now' WHERE end_user_id='owner-a'");
-    const revokedInviter = await inviteRequest(env, "member-a", path, "POST", { token: invitation.token });
+    const revokedInviter = await inviteRequest(env, "member-a", path, "POST", { token });
     expect(revokedInviter.status).toBe(409);
     expect(db.prepare("SELECT count(*) AS count FROM space_members WHERE end_user_id='member-a'").get()).toEqual({ count: 0 });
   });
@@ -209,9 +227,9 @@ describe("Space Product-user invitations", () => {
     expect(denied.status).toBe(403);
     const created = await inviteRequest(env, "member-a", "/spaces/space-a/member-invitations", "POST", { email: "other@example.test" });
     expect(created.status).toBe(201);
-    const invitation = await created.json() as { id: string; token: string };
+    const invitation = await created.json() as { id: string };
     db.prepare("UPDATE space_member_invitations SET expires_at='2000-01-01T00:00:00.000Z' WHERE id=?").run(invitation.id);
-    const expired = await inviteRequest(env, "other-a", `/spaces/space-a/member-invitations/${invitation.id}/redeem`, "POST", { token: invitation.token });
+    const expired = await inviteRequest(env, "other-a", `/spaces/space-a/member-invitations/${invitation.id}/redeem`, "POST", { token: await invitationToken(db, invitation.id) });
     expect(expired.status).toBe(409);
   });
 });

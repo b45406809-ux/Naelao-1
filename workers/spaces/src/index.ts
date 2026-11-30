@@ -34,6 +34,7 @@ import { ensureLaunchpad } from "./launchpad-bootstrap.js";
 import { dispatchPendingProvisioningOutbox } from "./provisioning-outbox.js";
 import { dispatchPendingProductAccountSecurityOutbox } from "./product-account-security-outbox.js";
 import { dispatchPendingProductAuthEmails } from "./product-auth-email-outbox.js";
+import { dispatchPendingSpaceMemberInvitationEmails, dispatchSpaceMemberInvitationEmail, encryptSpaceMemberInvitationEmailPayload } from "./space-member-invitation-email-outbox.js";
 import type { ProvisionMessage } from "./create-space.js";
 import { requireSpaceMembership, resolveEndUserSpaceRole } from "./space-auth.js";
 import { ALLOWED_MODELS, isAllowedModel, evaluatePlanModelAccess, isValidEffortLevel, priceExtensionResourceUnits, isKnownSttModel, isSttModelAllowedForPlan } from "@naelao/billing-core";
@@ -4171,9 +4172,9 @@ async function memberInviteSpace(c: Context<{ Bindings: Env }>, spaceId: string)
   const role = await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, identity.userId, identity.tenantId);
   if (role !== "owner" && role !== "admin") return null;
   const space = await c.env.PLATFORM_DB.prepare(
-    `SELECT s.id,s.tenant_id,s.product_id FROM spaces s JOIN products p ON p.id=s.product_id AND p.tenant_id=s.tenant_id
+    `SELECT s.id,s.tenant_id,s.product_id,p.name AS product_name,p.product_slug FROM spaces s JOIN products p ON p.id=s.product_id AND p.tenant_id=s.tenant_id
       WHERE s.id=? AND s.tenant_id=? AND s.status='active' AND p.status='active'`
-  ).bind(spaceId, identity.tenantId).first<{ id: string; tenant_id: string; product_id: string }>();
+  ).bind(spaceId, identity.tenantId).first<{ id: string; tenant_id: string; product_id: string; product_name: string; product_slug: string }>();
   if (!space) return null;
   const inviter = await c.env.PLATFORM_DB.prepare(
     `SELECT 1 FROM product_end_users WHERE product_space_id=? AND end_user_id=?
@@ -4202,6 +4203,11 @@ async function inviteHmac(secret: string, purpose: string, value: string): Promi
   return signHmac(`space-member-invite:${purpose}:${value}`, secret);
 }
 
+async function inviteSha256Hex(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 function newInviteToken(): string {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   let binary = "";
@@ -4223,6 +4229,8 @@ app.post("/spaces/:spaceId/member-invitations", async (c) => {
     return c.json({ error_code: "invalid_invitation_business_role" }, 400);
   const role = (body.role ?? "member") as "viewer" | "member" | "admin";
   if (role === "admin" && scope.role !== "owner") return c.json({ error_code: "owner_required_for_admin_invite" }, 403);
+  if (!c.env.PRODUCT_SHELL_URL || !c.env.NOTIFICATIONS_WORKER || !scope.space.product_slug)
+    return c.json({ error_code: "invitation_email_unavailable" }, 503);
   let artifactSha256: string | null = null;
   if (hasBusinessRole) {
     const current = await loadActiveBusinessRoleBlueprint(c, spaceId, body.blueprint_id as string);
@@ -4252,7 +4260,19 @@ app.post("/spaces/:spaceId/member-invitations", async (c) => {
   const id = crypto.randomUUID();
   const token = newInviteToken();
   const tokenHash = await inviteHmac(c.env.PLATFORM_SECRET, "token", token);
-  const inserted = await c.env.PLATFORM_DB.prepare(
+  let shell: URL;
+  try { shell = new URL(c.env.PRODUCT_SHELL_URL); }
+  catch { return c.json({ error_code: "invitation_email_unavailable" }, 503); }
+  if (shell.protocol !== "https:" && !(shell.protocol === "http:" && ["localhost", "127.0.0.1"].includes(shell.hostname)))
+    return c.json({ error_code: "invitation_email_unavailable" }, 503);
+  const inviteUrl = new URL(`/p/${encodeURIComponent(scope.space.product_slug)}/accept-invitation`, shell);
+  inviteUrl.hash = new URLSearchParams({ space_id: spaceId, invitation_id: id, token }).toString();
+  const operationId = crypto.randomUUID();
+  const encryptedPayload = await encryptSpaceMemberInvitationEmailPayload(c.env.PLATFORM_SECRET, {
+    token, recipient: email, invite_url: inviteUrl.toString(), product_name: scope.space.product_name, role,
+  });
+  const writes = await c.env.PLATFORM_DB.batch([
+    c.env.PLATFORM_DB.prepare(
     `INSERT INTO space_member_invitations
       (id,tenant_id,space_id,product_id,inviter_user_id,recipient_email_hash,token_hash,role,expires_at,blueprint_id,artifact_sha256,business_role_id)
       SELECT ?,s.tenant_id,s.id,s.product_id,?,?,?, ?,strftime('%Y-%m-%dT%H:%M:%fZ','now','+7 days'),?,?,?
@@ -4263,12 +4283,29 @@ app.post("/spaces/:spaceId/member-invitations", async (c) => {
         AND (?!='admin' OR inviter.role='owner')`
   ).bind(id, scope.identity.userId, recipientEmailHash, tokenHash, role,
     hasBusinessRole ? body.blueprint_id : null, artifactSha256, hasBusinessRole ? body.business_role_id : null,
-    scope.identity.userId, spaceId, scope.identity.tenantId, role).run();
-  if (!inserted.meta.changes) return c.json({ error_code: "invitation_authority_changed" }, 409);
-  // The bearer token is returned exactly once for manual handoff. The recipient must still
-  // authenticate as a Product user with the matching verified email; forwarding cannot change it.
+    scope.identity.userId, spaceId, scope.identity.tenantId, role),
+    c.env.PLATFORM_DB.prepare(
+      `INSERT INTO space_member_invitation_email_outbox
+        (operation_id,tenant_id,space_id,invitation_id,recipient_hash,encrypted_payload)
+       SELECT ?,?,?,i.id,?,? FROM space_member_invitations i
+        WHERE i.id=? AND i.tenant_id=? AND i.space_id=? AND i.token_hash=? AND i.status='pending'`
+    ).bind(operationId, scope.identity.tenantId, spaceId, await inviteSha256Hex(email), encryptedPayload,
+      id, scope.identity.tenantId, spaceId, tokenHash),
+  ]);
+  if (writes[0]?.meta.changes !== 1 || writes[1]?.meta.changes !== 1)
+    return c.json({ error_code: "invitation_authority_changed" }, 409);
+  let delivery: "accepted" | "queued" | "failed" = "queued";
+  try {
+    if (await dispatchSpaceMemberInvitationEmail(c.env.PLATFORM_DB, c.env, operationId)) delivery = "accepted";
+    else {
+      const current = await c.env.PLATFORM_DB.prepare(
+        "SELECT status FROM space_member_invitation_email_outbox WHERE operation_id=?"
+      ).bind(operationId).first<{ status: string }>();
+      if (current?.status === "failed" || current?.status === "cancelled") delivery = "failed";
+    }
+  } catch { /* the durable pending row is retried by the scheduled dispatcher */ }
   return c.json({ id, role, status: "pending", business_role_id: hasBusinessRole ? body.business_role_id : null,
-    grants_applied: false, expires_in_seconds: 604800, delivery: "not_sent", token }, 201);
+    grants_applied: false, expires_in_seconds: 604800, delivery }, 201);
 });
 
 app.get("/spaces/:spaceId/member-invitations", async (c) => {
@@ -11604,6 +11641,8 @@ export default {
     console.log(`[product-account-security-outbox] completed=${accountSecurity.completed} deferred=${accountSecurity.deferred}`);
     const authEmails = await dispatchPendingProductAuthEmails(env.PLATFORM_DB, env);
     console.log(`[product-auth-email-outbox] accepted=${authEmails.accepted} deferred=${authEmails.deferred}`);
+    const inviteEmails = await dispatchPendingSpaceMemberInvitationEmails(env.PLATFORM_DB, env);
+    console.log(`[space-member-invitation-email-outbox] accepted=${inviteEmails.accepted} deferred=${inviteEmails.deferred}`);
     // Read-only operator signal (NQA06): stuck Spaces and unfinishable outbox rows. Applying is operator-only.
     try {
       const stuck = await reconcileStuckSpaces(env.PLATFORM_DB, undefined, { dryRun: true });

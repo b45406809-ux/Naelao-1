@@ -17,15 +17,13 @@ import {
   type MySpaceBusinessRole,
   type SpaceMember,
 } from "@/lib/api";
-import { buildSpaceInvitationLink } from "@/lib/space-invitation-link";
 
 type OnboardingBusyAction =
   | { kind: "create-invitation" | "propose-role" }
   | { kind: "revoke-invitation" | "revoke-role"; id: string };
 
-export function SpaceMemberOnboardingPanel({ spaceId, productSlug, session, canManage, canInviteAdmin, members }: {
+export function SpaceMemberOnboardingPanel({ spaceId, session, canManage, canInviteAdmin, members }: {
   spaceId: string;
-  productSlug: string;
   session: SessionCredentials | null;
   canManage: boolean;
   canInviteAdmin: boolean;
@@ -41,7 +39,7 @@ export function SpaceMemberOnboardingPanel({ spaceId, productSlug, session, canM
   const [reviewMemberId, setReviewMemberId] = React.useState("");
   const [reviewBlueprintId, setReviewBlueprintId] = React.useState("");
   const [reviewBusinessRoleId, setReviewBusinessRoleId] = React.useState("");
-  const [created, setCreated] = React.useState<{ id: string; token: string } | null>(null);
+  const [created, setCreated] = React.useState<{ id: string; delivery: "accepted" | "queued" | "failed" } | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [busyAction, setBusyAction] = React.useState<OnboardingBusyAction | null>(null);
   const actionLock = React.useRef(false);
@@ -106,9 +104,13 @@ export function SpaceMemberOnboardingPanel({ spaceId, productSlug, session, canM
         email: email.trim(), role,
         ...(hasBlueprint ? { blueprint_id: blueprintId.trim(), business_role_id: businessRoleId.trim() } : {}),
       });
-      setCreated({ id: result.id, token: result.token });
+      setCreated({ id: result.id, delivery: result.delivery });
       setEmail("");
-      setNotice("Invitation recorded. Delivery was not sent; securely hand off the invitation ID and token yourself.");
+      setNotice(result.delivery === "accepted"
+        ? "Invitation email accepted for delivery. The recipient must sign in with this verified email to accept it."
+        : result.delivery === "queued"
+          ? "Invitation recorded and email queued for delivery. The recipient must sign in with this verified email to accept it."
+          : "Invitation email delivery failed. Revoke this invitation and create a new one after checking email delivery.");
       await refresh();
     } catch {
       setError("Invitation could not be created. Check the current Space role, verified recipient status, and active template role, then retry.");
@@ -174,18 +176,6 @@ export function SpaceMemberOnboardingPanel({ spaceId, productSlug, session, canM
     }
   }
 
-  async function copyHandoff() {
-    if (!created) return;
-    try {
-      const url = buildSpaceInvitationLink({ origin: window.location.origin, productSlug, spaceId,
-        invitationId: created.id, token: created.token });
-      await navigator.clipboard.writeText(url);
-      setNotice("Invitation link copied. The token is in the URL fragment, which is not sent to the server. Delivery remains your responsibility.");
-    } catch {
-      setNotice("Clipboard unavailable. Copy the invitation ID and token shown below; delivery was not sent.");
-    }
-  }
-
   if (!canManage) return (
     <section aria-labelledby="my-business-roles-heading">
       <div className="settings-section-title" id="my-business-roles-heading">Your template roles</div>
@@ -220,8 +210,8 @@ export function SpaceMemberOnboardingPanel({ spaceId, productSlug, session, canM
   return (
     <section aria-labelledby="member-onboarding-heading">
       <div className="settings-section-title" id="member-onboarding-heading">Invitations and template roles</div>
-      <p className="settings-section-sub">Invitations are copy-only. A template role is a reviewed proposal and does not grant Project, app, Knowledge, channel, or spending access.</p>
-      <p className="settings-row-sub">No email or SMS is sent. You must securely deliver the one-time invitation ID and token to the intended verified Product account.</p>
+      <p className="settings-section-sub">Invitations are sent by email. A template role is a reviewed proposal and does not grant Project, app, Knowledge, channel, or spending access.</p>
+      <p className="settings-row-sub">The recipient must sign in with this verified email. The one-time link expires after seven days.</p>
 
       <form className="settings-block" onSubmit={createInvitation} aria-label="Invite a Space member"
         aria-busy={busyAction?.kind === "create-invitation"} style={{ padding: 16 }}>
@@ -256,7 +246,7 @@ export function SpaceMemberOnboardingPanel({ spaceId, productSlug, session, canM
           </select>
         </details>
         <button className="btn btn-primary btn-sm" type="submit" disabled={busyAction !== null || !session} style={{ marginTop: 14 }}>
-          {busyAction?.kind === "create-invitation" ? "Creating…" : "Create copy-only invitation"}
+          {busyAction?.kind === "create-invitation" ? "Sending…" : "Send invitation email"}
         </button>
       </form>
 
@@ -293,11 +283,8 @@ export function SpaceMemberOnboardingPanel({ spaceId, productSlug, session, canM
 
       {created && (
         <div className="settings-block" role="status" style={{ padding: 16 }}>
-          <div className="settings-row-label">One-time handoff token</div>
-          <p className="settings-row-sub">This token is shown only in this browser view. Deliver it securely with the invitation ID; the platform has not sent a message.</p>
-          <div><code>Invitation ID: {created.id}</code></div>
-          <div style={{ overflowWrap: "anywhere", marginTop: 6 }}><code>Token: {created.token}</code></div>
-          <button className="btn btn-ghost btn-sm" type="button" onClick={() => void copyHandoff()} style={{ marginTop: 8 }}>Copy invitation link</button>
+          <div className="settings-row-label">Invitation email {created.delivery === "accepted" ? "accepted" : created.delivery}</div>
+          <p className="settings-row-sub">Invitation ID: <code>{created.id}</code>. The bearer token remains encrypted until delivery and is never shown here.</p>
         </div>
       )}
 
@@ -313,7 +300,7 @@ export function SpaceMemberOnboardingPanel({ spaceId, productSlug, session, canM
             <div>
               <div className="settings-row-label">{invitation.role} · {invitation.status}</div>
               <div className="settings-row-sub">{invitation.business_role_id ? `Proposed template role: ${invitation.business_role_id} · artifact ${invitation.artifact_sha256?.slice(0, 12)}` : "No template role selected"}</div>
-              <div className="settings-row-sub">Expires {new Date(invitation.expires_at).toLocaleString()} · no email or SMS sent</div>
+              <div className="settings-row-sub">Expires {new Date(invitation.expires_at).toLocaleString()}</div>
             </div>
             {invitation.status === "pending" && <button className="btn btn-ghost btn-sm" type="button"
               disabled={busyAction !== null} aria-busy={busyAction?.kind === "revoke-invitation" && busyAction.id === invitation.id}

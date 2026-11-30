@@ -4336,7 +4336,7 @@ export function createSpaceMemberInvitation(spaceId: string, session: SessionCre
   email: string; role: "viewer" | "member" | "admin"; blueprint_id?: string; business_role_id?: string;
 }) {
   return apiFetch<{ id: string; role: string; status: "pending"; business_role_id: string | null; grants_applied: false;
-    expires_in_seconds: number; delivery: "not_sent"; token: string }>(
+    expires_in_seconds: number; delivery: "accepted" | "queued" | "failed" }>(
     `/v1/spaces/${encodeURIComponent(spaceId)}/member-invitations`, { method: "POST", session, body: JSON.stringify(input) });
 }
 

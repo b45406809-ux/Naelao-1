@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0310_provider_event_dead_letters",
+  "requiredSchemaVersion": "0311_space_member_invitation_email_outbox",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1243,6 +1243,10 @@
     {
       "filename": "0310_provider_event_dead_letters.sql",
       "sha256": "91f6fa5114caed9eacb38fd290aabd41f98784868393c437dc6871f23c202e6f"
+    },
+    {
+      "filename": "0311_space_member_invitation_email_outbox.sql",
+      "sha256": "3fce93e62f1b62acadc33405813173afd170989e1d76b9e2ea1dff7cfff9e93b"
     }
   ]
 }

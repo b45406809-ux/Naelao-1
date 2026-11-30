@@ -6,6 +6,7 @@ import routerWorker, { RateLimitDO } from "../../../workers/router/src/index.js"
 import authWorker from "../../../workers/auth/src/index.js";
 
 const builderResetMessages = new Map<string, { body: string; subject: string; receiptId: string }>();
+const spaceInvitationMessages = new Map<string, { body: string; subject: string; receiptId: string }>();
 
 /** Test-only bulk fixture seeding keeps the scale experiment on the real local SpaceDO. */
 class RuntimeTestSpaceDO extends BaseSpaceDO {
@@ -53,8 +54,21 @@ export default {
     const testEnv = {
       ...env,
       PRODUCT_SHELL_URL: env.PRODUCT_SHELL_URL ?? "http://127.0.0.1:3100",
-      NOTIFICATIONS_WORKER: env.NOTIFICATIONS_WORKER ?? {
-        fetch: async () => Response.json({ delivered: true, provider_receipt_id: `qa-mail-${crypto.randomUUID()}` }),
+      // All browser-plan email uses this local fake provider; no test sends email externally.
+      NOTIFICATIONS_WORKER: {
+        fetch: async (notification: Request) => {
+          const payload = await notification.json() as { subject?: string; body?: string; notification_id?: string };
+          const invitation = payload.notification_id?.startsWith("space-member-invite:") ?? false;
+          const receiptId = `${invitation ? "qa-invite-mail" : "qa-mail"}-${crypto.randomUUID()}`;
+          if (invitation) {
+            const link = payload.body?.match(/https?:\/\/[^\s]+\/accept-invitation#[^\s]+/)?.[0];
+            if (link) {
+              const invitationId = new URLSearchParams(new URL(link).hash.slice(1)).get("invitation_id");
+              if (invitationId) spaceInvitationMessages.set(invitationId, { body: payload.body ?? "", subject: payload.subject ?? "", receiptId });
+            }
+          }
+          return Response.json({ delivered: true, provider_receipt_id: receiptId });
+        },
       },
     };
     if (url.pathname === "/__test/browser/builder-reset-email" && request.method === "GET") {
@@ -137,6 +151,7 @@ export default {
       const runId = crypto.randomUUID();
       const tenantId = `qa-${runId}`;
       const spaceId = `qa-space-${runId}`;
+      const memberSpaceId = `qa-member-space-${runId}`;
       const userId = `qa-owner-${runId}`;
       const productSlug = `qa-${runId}`;
       const db = env.PLATFORM_DB as D1Database;
@@ -145,6 +160,8 @@ export default {
           .bind(tenantId, `QA browser ${runId}`, userId),
         db.prepare("INSERT INTO spaces(id,tenant_id,spacetype_id,name,status,config_json,product_slug) VALUES(?,?,? ,?,'active','{}',?)")
           .bind(spaceId, tenantId, "launchpad", `QA browser ${runId}`, productSlug),
+        db.prepare("INSERT INTO spaces(id,tenant_id,spacetype_id,name,status,config_json,product_id) VALUES(?,?,?,?,'active','{}',?)")
+          .bind(memberSpaceId, tenantId, "launchpad", `QA invitation Space ${runId}`, spaceId),
         db.prepare("INSERT INTO products(id,tenant_id,spacetype_id,name,product_slug,status,config_json,created_at,updated_at) VALUES(?,?,?,? ,?,'active','{}',datetime('now'),datetime('now'))")
           .bind(spaceId, tenantId, "launchpad", `QA browser ${runId}`, productSlug),
       ]);
@@ -155,7 +172,43 @@ export default {
         body: JSON.stringify({ space_id: spaceId, user_id: userId, role: "owner" }),
       }), env as never, ctx);
       if (!member.ok) return Response.json({ error_code: "qa_space_member_seed_failed", status: member.status }, { status: 500 });
-      return Response.json({ tenantId, spaceId, userId, productSlug });
+      return Response.json({ tenantId, spaceId, memberSpaceId, userId, productSlug });
+    }
+    if (url.pathname === "/__test/browser/qa-product-membership" && request.method === "POST") {
+      const body = await request.json<{ spaceId?: string; endUserId?: string }>().catch(() => ({}));
+      const memberSpaceId = body.spaceId ?? "";
+      const endUserId = body.endUserId ?? "";
+      if (!/^qa-member-space-[0-9a-f-]{36}$/i.test(memberSpaceId) || !/^[0-9a-f-]{36}$/i.test(endUserId))
+        return Response.json({ error_code: "invalid_qa_membership" }, { status: 400 });
+      const inserted = await (env.PLATFORM_DB as D1Database).prepare(
+        `INSERT INTO space_members(id,space_id,tenant_id,end_user_id,email,display_name,role,created_at)
+         SELECT lower(hex(randomblob(16))),s.id,s.tenant_id,u.end_user_id,u.email,u.display_name,'owner',datetime('now')
+           FROM spaces s JOIN products p ON p.id=s.product_id AND p.tenant_id=s.tenant_id
+           JOIN product_end_users u ON u.product_space_id=p.id AND u.end_user_id=?
+          WHERE s.id=? AND s.tenant_id LIKE 'qa-%' AND s.product_id IS NOT NULL
+            AND u.email_verified_at IS NOT NULL AND u.suspended_at IS NULL AND u.deleted_at IS NULL AND u.erasure_started_at IS NULL
+         ON CONFLICT(space_id,end_user_id) DO NOTHING
+         RETURNING end_user_id`
+      ).bind(endUserId, memberSpaceId).first();
+      return Response.json({ seeded: inserted !== null });
+    }
+    if (url.pathname === "/__test/browser/space-invitation-email" && request.method === "GET") {
+      const spaceId = url.searchParams.get("spaceId") ?? "";
+      const invitationId = url.searchParams.get("invitationId") ?? "";
+      if (!/^qa-member-space-[0-9a-f-]{36}$/i.test(spaceId) || !/^[0-9a-f-]{36}$/i.test(invitationId))
+        return Response.json({ error_code: "invalid_qa_invitation" }, { status: 400 });
+      const row = await (env.PLATFORM_DB as D1Database).prepare(
+        `SELECT o.status,o.provider_receipt_id FROM space_member_invitation_email_outbox o
+         JOIN space_member_invitations i ON i.id=o.invitation_id AND i.tenant_id=o.tenant_id AND i.space_id=o.space_id
+         WHERE o.space_id=? AND o.invitation_id=?`
+      ).bind(spaceId, invitationId).first<{ status: string; provider_receipt_id: string | null }>();
+      const mail = spaceInvitationMessages.get(invitationId);
+      if (!row || row.status !== "accepted" || !mail)
+        return Response.json({ error_code: "space_invitation_email_not_accepted" }, { status: 404 });
+      if (row.provider_receipt_id !== mail.receiptId)
+        return Response.json({ error_code: "space_invitation_email_receipt_mismatch" }, { status: 409 });
+      return Response.json({ provider_accepted: true, status: row.status, provider_receipt_id: row.provider_receipt_id,
+        subject: mail.subject, body: mail.body });
     }
     if (url.pathname === "/__test/browser/verification-email" && request.method === "GET") {
       const spaceId = url.searchParams.get("spaceId") ?? "";
