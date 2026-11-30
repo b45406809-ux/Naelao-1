@@ -1,7 +1,7 @@
 import { computeTokenCostMicro } from "./index.js";
+import { CREDITS_PER_USD, DEFAULT_MARGIN, LEGACY_CONTAINER_HOUR_CREDITS, meterCredits } from "./rate-card.js";
 
-/** The canonical monetary unit. One credit is exactly one US cent. */
-export const CREDITS_PER_USD = 100;
+export { CREDITS_PER_USD };
 
 export type ResourceType =
   | "llm_tokens"
@@ -30,7 +30,7 @@ export function tokensToCredits(input: number, output: number, model: string, by
   quantity(output);
   if (byok || (input === 0 && output === 0)) return 0;
   const providerCostMicros = computeTokenCostMicro(input, output, model);
-  return Math.max(1, Math.ceil(providerCostMicros * 1.15 * CREDITS_PER_USD / 1_000_000));
+  return Math.max(1, Math.ceil(providerCostMicros * DEFAULT_MARGIN * CREDITS_PER_USD / 1_000_000));
 }
 
 /** Settle a dynamic catalog model from its verified per-token USD prices. Callers must only pass
@@ -44,7 +44,7 @@ export function tokensToCreditsAtPrice(input: number, output: number, inputUsdPe
   }
   if (input === 0 && output === 0) return 0;
   const providerCostMicros = Math.ceil((input * inputUsdPerToken + output * outputUsdPerToken) * 1_000_000);
-  return Math.max(1, Math.ceil(providerCostMicros * 1.15 * CREDITS_PER_USD / 1_000_000));
+  return Math.max(1, Math.ceil(providerCostMicros * DEFAULT_MARGIN * CREDITS_PER_USD / 1_000_000));
 }
 
 /**
@@ -79,12 +79,12 @@ export function calculateResourceCredits(
   switch (resourceType) {
     case "llm_tokens":
       return tokensToCredits(metadata.inputTokens ?? amount, metadata.outputTokens ?? 0, metadata.model ?? "claude-sonnet-4-6", metadata.byok);
-    case "isolate_run": return Math.ceil(amount / 100);
-    case "workflow_step": return Math.ceil(amount / 20);
-    case "browser_scrape": return Math.ceil(amount / 10);
-    case "chromium_snapshot": return Math.ceil(amount);
-    case "container_hour": return Math.ceil(amount * 5);
-    case "voice_minute": return Math.ceil(amount * 4);
+    case "isolate_run": return meterCredits("isolate_run", amount);
+    case "workflow_step": return meterCredits("workflow_step", amount);
+    case "browser_scrape": return meterCredits("browser_minute", amount);
+    case "chromium_snapshot": return meterCredits("browser_snapshot", amount);
+    case "container_hour": return Math.ceil(amount * LEGACY_CONTAINER_HOUR_CREDITS);
+    case "voice_minute": return meterCredits("voice_minute", amount);
   }
 }
 

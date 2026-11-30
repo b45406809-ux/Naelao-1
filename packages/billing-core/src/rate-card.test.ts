@@ -1,0 +1,53 @@
+import { describe, expect, it } from "vitest";
+import {
+  CREDITS_PER_USD, DEFAULT_MARGIN, RATE_CARD, RATE_CARD_VERSION, calculateResourceCredits, meterCredits, tokensToCredits,
+  type MeterKind,
+} from "./index.js";
+
+const KINDS = Object.keys(RATE_CARD) as MeterKind[];
+
+describe("rate card", () => {
+  it("has a version string and the 1.15 default margin", () => {
+    expect(RATE_CARD_VERSION).toMatch(/^naelao-rate-card-\d{4}-\d{2}-\d{2}$/);
+    expect(DEFAULT_MARGIN).toBe(1.15);
+    expect(CREDITS_PER_USD).toBe(100);
+  });
+  it("covers every meter kind and returns integers", () => {
+    expect(KINDS).toHaveLength(18);
+    for (const kind of KINDS) {
+      for (const q of [0, 1, 7, 1234.5]) {
+        const credits = meterCredits(kind, q);
+        expect(Number.isInteger(credits)).toBe(true);
+        expect(credits).toBeGreaterThanOrEqual(0);
+      }
+      expect(meterCredits(kind, 0)).toBe(0);
+    }
+  });
+  it("applies the margin and rounds up", () => {
+    // 10 vCPU-hours * $0.072 * 1.15 * 100 = 82.8 -> 83
+    expect(meterCredits("container_vcpu_hour", 10)).toBe(83);
+    expect(meterCredits("llm_input_tokens", 1_000_000, { unitCostUsd: 0.000001 })).toBe(115);
+    expect(meterCredits("llm_output_tokens", 1, { unitCostUsd: 0.000001 })).toBe(1);
+  });
+  it("rejects invalid quantities", () => {
+    expect(() => meterCredits("sms", -1)).toThrow(RangeError);
+    expect(() => meterCredits("sms", Number.NaN)).toThrow(RangeError);
+  });
+  it("marks unpriced meters", () => {
+    expect(RATE_CARD.email_send.priced).toBe(false);
+    expect(RATE_CARD.llm_input_tokens.priced).toBe(true);
+  });
+  it("keeps calculateResourceCredits identical to the legacy flat formulas", () => {
+    for (const n of [1, 3, 9, 10, 11, 19, 20, 21, 99, 100, 101, 250, 1000, 4096, 12345, 0.5, 2.5]) {
+      expect(calculateResourceCredits("isolate_run", n)).toBe(Math.ceil(n / 100));
+      expect(calculateResourceCredits("workflow_step", n)).toBe(Math.ceil(n / 20));
+      expect(calculateResourceCredits("browser_scrape", n)).toBe(Math.ceil(n / 10));
+      expect(calculateResourceCredits("chromium_snapshot", n)).toBe(Math.ceil(n));
+      expect(calculateResourceCredits("container_hour", n)).toBe(Math.ceil(n * 5));
+      expect(calculateResourceCredits("voice_minute", n)).toBe(Math.ceil(n * 4));
+    }
+  });
+  it("token conversion still uses the 1.15 margin", () => {
+    expect(tokensToCredits(1_000_000, 0, "claude-sonnet-4-6")).toBe(Math.max(1, Math.ceil(3_000_000 * 1.15 * 100 / 1_000_000)));
+  });
+});

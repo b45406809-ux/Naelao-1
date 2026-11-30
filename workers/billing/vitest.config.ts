@@ -6,6 +6,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "@naelao/billing-core": fileURLToPath(new URL("../../packages/billing-core/src/index.ts", import.meta.url)),
+      "@naelao/entitlements": fileURLToPath(new URL("../../packages/entitlements/src/index.ts", import.meta.url)),
       "@naelao/http": fileURLToPath(new URL("../../packages/http/src/index.ts", import.meta.url)),
       "@naelao/security": fileURLToPath(new URL("../../packages/security/src/index.ts", import.meta.url)),
     },

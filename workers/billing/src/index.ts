@@ -18,7 +18,7 @@ import { usageSummaryHandler } from "./usage-summary.js";
 import { Hono } from "hono";
 import { checkQuota, checkWindowedQuota, recordUsageEvent, getUsageSummary, PLAN_LIMITS, llmReservationAdmission, sttReservationAdmission, getSttUsageSummary } from "./quota.js";
 import { handleLemonSqueezyWebhook, markEventProcessedOnce, recordPlatformPlanSubscription, recordProductUserPlanSubscription, sha256Hex, unmarkEventProcessed } from "./lemon-squeezy.js";
-import { normalizePlanTier, PLANS, BILLING_CORE_RATE_CARD_VERSION } from "@naelao/billing-core";
+import { normalizePlanTier, PLANS, BILLING_CORE_RATE_CARD_VERSION, RATE_CARD_VERSION } from "@naelao/billing-core";
 import { registerPartnerPortalRoutes } from "./partner-portal.js";
 import { reconcileDeveloperPayouts } from "./payout-reconciliation.js";
 import { dispatchDunningOutbox } from "./dunning-outbox.js";
@@ -523,6 +523,13 @@ app.post("/billing/portal", async (c) => {
 // against is now the VERIFIED x-naelao-tenant-id header (the only field the HMAC signature
 // actually covers), never the request body.
 app.use("/billing/usage", requireInternalHmac((c) => (c as unknown as { env: BillingEnv }).env.PLATFORM_SECRET));
+/** B2: meters that are recorded today but have no approved price (rate card `priced: false`, or no entry at all). They are stamped
+ *  with the rate card version and cost_credits = 0 so the ledger shows "recorded, not charged" instead of a null cost. */
+const UNPRICED_RECORDED_EVENT_TYPES = new Set([
+  "storage_bytes_written", "storage_bytes_deleted", "connector_calls", "browser_minutes", "browser_snapshots",
+  "voice_minutes", "email_sends", "stt_seconds", "tts_characters",
+]);
+
 app.post("/billing/usage", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";
   if (!orgId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
@@ -552,6 +559,11 @@ app.post("/billing/usage", async (c) => {
     /** MS-48: MS-16 unit rows are charged inside the run settlement; persisted in metadata_json so nothing is counted twice. */
     priced_in_settlement?: boolean;
     price_version?: string;
+    /** B2: provider-reported split of an LLM row; `quantity` stays the total. */
+    input_tokens?: number;
+    output_tokens?: number;
+    /** B2: a dynamic-price run settled at 0 credits because no fresh price evidence existed. Never charged later; visibility only. */
+    price_missing?: boolean;
     // G-AN09: Caller may supply an idempotency key; if absent, one is computed
     idempotency_key?: string;
   }>().catch(() => null);
@@ -576,18 +588,29 @@ app.post("/billing/usage", async (c) => {
     || (body.connector_provider !== undefined && (body.connector_provider.length < 1 || body.connector_provider.length > 80))
     || (body.runtime_tier !== undefined && (!Number.isInteger(body.runtime_tier) || body.runtime_tier < 1 || body.runtime_tier > 6))
     || (body.priced_in_settlement !== undefined && typeof body.priced_in_settlement !== "boolean")
+    || (body.input_tokens !== undefined && (!Number.isSafeInteger(body.input_tokens) || body.input_tokens < 0))
+    || (body.output_tokens !== undefined && (!Number.isSafeInteger(body.output_tokens) || body.output_tokens < 0))
+    || (body.price_missing !== undefined && typeof body.price_missing !== "boolean")
     || (body.price_version !== undefined && (typeof body.price_version !== "string" || body.price_version.length < 1 || body.price_version.length > 80))) {
     return c.json({ error_code: "invalid_usage_event" }, 400);
   }
   // MS-48 item 7: only these two keys are ever stored, in a fixed shape.
-  const metadataJson = body.priced_in_settlement !== undefined || body.price_version !== undefined
+  const metadataJson = body.priced_in_settlement !== undefined || body.price_version !== undefined || body.price_missing !== undefined
     ? JSON.stringify({ ...(body.priced_in_settlement !== undefined ? { priced_in_settlement: body.priced_in_settlement } : {}),
-      ...(body.price_version !== undefined ? { price_version: body.price_version } : {}) })
+      ...(body.price_version !== undefined ? { price_version: body.price_version } : {}),
+      ...(body.price_missing !== undefined ? { price_missing: body.price_missing } : {}) })
     : null;
+  // Migration 0312 adds the token-split columns; they are named only when the caller supplied them.
+  const splitColumns = [...(body.input_tokens !== undefined ? ["input_tokens"] : []), ...(body.output_tokens !== undefined ? ["output_tokens"] : [])];
+  const splitValues = [...(body.input_tokens !== undefined ? [body.input_tokens] : []), ...(body.output_tokens !== undefined ? [body.output_tokens] : [])];
   if ((body.service_identity_id === undefined) !== (body.service_authorization_revision === undefined)
     || (body.service_identity_id !== undefined && (!/^scheduled_job:[A-Za-z0-9_-]{1,128}$/.test(body.service_identity_id)
       || typeof body.service_authorization_revision !== "string" || body.service_authorization_revision.length < 1
       || body.service_authorization_revision.length > 128))) return c.json({ error_code: "invalid_service_attribution" }, 400);
+  const unpricedRecorded = body.cost_credits === undefined && body.rate_card_version === undefined
+    && body.priced_in_settlement === undefined && UNPRICED_RECORDED_EVENT_TYPES.has(body.event_type);
+  const recordedRateCardVersion = body.rate_card_version ?? (unpricedRecorded ? RATE_CARD_VERSION : undefined);
+  const recordedCostCredits = body.cost_credits ?? (unpricedRecorded ? 0 : undefined);
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
 
@@ -612,8 +635,8 @@ app.post("/billing/usage", async (c) => {
   // The metadata_json column exists only after migration 0309; the statement names it only for rows that carry metadata.
   const result = await c.env.PLATFORM_DB.prepare(
     `INSERT OR IGNORE INTO usage_events (id, org_id, space_id, event_type, quantity, recorded_at, event_hash,
-       schema_version,unit,rate_card_version,cost_credits,project_id,installation_id,run_id,provider,model_id,connector_provider,runtime_tier,subject_hash,payer_kind,decision,service_identity_id,service_authorization_revision${metadataJson !== null ? ",metadata_json" : ""})
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${metadataJson !== null ? ", ?" : ""})`
+       schema_version,unit,rate_card_version,cost_credits,project_id,installation_id,run_id,provider,model_id,connector_provider,runtime_tier,subject_hash,payer_kind,decision,service_identity_id,service_authorization_revision${metadataJson !== null ? ",metadata_json" : ""}${splitColumns.map(c => `,${c}`).join("")})
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${metadataJson !== null ? ", ?" : ""}${splitColumns.map(() => ", ?").join("")})`
   )
     .bind(
       id,
@@ -625,8 +648,8 @@ app.post("/billing/usage", async (c) => {
       eventHash,
       schemaVersion,
       unit,
-      body.rate_card_version ?? null,
-      body.cost_credits ?? null,
+      recordedRateCardVersion ?? null,
+      recordedCostCredits ?? null,
       body.project_id ?? null,
       body.installation_id ?? null,
       body.run_id ?? null,
@@ -640,6 +663,7 @@ app.post("/billing/usage", async (c) => {
       body.service_identity_id ?? null,
       body.service_authorization_revision ?? null,
       ...(metadataJson !== null ? [metadataJson] : []),
+      ...splitValues,
     )
     .run();
 
@@ -676,8 +700,8 @@ app.post("/billing/usage", async (c) => {
     recorded_at: now,
     schema_version: schemaVersion,
     unit,
-    ...(body.rate_card_version ? { rate_card_version: body.rate_card_version } : {}),
-    ...(body.cost_credits !== undefined ? { cost_credits: body.cost_credits } : {}),
+    ...(recordedRateCardVersion ? { rate_card_version: recordedRateCardVersion } : {}),
+    ...(recordedCostCredits !== undefined ? { cost_credits: recordedCostCredits } : {}),
     ...(body.project_id ? { project_id: body.project_id } : {}),
     ...(body.installation_id ? { installation_id: body.installation_id } : {}),
     ...(body.run_id ? { run_id: body.run_id } : {}),
@@ -807,8 +831,15 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";
   const body = await c.req.json<{
     run_id?: string; actual_tokens?: number; model_id?: string; cost_credits?: number; rate_card_version?: string;
+    /** B2: provider-reported split; actual_tokens stays the total. */
+    input_tokens?: number; output_tokens?: number;
+    /** B2: dynamic price evidence was missing so cost_credits is 0; recorded as metadata only. */
+    price_missing?: boolean;
   }>().catch(() => null);
-  if (!orgId || !body?.run_id || !Number.isSafeInteger(body.actual_tokens) || (body.actual_tokens ?? -1) < 0
+  if (!orgId || !body?.run_id || !Number.isSafeInteger(body.actual_tokens)
+    || (body.input_tokens !== undefined && (!Number.isSafeInteger(body.input_tokens) || body.input_tokens < 0))
+    || (body.output_tokens !== undefined && (!Number.isSafeInteger(body.output_tokens) || body.output_tokens < 0))
+    || (body.price_missing !== undefined && typeof body.price_missing !== "boolean") || (body.actual_tokens ?? -1) < 0
     || (body.model_id !== undefined && (typeof body.model_id !== "string" || body.model_id.length < 1 || body.model_id.length > 160))
     || (body.cost_credits !== undefined && (!Number.isSafeInteger(body.cost_credits) || body.cost_credits < 0))
     || (body.rate_card_version !== undefined && (typeof body.rate_card_version !== "string" || body.rate_card_version.length < 1 || body.rate_card_version.length > 80))) return c.json({ error_code: "bad_request" }, 400);
@@ -823,15 +854,21 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
   const provider = body.model_id?.startsWith("@cf/") ? "cloudflare"
     : body.model_id?.startsWith("claude-") ? "anthropic" : body.model_id?.startsWith("gemini") ? "google"
       : body.model_id?.includes("/") ? body.model_id.split("/")[0] ?? "unknown" : "unknown";
+  // Migration 0312 (token split) and 0309 (metadata_json) columns are named only when the caller supplied values.
+  const extraColumns: string[] = [];
+  const extraValues: Array<string | number> = [];
+  if (body.input_tokens !== undefined) { extraColumns.push("input_tokens"); extraValues.push(body.input_tokens); }
+  if (body.output_tokens !== undefined) { extraColumns.push("output_tokens"); extraValues.push(body.output_tokens); }
+  if (body.price_missing === true) { extraColumns.push("metadata_json"); extraValues.push(JSON.stringify({ price_missing: true })); }
   const batch = await c.env.PLATFORM_DB.batch([
     c.env.PLATFORM_DB.prepare("UPDATE llm_token_reservations SET status='settled',updated_at=? WHERE org_id=? AND run_id=? AND status='held'").bind(now, orgId, body.run_id),
     c.env.PLATFORM_DB.prepare("INSERT OR IGNORE INTO llm_token_run_settlements(org_id,run_id,actual_tokens,settled_at) VALUES(?,?,?,?)").bind(orgId, body.run_id, body.actual_tokens, now),
     c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events
-      (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,service_identity_id,service_authorization_revision)
-      VALUES(?,?,?,'llm_tokens',?,?,?,2,'tokens',?,?,?,?,?,'plan_quota','charged',?,?)`)
+      (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,service_identity_id,service_authorization_revision${extraColumns.map(c => `,${c}`).join("")})
+      VALUES(?,?,?,'llm_tokens',?,?,?,2,'tokens',?,?,?,?,?,'plan_quota','charged',?,?${extraColumns.map(() => ",?").join("")})`)
       .bind(eventId, orgId, held.space_id, body.actual_tokens, now, eventHash,
         body.rate_card_version ?? null, body.cost_credits ?? null, body.model_id ? provider : null, body.model_id ?? null,
-        body.run_id, held.service_identity_id, held.service_authorization_revision),
+        body.run_id, held.service_identity_id, held.service_authorization_revision, ...extraValues),
   ]);
   if ((batch[2]?.meta.changes ?? 0) > 0 && (body.actual_tokens ?? 0) > 0) {
     await recordUsageEvent(c.env.QUOTA_CACHE, orgId, "llm_tokens");
@@ -841,6 +878,9 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
       payer_kind: "plan_quota", decision: "charged",
       ...(body.rate_card_version ? { rate_card_version: body.rate_card_version } : {}),
       ...(body.cost_credits !== undefined ? { cost_credits: body.cost_credits } : {}),
+      ...(body.input_tokens !== undefined ? { input_tokens: body.input_tokens } : {}),
+      ...(body.output_tokens !== undefined ? { output_tokens: body.output_tokens } : {}),
+      ...(body.price_missing === true ? { price_missing: true } : {}),
       ...(body.model_id ? { model_id: body.model_id, provider } : {}),
     });
   }

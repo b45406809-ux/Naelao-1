@@ -8,6 +8,11 @@ export interface PlanConfiguration {
   byokOnly: boolean;
 }
 
+/**
+ * Display-only pricing (monthly USD and marketing credits) for the plan page. It does NOT enforce limits:
+ * quotas come from @naelao/entitlements (see workers/billing/src/quota.ts PLAN_LIMITS). `monthlyCredits` is
+ * not enforced anywhere until the wallet (spec step B6) ships.
+ */
 export const PLANS: Readonly<Record<PlanTier, PlanConfiguration>> = Object.freeze({
   FREE: { tier: "FREE", monthlyPriceUsd: 0, monthlyCredits: 0, maxParallelWorkers: 1, byokOnly: true },
   STARTER: { tier: "STARTER", monthlyPriceUsd: 29, monthlyCredits: 1_200, maxParallelWorkers: 1, byokOnly: false },

@@ -1,4 +1,6 @@
 // G-D04: Quota checking and enforcement using CF KV as cache with D1 fallback
+import { getPlanLimits } from "@naelao/entitlements";
+import type { PlanTier } from "@naelao/types";
 
 export interface QuotaLimits {
   maxSpaces: number;
@@ -26,55 +28,39 @@ export interface QuotaLimits {
   maxSttSecondsPerWeek: number;
 }
 
+/**
+ * Billing-only caps that @naelao/entitlements has no field for (org-wide KB document count and monthly API
+ * calls, used by the /billing quota display). Every other limit below is derived from entitlements so the
+ * two tables cannot drift; add new shared limits there, not here.
+ */
+const BILLING_ONLY_LIMITS: Record<PlanTier, { maxKbDocs: number; maxApiCallsPerMonth: number }> = {
+  free: { maxKbDocs: 0, maxApiCallsPerMonth: 0 },
+  growth: { maxKbDocs: 1_000, maxApiCallsPerMonth: 100_000 },
+  business: { maxKbDocs: 10_000, maxApiCallsPerMonth: 1_000_000 },
+  enterprise: { maxKbDocs: 999_999, maxApiCallsPerMonth: 999_999_999 },
+};
+
+function limitsFromEntitlements(tier: PlanTier): QuotaLimits {
+  const e = getPlanLimits(tier);
+  return {
+    maxSpaces: e.spaces,
+    maxKbDocs: BILLING_ONLY_LIMITS[tier].maxKbDocs,
+    maxApiCallsPerMonth: BILLING_ONLY_LIMITS[tier].maxApiCallsPerMonth,
+    maxMonthlyTokens: e.monthly_tokens,
+    maxMonthlyInfraCredits: e.monthly_infra_credits,
+    ...(e.daily_tokens !== undefined ? { maxDailyTokens: e.daily_tokens } : {}),
+    ...(e.weekly_tokens !== undefined ? { maxWeeklyTokens: e.weekly_tokens } : {}),
+    maxSttSecondsPerHour: e.stt_seconds_per_hour,
+    maxSttSecondsPerDay: e.stt_seconds_per_day,
+    maxSttSecondsPerWeek: e.stt_seconds_per_week,
+  };
+}
+
 export const PLAN_LIMITS: Record<string, QuotaLimits> = {
-  free: {
-    maxSpaces: 0,
-    maxKbDocs: 0,
-    maxApiCallsPerMonth: 0,
-    maxMonthlyTokens: 100_000,
-    maxMonthlyInfraCredits: 5_000,
-    maxDailyTokens: 20_000,
-    maxWeeklyTokens: 50_000,
-    maxSttSecondsPerHour: 300,
-    maxSttSecondsPerDay: 900,
-    maxSttSecondsPerWeek: 2_400,
-  },
-  growth: {
-    maxSpaces: 10,
-    maxKbDocs: 1_000,
-    maxApiCallsPerMonth: 100_000,
-    maxMonthlyTokens: 2_000_000,
-    maxMonthlyInfraCredits: 100_000,
-    maxDailyTokens: 200_000,
-    maxWeeklyTokens: 700_000,
-    maxSttSecondsPerHour: 1_800,
-    maxSttSecondsPerDay: 7_200,
-    maxSttSecondsPerWeek: 28_800,
-  },
-  business: {
-    maxSpaces: 50,
-    maxKbDocs: 10_000,
-    maxApiCallsPerMonth: 1_000_000,
-    maxMonthlyTokens: 20_000_000,
-    maxMonthlyInfraCredits: 1_000_000,
-    maxDailyTokens: 2_000_000,
-    maxWeeklyTokens: 7_000_000,
-    maxSttSecondsPerHour: 7_200,
-    maxSttSecondsPerDay: 28_800,
-    maxSttSecondsPerWeek: 144_000,
-  },
-  enterprise: {
-    maxSpaces: 999_999,
-    maxKbDocs: 999_999,
-    maxApiCallsPerMonth: 999_999_999,
-    maxMonthlyTokens: 200_000_000,
-    maxMonthlyInfraCredits: 10_000_000,
-    maxDailyTokens: 20_000_000,
-    maxWeeklyTokens: 70_000_000,
-    maxSttSecondsPerHour: 36_000,
-    maxSttSecondsPerDay: 144_000,
-    maxSttSecondsPerWeek: 720_000,
-  },
+  free: limitsFromEntitlements("free"),
+  growth: limitsFromEntitlements("growth"),
+  business: limitsFromEntitlements("business"),
+  enterprise: limitsFromEntitlements("enterprise"),
 };
 
 /** SQL gate fragments for atomically admitting an estimated LLM request beside real usage and

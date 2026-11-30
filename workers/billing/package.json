@@ -15,6 +15,7 @@
     "@naelao/http": "workspace:*",
     "@naelao/security": "workspace:*",
     "@naelao/billing-core": "workspace:*",
+    "@naelao/entitlements": "workspace:*",
     "hono": "^4.6.0"
   },
   "devDependencies": {

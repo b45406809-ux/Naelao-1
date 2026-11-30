@@ -986,6 +986,9 @@ importers:
       '@naelao/billing-core':
         specifier: workspace:*
         version: link:../../packages/billing-core
+      '@naelao/entitlements':
+        specifier: workspace:*
+        version: link:../../packages/entitlements
       '@naelao/http':
         specifier: workspace:*
         version: link:../../packages/http

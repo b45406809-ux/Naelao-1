@@ -12027,6 +12027,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (llmQuotaReserved) await this.settleLlmTokenReservation(tenantId, runId, 0, notes);
       return;
     }
+    // B2: visibility only. A dynamic-price run without fresh evidence stays at 0 credits (never charged later) but its
+    // usage row is flagged `price_missing` so it can be found and priced by the owner.
+    const priceMissing = Boolean(tokensUsed && (inputTokens || outputTokens) && model?.startsWith("openrouter/") && !modelPricing);
     const tokenCredits = tokensUsed ? inputTokens || outputTokens
       ? (model?.startsWith("openrouter/")
         ? modelPricing
@@ -12036,6 +12039,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       : tokensUsed
       : 0;
     const projectCredits = tokenCredits + (chargeInfraToProject ? infraCredits : 0);
+    // B2: provider-reported split recorded beside the summed quantity (only when the provider gave one).
+    const tokenSplit = inputTokens || outputTokens ? { input_tokens: inputTokens, output_tokens: outputTokens } : {};
 
     if (userId && BUILDER_CALLER_ROLES.has(callerRole ?? "") && this.env.SPACES_WORKER) {
       const dailyDebit = await this.debitUserDailyBudget(spaceId, tenantId, userId, tokenCredits);
@@ -12077,7 +12082,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           spaceId, projectId, runId, modelId, tokens: tokensUsed, costCredits: tokenCredits,
           rateCardVersion: modelPricing?.rateCardVersion ?? BILLING_CORE_RATE_CARD_VERSION,
           payer: "platform",
-        }), ...serviceAttribution });
+        }), ...tokenSplit, ...(priceMissing ? { price_missing: true } : {}), ...serviceAttribution });
       }
     } else if (BUILDER_CALLER_ROLES.has(callerRole ?? "") || callerRole === "product_end_user") {
       // Space Assistant usage without a project is charged to the tenant's monthly plan quota.
@@ -12086,6 +12091,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         await this.settleLlmTokenReservation(tenantId, runId, tokensUsed, notes, {
           model_id: model ?? DEFAULT_WORKING_MODEL, cost_credits: tokenCredits,
           rate_card_version: modelPricing?.rateCardVersion ?? BILLING_CORE_RATE_CARD_VERSION,
+          ...tokenSplit, ...(priceMissing ? { price_missing: true } : {}),
         });
       } else if (tokensUsed && this.env.BILLING_WORKER) {
         const modelId = model ?? DEFAULT_WORKING_MODEL;
@@ -12098,6 +12104,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           model_id: modelId, provider, cost_credits: tokenCredits,
           rate_card_version: modelPricing?.rateCardVersion ?? BILLING_CORE_RATE_CARD_VERSION,
           payer_kind: "plan_quota", decision: "charged",
+          ...tokenSplit, ...(priceMissing ? { price_missing: true } : {}),
           ...serviceAttribution,
         });
       }
@@ -12369,7 +12376,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   private async settleLlmTokenReservation(
     tenantId: string, runId: string, actualTokens: number, notes: string[],
-    usage?: { model_id: string; cost_credits: number; rate_card_version: string },
+    usage?: { model_id: string; cost_credits: number; rate_card_version: string; input_tokens?: number; output_tokens?: number; price_missing?: boolean },
   ): Promise<void> {
     if (!this.env.BILLING_WORKER) { notes.push("Billing: monthly LLM quota reservation service is unavailable."); return; }
     try {
