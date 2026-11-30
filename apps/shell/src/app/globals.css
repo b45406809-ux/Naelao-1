@@ -84,3 +84,22 @@ h1,h2,h3,h4,h5,h6{font-family:inherit}
 .settings-section>p,.settings-section>.settings-help{font-size:13px;color:var(--text2);line-height:1.55;margin:0 0 12px}
 .settings-section{margin-bottom:24px}
 .settings-section select,.settings-section input:not([type=checkbox]):not([type=radio]),.settings-section textarea{font-size:13px;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);max-width:100%}
+
+/* Project overview: files/canvases link row, advanced settings disclosure, and a no-wrap
+   scrollable project rail on phones. Prefixed selectors only. */
+.project-files-row{display:flex;align-items:center;gap:10px;margin:0 0 20px;padding:10px 14px;border:1px solid var(--border);border-radius:10px;text-decoration:none;color:var(--text2);font-size:13px}
+.project-files-row:hover{background:var(--surface2)}
+.project-files-row[aria-disabled="true"]{opacity:.65;cursor:default}
+.project-files-row-title{font-weight:600;color:var(--text);white-space:nowrap}
+.project-files-row-sub{flex:1;min-width:0;font-size:12px;color:var(--text3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.project-advanced{margin:24px 0 0;border:1px solid var(--border);border-radius:10px;padding:0 14px}
+.project-advanced>summary{cursor:pointer;padding:12px 0;font-size:13px;font-weight:600;color:var(--text2)}
+.project-advanced[open]>summary{margin-bottom:4px}
+.project-advanced>section{border:none!important;padding:0 0 14px!important;margin:0!important}
+.project-tree-rail .space-tree-item,.project-tree-rail>div{white-space:nowrap}
+@media(max-width:768px){
+  .project-tree-rail{-webkit-overflow-scrolling:touch;align-items:center}
+  .project-tree-rail>*{flex-shrink:0}
+  .project-tree-rail>div{padding:0 8px!important}
+  .project-tree-rail>div[style*="height"]{display:none}
+}
