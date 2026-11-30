@@ -3912,6 +3912,11 @@ export async function listMySpaces(productSpaceId: string, session: SessionCrede
   return res.data;
 }
 
+/** Retry a failed Space setup from its original durable provisioning intent. */
+export function retrySpaceProvisioning(spaceId: string, session: SessionCredentials): Promise<{ status: "retry_queued" }> {
+  return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/provisioning/retry`, { method: "POST", session });
+}
+
 /** Create a user-owned Space in the current product. A selected template is optional. */
 export async function createSpace(
   productSpaceId: string,

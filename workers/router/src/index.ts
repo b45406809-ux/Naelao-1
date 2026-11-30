@@ -647,6 +647,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/my-spaces$/,
   /^\/spaces\/([^/]+)\/customer-checkout$/,
   /^\/spaces\/([^/]+)\/customer-billing-status$/,
+  /^\/spaces\/([^/]+)\/provisioning\/retry$/,
   /^\/spaces\/([^/]+)\/spaces$/,
   /^\/spaces\/([^/]+)\/memberships$/,
   // Authenticated Product users may redeem a copy-only owner invitation. The Spaces Worker

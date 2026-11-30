@@ -3,6 +3,7 @@ import { applyTemplateStt, attachBlueprintStt, evaluateTemplateStt } from "./tem
 import { applyTemplateRuntimeProfiles, attachBlueprintRuntimeProfiles, evaluateTemplateRuntimeProfiles, loadApprovedImageProfiles, normalizeBlueprintRuntimeProfiles, templateRuntimeProfileEnabled } from "./template-runtime-profile.js";
 import { buildResourceRequirementPreview, decideTemplateResourceProposal, parseResourceProposalDecision, proposalsFromRequirements, templateResourceRequirementsEnabled } from "./template-resource-requirements.js";
 import { registerSpaceCoordinationRoutes } from "./routes/space-coordination.js";
+import { registerSpaceProvisioningRetryRoute } from "./routes/space-provisioning-retry.js";
 import { standingBlackboardPeer } from "./blackboard-sharing.js";
 import { persistBlackboardWakePolicy } from "./blackboard-wake-policy.js";
 import { createBlackboardRequestIfPublished, retireProjectCoordination, unpublishBlackboardProject } from "./project-coordination-retirement.js";
@@ -430,6 +431,7 @@ registerWebsiteConnectionRoutes(app);
 registerAssistantChannelRoutes(app);
 registerAssistantVoiceRoutes(app);
 registerSpaceCoordinationRoutes(app);
+registerSpaceProvisioningRetryRoute(app);
 
 // Extract caller identity from headers (set by router worker after JWT validation)
 function getCallerIdentity(c: { req: { header: (h: string) => string | undefined } }) {

@@ -2,7 +2,7 @@
 
 ## Current task
 
-Fix the owner-reported errored Space and Settings 404s. The exact coordination-proposal router allowlist is fixed and verified locally (114/114 focused tests; router typecheck). Next, add an owner/admin retry that requeues only the original durable provisioning payload, expose it in the Shell, and verify with focused regressions. Keep this pointer and `CLAUDE.md` in sync (`cp AGENTS.md CLAUDE.md`). Afterward resume STT live acceptance: production was authorized, but the runbook requires an authenticated staging transcription and matching `stt_seconds` row first; this workspace previously had no Wrangler authentication or staging session/Space ID.
+The owner-reported Space settings recovery is implemented locally: proposal router paths are covered, errored Spaces can be retried by the owner/admin from the exact durable provisioning intent, and the dashboard explains/retries setup. Focused tests pass (Spaces 4/4; router 116/116); Spaces/router/Shell typechecks pass. Next, push the verified checkpoint and deploy/test this separate UI/recovery change only after its deployment authorization and a staging Space/session are available. Then resume STT live acceptance: production was authorized for STT, but the runbook requires an authenticated staging transcription and matching `stt_seconds` row first; this workspace previously had no Wrangler authentication or staging session/Space ID. Keep this pointer and `CLAUDE.md` in sync (`cp AGENTS.md CLAUDE.md`).
 
 ## Start or resume
 

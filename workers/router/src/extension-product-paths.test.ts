@@ -189,6 +189,16 @@ describe("Space coordination proposal routing", () => {
   });
 });
 
+describe("Space provisioning recovery routing", () => {
+  it("resolves product identity for the exact retry action", () => {
+    expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test("/spaces/s/provisioning/retry"))).toBe(true);
+  });
+  it("does not broaden identity routing to other provisioning operations", () => {
+    for (const path of ["/spaces/s/provisioning", "/spaces/s/provisioning/retry/again", "/spaces/s/provisioning/delete"])
+      expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path))).toBe(false);
+  });
+});
+
 describe("Space Template activation and shared-extension lifecycle routing", () => {
   it.each([
     "/spaces/s/blueprints/tpl_demo/activation-preview",

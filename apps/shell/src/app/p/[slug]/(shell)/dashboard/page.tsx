@@ -40,6 +40,7 @@ import {
   listAgentDefinitions,
   getMe,
   listMySpaces,
+  retrySpaceProvisioning,
   getShellManifest,
   listSpaceMembers,
   getConnectorStatus,
@@ -224,6 +225,23 @@ export default function DashboardPage() {
   const [savingPolicy, setSavingPolicy] = React.useState(false);
   const [savingModel, setSavingModel] = React.useState(false);
   const [controlError, setControlError] = React.useState<string | null>(null);
+  const [retryingProvisioning, setRetryingProvisioning] = React.useState(false);
+  const [provisioningNotice, setProvisioningNotice] = React.useState<string | null>(null);
+
+  const retryFailedSpace = async () => {
+    if (!creds || !space || space.space_status !== "error" || (space.role !== "owner" && space.role !== "admin")) return;
+    setRetryingProvisioning(true);
+    setProvisioningNotice(null);
+    try {
+      await retrySpaceProvisioning(space.id, creds);
+      setSpace({ ...space, space_status: "provisioning" });
+      setProvisioningNotice("Space setup was queued. Settings will be available when setup finishes.");
+    } catch (error) {
+      setProvisioningNotice(error instanceof Error ? error.message : "Could not retry Space setup.");
+    } finally {
+      setRetryingProvisioning(false);
+    }
+  };
 
   React.useEffect(() => {
     if (!creds || !activeSpaceId) return;
@@ -278,6 +296,35 @@ export default function DashboardPage() {
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [creds, activeSpaceId, isChildSpace, product.space_id]);
+
+  React.useEffect(() => {
+    if (!creds || !space || space.space_status !== "provisioning") return;
+    let attempts = 0;
+    const timer = window.setInterval(() => {
+      attempts++;
+      void listMySpaces(product.space_id, creds).then(list => {
+        const current = list.find(item => item.id === activeSpaceId);
+        if (!current) return;
+        if (current.space_status === "active") {
+          window.clearInterval(timer);
+          window.location.reload();
+        } else if (current.space_status === "error") {
+          window.clearInterval(timer);
+          setSpace(current);
+          setProvisioningNotice("Space setup failed again. Review the configured Space type and retry when the dependency is available.");
+        } else if (attempts >= 30) {
+          window.clearInterval(timer);
+          setProvisioningNotice("Setup is still running. Refresh this page to check again.");
+        }
+      }).catch(() => {
+        if (attempts >= 30) {
+          window.clearInterval(timer);
+          setProvisioningNotice("Setup status is unavailable. Refresh this page to check again.");
+        }
+      });
+    }, 4000);
+    return () => window.clearInterval(timer);
+  }, [activeSpaceId, creds, product.space_id, space]);
 
   const [analyticsRetryTick, setAnalyticsRetryTick] = React.useState(0);
   React.useEffect(() => {
@@ -402,6 +449,11 @@ export default function DashboardPage() {
           </div>
         </div>
         <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+          {space?.space_status === "error" && (space.role === "owner" || space.role === "admin") && (
+            <button type="button" className="btn btn-secondary" onClick={() => void retryFailedSpace()} disabled={retryingProvisioning}>
+              {retryingProvisioning ? "Retrying setup…" : "Retry setup"}
+            </button>
+          )}
           {isChildSpace && (
             <Link href={`/p/${product.slug}/spaces/${activeSpaceId}`} className="btn btn-secondary" style={{ textDecoration: "none" }}>
               Manage space
@@ -412,6 +464,16 @@ export default function DashboardPage() {
           </Link>
         </div>
       </div>
+
+      {space?.space_status === "error" && (
+        <div role="status" style={{ marginBottom: 14, padding: 12, borderRadius: 8, background: "var(--surface2)", color: "var(--text2)", fontSize: 13 }}>
+          Space setup failed, so its settings are temporarily unavailable. An owner or admin can retry setup.
+          {provisioningNotice && <div style={{ marginTop: 6 }}>{provisioningNotice}</div>}
+        </div>
+      )}
+      {space?.space_status === "provisioning" && provisioningNotice && (
+        <div role="status" style={{ marginBottom: 14, color: "var(--text2)", fontSize: 13 }}>{provisioningNotice}</div>
+      )}
 
       {loading && <div style={{ fontSize: 12.5, color: "var(--text3)", marginBottom: 14 }}>Loading…</div>}
 

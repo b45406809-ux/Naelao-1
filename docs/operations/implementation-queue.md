@@ -2,18 +2,25 @@
 
 ## Active task — Space error and settings recovery (2026-11-30)
 
-- [ ] **Recover the owner-reported errored Space and its blocked settings.** Router product-session
-  allowlists now include the exact Space and Project coordination-proposal paths; focused router
-  tests pass 114/114 and router typecheck passes. The remaining inactive-Space 404s are intentional
-  fail-closed behavior while provisioning is in `error`. Add an owner/admin-only retry from the
-  durable original provisioning outbox payload, with a visible Shell action and regression tests.
-  Keep deployment/live acceptance separate; do not create a replacement Space or alter workspace
-  data during recovery.
+- [x] **Fix missing proposal identity routing.** Exact Space and Project coordination-proposal
+  paths now pass product-session identity resolution; the Spaces worker retains owner/admin and
+  project-member authorization. Router tests pass 114/114 and typecheck passes. Checkpoint:
+  `79bf0b10` on `origin/Mcbt5s-Backup-2`.
+- [x] **Add safe failed-Space recovery and owner UI.** Retry is owner/admin-only, accepts only an
+  errored Space with its valid saved `space_provision` outbox payload, resets that exact intent,
+  and uses the existing queue retry and provisioner lease. The dashboard offers retry, explains
+  why Settings are unavailable, polls status, and reloads once active. The focused retry tests pass
+  4/4, router tests pass 116/116, and Spaces/router/Shell typechecks pass. No data was deleted and
+  no live retry ran.
+- [ ] **Deploy and verify live recovery separately.** Requires a deployment authorized for this
+  UI/recovery change and a staging Space/session to exercise queued retry, activation, voice settings
+  and coordination settings. Keep the existing STT staging transcription/usage gate separate.
 
-**Latest checkpoint:** proposal-route allowlist fix and bounded path tests landed locally; no remote
-deployment or retry was attempted. Next action: implement an authorized retry route that only
-requeues the exact saved `space_provision` payload for an errored Space, then add its owner-facing
-action and focused tests.
+**Latest checkpoint:** owner retry route, exact durable outbox recovery, product routing and
+dashboard action are locally verified. `workers/spaces/src/routes/space-provisioning-retry.test.ts`
+passes 4/4; router tests pass 116/116; Spaces, router and Shell typechecks pass. Next action: fetch,
+commit and push this verified slice, then resume the separately blocked live acceptance after the
+required deployment authorization and staging Space/session are available.
 
 This is the live checklist for one session working through one plan at a time. The latest confirmed
 commit on `origin/Mcbt5s-Backup-2` is the recovery checkpoint; fetch the branch tip before resuming.
