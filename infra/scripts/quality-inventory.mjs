@@ -26,8 +26,6 @@ const APP_HOSTS = {
   launchpad: { hosts: [], deployed: false },
   'ui-sdk-poc': { hosts: [], deployed: false },
 };
-const ROUTE_WORKERS = ['router', 'spaces', 'agents', 'auth', 'billing', 'notifications', 'knowledge', 'agentport', 'email'];
-
 const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const by = (...keys) => (a, b) => { for (const k of keys) { const c = cmp(String(a[k] ?? ''), String(b[k] ?? '')); if (c) return c; } return 0; };
 const rel = (p) => relative(ROOT, p).split('\\').map((s) => s).join('/');
@@ -45,6 +43,9 @@ function walk(dir, filter = () => true, acc = []) {
 }
 const lineOf = (text, idx) => { let n = 1; for (let i = 0; i < idx; i++) if (text.charCodeAt(i) === 10) n++; return n; };
 const dirs = (p) => (existsSync(p) ? readdirSync(p, { withFileTypes: true }).filter((e) => e.isDirectory() && !SKIP_DIRS.has(e.name)).map((e) => e.name).sort() : []);
+// Route inventory scope follows the actual worker directories with Wrangler manifests. Keep this
+// derived so adding a worker (for example eval or credentials) cannot silently omit its routes.
+const ROUTE_WORKERS = dirs(join(ROOT, 'workers')).filter((worker) => existsSync(join(ROOT, 'workers', worker, 'wrangler.toml')));
 
 // ---------- output formatting: stable, one array row per line ----------
 function fmt(v, indent = 0) {
