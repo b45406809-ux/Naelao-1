@@ -22,6 +22,7 @@ export function NavItem({ icon, label, active, badge, indent, onClick, trailing 
       onClick={onClick}
       role="button"
       tabIndex={0}
+      aria-label={label}
       aria-current={active ? "page" : undefined}
       onKeyDown={(event) => activateOnKeyboard(event, () => onClick?.())}
     >
@@ -50,6 +51,7 @@ export function HistoryItem({ icon, label, meta, muted, onClick }: HistoryItemPr
       onClick={onClick}
       role="button"
       tabIndex={0}
+      aria-label={label}
       onKeyDown={(event) => activateOnKeyboard(event, () => onClick?.())}
     >
       {Icon && <Icon />}

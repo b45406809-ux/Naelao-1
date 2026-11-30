@@ -1,4 +1,13 @@
 import { expect, test } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+
+async function expectNoSeriousAccessibilityViolations(page: import("@playwright/test").Page) {
+  const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const serious = violations
+    .filter((violation) => violation.impact === "serious" || violation.impact === "critical")
+    .map(({ id, impact, nodes }) => ({ id, impact, targets: nodes.map((node) => node.target) }));
+  expect(serious).toEqual([]);
+}
 
 test("J1.3: signs in, reloads, and retains the Product session", async ({ page }, testInfo) => {
   const email = `shell-${testInfo.project.name}-${crypto.randomUUID()}@example.test`;
@@ -19,6 +28,7 @@ test("J1.3: signs in, reloads, and retains the Product session", async ({ page }
   await page.reload();
   await expect(page).toHaveURL(/\/p\/launchpad-e2e\/spaces$/);
   await expect(page.getByRole("button", { name: "New Space" })).toBeVisible();
+  await expectNoSeriousAccessibilityViolations(page);
 });
 
 test("J2.1: create the first Space and show provisioning status", async ({ page }, testInfo) => {
@@ -39,4 +49,5 @@ test("J2.1: create the first Space and show provisioning status", async ({ page 
   await page.getByRole("button", { name: "Create Space", exact: true }).click();
   await expect(page).toHaveURL(/\/p\/launchpad-e2e\/spaces\/[0-9a-f-]+$/);
   await expect(page.locator(".space-name")).toContainText(`QA First Space ${testInfo.project.name}`);
+  await expectNoSeriousAccessibilityViolations(page);
 });
