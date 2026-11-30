@@ -3,6 +3,7 @@ FROM node:22.21.1-bookworm-slim@sha256:25b3eb23a00590b7499f2a2ce939322727fcce1b1
 WORKDIR /workspace
 RUN corepack enable
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY patches/@eshaz__web-worker@1.2.2.patch ./patches/@eshaz__web-worker@1.2.2.patch
 COPY workers/modal-host/package.json workers/modal-host/README.md workers/modal-host/tsconfig.json workers/modal-host/tsconfig.build.json ./workers/modal-host/
 COPY workers/modal-host/src/ ./workers/modal-host/src/
 RUN pnpm install --frozen-lockfile --filter @naelao/modal-host...

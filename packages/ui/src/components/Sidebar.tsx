@@ -135,7 +135,7 @@ export function Sidebar({
       )}
 
       {onNewThread && (
-        <button className="new-chat-btn" onClick={onNewThread} type="button">
+        <button className="new-chat-btn" onClick={onNewThread} type="button" aria-label="New Session">
           <PlusIcon />
           <span className="sidebar-text">New Session</span>
         </button>
@@ -188,6 +188,7 @@ export function Sidebar({
               }}
               role="button"
               tabIndex={0}
+              aria-label="More"
             >
               <MoreIcon />
               <span className="sidebar-text">More</span>

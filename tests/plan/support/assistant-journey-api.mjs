@@ -12,6 +12,11 @@ if (realSpaceBackend) {
   if (!seeded.ok || !fixture?.spaceId) throw new Error(`Could not seed local SpaceDO browser fixture: ${seeded.status} ${JSON.stringify(fixture)}`);
 }
 
+const qaSeeded = await fetch(`${realSpaceBackend}/__test/browser/qa-bootstrap`, { method: "POST" });
+const qaFixture = await qaSeeded.json().catch(() => null);
+if (!qaSeeded.ok || !qaFixture?.spaceId || !qaFixture?.productSlug || !qaFixture.tenantId.startsWith("qa-"))
+  throw new Error(`Could not seed disposable local QA tenant: ${qaSeeded.status} ${JSON.stringify(qaFixture)}`);
+
 function json(response, status = 200, body = {}) {
   response.writeHead(status, {
     "content-type": "application/json",
@@ -37,6 +42,7 @@ const server = createServer(async (request, response) => {
   }
   const path = url.pathname;
   if (path === "/__health") return json(response, 200, { ok: true });
+  if (path === "/__test/browser/qa-fixture" && request.method === "GET") return json(response, 200, qaFixture);
   const isProductRuntimeRoute = /^\/v1\/(?:products\/by-slug\/|spaces\/[^/]+\/(?:end-users\/(?:signup|login)|shell\/manifest|my-spaces|spaces|memberships|product-users\/me|projects(?:\/[^/]+)?|agent-definitions(?:\/.*)?|threads(?:\/.*)?))/.test(path);
   if (realSpaceBackend && isProductRuntimeRoute) {
     const headers = new Headers();

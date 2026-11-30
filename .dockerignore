@@ -2,6 +2,8 @@
 !package.json
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
+!patches/
+!patches/@eshaz__web-worker@1.2.2.patch
 !workers/
 !workers/modal-host/
 !workers/modal-host/package.json
