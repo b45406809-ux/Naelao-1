@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { EventsQueueMessageSchema } from "@naelao/types/contracts";
 import { isProvisionMessage } from "../../workers/provisioner/src/message-contract.js";
 import { balancedGroup, objectLiteralKeys, read, typeLiteralKeys } from "./helpers/repo";
 
@@ -12,11 +13,14 @@ import { balancedGroup, objectLiteralKeys, read, typeLiteralKeys } from "./helpe
 describe("provisioning queue: spaces ProvisionMessage <-> provisioner contract", () => {
   const producerTypes = read("workers/spaces/src/create-space.ts");
   const consumerTypes = read("workers/provisioner/src/message-contract.ts");
-  const producerKeys = typeLiteralKeys(producerTypes, producerTypes.indexOf("export interface ProvisionMessage"));
-  const consumerKeys = typeLiteralKeys(consumerTypes, consumerTypes.indexOf("export interface ProvisionMessage"));
+  const sharedImport = 'import type { ProvisionMessage as SharedProvisionMessage } from "@naelao/types/contracts";';
+  const sharedAlias = "export type ProvisionMessage = SharedProvisionMessage;";
 
-  it("both declarations carry the same fields", () => {
-    expect([...producerKeys].sort()).toEqual([...consumerKeys].sort());
+  it("producer and consumer both use the shared message type", () => {
+    expect(producerTypes).toContain(sharedImport);
+    expect(consumerTypes).toContain(sharedImport);
+    expect(producerTypes).toContain(sharedAlias);
+    expect(consumerTypes).toContain(sharedAlias);
   });
 
   it("the message the producer really builds passes the consumer's runtime validator", () => {
@@ -74,7 +78,7 @@ describe("events queue: producers' event types <-> workflows queue-consumer swit
   // (for `send(variable)` the anchor is the variable's declaration).
   const producers: Array<[string, string]> = [
     ["workers/workflows/src/workflows/SpaceProvisioningWorkflow.ts", "const eventPayload = {"],
-    ["workers/workflows/src/workflows/DataErasureWorkflow.ts", "EVENTS_QUEUE.send({"],
+    ["workers/workflows/src/workflows/DataErasureWorkflow.ts", "const erasedEvent:"],
     ["workers/knowledge/src/index.ts", "EVENTS_QUEUE.send({ type:"],
     ["workers/spaces/src/erasure-request-state.ts", "const message: ErasureQueueMessage = {"],
     ["workers/billing/src/lemon-squeezy.ts", 'type: "dunning"'],
@@ -90,31 +94,27 @@ describe("events queue: producers' event types <-> workflows queue-consumer swit
     expect([...handled].sort()).toEqual(["data.erasure", "dunning", "kb.ingest", "org.erased", "space.provision", "space.provisioned"]);
   });
 
-  // KNOWN MISMATCH (finding): SpaceProvisioningWorkflow.ts:117 emits `space.provisioned` and
-  // DataErasureWorkflow.ts:338 emits `org.erased` onto naelao-events, but the only consumer
-  // (workers/workflows/src/queue-consumer.ts:91-95) has no case for them: `message.retry()` until the
-  // DLQ. Pinned as a set so a NEW unconsumed event fails CI and a fix (add a case or stop emitting)
-  // fails this assertion until the entry is removed.
+  // Keep the known-unconsumed list explicit so a new producer without a consumer fails CI.
   const KNOWN_UNCONSUMED: string[] = [];
   it("every produced event type is consumed, except the pinned known gaps", () => {
     const unconsumed = produced.filter((p) => !handled.has(p.type)).map((p) => p.type).sort();
     expect(unconsumed).toEqual(KNOWN_UNCONSUMED);
   });
 
-  it("data.erasure: every field the consumer requires is written by the spaces producer", () => {
+  it("data.erasure: producer fields satisfy the shared schema the consumer parses", () => {
     const src = read("workers/spaces/src/erasure-request-state.ts");
     const keys = objectLiteralKeys(src, src.indexOf("const message: ErasureQueueMessage = {"));
-    const requires = [...(/case "data\.erasure":([\s\S]*?)createWorkflowOnce/.exec(consumer)?.[1] ?? "").matchAll(/body\.(\w+)/g)].map((m) => m[1] as string);
-    expect(requires.length).toBeGreaterThan(3);
-    expect(requires.filter((r) => r !== "type" && !keys.includes(r))).toEqual([]);
+    expect(keys).toEqual(expect.arrayContaining(["type", "orgId", "requestedBy", "reason", "requestId"]));
+    expect(EventsQueueMessageSchema.safeParse({ type: "data.erasure", orgId: "org_1", requestedBy: "user_1", reason: "gdpr", requestId: "req-1" }).success).toBe(true);
+    expect(consumer).toContain("EventsQueueMessageSchema.safeParse(body)");
   });
 
-  it("kb.ingest: every field the consumer requires is written by the knowledge producer", () => {
+  it("kb.ingest: producer fields satisfy the shared schema the consumer parses", () => {
     const src = read("workers/knowledge/src/index.ts");
     const at = src.indexOf("EVENTS_QUEUE.send({\n        type: \"kb.ingest\"") >= 0 ? src.indexOf("EVENTS_QUEUE.send({\n        type: \"kb.ingest\"") : src.indexOf('EVENTS_QUEUE.send({ type: "kb.ingest"');
     const keys = objectLiteralKeys(src, at);
-    const requires = [...(/case "kb\.ingest":([\s\S]*?)const activeSpace/.exec(consumer)?.[1] ?? "").matchAll(/body\.(\w+)/g)].map((m) => m[1] as string);
-    expect(requires).toEqual(expect.arrayContaining(["docId", "spaceId", "tenantId", "projectId", "r2Key", "title", "contentType"]));
-    expect(requires.filter((r) => !keys.includes(r))).toEqual([]);
+    expect(keys).toEqual(expect.arrayContaining(["type", "docId", "spaceId", "tenantId", "projectId", "r2Key", "title", "contentType"]));
+    expect(EventsQueueMessageSchema.safeParse({ type: "kb.ingest", docId: "d1", spaceId: "s1", tenantId: "t1", projectId: "p1", r2Key: "staging/x", title: "T", contentType: "text" }).success).toBe(true);
+    expect(consumer).toContain("EventsQueueMessageSchema.safeParse(body)");
   });
 });
