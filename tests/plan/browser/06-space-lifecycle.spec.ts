@@ -93,6 +93,14 @@ test("J2.3: switching Spaces ignores stale requests and persists the selection a
   });
   expect(signup.status()).toBe(201);
   const { end_user_id: userId } = await signup.json() as { end_user_id: string };
+  // Verification keeps the ownership banner from covering the mobile menu button.
+  const verificationEmail = await page.request.get(
+    `http://127.0.0.1:8787/__test/browser/verification-email?spaceId=${encodeURIComponent(spaceId)}&endUserId=${encodeURIComponent(userId)}`,
+  );
+  expect(verificationEmail.ok()).toBeTruthy();
+  const verification = await verificationEmail.json() as { token: string };
+  const verified = await page.request.post(`http://127.0.0.1:8788/spaces/${spaceId}/end-users/verify-email`, { data: { token: verification.token } });
+  expect(verified.status()).toBe(200);
   await page.goto(`/p/${productSlug}/login`, { waitUntil: "domcontentloaded" });
   await page.getByPlaceholder("Email").fill(email);
   await page.getByPlaceholder("Password").fill(password);

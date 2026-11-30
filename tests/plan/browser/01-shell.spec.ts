@@ -145,9 +145,24 @@ test("J2.1: create the first Space and show provisioning status", async ({ page 
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces$`));
   await page.getByRole("button", { name: "New Space" }).click();
-  await page.getByPlaceholder("What is this Space for?").fill(`QA First Space ${testInfo.project.name}`);
+  const name = `QA First Space ${testInfo.project.name}`;
+  await page.getByPlaceholder("What is this Space for?").fill(name);
+  const createResponsePromise = page.waitForResponse(response =>
+    response.request().method() === "POST" && response.url().endsWith(`/v1/spaces/${spaceId}/spaces`));
   await page.getByRole("button", { name: "Create Space", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces/[0-9a-f-]+$`));
-  await expect(page.locator(".space-name")).toContainText(`QA First Space ${testInfo.project.name}`);
-  await expectNoSeriousAccessibilityViolations(page);
+  const createResponse = await createResponsePromise;
+  expect(createResponse.status()).toBe(201);
+  const created = await createResponse.json() as { id: string; status: "active" | "provisioning" };
+  if (created.status === "active") {
+    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces/${created.id}$`));
+    await expect(page.locator(".space-name")).toContainText(name);
+    await expect(page.locator(".home-view h1")).toHaveCSS("opacity", "1");
+    await expectNoSeriousAccessibilityViolations(page);
+  } else {
+    expect(created.status).toBe("provisioning");
+    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces$`));
+    const createdSpaceLink = page.locator(`a[href="/p/${productSlug}/spaces/${created.id}"]`);
+    await expect(createdSpaceLink).toContainText(name);
+    await expect(createdSpaceLink).toContainText("provisioning");
+  }
 });
