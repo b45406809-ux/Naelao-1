@@ -4,6 +4,7 @@ import * as React from "react";
 import { listAgentDefinitions, listProjects, type Project, type ThreadSummary } from "@/lib/api";
 import type { SessionCredentials } from "@/lib/api";
 import { Chat } from "./Chat";
+import { chatKind, mentionNamesFor } from "@/lib/chat-kinds";
 
 export function ProjectCanvas({ project, threads, thread, spaceId, slug, session, supportContact, initialMessage }: { project: Project; threads: ThreadSummary[]; thread: ThreadSummary; spaceId: string; slug: string; session: SessionCredentials; supportContact?: string | null; initialMessage?: string }) {
   const [group, setGroup] = React.useState<{ members: Array<{ agentId: string; botName: string; projectId: string; projectName: string }>; names: Record<string, string>; rootProjectId: string } | null>(null);
@@ -42,7 +43,7 @@ export function ProjectCanvas({ project, threads, thread, spaceId, slug, session
       projectThreads={threads}
       slug={slug}
       {...(thread.session_id ? { sessionId: thread.session_id } : {})}
-      {...(group ? { group } : {})}
+      {...(group ? { group } : { chatKind: chatKind(thread), mentionNames: mentionNamesFor(project, project.role === "space" ? "Space bot" : null) })}
       {...(initialMessage ? { initialMessage } : {})}
     />
   </div>;

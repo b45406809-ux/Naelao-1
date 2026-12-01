@@ -8,7 +8,7 @@
 // /dashboard/chat page — Artifacts stays a real "coming soon" (no backend for generated
 // deliverables exists yet, unlike the rest of this list).
 
-import { CHAT_KINDS, chatKind } from "@/lib/chat-kinds";
+import { CHAT_KINDS, botShouldAnswer, chatKind, type ChatKind } from "@/lib/chat-kinds";
 import * as React from "react";
 import Link from "next/link";
 import {
@@ -246,6 +246,8 @@ export function Chat({
   supportContact,
   sessionId,
   initialMessage,
+  chatKind: threadChatKind,
+  mentionNames,
   threadId,
   projectId,
   project,
@@ -282,6 +284,10 @@ export function Chat({
   slug?: string;
   /** Bot group thread (2..5 project bots in one chat). Absent for every ordinary thread. */
   group?: { members: Array<{ agentId: string; botName: string; projectId: string; projectName: string }>; names: Record<string, string>; rootProjectId?: string };
+  /** Private chat (always answered) or group chat (the bot answers when @mentioned). */
+  chatKind?: ChatKind;
+  /** Lower-case handles that call this bot in a group chat (see mentionNamesFor). */
+  mentionNames?: string[];
 }) {
   // Only used to label/scope the composer dock. Compared against the space this Chat was actually
   // given: the dock's member stack must never describe a DIFFERENT space than the conversation
@@ -1415,6 +1421,20 @@ export function Chat({
       setIsLoading(false);
       return;
     }
+    if (threadChatKind === "group" && trimmed && pendingUploads.length === 0 && !inspectedElement &&
+      !botShouldAnswer({ kind: "group", text: trimmed, mentionNames: mentionNames ?? [], senderId: session.endUserId, history: messages })) {
+      // Group chat with other people in it and no @mention: post to the people, do not run the bot.
+      try {
+        const sid = await ensureSessionId();
+        await postUserMessage(spaceId, sid, trimmed, session);
+        setMessages(await getMessages(spaceId, sid, session));
+        setBackgroundNotice(`Sent to the group. Mention @${mentionNames?.[mentionNames.length - 1] ?? "bot"} to get a reply from the bot.`);
+      } catch (err) {
+        setError(userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, "Failed to send message"));
+      }
+      setIsLoading(false);
+      return;
+    }
     try {
       const sid = await ensureSessionId();
       if (sessionId && !heartbeatPromoteAttemptedRef.current) {
@@ -1474,7 +1494,7 @@ export function Chat({
         setError(userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, "Failed to send message"));
       }
     }
-  }, [isLoading, pendingUploads, inspectedElement, ensureSessionId, spaceId, sessionKey, session, attachToRun, selectedModel, modelIsExplicit, selectedEffort, selectedReasoningLevel, selectedAgentId, sessionId, projectId, group, threadId, chatSessionId]);
+  }, [isLoading, pendingUploads, inspectedElement, ensureSessionId, spaceId, sessionKey, session, attachToRun, selectedModel, modelIsExplicit, selectedEffort, selectedReasoningLevel, selectedAgentId, sessionId, projectId, group, threadId, chatSessionId, threadChatKind, mentionNames, messages]);
 
   /**
    * A message typed while the agent is still working.
@@ -2166,7 +2186,7 @@ export function Chat({
               <div className="input-top">
                 <textarea
                   className="msg-input"
-                  placeholder={isLoading ? "Type your next message — it'll send when this finishes…" : "Message…"}
+                  placeholder={isLoading ? "Type your next message — it'll send when this finishes…" : threadChatKind === "group" ? "Message the group · @mention the bot for a reply" : "Message…"}
                   value={input}
                   ref={inputRef}
                   onChange={(e) => setInput(e.target.value)}

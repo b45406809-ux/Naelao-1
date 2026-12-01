@@ -12,10 +12,46 @@ export const CHAT_KINDS: ReadonlyArray<{ id: ChatKind; label: string; descriptio
   { id: "group", label: "Group chats", description: "Shared with project members · @mention the bot", tier: "tier_1_team" },
 ];
 
-export function chatKind(thread: Pick<ThreadSummary, "thread_tier">): ChatKind {
+export function chatKind(thread: { thread_tier?: ThreadSummary["thread_tier"] | undefined }): ChatKind {
   return thread.thread_tier === "tier_4_scratchpad" ? "private" : "group";
 }
 
 export function tierForChatKind(kind: ChatKind): "tier_4_scratchpad" | "tier_1_team" {
   return kind === "private" ? "tier_4_scratchpad" : "tier_1_team";
+}
+
+/** Names that call the bot in a group chat: `@<project>`, `@<project> bot`, `@<bot name>` or `@bot`. */
+export function mentionNamesFor(project: { name: string }, botName?: string | null): string[] {
+  const names = new Set<string>(["bot", project.name, `${project.name} bot`]);
+  if (botName) names.add(botName);
+  return [...names].map((name) => name.trim().toLowerCase()).filter(Boolean);
+}
+
+export function mentionsBot(text: string, names: readonly string[]): boolean {
+  const lower = text.toLowerCase();
+  return names.some((name) => {
+    const at = lower.indexOf(`@${name}`);
+    if (at < 0) return false;
+    const next = lower.charAt(at + name.length + 1);
+    return next === "" || !/[a-z0-9_-]/.test(next);
+  });
+}
+
+/**
+ * Whether the bot runs for this message. Private chats always run. In a group chat the bot only
+ * answers when @mentioned, like a Team Bot in a channel, except while the sender is the only
+ * person who has written there (a group chat you have to yourself behaves like a 1:1 chat).
+ */
+export function botShouldAnswer(input: {
+  kind: ChatKind;
+  text: string;
+  mentionNames: readonly string[];
+  senderId: string;
+  history: ReadonlyArray<{ role: string; author_type?: string | null; author_id?: string | null }>;
+}): boolean {
+  if (input.kind === "private") return true;
+  if (mentionsBot(input.text, input.mentionNames)) return true;
+  const otherPeople = input.history.some((message) =>
+    message.role === "user" && message.author_type !== "agent" && Boolean(message.author_id) && message.author_id !== input.senderId);
+  return !otherPeople;
 }
