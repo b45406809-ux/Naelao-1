@@ -81,6 +81,11 @@ interface TaskRow {
   coordination_json: string | null;
   expires_at: number;
   callback_url: string | null;
+  /** The Agent DO key the durable run was dispatched to (`sessionId` or `sessionId:agentId`). */
+  agent_do_key: string | null;
+  /** Set when a stop was requested before the run reached its Agent DO (R3). */
+  stop_requested_at_ms: number | null;
+  stop_requested_by: string | null;
 }
 
 export class TaskDO extends DurableObject {
@@ -113,6 +118,9 @@ export class TaskDO extends DurableObject {
     if (!columns.some(column => column.name === "created_at_ms")) this.ctx.storage.sql.exec("ALTER TABLE tasks ADD COLUMN created_at_ms INTEGER");
     if (!columns.some(column => column.name === "finished_at_ms")) this.ctx.storage.sql.exec("ALTER TABLE tasks ADD COLUMN finished_at_ms INTEGER");
     if (!columns.some(column => column.name === "coordination_json")) this.ctx.storage.sql.exec("ALTER TABLE tasks ADD COLUMN coordination_json TEXT");
+    if (!columns.some(column => column.name === "agent_do_key")) this.ctx.storage.sql.exec("ALTER TABLE tasks ADD COLUMN agent_do_key TEXT");
+    if (!columns.some(column => column.name === "stop_requested_at_ms")) this.ctx.storage.sql.exec("ALTER TABLE tasks ADD COLUMN stop_requested_at_ms INTEGER");
+    if (!columns.some(column => column.name === "stop_requested_by")) this.ctx.storage.sql.exec("ALTER TABLE tasks ADD COLUMN stop_requested_by TEXT");
     this.ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS idx_tasks_space ON tasks(space_id, created_at DESC)");
     this.ctx.storage.sql.exec("CREATE INDEX IF NOT EXISTS idx_tasks_project ON tasks(space_id, project_id, created_at DESC)");
     // MS-07: durable receipt of every Project task stop request (never of pause/resume).
@@ -156,6 +164,7 @@ export class TaskDO extends DurableObject {
           typeof body.session_id !== "string" || !body.session_id.trim() || body.session_id.length > 512 ||
           (body.project_id !== undefined && body.project_id !== null && (typeof body.project_id !== "string" || !body.project_id.trim() || body.project_id.length > 256)) ||
           typeof body.goal !== "string" || !body.goal.trim() || body.goal.length > MAX_TASK_TEXT_LENGTH ||
+          (body.agent_do_key !== undefined && body.agent_do_key !== null && (typeof body.agent_do_key !== "string" || !body.agent_do_key.trim() || body.agent_do_key.length > 1024)) ||
           callbackUrl === undefined) {
         return Response.json({ error: "id, space_id, tenant_id, and goal are required" }, { status: 400 });
       }
@@ -169,10 +178,10 @@ export class TaskDO extends DurableObject {
 
       const expiresAt = Date.now() + TASK_TTL_MS;
       this.ctx.storage.sql.exec(
-        `INSERT INTO tasks (id, space_id, session_id, project_id, tenant_id, goal, status, created_at, created_at_ms, expires_at, callback_url)
-         VALUES (?, ?, ?, ?, ?, ?, 'queued', datetime('now'), ?, ?, ?)`,
+        `INSERT INTO tasks (id, space_id, session_id, project_id, tenant_id, goal, status, created_at, created_at_ms, expires_at, callback_url, agent_do_key)
+         VALUES (?, ?, ?, ?, ?, ?, 'queued', datetime('now'), ?, ?, ?, ?)`,
         body.id, body.space_id, body.session_id, body.project_id ?? null, body.tenant_id,
-        body.goal, Date.now(), expiresAt, callbackUrl
+        body.goal, Date.now(), expiresAt, callbackUrl, (body.agent_do_key as string | null | undefined) ?? null
       );
 
       // Schedule cleanup alarm
@@ -209,7 +218,27 @@ export class TaskDO extends DurableObject {
 
       const task = this.getTask(taskId);
       if (!task) return Response.json({ error: "not_found" }, { status: 404 });
-      return Response.json(this.taskToApi(task));
+      return Response.json(this.taskToApi(task, url.searchParams.get("include") === "route"));
+    }
+
+    // POST /tasks/:id/stop-request — record that a stop was requested for a run that may not have
+    // reached its Agent DO yet (R3). AgentTaskWorkflow reads this before dispatching. It never
+    // changes the task status: a terminal task reports `already_terminal`, and a repeated request
+    // keeps the first requester/time.
+    const stopMatch = url.pathname.match(/^\/tasks\/([^/]+)\/stop-request$/);
+    if (method === "POST" && stopMatch?.[1]) {
+      const value: unknown = await request.json().catch(() => undefined);
+      const requestedBy = value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>).requested_by : undefined;
+      if (typeof requestedBy !== "string" || !requestedBy.trim() || requestedBy.length > 256)
+        return Response.json({ error: "invalid_stop_request" }, { status: 400 });
+      const task = this.getTask(stopMatch[1]);
+      if (!task) return Response.json({ error: "not_found" }, { status: 404 });
+      if (task.status === "complete" || task.status === "failed")
+        return Response.json({ task_id: task.id, status: task.status, outcome: "already_terminal" });
+      if (task.stop_requested_at_ms === null) {
+        this.ctx.storage.sql.exec(`UPDATE tasks SET stop_requested_at_ms = ?, stop_requested_by = ? WHERE id = ?`, Date.now(), requestedBy, task.id);
+      }
+      return Response.json({ task_id: task.id, status: task.status, outcome: "stop_requested" });
     }
 
     // POST /tasks/:id/control-receipts — durably record a stop request outcome (MS-07). This only
@@ -239,6 +268,7 @@ export class TaskDO extends DurableObject {
       const spaceId = url.searchParams.get("space_id");
       const sessionId = url.searchParams.get("session_id");
       const projectId = url.searchParams.get("project_id");
+      const activeOnly = url.searchParams.get("active") === "1";
       const cursor = parseTaskCursor(url.searchParams.get("cursor"));
       if (!spaceId) return Response.json({ error: "space_id required" }, { status: 400 });
       if (spaceId.length > 256) return Response.json({ error: "invalid_space_id" }, { status: 400 });
@@ -249,13 +279,14 @@ export class TaskDO extends DurableObject {
       const values: Array<string | number> = [spaceId, Date.now()];
       if (sessionId) { filters.push("session_id = ?"); values.push(sessionId); }
       if (projectId) { filters.push("project_id = ?"); values.push(projectId); }
+      if (activeOnly) filters.push("status IN ('queued', 'processing')");
       if (cursor) { filters.push("(created_at < ? OR (created_at = ? AND id < ?))"); values.push(cursor.created_at, cursor.created_at, cursor.id); }
       const rows = this.ctx.storage.sql
         .exec(`SELECT * FROM tasks WHERE ${filters.join(" AND ")} ORDER BY created_at DESC, id DESC LIMIT 51`, ...values)
         .toArray() as unknown as TaskRow[];
       const hasMore = rows.length > 50;
       const page = rows.slice(0, 50);
-      return Response.json({ tasks: page.map(r => this.taskToApi(r)), has_more: hasMore,
+      return Response.json({ tasks: page.map(r => this.taskToApi(r, url.searchParams.get("include") === "route")), has_more: hasMore,
         next_cursor: hasMore && page.length ? encodeTaskCursor(page[page.length - 1]!) : null });
     }
 
@@ -402,7 +433,9 @@ export class TaskDO extends DurableObject {
     return rows[0] ?? null;
   }
 
-  private taskToApi(task: TaskRow): Record<string, unknown> {
+  /** `includeRoute` adds internal routing fields (tenant, Agent DO key); the client-facing task
+   *  routes never ask for it, only the run status / active-run / cancel routes do. */
+  private taskToApi(task: TaskRow, includeRoute = false): Record<string, unknown> {
     const elapsedEnd = task.finished_at_ms ?? Date.now();
     const elapsedMs = typeof task.created_at_ms === "number" && Number.isSafeInteger(task.created_at_ms) && elapsedEnd >= task.created_at_ms
       ? elapsedEnd - task.created_at_ms
@@ -451,6 +484,8 @@ export class TaskDO extends DurableObject {
       ...(elapsedMs !== undefined ? { elapsed_ms: elapsedMs } : {}),
       ...(coordinationSummary ? { coordination_summary: coordinationSummary } : {}),
       ...(latestReceipt ? { latest_control_receipt: latestReceipt } : {}),
+      ...(task.stop_requested_at_ms !== null && task.stop_requested_at_ms !== undefined ? { stop_requested: true } : {}),
+      ...(includeRoute ? { tenant_id: task.tenant_id, ...(task.agent_do_key ? { agent_do_key: task.agent_do_key } : {}) } : {}),
       expires_at: new Date(task.expires_at).toISOString(),
     };
   }

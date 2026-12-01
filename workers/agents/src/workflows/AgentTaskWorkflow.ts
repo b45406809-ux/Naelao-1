@@ -182,6 +182,15 @@ export class AgentTaskWorkflow extends WorkflowEntrypoint<Env, AgentTaskParams> 
         // state, the run happened; return what was recorded instead of doing it again.
         const already = await this.recordedResult(p);
         if (already) return already;
+        // R3: a stop requested while this task was still queued must win over dispatch. Finish
+        // it as a (failed, error_code run_cancelled) task without ever starting the agent.
+        if (await this.stopRequested(p)) {
+          return {
+            final_answer: undefined, error: "Run cancelled before it started", error_code: "run_cancelled", status: undefined,
+            pending_approval_json: undefined, pending_question_json: undefined, deferred_approvals_json: undefined,
+            created_artifacts_json: undefined, citations_json: undefined, host_actions_json: undefined,
+          };
+        }
         // A process interruption before a completed TaskDO receipt is indeterminate, not a
         // reason to execute all the agent's external effects again.
         const runJournal = workflowRunStub(this.env, { tenantId: p.tenantId, spaceId: p.spaceId, runId: event.instanceId });
@@ -401,6 +410,17 @@ export class AgentTaskWorkflow extends WorkflowEntrypoint<Env, AgentTaskParams> 
       });
     }
     return outcome;
+  }
+
+  /** Whether a stop was recorded on the task before dispatch. Best-effort: an unreadable task
+   *  must not block a run that was never asked to stop. */
+  private async stopRequested(p: AgentTaskParams): Promise<boolean> {
+    try {
+      const stub = this.env.TASK_DO.get(this.env.TASK_DO.idFromName(p.taskDoName));
+      const resp = await stub.fetch(`http://task-do/tasks/${p.taskId}`);
+      if (!resp.ok) return false;
+      return (await readBoundedResponseJson<{ stop_requested?: boolean }>(resp, 2 * 1024 * 1024)).stop_requested === true;
+    } catch { return false; }
   }
 
   /**

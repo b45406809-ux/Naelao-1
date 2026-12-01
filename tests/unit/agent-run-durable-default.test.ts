@@ -77,7 +77,7 @@ describe("fetchRunOrTaskStatus", () => {
       },
       TASK_DO: opts.taskDoResponse === undefined ? undefined : {
         idFromName: (n: string) => n,
-        get: () => ({ fetch: async () => opts.taskDoResponse! }),
+        get: () => ({ fetch: async () => opts.taskDoResponse!.clone() }),
       },
     };
   }

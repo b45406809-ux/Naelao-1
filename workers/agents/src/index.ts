@@ -2604,6 +2604,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         tenant_id: tenantId,
         goal: body.goal,
         callback_url: callbackUrl ?? null,
+        // R12: the status, active-run and cancel routes must address this same Agent DO.
+        agent_do_key: doKey,
       }),
     });
     if (!createResp.ok) {
@@ -3876,44 +3878,90 @@ export interface RunPendingApproval {
   questions?: Array<{ question: string; options?: string[] }>;
 }
 
+/** What the status / active-run / cancel routes need to know about a durable task (R3/R4/R12). */
+interface RoutedTask {
+  task_id: string;
+  status: string;
+  session_id?: string;
+  tenant_id?: string;
+  agent_do_key?: string;
+  stop_requested?: boolean;
+  result: { final_answer?: string; error_code?: string; pending_approval?: RunPendingApproval; pending_question?: RunPendingApproval; deferred_approvals?: RunPendingApproval[] } | null;
+  error: string | null;
+}
+
+/** The Agent DO key recorded on a task is trusted only when the task belongs to this tenant and
+ *  session and the key is that session's own (`sessionId` or `sessionId:<suffix>`). Anything else
+ *  falls back to the session-only key used before the route was recorded. */
+function trustedAgentDoKey(task: Pick<RoutedTask, "session_id" | "tenant_id" | "agent_do_key"> | null | undefined, tenantId: string, sessionId: string): string {
+  const key = task?.agent_do_key;
+  if (!task || typeof key !== "string" || task.session_id !== sessionId) return sessionId;
+  if (task.tenant_id !== undefined && task.tenant_id !== tenantId) return sessionId;
+  if (key !== sessionId && !key.startsWith(`${sessionId}:`)) return sessionId;
+  return key;
+}
+
+/** Load a durable task with its routing fields. Null when TaskDO is unbound/unreachable, the id is
+ *  not a task, or the task belongs to another tenant or conversation. */
+async function loadRoutedTask(env: AgentsEnv, tenantId: string, spaceId: string, sessionId: string, runId: string): Promise<RoutedTask | null> {
+  if (!env.TASK_DO || !/^[A-Za-z0-9._:-]{1,128}$/.test(runId)) return null;
+  try {
+    const response = await getTaskDO(env, spaceId).fetch(`http://task-do/tasks/${encodeURIComponent(runId)}?timeout=0&include=route`);
+    if (!response.ok) return null;
+    const task = await response.json<RoutedTask>();
+    if (task.session_id !== sessionId || (task.tenant_id !== undefined && task.tenant_id !== tenantId)) return null;
+    return task;
+  } catch { return null; }
+}
+
+function isTerminalTask(task: Pick<RoutedTask, "status">): boolean {
+  return task.status === "complete" || task.status === "failed";
+}
+
+function taskToRunBody(task: RoutedTask) {
+  return {
+    id: task.task_id,
+    status: TASK_STATUS_TO_RUN_STATUS[task.status] ?? "running",
+    ...(task.result?.final_answer !== undefined ? { final_answer: task.result.final_answer } : {}),
+    ...(task.result?.pending_approval ? { pending_approval: task.result.pending_approval } : {}),
+    ...(task.result?.pending_question ? { pending_question: task.result.pending_question } : {}),
+    // A run that opened a real, still-open approval and only then hit a SECOND, unrelated
+    // reasoning failure must not have that approval vanish along with the error — see
+    // AgentTaskWorkflow's update-result step, which carries this through even when failed.
+    ...(task.result?.deferred_approvals?.length ? { deferred_approvals: task.result.deferred_approvals } : {}),
+    ...(task.error ? { error: task.error } : {}),
+    // A billing-gate 402 (insufficient_credits/subscription_inactive/quota_exceeded/...) needs a
+    // machine-readable code so a client can render an upgrade dialog instead of a plain banner.
+    ...(task.result?.error_code ? { error_code: task.result.error_code } : {}),
+  };
+}
+
 async function fetchRunOrTaskStatus(
   env: AgentsEnv, tenantId: string, sessionId: string, spaceId: string, runId: string
 ): Promise<{ status: number; body: { id: string; status: string; final_answer?: string; partial_answer?: string; error?: string; error_code?: string; react_steps?: unknown[]; live_steps?: LiveRunStep[]; pending_approval?: RunPendingApproval; pending_question?: RunPendingApproval; deferred_approvals?: RunPendingApproval[] } }> {
-  const stub = await getAgentDO(env, tenantId, sessionId);
+  // R12: a durable task records the Agent DO it was dispatched to (a Project-bound agent uses a
+  // composite key), so ask that instance rather than the bare-session one.
+  const routed = await loadRoutedTask(env, tenantId, spaceId, sessionId, runId);
+  const stub = await getAgentDO(env, tenantId, trustedAgentDoKey(routed, tenantId, sessionId));
   const doResponse = await stub.fetch(new Request(`http://agent-do/runs/${runId}`, { method: "GET" }));
   if (doResponse.ok) {
     const doBody = await doResponse.json<{ id: string; status: string; final_answer?: string; partial_answer?: string; error?: string; error_code?: string; react_steps?: unknown[]; live_steps?: LiveRunStep[]; pending_approval?: RunPendingApproval; pending_question?: RunPendingApproval; deferred_approvals?: RunPendingApproval[] }>();
+    // R4: a terminal durable receipt wins over an Agent DO row that still says "running" (a run
+    // that stopped updating its row would otherwise look live forever).
+    if (routed && isTerminalTask(routed) && doBody.status === "running") return { status: 200, body: taskToRunBody(routed) };
     return { status: 200, body: doBody };
   }
   const control=await getAgentDO(env,tenantId,`${sessionId}:voice-control`);
   const controlResponse=await control.fetch(new Request(`http://agent/runs/${encodeURIComponent(runId)}`));
   if(controlResponse.ok)return {status:200,body:await controlResponse.json()};
   if (!env.TASK_DO) return { status: doResponse.status, body: { id: runId, status: "failed", error: "run not found" } };
+  if (routed) return { status: 200, body: taskToRunBody(routed) };
+  // Not the routed task (or the routed lookup failed): preserve the original plain lookup, which
+  // reports a 404 for an unknown id.
   const taskStub = getTaskDO(env, spaceId);
   const taskResponse = await taskStub.fetch(`http://task-do/tasks/${runId}`);
   if (!taskResponse.ok) return { status: 404, body: { id: runId, status: "failed", error: "run not found" } };
-  const task = await taskResponse.json<{ task_id: string; status: string; result: { final_answer?: string; error_code?: string; pending_approval?: RunPendingApproval; pending_question?: RunPendingApproval; deferred_approvals?: RunPendingApproval[] } | null; error: string | null }>();
-  return {
-    status: 200,
-    body: {
-      id: task.task_id,
-      status: TASK_STATUS_TO_RUN_STATUS[task.status] ?? "running",
-      ...(task.result?.final_answer !== undefined ? { final_answer: task.result.final_answer } : {}),
-      ...(task.result?.pending_approval ? { pending_approval: task.result.pending_approval } : {}),
-      ...(task.result?.pending_question ? { pending_question: task.result.pending_question } : {}),
-      // A run that opened a real, still-open approval and only then hit a SECOND, unrelated
-      // reasoning failure must not have that approval vanish along with the error — see
-      // AgentTaskWorkflow's update-result step, which now carries this through even when the
-      // task itself is recorded as failed.
-      ...(task.result?.deferred_approvals?.length ? { deferred_approvals: task.result.deferred_approvals } : {}),
-      ...(task.error ? { error: task.error } : {}),
-      // Live-reported bug: a billing-gate 402 (insufficient_credits/subscription_inactive/
-      // quota_exceeded/...) reached this endpoint as bare error TEXT, with no machine-readable
-      // way for a client to distinguish "you need to pay" from any other failure and render an
-      // upgrade dialog instead of a plain error banner — see AgentTaskWorkflow's own comment.
-      ...(task.result?.error_code ? { error_code: task.result.error_code } : {}),
-    },
-  };
+  return { status: 200, body: taskToRunBody(await taskResponse.json<RoutedTask>()) };
 }
 
 // ── Interrupted runs: the standing offer to CONTINUE a run that went wrong ────
@@ -4007,17 +4055,38 @@ app.get("/spaces/:spaceId/sessions/:sessionId/agent/active-run", async (c) => {
   // getAgentDO, NOT a hand-rolled idFromName: the run this is looking for executes on the DO that
   // helper addresses, and reaching a different instance would report "nothing running" for a run
   // that is very much running — which is precisely the bug this route exists to fix.
-  const stub = await getAgentDO(c.env, tenantId, sessionId);
-  const resp = await stub.fetch(`http://agent-do/active-run?session_id=${encodeURIComponent(sessionId)}`);
-  if (!resp.ok) return c.json({ active: false });
-  return c.json(await resp.json());
+  //
+  // R12/R4: a durable run executes on the Agent DO recorded on its task (a Project-bound agent
+  // uses a composite key) and, while it is queued or dispatching, has no Agent DO row yet. Ask
+  // TaskDO for this conversation's newest active task, check its Agent DO and then the bare
+  // session DO, and only if neither has a run report the durable task itself as active.
+  let activeTask: RoutedTask | null = null;
+  if (c.env.TASK_DO) {
+    try {
+      const listed = await getTaskDO(c.env, spaceId).fetch(`http://task-do/tasks?${new URLSearchParams({ space_id: spaceId, session_id: sessionId, active: "1", include: "route" })}`);
+      if (listed.ok) {
+        const { tasks } = await listed.json<{ tasks?: RoutedTask[] }>();
+        activeTask = tasks?.find(task => task.session_id === sessionId && (task.tenant_id === undefined || task.tenant_id === tenantId) && !isTerminalTask(task)) ?? null;
+      }
+    } catch { /* fall back to the Agent DO alone */ }
+  }
+  const keys = [...new Set([trustedAgentDoKey(activeTask, tenantId, sessionId), sessionId])];
+  for (const key of keys) {
+    const stub = await getAgentDO(c.env, tenantId, key);
+    const resp = await stub.fetch(`http://agent-do/active-run?session_id=${encodeURIComponent(sessionId)}`);
+    if (!resp.ok) continue;
+    const body = await resp.json<{ active?: boolean }>().catch(() => null);
+    if (body?.active) return c.json(body);
+  }
+  if (activeTask) return c.json({ active: true, run_id: activeTask.task_id, status: activeTask.status === "queued" ? "queued" : "dispatching", source: "task" });
+  return c.json({ active: false });
 });
 
 /** The single AgentDO stop handler call. The conversation stop route and the Project task stop
  *  (MS-07) both go through here, so a run id (a durable task's id) is always cancelled in the same
  *  AgentDO instance, with the same voice-control fallback. */
-async function cancelRunInAgentDO(env: AgentsEnv, tenantId: string, sessionId: string, runId: string, requestId?: string): Promise<Response> {
-  const stub = await getAgentDO(env, tenantId, sessionId, requestId);
+async function cancelRunInAgentDO(env: AgentsEnv, tenantId: string, sessionId: string, runId: string, requestId?: string, agentDoKey?: string): Promise<Response> {
+  const stub = await getAgentDO(env, tenantId, agentDoKey ?? sessionId, requestId);
   let doResponse = await stub.fetch(
     new Request(`http://agent-do/runs/${encodeURIComponent(runId)}/cancel`, { method: "POST" })
   );
@@ -4054,10 +4123,29 @@ app.post(
       throw forbidden("You don't have access to this conversation");
     }
 
-    const doResponse = await cancelRunInAgentDO(c.env, tenantId, sessionId, runId, c.get("requestId"));
+    // R12/R3: stop operates on the durable task as well as the Agent DO run. A recorded task
+    // routes to its own Agent DO; a task that is still queued/dispatching has no Agent DO run to
+    // cancel yet, so the stop is recorded on the task for the workflow to honour.
+    const task = await loadRoutedTask(c.env, tenantId, spaceId, sessionId, runId);
+    if (task && isTerminalTask(task)) {
+      return c.json({ id: runId, status: "already_terminal", phase: "terminal", task_status: task.status });
+    }
+    const agentKey = trustedAgentDoKey(task, tenantId, sessionId);
+    const queued = task?.status === "queued";
+    const doResponse = queued ? null : await cancelRunInAgentDO(c.env, tenantId, sessionId, runId, c.get("requestId"), agentKey);
+    if (task && (!doResponse || doResponse.status === 404)) {
+      const recorded = await getTaskDO(c.env, spaceId).fetch(`http://task-do/tasks/${encodeURIComponent(runId)}/stop-request`, {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ requested_by: c.req.header("x-naelao-user-id") || "unknown" }),
+      });
+      const result = recorded.ok ? await recorded.json<{ outcome?: string; status?: string }>().catch(() => null) : null;
+      if (result?.outcome === "stop_requested") return c.json({ id: runId, status: "cancel_requested", phase: queued ? "queued" : "dispatching" });
+      if (result?.outcome === "already_terminal") return c.json({ id: runId, status: "already_terminal", phase: "terminal", task_status: result.status });
+      return c.json({ id: runId, status: "uncertain", phase: queued ? "queued" : "dispatching" }, 502);
+    }
 
-    const doBody = await doResponse.json<unknown>();
-    return c.json(doBody, doResponse.status as 200 | 400 | 404 | 500);
+    const doBody = await doResponse!.json<unknown>();
+    return c.json(doBody, doResponse!.status as 200 | 400 | 404 | 500);
   }
 );
 
@@ -4620,9 +4708,9 @@ app.post("/spaces/:spaceId/projects/:projectId/task-stop", async c => {
   if (!authority.canReview) return c.json({ error_code: "task_stop_requires_project_owner_or_space_admin" }, 403);
 
   const stub = getTaskDO(c.env, spaceId);
-  const taskResponse = await stub.fetch(`http://task-do/tasks/${encodeURIComponent(taskId)}?timeout=0`);
+  const taskResponse = await stub.fetch(`http://task-do/tasks/${encodeURIComponent(taskId)}?timeout=0&include=route`);
   const task = taskResponse.ok
-    ? await taskResponse.json<{ task_id?: string; session_id?: string; project_id?: string | null; status?: string }>().catch(() => null) : null;
+    ? await taskResponse.json<{ task_id?: string; session_id?: string; tenant_id?: string; agent_do_key?: string; project_id?: string | null; status?: string }>().catch(() => null) : null;
   // A task of another Project (or Space, or an expired one) is indistinguishable from a missing one.
   if (!task || task.project_id !== projectId || typeof task.session_id !== "string") return c.json({ error_code: "not_found" }, 404);
 
@@ -4630,11 +4718,19 @@ app.post("/spaces/:spaceId/projects/:projectId/task-stop", async c => {
   let detail: string;
   if (task.status === "complete" || task.status === "failed") {
     outcome = "already_terminal"; detail = `Task was already ${task.status}.`;
+  } else if (task.status === "queued") {
+    // Not dispatched yet: there is no Agent DO run to cancel, so record the stop for the workflow.
+    const queuedStop = await stub.fetch(`http://task-do/tasks/${encodeURIComponent(taskId)}/stop-request`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ requested_by: userId }),
+    }).then(r => r.ok ? r.json<{ outcome?: string }>() : null).catch(() => null);
+    if (queuedStop?.outcome === "stop_requested") { outcome = "stopped"; detail = "The run was still queued and will not start."; }
+    else if (queuedStop?.outcome === "already_terminal") { outcome = "already_terminal"; detail = "Task was already finished."; }
+    else { outcome = "uncertain"; detail = "The stop could not be confirmed."; }
   } else {
     outcome = "uncertain"; detail = "The stop could not be confirmed.";
     try {
       const response = await Promise.race([
-        cancelRunInAgentDO(c.env, tenantId, task.session_id, taskId, c.get("requestId")),
+        cancelRunInAgentDO(c.env, tenantId, task.session_id, taskId, c.get("requestId"), trustedAgentDoKey(task as RoutedTask, tenantId, task.session_id)),
         new Promise<never>((_, reject) => setTimeout(() => reject(new Error("task_stop_timeout")), TASK_STOP_AGENT_TIMEOUT_MS)),
       ]);
       const result = response.ok ? await response.json<{ status?: string }>().catch(() => null) : null;
