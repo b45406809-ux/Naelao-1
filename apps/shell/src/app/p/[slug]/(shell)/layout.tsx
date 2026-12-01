@@ -48,7 +48,8 @@ const DEFAULT_PRIMARY_NAV: SidebarNavEntry[] = [
   { key: "dashboard", icon: "assistant", label: "Dashboard" },
   { key: "bots", icon: "agents", label: "Bots" },
   { key: "spaces", icon: "spaces", label: "Discover" },
-  { key: "projects", icon: "projects", label: "Projects" },
+  // No "Projects" entry: every Project has exactly one Bot, so the Bots roster is the way into a
+  // project (Grok-style bot list). Project pages stay reachable from each Bot card.
 ];
 
 const DEFAULT_MORE_NAV: SidebarNavEntry[] = [
@@ -293,7 +294,8 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
   // /new and /sessions are the conversation flow, which deliberately has no nav item of its own
   // (the "new session" button and the recent list below it are its entry points), so neither
   // should light up a nav entry.
-  const activeKey = rawKey === "sessions" ? "new" : rawKey;
+  // Project pages light up Bots, which is their entry point now that Projects has no nav item.
+  const activeKey = rawKey === "sessions" ? "new" : rawKey === "projects" ? "bots" : rawKey;
   const canUseWorkspace = selectedSpaceAvailable;
   const recentProjectThreads = projectThreads
     .filter((thread) => Boolean(thread.project_id) && !thread.parent_thread_id && thread.thread_kind !== "private")

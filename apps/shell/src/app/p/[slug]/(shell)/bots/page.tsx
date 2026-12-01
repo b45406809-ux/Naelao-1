@@ -161,9 +161,13 @@ export default function ProjectBotsPage() {
 
   return (
     <div className="page-view">
-      <div className="page-header">
+      <div className="page-header" style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+        <div>
         <div className="page-title">Project Bots</div>
         <div className="page-subtitle">Internal planners for your projects. Each Bot uses the project’s own threads, knowledge, permissions, and workspace.</div>
+        </div>
+        {/* A new Bot is a new Project (one Bot per Project); creation lives on the projects list. */}
+        <Button onClick={() => router.push(`/p/${product.slug}/projects/all`)}>New bot</Button>
       </div>
       <div role="note" style={{ border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", padding: 12, marginBottom: 16, color: "var(--text2)", fontSize: 12.5 }}>
         Project Bots use the same planner and worker system as the Space Assistant, scoped to one project. Customer-facing channel handlers are separate extensions and never open these internal threads.
