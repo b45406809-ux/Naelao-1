@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { ScriptToolSurface } from "./tool-surface.js";
+import { ScriptToolSurface, workerAnswers } from "./tool-surface.js";
 import type { ScriptEngineEnv } from "./types.js";
 
 function memoryBucket() {
@@ -30,6 +30,13 @@ describe("Bash tool with just-bash enabled", () => {
     const env = { scriptsBucket: memoryBucket(), spaceId: "space", agentId: "agent", tenantId: "tenant" } as unknown as ScriptEngineEnv;
     const result = await new ScriptToolSurface(env, []).run("Bash", { commands: "cat > a << 'EOF'\nx\nEOF" });
     expect(result).toMatchObject({ ok: false, error: expect.stringContaining("unsupported_shell_operator") });
+  });
+
+  it("finds the worker's answer inside a delegation receipt", () => {
+    const receipt = { status: "completed", tasks: [{ id: "t1", state: { status: "completed", result: { id: "w", ok: true, output: { final_answer: "42\n4\n7\n1" } } } }] };
+    expect(workerAnswers(receipt)).toEqual(["42\n4\n7\n1"]);
+    expect(workerAnswers({ result: { id: "w", ok: true, output: "done" } })).toEqual(["done"]);
+    expect(workerAnswers({ id: "x", executionMs: 5 })).toEqual([]);
   });
 
   it("exempts only the planner's read-only tools from approval", () => {

@@ -358,6 +358,18 @@ function utf8Prefix(value: string, maxBytes: number): string {
   return prefix;
 }
 
+/** Worker answers inside a delegation receipt (any depth), in order, without duplicates. */
+export function workerAnswers(value: unknown, depth = 0, found: string[] = []): string[] {
+  if (depth > 8 || value === null || typeof value !== "object") return found;
+  if (Array.isArray(value)) { for (const item of value) workerAnswers(item, depth + 1, found); return found; }
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (["final_answer", "answer", "worker_answer", "output", "summary"].includes(key) && typeof entry === "string" && entry.trim()) {
+      if (!found.includes(entry.trim())) found.push(entry.trim());
+    } else workerAnswers(entry, depth + 1, found);
+  }
+  return found;
+}
+
 export class ScriptToolSurface {
   private readonly library: SkillLibrary;
   private readonly ops: Map<string, { op: PrebuiltOp; prebuilt: PrebuiltScript }>;
@@ -1275,7 +1287,10 @@ export class ScriptToolSurface {
       const result = tools.length
         ? await this.run("workers.build", { name: args["name"] ?? "custom", tools, skills: args["skills"] ?? [], task })
         : await this.run("workers.delegate", { worker: args["worker"] ?? "coder", task });
-      return asResult(result.ok, result.output, result.error);
+      // Lead with what the worker said: the raw dispatch receipt is mostly ids and timing, and the
+      // step budget truncates observations (~2k chars), which cut the worker's answer off (staging).
+      const answers = workerAnswers(result.output);
+      return asResult(result.ok, answers.length ? { worker_answer: answers.join("\n\n"), dispatch: result.output } : result.output, result.error);
     });
     /** Coordination CLI without a shell: one `naelao|skill|tool` command, no pipes/redirection/substitution. */
     op("Naelao", async (args) => {
