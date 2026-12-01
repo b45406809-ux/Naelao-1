@@ -81,24 +81,25 @@ describe("RAG stress boundaries", () => {
     expect(chunks.at(-1)?.endsWith("a.")).toBe(true);
   });
 
-  it("batches 101 embeddings without dropping input and rejects malformed vectors", async () => {
-    const run = vi.fn(
-      async (_model: string, input: { text: string | string[] }) => {
-        const values = Array.isArray(input.text) ? input.text : [input.text];
-        return { data: values.map(() => [0.1, 0.2]) };
-      }
-    );
-    const results = await embedBatch(
-      { run } as never,
-      Array.from({ length: 101 }, (_, i) => `text ${i}`)
-    );
+  it("batches 101 embeddings through OpenRouter, rejects malformed vectors and a missing key", async () => {
+    const run = vi.fn(async (_url: string, init: RequestInit) => {
+      const input = JSON.parse(String(init.body)).input as string[];
+      return Response.json({ data: input.map((_t, index) => ({ index, embedding: [0.1, 0.2] })) });
+    });
+    const client = { apiKey: "or-key", fetch: run as unknown as typeof fetch };
+    const results = await embedBatch(client, Array.from({ length: 101 }, (_, i) => `text ${i}`));
     expect(results).toHaveLength(101);
     expect(run).toHaveBeenCalledTimes(2);
+    const [url, init] = run.mock.calls[0]!;
+    expect(url).toBe("https://openrouter.ai/api/v1/embeddings");
+    expect(JSON.parse(String(init.body)).model).toBe("baai/bge-large-en-v1.5");
+    expect(new Headers(init.headers).get("authorization")).toBe("Bearer or-key");
 
-    const malformed = vi.fn().mockResolvedValue({ data: [[0.1, Number.NaN]] });
+    const malformed = vi.fn(async () => Response.json({ data: [{ index: 0, embedding: [0.1, Number.NaN] }] }));
     await expect(
-      embedBatch({ run: malformed } as never, ["bad"])
+      embedBatch({ apiKey: "k", fetch: malformed as unknown as typeof fetch }, ["bad"])
     ).rejects.toThrow(/malformed embedding/);
+    await expect(embedBatch({ apiKey: undefined, fetch: run as unknown as typeof fetch }, ["x"])).rejects.toThrow("openrouter_key_missing");
   });
 
   it("does not reuse semantic cache hits with non-finite score or missing expiry", async () => {

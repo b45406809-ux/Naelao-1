@@ -3,9 +3,9 @@ import { GatewayReasoner, modelForDelegationDepth, preferredLanguageContext } fr
 import { runScriptLoop } from "./loop.js";
 
 describe("delegation-depth model tiering", () => {
-  it("physically clamps depth 3 to the free edge model", () => {
-    expect(modelForDelegationDepth(3, "anthropic/claude-opus-4-1")).toBe("@cf/meta/llama-3.2-3b-instruct");
-    expect(modelForDelegationDepth(2)).toBe("groq/llama-3.3-70b-versatile");
+  it("physically clamps depth 3 to the cheap GLM edge model", () => {
+    expect(modelForDelegationDepth(3, "openrouter/anthropic/claude-opus-4.1")).toBe("openrouter/z-ai/glm-5.3-flash");
+    expect(modelForDelegationDepth(2)).toBe("openrouter/z-ai/glm-5.3-flash");
   });
 });
 
@@ -92,7 +92,7 @@ describe("fresh Space coordination context", () => {
 describe("pre-inference spend admission", () => {
   const input = { goal: "answer", level: "L2", snapshot: {}, candidates: [], availableOperations: [] } as never;
   const deps = (reserveInferenceCost: () => Promise<boolean>) => ({
-    apiKey: "", gateway: { accountId: "test", gatewayId: "test" },
+    apiKey: "", gateway: { openRouterApiKey: "test" },
     ctx: { spaceId: "space", agentId: "agent", model: "test-model" }, model: "test-model",
     reserveInferenceCost,
   });
@@ -125,9 +125,11 @@ describe("host-injected model transport", () => {
     try {
       const reasoner = new GatewayReasoner({
         apiKey: "",
-        gateway: { accountId: "test", gatewayId: "test", aigToken: "test-only" },
-        ctx: { spaceId: "space", agentId: "project-assistant", model: "@cf/test-model" },
-        model: "@cf/test-model",
+        gateway: { openRouterApiKey: "test-only" },
+        ctx: { spaceId: "space", agentId: "project-assistant", model: "openrouter/z-ai/glm-5.3-flash" },
+        model: "openrouter/z-ai/glm-5.3-flash",
+        openRouterCapabilityEvidence: { id: "z-ai/glm-5.3-flash", model: "openrouter/z-ai/glm-5.3-flash", name: "GLM", contextLength: 1_000_000, promptPriceUsdPerToken: 1e-7, completionPriceUsdPerToken: 3e-7,
+          inputModalities: ["text"], outputModalities: ["text"], supportedParameters: ["tools"], catalogObservedAt: new Date().toISOString() },
         fetcher: fetcher as typeof globalThis.fetch,
       });
       await expect(reasoner.decide({
@@ -135,7 +137,7 @@ describe("host-injected model transport", () => {
         spaceCoordinationContext: JSON.stringify({ entries: [{ capability_key: "official.website", label: "Company site" }], advisory_only: true, untrusted: true }),
       } as never)).resolves.toEqual({ action: "answer", text: "synthetic accepted" });
       expect(fetcher).toHaveBeenCalledOnce();
-      expect(String(fetcher.mock.calls[0]?.[0])).toContain("/ai/v1/chat/completions");
+      expect(String(fetcher.mock.calls[0]?.[0])).toBe("https://openrouter.ai/api/v1/chat/completions");
       const messages = Array.isArray(sentPayload?.messages) ? sentPayload.messages as Array<Record<string, unknown>> : [];
       const message = messages.find((candidate) => candidate.role === "user");
       const decisionPayload = typeof message?.content === "string" ? JSON.parse(message.content) as Record<string, unknown> : {};
@@ -158,7 +160,7 @@ describe("restricted external channel answers", () => {
       return { content: [{ type: "text", text: "Use the position sizing worksheet." }], usage: { input_tokens: 70, output_tokens: 12 } };
     });
     const reasoner = new GatewayReasoner({
-      apiKey: "", gateway: { accountId: "test", gatewayId: "test" },
+      apiKey: "", gateway: { openRouterApiKey: "test" },
       ctx: { spaceId: "space", agentId: "agent", model: "local/test-model" }, model: "local/test-model",
       airGappedOnly: true, reserveInferenceCost, localCompletion,
     });
@@ -172,14 +174,14 @@ describe("restricted external channel answers", () => {
   it("fails before inference without an admitted budget or owner-published sources", async () => {
     const localCompletion = vi.fn(async () => ({ content: [{ type: "text", text: "answer" }] }));
     const reasoner = new GatewayReasoner({
-      apiKey: "", gateway: { accountId: "test", gatewayId: "test" },
+      apiKey: "", gateway: { openRouterApiKey: "test" },
       ctx: { spaceId: "space", agentId: "agent", model: "local/test-model" }, model: "local/test-model",
       reserveInferenceCost: async () => false, localCompletion,
     });
     await expect(reasoner.answerExternal({ question: "Question", sources: [{ title: "Notes", content: "Ground truth." }] })).rejects.toThrow("external_answer_spend_capped");
     expect(localCompletion).not.toHaveBeenCalled();
     const admittedReasoner = new GatewayReasoner({
-      apiKey: "", gateway: { accountId: "test", gatewayId: "test" },
+      apiKey: "", gateway: { openRouterApiKey: "test" },
       ctx: { spaceId: "space", agentId: "agent", model: "local/test-model" }, model: "local/test-model",
       reserveInferenceCost: async () => true, localCompletion,
     });

@@ -157,7 +157,7 @@ describe("visual Template setup authoring export", () => {
   it("attaches bounded workload assumptions but rejects author prices and customer budgets", () => {
     const source = sourceBlueprint();
     const expectedUsage = { conversations_per_month: 200, interactions_per_conversation: 8,
-      managed_model_id: "@cf/example-model", model_calls_per_interaction: 2 };
+      managed_model_id: "openrouter/example/model", model_calls_per_interaction: 2 };
     expect(attachBlueprintExpectedUsage(source, expectedUsage).expectedUsage).toEqual(expectedUsage);
     expect(source.expectedUsage).toBeUndefined();
     expect(() => attachBlueprintExpectedUsage(source, { ...expectedUsage, price_cents: 100 })).toThrow();
@@ -216,7 +216,7 @@ describe("visual Template setup authoring export", () => {
         assistantChannels: { spaceAssistant: { enabled: { chat: true, phone: false }, phonePrompt: "recommended" }, projectAssistants: { enabled: { email: false } } },
         coordinationDefaults: { memberFactsEnabled: true, singletonCapabilityKeys: ["service.phone", "official.website"] },
         expectedUsage: { conversations_per_month: 200, interactions_per_conversation: 8,
-          managed_model_id: "@cf/example-model", model_calls_per_interaction: 2 },
+          managed_model_id: "openrouter/example/model", model_calls_per_interaction: 2 },
         businessRolesSchemaVersion: 1,
         businessRoles: [{ id: "support_lead", name: { en: "Support lead" }, recommendedSpaceRole: "member",
           onboardingSteps: [{ id: "review_policy", title: { en: "Review policy" }, instructions: { en: "Read the support policy." }, required: true }] }],
@@ -233,7 +233,7 @@ describe("visual Template setup authoring export", () => {
       assistantChannels: { spaceAssistant: { enabled: { chat: true, phone: false }, phonePrompt: "recommended" }, projectAssistants: { enabled: { email: false } } },
       coordinationDefaults: { memberFactsEnabled: true, singletonCapabilityKeys: ["official.website", "service.phone"] },
       expectedUsage: { conversations_per_month: 200, interactions_per_conversation: 8,
-        managed_model_id: "@cf/example-model", model_calls_per_interaction: 2 },
+        managed_model_id: "openrouter/example/model", model_calls_per_interaction: 2 },
       businessRolesSchemaVersion: 1,
       businessRoles: [{ id: "support_lead", name: { en: "Support lead" }, recommendedSpaceRole: "member",
         onboardingSteps: [{ id: "review_policy", title: { en: "Review policy" }, instructions: { en: "Read the support policy." }, required: true }] }],

@@ -11,8 +11,7 @@ import {
 } from "@/lib/api";
 
 const PROVIDERS = [
-  { id: "google-ai-studio", label: "Google AI Studio / Gemini", hint: "aistudio.google.com → API keys" },
-  { id: "groq", label: "Groq", hint: "console.groq.com → API Keys" },
+  { id: "openrouter", label: "OpenRouter", hint: "openrouter.ai → Keys" },
 ] as const;
 
 export default function ByokKeysPanel({ spaceId }: { spaceId: string }) {

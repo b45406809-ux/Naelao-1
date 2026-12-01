@@ -14,17 +14,13 @@ function png(width: number, height: number): Uint8Array {
 }
 
 describe("explicit email image OCR", () => {
-  it("bounds image dimensions and sends a data URI to the documented OCR model", async () => {
-    const ai = { run: vi.fn(async () => ({ answer: "Invoice 104\nTotal $25.00" })) };
+  it("bounds image dimensions and sends the image to the OpenRouter vision model", async () => {
+    const ai = { describeImage: vi.fn(async (..._args: unknown[]) => "Invoice 104\nTotal $25.00") };
     const result = await extractEmailImageOcr(ai, "image/png", png(1200, 1600));
     expect(result).toEqual({ width: 1200, height: 1600, text: "Invoice 104\nTotal $25.00" });
-    expect(ai.run).toHaveBeenCalledWith(EMAIL_OCR_MODEL, expect.objectContaining({
-      image: expect.stringMatching(/^data:image\/png;base64,/),
-      task: "query",
-      max_tokens: 1024,
-      reasoning: false,
-      temperature: 0,
-    }), expect.objectContaining({ signal: expect.any(AbortSignal) }));
+    expect(EMAIL_OCR_MODEL).toBe("openrouter/z-ai/glm-5.3-flash");
+    expect(ai.describeImage).toHaveBeenCalledWith("image/png", expect.any(Uint8Array), expect.stringContaining("Transcribe the visible text"),
+      expect.objectContaining({ signal: expect.any(AbortSignal), maxTokens: 1024 }));
   });
 
   it("parses JPEG dimensions without decoding image pixels", () => {
@@ -33,20 +29,20 @@ describe("explicit email image OCR", () => {
   });
 
   it("rejects unsupported/malformed, oversized, and pixel-bomb image data before inference", async () => {
-    const ai = { run: vi.fn(async () => ({ answer: "should not run" })) };
+    const ai = { describeImage: vi.fn(async () => "should not run") };
     await expect(extractEmailImageOcr(ai, "image/gif", png(2, 2))).rejects.toBeInstanceOf(EmailOcrError);
     await expect(extractEmailImageOcr(ai, "image/png", png(6000, 4000))).rejects.toMatchObject({ code: "attachment_ocr_pixels_limit" });
     await expect(extractEmailImageOcr(ai, "image/png", new Uint8Array(EMAIL_OCR_MAX_BYTES + 1))).rejects.toBeInstanceOf(EmailOcrError);
-    expect(ai.run).not.toHaveBeenCalled();
+    expect(ai.describeImage).not.toHaveBeenCalled();
   });
 
   it("returns only bounded, explicit OCR text and fails when the model gives no text", async () => {
-    const ai = { run: vi.fn(async () => ({ answer: " " })) };
+    const ai = { describeImage: vi.fn(async () => " ") };
     await expect(extractEmailImageOcr(ai, "image/png", png(2, 2))).rejects.toMatchObject({ code: "attachment_ocr_no_text" });
   });
 
   it("truncates an unexpectedly large provider answer to the output contract", async () => {
-    const ai = { run: vi.fn(async () => ({ answer: "x".repeat(EMAIL_OCR_MAX_TEXT_CHARS + 1) })) };
+    const ai = { describeImage: vi.fn(async () => "x".repeat(EMAIL_OCR_MAX_TEXT_CHARS + 1)) };
     const result = await extractEmailImageOcr(ai, "image/png", png(2, 2));
     expect(result.text).toHaveLength(EMAIL_OCR_MAX_TEXT_CHARS);
   });

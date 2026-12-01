@@ -419,22 +419,11 @@ EMAIL_SENDING_DOMAIN = ""
 # EMAIL_INGRESS_DOMAIN variable in the staging/production GitHub Environment. Empty disables
 # inbound aliases and task-specific Reply-To addresses.
 EMAIL_INGRESS_DOMAIN = ""
-# CF AI Gateway — every LLM call routes through this (spec §15).
-# The real account id + gateway name (dash.cloudflare.com → account id in the URL/sidebar;
-# AI → AI Gateway → the gateway's own id).
-NAELAO_ACCOUNT_ID = "12e352dbea64627949c5e808c1ea92c3"
-NAELAO_GATEWAY_ID = "naelao-gateway"
-# CF API token for the Universal Endpoint's Workers AI fallback provider (cross-provider failover,
-# spec §15). Required to use Workers AI through the Universal Endpoint (distinct from the AI
-# binding used for direct calls — the Universal Endpoint needs a real API token).
-# Set via `wrangler secret put CF_API_TOKEN`. When absent, Anthropic-only (no fallback).
-# CF_API_TOKEN = ""  # set as a secret, not a plain var
-#
-# Vendor cutover: CF AI Gateway holds the LLM provider key (Authenticated Gateway / BYOK), so
-# NO ANTHROPIC_API_KEY is needed on this worker. Configure the gateway with your Anthropic key
-# in the CF dashboard, enable Authentication, and set the gateway token:
-#   wrangler secret put NAELAO_AIG_TOKEN
-# When NAELAO_AIG_TOKEN is unset AND no ANTHROPIC_API_KEY is provided, LLM calls fail honestly.
+# Every chat/LLM call goes DIRECTLY to OpenRouter (https://openrouter.ai/api/v1/chat/completions)
+# on GLM 5.3 Flash by default. Set the platform key (Spaces with their own BYOK key use that first):
+#   wrangler secret put OPENROUTER_API_KEY
+# A missing key fails the run fast with error_code "openrouter_key_missing"; there is no Cloudflare
+# AI Gateway and no Workers AI chat fallback.
 #
 # System One decisions all use the OpenRouter Decisions API. Set the platform decision key:
 #   wrangler secret put OPENROUTER_API_KEY
@@ -444,28 +433,14 @@ NAELAO_GATEWAY_ID = "naelao-gateway"
 # selectors and old model aliases map to Clef Flash. SYSTEM_ONE_MODEL may be set to the Clef
 # Flash slug or full Decider V1.2 (the latter remains an overflow-only route).
 # A missing key leaves deterministic routing active.
-#
-# Google AI Studio (Gemini) — a genuinely separate provider relationship, BYOK to a real Google
-# key (not held by the CF Gateway itself). Lets the model switcher offer Gemini models
-# (google-ai-studio/gemini-flash-lite-latest / -flash-latest / -pro-latest) as a real fallback
-# when the account's shared Workers AI neuron allowance is exhausted — see shared/ai-client.ts's
-# isGoogleAiStudioModel doc for the routing details.
-#   wrangler secret put GOOGLE_AI_STUDIO_API_KEY
-# When unset, those model ids degrade honestly (give_up naming the missing secret) rather than
-# firing a doomed request.
 
-# CF Workers AI — used by free-tier agents and sub-agent vision tasks.
-[ai]
-binding = "AI"
+# No Workers AI binding: chat, embeddings, speech and vision all go to OpenRouter (OPENROUTER_API_KEY).
 
 [env.staging]
 # B11: internal Worker, reached only through service bindings; keep the public workers.dev URL off.
 workers_dev = false
 # wrangler does NOT merge [env.X].vars with the top-level [vars] block — it replaces it
-# entirely. NAELAO_ACCOUNT_ID/NAELAO_GATEWAY_ID must be repeated here or every LLM call in
-# staging silently falls back to the direct Anthropic API (resolveAnthropicUrl treats a missing
-# accountId the same as "placeholder") — the CF AI Gateway wiring in shared/ai-client.ts would
-# never actually activate.
+# entirely, so repeat any plain var an environment needs.
 [env.staging.vars]
 PLATFORM_APEX = "naelao.com"
 PORTAL_APEX = "naelao.app"
@@ -502,11 +477,8 @@ DYNAMIC_PRIVATE_STATE_BACKUP_RETENTION_DAYS = "30"
 DYNAMIC_PRIVATE_STATE_BACKUP_QUOTA_BYTES = "5242880"
 ENVIRONMENT = "staging"
 DYNAMIC_PYTHON_ENABLED = "true"
-NAELAO_ACCOUNT_ID = "12e352dbea64627949c5e808c1ea92c3"
-NAELAO_GATEWAY_ID = "naelao-gateway"
 EMAIL_SENDING_DOMAIN = ""
 EMAIL_INGRESS_DOMAIN = ""
-# CF_API_TOKEN is a secret (not a var) — set via `wrangler secret put CF_API_TOKEN --env staging`
 
 [[env.staging.send_email]]
 name = "EMAIL"
@@ -575,11 +547,8 @@ DYNAMIC_PRIVATE_STATE_BACKUP_RETENTION_DAYS = "30"
 DYNAMIC_PRIVATE_STATE_BACKUP_QUOTA_BYTES = "5242880"
 ENVIRONMENT = "production"
 DYNAMIC_PYTHON_ENABLED = "true"
-NAELAO_ACCOUNT_ID = "12e352dbea64627949c5e808c1ea92c3"
-NAELAO_GATEWAY_ID = "naelao-gateway"
 EMAIL_SENDING_DOMAIN = ""
 EMAIL_INGRESS_DOMAIN = ""
-# CF_API_TOKEN is a secret (not a var) — set via `wrangler secret put CF_API_TOKEN --env production`
 
 [[env.production.send_email]]
 name = "EMAIL"
@@ -878,9 +847,6 @@ migrations_dir = "../../infra/migrations"
 # PIPEDREAM_ENVIRONMENT and an explicit PIPEDREAM_SUPPORTED_APPS comma-list as plain vars
 # only after verifying those app slugs are enabled in the project; unset disables overrides.
 
-[env.staging.ai]
-binding = "AI"
-
 
 [[env.production.durable_objects.bindings]]
 name = "NAELAO_AGENT_DO"
@@ -1151,9 +1117,6 @@ migrations_dir = "../../infra/migrations"
 # PIPEDREAM_PROJECT_ID are platform credentials set with `wrangler secret put`. Set
 # PIPEDREAM_ENVIRONMENT and an explicit PIPEDREAM_SUPPORTED_APPS comma-list as plain vars
 # only after verifying those app slugs are enabled in the project; unset disables overrides.
-
-[env.production.ai]
-binding = "AI"
 
 # NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
 # Smart Placement: run this Worker near its D1 database (ENAM) instead of near the caller, so the

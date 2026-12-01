@@ -1,3 +1,4 @@
+import { openRouterComplete } from "../shared/ai-client.js";
 import { decryptAuthenticated, deriveKek, encryptAuthenticated } from "@naelao/crypto";
 import type { AgentsEnv } from "../index.js";
 import type { CommunicationScope } from "./core.js";
@@ -140,7 +141,7 @@ export async function createManagedModelQuote(
   now = new Date(),
 ): Promise<ManagedModelQuote> {
   validateModelRequest(input.modelId, input.prompt);
-  if (!env.AI) throw new Error("managed_model_provider_unavailable");
+  if (!env.OPENROUTER_API_KEY || !input.modelId.startsWith("openrouter/")) throw new Error("managed_model_provider_unavailable");
   const { planTier, entitlement } = await resolveModelEntitlement(env, scope, input.modelId, now);
   if (managedOfferingsEnabled(env)) {
     // MS-37: the generic offering-driven creator stores the same fields Billing validates; only the extra offering columns differ.
@@ -279,7 +280,7 @@ async function settleSavedResult(
     priceVersion: entitlement.price_version, maxOutputTokens: entitlement.max_output_tokens!, output: text, deduplicated };
 }
 
-/** Execute one explicitly requested, fixed-price Workers AI text inference. Unknown outcomes are never replayed. */
+/** Execute one explicitly requested, fixed-price OpenRouter text inference. Unknown outcomes are never replayed. */
 export async function runManagedModelOperation(
   env: AgentsEnv,
   scope: CommunicationScope,
@@ -366,7 +367,7 @@ export async function runManagedModelOperation(
     requestHash=await sha256(JSON.stringify({tenant:scope.tenantId,space:scope.spaceId,project:scope.projectId??null,
       user:scope.userId,model:input.modelId,prompt:input.prompt,maxOutputTokens:entitlement.max_output_tokens}));
   }
-  if(!env.AI)throw new Error("managed_model_provider_unavailable");
+  if(!env.OPENROUTER_API_KEY||!input.modelId.startsWith("openrouter/"))throw new Error("managed_model_provider_unavailable");
   if (!operation) {
     if (quote.status !== "quoted") throw new Error("managed_model_quote_already_used");
     if (Date.parse(quote.expires_at) <= now.getTime()) throw new Error("managed_model_quote_expired");
@@ -495,11 +496,11 @@ export async function runManagedModelOperation(
 
   let providerOutput: string;
   try {
-    const run = env.AI.run as unknown as (model: string, inputs: Record<string, unknown>) => Promise<unknown>;
-    const raw = await run(input.modelId, {
-      messages: [{ role: "user", content: input.prompt }],
-      max_tokens: entitlement.max_output_tokens,
+    // Direct OpenRouter chat call with the platform key; Workers AI is no longer used.
+    const completion = await openRouterComplete({
+      apiKey: env.OPENROUTER_API_KEY, model: input.modelId, prompt: input.prompt, maxTokens: entitlement.max_output_tokens!,
     });
+    const raw = { response: completion.text };
     providerOutput = responseText(raw);
   } catch (error) {
     const code = safeErrorCode(error);

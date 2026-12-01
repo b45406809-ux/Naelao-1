@@ -36,7 +36,7 @@ function harness(opts: { active?: boolean; tokensUsed?: number; tier?: string; u
     if (path.endsWith("/compact-scope")) return Response.json({ project_id: null, private_scratchpad: false });
     return Response.json({ data: [{ role: "user", content: "hello from the session" }] });
   });
-  const env = { PLATFORM_SECRET: SECRET, PLATFORM_DB: DB, SPACES_WORKER: { fetch: spaces } } as never;
+  const env = { PLATFORM_SECRET: SECRET, OPENROUTER_API_KEY: "test-key", PLATFORM_DB: DB, SPACES_WORKER: { fetch: spaces } } as never;
   return { env, spaces, sqls, get maxInFlight() { return maxInFlight; } };
 }
 

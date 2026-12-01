@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { openRouterFromAi } from "../src/test-openrouter.js";
 import { describe, expect, it, vi } from "vitest";
 import { createFakeD1 } from "../../../tests/stubs/d1-sqlite.js";
 import { mintInternalToken } from "@naelao/http";
@@ -37,7 +38,7 @@ function harness(options: { duringVectorQuery?: (db: ReturnType<typeof createFak
     return { matches: [{ id: "chunk-a", score: 0.9 }] };
   });
   const env = { ENVIRONMENT: "test", PLATFORM_SECRET: secret, PLATFORM_DB: db as never,
-    KB_VECTORS: { query: vectorQuery }, AI: { run: vi.fn(async () => ({ data: [[0.1, 0.2]] })) } } as never;
+    KB_VECTORS: { query: vectorQuery }, ...openRouterFromAi({ run: vi.fn(async () => ({ data: [[0.1, 0.2]] })) }) } as never;
   return { db, env, vectorQuery };
 }
 

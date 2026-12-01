@@ -29,7 +29,7 @@ export function ContextUsageMeter({
   spaceId,
   sessionId,
   session,
-  model = "claude-haiku-4-5-20251001",
+  model = "openrouter/z-ai/glm-5.3-flash",
   /** Increment this after every completed run to force a refresh. */
   refreshKey,
   /** A single-line strip (bar + percentage + Compact button, no daily/weekly/monthly rows) meant

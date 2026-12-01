@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { openRouterFromAi } from "./test-openrouter.js";
 import { mintInternalToken } from "@naelao/http";
 import { chunkTextWithOffsets } from "@naelao/rag";
 import { createWebsitePreviewToken, sha256TextHex } from "./website-source-preview.js";
@@ -166,10 +167,10 @@ function fixture(options: { existing?: boolean; projectId?: string; workflowDoc?
       if (queueAcceptThenThrow) { queueAcceptThenThrow = false; throw new Error("queue acknowledgement lost after acceptance"); }
       if (options.queueFails) throw new Error("queue offline");
     }) },
-    AI: { run: vi.fn(async (_model: string, input: { text: string | string[] }) => {
+    ...openRouterFromAi({ run: vi.fn(async (_model: string, input: { text: string | string[] }) => {
       if (options.aiFails) throw new Error("provider offline");
       return { data: (Array.isArray(input.text) ? input.text : [input.text]).map(() => [0.1, 0.2]) };
-    }) },
+    }) }),
   } as never;
   return { env, writes, dbCalls, vectorUpserts, vectorize, idempotencyClaims, documents, queueMessages, storageUsageEvents, analytics };
 }

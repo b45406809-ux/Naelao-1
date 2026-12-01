@@ -18,4 +18,8 @@ export {
   moderateInput,
   moderateOutput,
   LlmGatewayError,
+  OPENROUTER_CHAT_URL,
+  resetLlmCircuitBreakers,
+  DEFAULT_LLM_MODEL,
+  toOpenRouterModelId,
 } from "./gateway.js";

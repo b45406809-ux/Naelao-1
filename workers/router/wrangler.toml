@@ -3,9 +3,6 @@ main = "src/index.ts"
 compatibility_date = "2024-12-01"
 compatibility_flags = ["nodejs_compat"]
 
-[ai]
-binding = "AI"
-
 # NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
 # Smart Placement: run this Worker near its D1 database (ENAM) instead of near the caller, so the
 # sequential D1 reads on every request are local (~250 ms -> a few ms each). Inherited by all envs.
@@ -124,9 +121,6 @@ vars = { PLATFORM_APEX = "naelao.com", ENVIRONMENT = "production", CORS_ALLOWLIS
 # pattern = "api.naelao.com"
 # custom_domain = true
 
-[env.staging.ai]
-binding = "AI"
-
 
 [[env.staging.d1_databases]]
 binding = "PLATFORM_DB"
@@ -220,9 +214,6 @@ service = "naelao-marketplace-staging"
 binding = "PORTAL_ROUTER"
 service = "naelao-portal-router-staging"
 
-
-[env.production.ai]
-binding = "AI"
 
 
 [[env.production.d1_databases]]

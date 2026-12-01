@@ -7,9 +7,8 @@ import { detectPromptInjection } from "@naelao/moderation";
  * -------------------
  * The loop fed EVERY step it had taken back into the reasoner payload as `steps_so_far`, growing
  * forever. Each observation is capped at 2000 chars (~500 tokens), so twenty steps is ~10k tokens
- * of history alone — and this platform's default model is served with a REAL 24k window
- * (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`; see billing-core's MODEL_CONTEXT_WINDOWS, read from
- * the account's own /ai/models/search rather than the model's nominal figure).
+ * of history alone — and this platform's default model (GLM 5.3 Flash on OpenRouter,
+ * `openrouter/z-ai/glm-5.3-flash`) has a bounded window; see billing-core's MODEL_CONTEXT_WINDOWS.
  *
  * That is the actual reason the loop was capped at six steps. Raising the cap without this module
  * does not remove the limit, it just moves the failure: instead of "ran 6 steps without reaching an

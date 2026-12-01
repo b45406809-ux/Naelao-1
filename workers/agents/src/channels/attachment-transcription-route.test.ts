@@ -1,4 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { stubOpenRouterMedia } from "../shared/openrouter-fetch-stub.testutil.js";
+
+afterEach(() => { vi.unstubAllGlobals(); });
 import { mintInternalToken } from "@naelao/http";
 import { app } from "../index.js";
 
@@ -9,6 +12,7 @@ function env(options: { owned?: boolean; airGapped?: boolean; active?: boolean; 
   let mainRuntimeCalls = 0;
   const projectRuntimeNames: string[] = [];
   const ai = { run: vi.fn(async (_model: string, input?: Record<string, unknown>) => input?.task === "query" ? ({ answer: "A red truck at a loading dock." }) : ({ text: "recognized words" })) };
+  stubOpenRouterMedia(ai.run as never);
   const projectRuntime = { idFromName: (name: string) => name, get: (id: string) => ({ async fetch(request: Request) {
     mainRuntimeCalls++;
     projectRuntimeNames.push(id);
@@ -59,7 +63,7 @@ function env(options: { owned?: boolean; airGapped?: boolean; active?: boolean; 
       if (options.mime?.startsWith("image/")) { const png = new Uint8Array(24); png.set([137,80,78,71,13,10,26,10], 0); png.set([73,72,68,82], 12); png[19] = 5; png[23] = 5; return png.buffer; }
       return new Uint8Array([1, 2, 3]).buffer;
     } }; } },
-    AI: ai,
+    OPENROUTER_API_KEY: "test-key",
   };
   return { value: value as never, reads: () => reads, mainRuntimeCalls: () => mainRuntimeCalls, projectRuntimeNames, ai };
 }
@@ -120,7 +124,7 @@ describe("task-scoped audio transcription route", () => {
     const state = env();
     const response = await post(state.value);
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ task: "transcribe", provider: "cloudflare_workers_ai", text: expect.stringContaining("recognized words") });
+    expect(await response.json()).toMatchObject({ task: "transcribe", provider: "openrouter", text: expect.stringContaining("recognized words") });
     expect(state.reads()).toBe(1);
     expect(state.ai.run).toHaveBeenCalledOnce();
     expect(state.mainRuntimeCalls()).toBe(0);
@@ -202,7 +206,7 @@ describe("task-scoped audio transcription route", () => {
     const response = await describeImage(state.value);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ task: "describe_image", width: 5, height: 5, text: expect.stringContaining("A red truck") });
-    expect(state.ai.run).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ task: "query", question: expect.stringContaining("What is shown?") }), expect.any(Object));
+    expect(state.ai.run).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ task: "query", question: expect.stringContaining("What is shown?") }));
     expect(state.mainRuntimeCalls()).toBe(0);
     const foreign = env({ mime: "image/png", owned: false });
     expect((await describeImage(foreign.value)).status).toBe(404);
@@ -244,14 +248,14 @@ describe("task-scoped audio transcription route", () => {
     expect(state.mainRuntimeCalls()).toBe(1);
     expect(state.projectRuntimeNames).toEqual(["sandbox:space-a:project-a"]);
     expect(state.ai.run).toHaveBeenCalledTimes(3);
-    expect(state.ai.run).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ task: "query", question: expect.stringContaining("sampled video time 10 seconds") }), expect.any(Object));
+    expect(state.ai.run).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ task: "query", question: expect.stringContaining("sampled video time 10 seconds") }));
 
     const foreign = env({ mime: "video/mp4", videoFramesEnabled: true, owned: false });
     expect((await describeVideo(foreign.value)).status).toBe(404);
     expect(foreign.reads()).toBe(0);
   });
 
-  it("does not call Workers AI when the shared per-Space model-call quota is exhausted", async () => {
+  it("does not call OpenRouter when the shared per-Space model-call quota is exhausted", async () => {
     const state = env({ mime: "video/mp4", videoFramesEnabled: true, quotaAllowed: false });
     const response = await describeVideo(state.value, { projectId: "project-a" });
     expect(response.status).toBe(429);

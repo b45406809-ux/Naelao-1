@@ -37,7 +37,7 @@ import { dispatchPendingProductAuthEmails } from "./product-auth-email-outbox.js
 import { dispatchPendingSpaceMemberInvitationEmails, dispatchSpaceMemberInvitationEmail, encryptSpaceMemberInvitationEmailPayload } from "./space-member-invitation-email-outbox.js";
 import type { ProvisionMessage } from "./create-space.js";
 import { requireSpaceMembership, resolveEndUserSpaceRole } from "./space-auth.js";
-import { ALLOWED_MODELS, isAllowedModel, evaluatePlanModelAccess, isValidEffortLevel, priceExtensionResourceUnits, isKnownSttModel, isSttModelAllowedForPlan } from "@naelao/billing-core";
+import { ALLOWED_MODELS, isAllowedModel, evaluatePlanModelAccess, isValidEffortLevel, priceExtensionResourceUnits, isKnownSttModel, isSttModelAllowedForPlan, MEDIA_MODEL_FIELDS, isValidMediaModel } from "@naelao/billing-core";
 import { registerProjectMcpRoutes } from "./routes/mcp.js";
 import { extensionRuntimeWork, registerGadgetMcpRoutes } from "./routes/gadget-mcp.js";
 import { registerExtensionGadgetRoutes } from "./routes/extension-gadget.js";
@@ -9845,6 +9845,18 @@ app.patch("/spaces/:spaceId/assistant-policy", async (c) => {
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
 });
 
+/** Existing media models (minus sttModel, kept separately above) carried across a chat-model save, with any patch applied. */
+function keptMediaModels(existing: unknown, patch: Record<string, string | null>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const field of MEDIA_MODEL_FIELDS) {
+    if (field === "sttModel") continue;
+    const value = field in patch ? patch[field] : (existing as Record<string, unknown> | undefined)?.[field];
+    if (typeof value === "string") out[field] = value;
+  }
+  if (typeof patch.sttModel === "string") out.sttModel = patch.sttModel;
+  return out;
+}
+
 // PATCH /spaces/:spaceId/model-config — which model THIS business's assistant/agents run on.
 // §A1.28 shipped the switcher only on /builder/products/:id (JWT-builder-only, via the
 // dashboard) — a business an end user created and owns had no reachable way to change it, the
@@ -9859,7 +9871,28 @@ app.patch("/spaces/:spaceId/model-config", async (c) => {
   const owned = await loadOwnedSpace(c, spaceId);
   if (!owned.ok) return c.json({ error_code: owned.error_code, message: owned.message }, owned.status);
 
-  const body = await c.req.json<{ model?: string; effort?: string; use_own_openrouter_key?: unknown; stt_model?: unknown }>().catch(() => ({}) as { model?: string; effort?: string; use_own_openrouter_key?: unknown; stt_model?: unknown });
+  const body = await c.req.json<{ model?: string; effort?: string; use_own_openrouter_key?: unknown; stt_model?: unknown } & Record<string, unknown>>().catch(() => ({}) as { model?: string; effort?: string; use_own_openrouter_key?: unknown; stt_model?: unknown } & Record<string, unknown>);
+  // Media models (embeddings, speech-to-text, voice, image reading) are validated against the
+  // billing-core lists; an embedding must keep the slot's vector dimensions. `sttModel` also keeps
+  // accepting the plan dictation catalog ids it has always held.
+  const mediaPatch: Record<string, string | null> = {};
+  for (const field of MEDIA_MODEL_FIELDS) {
+    const value = body[field];
+    if (value === undefined) continue;
+    const valid = value === null || isValidMediaModel(field, value) || (field === "sttModel" && isKnownSttModel(value));
+    if (!valid) return c.json({ error_code: "invalid_model", field, message: `${field} is not an available model for this setting` }, 400);
+    mediaPatch[field] = value as string | null;
+  }
+  if (Object.keys(mediaPatch).length > 0 && !body.model) {
+    let mediaConfig: { productConfig?: Partial<SpaceTypeProductConfig> } & Record<string, unknown> = {};
+    if (owned.configJson) { try { mediaConfig = JSON.parse(owned.configJson); } catch { /* start clean on malformed */ } }
+    const mediaExisting = { ...(mediaConfig.productConfig?.modelConfig ?? {}) } as Record<string, unknown>;
+    for (const [field, value] of Object.entries(mediaPatch)) { if (value === null) delete mediaExisting[field]; else mediaExisting[field] = value; }
+    mediaConfig.productConfig = { ...(mediaConfig.productConfig ?? {}), modelConfig: mediaExisting as NonNullable<SpaceTypeProductConfig["modelConfig"]> };
+    await c.env.PLATFORM_DB.prepare("UPDATE spaces SET config_json = ?, updated_at = ? WHERE id = ? AND tenant_id = ?")
+      .bind(JSON.stringify(mediaConfig), new Date().toISOString(), spaceId, owned.tenantId).run();
+    return c.json({ ...mediaPatch });
+  }
   if (body.use_own_openrouter_key !== undefined && typeof body.use_own_openrouter_key !== "boolean") {
     return c.json({ error_code: "bad_request", message: "use_own_openrouter_key must be a boolean" }, 400);
   }
@@ -9939,7 +9972,8 @@ app.patch("/spaces/:spaceId/model-config", async (c) => {
     ...(config.productConfig ?? {}),
     modelConfig: { model: body.model, ...(body.effort ? { effort: body.effort } : {}), ...(keepOwnKey === true ? { useOwnOpenRouterKey: true } : {}),
       ...(config.productConfig?.modelConfig?.sttModel ? { sttModel: config.productConfig.modelConfig.sttModel } : {}),
-      ...(config.productConfig?.modelConfig?.projectSttModels ? { projectSttModels: config.productConfig.modelConfig.projectSttModels } : {}) },
+      ...(config.productConfig?.modelConfig?.projectSttModels ? { projectSttModels: config.productConfig.modelConfig.projectSttModels } : {}),
+      ...keptMediaModels(config.productConfig?.modelConfig, mediaPatch) },
   };
   const gate = enforcePlanGate(c.env, spaceId, parseConfig(owned.configJson), config as Record<string, unknown>, await loadPlanCatalog(c.env));
   if (gate.refuse) return c.json(gate.body, 402);
@@ -11086,6 +11120,11 @@ app.get("/spaces/:spaceId/shell/manifest", async (c) => {
     use_own_openrouter_key: pc?.modelConfig?.useOwnOpenRouterKey === true,
     // Dictation model chosen for this Space (null: the plan default).
     stt_model: pc?.modelConfig?.sttModel ?? null,
+    // Media models (null: the cheap defaults in billing-core's resolveMediaModels).
+    embedding_model: pc?.modelConfig?.embeddingModel ?? null,
+    knowledge_embedding_model: pc?.modelConfig?.knowledgeEmbeddingModel ?? null,
+    tts_model: pc?.modelConfig?.ttsModel ?? null,
+    vision_model: pc?.modelConfig?.visionModel ?? null,
     sub_space_display: pc?.subSpaceDisplay ?? null,
     auth_provider: pc?.authProvider?.provider ?? "naelao-native",
     // Legal & support — safe to surface pre-login (ToS/Privacy must be readable before signup).

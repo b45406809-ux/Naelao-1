@@ -8,6 +8,7 @@
 import { Hono } from "hono";
 import { HttpError, RequestBodyTooLargeError, requestId, errorResponse, notFound, badRequest, unauthorized, internalError, safeKvPut, requireInternalHmac, mintInternalToken, parseBoundedInteger, readBoundedRequestText, readBoundedResponseJson } from "@naelao/http";
 import { chunkTextWithOffsets, chunkSourceCoordinates, chunkStructuredMarkdown, embedText, embedBatch, googleModeSearch, searchPermissionedKnowledge, wrapContextChunk, UNTRUSTED_CONTEXT_INSTRUCTION, verifyCitationSourceSpan, type GroundedSearchHit, type RetrievalScope, type StructuralChunk, type TextChunkWithOffsets } from "@naelao/rag";
+import type { EmbedClient } from "@naelao/rag";
 import { buildRetrievalPredicate, checkSsrf, isRetrievalRecordAllowed, isSpaceNetworkEgressDenied, KNOWLEDGE_ROLE_MASK, type KnowledgeRole } from "@naelao/security";
 import { EntitlementsChecker, getPlanLimits } from "@naelao/entitlements";
 import { moderateInput } from "@naelao/llm-gateway";
@@ -44,7 +45,12 @@ interface KnowledgeEnv extends CloudflareWebSearchConfig {
   KB_CACHE: KVNamespace;
   SEMANTIC_CACHE_VECTORS: VectorizeIndex;
   SEMANTIC_CACHE_KV: KVNamespace;
+  /** Still bound for AutoRAG and Cloudflare web search only; embeddings go to OpenRouter. */
   AI: Ai;
+  /** OpenRouter key for embeddings (`openrouter_key_missing` when unset). */
+  OPENROUTER_API_KEY?: string;
+  /** Optional fetch used for the OpenRouter embeddings call (tests / an egress proxy). */
+  OPENROUTER_FETCH?: typeof fetch;
   // UNIVERSAL / PLATFORM-PROVIDED web search (CLAUDE.md "universal tools" principle): Naelao
   // holds ONE search-provider key here as a Workers Secret so every agent gets web search for
   // free — never the BYO-key `space_credentials` model. Optional: when unset, `search`/`extract`
@@ -75,6 +81,13 @@ interface KnowledgeEnv extends CloudflareWebSearchConfig {
 }
 
 const deletionBindings = (env: KnowledgeEnv): KnowledgeDeletionBindings => env;
+
+/** OpenRouter embedding client on the knowledge default (bge-large, 1024 dimensions, the KB index
+ *  size). A per-Space `knowledgeEmbeddingModel` is not read here: the KB index is fixed at one
+ *  model per deployment, so the default (DEFAULT_KNOWLEDGE_EMBEDDING_MODEL) is always used. */
+function embedClient(env: KnowledgeEnv): EmbedClient {
+  return { apiKey: env.OPENROUTER_API_KEY, ...(env.OPENROUTER_FETCH ? { fetch: env.OPENROUTER_FETCH } : {}) };
+}
 
 /** R2 key for the whole-document mirror AutoRAG indexes (one file per doc, not per-chunk —
  *  AutoRAG does its own chunking). Distinct prefix from the existing per-chunk `chunkR2Key`. */
@@ -762,7 +775,7 @@ async function searchPublishedCollection(
 
     let data: PublishedCollectionSearchHit[] = [];
     if (docs.results.length) {
-      const embedding = await embedText(env.AI, input.query.trim());
+      const embedding = await embedText(embedClient(env), input.query.trim());
       const matches = await env.KB_VECTORS.query(embedding.embedding, {
         topK: Math.min(100, Math.max(input.topK * 4, input.topK)), returnMetadata: "indexed",
         filter: {
@@ -1454,7 +1467,7 @@ app.post("/internal/spaces/:spaceId/kb/documents/:docId/ingest-chunks", async (c
   const chunks = rawChunks.map((chunk) => sanitizeKbContent(chunk).sanitized);
   if (chunks.some((chunk) => chunk.length === 0)) throw badRequest("Workflow chunks cannot be empty after sanitization");
   const embeddings: Array<{ embedding: number[]; tokenCount: number }> = [];
-  for (let start = 0; start < chunks.length; start += 50) embeddings.push(...await embedBatch(c.env.AI, chunks.slice(start, start + 50)));
+  for (let start = 0; start < chunks.length; start += 50) embeddings.push(...await embedBatch(embedClient(c.env), chunks.slice(start, start + 50)));
   if (embeddings.length !== chunks.length) throw internalError("Embedding provider returned an incomplete batch");
   if (!(await verifySpaceOwnership(c.env.PLATFORM_DB, spaceId, tenantId))) throw notFound("Space");
   const mutationLease = await acquireKnowledgeDocumentMutationLease(c.env.PLATFORM_DB, { documentId: docId, tenantId, spaceId });
@@ -2637,13 +2650,13 @@ app.post("/spaces/:spaceId/kb/documents", async (c) => {
     }
     const coordinates = chunkCoordinates(sanitizedContent, sourceChunks);
 
-    // ── Embedding (batch, 50 chunks per CF AI call) ─────────────────────────
+    // ── Embedding (batch, 50 chunks per OpenRouter call) ─────────────────────────
     const EMBED_BATCH_SIZE = 50;
     const allEmbedResults: Array<{ embedding: number[]; tokenCount: number }> = [];
 
     for (let i = 0; i < chunks.length; i += EMBED_BATCH_SIZE) {
       const batchChunks = chunks.slice(i, i + EMBED_BATCH_SIZE);
-      const batchResults = await embedBatch(c.env.AI, batchChunks);
+      const batchResults = await embedBatch(embedClient(c.env), batchChunks);
       allEmbedResults.push(...batchResults);
     }
 
@@ -2829,7 +2842,7 @@ app.patch("/spaces/:spaceId/kb/documents/:docId", async (c) => {
     throw badRequest("At least one of title or content is required");
   }
 
-  // A title-only edit stays in D1. Content changes invoke Workers AI and Vectorize and therefore
+  // A title-only edit stays in D1. Content changes invoke OpenRouter embeddings and Vectorize and therefore
   // must be rejected before document state or existing vectors are mutated.
   if (body.content !== undefined && await knowledgeEgressDenied(c.env, spaceId)) return airGapResponse(c);
 
@@ -3045,7 +3058,7 @@ app.patch("/spaces/:spaceId/kb/documents/:docId", async (c) => {
     const EMBED_BATCH_SIZE = 50;
     const allEmbedResults: Array<{ embedding: number[]; tokenCount: number }> = [];
     for (let i = 0; i < chunks.length; i += EMBED_BATCH_SIZE) {
-      const batchResults = await embedBatch(c.env.AI, chunks.slice(i, i + EMBED_BATCH_SIZE));
+      const batchResults = await embedBatch(embedClient(c.env), chunks.slice(i, i + EMBED_BATCH_SIZE));
       allEmbedResults.push(...batchResults);
     }
 
@@ -3579,7 +3592,7 @@ app.get("/spaces/:spaceId/kb/search", async (c) => {
   // The legacy semantic answer index is only Space-scoped. It has no Project, role-rank or
   // user filter and can therefore return an answer produced from a different retrieval scope.
   // Keep only the grounded result cache below, whose namespace includes Project, role and user.
-  const queryEmbedding = await embedText(c.env.AI, query.trim());
+  const queryEmbedding = await embedText(embedClient(c.env), query.trim());
   let lexicalSearchAvailable = true;
   const result = await googleModeSearch(query.trim(), scope, {
     now: Date.now,
@@ -3773,7 +3786,7 @@ app.post("/internal/semantic-cache/lookup", async (c) => {
     const freshnessGeneration = await readKnowledgeSearchFreshnessGeneration(c.env.PLATFORM_DB, tenantId, body.spaceId)
       .catch(() => null);
     if (freshnessGeneration === null) return c.json({ hit: false, reason: "cache_freshness_unavailable" });
-    const embedding = await embedText(c.env.AI, body.query);
+    const embedding = await embedText(embedClient(c.env), body.query);
 
     const results = await c.env.SEMANTIC_CACHE_VECTORS.query(embedding.embedding, {
       topK: 1,
@@ -3847,7 +3860,7 @@ app.post("/internal/semantic-cache/store", async (c) => {
       .catch(() => null);
     if (freshnessGeneration === null) return c.json({ stored: false, reason: "cache_freshness_unavailable" });
     const cacheId = crypto.randomUUID();
-    const embedding = await embedText(c.env.AI, body.query);
+    const embedding = await embedText(embedClient(c.env), body.query);
     // Pair the generation read with a final tombstone check. If deletion begins after this
     // check, its generation rotation makes this write unreachable; if it began before, reject.
     if (await hasPendingKnowledgeDocumentDeletion(c.env.PLATFORM_DB, tenantId, body.spaceId)) {

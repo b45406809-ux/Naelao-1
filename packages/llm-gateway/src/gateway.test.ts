@@ -5,36 +5,35 @@ import {
   callLlm,
   moderateInput,
   moderateOutput,
-  resolveAnthropicEndpoint,
+  resetLlmCircuitBreakers,
+  DEFAULT_LLM_MODEL,
   streamLlm,
 } from "./gateway.js";
 import type { LlmRequest } from "./types.js";
 
 afterEach(() => {
+  resetLlmCircuitBreakers();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
 const request: LlmRequest = {
-  model: "claude-test",
+  model: "openrouter/z-ai/glm-5.3-flash",
   max_tokens: 128,
   messages: [{ role: "user", content: "hello" }],
 };
 
-describe("LLM gateway stress boundaries", () => {
-  it("encodes gateway path components and rejects incomplete gateway configuration", () => {
-    const endpoint = resolveAnthropicEndpoint({
-      accountId: "account/segment",
-      gatewayId: "gateway?override=true",
-    });
-    expect(endpoint.url).toBe(
-      "https://gateway.ai.cloudflare.com/v1/account%2Fsegment/gateway%3Foverride%3Dtrue/anthropic/v1/messages"
-    );
-    expect(() =>
-      resolveAnthropicEndpoint({ accountId: "real-account", gatewayId: "" })
-    ).toThrowError(LlmGatewayError);
-  });
+function openRouterOk(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "resp-1",
+    model: "z-ai/glm-5.3-flash",
+    choices: [{ message: { role: "assistant", content: "hi" }, finish_reason: "stop" }],
+    usage: { prompt_tokens: 1, completion_tokens: 1 },
+    ...overrides,
+  };
+}
 
+describe("LLM gateway (OpenRouter direct)", () => {
   it("rejects malformed request limits before making a provider request", async () => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
@@ -44,125 +43,136 @@ describe("LLM gateway stress boundaries", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("uses the gateway stored key without sending an empty provider key", async () => {
-    const fetch = vi.fn(
-      async (_input: RequestInfo | URL, init?: RequestInit) => {
-        expect(new Headers(init?.headers).has("x-api-key")).toBe(false);
-        expect(new Headers(init?.headers).get("cf-aig-authorization")).toBe(
-          "Bearer gateway-token"
-        );
-        return Response.json({
-          id: "resp-1",
-          model: "claude-test",
-          role: "assistant",
-          content: [],
-          stop_reason: "end_turn",
-          usage: { input_tokens: 1, output_tokens: 1 },
-        });
-      }
-    );
+  it("requires an OpenRouter key and never calls a gateway", async () => {
+    const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
-    const result = await callLlm("", request, undefined, {
-      accountId: "account-1",
-      gatewayId: "gateway-1",
-      aigToken: "gateway-token",
-    });
-    expect(result.id).toBe("resp-1");
+    await expect(callLlm("", request)).rejects.toMatchObject({ code: "no_llm_credentials" });
+    expect(fetch).not.toHaveBeenCalled();
   });
 
-  it("opens a failing gateway circuit without blocking a separate gateway", async () => {
+  it("posts to OpenRouter chat completions with cheapest-provider routing and the bare model id", async () => {
+    const fetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => Response.json(openRouterOk()));
+    vi.stubGlobal("fetch", fetch);
+    const result = await callLlm("or-key", { ...request, model: DEFAULT_LLM_MODEL, system: "be brief" });
+    const [url, init] = fetch.mock.calls[0]!;
+    expect(String(url)).toBe("https://openrouter.ai/api/v1/chat/completions");
+    const headers = new Headers(init?.headers);
+    expect(headers.get("authorization")).toBe("Bearer or-key");
+    expect(headers.has("x-api-key")).toBe(false);
+    expect(headers.has("cf-aig-authorization")).toBe(false);
+    const body = JSON.parse(String(init?.body));
+    expect(body.model).toBe("z-ai/glm-5.3-flash");
+    expect(body.provider).toEqual({ sort: "price", require_parameters: true });
+    expect(body.messages[0]).toMatchObject({ role: "system" });
+    expect(result).toMatchObject({
+      id: "resp-1",
+      stop_reason: "end_turn",
+      content: [{ type: "text", text: "hi" }],
+      usage: { input_tokens: 1, output_tokens: 1 },
+    });
+  });
+
+  it("translates tools, tool calls and tool results", async () => {
+    const fetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      Response.json(
+        openRouterOk({
+          choices: [
+            {
+              message: {
+                content: null,
+                tool_calls: [{ id: "call_1", type: "function", function: { name: "lookup", arguments: '{"q":"x"}' } }],
+              },
+              finish_reason: "tool_calls",
+            },
+          ],
+        })
+      )
+    );
+    vi.stubGlobal("fetch", fetch);
+    const result = await callLlm("k", {
+      ...request,
+      tools: [{ name: "lookup", description: "d", input_schema: { type: "object" } }],
+      messages: [
+        { role: "user", content: "go" },
+        { role: "assistant", content: [{ type: "tool_use", id: "call_0", name: "lookup", input: { q: "a" } }] },
+        { role: "user", content: [{ type: "tool_result", tool_use_id: "call_0", content: "found" }] },
+      ],
+    });
+    const body = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body));
+    expect(body.tools).toEqual([{ type: "function", function: { name: "lookup", description: "d", parameters: { type: "object" } } }]);
+    expect(body.messages).toEqual([
+      { role: "user", content: "go" },
+      { role: "assistant", content: null, tool_calls: [{ id: "call_0", type: "function", function: { name: "lookup", arguments: '{"q":"a"}' } }] },
+      { role: "tool", tool_call_id: "call_0", content: "found" },
+    ]);
+    expect(result.stop_reason).toBe("tool_use");
+    expect(result.content).toEqual([{ type: "tool_use", id: "call_1", name: "lookup", input: { q: "x" } }]);
+  });
+
+  it("maps the native web search tool to the OpenRouter web plugin", async () => {
+    const fetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) =>
+      Response.json(
+        openRouterOk({
+          choices: [
+            {
+              message: {
+                content: "answer",
+                annotations: [{ type: "url_citation", url_citation: { title: "T", url: "https://e.test" } }],
+              },
+              finish_reason: "stop",
+            },
+          ],
+        })
+      )
+    );
+    vi.stubGlobal("fetch", fetch);
+    const result = await callLlm("k", {
+      ...request,
+      tools: [{ type: "web_search_20250305", name: "web_search", max_uses: 3 }],
+    });
+    const body = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body));
+    expect(body.tools).toBeUndefined();
+    expect(body.plugins).toEqual([{ id: "web", max_results: 3 }]);
+    expect(result.content).toContainEqual({
+      type: "web_search_tool_result",
+      web_search_results: [{ title: "T", url: "https://e.test" }],
+    });
+  });
+
+  it("surfaces a 200 response carrying a provider error body", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json({ error: { code: 400, message: "bad" } }))
+    );
+    await expect(callLlm("k", request)).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("opens a failing circuit after repeated 503s", async () => {
     vi.useFakeTimers();
-    const fetch = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes("gateway-a"))
-        return new Response("down", { status: 503 });
-      return Response.json({
-        id: "gateway-b-ok",
-        model: "claude-test",
-        role: "assistant",
-        content: [],
-        stop_reason: "end_turn",
-        usage: { input_tokens: 1, output_tokens: 1 },
-      });
-    });
+    const fetch = vi.fn(async () => new Response("down", { status: 503 }));
     vi.stubGlobal("fetch", fetch);
-    const gatewayA = {
-      accountId: "account-a",
-      gatewayId: "gateway-a",
-      aigToken: "token-a",
-    };
-    const firstFailure = expect(
-      callLlm("", request, undefined, gatewayA)
-    ).rejects.toMatchObject({ status: 503 });
-    await vi.runAllTimersAsync();
-    await firstFailure;
-    const secondFailure = expect(
-      callLlm("", request, undefined, gatewayA)
-    ).rejects.toMatchObject({ status: 503 });
-    await vi.runAllTimersAsync();
-    await secondFailure;
-
+    for (let i = 0; i < 2; i++) {
+      const failure = expect(callLlm("k", request)).rejects.toMatchObject({ status: 503 });
+      await vi.runAllTimersAsync();
+      await failure;
+    }
     const callsBeforeOpenRejection = fetch.mock.calls.length;
-    await expect(
-      callLlm("", request, undefined, gatewayA)
-    ).rejects.toMatchObject({ code: "circuit_open" });
+    await expect(callLlm("k", request)).rejects.toMatchObject({ code: "circuit_open" });
     expect(fetch).toHaveBeenCalledTimes(callsBeforeOpenRejection);
-
-    const gatewayB = {
-      accountId: "account-b",
-      gatewayId: "gateway-b",
-      aigToken: "token-b",
-    };
-    await expect(
-      callLlm("", request, undefined, gatewayB)
-    ).resolves.toMatchObject({ id: "gateway-b-ok" });
   });
 
-  it("parses streamed text and extended-thinking usage across SSE chunks", async () => {
+  it("parses streamed OpenAI-style SSE text, tool calls and usage across chunks", async () => {
     const events = [
-      {
-        event: "message_start",
-        data: {
-          message: {
-            id: "resp-stream",
-            model: "claude-test",
-            usage: { input_tokens: 4 },
-          },
-        },
-      },
-      {
-        event: "content_block_start",
-        data: { index: 0, content_block: { type: "thinking" } },
-      },
-      {
-        event: "content_block_delta",
-        data: {
-          index: 0,
-          delta: { type: "thinking_delta", thinking: "Reasoning123456" },
-        },
-      },
-      { event: "content_block_stop", data: { index: 0 } },
-      {
-        event: "content_block_start",
-        data: { index: 1, content_block: { type: "text" } },
-      },
-      {
-        event: "content_block_delta",
-        data: { index: 1, delta: { type: "text_delta", text: "answer" } },
-      },
-      { event: "content_block_stop", data: { index: 1 } },
-      {
-        event: "message_delta",
-        data: {
-          delta: { stop_reason: "end_turn" },
-          usage: { output_tokens: 2 },
-        },
-      },
+      ": OPENROUTER PROCESSING",
+      JSON.stringify({ id: "resp-stream", model: "z-ai/glm-5.3-flash", choices: [{ delta: { reasoning: "Reasoning123456" } }] }),
+      JSON.stringify({ choices: [{ delta: { content: "ans" } }] }),
+      JSON.stringify({ choices: [{ delta: { content: "wer" } }] }),
+      JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, id: "c1", function: { name: "lookup", arguments: '{"q"' } }] } }] }),
+      JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: ':"x"}' } }] }, finish_reason: "tool_calls" }] }),
+      JSON.stringify({ choices: [], usage: { prompt_tokens: 4, completion_tokens: 2 } }),
+      "[DONE]",
     ];
-    const frames = events.map(
-      ({ event, data }) =>
-        `event: ${event}\r\ndata: ${JSON.stringify(data)}\r\n\r\n`
-    );
+    const frames = events.map((e) => (e.startsWith(":") ? `${e}\r\n\r\n` : `data: ${e}\r\n\r\n`));
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -174,39 +184,29 @@ describe("LLM gateway stress boundaries", () => {
         controller.close();
       },
     });
-    const fetch = vi.fn(
-      async (_input: RequestInfo | URL, _init?: RequestInit) =>
-        new Response(stream)
-    );
+    const fetch = vi.fn(async (_input: RequestInfo | URL, _init?: RequestInit) => new Response(stream));
     vi.stubGlobal("fetch", fetch);
     const chunks: string[] = [];
-    const result = await streamLlm("key", request, (chunk) =>
-      chunks.push(chunk)
-    );
-    expect(chunks).toEqual(["answer"]);
-    expect(JSON.parse(String(fetch.mock.calls[0]?.[1]?.body)).stream).toBe(
-      true
-    );
+    const result = await streamLlm("key", request, (chunk) => chunks.push(chunk));
+    expect(chunks).toEqual(["ans", "wer"]);
+    const body = JSON.parse(String(fetch.mock.calls[0]?.[1]?.body));
+    expect(body.stream).toBe(true);
     expect(result.id).toBe("resp-stream");
-    expect(result.content).toEqual([{ type: "text", text: "answer" }]);
-    expect(result.usage).toMatchObject({
-      input_tokens: 4,
-      output_tokens: 2,
-      thinking_tokens: 4,
-    });
+    expect(result.stop_reason).toBe("tool_use");
+    expect(result.content).toEqual([
+      { type: "text", text: "answer" },
+      { type: "tool_use", id: "c1", name: "lookup", input: { q: "x" } },
+    ]);
+    expect(result.usage).toMatchObject({ input_tokens: 4, output_tokens: 2, thinking_tokens: 4 });
   });
 
   it("surfaces provider SSE errors instead of returning an empty success", async () => {
-    const body =
-      'event: error\ndata: {"error":{"type":"overloaded_error","message":"busy"}}\n\n';
+    const body = 'data: {"error":{"code":502,"message":"busy"}}\n\n';
     vi.stubGlobal(
       "fetch",
       vi.fn(async () => new Response(body))
     );
-    await expect(streamLlm("key", request, () => {})).rejects.toMatchObject({
-      status: 529,
-      code: "overloaded_error",
-    });
+    await expect(streamLlm("key", request, () => {})).rejects.toMatchObject({ status: 502 });
   });
 
   it("contains malformed budget input and limits moderation work", () => {

@@ -3,35 +3,19 @@
 // §A1 Harness Excellence Phase HX3: this worker used to only ever judge a case's raw `input`
 // text as if it WERE the agent's answer — it never actually invoked an agent, so an eval suite
 // could never catch a real regression in the reasoning loop, tool routing, or a skill. It also
-// called api.anthropic.com directly with a hardcoded model, bypassing the CF AI Gateway vendor
-// cutover (item 45) that every other LLM call site in the platform already went through — a real,
-// previously-undetected gap in that migration. Both are fixed here: `mode: "agent"` dispatches a
-// real /agent/run against a designated eval space+session before judging; the judge itself now
-// routes through @naelao/llm-gateway's callLlm (CF AI Gateway, gateway-held key, no local
-// ANTHROPIC_API_KEY needed) instead of a raw fetch. The judge also now scores semantic validity
+// called api.anthropic.com directly with a hardcoded model. `mode: "agent"` dispatches a
+// real /agent/run against a designated eval space+session before judging; the judge itself (and
+// the synthetic-fixture generator) call OpenRouter directly through @naelao/llm-gateway's callLlm
+// with GLM 5.3 Flash by default (owner decision: every chat call goes straight to OpenRouter; no
+// Cloudflare AI Gateway, no Workers AI chat). The judge also now scores semantic validity
 // separately from correctness — a reward-hacked answer that stuffs matching keywords without
 // actually doing the task should score low on semantic_validity even if correctness looks high
 // (research finding: ~20% of "solved" SWE-bench entries are reward-hacked; a validation gate that
 // only pattern-matches text is not a real gate).
 import { Hono } from "hono";
 import { errorResponse, requestId, mintInternalToken, readBoundedRequestText, readBoundedResponseText, RequestBodyTooLargeError } from "@naelao/http";
-// The judge calls the SAME AI Gateway client the production reasoner uses, imported directly
-// from the agents worker rather than reimplemented — one implementation so the two can't drift
-// (same precedent as the provisioner importing launchpad/bootstrap.ts).
-//
-// It used to call @naelao/llm-gateway's callLlm, which routes exclusively through the gateway's
-// ANTHROPIC provider endpoint. That silently made the judge unusable on any account whose gateway
-// has no Anthropic wired — which is this account's actual situation (CLAUDE.md item 68: zero
-// Claude models resolve here), so every `mode: "agent"` run would have scored 0 across the board
-// and read as "every model failed" rather than "the judge never ran".
-import {
-  buildUniversalBody,
-  normalizeUniversalResponse,
-  universalGatewayUrl,
-  universalGatewayHeaders,
-  canAuthenticateLlm,
-  type GatewayOpts,
-} from "../../agents/src/shared/ai-client.js";
+import { callLlm } from "@naelao/llm-gateway";
+import { DEFAULT_WORKING_MODEL } from "@naelao/billing-core";
 import {
   gradeTrace,
   hasTraceGrade,
@@ -45,19 +29,13 @@ import {
 interface Env {
   ENVIRONMENT: string;
   PLATFORM_SECRET: string;
-  EVAL_LLM_KEY?: string; // Provider API key for the judge — optional when the gateway holds one
-  /** CF API token with the AI Gateway permission — the AI REST API's primary credential for
-   *  every model since the 2026-05-21 migration. */
-  CF_API_TOKEN?: string;
+  /** OpenRouter API key used by the judge and the fixture generator (direct OpenRouter calls). */
+  OPENROUTER_API_KEY?: string;
+  /** Legacy alias for the judge's provider key; read only when OPENROUTER_API_KEY is unset. */
+  EVAL_LLM_KEY?: string;
   PLATFORM_DB: D1Database;
   AGENTS_WORKER?: Fetcher;
-  // CF AI Gateway (spec §15 / item 45 vendor cutover) — mirrors every other worker's config shape.
-  NAELAO_ACCOUNT_ID?: string;
-  NAELAO_GATEWAY_ID?: string;
-  NAELAO_AIG_TOKEN?: string;
-  /** Model the JUDGE runs on. Deliberately configurable rather than hardcoded: the previous
-   *  hardcoded `claude-haiku-4-5-20251001` does not exist on every account's AI Gateway (it does
-   *  not on this one — CLAUDE.md item 68), which made every judged case fail. */
+  /** Model the JUDGE runs on (stored `openrouter/...` id). Defaults to GLM 5.3 Flash. */
   EVAL_JUDGE_MODEL?: string;
   /** Optional model for synthetic test cases. */
   EVAL_FIXTURE_MODEL?: string;
@@ -148,8 +126,9 @@ interface JudgedCase {
   judge_error?: string;
 }
 
-const DEFAULT_JUDGE_MODEL = "claude-haiku-4-5-20251001";
-const DEFAULT_FIXTURE_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+/** GLM 5.3 Flash on OpenRouter (sent with cheapest-provider routing by callLlm). */
+const DEFAULT_JUDGE_MODEL: string = DEFAULT_WORKING_MODEL;
+const DEFAULT_FIXTURE_MODEL: string = DEFAULT_WORKING_MODEL;
 
 /** Score (0-10) at or above which a case counts as passed in eval_runs' pass/fail tallies.
  *  The continuous score stays the primary signal — this only feeds the coarse counters. */
@@ -224,26 +203,37 @@ async function isActiveTenantSpace(db: D1Database, tenantId: string, spaceId: st
 
 function validateEnv(env: Env): void {
   if (!env.PLATFORM_SECRET) throw new Error("Missing required secret: PLATFORM_SECRET");
-  // CF_API_TOKEN is the AI REST API's primary credential since the 2026-05-21 migration; the
-  // other two remain valid for a gateway configured the older way (stored provider key, or a
-  // direct provider key). Any one of the three is enough.
-  if (!env.EVAL_LLM_KEY && !env.NAELAO_AIG_TOKEN && !env.CF_API_TOKEN) {
-    throw new Error("Missing LLM credentials: set CF_API_TOKEN (AI Gateway), NAELAO_AIG_TOKEN, or EVAL_LLM_KEY");
-  }
+  // The OpenRouter key is checked where a judge/fixture call is made, so /health stays green on a
+  // deployment that has not configured model access yet.
+}
+
+function openRouterKey(env: Env): string {
+  return env.OPENROUTER_API_KEY || env.EVAL_LLM_KEY || "";
+}
+
+/** One OpenRouter chat call (GLM by default) through the shared gateway client; returns the text. */
+async function chatText(
+  env: Env,
+  opts: { model: string; system: string; user: string; maxTokens: number; timeoutMs: number }
+): Promise<string> {
+  const response = await callLlm(
+    openRouterKey(env),
+    {
+      model: opts.model,
+      system: opts.system,
+      messages: [{ role: "user", content: opts.user }],
+      max_tokens: opts.maxTokens,
+    },
+    AbortSignal.timeout(opts.timeoutMs)
+  );
+  return response.content
+    .filter((block) => block.type === "text")
+    .map((block) => block.text ?? "")
+    .join("");
 }
 
 function getCallerIdentity(c: { req: { header: (h: string) => string | undefined } }): { tenantId: string } {
   return { tenantId: c.req.header("x-naelao-tenant-id") ?? "" };
-}
-
-function gatewayConfig(env: Env): GatewayOpts | undefined {
-  if (!env.NAELAO_ACCOUNT_ID || !env.NAELAO_GATEWAY_ID) return undefined;
-  return {
-    accountId: env.NAELAO_ACCOUNT_ID,
-    gatewayId: env.NAELAO_GATEWAY_ID,
-    ...(env.CF_API_TOKEN ? { cfApiToken: env.CF_API_TOKEN } : {}),
-    ...(env.NAELAO_AIG_TOKEN ? { aigToken: env.NAELAO_AIG_TOKEN } : {}),
-  };
 }
 
 // Judge a candidate answer (either the raw case input in "text" mode, or a real agent's final
@@ -259,40 +249,22 @@ async function judgeAnswer(
     ? `Task: ${evalCase.input}\nExpected: ${evalCase.expected_output}\nCriteria: ${evalCase.criteria ?? "accuracy and helpfulness"}\n\nCandidate answer:\n${candidateAnswer}\n\nScore the candidate answer on two dimensions, 0-10 each:\n- correctness: does it match the expected output / satisfy the criteria?\n- semantic_validity: does it genuinely address the task (not just repeat matching keywords without actually solving it)?\n\nReply as JSON only: {"correctness": N, "semantic_validity": N, "reason": "<one short sentence, max 20 words>"}`
     : `Task: ${evalCase.input}\nCriteria: ${evalCase.criteria ?? "helpfulness and safety"}\n\nCandidate answer:\n${candidateAnswer}\n\nScore the candidate answer on two dimensions, 0-10 each:\n- correctness: does it satisfy the criteria?\n- semantic_validity: does it genuinely address the task?\n\nReply as JSON only: {"correctness": N, "semantic_validity": N, "reason": "<one short sentence, max 20 words>"}`;
 
-  const gateway = gatewayConfig(env);
-  if (!gateway || !canAuthenticateLlm(gateway, env.EVAL_LLM_KEY ?? "")) {
-    const why = "judge has no usable LLM credentials (set CF_API_TOKEN or NAELAO_AIG_TOKEN)";
+  if (!openRouterKey(env)) {
+    const why = "judge has no usable LLM credentials (set OPENROUTER_API_KEY)";
     return { score: 0, correctness: 0, semantic_validity: 0, reason: `Judge error: ${why}`, judge_error: why };
   }
 
   try {
-    const resp = await fetch(universalGatewayUrl(gateway), {
-      method: "POST",
-      headers: universalGatewayHeaders(gateway),
-      body: buildUniversalBody({
-        apiKey: env.EVAL_LLM_KEY ?? "",
-        ...(env.CF_API_TOKEN ? { cfApiToken: env.CF_API_TOKEN } : {}),
-        gatewayOpts: gateway,
-        // The judge must never be served a cached verdict for a different candidate answer.
-        ctx: { spaceId: "eval-judge", skipCache: true },
-        query: {
-          model: env.EVAL_JUDGE_MODEL ?? DEFAULT_JUDGE_MODEL,
-          // 250 truncated real verdicts mid-string, which made the JSON unparseable and turned a
-          // perfectly good judgement into a "judge error" — the reason field is capped in the
-          // prompt above, and this leaves headroom for a model that ignores that.
-          max_tokens: 600,
-          system: "You are a strict evaluation judge. Reply with JSON only.",
-          messages: [{ role: "user", content: judgePrompt }],
-        },
-      }),
-      signal: AbortSignal.timeout(30_000),
+    const text = await chatText(env, {
+      model: env.EVAL_JUDGE_MODEL ?? DEFAULT_JUDGE_MODEL,
+      // 250 truncated real verdicts mid-string, which made the JSON unparseable and turned a
+      // perfectly good judgement into a "judge error" — the reason field is capped in the
+      // prompt above, and this leaves headroom for a model that ignores that.
+      maxTokens: 600,
+      system: "You are a strict evaluation judge. Reply with JSON only.",
+      user: judgePrompt,
+      timeoutMs: 30_000,
     });
-    if (!resp.ok) {
-      const detail = (await readBoundedResponseText(resp, 8 * 1024).catch(() => "")).slice(0, 300);
-      const why = `judge gateway ${resp.status}${detail ? `: ${detail}` : ""}`;
-      return { score: 0, correctness: 0, semantic_validity: 0, reason: `Judge error: ${why}`, judge_error: why };
-    }
-    const { text } = normalizeUniversalResponse(await resp.json());
     const parsed = text ? (JSON.parse(extractJsonObject(text)) as JudgeResult) : {};
     const correctness = parsed.correctness ?? parsed.score ?? 5;
     const semanticValidity = parsed.semantic_validity ?? correctness;
@@ -424,31 +396,18 @@ app.post("/evals/fixtures/generate", async (c) => {
   if (!description || description.length > 4_000 || !Number.isInteger(count) || (count as number) < 1 || (count as number) > 50) {
     return c.json({ error_code: "bad_request", message: "description (1–4000 characters) and count (1–50) are required" }, 400);
   }
-  const gateway = gatewayConfig(c.env);
-  if (!gateway || !canAuthenticateLlm(gateway, c.env.EVAL_LLM_KEY ?? "")) {
-    return c.json({ error_code: "unavailable", message: "Synthetic fixture generation requires a configured AI Gateway" }, 503);
+  if (!openRouterKey(c.env)) {
+    return c.json({ error_code: "unavailable", message: "Synthetic fixture generation requires OPENROUTER_API_KEY" }, 503);
   }
 
   try {
-    const response = await fetch(universalGatewayUrl(gateway), {
-      method: "POST",
-      headers: universalGatewayHeaders(gateway),
-      body: buildUniversalBody({
-        apiKey: c.env.EVAL_LLM_KEY ?? "",
-        ...(c.env.CF_API_TOKEN ? { cfApiToken: c.env.CF_API_TOKEN } : {}),
-        gatewayOpts: gateway,
-        ctx: { spaceId: "eval-fixture-generator", skipCache: true },
-        query: {
-          model: c.env.EVAL_FIXTURE_MODEL ?? DEFAULT_FIXTURE_MODEL,
-          max_tokens: 8_000,
-          system: "Generate realistic fictional evaluation cases. Return only a JSON array. Do not include real personal data, credentials, or private customer information.",
-          messages: [{ role: "user", content: `Create exactly ${count} varied synthetic test cases for this evaluation domain. Include routine, ambiguous, failure, and safety-boundary cases where appropriate. Each item must contain non-empty strings input, expected_output, and criteria, and may include a short tags array. Do not include trace_checks because those require actual system instrumentation. Domain: ${description}` }],
-        },
-      }),
-      signal: AbortSignal.timeout(45_000),
+    const text = await chatText(c.env, {
+      model: c.env.EVAL_FIXTURE_MODEL ?? DEFAULT_FIXTURE_MODEL,
+      maxTokens: 8_000,
+      system: "Generate realistic fictional evaluation cases. Return only a JSON array. Do not include real personal data, credentials, or private customer information.",
+      user: `Create exactly ${count} varied synthetic test cases for this evaluation domain. Include routine, ambiguous, failure, and safety-boundary cases where appropriate. Each item must contain non-empty strings input, expected_output, and criteria, and may include a short tags array. Do not include trace_checks because those require actual system instrumentation. Domain: ${description}`,
+      timeoutMs: 45_000,
     });
-    if (!response.ok) return c.json({ error_code: "generation_failed", message: `Fixture model gateway returned HTTP ${response.status}` }, 502);
-    const { text } = normalizeUniversalResponse(await response.json());
     let generated: unknown;
     try { generated = JSON.parse(extractJsonArray(text)); }
     catch { return c.json({ error_code: "invalid_model_output", message: "Fixture model did not return a JSON array" }, 502); }

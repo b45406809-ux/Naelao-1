@@ -72,7 +72,7 @@ async function build(flagOn: boolean) {
   } }) };
   const hitl = { idFromName: (n: string) => n, get: () => ({ fetch: async () => Response.json({ approval_id: "x" }, { status: 201 }) }) };
   const instance = new NaelaoAgentDO({ storage, id: { toString: () => "do-1" }, waitUntil: (p: Promise<unknown>) => { waiting.push(p); } } as never, {
-    PLATFORM_SECRET: "ms26", SCRIPTS_R2: r2, SPACES_WORKER: spaces, HITL_APPROVAL_DO: hitl, CONCURRENCY_DO: concurrency, BILLING_WORKER: { fetch: async () => Response.json({ ok: true }) },
+    PLATFORM_SECRET: "ms26", OPENROUTER_API_KEY: "test-key", SCRIPTS_R2: r2, SPACES_WORKER: spaces, HITL_APPROVAL_DO: hitl, CONCURRENCY_DO: concurrency, BILLING_WORKER: { fetch: async () => Response.json({ ok: true }) },
     KNOWLEDGE_WORKER: { fetch: async () => new Response("{}") }, NAELAO_AGENT_DO: { idFromName: (n: string) => n, get: () => ({ fetch: async () => Response.json({}) }) },
     ...(flagOn ? { GOAL_CREDIT_CEILING_ENABLED: "true", WORKER_PREFERENCES_ENABLED: "true" } : {}),
   } as never);

@@ -154,13 +154,17 @@ describe("webhook ingress defenses", () => {
     const schema = z.object({ customerId: z.string() });
     const run = vi
       .fn()
-      .mockResolvedValue({ response: '{"customerId":"cus_1"}' });
+      .mockResolvedValue(
+        Response.json({ choices: [{ message: { content: '{"customerId":"cus_1"}' } }] })
+      );
     await expect(
-      repairPayloadSchema({ customer_id: "cus_1" }, schema, { AI: { run } })
+      repairPayloadSchema({ customer_id: "cus_1" }, schema, {
+        OPENROUTER_API_KEY: "or-key",
+        fetch: run as unknown as typeof fetch,
+      })
     ).resolves.toEqual({ customerId: "cus_1" });
-    expect(run).toHaveBeenCalledWith(
-      "@cf/meta/llama-3.2-3b-instruct",
-      expect.anything()
-    );
+    const [url, init] = run.mock.calls[0]!;
+    expect(url).toBe("https://openrouter.ai/api/v1/chat/completions");
+    expect(JSON.parse(String(init.body)).model).toBe("z-ai/glm-5.3-flash");
   });
 });

@@ -2,7 +2,6 @@
  * provider adapter accepts only capabilities it can actually execute. Bytes reach this layer
  * only after the caller has independently authorized and bounded its source attachment. */
 import type { VoiceAi } from "../voice/voice-pipeline.js";
-import { WHISPER_MODEL } from "../voice/voice-pipeline.js";
 
 export type ModalityTaskName = "transcribe" | "translate" | "describe_image" | "extract_document" | "summarize_video" | "speech_to_speech";
 
@@ -52,15 +51,14 @@ export async function runModalityTask(ai: VoiceAi, input: ModalityTask): Promise
   try {
     if (input.signal?.aborted) throw new ModalityTaskError("modality_task_cancelled");
     const bytes = new Uint8Array(input.bytes);
-    // Official Workers AI Whisper input shape: an array of 8-bit unsigned audio bytes.
-    const response = await ai.run(WHISPER_MODEL, { audio: [...bytes] }, { signal: controller.signal });
-    const text = response && typeof response === "object" && typeof (response as { text?: unknown }).text === "string"
-      ? (response as { text: string }).text.trim() : "";
+    // Chat-completions speech-to-text on OpenRouter (missing key -> openrouter_key_missing).
+    const text = (await ai.transcribe(bytes, mimeType, { signal: controller.signal, ...(input.languageHint ? { languageHint: input.languageHint } : {}) })).trim();
     if (!text) throw new ModalityTaskError("audio_transcription_empty");
     if (text.length > input.maxOutputChars) throw new ModalityTaskError("modality_output_too_large");
-    return { task: input.task, provider: "cloudflare_workers_ai", model: WHISPER_MODEL, text };
+    return { task: input.task, provider: "openrouter", model: ai.models.sttModel, text };
   } catch (error) {
     if (error instanceof ModalityTaskError) throw error;
+    if (error instanceof Error && error.message === "openrouter_key_missing") throw new ModalityTaskError("openrouter_key_missing");
     if (input.signal?.aborted) throw new ModalityTaskError("modality_task_cancelled");
     if (controller.signal.aborted) throw new ModalityTaskError("modality_task_timeout");
     throw new ModalityTaskError("modality_provider_failed");

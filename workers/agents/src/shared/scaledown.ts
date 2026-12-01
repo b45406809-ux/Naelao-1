@@ -7,8 +7,10 @@ import {
 } from "@naelao/agent-sdk";
 import {
   type GatewayOpts,
-  compatGatewayHeaders,
-  compatGatewayUrl,
+  openRouterChatHeaders,
+  openRouterChatRouting,
+  openRouterChatUrl,
+  openRouterModelId,
 } from "./ai-client.js";
 
 export interface ScaleDownOptions {
@@ -161,16 +163,23 @@ export function createScaleDownProcessor(
       headers = { "content-type": "application/json", "x-api-key": key };
     } else {
       const gateway = options.gateway;
-      if (
-        !gateway?.openRouterApiKey ||
-        !gateway.accountId ||
-        gateway.accountId === "placeholder"
-      )
+      if (!gateway?.openRouterApiKey)
         throw new Error("scaledown_provider_unconfigured");
-      url = compatGatewayUrl(gateway);
-      headers = compatGatewayHeaders(gateway, model);
+      url = openRouterChatUrl();
+      headers = openRouterChatHeaders(gateway);
     }
-    const serialized = JSON.stringify(body);
+    const serialized = JSON.stringify(
+      native
+        ? body
+        : {
+            ...body,
+            model: openRouterModelId(model),
+            provider: {
+              ...((body["provider"] as Record<string, unknown> | undefined) ?? {}),
+              ...openRouterChatRouting().provider,
+            },
+          }
+    );
     await options.authorize({
       model,
       requestBytes: new TextEncoder().encode(serialized).byteLength,

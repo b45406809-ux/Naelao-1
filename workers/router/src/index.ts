@@ -3,7 +3,6 @@ import { requestId, jwtAuth, errorResponse, unauthorized, mintInternalToken, rea
 import { signHmac } from "@naelao/crypto";
 import type { NaelaoJwtClaims } from "@naelao/types";
 import { loadSavedLanguagePreference } from "./preferred-language";
-import { transcribeAudio } from "./routes/transcribe";
 import { readBoundedRequestBytes } from "./routes/bounded-request-body";
 import { listPlatformNotifications, markPlatformNotificationRead } from "./platform-notifications";
 import { isErasureLifecycleAccess, isTenantActive } from "./tenant-status";
@@ -40,7 +39,6 @@ export interface Env {
   MARKETPLACE_WORKER?: Fetcher;
   /** Owner/admin portal domain mapping API; public requests still pass through JWT auth. */
   PORTAL_ROUTER?: Fetcher;
-  AI: Ai;
 }
 
 // G-AX27: Replay attack prevention — max clock skew in seconds
@@ -349,14 +347,6 @@ app.all("/v1/desk-drop/:action", async c => {
     catch { return c.json({ error_code: "payload_too_large" }, 413); }
   }
   return c.env.SPACES_WORKER.fetch(new Request(url, { method: c.req.method, headers: c.req.raw.headers, ...(body ? { body } : {}) }));
-});
-
-// Browser dictation intentionally has its own small, rate-limited media endpoint. It accepts no
-// caller-selected model or prompt, so user audio can only reach the fixed Whisper binding.
-app.post("/api/voice/transcribe", async (c) => {
-  const limited = await checkPreAuthRateLimit(c, "voice-transcribe", 30);
-  if (!limited.allowed) return c.json({ ok: false, error: "Too many transcription requests", retry_after_ms: limited.retryAfterMs }, 429);
-  return transcribeAudio(c.req.raw, c.env);
 });
 
 // Launch-readiness audit follow-up: /v1/auth/* had ZERO pre-auth rate limiting at all — login

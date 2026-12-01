@@ -6,7 +6,7 @@ import { registerCommunicationRoutes } from "./routes.js";
 import { fixture, scope, enableManagedOfferingsFixture } from "../../../../tests/fixtures/assistant-communications.js";
 import { createManagedModelQuote, runManagedModelOperation, purgeExpiredManagedModelResults } from "./managed-models.js";
 
-const MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8";
+const MODEL = "openrouter/z-ai/glm-5.3-flash";
 const AT = new Date();
 const EXPIRY = new Date(AT.getTime() + 30 * 86_400_000).toISOString();
 
@@ -24,7 +24,14 @@ function harness(approved = true) {
     if (action === "release") return Response.json({ released:true,reservation_id:body.reservation_id });
     return Response.json({ error_code:"missing" }, { status:404 });
   });
-  (h.env as unknown as { AI: { run: typeof aiRun }; BILLING_WORKER:{fetch:typeof billingFetch} }).AI = { run: aiRun };
+  // Inference is a direct OpenRouter chat call; route the global fetch through the same spy.
+  (h.env as unknown as { OPENROUTER_API_KEY: string }).OPENROUTER_API_KEY = "platform-key";
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    expect(String(url)).toBe("https://openrouter.ai/api/v1/chat/completions");
+    const sent = JSON.parse(String(init.body)) as { model: string; messages: unknown; max_tokens: number };
+    const out = await aiRun(`openrouter/${sent.model}`, { messages: sent.messages as never, max_tokens: sent.max_tokens });
+    return Response.json({ choices: [{ message: { content: (out as { response: string }).response } }], usage: { prompt_tokens: 1, completion_tokens: 1 } });
+  });
   (h.env as unknown as { BILLING_WORKER:{fetch:typeof billingFetch} }).BILLING_WORKER = { fetch:billingFetch };
   const now = AT.toISOString();
   if (approved) {
@@ -44,7 +51,7 @@ async function createQuote(h: ReturnType<typeof harness>, prompt = "hello") {
   return createManagedModelQuote(h.env, scope, { modelId:MODEL, prompt }, AT);
 }
 
-describe("managed Workers AI operations", () => {
+describe("managed OpenRouter operations", () => {
   it("requires an active operator verified model entitlement before provider or credit calls", async () => {
     const h = harness(false);
     await expect(createQuote(h))

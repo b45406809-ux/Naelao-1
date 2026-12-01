@@ -1,75 +1,80 @@
 /**
- * CF AI Workers embedding using @cf/baai/bge-large-en-v1.5 (dimension: 1024).
- * Runs inside a Cloudflare Worker — uses the Ai binding.
+ * Embeddings through OpenRouter (`POST https://openrouter.ai/api/v1/embeddings`), default model
+ * `baai/bge-large-en-v1.5` (dimension 1024), stored in Naelao as
+ * `openrouter/baai/bge-large-en-v1.5` (`DEFAULT_KNOWLEDGE_EMBEDDING_MODEL` in @naelao/billing-core).
+ * No Workers AI binding is used.
  */
 
 export interface EmbedResult {
-  /** 1024-dimensional embedding vector */
+  /** Embedding vector (1024-dimensional for the default knowledge model) */
   embedding: number[];
   /** Approximate token count (chars / 4) */
   tokenCount: number;
 }
 
-/**
- * CF AI's real embedding response.
- *
- * `data` is a flat array of vectors — `number[][]` — NOT `Array<{embedding}>`. This was declared
- * as the object form, so `item.embedding` was `undefined` for every chunk and Vectorize threw
- * "undefined is not iterable" the moment it tried to read the values. Knowledge-base ingestion
- * had therefore never once succeeded against a real deployment; the test doubles asserted the
- * shape the code expected rather than the shape Cloudflare sends, so nothing caught it.
- *
- * Verified against the live API (`/ai/run/@cf/baai/bge-large-en-v1.5`, shape [2, 1024]).
- * The object form is still accepted, since a different embedding model may well return it and
- * being liberal here costs nothing.
- */
-interface AiEmbeddingResponse {
-  data: Array<number[] | { embedding: number[] }>;
-  shape?: number[];
+/** Credentials and model for one embedding call. */
+export interface EmbedClient {
+  /** OpenRouter API key; embedding fails with `openrouter_key_missing` when empty. */
+  apiKey: string | undefined;
+  /** Stored model id (`openrouter/...`) or bare OpenRouter id; defaults to bge-large (1024). */
+  model?: string | undefined;
+  /** Injectable for tests; defaults to the global fetch. */
+  fetch?: typeof fetch;
 }
 
-/** Pull the vector out of one entry, whichever of the two shapes it is. */
-function vectorOf(
-  item: number[] | { embedding: number[] } | undefined
-): number[] | null {
-  const vector = Array.isArray(item)
-    ? item
-    : item && Array.isArray(item.embedding)
-      ? item.embedding
-      : null;
-  return vector && vector.length > 0 && vector.every(Number.isFinite)
-    ? vector
-    : null;
+export const OPENROUTER_EMBEDDINGS_URL = "https://openrouter.ai/api/v1/embeddings";
+/** Mirror of DEFAULT_KNOWLEDGE_EMBEDDING_MODEL (this package has no billing-core dependency). */
+export const DEFAULT_EMBED_MODEL = "openrouter/baai/bge-large-en-v1.5";
+const OPENROUTER_PREFIX = "openrouter/";
+const EMBED_BATCH_LIMIT = 100;
+
+interface EmbeddingsResponse {
+  data?: Array<{ embedding?: number[]; index?: number }>;
 }
 
-const MODEL = "@cf/baai/bge-large-en-v1.5";
+/** Pull the vector out of one entry. */
+function vectorOf(item: { embedding?: number[] } | undefined): number[] | null {
+  const vector = item && Array.isArray(item.embedding) ? item.embedding : null;
+  return vector && vector.length > 0 && vector.every(Number.isFinite) ? vector : null;
+}
 
-/**
- * Embed a single text string.
- * Uses CF AI Workers binding `ai.run()`.
- */
-export async function embedText(ai: Ai, text: string): Promise<EmbedResult> {
+async function requestEmbeddings(client: EmbedClient, input: string[]): Promise<EmbeddingsResponse> {
+  if (!client.apiKey) throw new Error("openrouter_key_missing");
+  const model = client.model ?? DEFAULT_EMBED_MODEL;
+  const response = await (client.fetch ?? fetch)(OPENROUTER_EMBEDDINGS_URL, {
+    method: "POST",
+    headers: { authorization: `Bearer ${client.apiKey}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      model: model.startsWith(OPENROUTER_PREFIX) ? model.slice(OPENROUTER_PREFIX.length) : model,
+      input,
+    }),
+  });
+  if (!response.ok) throw new Error(`embed: OpenRouter returned HTTP ${response.status}`);
+  const body = (await response.json()) as EmbeddingsResponse;
+  // Responses carry an `index`; order by it so a reordered batch still lines up with the input.
+  if (Array.isArray(body.data) && body.data.every((d) => typeof d?.index === "number")) {
+    body.data = [...body.data].sort((a, b) => (a.index as number) - (b.index as number));
+  }
+  return body;
+}
+
+/** Embed a single text string. */
+export async function embedText(client: EmbedClient, text: string): Promise<EmbedResult> {
   if (typeof text !== "string")
     throw new TypeError("embedText: text must be a string");
-  const response = (await ai.run(MODEL, { text })) as AiEmbeddingResponse;
-
+  const response = await requestEmbeddings(client, [text]);
   const first = vectorOf(response.data?.[0]);
   if (!first) {
-    throw new Error("embedText: CF AI returned no usable embedding");
+    throw new Error("embedText: OpenRouter returned no usable embedding");
   }
-
-  return {
-    embedding: first,
-    tokenCount: Math.ceil(text.length / 4),
-  };
+  return { embedding: first, tokenCount: Math.ceil(text.length / 4) };
 }
 
 /**
- * Embed multiple texts in one CF AI batch call (supports up to 100 texts at once).
- * Batches automatically if texts.length > 100.
+ * Embed multiple texts, batching automatically in groups of 100.
  */
 export async function embedBatch(
-  ai: Ai,
+  client: EmbedClient,
   texts: string[]
 ): Promise<EmbedResult[]> {
   if (!Array.isArray(texts) || texts.some((text) => typeof text !== "string")) {
@@ -77,28 +82,23 @@ export async function embedBatch(
   }
   if (texts.length === 0) return [];
 
-  const CF_AI_BATCH_LIMIT = 100;
   const results: EmbedResult[] = [];
   let embeddingDimensions: number | undefined;
 
-  // Process in batches of CF_AI_BATCH_LIMIT
-  for (let i = 0; i < texts.length; i += CF_AI_BATCH_LIMIT) {
-    const batch = texts.slice(i, i + CF_AI_BATCH_LIMIT);
-    const response = (await ai.run(MODEL, {
-      text: batch,
-    })) as AiEmbeddingResponse;
+  for (let i = 0; i < texts.length; i += EMBED_BATCH_LIMIT) {
+    const batch = texts.slice(i, i + EMBED_BATCH_LIMIT);
+    const response = await requestEmbeddings(client, batch);
 
     if (!response.data || response.data.length !== batch.length) {
       throw new Error(
-        `embedBatch: CF AI returned ${response.data?.length ?? 0} embeddings for ${batch.length} texts`
+        `embedBatch: OpenRouter returned ${response.data?.length ?? 0} embeddings for ${batch.length} texts`
       );
     }
 
     for (let j = 0; j < batch.length; j++) {
       const vector = vectorOf(response.data[j]);
       const text = batch[j];
-      // Fail here, loudly, rather than passing an undefined vector down to Vectorize — that is
-      // what turned a bad response into an opaque "undefined is not iterable" three layers away.
+      // Fail here, loudly, rather than passing an undefined vector down to Vectorize.
       if (!vector || text === undefined) {
         throw new Error(
           `embedBatch: missing or malformed embedding at index ${i + j}`
@@ -113,10 +113,7 @@ export async function embedBatch(
         );
       }
       embeddingDimensions = vector.length;
-      results.push({
-        embedding: vector,
-        tokenCount: Math.ceil(text.length / 4),
-      });
+      results.push({ embedding: vector, tokenCount: Math.ceil(text.length / 4) });
     }
   }
 

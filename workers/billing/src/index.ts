@@ -851,9 +851,12 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
   const hashBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`llm-token-reservation:${orgId}:${body.run_id}`));
   const eventHash = Array.from(new Uint8Array(hashBytes)).map(byte => byte.toString(16).padStart(2, "0")).join("");
   const eventId = `llm-run:${body.run_id}`;
-  const provider = body.model_id?.startsWith("@cf/") ? "cloudflare"
-    : body.model_id?.startsWith("claude-") ? "anthropic" : body.model_id?.startsWith("gemini") ? "google"
-      : body.model_id?.includes("/") ? body.model_id.split("/")[0] ?? "unknown" : "unknown";
+  // Every chat call is OpenRouter-direct; `@cf/` ids are legacy rows (Workers AI media/embeddings
+  // are no longer used) and still map to Cloudflare so historic reconciliation stays truthful.
+  const provider = body.model_id?.startsWith("openrouter/") ? "openrouter"
+    : body.model_id?.startsWith("@cf/") ? "cloudflare"
+      : body.model_id?.startsWith("claude-") ? "anthropic" : body.model_id?.startsWith("gemini") ? "google"
+        : body.model_id?.includes("/") ? body.model_id.split("/")[0] ?? "unknown" : "unknown";
   // Migration 0312 (token split) and 0309 (metadata_json) columns are named only when the caller supplied values.
   const extraColumns: string[] = [];
   const extraValues: Array<string | number> = [];

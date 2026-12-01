@@ -1,4 +1,7 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { stubOpenRouterMedia } from "../shared/openrouter-fetch-stub.testutil.js";
+
+afterEach(() => { vi.unstubAllGlobals(); });
 import { zipSync } from "fflate";
 import { mintInternalToken } from "@naelao/http";
 import { EMAIL_PDF_MAX_BYTES } from "./email-pdf.js";
@@ -75,6 +78,7 @@ function makeOcrEnv(options: { matchingTask?: boolean; enabled?: boolean; airGap
   let projectRuntimeCalls = 0;
   const projectRuntimeNames: string[] = [];
   const ai = { run: vi.fn(async () => ({ answer: "Invoice 42\nTotal $10.00" })) };
+  stubOpenRouterMedia(ai.run as never);
   const projectRuntime = {
     idFromName: (name: string) => name,
     get: (id: string) => ({ async fetch(request: Request) {
@@ -144,7 +148,7 @@ function makeOcrEnv(options: { matchingTask?: boolean; enabled?: boolean; airGap
       },
     },
     ...(options.mainRuntimeAvailable !== false ? { DYNAMIC_SANDBOX: projectRuntime } : {}),
-    AI: ai,
+    OPENROUTER_API_KEY: "test-key",
   };
   return { env: env as never, r2Reads: () => r2Reads, r2BodyReads: () => r2BodyReads, ai, projectRuntimeCalls: () => projectRuntimeCalls, projectRuntimeNames };
 }
@@ -263,7 +267,7 @@ describe("explicit task-scoped email image OCR endpoint", () => {
     const response = await ocrAttachment(state.env);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
-      mime_type: "image/png", model: "@cf/moondream/moondream3.1-9B-A2B", width: 5, height: 5,
+      mime_type: "image/png", model: "openrouter/z-ai/glm-5.3-flash", width: 5, height: 5,
       text: expect.stringContaining("Invoice 42"),
     });
     expect(state.r2Reads()).toBe(1);

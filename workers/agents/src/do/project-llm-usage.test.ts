@@ -17,9 +17,9 @@ describe("projectLlmUsageEvent", () => {
 
   it("preserves provider identity for first-party model families", () => {
     expect(projectLlmUsageEvent({
-      spaceId: "s", projectId: "p", runId: "r", modelId: "@cf/meta/llama", tokens: 1,
+      spaceId: "s", projectId: "p", runId: "r", modelId: "openrouter/z-ai/glm-5.3-flash", tokens: 1,
       costCredits: 0, rateCardVersion: "core-model-rates-v1", payer: "unknown",
-    }).provider).toBe("cloudflare");
+    }).provider).toBe("openrouter");
   });
 
   it("records an external channel delivery attempt without inventing a provider price", () => {

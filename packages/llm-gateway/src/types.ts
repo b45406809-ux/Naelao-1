@@ -47,11 +47,10 @@ export interface LlmFunctionTool {
   cache_control?: { type: "ephemeral" };
 }
 
-/** §A1.25: Anthropic's native, server-executed web search tool (CF AI Gateway proxies it
- *  transparently — same Unified Billing as the rest of the LLM call, no separate provider key on
- *  our side). Anthropic runs the search itself; the model's response carries
- *  "server_tool_use"/"web_search_tool_result" content blocks rather than a "tool_use" this caller
- *  must execute. See https://developers.cloudflare.com/ai-gateway/usage/web-search/. */
+/** §A1.25: native web search, kept in the Anthropic tool shape for callers. On the wire it is
+ *  translated to OpenRouter's server-side `web` plugin (OpenRouter runs the search and returns
+ *  `url_citation` annotations, surfaced here as a "web_search_tool_result" block rather than a
+ *  "tool_use" this caller must execute). */
 export interface LlmNativeWebSearchTool {
   type: "web_search_20250305";
   name: "web_search";
@@ -98,7 +97,7 @@ export interface LlmResponse {
     output_tokens: number;
     cache_read_input_tokens?: number;
     cache_creation_input_tokens?: number;
-    // G-Z11: Extended thinking tokens (claude-opus-4-8) — billed at output token rate
+    // G-Z11: Extended thinking tokens (reasoning tokens) — billed at output token rate
     thinking_tokens?: number;
   };
 }

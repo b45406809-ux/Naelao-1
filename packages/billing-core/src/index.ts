@@ -167,42 +167,13 @@ export function computeTokenCostMicro(
   model: string
 ): number {
   const pricing: Record<string, { input: number; output: number }> = {
-    "claude-sonnet-4-6": { input: 3.0, output: 15.0 },      // per 1M tokens in USD
-    "claude-haiku-4-5-20251001": { input: 0.25, output: 1.25 },
-    "claude-opus-4-8": { input: 15.0, output: 75.0 },
-    // CF Workers AI bills in "neurons", not tokens, so this is DERIVED rather than published as
-    // a per-token price: three real calls against this account solved neurons = 0.026668*input +
-    // 0.204805*output exactly (the fit reproduces a held-out third measurement to 4 decimal
-    // places), converted at Cloudflare's own $0.011 per 1,000 neurons. Recheck if Cloudflare
-    // changes neuron pricing or this model's neuron cost. Note the shape differs from the Claude
-    // models: cheaper input than Haiku, but pricier output — a long-answer workload is NOT
-    // automatically cheaper here.
-    "@cf/meta/llama-3.3-70b-instruct-fp8-fast": { input: 0.293, output: 2.253 },
+    // OpenRouter catalog snapshot 2026-11-30 (list prices; the cheapest-provider floor for GLM is
+    // lower, the list price is billed conservatively). Every chat model is OpenRouter-direct.
+    "openrouter/z-ai/glm-5.3-flash": { input: 0.105, output: 0.34 },
     "openrouter/deepseek/deepseek-v4.1-flash-1017": { input: 0.05, output: 0.60 },
-    // Google AI Studio (Gemini) — Google's own published per-1M-token pricing for the CURRENT
-    // (3.x) generation these "-latest" aliases resolve to (see models.ts's MODEL_CONTEXT_WINDOWS
-    // comment for why aliases, not pinned ids — the 2.5 generation was cut off from new-user
-    // access mid-session). Standard tier only, not the >200K-context doubled rate for Pro — this
-    // table has no precedent for context-length-tiered pricing elsewhere. Billed to the CUSTOMER
-    // as real value even though the actual API call rides on the operator's own BYOK Google AI
-    // Studio key (often free-tier, $0 marginal cost to Naelao) — matches how every other model
-    // here is priced by real provider cost, not by what Naelao itself happens to pay. An alias's
-    // underlying model — and therefore its real price — can shift over time; revisit if Google
-    // republishes different figures for whatever these currently resolve to.
-    "google-ai-studio/gemini-flash-lite-latest": { input: 0.30, output: 2.50 },
-    "google-ai-studio/gemini-flash-latest": { input: 1.50, output: 7.50 },
-    "google-ai-studio/gemini-pro-latest": { input: 2.00, output: 12.0 },
-    // Groq — real per-1M-token pricing read directly off `GET
-    // https://api.groq.com/openai/v1/models`'s own `pricing.prompt`/`pricing.completion` fields
-    // (quoted per-token there; multiplied by 1e6 here) on 2026-08-10, not estimated. Billed to the
-    // customer as real value even though the actual call rides on the operator's own free-tier
-    // Groq key ($0 marginal cost to Naelao today) — same convention this table already applies to
-    // the Gemini rows above. gpt-oss-120b deliberately absent — see models.ts's ALLOWED_MODELS
-    // comment for the live tool-calling failure that excluded it from the catalogue.
-    "groq/openai/gpt-oss-20b": { input: 0.075, output: 0.30 },
-    "groq/llama-3.3-70b-versatile": { input: 0.59, output: 0.79 },
-    "groq/llama-3.1-8b-instant": { input: 0.05, output: 0.08 },
-    "groq/qwen/qwen3.6-27b": { input: 0.60, output: 3.00 },
+    "openrouter/anthropic/claude-haiku-5.5": { input: 0.1, output: 0.5 },
+    "openrouter/anthropic/claude-sonnet-5.5": { input: 2.0, output: 10.0 },
+    "openrouter/anthropic/claude-opus-5.5": { input: 4.0, output: 20.0 },
   };
   const p = pricing[model] ?? { input: 3.0, output: 15.0 };
   const costUsd = (inputTokens / 1_000_000) * p.input + (outputTokens / 1_000_000) * p.output;
@@ -250,3 +221,4 @@ export * from "./openrouter-plan-catalog.js";
 export * from "./openrouter-payer.js";
 export * from "./openrouter-stt-catalog.js";
 export * from "./plan-classes.js";
+export * from "./media-models.js";

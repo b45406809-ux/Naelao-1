@@ -2,9 +2,9 @@
 
 // A Claude-Code-style model + capability config picker for the chat input bar: pick a model, and
 // — only for the models that actually support it (billing-core's MODEL_CAPABILITIES, researched
-// per-model against Cloudflare's own Workers AI docs; see that file's header for what's confirmed
+// per-model; see that file's header for what's confirmed
 // vs. inferred) — a reasoning-effort/thinking control. A model with no configurable reasoning mode
-// (most of them, including the account's actual working default, Llama 3.3) simply shows no such
+// (most of them, including the default, GLM 5.3 Flash) simply shows no such
 // control, rather than a dead/disabled one.
 
 import * as React from "react";
@@ -13,25 +13,11 @@ import { PlanModelList } from "./PlanModelPicker";
 import type { ModelCatalogResponse } from "@/lib/model-catalog";
 
 const MODEL_LABELS: Record<string, string> = {
-  "claude-haiku-4-5-20251001": "Claude Haiku 4.5",
-  "claude-sonnet-4-6": "Claude Sonnet 4.6",
-  "claude-opus-4-8": "Claude Opus 4.8",
-  "@cf/meta/llama-3.3-70b-instruct-fp8-fast": "Llama 3.3 70B",
-  "@cf/meta/llama-4-scout-17b-16e-instruct": "Llama 4 Scout",
-  "@cf/openai/gpt-oss-120b": "GPT-OSS 120B",
-  "@cf/openai/gpt-oss-20b": "GPT-OSS 20B",
-  "@cf/qwen/qwen3-30b-a3b-fp8": "Qwen3 30B",
-  "@cf/mistralai/mistral-small-3.1-24b-instruct": "Mistral Small 3.1",
-  "@cf/ibm-granite/granite-4.0-h-micro": "Granite 4.0 Micro",
-  "@cf/google/gemma-4-26b-a4b-it": "Gemma 4 26B",
-  "@cf/zai-org/glm-4.7-flash": "GLM 4.7 Flash",
-  "@cf/zai-org/glm-5.2": "GLM 5.2",
-  "@cf/nvidia/nemotron-3-120b-a12b": "Nemotron 3 120B",
-  "@cf/moonshotai/kimi-k2.6": "Kimi K2.6",
-  "@cf/moonshotai/kimi-k2.7-code": "Kimi K2.7 Code",
-  "google-ai-studio/gemini-flash-lite-latest": "Gemini Flash-Lite",
-  "google-ai-studio/gemini-flash-latest": "Gemini Flash",
-  "google-ai-studio/gemini-pro-latest": "Gemini Pro",
+  "openrouter/z-ai/glm-5.3-flash": "GLM 5.3 Flash",
+  "openrouter/deepseek/deepseek-v4.1-flash-1017": "DeepSeek V4.1 Flash",
+  "openrouter/anthropic/claude-haiku-5.5": "Claude Haiku 5.5",
+  "openrouter/anthropic/claude-sonnet-5.5": "Claude Sonnet 5.5",
+  "openrouter/anthropic/claude-opus-5.5": "Claude Opus 5.5",
 };
 
 export function modelLabel(model: string): string {

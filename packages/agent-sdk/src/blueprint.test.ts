@@ -32,7 +32,7 @@ describe("blueprint compiler", () => {
   });
   it("validates advisory workload defaults without accepting author prices or customer budgets", () => {
     const usage = { conversations_per_month: 200, interactions_per_conversation: 8,
-      managed_model_id: "@cf/example-model", model_calls_per_interaction: 2 };
+      managed_model_id: "openrouter/example/model", model_calls_per_interaction: 2 };
     expect(instantiateBlueprint({ ...valid, expectedUsage: usage }, "space").expectedUsage).toEqual(usage);
     for (const invalid of [
       { ...usage, price_cents: 100 },

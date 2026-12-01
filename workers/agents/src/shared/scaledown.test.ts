@@ -13,8 +13,6 @@ function setup(payload: unknown, extra: Partial<ScaleDownOptions> = {}) {
   const recordUsage = vi.fn(async () => {});
   const processor = createScaleDownProcessor({
     gateway: {
-      accountId: "account",
-      gatewayId: "gateway",
       openRouterApiKey: "space-key",
     },
     fetch: fetcher as typeof fetch,
@@ -30,7 +28,7 @@ const completion = (text: string) => ({
 });
 
 describe("ScaleDown task-specific provider contracts", () => {
-  it("separates summary instructions/source and uses the Space's no-wholesale gateway route", async () => {
+  it("separates summary instructions/source and calls OpenRouter directly with the Space key", async () => {
     const { processor, fetcher, authorize, recordUsage } = setup(
       completion("A concise summary.")
     );
@@ -59,10 +57,11 @@ describe("ScaleDown task-specific provider contracts", () => {
     });
     expect(body).not.toHaveProperty("tools");
     expect(body).not.toHaveProperty("temperature");
-    expect(init.headers).toMatchObject({
-      authorization: "Bearer space-key",
-      "cf-aig-no-wholesale": "true",
-    });
+    expect(fetcher.mock.calls[0]?.[0]).toBe("https://openrouter.ai/api/v1/chat/completions");
+    expect(body.model).toBe("scaledown/summarize");
+    expect(body.provider).toEqual({ sort: "price", require_parameters: true });
+    expect(init.headers).toMatchObject({ authorization: "Bearer space-key" });
+    expect(JSON.stringify(init.headers)).not.toContain("cf-aig");
   });
 
   it("cannot send document bytes when host admission rejects", async () => {

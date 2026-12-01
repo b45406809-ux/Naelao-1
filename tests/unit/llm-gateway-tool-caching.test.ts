@@ -1,91 +1,73 @@
-// AVOS plan, step 2 — prompt caching extended from the system prompt (already real, G-C05) to
-// tool schemas: only the LAST tool in a request gets the cache_control breakpoint, and an
-// already-marked last tool is never double-marked. Exercised through callLlm's REAL wire body
-// (not a reimplementation of buildRequestBody, which isn't exported) — the actual contract that
-// matters is what gets sent over the wire.
+// Prompt-cache and tool wire shape for callLlm, which now talks to OpenRouter's OpenAI-compatible
+// chat completions API directly. Tools go out as `{type:"function", function:{...}}` (OpenRouter
+// does not take cache_control on tool definitions); the explicit cache breakpoint lives on the
+// LAST system content part. Exercised through callLlm's REAL wire body.
 
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { callLlm } from "../../packages/llm-gateway/src/gateway.js";
+import { callLlm, resetLlmCircuitBreakers } from "../../packages/llm-gateway/src/gateway.js";
 import type { LlmFunctionTool, LlmRequest } from "../../packages/llm-gateway/src/types.js";
 
-function makeTool(name: string, cache_control?: { type: "ephemeral" }): LlmFunctionTool {
-  return { name, description: "d", input_schema: { type: "object" }, ...(cache_control ? { cache_control } : {}) };
+const MODEL = "openrouter/z-ai/glm-5.3-flash";
+
+function makeTool(name: string): LlmFunctionTool {
+  return { name, description: "d", input_schema: { type: "object" } };
 }
 
-function fakeAnthropicResponse(): Response {
+function fakeResponse(): Response {
   return new Response(
-    JSON.stringify({ id: "x", type: "message", role: "assistant", content: [{ type: "text", text: "ok" }], usage: { input_tokens: 1, output_tokens: 1 } }),
+    JSON.stringify({ id: "x", choices: [{ message: { role: "assistant", content: "ok" }, finish_reason: "stop" }], usage: { prompt_tokens: 1, completion_tokens: 1 } }),
     { status: 200 }
   );
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  resetLlmCircuitBreakers();
+});
 
-describe("callLlm — tool prompt caching wire body", () => {
-  it("marks only the LAST tool with cache_control", async () => {
-    let capturedBody: Record<string, unknown> | undefined;
-    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
-      capturedBody = JSON.parse(String(init.body));
-      return fakeAnthropicResponse();
-    }));
-    const request: LlmRequest = {
-      model: "claude-sonnet-4-6",
+async function capture(request: LlmRequest): Promise<{ url: string; body: Record<string, any> }> {
+  let captured: { url: string; body: Record<string, any> } | undefined;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
+    captured = { url: String(url), body: JSON.parse(String(init.body)) };
+    return fakeResponse();
+  }));
+  await callLlm("test-key", request);
+  return captured!;
+}
+
+describe("callLlm — OpenRouter wire body", () => {
+  it("sends every tool as an OpenAI function tool, without cache_control", async () => {
+    const { url, body } = await capture({
+      model: MODEL,
       max_tokens: 100,
       messages: [{ role: "user", content: "hi" }],
-      tools: [makeTool("a"), makeTool("b"), makeTool("c")],
-    };
-    await callLlm("test-key", request);
-    const tools = capturedBody?.tools as LlmFunctionTool[];
-    expect(tools[0]!.cache_control).toBeUndefined();
-    expect(tools[1]!.cache_control).toBeUndefined();
-    expect(tools[2]!.cache_control).toEqual({ type: "ephemeral" });
+      tools: [makeTool("a"), makeTool("b")],
+    });
+    expect(url).toBe("https://openrouter.ai/api/v1/chat/completions");
+    expect(body.tools).toHaveLength(2);
+    expect(body.tools[0]).toEqual({ type: "function", function: { name: "a", description: "d", parameters: { type: "object" } } });
+    expect(JSON.stringify(body.tools)).not.toContain("cache_control");
   });
 
-  it("never double-marks a tool that already carries cache_control", async () => {
-    let capturedBody: Record<string, unknown> | undefined;
-    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
-      capturedBody = JSON.parse(String(init.body));
-      return fakeAnthropicResponse();
-    }));
-    const request: LlmRequest = {
-      model: "claude-sonnet-4-6",
+  it("no tools -> no tools field at all", async () => {
+    const { body } = await capture({ model: MODEL, max_tokens: 100, messages: [{ role: "user", content: "hi" }] });
+    expect(body.tools).toBeUndefined();
+  });
+
+  it("marks the last system block as the cache breakpoint and sends GLM cheapest-provider routing", async () => {
+    const { body } = await capture({
+      model: MODEL,
       max_tokens: 100,
       messages: [{ role: "user", content: "hi" }],
-      tools: [makeTool("a", { type: "ephemeral" })],
-    };
-    await callLlm("test-key", request);
-    const tools = capturedBody?.tools as LlmFunctionTool[];
-    expect(tools.filter((t) => t.cache_control)).toHaveLength(1);
-  });
-
-  it("no tools -> no tools field at all (unaffected)", async () => {
-    let capturedBody: Record<string, unknown> | undefined;
-    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
-      capturedBody = JSON.parse(String(init.body));
-      return fakeAnthropicResponse();
-    }));
-    const request: LlmRequest = { model: "claude-sonnet-4-6", max_tokens: 100, messages: [{ role: "user", content: "hi" }] };
-    await callLlm("test-key", request);
-    expect(capturedBody?.tools).toBeUndefined();
-  });
-
-  it("system prompt caching (pre-existing behavior) still applies alongside tool caching", async () => {
-    let capturedBody: Record<string, unknown> | undefined;
-    vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
-      capturedBody = JSON.parse(String(init.body));
-      return fakeAnthropicResponse();
-    }));
-    const request: LlmRequest = {
-      model: "claude-sonnet-4-6",
-      max_tokens: 100,
-      messages: [{ role: "user", content: "hi" }],
-      system: "You are a helpful assistant.",
-      tools: [makeTool("a")],
-    };
-    await callLlm("test-key", request);
-    const system = capturedBody?.system as Array<{ cache_control?: unknown }>;
-    const tools = capturedBody?.tools as LlmFunctionTool[];
-    expect(system[0]!.cache_control).toEqual({ type: "ephemeral" });
-    expect(tools[0]!.cache_control).toEqual({ type: "ephemeral" });
+      system: [
+        { type: "text", text: "first" },
+        { type: "text", text: "second" },
+      ],
+    });
+    expect(body.model).toBe("z-ai/glm-5.3-flash");
+    expect(body.provider).toEqual({ sort: "price", require_parameters: true });
+    const system = body.messages[0].content as Array<{ cache_control?: unknown }>;
+    expect(system[0]!.cache_control).toBeUndefined();
+    expect(system[1]!.cache_control).toEqual({ type: "ephemeral" });
   });
 });

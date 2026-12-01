@@ -1,8 +1,15 @@
 import type { VoiceAgentConfig, VoiceCallSummary } from "@naelao/agent-sdk";
+import { GLM_5_3_FLASH_MODEL } from "@naelao/billing-core";
+import { openRouterComplete } from "../shared/ai-client.js";
+import { MEDIA_DEFAULT_STT_MODEL, MEDIA_DEFAULT_TTS_MODEL } from "../shared/media-models.js";
+import type { MediaClient } from "../shared/openrouter-media.js";
 
-export const WHISPER_MODEL = "@cf/openai/whisper";
-export const VOICE_LLM_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
-export const DEFAULT_TTS_MODEL = "@cf/myshell-ai/melotts";
+// Speech models are OpenRouter models (see shared/media-models.ts); the Workers AI binding is gone.
+export const WHISPER_MODEL = MEDIA_DEFAULT_STT_MODEL;
+// The reply model is GLM 5.3 Flash called directly on OpenRouter; Workers AI is used here only for
+// speech-to-text and text-to-speech.
+export const VOICE_LLM_MODEL = GLM_5_3_FLASH_MODEL;
+export const DEFAULT_TTS_MODEL = MEDIA_DEFAULT_TTS_MODEL;
 
 // The voice adapter receives a completed utterance, not a full call recording. Keep both the
 // provider payload and prompt memory bounded even if an ingress implementation misbehaves.
@@ -11,8 +18,13 @@ export const MAX_VOICE_TURN_CHARS = 2_000;
 export const MAX_VOICE_TRANSCRIPT_TURNS = 24;
 const MAX_VOICE_PROMPT_CHARS = 12_000;
 
-export interface VoiceAi {
-  run(model: string, input: unknown, options?: unknown): Promise<unknown>;
+/** Speech/vision access (OpenRouter-backed). */
+export type VoiceAi = MediaClient;
+
+/** OpenRouter access for the reply model. A missing key fails the turn (`openrouter_key_missing`). */
+export interface VoiceLlm {
+  apiKey: string | undefined;
+  fetcher?: typeof globalThis.fetch;
 }
 
 export interface VoiceTransport {
@@ -21,25 +33,6 @@ export interface VoiceTransport {
 }
 
 type Turn = VoiceCallSummary["transcript"][number];
-
-function textFrom(result: unknown): string {
-  if (!result || typeof result !== "object") return "";
-  const value = result as { text?: unknown; response?: unknown };
-  return String(value.text ?? value.response ?? "").trim();
-}
-
-function audioFrom(result: unknown): ArrayBuffer | ReadableStream<Uint8Array> {
-  if (result instanceof ArrayBuffer || result instanceof ReadableStream) return result;
-  if (result && typeof result === "object" && "audio" in result) {
-    const audio = (result as { audio: unknown }).audio;
-    if (audio instanceof ArrayBuffer || audio instanceof ReadableStream) return audio;
-    if (typeof audio === "string") {
-      const bytes = Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
-      return bytes.buffer;
-    }
-  }
-  throw new Error("Workers AI TTS returned no audio");
-}
 
 /** One Cloudflare Calls participant. Frames are processed serially; new speech aborts TTS. */
 export class VoiceSession {
@@ -53,6 +46,7 @@ export class VoiceSession {
     private readonly ai: VoiceAi,
     private readonly transport: VoiceTransport,
     private readonly config: VoiceAgentConfig,
+    private readonly llm: VoiceLlm = { apiKey: undefined },
   ) {}
 
   /** Called by the Calls audio-track handler after its VAD marks a complete utterance. */
@@ -61,8 +55,8 @@ export class VoiceSession {
     if (frame.byteLength > MAX_VOICE_FRAME_BYTES) throw new Error("voice_audio_frame_too_large");
     if (speechDetected && this.speaking) await this.bargeIn();
     const ownGeneration = ++this.generation;
-    const stt = await this.ai.run(WHISPER_MODEL, { audio: [...new Uint8Array(frame)] });
-    const utterance = textFrom(stt).slice(0, MAX_VOICE_TURN_CHARS);
+    const stt = await this.ai.transcribe(new Uint8Array(frame), "audio/wav");
+    const utterance = stt.trim().slice(0, MAX_VOICE_TURN_CHARS);
     if (!utterance) return null;
     this.transcript.push({ role: "caller", text: utterance, at: new Date().toISOString() });
     // Bound retained transcript state and the prompt independently. The transcript remains useful
@@ -72,24 +66,25 @@ export class VoiceSession {
     }
     const prompt = this.transcript.slice(-12).map((t) => `${t.role}: ${t.text}`).join("\n").slice(-MAX_VOICE_PROMPT_CHARS);
     const greeting = this.config.greeting.slice(0, MAX_VOICE_TURN_CHARS);
-    const completion = await this.ai.run(VOICE_LLM_MODEL, {
-      messages: [
-        { role: "system", content: `You are a telephone receptionist. Reply naturally in one or two short spoken sentences. Greeting: ${greeting}` },
-        { role: "user", content: prompt },
-      ],
-      max_tokens: 120,
+    const completion = await openRouterComplete({
+      apiKey: this.llm.apiKey,
+      model: VOICE_LLM_MODEL,
+      system: `You are a telephone receptionist. Reply naturally in one or two short spoken sentences. Greeting: ${greeting}`,
+      prompt,
+      maxTokens: 120,
+      ...(this.llm.fetcher ? { fetcher: this.llm.fetcher } : {}),
     });
     if (ownGeneration !== this.generation) return utterance;
-    const reply = textFrom(completion);
+    const reply = completion.text.trim();
     if (!reply) throw new Error("Voice model returned an empty response");
     this.transcript.push({ role: "assistant", text: reply, at: new Date().toISOString() });
     if (this.transcript.length > MAX_VOICE_TRANSCRIPT_TURNS) {
       this.transcript.splice(0, this.transcript.length - MAX_VOICE_TRANSCRIPT_TURNS);
     }
-    const tts = await this.ai.run(this.config.voiceModel || DEFAULT_TTS_MODEL, { prompt: reply });
+    const tts = await this.ai.synthesize(reply, { format: "wav", sampleRate: 24_000 });
     if (ownGeneration !== this.generation) return utterance;
     this.speaking = true;
-    try { await this.transport.sendAudio(audioFrom(tts)); }
+    try { await this.transport.sendAudio(tts); }
     finally { if (ownGeneration === this.generation) this.speaking = false; }
     return utterance;
   }

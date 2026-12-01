@@ -1,23 +1,14 @@
 import { describe, it, expect, vi } from "vitest";
 import { synthesizeVoicePcm } from "./pcm-speech.js";
-import type { AgentsEnv } from "../index.js";
+
+const media = (bytes: Uint8Array) => ({ synthesize: vi.fn(async () => bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer) });
+
 describe("telephone/browser PCM synthesis", () => {
-  it("requests raw linear16 PCM and returns exact audio bytes", async () => {
-    const run = vi.fn(async () => new Response(new Uint8Array([1, 2, 3, 4])));
-    const audio = await synthesizeVoicePcm(
-      { run } as unknown as AgentsEnv["AI"],
-      "Hello"
-    );
+  it("requests raw 16 kHz PCM16 from OpenRouter speech and returns exact audio bytes", async () => {
+    const m = media(new Uint8Array([1, 2, 3, 4]));
+    const audio = await synthesizeVoicePcm(m, "Hello");
     expect(new Uint8Array(audio)).toEqual(new Uint8Array([1, 2, 3, 4]));
-    expect(run).toHaveBeenCalledWith(
-      "@cf/deepgram/aura-1",
-      expect.objectContaining({
-        encoding: "linear16",
-        container: "none",
-        sample_rate: 16000,
-      }),
-      expect.objectContaining({ returnRawResponse: true })
-    );
+    expect(m.synthesize).toHaveBeenCalledWith("Hello", expect.objectContaining({ format: "pcm16", sampleRate: 16000 }));
   });
   it.each([
     new Uint8Array(),
@@ -25,21 +16,9 @@ describe("telephone/browser PCM synthesis", () => {
     new TextEncoder().encode("RIFF0000"),
     new TextEncoder().encode("ID3000"),
   ])("rejects invalid or wrapped audio", async (bytes) => {
-    await expect(
-      synthesizeVoicePcm(
-        { run: async () => new Response(bytes) } as unknown as AgentsEnv["AI"],
-        "Hello"
-      )
-    ).rejects.toThrow("voice_audio_format_invalid");
+    await expect(synthesizeVoicePcm(media(bytes), "Hello")).rejects.toThrow("voice_audio_format_invalid");
   });
   it("rejects oversized audio without sending it to the caller", async () => {
-    await expect(
-      synthesizeVoicePcm(
-        {
-          run: async () => new Response(new Uint8Array(8 * 1024 * 1024 + 2)),
-        } as unknown as AgentsEnv["AI"],
-        "Hello"
-      )
-    ).rejects.toThrow("voice_audio_size_limit");
+    await expect(synthesizeVoicePcm(media(new Uint8Array(8 * 1024 * 1024 + 2)), "Hello")).rejects.toThrow("voice_audio_size_limit");
   });
 });

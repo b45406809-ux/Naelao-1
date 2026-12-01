@@ -1,6 +1,7 @@
+import { GLM_5_3_FLASH_MODEL } from "@naelao/billing-core";
 import type { PrebuiltOpContext, PrebuiltScript } from "./index.js";
 
-const MODEL = "@cf/meta/m2m100-1.2b";
+const MODEL = GLM_5_3_FLASH_MODEL;
 const MAX_TEXT_CHARS = 8_000;
 const LANGUAGE_ALIASES: Readonly<Record<string, string>> = {
   ar: "arabic", de: "german", en: "english", es: "spanish", fr: "french",
@@ -14,7 +15,7 @@ export interface TranslationResult {
   translated_text: string;
   source_language: string;
   target_language: string;
-  provider: "cloudflare-workers-ai";
+  provider: "openrouter";
   model: typeof MODEL;
   verification: "machine_translation_unverified";
 }
@@ -58,7 +59,7 @@ export async function translateText(args: Record<string, unknown>, ctx: Prebuilt
     translated_text: output,
     source_language: sourceLanguage,
     target_language: targetLanguage,
-    provider: "cloudflare-workers-ai",
+    provider: "openrouter",
     model: MODEL,
     verification: "machine_translation_unverified",
   };

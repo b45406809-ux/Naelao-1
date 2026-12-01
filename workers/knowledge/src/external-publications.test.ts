@@ -1,4 +1,5 @@
 import { mintInternalToken } from "@naelao/http";
+import { openRouterFromAi } from "./test-openrouter.js";
 import { describe, expect, it, vi } from "vitest";
 import worker from "./index.js";
 
@@ -45,7 +46,7 @@ function env(options: { roleRank?: number; indexedDocumentIds?: string[]; collec
     batch: vi.fn(async (statements: unknown[]) => { batches.push(statements); return []; }),
   };
   return { batches, vectorQuery, aiRun, env: { ENVIRONMENT: "test", PLATFORM_SECRET: "secret", PLATFORM_DB: db,
-    AI: { run: aiRun }, KB_VECTORS: { query: vectorQuery } } as never };
+    ...openRouterFromAi({ run: aiRun } as never), KB_VECTORS: { query: vectorQuery } } as never };
 }
 
 async function request(path: string, body: unknown, role = "owner", method = body === undefined ? "GET" : "PUT") {

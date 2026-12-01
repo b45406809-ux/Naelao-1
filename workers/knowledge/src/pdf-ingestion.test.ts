@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { openRouterFromAi } from "./test-openrouter.js";
 import { strToU8, zipSync } from "fflate";
 import { mintInternalToken } from "@naelao/http";
 import worker from "./index.js";
@@ -100,9 +101,9 @@ function fixture(projectAuthorized = true) {
     },
     KB_VECTORS: vectors,
     EVENTS_QUEUE: { send: vi.fn(async () => undefined) },
-    AI: { run: vi.fn(async (_model: string, input: { text: string | string[] }) => ({
+    ...openRouterFromAi({ run: vi.fn(async (_model: string, input: { text: string | string[] }) => ({
       data: (Array.isArray(input.text) ? input.text : [input.text]).map(() => [0.1, 0.2]),
-    })) },
+    })) }),
   } as never;
   return { env, calls, objects, vectors, documents, claims };
 }

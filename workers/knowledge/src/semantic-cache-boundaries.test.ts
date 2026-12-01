@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { openRouterFromAi } from "./test-openrouter.js";
 import { mintInternalToken } from "@naelao/http";
 import worker from "./index.js";
 
@@ -22,7 +23,7 @@ function fixture(owned: boolean, options: { matches?: VectorizeMatch[]; cachedRe
     env: {
       ENVIRONMENT: "test", PLATFORM_SECRET: "secret", PLATFORM_DB: { prepare },
       KNOWLEDGE_RESPONSE_CACHE_ENABLED: options.cacheEnabled === false ? "false" : "true",
-      AI: { run: aiRun },
+      ...openRouterFromAi({ run: aiRun } as never),
       SEMANTIC_CACHE_VECTORS: { query, upsert, deleteByIds },
       SEMANTIC_CACHE_KV: {
         get: vi.fn(async (key: string) => key.startsWith("sc-generation:") ? null : options.cachedResponse ?? null),

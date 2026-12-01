@@ -71,14 +71,17 @@ export function normalizeCatalogPlan(plan: string | null | undefined): CatalogPl
   return (CATALOG_PLANS as readonly string[]).includes(p) ? (p as CatalogPlan) : "free";
 }
 
-export function defaultModelForPlan(plan: string | null | undefined): string {
-  return `${OPENROUTER_MODEL_PREFIX}${PLAN_CATALOG_DEFAULTS[normalizeCatalogPlan(plan)]}`;
+/** Owner decision (2026-12): GLM 5.3 Flash is the default model for every plan. */
+export function defaultModelForPlan(_plan: string | null | undefined): string {
+  return GLM_5_3_FLASH_MODEL;
 }
 
 export function planModelCatalog(plan: string | null | undefined): PlanCatalogModel[] {
   const key = normalizeCatalogPlan(plan);
-  const def = PLAN_CATALOG_DEFAULTS[key];
-  return PLAN_CATALOG_DATA[key].map((entry) => ({ ...entry, model: `${OPENROUTER_MODEL_PREFIX}${entry.id}`, isDefault: entry.id === def }));
+  const list = PLAN_CATALOG_DATA[key];
+  // GLM 5.3 Flash is the default everywhere; a plan whose ten omit it flags its own listed default.
+  const defaultId = list.some((e) => e.id === GLM_5_3_FLASH_OPENROUTER_ID) ? GLM_5_3_FLASH_OPENROUTER_ID : PLAN_CATALOG_DEFAULTS[key];
+  return list.map((entry) => ({ ...entry, model: `${OPENROUTER_MODEL_PREFIX}${entry.id}`, isDefault: entry.id === defaultId }));
 }
 
 function bareId(model: string): string {

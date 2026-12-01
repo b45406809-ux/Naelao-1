@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { downloadTwilioWhatsAppAttachments, downloadWhatsAppAttachments, transcribeTwilioWhatsAppVoice, transcribeWhatsAppVoiceNote } from "./whatsapp-media.js";
-import { WHISPER_MODEL } from "../voice/voice-pipeline.js";
+import { DEFAULT_MEDIA_MODELS } from "../shared/media-models.js";
+
+const fakeMedia = (text = "", transcribe = vi.fn(async (..._args: unknown[]) => text)) =>
+  ({ models: DEFAULT_MEDIA_MODELS, transcribe, synthesize: vi.fn(), describeImage: vi.fn(), embed: vi.fn() }) as never;
 
 function payload() {
   return { entry: [{ changes: [{ value: { messages: [{ id: "wamid-1", from: "15551234567", type: "audio", timestamp: "1", audio: { id: "media-1", mime_type: "audio/ogg", voice: true } }] } }] }] };
@@ -11,7 +14,8 @@ describe("WhatsApp voice-note ingress", () => {
     const fetcher = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json({ url: "https://lookaside.fbsbx.com/media/1", mime_type: "audio/ogg", file_size: 3 }))
       .mockResolvedValueOnce(new Response(new Uint8Array([1, 2, 3])));
-    const ai = { run: vi.fn().mockResolvedValue({ text: "Please review the attached order." }) };
+    const transcribe = vi.fn(async (..._args: unknown[]) => "Please review the attached order.");
+    const ai = fakeMedia("", transcribe);
     const result = await transcribeWhatsAppVoiceNote(payload(), { accessToken: "private-token", graphApiVersion: "v26.0", ai, fetcher });
     const message = ((result.entry as Array<{ changes: Array<{ value: { messages: Array<Record<string, unknown>> } }> }>)[0]!.changes[0]!.value.messages[0]!);
     expect(message.text).toEqual({ body: "Please review the attached order." });
@@ -19,22 +23,22 @@ describe("WhatsApp voice-note ingress", () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(fetcher.mock.calls[0]![0]).toBe("https://graph.facebook.com/v26.0/media-1");
     expect((fetcher.mock.calls[0]![1] as RequestInit).headers).toEqual({ authorization: "Bearer private-token", accept: "application/json" });
-    expect(ai.run).toHaveBeenCalledOnce();
-    expect(ai.run).toHaveBeenCalledWith(WHISPER_MODEL, { audio: [1, 2, 3] }, { signal: expect.any(AbortSignal) });
+    expect(transcribe).toHaveBeenCalledOnce();
+    expect(transcribe).toHaveBeenCalledWith(new Uint8Array([1, 2, 3]), "audio/ogg", expect.objectContaining({ signal: expect.any(AbortSignal) }));
   });
 
   it("rejects untrusted media URLs before downloading them", async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ url: "https://attacker.example/audio", mime_type: "audio/ogg", file_size: 3 }));
-    await expect(transcribeWhatsAppVoiceNote(payload(), { accessToken: "token", ai: { run: vi.fn() }, fetcher }))
+    await expect(transcribeWhatsAppVoiceNote(payload(), { accessToken: "token", ai: fakeMedia(), fetcher }))
       .rejects.toThrow("whatsapp_media_url_rejected");
     expect(fetcher).toHaveBeenCalledOnce();
   });
 
   it("rejects oversize media and fails closed when transcription is unavailable", async () => {
     const oversized = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ url: "https://lookaside.fbsbx.com/media/1", mime_type: "audio/ogg", file_size: 9 * 1024 * 1024 }));
-    await expect(transcribeWhatsAppVoiceNote(payload(), { accessToken: "token", ai: { run: vi.fn() }, fetcher: oversized })).rejects.toThrow("whatsapp_media_rejected");
+    await expect(transcribeWhatsAppVoiceNote(payload(), { accessToken: "token", ai: fakeMedia(), fetcher: oversized })).rejects.toThrow("whatsapp_media_rejected");
     await expect(transcribeWhatsAppVoiceNote(payload(), {})).rejects.toThrow("whatsapp_voice_transcription_unavailable");
-    await expect(transcribeWhatsAppVoiceNote(payload(), { accessToken: "token", ai: { run: vi.fn() }, graphApiVersion: "latest" }))
+    await expect(transcribeWhatsAppVoiceNote(payload(), { accessToken: "token", ai: fakeMedia(), graphApiVersion: "latest" }))
       .rejects.toThrow("whatsapp_graph_api_version_invalid");
   });
 
@@ -43,7 +47,7 @@ describe("WhatsApp voice-note ingress", () => {
     const messageSid = "SM" + "b".repeat(32);
     const mediaSid = "ME" + "c".repeat(32);
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(new Uint8Array([4, 5, 6])));
-    const ai = { run: vi.fn().mockResolvedValue({ text: "What is my order status?" }) };
+    const ai = fakeMedia("What is my order status?");
     const fields = {
       MessageSid: messageSid,
       MediaUrl0: `https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages/${messageSid}/Media/${mediaSid}`,

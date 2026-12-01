@@ -300,6 +300,11 @@ export interface SpaceTypeProductConfig {
     /** Dictation (speech-to-text) model id for this Space, from the plan's STT list (`@naelao/billing-core`
      *  openrouter-stt-catalog). Unset: the plan default. Set by the Space settings picker or by template activation. */
     sttModel?: string;
+    /** Media models (OpenRouter), validated against billing-core's lists on save; unset: the cheap defaults. */
+    embeddingModel?: string;
+    knowledgeEmbeddingModel?: string;
+    ttsModel?: string;
+    visionModel?: string;
     /** Per-Project dictation defaults (Project template `stt.defaultModel`), keyed by Project id. */
     projectSttModels?: Record<string, string>;
   };

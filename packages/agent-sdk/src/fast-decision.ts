@@ -218,7 +218,7 @@ export function resolveDecisionModel(model?: string, legacyProvider?: "jev" | "l
   const configured = model?.trim();
   if (!configured) return CLEF_FLASH_MODEL;
   if (configured === "jev-latest" || /^jev-[0-9]/.test(configured) || configured === "laya-typed-decisions") return CLEF_FLASH_MODEL;
-  if (["clef", "@cf/cloudflare/clef", "cloudflare/clef", "clef-flash", "@cf/cloudflare/clef-flash", "perplexity/pplx-decider-flash-v1.2", CLEF_FLASH_MODEL].includes(configured)) return CLEF_FLASH_MODEL;
+  if (["clef", "cloudflare/clef", "clef-flash", "perplexity/pplx-decider-flash-v1.2", CLEF_FLASH_MODEL].includes(configured)) return CLEF_FLASH_MODEL;
   // Decider is a long-context overflow route, never the default or a quality upgrade.
   if (configured === DECIDER_MODEL) return DECIDER_MODEL;
   throw new Error("system_one_unsupported_openrouter_model");

@@ -6,7 +6,6 @@ import {
   universalGatewayHeaders,
   canAuthenticateLlm,
 } from "../../workers/agents/src/shared/ai-client.js";
-import { callLlm, resolveAnthropicEndpoint } from "../../packages/llm-gateway/src/gateway.js";
 import type { ObserveSnapshot } from "../../workers/agents/src/script-engine/types.js";
 
 // Vendor cutover: the CF AI Gateway can hold the Anthropic key itself (Authenticated Gateway /
@@ -92,51 +91,6 @@ describe("universalGatewayUrl / headers — the AI REST API contract", () => {
     // Without this the call silently uses the account's DEFAULT gateway, losing our logging,
     // caching and rate-limiting config.
     expect(h["cf-aig-gateway-id"]).toBe("naelao-gateway");
-  });
-});
-
-describe("resolveAnthropicEndpoint (callLlm path)", () => {
-  it("routes through the CF AI Gateway anthropic endpoint when a real account is configured", () => {
-    const r = resolveAnthropicEndpoint({ accountId: "acct-1", gatewayId: "naelao-gateway", aigToken: AIG });
-    expect(r.url).toBe("https://gateway.ai.cloudflare.com/v1/acct-1/naelao-gateway/anthropic/v1/messages");
-    expect(r.headers["cf-aig-authorization"]).toBe(`Bearer ${AIG}`);
-  });
-  it("falls back to calling Anthropic directly when account is the placeholder default", () => {
-    const r = resolveAnthropicEndpoint({ accountId: "placeholder", gatewayId: "naelao-gateway" });
-    expect(r.url).toBe("https://api.anthropic.com/v1/messages");
-    expect(r.headers["cf-aig-authorization"]).toBeUndefined();
-  });
-  it("falls back to Anthropic directly when no gateway config at all", () => {
-    expect(resolveAnthropicEndpoint().url).toBe("https://api.anthropic.com/v1/messages");
-  });
-});
-
-describe("callLlm — gateway routing + stored-key auth", () => {
-  afterEach(() => vi.restoreAllMocks());
-
-  it("hits the gateway URL with cf-aig-authorization and NO x-api-key when only aigToken is set", async () => {
-    let capturedUrl = "";
-    let capturedHeaders: Record<string, string> = {};
-    vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
-      capturedUrl = url;
-      capturedHeaders = init.headers as Record<string, string>;
-      return new Response(JSON.stringify({ content: [{ type: "text", text: "ok" }], usage: { input_tokens: 1, output_tokens: 1 } }), { status: 200 });
-    }));
-    await callLlm(
-      "", // no provider key
-      { model: "claude-haiku-4-5-20251001", system: [{ type: "text", text: "s" }], messages: [{ role: "user", content: "hi" }], max_tokens: 50 },
-      undefined,
-      { accountId: "acct-1", gatewayId: "naelao-gateway", aigToken: AIG }
-    );
-    expect(capturedUrl).toContain("gateway.ai.cloudflare.com/v1/acct-1/naelao-gateway/anthropic");
-    expect(capturedHeaders["cf-aig-authorization"]).toBe(`Bearer ${AIG}`);
-    expect(capturedHeaders["x-api-key"]).toBeUndefined();
-  });
-
-  it("throws a clear no_llm_credentials error when neither a key nor a gateway token is set", async () => {
-    await expect(
-      callLlm("", { model: "claude-haiku-4-5-20251001", system: [{ type: "text", text: "s" }], messages: [{ role: "user", content: "hi" }], max_tokens: 50 })
-    ).rejects.toMatchObject({ code: "no_llm_credentials" });
   });
 });
 

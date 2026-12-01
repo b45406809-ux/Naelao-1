@@ -486,7 +486,7 @@ describe("Space Template activation preview", () => {
     const secret = "template-cost-preview-secret";
     const artifact = blueprint({ id: "tpl_cost", projects: [], requiredExtensions: [], requiredCredentials: [],
       expectedUsage: { conversations_per_month: 200, interactions_per_conversation: 8,
-        managed_model_id: "@cf/example-model", model_calls_per_interaction: 2 } });
+        managed_model_id: "openrouter/example/model", model_calls_per_interaction: 2 } });
     const suite = { fixtures: Array.from({ length: 50 }, (_, index) => ({ id: `cost-${index}` })) };
     const certificate = await certifyStateDeltaArtifact(artifact, suite, { runner: "naelao-state-delta-v1", passed: 50, total: 50, securityViolations: 0, tokensUsed: 0, maximumCostUpperBoundUsd: 0.025, diagnostics: [] }, secret, "publisher-tenant");
     if (!certificate) throw new Error("test_certificate_not_issued");
@@ -519,7 +519,7 @@ describe("Space Template activation preview", () => {
     expect(authorDefaults.status).toBe(200);
     expect(await authorDefaults.json()).toMatchObject({ expected_usage_defaults: artifact.expectedUsage, cost_estimate: {
       expected_monthly_usage: { basis: "template_author_assumption", conversations: 200, interactions_per_conversation: 8,
-        model_id: "@cf/example-model", model_calls_per_interaction: 2 },
+        model_id: "openrouter/example/model", model_calls_per_interaction: 2 },
       managed_model_scenario: { basis: "template_author_operation_assumption", status: "unavailable", reason: "model_rate_catalog_unavailable" },
       total_estimate_cents: null,
     } });
@@ -528,8 +528,8 @@ describe("Space Template activation preview", () => {
     const modelScenario = await worker.fetch(new Request(`https://spaces/spaces/space-cost/blueprints/${artifact.id}/activation-preview?conversations_per_month=200&interactions_per_conversation=8&managed_model_id=%40cf%2Fexample-model&model_calls_per_interaction=2&model_credits_budget_per_month=9000`, { headers }), env, {} as ExecutionContext);
     expect(modelScenario.status).toBe(200);
     expect(await modelScenario.json()).toMatchObject({ cost_estimate: {
-      expected_monthly_usage: { conversations: 200, interactions_per_conversation: 8, model_id: "@cf/example-model", model_calls_per_interaction: 2 },
-      managed_model_scenario: { status: "unavailable", model_id: "@cf/example-model", operations_per_month: 3200,
+      expected_monthly_usage: { conversations: 200, interactions_per_conversation: 8, model_id: "openrouter/example/model", model_calls_per_interaction: 2 },
+      managed_model_scenario: { status: "unavailable", model_id: "openrouter/example/model", operations_per_month: 3200,
         reason: "model_rate_catalog_unavailable", customer_budget_comparison: { credits_per_month: 9000,
           within_projected_credits: null, enforcement: "not_enforced" } },
       total_estimate_cents: null,

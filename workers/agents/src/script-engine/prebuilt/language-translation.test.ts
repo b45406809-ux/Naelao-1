@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { languageTranslation, languageTranslationForTest, translateText } from "./language-translation.js";
 
-describe("Workers AI language translation", () => {
+describe("OpenRouter GLM language translation", () => {
   it("uses the documented model contract and preserves source and provenance", async () => {
     const translate = vi.fn(async (input: { text: string; sourceLanguage: string; targetLanguage: string }) => {
       expect(input).toEqual({ text: "Good morning", sourceLanguage: "english", targetLanguage: "swahili" });
@@ -12,7 +12,7 @@ describe("Workers AI language translation", () => {
     });
     expect(result).toMatchObject({
       source_text: "Good morning", translated_text: "Habari za asubuhi", source_language: "english",
-      target_language: "swahili", provider: "cloudflare-workers-ai", model: "@cf/meta/m2m100-1.2b",
+      target_language: "swahili", provider: "openrouter", model: "openrouter/z-ai/glm-5.3-flash",
       verification: "machine_translation_unverified",
     });
   });
@@ -29,6 +29,6 @@ describe("Workers AI language translation", () => {
 
   it("is discoverable as a tier-one, non-sending prebuilt", () => {
     expect(languageTranslation).toMatchObject({ requires_tier: 1, operations: { "language.translate": expect.any(Function) } });
-    expect(languageTranslationForTest.model).toBe("@cf/meta/m2m100-1.2b");
+    expect(languageTranslationForTest.model).toBe("openrouter/z-ai/glm-5.3-flash");
   });
 });

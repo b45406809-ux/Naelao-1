@@ -19,6 +19,7 @@ import * as React from "react";
 import Link from "next/link";
 import { Badge, Button, FormInput, FormSelect, Toggle } from "@naelao/ui";
 import { ALLOWED_MODELS, effortOptionsForModel } from "@naelao/billing-core";
+import { MediaModelsPanel } from "@/components/MediaModelsPanel";
 import { useProduct } from "@/lib/product-context";
 import { useSessionCredentials } from "@/lib/auth-provider";
 import { useProductAuth } from "@/lib/auth-provider";
@@ -80,18 +81,11 @@ import {
 } from "@/lib/api";
 
 const MODEL_LABELS: Record<string, string> = {
-  "@cf/meta/llama-3.3-70b-instruct-fp8-fast": "Llama 3.3 70B — balanced default",
-  "@cf/meta/llama-4-scout-17b-16e-instruct": "Llama 4 Scout — fast",
-  "@cf/openai/gpt-oss-120b": "GPT-OSS 120B — most capable",
-  "@cf/openai/gpt-oss-20b": "GPT-OSS 20B — cheap",
-  "@cf/qwen/qwen3-30b-a3b-fp8": "Qwen3 30B",
-  "@cf/mistralai/mistral-small-3.1-24b-instruct": "Mistral Small",
-  "@cf/ibm-granite/granite-4.0-h-micro": "Granite Micro — cheapest",
-  "google-ai-studio/gemini-flash-lite-latest": "Gemini Flash-Lite — needs a Google AI Studio key",
-  "google-ai-studio/gemini-flash-latest": "Gemini Flash — needs a Google AI Studio key",
-  "google-ai-studio/gemini-pro-latest": "Gemini Pro — needs a Google AI Studio key",
-  "groq/llama-3.3-70b-versatile": "Groq Llama 3.3 70B — needs a Groq key",
-  "groq/llama-3.1-8b-instant": "Groq Llama 3.1 8B — needs a Groq key",
+  "openrouter/z-ai/glm-5.3-flash": "GLM 5.3 Flash — default, cheapest",
+  "openrouter/deepseek/deepseek-v4.1-flash-1017": "DeepSeek V4.1 Flash — economy",
+  "openrouter/anthropic/claude-haiku-5.5": "Claude Haiku 5.5 — fast",
+  "openrouter/anthropic/claude-sonnet-5.5": "Claude Sonnet 5.5 — balanced",
+  "openrouter/anthropic/claude-opus-5.5": "Claude Opus 5.5 — most capable",
 };
 
 type TabId = "general" | "members" | "apps" | "ai" | "personal";
@@ -224,6 +218,7 @@ export default function SettingsPage() {
             policy={policy}
             canManage={canManage}
           isChildSpace={isChildSpace}
+            mediaModels={manifest}
             onChanged={(p) => setPolicy(p)}
           /></div>
           {isChildSpace && <AttachmentOcrSettings spaceId={activeSpaceId} session={creds} canManage={canManage} />}
@@ -473,7 +468,9 @@ function AiTab({
   canManage,
   isChildSpace,
   onChanged,
+  mediaModels,
 }: {
+  mediaModels?: { stt_model?: string | null; tts_model?: string | null; vision_model?: string | null; embedding_model?: string | null } | null;
   spaceId: string;
   creds: { sessionToken: string; endUserId: string } | null;
   policy: AssistantPolicy | null;
@@ -487,7 +484,8 @@ function AiTab({
   const [savingEffort, setSavingEffort] = React.useState(false);
   const [savingPolicy, setSavingPolicy] = React.useState(false);
   const [planNotice, setPlanNotice] = React.useState<(PlanLimitInfo & { blocked: boolean }) | null>(null);
-  const planHref = `/p/${useProduct().slug}/plan`;
+  const product = useProduct();
+  const planHref = `/p/${product.slug}/plan`;
   const [byok, setByok] = React.useState<ByokProviderStatus[]>([]);
   const [byokProvider] = React.useState("openrouter");
   const [byokLabel, setByokLabel] = React.useState("");
@@ -546,7 +544,7 @@ function AiTab({
     finally { setAdapterBusy(false); }
   }
 
-  const providerLabel = (provider: string) => provider === "google-ai-studio" ? "Google AI Studio / Gemini" : provider === "groq" ? "Groq" : provider === "openrouter" ? "OpenRouter" : provider;
+  const providerLabel = (provider: string) => provider === "openrouter" ? "OpenRouter" : provider;
 
   async function addByokKey() {
     if (!creds || !byokKey.trim()) return;
@@ -693,6 +691,17 @@ function AiTab({
         </div>
       </div>
 
+      <div className="settings-section-title" style={{ marginTop: 28 }}>Speech, voice, images and search</div>
+      <div className="settings-section-sub">
+        Every model runs on OpenRouter and defaults to the cheapest choice. An embedding switch only offers models with the same vector size, so existing memory and search indexes stay valid.
+      </div>
+      <MediaModelsPanel
+        spaceId={spaceId}
+        creds={creds}
+        canEdit={canManage}
+        current={{ sttModel: mediaModels?.stt_model, ttsModel: mediaModels?.tts_model, visionModel: mediaModels?.vision_model, embeddingModel: mediaModels?.embedding_model }}
+      />
+
       <div className="settings-section-title" style={{ marginTop: 28 }}>Space-wide provider keys</div>
       <div className="settings-section-sub">
         Add OpenRouter keys for customer BYOK. The selected key is tried first; eligible failures can rotate to another saved key. Keys are encrypted in the Space vault and never shown again.
@@ -771,7 +780,7 @@ function AiTab({
             <Button disabled={adapterBusy || adapterProvenance.trim().length < 8 || adapterPurpose.trim().length < 8} onClick={() => void adapterAction("attest_consent", { consent: { provenance: adapterProvenance, purpose: adapterPurpose, lawfulBasis, affirmativeConsent: true, crossSpaceData: false, secretsExcluded: true, protectedContentExcluded: true, deletionPlanConfirmed: true } })}>Attest data consent and exclusions</Button>
           </>}
           {canManage && adapter?.status === "consented" && <>
-            <label style={{ fontSize: 12 }}>Workers AI base model<FormSelect value={adapterBaseModel} onChange={e => setAdapterBaseModel(e.target.value)}><option value="">Choose a supported base model…</option>{ALLOWED_MODELS.filter(m => m.startsWith("@cf/")).map(m => <option key={m} value={m}>{MODEL_LABELS[m] ?? m}</option>)}</FormSelect></label>
+            <label style={{ fontSize: 12 }}>Base model (none available: adapters were Workers AI only)<FormSelect value={adapterBaseModel} onChange={e => setAdapterBaseModel(e.target.value)}><option value="">Choose a supported base model…</option>{ALLOWED_MODELS.filter(m => m.startsWith("@cf/")).map(m => <option key={m} value={m}>{MODEL_LABELS[m] ?? m}</option>)}</FormSelect></label>
             <label style={{ fontSize: 12 }}>Provider adapter ID<FormInput value={adapterId} onChange={e => setAdapterId(e.target.value)} autoComplete="off" /></label>
             <label style={{ fontSize: 12 }}>Provider evidence reference<FormInput value={providerEvidence} onChange={e => setProviderEvidence(e.target.value)} placeholder="Reference or note; not independently verified" /></label>
             <Button disabled={adapterBusy || !adapterBaseModel || adapterId.length < 2 || providerEvidence.trim().length < 8} onClick={() => void adapterAction("import_adapter", { baseModel: adapterBaseModel, loraAdapterId: adapterId, providerEvidence })}>Record existing adapter import</Button>

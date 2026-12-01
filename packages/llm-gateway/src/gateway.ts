@@ -1,6 +1,10 @@
 // ── LLM Gateway ───────────────────────────────────────────────────────────────
-// Fulfills G-C01 through G-C12: Anthropic Messages API integration
-// - Prompt caching (G-C05)
+// Fulfills G-C01 through G-C12: LLM integration. Every chat call goes DIRECTLY to OpenRouter's
+// OpenAI-compatible chat completions endpoint (owner decision: no Cloudflare AI Gateway, no
+// Workers AI chat, no direct Anthropic). The public request/response types stay Anthropic-shaped
+// (content blocks, tool_use/tool_result) so callers are unchanged; this module translates at the
+// wire boundary.
+// - Prompt caching markers on system content (G-C05, honoured by OpenRouter for Anthropic models)
 // - Retry with exponential backoff (G-C06)
 // - Input/output moderation stubs (G-C07, G-C08)
 // - Streaming SSE (G-C09)
@@ -17,47 +21,27 @@ import type {
 export type { LlmMessage, LlmRequest, LlmResponse, ContentBlock, SystemBlock };
 export type { LlmTool, TokenBudget } from "./types.js";
 
-const ANTHROPIC_API_URL = "https://api.anthropic.com/v1/messages";
-const ANTHROPIC_API_VERSION = "2023-06-01";
+export const OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions";
+const OPENROUTER_MODEL_PREFIX = "openrouter/";
+/** Stored id of the default model, `GLM_5_3_FLASH_MODEL` in @naelao/billing-core (duplicated here:
+ *  this package has no billing-core dependency). */
+export const DEFAULT_LLM_MODEL = "openrouter/z-ai/glm-5.3-flash";
+/** Mirror of `OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider` in @naelao/billing-core: cheapest
+ *  endpoint first, and only endpoints that support every parameter in the request (the cheapest
+ *  GLM 5.3 Flash endpoint does not support `tool_choice: required`). */
+const OPENROUTER_PROVIDER_ROUTING = { sort: "price", require_parameters: true } as const;
 const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 const MAX_ERROR_BODY_BYTES = 8 * 1024;
 
-/** CF AI Gateway config for routing Anthropic calls through the gateway (spec §15). When
- *  `aigToken` is set (an Authenticated Gateway), the gateway can hold the Anthropic key itself
- *  (BYOK / stored keys) so the worker needs no ANTHROPIC_API_KEY of its own. */
+/** @deprecated The Cloudflare AI Gateway is no longer used; accepted and ignored so existing
+ *  callers that still pass a 4th argument keep compiling. */
 export interface AiGatewayConfig {
-  accountId: string;
-  gatewayId: string;
-  /** `cf-aig-authorization: Bearer …` — authorizes the caller AND unlocks the gateway's stored
-   *  provider key. Supplied via the `NAELAO_AIG_TOKEN` worker secret. */
+  accountId?: string;
+  gatewayId?: string;
   aigToken?: string;
 }
 
-/** Resolve the Anthropic Messages endpoint + any gateway auth headers. Routes through the CF AI
- *  Gateway's Anthropic provider endpoint when a real gateway is configured (accountId set and not
- *  the "placeholder" default); otherwise falls back to calling Anthropic directly. */
-export function resolveAnthropicEndpoint(gateway?: AiGatewayConfig): {
-  url: string;
-  headers: Record<string, string>;
-} {
-  if (gateway?.accountId && gateway.accountId !== "placeholder") {
-    if (!gateway.gatewayId) {
-      throw new LlmGatewayError(
-        500,
-        "invalid_gateway_config",
-        "AI Gateway ID is required"
-      );
-    }
-    return {
-      url: `https://gateway.ai.cloudflare.com/v1/${encodeURIComponent(gateway.accountId)}/${encodeURIComponent(gateway.gatewayId)}/anthropic/v1/messages`,
-      headers: gateway.aigToken
-        ? { "cf-aig-authorization": `Bearer ${gateway.aigToken}` }
-        : {},
-    };
-  }
-  return { url: ANTHROPIC_API_URL, headers: {} };
-}
 const RESPONSE_RESERVE_TOKENS = 4096;
 const CHARS_PER_TOKEN = 4; // approximate
 
@@ -89,6 +73,11 @@ function circuitState(key: string): CircuitBreakerState {
     circuitBreakers.set(key, state);
   }
   return state;
+}
+
+/** Test hook: clear all circuit-breaker state (the breaker is process-wide per endpoint). */
+export function resetLlmCircuitBreakers(): void {
+  circuitBreakers.clear();
 }
 
 function cbIsOpen(key: string): boolean {
@@ -177,7 +166,65 @@ export class LlmGatewayError extends Error {
   }
 }
 
-// ── Build request body with prompt caching ───────────────────────────────────
+// ── Build the OpenRouter (OpenAI-compatible) request body ────────────────────
+
+type OpenAiContentPart = { type: "text"; text: string; cache_control?: { type: "ephemeral" } };
+type OpenAiMessage =
+  | { role: "system"; content: OpenAiContentPart[] }
+  | { role: "user"; content: string }
+  | {
+      role: "assistant";
+      content: string | null;
+      tool_calls?: Array<{ id: string; type: "function"; function: { name: string; arguments: string } }>;
+    }
+  | { role: "tool"; tool_call_id: string; content: string };
+
+/** `openrouter/z-ai/glm-5.3-flash` -> `z-ai/glm-5.3-flash`; other ids pass through unchanged. */
+export function toOpenRouterModelId(model: string): string {
+  return model.startsWith(OPENROUTER_MODEL_PREFIX) ? model.slice(OPENROUTER_MODEL_PREFIX.length) : model;
+}
+
+function toOpenAiMessages(messages: LlmMessage[]): OpenAiMessage[] {
+  const out: OpenAiMessage[] = [];
+  for (const message of messages) {
+    if (typeof message.content === "string") {
+      out.push(
+        message.role === "assistant"
+          ? { role: "assistant", content: message.content }
+          : { role: "user", content: message.content }
+      );
+      continue;
+    }
+    const text = message.content
+      .filter((b) => b.type === "text")
+      .map((b) => b.text ?? "")
+      .join("\n");
+    if (message.role === "assistant") {
+      const toolCalls = message.content
+        .filter((b) => b.type === "tool_use")
+        .map((b) => ({
+          id: b.id ?? "",
+          type: "function" as const,
+          function: { name: b.name ?? "", arguments: JSON.stringify(b.input ?? {}) },
+        }));
+      out.push({
+        role: "assistant",
+        content: text || (toolCalls.length > 0 ? null : ""),
+        ...(toolCalls.length > 0 ? { tool_calls: toolCalls } : {}),
+      });
+      continue;
+    }
+    // user / tool_result: tool results become `tool` messages (they must directly follow the
+    // assistant tool_calls message); remaining text becomes a user message after them.
+    for (const block of message.content) {
+      if (block.type === "tool_result") {
+        out.push({ role: "tool", tool_call_id: block.tool_use_id ?? "", content: block.content ?? "" });
+      }
+    }
+    if (text) out.push({ role: "user", content: text });
+  }
+  return out;
+}
 
 function buildRequestBody(request: LlmRequest): Record<string, unknown> {
   if (
@@ -201,61 +248,59 @@ function buildRequestBody(request: LlmRequest): Record<string, unknown> {
       "LLM request is invalid"
     );
   }
+  const messages: OpenAiMessage[] = [];
+
+  // Prompt caching (G-C05): mark the last system block so a stable prefix is cached by providers
+  // that support explicit breakpoints (Anthropic models on OpenRouter); others ignore the marker.
+  if (request.system) {
+    const blocks: SystemBlock[] =
+      typeof request.system === "string"
+        ? [{ type: "text", text: request.system }]
+        : [...request.system];
+    const lastIdx = blocks.length - 1;
+    const content: OpenAiContentPart[] = blocks.map((b, i) => ({
+      type: "text",
+      text: b.text,
+      ...(i === lastIdx ? { cache_control: { type: "ephemeral" as const } } : {}),
+    }));
+    if (content.length > 0) messages.push({ role: "system", content });
+  }
+  messages.push(...toOpenAiMessages(request.messages));
+
   const body: Record<string, unknown> = {
-    model: request.model,
+    model: toOpenRouterModelId(request.model),
     max_tokens: request.max_tokens,
-    messages: request.messages,
+    messages,
+    provider: { ...OPENROUTER_PROVIDER_ROUTING },
   };
 
-  if (request.stream) body.stream = true;
+  if (request.stream) {
+    body.stream = true;
+    body.stream_options = { include_usage: true };
+  }
 
   if (request.temperature !== undefined) {
     body.temperature = request.temperature;
   }
 
   if (request.tools && request.tools.length > 0) {
-    // Prompt caching (G-C05), extended to tool schemas: Anthropic caches everything BEFORE a
-    // cache_control breakpoint as one unit, and the tool-definitions block is exactly as stable
-    // across an agent run's turns as the system prompt already marked below — only the LAST
-    // entry needs the marker; a call already carrying one on its last tool is left untouched
-    // (never double-marked) rather than assuming this is the only writer of that field.
-    const tools = [...request.tools];
-    const lastIdx = tools.length - 1;
-    const lastTool = tools[lastIdx];
-    if (lastTool && !lastTool.cache_control) {
-      tools[lastIdx] = { ...lastTool, cache_control: { type: "ephemeral" } };
-    }
-    body.tools = tools;
-  }
-
-  if (request.metadata) {
-    body.metadata = request.metadata;
-  }
-
-  // Apply prompt caching to the system prompt (G-C05)
-  // Mark the last system block with cache_control to cache stable prefix
-  if (request.system) {
-    if (typeof request.system === "string") {
-      const systemBlocks: SystemBlock[] = [
-        {
-          type: "text",
-          text: request.system,
-          cache_control: { type: "ephemeral" },
-        },
-      ];
-      body.system = systemBlocks;
-    } else {
-      // Already an array of system blocks — mark the last one
-      const blocks = [...request.system];
-      const lastBlock = blocks[blocks.length - 1];
-      if (lastBlock) {
-        blocks[blocks.length - 1] = {
-          ...lastBlock,
-          cache_control: { type: "ephemeral" },
-        };
+    const functionTools: unknown[] = [];
+    for (const tool of request.tools) {
+      if ("input_schema" in tool) {
+        functionTools.push({
+          type: "function",
+          function: { name: tool.name, description: tool.description, parameters: tool.input_schema },
+        });
+      } else if (tool.type === "web_search_20250305") {
+        // §A1.25: the native web-search tool maps onto OpenRouter's server-side web plugin.
+        body.plugins = [{ id: "web", ...(tool.max_uses !== undefined ? { max_results: tool.max_uses } : {}) }];
       }
-      body.system = blocks;
     }
+    if (functionTools.length > 0) body.tools = functionTools;
+  }
+
+  if (request.metadata?.user_id) {
+    body.user = request.metadata.user_id;
   }
 
   try {
@@ -278,6 +323,108 @@ function buildRequestBody(request: LlmRequest): Record<string, unknown> {
     );
   }
   return body;
+}
+
+// ── Response translation (OpenAI-compatible -> Anthropic-shaped LlmResponse) ──
+
+interface OpenAiUsage {
+  prompt_tokens?: number;
+  completion_tokens?: number;
+  prompt_tokens_details?: { cached_tokens?: number; cache_write_tokens?: number };
+  completion_tokens_details?: { reasoning_tokens?: number };
+}
+
+function mapFinishReason(reason: unknown, hasToolCalls: boolean): LlmResponse["stop_reason"] {
+  if (reason === "tool_calls" || reason === "function_call" || (hasToolCalls && reason !== "length")) return "tool_use";
+  if (reason === "length") return "max_tokens";
+  return "end_turn";
+}
+
+function mapUsage(raw: OpenAiUsage | undefined): LlmResponse["usage"] {
+  const cached = raw?.prompt_tokens_details?.cached_tokens;
+  const written = raw?.prompt_tokens_details?.cache_write_tokens;
+  const reasoning = raw?.completion_tokens_details?.reasoning_tokens;
+  return {
+    input_tokens: raw?.prompt_tokens ?? 0,
+    output_tokens: raw?.completion_tokens ?? 0,
+    ...(cached ? { cache_read_input_tokens: cached } : {}),
+    ...(written ? { cache_creation_input_tokens: written } : {}),
+    ...(reasoning ? { thinking_tokens: reasoning } : {}),
+  };
+}
+
+function parseToolArguments(raw: unknown): Record<string, unknown> {
+  if (typeof raw !== "string" || !raw.trim()) return {};
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function citationsBlock(annotations: unknown): ContentBlock | undefined {
+  if (!Array.isArray(annotations)) return undefined;
+  const results = (annotations as Array<{ type?: string; url_citation?: { title?: string; url?: string } }>)
+    .filter((a) => a?.type === "url_citation" && a.url_citation)
+    .map((a) => ({
+      ...(a.url_citation?.title !== undefined ? { title: a.url_citation.title } : {}),
+      ...(a.url_citation?.url !== undefined ? { url: a.url_citation.url } : {}),
+    }));
+  return results.length > 0 ? { type: "web_search_tool_result", web_search_results: results } : undefined;
+}
+
+function providerErrorFrom(parsed: Record<string, unknown>): { status: number; code: string; message: string } | undefined {
+  const error = parsed.error as { code?: unknown; message?: unknown; type?: unknown } | undefined;
+  if (!error || typeof error !== "object") return undefined;
+  const status = typeof error.code === "number" && error.code >= 400 ? error.code : 502;
+  const code =
+    typeof error.type === "string"
+      ? error.type
+      : typeof error.code === "string"
+        ? error.code
+        : "provider_error";
+  const message = typeof error.message === "string" ? error.message.slice(0, 200) : "LLM provider returned an error";
+  return { status, code, message };
+}
+
+function translateResponse(parsed: Record<string, unknown>): LlmResponse {
+  const providerError = providerErrorFrom(parsed);
+  if (providerError) {
+    throw new LlmGatewayError(providerError.status, providerError.code, providerError.message);
+  }
+  const choice = (parsed.choices as Array<Record<string, unknown>> | undefined)?.[0];
+  if (!choice) {
+    throw new LlmGatewayError(502, "invalid_provider_response", "LLM provider returned no choices");
+  }
+  const message = (choice.message ?? {}) as {
+    content?: unknown;
+    tool_calls?: Array<{ id?: string; function?: { name?: string; arguments?: string } }>;
+    annotations?: unknown;
+  };
+  const content: ContentBlock[] = [];
+  if (typeof message.content === "string" && message.content.length > 0) {
+    content.push({ type: "text", text: message.content });
+  }
+  const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : [];
+  for (const call of toolCalls) {
+    content.push({
+      type: "tool_use",
+      id: call.id ?? "",
+      name: call.function?.name ?? "",
+      input: parseToolArguments(call.function?.arguments),
+    });
+  }
+  const citations = citationsBlock(message.annotations);
+  if (citations) content.push(citations);
+  return {
+    id: typeof parsed.id === "string" ? parsed.id : "",
+    model: typeof parsed.model === "string" ? parsed.model : "",
+    role: "assistant",
+    content,
+    stop_reason: mapFinishReason(choice.finish_reason, toolCalls.length > 0),
+    usage: mapUsage(parsed.usage as OpenAiUsage | undefined),
+  };
 }
 
 async function readResponseText(
@@ -317,14 +464,23 @@ async function readResponseText(
 
 // ── callLlm: non-streaming request ──────────────────────────────────────────
 
+function requireApiKey(apiKey: string): void {
+  if (!apiKey) {
+    throw new LlmGatewayError(
+      500,
+      "no_llm_credentials",
+      "no LLM credentials: set OPENROUTER_API_KEY"
+    );
+  }
+}
+
 export async function callLlm(
   apiKey: string,
   request: LlmRequest,
   abortSignal?: AbortSignal,
-  gateway?: AiGatewayConfig
+  _gateway?: AiGatewayConfig
 ): Promise<LlmResponse> {
-  const endpoint = resolveAnthropicEndpoint(gateway);
-  const circuitKey = endpoint.url;
+  const circuitKey = OPENROUTER_CHAT_URL;
   // G-AO11: Fail fast if circuit breaker is open
   if (cbIsOpen(circuitKey)) {
     throw new LlmGatewayError(
@@ -333,27 +489,16 @@ export async function callLlm(
       "LLM provider circuit breaker is open — too many recent failures"
     );
   }
-  if (!apiKey && !gateway?.aigToken) {
-    throw new LlmGatewayError(
-      500,
-      "no_llm_credentials",
-      "no LLM credentials: set NAELAO_AIG_TOKEN (CF AI Gateway stored key) or ANTHROPIC_API_KEY"
-    );
-  }
+  requireApiKey(apiKey);
   return withRetry(
     async () => {
       const body = buildRequestBody({ ...request, stream: false });
 
-      const response = await fetch(endpoint.url, {
+      const response = await fetch(OPENROUTER_CHAT_URL, {
         method: "POST",
         headers: {
-          // Omit x-api-key when empty so the gateway's stored Anthropic key (BYOK) isn't
-          // overridden by a blank one — the cf-aig-authorization header authorizes the call.
-          ...(apiKey ? { "x-api-key": apiKey } : {}),
-          ...endpoint.headers,
-          "anthropic-version": ANTHROPIC_API_VERSION,
+          authorization: `Bearer ${apiKey}`,
           "content-type": "application/json",
-          "anthropic-beta": "prompt-caching-2024-07-31",
         },
         body: JSON.stringify(body),
         ...(abortSignal !== undefined ? { signal: abortSignal } : {}),
@@ -366,15 +511,16 @@ export async function callLlm(
         ).catch(() => "");
         let errCode = "api_error";
         try {
-          const errJson = JSON.parse(errText) as { error?: { type?: string } };
-          errCode = errJson.error?.type ?? errCode;
+          const errJson = JSON.parse(errText) as { error?: { type?: string; code?: string | number } };
+          const raw = errJson.error?.type ?? errJson.error?.code;
+          if (raw !== undefined) errCode = String(raw);
         } catch {
           // ignore JSON parse failure
         }
         const err = new LlmGatewayError(
           response.status,
           errCode,
-          `Anthropic API error ${response.status}: ${errText.slice(0, 200)}`
+          `OpenRouter API error ${response.status}: ${errText.slice(0, 200)}`
         );
         // Record 5xx and 429 as provider failures for the circuit breaker
         if (response.status >= 500 || response.status === 429) {
@@ -384,9 +530,9 @@ export async function callLlm(
       }
 
       const responseText = await readResponseText(response, MAX_RESPONSE_BYTES);
-      cbRecordSuccess(circuitKey);
+      let parsed: Record<string, unknown>;
       try {
-        return JSON.parse(responseText) as LlmResponse;
+        parsed = JSON.parse(responseText) as Record<string, unknown>;
       } catch {
         throw new LlmGatewayError(
           502,
@@ -394,6 +540,9 @@ export async function callLlm(
           "LLM provider returned invalid JSON"
         );
       }
+      const result = translateResponse(parsed);
+      cbRecordSuccess(circuitKey);
+      return result;
     },
     3,
     1000,
@@ -408,10 +557,9 @@ export async function streamLlm(
   request: LlmRequest,
   onChunk: (delta: string) => void,
   abortSignal?: AbortSignal,
-  gateway?: AiGatewayConfig
+  _gateway?: AiGatewayConfig
 ): Promise<LlmResponse> {
-  const endpoint = resolveAnthropicEndpoint(gateway);
-  const circuitKey = endpoint.url;
+  const circuitKey = OPENROUTER_CHAT_URL;
   // G-AO11: Fail fast if circuit breaker is open
   if (cbIsOpen(circuitKey)) {
     throw new LlmGatewayError(
@@ -420,25 +568,16 @@ export async function streamLlm(
       "LLM provider circuit breaker is open — too many recent failures"
     );
   }
-  if (!apiKey && !gateway?.aigToken) {
-    throw new LlmGatewayError(
-      500,
-      "no_llm_credentials",
-      "no LLM credentials: set NAELAO_AIG_TOKEN (CF AI Gateway stored key) or ANTHROPIC_API_KEY"
-    );
-  }
+  requireApiKey(apiKey);
   return withRetry(
     async () => {
       const body = buildRequestBody({ ...request, stream: true });
 
-      const response = await fetch(endpoint.url, {
+      const response = await fetch(OPENROUTER_CHAT_URL, {
         method: "POST",
         headers: {
-          ...(apiKey ? { "x-api-key": apiKey } : {}),
-          ...endpoint.headers,
-          "anthropic-version": ANTHROPIC_API_VERSION,
+          authorization: `Bearer ${apiKey}`,
           "content-type": "application/json",
-          "anthropic-beta": "prompt-caching-2024-07-31",
           accept: "text/event-stream",
         },
         body: JSON.stringify(body),
@@ -457,7 +596,7 @@ export async function streamLlm(
         throw new LlmGatewayError(
           response.status,
           "api_error",
-          `Anthropic stream error ${response.status}: ${errText.slice(0, 200)}`
+          `OpenRouter stream error ${response.status}: ${errText.slice(0, 200)}`
         );
       }
 
@@ -469,27 +608,17 @@ export async function streamLlm(
         );
       }
 
-      // Parse SSE stream
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
 
-      // Accumulate response state
       let responseId = "";
       let responseModel = "";
-      let stopReason: LlmResponse["stop_reason"] = "end_turn";
+      let finishReason: unknown;
       let usage: LlmResponse["usage"] = { input_tokens: 0, output_tokens: 0 };
-      const contentBlocks: ContentBlock[] = [];
-      const currentBlockText: Record<number, string> = {};
-      const currentBlockMeta: Record<
-        number,
-        { type: string; id?: string; name?: string }
-      > = {};
-      // §A1.25: web_search_tool_result blocks arrive whole in content_block_start (see below),
-      // not accumulated via content_block_delta like text/tool_use blocks are.
-      const currentBlockResults: Record<
-        number,
-        NonNullable<ContentBlock["web_search_results"]>
-      > = {};
+      let text = "";
+      let reasoningChars = 0;
+      const toolCalls = new Map<number, { id: string; name: string; args: string }>();
+      let citations: ContentBlock | undefined;
 
       let buffer = "";
       let totalResponseBytes = 0;
@@ -528,11 +657,12 @@ export async function streamLlm(
           let eventType = "";
           let eventData = "";
 
+          // Lines starting with ":" are SSE comments (OpenRouter sends ": OPENROUTER PROCESSING").
           for (const line of message.split(/\r?\n/)) {
-            if (line.startsWith("event: ")) {
-              eventType = line.slice(7).trim();
-            } else if (line.startsWith("data: ")) {
-              eventData = line.slice(6).trim();
+            if (line.startsWith("event:")) {
+              eventType = line.slice(6).trim();
+            } else if (line.startsWith("data:")) {
+              eventData = line.slice(5).trim();
             }
           }
 
@@ -545,152 +675,60 @@ export async function streamLlm(
             continue;
           }
 
-          if (eventType === "error") {
-            const providerError = parsed.error as
-              | Record<string, unknown>
-              | undefined;
-            const errorType =
-              typeof providerError?.type === "string"
-                ? providerError.type
-                : "provider_stream_error";
-            const status =
-              errorType === "overloaded_error"
-                ? 529
-                : errorType === "rate_limit_error"
-                  ? 429
-                  : 502;
+          const providerError = providerErrorFrom(parsed);
+          if (providerError || eventType === "error") {
+            const err = providerError ?? { status: 502, code: "provider_stream_error", message: "LLM provider stream failed" };
             cbRecordFailure(circuitKey);
             await reader.cancel();
-            throw new LlmGatewayError(
-              status,
-              errorType,
-              typeof providerError?.message === "string"
-                ? providerError.message.slice(0, 200)
-                : "LLM provider stream failed"
-            );
+            throw new LlmGatewayError(err.status, err.code, err.message);
           }
 
-          // Handle SSE event types
-          if (eventType === "message_start") {
-            const msg = parsed.message as Record<string, unknown>;
-            responseId = (msg.id as string) ?? "";
-            responseModel = (msg.model as string) ?? "";
-            const msgUsage = msg.usage as Record<string, number> | undefined;
-            if (msgUsage) {
-              const crit = msgUsage.cache_read_input_tokens;
-              const ccit = msgUsage.cache_creation_input_tokens;
-              usage = {
-                input_tokens: msgUsage.input_tokens ?? 0,
-                output_tokens: msgUsage.output_tokens ?? 0,
-                ...(crit !== undefined
-                  ? { cache_read_input_tokens: crit }
-                  : {}),
-                ...(ccit !== undefined
-                  ? { cache_creation_input_tokens: ccit }
-                  : {}),
-              };
-            }
-          } else if (eventType === "content_block_start") {
-            const index = parsed.index as number;
-            const block = parsed.content_block as Record<string, unknown>;
-            // A "web_search_tool_result" block identifies itself via tool_use_id (linking back
-            // to the server_tool_use call it answers), not `id` like tool_use/server_tool_use
-            // blocks do — capture whichever the block actually carries.
-            const blockId =
-              (block.id as string | undefined) ??
-              (block.tool_use_id as string | undefined);
-            const blockName = block.name as string | undefined;
-            currentBlockMeta[index] = {
-              type: block.type as string,
-              ...(blockId !== undefined ? { id: blockId } : {}),
-              ...(blockName !== undefined ? { name: blockName } : {}),
-            };
-            currentBlockText[index] = "";
-            // §A1.25: a "web_search_tool_result" block (Anthropic's native web-search tool)
-            // arrives fully formed here — its results, not a text stream to accumulate via
-            // content_block_delta — so capture them now for content_block_stop to emit.
-            if (block.type === "web_search_tool_result") {
-              currentBlockResults[index] =
-                (block.content as ContentBlock["web_search_results"]) ?? [];
-            }
-          } else if (eventType === "content_block_delta") {
-            const index = parsed.index as number;
-            const delta = parsed.delta as Record<string, unknown>;
-            if (delta.type === "text_delta") {
-              const text = (delta.text as string) ?? "";
-              currentBlockText[index] = (currentBlockText[index] ?? "") + text;
-              onChunk(text);
-            } else if (delta.type === "input_json_delta") {
-              const partialJson = (delta.partial_json as string) ?? "";
-              currentBlockText[index] =
-                (currentBlockText[index] ?? "") + partialJson;
-            } else if (delta.type === "thinking_delta") {
-              const thinking = (delta.thinking as string) ?? "";
-              currentBlockText[index] =
-                (currentBlockText[index] ?? "") + thinking;
-            }
-          } else if (eventType === "content_block_stop") {
-            const index = parsed.index as number;
-            const meta = currentBlockMeta[index];
-            const text = currentBlockText[index] ?? "";
+          if (typeof parsed.id === "string" && !responseId) responseId = parsed.id;
+          if (typeof parsed.model === "string" && !responseModel) responseModel = parsed.model;
+          if (parsed.usage) usage = mapUsage(parsed.usage as OpenAiUsage);
 
-            if (meta) {
-              if (meta.type === "text") {
-                contentBlocks.push({ type: "text", text });
-              } else if (
-                meta.type === "tool_use" ||
-                meta.type === "server_tool_use"
-              ) {
-                // §A1.25: "server_tool_use" is Anthropic's native web-search tool calling itself
-                // server-side — streamed the same way as a regular tool_use (input_json_delta),
-                // just a distinct block type in the final response so callers can tell "the
-                // caller must execute this" apart from "Anthropic already executed this".
-                let input: Record<string, unknown> = {};
-                try {
-                  input = JSON.parse(text) as Record<string, unknown>;
-                } catch {
-                  // keep empty object
-                }
-                contentBlocks.push({
-                  type: meta.type as "tool_use" | "server_tool_use",
-                  ...(meta.id !== undefined ? { id: meta.id } : {}),
-                  ...(meta.name !== undefined ? { name: meta.name } : {}),
-                  input,
-                });
-              } else if (meta.type === "web_search_tool_result") {
-                contentBlocks.push({
-                  type: "web_search_tool_result",
-                  ...(meta.id !== undefined ? { tool_use_id: meta.id } : {}),
-                  web_search_results: currentBlockResults[index] ?? [],
-                });
-              } else if (meta.type === "thinking") {
-                usage.thinking_tokens =
-                  (usage.thinking_tokens ?? 0) +
-                  Math.ceil(text.length / CHARS_PER_TOKEN);
-              }
-            }
-          } else if (eventType === "message_delta") {
-            const delta = parsed.delta as Record<string, unknown>;
-            stopReason =
-              (delta.stop_reason as LlmResponse["stop_reason"]) ?? "end_turn";
-            const deltaUsage = parsed.usage as
-              | Record<string, number>
-              | undefined;
-            if (deltaUsage) {
-              usage.output_tokens =
-                deltaUsage.output_tokens ?? usage.output_tokens;
-            }
+          const choice = (parsed.choices as Array<Record<string, unknown>> | undefined)?.[0];
+          if (!choice) continue;
+          if (choice.finish_reason) finishReason = choice.finish_reason;
+          const delta = (choice.delta ?? {}) as {
+            content?: unknown;
+            reasoning?: unknown;
+            tool_calls?: Array<{ index?: number; id?: string; function?: { name?: string; arguments?: string } }>;
+            annotations?: unknown;
+          };
+          if (typeof delta.content === "string" && delta.content) {
+            text += delta.content;
+            onChunk(delta.content);
           }
+          if (typeof delta.reasoning === "string") reasoningChars += delta.reasoning.length;
+          for (const call of delta.tool_calls ?? []) {
+            const index = call.index ?? 0;
+            const current = toolCalls.get(index) ?? { id: "", name: "", args: "" };
+            if (call.id) current.id = call.id;
+            if (call.function?.name) current.name = call.function.name;
+            if (call.function?.arguments) current.args += call.function.arguments;
+            toolCalls.set(index, current);
+          }
+          citations = citationsBlock(delta.annotations) ?? citations;
         }
       }
 
       cbRecordSuccess(circuitKey);
+      const content: ContentBlock[] = [];
+      if (text) content.push({ type: "text", text });
+      for (const [, call] of [...toolCalls.entries()].sort((a, b) => a[0] - b[0])) {
+        content.push({ type: "tool_use", id: call.id, name: call.name, input: parseToolArguments(call.args) });
+      }
+      if (citations) content.push(citations);
+      if (reasoningChars > 0 && usage.thinking_tokens === undefined) {
+        usage.thinking_tokens = Math.ceil(reasoningChars / CHARS_PER_TOKEN);
+      }
       return {
         id: responseId,
         model: responseModel,
         role: "assistant",
-        content: contentBlocks,
-        stop_reason: stopReason,
+        content,
+        stop_reason: mapFinishReason(finishReason, toolCalls.size > 0),
         usage,
       };
     },

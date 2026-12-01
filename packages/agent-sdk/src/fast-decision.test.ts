@@ -114,7 +114,7 @@ describe("typed fast decisions", () => {
     expect(resolveDecisionModel("jev-latest")).toBe(CLEF_FLASH_MODEL);
     expect(resolveDecisionModel(undefined, "laya")).toBe(CLEF_FLASH_MODEL);
     expect(resolveDecisionModel(undefined, "clef")).toBe(CLEF_FLASH_MODEL);
-    expect(resolveDecisionModel("@cf/cloudflare/clef-flash")).toBe(CLEF_FLASH_MODEL);
+    expect(resolveDecisionModel("clef-flash")).toBe(CLEF_FLASH_MODEL);
     expect(resolveDecisionModel(DECIDER_MODEL)).toBe(DECIDER_MODEL);
     expect(resolveDecisionModel("perplexity/pplx-decider-flash-v1.2")).toBe(CLEF_FLASH_MODEL);
     expect(() => resolveDecisionModel("openai/gpt-6-luna-decisions")).toThrow("system_one_unsupported_openrouter_model");

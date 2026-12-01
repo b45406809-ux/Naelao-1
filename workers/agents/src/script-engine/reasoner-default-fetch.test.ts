@@ -14,7 +14,7 @@ describe("GatewayReasoner default fetch", () => {
     });
     const model = "openrouter/z-ai/glm-5.3-flash";
     const reasoner = new GatewayReasoner({
-      apiKey: "", gateway: { accountId: "a", gatewayId: "g", openRouterApiKey: "k" }, ctx: { spaceId: "s", agentId: "a", model }, model,
+      apiKey: "", gateway: { openRouterApiKey: "k" }, ctx: { spaceId: "s", agentId: "a", model }, model,
       openRouterCapabilityEvidence: { id: "z-ai/glm-5.3-flash", model, name: "GLM", contextLength: 1_000_000, promptPriceUsdPerToken: 1e-7, completionPriceUsdPerToken: 3e-7,
         inputModalities: ["text"], outputModalities: ["text"], supportedParameters: ["tools"], catalogObservedAt: new Date().toISOString() },
     });
@@ -23,7 +23,7 @@ describe("GatewayReasoner default fetch", () => {
     expect(receiver).not.toBeInstanceOf(GatewayReasoner);
   });
 
-  it("goes straight to OpenRouter with the provider key when no Authenticated-Gateway token exists, and via the gateway when one does", async () => {
+  it("always goes straight to OpenRouter with the provider key (no gateway path exists)", async () => {
     const urls: string[] = [];
     const auth: Array<string | null> = [];
     vi.stubGlobal("fetch", (input: string, init?: RequestInit) => {
@@ -34,12 +34,13 @@ describe("GatewayReasoner default fetch", () => {
     const model = "openrouter/z-ai/glm-5.3-flash";
     const evidence = { id: "z-ai/glm-5.3-flash", model, name: "GLM", contextLength: 1_000_000, promptPriceUsdPerToken: 1e-7, completionPriceUsdPerToken: 3e-7,
       inputModalities: ["text"], outputModalities: ["text"], supportedParameters: ["tools"], catalogObservedAt: new Date().toISOString() };
-    const make = (aigToken?: string) => new GatewayReasoner({ apiKey: "", gateway: { accountId: "a", gatewayId: "g", openRouterApiKey: "platform-key", ...(aigToken ? { aigToken } : {}) },
+    const make = () => new GatewayReasoner({ apiKey: "", gateway: { openRouterApiKey: "platform-key" },
       ctx: { spaceId: "s", agentId: "a", model }, model, openRouterCapabilityEvidence: evidence });
     await make().answerExternal({ question: "hi?", sources: [{ title: "t", content: "c" }] });
-    await make("aig").answerExternal({ question: "hi?", sources: [{ title: "t", content: "c" }] });
+    await make().answerExternal({ question: "hi?", sources: [{ title: "t", content: "c" }] });
     expect(urls[0]).toBe("https://openrouter.ai/api/v1/chat/completions");
     expect(auth[0]).toBe("Bearer platform-key");
-    expect(urls[1]).toContain("gateway.ai.cloudflare.com");
+    expect(urls[1]).toBe("https://openrouter.ai/api/v1/chat/completions");
+    expect(auth[1]).toBe("Bearer platform-key");
   });
 });

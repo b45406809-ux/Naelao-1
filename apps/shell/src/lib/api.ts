@@ -381,6 +381,12 @@ export interface ShellManifest {
   /** "Use my own OpenRouter key (BYOK)": when true every OpenRouter call for this Space uses its
    *  own key and no platform credits are charged. Default false. */
   use_own_openrouter_key?: boolean;
+  /** Media models (null/absent: the cheap defaults). Embedding switches only offer same-dimension models. */
+  stt_model?: string | null;
+  embedding_model?: string | null;
+  knowledge_embedding_model?: string | null;
+  tts_model?: string | null;
+  vision_model?: string | null;
   sub_space_display: unknown;
   auth_provider: string;
   /** Legal & support config — builder-defined; drives the cookie consent banner and the
@@ -2742,6 +2748,21 @@ export async function updateModelConfig(
   return apiFetch(`/v1/spaces/${spaceId}/model-config`, {
     method: "PATCH",
     body: JSON.stringify({ model, ...(effort ? { effort } : {}) }),
+    session,
+  });
+}
+
+/** PATCH model-config for one media model (sttModel, ttsModel, visionModel, embeddingModel,
+ *  knowledgeEmbeddingModel); null returns the slot to its default. A 400 `invalid_model` names the field. */
+export async function setMediaModel(
+  spaceId: string,
+  session: SessionCredentials,
+  field: "sttModel" | "ttsModel" | "visionModel" | "embeddingModel" | "knowledgeEmbeddingModel",
+  model: string | null,
+): Promise<Record<string, string | null>> {
+  return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/model-config`, {
+    method: "PATCH",
+    body: JSON.stringify({ [field]: model }),
     session,
   });
 }

@@ -1,20 +1,24 @@
 import type { ZodType } from "zod";
 
-interface AiBinding {
-  run(
-    model: string,
-    input: {
-      messages: Array<{ role: "system" | "user"; content: string }>;
-      response_format?: { type: "json_object" };
-    }
-  ): Promise<unknown>;
-}
+/**
+ * Repair runs on OpenRouter GLM 5.3 Flash (cheapest provider) only when an OpenRouter key is
+ * available; with no key the repair is skipped and the original validation error is thrown, so an
+ * unrepaired payload is never returned as valid. Workers AI chat is no longer used.
+ */
 export interface SchemaRepairEnv {
-  AI: AiBinding;
+  OPENROUTER_API_KEY?: string | undefined;
+  /** Injectable for tests; defaults to the global fetch. */
+  fetch?: typeof fetch;
 }
+const OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions";
+/** `GLM_5_3_FLASH_OPENROUTER_ID` / `OPENROUTER_CHEAPEST_PROVIDER_ROUTING` in @naelao/billing-core. */
+const REPAIR_MODEL = "z-ai/glm-5.3-flash";
+const REPAIR_PROVIDER_ROUTING = { sort: "price", require_parameters: true } as const;
 const MAX_REPAIR_JSON_BYTES = 65_536;
 
 function extractResponse(result: unknown): unknown {
+  const content = (result as { choices?: Array<{ message?: { content?: unknown } }> } | null)?.choices?.[0]?.message?.content;
+  if (typeof content === "string") result = content;
   if (typeof result === "string") {
     if (new TextEncoder().encode(result).byteLength > MAX_REPAIR_JSON_BYTES)
       throw new Error("schema_repair_output_too_large");
@@ -40,6 +44,8 @@ export async function repairPayloadSchema<T>(
       : malformedJson;
   const initial = targetZodSchema.safeParse(decoded);
   if (initial.success) return initial.data;
+  // No OpenRouter key: skip repair; the unrepaired payload fails validation as it always did.
+  if (!env.OPENROUTER_API_KEY) throw initial.error;
   const repairInput = JSON.stringify({
     input: decoded,
     validationIssues: initial.error.issues.map((issue) => ({
@@ -53,16 +59,28 @@ export async function repairPayloadSchema<T>(
   ) {
     throw new Error("schema_repair_input_too_large");
   }
-  const result = await env.AI.run("@cf/meta/llama-3.2-3b-instruct", {
-    messages: [
-      {
-        role: "system",
-        content:
-          "Map the input JSON onto the requested target. Return only one JSON object. Never invent values; omit fields that cannot be mapped.",
-      },
-      { role: "user", content: repairInput },
-    ],
-    response_format: { type: "json_object" },
+  const doFetch = env.fetch ?? fetch;
+  const response = await doFetch(OPENROUTER_CHAT_URL, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${env.OPENROUTER_API_KEY}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      model: REPAIR_MODEL,
+      provider: { ...REPAIR_PROVIDER_ROUTING },
+      max_tokens: 2048,
+      messages: [
+        {
+          role: "system",
+          content:
+            "Map the input JSON onto the requested target. Return only one JSON object. Never invent values; omit fields that cannot be mapped.",
+        },
+        { role: "user", content: repairInput },
+      ],
+      response_format: { type: "json_object" },
+    }),
   });
-  return targetZodSchema.parse(extractResponse(result));
+  if (!response.ok) throw new Error(`schema_repair_provider_error_${response.status}`);
+  return targetZodSchema.parse(extractResponse(await response.json()));
 }

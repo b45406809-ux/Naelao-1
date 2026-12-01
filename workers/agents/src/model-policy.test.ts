@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { airGappedOnlyFromConfig, validateModelForSpacePolicy } from "./model-policy.js";
-import { privateLoraGatewayBody, privateLoraInferenceInput } from "./script-engine/reasoner.js";
+import { privateLoraInferenceInput } from "./script-engine/reasoner.js";
 
 describe("vertical model policy", () => {
   const policy = { mode: "whitelist_only" as const, allowedModelIds: ["@cf/certified", "custom/acme"] };
@@ -34,22 +34,5 @@ describe("private LoRA routing", () => {
   it("attaches the company adapter to the base-model Workers AI input", () => {
     expect(privateLoraInferenceInput([{ role: "user", content: "hello" }], [], "adapter/acme", 128))
       .toMatchObject({ lora: "adapter/acme", max_tokens: 128 });
-  });
-
-  it("builds the gateway payload with the base @cf model and private adapter", () => {
-    const body = JSON.parse(privateLoraGatewayBody({
-      baseModel: "@cf/meta/llama-3.2-3b-instruct",
-      system: "system",
-      messages: [{ role: "user", content: "hello" }],
-      tools: [],
-      loraAdapterId: "adapter/acme",
-      maxTokens: 128,
-      toolChoice: "auto",
-    }));
-    expect(body).toMatchObject({
-      model: "@cf/meta/llama-3.2-3b-instruct",
-      lora: "adapter/acme",
-      messages: [{ role: "system", content: "system" }, { role: "user", content: "hello" }],
-    });
   });
 });

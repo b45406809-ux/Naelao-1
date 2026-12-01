@@ -23,7 +23,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { Card, CardLabel, CardValue, CardSub, Badge, type BadgeColor } from "@naelao/ui";
-import { ALLOWED_MODELS, effortOptionsForModel, isValidEffortLevel } from "@naelao/billing-core";
+import { ALLOWED_MODELS, GLM_5_3_FLASH_MODEL, effortOptionsForModel, isValidEffortLevel } from "@naelao/billing-core";
 import { useProduct } from "@/lib/product-context";
 import { useSessionCredentials } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
@@ -70,27 +70,13 @@ import { presentAutonomyPolicy } from "@naelao/agent-sdk";
  *  a parallel copy rather than a new shared export (this codebase's own precedent for a small
  *  duplicated label map, e.g. mcp-hub/credentials each holding their own token helper — see
  *  item 58). An id with no entry falls back to the id itself. */
-const DEFAULT_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+const DEFAULT_MODEL = GLM_5_3_FLASH_MODEL;
 const MODEL_LABELS: Record<string, string> = {
-  "claude-haiku-4-5-20251001": "Haiku — needs Anthropic on the gateway",
-  "claude-sonnet-4-6": "Sonnet — needs Anthropic on the gateway",
-  "claude-opus-4-8": "Opus — needs Anthropic on the gateway",
-  "@cf/meta/llama-3.3-70b-instruct-fp8-fast": "Llama 3.3 70B — balanced default",
-  "@cf/meta/llama-4-scout-17b-16e-instruct": "Llama 4 Scout — fast",
-  "@cf/openai/gpt-oss-120b": "GPT-OSS 120B — most capable",
-  "@cf/openai/gpt-oss-20b": "GPT-OSS 20B — cheap",
-  "@cf/qwen/qwen3-30b-a3b-fp8": "Qwen3 30B",
-  "@cf/mistralai/mistral-small-3.1-24b-instruct": "Mistral Small",
-  "@cf/ibm-granite/granite-4.0-h-micro": "Granite Micro — cheapest",
-  "@cf/google/gemma-4-26b-a4b-it": "Gemma 4 26B",
-  "@cf/zai-org/glm-4.7-flash": "GLM 4.7 Flash",
-  "@cf/zai-org/glm-5.2": "GLM 5.2",
-  "@cf/nvidia/nemotron-3-120b-a12b": "Nemotron 3 120B",
-  "@cf/moonshotai/kimi-k2.6": "Kimi K2.6",
-  "@cf/moonshotai/kimi-k2.7-code": "Kimi K2.7 Code",
-  "google-ai-studio/gemini-flash-lite-latest": "Gemini Flash-Lite — needs a Google AI Studio key",
-  "google-ai-studio/gemini-flash-latest": "Gemini Flash — needs a Google AI Studio key",
-  "google-ai-studio/gemini-pro-latest": "Gemini Pro — needs a Google AI Studio key",
+  "openrouter/z-ai/glm-5.3-flash": "GLM 5.3 Flash — default, cheapest",
+  "openrouter/deepseek/deepseek-v4.1-flash-1017": "DeepSeek V4.1 Flash — economy",
+  "openrouter/anthropic/claude-haiku-5.5": "Claude Haiku 5.5 — fast",
+  "openrouter/anthropic/claude-sonnet-5.5": "Claude Sonnet 5.5 — balanced",
+  "openrouter/anthropic/claude-opus-5.5": "Claude Opus 5.5 — most capable",
 };
 
 

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { openRouterFromAi } from "./test-openrouter.js";
 import { mintInternalToken } from "@naelao/http";
 import { createKnowledgeSearchTrace, evaluateKnowledgeRetrieval } from "../../../infra/scripts/knowledge-retrieval-eval.mjs";
 import worker from "./index.js";
@@ -34,7 +35,7 @@ function bindings(owned: boolean, pendingDeletion = false, ftsFails = false, sea
     ENVIRONMENT: "test",
     PLATFORM_SECRET: "secret",
     PLATFORM_DB: { prepare, batch: vi.fn(async () => []) } as unknown as D1Database,
-    AI: { run } as unknown as Ai,
+    ...openRouterFromAi({ run } as never),
     KB_VECTORS: { query } as unknown as VectorizeIndex,
     SEMANTIC_CACHE_VECTORS: { query: cacheQuery } as unknown as VectorizeIndex,
     SEMANTIC_CACHE_KV: { get: vi.fn(async (key: string) => key.startsWith("sc-generation:") ? "cache-generation-1" : "cached") } as unknown as KVNamespace,

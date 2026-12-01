@@ -46,7 +46,6 @@ import { consumeEphemeralActionGrant, issueCapabilityToken, mintEphemeralActionG
 import { signActionReceipt, verifyActionReceiptChain, type ActionReceipt, type ActionReceiptDraft } from "@naelao/tracing";
 import { MACHINE_NAME, assertMachineIdentity, validateMachinePublicKey, validateMachineHardware, validateMachineGrants, verifyMachineProof, tunnelHash, type NamedMachine, type MachineHardware, type MachineGrant, type MachineProof } from "@naelao/agent-sdk";
 import { matchGlossaryTerms, normalizeGlossaryTerm, validateGlossaryEntry, type DomainGlossaryEntry } from "../domain-glossary.js";
-import { isAllowedModel } from "@naelao/billing-core";
 import { evaluationPasses, transitionCustomModelLifecycle, validateAdapterEvaluation, validateConsentAttestation, type CustomModelLifecycleAction } from "./custom-model-lifecycle.js";
 import { captureSpaceArchiveObject, captureSpaceArchiveObjectChunked, checksumSpaceArchiveObject, decodeSpaceArchiveChunkedObjectSnapshot, decodeSpaceArchiveObjectSnapshot, decodeSpaceArchiveExtensionResourceSnapshot, decodeSpaceArchive, deleteSpaceArchiveChunkObjects, encodeSpaceArchive, isSpaceArchiveProjectRuntimeSettingsSnapshot, MAX_ARCHIVE_CHUNKED_CAPTURE_BYTES, MAX_ARCHIVE_CHUNKED_OBJECT_BYTES, MAX_ARCHIVE_OBJECT_BYTES, MAX_ARCHIVE_OBJECT_CAPTURE_BYTES, MAX_ARCHIVE_EXTENSION_RESOURCE_BYTES, MAX_ARCHIVE_EXTENSION_RESOURCE_OBJECTS, MAX_ARCHIVE_EXTENSION_RESOURCE_OBJECT_BYTES, MAX_ARCHIVE_PROJECT_RUNTIME_SETTINGS_BYTES, readSpaceArchiveObject, rewrapSpaceArchiveObjectChunks, spaceArchiveChecksum, spaceArchiveKeyVersion, spaceArchiveKeyringFromBindings, topologicalRestoreOrder, uploadArchiveResumable, verifySpaceArchiveExtensionResourceSnapshots, verifySpaceArchiveObjectSnapshots, type ResumableArchiveUploadState, type SpaceArchiveExtensionResourceSnapshot, type SpaceArchivePayload, type SpaceArchiveProjectRuntimeSettingsSnapshot, type SpaceArchiveWorkspaceSnapshot } from "./space-backup.js";
 import { fingerprintRetainedMessages, forecastSpaceStorage, retainedMessageBytes, type RetainedMessageRow } from "./space-retention.js";
@@ -3815,6 +3814,9 @@ const DENY_CACHE_TTL_MS = 30_000;
 export const PRESENCE_PRUNE_CUTOFF_MS = 24 * 60 * 60 * 1000;
 
 // ── SpaceDO ──────────────────────────────────────────────────────────────────
+/** Private-adapter base models. Empty: adapters only ran on Workers AI `@cf/` bases, no longer offered. */
+const SUPPORTED_ADAPTER_BASE_MODELS: readonly string[] = [];
+
 export class SpaceDO extends DurableObject<SpaceDOEnv> {
   private initialized = false;
   // G-F03: Negative auth cache — maps deny:{userId}:{spaceId} to expiry timestamp
@@ -7808,7 +7810,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       const baseModel = typeof body["baseModel"] === "string" ? body["baseModel"] : "";
       const adapterId = typeof body["loraAdapterId"] === "string" ? body["loraAdapterId"] : "";
       const providerEvidence = typeof body["providerEvidence"] === "string" ? body["providerEvidence"].trim() : "";
-      if (!isAllowedModel(baseModel) || !baseModel.startsWith("@cf/")) return Response.json({ error_code: "unsupported_base_model" }, { status: 400 });
+      // Ruling (owner decision: no Workers AI): private LoRA adapters only ever ran on Workers AI
+      // `@cf/` base models, and those are no longer offered, so no base model is supported.
+      if (!SUPPORTED_ADAPTER_BASE_MODELS.includes(baseModel)) return Response.json({ error_code: "unsupported_base_model", message: "Private adapters are not available: fine-tuned base models were Workers AI models, which are no longer offered.", base_model: baseModel }, { status: 400 });
       if (!/^[A-Za-z0-9][A-Za-z0-9._:/-]{1,199}$/.test(adapterId)) return Response.json({ error_code: "invalid_adapter_id" }, { status: 400 });
       if (providerEvidence.length < 8 || providerEvidence.length > 500) return Response.json({ error_code: "provider_evidence_required" }, { status: 400 });
       next = transitionCustomModelLifecycle(current.status, action);

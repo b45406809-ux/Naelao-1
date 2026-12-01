@@ -24,7 +24,7 @@ describe("parseWorkerDefinitionV1", () => {
     expect(parseWorkerDefinitionV1(eph()).kind).toBe("ephemeral");
   });
   it("accepts a valid long_running definition with a model hint", () => {
-    const d = parseWorkerDefinitionV1({ ...long(), model_hint: "claude-sonnet-4-6" });
+    const d = parseWorkerDefinitionV1({ ...long(), model_hint: "openrouter/anthropic/claude-sonnet-5.5" });
     expect(d.kind === "long_running" && d.max_active_minutes).toBe(60);
   });
   it("enforces bounds at their edges", () => {

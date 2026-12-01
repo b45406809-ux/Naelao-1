@@ -10,8 +10,7 @@ function llmUsageEvent(eventType: "project_llm_tokens" | "llm_tokens", input: {
   rateCardVersion: string;
   payer: ProjectLlmPayer;
 }): Record<string, unknown> {
-  const provider = input.modelId.startsWith("@cf/") ? "cloudflare"
-    : input.modelId.startsWith("claude-") ? "anthropic"
+  const provider = input.modelId.startsWith("claude-") ? "anthropic"
       : input.modelId.startsWith("gemini") ? "google"
         : input.modelId.includes("/") ? input.modelId.split("/")[0] ?? "unknown" : "unknown";
   return {
