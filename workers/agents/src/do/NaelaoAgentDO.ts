@@ -8885,7 +8885,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (resolvedPricing?.capabilityEvidence) body.openRouterCapabilityEvidence = resolvedPricing.capabilityEvidence;
       if (isLeaf && !isWorkerPriceAllowed(requestedModel, resolvedPricing)) return this.finishScriptFailure(runId, "The economy worker's live price exceeds its pinned price ceiling; model policy needs review", 503, "worker_model_price_ceiling");
       if (isLeaf && requestedModel.startsWith("openrouter/")) {
-        const liveCard = engineEnv.workerModelCandidates?.find(candidate => candidate.model === requestedModel);
+        // A plan-paid worker (inherited platform-payer evidence for this exact model) has no owner pool; its
+        // admitted platform evidence is the live card. BYOK workers still need the owner-configured pool.
+        const liveCard = engineEnv.workerModelCandidates?.find(candidate => candidate.model === requestedModel)
+          ?? (openRouterRoute?.payer === "platform" && openRouterRoute.platformEvidence?.model === requestedModel ? openRouterRoute.platformEvidence : undefined);
         const requirements = validateWorkerModelRequirements(delegation?.modelRequirements);
         if (requirements && !workerModelMeetsRequirements(liveCard,requirements)) return this.finishScriptFailure(runId,"The worker model lacks fresh evidence for the task's required media or context capabilities",503,"worker_model_capability_unavailable");
         if (!liveCard) return this.finishScriptFailure(runId, "The worker model is no longer in the owner-configured, live-card-verified pool", 503, "worker_model_not_eligible");
