@@ -78,7 +78,7 @@ import { ProjectPullRequestPanel } from "./ProjectPullRequestPanel";
 import { UpgradeDialog } from "./UpgradeDialog";
 import { SecurityBoundaryCard } from "./SecurityBoundaryCard";
 import { ComposerDock } from "./ComposerDock";
-import { BotAvatar, botFallbackName } from "@/lib/botAvatar";
+import { BotAvatar } from "@/lib/botAvatar";
 import { CitationBadges } from "./CitationBadge";
 import { CanvasContainer, type CanvasView } from "./CanvasContainer";
 import type { InspectedElement } from "./HtmlPreviewFrame";
@@ -280,7 +280,7 @@ export function Chat({
   projectThreads?: ThreadSummary[];
   slug?: string;
   /** Bot group thread (2..5 project bots in one chat). Absent for every ordinary thread. */
-  group?: { agentIds: string[]; names: Record<string, string> };
+  group?: { members: Array<{ agentId: string; botName: string; projectId: string; projectName: string }>; names: Record<string, string>; rootProjectId?: string };
 }) {
   // Only used to label/scope the composer dock. Compared against the space this Chat was actually
   // given: the dock's member stack must never describe a DIFFERENT space than the conversation
@@ -1400,7 +1400,7 @@ export function Chat({
       try {
         const sid = await ensureSessionId();
         await postUserMessage(spaceId, sid, trimmed, session);
-        await mentionRun(spaceId, sid, { text: trimmed, project_id: projectId, thread_id: threadId }, session);
+        await mentionRun(spaceId, sid, { text: trimmed, project_id: group.rootProjectId ?? projectId, thread_id: threadId }, session);
       } catch (err) {
         setError(userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, "Failed to send message"));
       }
@@ -2082,10 +2082,10 @@ export function Chat({
           {group && (
             <div data-testid="group-member-bar" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "6px 12px", fontSize: 11.5, color: "var(--text3)" }}>
               <span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-                {group.agentIds.map((id) => (
-                  <span key={id} style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--text2)" }}>
-                    <BotAvatar id={id} name={group.names[id] ?? botFallbackName(id)} size={18} />
-                    {group.names[id] ?? botFallbackName(id)}
+                {group.members.map((member) => (
+                  <span key={member.projectId} style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--text2)" }}>
+                    <BotAvatar id={member.projectId} name={member.botName} size={18} />
+                    {member.botName} <span style={{ color: "var(--text3)" }}>· {member.projectName}</span>
                   </span>
                 ))}
               </span>
@@ -2329,7 +2329,7 @@ export function Chat({
                   const rows = projectThreads.filter((thread) => (thread.thread_tier ?? "tier_2_task") === tier);
                   const heading = tier === "tier_1_team" ? "Team room" : tier === "tier_2_task" ? "Task threads" : tier === "tier_3_consult" ? "Worker consultations" : "Private scratchpads";
                   return <React.Fragment key={tier}><div className="tp-section">{heading}</div>{rows.length === 0 ? <p className="workspace-tab-empty">No {heading.toLowerCase()}.</p> : rows.map((thread) => (
-                    <Link key={thread.id} className={["tp-thread-link", thread.id === threadId ? "active" : ""].filter(Boolean).join(" ")} href={slug ? `/p/${slug}/threads/${thread.id}` : "#"}>{tier === "tier_1_team" ? "#" : tier === "tier_4_scratchpad" ? "◌" : "◇"} {thread.title || heading}</Link>
+                    <Link key={thread.id} className={["tp-thread-link", thread.id === threadId ? "active" : ""].filter(Boolean).join(" ")} href={slug ? `/p/${slug}/threads/${thread.id}` : "#"}>{tier === "tier_1_team" ? "#" : tier === "tier_4_scratchpad" ? "◌" : "◇"} {thread.title || heading}{thread.group_project_ids && thread.group_project_ids.length >= 2 ? " · Group" : ""}</Link>
                   ))}</React.Fragment>;
                 })}
               </div>

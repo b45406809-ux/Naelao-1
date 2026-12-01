@@ -7,7 +7,7 @@ import { useActiveSpace } from "@/lib/active-space-context";
 import { useProduct } from "@/lib/product-context";
 import { useSessionCredentials } from "@/lib/auth-provider";
 import { createThread, listAgentDefinitions, listMySpaces, listProjectStewardReviews, listProjects, listScheduledJobs, listThreads, recordProjectStewardDecision, type AgentDefinitionSummary, type Project, type ProjectStewardReview, type ScheduledJob, type ThreadSummary } from "@/lib/api";
-import { BotAvatar, botFallbackName } from "@/lib/botAvatar";
+import { BotAvatar } from "@/lib/botAvatar";
 import { relativeTime } from "@/lib/relativeTime";
 import { canManageSpaceSettings } from "@/lib/roles";
 
@@ -28,9 +28,8 @@ export default function ProjectBotsPage() {
   const [savingReviewKey, setSavingReviewKey] = React.useState<string | null>(null);
   const [decisionError, setDecisionError] = React.useState(false);
   const [groupOpen, setGroupOpen] = React.useState(false);
-  const [groupProjectId, setGroupProjectId] = React.useState("");
   const [groupName, setGroupName] = React.useState("");
-  const [groupMembers, setGroupMembers] = React.useState<string[]>([]);
+  const [groupMembers, setGroupMembers] = React.useState<string[]>([]); // member project ids
   const [groupCreating, setGroupCreating] = React.useState(false);
   const [groupError, setGroupError] = React.useState<string | null>(null);
   const [reviewNotes, setReviewNotes] = React.useState<Record<string, string>>({});
@@ -83,40 +82,17 @@ export default function ProjectBotsPage() {
   }, [threads]);
 
 
-  const botName = React.useCallback((id: string) => agentById.get(id)?.name ?? agentById.get(id.replace(/^[^:]*:/, ""))?.name ?? botFallbackName(id), [agentById]);
-  /** Bots a project may use: its allowed list (plus default); no list => every space bot definition. */
-  const projectBotIds = React.useCallback((project: Project): string[] => {
-    const ids = new Set<string>();
-    if (project.default_agent_id) ids.add(project.default_agent_id);
-    if (project.allowed_agent_ids && project.allowed_agent_ids.length > 0) project.allowed_agent_ids.forEach((id) => ids.add(id));
-    else agents.forEach((agent) => ids.add(agent.id));
-    return [...ids];
-  }, [agents]);
-  const roster = React.useMemo(() => {
-    const byBot = new Map<string, { id: string; projects: Project[]; lastActivity: string | null }>();
-    for (const project of projects) {
-      const ids = new Set<string>();
-      if (project.default_agent_id) ids.add(project.default_agent_id);
-      (project.allowed_agent_ids ?? []).forEach((id) => ids.add(id));
-      for (const id of ids) {
-        const entry = byBot.get(id) ?? { id, projects: [], lastActivity: null };
-        entry.projects.push(project);
-        const latest = latestThreadByProject.get(project.id);
-        if (latest && (!entry.lastActivity || new Date(latest.updated_at) > new Date(entry.lastActivity))) entry.lastActivity = latest.updated_at;
-        byBot.set(id, entry);
-      }
-    }
-    return [...byBot.values()];
-  }, [projects, latestThreadByProject]);
+  const projectBotName = React.useCallback((project: Project) => {
+    const id = project.default_agent_id;
+    return (id && (agentById.get(id)?.name ?? agentById.get(id.replace(/^[^:]*:/, ""))?.name)) || `${project.name} Bot`;
+  }, [agentById]);
+  const botProjects = React.useMemo(() => projects.filter((project) => project.default_agent_id), [projects]);
   const groupThreads = React.useMemo(
-    () => threads.filter((thread) => (thread.group_agent_ids?.length ?? 0) >= 2).sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()),
+    () => threads.filter((thread) => (thread.group_project_ids?.length ?? 0) >= 2).sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()),
     [threads],
   );
-  const groupProject = projects.find((project) => project.id === groupProjectId);
-  const groupCandidates = groupProject ? projectBotIds(groupProject) : [];
 
   function openGroupDialog() {
-    setGroupProjectId(projects[0]?.id ?? "");
     setGroupName("");
     setGroupMembers([]);
     setGroupError(null);
@@ -128,25 +104,25 @@ export default function ProjectBotsPage() {
   }
 
   async function createGroup() {
-    if (!session || groupCreating || !groupProject || groupMembers.length < 2 || groupMembers.length > 5) return;
+    if (!session || groupCreating || groupMembers.length < 2 || groupMembers.length > 5) return;
     setGroupCreating(true);
     setGroupError(null);
     try {
-      const thread = await createThread(activeSpaceId, session, { title: groupName.trim() || "Bot group", project_id: groupProject.id, group_agent_ids: groupMembers });
+      const thread = await createThread(activeSpaceId, session, { title: groupName.trim() || "Project group", project_id: groupMembers[0]!, group_project_ids: groupMembers });
       router.push(`/p/${product.slug}/threads/${thread.id}`);
     } catch {
-      setGroupError("Couldn’t create that group. Pick 2 to 5 bots allowed in the project and try again.");
+      setGroupError("Couldn’t create that group. Pick 2 to 5 active projects that each have a bot and try again.");
       setGroupCreating(false);
     }
   }
 
-  async function startBotThread(project: Project, agentId: string) {
+  async function startBotThread(project: Project) {
     if (!session || creatingProjectId) return;
+    const existing = latestThreadByProject.get(project.id);
+    if (existing && !(existing.group_project_ids?.length)) { openThread(existing.id); return; }
     setCreatingProjectId(project.id);
     try {
-      const existing = threads.filter((thread) => thread.project_id === project.id && !(thread.group_agent_ids?.length)).sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime())[0];
-      if (existing && (!project.default_agent_id || project.default_agent_id === agentId)) { openThread(existing.id); return; }
-      const thread = await createThread(activeSpaceId, session, { project_id: project.id, title: botName(agentId) });
+      const thread = await createThread(activeSpaceId, session, { project_id: project.id, title: projectBotName(project) });
       router.push(`/p/${product.slug}/threads/${thread.id}`);
     } catch {
       setLoadError(true);
@@ -244,28 +220,27 @@ export default function ProjectBotsPage() {
         <>
           <section aria-labelledby="bots-roster-title" style={{ marginBottom: 20 }}>
             <div id="bots-roster-title" style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Bots</div>
-            {roster.length === 0 ? (
-              <p style={{ color: "var(--text3)", fontSize: 12.5, margin: 0 }}>No bots are assigned to your projects yet.</p>
+            {botProjects.length === 0 ? (
+              <p style={{ color: "var(--text3)", fontSize: 12.5, margin: 0 }}>No project has a bot yet.</p>
             ) : (
               <div className="grid-3">
-                {roster.map((bot) => {
-                  const name = botName(bot.id);
-                  const description = agentById.get(bot.id)?.description ?? agentById.get(bot.id.replace(/^[^:]*:/, ""))?.description;
-                  const firstProject = bot.projects[0]!;
+                {botProjects.map((project) => {
+                  const name = projectBotName(project);
+                  const id = project.default_agent_id!;
+                  const description = agentById.get(id)?.description ?? agentById.get(id.replace(/^[^:]*:/, ""))?.description;
+                  const latest = latestThreadByProject.get(project.id);
                   return (
-                    <Card key={bot.id}>
+                    <Card key={project.id}>
                       <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                        <BotAvatar id={bot.id} name={name} size={40} />
+                        <BotAvatar id={project.id} name={name} size={40} />
                         <div style={{ minWidth: 0 }}>
                           <CardTitle>{name}</CardTitle>
-                          <div style={{ fontSize: 11, color: "var(--text3)" }}>{bot.lastActivity ? `Active ${relativeTime(bot.lastActivity)}` : "No activity yet"}</div>
+                          <div style={{ fontSize: 11, color: "var(--text3)" }}>{latest ? `Active ${relativeTime(latest.updated_at)}` : "No activity yet"}</div>
                         </div>
                       </div>
                       <CardDesc>{description ?? "Project Bot"}</CardDesc>
-                      <div style={{ fontSize: 11.5, color: "var(--text3)", margin: "8px 0 10px" }}>
-                        {bot.projects.map((project) => project.name).join(", ")}
-                      </div>
-                      <Button disabled={creatingProjectId !== null} onClick={() => void startBotThread(firstProject, bot.id)}>Chat</Button>
+                      <div style={{ fontSize: 11.5, color: "var(--text3)", margin: "8px 0 10px" }}>{project.name}</div>
+                      <Button disabled={creatingProjectId !== null} onClick={() => void startBotThread(project)}>Chat</Button>
                     </Card>
                   );
                 })}
@@ -281,25 +256,18 @@ export default function ProjectBotsPage() {
             {groupOpen && (
               <div role="dialog" aria-label="New bot group" className="settings-block" style={{ padding: 14, marginBottom: 12, display: "grid", gap: 10 }}>
                 <label style={{ display: "grid", gap: 4, fontSize: 12, color: "var(--text3)" }}>
-                  Project
-                  <select value={groupProjectId} onChange={(event) => { setGroupProjectId(event.target.value); setGroupMembers([]); }}
-                    style={{ background: "var(--surface2)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 6, padding: "8px 10px", font: "inherit", fontSize: 13 }}>
-                    {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-                  </select>
-                </label>
-                <label style={{ display: "grid", gap: 4, fontSize: 12, color: "var(--text3)" }}>
                   Group name
                   <input value={groupName} maxLength={80} onChange={(event) => setGroupName(event.target.value)} placeholder="Launch crew"
                     style={{ background: "var(--surface2)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 6, padding: "8px 10px", font: "inherit", fontSize: 13 }} />
                 </label>
                 <fieldset style={{ border: 0, margin: 0, padding: 0, display: "grid", gap: 6 }}>
-                  <legend style={{ fontSize: 12, color: "var(--text3)", marginBottom: 4 }}>Members (pick 2 to 5) · {groupMembers.length} selected</legend>
-                  {groupCandidates.length === 0 && <span style={{ fontSize: 12, color: "var(--text3)" }}>No bots available for this project.</span>}
-                  {groupCandidates.map((id) => (
-                    <label key={id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
-                      <input type="checkbox" checked={groupMembers.includes(id)} disabled={!groupMembers.includes(id) && groupMembers.length >= 5} onChange={() => toggleMember(id)} />
-                      <BotAvatar id={id} name={botName(id)} size={22} />
-                      {botName(id)}
+                  <legend style={{ fontSize: 12, color: "var(--text3)", marginBottom: 4 }}>Member projects (pick 2 to 5) · {groupMembers.length} selected</legend>
+                  {botProjects.length === 0 && <span style={{ fontSize: 12, color: "var(--text3)" }}>No projects with a bot available.</span>}
+                  {botProjects.map((project) => (
+                    <label key={project.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                      <input type="checkbox" checked={groupMembers.includes(project.id)} disabled={!groupMembers.includes(project.id) && groupMembers.length >= 5} onChange={() => toggleMember(project.id)} />
+                      <BotAvatar id={project.id} name={projectBotName(project)} size={22} />
+                      {project.name} <span style={{ color: "var(--text3)" }}>· {projectBotName(project)}</span>
                     </label>
                   ))}
                 </fieldset>
@@ -311,21 +279,20 @@ export default function ProjectBotsPage() {
               </div>
             )}
             {groupThreads.length === 0 ? (
-              <p style={{ color: "var(--text3)", fontSize: 12.5, margin: 0 }}>No groups yet. Create one to have 2 to 5 bots work together in a single chat.</p>
+              <p style={{ color: "var(--text3)", fontSize: 12.5, margin: 0 }}>No groups yet. Create one to have 2 to 5 projects’ bots work together in a single chat.</p>
             ) : (
               <div className="grid-3">
                 {groupThreads.map((thread) => {
-                  const members = thread.group_agent_ids ?? [];
-                  const project = projects.find((item) => item.id === thread.project_id);
+                  const members = thread.group_project_ids ?? [];
                   return (
                     <Card key={thread.id}>
                       <button type="button" onClick={() => openThread(thread.id)} aria-label={`Open group ${thread.title ?? "Bot group"}`}
                         style={{ all: "unset", cursor: "pointer", display: "grid", gap: 8, width: "100%" }}>
                         <CardTitle>{thread.title ?? "Bot group"}</CardTitle>
                         <span style={{ display: "flex", alignItems: "center" }}>
-                          {members.map((id, index) => <span key={id} style={{ marginLeft: index === 0 ? 0 : -8 }}><BotAvatar id={id} name={botName(id)} size={28} ring /></span>)}
+                          {members.map((id, index) => <span key={id} style={{ marginLeft: index === 0 ? 0 : -8 }}><BotAvatar id={id} name={projects.find((item) => item.id === id)?.name ?? "Project"} size={28} ring /></span>)}
                         </span>
-                        <span style={{ fontSize: 11.5, color: "var(--text3)" }}>{project?.name ?? "Project"} · {members.length} bots · updated {relativeTime(thread.updated_at)}</span>
+                        <span style={{ fontSize: 11.5, color: "var(--text3)" }}>{members.map((id) => projects.find((item) => item.id === id)?.name ?? "Project").join(", ")} · updated {relativeTime(thread.updated_at)}</span>
                       </button>
                     </Card>
                   );

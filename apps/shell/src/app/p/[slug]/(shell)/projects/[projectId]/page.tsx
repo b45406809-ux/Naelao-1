@@ -78,6 +78,7 @@ import { Button, Card, CardDesc, CardLabel, CardTitle, CardValue, FormInput, For
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import * as React from "react";
+import { GroupThreadMark } from "@/lib/botAvatar";
 
 const STATUS_BADGE: Record<string, "green" | "amber" | "blue" | undefined> = {
   active: "green",
@@ -1016,6 +1017,7 @@ export default function ProjectDetailPage() {
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div className="workflow-name" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {t.title ?? "Untitled thread"}
+                    <GroupThreadMark projectIds={t.group_project_ids} projectNames={Object.fromEntries(allProjects.map((x) => [x.id, x.name]))} />
                   </div>
                   <div className="workflow-meta">{relativeTime(t.updated_at)}</div>
                 </div>

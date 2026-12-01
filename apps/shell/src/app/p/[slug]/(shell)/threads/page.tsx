@@ -2,6 +2,7 @@
 
 
 import * as React from "react";
+import { GroupThreadMark } from "@/lib/botAvatar";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Button, Badge, useToast, Toast } from "@naelao/ui";
@@ -75,7 +76,7 @@ export default function ThreadsPage() {
                 </svg>
               </div>
               <div style={{ flex: 1 }}>
-                <div className="workflow-name">{t.title ?? "Untitled thread"}</div>
+                <div className="workflow-name">{t.title ?? "Untitled thread"}<GroupThreadMark projectIds={t.group_project_ids} /></div>
                 <div className="workflow-meta">{new Date(t.created_at).toLocaleString()}</div>
               </div>
               <Badge color={t.status === "active" ? "green" : "blue"}>{t.status}</Badge>

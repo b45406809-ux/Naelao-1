@@ -35,3 +35,16 @@ export function BotAvatar({ id, name, size = 36, ring }: { id: string; name: str
     </span>
   );
 }
+
+/** Badge + stacked member-project avatars for a group thread row; null for ordinary threads. */
+export function GroupThreadMark({ projectIds, projectNames }: { projectIds?: string[] | null | undefined; projectNames?: Record<string, string> | undefined }) {
+  if (!projectIds || projectIds.length < 2) return null;
+  return (
+    <span data-testid="group-thread-mark" style={{ display: "inline-flex", alignItems: "center", gap: 6, marginLeft: 6, verticalAlign: "middle" }}>
+      <span className="badge badge-blue">Group</span>
+      <span style={{ display: "inline-flex" }}>
+        {projectIds.map((id, i) => <span key={id} style={{ marginLeft: i === 0 ? 0 : -6 }}><BotAvatar id={id} name={projectNames?.[id] ?? "Project"} size={16} ring /></span>)}
+      </span>
+    </span>
+  );
+}

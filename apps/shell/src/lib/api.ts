@@ -570,7 +570,7 @@ export interface Message {
   author_type?: "user" | "agent" | "assistant" | "tool";
   /** The agent's own id for author_type "agent"; the person's id for "user". */
   author_id?: string | null;
-  /** Group threads: the project bot that wrote this assistant message (agent definition id). */
+  /** Group threads: the project bot (agent definition id) that wrote this assistant message (agent definition id). */
   agent_id?: string | null;
   /** item 79: when this assistant message resulted from consulting a project agent, which
    *  subthread(s) it opened — rendered inline as an expandable card at this exact turn instead
@@ -1883,8 +1883,8 @@ export interface ThreadSummary {
   system_internal?: number | boolean;
   parent_thread_id: string | null;
   session_id: string | null;
-  /** Bot group threads: 2..5 project bots that work together in this one chat. */
-  group_agent_ids?: string[] | null;
+  /** Group threads: 2..5 member projects whose project bots chat together in this one thread (project_id = first member). */
+  group_project_ids?: string[] | null;
   created_at: string;
   updated_at: string;
 }
@@ -1917,14 +1917,14 @@ export async function listSubthreads(spaceId: string, parentThreadId: string, se
 export async function createThread(
   spaceId: string,
   session: SessionCredentials,
-  opts: { title?: string; project_id?: string; thread_tier?: "tier_1_team" | "tier_2_task" | "tier_3_consult" | "tier_4_scratchpad"; group_agent_ids?: string[] } = {}
+  opts: { title?: string; project_id?: string; thread_tier?: "tier_1_team" | "tier_2_task" | "tier_3_consult" | "tier_4_scratchpad"; group_project_ids?: string[] } = {}
 ): Promise<ThreadSummary> {
   return apiFetch(`/v1/spaces/${spaceId}/threads`, { method: "POST", body: JSON.stringify(opts), session });
 }
 
-/** Set (2..5 project bots) or clear (null) a thread's bot group. */
-export async function updateThreadGroup(spaceId: string, threadId: string, groupAgentIds: string[] | null, session: SessionCredentials): Promise<ThreadSummary> {
-  return apiFetch(`/v1/spaces/${spaceId}/threads/${threadId}`, { method: "PATCH", body: JSON.stringify({ group_agent_ids: groupAgentIds }), session });
+/** Set (2..5 member projects) or clear (null) a thread's project group. */
+export async function updateThreadGroup(spaceId: string, threadId: string, groupProjectIds: string[] | null, session: SessionCredentials): Promise<ThreadSummary> {
+  return apiFetch(`/v1/spaces/${spaceId}/threads/${threadId}`, { method: "PATCH", body: JSON.stringify({ group_project_ids: groupProjectIds }), session });
 }
 
 export async function getThread(spaceId: string, threadId: string, session: SessionCredentials): Promise<ThreadSummary> {
