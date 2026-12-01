@@ -10982,12 +10982,23 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   }
 
   private async handleResumeRun(request: Request): Promise<Response> {
-    const { approvalId } = await request.json<{ approvalId: string }>();
+    const { approvalId, background } = await request.json<{ approvalId: string; background?: boolean }>();
     if (!approvalId) return Response.json({ error: "approvalId is required" }, { status: 400 });
     if (this.activeApprovalResumes.has(approvalId)) return Response.json({ resumed: false, reason: "already claimed" }, { status: 409 });
     this.activeApprovalResumes.add(approvalId);
-    try { return await this.resumeApprovedRun(approvalId); }
-    finally { this.activeApprovalResumes.delete(approvalId); }
+    const work = this.resumeApprovedRun(approvalId).finally(() => this.activeApprovalResumes.delete(approvalId));
+    if (!background) return await work;
+    // The approve click reaches us from a caller's waitUntil, which Cloudflare cancels ~30s after
+    // the click's response; awaiting a whole continuation inside that request killed every resumed
+    // run mid-flight (staging logs: /script/resume outcome "canceled" at 60-100s). Detach it from
+    // the request, like startBudgetResume; progress is read through /script/resume-status.
+    this.ctx.waitUntil(work.then((response) => {
+      if (!response.ok) void response.clone().text().then((body) =>
+        console.error(JSON.stringify({ event: "approval_resume_failed", approvalId, status: response.status, body: body.slice(0, 500) })));
+    }, (error: unknown) => {
+      console.error(JSON.stringify({ event: "approval_resume_failed", approvalId, error: error instanceof Error ? error.message : String(error) }));
+    }));
+    return Response.json({ resumed: "started", approval_id: approvalId }, { status: 202 });
   }
 
   private async resumeApprovedRun(approvalId: string): Promise<Response> {

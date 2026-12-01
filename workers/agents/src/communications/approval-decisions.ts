@@ -202,7 +202,7 @@ export async function applyApprovalDecision(
             new Request("http://agent/script/resume", {
               method: "POST",
               headers: { "content-type": "application/json" },
-              body: JSON.stringify({ approvalId: row.approval_id }),
+              body: JSON.stringify({ approvalId: row.approval_id, background: true }),
             })
           )
           .then(() => undefined)

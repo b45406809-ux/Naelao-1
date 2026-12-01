@@ -4999,7 +4999,7 @@ async function resumeSuspendedRun(env: AgentsEnv, tenantId: string, spaceId: str
       new Request("http://agent-do/script/resume", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ approvalId }),
+        body: JSON.stringify({ approvalId, background: true }),
       })
     );
   } catch {
