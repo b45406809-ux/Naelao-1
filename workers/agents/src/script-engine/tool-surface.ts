@@ -84,7 +84,7 @@ export type RoomType = "public_team" | "public_channel" | "private_scratchpad";
 export const PLANNER_SHELL_COMMANDS: ReadonlySet<string> = new Set([
   "naelao", "runtime", "skill", "tool", "echo", "printf", "pwd", "true", "false", "test", "[",
   "cat", "ls", "tree", "head", "tail", "wc", "grep", "egrep", "fgrep", "rg", "jq", "yq", "find", "diff", "sort", "uniq",
-  "cut", "tr", "column", "stat", "file", "basename", "dirname", "nl", "tac", "rev", "md5sum", "sha256sum", "date", "seq",
+  "awk", "cut", "tr", "column", "stat", "file", "basename", "dirname", "nl", "tac", "rev", "md5sum", "sha256sum", "date", "seq",
 ]);
 
 export interface ToolSurfaceContext { roomType?: RoomType; role?: UniversalAgentRole; plannerScope?: PlannerScope; assistantRole?: AssistantInteractionRole; defaultSkills?: string[]; skillAllowlist?: string[] }
@@ -185,6 +185,8 @@ const MISS_FALLBACK_THRESHOLD = 2;
  * advertised as separate model tools. Keeping this list here makes the disclosure boundary
  * structural: prompt/catalog drift cannot accidentally reintroduce direct worker calls. */
 const PLANNER_INTERNAL_OPERATIONS = new Set([
+  // NPR8: planners get typed tools (Read/Glob/Grep/Delegate/Discover) instead of a shell.
+  "Bash", "PlannerNoShell", "workers.list", "workers.show", "workers.delegate", "workers.build",
   "engine.plan_and_delegate_goal",
   "agent.spawn",
   "agent.send",
@@ -431,6 +433,7 @@ export class ScriptToolSurface {
     };
     this.ops.set("tools.search", { prebuilt: toolsMeta, op: async (args) => this.searchOperations(String(args["query"] ?? "")) });
     this.ops.set("tools.describe", { prebuilt: toolsMeta, op: async (args) => this.describeOperation(String(args["name"] ?? "")) });
+    if (this.plannerScope) this.registerPlannerTools();
     env.nativeExecutionAllowed = !this.plannerScope && this.ops.has("Bash");
     env.codeTools = () => [...this.ops].filter(([name]) => this.isPlannerVisible(name)).map(([name, { prebuilt }]) => ({
       name, description: prebuilt.description,
@@ -444,6 +447,8 @@ export class ScriptToolSurface {
       const operation = capability === "storage.read" ? "Read" : capability === "storage.write" ? "Write" : capability === "storage.list" ? "Glob"
         : capability.startsWith("tool:") ? capability.slice(5) : undefined;
       if (!operation || ["Bash", "code.execute_bash", "code.run_js", "code.execute_python", "tools.search", "tools.describe"].includes(operation)) return false;
+      // NPR8 planner tools are for the planner model itself, never capabilities for isolated code.
+      if (this.plannerScope && ["Read", "Glob", "Grep", "Delegate", "Discover", "Naelao", "PlannerNoShell"].includes(operation)) return false;
       const descriptor = this.ops.get(operation);
       return Boolean(descriptor && isToolAllowedForRole(this.role, operation, descriptor.prebuilt.requires_tier)
         && (env.maxTier === undefined || descriptor.prebuilt.requires_tier <= env.maxTier)
@@ -572,11 +577,9 @@ export class ScriptToolSurface {
       rows.push("## Space Assistant — concierge and router");
       rows.push("You own the Space-wide conversation. Clarify the user's goal, identify which Project or specialist should handle it, and route bounded work through the listed Projects/worker operations. Keep Space-wide context here; do not claim a Project's files or decisions as Space state.");
       rows.push("## read-only inspection and coordination commands");
-      rows.push("- Read-only inspection is allowed: cat, ls, tree, head, tail, wc, grep, rg, jq, yq, find, diff, sort, uniq, cut. Writing files, python3/node, curl, sqlite3 and archives are worker work: delegate them.");
-      rows.push("- `naelao workers list` / `naelao workers show <id>` - the specialist workers you can delegate to and what each can do");
-      rows.push("- `naelao workers delegate --worker <id> --task <text>` - hand one bounded task to that specialist");
-      rows.push("- `naelao workers build --name <name> --tools <op,op> --skills <skill,skill> --task <text>` - assemble a one-off worker from Naelao tools and skills, then run the task");
-      rows.push("- `naelao tools search <query>` / `naelao tools describe <operation>` - find Naelao tools; `naelao skills list|search <query>|read <name>` - find skills");
+      rows.push("- You have no shell. Look with `Read` (a `query` reads part of json/yaml/toml), `Glob` (find files) and `Grep` (search text). Writing files, python3/node, curl, sqlite3 and archives are worker work.");
+      rows.push("- `Discover` lists the specialist workers (coder, researcher, data, browser, comms, writer), Naelao tools and skills; `Delegate` hands a task to one of them, or assembles a one-off worker from tools + skills.");
+      rows.push("- Run the coordination commands below with the `Naelao` tool (the full command, no pipes or redirects).");
       rows.push("- Use the available Project listing and `thread.list_project_agents` operations to find a Project lead or named specialist; ask the Project Assistant to own Project planning and file decisions.");
       rows.push("- In a selected Project, `naelao project agents list` lists its allowed agents; route Project work to that Project's lead.");
       rows.push("## Space Assistant interaction");
@@ -585,11 +588,9 @@ export class ScriptToolSurface {
       rows.push("## Project Assistant — project lead");
       rows.push("You lead the current Project. Inspect its files read-only, keep its decisions and task DAG coherent, and delegate implementation or research to named Project agents or roster specialists. Preserve the Project workspace boundary; do not treat the whole Space as your workspace.");
       rows.push("## read-only inspection and project coordination commands");
-      rows.push("- Read-only inspection is allowed: cat, ls, tree, head, tail, wc, grep, rg, jq, yq, find, diff, sort, uniq, cut. Writing files, python3/node, curl, sqlite3 and archives are worker work: delegate them.");
-      rows.push("- `naelao workers list` / `naelao workers show <id>` - the specialist workers you can delegate to and what each can do");
-      rows.push("- `naelao workers delegate --worker <id> --task <text>` - hand one bounded task to that specialist");
-      rows.push("- `naelao workers build --name <name> --tools <op,op> --skills <skill,skill> --task <text>` - assemble a one-off worker from Naelao tools and skills, then run the task");
-      rows.push("- `naelao tools search <query>` / `naelao tools describe <operation>` - find Naelao tools; `naelao skills list|search <query>|read <name>` - find skills");
+      rows.push("- You have no shell. Look with `Read` (a `query` reads part of json/yaml/toml), `Glob` (find files) and `Grep` (search text). Writing files, python3/node, curl, sqlite3 and archives are worker work.");
+      rows.push("- `Discover` lists the specialist workers (coder, researcher, data, browser, comms, writer), Naelao tools and skills; `Delegate` hands a task to one of them, or assembles a one-off worker from tools + skills.");
+      rows.push("- Run the coordination commands below with the `Naelao` tool (the full command, no pipes or redirects).");
       rows.push("- `naelao project decision <decision-id> --revision <n>` - read one exact decision revision from the current Project; stale or unavailable workspace status is advisory");
       rows.push("- `naelao goal plan --json '<JSON object with objective and tasks>'` - validate, persist and execute a dependency-aware worker DAG; host policy selects worker capabilities and models");
       rows.push("- `naelao agent send --id <worker-id> --task <follow-up>` - continue that worker's saved session for a dependent step; scope, budget and capabilities are revalidated by the host");
@@ -900,6 +901,13 @@ export class ScriptToolSurface {
     name: string,
     params: Record<string, unknown>
   ): { name: string; params: Record<string, unknown> } {
+    // NPR8: a planner model has no shell. A legacy Bash decision becomes the Naelao coordination tool when it is
+    // one plain naelao/skill/tool command; anything else gets a clear refusal naming the planner tools.
+    if (this.plannerScope && (name === "Bash" || name === "code.execute_bash")) {
+      const command = String(params["commands"] ?? params["command"] ?? params["cmd"] ?? "").trim();
+      if (/^(naelao|skill|tool)\b/.test(command) && !/[;&|<>`]|\$\(/.test(command)) return { name: "Naelao", params: { command } };
+      return { name: "PlannerNoShell", params: { command } };
+    }
     if (this.ops.has(name)) return { name, params };
 
     // An operation that has been RENAMED still answers to its old name. Learned skills live in R2
@@ -945,9 +953,10 @@ export class ScriptToolSurface {
   async run(
     name: string,
     params: Record<string, unknown> = {},
-    invocation: { delegatedByCabinet?: boolean; codeResult?: boolean } = {},
+    invocation: { delegatedByCabinet?: boolean; codeResult?: boolean; plannerInternal?: boolean } = {},
   ): Promise<ScriptRunResult> {
     const started = Date.now();
+
     if (this.plannerScope && !invocation.delegatedByCabinet && !isPlannerOperationAllowed(this.plannerScope, name)) {
       return {
         ok: false,
@@ -1187,6 +1196,98 @@ export class ScriptToolSurface {
 
   /** Read-only, role-filtered skill commands. They are dispatched from the parsed Bash command
    *  path and do not become extra native-model tools or authorization capabilities. */
+  /** NPR8: typed planner tools. Reads run through the planner's read-only shell path (same scope + authorization). */
+  private registerPlannerTools(): void {
+    const meta: PrebuiltScript = {
+      name: "planner-tools", domain: "orchestration", requires_tier: 1, operations: {},
+      description: "Look at the workspace and hand work to specialist workers.",
+      paramHints: {
+        Read: "path (required); line_start/line_end optional; query optional: a jq/yq expression for .json/.yaml/.yml/.toml files",
+        Glob: "pattern (required, e.g. src/**/*.ts or *.md); path optional base directory",
+        Grep: "pattern (required regex); path optional (default whole workspace); glob optional file filter; ignore_case optional",
+        Delegate: "task (required); worker (coder|researcher|data|browser|comms|writer) OR tools (op names) + skills + name for a one-off worker",
+        Discover: "kind (workers|tools|skills, required); query optional; id optional (a worker id or tool name for details)",
+        Naelao: "command (required): one coordination command such as `project agents list` or `goal plan --json '{...}'`",
+      },
+    };
+    const quote = (value: string) => `'${value.replace(/'/g, `'\\''`)}'`;
+    const shell = async (command: string): Promise<{ ok: boolean; stdout: string; error?: string }> => {
+      const result = await this.run("Bash", { commands: command }, { plannerInternal: true });
+      const output = (result.output ?? {}) as { stdout?: unknown };
+      return { ok: result.ok, stdout: typeof output.stdout === "string" ? output.stdout : "", ...(result.error ? { error: result.error } : {}) };
+    };
+    const asResult = (ok: boolean, output: unknown, error?: string): ScriptRunResult => ({ ok, ...(ok ? { output } : { error: error ?? "failed" }), tier: 1, duration_ms: 0, tokens_used: 0 });
+    const globRegex = (pattern: string) => new RegExp(`^${pattern.replace(/^\.\//, "").split("**").map((part) => part.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]")).join(".*")}$`);
+    const listFiles = async (base: string) => {
+      const found = await shell(`find ${quote(base || ".")} -type f`);
+      return found.ok ? found.stdout.split("\n").map((line) => line.replace(/^\.\//, "").replace(/^\/workspace\//, "")).filter(Boolean) : null;
+    };
+    const op = (name: string, fn: (args: Record<string, unknown>) => Promise<ScriptRunResult>) =>
+      this.ops.set(name, { prebuilt: meta, op: async (args) => { const result = await fn(args); if (!result.ok) throw new Error(result.error); return result.output; } });
+
+    op("Read", async (args) => {
+      const path = String(args["path"] ?? "").trim();
+      if (!path) return asResult(false, null, "path is required");
+      const query = typeof args["query"] === "string" ? args["query"].trim() : "";
+      if (query) {
+        const tool = /\.json$/i.test(path) ? "jq" : "yq";
+        const out = await shell(`${tool} ${quote(query)} ${quote(path)}`);
+        return asResult(out.ok, { path, query, result: out.stdout }, out.error);
+      }
+      const start = Math.max(1, Number(args["line_start"]) || 1);
+      const end = Math.max(start, Number(args["line_end"]) || start + 399);
+      const out = await shell(`awk 'NR>=${start} && NR<=${end} { printf "%6d\\t%s\\n", NR, $0 }' ${quote(path)}`);
+      return asResult(out.ok, { path, line_start: start, line_end: end, content: out.stdout }, out.error);
+    });
+    op("Glob", async (args) => {
+      const pattern = String(args["pattern"] ?? "").trim();
+      if (!pattern) return asResult(false, null, "pattern is required");
+      const files = await listFiles(String(args["path"] ?? ""));
+      if (!files) return asResult(false, null, "could not list the workspace");
+      const matcher = globRegex(pattern.includes("/") ? pattern : `**/${pattern}`);
+      const matches = files.filter((file) => matcher.test(file) || (!pattern.includes("/") && globRegex(pattern).test(file)));
+      return asResult(true, { pattern, files: matches.slice(0, 500), truncated: matches.length > 500 });
+    });
+    op("Grep", async (args) => {
+      const pattern = String(args["pattern"] ?? "");
+      if (!pattern) return asResult(false, null, "pattern is required");
+      const flags = args["ignore_case"] === true ? "-rniE" : "-rnE";
+      const out = await shell(`grep ${flags} -e ${quote(pattern)} ${quote(String(args["path"] ?? "") || ".")} || true`);
+      let lines = out.stdout.split("\n").filter(Boolean).map((line) => line.replace(/^\.\//, ""));
+      if (typeof args["glob"] === "string" && args["glob"]) { const matcher = globRegex(String(args["glob"]).includes("/") ? String(args["glob"]) : `**/${args["glob"]}`); lines = lines.filter((line) => matcher.test(line.split(":")[0] ?? "") || globRegex(String(args["glob"])).test((line.split(":")[0] ?? "").split("/").pop() ?? "")); }
+      return asResult(out.ok, { pattern, matches: lines.slice(0, 300), truncated: lines.length > 300 }, out.error);
+    });
+    op("Delegate", async (args) => {
+      const task = String(args["task"] ?? "").trim();
+      if (!task) return asResult(false, null, "task is required");
+      const tools = Array.isArray(args["tools"]) ? args["tools"] : typeof args["tools"] === "string" ? String(args["tools"]).split(",") : [];
+      const result = tools.length
+        ? await this.run("workers.build", { name: args["name"] ?? "custom", tools, skills: args["skills"] ?? [], task })
+        : await this.run("workers.delegate", { worker: args["worker"] ?? "coder", task });
+      return asResult(result.ok, result.output, result.error);
+    });
+    /** Coordination CLI without a shell: one `naelao|skill|tool` command, no pipes/redirection/substitution. */
+    op("Naelao", async (args) => {
+      const command = String(args["command"] ?? "").trim().replace(/^naelao\s+/, "naelao ");
+      const full = /^(naelao|skill|tool)\b/.test(command) ? command : `naelao ${command}`;
+      if (/[;&|<>`]|\$\(/.test(full)) return asResult(false, null, "Naelao runs one command without pipes, redirects or substitution");
+      const result = await this.run("Bash", { commands: full }, { plannerInternal: true });
+      return asResult(result.ok, result.output, result.error);
+    });
+    op("PlannerNoShell", async () => asResult(false, null,
+      "planner_has_no_shell: look with Read, Glob or Grep; find workers/tools/skills with Discover; have a worker act with Delegate; run coordination commands with Naelao"));
+    op("Discover", async (args) => {
+      const kind = String(args["kind"] ?? "workers");
+      const query = typeof args["query"] === "string" ? args["query"].trim() : "";
+      const id = typeof args["id"] === "string" ? args["id"].trim() : "";
+      const result = kind === "workers" ? await this.run(id ? "workers.show" : "workers.list", id ? { id } : {})
+        : kind === "tools" ? await this.run(id ? "tools.describe" : "tools.search", id ? { name: id } : { query: query || "list" })
+        : kind === "skills" ? await this.runSkillCommand(id ? "skill.read" : query ? "skill.search" : "skill.list", id ? { name: id, args: [] } : query ? { query } : {})
+        : asResult(false, null, "kind must be workers, tools or skills");
+      return asResult(result.ok, result.output, result.error);
+    });
+  }
+
   private async runSkillCommand(operation: string, params: Record<string, unknown>): Promise<ScriptRunResult> {
     const started = Date.now();
     try {

@@ -18,10 +18,7 @@ import { interceptPlatformCli } from "./virtual-cli.js";
 describe("Execution Ladder & Code Runner", () => {
   it("exposes only the all-CLI model action surface", () => {
     expect(decisionTools(undefined).map((tool) => tool.name)).toEqual([
-      "Bash",
-      "AskUser",
-      "Read",
-      "Edit",
+      "Bash", "AskUser", "Read", "Edit", "Glob", "Grep", "Delegate", "Naelao", "Discover",
     ]);
   });
   it("classifies all six engines and sends native work straight to Tier 6", () => {

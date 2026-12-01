@@ -542,10 +542,10 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
     },
     {
       name: "Read",
-      description: "Read a surgical line-numbered range from a workspace file.",
+      description: "Read a line-numbered range from a workspace file. For .json/.yaml/.yml/.toml files, `query` (a jq/yq expression such as .dependencies) returns just that part.",
       parameters: {
         type: "object",
-        properties: { path: { type: "string" }, line_start: { type: "number" }, line_end: { type: "number" }, doing: DOING_PARAM, say: SAY_PARAM },
+        properties: { path: { type: "string" }, line_start: { type: "number" }, line_end: { type: "number" }, query: { type: "string" }, doing: DOING_PARAM, say: SAY_PARAM },
         required: ["path", "doing"],
       },
     },
@@ -557,6 +557,31 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
         properties: { path: { type: "string" }, old_text: { type: "string" }, new_text: { type: "string" }, doing: DOING_PARAM, say: SAY_PARAM },
         required: ["path", "old_text", "new_text", "doing"],
       },
+    },
+    {
+      name: "Glob",
+      description: "Find workspace files by name pattern, e.g. src/**/*.ts or *.md.",
+      parameters: { type: "object", properties: { pattern: { type: "string" }, path: { type: "string" }, doing: DOING_PARAM }, required: ["pattern", "doing"] },
+    },
+    {
+      name: "Grep",
+      description: "Search workspace file contents with a regular expression; returns file:line:text matches.",
+      parameters: { type: "object", properties: { pattern: { type: "string" }, path: { type: "string" }, glob: { type: "string" }, ignore_case: { type: "boolean" }, doing: DOING_PARAM }, required: ["pattern", "doing"] },
+    },
+    {
+      name: "Delegate",
+      description: "Hand a task to a specialist worker that can act (write files, run python/node/sqlite3/curl, browse, send). worker: coder|researcher|data|browser|comms|writer. Or pass tools (+ skills, name) to assemble a one-off worker.",
+      parameters: { type: "object", properties: { task: { type: "string" }, worker: { type: "string" }, tools: { type: "array", items: { type: "string" } }, skills: { type: "array", items: { type: "string" } }, name: { type: "string" }, doing: DOING_PARAM, say: SAY_PARAM }, required: ["task", "doing"] },
+    },
+    {
+      name: "Naelao",
+      description: "Run one Naelao coordination command (no shell): e.g. `project agents list`, `project agents delegate --agent-id <id> --task <text>`, `goal plan --json '{...}'`, `project decision <id> --revision <n>`.",
+      parameters: { type: "object", properties: { command: { type: "string" }, doing: DOING_PARAM, say: SAY_PARAM }, required: ["command", "doing"] },
+    },
+    {
+      name: "Discover",
+      description: "List what is available: kind=workers (the specialist roster and what each can do), tools (Naelao operations), or skills. Pass query to search or id for details.",
+      parameters: { type: "object", properties: { kind: { type: "string", enum: ["workers", "tools", "skills"] }, query: { type: "string" }, id: { type: "string" }, doing: DOING_PARAM }, required: ["kind", "doing"] },
     },
   ].filter((tool) => tool.name === "AskUser" || !availableOperations || availableOperations.includes(tool.name));
 }
@@ -636,6 +661,11 @@ export function decisionFromToolCall(call: ToolCall): ReasonDecision | null {
     }
     case "Read":
     case "Edit":
+    case "Glob":
+    case "Grep":
+    case "Delegate":
+    case "Discover":
+    case "Naelao":
       return { action: "run", name: call.name, params: readParams(call.arguments) };
     case "run": {
       const name = str("name");

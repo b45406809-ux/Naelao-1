@@ -99,7 +99,7 @@ describe("Batch 04 universal kernel", () => {
     expect(isPlannerOperationAllowed("project", "project_journal.read_workspace_excerpt")).toBe(true);
     expect(isPlannerOperationAllowed("space", "project_journal.read_workspace_excerpt")).toBe(false);
     expect(isPlannerOperationAllowed("project", "project_journal.read_decisions")).toBe(false);
-    expect(isPlannerOperationAllowed("project", "Read")).toBe(false);
+    expect(isPlannerOperationAllowed("project", "Read")).toBe(true); // NPR8: planner Read is the read-only planner tool
     expect(isPlannerOperationAllowed("space", "Edit")).toBe(false);
     expect(isPlannerOperationAllowed("project", "Edit")).toBe(false);
   });
@@ -111,8 +111,10 @@ describe("Batch 04 universal kernel", () => {
       spaceId: "s", projectId: "p", agentId: "a", tenantId: "t", codeGrantIsActive: async () => true,
     };
     const tools = new ScriptToolSurface(env, ["r2-workspace", "code-exec", "project-journal", "sub-agent"], { plannerScope });
-    expect(tools.availableOperations()).not.toContain("Read");
-    expect(tools.availableOperations()).toContain("Bash");
+    // NPR8: planners get typed read tools and no shell.
+    expect(tools.availableOperations()).toEqual(expect.arrayContaining(["Read", "Glob", "Grep", "Delegate", "Discover", "Naelao"]));
+    expect(tools.availableOperations()).not.toContain("Bash");
+    expect(tools.availableOperations()).not.toContain("Edit");
     if (plannerScope === "project") {
       expect(tools.availableOperations()).toContain("project_journal.read_decision");
       expect(tools.availableOperations()).toContain("project_journal.read_workspace_excerpt");
@@ -129,9 +131,10 @@ describe("Batch 04 universal kernel", () => {
       await expect(tools.run(name, { path: "src/a.ts", old: "a", new: "b" }))
         .resolves.toMatchObject({ ok: false, error: expect.stringContaining("planner_capability_boundary") });
     }
-    for (const readName of ["Read", "read", "read_file"]) {
+    // NPR8: Read is a planner tool now (read-only); a missing file is a normal read error, not a boundary.
+    for (const readName of ["Read"]) {
       await expect(tools.run(readName, { path: "src/a.ts" }))
-        .resolves.toMatchObject({ ok: false, error: expect.stringContaining("planner_capability_boundary") });
+        .resolves.toMatchObject({ ok: false, error: expect.not.stringContaining("planner_capability_boundary") });
     }
     await expect(tools.run("code.execute_bash", { commands: "cat src/a.ts" }))
       .resolves.toMatchObject({ ok: false, error: expect.stringContaining("planner_capability_boundary") });
