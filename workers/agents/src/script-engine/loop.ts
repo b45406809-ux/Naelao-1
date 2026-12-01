@@ -44,29 +44,49 @@ import { applyPlanOp } from "./prebuilt/plan.js";
 import type { PlanState } from "./types.js";
 import { runAfterStep, runBeforeStep, type StepPipeline } from "./step-pipeline.js";
 import { interceptPlatformCli } from "./virtual-cli.js";
+import { PLATFORM_COMMAND_NAMES } from "./just-bash-shell.js";
 import { evaluateLoopAfterTool } from "./loop-evaluator.js";
 import { beginConsultation, restoreDeliberationState } from "./deliberation-state.js";
 
+/** Approval subject for a shell script that reaches Naelao platform or registered commands other
+ *  than a single recognized one. It is not default-trusted, so it asks unless the owner trusts it. */
+export const BASH_PLATFORM_COMMANDS_SUBJECT = "Bash.platform_commands";
+/** Platform words that only read (or fetch public pages); everything else can act outside the sandbox. */
+const READ_ONLY_PLATFORM_WORDS = new Set(["fetch-md", "skill", "tool", "see", "lsp", "knowledge", "document", "attachment"]);
+
 /**
- * A recognized virtual CLI command is not arbitrary shell execution. Bind its HITL decision to
- * the host operation it dispatches, so policy can independently grant/gate that capability while
- * raw Bash remains gated. Keep this allowlist intentionally narrow: broad CLI normalization could
- * accidentally turn a shell gate into an authorization bypass.
+ * Bind a Bash call's HITL decision to what it can actually do. Plain shell work runs in Naelao's
+ * sandbox and is subject "Bash" (trusted by default; owners can opt it into approval). A script
+ * that is exactly one recognized platform command is bound to that host operation, so its own
+ * policy applies (e.g. `mail send` asks as business-email.send). Any other script that names a
+ * non-read-only platform word or a registered operation is bound to BASH_PLATFORM_COMMANDS_SUBJECT,
+ * because inside the shell those commands dispatch without a separate gate. The word scan is
+ * deliberately conservative: a platform word inside quoted text also asks.
  */
 export function approvalSubjectForAction(
   name: string,
   params: Record<string, unknown>,
+  shellOperationNames?: ReadonlySet<string>,
 ): { name: string; params: Record<string, unknown> } {
   if (name !== "Bash") return { name, params };
   const command = params.commands ?? params.command ?? params.cmd;
   if (typeof command !== "string") return { name, params };
   try {
     const dispatch = interceptPlatformCli(command);
-    if (dispatch?.operation === "engine.plan_and_delegate_goal") {
-      return { name: dispatch.operation, params: dispatch.params };
+    if (dispatch) {
+      if (dispatch.operation === "engine.plan_and_delegate_goal" || !isReadSafeOperation(dispatch.operation)) {
+        return { name: dispatch.operation, params: dispatch.params };
+      }
+      return { name, params };
     }
   } catch {
-    // Malformed/unknown commands retain the ordinary Bash policy and fail through the CLI parser.
+    // Full shell syntax the legacy CLI parser cannot read: fall through to the word scan.
+  }
+  for (const word of command.split(/[^A-Za-z0-9_.:-]+/)) {
+    if (!word) continue;
+    const platform = PLATFORM_COMMAND_NAMES.includes(word) && !READ_ONLY_PLATFORM_WORDS.has(word);
+    const registered = shellOperationNames?.has(word) === true && word !== "Bash" && !isReadSafeOperation(word);
+    if (platform || registered) return { name: BASH_PLATFORM_COMMANDS_SUBJECT, params };
   }
   return { name, params };
 }
@@ -645,6 +665,7 @@ export async function runScriptLoop(
   const runId = opts.runId ?? crypto.randomUUID();
   const sessionId = opts.sessionId ?? "unknown";
   const preApproved = new Map((opts.preApprovedActions ?? []).map((evidence) => [evidence.actionName, evidence]));
+  const shellOperationNames: ReadonlySet<string> = new Set(tools.shellOperationNames?.() ?? []);
   let currentPolicyFingerprint = approvalPolicyFingerprint(approvalMode, opts.requiresApprovalFor ?? [], undefined, opts.alwaysGatedActions ?? []);
   const ledgerKey = opts.ledgerKey ?? runId;
   if(env.artifactValidationState) { env.artifactValidationState.workKey=ledgerKey;env.artifactValidationState.sessionId=sessionId; }
@@ -907,7 +928,7 @@ export async function runScriptLoop(
     case "L1": {
       const params = paramsFor(top!, opts.goal);
       // HITL gate before execution
-      const subject = approvalSubjectForAction(top!.name, params);
+      const subject = approvalSubjectForAction(top!.name, params, shellOperationNames);
       const gate = await gateCurrentPolicy(subject.name, subject.params);
       if (gate.verdict === "pending") return suspend(level, gate, subject.name, subject.params, opts.resumeSteps ?? []);
       if (gate.verdict === "denied") {
@@ -960,7 +981,7 @@ export async function runScriptLoop(
         if (await tenantSuspended()) return tenantSuspensionResult();
         await tools.update(decision.name, { code: decision.code }, decision.reason);
         const params = paramsFor(top!, opts.goal);
-        const subject = approvalSubjectForAction(decision.name, params);
+        const subject = approvalSubjectForAction(decision.name, params, shellOperationNames);
         const gate = await gateCurrentPolicy(subject.name, subject.params);
         if (gate.verdict === "pending") return suspend(level, gate, subject.name, subject.params, opts.resumeSteps ?? []);
         if (gate.verdict === "denied") {
@@ -1066,7 +1087,8 @@ export async function runScriptLoop(
         const actionParams = approvedParams as Record<string, unknown>;
         const gate = await gateCurrentPolicy(evidence.actionName, actionParams);
         if (gate.verdict !== "proceed") continue;
-        const result = await runOnce(evidence.actionName, actionParams);
+        // A gated shell script is approved under its platform-commands subject but runs as Bash.
+        const result = await runOnce(evidence.actionName === BASH_PLATFORM_COMMANDS_SUBJECT ? "Bash" : evidence.actionName, actionParams);
         const outcome = { ok: result.ok, ...(result.output !== undefined ? { output: result.output } : {}), ...(result.error !== undefined ? { error: result.error } : {}) };
         attemptedCalls.set(`${evidence.actionName}:${stableStringify(actionParams)}`, outcome);
         priorSteps.push({ name: evidence.actionName, params: actionParams, ...outcome });
@@ -1437,7 +1459,7 @@ export async function runScriptLoop(
           }
 
           // HITL gate before execution
-          const subject = approvalSubjectForAction(decision.name, decision.params);
+          const subject = approvalSubjectForAction(decision.name, decision.params, shellOperationNames);
           const gate = await gateCurrentPolicy(subject.name, subject.params);
           if (gate.verdict === "pending") {
             // Park it and CARRY ON. Blocking the whole run here is what made an agent useless the

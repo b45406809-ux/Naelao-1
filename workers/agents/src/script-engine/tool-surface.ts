@@ -373,6 +373,11 @@ export class ScriptToolSurface {
 
   /** NPR8: a planner's read-only coordination tools (scoped workspace reads and roster/tool
    *  discovery) never need a person's approval; they change nothing. */
+  /** Every operation name a shell script can invoke as a command here (see code-exec `commands`). */
+  shellOperationNames(): string[] {
+    return [...this.ops.keys()];
+  }
+
   isPlannerReadOnlyOperation(name: string): boolean {
     return Boolean(this.plannerScope) && ["Read", "Glob", "Grep", "Discover"].includes(name);
   }

@@ -250,6 +250,15 @@ describe("Batch 04 universal kernel", () => {
     });
   });
 
+  it("binds shell scripts that reach platform or registered commands to a non-trusted subject", () => {
+    const ops = new Set(["business-email.send", "task.list", "Bash"]);
+    expect(approvalSubjectForAction("Bash", { commands: "python3 -c 'print(6*7)'; ls | wc -l" }, ops).name).toBe("Bash");
+    expect(approvalSubjectForAction("Bash", { commands: "echo hi && mail send --to a@b.c" }, ops).name).toBe("Bash.platform_commands");
+    expect(approvalSubjectForAction("Bash", { commands: "cat x | business-email.send --params '{}'" }, ops).name).toBe("Bash.platform_commands");
+    expect(approvalSubjectForAction("Bash", { commands: "fetch-md https://example.com | head" }, ops).name).toBe("Bash");
+    expect(approvalSubjectForAction("Bash", { commands: "task.list --params '{}'" }, ops).name).toBe("Bash");
+  });
+
   it("derives task context affinity and discards planner-supplied worker model ids", async () => {
     const executeGoalDag = vi.fn(async () => ({ tasks: { bulk: { status: "completed", workerId: "bulk" } } }));
     const task = { id: "bulk", title: "Parse records", subtask_spec: "Parse independent receipts", assigned_role: "DEV_OPERATOR", model: "openai/gpt-6-luna", file_paths: [], budget_tokens: 500 };
