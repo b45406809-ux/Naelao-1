@@ -7615,6 +7615,35 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    *  short enough that a busy DO's storage cannot grow without bound. */
   private static readonly DURABLE_RUN_TTL_MS = 6 * 60 * 60 * 1000;
   private lastDurableWrite = new Map<string, number>();
+  /** A run_state row untouched for longer than this is treated as dead (see findActiveRunForSession). */
+  private static readonly RUN_STALE_MS = 5 * 60 * 1000;
+  /** Heartbeat cadence while a run is alive; well under RUN_STALE_MS so one missed tick is harmless. */
+  private static readonly RUN_HEARTBEAT_MS = 60 * 1000;
+  private runHeartbeats = new Map<string, ReturnType<typeof setInterval>>();
+
+  /** Refresh run_state.updated_at while a run is alive, so a long provider/tool wait with no
+   *  progress is not mistaken for a dead run. One indexed single-row write per tick; the
+   *  terminal_json guard stops it from touching a row that already finished. */
+  private startRunHeartbeat(runId: string): void {
+    this.stopRunHeartbeat(runId);
+    const timer = setInterval(() => {
+      try {
+        this.ctx.storage.sql.exec(
+          `UPDATE run_state SET updated_at = ? WHERE run_id = ? AND terminal_json IS NULL RETURNING run_id`,
+          Date.now(), runId
+        ).toArray();
+      } catch { /* see openDurableRun */ }
+    }, NaelaoAgentDO.RUN_HEARTBEAT_MS);
+    this.runHeartbeats.set(runId, timer);
+  }
+
+  private stopRunHeartbeat(runId: string): void {
+    const timer = this.runHeartbeats.get(runId);
+    if (timer !== undefined) {
+      clearInterval(timer);
+      this.runHeartbeats.delete(runId);
+    }
+  }
 
   /** Register a run as in flight BEFORE any progress exists, so a client that reconnects during
    *  the first slow reasoning call finds "running" rather than nothing at all. */
@@ -7628,6 +7657,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       );
       this.pruneDurableRuns();
       this.pruneRunLogs(now);
+      this.startRunHeartbeat(runId);
     } catch { /* durability is an enhancement to observability; it never fails a run */ }
   }
 
@@ -7665,11 +7695,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   /** Read a run back from SQLite — the path a client takes after the DO has hibernated, or from a
    *  tab that was not even open when the run started. */
-  private readDurableRun(runId: string): { session_id: string; steps: LiveRunStepRow[]; partial_answer?: string; terminal?: FinishedRunState; status: string } | null {
+  private readDurableRun(runId: string): { session_id: string; steps: LiveRunStepRow[]; partial_answer?: string; terminal?: FinishedRunState; status: string; updated_at: number } | null {
     try {
       const state = (this.ctx.storage.sql
-        .exec(`SELECT session_id, status, partial_answer, terminal_json FROM run_state WHERE run_id = ?`, runId)
-        .toArray() as unknown as Array<{ session_id: string; status: string; partial_answer: string | null; terminal_json: string | null }>)[0];
+        .exec(`SELECT session_id, status, partial_answer, terminal_json, updated_at FROM run_state WHERE run_id = ?`, runId)
+        .toArray() as unknown as Array<{ session_id: string; status: string; partial_answer: string | null; terminal_json: string | null; updated_at: number }>)[0];
       if (!state) return null;
       const steps = (this.ctx.storage.sql
         .exec(`SELECT step_json FROM run_stream WHERE run_id = ? ORDER BY seq ASC`, runId)
@@ -7684,6 +7714,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         session_id: state.session_id,
         steps,
         status: state.status,
+        updated_at: state.updated_at,
         ...(state.partial_answer ? { partial_answer: state.partial_answer } : {}),
         ...(terminal ? { terminal } : {}),
       };
@@ -7705,7 +7736,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         )
         .toArray() as unknown as Array<{ run_id: string; status: string; updated_at: number }>)[0];
       if (!row) return null;
-      if (Date.now() - row.updated_at > 5 * 60 * 1000) return null;
+      if (Date.now() - row.updated_at > NaelaoAgentDO.RUN_STALE_MS) return null;
       return row;
     } catch {
       return null;
@@ -7730,7 +7761,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         )
         .toArray() as unknown as Array<{ run_id: string; session_id: string; status: string; updated_at: number }>)[0];
       if (!row) return null;
-      if (Date.now() - row.updated_at > 5 * 60 * 1000) return null;
+      if (Date.now() - row.updated_at > NaelaoAgentDO.RUN_STALE_MS) return null;
       return row;
     } catch {
       return null;
@@ -7875,6 +7906,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    * three separate clients to stop polling.
    */
   private finishLiveRun(runId: string, terminal: FinishedRunState): void {
+    this.stopRunHeartbeat(runId);
     const entry = this.liveRuns.get(runId) ?? { steps: [], updatedAt: Date.now() };
     entry.terminal = terminal;
     entry.updatedAt = Date.now();
@@ -9632,6 +9664,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       );
     } finally {
       this.executionControllers.delete(runId);
+      this.stopRunHeartbeat(runId);
       await this.signalContainerLifecycle({ tenantId, spaceId, ...(projectId ? { projectId } : {}), ...(userId ? { actorId: userId } : {}),
         agentId, runId, ...(body.workspaceBranch ? { branch: body.workspaceBranch } : {}), status: containerLifecycleTerminal });
       // Every normal exit above records a terminal state, which keeps the entry (briefly) rather
@@ -10963,7 +10996,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       .exec(`SELECT * FROM suspended_runs WHERE approval_id = ? AND status IN ('suspended','resuming')`, approvalId)
       .toArray() as unknown as Array<Record<string, string | null>>;
     const row = rows[0];
-    if (!row) return Response.json({ resumed: false, reason: "no suspended run for this approval" });
+    if (!row) {
+      // Known gap: approving a worker's own gated action can land on a DO that never saved the
+      // suspension (the target is the planner/session DO, not the worker's). Make it observable.
+      console.error(JSON.stringify({ event: "approval_resume_target_missing", approvalId, reason: "no suspended run for this approval" }));
+      return Response.json({ resumed: false, reason: "no suspended run for this approval" });
+    }
 
     if (row["status"] === "suspended") {
       // Claim it before doing any work — two concurrent resumes must not both re-enter the loop.
@@ -14835,9 +14873,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // buildOrchestrationHooks' consultLog param for what populates it.
     metadata?: Record<string, unknown>,
     runId?: string
-  ): Promise<void> {
+  ): Promise<boolean> {
     try {
-      await this.env.SPACES_WORKER.fetch(new Request(
+      const response = await this.env.SPACES_WORKER.fetch(new Request(
         `http://spaces-worker/spaces/${spaceId}/sessions/${sessionId}/messages`,
         {
           method: "POST",
@@ -14849,8 +14887,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           }),
         }
       ));
-    } catch {
+      if (!response.ok) {
+        console.error(JSON.stringify({ event: "assistant_answer_persist_failed", runId, sessionId, spaceId, status: response.status }));
+        return false;
+      }
+      return true;
+    } catch (err) {
       /* the answer was already returned to the caller; history is the only casualty */
+      console.error(JSON.stringify({ event: "assistant_answer_persist_failed", runId, sessionId, spaceId, error: err instanceof Error ? err.message : String(err) }));
+      return false;
     }
   }
 
@@ -15124,6 +15169,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const durable = this.readDurableRun(runId);
     if (durable) {
       if (durable.terminal) return Response.json({ id: runId, live_steps: durable.steps, ...durable.terminal });
+      // Nonterminal but nothing in memory and no heartbeat for the stale window: this run is dead
+      // or its DO was evicted. Answer 404 so the caller falls through to TaskDO (the durable
+      // source of truth) instead of reporting "running" forever.
+      if (Date.now() - durable.updated_at > NaelaoAgentDO.RUN_STALE_MS) {
+        return Response.json(
+          { error_code: "run_stale", stale: true, message: "Run has not reported progress; check the task record", id: runId, status: "unknown" },
+          { status: 404 }
+        );
+      }
       return Response.json({
         id: runId,
         status: "running",
