@@ -8322,7 +8322,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // Project-scoped workspace (spec: "a project is workspace-scoped, every thread's agent in
     // it shares one filesystem") — absent means this run is the Space Assistant, operating
     // space-wide. Never inferred; a caller that wants project scoping must say so explicitly.
-    const projectId = body.projectId ?? request.headers.get("x-naelao-project-id") ?? undefined;
+    // A run that names no project (owner channels, voice, email, scheduled Space work) goes to
+    // the Space bot — the project that replaced the projectless Space Assistant. If the Space bot
+    // cannot be resolved the run keeps the legacy Space-wide behaviour (stage 4 removes it).
+    const projectId = body.projectId ?? request.headers.get("x-naelao-project-id") ?? await this.resolveSpaceBotProjectId(spaceId, tenantId) ?? undefined;
     // The default agent is the Project lead. A different agent is a leaf specialist only when
     // the authenticated SpaceDO roster confirms it is allowed in this Project.
     const namedProjectSpecialist = projectId && typeof body.context?.["sub_agent_id"] !== "string"
@@ -11552,6 +11555,29 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const record = await readBoundedResponseJson<{ default_agent_id?: string | null; allowed_agent_ids?: string[] | null; role?: string | null }>(response, 2 * 1024 * 1024);
       this.projectRecordCache.set(key, { at: Date.now(), record });
       return record;
+    } catch {
+      return null;
+    }
+  }
+
+  private spaceBotIdCache = new Map<string, string>();
+
+  /** The Space bot's project id for a space (ensured by the spaces worker; cached per DO since it
+   *  never changes once created). Null when it cannot be resolved. */
+  private async resolveSpaceBotProjectId(spaceId: string, tenantId: string): Promise<string | null> {
+    if (!this.env.SPACES_WORKER || !tenantId || !spaceId) return null;
+    const cached = this.spaceBotIdCache.get(spaceId);
+    if (cached) return cached;
+    try {
+      const response = await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/space-bot`, {
+        method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }), body: "{}",
+      }));
+      if (!response.ok) return null;
+      const project = await readBoundedResponseJson<{ id?: string; role?: string | null; default_agent_id?: string | null; allowed_agent_ids?: string[] | null }>(response, 2 * 1024 * 1024);
+      if (!project.id || project.role !== "space") return null;
+      this.spaceBotIdCache.set(spaceId, project.id);
+      this.projectRecordCache.set(`${spaceId}:${project.id}`, { at: Date.now(), record: project });
+      return project.id;
     } catch {
       return null;
     }

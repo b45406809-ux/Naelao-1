@@ -23,8 +23,12 @@ Space-wide reach. One bot model, one chat surface, one settings page — the Gro
 | Stage | What | Status |
 |-------|------|--------|
 | 1 | Space bot row, ensure route, provisioner seed, undeletable, Space scope in the agent run | done |
-| 2 | Shell: New Session, Home and sidebar sessions use the Space bot's private threads; Bots page pins it first; channels (WhatsApp/email/voice) route to it | next |
-| 3 | One settings surface: assistant approval policy folds into the Space bot's agent policy | todo |
+| 2a | Shell: New Session, Home and sidebar Sessions use the Space bot's private threads; Bots page labels it; Space bot primary threads default private | done |
+| 2b | Channels, voice, email and scheduled runs: any agent run with no project resolves to the Space bot (one chokepoint in `NaelaoAgentDO` script run) | done |
+| 3 | One settings surface: assistant approval policy folds into the Space bot's agent policy | next |
 | 4 | Delete the projectless assistant path: `/sessions` pages, `assistant_policy`, assistant-only routes and DO branches | todo |
 
 Stage 4 only starts once journeys J1–J5 pass on staging with the Space bot.
+
+Note: external customers on channels never reach the planner (they go through bound channel
+extension handlers), so 2b only changes the owner's own channels and system wakes.
