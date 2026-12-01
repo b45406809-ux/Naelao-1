@@ -6047,8 +6047,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         if (localOnlyWorkerRoute && !modelResolution.model.startsWith("local/"))
           throw new Error("private_worker_model_route_changed_on_resume");
         const plannerByokProvider = byokProviderForModel(plannerModel);
-        if (plannerByokProvider && modelResolution.model !== plannerModel)
-          throw new Error("byok_worker_model_route_changed_on_resume");
+        if (plannerByokProvider && modelResolution.model !== plannerModel) {
+          // OpenRouter planners keep their payer route by running the worker on the planner's own model
+          // (plan-included or BYOK alike); other BYOK providers must never leave their placement.
+          if (!plannerModel.startsWith("openrouter/") || savedConfiguration?.model) throw new Error("byok_worker_model_route_changed_on_resume");
+          modelResolution = { ...modelResolution, model: plannerModel, downgraded: false, reason: "openrouter_worker_pinned_to_planner_route" };
+        }
         if (plannerModel.startsWith("custom/") && modelResolution.model !== plannerModel)
           throw new Error("custom_worker_model_route_changed_on_resume");
         if (modelRequirements && modelResolution.model.startsWith("custom/"))
