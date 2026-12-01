@@ -1070,6 +1070,8 @@ export async function runScriptLoop(
         attemptedCalls.set(`${evidence.actionName}:${stableStringify(actionParams)}`, outcome);
         priorSteps.push({ name: evidence.actionName, params: actionParams, ...outcome });
         notes.push(`HITL: ran the approved '${evidence.actionName}' on resume`);
+        pushTrace({ phase: "run", name: evidence.actionName, tier: result.tier, duration_ms: result.duration_ms, tokens: result.tokens_used, ok: result.ok,
+          detail: result.ok ? "approved action ran on resume" : result.error, params: actionParams });
         void reportProgress(opts, { phase: "run", name: evidence.actionName, params: actionParams, ok: result.ok, detail: result.ok ? "approved action ran" : (result.error ?? "failed") });
         if (result.ok) lastGoodRun = { name: evidence.actionName, result };
       }
