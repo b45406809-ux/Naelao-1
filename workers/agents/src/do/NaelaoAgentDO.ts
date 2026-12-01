@@ -8328,6 +8328,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const namedProjectSpecialist = projectId && typeof body.context?.["sub_agent_id"] !== "string"
       ? await this.isNamedProjectSpecialist(spaceId, projectId, agentId, tenantId)
       : false;
+    // The Space bot is a project whose bot has the Space Assistant's scope. `projectScoped` is
+    // what decides policy, planner and tool scope; `projectId` still decides storage (threads,
+    // files, spend) so the Space bot's chats live in its own project.
+    const spaceBot = projectId ? await this.isSpaceBotProject(spaceId, projectId, tenantId) : false;
+    const projectScoped = Boolean(projectId) && !spaceBot;
     // The role is forwarded from verified router claims to apply the appropriate Space access
     // policy. It is never inferred from script arguments supplied by the caller.
     const callerRole = request.headers.get("x-naelao-role") ?? undefined;
@@ -8709,11 +8714,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const manifest: UniversalAgentManifest = body.manifest
       ? { ...body.manifest, capabilities: { ...body.manifest.capabilities, enabledPrebuilts } }
       : {
-      scope: projectId ? "PROJECT_BOUND" : "SPACE_WIDE",
+      scope: projectScoped ? "PROJECT_BOUND" : "SPACE_WIDE",
       role: fallbackRole,
       prompts: { systemPrompt: config.systemPrompt, instructions: "Follow the configured agent rules.", ...(config.agentsMd ? { userCustomInstructions: config.agentsMd } : {}) },
       capabilities: { enabledPrebuilts, maxTier: engineEnv.maxTier ?? 6 },
-      autonomy: { approvalMode: projectId ? "gate_listed" : "gate_unless_listed", autoApprovedActions: [], requiresApprovalFor: config.requiresApprovalFor ?? [] },
+      autonomy: { approvalMode: projectScoped ? "gate_listed" : "gate_unless_listed", autoApprovedActions: [], requiresApprovalFor: config.requiresApprovalFor ?? [] },
     };
     const assembled = this.assembleUniversalAgent(manifest, body.spaceContext);
     engineEnv.maxTier = Math.min(engineEnv.maxTier ?? 6, assembled.maxTier) as ExecutionTier;
@@ -8743,7 +8748,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     let requiresApprovalFor: string[];
     let approvalMode: "gate_listed" | "gate_unless_listed" = "gate_listed";
     let alwaysGatedActions: string[] = [];
-    if (projectId) {
+    if (projectScoped) {
       // Structural config.requiresApprovalFor (agent-config.ts, written by
       // launchpadAgentToProfile from def.requires_approval_for) is the enforced source of
       // truth. parseRequiresApprovalFor(agentsMd) only matched a `## requires_approval_for`
@@ -8787,7 +8792,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const tools = new ScriptToolSurface(engineEnv, assembled.manifest.capabilities.enabledPrebuilts, {
       ...(body.roomType ? { roomType: body.roomType } : {}),
       role: assembled.manifest.role,
-      assistantRole: isLeaf ? "worker" : namedProjectSpecialist ? "project_specialist" : projectId ? "project_assistant" : "space_assistant",
+      assistantRole: isLeaf ? "worker" : namedProjectSpecialist ? "project_specialist" : projectScoped ? "project_assistant" : "space_assistant",
       defaultSkills: isLeaf && delegation?.workerCapabilities !== undefined
         ? delegation.workerCapabilities.selectedSkills
         : config.skills.skills.filter(skill => skill.tier === "platform").map(skill => skill.name),
@@ -8795,7 +8800,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // Persistent Space and Project agents plan and coordinate. The workers they dispatch keep
       // the configured tool set and use the same execution ladder, but do not receive this
       // planner-only boundary.
-      ...(!executionTurn ? { plannerScope: projectId ? "project" as const : "space" as const } : {}),
+      ...(!executionTurn ? { plannerScope: projectScoped ? "project" as const : "space" as const } : {}),
     });
     // A sub-agent spawned mid-task inherits the SAME project scoping as its parent — it's
     // conceptually a subthread of the same project, not a different workspace. Built after
@@ -9518,7 +9523,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         threadId: sessionId,
         sessionId,
         runId,
-        assistantScope: isSubAgent ? "worker" : projectId ? "project_assistant" : "space_assistant",
+        assistantScope: isSubAgent ? "worker" : projectScoped ? "project_assistant" : "space_assistant",
         rootRunId: delegation?.rootRunId ?? (typeof body.context?.["root_run_id"] === "string" ? body.context["root_run_id"] : runId),
         ...(delegation ? { parentRunId: delegation.parentRunId, workerId: delegation.workerId } : {}),
         triggerSource,
@@ -9583,7 +9588,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       void this.logAgentActivity(spaceId, tenantId, agentId, "run_failed", {
         projectId: projectId ?? null, threadId: sessionId, summary: errMessage.slice(0, 500),
         sessionId, runId,
-        assistantScope: isSubAgent ? "worker" : projectId ? "project_assistant" : "space_assistant",
+        assistantScope: isSubAgent ? "worker" : projectScoped ? "project_assistant" : "space_assistant",
         rootRunId: delegation?.rootRunId ?? (typeof body.context?.["root_run_id"] === "string" ? body.context["root_run_id"] : runId),
         ...(delegation ? { parentRunId: delegation.parentRunId, workerId: delegation.workerId } : {}),
         failureKind: classifyFailure(errMessage).kind,
@@ -11530,21 +11535,41 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
   }
 
-  private async isNamedProjectSpecialist(spaceId: string, projectId: string, agentId: string, tenantId: string): Promise<boolean> {
-    if (!this.env.SPACES_WORKER || !tenantId) return false;
+  /** Short-lived per-DO cache of the project roster/role record read by the run path. */
+  private projectRecordCache = new Map<string, { at: number; record: { default_agent_id?: string | null; allowed_agent_ids?: string[] | null; role?: string | null } | null }>();
+
+  private async fetchProjectRecord(spaceId: string, projectId: string, tenantId: string): Promise<{ default_agent_id?: string | null; allowed_agent_ids?: string[] | null; role?: string | null } | null> {
+    if (!this.env.SPACES_WORKER || !tenantId) return null;
+    const key = `${spaceId}:${projectId}`;
+    const cached = this.projectRecordCache.get(key);
+    if (cached && Date.now() - cached.at < 30_000) return cached.record;
     try {
       const response = await this.env.SPACES_WORKER.fetch(new Request(
         `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}`,
         { headers: await this.internalHeaders(tenantId) },
       ));
-      if (!response.ok) return false;
-      const project = await readBoundedResponseJson<{ default_agent_id?: string | null; allowed_agent_ids?: string[] | null }>(response, 2 * 1024 * 1024);
-      return isProjectSpecialistFromRoster({ projectId, agentId, defaultAgentId: project.default_agent_id ?? null,
-        allowedAgentIds: Array.isArray(project.allowed_agent_ids) ? project.allowed_agent_ids : [] });
+      if (!response.ok) return null;
+      const record = await readBoundedResponseJson<{ default_agent_id?: string | null; allowed_agent_ids?: string[] | null; role?: string | null }>(response, 2 * 1024 * 1024);
+      this.projectRecordCache.set(key, { at: Date.now(), record });
+      return record;
     } catch {
-      // If the roster cannot be verified, retain the Project lead boundary; never infer a leaf role.
-      return false;
+      return null;
     }
+  }
+
+  /** The Space bot (projects.role = 'space') runs with Space-wide scope: the Space approval
+   *  policy, the Space planner and Space-assistant tools, while its threads and files stay in
+   *  its own project. Unverifiable means "not the Space bot" (the narrower project scope). */
+  private async isSpaceBotProject(spaceId: string, projectId: string, tenantId: string): Promise<boolean> {
+    return (await this.fetchProjectRecord(spaceId, projectId, tenantId))?.role === "space";
+  }
+
+  private async isNamedProjectSpecialist(spaceId: string, projectId: string, agentId: string, tenantId: string): Promise<boolean> {
+    const project = await this.fetchProjectRecord(spaceId, projectId, tenantId);
+    // If the roster cannot be verified, retain the Project lead boundary; never infer a leaf role.
+    if (!project) return false;
+    return isProjectSpecialistFromRoster({ projectId, agentId, defaultAgentId: project.default_agent_id ?? null,
+      allowedAgentIds: Array.isArray(project.allowed_agent_ids) ? project.allowed_agent_ids : [] });
   }
 
   private async resolveProjectLead(projectId: string, tenantId: string): Promise<string | null> {

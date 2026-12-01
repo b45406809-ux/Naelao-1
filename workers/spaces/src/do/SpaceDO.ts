@@ -3691,6 +3691,12 @@ const MIGRATIONS: Migration[] = [
     description: "threads.group_project_ids (JSON string[] of 2..5 member project ids for a group thread; NULL = normal thread; project_id is the first/owner project)",
     up: `ALTER TABLE threads ADD COLUMN group_project_ids TEXT;`,
   },
+  {
+    version: 168,
+    description: "projects.role: 'space' marks the one auto-created Space bot per space (replaces the projectless Space Assistant; undeletable)",
+    up: `ALTER TABLE projects ADD COLUMN role TEXT CHECK (role IS NULL OR role = 'space');
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_space_bot ON projects(space_id) WHERE role = 'space';`,
+  },
 ];
 
 interface TemplateResourceProposalRow { id: string; blueprint_id: string; requirement_key: string; resource_type: string; required: number;
@@ -7170,6 +7176,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (method === "GET" && url.pathname === "/projects/blackboard-visible-page") {
         return this.listBlackboardVisibleProjectPage(url.searchParams);
       }
+      // POST /projects/space-bot — ensure the Space bot project exists (idempotent)
+      if (method === "POST" && url.pathname === "/projects/space-bot") {
+        return this.ensureSpaceBot(request);
+      }
       // POST /projects — create a project (idempotent on (space_id, name))
       if (method === "POST" && url.pathname === "/projects") {
         return this.createProject(request);
@@ -9670,11 +9680,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       // appendMessage on every thread-linked message write — ordinary project chat AND consult
       // subthreads alike) now takes precedence over created_at, so a project an assistant just
       // consulted an agent about really does come back to the top, not just one a human typed in.
-      `SELECT id, space_id, subspace_id, name, description, status, default_agent_id, max_threads, allowed_agent_ids, visibility, created_by, created_at, last_activity_at, kind, is_singleton_kind, template_mode, viewport_config
+      `SELECT id, space_id, subspace_id, name, description, status, default_agent_id, max_threads, allowed_agent_ids, visibility, created_by, created_at, last_activity_at, kind, is_singleton_kind, template_mode, viewport_config, role
        FROM projects WHERE space_id = ? AND (? = 1 OR status != 'archived') AND (
          (? IS NULL AND subspace_id IS NULL) OR
          (? IS NOT NULL AND EXISTS (SELECT 1 FROM project_subspaces ps WHERE ps.project_id=projects.id AND ps.subspace_id=?))
-       ) ORDER BY COALESCE(last_activity_at, created_at) DESC`,
+       ) ORDER BY (COALESCE(role, '') = 'space') DESC, COALESCE(last_activity_at, created_at) DESC`,
       spaceId, includeArchived ? 1 : 0, subspaceId, subspaceId, subspaceId
     );
     const manager = params.get("space_manager") === "1";
@@ -9733,6 +9743,44 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const page = rows.slice(0, requestedLimit);
     return Response.json({ project_ids: page.map((row) => row.id),
       next_cursor: truncated ? page.at(-1)?.id ?? null : null, truncated });
+  }
+
+  /**
+   * The Space bot: one project per root space with role='space'. It replaces the projectless
+   * Space Assistant — its bot gets Space-wide scope in the agents worker, its threads are private
+   * to the member who opened them (tier_4_scratchpad), and it cannot be archived or deleted.
+   * Idempotent: returns the existing row, adopts a legacy "General" project left by the old
+   * provisioner seed, or creates a new "Space" project.
+   */
+  private async ensureSpaceBot(request: Request): Promise<Response> {
+    const body = await request.json<{ space_id?: string }>().catch(() => ({} as { space_id?: string }));
+    const spaceId = body.space_id ?? "";
+    if (!spaceId) return Response.json({ error_code: "bad_request", message: "space_id is required" }, { status: 400 });
+    const sql = this.ctx.storage.sql as never;
+    const find = () => queryOne<{ id: string }>(sql, "SELECT id FROM projects WHERE space_id = ? AND role = 'space'", spaceId);
+    let existing = find();
+    if (!existing) {
+      this.ctx.storage.transactionSync(() => {
+        if (find()) return;
+        const legacy = queryOne<{ id: string }>(sql,
+          "SELECT id FROM projects WHERE space_id = ? AND subspace_id IS NULL AND name IN ('Space','General') AND status = 'active' AND role IS NULL ORDER BY name = 'Space' DESC, created_at LIMIT 1",
+          spaceId);
+        if (legacy) {
+          execute(sql, "UPDATE projects SET role = 'space', name = 'Space', visibility = 'public' WHERE id = ?", legacy.id);
+          return;
+        }
+        const now = new Date().toISOString();
+        execute(sql,
+          `INSERT INTO projects (id, space_id, subspace_id, name, description, status, kind, is_singleton_kind, default_agent_id, max_threads, allowed_agent_ids, visibility, created_by, created_at, lifecycle, execution_ceiling, template_mode, viewport_config, role)
+           VALUES (?, ?, NULL, 'Space', ?, 'active', 'DualPane', 0, 'naelao-agent', 0, NULL, 'public', NULL, ?, 'continuous', 5, 'cowork_studio', ?, 'space')`,
+          crypto.randomUUID(), spaceId,
+          "Your Space bot — sees every project and manages the Space. Chats here are private to you.",
+          now, JSON.stringify({ component: "WorkspaceViewport", copilotPlacement: "side_panel", canvasPrimary: true }));
+      });
+      existing = find();
+    }
+    if (!existing) return Response.json({ error_code: "space_bot_unavailable" }, { status: 503 });
+    return this.getProject(existing.id);
   }
 
   private async createProject(request: Request): Promise<Response> {
@@ -10607,7 +10655,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       allowed_agent_ids: string | null;
     }>(
       this.ctx.storage.sql as never,
-      "SELECT id, space_id, status, default_agent_id, allowed_agent_ids FROM projects WHERE id = ?",
+      "SELECT id, space_id, status, default_agent_id, allowed_agent_ids, role FROM projects WHERE id = ?",
       projectId
     );
     if (!existing)
@@ -10615,6 +10663,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         { error_code: "not_found", message: "Project not found" },
         { status: 404 }
       );
+    if ((existing as { role?: string | null }).role === "space" && (body.status === "archived" || body.visibility === "private")) {
+      return Response.json(
+        { error_code: "space_bot_protected", message: "The Space bot cannot be archived, deleted or made private" },
+        { status: 409 }
+      );
+    }
 
     if (
       body.max_threads !== undefined &&

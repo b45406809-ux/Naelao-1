@@ -7368,6 +7368,23 @@ app.get("/spaces/:spaceId/projects", async (c) => {
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
 });
 
+/** The Space bot (the auto-created role='space' project that replaces the projectless Space
+ *  Assistant). POST ensures it exists and returns it; any member may call it so a Space created
+ *  before this existed gets its bot the first time someone opens the shell. */
+app.use("/spaces/:spaceId/space-bot", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use("/spaces/:spaceId/space-bot", requireSpaceMembership({ GET: "member", POST: "member" }));
+app.on(["GET", "POST"], "/spaces/:spaceId/space-bot", async (c) => {
+  const spaceId = c.req.param("spaceId");
+  const identity = getCallerIdentity(c);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+  if (!tenantId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
+  const space = await c.env.PLATFORM_DB.prepare("SELECT 1 AS found FROM spaces WHERE id=? AND tenant_id=? AND status IN ('active','provisioning')").bind(spaceId, tenantId).first();
+  if (!space) return c.json({ error_code: "space_not_found" }, 404);
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const res = await forwardToSpaceDO(stub, "/projects/space-bot", "POST", JSON.stringify({ space_id: spaceId }));
+  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+});
+
 app.post("/spaces/:spaceId/projects", async (c) => {
   const spaceId = c.req.param("spaceId");
   const identity = getCallerIdentity(c);

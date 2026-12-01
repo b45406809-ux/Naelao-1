@@ -23,7 +23,7 @@ import {
   DEFAULT_NAELAO_AGENT,
   createRemoteAgentConfigLockGateway,
 } from "../../agents/src/script-engine/index.js";
-import { seedGeneralProject } from "../../agents/src/launchpad/bootstrap.js";
+import { seedSpaceBot } from "../../agents/src/launchpad/bootstrap.js";
 import type { NaelaoSpaceTypeManifestV2 } from "../../spaces/src/do/SpaceTypeRegistryDO.js";
 import { resolveTenancy } from "../../spaces/src/do/SpaceTypeRegistryDO.js";
 import { type ProvisionMessage } from "./message-contract.js";
@@ -369,13 +369,9 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
     }
     provisioned.push("agents");
 
-    // Step 8a-bis: every Space (templated or blank/"build from scratch") gets one ordinary
-    // "General" project to land in — /projects (bare, no id) redirects straight into it instead
-    // of showing a picker first. Deliberately OUTSIDE the `effectiveTemplateIds.length > 0` gate
-    // below (unlike seedTemplateProjects, which only applies to a selected template): a blank
-    // Space gets no template-specific projects by design, but should never have ZERO projects
-    // to work in. This convenience seed is best-effort; a missing General project leaves the
-    // Space Assistant available while the owner can create a project later.
+    // Step 8a-bis: every Space gets its Space bot (role='space' project — replaces the old
+    // projectless Space Assistant and the "General" landing project). Best-effort: the shell
+    // ensures it again on first open.
     if (manifest.backend.scriptAgentsEnabled) {
       const postToSpaces = async (path: string, body: unknown) =>
         env.SPACES_WORKER.fetch(
@@ -398,8 +394,8 @@ export async function provisionSpace(msg: SpaceProvisionMessage, env: Env): Prom
             },
           })
         );
-      const generalId = await seedGeneralProject({ postToSpaces, getFromSpaces }, spaceId);
-      if (generalId) provisioned.push("general-project");
+      const spaceBotId = await seedSpaceBot({ postToSpaces, getFromSpaces }, spaceId);
+      if (spaceBotId) provisioned.push("space-bot");
 
 
     }
