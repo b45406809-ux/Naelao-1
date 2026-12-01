@@ -20,14 +20,13 @@ import {
   getShellManifest,
   getMe,
   listProjects,
-  listSessions,
+  ensureSpaceBot,
   listThreads,
   listMySpaces,
   listAllApprovals,
   type ShellManifest,
   type ProductUserMe,
   type Project,
-  type SessionSummary,
   type ThreadSummary,
   type SpaceSummary,
 } from "@/lib/api";
@@ -101,7 +100,10 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
   const [manifest, setManifest] = React.useState<ShellManifest | null>(null);
   const [me, setMe] = React.useState<ProductUserMe | null>(null);
   const [projects, setProjects] = React.useState<Project[]>([]);
-  const [sessions, setSessions] = React.useState<SessionSummary[]>([]);
+  // "Sessions" in the sidebar are this person's Space bot threads (the Space bot replaced the
+  // projectless Space Assistant); other projects' threads stay under "Project threads".
+  const [sessions, setSessions] = React.useState<ThreadSummary[]>([]);
+  const [spaceBotId, setSpaceBotId] = React.useState<string | null>(null);
   const [projectThreads, setProjectThreads] = React.useState<ThreadSummary[]>([]);
   const [spaces, setSpaces] = React.useState<SpaceSummary[]>([]);
   const [spacesLoaded, setSpacesLoaded] = React.useState(false);
@@ -222,10 +224,16 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
     if (!session || !spacesLoaded || spacesError || !spaces.some((space) => space.id === activeSpaceId)) return;
     let cancelled = false;
     setSessions([]);
+    setSpaceBotId(null);
     setProjectThreads([]);
     const sidebarCreds = { sessionToken: session.session_token, endUserId: session.end_user_id };
     const refresh = () => {
-      listSessions(activeSpaceId, sidebarCreds, SIDEBAR_RECENT_SESSIONS).then((items) => { if (!cancelled) setSessions(items); }).catch(() => {});
+      ensureSpaceBot(activeSpaceId, sidebarCreds).then(async (bot) => {
+        if (cancelled) return;
+        setSpaceBotId(bot.id);
+        const items = await listThreads(activeSpaceId, sidebarCreds, { projectId: bot.id });
+        if (!cancelled) setSessions([...items].filter((t) => !t.parent_thread_id).sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, SIDEBAR_RECENT_SESSIONS + 1));
+      }).catch(() => {});
       listThreads(activeSpaceId, sidebarCreds).then((items) => { if (!cancelled) setProjectThreads(items); }).catch(() => {});
     };
     refresh();
@@ -298,14 +306,14 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
   const activeKey = rawKey === "sessions" ? "new" : rawKey === "projects" ? "bots" : rawKey;
   const canUseWorkspace = selectedSpaceAvailable;
   const recentProjectThreads = projectThreads
-    .filter((thread) => Boolean(thread.project_id) && !thread.parent_thread_id && thread.thread_kind !== "private")
+    .filter((thread) => Boolean(thread.project_id) && thread.project_id !== spaceBotId && !thread.parent_thread_id && thread.thread_kind !== "private")
     .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
 
   const currentEntry = activeSpaceId === product.space_id
     ? {
         id: product.space_id,
         name: manifest?.space_name ?? product.product_name,
-        meta: "Space assistant",
+        meta: "Space bot",
       }
     : {
         id: activeSpaceId,
@@ -334,12 +342,11 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
         {...(canUseWorkspace
           ? { onNewThread: handleNewSession, onNewProject: () => router.push(`/p/${product.slug}/projects/all`) }
           : {})}
-        threads={sessions.map((s) => ({ id: s.id, label: s.title ?? "Untitled conversation" }))}
-        onOpenThread={(id) => router.push(`/p/${product.slug}/sessions/${id}`)}
-        onMoreThreads={() => router.push(`/p/${product.slug}/sessions`)}
-        // Only claim there are more when the fetch actually came back full — otherwise an account
-        // with three sessions is told some are hidden.
-        hasMoreThreads={sessions.length >= SIDEBAR_RECENT_SESSIONS}
+        threads={sessions.slice(0, SIDEBAR_RECENT_SESSIONS).map((s) => ({ id: s.id, label: s.title ?? "Untitled conversation" }))}
+        onOpenThread={(id) => spaceBotId && router.push(`/p/${product.slug}/projects/${spaceBotId}/threads/${id}`)}
+        onMoreThreads={() => spaceBotId && router.push(`/p/${product.slug}/projects/${spaceBotId}`)}
+        // One extra row is fetched so "more" only shows when there really are more.
+        hasMoreThreads={sessions.length > SIDEBAR_RECENT_SESSIONS}
         projectThreads={recentProjectThreads.slice(0, SIDEBAR_RECENT_PROJECT_THREADS).map((thread) => ({
           id: thread.id,
           label: thread.title ?? "Untitled thread",

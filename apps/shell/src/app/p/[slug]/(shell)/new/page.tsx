@@ -14,7 +14,7 @@ import { useRouter } from "next/navigation";
 import { useProduct } from "@/lib/product-context";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
-import { listSessions, startSession, type SessionSummary } from "@/lib/api";
+import { ensureSpaceBot, listThreads, startSpaceBotThread, type ThreadSummary } from "@/lib/api";
 import { relativeTime } from "@/lib/relativeTime";
 import { ComposerDock } from "@/components/ComposerDock";
 import { getPreferredModel, storePreferredModel, getPreferredEffort, storePreferredEffort } from "@/lib/modelPreference";
@@ -73,7 +73,10 @@ export default function HomePage() {
   const { session } = useProductAuth();
 
   const [input, setInput] = React.useState("");
-  const [sessions, setSessions] = React.useState<SessionSummary[]>([]);
+  // Recent chats are the Space bot's threads this person can see (their private chats plus any
+  // shared ones). The Space bot replaced the projectless Space Assistant sessions.
+  const [sessions, setSessions] = React.useState<ThreadSummary[]>([]);
+  const [spaceBotId, setSpaceBotId] = React.useState<string | null>(null);
   const [starting, setStarting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   // The model choice made here is the same per-space preference the chat itself reads, so picking
@@ -97,7 +100,16 @@ export default function HomePage() {
 
   React.useEffect(() => {
     if (!creds) return;
-    listSessions(activeSpaceId, creds, HOME_RECENT_SESSIONS).then(setSessions).catch(() => setSessions([]));
+    let cancelled = false;
+    ensureSpaceBot(activeSpaceId, creds)
+      .then(async (bot) => {
+        if (cancelled) return;
+        setSpaceBotId(bot.id);
+        const threads = await listThreads(activeSpaceId, creds, { projectId: bot.id });
+        if (!cancelled) setSessions([...threads].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, HOME_RECENT_SESSIONS));
+      })
+      .catch(() => { if (!cancelled) setSessions([]); });
+    return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSpaceId, session]);
 
@@ -109,9 +121,9 @@ export default function HomePage() {
     try {
       // Title the session from its opening line — SpaceDO has no title column, so this rides in
       // metadata and is what makes the sidebar/recent list readable instead of a wall of ids.
-      const created = await startSession(activeSpaceId, creds, trimmed.slice(0, 80));
-      window.dispatchEvent(new CustomEvent("naelao:session-created", { detail: { spaceId: activeSpaceId, sessionId: created.id } }));
-      router.push(`/p/${product.slug}/sessions/${created.id}?q=${encodeURIComponent(trimmed)}`);
+      const { project, thread } = await startSpaceBotThread(activeSpaceId, creds, trimmed.slice(0, 80));
+      window.dispatchEvent(new CustomEvent("naelao:session-created", { detail: { spaceId: activeSpaceId, sessionId: thread.id, projectId: project.id } }));
+      router.push(`/p/${product.slug}/projects/${project.id}/threads/${thread.id}?q=${encodeURIComponent(trimmed)}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't start a conversation");
       setStarting(false);
@@ -270,7 +282,7 @@ export default function HomePage() {
               {sessions.map((s) => (
                 <Link
                   key={s.id}
-                  href={`/p/${product.slug}/sessions/${s.id}`}
+                  href={`/p/${product.slug}/projects/${s.project_id ?? spaceBotId ?? ""}/threads/${s.id}`}
                   style={{
                     display: "flex",
                     justifyContent: "space-between",
@@ -291,7 +303,7 @@ export default function HomePage() {
               ))}
             </div>
             <Link
-              href={`/p/${product.slug}/sessions`}
+              href={`/p/${product.slug}/projects/${spaceBotId ?? "all"}`}
               style={{ display: "inline-block", marginTop: 12, fontSize: 12.5, color: "var(--text3)", textDecoration: "none" }}
             >
               All sessions →

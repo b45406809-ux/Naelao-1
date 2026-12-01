@@ -6,7 +6,7 @@ import type { SessionCredentials } from "@/lib/api";
 import { PrivateScratchpad } from "./PrivateScratchpad";
 import { Chat } from "./Chat";
 
-export function ProjectCanvas({ project, threads, thread, spaceId, slug, session, supportContact }: { project: Project; threads: ThreadSummary[]; thread: ThreadSummary; spaceId: string; slug: string; session: SessionCredentials; supportContact?: string | null }) {
+export function ProjectCanvas({ project, threads, thread, spaceId, slug, session, supportContact, initialMessage }: { project: Project; threads: ThreadSummary[]; thread: ThreadSummary; spaceId: string; slug: string; session: SessionCredentials; supportContact?: string | null; initialMessage?: string }) {
   const [group, setGroup] = React.useState<{ members: Array<{ agentId: string; botName: string; projectId: string; projectName: string }>; names: Record<string, string>; rootProjectId: string } | null>(null);
   const groupProjectIds = thread.group_project_ids && thread.group_project_ids.length >= 2 ? thread.group_project_ids : null;
   React.useEffect(() => {
@@ -45,6 +45,7 @@ export function ProjectCanvas({ project, threads, thread, spaceId, slug, session
       slug={slug}
       {...(thread.session_id ? { sessionId: thread.session_id } : {})}
       {...(group ? { group } : {})}
+      {...(initialMessage ? { initialMessage } : {})}
     />
   </div>;
 }

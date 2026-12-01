@@ -1392,6 +1392,9 @@ export async function compactSession(spaceId: string, sessionId: string, session
 export interface Project {
   id: string;
   name: string;
+  /** "space" marks the Space bot: the auto-created, undeletable project whose bot has
+   *  Space-wide reach (it replaced the projectless Space Assistant). */
+  role?: "space" | null;
   description?: string;
   status: string;
   default_agent_id: string | null;
@@ -1918,6 +1921,25 @@ export async function listSubthreads(spaceId: string, parentThreadId: string, se
     { session }
   );
   return res.data;
+}
+
+/** The Space bot project (created on first call; idempotent). Cached per space for the page's
+ *  lifetime so Home, the sidebar and New Session share one request. */
+const spaceBotCache = new Map<string, Promise<Project>>();
+export function ensureSpaceBot(spaceId: string, session: SessionCredentials): Promise<Project> {
+  const cached = spaceBotCache.get(spaceId);
+  if (cached) return cached;
+  const pending = apiFetch<Project>(`/v1/spaces/${spaceId}/space-bot`, { method: "POST", body: "{}", session });
+  spaceBotCache.set(spaceId, pending);
+  pending.catch(() => spaceBotCache.delete(spaceId));
+  return pending;
+}
+
+/** Start a private chat with the Space bot (replaces startSession for the Space Assistant). */
+export async function startSpaceBotThread(spaceId: string, session: SessionCredentials, title?: string): Promise<{ project: Project; thread: ThreadSummary }> {
+  const project = await ensureSpaceBot(spaceId, session);
+  const thread = await createThread(spaceId, session, { project_id: project.id, ...(title ? { title } : {}) });
+  return { project, thread };
 }
 
 export async function createThread(

@@ -45,6 +45,19 @@ describe("Space bot project", () => {
     expect(list.data[0]?.id).toBe("gen");
   });
 
+  it("makes a member's primary Space bot thread private to them by default", async () => {
+    const { call } = setup();
+    const bot = (await (await call("POST", "/projects/space-bot", { space_id: "s1" })).json()) as P;
+    const created = await call("POST", "/threads", { id: "t1", space_id: "s1", project_id: bot.id, created_by: "u1" });
+    expect(((await created.json()) as { thread_tier: string }).thread_tier).toBe("tier_4_scratchpad");
+    const mine = (await (await call("GET", `/threads?space_id=s1&project_id=${bot.id}&viewer_id=u1`)).json()) as { data: Array<{ id: string }> };
+    expect(mine.data.map((t) => t.id)).toContain("t1");
+    const theirs = (await (await call("GET", `/threads?space_id=s1&project_id=${bot.id}&viewer_id=u2`)).json()) as { data: Array<{ id: string }> };
+    expect(theirs.data.map((t) => t.id)).not.toContain("t1");
+    const shared = await call("POST", "/threads", { id: "t2", space_id: "s1", project_id: bot.id, created_by: "u1", thread_tier: "tier_1_team" });
+    expect(((await shared.json()) as { thread_tier: string }).thread_tier).toBe("tier_1_team");
+  });
+
   it("rejects a missing space_id", async () => {
     const { call } = setup();
     expect((await call("POST", "/projects/space-bot", {})).status).toBe(400);

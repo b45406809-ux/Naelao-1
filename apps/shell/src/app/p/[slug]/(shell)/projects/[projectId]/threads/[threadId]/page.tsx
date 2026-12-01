@@ -19,7 +19,7 @@
 // layout. Chat is mounted as a direct flex sibling instead so its own flex:1 sizing still works.
 
 import * as React from "react";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { useProduct } from "@/lib/product-context";
 import { ProjectCanvas } from "@/components/ProjectCanvas";
 import { useProductAuth } from "@/lib/auth-provider";
@@ -35,6 +35,16 @@ export default function ProjectThreadPage() {
   const [project, setProject] = React.useState<Project | null>(null);
   const [loadFailed, setLoadFailed] = React.useState(false);
   const [siblingThreads, setSiblingThreads] = React.useState<ThreadSummary[]>([]);
+  // Home starts a Space bot chat and passes the opening line as ?q=. Latched on first render and
+  // stripped from the address bar so a reload cannot send it twice (same as the old session page).
+  const searchParams = useSearchParams();
+  const [initial] = React.useState(() => searchParams.get("q"));
+  React.useEffect(() => {
+    if (!initial) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("q");
+    window.history.replaceState({}, "", `${url.pathname}${url.search}`);
+  }, [initial]);
 
 
   const creds = session ? { sessionToken: session.session_token, endUserId: session.end_user_id } : null;
@@ -92,5 +102,5 @@ export default function ProjectThreadPage() {
   // unlinked session every time instead of reusing the real one.
   if (!thread || !project) return <div className="page-view">Loading…</div>;
 
-  return <ProjectCanvas project={project} threads={siblingThreads} thread={thread} spaceId={activeSpaceId} slug={product.slug} session={creds} supportContact={supportContact} />;
+  return <ProjectCanvas project={project} threads={siblingThreads} thread={thread} spaceId={activeSpaceId} slug={product.slug} session={creds} supportContact={supportContact} {...(initial ? { initialMessage: initial } : {})} />;
 }

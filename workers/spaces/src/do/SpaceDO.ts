@@ -13799,7 +13799,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         { status: 400 }
       );
     }
-    const tier = body.thread_tier ?? (kind === "sub_agent" ? "tier_3_consult" : "tier_2_task");
+    // A person's primary chat with the Space bot is private to them by default (it replaces the
+    // per-user Space Assistant session); an explicit thread_tier still wins.
+    const spaceBotPrimary = kind === "primary" && !body.thread_tier && Boolean(body.created_by ?? body.user_id) && Boolean(body.project_id) &&
+      Boolean(queryOne(this.ctx.storage.sql as never, "SELECT 1 AS found FROM projects WHERE id = ? AND role = 'space'", body.project_id));
+    const tier = body.thread_tier ?? (kind === "sub_agent" ? "tier_3_consult" : spaceBotPrimary ? "tier_4_scratchpad" : "tier_2_task");
     const validTiers = ["tier_1_team", "tier_2_task", "tier_3_consult", "tier_4_scratchpad"];
     if (!validTiers.includes(tier)) {
       return Response.json({ error_code: "bad_request", message: "invalid thread_tier" }, { status: 400 });

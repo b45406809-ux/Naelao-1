@@ -336,9 +336,9 @@ export default function ProjectBotsPage() {
                 <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
                   <div>
                     <CardTitle>{project.name}</CardTitle>
-                    <div style={{ fontSize: 11, color: "var(--text3)", marginTop: 3 }}>Internal Project Bot · Project scoped</div>
+                    <div style={{ fontSize: 11, color: "var(--text3)", marginTop: 3 }}>{project.role === "space" ? "Space bot · Sees every project · Chats are private to you" : "Internal Project Bot · Project scoped"}</div>
                   </div>
-                  <span className="badge badge-blue">Planner</span>
+                  <span className="badge badge-blue">{project.role === "space" ? "Space" : "Planner"}</span>
                 </div>
                 <CardDesc>{planner?.name ?? "Project Bot"}{project.description ? ` · ${project.description}` : ""}</CardDesc>
                 <div style={{ minHeight: 34, fontSize: 11.5, color: "var(--text3)", margin: "10px 0" }}>
