@@ -1412,6 +1412,12 @@ export class GatewayReasoner implements Reasoner {
       return { action: "give_up", reason: "the model returned JSON that isn't one of the five actions" };
     } catch (err) {
       if (toolCall) {
+        // One repair retry (same as an empty reply) before giving up the whole turn: small models sometimes
+        // emit a decision tool call with its required fields left out.
+        if (repairBad === undefined) {
+          const repaired = await this.repairDecision(input, `called ${toolCall.name} without its required fields: ${JSON.stringify(toolCall.arguments ?? {}).slice(0, 500)}`);
+          if (repaired) return repaired;
+        }
         return { action: "give_up", reason: `reasoner returned an unusable tool call '${toolCall.name}' (missing required fields) and no parseable text` };
       }
       // No tool call AND no {..} JSON in the reply — but the model may simply have ANSWERED in
