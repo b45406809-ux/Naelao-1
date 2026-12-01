@@ -7,7 +7,7 @@
 // the same request again in a different page.
 
 import * as React from "react";
-import { approveAction, rejectAction, getAssistantPolicy, updateAssistantPolicy, type RunPendingApproval } from "@/lib/api";
+import { approveAction, rejectAction, alwaysApproveAction, type RunPendingApproval } from "@/lib/api";
 import type { SessionCredentials } from "@/lib/api";
 
 export function InlineApprovalCard({
@@ -45,12 +45,7 @@ export function InlineApprovalCard({
       // stored list rather than assuming it's empty, since PATCH replaces the whole array.
       if (alwaysAllow) {
         try {
-          const policy = await getAssistantPolicy(spaceId, session);
-          if (!policy.auto_approved_actions.includes(approval.action_name)) {
-            await updateAssistantPolicy(spaceId, session, {
-              auto_approved_actions: [...policy.auto_approved_actions, approval.action_name],
-            });
-          }
+          await alwaysApproveAction(spaceId, approval.action_name, session);
           setAlwaysAllowed(true);
         } catch {
           // Most likely: this person isn't a business admin. The approval itself already

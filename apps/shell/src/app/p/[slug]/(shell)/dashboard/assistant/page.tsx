@@ -37,6 +37,7 @@ import {
 } from "@/lib/api";
 import { modelLabel } from "@/components/ModelSelector";
 import { ApprovedActionsEditor } from "@/components/ApprovedActionsEditor";
+import { AskBeforeBashToggle } from "@/components/AskBeforeBashToggle";
 import { ByokKeysPanel } from "@/components/ByokKeysPanel";
 import { DictationSettingsPanel } from "@/components/DictationSettingsPanel";
 import { SettingsSection, SettingsRow } from "@/components/SettingsSection";
@@ -243,6 +244,20 @@ export default function AssistantSettingsPage() {
           catalogue={capabilities?.prebuilts.map((p) => ({ script: p.name, description: p.description, operations: p.operations }))}
           onAdd={(a) => void savePolicy({ auto_approved_actions: [...(policy?.auto_approved_actions ?? []), a] }, `Added ${a}`)}
           onRemove={(a) => void savePolicy({ auto_approved_actions: (policy?.auto_approved_actions ?? []).filter((x) => x !== a) }, `Removed ${a}`)}
+        />
+      </SettingsSection>
+
+      <SettingsSection title="Shell commands" desc="Bash runs without asking by default. Turn this on to review each command first.">
+        <AskBeforeBashToggle
+          askBefore={policy?.ask_before_actions ?? []}
+          canEdit={canEdit}
+          busy={saving}
+          onChange={(next) =>
+            void savePolicy(
+              { ask_before_actions: next },
+              next.includes("Bash") ? "Bash now asks before running" : "Bash runs without asking",
+            )
+          }
         />
       </SettingsSection>
 

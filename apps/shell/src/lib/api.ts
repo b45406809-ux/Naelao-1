@@ -2612,6 +2612,8 @@ export async function listArchetypes(spaceId: string, session: SessionCredential
 export interface AgentPolicy {
   approval_mode: "always_ask" | "yolo";
   auto_approved_actions: string[];
+  /** Actions that always ask, even in yolo; overrides auto-approve. "Bash" is trusted unless listed. */
+  ask_before_actions?: string[];
 }
 
 export async function getAgentPolicy(spaceId: string, agentId: string, session: SessionCredentials): Promise<AgentPolicy> {
@@ -2636,6 +2638,8 @@ export async function updateAgentPolicy(
 export interface AssistantPolicy {
   approval_mode: "always_ask" | "gate_unless_listed" | "gate_listed" | "yolo";
   auto_approved_actions: string[];
+  /** Actions that always ask, even in yolo; overrides auto-approve. "Bash" is trusted unless listed. */
+  ask_before_actions?: string[];
 }
 
 export async function getAssistantPolicy(spaceId: string, session: SessionCredentials): Promise<AssistantPolicy> {
@@ -2668,6 +2672,20 @@ export async function updateAssistantPolicy(
   patch: Partial<AssistantPolicy>
 ): Promise<AssistantPolicy> {
   return apiFetch(`/v1/spaces/${spaceId}/assistant-policy`, { method: "PATCH", body: JSON.stringify(patch), session });
+}
+
+/** "Always approve": add the action to the space's auto-approved list AND drop it from
+ *  ask_before_actions in one PATCH (ask_before_actions overrides auto-approve, so leaving it
+ *  would make "always" untrue). Read-modify-write; throws when the caller isn't an admin. */
+export async function alwaysApproveAction(spaceId: string, actionName: string, session: SessionCredentials): Promise<AssistantPolicy> {
+  const policy = await getAssistantPolicy(spaceId, session);
+  const auto = policy.auto_approved_actions ?? [];
+  const ask = policy.ask_before_actions ?? [];
+  if (auto.includes(actionName) && !ask.includes(actionName)) return policy;
+  return updateAssistantPolicy(spaceId, session, {
+    auto_approved_actions: auto.includes(actionName) ? auto : [...auto, actionName],
+    ask_before_actions: ask.filter((a) => a !== actionName),
+  });
 }
 
 // item 79: which model this business's assistant/agents run on — a business-scoped counterpart

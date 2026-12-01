@@ -18,6 +18,7 @@ import {
   listMySpaces,
   approveAction,
   rejectAction,
+  alwaysApproveAction,
   type PendingApprovalWithSpace,
 } from "@/lib/api";
 
@@ -96,6 +97,29 @@ export default function ApprovalsPage() {
     }
   }
 
+  async function alwaysApprove(approval: PendingApprovalWithSpace) {
+    if (!creds) return;
+    setBusyId(approval.id);
+    try {
+      await approveAction(approval.space_id, approval.id, creds);
+    } catch (err) {
+      show(err instanceof Error ? err.message : "Couldn't record that");
+      setBusyId(null);
+      return;
+    }
+    try {
+      await alwaysApproveAction(approval.space_id, approval.tool_name, creds);
+      show(`Approved — won't ask for ${approval.tool_name} again.`);
+    } catch {
+      show("Approved, but couldn't update the always-approve list (needs a business admin).");
+    }
+    try {
+      await refresh();
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return (
     <div className="page-view">
       <div className="page-header">
@@ -168,6 +192,9 @@ export default function ApprovalsPage() {
                 <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
                   <Button onClick={() => void decide(a, true)} disabled={busyId === a.id}>
                     {busyId === a.id ? "Saving…" : "Approve"}
+                  </Button>
+                  <Button variant="secondary" onClick={() => void alwaysApprove(a)} disabled={busyId === a.id}>
+                    Always approve
                   </Button>
                   <Button variant="secondary" onClick={() => void decide(a, false)} disabled={busyId === a.id}>
                     Decline

@@ -10,6 +10,7 @@ import * as React from "react";
 import { getAgentPolicy, updateAgentPolicy, getAssistantCapabilities, type AgentPolicy, type AssistantCapabilities } from "@/lib/api";
 import type { SessionCredentials } from "@/lib/api";
 import { ApprovedActionsEditor } from "./ApprovedActionsEditor";
+import { AskBeforeBashToggle } from "./AskBeforeBashToggle";
 import { presentAutonomyPolicy } from "@naelao/agent-sdk";
 import { userFacingErrorMessage } from "../lib/user-facing-errors";
 
@@ -82,6 +83,18 @@ export function AgentPolicyPanel({
     }
   }
 
+  async function setAskBefore(next: string[]) {
+    setSaving(true);
+    setError(null);
+    try {
+      setPolicy(await updateAgentPolicy(spaceId, agentId, session, { ask_before_actions: next }));
+    } catch (err) {
+      setError(userFacingErrorMessage(err, undefined, "Couldn't update shell approval"));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function removeAction(action: string) {
     if (!policy) return;
     setSaving(true);
@@ -135,6 +148,14 @@ export function AgentPolicyPanel({
               </div>
               <div style={{ fontSize: 10.5, color: "var(--text3)", marginBottom: 8 }}>
                 {presentAutonomyPolicy(policy).explanation}
+              </div>
+              <div style={{ marginBottom: 10 }}>
+                <AskBeforeBashToggle
+                  askBefore={policy.ask_before_actions ?? []}
+                  canEdit={canEdit}
+                  busy={saving}
+                  onChange={(next) => void setAskBefore(next)}
+                />
               </div>
               <div style={{ fontSize: 11.5, color: "var(--text2)", marginBottom: 4 }}>Pre-approved actions</div>
               <ApprovedActionsEditor
