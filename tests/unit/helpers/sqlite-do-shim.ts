@@ -50,6 +50,12 @@ function buildStorage(db: InstanceType<typeof DatabaseSync>): DOStorage {
       if (/^(?:select|pragma\s+table_info\b|explain\s+query\s+plan\b)/i.test(trimmed)) {
         return { toArray: () => db.prepare(trimmed).all(...(params as never[])) as never[], rowsWritten: 0 };
       }
+      // INSERT/UPDATE/DELETE ... RETURNING yields rows on real DO SQLite (production uses it to claim rows,
+      // because DO rowsWritten also counts index writes and cannot mean "rows changed").
+      if (/\breturning\b/i.test(trimmed) && /^(?:insert|update|delete|replace)\b/i.test(trimmed)) {
+        const rows = db.prepare(trimmed).all(...(params as never[])) as never[];
+        return { toArray: () => rows, rowsWritten: rows.length };
+      }
       if (params.length === 0) {
         // Multi-statement DDL (CREATE TABLE; ...; ALTER ...), or a single non-SELECT statement
         // with no placeholders (e.g. "DELETE FROM buckets"). Real CF DO SQLite storage rejects

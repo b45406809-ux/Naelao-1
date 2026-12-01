@@ -5446,11 +5446,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
                 updateOutbox("review", prior.attempt, prior.workspace_branch);
                 return { acknowledged: false };
               }
+              // RETURNING, not rowsWritten: idx_goal_dispatch_outbox_run covers status/updated_at, so DO SQLite
+              // counts index writes too and rowsWritten was never 1 — every dispatch looked cancelled.
               const deliveryClaim = this.ctx.storage.transactionSync(() => this.ctx.storage.sql.exec(
-                "UPDATE goal_dispatch_outbox SET status='delivering',updated_at=? WHERE dispatch_id=? AND worker_id=? AND status='intent' AND cancel_requested_at IS NULL",
+                "UPDATE goal_dispatch_outbox SET status='delivering',updated_at=? WHERE dispatch_id=? AND worker_id=? AND status='intent' AND cancel_requested_at IS NULL RETURNING dispatch_id",
                 Date.now(), dispatchId, workerId
-              ));
-              if (deliveryClaim.rowsWritten !== 1) return { acknowledged: false, reason: "goal_dispatch_cancelled_before_start" };
+              ).toArray());
+              if (deliveryClaim.length !== 1) return { acknowledged: false, reason: "goal_dispatch_cancelled_before_start" };
               if (this.env.ENVIRONMENT === "test" && await this.ctx.storage.get<boolean>("test:goal-dispatch-pause") === true) {
                 await this.ctx.storage.put("test:goal-dispatch-paused", dispatchId);
                 // The runtime acceptance deliberately kills the Agents Worker here, after the
