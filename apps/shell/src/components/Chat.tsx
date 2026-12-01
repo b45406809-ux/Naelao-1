@@ -21,6 +21,8 @@ import {
   cancelRun,
   mergeActivitySteps,
   sendMessage,
+  postUserMessage,
+  mentionRun,
   startSession,
   truncateMessagesFrom,
   type AgentRun,
@@ -76,6 +78,7 @@ import { ProjectPullRequestPanel } from "./ProjectPullRequestPanel";
 import { UpgradeDialog } from "./UpgradeDialog";
 import { SecurityBoundaryCard } from "./SecurityBoundaryCard";
 import { ComposerDock } from "./ComposerDock";
+import { BotAvatar, botFallbackName } from "@/lib/botAvatar";
 import { CitationBadges } from "./CitationBadge";
 import { CanvasContainer, type CanvasView } from "./CanvasContainer";
 import type { InspectedElement } from "./HtmlPreviewFrame";
@@ -151,7 +154,10 @@ function providerForModel(model: string): string {
  *  Deliberately silent for the Space Assistant and for the person typing: labelling every bubble
  *  in an ordinary two-party chat is clutter. The case this exists for is a thread where a named
  *  project agent has also spoken — there, "who said this" is real information. */
-function authorLabel(m: Message): string | null {
+function authorLabel(m: Message, names?: Record<string, string>): string | null {
+  if (m.agent_id && m.role === "assistant") {
+    return names?.[m.agent_id] ?? names?.[m.agent_id.replace(/^[^:]*:/, "")] ?? m.agent_id.replace(/^[^:]*:/, "").replace(/^launchpad-/, "").replace(/-v\d+$/, "").replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  }
   if (m.author_type !== "agent" || !m.author_id) return null;
   return m.author_id
     .replace(/^launchpad-/, "")
@@ -244,6 +250,7 @@ export function Chat({
   project,
   projectThreads = [],
   slug,
+  group,
 }: {
   spaceId: string;
   session: SessionCredentials;
@@ -272,6 +279,8 @@ export function Chat({
   project?: Project;
   projectThreads?: ThreadSummary[];
   slug?: string;
+  /** Bot group thread (2..5 project bots in one chat). Absent for every ordinary thread. */
+  group?: { agentIds: string[]; names: Record<string, string> };
 }) {
   // Only used to label/scope the composer dock. Compared against the space this Chat was actually
   // given: the dock's member stack must never describe a DIFFERENT space than the conversation
@@ -1386,6 +1395,25 @@ export function Chat({
     setLiveActivity([]);
     const optimistic: Message = { id: `optimistic_${Date.now()}`, role: "user", content: trimmed, created_at: new Date().toISOString() };
     setMessages((prev) => [...prev, optimistic]);
+    if (group && threadId && projectId) {
+      // Group thread: persist the user message, let the server pick which bots reply, then re-read.
+      try {
+        const sid = await ensureSessionId();
+        await postUserMessage(spaceId, sid, trimmed, session);
+        await mentionRun(spaceId, sid, { text: trimmed, project_id: projectId, thread_id: threadId }, session);
+      } catch (err) {
+        setError(userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, "Failed to send message"));
+      }
+      try {
+        const sid = chatSessionId ?? sessionId;
+        if (sid) setMessages(await getMessages(spaceId, sid, session));
+        else setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
+      } catch {
+        // Keep the optimistic message; a reload re-reads the transcript.
+      }
+      setIsLoading(false);
+      return;
+    }
     try {
       const sid = await ensureSessionId();
       if (sessionId && !heartbeatPromoteAttemptedRef.current) {
@@ -1445,7 +1473,7 @@ export function Chat({
         setError(userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, "Failed to send message"));
       }
     }
-  }, [isLoading, pendingUploads, inspectedElement, ensureSessionId, spaceId, sessionKey, session, attachToRun, selectedModel, modelIsExplicit, selectedEffort, selectedReasoningLevel, selectedAgentId, sessionId, projectId]);
+  }, [isLoading, pendingUploads, inspectedElement, ensureSessionId, spaceId, sessionKey, session, attachToRun, selectedModel, modelIsExplicit, selectedEffort, selectedReasoningLevel, selectedAgentId, sessionId, projectId, group, threadId, chatSessionId]);
 
   /**
    * A message typed while the agent is still working.
@@ -1676,7 +1704,7 @@ export function Chat({
                   {/* Only for a NAMED agent. The Space Assistant is the default voice of this
                       surface and labelling every one of its replies is noise; a project agent
                       speaking in the same thread is the case worth distinguishing. */}
-                  {authorLabel(m) && (
+                  {authorLabel(m, group?.names) && (
                     <div style={{ display: "flex", alignItems: "center", gap: 5, marginBottom: 3 }}>
                       <span
                         aria-hidden
@@ -1694,10 +1722,10 @@ export function Chat({
                           flexShrink: 0,
                         }}
                       >
-                        {authorLabel(m)!.slice(0, 1)}
+                        {authorLabel(m, group?.names)!.slice(0, 1)}
                       </span>
                       <span style={{ fontSize: 11.5, color: "var(--text3)", fontWeight: 600 }}>
-                        {authorLabel(m)}
+                        {authorLabel(m, group?.names)}
                       </span>
                     </div>
                   )}
@@ -2050,6 +2078,19 @@ export function Chat({
               refreshKey={messages.length}
               compact
             />
+          )}
+          {group && (
+            <div data-testid="group-member-bar" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "6px 12px", fontSize: 11.5, color: "var(--text3)" }}>
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                {group.agentIds.map((id) => (
+                  <span key={id} style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "var(--text2)" }}>
+                    <BotAvatar id={id} name={group.names[id] ?? botFallbackName(id)} size={18} />
+                    {group.names[id] ?? botFallbackName(id)}
+                  </span>
+                ))}
+              </span>
+              <span>{isLoading ? "Bots are replying…" : "@name to ask one bot; no mention = everyone replies in turn"}</span>
+            </div>
           )}
           <ComposerDock
             spaceId={spaceId}

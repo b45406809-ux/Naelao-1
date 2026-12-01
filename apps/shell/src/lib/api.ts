@@ -570,6 +570,8 @@ export interface Message {
   author_type?: "user" | "agent" | "assistant" | "tool";
   /** The agent's own id for author_type "agent"; the person's id for "user". */
   author_id?: string | null;
+  /** Group threads: the project bot that wrote this assistant message (agent definition id). */
+  agent_id?: string | null;
   /** item 79: when this assistant message resulted from consulting a project agent, which
    *  subthread(s) it opened — rendered inline as an expandable card at this exact turn instead
    *  of only in the separate "Assistant" tab. Absent/empty for an ordinary message.
@@ -935,6 +937,39 @@ export interface RunModelOptions {
   /** Names of the exact session uploads attached to this turn. The server reconstructs and
    *  authorizes their workspace keys; browser-supplied storage keys are never trusted. */
   uploadNames?: string[];
+}
+
+/** Persists just the user's message (no agent run) — used by group threads, where mentionRun
+ *  decides which bots reply. Same idempotency/retry behaviour as sendMessage's first half. */
+export async function postUserMessage(spaceId: string, sessionId: string, content: string, session: SessionCredentials): Promise<Message> {
+  return apiFetch<Message>(`/v1/spaces/${spaceId}/sessions/${sessionId}/messages`, {
+    method: "POST",
+    body: JSON.stringify({ role: "user", content, client_message_id: crypto.randomUUID() }),
+    session,
+    timeoutMs: 30_000,
+    retries: 2,
+  });
+}
+
+export interface MentionRunResult {
+  dispatched: Array<{ agent_id: string; final_answer: string | null; error?: string; status: string }>;
+  mentioned_count: number;
+}
+
+/** Group threads: mentioned members reply; with no mention every member replies in turn.
+ *  Replies are persisted server-side as assistant messages carrying agent_id. */
+export async function mentionRun(
+  spaceId: string,
+  sessionId: string,
+  input: { text: string; project_id: string; thread_id: string },
+  session: SessionCredentials,
+): Promise<MentionRunResult> {
+  return apiFetch<MentionRunResult>(`/v1/spaces/${spaceId}/sessions/${sessionId}/agent/mention-run`, {
+    method: "POST",
+    body: JSON.stringify(input),
+    session,
+    timeoutMs: 300_000,
+  });
 }
 
 /** Persists the user's message, then kicks off an agent run.
@@ -1848,6 +1883,8 @@ export interface ThreadSummary {
   system_internal?: number | boolean;
   parent_thread_id: string | null;
   session_id: string | null;
+  /** Bot group threads: 2..5 project bots that work together in this one chat. */
+  group_agent_ids?: string[] | null;
   created_at: string;
   updated_at: string;
 }
@@ -1880,9 +1917,14 @@ export async function listSubthreads(spaceId: string, parentThreadId: string, se
 export async function createThread(
   spaceId: string,
   session: SessionCredentials,
-  opts: { title?: string; project_id?: string; thread_tier?: "tier_1_team" | "tier_2_task" | "tier_3_consult" | "tier_4_scratchpad" } = {}
+  opts: { title?: string; project_id?: string; thread_tier?: "tier_1_team" | "tier_2_task" | "tier_3_consult" | "tier_4_scratchpad"; group_agent_ids?: string[] } = {}
 ): Promise<ThreadSummary> {
   return apiFetch(`/v1/spaces/${spaceId}/threads`, { method: "POST", body: JSON.stringify(opts), session });
+}
+
+/** Set (2..5 project bots) or clear (null) a thread's bot group. */
+export async function updateThreadGroup(spaceId: string, threadId: string, groupAgentIds: string[] | null, session: SessionCredentials): Promise<ThreadSummary> {
+  return apiFetch(`/v1/spaces/${spaceId}/threads/${threadId}`, { method: "PATCH", body: JSON.stringify({ group_agent_ids: groupAgentIds }), session });
 }
 
 export async function getThread(spaceId: string, threadId: string, session: SessionCredentials): Promise<ThreadSummary> {
