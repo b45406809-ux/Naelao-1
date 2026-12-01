@@ -33,6 +33,7 @@ import { resolveEndUserSpaceRole } from "../../../spaces/src/space-auth.js";
 type AssistantApprovalPolicySnapshot = {
   approval_mode: "always_ask" | "yolo";
   auto_approved_actions: string[];
+  ask_before_actions?: string[];
   updated_at?: string;
 };
 

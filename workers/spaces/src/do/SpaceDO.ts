@@ -369,6 +369,17 @@ function parseProjectAgentAllowlist(text: string | null): string[] | null | unde
   }
 }
 
+/** ask_before_actions: undefined (keep existing) or an array of <=100 strings, each <=128 chars. */
+export function isValidAskBeforeActions(v: unknown): boolean {
+  return v === undefined || (Array.isArray(v) && v.length <= 100 && v.every((a) => typeof a === "string" && a.length <= 128));
+}
+function badAskBeforeActions(): Response {
+  return Response.json(
+    { error_code: "bad_request", message: "ask_before_actions must be an array of at most 100 strings, each at most 128 characters" },
+    { status: 400 }
+  );
+}
+
 function safeJsonParseArr(text: string): unknown[] {
   try {
     const v = JSON.parse(text) as unknown;
@@ -3663,6 +3674,12 @@ const MIGRATIONS: Migration[] = [
         UNIQUE(blueprint_id,requirement_key)
       );
       CREATE INDEX idx_template_resource_proposals_status ON template_resource_proposals(status,created_at);`,
+  },
+  {
+    version: 166,
+    description: "add ask_before_actions to assistant and agent approval policies (actions the user opted back into approval)",
+    up: `ALTER TABLE assistant_policy ADD COLUMN ask_before_actions TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE agent_policy_overrides ADD COLUMN ask_before_actions TEXT NOT NULL DEFAULT '[]';`,
   },
 ];
 
@@ -13248,6 +13265,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       space_id: string;
       approval_mode: string;
       auto_approved_actions: string;
+      ask_before_actions: string;
       updated_at: string;
     }>(
       this.ctx.storage.sql as never,
@@ -13259,11 +13277,13 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         space_id: spaceId,
         approval_mode: "always_ask",
         auto_approved_actions: [],
+        ask_before_actions: [],
       });
     }
     return Response.json({
       ...row,
       auto_approved_actions: safeJsonParseArr(row.auto_approved_actions),
+      ask_before_actions: safeJsonParseArr(row.ask_before_actions),
     });
   }
 
@@ -13275,8 +13295,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       .json<{
         approval_mode?: "always_ask" | "yolo";
         auto_approved_actions?: string[];
+        ask_before_actions?: string[];
       }>()
       .catch(() => ({}) as Record<string, never>);
+    if (!isValidAskBeforeActions(body.ask_before_actions)) return badAskBeforeActions();
 
     if (
       body.approval_mode !== undefined &&
@@ -13295,12 +13317,16 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const existing = queryOne<{
       approval_mode: string;
       auto_approved_actions: string;
+      ask_before_actions: string;
       updated_at: string;
     }>(
       this.ctx.storage.sql as never,
-      "SELECT approval_mode, auto_approved_actions, updated_at FROM assistant_policy WHERE space_id = ?",
+      "SELECT approval_mode, auto_approved_actions, ask_before_actions, updated_at FROM assistant_policy WHERE space_id = ?",
       spaceId
     );
+    const askBefore =
+      body.ask_before_actions ??
+      (existing ? safeJsonParseArr(existing.ask_before_actions) : []);
     const approvalMode =
       body.approval_mode ?? existing?.approval_mode ?? "always_ask";
     const autoApproved =
@@ -13311,11 +13337,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
     execute(
       this.ctx.storage.sql as never,
-      `INSERT INTO assistant_policy (space_id, approval_mode, auto_approved_actions, updated_at) VALUES (?, ?, ?, ?)
-       ON CONFLICT(space_id) DO UPDATE SET approval_mode = excluded.approval_mode, auto_approved_actions = excluded.auto_approved_actions, updated_at = excluded.updated_at`,
+      `INSERT INTO assistant_policy (space_id, approval_mode, auto_approved_actions, ask_before_actions, updated_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(space_id) DO UPDATE SET approval_mode = excluded.approval_mode, auto_approved_actions = excluded.auto_approved_actions, ask_before_actions = excluded.ask_before_actions, updated_at = excluded.updated_at`,
       spaceId,
       approvalMode,
       JSON.stringify(autoApproved),
+      JSON.stringify(askBefore),
       now
     );
     return this.getAssistantPolicy(spaceId);
@@ -13413,14 +13440,15 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   private resolveAgentPolicy(
     spaceId: string,
     agentId: string
-  ): { approval_mode: "always_ask" | "yolo"; auto_approved_actions: string[]; updated_at?: string } {
+  ): { approval_mode: "always_ask" | "yolo"; auto_approved_actions: string[]; ask_before_actions: string[]; updated_at?: string } {
     const override = queryOne<{
       approval_mode: string;
       auto_approved_actions: string;
+      ask_before_actions: string;
       updated_at: string;
     }>(
       this.ctx.storage.sql as never,
-      "SELECT approval_mode, auto_approved_actions, updated_at FROM agent_policy_overrides WHERE space_id = ? AND agent_id = ?",
+      "SELECT approval_mode, auto_approved_actions, ask_before_actions, updated_at FROM agent_policy_overrides WHERE space_id = ? AND agent_id = ?",
       spaceId,
       agentId
     );
@@ -13430,16 +13458,18 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         auto_approved_actions: safeJsonParseArr(
           override.auto_approved_actions
         ) as string[],
+        ask_before_actions: safeJsonParseArr(override.ask_before_actions) as string[],
         updated_at: override.updated_at,
       };
     }
     const spaceWide = queryOne<{
       approval_mode: string;
       auto_approved_actions: string;
+      ask_before_actions: string;
       updated_at: string;
     }>(
       this.ctx.storage.sql as never,
-      "SELECT approval_mode, auto_approved_actions, updated_at FROM assistant_policy WHERE space_id = ?",
+      "SELECT approval_mode, auto_approved_actions, ask_before_actions, updated_at FROM assistant_policy WHERE space_id = ?",
       spaceId
     );
     if (spaceWide) {
@@ -13448,10 +13478,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         auto_approved_actions: safeJsonParseArr(
           spaceWide.auto_approved_actions
         ) as string[],
+        ask_before_actions: safeJsonParseArr(spaceWide.ask_before_actions) as string[],
         updated_at: spaceWide.updated_at,
       };
     }
-    return { approval_mode: "always_ask", auto_approved_actions: [] };
+    return { approval_mode: "always_ask", auto_approved_actions: [], ask_before_actions: [] };
   }
 
   private getAgentPolicy(spaceId: string, agentId: string): Response {
@@ -13468,8 +13499,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       .json<{
         approval_mode?: "always_ask" | "yolo";
         auto_approved_actions?: string[];
+        ask_before_actions?: string[];
       }>()
       .catch(() => ({}) as Record<string, never>);
+    if (!isValidAskBeforeActions(body.ask_before_actions)) return badAskBeforeActions();
     if (
       body.approval_mode !== undefined &&
       body.approval_mode !== "always_ask" &&
@@ -13487,16 +13520,18 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const approvalMode = body.approval_mode ?? existing.approval_mode;
     const autoApproved =
       body.auto_approved_actions ?? existing.auto_approved_actions;
+    const askBefore = body.ask_before_actions ?? existing.ask_before_actions;
     const previousUpdatedAt = existing.updated_at ? Date.parse(existing.updated_at) : 0;
     const now = new Date(Math.max(Date.now(), Number.isFinite(previousUpdatedAt) ? previousUpdatedAt + 1 : 0)).toISOString();
     execute(
       this.ctx.storage.sql as never,
-      `INSERT INTO agent_policy_overrides (space_id, agent_id, approval_mode, auto_approved_actions, updated_at) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(space_id, agent_id) DO UPDATE SET approval_mode = excluded.approval_mode, auto_approved_actions = excluded.auto_approved_actions, updated_at = excluded.updated_at`,
+      `INSERT INTO agent_policy_overrides (space_id, agent_id, approval_mode, auto_approved_actions, ask_before_actions, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(space_id, agent_id) DO UPDATE SET approval_mode = excluded.approval_mode, auto_approved_actions = excluded.auto_approved_actions, ask_before_actions = excluded.ask_before_actions, updated_at = excluded.updated_at`,
       spaceId,
       agentId,
       approvalMode,
       JSON.stringify(autoApproved),
+      JSON.stringify(askBefore),
       now
     );
     return this.getAgentPolicy(spaceId, agentId);

@@ -151,14 +151,25 @@ describe("resolveAssistantApprovalPlan — yolo intersected with the acting call
     for (const role of ["editor", "viewer", "product_end_user", "agent", "something-new"]) {
       const plan = resolveAssistantApprovalPlan(yolo, role);
       expect(plan.approvalMode).toBe("gate_unless_listed");
-      expect(plan.requiresApprovalFor).toEqual(["notify.email"]);
+      expect(plan.requiresApprovalFor).toEqual(["notify.email", "Bash"]);
     }
   });
 
   it("always_ask keeps its allowlist for everyone; a null policy gates everything", () => {
-    expect(resolveAssistantApprovalPlan(ask, "owner")).toEqual({ approvalMode: "gate_unless_listed", requiresApprovalFor: ["knowledge.search"] });
-    expect(resolveAssistantApprovalPlan(null, "owner")).toEqual({ approvalMode: "gate_unless_listed", requiresApprovalFor: [] });
-    expect(resolveAssistantApprovalPlan(null, undefined)).toEqual({ approvalMode: "gate_unless_listed", requiresApprovalFor: [] });
+    expect(resolveAssistantApprovalPlan(ask, "owner")).toEqual({ approvalMode: "gate_unless_listed", requiresApprovalFor: ["knowledge.search", "Bash"] });
+    expect(resolveAssistantApprovalPlan(null, "owner")).toEqual({ approvalMode: "gate_unless_listed", requiresApprovalFor: ["Bash"] });
+    expect(resolveAssistantApprovalPlan(null, undefined)).toEqual({ approvalMode: "gate_unless_listed", requiresApprovalFor: ["Bash"] });
+  });
+
+  it("ask_before_actions removes Bash from the allowlist and wins over auto_approved_actions", () => {
+    const p = { approval_mode: "always_ask" as const, auto_approved_actions: ["notify.email", "Bash"], ask_before_actions: ["Bash", "notify.email"] };
+    expect(resolveAssistantApprovalPlan(p, "owner")).toEqual({ approvalMode: "gate_unless_listed", requiresApprovalFor: [] });
+    expect(resolveAssistantApprovalPlan(p, "viewer").requiresApprovalFor).toEqual([]);
+  });
+
+  it("yolo still asks for ask_before_actions", () => {
+    const p = { approval_mode: "yolo" as const, auto_approved_actions: [], ask_before_actions: ["Bash"] };
+    expect(resolveAssistantApprovalPlan(p, "owner")).toEqual({ approvalMode: "gate_listed", requiresApprovalFor: ["Bash"] });
   });
 });
 
@@ -299,7 +310,7 @@ describe("yolo and the business owner", () => {
   it("still downgrades a plain member — yolo is the owner's choice about their own business", () => {
     const plan = resolveAssistantApprovalPlan(yolo, "product_end_user", "member");
     expect(plan.approvalMode).toBe("gate_unless_listed");
-    expect(plan.requiresApprovalFor).toEqual(["project.list"]);
+    expect(plan.requiresApprovalFor).toEqual(["project.list", "Bash"]);
   });
 
   it("downgrades when the business role could not be resolved at all", () => {

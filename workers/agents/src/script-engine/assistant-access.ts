@@ -141,6 +141,9 @@ export function restrictAutonomousServiceApprovalPlan(
   };
 }
 
+/** Actions that run without approval by default; a user opts back in via `ask_before_actions`. */
+export const DEFAULT_TRUSTED_ACTIONS: readonly string[] = ["Bash"];
+
 /**
  * Intersect the space-wide assistant policy with the verified acting caller's role
  * (`x-naelao-role`, set by naelao-router from verified claims; `undefined` for internal/system
@@ -148,7 +151,7 @@ export function restrictAutonomousServiceApprovalPlan(
  * and owner/admin callers; everyone else keeps the always_ask posture.
  */
 export function resolveAssistantApprovalPlan(
-  policy: { approval_mode: "always_ask" | "yolo"; auto_approved_actions: string[] } | null,
+  policy: { approval_mode: "always_ask" | "yolo"; auto_approved_actions: string[]; ask_before_actions?: string[] } | null,
   callerRole: string | undefined,
   /**
    * The caller's role in THIS business, when they're a product end user.
@@ -170,11 +173,15 @@ export function resolveAssistantApprovalPlan(
     (callerRole === "product_end_user" && spaceRole !== undefined && YOLO_SELF_AUTHORIZING_ROLES.has(spaceRole));
 
   const yoloApplies = policy?.approval_mode === "yolo" && selfAuthorizing;
+  const askBefore = Array.isArray(policy?.ask_before_actions) ? policy.ask_before_actions : [];
   if (yoloApplies) {
-    return { requiresApprovalFor: [], approvalMode: "gate_listed" };
+    // Actions the user explicitly opted back into approval still ask, even in yolo.
+    return { requiresApprovalFor: [...askBefore], approvalMode: "gate_listed" };
   }
+  const askSet = new Set(askBefore);
+  const allow = new Set<string>([...(policy?.auto_approved_actions ?? []), ...DEFAULT_TRUSTED_ACTIONS]);
   return {
-    requiresApprovalFor: policy?.auto_approved_actions ?? [],
+    requiresApprovalFor: [...allow].filter((action) => !askSet.has(action)),
     approvalMode: "gate_unless_listed",
   };
 }

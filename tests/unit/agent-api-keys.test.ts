@@ -43,7 +43,7 @@ describe("Agent API keys", () => {
     const minted = await call(doInstance, "/agents/agent-1/api-keys", "POST");
     const verified = await call(doInstance, "/internal/agent-keys/verify", "POST", { space_id: "space-1", key: minted.json.key });
     expect(verified.json).toEqual({
-      valid: true, agent_id: "agent-1", approval_mode: "always_ask", auto_approved_actions: [],
+      valid: true, agent_id: "agent-1", approval_mode: "always_ask", auto_approved_actions: [], ask_before_actions: [],
     });
   });
 
@@ -62,6 +62,27 @@ describe("Agent API keys", () => {
     expect(revoked.status).toBe(200);
     const verified = await call(doInstance, "/internal/agent-keys/verify", "POST", { space_id: "space-1", key: minted.json.key });
     expect(verified.json).toEqual({ valid: false });
+  });
+
+  it("persists ask_before_actions (keep-if-absent) and rejects invalid values", async () => {
+    const doInstance = makeSpaceDO();
+    const patch = (body: unknown) => doInstance.fetch(new Request("http://space-do/assistant-policy?space_id=space-1", {
+      method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    }));
+    const first = await patch({ ask_before_actions: ["Bash"] });
+    expect(first.status).toBe(200);
+    expect(await first.json()).toMatchObject({ ask_before_actions: ["Bash"] });
+    const kept = await patch({ approval_mode: "yolo" });
+    expect(await kept.json()).toMatchObject({ approval_mode: "yolo", ask_before_actions: ["Bash"] });
+    expect((await patch({ ask_before_actions: "Bash" })).status).toBe(400);
+    expect((await patch({ ask_before_actions: ["x".repeat(129)] })).status).toBe(400);
+    expect((await patch({ ask_before_actions: Array(101).fill("a") })).status).toBe(400);
+    const inherited = await call(doInstance, "/agents/agent-1/policy?space_id=space-1", "GET");
+    expect(inherited.json.ask_before_actions).toEqual(["Bash"]);
+    await call(doInstance, "/agents/agent-1/policy?space_id=space-1", "PATCH", { ask_before_actions: ["Write"] });
+    expect((await call(doInstance, "/agents/agent-1/policy?space_id=space-1", "GET")).json.ask_before_actions).toEqual(["Write"]);
+    const bad = await call(doInstance, "/agents/agent-1/policy?space_id=space-1", "PATCH", { ask_before_actions: [1] });
+    expect(bad.status).toBe(400);
   });
 
   it("keeps keys scoped per agentId — agent-2's list never shows agent-1's key", async () => {
