@@ -28,6 +28,7 @@ update the checkpoint table after every pushed substep.
 | NPR5 | Split roles: Space Assistant = concierge/router (space tools, projects list, roster); Project Assistant = project lead (project files read-only, project agents, goal DAG); named project agents = leaf specialists with their own instructions/tools (no planner scope when chatted directly). Separate prompt sections in `tool-surface.ts` (~555) per scope | done (pushed in 2351376b) |
 | NPR6 | Live proof on staging: a worker runs python3/node/sqlite3 through just-bash (one GLM 5.3 Flash run or owner in app), then flip `JUST_BASH_ENABLED` to "true" in `[env.production.vars]` of `workers/agents/wrangler.toml` | blocked (live call needs the NQA02 spend gate or owner-run app session) |
 | NPR7 | Production deploy: dispatch `deploy.yml` with ref = tested session branch, `environment=production`, `confirm=deploy-production`, `frontends=true` | blocked on NPR6 live proof and production flag change; owner approved deploys 2026-11-30 |
+| NPR8 | Planner without Bash (owner 2026-12-01): planner tools = Read (+ optional `query` jq/yq for json/yaml/toml), Glob, Grep, Delegate (roster worker or one-off with tools/skills), Discover (workers/tools/skills), AskUser. Bash hidden from planner `availableOperations` and refused if called directly; Glob/Grep/Read-query run internally through the read-only shell path (same scope/authorization). Workers keep Bash | in progress |
 
 ## Checkpoints
 
