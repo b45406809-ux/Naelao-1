@@ -2,6 +2,14 @@
 
 ## Current task
 
+**PAUSED (owner, 2026-12-01): Naelao development is paused for at least this month.** All Naelao Workers, Queues,
+Workflows, Pages, KV, D1 and their Durable Object data were deleted from Cloudflare (prod and staging) at the owner's
+request; the last six R2 buckets have an expire-all lifecycle rule and are deleted after it runs. Deploy workflows are
+disabled in GitHub Actions. Do not redeploy, re-enable workflows or resume the plans below without the owner's explicit
+instruction. naelao.com now hosts the managed-assistant offer site (`sites/naelao-com`, Pages project `naelao-site`) and
+intel.naelao.com the intelligence offer (`sites/intel`, Pages project `naelao-intel`).
+
+
 **Priority override (owner, 2026-11-30):** finish the [planner roles / worker roster / just-bash plan](docs/research/naelao-planner-roles-and-worker-roster.md)
 (tasks NPR1–NPR7) before resuming NQA10. Read its checkpoint table first and continue from the last row; update
 that table after every pushed substep. The owner approved production deploys for this work; the production
