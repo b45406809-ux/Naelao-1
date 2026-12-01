@@ -579,7 +579,7 @@ const DECISION_ACTIONS = new Set([
  * flowing into the loop as a half-formed decision — the loop's own error path then surfaces a real
  * reason instead of failing obscurely later.
  */
-function decisionFromToolCall(call: ToolCall): ReasonDecision | null {
+export function decisionFromToolCall(call: ToolCall): ReasonDecision | null {
   // Older prompts could still make the model call the internal worker operation directly. Keep
   // that stale shape from surfacing as a cryptic missing-fields error: planner coordination is
   // intentionally Bash-only now, so the next reasoner turn gets an actionable correction.
@@ -618,7 +618,19 @@ function decisionFromToolCall(call: ToolCall): ReasonDecision | null {
       return { action: "ask", question, ...(options?.length ? { options } : {}) };
     }
     case "Bash": {
-      const command = str("command") ?? str("commands");
+      // Small models misname or nest the field (cmd/script/input, {params:{commands}}, or an array of lines).
+      // The intent is unambiguous, so accept those instead of giving up the whole turn.
+      const pick = (obj: Record<string, unknown> | undefined): string | undefined => {
+        if (!obj) return undefined;
+        for (const key of ["command", "commands", "cmd", "script", "code", "input", "shell"]) {
+          const value = obj[key];
+          if (typeof value === "string" && value.trim()) return value;
+          if (Array.isArray(value) && value.length && value.every((line) => typeof line === "string")) return (value as string[]).join("\n");
+        }
+        return undefined;
+      };
+      const nested = (key: string) => (a[key] && typeof a[key] === "object" && !Array.isArray(a[key]) ? a[key] as Record<string, unknown> : undefined);
+      const command = pick(a) ?? pick(nested("params")) ?? pick(nested("arguments")) ?? pick(nested("input"));
       if (!command) return null;
       return { action: "run", name: "Bash", params: { commands: command } };
     }
