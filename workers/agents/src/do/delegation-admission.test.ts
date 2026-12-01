@@ -33,7 +33,8 @@ function fixture() {
   const host = (bound = true, extraEnv: Record<string, unknown> = {}) => {
     const sql = { exec: (query: string, ...args: unknown[]) => {
       const normalized = query.replace(/\s+/g, " ").trim();
-      const cursor = (rows: unknown[] = [], rowsWritten = 0) => ({ toArray: () => rows, rowsWritten });
+      // Writes report changed rows like real DO `... RETURNING` (production claims rows that way, never by rowsWritten).
+      const cursor = (rows: unknown[] = [], rowsWritten = 0) => ({ toArray: () => (rows.length ? rows : Array.from({ length: rowsWritten }, () => ({ changed: 1 }))), rowsWritten });
       if (normalized.startsWith("SELECT status,attempt FROM sub_agents")) {
         const row = workers.get(String(args[0]));
         return cursor(row ? [{ status: row.status, attempt: row.attempt }] : []);

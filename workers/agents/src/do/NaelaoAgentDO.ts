@@ -4385,9 +4385,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           throw new Error("worker_publication_receipt_scope_mismatch");
         }
         if (permit.status === "authorized") {
-          const updated = this.ctx.storage.sql.exec(`UPDATE worker_publication_permits SET status=?,updated_at=? WHERE execution_id=? AND status='authorized'`,
+          const updated = this.ctx.storage.sql.exec(`UPDATE worker_publication_permits SET status=?,updated_at=? WHERE execution_id=? AND status='authorized' RETURNING 1 AS changed`,
             receipt.publicationStatus, Date.now(), receipt.executionId);
-          if (updated.rowsWritten !== 1) throw new Error("worker_publication_receipt_race");
+          if (updated.toArray().length !== 1) throw new Error("worker_publication_receipt_race");
         }
       };
       const storedReceipts = await this.ctx.storage.get<WorkerIntegrationValidationReceipt[]>(`worker-integration-receipts:${subId}`) ?? [];
@@ -5990,10 +5990,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             if (!outbox || outbox.worker_id !== subId || outbox.parent_run_id !== parentRunId
                 || outbox.status !== "delivering" || outbox.cancel_requested_at !== null) return;
             const acknowledged = this.ctx.storage.sql.exec(
-              "UPDATE goal_dispatch_outbox SET status='acknowledged',attempt=?,workspace_branch=?,updated_at=? WHERE dispatch_id=? AND status='delivering' AND cancel_requested_at IS NULL",
+              "UPDATE goal_dispatch_outbox SET status='acknowledged',attempt=?,workspace_branch=?,updated_at=? WHERE dispatch_id=? AND status='delivering' AND cancel_requested_at IS NULL RETURNING 1 AS changed",
               attempt, workspaceBranch, now, goalDispatchId
             );
-            if (acknowledged.rowsWritten !== 1) return;
+            if (acknowledged.toArray().length !== 1) return;
             persistWorkerRow();
             admitted = true;
           });
@@ -6005,8 +6005,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         // A subagent is an ephemeral verb. It is never mirrored into the user-facing thread
         // store; only its structured result is handed back to the persistent parent agent.
         if (!goal) {
-          const failed = this.ctx.storage.sql.exec(`UPDATE sub_agents SET status='failed', error=?, updated_at=? WHERE id=? AND status='running' AND attempt=?`, "missing goal", Date.now(), subId, attempt);
-          if (failed.rowsWritten !== 1) return cancelledResult(readWorkerAttempt()?.status);
+          const failed = this.ctx.storage.sql.exec(`UPDATE sub_agents SET status='failed', error=?, updated_at=? WHERE id=? AND status='running' AND attempt=? RETURNING 1 AS changed`, "missing goal", Date.now(), subId, attempt);
+          if (failed.toArray().length !== 1) return cancelledResult(readWorkerAttempt()?.status);
           return { id: subId, ok: false, error: "missing goal" };
         }
         // The planner chooses its own model. Leaf models come from runtime context/cost policy;
@@ -6301,7 +6301,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             ...(savedCheckpoint.truncated ? { truncated: true as const } : {}),
           }].slice(-8) : [];
           const completed = this.ctx.storage.sql.exec(
-            `UPDATE sub_agents SET status = ?, tokens_used = tokens_used + ?, result = ?, checkpoint_json = ?, checkpoint_updated_at = ?, error = ?, updated_at = ? WHERE id = ? AND status='running' AND attempt=?`,
+            `UPDATE sub_agents SET status = ?, tokens_used = tokens_used + ?, result = ?, checkpoint_json = ?, checkpoint_updated_at = ?, error = ?, updated_at = ? WHERE id = ? AND status='running' AND attempt=? RETURNING 1 AS changed`,
             ok ? "done" : awaitingPlanner ? "awaiting_planner_input" : awaitingHuman ? "awaiting_human_input" : "failed", tokensUsed, ok ? JSON.stringify(output) : null,
             encodeWorkerCheckpoint(body.pending_worker_question ?? body.pending_question ?? body.result ?? { error: body.error ?? body.message ?? `HTTP ${resp.status}` }, {
               attempt, savedAt: checkpointUpdatedAt, ...(checkpointPin ? { workspacePin: checkpointPin } : {}),
@@ -6309,7 +6309,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             }),
             checkpointUpdatedAt, ok || awaitingPlanner || awaitingHuman ? null : (body.result?.error ?? body.error ?? body.message ?? `HTTP ${resp.status}`), checkpointUpdatedAt, subId, attempt,
           );
-          if (completed.rowsWritten !== 1) {
+          if (completed.toArray().length !== 1) {
             const current = readWorkerAttempt();
             const lateResult = current?.status === "terminated" && current.attempt === attempt
               ? preserveLateResult({ status: ok ? "done" : awaitingPlanner ? "awaiting_planner_input" : awaitingHuman ? "awaiting_human_input" : "failed",
@@ -6352,8 +6352,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           };
         } catch (err) {
           const msg = err instanceof Error ? err.message : String(err);
-          const failed = this.ctx.storage.sql.exec(`UPDATE sub_agents SET status='failed', error=?, updated_at=? WHERE id=? AND status='running' AND attempt=?`, msg, Date.now(), subId, attempt);
-          if (failed.rowsWritten !== 1) {
+          const failed = this.ctx.storage.sql.exec(`UPDATE sub_agents SET status='failed', error=?, updated_at=? WHERE id=? AND status='running' AND attempt=? RETURNING 1 AS changed`, msg, Date.now(), subId, attempt);
+          if (failed.toArray().length !== 1) {
             const current = readWorkerAttempt();
             const lateResult = current?.status === "terminated" && current.attempt === attempt
               ? preserveLateResult({ status: "failed", ok: false, error: msg.slice(0, 2000) }, responseTokensUsed)
@@ -7152,11 +7152,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const tokens = Number.isSafeInteger(body.tokensUsed) && Number(body.tokensUsed) > 0 ? Math.min(Number(body.tokensUsed), 2_000_000) : 0;
     if (body.attempt !== undefined && (!Number.isSafeInteger(body.attempt) || body.attempt < 1)) return Response.json({ error: "invalid_worker_attempt" }, { status: 400 });
     const updated = body.attempt === undefined
-      ? this.ctx.storage.sql.exec(`UPDATE sub_agents SET status=?, result=?, checkpoint_json=?, checkpoint_updated_at=?, error=?, tokens_used=tokens_used+?, updated_at=? WHERE id=? AND status='running'`,
+      ? this.ctx.storage.sql.exec(`UPDATE sub_agents SET status=?, result=?, checkpoint_json=?, checkpoint_updated_at=?, error=?, tokens_used=tokens_used+?, updated_at=? WHERE id=? AND status='running' RETURNING 1 AS changed`,
         status, output === undefined ? null : JSON.stringify(output), checkpoint, checkpointUpdatedAt, status === "failed" ? String(body.error ?? "worker_resume_failed").slice(0, 2000) : null, tokens, checkpointUpdatedAt, id)
-      : this.ctx.storage.sql.exec(`UPDATE sub_agents SET status=?, result=?, checkpoint_json=?, checkpoint_updated_at=?, error=?, tokens_used=tokens_used+?, updated_at=? WHERE id=? AND status='running' AND attempt=?`,
+      : this.ctx.storage.sql.exec(`UPDATE sub_agents SET status=?, result=?, checkpoint_json=?, checkpoint_updated_at=?, error=?, tokens_used=tokens_used+?, updated_at=? WHERE id=? AND status='running' AND attempt=? RETURNING 1 AS changed`,
         status, output === undefined ? null : JSON.stringify(output), checkpoint, checkpointUpdatedAt, status === "failed" ? String(body.error ?? "worker_resume_failed").slice(0, 2000) : null, tokens, checkpointUpdatedAt, id, body.attempt);
-    if (updated.rowsWritten !== 1) {
+    if (updated.toArray().length !== 1) {
       // Cancellation fences the worker row before asking its runtime to stop. A completion
       // callback that crossed that fence is retained as evidence, while status/result remain
       // terminal and committed effects stay explicitly unknown.
@@ -7178,10 +7178,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             late_result_at=CASE WHEN late_result_attempt IS NULL OR late_result_attempt<>attempt THEN ? ELSE late_result_at END,
             tokens_used=tokens_used+CASE WHEN late_result_attempt IS NULL OR late_result_attempt<>attempt THEN ? ELSE 0 END,
             late_result_attempt=attempt,updated_at=?
-            WHERE id=? AND status='terminated' AND attempt=?`,
+            WHERE id=? AND status='terminated' AND attempt=? RETURNING 1 AS changed`,
           lateReceipt, lateAt, tokens, lateAt, id, body.attempt,
         );
-        if (late.rowsWritten === 1) return Response.json({ ok: true, late_result: true });
+        if (late.toArray().length === 1) return Response.json({ ok: true, late_result: true });
       }
       return Response.json({ error_code: "worker_session_inactive" }, { status: 409 });
     }
@@ -7258,8 +7258,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   }
 
   private terminateSubAgentImpl(id: string): Promise<boolean> {
-    const updated = this.ctx.storage.sql.exec(`UPDATE sub_agents SET status = 'terminated', updated_at = ? WHERE id = ? AND status IN ('running','awaiting_planner_input','awaiting_human_input','interrupted')`, Date.now(), id);
-    if (updated.rowsWritten !== 1) return Promise.resolve(false);
+    const updated = this.ctx.storage.sql.exec(`UPDATE sub_agents SET status = 'terminated', updated_at = ? WHERE id = ? AND status IN ('running','awaiting_planner_input','awaiting_human_input','interrupted') RETURNING 1 AS changed`, Date.now(), id);
+    if (updated.toArray().length !== 1) return Promise.resolve(false);
     // D9: a terminated worker never publishes. The retire call is bounded and never fails termination.
     return this.retireWorkerBranchBestEffort(id, "ended").then(() => true);
   }
@@ -10270,10 +10270,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (existing) {
         const updated = this.ctx.storage.sql.exec(
           `UPDATE turn_locks SET holder_agent_id = ?, depth = ?, delegation_token = ?, updated_at = ?
-           WHERE turn_id = ? AND holder_agent_id = ?`,
+           WHERE turn_id = ? AND holder_agent_id = ? RETURNING 1 AS changed`,
           body.targetAgentId, nextDepth, delegationToken, now, body.turnId, body.currentAgentId
         );
-        if (updated.rowsWritten !== 1) throw new Error("turn_lock_not_held");
+        if (updated.toArray().length !== 1) throw new Error("turn_lock_not_held");
       } else {
         this.ctx.storage.sql.exec(`INSERT INTO turn_locks VALUES (?, ?, ?, ?, ?, ?, ?)`,
           body.turnId, body.targetAgentId, nextDepth, initiatorUserId, originatingRoleRank, delegationToken, now);
@@ -12725,10 +12725,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const eventCount = Number(this.ctx.storage.sql.exec("SELECT COUNT(*) AS count FROM phone_extension_events").toArray()[0]?.count ?? 0);
     if (eventCount >= 50_000) return Response.json({ error_code: "phone_event_store_full" }, { status: 503 });
     const claimed = this.ctx.storage.sql.exec(
-      "INSERT OR IGNORE INTO phone_extension_events(installation_id,event_id,status,updated_at) VALUES(?,?,'running',?)",
+      "INSERT OR IGNORE INTO phone_extension_events(installation_id,event_id,status,updated_at) VALUES(?,?,'running',?) RETURNING 1 AS changed",
       row.installation_id, event.id, now,
     );
-    if (claimed.rowsWritten !== 1) {
+    if (claimed.toArray().length !== 1) {
       const raced = this.ctx.storage.sql.exec("SELECT status,response_json FROM phone_extension_events WHERE installation_id=? AND event_id=?",
         row.installation_id, event.id).toArray()[0] as { status: string; response_json: string | null } | undefined;
       if (raced?.status === "completed" && raced.response_json) {
@@ -13541,10 +13541,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           continue;
         }
         const claim = this.ctx.storage.sql.exec(
-          "INSERT OR IGNORE INTO channel_extension_dispatches(message_id,installation_id,script_sha256,status) VALUES(?,?,?,'running')",
+          "INSERT OR IGNORE INTO channel_extension_dispatches(message_id,installation_id,script_sha256,status) VALUES(?,?,?,'running') RETURNING 1 AS changed",
           msg.id, msg.channel_extension_instance_id, msg.channel_extension_sha256
         );
-        if (claim.rowsWritten !== 1) { takeover("The handler event was already claimed and its delivery state could not be confirmed. Review the conversation before replying."); escalated++; continue; }
+        if (claim.toArray().length !== 1) { takeover("The handler event was already claimed and its delivery state could not be confirmed. Review the conversation before replying."); escalated++; continue; }
         channelRuntimeLeaseAttempted = true;
         const runtimeLease = await this.extensionRuntimeWork({ action: "acquire", tenantId, spaceId, projectId: msg.project_id,
           instanceId: msg.channel_extension_instance_id, workId: msg.id, workKind: "channel" });
