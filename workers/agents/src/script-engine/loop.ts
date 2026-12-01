@@ -697,6 +697,7 @@ export async function runScriptLoop(
         return response.ok && (await readBoundedResponseJson<{allowed?:boolean}>(response,4096)).allowed === true;
       } catch { return false; /* Missing policy or unavailable host requires human approval. */ }
     };
+    if (tools.isPlannerReadOnlyOperation?.(name) && !alwaysGatedActions.has(name)) return { verdict: "proceed" };
     const standingAllowed = await checkStanding();
     const outcome: GateOutcome = standingAllowed ? { verdict:"proceed" } : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint);
     if (standingAllowed) notes.push(`Blackboard standing sharing policy authorized '${name}'`);

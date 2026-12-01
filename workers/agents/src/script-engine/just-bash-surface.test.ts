@@ -32,6 +32,15 @@ describe("Bash tool with just-bash enabled", () => {
     expect(result).toMatchObject({ ok: false, error: expect.stringContaining("unsupported_shell_operator") });
   });
 
+  it("exempts only the planner's read-only tools from approval", () => {
+    const env = {} as unknown as ScriptEngineEnv;
+    const planner = new ScriptToolSurface(env, ["code-exec", "goal-planner"], { plannerScope: "space" });
+    const worker = new ScriptToolSurface(env, ["code-exec"]);
+    for (const name of ["Read", "Glob", "Grep", "Discover"]) expect(planner.isPlannerReadOnlyOperation(name)).toBe(true);
+    for (const name of ["Delegate", "Naelao", "Bash", "Write"]) expect(planner.isPlannerReadOnlyOperation(name)).toBe(false);
+    expect(worker.isPlannerReadOnlyOperation("Read")).toBe(false);
+  });
+
   it("gives planners typed read, discovery and coordination tools instead of a shell (NPR8)", async () => {
     const env = { scriptsBucket: memoryBucket(), spaceId: "space", agentId: "agent", tenantId: "tenant", justBashEnabled: true,
       withProjectWorkspaceMutation: async <T>(operation: () => Promise<T>) => operation() } as unknown as ScriptEngineEnv;

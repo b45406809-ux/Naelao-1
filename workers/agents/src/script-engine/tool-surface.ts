@@ -370,6 +370,12 @@ export class ScriptToolSurface {
   private missStreak = 0;
   private readonly role: UniversalAgentRole;
   private readonly plannerScope: PlannerScope | undefined;
+
+  /** NPR8: a planner's read-only coordination tools (scoped workspace reads and roster/tool
+   *  discovery) never need a person's approval; they change nothing. */
+  isPlannerReadOnlyOperation(name: string): boolean {
+    return Boolean(this.plannerScope) && ["Read", "Glob", "Grep", "Discover"].includes(name);
+  }
   private readonly assistantRole: AssistantInteractionRole | undefined;
   private readonly defaultSkills: Set<string>;
   private readonly skillAllowlist: Set<string> | undefined;
