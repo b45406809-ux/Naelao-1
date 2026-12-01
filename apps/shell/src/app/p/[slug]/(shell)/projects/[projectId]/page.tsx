@@ -12,6 +12,7 @@
 // fabricated, same precedent as this codebase's `credits_consumed: null` elsewhere) and each
 // thread/agent's fake run counts. Everything else here is real, fetched data.
 
+import { CHAT_KINDS, chatKind, tierForChatKind, type ChatKind } from "@/lib/chat-kinds";
 import { AgentPolicyPanel } from "@/components/AgentPolicyPanel";
 import { AssistantSidePanelBody } from "@/components/AssistantSidePanels";
 import { ManagedRuntimeProfilesPanel } from "@/components/ManagedRuntimeProfilesPanel";
@@ -455,14 +456,14 @@ export default function ProjectDetailPage() {
     return () => window.removeEventListener("focus", onFocus);
   }, [refresh]);
 
-  async function handleNewThread() {
+  async function handleNewThread(kind: ChatKind = "private") {
     if (!creds) return;
     setCreating(true);
     try {
-      const created = await createThread(activeSpaceId, creds, { project_id: params.projectId, title: "New thread" });
+      const created = await createThread(activeSpaceId, creds, { project_id: params.projectId, title: kind === "private" ? "New chat" : "New group chat", thread_tier: tierForChatKind(kind) });
       // Open it. Creating a thread and being left staring at the same list is a dead end — the
       // point of making one is to start working in it.
-      router.push(`/p/${product.slug}/threads/${created.id}`);
+      router.push(`/p/${product.slug}/projects/${params.projectId}/threads/${created.id}`);
     } catch (err) {
       show(err instanceof Error ? err.message : "Failed to create thread");
     } finally {
@@ -898,12 +899,6 @@ export default function ProjectDetailPage() {
   const visibleThreads = threadQuery.trim()
     ? threads.filter((t) => (t.title ?? "Untitled thread").toLowerCase().includes(threadQuery.trim().toLowerCase()))
     : threads;
-  const threadTiers = [
-    { id: "tier_1_team", label: "Team room", description: project?.visibility === "public" ? "Public to every project member" : "Available to project members" },
-    { id: "tier_2_task", label: "Task threads", description: "Shared work and deliverables" },
-    { id: "tier_3_consult", label: "Worker consultations", description: "Worker and specialist collaboration" },
-    { id: "tier_4_scratchpad", label: "Private scratchpads", description: "Visible only to their creator" },
-  ] as const;
 
   return (
     <div className="spaces-layout">
@@ -979,35 +974,40 @@ export default function ProjectDetailPage() {
             </svg>
             Settings
           </button>
-          <button type="button" className="btn btn-primary btn-sm" onClick={handleNewThread} disabled={creating}>
+          {project.role !== "space" && (
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => void handleNewThread("group")} disabled={creating}>
+              New group chat
+            </button>
+          )}
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleNewThread("private")} disabled={creating}>
             <svg viewBox="0 0 16 16" fill="none" strokeWidth={1.5} stroke="currentColor" width={12} height={12}>
               <line x1="8" y1="3" x2="8" y2="13" /><line x1="3" y1="8" x2="13" y2="8" />
             </svg>
-            {creating ? "Creating…" : "New Thread"}
+            {creating ? "Creating…" : "New chat"}
           </button>
         </div>
       </div>
 
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
-        <div className="section-label" style={{ margin: 0 }}>Threads</div>
+        <div className="section-label" style={{ margin: 0 }}>Chats</div>
         {threads.length > 0 && (
           <div className="search-bar" style={{ margin: 0, maxWidth: 220, padding: "5px 10px" }}>
             <svg viewBox="0 0 16 16" fill="none" strokeWidth={1.5} stroke="currentColor"><circle cx="7" cy="7" r="4.5" /><line x1="10.5" y1="10.5" x2="14" y2="14" /></svg>
-            <input type="text" placeholder="Search threads…" value={threadQuery} onChange={(e) => setThreadQuery(e.target.value)} style={{ fontSize: 12 }} />
+            <input type="text" placeholder="Search chats…" value={threadQuery} onChange={(e) => setThreadQuery(e.target.value)} style={{ fontSize: 12 }} />
           </div>
         )}
       </div>
       {threads.length === 0 ? (
-        <p style={{ color: "var(--text3)", fontSize: 13, marginBottom: 24 }}>No threads yet.</p>
+        <p style={{ color: "var(--text3)", fontSize: 13, marginBottom: 24 }}>No chats yet.</p>
       ) : visibleThreads.length === 0 ? (
-        <p style={{ color: "var(--text3)", fontSize: 13, marginBottom: 24 }}>No threads match &ldquo;{threadQuery}&rdquo;.</p>
+        <p style={{ color: "var(--text3)", fontSize: 13, marginBottom: 24 }}>No chats match &ldquo;{threadQuery}&rdquo;.</p>
       ) : (
         <div style={{ marginBottom: 24, display: "grid", gap: 16 }}>
-          {threadTiers.map((tier) => {
-            const rows = visibleThreads.filter((thread) => (thread.thread_tier ?? "tier_2_task") === tier.id);
-            if (rows.length === 0 && tier.id !== "tier_2_task") return null;
+          {CHAT_KINDS.map((tier) => {
+            const rows = visibleThreads.filter((thread) => chatKind(thread) === tier.id);
+            if (rows.length === 0 && tier.id === "group" && project.role === "space") return null;
             return <section key={tier.id} className="settings-block" style={{ padding: 12 }}><div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 6 }}><strong style={{ fontSize: 13 }}>{tier.label}</strong><span style={{ fontSize: 10.5, color: "var(--text3)" }}>{tier.description}</span></div>{rows.length === 0 ? <p style={{ color: "var(--text3)", fontSize: 12, margin: 0 }}>No {tier.label.toLowerCase()}.</p> : rows.map((t) => (
-            <Link key={t.id} href={`/p/${product.slug}/threads/${t.id}`} style={{ textDecoration: "none" }}>
+            <Link key={t.id} href={`/p/${product.slug}/projects/${t.project_id ?? params.projectId}/threads/${t.id}`} style={{ textDecoration: "none" }}>
               <div className="workflow-item">
                 <div className="workflow-icon">
                   <svg viewBox="0 0 16 16" fill="none" strokeWidth={1.5} stroke="var(--accent)" width={14} height={14}>

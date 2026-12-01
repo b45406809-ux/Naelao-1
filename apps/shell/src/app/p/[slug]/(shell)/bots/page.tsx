@@ -122,7 +122,7 @@ export default function ProjectBotsPage() {
     if (existing && !(existing.group_project_ids?.length)) { openThread(existing.id); return; }
     setCreatingProjectId(project.id);
     try {
-      const thread = await createThread(activeSpaceId, session, { project_id: project.id, title: projectBotName(project) });
+      const thread = await createThread(activeSpaceId, session, { project_id: project.id, title: projectBotName(project), thread_tier: "tier_4_scratchpad" });
       router.push(`/p/${product.slug}/threads/${thread.id}`);
     } catch {
       setLoadError(true);
@@ -134,7 +134,7 @@ export default function ProjectBotsPage() {
     if (!session || creatingProjectId) return;
     setCreatingProjectId(project.id);
     try {
-      const thread = await createThread(activeSpaceId, session, { project_id: project.id, title: "Project Bot" });
+      const thread = await createThread(activeSpaceId, session, { project_id: project.id, title: "Project Bot", thread_tier: "tier_4_scratchpad" });
       router.push(`/p/${product.slug}/threads/${thread.id}${panel ? `?panel=${panel}` : ""}`);
     } catch {
       setLoadError(true);

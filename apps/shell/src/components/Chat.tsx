@@ -8,6 +8,7 @@
 // /dashboard/chat page — Artifacts stays a real "coming soon" (no backend for generated
 // deliverables exists yet, unlike the rest of this list).
 
+import { CHAT_KINDS, chatKind } from "@/lib/chat-kinds";
 import * as React from "react";
 import Link from "next/link";
 import {
@@ -2324,12 +2325,11 @@ export function Chat({
             )}
             {panelTab === "threads" && project && (
               <div className="workspace-threads">
-                <div className="tp-section"># Team Room</div>
-                {(["tier_1_team", "tier_2_task", "tier_3_consult", "tier_4_scratchpad"] as const).map((tier) => {
-                  const rows = projectThreads.filter((thread) => (thread.thread_tier ?? "tier_2_task") === tier);
-                  const heading = tier === "tier_1_team" ? "Team room" : tier === "tier_2_task" ? "Task threads" : tier === "tier_3_consult" ? "Worker consultations" : "Private scratchpads";
-                  return <React.Fragment key={tier}><div className="tp-section">{heading}</div>{rows.length === 0 ? <p className="workspace-tab-empty">No {heading.toLowerCase()}.</p> : rows.map((thread) => (
-                    <Link key={thread.id} className={["tp-thread-link", thread.id === threadId ? "active" : ""].filter(Boolean).join(" ")} href={slug ? `/p/${slug}/threads/${thread.id}` : "#"}>{tier === "tier_1_team" ? "#" : tier === "tier_4_scratchpad" ? "◌" : "◇"} {thread.title || heading}{thread.group_project_ids && thread.group_project_ids.length >= 2 ? " · Group" : ""}</Link>
+                {CHAT_KINDS.map((kind) => {
+                  const rows = projectThreads.filter((thread) => chatKind(thread) === kind.id);
+                  if (rows.length === 0 && kind.id === "group" && project.role === "space") return null;
+                  return <React.Fragment key={kind.id}><div className="tp-section">{kind.label}</div>{rows.length === 0 ? <p className="workspace-tab-empty">No {kind.label.toLowerCase()} yet.</p> : rows.map((thread) => (
+                    <Link key={thread.id} className={["tp-thread-link", thread.id === threadId ? "active" : ""].filter(Boolean).join(" ")} href={slug ? `/p/${slug}/projects/${thread.project_id ?? project.id}/threads/${thread.id}` : "#"}>{kind.id === "group" ? "#" : "◌"} {thread.title || kind.label}{thread.group_project_ids && thread.group_project_ids.length >= 2 ? " · Group" : ""}</Link>
                   ))}</React.Fragment>;
                 })}
               </div>

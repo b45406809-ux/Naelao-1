@@ -3,7 +3,6 @@
 import * as React from "react";
 import { listAgentDefinitions, listProjects, type Project, type ThreadSummary } from "@/lib/api";
 import type { SessionCredentials } from "@/lib/api";
-import { PrivateScratchpad } from "./PrivateScratchpad";
 import { Chat } from "./Chat";
 
 export function ProjectCanvas({ project, threads, thread, spaceId, slug, session, supportContact, initialMessage }: { project: Project; threads: ThreadSummary[]; thread: ThreadSummary; spaceId: string; slug: string; session: SessionCredentials; supportContact?: string | null; initialMessage?: string }) {
@@ -30,7 +29,6 @@ export function ProjectCanvas({ project, threads, thread, spaceId, slug, session
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spaceId, thread.id]);
-  if (thread.thread_tier === "tier_4_scratchpad") return thread.session_id ? <PrivateScratchpad spaceId={spaceId} sessionId={thread.session_id} session={session} /> : <p>Scratchpad session unavailable.</p>;
   return <div className="project-workspace project-workspace-flat" data-testid="project-workspace">
     <Chat
       spaceId={spaceId}
