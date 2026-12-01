@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { ALLOWED_MODELS, costRankForModel, DEFAULT_WORKING_MODEL } from "@naelao/billing-core";
 import { applyWorkerModelTierPolicy, workerModelTier, WORKER_MODEL_TIER_COST, type WorkerModelPolicy } from "./worker-model-tier-policy.js";
 
-const platform = (tier: string) => ALLOWED_MODELS.filter(m => !m.startsWith("openrouter/") && !m.includes("/gemini") && !m.startsWith("google-ai-studio/") && workerModelTier(m) === tier);
+// Every allowed chat model is an OpenRouter model now, so tiers are picked within that one family.
+const platform = (tier: string) => ALLOWED_MODELS.filter(m => workerModelTier(m) === tier);
 const premium = platform("premium")[0]!, economy = platform("economy")[0]!, standard = platform("standard")[0];
 const policy = (p: Partial<WorkerModelPolicy>): WorkerModelPolicy => ({ allowedModelTiers: [], preferredModelTier: null, fallbackTiers: [], preferredSource: "none", ...p });
 const run = (model: string, p: WorkerModelPolicy, effort: "low" | "ultra" = "ultra") =>

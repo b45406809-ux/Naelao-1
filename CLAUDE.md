@@ -7,6 +7,11 @@ restore **staging only** ("Restore staging when we are done we can push the full
 queues, R2 and Pages projects were recreated (new IDs in the worker TOMLs); the `deploy.yml` workflow is re-enabled and
 deploys staging on push to `Mcbt5s-Backup-2`. Production stays deleted and `deploy-prod.yml` stays disabled until the
 owner explicitly approves the production push. The six original R2 buckets were kept (lifecycle rules removed).
+**Models (owner, 2026-12-01):** every chat, embedding, speech and vision call goes directly to OpenRouter; GLM 5.3
+Flash (cheapest provider) is the default for everything; Cloudflare AI Gateway and Workers AI model paths are removed and
+nothing falls back to them. Media defaults live in `packages/billing-core/src/media-models.ts` and Spaces override them in
+`productConfig.modelConfig`. Staging needs `OPENROUTER_API_KEY` on agents, spaces, knowledge and eval, and
+`CF_ANALYTICS_API_TOKEN`/`CF_ACCOUNT_ID` on analytics (owner to set).
 naelao.com hosts the managed-assistant offer site (`sites/naelao-com`, Pages project `naelao-site`) and intel.naelao.com
 the intelligence offer (`sites/intel`, Pages project `naelao-intel`).
 

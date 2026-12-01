@@ -525,7 +525,7 @@ describe("Space Template activation preview", () => {
     } });
     expect(queries.find(query => query.sql.includes("marketplace_license_purchases"))?.values)
       .toEqual(["tenant-buyer", artifact.id, "listing-selected"]);
-    const modelScenario = await worker.fetch(new Request(`https://spaces/spaces/space-cost/blueprints/${artifact.id}/activation-preview?conversations_per_month=200&interactions_per_conversation=8&managed_model_id=%40cf%2Fexample-model&model_calls_per_interaction=2&model_credits_budget_per_month=9000`, { headers }), env, {} as ExecutionContext);
+    const modelScenario = await worker.fetch(new Request(`https://spaces/spaces/space-cost/blueprints/${artifact.id}/activation-preview?conversations_per_month=200&interactions_per_conversation=8&managed_model_id=openrouter%2Fexample%2Fmodel&model_calls_per_interaction=2&model_credits_budget_per_month=9000`, { headers }), env, {} as ExecutionContext);
     expect(modelScenario.status).toBe(200);
     expect(await modelScenario.json()).toMatchObject({ cost_estimate: {
       expected_monthly_usage: { conversations: 200, interactions_per_conversation: 8, model_id: "openrouter/example/model", model_calls_per_interaction: 2 },

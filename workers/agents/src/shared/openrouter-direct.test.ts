@@ -160,9 +160,9 @@ describe("OpenRouter media (no Workers AI)", () => {
 
   it("per-Space media model overrides come from productConfig.modelConfig and reject non-OpenRouter ids", () => {
     const models = mediaModelsFromConfigJson(JSON.stringify({ productConfig: { modelConfig: {
-      sttModel: "openrouter/qwen/qwen3.8-omni-flash", visionModel: "@cf/moondream/moondream3.1-9B-A2B", embeddingModel: "openrouter/x/y" } } }));
+      sttModel: "openrouter/qwen/qwen3.8-omni-flash", visionModel: "@cf/moondream/moondream3.1-9B-A2B", embeddingModel: "openrouter/thenlper/gte-base" } } }));
     expect(models.sttModel).toBe("openrouter/qwen/qwen3.8-omni-flash");
     expect(models.visionModel).toBe("openrouter/z-ai/glm-5.3-flash");
-    expect(models.embeddingModel).toBe("openrouter/x/y");
+    expect(models.embeddingModel).toBe("openrouter/thenlper/gte-base");
   });
 });

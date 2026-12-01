@@ -5437,7 +5437,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             recordGoalBudgetHold(this.ctx.storage.sql, { parentRunId, journalKey: key, objective, tasks: entryTasks,
               context: { spaceId, tenantId, agentId, ...(parentThreadId ? { sessionId: parentThreadId } : {}), ...(projectId ? { projectId } : {}),
                 ...(userId ? { userId } : {}), ...(runtimeEnv?.callerRole ? { callerRole: runtimeEnv.callerRole } : {}),
-                ...(currentModel ? { model: currentModel } : {}) } });
+                ...(currentModel ? { model: currentModel } : {}),
+                // Platform-paid goals must resume on the same admitted payer evidence; the resume run re-checks it
+                // against the plan catalog, so a stored claim can never widen what the plan pays for.
+                ...(runtimeEnv?.openRouterPayerEvidence ? { openRouterCapabilityEvidence: runtimeEnv.openRouterPayerEvidence } : {}) } });
             this.budgetHeldGoals.set(parentRunId, { journalKey: key, taskId: journal.budgetHold.taskId, reason: journal.budgetHold.reason,
               completed: Object.values(journal.tasks).filter(task => task.status === "completed").length, total: Object.keys(journal.tasks).length,
               ceiling: credit?.ceiling ?? 0, settled: credit?.settled ?? 0, held: credit?.held ?? 0 });
@@ -10899,7 +10902,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         body: JSON.stringify({ goal: record.objective, spaceId: str("spaceId") ?? "", agentId: str("agentId") ?? "naelao-agent",
           tenantId: str("tenantId") ?? "", ...(str("sessionId") ? { sessionId: str("sessionId") } : {}),
           ...(str("projectId") ? { projectId: str("projectId") } : {}), ...(str("userId") ? { userId: str("userId") } : {}),
-          ...(str("model") ? { model: str("model") } : {}), runId: record.resumedRunId }),
+          ...(str("model") ? { model: str("model") } : {}),
+          ...(ctx["openRouterCapabilityEvidence"] && typeof ctx["openRouterCapabilityEvidence"] === "object" ? { openRouterCapabilityEvidence: ctx["openRouterCapabilityEvidence"] } : {}),
+          runId: record.resumedRunId }),
       }), { goalResume: { parentRunId: record.parentRunId, objective: record.objective, tasks: record.tasks as GoalTask[] } });
       await response.arrayBuffer().catch(() => undefined);
       // Held again: the hook already re-recorded `held`; otherwise the resume is over.

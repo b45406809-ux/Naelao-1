@@ -3,6 +3,13 @@ import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.j
 import { writeAgentConfig } from "../script-engine/agent-config.js";
 import { goalPlanner } from "../script-engine/prebuilt/goal-planner.js";
 import { normalizeScriptRunResult } from "../index.js";
+import { DEFAULT_WORKING_MODEL, platformModelPricing } from "@naelao/billing-core";
+import { platformCandidateForModel } from "../shared/openrouter-model-catalog.js";
+
+// The default model is an OpenRouter model, so a direct run needs the admitted platform-payer evidence
+// (as the Agents worker attaches at admission) instead of a Space BYOK key.
+const platformPricing = platformModelPricing(DEFAULT_WORKING_MODEL)!;
+const platformEvidence = platformCandidateForModel(DEFAULT_WORKING_MODEL, "free", { ...platformPricing, label: "GLM 5.3 Flash" });
 
 // MS-26 (mock/local): hold -> waiting outcome -> raise -> resume dispatches the pending task once ->
 // settlement in publish -> double raise does not double-run -> flag off unchanged.
@@ -13,10 +20,10 @@ vi.mock("../script-engine/loop.js", async importOriginal => {
   const original = await importOriginal<typeof import("../script-engine/loop.js")>();
   return { ...original, runScriptLoop: vi.fn(async (env: { orchestration?: Record<string, unknown> }) => {
     loop.calls++;
-    (env as unknown as { workerTokenBudget: number }).workerTokenBudget = 20_000;
+    (env as unknown as { workerTokenBudget: number }).workerTokenBudget = 150_000;
     const out = await goalPlanner.operations["engine.plan_and_delegate_goal"]!({ objective: "ship it", tasks: [
-      { id: "a", title: "A", subtask_spec: "do a", assigned_role: "DEV_OPERATOR", budget_tokens: 20_000, file_paths: [], dependencies: [] },
-      { id: "b", title: "B", subtask_spec: "do b", assigned_role: "DEV_OPERATOR", budget_tokens: 20_000, file_paths: [], dependencies: ["a"] },
+      { id: "a", title: "A", subtask_spec: "do a", assigned_role: "DEV_OPERATOR", budget_tokens: 150_000, file_paths: [], dependencies: [] },
+      { id: "b", title: "B", subtask_spec: "do b", assigned_role: "DEV_OPERATOR", budget_tokens: 150_000, file_paths: [], dependencies: ["a"] },
     ] }, { env } as never);
     return { level: "L1", notes: [], trace: [{ seq: 0, ts: 0, phase: "run", name: "engine.plan_and_delegate_goal", ok: true, output: JSON.stringify(out).slice(0, 200) }],
       result: { ok: true, output: loop.claimDone, tier: 1, duration_ms: 1, tokens_used: 0 } };
@@ -82,7 +89,7 @@ async function build(flagOn: boolean) {
   const spawn = async (config: { tasks: Array<{ sub_agent_id: string }> }) => {
     const id = config.tasks[0]!.sub_agent_id;
     dispatched.push(id);
-    storage.sql.exec("INSERT INTO sub_agents(id,parent_run_id,goal,status,budget_tokens,tokens_used) VALUES(?,?,?,?,?,?)", id, "run-1", "g", "done", 20_000, 20_000);
+    storage.sql.exec("INSERT INTO sub_agents(id,parent_run_id,goal,status,budget_tokens,tokens_used) VALUES(?,?,?,?,?,?)", id, "run-1", "g", "done", 150_000, 150_000);
     return { results: [{ id, ok: true, output: "ok" }] };
   };
   // Every orchestration hook set this DO builds (original run and budget resume) dispatches to the fake worker.
@@ -92,7 +99,7 @@ async function build(flagOn: boolean) {
   const credit = () => storage.sql.exec("SELECT credit_ceiling,credits_settled,credits_held,budget_state FROM goal_dag_journals").toArray() as Array<Record<string, unknown>>;
   const run = async () => {
     const response = await instance.fetch(new Request("http://agent-do/script/run", { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ goal: "ship it", spaceId: "space1", agentId: "naelao-agent", tenantId: "tenant1", userId: "user-a", projectId: "project-a", sessionId: "sess-1", runId: "run-1" }) }));
+      body: JSON.stringify({ goal: "ship it", spaceId: "space1", agentId: "naelao-agent", tenantId: "tenant1", userId: "user-a", projectId: "project-a", sessionId: "sess-1", runId: "run-1", model: DEFAULT_WORKING_MODEL, openRouterCapabilityEvidence: platformEvidence }) }));
     return { response, body: await response.json() as Record<string, any> };
   };
   const raise = async (ceiling: number) => {
@@ -105,7 +112,7 @@ async function build(flagOn: boolean) {
   return { instance, run, raise, settleResumes, dispatched, journals, credit, resumeRows, activity, storage };
 }
 
-// Each 20k-token task is estimated at 6 credits; the MS-25 snapshot sets the goal ceiling to 7, so task a is
+// Each 20k-token task (150k tokens) is estimated at 6 credits on the default GLM model; the MS-25 snapshot sets the goal ceiling to 1, so task a is
 // admitted and, once a has settled in full, task b is held.
 
 describe("MS-26 budget-held goal resumes after the ceiling is raised (mock/local)", () => {

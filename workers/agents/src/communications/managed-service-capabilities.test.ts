@@ -27,7 +27,7 @@ describe("managed service capability verification", () => {
     const body = {
       version: 1,
       reason: "Provider region and price were reviewed for the authorized pilot account.",
-      valid_until: "2099-12-01T00:00:00.000Z",
+      valid_until: new Date(Date.now() + 60 * 86_400_000).toISOString(),
       regions: ["us"],
       evidence: [{ url: "https://docs.agentmail.to/messages", checkedAt: "2026-11-11T00:00:00.000Z", note: "API contract reviewed" }],
       metering: { priceVersion: "agentmail-rental-v1", chargeModel: "monthly-rental" },

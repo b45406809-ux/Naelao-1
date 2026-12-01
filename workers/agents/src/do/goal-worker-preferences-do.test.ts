@@ -3,7 +3,7 @@ import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.j
 import { NaelaoAgentDO } from "./NaelaoAgentDO.js";
 
 const secret = "ms25-secret";
-const task = (id: string) => ({ id, dependencies: [], title: id, subtask_spec: id, assigned_role: "DEV_OPERATOR", file_paths: [`src/${id}.ts`], budget_tokens: 20_000 });
+const task = (id: string) => ({ id, dependencies: [], title: id, subtask_spec: id, assigned_role: "DEV_OPERATOR", file_paths: [`src/${id}.ts`], budget_tokens: 150_000 });
 
 async function build(env: Record<string, unknown>, prefs: () => Response | Promise<Response>) {
   const kv = new Map<string, unknown>();
@@ -20,7 +20,7 @@ async function build(env: Record<string, unknown>, prefs: () => Response | Promi
     { PLATFORM_SECRET: secret, SPACES_WORKER: spaces, NAELAO_AGENT_DO: { idFromName: (n: string) => n, get: () => ({ fetch: async () => Response.json({}) }) }, ...env } as never);
   (doInstance as unknown as { ensureInit(): void }).ensureInit();
   const hooks = (doInstance as unknown as { buildOrchestrationHooks: (...a: unknown[]) => { executeGoalDag?: (o: string, t: unknown[]) => Promise<any> } })
-    .buildOrchestrationHooks("space-a", "agent", "tenant-a", "key", "run-1", undefined, "project-a", undefined, "user-a", undefined, "claude-sonnet-4-6", "low", undefined);
+    .buildOrchestrationHooks("space-a", "agent", "tenant-a", "key", "run-1", undefined, "project-a", undefined, "user-a", undefined, "openrouter/anthropic/claude-sonnet-5.5", "low", undefined);
   const journal = () => (storage.sql.exec("SELECT journal_json FROM goal_dag_journals").toArray() as Array<{ journal_json: string }>).map(r => JSON.parse(r.journal_json));
   const credit = () => storage.sql.exec("SELECT credit_ceiling,budget_state FROM goal_dag_journals").toArray() as Array<{ credit_ceiling: number; budget_state: string }>;
   return { hooks, fetched, journal, credit };
