@@ -775,10 +775,7 @@
       "staging": {
         "vars": {
           "required": [
-            "ENVIRONMENT",
-            "EVAL_JUDGE_MODEL",
-            "NAELAO_ACCOUNT_ID",
-            "NAELAO_GATEWAY_ID"
+            "ENVIRONMENT"
           ]
         },
         "bindings": {
@@ -791,10 +788,7 @@
       "production": {
         "vars": {
           "required": [
-            "ENVIRONMENT",
-            "EVAL_JUDGE_MODEL",
-            "NAELAO_ACCOUNT_ID",
-            "NAELAO_GATEWAY_ID"
+            "ENVIRONMENT"
           ]
         },
         "bindings": {
@@ -804,9 +798,7 @@
           ]
         }
       },
-      "vars_allow_empty": [
-        "NAELAO_ACCOUNT_ID"
-      ]
+      "vars_allow_empty": []
     },
     "marketplace": {
       "status": "required",
@@ -1010,7 +1002,6 @@
         "bindings": {
           "required": [
             "AGENTS_WORKER",
-            "AI",
             "ANALYTICS_WORKER",
             "AUTH_WORKER",
             "BILLING_WORKER",
@@ -1042,7 +1033,6 @@
         "bindings": {
           "required": [
             "AGENTS_WORKER",
-            "AI",
             "ANALYTICS_WORKER",
             "AUTH_WORKER",
             "BILLING_WORKER",
@@ -1106,8 +1096,6 @@
             "MANAGED_RECONCILIATION_ENABLED",
             "MANAGED_RESOURCES_PANEL_ENABLED",
             "MANAGED_SUBSCRIPTIONS_ENABLED",
-            "NAELAO_ACCOUNT_ID",
-            "NAELAO_GATEWAY_ID",
             "PLATFORM_APEX",
             "PORTAL_APEX",
             "PROVIDER_EVENT_MODULE_ENABLED",
@@ -1130,7 +1118,6 @@
             "AGENT_SCRIPT_WORKFLOW",
             "AGENT_TASK_WORKFLOW",
             "AGENT_TICKS",
-            "AI",
             "ANALYTICS",
             "ARTIFACT_WORKER",
             "AUDIT_BUDGET",
@@ -1194,8 +1181,6 @@
             "MANAGED_RECONCILIATION_ENABLED",
             "MANAGED_RESOURCES_PANEL_ENABLED",
             "MANAGED_SUBSCRIPTIONS_ENABLED",
-            "NAELAO_ACCOUNT_ID",
-            "NAELAO_GATEWAY_ID",
             "PLATFORM_APEX",
             "PORTAL_APEX",
             "PROVIDER_EVENT_MODULE_ENABLED",
@@ -1218,7 +1203,6 @@
             "AGENT_SCRIPT_WORKFLOW",
             "AGENT_TASK_WORKFLOW",
             "AGENT_TICKS",
-            "AI",
             "ANALYTICS",
             "ARTIFACT_WORKER",
             "AUDIT_BUDGET",
@@ -1259,8 +1243,7 @@
       },
       "vars_allow_empty": [
         "EMAIL_INGRESS_DOMAIN",
-        "EMAIL_SENDING_DOMAIN",
-        "NAELAO_ACCOUNT_ID"
+        "EMAIL_SENDING_DOMAIN"
       ]
     },
     "artifact": {
