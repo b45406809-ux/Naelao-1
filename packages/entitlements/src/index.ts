@@ -52,7 +52,7 @@ const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     kb_storage_mb: 100,
     monthly_sessions: 500,
     monthly_tokens: 100_000,
-    max_worker_tokens: 2_000,
+    max_worker_tokens: 20_000, // owner 2026-12-01: one worker call is ~10k tokens; 2,000 blocked every free-plan worker
     api_keys: 2,
     webhook_subscriptions: 0,
     custom_tools: false,
