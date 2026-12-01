@@ -5,10 +5,12 @@
 // sidebar lists and what Home starts; project work lives under /projects/:id.
 
 import * as React from "react";
-import { useParams, useSearchParams } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { Chat } from "@/components/Chat";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
+import { useProduct } from "@/lib/product-context";
+import { listThreads } from "@/lib/api";
 
 export default function SessionPage() {
   const params = useParams<{ sessionId: string }>();
@@ -34,14 +36,34 @@ export default function SessionPage() {
     window.history.replaceState({}, "", `${url.pathname}${url.search}`);
   }, [initial]);
 
-  if (!session) return null;
+  // The Space bot replaced the projectless assistant: a session that belongs to a thread opens in
+  // that thread. Sessions with no thread (older scheduled/heartbeat runs) still open here.
+  const router = useRouter();
+  const product = useProduct();
+  const [resolved, setResolved] = React.useState(false);
+  React.useEffect(() => {
+    if (!session) return;
+    let cancelled = false;
+    listThreads(activeSpaceId, { sessionToken: session.session_token, endUserId: session.end_user_id }, { sessionId: params.sessionId })
+      .then((threads) => {
+        if (cancelled) return;
+        const thread = threads.find((t) => t.project_id);
+        if (thread) router.replace(`/p/${product.slug}/projects/${thread.project_id}/threads/${thread.id}`);
+        else setResolved(true);
+      })
+      .catch(() => { if (!cancelled) setResolved(true); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSpaceId, params.sessionId, session?.session_token]);
+
+  if (!session || !resolved) return null;
 
   return (
     <Chat
       spaceId={activeSpaceId}
       session={{ sessionToken: session.session_token, endUserId: session.end_user_id }}
       sessionId={params.sessionId}
-      title="Assistant"
+      title="Space bot"
       supportContact={supportContact}
       {...(initial ? { initialMessage: initial } : {})}
     />

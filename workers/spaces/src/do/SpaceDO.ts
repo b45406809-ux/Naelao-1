@@ -13619,9 +13619,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const isSpaceManager = params.get("space_manager") === "1";
     const includeSystem = params.get("include_system") === "true";
     if (projectId) {
-      const project = queryOne<{ id: string; space_id: string; visibility: string }>(
+      const project = queryOne<{ id: string; space_id: string; visibility: string; role: string | null }>(
         this.ctx.storage.sql as never,
-        "SELECT id, space_id, visibility FROM projects WHERE id = ? AND space_id = ? AND status != 'archived'",
+        "SELECT id, space_id, visibility, role FROM projects WHERE id = ? AND space_id = ? AND status != 'archived'",
         projectId,
         spaceId
       );
@@ -13640,7 +13640,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       }
       // Every project has one durable Tier 1 team room. This also backfills projects created
       // before team rooms shipped; the tier check makes repeated list calls idempotent.
-      const teamRoom = queryOne<{ id: string }>(
+      // The Space bot has no shared team room: its chats are private per member.
+      const teamRoom = project.role === "space" ? { id: "" } : queryOne<{ id: string }>(
         this.ctx.storage.sql as never,
         "SELECT id FROM threads WHERE project_id = ? AND thread_tier = 'tier_1_team' AND status = 'active' LIMIT 1",
         projectId
@@ -13677,7 +13678,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     // agent about this thread" panel, or the assistant's own thread.list op) is always answered
     // in full regardless of the project's show_sub_threads default — the caller named exactly
     // which subthreads it wants, not "give me everything hidden by default".
-    if (parentThreadId) {
+    const sessionId = params.get("session_id");
+    if (sessionId) {
+      // Resolve the thread that owns a chat session (old /sessions/:id links redirect with this).
+      clauses.push("session_id = ?");
+      args.push(sessionId);
+    } else if (parentThreadId) {
       clauses.push("parent_thread_id = ?");
       args.push(parentThreadId);
     } else if (!showSubThreads) {

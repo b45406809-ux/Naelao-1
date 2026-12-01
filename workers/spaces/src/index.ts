@@ -10481,6 +10481,8 @@ app.get("/spaces/:spaceId/threads", async (c) => {
   if (includeSystem) qs.set("include_system", includeSystem);
   const parentThreadId = c.req.query("parent_thread_id");
   if (parentThreadId) qs.set("parent_thread_id", parentThreadId);
+  const sessionId = c.req.query("session_id");
+  if (sessionId) qs.set("session_id", sessionId);
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const res = await forwardToSpaceDO(stub, `/threads?${qs.toString()}`, "GET");
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });

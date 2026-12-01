@@ -1901,10 +1901,11 @@ export interface ThreadSummary {
 export async function listThreads(
   spaceId: string,
   session: SessionCredentials,
-  opts: { projectId?: string; includeSubThreads?: boolean } = {}
+  opts: { projectId?: string; includeSubThreads?: boolean; sessionId?: string } = {}
 ): Promise<ThreadSummary[]> {
   const params = new URLSearchParams();
   if (opts.projectId) params.set("project_id", opts.projectId);
+  if (opts.sessionId) params.set("session_id", opts.sessionId);
   if (opts.includeSubThreads) params.set("include_sub_threads", "true");
   const qs = params.size ? `?${params.toString()}` : "";
   const res = await apiFetch<{ data: ThreadSummary[]; count: number }>(`/v1/spaces/${spaceId}/threads${qs}`, { session });
