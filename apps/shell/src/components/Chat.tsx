@@ -940,7 +940,7 @@ export function Chat({
   );
 
   const pollUntilDone = React.useCallback(
-    (sid: string, runId: string) => {
+    (sid: string, runId: string, alreadyStreamed = "") => {
       // The DO's own /runs/:runId response carries the FULL live-progress list every tick (not a
       // delta, unlike the SSE endpoint's own "activity" events) — so each tick just replaces the
       // local copy with whatever's current, and the last one read is what gets attached to the
@@ -948,7 +948,7 @@ export function Chat({
       let latestActivity: LiveRunStep[] = [];
       // The last partial answer actually rendered on screen, so the finalized bubble can pick up
       // the reveal where the live one left off rather than re-typing it (Message.revealedPrefix).
-      let lastStreamed = "";
+      let lastStreamed = alreadyStreamed;
       // Bug fix: setInterval does NOT wait for a previous async callback to finish before firing
       // the next one. If a single pollRun round-trip ever takes longer than POLL_INTERVAL_MS (a
       // slow network tick, a GC pause, a burst of load), two or more overlapping callbacks each
@@ -1004,7 +1004,13 @@ export function Chat({
             }
             // Genuine progress (a new step, or the reply growing) resets the stall deadline, so a
             // legitimately long multi-step run is never told it timed out.
-            const sig = `${run.live_steps?.length ?? 0}:${(growing ?? "").length}`;
+            // The server caps live_steps (older entries shift out), so length alone stops changing;
+            // include the latest step's identity and content as well.
+            const lastStep = run.live_steps?.[run.live_steps.length - 1];
+            const stepSig = lastStep
+              ? `${lastStep.seq}|${lastStep.phase}|${lastStep.name ?? ""}|${lastStep.ok ?? ""}|${lastStep.duration_ms ?? ""}|${lastStep.tokens ?? ""}|${(lastStep.detail ?? "").length}`
+              : "";
+            const sig = `${run.live_steps?.length ?? 0}:${stepSig}:${(growing ?? "").length}`;
             if (sig !== lastProgressSig) {
               lastProgressSig = sig;
               pollDeadlineRef.current = Date.now() + STALL_TIMEOUT_MS;
@@ -1176,12 +1182,10 @@ export function Chat({
       es.onerror = () => {
         closeSSE();
         if (doneHandled) return;
-        if (accumulated === "") {
-          pollUntilDone(sid, runId);
-        } else {
-          setStreamingContent("");
-          setIsLoading(false);
-        }
+        // Partial text may already be on screen: keep it visible, stay in the loading state and
+        // follow the same run id by polling until a terminal status (or the poll stall timeout,
+        // which shows the background notice and keeps the stored active-run id for reattach).
+        pollUntilDone(sid, runId, accumulated);
       };
     },
     [spaceId, sessionKey, session, closeSSE, pollUntilDone, finalizeAnswer, handleLiveFailure, isUserStoppedError]
