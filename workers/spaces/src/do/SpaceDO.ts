@@ -358,6 +358,12 @@ function safeJsonParseAgentIds(text: string | null): string[] | null {
   }
 }
 
+/** Decorates a threads row for JSON output: group_project_ids is stored as JSON text, exposed as string[] | null. */
+function withGroupProjectIds<T extends Record<string, unknown>>(row: T): T & { group_project_ids: string[] | null } {
+  const raw = row.group_project_ids;
+  return { ...row, group_project_ids: typeof raw === "string" ? safeJsonParseAgentIds(raw) : null };
+}
+
 /** Null means unrestricted; malformed persisted project scope must never widen an agent grant. */
 function parseProjectAgentAllowlist(text: string | null): string[] | null | undefined {
   if (text === null) return null;
@@ -3680,6 +3686,11 @@ const MIGRATIONS: Migration[] = [
     description: "add ask_before_actions to assistant and agent approval policies (actions the user opted back into approval)",
     up: `ALTER TABLE assistant_policy ADD COLUMN ask_before_actions TEXT NOT NULL DEFAULT '[]';
       ALTER TABLE agent_policy_overrides ADD COLUMN ask_before_actions TEXT NOT NULL DEFAULT '[]';`,
+  },
+  {
+    version: 167,
+    description: "threads.group_project_ids (JSON string[] of 2..5 member project ids for a group thread; NULL = normal thread; project_id is the first/owner project)",
+    up: `ALTER TABLE threads ADD COLUMN group_project_ids TEXT;`,
   },
 ];
 
@@ -13600,8 +13611,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const clauses = ["space_id = ?"];
     const args: unknown[] = [spaceId];
     if (projectId) {
-      clauses.push("project_id = ?");
-      args.push(projectId);
+      // Group threads are owned by their first project but also listed under every member project.
+      clauses.push("(project_id = ? OR (group_project_ids IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(group_project_ids) WHERE value = ?)))");
+      args.push(projectId, projectId);
     }
     // An explicit parent_thread_id ask (the shell's "show what the assistant discussed with the
     // agent about this thread" panel, or the assistant's own thread.list op) is always answered
@@ -13633,6 +13645,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const visibleRows = rows.filter((row) => {
       const rowProjectId = typeof row.project_id === "string" ? row.project_id : "";
       if (!rowProjectId) return true;
+      // Access to the requested member project was already checked above.
+      if (projectId && rowProjectId !== projectId && typeof row.group_project_ids === "string") return true;
       const project = queryOne<{ space_id: string; visibility: string }>(
         this.ctx.storage.sql as never,
         "SELECT space_id, visibility FROM projects WHERE id = ?",
@@ -13642,7 +13656,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       return project.visibility !== "private" || isSpaceManager || Boolean(viewerId &&
         (this.getProjectMemberRole(rowProjectId, viewerId) !== null || this.isSpaceOwnerOrAdmin(viewerId, spaceId)));
     });
-    return Response.json({ data: visibleRows, count: visibleRows.length });
+    return Response.json({ data: visibleRows.map(withGroupProjectIds), count: visibleRows.length });
   }
 
   /**
@@ -13671,6 +13685,26 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     return (countRow?.n ?? 0) >= project.max_threads;
   }
 
+  /** Validates group_project_ids: 2..5 distinct active projects of this space, each with a project bot
+   *  (default_agent_id). Returns the normalized array, or a 400 invalid_group Response. */
+  private validateGroupProjectIds(value: unknown, spaceId: string): string[] | Response {
+    const invalid = (message: string) => Response.json({ error_code: "invalid_group", message }, { status: 400 });
+    if (!Array.isArray(value) || !value.every((x) => typeof x === "string" && x.length > 0)) return invalid("group_project_ids must be an array of project ids");
+    const ids = value as string[];
+    if (new Set(ids).size !== ids.length) return invalid("group_project_ids must be distinct");
+    if (ids.length < 2 || ids.length > 5) return invalid("a group needs 2 to 5 projects");
+    for (const id of ids) {
+      const project = queryOne<{ status: string; default_agent_id: string | null }>(
+        this.ctx.storage.sql as never,
+        "SELECT status, default_agent_id FROM projects WHERE id = ? AND space_id = ?",
+        id, spaceId
+      );
+      if (!project || project.status !== "active") return invalid(`project '${id}' is not an active project in this space`);
+      if (!project.default_agent_id) return invalid(`project '${id}' has no project bot`);
+    }
+    return ids;
+  }
+
   private async createThread(request: Request): Promise<Response> {
     const body = await request
       .json<{
@@ -13688,6 +13722,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         thread_tier?: "tier_1_team" | "tier_2_task" | "tier_3_consult" | "tier_4_scratchpad";
         created_by?: string;
         system_internal?: boolean;
+        group_project_ids?: string[];
       }>()
       .catch(() => ({}) as Record<string, never>);
     if (!body.space_id) {
@@ -13714,6 +13749,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const createdBy = body.created_by ?? body.user_id ?? null;
     if (tier === "tier_4_scratchpad" && !createdBy) {
       return Response.json({ error_code: "bad_request", message: "Scratchpads require a creating user" }, { status: 400 });
+    }
+    if (Array.isArray(body.group_project_ids) && typeof body.group_project_ids[0] === "string") {
+      // A group thread is owned by its first project; it is listed under every member project.
+      body.project_id = body.group_project_ids[0];
     }
     if (body.project_id) {
       const project = queryOne<{ id: string; space_id: string; status: string; visibility: string }>(
@@ -13749,6 +13788,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       ) {
         return Response.json({ error_code: "bad_request", message: "parent_thread_id must belong to the same active project" }, { status: 400 });
       }
+    }
+    let groupProjectIdsJson: string | null = null;
+    if (body.group_project_ids !== undefined && body.group_project_ids !== null) {
+      const validated = this.validateGroupProjectIds(body.group_project_ids, body.space_id);
+      if (validated instanceof Response) return validated;
+      groupProjectIdsJson = JSON.stringify(validated);
     }
     const systemInternal = tier === "tier_3_consult" ? 1 : body.system_internal ? 1 : 0;
     const id = body.id ?? crypto.randomUUID();
@@ -13793,7 +13838,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           "SELECT * FROM threads WHERE id = ?",
           existing.id
         );
-        return Response.json(row, { status: 201 });
+        return Response.json(row ? withGroupProjectIds(row as Record<string, unknown>) : row, { status: 201 });
       }
       if (this.isThreadLimitReached(body.project_id, kind)) {
         return Response.json(
@@ -13806,8 +13851,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       }
       execute(
         this.ctx.storage.sql as never,
-        `INSERT INTO threads (id, space_id, user_id, project_id, title, status, parent_thread_id, thread_kind, channel, channel_session_id, session_id, created_at, updated_at, thread_tier, created_by, system_internal)
-         VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO threads (id, space_id, user_id, project_id, title, status, parent_thread_id, thread_kind, channel, channel_session_id, session_id, created_at, updated_at, thread_tier, created_by, system_internal, group_project_ids)
+         VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         body.space_id,
         body.user_id ?? null,
@@ -13822,7 +13867,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         now,
         tier,
         createdBy,
-        systemInternal
+        systemInternal,
+        groupProjectIdsJson
       );
       await fireCreated(id, body.project_id ?? null);
       const row = queryOne(
@@ -13830,7 +13876,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         "SELECT * FROM threads WHERE id = ?",
         id
       );
-      return Response.json(row, { status: 201 });
+      return Response.json(row ? withGroupProjectIds(row as Record<string, unknown>) : row, { status: 201 });
     }
 
     const existingById = queryOne<{ id: string }>(
@@ -13857,8 +13903,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       }
       execute(
         this.ctx.storage.sql as never,
-        `INSERT INTO threads (id, space_id, user_id, project_id, title, status, parent_thread_id, thread_kind, channel, channel_session_id, session_id, created_at, updated_at, thread_tier, created_by, system_internal)
-         VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO threads (id, space_id, user_id, project_id, title, status, parent_thread_id, thread_kind, channel, channel_session_id, session_id, created_at, updated_at, thread_tier, created_by, system_internal, group_project_ids)
+         VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         body.space_id,
         body.user_id ?? null,
@@ -13873,7 +13919,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         now,
         tier,
         createdBy,
-        systemInternal
+        systemInternal,
+        groupProjectIdsJson
       );
       await fireCreated(id, body.project_id ?? null);
     }
@@ -13882,7 +13929,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       "SELECT * FROM threads WHERE id = ?",
       id
     );
-    return Response.json(row, { status: 201 });
+    return Response.json(row ? withGroupProjectIds(row as Record<string, unknown>) : row, { status: 201 });
   }
 
   private getThread(threadId: string, viewerId = "", spaceManager = false): Response {
@@ -13923,7 +13970,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         return Response.json({ error_code: "not_found", message: "Thread not found" }, { status: 404 });
       }
     }
-    return Response.json(row);
+    return Response.json(withGroupProjectIds(row));
   }
 
   /**
@@ -13940,7 +13987,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     request: Request
   ): Promise<Response> {
     const body = await request
-      .json<{ title?: string; status?: "active" | "archived" }>()
+      .json<{ title?: string; status?: "active" | "archived"; group_project_ids?: string[] | null }>()
       .catch(() => ({}) as Record<string, never>);
     if (
       body.status !== undefined &&
@@ -13955,9 +14002,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         { status: 400 }
       );
     }
-    const existing = queryOne<{ id: string }>(
+    const existing = queryOne<{ id: string; space_id: string; project_id: string | null }>(
       this.ctx.storage.sql as never,
-      "SELECT id FROM threads WHERE id = ?",
+      "SELECT id, space_id, project_id FROM threads WHERE id = ?",
       threadId
     );
     if (!existing)
@@ -13976,11 +14023,21 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       sets.push("status = ?");
       args.push(body.status);
     }
+    if (body.group_project_ids !== undefined) {
+      if (body.group_project_ids === null) {
+        sets.push("group_project_ids = NULL");
+      } else {
+        const validated = this.validateGroupProjectIds(body.group_project_ids, existing.space_id);
+        if (validated instanceof Response) return validated;
+        sets.push("group_project_ids = ?");
+        args.push(JSON.stringify(validated));
+      }
+    }
     if (sets.length === 0) {
       return Response.json(
         {
           error_code: "bad_request",
-          message: "nothing to update — provide title and/or status",
+          message: "nothing to update — provide title, status and/or group_project_ids",
         },
         { status: 400 }
       );
@@ -13998,7 +14055,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       "SELECT * FROM threads WHERE id = ?",
       threadId
     );
-    return Response.json(row);
+    return Response.json(row ? withGroupProjectIds(row as Record<string, unknown>) : row);
   }
 
   // ── tasks (AVOS plan step 4 — a per-project task DAG) ──────────────────────────────────

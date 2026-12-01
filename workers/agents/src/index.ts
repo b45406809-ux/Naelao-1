@@ -2797,6 +2797,52 @@ async function resolveMentionRoster(
   }
 }
 
+interface GroupMember { projectId: string; agentId: string; keys: string[] }
+
+/** Resolves a group thread's members (each member project's bot = its default_agent_id), in stored
+ *  group order. Returns null for a non-group thread, a thread outside this space, a caller project
+ *  that is not a member, or any lookup failure. A member project without a bot is skipped. */
+async function resolveThreadGroup(
+  env: AgentsEnv,
+  tenantId: string,
+  spaceId: string,
+  projectId: string | undefined,
+  threadId: string
+): Promise<GroupMember[] | null> {
+  try {
+    const token = await mintInternalToken(env.PLATFORM_SECRET, tenantId);
+    const headers = { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": token };
+    const resp = await env.SPACES_WORKER.fetch(new Request(
+      `http://spaces-worker/spaces/${spaceId}/threads/${encodeURIComponent(threadId)}`, { headers }
+    ));
+    if (!resp.ok) return null;
+    const thread = await resp.json<{ space_id?: string; project_id?: string | null; group_project_ids?: string[] | null }>();
+    if (thread.space_id !== undefined && thread.space_id !== spaceId) return null;
+    const projectIds = thread.group_project_ids;
+    if (!Array.isArray(projectIds) || projectIds.length === 0) return null;
+    if (projectId && !projectIds.includes(projectId)) return null;
+    const defsResp = await env.SPACES_WORKER.fetch(new Request(
+      `http://spaces-worker/spaces/${spaceId}/agent-definitions?space_id=${encodeURIComponent(spaceId)}`, { headers }
+    ));
+    const defs = defsResp.ok ? (await defsResp.json<{ data: Array<{ id: string; name: string }> }>()).data : [];
+    const members: GroupMember[] = [];
+    for (const pid of projectIds) {
+      const projResp = await env.SPACES_WORKER.fetch(new Request(
+        `http://spaces-worker/spaces/${spaceId}/projects/${encodeURIComponent(pid)}`, { headers }
+      ));
+      if (!projResp.ok) continue;
+      const proj = await projResp.json<{ name?: string; slug?: string; default_agent_id?: string | null }>();
+      if (!proj.default_agent_id) continue;
+      const def = defs.find((d) => d.id === proj.default_agent_id);
+      const keys = [proj.name, proj.slug, def?.name, proj.default_agent_id].filter((k): k is string => typeof k === "string" && k.length > 0);
+      members.push({ projectId: pid, agentId: proj.default_agent_id, keys });
+    }
+    return members;
+  } catch {
+    return null;
+  }
+}
+
 app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => {
   const { tenantId } = getCallerIdentity(c);
   if (!tenantId) throw unauthorized("Missing tenant identity");
@@ -2808,17 +2854,33 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => 
   }
   const spaceId = c.req.param("spaceId");
   const sessionId = c.req.param("sessionId");
-  const body = await c.req.json<{ text?: string; project_id?: string }>().catch(() => ({}) as Record<string, never>);
+  const body = await c.req.json<{ text?: string; project_id?: string; thread_id?: string }>().catch(() => ({}) as Record<string, never>);
   if (!body.text || typeof body.text !== "string") {
     throw badRequest("text is required and must be a string");
   }
   if (!await isActiveTenantSpace(c.env, spaceId, tenantId)) return c.json({ error_code: "tenant_suspended" }, 403);
 
-  const { roster, defaultAgentId } = await resolveMentionRoster(c.env, tenantId, spaceId, body.project_id);
-  const mentioned = parseMentions(body.text, roster);
-  const targets = (mentioned.length > 0 ? mentioned : (defaultAgentId ? [defaultAgentId] : [])).slice(0, MAX_MENTION_DISPATCH);
+  const groupMembers = typeof body.thread_id === "string" && body.thread_id
+    ? await resolveThreadGroup(c.env, tenantId, spaceId, body.project_id, body.thread_id)
+    : null;
+  let mentioned: string[];
+  let targets: Array<{ agentId: string; projectId: string | undefined }>;
+  if (groupMembers) {
+    // Group thread: members are each member project's bot; @mentions match the bot's id/name or
+    // its project's name/slug. No member mentioned => every member replies, in group order.
+    const roster: MentionableAgent[] = groupMembers.flatMap((m) => m.keys.map((name) => ({ id: m.projectId, name })));
+    const mentionedProjects = parseMentions(body.text, roster);
+    mentioned = mentionedProjects;
+    const chosen = mentionedProjects.length > 0 ? groupMembers.filter((m) => mentionedProjects.includes(m.projectId)) : groupMembers;
+    targets = chosen.slice(0, MAX_MENTION_DISPATCH).map((m) => ({ agentId: m.agentId, projectId: m.projectId }));
+  } else {
+    const { roster, defaultAgentId } = await resolveMentionRoster(c.env, tenantId, spaceId, body.project_id);
+    mentioned = parseMentions(body.text, roster);
+    targets = (mentioned.length > 0 ? mentioned : (defaultAgentId ? [defaultAgentId] : [])).slice(0, MAX_MENTION_DISPATCH)
+      .map((agentId) => ({ agentId, projectId: body.project_id }));
+  }
 
-  const dispatched = await Promise.all(targets.map(async (agentId) => {
+  const runOne = async ({ agentId, projectId }: { agentId: string; projectId: string | undefined }) => {
     // S0.2 follow-up: /agent/run now requires the internal token — mint a fresh one for this
     // in-process dispatch (this handler already verified the OUTER caller above).
     const dispatchToken = await mintInternalToken(c.env.PLATFORM_SECRET, tenantId);
@@ -2835,7 +2897,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => 
           "x-naelao-internal-token": dispatchToken,
           prefer: "respond-sync",
         },
-        body: JSON.stringify({ goal: body.text, agent_definition_id: agentId, project_id: body.project_id }),
+        body: JSON.stringify({ goal: body.text, agent_definition_id: agentId, project_id: projectId }),
       },
       c.env,
       c.executionCtx
@@ -2861,7 +2923,17 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => 
       ));
     }
     return { agent_id: agentId, final_answer: finalAnswer ?? null, error: runBody.message, status: runResp.status };
-  }));
+  };
+
+  // Group threads run sequentially (later bots see earlier replies in the transcript);
+  // normal threads keep the parallel fan-out.
+  let dispatched: Awaited<ReturnType<typeof runOne>>[];
+  if (groupMembers) {
+    dispatched = [];
+    for (const target of targets) dispatched.push(await runOne(target));
+  } else {
+    dispatched = await Promise.all(targets.map(runOne));
+  }
 
   return c.json({ dispatched, mentioned_count: mentioned.length });
 });

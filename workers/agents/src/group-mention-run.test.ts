@@ -1,0 +1,75 @@
+import { describe, it, expect } from "vitest";
+
+function fetcherOf(handler: (req: Request) => Promise<Response> | Response): Fetcher {
+  return { fetch: async (input: string | Request, init?: RequestInit) => {
+    const req = typeof input === "string" ? new Request(input, init) : input;
+    return handler(req);
+  } } as unknown as Fetcher;
+}
+
+describe("mention-run in a group thread", () => {
+  it("restricts to members, replies from all members sequentially when none mentioned", async () => {
+    const { app } = await import("./index.js");
+    const { mintInternalToken } = await import("@naelao/http");
+    const order: string[] = [];
+    const runProjects: unknown[] = [];
+    const posted: string[] = [];
+    let running = 0;
+    let maxRunning = 0;
+    const spaces = fetcherOf(async (req) => {
+      const url = new URL(req.url);
+      if (url.pathname.endsWith("/threads/t1")) return Response.json({ space_id: "space-1", project_id: "pB", group_project_ids: ["pB", "pA"] });
+      if (url.pathname.endsWith("/projects/pA")) return Response.json({ name: "Alpha Project", default_agent_id: "m1" });
+      if (url.pathname.endsWith("/projects/pB")) return Response.json({ name: "Beta Project", default_agent_id: "m2" });
+      if (url.pathname.endsWith("/agent-definitions")) return Response.json({ data: [{ id: "m1", name: "Alpha" }, { id: "m2", name: "Beta" }, { id: "m3", name: "Gamma" }] });
+      if (url.pathname.endsWith("/messages")) { posted.push(JSON.parse(await req.text()).agent_id); return Response.json({}); }
+      return new Response(null, { status: 404 });
+    });
+    const platformDb = { prepare: (sql: string) => ({ bind: () => ({ first: async () => (sql.includes("FROM spaces") ? { id: "space-1", tenant_id: "tenant-1", status: "active" } : null) }) }) };
+    const env = {
+      PLATFORM_SECRET: "s", SPACES_WORKER: spaces, PLATFORM_DB: platformDb, DB: platformDb,
+    };
+    const exec = { waitUntil() {}, passThroughOnException() {} };
+    // Intercept the in-process /agent/run dispatch
+    const origRequest = app.request.bind(app);
+    const spy = (app as unknown as { request: unknown });
+    (spy as { request: unknown }).request = async (path: string, init: RequestInit, ...rest: unknown[]) => {
+      if (String(path).endsWith("/agent/run")) {
+        const parsed = JSON.parse(String(init.body)); const id = parsed.agent_definition_id as string; runProjects.push(parsed.project_id);
+        running++; maxRunning = Math.max(maxRunning, running);
+        await new Promise((r) => setTimeout(r, 5));
+        order.push(id); running--;
+        return Response.json({ finalAnswer: `reply ${id}` });
+      }
+      return (origRequest as (...a: unknown[]) => Promise<Response>)(path, init, ...rest);
+    };
+    try {
+      const post = async (text: string) => {
+        const token = await mintInternalToken("s", "tenant-1");
+        return origRequest("/spaces/space-1/sessions/sess-1/agent/mention-run", {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-1", "x-naelao-internal-token": token },
+          body: JSON.stringify({ text, project_id: "pA", thread_id: "t1" }),
+        }, env as never, exec as never);
+      };
+      const all = await post("hello everyone");
+      const allBody = await all.json() as { dispatched: Array<{ agent_id: string }> };
+      expect(allBody.dispatched.map((d) => d.agent_id)).toEqual(["m2", "m1"]);
+      expect(order).toEqual(["m2", "m1"]);
+      expect(runProjects).toEqual(["pB", "pA"]);
+      expect(maxRunning).toBe(1);
+      order.length = 0;
+      const one = await post("@Alpha please");
+      const oneBody = await one.json() as { dispatched: Array<{ agent_id: string }>; mentioned_count: number };
+      expect(oneBody.dispatched.map((d) => d.agent_id)).toEqual(["m1"]);
+      expect(oneBody.mentioned_count).toBe(1);
+      const byProject = await post("@Beta-Project go");
+      expect(((await byProject.json()) as { dispatched: Array<{ agent_id: string }> }).dispatched.map((d) => d.agent_id)).toEqual(["m2"]);
+      order.length = 0;
+      const outsider = await post("@Nobody please");
+      expect(((await outsider.json()) as { dispatched: unknown[] }).dispatched).toHaveLength(2);
+    } finally {
+      (spy as { request: unknown }).request = origRequest;
+    }
+  }, 30000);
+});
