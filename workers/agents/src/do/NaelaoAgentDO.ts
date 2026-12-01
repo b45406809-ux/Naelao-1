@@ -8322,10 +8322,14 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // Project-scoped workspace (spec: "a project is workspace-scoped, every thread's agent in
     // it shares one filesystem") — absent means this run is the Space Assistant, operating
     // space-wide. Never inferred; a caller that wants project scoping must say so explicitly.
-    // A run that names no project (owner channels, voice, email, scheduled Space work) goes to
-    // the Space bot — the project that replaced the projectless Space Assistant. If the Space bot
-    // cannot be resolved the run keeps the legacy Space-wide behaviour (stage 4 removes it).
+    // Every run belongs to a project. A run that names none (owner channels, voice, email,
+    // scheduled Space work) belongs to the Space bot — an ordinary project whose role gives it
+    // Space-wide tools and instructions. If it cannot be resolved the run is refused; there is no
+    // project-less mode.
     const projectId = body.projectId ?? request.headers.get("x-naelao-project-id") ?? await this.resolveSpaceBotProjectId(spaceId, tenantId) ?? undefined;
+    if (!projectId) {
+      return Response.json({ error_code: "space_bot_unavailable", message: "Every run needs a project; the Space bot could not be resolved." }, { status: 503 });
+    }
     // The default agent is the Project lead. A different agent is a leaf specialist only when
     // the authenticated SpaceDO roster confirms it is allowed in this Project.
     const namedProjectSpecialist = projectId && typeof body.context?.["sub_agent_id"] !== "string"

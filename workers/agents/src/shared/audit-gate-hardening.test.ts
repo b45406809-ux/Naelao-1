@@ -117,7 +117,7 @@ describe("budget stop before a step (run entry, spawn, redelivery, resume)", () 
     return { instance, storage, childFetch };
   }
   const scriptRun = (runId: string) => new Request("http://agent-do/script/run", { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ goal: "g", spaceId: "space-a", agentId: "agent", tenantId: "tenant-a", sessionId: "sess", runId }) });
+    body: JSON.stringify({ goal: "g", spaceId: "space-a", agentId: "agent", tenantId: "tenant-a", sessionId: "sess", runId, projectId: "project-a" }) });
   const terminal = (storage: { sql: { exec(q: string, ...a: unknown[]): { toArray(): unknown[] } } }, runId: string) =>
     (storage.sql.exec("SELECT terminal_json FROM run_state WHERE run_id=?", runId).toArray() as Array<{ terminal_json: string | null }>)[0]?.terminal_json;
 
