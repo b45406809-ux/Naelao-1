@@ -224,7 +224,7 @@ export function liveChecks(repo, env, live, { worker } = {}) {
     if (!live.secrets?.[sn] && !scripts.has(sn)) { out.push(row('secrets', sn, 'fail', 'no secret list (script not deployed)')); continue; }
     const missing = arr(sec.required).filter((s) => !have.has(s));
     const anyMiss = arr(sec.any_of).filter((g) => !g.some((s) => have.has(s))).map((g) => `one of ${g.join('|')}`);
-    const defect = missing.concat(anyMiss).some((m) => /NAELAO_DASHBOARD_TENANT_ID/.test(m)) ? 'D-002' : missing.concat(anyMiss).some((m) => /NAELAO_AIG_TOKEN/.test(m)) ? 'D-012' : 'D-018';
+    const defect = missing.concat(anyMiss).some((m) => /NAELAO_DASHBOARD_TENANT_ID/.test(m)) ? 'D-002' : missing.concat(anyMiss).some((m) => /OPENROUTER_API_KEY/.test(m)) ? 'D-012' : 'D-018';
     out.push([...missing, ...anyMiss].length ? row('secrets', sn, 'fail', `missing: ${[...missing, ...anyMiss].join(', ')}`, defect) : row('secrets', sn, 'pass', `${arr(sec.required).length + arr(sec.any_of).length} required secrets present`));
   }
 

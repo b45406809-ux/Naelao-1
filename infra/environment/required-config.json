@@ -767,8 +767,7 @@
       "status": "required",
       "secrets": {
         "optional": [
-          "NAELAO_AIG_TOKEN",
-          "CF_API_TOKEN",
+          "OPENROUTER_API_KEY",
           "EVAL_LLM_KEY"
         ]
       },
@@ -1061,14 +1060,11 @@
         ],
         "any_of": [
           [
-            "NAELAO_AIG_TOKEN",
-            "ANTHROPIC_API_KEY",
             "OPENROUTER_API_KEY"
           ]
         ],
         "optional": [
-          "CF_API_TOKEN",
-          "GOOGLE_AI_STUDIO_API_KEY"
+          "ANTHROPIC_API_KEY"
         ]
       },
       "staging": {
