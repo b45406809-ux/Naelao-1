@@ -171,9 +171,9 @@ export default function AssistantSettingsPage() {
           <Link href={`/p/${product.slug}/dashboard`} style={{ color: "var(--text3)", textDecoration: "none" }}>
             Dashboard
           </Link>
-          <span style={{ color: "var(--text3)" }}> / Assistant</span>
+          <span style={{ color: "var(--text3)" }}> / Space bot</span>
         </div>
-        <div className="page-title">Assistant settings</div>
+        <div className="page-title">Space bot settings</div>
         <div className="page-subtitle">
           How the assistant for {activeSpaceName ?? product.product_name} behaves — what it may do on its own, and which
           model it thinks with.

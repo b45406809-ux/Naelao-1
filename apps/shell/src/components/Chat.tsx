@@ -2386,7 +2386,9 @@ export function Chat({
                 // picked (not the synthetic "Space Assistant (default)" entry, id "") — otherwise
                 // Config falls back to the space-wide policy, which is the correct behavior when
                 // nothing is explicitly bound.
-                agentId={projectId && selectedAgentId ? selectedAgentId : undefined}
+                // The Space bot runs on the Space-wide approval policy (it replaced the Space
+                // Assistant), so its settings show and edit that policy, not a per-agent override.
+                agentId={projectId && selectedAgentId && project?.role !== "space" ? selectedAgentId : undefined}
                 projectId={projectId}
                 projectAgentIds={project?.allowed_agent_ids}
                 // lastRun resets on reload (client-only state) — without the fallback, the

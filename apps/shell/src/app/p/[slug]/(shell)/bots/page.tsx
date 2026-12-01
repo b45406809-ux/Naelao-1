@@ -357,7 +357,7 @@ export default function ProjectBotsPage() {
                   <Button disabled={creatingProjectId !== null} onClick={() => void startThread(project)}>
                     {isCreating ? "Opening…" : latestThread ? "New thread" : "Talk to Project Bot"}
                   </Button>
-                  <Button variant="ghost" onClick={() => router.push(`/p/${product.slug}/projects/${project.id}`)}>Project settings</Button>
+                  <Button variant="ghost" onClick={() => router.push(project.role === "space" ? `/p/${product.slug}/dashboard/assistant` : `/p/${product.slug}/projects/${project.id}`)}>{project.role === "space" ? "Space bot settings" : "Project settings"}</Button>
                 </div>
               </Card>
             );
