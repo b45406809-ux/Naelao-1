@@ -126,7 +126,7 @@
       "environments": {
         "staging": [
           {
-            "id_or_name": "fb529e0e-47a5-4358-92f9-f2238796a0d3",
+            "id_or_name": "739edf99-bbd5-4038-9e75-20f04c6fa9cd",
             "workers": [
               "workers/admin/wrangler.toml",
               "workers/agentport/wrangler.toml",
@@ -882,7 +882,7 @@
       "environments": {
         "staging": [
           {
-            "id_or_name": "6eef0308f9c1471dbab84df98ab343e7",
+            "id_or_name": "91d2d5dce2f8435ebdea751db86ed625",
             "workers": [
               "workers/agents/wrangler.toml"
             ]
@@ -904,7 +904,7 @@
       "environments": {
         "staging": [
           {
-            "id_or_name": "9e5dee6f53b94200a47dae2df2ebded4",
+            "id_or_name": "756ae0a378804bc780f49298222fe321",
             "workers": [
               "workers/router/wrangler.toml"
             ]
@@ -926,7 +926,7 @@
       "environments": {
         "staging": [
           {
-            "id_or_name": "f4e4af456ef946b8b076bcfe11d8bbf2",
+            "id_or_name": "f544c7d6279f4d3bb5c3af5e29789856",
             "workers": [
               "workers/knowledge/wrangler.toml"
             ]
@@ -948,7 +948,7 @@
       "environments": {
         "staging": [
           {
-            "id_or_name": "1afc6bbbd5a34ea9a2b73c86c8660a54",
+            "id_or_name": "34acfb8a3e284e259621875f84d14305",
             "workers": [
               "workers/analytics/wrangler.toml"
             ]
@@ -970,7 +970,7 @@
       "environments": {
         "staging": [
           {
-            "id_or_name": "5cb5c3dbd1a44a32a64fa3d11e742197",
+            "id_or_name": "b8ed0ae7ea424306acfd920a2f12dcb2",
             "workers": [
               "workers/spaces/wrangler.toml"
             ]
@@ -992,7 +992,7 @@
       "environments": {
         "staging": [
           {
-            "id_or_name": "ed92c345f6fd47039b1a6ccf962931e2",
+            "id_or_name": "30b5b2248a9c4c229d36bcc84e1cb075",
             "workers": [
               "workers/router/wrangler.toml"
             ]
@@ -1014,7 +1014,7 @@
       "environments": {
         "staging": [
           {
-            "id_or_name": "5b7a1c6a3ead48e798fe2a14b97a8f8a",
+            "id_or_name": "a78d9110ded54333a14675118d41feeb",
             "workers": [
               "workers/provisioner/wrangler.toml"
             ]
@@ -1036,7 +1036,7 @@
       "environments": {
         "staging": [
           {
-            "id_or_name": "a4b0fb987beb49b085fe373195cc8f7d",
+            "id_or_name": "33d4bd6602894a41bedd549451c89ee9",
             "workers": [
               "workers/billing/wrangler.toml",
               "workers/router/wrangler.toml",
@@ -1062,7 +1062,7 @@
       "environments": {
         "staging": [
           {
-            "id_or_name": "7c39ab8a11bc4c819b660b518db8f2f9",
+            "id_or_name": "a47d318d0b8045e69d82d9dc34482f25",
             "workers": [
               "workers/knowledge/wrangler.toml"
             ]
@@ -1084,7 +1084,7 @@
       "environments": {
         "staging": [
           {
-            "id_or_name": "fc222619cc3f407db0b61a679e5b0342",
+            "id_or_name": "8518d70c431d4860a717e54107067581",
             "workers": [
               "workers/router/wrangler.toml"
             ]
@@ -1106,7 +1106,7 @@
       "environments": {
         "staging": [
           {
-            "id_or_name": "8fa2f08d287049a699b1c7285bcf27a3",
+            "id_or_name": "c9cb3a62737b4daca7ac16e488272da2",
             "workers": [
               "workers/provisioner/wrangler.toml"
             ]
@@ -4149,7 +4149,7 @@
     {
       "kind": "d1",
       "environment": "staging",
-      "id_or_name": "fb529e0e-47a5-4358-92f9-f2238796a0d3",
+      "id_or_name": "739edf99-bbd5-4038-9e75-20f04c6fa9cd",
       "status": "unverified"
     },
     {
@@ -4557,67 +4557,67 @@
     {
       "kind": "kv",
       "environment": "staging",
-      "id_or_name": "1afc6bbbd5a34ea9a2b73c86c8660a54",
+      "id_or_name": "34acfb8a3e284e259621875f84d14305",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "staging",
-      "id_or_name": "5b7a1c6a3ead48e798fe2a14b97a8f8a",
+      "id_or_name": "a78d9110ded54333a14675118d41feeb",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "staging",
-      "id_or_name": "5cb5c3dbd1a44a32a64fa3d11e742197",
+      "id_or_name": "b8ed0ae7ea424306acfd920a2f12dcb2",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "staging",
-      "id_or_name": "6eef0308f9c1471dbab84df98ab343e7",
+      "id_or_name": "91d2d5dce2f8435ebdea751db86ed625",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "staging",
-      "id_or_name": "7c39ab8a11bc4c819b660b518db8f2f9",
+      "id_or_name": "a47d318d0b8045e69d82d9dc34482f25",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "staging",
-      "id_or_name": "8fa2f08d287049a699b1c7285bcf27a3",
+      "id_or_name": "c9cb3a62737b4daca7ac16e488272da2",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "staging",
-      "id_or_name": "9e5dee6f53b94200a47dae2df2ebded4",
+      "id_or_name": "756ae0a378804bc780f49298222fe321",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "staging",
-      "id_or_name": "a4b0fb987beb49b085fe373195cc8f7d",
+      "id_or_name": "33d4bd6602894a41bedd549451c89ee9",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "staging",
-      "id_or_name": "ed92c345f6fd47039b1a6ccf962931e2",
+      "id_or_name": "30b5b2248a9c4c229d36bcc84e1cb075",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "staging",
-      "id_or_name": "f4e4af456ef946b8b076bcfe11d8bbf2",
+      "id_or_name": "f544c7d6279f4d3bb5c3af5e29789856",
       "status": "unverified"
     },
     {
       "kind": "kv",
       "environment": "staging",
-      "id_or_name": "fc222619cc3f407db0b61a679e5b0342",
+      "id_or_name": "8518d70c431d4860a717e54107067581",
       "status": "unverified"
     },
     {

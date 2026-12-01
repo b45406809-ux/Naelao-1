@@ -2,13 +2,13 @@
 
 ## Current task
 
-**PAUSED (owner, 2026-12-01): Naelao development is paused for at least this month.** All Naelao Workers, Queues,
-Workflows, Pages, KV, D1 and their Durable Object data were deleted from Cloudflare (prod and staging) at the owner's
-request; the last six R2 buckets have an expire-all lifecycle rule and are deleted after it runs. Deploy workflows are
-disabled in GitHub Actions. Do not redeploy, re-enable workflows or resume the plans below without the owner's explicit
-instruction. naelao.com now hosts the managed-assistant offer site (`sites/naelao-com`, Pages project `naelao-site`) and
-intel.naelao.com the intelligence offer (`sites/intel`, Pages project `naelao-intel`).
-
+**Staging restore (owner, 2026-12-01):** after the month pause and full Cloudflare teardown, the owner asked to
+restore **staging only** ("Restore staging when we are done we can push the full fine version to prod"). Staging D1, KV,
+queues, R2 and Pages projects were recreated (new IDs in the worker TOMLs); the `deploy.yml` workflow is re-enabled and
+deploys staging on push to `Mcbt5s-Backup-2`. Production stays deleted and `deploy-prod.yml` stays disabled until the
+owner explicitly approves the production push. The six original R2 buckets were kept (lifecycle rules removed).
+naelao.com hosts the managed-assistant offer site (`sites/naelao-com`, Pages project `naelao-site`) and intel.naelao.com
+the intelligence offer (`sites/intel`, Pages project `naelao-intel`).
 
 **Priority override (owner, 2026-11-30):** finish the [planner roles / worker roster / just-bash plan](docs/research/naelao-planner-roles-and-worker-roster.md)
 (tasks NPR1–NPR7) before resuming NQA10. Read its checkpoint table first and continue from the last row; update

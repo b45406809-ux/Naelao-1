@@ -29,7 +29,7 @@ crons = []
 [[env.staging.d1_databases]]
 binding = "PLATFORM_DB"
 database_name = "naelao-platform-staging"
-database_id = "fb529e0e-47a5-4358-92f9-f2238796a0d3"
+database_id = "739edf99-bbd5-4038-9e75-20f04c6fa9cd"
 
 [env.production]
 vars = { ENVIRONMENT = "production", PLATFORM_API_URL = "https://api.naelao.com" }

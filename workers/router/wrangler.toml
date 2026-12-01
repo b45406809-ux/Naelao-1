@@ -131,31 +131,31 @@ binding = "AI"
 [[env.staging.d1_databases]]
 binding = "PLATFORM_DB"
 database_name = "naelao-platform-staging"
-database_id = "fb529e0e-47a5-4358-92f9-f2238796a0d3"
+database_id = "739edf99-bbd5-4038-9e75-20f04c6fa9cd"
 migrations_dir = "../../infra/migrations"
 
 
 [[env.staging.kv_namespaces]]
 binding = "SESSION_REVOCATION"
-id = "fc222619cc3f407db0b61a679e5b0342"
+id = "8518d70c431d4860a717e54107067581"
 preview_id = "3f2a9f17b80d48db915bc8261f606155"
 
 
 [[env.staging.kv_namespaces]]
 binding = "CONFIG"
-id = "9e5dee6f53b94200a47dae2df2ebded4"
+id = "756ae0a378804bc780f49298222fe321"
 preview_id = "8af2d30b39db44ffa3ec8aca10d2ef8a"
 
 
 [[env.staging.kv_namespaces]]
 binding = "NONCE_STORE"
-id = "ed92c345f6fd47039b1a6ccf962931e2"
+id = "30b5b2248a9c4c229d36bcc84e1cb075"
 preview_id = "d9668899b225423a980124f4ff38eeb0"
 
 
 [[env.staging.kv_namespaces]]
 binding = "QUOTA_CACHE"
-id = "a4b0fb987beb49b085fe373195cc8f7d"
+id = "33d4bd6602894a41bedd549451c89ee9"
 preview_id = "0b8cfd9b3d4c4aa5a7b14c343aeab8fe"
 
 

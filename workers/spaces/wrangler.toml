@@ -337,7 +337,7 @@ class_name = "MicroAppDO"
 [[env.staging.d1_databases]]
 binding = "PLATFORM_DB"
 database_name = "naelao-platform-staging"
-database_id = "fb529e0e-47a5-4358-92f9-f2238796a0d3"
+database_id = "739edf99-bbd5-4038-9e75-20f04c6fa9cd"
 migrations_dir = "../../infra/migrations"
 
 
@@ -361,7 +361,7 @@ bucket_name = "naelao-kb-staging"
 
 [[env.staging.kv_namespaces]]
 binding = "NAELAO_CONFIG_KV"
-id = "5cb5c3dbd1a44a32a64fa3d11e742197"
+id = "b8ed0ae7ea424306acfd920a2f12dcb2"
 
 # Producer to the provisioning queue — on space creation we enqueue a space_provision
 # message; naelao-provisioner consumes it and installs the SpaceType's agents.

@@ -86,12 +86,12 @@ dead_letter_queue = "naelao-provisioning-dlq-staging"
 [[env.staging.d1_databases]]
 binding = "PLATFORM_DB"
 database_name = "naelao-platform-staging"
-database_id = "fb529e0e-47a5-4358-92f9-f2238796a0d3"
+database_id = "739edf99-bbd5-4038-9e75-20f04c6fa9cd"
 
 
 [[env.staging.kv_namespaces]]
 binding = "SPACES_KV"
-id = "8fa2f08d287049a699b1c7285bcf27a3"
+id = "c9cb3a62737b4daca7ac16e488272da2"
 
 # Service binding to naelao-spaces — provisioner registers each installed agent in the
 # SpaceDO agent_definitions index (the code expects env.SPACES_WORKER, not an HTTP URL).
@@ -105,7 +105,7 @@ bucket_name = "naelao-agent-scripts-staging"
 
 [[env.staging.kv_namespaces]]
 binding = "PORTAL_KV"
-id = "5b7a1c6a3ead48e798fe2a14b97a8f8a"
+id = "a78d9110ded54333a14675118d41feeb"
 
 
 [[env.production.queues.consumers]]
