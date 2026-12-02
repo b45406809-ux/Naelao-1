@@ -12359,6 +12359,14 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       : tokensUsed
       : 0;
     const projectCredits = tokenCredits + (chargeInfraToProject ? infraCredits : 0);
+    // Which price the run was billed at — the provider's reported charge or the token fallback —
+    // is recorded on the usage row so billing can be audited per run.
+    const billedFromProviderCost = Boolean(tokensUsed && model?.startsWith("openrouter/") && typeof providerCostUsd === "number"
+      && Number.isFinite(providerCostUsd) && providerCostUsd >= 0 && providerCostUsd < 1_000);
+    const runRateCard = billedFromProviderCost ? "openrouter-usage-cost" : modelPricing?.rateCardVersion ?? BILLING_CORE_RATE_CARD_VERSION;
+    if (tokensUsed && model?.startsWith("openrouter/")) console.log(JSON.stringify({ event: "run_billing_price", runId, model,
+      priced_by: billedFromProviderCost ? "provider_cost" : modelPricing ? "token_fallback" : "price_missing",
+      ...(billedFromProviderCost ? { cost_usd: providerCostUsd } : {}), tokens: tokensUsed, credits: tokenCredits }));
     // B2: provider-reported split recorded beside the summed quantity (only when the provider gave one).
     const tokenSplit = inputTokens || outputTokens ? { input_tokens: inputTokens, output_tokens: outputTokens } : {};
 
@@ -12401,7 +12409,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         const modelId = model ?? DEFAULT_WORKING_MODEL;
         await this.recordCanonicalUsageEvent(tenantId, { ...projectLlmUsageEvent({
           spaceId, projectId, runId, modelId, tokens: tokensUsed, costCredits: tokenCredits,
-          rateCardVersion: modelPricing?.rateCardVersion ?? BILLING_CORE_RATE_CARD_VERSION,
+          rateCardVersion: runRateCard,
           payer: "platform",
         }), ...tokenSplit, ...(priceMissing ? { price_missing: true } : {}), ...serviceAttribution });
       }
@@ -12412,7 +12420,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (llmQuotaReserved) {
         await this.settleLlmTokenReservation(tenantId, runId, tokensUsed, notes, {
           model_id: model ?? DEFAULT_WORKING_MODEL, cost_credits: tokenCredits,
-          rate_card_version: modelPricing?.rateCardVersion ?? BILLING_CORE_RATE_CARD_VERSION,
+          rate_card_version: runRateCard,
           ...tokenSplit, ...(priceMissing ? { price_missing: true } : {}),
         });
       } else if (tokensUsed && this.env.BILLING_WORKER) {
@@ -12423,7 +12431,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           event_type: "llm_tokens", quantity: tokensUsed, unit: "tokens", schema_version: 2,
           idempotency_key: `run:${runId}:plan-llm`, space_id: spaceId, run_id: runId,
           model_id: modelId, provider, cost_credits: tokenCredits,
-          rate_card_version: modelPricing?.rateCardVersion ?? BILLING_CORE_RATE_CARD_VERSION,
+          rate_card_version: runRateCard,
           payer_kind: "plan_quota", decision: "charged",
           ...tokenSplit, ...(priceMissing ? { price_missing: true } : {}),
           ...serviceAttribution,

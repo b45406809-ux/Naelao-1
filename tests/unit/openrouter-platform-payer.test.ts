@@ -150,7 +150,7 @@ describe("DO: reservation and settlement", () => {
     const { dobj, billing } = makeDo();
     await dobj.settleRunBilling({ ...base, tokensUsed: 1500, inputTokens: 1000, outputTokens: 500, notes: [], modelPricing: platformModelPricing(GLM_5_3_FLASH_MODEL)!,
       openRouterPayer: "platform", llmQuotaReserved: true, providerCostUsd: 0.0003 });
-    expect(billing.find((b) => b.path.endsWith("/reservations/settle"))!.body).toMatchObject({ cost_credits: usdCostToCredits(0.0003) });
+    expect(billing.find((b) => b.path.endsWith("/reservations/settle"))!.body).toMatchObject({ cost_credits: usdCostToCredits(0.0003), rate_card_version: "openrouter-usage-cost" });
   });
 
   it("meters a person's project run (Space chat runs in the Space bot project) against the plan quota", async () => {
