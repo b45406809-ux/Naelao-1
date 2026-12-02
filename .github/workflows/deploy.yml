@@ -146,6 +146,9 @@ jobs:
           npx wrangler d1 execute "$DB_ID" \
             --command="SELECT id,revision,body_json FROM plan_class_revisions LIMIT 0" \
             --remote
+          npx wrangler d1 execute "$DB_ID" \
+            --command="SELECT account FROM sandbox_executions LIMIT 0" \
+            --remote
 
       - name: Deploy Workers
         run: |

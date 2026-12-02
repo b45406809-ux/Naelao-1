@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0313_plan_classes",
+  "requiredSchemaVersion": "0314_sandbox_execution_accounts",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1255,6 +1255,10 @@
     {
       "filename": "0313_plan_classes.sql",
       "sha256": "4cd47ea35b2b21a20bf901cd020c50d59050899d7e9afaf37a79bafb3a4a27cc"
+    },
+    {
+      "filename": "0314_sandbox_execution_accounts.sql",
+      "sha256": "1c52e980906995fb85a87619e277965f93f9248e357995859de8aaaa831ae2d1"
     }
   ]
 }
