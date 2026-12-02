@@ -601,11 +601,17 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
       parameters: { type: "object", properties: { command: { type: "string" }, doing: DOING_PARAM, say: SAY_PARAM }, required: ["command", "doing"] },
     },
     {
+      name: "Show",
+      description: "Show the person a table, chart, checklist, metrics row, diff or file card in the chat (drawn by the app, saved with your answer). Use it for data they would rather scan than read, then still write a one-line summary in your answer. props by component: table {title?, columns:string[], rows:cell[][]}; chart {title?, kind:bar|line|pie, labels:string[], series:[{name, values:number[]}]}; progress {title?, items:[{label, status:todo|doing|done|failed}]}; metrics {title?, items:[{label, value, delta?}]}; diff {path?, before, after}; file {name, path?, url?}.",
+      parameters: { type: "object", properties: { component: { type: "string", enum: ["table", "chart", "progress", "metrics", "diff", "file"] }, props: { type: "object" }, doing: DOING_PARAM, say: SAY_PARAM }, required: ["component", "props", "doing"] },
+    },
+    {
       name: "Discover",
       description: "List what is available: kind=workers (the specialist roster and what each can do), tools (Naelao operations), or skills. Pass query to search or id for details.",
       parameters: { type: "object", properties: { kind: { type: "string", enum: ["workers", "tools", "skills"] }, query: { type: "string" }, id: { type: "string" }, doing: DOING_PARAM }, required: ["kind", "doing"] },
     },
-  ].filter((tool) => tool.name === "AskUser" || !availableOperations || availableOperations.includes(tool.name));
+  ].filter((tool) => tool.name === "AskUser" || !availableOperations
+    || availableOperations.includes(tool.name === "Show" ? "ui.render" : tool.name));
 }
 
 /**
@@ -680,6 +686,12 @@ export function decisionFromToolCall(call: ToolCall): ReasonDecision | null {
       const command = pick(a) ?? pick(nested("params")) ?? pick(nested("arguments")) ?? pick(nested("input"));
       if (!command) return null;
       return { action: "run", name: "Bash", params: { commands: command } };
+    }
+    case "Show": {
+      // Models often put the props beside `component` instead of inside `props`.
+      const { component, props, doing, say, ...flat } = readParams(call.arguments);
+      const body = props && typeof props === "object" && !Array.isArray(props) ? props : flat;
+      return { action: "run", name: "ui.render", params: { component, props: body, ...(doing !== undefined ? { doing } : {}), ...(say !== undefined ? { say } : {}) } };
     }
     case "Read":
     case "Edit":
