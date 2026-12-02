@@ -1071,7 +1071,13 @@ export class ScriptToolSurface {
       this.missStreak = 0;
       // Bash first attempts the in-isolate virtual POSIX/$PATH runtime (Tier 2); only an
       // unsupported command promotes itself to the container from inside the operation.
-      const route = name === "Bash" ? await classifyExecutionRouteWithSentry(mutationIntent, this.env.fastDecision).catch((error: unknown) => {
+      // With just-bash on, the shell runs python3/node/curl/sqlite3/tar/yq... in-isolate and enforces
+      // the ceiling itself at the one point it would escalate to the container (and every platform
+      // command it dispatches passes its own operation's tier check). Pre-classifying those as Tier 6
+      // refused ordinary `python3 x.py` on a Tier-5 Project before the shell could run it.
+      const route = name === "Bash" && this.env.justBashEnabled
+        ? { tier: 1 as ExecutionTier, engine: EXECUTION_ENGINES[1], reason: "just_bash" }
+        : name === "Bash" ? await classifyExecutionRouteWithSentry(mutationIntent, this.env.fastDecision).catch((error: unknown) => {
         // just-bash reads full bash; the Bash op itself escalates when the script needs more than Tier 1.
         if (this.env.justBashEnabled && isLegacyShellSyntaxError(error)) return { tier: 1 as ExecutionTier, engine: EXECUTION_ENGINES[1], reason: "just_bash" };
         throw error;
@@ -1292,8 +1298,9 @@ export class ScriptToolSurface {
       return asResult(out.ok, { path, line_start: start, line_end: end, content: out.stdout }, out.error);
     });
     op("Glob", async (args) => {
-      const pattern = String(args["pattern"] ?? "").trim();
-      if (!pattern) return asResult(false, null, "pattern is required");
+      // No pattern means "what is here": listing everything is the only sensible reading, and
+      // refusing it sent the model round the same failed call until the stall limit ended the run.
+      const pattern = String(args["pattern"] ?? args["glob"] ?? "").trim() || "*";
       const files = await listFiles(String(args["path"] ?? ""));
       if (!files) return asResult(false, null, "could not list the workspace");
       const matcher = globRegex(pattern.includes("/") ? pattern : `**/${pattern}`);
