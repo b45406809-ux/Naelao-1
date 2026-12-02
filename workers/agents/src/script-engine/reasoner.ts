@@ -602,7 +602,7 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
     },
     {
       name: "Show",
-      description: "Show the person a table, chart, checklist, metrics row, diff or file card in the chat (drawn by the app BELOW your answer text, so refer to it as "below"). Use it for data they would rather scan than read, then still write a one-line summary in your answer. props by component: table {title?, columns:string[], rows:cell[][]}; chart {title?, kind:bar|line|pie, labels:string[], series:[{name, values:number[]}]}; progress {title?, items:[{label, status:todo|doing|done|failed}]}; metrics {title?, items:[{label, value, delta?}]}; diff {path?, before, after}; file {name, path?, url?}.",
+      description: "Show the person a table, chart, checklist, metrics row, diff or file card in the chat (drawn by the app BELOW your answer text, so refer to it as below). Use it for data they would rather scan than read, then still write a one-line summary in your answer. props by component: table {title?, columns:string[], rows:cell[][]}; chart {title?, kind:bar|line|pie, labels:string[], series:[{name, values:number[]}]}; progress {title?, items:[{label, status:todo|doing|done|failed}]}; metrics {title?, items:[{label, value, delta?}]}; diff {path?, before, after}; file {name, path?, url?}.",
       parameters: { type: "object", properties: { component: { type: "string", enum: ["table", "chart", "progress", "metrics", "diff", "file"] }, props: { type: "object" }, doing: DOING_PARAM, say: SAY_PARAM }, required: ["component", "props", "doing"] },
     },
     {
