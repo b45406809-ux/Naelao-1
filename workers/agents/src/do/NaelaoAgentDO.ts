@@ -4691,12 +4691,17 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         }
         const fanout = childFanout(runtimeEnv?.delegationDepth ?? 1, runtimeEnv?.delegationPlanner ?? true);
         if (!rawTasks.length || rawTasks.length > fanout) throw new Error(`sub-agent fan-out must be within 1..${fanout}`);
-        // Project workers need a Coordinator revision pin. Reject before reserving the parent
-        // task branch, copying a legacy R2 tree, or admitting a child dispatch.
-        requireImmutableProjectWorkerBase();
-        const branch = await reserveTaskBranch();
+        // Project workers need a Coordinator revision pin. Without the unified workspace there is
+        // no checked way to give a worker a Project branch, so the worker runs Space-scoped in its
+        // own sandbox: it can still execute and return results, but it never writes Project state.
+        // Before this, every Delegate from a Project chat (the Space bot included) threw here and
+        // surfaced as an unexplained needs_review.
+        const sandboxedProjectWorkers = Boolean(projectId && !unifiedProjectWorkspace);
+        if (!sandboxedProjectWorkers) requireImmutableProjectWorkerBase();
+        const branch = sandboxedProjectWorkers ? undefined : await reserveTaskBranch();
         const tasks = await Promise.all(rawTasks.map(async task => {
           const id = typeof task["sub_agent_id"] === "string" ? task["sub_agent_id"] : crypto.randomUUID();
+          if (sandboxedProjectWorkers) return { ...task, sub_agent_id: id, project_workspace: "unavailable" };
           const old = this.ctx.storage.sql.exec(`SELECT workspace_branch FROM sub_agents WHERE id=?`, id).toArray() as Array<{ workspace_branch: string | null }>;
           const priorBranch = old[0]?.workspace_branch;
           // Migrate pre-isolation sessions on continuation: their current task-branch snapshot
@@ -4727,7 +4732,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         }
 
         try {
-          return await this.spawnSubAgentBatch(tasks, spaceId, agentId, tenantId, apiKey, parentRunId, parentThreadId, projectId, agentDO, userId, currentModel, effort, runtimeEnv?.executionSignal, runtimeEnv,
+          return await this.spawnSubAgentBatch(tasks, spaceId, agentId, tenantId, apiKey, parentRunId, parentThreadId, sandboxedProjectWorkers ? undefined : projectId, agentDO, userId, currentModel, effort, runtimeEnv?.executionSignal, runtimeEnv,
             async (id, workerBranch, attempt) => {
               const assertWorkerActive = () => {
                 const current = this.ctx.storage.sql.exec(`SELECT status,attempt FROM sub_agents WHERE id=?`, id).toArray() as Array<{ status: string; attempt: number }>;
@@ -5444,12 +5449,20 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
                 const workerRecord = this.ctx.storage.sql.exec<{ workspace_branch: string | null }>("SELECT workspace_branch FROM sub_agents WHERE id=?", workerId).toArray()[0];
                 updateOutbox("acknowledged", acknowledgedAttempt[0]?.attempt ?? 1, workerRecord?.workspace_branch ?? expectedBranch);
                 return { acknowledged: true, result: !result.ok && !result.status && !result.failure_confirmed ? { ...result, status: "outcome_uncertain" } : result };
-              } catch {
+              } catch (dispatchError) {
                 const recovered = await this.receiveFromSubAgentImpl(workerId) as { status?: string; output?: unknown; error?: string };
                 if (recovered.status === "done" || recovered.status === "failed") {
                   const workerRecord = this.ctx.storage.sql.exec<{ attempt: number; workspace_branch: string | null }>("SELECT attempt,workspace_branch FROM sub_agents WHERE id=?", workerId).toArray()[0];
                   updateOutbox("acknowledged", workerRecord?.attempt, workerRecord?.workspace_branch);
                   return { acknowledged: true, result: { id: workerId, ok: recovered.status === "done", ...(recovered.output !== undefined ? { output: recovered.output } : {}), ...(recovered.error ? { error: recovered.error } : {}) } };
+                }
+                const message = dispatchError instanceof Error ? dispatchError.message : String(dispatchError);
+                // No worker row means the child session was never created: a confirmed non-dispatch
+                // with a known cause, not an uncertain outcome. Say why instead of a bare needs_review.
+                if (!this.ctx.storage.sql.exec("SELECT 1 FROM sub_agents WHERE id=?", workerId).toArray().length) {
+                  console.error(JSON.stringify({ event: "goal_dispatch_failed_before_start", workerId, error: message.slice(0, 500) }));
+                  updateOutbox("review");
+                  return { acknowledged: false, reason: `goal_dispatch_failed_before_start: ${message}`.slice(0, 240) };
                 }
                 updateOutbox("uncertain");
                 return { acknowledged: false };
@@ -9387,7 +9400,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           tasks_completed: budgetHeld.completed, tasks_total: budgetHeld.total, message };
         this.persistRunTrace(runId, tenantId, result.trace);
         await settleRun();
-        await this.writeAgentAnswerToSession(sessionId, spaceId, tenantId, message, agentId, { run_id: runId, pending_budget_approval: pendingBudgetApproval }, runId);
+        await this.writeAgentAnswerToSession(sessionId, spaceId, tenantId, message, agentId, { run_id: runId, pending_budget_approval: pendingBudgetApproval }, runId, userId);
         void this.logAgentActivity(spaceId, tenantId, agentId, "approval_requested", {
           projectId: projectId ?? null, threadId: sessionId,
           summary: `Goal awaiting budget approval: ceiling ${budgetHeld.ceiling} credits would be exceeded by '${budgetHeld.taskId}'`,
@@ -9531,7 +9544,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         await this.writeAgentAnswerToSession(
           sessionId, spaceId, tenantId, result.result.output, agentId,
           Object.keys(answerMetadata).length > 0 ? answerMetadata : undefined,
-          runId
+          runId, userId
         );
       }
 
@@ -14994,14 +15007,17 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // item 79: {consulted_threads:[...]} when this run consulted a project agent — see
     // buildOrchestrationHooks' consultLog param for what populates it.
     metadata?: Record<string, unknown>,
-    runId?: string
+    runId?: string,
+    // The person the run acts for. A private chat only accepts writes carrying its creator's id,
+    // so without it the answer of every run in a private chat was dropped with a 404.
+    actorId?: string
   ): Promise<boolean> {
     try {
       const response = await this.env.SPACES_WORKER.fetch(new Request(
         `http://spaces-worker/spaces/${spaceId}/sessions/${sessionId}/messages`,
         {
           method: "POST",
-          headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
+          headers: await this.internalHeaders(tenantId, { "content-type": "application/json", ...(actorId ? { "x-naelao-user-id": actorId } : {}) }),
           body: JSON.stringify({
             role: "assistant", content: answer, agent_id: agentId,
             ...(metadata ? { metadata } : {}),

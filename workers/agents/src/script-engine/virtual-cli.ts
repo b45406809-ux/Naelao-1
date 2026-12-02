@@ -35,7 +35,7 @@ function plannerCoordinationCli(words: string[], rawCommand?: string): CliDispat
 
   if (words[1] === "goal") {
     const action = words[2] ?? "plan";
-    if (action !== "plan") throw new Error("usage: naelao goal plan --json '<objective and tasks>'");
+    if (action !== "plan") throw new Error("usage: naelao goal plan --json '<objective and tasks>' (there is no goal status: a Delegate or goal plan call returns each worker's result when it finishes)");
     const { body } = bodyAndFlags(words.slice(3));
     const input = words.includes("--json") ? rawJsonFlag(rawCommand, "--json") : body;
     if (!input || typeof input !== "object" || Array.isArray(input)) {

@@ -605,6 +605,11 @@ export function Chat({
   // as a persistent block near the composer, independent of which tab/page opened or resolves
   // them.
   const [sessionApprovals, setSessionApprovals] = React.useState<PendingApproval[]>([]);
+  // Approvals this tab saw open and then saw disappear from the open list: answered elsewhere (the
+  // "Waiting on you" block, the inbox, another device). A message's own card for one of these is
+  // stale and must not keep offering Approve, which only fails with "already resolved".
+  const seenOpenApprovalIds = React.useRef(new Set<string>());
+  const [resolvedApprovalIds, setResolvedApprovalIds] = React.useState<Set<string>>(() => new Set());
 
   const endRef = React.useRef<HTMLDivElement>(null);
   const sseRef = React.useRef<EventSource | null>(null);
@@ -1369,7 +1374,15 @@ export function Chat({
     if (!chatSessionId) return;
     try {
       const all = await listApprovals(spaceId, session);
-      setSessionApprovals(all.filter((a) => a.session_id === chatSessionId));
+      const open = all.filter((a) => a.session_id === chatSessionId);
+      const openIds = new Set(open.map((a) => a.id));
+      const gone = [...seenOpenApprovalIds.current].filter((id) => !openIds.has(id));
+      for (const id of openIds) seenOpenApprovalIds.current.add(id);
+      if (gone.length) {
+        for (const id of gone) seenOpenApprovalIds.current.delete(id);
+        setResolvedApprovalIds((prev) => new Set([...prev, ...gone]));
+      }
+      setSessionApprovals(open);
     } catch {
       // A failed refresh leaves the last-known list showing rather than blanking it — the
       // separate /approvals page is the fallback if this keeps failing.
@@ -1864,7 +1877,7 @@ export function Chat({
                   {/* In-chat approval card, at the exact turn the run stopped waiting on a
                       person — see InlineApprovalCard's own header for why this doesn't need to
                       duplicate the separate /approvals inbox to be useful here. */}
-                  {m.role !== "user" && m.pendingApproval && (
+                  {m.role !== "user" && m.pendingApproval && !resolvedApprovalIds.has(m.pendingApproval.approval_id) && (
                     <InlineApprovalCard
                       spaceId={spaceId}
                       approval={m.pendingApproval}
@@ -1892,7 +1905,7 @@ export function Chat({
                       unrelated) while still carrying one or more of these; they must show up
                       regardless. Live-reported bug: this used to be silently dropped entirely, so
                       a real, open approval existed with no sign of it anywhere in the chat. */}
-                  {m.role !== "user" && m.deferredApprovals?.map((a) => (
+                  {m.role !== "user" && m.deferredApprovals?.filter((a) => !resolvedApprovalIds.has(a.approval_id)).map((a) => (
                     <InlineApprovalCard
                       key={a.approval_id}
                       spaceId={spaceId}

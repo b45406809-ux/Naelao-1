@@ -68,6 +68,26 @@ export function approvalSubjectForAction(
   params: Record<string, unknown>,
   shellOperationNames?: ReadonlySet<string>,
 ): { name: string; params: Record<string, unknown> } {
+  // The Naelao tool runs one `naelao …` command through the shell, so it is gated exactly like that
+  // command typed into Bash: read-only status/list/show commands do not ask, and anything that
+  // changes state (goal plan, delegation, writes) keeps its own approval subject.
+  if (name === "Naelao" && typeof params.command === "string") {
+    const command = params.command.trim();
+    const full = /^(naelao|skill|tool)\b/.test(command) ? command : `naelao ${command}`;
+    if (!/[;&|<>`]|\$\(/.test(full)) {
+      try {
+        const dispatch = interceptPlatformCli(full);
+        if (dispatch && isReadSafeOperation(dispatch.operation) && dispatch.operation !== "engine.plan_and_delegate_goal")
+          return { name: "Bash", params: { commands: full } };
+      } catch (error) {
+        // The CLI rejects this command before anything runs, so asking a person to approve it only
+        // delays the usage error the model needs to correct itself.
+        if (error instanceof Error && error.message.startsWith("usage:")) return { name: "Bash", params: { commands: full } };
+      }
+      return approvalSubjectForAction("Bash", { commands: full }, shellOperationNames);
+    }
+    return { name, params };
+  }
   if (name !== "Bash") return { name, params };
   const command = params.commands ?? params.command ?? params.cmd;
   if (typeof command !== "string") return { name, params };

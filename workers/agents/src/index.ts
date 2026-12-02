@@ -4333,7 +4333,14 @@ app.get(
     // the same Free-plan seed data as production, but the chat UI depends on SSE to function
     // during development; keep the commercial restriction in deployed environments only.
     if (c.env.ENVIRONMENT !== "development") {
-      await new EntitlementsChecker(c.env.PLATFORM_DB).requireFeature(tenantId, "sse_streaming");
+      // A plan without streaming is an expected refusal, not a server fault: answer 403 so the
+      // client falls back to polling instead of logging a 500 on every free-plan run.
+      try {
+        await new EntitlementsChecker(c.env.PLATFORM_DB).requireFeature(tenantId, "sse_streaming");
+      } catch (error) {
+        if ((error as { error_code?: string }).error_code !== "feature_not_available") throw error;
+        return c.json({ error_code: "feature_not_available", message: "Live streaming is not included in this plan; progress updates by polling." }, 403);
+      }
     }
 
     const { readable, writable } = new TransformStream<Uint8Array, Uint8Array>();
