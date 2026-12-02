@@ -1,0 +1,35 @@
+import { describe, expect, it } from "vitest";
+import { approvalSubjectForAction } from "./loop";
+
+const subject = (commands: string) => approvalSubjectForAction("Bash", { commands }).name;
+const naelao = (command: string) => approvalSubjectForAction("Naelao", { command }).name;
+
+describe("Bash approval subject", () => {
+  it("does not gate read-only web commands whose URL or arguments contain platform words", () => {
+    expect(subject("curl -s https://endoflife.date/api/python.json | jq '.[0:3]'")).toBe("Bash");
+    expect(subject("fetch-md https://endoflife.date/api/nodejs.json 2>&1 | head -c 600")).toBe("Bash");
+    expect(subject("grep -r document src/ | head")).toBe("Bash");
+    expect(subject("avos script run web-search search --params '{\"query\":\"x\"}' | head -c 2000")).toBe("Bash");
+    expect(subject("cat > a.py << 'EOF'\nprint(1)\nEOF\npython3 a.py")).toBe("Bash");
+  });
+
+  it("still gates platform commands in command position, behind wrappers, or in unanalyzable shapes", () => {
+    for (const command of [
+      "stripe charges create --amount 5",
+      "echo hi && mail send --to x@example.com",
+      "ls | xargs api delete",
+      "timeout 5 api get /x",
+      "X=1 api post /y",
+      "sh -c 'api get /x'",
+      "echo \"$(api get /x)\"",
+      "avos script run stripe charge --params '{}'",
+    ]) expect(subject(command), command).toBe("Bash.platform_commands");
+  });
+});
+
+describe("Naelao approval subject", () => {
+  it("does not ask before read-only or rejected CLI commands, but gates goal plans", () => {
+    expect(naelao("goal status --task t1")).toBe("Bash");
+    expect(naelao("goal plan --json '{}'")).toBe("Bash.platform_commands");
+  });
+});

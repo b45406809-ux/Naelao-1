@@ -102,13 +102,72 @@ export function approvalSubjectForAction(
   } catch {
     // Full shell syntax the legacy CLI parser cannot read: fall through to the word scan.
   }
-  for (const word of command.split(/[^A-Za-z0-9_.:-]+/)) {
-    if (!word) continue;
-    const platform = PLATFORM_COMMAND_NAMES.includes(word) && !READ_ONLY_PLATFORM_WORDS.has(word);
-    const registered = shellOperationNames?.has(word) === true && word !== "Bash" && !isReadSafeOperation(word);
-    if (platform || registered) return { name: BASH_PLATFORM_COMMANDS_SUBJECT, params };
-  }
+  const gatedWord = (word: string): boolean =>
+    (PLATFORM_COMMAND_NAMES.includes(word) && !READ_ONLY_PLATFORM_WORDS.has(word))
+    || (shellOperationNames?.has(word) === true && word !== "Bash" && !isReadSafeOperation(word));
+  const commandWords = shellCommandWords(command);
+  // Unanalyzable shapes (sh -c, eval, source) keep the strict scan over every word.
+  const words = commandWords ?? command.split(/[^A-Za-z0-9_.:-]+/).filter(Boolean);
+  for (const word of words) if (gatedWord(word)) return { name: BASH_PLATFORM_COMMANDS_SUBJECT, params };
   return { name, params };
+}
+
+const SHELL_COMMAND_WRAPPERS = new Set(["xargs", "env", "timeout", "nohup", "nice", "time", "command", "exec", "sudo", "stdbuf", "watch"]);
+const SHELL_UNANALYZABLE = new Set(["sh", "bash", "zsh", "dash", "eval", "source", "."]);
+
+/**
+ * The words in command position: the first word of every pipeline stage (and of every command a
+ * wrapper such as xargs/env/timeout runs). Arguments, URLs and quoted text are not commands — a
+ * plain `curl https://host/api/x` used to be gated because the URL path contained "api". A read-only
+ * `avos script run <script> <op>` contributes nothing when that op is read-safe (web search). Returns
+ * undefined for scripts this scan cannot reason about, so the caller falls back to the strict scan.
+ */
+export function shellCommandWords(source: string): string[] | undefined {
+  const segments: string[][] = [];
+  let tokens: string[] = [];
+  let token = "";
+  let quote: string | undefined;
+  const endToken = () => { if (token) tokens.push(token); token = ""; };
+  const endSegment = () => { endToken(); if (tokens.length) segments.push(tokens); tokens = []; };
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i]!;
+    if (quote) {
+      if (c === quote) quote = undefined;
+      else if (c === "\\" && quote === '"') i++;
+      else if (quote === '"' && (c === "`" || (c === "$" && source[i + 1] === "("))) return undefined;
+      continue;
+    }
+    if (c === "'" || c === '"') { quote = c; token += "\u0000"; continue; }
+    if (c === "\\") { i++; token += source[i] ?? ""; continue; }
+    if (c === "`") return undefined;
+    if (c === "$" && source[i + 1] === "(") { endSegment(); i++; continue; }
+    if (c === "|" || c === "&" || c === ";" || c === "\n" || c === "(" || c === ")" || c === "{" || c === "}") { endSegment(); continue; }
+    if (c === " " || c === "\t") { endToken(); continue; }
+    token += c;
+  }
+  if (quote) return undefined;
+  endSegment();
+  const words: string[] = [];
+  for (const segment of segments) {
+    let index = 0;
+    // Skip VAR=value assignments and redirections before the command word.
+    while (index < segment.length && (/^[A-Za-z_][A-Za-z0-9_]*=/.test(segment[index]!) || /^\d*[<>]/.test(segment[index]!))) {
+      index += /^\d*[<>]+$/.test(segment[index]!) ? 2 : 1;
+    }
+    while (index < segment.length) {
+      const word = segment[index]!.split("/").at(-1)!;
+      if (word.includes("\u0000")) break; // a quoted command name is unusual; skip it
+      if (SHELL_UNANALYZABLE.has(word)) return undefined;
+      if (word === "avos" && segment[index + 1] === "script" && segment[index + 2] === "run"
+          && isReadSafeOperation(segment[index + 4] ?? "")) break;
+      words.push(word);
+      if (!SHELL_COMMAND_WRAPPERS.has(word)) break;
+      // The wrapped command follows the wrapper's own options and durations.
+      index++;
+      while (index < segment.length && (/^-/.test(segment[index]!) || /^\d+[smhd]?$/.test(segment[index]!) || /^[A-Za-z_][A-Za-z0-9_]*=/.test(segment[index]!))) index++;
+    }
+  }
+  return words;
 }
 
 /**
