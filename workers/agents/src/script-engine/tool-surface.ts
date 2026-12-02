@@ -1276,8 +1276,20 @@ export class ScriptToolSurface {
       this.ops.set(name, { prebuilt: meta, op: async (args) => { const result = await fn(args); if (!result.ok) throw new Error(result.error); return result.output; } });
 
     op("Read", async (args) => {
-      const path = String(args["path"] ?? "").trim();
-      if (!path) return asResult(false, null, "path is required");
+      // Accept the spellings other agent tools use, and several files at once; a missing `path`
+      // made the model resend the identical call until the stall limit ended the run.
+      const many = Array.isArray(args["paths"]) ? (args["paths"] as unknown[]).map(String).filter(Boolean)
+        : Array.isArray(args["files"]) ? (args["files"] as unknown[]).map(String).filter(Boolean) : [];
+      if (many.length > 1) {
+        const results = [];
+        for (const one of many.slice(0, 8)) {
+          const result = await this.run("Read", { ...args, paths: undefined, files: undefined, path: one }, { plannerInternal: true });
+          results.push(result.ok ? result.output : { path: one, error: result.error });
+        }
+        return asResult(true, { files: results });
+      }
+      const path = String(args["path"] ?? args["file_path"] ?? args["filePath"] ?? args["file"] ?? many[0] ?? "").trim();
+      if (!path) return asResult(false, null, "path is required, for example {\"path\": \"summary.json\"}");
       const query = typeof args["query"] === "string" ? args["query"].trim() : "";
       if (query) {
         const tool = /\.json$/i.test(path) ? "jq" : "yq";
