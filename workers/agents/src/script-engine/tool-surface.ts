@@ -998,7 +998,10 @@ export class ScriptToolSurface {
   ): Promise<ScriptRunResult> {
     const started = Date.now();
 
-    if (this.plannerScope && !invocation.delegatedByCabinet && !isPlannerOperationAllowed(this.plannerScope, name)) {
+    // A planner tool may read through a read-safe operation on the planner's behalf (Read of a
+    // spilled tool result); nothing that changes state crosses the planner boundary this way.
+    const plannerInternalRead = invocation.plannerInternal === true && isReadSafeOperation(name);
+    if (this.plannerScope && !invocation.delegatedByCabinet && !plannerInternalRead && !isPlannerOperationAllowed(this.plannerScope, name)) {
       return {
         ok: false,
         error: `planner_capability_boundary: delegate '${name}' to a worker instead of running it from the ${this.plannerScope} planner`,
@@ -1277,6 +1280,14 @@ export class ScriptToolSurface {
       }
       const start = Math.max(1, Number(args["line_start"]) || 1);
       const end = Math.max(start, Number(args["line_end"]) || start + 399);
+      // A spilled tool result lives in the run's private output store, not in the shell filesystem
+      // (awk answered "No such file" for the planner's own Delegate output).
+      if (path.replaceAll("\\", "/").startsWith("/.avos/tmp/tool_out_")) {
+        const out = await this.run("read_file", { path }, { plannerInternal: true });
+        const text = typeof out.output === "object" && out.output !== null ? String((out.output as { content?: unknown }).content ?? "") : String(out.output ?? "");
+        const lines = text.split("\n").slice(start - 1, end).map((line, index) => `${String(start + index).padStart(6)}\t${line}`).join("\n");
+        return asResult(out.ok, { path, line_start: start, line_end: end, content: lines }, out.error);
+      }
       const out = await shell(`awk 'NR>=${start} && NR<=${end} { printf "%6d\\t%s\\n", NR, $0 }' ${quote(path)}`);
       return asResult(out.ok, { path, line_start: start, line_end: end, content: out.stdout }, out.error);
     });
