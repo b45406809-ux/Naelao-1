@@ -14,7 +14,7 @@ research + chart ~80 s pass with rendered table/chart; web fetch + script + CSV 
 Owner decisions reported, not changed: GLM billing price floor ($0.0356/$0.0815) is below the routed non-4-bit endpoint
 (~$0.11/$0.375); project-scoped usage never reaches the plan meter so free caps are not enforced ("Plan usage" shows 0).
 Workers AI llama-3.3-70b spend (1.56M neurons, $13.64) came from the pre-teardown deployment, Nov 29 – Dec 1 11:00 UTC;
-zero Workers AI model calls since. **Next action:** more multi-turn and long-horizon browser benchmarks; then resume NPR4/NPR5.
+zero Workers AI model calls since. Later slices: `f948d26d` planner file tools strip a leaked `spaces/<id>/projects/<id>/workspace/` prefix (every planner turn opened with a failed Read) and the chat hides a half-arrived naelao-ui block (raw table JSON flashed before the saved message loaded); `329aa10d` worker briefs carry tips (CSV via the csv module; a data worker spent 100k tokens splitting quoted names on commas). Three-turn chat (create CSV → add column with Python → top-2 bar chart) passes end to end. Unreproduced: one first message sent milliseconds after the composer opened produced no request (3/3 retries sent normally); treat as a driver timing race unless it recurs. Observation: chats in one Space share the Space-bot project workspace, so same-named files from other chats are reused. **Next action:** more long-horizon browser benchmarks; then resume NPR4/NPR5.
 
 ## Active task — Planner roles, worker roster and just-bash shell (2026-11-30)
 
