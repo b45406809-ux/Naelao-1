@@ -1,4 +1,5 @@
-import { offloadToolOutput } from "./tool-output.js";
+import { offloadToolOutput, toolOutputKey, toolOutputReadBucket } from "./tool-output.js";
+import { normalizeAvosPath } from "./workspace-paths.js";
 /**
  * The complete agent tool surface (spec §3) — exactly six operations. Everything the agent
  * can do flows through these; there are no other hardcoded tools.
@@ -1267,7 +1268,15 @@ export class ScriptToolSurface {
       return { ok: result.ok, stdout: typeof output.stdout === "string" ? output.stdout : "", ...(result.error ? { error: result.error } : {}) };
     };
     const asResult = (ok: boolean, output: unknown, error?: string): ScriptRunResult => ({ ok, ...(ok ? { output } : { error: error ?? "failed" }), tier: 1, duration_ms: 0, tokens_used: 0 });
-    const globRegex = (pattern: string) => new RegExp(`^${pattern.replace(/^\.\//, "").split("**").map((part) => part.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]")).join(".*")}$`);
+    // Brace alternatives ({a,b}) are common in model-written globs; without them `**/{x,y}` matched nothing.
+    const globSegment = (part: string) => part.replace(/[.+^$()|[\]\\]/g, "\\$&").replace(/\*/g, "[^/]*").replace(/\?/g, "[^/]")
+      .replace(/\{([^{}]*)\}/g, (_match, body: string) => `(?:${body.split(",").join("|")})`);
+    const globRegex = (pattern: string) => {
+      const clean = pattern.replace(/^\.\//, "");
+      // A leading **/ also matches files at the workspace root.
+      const rooted = clean.startsWith("**/") ? clean.slice(3) : null;
+      return new RegExp(`^${rooted === null ? "" : "(?:.*/)?"}${(rooted ?? clean).split("**").map(globSegment).join(".*")}$`);
+    };
     const listFiles = async (base: string) => {
       const found = await shell(`find ${quote(base || ".")} -type f`);
       return found.ok ? found.stdout.split("\n").map((line) => line.replace(/^\.\//, "").replace(/^\/workspace\//, "")).filter(Boolean) : null;
@@ -1301,10 +1310,19 @@ export class ScriptToolSurface {
       // A spilled tool result lives in the run's private output store, not in the shell filesystem
       // (awk answered "No such file" for the planner's own Delegate output).
       if (path.replaceAll("\\", "/").startsWith("/.avos/tmp/tool_out_")) {
-        const out = await this.run("read_file", { path }, { plannerInternal: true });
-        const text = typeof out.output === "object" && out.output !== null ? String((out.output as { content?: unknown }).content ?? "") : String(out.output ?? "");
-        const lines = text.split("\n").slice(start - 1, end).map((line, index) => `${String(start + index).padStart(6)}\t${line}`).join("\n");
-        return asResult(out.ok, { path, line_start: start, line_end: end, content: lines }, out.error);
+        // Read the store directly: routing through read_file re-spilled its own large result, so
+        // the planner saw a preview stub with no `content` and an empty file (staging).
+        let text: string | null = null;
+        try {
+          const obj = await toolOutputReadBucket(this.env).get(toolOutputKey(this.env, normalizeAvosPath(path)));
+          text = obj ? await obj.text() : null;
+        } catch (error) {
+          return asResult(false, null, `could not read ${path}: ${error instanceof Error ? error.message : String(error)}`);
+        }
+        if (text === null) return asResult(false, null, `${path} was not found or has expired; rerun the step that produced it`);
+        const all = text.split("\n");
+        const lines = all.slice(start - 1, end).map((line, index) => `${String(start + index).padStart(6)}\t${line}`).join("\n");
+        return asResult(true, { path, line_start: start, line_end: Math.min(end, all.length), total_lines: all.length, content: lines, ...(end < all.length ? { next_line_start: end + 1 } : {}) });
       }
       const out = await shell(`awk 'NR>=${start} && NR<=${end} { printf "%6d\\t%s\\n", NR, $0 }' ${quote(path)}`);
       return asResult(out.ok, { path, line_start: start, line_end: end, content: out.stdout }, out.error);

@@ -564,10 +564,10 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
     },
     {
       name: "Read",
-      description: "Read a line-numbered range from a workspace file. For .json/.yaml/.yml/.toml files, `query` (a jq/yq expression such as .dependencies) returns just that part.",
+      description: "Read a line-numbered range from a workspace file (always pass `path`, e.g. {\"path\": \"summary.json\"}), or up to 8 files at once with `paths`. Also reads a spilled result such as /.avos/tmp/tool_out_123.log. For .json/.yaml/.yml/.toml files, `query` (a jq/yq expression such as .dependencies) returns just that part.",
       parameters: {
         type: "object",
-        properties: { path: { type: "string" }, line_start: { type: "number" }, line_end: { type: "number" }, query: { type: "string" }, doing: DOING_PARAM, say: SAY_PARAM },
+        properties: { path: { type: "string" }, paths: { type: "array", items: { type: "string" } }, line_start: { type: "number" }, line_end: { type: "number" }, query: { type: "string" }, doing: DOING_PARAM, say: SAY_PARAM },
         required: ["path", "doing"],
       },
     },
