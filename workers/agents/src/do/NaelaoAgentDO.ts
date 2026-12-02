@@ -8383,7 +8383,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // scheduled Space work) belongs to the Space bot — an ordinary project whose role gives it
     // Space-wide tools and instructions. If it cannot be resolved the run is refused; there is no
     // project-less mode.
-    const projectId = body.projectId ?? request.headers.get("x-naelao-project-id") ?? await this.resolveSpaceBotProjectId(spaceId, tenantId) ?? undefined;
+    // A delegated worker runs in exactly the scope its signed contract names. Falling back to the
+    // Space bot project turned a Space-scoped worker into a Project one, and its contract was denied.
+    const delegatedWorker = typeof body.context?.["sub_agent_id"] === "string";
+    const projectId = body.projectId ?? request.headers.get("x-naelao-project-id")
+      ?? (delegatedWorker ? undefined : await this.resolveSpaceBotProjectId(spaceId, tenantId)) ?? undefined;
     if (!projectId) {
       return Response.json({ error_code: "space_bot_unavailable", message: "Every run needs a project; the Space bot could not be resolved." }, { status: 503 });
     }

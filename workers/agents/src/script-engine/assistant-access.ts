@@ -142,7 +142,9 @@ export function restrictAutonomousServiceApprovalPlan(
 }
 
 /** Actions that run without approval by default; a user opts back in via `ask_before_actions`. */
-export const DEFAULT_TRUSTED_ACTIONS: readonly string[] = ["Bash"];
+// Delegate only hands a task to a worker; every tool the worker then uses is gated on its own, so
+// asking before the hand-off added a click to every multi-step job without protecting anything.
+export const DEFAULT_TRUSTED_ACTIONS: readonly string[] = ["Bash", "Delegate"];
 
 /**
  * Intersect the space-wide assistant policy with the verified acting caller's role
