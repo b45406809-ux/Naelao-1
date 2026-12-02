@@ -15,7 +15,7 @@
  * vision, which do not go through this module.
  */
 
-import { OPENROUTER_CHEAPEST_PROVIDER_ROUTING } from "@naelao/billing-core";
+import { OPENROUTER_CHEAPEST_PROVIDER_ROUTING, type OpenRouterProviderRouting } from "@naelao/billing-core";
 
 export interface AIClientContext {
   spaceId: string;
@@ -89,8 +89,9 @@ export function openRouterModelId(model: string): string {
 }
 
 /** Cheapest-provider routing body fields, merged into every OpenRouter chat request. */
-export function openRouterChatRouting(): { provider: { sort: string; require_parameters: boolean } } {
-  return { provider: { ...OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider } };
+export function openRouterChatRouting(): { provider: OpenRouterProviderRouting } {
+  const base = OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider;
+  return { provider: { ...base, preferred_min_throughput: { ...base.preferred_min_throughput }, preferred_max_latency: { ...base.preferred_max_latency } } };
 }
 
 /** The chat URL (single endpoint for every model). */

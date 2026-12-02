@@ -31,7 +31,7 @@ export class WorkflowRunDO extends DurableObject<DurableWorkflowHostEnv> {
     await this.journal.initialize(identity, input, budget);
     await this.ctx.storage.setAlarm(identity.expiresAt);
   }
-  async authorize(runId: string): Promise<DurableWorkflowIdentity> {
+  async authorize(runId: string, fresh = false): Promise<DurableWorkflowIdentity> {
     const record = await this.journal.read();
     if (record.identity.runId !== runId) throw new Error("workflow_run_scope_mismatch");
     if (record.identity.expiresAt <= Date.now()) {
@@ -42,20 +42,33 @@ export class WorkflowRunDO extends DurableObject<DurableWorkflowHostEnv> {
       throw new Error("workflow_expired");
     }
     if (["cancelled", "expired"].includes(record.status)) throw new Error("workflow_" + record.status);
+    // The grant check (D1 tenant status + two Spaces membership reads, ~0.8 s) used to run on
+    // every authorize() call, and each wrapped workflow step calls authorize() four times, so a
+    // run spent ~14 s re-checking the same grant before its agent even started. A check that
+    // passed within the last few seconds is reused; revocation still takes effect within that
+    // window, and the local scope/expiry/cancel checks above still run on every call.
+    const now = Date.now();
+    if (!fresh && this.grantPassed && this.grantPassed.runId === runId && this.grantPassed.version === record.identity.grantVersion
+      && now - this.grantPassed.at < WorkflowRunDO.GRANT_REUSE_MS) return record.identity;
+    this.grantPassed = undefined;
     const grant = await readWorkflowGrant(this.env, record.identity);
     if (grant.version !== record.identity.grantVersion) throw new Error("workflow_grant_revoked");
+    this.grantPassed = { runId, version: grant.version, at: now };
     return record.identity;
   }
+  /** How long a passed grant check is reused by authorize(). */
+  static readonly GRANT_REUSE_MS = 5_000;
+  private grantPassed: { runId: string; version: string; at: number } | undefined;
   async launch(): Promise<void> {
     const record = await this.journal.read();
     if (isTerminalWorkflow(record.status) || record.launched) return;
-    await this.authorize(record.identity.runId);
+    await this.authorize(record.identity.runId, true);
     if (!this.env.AGENT_SCRIPT_WORKFLOW) throw new Error("workflow_provider_unavailable");
     await reserveWorkflowBudget(this.env as Env, record.identity.tenantId, record.identity.spaceId, record.identity.runId, record.budgetKey, record.budgetCredits, record.identity.expiresAt,
       { ...(record.identity.projectId ? { projectId: record.identity.projectId } : {}), ...(record.identity.installationId ? { installationId: record.identity.installationId } : {}),
         ...(record.installationBudgetCredits !== undefined ? { installationBudgetCredits: record.installationBudgetCredits } : {}),
         ...(record.installationBudgetRevision !== undefined ? { installationBudgetRevision: record.installationBudgetRevision } : {}) });
-    try { await this.authorize(record.identity.runId); }
+    try { await this.authorize(record.identity.runId, true); }
     catch (error) {
       await finalizeWorkflowBudget(this.env as Env, record.identity.tenantId, record.identity.runId, "release");
       throw error;
@@ -69,7 +82,7 @@ export class WorkflowRunDO extends DurableObject<DurableWorkflowHostEnv> {
       catch { await this.journal.transition("failed", undefined, "workflow_start_failed"); await this.cleanup(); throw error; }
     }
     await this.journal.patch({ launched: true });
-    try { await this.authorize(record.identity.runId); }
+    try { await this.authorize(record.identity.runId, true); }
     catch (error) {
       await (await this.env.AGENT_SCRIPT_WORKFLOW.get(record.identity.runId)).terminate().catch(() => undefined);
       const current = await this.journal.read();
@@ -84,7 +97,7 @@ export class WorkflowRunDO extends DurableObject<DurableWorkflowHostEnv> {
   }
   async input(runId: string): Promise<unknown> { const identity = await this.authorize(runId); return readWorkflowArtifact(this.env, identity, (await this.journal.read()).input); }
   async claimAgentRun(runId: string, taskId: string): Promise<boolean> {
-    await this.authorize(runId);
+    await this.authorize(runId, true);
     const prepared = await this.journal.prepareEffect("agent-run", "agent.run", await workflowHash(taskId));
     return prepared.created;
   }
@@ -104,7 +117,7 @@ export class WorkflowRunDO extends DurableObject<DurableWorkflowHostEnv> {
   }
   async readArtifact(runId: string, pointer: WorkflowCheckpointPointer): Promise<unknown> { return readWorkflowArtifact(this.env, await this.authorize(runId), pointer); }
   async effect(runId: string, key: string, operation: string, params: Record<string, unknown>): Promise<unknown> {
-    const identity = await this.authorize(runId);
+    const identity = await this.authorize(runId, true);
     if (isTerminalWorkflow((await this.journal.read()).status)) throw new Error("workflow_already_terminal");
     if (!identity.capabilities.includes(operation) || !/^[A-Za-z][A-Za-z0-9_.-]{0,127}$/.test(operation)) throw new Error("workflow_capability_denied");
     const json = JSON.stringify(params);
@@ -268,7 +281,7 @@ export class WorkflowRunDO extends DurableObject<DurableWorkflowHostEnv> {
       // Receipt and measured usage must commit together. If the worker dies after the
       // external effect, replay must neither repeat it nor lose its credits at settlement.
       await this.journal.commitEffect(activeEffect, pointer, credits, pricedUnits);
-      await this.authorize(runId);
+      await this.authorize(runId, true);
       return result;
     } catch (error) {
       // Keep any already committed receipt intact even if a later grant check fails.
@@ -281,7 +294,7 @@ export class WorkflowRunDO extends DurableObject<DurableWorkflowHostEnv> {
   async finish(runId: string, status: "succeeded" | "failed", value: WorkflowCheckpointPointer | string): Promise<void> {
     const record = await this.journal.read();
     if (record.identity.runId !== runId) throw new Error("workflow_run_scope_mismatch");
-    if (status === "succeeded") { await this.authorize(runId); if (typeof value === "string") throw new Error("workflow_result_pointer_required"); validateWorkflowPointer(record.identity, value); }
+    if (status === "succeeded") { await this.authorize(runId, true); if (typeof value === "string") throw new Error("workflow_result_pointer_required"); validateWorkflowPointer(record.identity, value); }
     if (!isTerminalWorkflow(record.status)) await this.journal.transition(status, typeof value === "string" ? undefined : value, typeof value === "string" ? value.slice(0, 2000) : undefined);
     await this.cleanup();
   }
@@ -296,7 +309,7 @@ export class WorkflowRunDO extends DurableObject<DurableWorkflowHostEnv> {
   }
   async signal(actorId: string, type: string, payload: unknown): Promise<void> {
     const record = await this.assertOwner(actorId);
-    await this.authorize(record.identity.runId);
+    await this.authorize(record.identity.runId, true);
     if (isTerminalWorkflow(record.status) || !/^[A-Za-z0-9._:-]{1,100}$/.test(type)) throw new Error("workflow_signal_invalid");
     if (!this.env.AGENT_SCRIPT_WORKFLOW) throw new Error("workflow_provider_unavailable");
     const pointer = await this.putArtifact(record.identity.runId, payload);
@@ -309,7 +322,7 @@ export class WorkflowRunDO extends DurableObject<DurableWorkflowHostEnv> {
   }
   async retry(actorId: string): Promise<void> {
     const record = await this.assertOwner(actorId);
-    await this.authorize(record.identity.runId);
+    await this.authorize(record.identity.runId, true);
     if (!this.env.AGENT_SCRIPT_WORKFLOW) throw new Error("workflow_provider_unavailable");
     // Reserve before changing failed -> queued. A billing outage must leave the run
     // retryable instead of stranding it in a queued state with no provider restart.
@@ -317,7 +330,7 @@ export class WorkflowRunDO extends DurableObject<DurableWorkflowHostEnv> {
       { ...(record.identity.projectId ? { projectId: record.identity.projectId } : {}), ...(record.identity.installationId ? { installationId: record.identity.installationId } : {}),
         ...(record.installationBudgetCredits !== undefined ? { installationBudgetCredits: record.installationBudgetCredits } : {}),
         ...(record.installationBudgetRevision !== undefined ? { installationBudgetRevision: record.installationBudgetRevision } : {}) });
-    try { await this.authorize(record.identity.runId); }
+    try { await this.authorize(record.identity.runId, true); }
     catch (error) {
       await finalizeWorkflowBudget(this.env as Env, record.identity.tenantId, record.identity.runId, "release");
       throw error;
@@ -341,7 +354,7 @@ export class WorkflowRunDO extends DurableObject<DurableWorkflowHostEnv> {
         throw error;
       }
     }
-    try { await this.authorize(record.identity.runId); }
+    try { await this.authorize(record.identity.runId, true); }
     catch (error) {
       await (await this.env.AGENT_SCRIPT_WORKFLOW.get(record.identity.runId)).terminate().catch(() => undefined);
       const current = await this.journal.read();

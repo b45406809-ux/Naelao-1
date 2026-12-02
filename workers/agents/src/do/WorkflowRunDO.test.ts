@@ -90,6 +90,24 @@ describe("WorkflowRunDO persisted authorization", () => {
     await expect(h.instance.authorize("another-run")).rejects.toThrow("workflow_run_scope_mismatch");
   });
 
+  it("reuses a passed grant check briefly for step bookkeeping but never for a fresh check", async () => {
+    const h = harness();
+    const identity = {
+      schema: 1, runId: "run-cache", tenantId: "tenant-a", spaceId: "space-a", actorId: "actor-a", agentId: "agent-a",
+      grantVersion: "pending", codeDigest: "a".repeat(64), codeKey: "workflow-code/tenant-a/space-a/code-cache",
+      startKey: "start-cache", expiresAt: Date.now() + 300_000, workflowClass: "ephemeral_task", capabilities: [],
+    } as DurableWorkflowIdentity;
+    identity.grantVersion = (await readWorkflowGrant(h.env as never, identity)).version;
+    await h.instance.initialize(identity, {
+      schema: 1, r2_key: "workflow-artifacts/tenant-a/space-a/run-cache/input.json", sha256: "b".repeat(64), bytes: 2,
+    }, {});
+    await h.instance.authorize("run-cache");
+    h.revoke();
+    await expect(h.instance.authorize("run-cache")).resolves.toMatchObject({ runId: "run-cache" });
+    await expect(h.instance.authorize("run-cache", true)).rejects.toThrow("workflow_membership_revoked");
+    await expect(h.instance.authorize("run-cache")).rejects.toThrow("workflow_membership_revoked");
+  });
+
   it("revokes durable workflow authorization after tenant suspension", async () => {
     const h = harness();
     const identity = {

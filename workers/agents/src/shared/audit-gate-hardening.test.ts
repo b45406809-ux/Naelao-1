@@ -40,7 +40,7 @@ describe("routing lock and price bounds", () => {
     const original = body({ provider: { order: ["premium"], allow_fallbacks: true, sort: "latency" } });
     expect((await withAuditGate(b.env, req({ body: original }), dispatch)).status).toBe(200);
     const parsed = JSON.parse(sent);
-    expect(parsed.provider).toEqual({ sort: "price", require_parameters: true, allow_fallbacks: false, max_price: { prompt: 2, completion: 3 } });
+    expect(parsed.provider).toEqual({ sort: "price", require_parameters: true, preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 }, allow_fallbacks: false, max_price: { prompt: 2, completion: 3 } });
     expect(parsed.model).toBe(MODEL);
     const expected = Math.ceil(new TextEncoder().encode(sent).byteLength * 2 + 100 * 3);
     expect(Object.values(b.state()!.reservations)[0]!.reservedMicroUsd).toBe(expected);

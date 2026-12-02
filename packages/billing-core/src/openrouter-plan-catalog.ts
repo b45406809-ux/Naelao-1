@@ -53,15 +53,27 @@ export const GLM_5_3_FLASH_MODEL = `${OPENROUTER_MODEL_PREFIX}${GLM_5_3_FLASH_OP
  * without this the agent loop's forced tool call could be silently ignored. The `:floor` model
  * suffix is the shorthand (a superset that also admits flex tiers); the explicit body field is
  * used so the model id other code validates stays unchanged.
+ *
+ * `preferred_min_throughput` / `preferred_max_latency` (p90 over OpenRouter's rolling 5-minute
+ * window) keep the price order but move endpoints that are currently slow or degraded to the end
+ * of the list. They are preferences, never filters, so a request still runs when every endpoint
+ * misses them. Measured with scripts/openrouter-routing-probe.mjs (2026-12-02): median agent-sized
+ * call 3.4 s -> 2.4 s at about the same price; the cheapest endpoint was then 43% up.
  */
 export const OPENROUTER_CHEAPEST_PROVIDER_ROUTING = Object.freeze({
-  provider: Object.freeze({ sort: "price", require_parameters: true }),
+  provider: Object.freeze({ sort: "price", require_parameters: true,
+    preferred_min_throughput: Object.freeze({ p90: 50 }), preferred_max_latency: Object.freeze({ p90: 3 }) }),
 });
 
 /** Request fields to merge into an OpenRouter body for `model`, or undefined for other models. */
-export function openRouterProviderRouting(model: string): { provider: { sort: string; require_parameters: boolean } } | undefined {
+export type OpenRouterProviderRouting = { sort: string; require_parameters: boolean;
+  preferred_min_throughput: { p90: number }; preferred_max_latency: { p90: number } };
+
+export function openRouterProviderRouting(model: string): { provider: OpenRouterProviderRouting } | undefined {
   return model.startsWith(OPENROUTER_MODEL_PREFIX) && isPlanCatalogModel(model)
-    ? { provider: { ...OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider } }
+    ? { provider: { ...OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider,
+        preferred_min_throughput: { ...OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider.preferred_min_throughput },
+        preferred_max_latency: { ...OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider.preferred_max_latency } } }
     : undefined;
 }
 
