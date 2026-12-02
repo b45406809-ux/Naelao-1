@@ -2143,7 +2143,8 @@ async function resolveRunGoal(
   tenantId: string,
   spaceId: string,
   sessionId: string,
-  providedGoal: unknown
+  providedGoal: unknown,
+  userId?: string
 ): Promise<string | null> {
   if (typeof providedGoal === "string" && providedGoal.trim()) return providedGoal;
   try {
@@ -2152,6 +2153,7 @@ async function resolveRunGoal(
       {
         headers: {
           "x-naelao-tenant-id": tenantId,
+          ...(userId ? { "x-naelao-user-id": userId } : {}),
           "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId),
         },
       }
@@ -2204,7 +2206,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   )))()) : null;
   const spaceRoleP = early(callerRole === "product_end_user" ? resolveCallerSpaceRole(c, spaceId) : Promise.resolve(undefined));
   const rawBodyP = early(c.req.json<{ goal?: string; agent_definition_id?: string; project_id?: string; model?: string; reasoning_effort?: string; effort?: string; speed?: string; progressive_tool_disclosure?: boolean; upload_names?: string[]; app_tools?: unknown; app_tool_source?: unknown }>());
-  const resolvedGoalP = early(rawBodyP.then((b) => resolveRunGoal(c.env, tenantId, spaceId, sessionId, b.goal)));
+  const resolvedGoalP = early(rawBodyP.then((b) => resolveRunGoal(c.env, tenantId, spaceId, sessionId, b.goal, userId)));
   const spaceRowP = early((async () => c.env.PLATFORM_DB.prepare("SELECT * FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<SpaceRow>())());
   const planRowP = early((async () => c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>())().catch(() => null));
   const monthStart = new Date();
@@ -4679,7 +4681,8 @@ app.get("/spaces/:spaceId/sessions/:sessionId/context-usage", async (c) => {
   try {
     const resp = await c.env.SPACES_WORKER.fetch(new Request(
       `http://spaces-worker/spaces/${spaceId}/sessions/${sessionId}/messages?limit=1&include_totals=1`,
-      { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } }
+      // The caller's id: a private chat only opens its transcript to its creator.
+      { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } }
     ));
     if (resp.ok) {
       const data = await resp.json<{ data?: Array<{ content: string }>; total_content_chars?: number }>();
@@ -4822,7 +4825,7 @@ app.get("/spaces/:spaceId/sessions/:sessionId/connector-mode", async (c) => {
   const sessionId = c.req.param("sessionId");
   const resp = await c.env.SPACES_WORKER.fetch(new Request(
     `http://spaces-worker/spaces/${spaceId}/sessions/${sessionId}/connector-mode`,
-    { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } }
+    { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": getCallerIdentity(c).userId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } }
   ));
   return new Response(resp.body, { status: resp.status, headers: { "content-type": "application/json" } });
 });
@@ -4834,7 +4837,7 @@ app.patch("/spaces/:spaceId/sessions/:sessionId/connector-mode", async (c) => {
     `http://spaces-worker/spaces/${spaceId}/sessions/${sessionId}/connector-mode`,
     {
       method: "PATCH",
-      headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
+      headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-user-id": getCallerIdentity(c).userId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
       body: c.req.raw.body,
       duplex: "half",
     } as RequestInit

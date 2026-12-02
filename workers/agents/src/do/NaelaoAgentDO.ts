@@ -8710,7 +8710,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (mutationGrant) engineEnv.mutationGrant = mutationGrant;
     // §A1 connector default-vs-personal switch: read once per run, best-effort — a failure or an
     // empty map both mean "resolve as business" (today's implicit default), never blocks the run.
-    engineEnv.connectorAccountMode = await this.fetchConnectorAccountMode(spaceId, sessionId, tenantId);
+    engineEnv.connectorAccountMode = await this.fetchConnectorAccountMode(spaceId, sessionId, tenantId, userId);
     // Group chats (Grok Bot-style shared chats) use the project's shared business accounts only:
     // a person's own connected accounts are for their private chat, where the answer is theirs alone.
     engineEnv.sharedChat = await this.isSharedChatSession(spaceId, sessionId, tenantId);
@@ -11606,12 +11606,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
   }
 
-  private async fetchConnectorAccountMode(spaceId: string, sessionId: string, tenantId: string): Promise<Record<string, "business" | "personal">> {
+  private async fetchConnectorAccountMode(spaceId: string, sessionId: string, tenantId: string, userId?: string): Promise<Record<string, "business" | "personal">> {
     if (!this.env.SPACES_WORKER || !tenantId) return {};
     try {
       const resp = await this.env.SPACES_WORKER.fetch(new Request(
         `http://spaces-worker/spaces/${spaceId}/sessions/${sessionId}/connector-mode`,
-        { headers: await this.internalHeaders(tenantId) }
+        { headers: await this.internalHeaders(tenantId, userId ? { "x-naelao-user-id": userId } : undefined) }
       ));
       if (!resp.ok) return {};
       const data = await readBoundedResponseJson<{ modes?: Record<string, string> }>(resp, 2 * 1024 * 1024);
