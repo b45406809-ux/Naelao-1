@@ -8644,6 +8644,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // §A1 connector default-vs-personal switch: read once per run, best-effort — a failure or an
     // empty map both mean "resolve as business" (today's implicit default), never blocks the run.
     engineEnv.connectorAccountMode = await this.fetchConnectorAccountMode(spaceId, sessionId, tenantId);
+    // Group chats (Grok Bot-style shared chats) use the project's shared business accounts only:
+    // a person's own connected accounts are for their private chat, where the answer is theirs alone.
+    engineEnv.sharedChat = await this.isSharedChatSession(spaceId, sessionId, tenantId);
     // F14: project daily spend cap was only enforced in the channel-heartbeat drain path
     // (handleChannelHeartbeat) — a direct /script/run call with the same projectId bypassed it
     // entirely. Apply the identical cap-then-execution-ceiling gate here.
@@ -11464,6 +11467,27 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   /** §A1 connector default-vs-personal switch: this session's stored mode per connector id. Any
    *  failure (unbound worker, network error, not-yet-migrated deployment) degrades to an empty
    *  map — identical to "nobody ever switched away from business", never a run-blocking error. */
+  /** Whether this chat session belongs to a group chat (any thread that is not one person's
+   *  private chat). The spaces worker lists private chats only to their owner, so a viewer-less
+   *  lookup finds the thread exactly when it is shared. Unknown counts as shared: personal
+   *  accounts are never exposed to a chat other people might read. */
+  private async isSharedChatSession(spaceId: string, sessionId: string, tenantId: string): Promise<boolean> {
+    if (!this.env.SPACES_WORKER || !tenantId || !sessionId) return true;
+    try {
+      const response = await this.env.SPACES_WORKER.fetch(new Request(
+        `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/threads?session_id=${encodeURIComponent(sessionId)}`,
+        { headers: await this.internalHeaders(tenantId) },
+      ));
+      if (!response.ok) return true;
+      const body = await readBoundedResponseJson<{ data?: unknown[] }>(response, 2 * 1024 * 1024);
+      if ((body.data?.length ?? 0) > 0) return true;
+      // Not visible without a viewer: a private chat, or a legacy session with no thread (1:1).
+      return false;
+    } catch {
+      return true;
+    }
+  }
+
   private async fetchConnectorAccountMode(spaceId: string, sessionId: string, tenantId: string): Promise<Record<string, "business" | "personal">> {
     if (!this.env.SPACES_WORKER || !tenantId) return {};
     try {

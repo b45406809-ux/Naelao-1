@@ -63,7 +63,9 @@ function hub(ctx: PrebuiltOpContext): Fetcher {
  *  one instead of silently falling back. Absent connectorRef or an unset preference sends nothing,
  *  which resolves exactly as before this feature existed. */
 export async function hubHeaders(ctx: PrebuiltOpContext, connectorRef?: string): Promise<Record<string, string>> {
-  const mode = connectorRef ? ctx.env.connectorAccountMode?.[connectorRef.toLowerCase()] : undefined;
+  // In a group chat the shared business account is the only choice, even if the asker switched
+  // this connector to their personal account in their own chat.
+  const mode = ctx.env.sharedChat ? "business" : connectorRef ? ctx.env.connectorAccountMode?.[connectorRef.toLowerCase()] : undefined;
   return {
     "content-type": "application/json",
     "x-naelao-tenant-id": ctx.env.tenantId,

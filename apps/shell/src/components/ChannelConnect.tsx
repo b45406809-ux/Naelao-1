@@ -668,7 +668,7 @@ function ExtensionInbox({ spaceId, projectId, session, installation }: { spaceId
         <label style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>Assignee
           <select aria-label={`Assign inbox event ${event.event_id}`} value={event.assigned_to ?? ""} disabled={!!assigning} onChange={change => void setAssignment(event, change.target.value || null)} style={{ maxWidth: 180, marginLeft: 4, background: "var(--surface2)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 5, padding: "3px 5px" }}>
             <option value="">Unassigned</option>
-            {projectMembers.map(member => <option key={member.user_id} value={member.user_id}>{member.user_id}{member.role === "owner" ? " · owner" : ""}</option>)}
+            {projectMembers.map(member => <option key={member.user_id} value={member.user_id}>{member.user_id}{member.role === "owner" ? " · Owner" : ""}</option>)}
           </select>
         </label>
       </div>

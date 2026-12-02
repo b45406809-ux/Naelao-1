@@ -67,7 +67,7 @@ export function ProjectCoordinationProposalPanel({ spaceId, projectId, session }
       setError(code.includes("coordination_proposal_limit_reached")
         ? "This Space has reached its pending proposal limit. Ask an administrator to review existing proposals."
         : code.includes("project_manager_required") || code.includes("not_found")
-          ? "Only a project owner or editor can submit a proposal for an active project."
+          ? "Only the bot's owner or a manager can submit a proposal for an active project."
           : "The proposal could not be saved. Review your role and the bounded fact fields, then try again.");
     } finally { setBusy(false); }
   }

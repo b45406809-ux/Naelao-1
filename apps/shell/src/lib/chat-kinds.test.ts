@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { CHAT_KINDS, botShouldAnswer, chatKind, mentionNamesFor, mentionsBot, tierForChatKind } from "./chat-kinds";
+import { CHAT_KINDS, botShouldAnswer, chatKind, mentionNamesFor, mentionsBot, projectRoleLabel, tierForChatKind } from "./chat-kinds";
 
 describe("chat kinds", () => {
   it("treats only tier_4 threads as private chats", () => {
@@ -34,5 +34,11 @@ describe("group chat mentions", () => {
   it("does not match a longer handle", () => {
     expect(mentionsBot("@botany notes", names)).toBe(false);
     expect(mentionsBot("ask @bot.", names)).toBe(true);
+  });
+});
+
+describe("role labels", () => {
+  it("shows project roles as Owner, Manager and Collaborator", () => {
+    expect(["owner", "editor", "viewer", "admin"].map(projectRoleLabel)).toEqual(["Owner", "Manager", "Collaborator", "admin"]);
   });
 });

@@ -55,3 +55,15 @@ export function botShouldAnswer(input: {
     message.role === "user" && message.author_type !== "agent" && Boolean(message.author_id) && message.author_id !== input.senderId);
   return !otherPeople;
 }
+
+/** Bot roles as people see them: project owner → Owner, editor → Manager (settings, sharing,
+ *  reviewing learnings), viewer → Collaborator (chats and teaches; team learnings go to review).
+ *  Any other role (space roles in mixed rosters) is shown as stored. */
+export function projectRoleLabel(role: string | null | undefined): string {
+  switch (role) {
+    case "owner": return "Owner";
+    case "editor": return "Manager";
+    case "viewer": return "Collaborator";
+    default: return role ?? "";
+  }
+}

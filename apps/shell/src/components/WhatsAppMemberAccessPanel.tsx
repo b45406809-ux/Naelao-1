@@ -1,5 +1,6 @@
 "use client";
 
+import { projectRoleLabel } from "@/lib/chat-kinds";
 import * as React from "react";
 import {
   beginAssistantWhatsAppCustomerTest,
@@ -250,7 +251,7 @@ export function WhatsAppMemberAccessPanel({
               <div style={{ overflowWrap: "anywhere", fontSize: 10.5, color: "var(--text)" }}>{member.label}</div>
               {member.label !== member.user_id && <div style={{ overflowWrap: "anywhere", fontSize: 9.5, color: "var(--text3)" }}>{member.user_id}</div>}
               <div style={{ fontSize: 10, color: "var(--text3)" }}>
-                {member.role ? `${member.role} · ` : ""}{grant ? `${grant.status} · ${grant.contact_verified ? "contact verified" : "contact not verified"} · ${grant.last_used_at ? `last used ${new Date(grant.last_used_at).toLocaleString()}` : "not used yet"}${grant.selected_until ? ` · selected until ${new Date(grant.selected_until).toLocaleString()}` : ""}` : "not granted"}
+                {member.role ? `${projectRoleLabel(member.role)} · ` : ""}{grant ? `${grant.status} · ${grant.contact_verified ? "contact verified" : "contact not verified"} · ${grant.last_used_at ? `last used ${new Date(grant.last_used_at).toLocaleString()}` : "not used yet"}${grant.selected_until ? ` · selected until ${new Date(grant.selected_until).toLocaleString()}` : ""}` : "not granted"}
               </div>
             </div>
             <div style={{ display: "flex", gap: 5, flexShrink: 0 }}>

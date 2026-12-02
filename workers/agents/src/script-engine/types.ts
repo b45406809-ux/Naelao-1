@@ -1292,6 +1292,9 @@ export interface ScriptEngineEnv {
    * "resolve exactly as before this feature existed."
    */
   connectorAccountMode?: Record<string, "business" | "personal">;
+  /** The run answers in a group chat: connectors use the shared business account only, never the
+   *  asker's own personal account (that stays for their private chat). */
+  sharedChat?: boolean;
   /**
    * The project this run is bound to, when it's an ordinary (project-scoped) Naelao Agent
    * thread rather than the Space Assistant. Determines the R2 workspace prefix (see
