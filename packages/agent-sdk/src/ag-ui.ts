@@ -65,6 +65,15 @@ export function isTerminalRunStatus(status: string): boolean {
   return TERMINAL.has(status);
 }
 
+/** The app-tool call a paused run is waiting on, if any (see app-tools.ts). */
+export function appToolCallOf(pendingQuestion: unknown): { call_id: string; name: string; args: Record<string, unknown>; source: string } | null {
+  if (!pendingQuestion || typeof pendingQuestion !== "object") return null;
+  const call = (pendingQuestion as { app_tool?: unknown }).app_tool as { call_id?: unknown; name?: unknown; args?: unknown; source?: unknown } | undefined;
+  if (!call || typeof call.call_id !== "string" || typeof call.name !== "string") return null;
+  const args = call.args && typeof call.args === "object" && !Array.isArray(call.args) ? call.args as Record<string, unknown> : {};
+  return { call_id: call.call_id, name: call.name, args, source: typeof call.source === "string" ? call.source : "ag-ui" };
+}
+
 /** Turns successive run snapshots into AG-UI events. One translator per stream. */
 export function createAgUiTranslator(input: { threadId: string; runId: string; now?: () => number }) {
   const { threadId, runId } = input;
@@ -133,7 +142,14 @@ export function createAgUiTranslator(input: { threadId: string; runId: string; n
     if (isTerminalRunStatus(run.status)) {
       finished = true;
       if (textOpen) emit({ type: "TEXT_MESSAGE_END", messageId });
-      if (run.status === "awaiting_approval" || run.pending_approval || run.pending_question || run.deferred_approvals?.length) {
+      // An app tool is a standard AG-UI frontend tool call: the client runs it, then sends a `tool`
+      // message with this toolCallId, which resumes the run.
+      const appTool = appToolCallOf(run.pending_question);
+      if (appTool) {
+        emit({ type: "TOOL_CALL_START", toolCallId: appTool.call_id, toolCallName: appTool.name, parentMessageId: messageId });
+        emit({ type: "TOOL_CALL_ARGS", toolCallId: appTool.call_id, delta: JSON.stringify(appTool.args ?? {}) });
+        emit({ type: "TOOL_CALL_END", toolCallId: appTool.call_id });
+      } else if (run.status === "awaiting_approval" || run.pending_approval || run.pending_question || run.deferred_approvals?.length) {
         emit({ type: "CUSTOM", name: NAELAO_AG_UI_CUSTOM.waiting, value: {
           ...(run.pending_approval ? { pending_approval: run.pending_approval } : {}),
           ...(run.pending_question ? { pending_question: run.pending_question } : {}),

@@ -395,6 +395,8 @@ export interface LoopResult {
     options?: string[];
     questions?: Array<{ question: string; options?: string[] }>;
     expires_at?: number;
+    /** Set when the run is waiting for the person's app to run an app tool (see @naelao/agent-sdk app-tools). */
+    app_tool?: { call_id: string; name: string; args: Record<string, unknown>; source: string };
     steps_completed: Array<{
       name: string;
       params: Record<string, unknown>;
@@ -921,6 +923,14 @@ export interface HITLGateway {
     expiresAt?: number;
     reason?: string;
   }>;
+  /** Ask the person's app to run one of its app tools; the run suspends until the app sends the result. */
+  requestAppTool?(params: {
+    runId: string;
+    sessionId: string;
+    name: string;
+    args: Record<string, unknown>;
+    source: string;
+  }): Promise<{ callId: string; expiresAt?: number } | { callId?: undefined; reason: string }>;
   /** Ask the person for a free-form answer and suspend until it is submitted. */
   requestQuestion?(params: {
     runId: string;
@@ -1295,6 +1305,11 @@ export interface ScriptEngineEnv {
   /** The run answers in a group chat: connectors use the shared business account only, never the
    *  asker's own personal account (that stays for their private chat). */
   sharedChat?: boolean;
+  /** Tools the person's app declared for this run (AG-UI client or canvas micro-app). Shown to the
+   *  bot as `app.<name>`; calling one pauses the run until the app answers. */
+  appTools?: Array<{ name: string; description: string; parameters?: Record<string, unknown> }>;
+  /** Which app declared appTools: "ag-ui" or "micro-app:<appId>". */
+  appToolSource?: string;
   /**
    * The project this run is bound to, when it's an ordinary (project-scoped) Naelao Agent
    * thread rather than the Space Assistant. Determines the R2 workspace prefix (see

@@ -1356,6 +1356,34 @@ export async function runScriptLoop(
         }
 
         if (decision.action === "run") {
+          // App tools run in the person's own app (AG-UI client or canvas micro-app). The run pauses here,
+          // the app runs the tool and sends the result, and the resumed run sees it as a completed step.
+          const appTool = decision.name.startsWith("app.") ? env.appTools?.find((tool) => `app.${tool.name}` === decision.name) : undefined;
+          if (appTool) {
+            const source = env.appToolSource ?? "ag-ui";
+            const requested = env.hitlGateway?.requestAppTool
+              ? await env.hitlGateway.requestAppTool({ runId, sessionId, name: appTool.name, args: decision.params, source })
+              : { reason: "app tools are unavailable in this run" };
+            if (!("reason" in requested)) {
+              notes.push(`${level} is waiting for the person's app to run ${decision.name}`);
+              pushTrace({ phase: "gate", name: decision.name, detail: "awaiting_app_tool", params: decision.params });
+              return finish({
+                level,
+                script_name: decision.name,
+                notes,
+                pending_question: {
+                  question_id: requested.callId,
+                  question: `Waiting for your app to run ${appTool.name}.`,
+                  app_tool: { call_id: requested.callId, name: appTool.name, args: decision.params, source },
+                  ...(requested.expiresAt ? { expires_at: requested.expiresAt } : {}),
+                  steps_completed: [...priorSteps],
+                },
+              });
+            }
+            priorSteps.push({ name: decision.name, params: decision.params, ok: false, error: requested.reason });
+            pushTrace({ phase: "run", name: decision.name, ok: false, detail: requested.reason, params: decision.params });
+            continue;
+          }
           if (workerDelegationCompleted) {
             const isAnotherWorkerDelegation = decision.name === "delegate_to_space_worker" ||
               (decision.name === "Bash" && (() => {

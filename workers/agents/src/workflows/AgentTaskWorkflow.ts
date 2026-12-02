@@ -75,6 +75,9 @@ export interface AgentTaskParams {
    *  explicit override or the space's own stored config. Absent/false = every existing run's
    *  behavior, unchanged. */
   progressiveToolDisclosure?: boolean;
+  /** App tools the person's app declared (validated by /agent/run), and which app declared them. */
+  appTools?: Array<{ name: string; description: string; parameters?: Record<string, unknown> }>;
+  appToolSource?: string;
 }
 
 export class AgentTaskWorkflow extends WorkflowEntrypoint<Env, AgentTaskParams> {
@@ -230,6 +233,7 @@ export class AgentTaskWorkflow extends WorkflowEntrypoint<Env, AgentTaskParams> 
               reasoningEffort: p.reasoningEffort,
               effort: p.effort,
               progressiveToolDisclosure: p.progressiveToolDisclosure,
+              ...(p.appTools?.length ? { appTools: p.appTools, appToolSource: p.appToolSource } : {}),
             }),
           }
         );

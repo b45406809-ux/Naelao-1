@@ -65,7 +65,7 @@ import { startDurableWorkflow, workflowHash, workflowRunStub, readWorkflowGrant,
   resolveApprovedJobsGrant, resolveApprovedKnowledgeGrant, resolveApprovedStructuredDataGrant, verifyExtensionArtifactSet, workflowWorkspaceExtensionId, type DurableWorkflowHostEnv } from "../workflows/workflow-host.js";
 import { enqueueExtensionJob, readExtensionJobStatus, type ExtensionJobQueueMessage } from "../workflows/extension-jobs.js";
 import type { DurableWorkflowIdentity } from "@naelao/agent-sdk";
-import { appendUiBlocks, uiRendersFromSteps } from "@naelao/agent-sdk";
+import { appendUiBlocks, isAppToolSource, uiRendersFromSteps, validateAppTools } from "@naelao/agent-sdk";
 import { normalizePreferredLanguage } from "@naelao/types";
 import { mintInternalToken, verifyInternalToken, broadcastSpaceEvent, readBoundedRequestText, readBoundedRequestBytes, readBoundedResponseJson, readBoundedResponseText, readResponsePrefixText, RequestBodyTooLargeError } from "@naelao/http";
 import { getDOName } from "@naelao/crypto";
@@ -1819,6 +1819,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // Platform-payer admission evidence: without it a resumed/continued run on a plan-included model is
     // re-priced as BYOK and fails with "needs your own OpenRouter key".
     try { this.ctx.storage.sql.exec(`ALTER TABLE suspended_runs ADD COLUMN payer_evidence_json TEXT`); } catch { /* exists */ }
+    // The app tools a paused run had, so the resumed run can still call them.
+    try { this.ctx.storage.sql.exec(`ALTER TABLE suspended_runs ADD COLUMN app_tools_json TEXT`); } catch { /* exists */ }
     try { this.ctx.storage.sql.exec(`ALTER TABLE interrupted_runs ADD COLUMN payer_evidence_json TEXT`); } catch { /* exists */ }
     try { this.ctx.storage.sql.exec(`ALTER TABLE interrupted_runs ADD COLUMN deliberation_round INTEGER NOT NULL DEFAULT 0`); } catch { /* exists */ }
 
@@ -3537,6 +3539,27 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             pending: true,
             expiresAt: Date.now() + APPROVAL_TTL_MS,
           };
+        },
+        requestAppTool: async (params) => {
+          if (!userId) return { reason: "app tools need a signed-in person" };
+          const stub = hitlDO.get(hitlDO.idFromName(`hitl:${spaceId}`));
+          const createResp = await stub.fetch(new Request("http://hitl/requests", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              run_id: params.runId,
+              session_id: params.sessionId,
+              tool_name: "AppTool",
+              tool_input: { name: params.name, args: params.args, source: params.source, user_id: userId },
+              action_description: `Run ${params.name} in your app`,
+              kind: "app_tool",
+              ttl_ms: APPROVAL_TTL_MS,
+              resume_do_id: this.ctx.id.toString(),
+            }),
+          }));
+          if (!createResp.ok) return { reason: `app tool request could not be opened (${createResp.status})` };
+          const { approval_id } = await readBoundedResponseJson<{ approval_id: string }>(createResp, 64 * 1024);
+          return { callId: approval_id, expiresAt: Date.now() + APPROVAL_TTL_MS };
         },
         requestQuestion: async (params) => {
           const doId = hitlDO.idFromName(`hitl:${spaceId}`);
@@ -8306,6 +8329,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
        *  own stored productConfig.modelConfig.progressiveToolDisclosure; defaults to false/full
        *  disclosure when neither is set, so every existing run is unaffected. */
       progressiveToolDisclosure?: boolean;
+      /** Tools the person's app declared (AG-UI client or canvas micro-app); see @naelao/agent-sdk app-tools. */
+      appTools?: unknown;
+      appToolSource?: string;
       mutationGrant?: string;
       roomType?: RoomType;
       /** Authoritative project operating mode, resolved from SpaceDO by the worker edge. */
@@ -8681,6 +8707,14 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (body.progressiveToolDisclosure) {
       engineEnv.progressiveToolDisclosure = true;
     }
+    // App tools: validated again here because a resumed run reads them back from storage.
+    try {
+      const appTools = validateAppTools(body.appTools);
+      if (appTools.length && isAppToolSource(body.appToolSource)) {
+        engineEnv.appTools = appTools;
+        engineEnv.appToolSource = body.appToolSource;
+      }
+    } catch { /* invalid app tools were refused at the edge; a bad stored copy just drops them */ }
 
     // Load the agent's 4-file config; without it the agent is not provisioned.
     const config = await this.loadAgentConfigHealed(
@@ -9222,6 +9256,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           runId, spaceId, tenantId, agentId, sessionId, projectId, userId, callerRole,
           model: body.model, goal: body.goal, deliberationRound: result.deliberation_round,
           approvalPolicyFingerprint: currentApprovalPolicyFingerprint, payerEvidence: body.openRouterCapabilityEvidence,
+          ...(engineEnv.appTools?.length ? { appTools: { tools: engineEnv.appTools, source: engineEnv.appToolSource ?? "ag-ui" } } : {}),
           ...(runServiceContext ? { serviceContext: runServiceContext } : {}),
           ...(delegation ? { delegation } : {}),
         });
@@ -9237,6 +9272,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           runId, spaceId, tenantId, agentId, sessionId, projectId, userId, callerRole,
           model: body.model, goal: body.goal, deliberationRound: result.deliberation_round,
           approvalPolicyFingerprint: currentApprovalPolicyFingerprint, payerEvidence: body.openRouterCapabilityEvidence,
+          ...(engineEnv.appTools?.length ? { appTools: { tools: engineEnv.appTools, source: engineEnv.appToolSource ?? "ag-ui" } } : {}),
           ...(runServiceContext ? { serviceContext: runServiceContext } : {}),
           ...(delegation ? { delegation } : {}),
         });
@@ -9261,6 +9297,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           runId, spaceId, tenantId, agentId, sessionId, projectId, userId, callerRole,
           model: body.model, goal: body.goal, deliberationRound: result.deliberation_round,
           approvalPolicyFingerprint: currentApprovalPolicyFingerprint, payerEvidence: body.openRouterCapabilityEvidence,
+          ...(engineEnv.appTools?.length ? { appTools: { tools: engineEnv.appTools, source: engineEnv.appToolSource ?? "ag-ui" } } : {}),
           ...(runServiceContext ? { serviceContext: runServiceContext } : {}),
           ...(delegation ? { delegation } : {}),
         });
@@ -9272,7 +9309,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         this.persistRunTrace(runId, tenantId, result.trace);
         this.finishLiveRun(runId, {
           status: "awaiting_approval",
-          final_answer: `I need your answer before I continue: ${result.pending_question.question}`,
+          final_answer: result.pending_question.app_tool ? result.pending_question.question : `I need your answer before I continue: ${result.pending_question.question}`,
           pending_question: result.pending_question,
         });
         return Response.json(result);
@@ -10700,12 +10737,16 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       serviceContext?: Record<string, unknown>;
       delegation?: DelegationContract;
       payerEvidence?: OpenRouterModelCandidate | undefined;
+      appTools?: { tools: unknown[]; source: string };
     }
   ): void {
     try {
       const approvalId = "approval_id" in pending ? pending.approval_id : pending.question_id;
-      const actionName = "action_name" in pending ? pending.action_name : "AskUser";
-      const params = "params" in pending ? pending.params : { question: pending.question, options: pending.options ?? [], ...(pending.questions?.length ? { questions: pending.questions } : {}) };
+      const appTool = "app_tool" in pending ? pending.app_tool : undefined;
+      const actionName = "action_name" in pending ? pending.action_name : appTool ? `app.${appTool.name}` : "AskUser";
+      const params = "params" in pending ? pending.params
+        : appTool ? appTool.args
+        : { question: pending.question, options: pending.options ?? [], ...(pending.questions?.length ? { questions: pending.questions } : {}) };
       this.ctx.storage.sql.exec(
         `INSERT OR REPLACE INTO suspended_runs
            (approval_id, run_id, space_id, tenant_id, agent_id, session_id, project_id, user_id,
@@ -10721,6 +10762,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         new Date().toISOString(),
         payerEvidenceJson(ctx.payerEvidence, ctx.model)
       );
+      if (ctx.appTools) this.ctx.storage.sql.exec(`UPDATE suspended_runs SET app_tools_json = ? WHERE approval_id = ?`, JSON.stringify(ctx.appTools), approvalId);
     } catch {
       /* the run is already correctly paused; losing the checkpoint must not fail it */
     }
@@ -11003,7 +11045,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           status?: string; answer?: string | null; kind?: string; run_id?: string;
           tool_name?: string; tool_input?: string;
         }>(resp, 2 * 1024 * 1024);
-        if (state.status === "answered" && state.kind === "question") approved = true;
+        if (state.status === "answered" && (state.kind === "question" || state.kind === "app_tool")) approved = true;
         if (state.status === "approved" && (state.kind ?? "approval") === "approval") {
           let exactInputMatches = false;
           try {
@@ -11026,7 +11068,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           }
         }
         if (state.status === "answered" && state.answer) {
-          (row as Record<string, string | null>)["human_answer"] = state.answer;
+          (row as Record<string, string | null>)[state.kind === "app_tool" ? "app_tool_answer" : "human_answer"] = state.answer;
         }
       } catch {
         // Unknown resolution: leave the checkpoint claimable again rather than guessing. Guessing
@@ -11093,6 +11135,18 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
 
     const humanAnswer = row["human_answer"] ?? undefined;
+    // An app tool's result is the completed step itself, under the tool's own name.
+    if (row["app_tool_answer"] && typeof row["action_name"] === "string" && row["action_name"].startsWith("app.")) {
+      let result: { ok?: unknown; output?: unknown; error?: unknown } = {};
+      let args: Record<string, unknown> = {};
+      try { result = JSON.parse(row["app_tool_answer"]) as typeof result; } catch { result = { ok: false, error: "The app's result could not be read." }; }
+      try { args = JSON.parse(row["action_input_json"] ?? "{}") as Record<string, unknown>; } catch { args = {}; }
+      steps.push(result.ok === true
+        ? { name: row["action_name"], params: args, ok: true, ...(result.output !== undefined ? { output: result.output } : {}) }
+        : { name: row["action_name"], params: args, ok: false, error: typeof result.error === "string" ? result.error : "The app could not run this tool." });
+    }
+    let resumeAppTools: { tools?: unknown; source?: unknown } = {};
+    try { resumeAppTools = row["app_tools_json"] ? JSON.parse(row["app_tools_json"]) as typeof resumeAppTools : {}; } catch { resumeAppTools = {}; }
     let resumeDelegation: DelegationContract | undefined;
     try {
       if (row["delegation_json"]) resumeDelegation = JSON.parse(row["delegation_json"]!) as DelegationContract;
@@ -11153,6 +11207,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         ...(resumeDelegation.localModelMachine ? { localMachineId: resumeDelegation.localModelMachine } : {}) } : {}),
       ...(resumeDelegation?.workspaceBranch ? { workspaceBranch: resumeDelegation.workspaceBranch } : {}),
       ...(resumeContext ? { context: resumeContext } : {}),
+      ...(Array.isArray(resumeAppTools.tools) && typeof resumeAppTools.source === "string" ? { appTools: resumeAppTools.tools, appToolSource: resumeAppTools.source } : {}),
       // A fresh run id: this is a second, separately-traceable pass, and reusing the suspended
       // one would overwrite the trace that shows why it paused in the first place. The ledger key
       // stays the ORIGINAL run's, which is what stops this pass re-executing the ungated work the

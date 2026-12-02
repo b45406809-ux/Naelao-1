@@ -36,6 +36,7 @@ import { interceptPlatformCli } from "./virtual-cli.js";
 import { isLegacyShellSyntaxError } from "./shell-parser.js";
 import { machinePrefix } from "./types.js";
 import { validProviderUsage, type UniversalAgentRole } from "@naelao/agent-sdk";
+import { appToolHint, appToolOperation } from "@naelao/agent-sdk";
 import { isToolAllowedForRole } from "./agent-firewall.js";
 import { isPlannerOperationAllowed, type AssistantInteractionRole, type PlannerScope } from "./agent-topology.js";
 
@@ -456,6 +457,23 @@ export class ScriptToolSurface {
     };
     this.ops.set("tools.search", { prebuilt: toolsMeta, op: async (args) => this.searchOperations(String(args["query"] ?? "")) });
     this.ops.set("tools.describe", { prebuilt: toolsMeta, op: async (args) => this.describeOperation(String(args["name"] ?? "")) });
+    if (env.appTools?.length) {
+      // App tools are declared by the person's app and run there. The loop pauses the run when one is
+      // called (see loop.ts); this handler only answers a call made from code or the shell.
+      const appTools: PrebuiltScript = {
+        name: "app-tools",
+        description: "Tools of the app the person is using right now. They run in that app, in the person's browser; the run pauses until the app answers.",
+        domain: "comms",
+        requires_tier: 1,
+        operations: {},
+        paramHints: Object.fromEntries(env.appTools.map((tool) => [appToolOperation(tool.name), appToolHint(tool)])),
+      };
+      for (const tool of env.appTools) {
+        this.ops.set(appToolOperation(tool.name), { prebuilt: appTools, op: async () => {
+          throw new Error(`${appToolOperation(tool.name)} runs in the person's app: call it directly as its own step, not from code or a shell command.`);
+        } });
+      }
+    }
     if (this.plannerScope) this.registerPlannerTools();
     env.nativeExecutionAllowed = !this.plannerScope && this.ops.has("Bash");
     env.codeTools = () => [...this.ops].filter(([name]) => this.isPlannerVisible(name)).map(([name, { prebuilt }]) => ({

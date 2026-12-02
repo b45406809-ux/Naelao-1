@@ -55,3 +55,53 @@ describe("AG-UI RunAgentInput endpoint", () => {
     expect(calls.some((call) => call.path.endsWith("/compact-scope"))).toBe(true);
   });
 });
+
+describe("app tool results", () => {
+  async function postResult(body: unknown, row: Record<string, unknown>, userId = "owner-a") {
+    const hitlCalls: Array<{ path: string; method: string; body: string }> = [];
+    const hitl = { fetch: vi.fn(async (input: string | Request, init?: RequestInit) => {
+      const url = new URL(typeof input === "string" ? input : input.url);
+      hitlCalls.push({ path: url.pathname, method: init?.method ?? "GET", body: typeof init?.body === "string" ? init.body : "" });
+      if (url.pathname.endsWith("/answer")) return Response.json({ id: "call-1", status: "answered" });
+      return Response.json(row);
+    }) };
+    const response = await worker.fetch(new Request("https://agents.test/spaces/space-a/sessions/session-b/agent/app-tools/results", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-naelao-tenant-id": tenantId,
+        "x-naelao-user-id": userId,
+        "x-naelao-role": "owner",
+        "x-naelao-internal-token": await mintInternalToken(secret, tenantId),
+      },
+      body: JSON.stringify(body),
+    }), {
+      PLATFORM_SECRET: secret,
+      PLATFORM_DB: { prepare() { return { bind() { return { first: async () => ({ id: "space-a" }) }; } }; } },
+      HITL_APPROVAL_DO: { idFromName: () => "hitl-id", get: () => hitl },
+    } as never, { waitUntil() {}, passThroughOnException() {} } as never);
+    return { response, hitlCalls };
+  }
+  const row = { kind: "app_tool", status: "pending", session_id: "session-b", tool_input: JSON.stringify({ user_id: "owner-a", name: "addTodo" }), resume_do_id: null };
+
+  it("stores the result for the person whose run called the tool", async () => {
+    const { response, hitlCalls } = await postResult({ call_id: "call-1", ok: true, output: { added: 1 } }, row);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ call_id: "call-1", accepted: true });
+    const answer = hitlCalls.find((call) => call.path.endsWith("/answer"));
+    expect(JSON.parse(JSON.parse(answer!.body).answer)).toEqual({ ok: true, output: { added: 1 } });
+  });
+
+  it("hides calls that belong to someone else, another session or a plain question", async () => {
+    for (const [r, user] of [[row, "someone-else"], [{ ...row, session_id: "other" }, "owner-a"], [{ ...row, kind: "question" }, "owner-a"]] as const) {
+      const { response, hitlCalls } = await postResult({ call_id: "call-1", ok: true }, r, user);
+      expect(response.status).toBe(404);
+      expect(hitlCalls.some((call) => call.path.endsWith("/answer"))).toBe(false);
+    }
+  });
+
+  it("refuses a malformed result and an already answered call", async () => {
+    expect((await postResult({ call_id: "call-1", ok: "yes" }, row)).response.status).toBe(400);
+    expect((await postResult({ call_id: "call-1", ok: true }, { ...row, status: "answered" })).response.status).toBe(409);
+  });
+});

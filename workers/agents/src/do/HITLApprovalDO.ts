@@ -53,7 +53,9 @@ interface ApprovalRow {
   // rederived from the space alone. Null for approvals opened outside a loop (the Phase O
   // HTTP agent-key gate), which have no run to resume.
   resume_do_id: string | null;
-  kind: "approval" | "question";
+  // app_tool: the run is paused until the person's own app (AG-UI client or canvas micro-app) runs a
+  // tool it declared and sends the result. Answered like a question, but never shown in the approvals inbox.
+  kind: "approval" | "question" | "app_tool";
   question: string | null;
   options_json: string | null;
   questions_json: string | null;
@@ -147,7 +149,7 @@ export class HITLApprovalDO extends DurableObject {
           typeof body.action_description !== "string" || !body.action_description.trim() || body.action_description.length > 8000 ||
           new TextEncoder().encode(serializedToolInput).byteLength > MAX_TOOL_INPUT_BYTES ||
           !toolInput || typeof toolInput !== "object" || Array.isArray(toolInput) ||
-          (body.kind !== undefined && body.kind !== "approval" && body.kind !== "question") ||
+          (body.kind !== undefined && body.kind !== "approval" && body.kind !== "question" && body.kind !== "app_tool") ||
           (body.question !== undefined && (typeof body.question !== "string" || body.question.length > 2000)) ||
           !validOptions(body.options) || !validQuestions(body.questions) ||
           (body.ttl_ms !== undefined && (!Number.isSafeInteger(body.ttl_ms) || (body.ttl_ms as number) < 1 || (body.ttl_ms as number) > MAX_APPROVAL_TTL_MS)) ||
@@ -215,10 +217,10 @@ export class HITLApprovalDO extends DurableObject {
             .toArray() as unknown as ApprovalRow[]
         : sessionId && sessionId !== "inbox"
           ? this.ctx.storage.sql
-            .exec(`SELECT * FROM approvals WHERE session_id = ? AND status = 'pending' ORDER BY created_at DESC LIMIT ? OFFSET ?`, sessionId, MAX_APPROVAL_LIST + 1, offset)
+            .exec(`SELECT * FROM approvals WHERE session_id = ? AND status = 'pending' AND kind != 'app_tool' ORDER BY created_at DESC LIMIT ? OFFSET ?`, sessionId, MAX_APPROVAL_LIST + 1, offset)
             .toArray() as unknown as ApprovalRow[]
         : this.ctx.storage.sql
-            .exec(`SELECT * FROM approvals WHERE status = 'pending' ORDER BY created_at DESC LIMIT ? OFFSET ?`, MAX_APPROVAL_LIST + 1, offset)
+            .exec(`SELECT * FROM approvals WHERE status = 'pending' AND kind != 'app_tool' ORDER BY created_at DESC LIMIT ? OFFSET ?`, MAX_APPROVAL_LIST + 1, offset)
             .toArray() as unknown as ApprovalRow[];
       const hasMore = rows.length > MAX_APPROVAL_LIST;
       return Response.json({ approvals: rows.slice(0, MAX_APPROVAL_LIST), has_more: hasMore,
@@ -228,6 +230,9 @@ export class HITLApprovalDO extends DurableObject {
     // PUT /requests/:approvalId/approve
     const approveMatch = url.pathname.match(/^\/requests\/([^/]+)\/approve$/);
     if (method === "PUT" && approveMatch?.[1]) {
+      // An app-tool call is finished by the app's result, never by an approval click.
+      const kindRow = this.ctx.storage.sql.exec(`SELECT kind FROM approvals WHERE id = ?`, approveMatch[1]).toArray() as unknown as Array<{ kind: string }>;
+      if (kindRow[0]?.kind === "app_tool") return Response.json({ error: "app_tool_needs_result" }, { status: 400 });
       return this.resolveApproval(approveMatch[1], "approved", null);
     }
 
@@ -258,7 +263,9 @@ export class HITLApprovalDO extends DurableObject {
         .exec(`SELECT id, status, kind FROM approvals WHERE id = ?`, answerMatch[1])
         .toArray() as unknown as Array<{ id: string; status: string; kind: string }>;
       if (!rows[0]) return Response.json({ error: "not_found" }, { status: 404 });
-      if (rows[0].kind !== "question") return Response.json({ error: "not_a_question" }, { status: 400 });
+      if (rows[0].kind !== "question" && rows[0].kind !== "app_tool") return Response.json({ error: "not_a_question" }, { status: 400 });
+      // An app-tool answer is a JSON result; cutting it would corrupt it, so an oversized one is refused.
+      if (answer.length > (rows[0].kind === "app_tool" ? 40_000 : Infinity)) return Response.json({ error: "answer_too_large" }, { status: 413 });
       if (rows[0].status !== "pending") return Response.json({ error: "already_resolved", current_status: rows[0].status }, { status: 409 });
       const expires = this.ctx.storage.sql.exec(`SELECT expires_at FROM approvals WHERE id = ?`, answerMatch[1]).toArray() as unknown as Array<{ expires_at: number }>;
       if (expires[0] && expires[0].expires_at <= Date.now()) {
@@ -267,7 +274,7 @@ export class HITLApprovalDO extends DurableObject {
       }
       this.ctx.storage.sql.exec(
         `UPDATE approvals SET status = 'answered', answer = ?, resolved_at = ? WHERE id = ?`,
-        answer.slice(0, 4000), new Date().toISOString(), answerMatch[1]
+        rows[0].kind === "app_tool" ? answer : answer.slice(0, 4000), new Date().toISOString(), answerMatch[1]
       );
       return Response.json({ id: answerMatch[1], status: "answered" });
     }

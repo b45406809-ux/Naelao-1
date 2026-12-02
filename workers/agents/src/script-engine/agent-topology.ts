@@ -52,6 +52,8 @@ const PLANNER_OPERATIONS = new Set([
   "thread.list",
   "thread.read",
   "thread.search",
+  // Generative UI: the planner is the bot the person talks to, so it draws the tables and charts.
+  "ui.render",
 ]);
 
 /**
@@ -62,6 +64,8 @@ const PLANNER_OPERATIONS = new Set([
  */
 export function isPlannerOperationAllowed(scope: PlannerScope, name: string): boolean {
   if (UNIVERSAL_REPL_OPERATIONS.has(name) || PLANNER_OPERATIONS.has(name)) return true;
+  // App tools run in the person's own app (AG-UI client or canvas micro-app), never on Naelao.
+  if (name.startsWith("app.")) return true;
   if (name === "project_journal.read_decision" || name === "project_journal.read_workspace_excerpt") return scope === "project";
   return scope === "space" && name === "delegate_to_space_worker";
 }

@@ -133,6 +133,7 @@ import { customAgentToConfig } from "./agent-templates.js";
 import { writeAgentConfig, createAgentConfigLockGateway } from "./script-engine/agent-config.js";
 import { actorAddress, parseExtensionPrimitive, type ContainerContract, type ThreadTier } from "@naelao/agent-sdk";
 import { agUiSseFrame, createAgUiTranslator, type RunSnapshot } from "@naelao/agent-sdk";
+import { isAppToolSource, normalizeAppToolResult, validateAppTools, type AppToolDefinition } from "@naelao/agent-sdk";
 import { applyDurableObjectJurisdiction, isSpaceNetworkEgressDenied } from "@naelao/security";
 import { deleteBytesCas, putBytesCas, readBytesWithHash, R2CasConflictError } from "./script-engine/r2-cas.js";
 import { workspacePrefix } from "./script-engine/types.js";
@@ -2202,7 +2203,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
     } },
   )))()) : null;
   const spaceRoleP = early(callerRole === "product_end_user" ? resolveCallerSpaceRole(c, spaceId) : Promise.resolve(undefined));
-  const rawBodyP = early(c.req.json<{ goal?: string; agent_definition_id?: string; project_id?: string; model?: string; reasoning_effort?: string; effort?: string; progressive_tool_disclosure?: boolean; upload_names?: string[] }>());
+  const rawBodyP = early(c.req.json<{ goal?: string; agent_definition_id?: string; project_id?: string; model?: string; reasoning_effort?: string; effort?: string; progressive_tool_disclosure?: boolean; upload_names?: string[]; app_tools?: unknown; app_tool_source?: unknown }>());
   const resolvedGoalP = early(rawBodyP.then((b) => resolveRunGoal(c.env, tenantId, spaceId, sessionId, b.goal)));
   const spaceRowP = early((async () => c.env.PLATFORM_DB.prepare("SELECT * FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<SpaceRow>())());
   const planRowP = early((async () => c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>())().catch(() => null));
@@ -2475,6 +2476,17 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   const effectiveProgressiveToolDisclosure: boolean =
     rawBody.progressive_tool_disclosure ?? modelConfig.progressiveToolDisclosure ?? false;
 
+  // App tools: tools the person's own app declares (an AG-UI client, or a canvas micro-app) and runs
+  // itself. The bot sees them as `app.<name>`; calling one pauses the run until the app sends a result.
+  let appTools: AppToolDefinition[] = [];
+  try { appTools = validateAppTools(rawBody.app_tools); } catch (err) {
+    return c.json({ error_code: "app_tools_invalid", message: (err as Error).message }, 400);
+  }
+  if (appTools.length && !isAppToolSource(rawBody.app_tool_source)) {
+    return c.json({ error_code: "app_tools_invalid", message: "app_tool_source must be ag-ui or micro-app:<appId>" }, 400);
+  }
+  const appToolFields = appTools.length ? { appTools, appToolSource: rawBody.app_tool_source as string } : {};
+
   // A-2 cutover: the script-native engine addresses agents by their R2-config `agentId`
   // ("naelao-agent" by default), not a SpaceType/D1 concept. `agent_definition_id` (used by
   // @mention dispatch) is stored as the composite `${spaceId}:${agentId}` row id
@@ -2641,6 +2653,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         effort: effectiveEffort,
         // Phase 2 item 13 — see effectiveProgressiveToolDisclosure's own comment above.
         progressiveToolDisclosure: effectiveProgressiveToolDisclosure,
+        ...appToolFields,
       },
     });
 
@@ -2720,6 +2733,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         effort: effectiveEffort,
         // Phase 2 item 13 — see effectiveProgressiveToolDisclosure's own comment above.
         progressiveToolDisclosure: effectiveProgressiveToolDisclosure,
+        ...appToolFields,
         // The id returned to the client below. Without sending it, the DO minted its own and
         // persisted the run trace under that instead — so GET .../runs/:runId/trace (HX1's
         // builder-facing observability) could never find a trace for any id a caller actually had.
@@ -4478,6 +4492,35 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/ag-ui", async (c) => {
   const input = await c.req.json<{ threadId?: string; runId?: string; messages?: Array<{ id?: string; role?: string; content?: unknown }>; forwardedProps?: Record<string, unknown> }>().catch(() => null);
   if (!input || !Array.isArray(input.messages)) return c.json({ error_code: "ag_ui_input_invalid", message: "Send an AG-UI RunAgentInput with messages." }, 400);
   if (input.threadId && input.threadId !== sessionId) return c.json({ error_code: "ag_ui_thread_mismatch", message: "threadId must be this session's id." }, 400);
+  const streamHeaders = new Headers(c.req.raw.headers);
+  streamHeaders.delete("content-type");
+  streamHeaders.delete("content-length");
+  const streamRun = (id: string) => app.fetch(new Request(new URL(`/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/agent/runs/${encodeURIComponent(id)}/stream?protocol=ag-ui`, c.req.url), { method: "GET", headers: streamHeaders }), c.env, c.executionCtx);
+  const sseError = (code: string, message: string) => new Response([
+    agUiSseFrame({ type: "RUN_STARTED", threadId: sessionId, runId: input.runId ?? "not-started", timestamp: Date.now() }),
+    agUiSseFrame({ type: "RUN_ERROR", message, code, timestamp: Date.now() }),
+  ].join(""), { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-store" } });
+
+  // Frontend tools (CopilotKit actions and the like): the client ran the tool our run asked for and
+  // sends its result as the newest message. Hand it to the paused run and stream the continuation.
+  const newest = input.messages[input.messages.length - 1] as { role?: string; content?: unknown; toolCallId?: unknown; error?: unknown } | undefined;
+  if (newest?.role === "tool" && typeof newest.toolCallId === "string") {
+    let output: unknown = newest.content;
+    if (typeof output === "string") { try { output = JSON.parse(output); } catch { /* plain text result */ } }
+    const result = typeof newest.error === "string" && newest.error ? { ok: false, error: newest.error } : { ok: true, output };
+    const submitted = await submitAppToolResult(c, spaceId, sessionId, newest.toolCallId, result);
+    const resumed = submitted.body["resumed_run_id"];
+    if (submitted.status !== 200) return sseError(String(submitted.body["error_code"] ?? `http_${submitted.status}`), "The tool result was not accepted.");
+    if (typeof resumed !== "string") return sseError("app_tool_resume_pending", "The run did not resume yet; retry shortly.");
+    return streamRun(resumed);
+  }
+  let appTools: unknown[] = [];
+  if (Array.isArray((input as { tools?: unknown }).tools)) {
+    appTools = ((input as { tools: unknown[] }).tools).map((t) => {
+      const tool = (t ?? {}) as { name?: unknown; description?: unknown; parameters?: unknown };
+      return { name: tool.name, description: tool.description, ...(tool.parameters && typeof tool.parameters === "object" ? { parameters: tool.parameters } : {}) };
+    });
+  }
   const last = [...input.messages].reverse().find((m) => m?.role === "user");
   const goal = typeof last?.content === "string" ? last.content.trim()
     : Array.isArray(last?.content) ? (last!.content as Array<{ type?: string; text?: string }>).filter((p) => p?.type === "text" && typeof p.text === "string").map((p) => p.text).join("\n").trim() : "";
@@ -4499,24 +4542,73 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/ag-ui", async (c) => {
   }
   const started = await app.fetch(new Request(new URL(`/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/agent/run`, c.req.url), {
     method: "POST", headers: forward,
-    body: JSON.stringify({ goal, ...pick("project_id"), ...pick("model"), ...pick("agent_definition_id") }),
+    body: JSON.stringify({ goal, ...pick("project_id"), ...pick("model"), ...pick("agent_definition_id"), ...(appTools.length ? { app_tools: appTools, app_tool_source: "ag-ui" } : {}) }),
   }), c.env, c.executionCtx);
   const startBody = await started.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>));
   const runId = [startBody["id"], startBody["run_id"], startBody["task_id"]].find((v): v is string => typeof v === "string" && v.length > 0);
   if (!started.ok || !runId) {
     const message = typeof startBody["message"] === "string" ? startBody["message"] : typeof startBody["error"] === "string" ? startBody["error"] : "The run could not start.";
     const code = typeof startBody["error_code"] === "string" ? startBody["error_code"] : `http_${started.status}`;
-    const frames = [
-      agUiSseFrame({ type: "RUN_STARTED", threadId: sessionId, runId: input.runId ?? "not-started", timestamp: Date.now() }),
-      agUiSseFrame({ type: "RUN_ERROR", message, code, timestamp: Date.now() }),
-    ].join("");
-    return new Response(frames, { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-store" } });
+    return sseError(code, message);
   }
-  const streamUrl = new URL(`/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/agent/runs/${encodeURIComponent(runId)}/stream?protocol=ag-ui`, c.req.url);
-  const streamHeaders = new Headers(c.req.raw.headers);
-  streamHeaders.delete("content-type");
-  streamHeaders.delete("content-length");
-  return app.fetch(new Request(streamUrl, { method: "GET", headers: streamHeaders }), c.env, c.executionCtx);
+  return streamRun(runId);
+});
+
+/**
+ * Hands an app tool's result back to the paused run and resumes it. Only the person whose run called
+ * the tool, in the same session, may answer it: the HITL row records both when the call is opened.
+ * Returns the continuation's run id once the agent DO has minted it (null if it has not yet).
+ */
+async function submitAppToolResult(
+  c: { env: AgentsEnv; req: { header: (h: string) => string | undefined } },
+  spaceId: string, sessionId: string, callId: string, rawResult: unknown,
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const tenantId = await requireOwnedSpace(c, spaceId);
+  const { userId } = getCallerIdentity(c);
+  if (!userId) return { status: 401, body: { error_code: "unauthorized", message: "Sign in to return an app tool result." } };
+  if (!/^[A-Za-z0-9-]{1,128}$/.test(callId)) return { status: 400, body: { error_code: "app_tool_call_invalid" } };
+  let result: ReturnType<typeof normalizeAppToolResult>;
+  try { result = normalizeAppToolResult(rawResult); } catch { return { status: 400, body: { error_code: "app_tool_result_invalid", message: "Send {ok: true, output} or {ok: false, error}." } }; }
+  const hitl = getHitlDo(c.env, spaceId);
+  const rowRes = await hitl.fetch(`http://do/requests/${encodeURIComponent(callId)}`);
+  if (!rowRes.ok) return { status: 404, body: { error_code: "app_tool_call_not_found" } };
+  const row = await rowRes.json<{ kind?: string; status?: string; session_id?: string; tool_input?: string; resume_do_id?: string | null }>().catch(() => ({} as Record<string, undefined>));
+  let owner: unknown;
+  try { owner = (JSON.parse(row.tool_input ?? "{}") as { user_id?: unknown }).user_id; } catch { owner = undefined; }
+  // Same 404 for every mismatch, so a caller cannot probe other people's calls.
+  if (row.kind !== "app_tool" || row.session_id !== sessionId || owner !== userId) return { status: 404, body: { error_code: "app_tool_call_not_found" } };
+  if (row.status !== "pending") return { status: 409, body: { error_code: "app_tool_call_resolved", status: row.status ?? null } };
+  const answered = await hitl.fetch(`http://do/requests/${encodeURIComponent(callId)}/answer`, {
+    method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ answer: JSON.stringify(result) }),
+  });
+  if (!answered.ok) {
+    const failed = await answered.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>));
+    return { status: answered.status, body: { error_code: typeof failed["error"] === "string" ? failed["error"] : "app_tool_result_not_saved" } };
+  }
+  await resumeSuspendedRun(c.env, tenantId, spaceId, callId);
+  let resumedRunId: string | null = null;
+  if (row.resume_do_id) {
+    const stub = c.env.NAELAO_AGENT_DO.get(c.env.NAELAO_AGENT_DO.idFromString(row.resume_do_id));
+    for (let attempt = 0; attempt < 10 && !resumedRunId; attempt++) {
+      if (attempt) await new Promise((resolve) => setTimeout(resolve, 250));
+      const status = await stub.fetch(`http://agent-do/script/resume-status?approvalId=${encodeURIComponent(callId)}`)
+        .then((r) => r.json<{ resumed_run_id?: string | null }>()).catch(() => null);
+      resumedRunId = status?.resumed_run_id ?? null;
+    }
+  }
+  return { status: 200, body: { call_id: callId, accepted: true, resumed_run_id: resumedRunId } };
+}
+
+// ── POST /spaces/:spaceId/sessions/:sessionId/agent/app-tools/results ────────
+// The person's app (Naelao chat running a micro-app's tool, or any client) returns an app tool's
+// result: { call_id, ok, output? | error? }. The paused run resumes with it as a completed step.
+app.post("/spaces/:spaceId/sessions/:sessionId/agent/app-tools/results", async (c) => {
+  const { spaceId, sessionId } = c.req.param();
+  const body = await c.req.json<Record<string, unknown>>().catch(() => null);
+  if (!body || typeof body["call_id"] !== "string") return c.json({ error_code: "app_tool_result_invalid", message: "Send {call_id, ok, output?, error?}." }, 400);
+  const { call_id: callId, ...result } = body;
+  const out = await submitAppToolResult(c, spaceId, sessionId, callId as string, result);
+  return c.json(out.body, out.status as 200);
 });
 
 // ── GET /spaces/:spaceId/sessions/:sessionId/context-usage ───────────────────
@@ -4966,6 +5058,8 @@ app.post("/internal/tasks/:taskId/run", async (c) => {
     effort?: string;
     /** Phase 2 item 13 — carried from AgentTaskWorkflow's own params, resolved by /agent/run. */
     progressiveToolDisclosure?: boolean;
+    appTools?: unknown;
+    appToolSource?: string;
   }>();
   if (body.tenantId !== headerTenantId) {
     return c.json({ error_code: "forbidden", message: "tenantId does not match the verified internal token" }, 403);
@@ -5007,6 +5101,7 @@ app.post("/internal/tasks/:taskId/run", async (c) => {
           reasoningEffort: body.reasoningEffort,
           effort: body.effort,
           progressiveToolDisclosure: body.progressiveToolDisclosure,
+          ...(body.appTools ? { appTools: body.appTools, appToolSource: body.appToolSource } : {}),
           // Root cause of the Stop button being a complete no-op on the default async dispatch
           // path (every real chat message, since apps/shell never sends `Prefer: respond-sync`):
           // without this, handleScriptRun's `body.runId ?? crypto.randomUUID()` always minted a
@@ -6122,6 +6217,9 @@ app.put("/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId/answer", asy
   const tenantId = await requireApprovalAuthority(c, spaceId);
   const body = await c.req.json<{ answer?: string }>();
   const stub = getHitlDo(c.env, spaceId);
+  // App-tool calls are answered only by the caller's own app, through agent/app-tools/results.
+  const kindRow = await stub.fetch(`http://do/requests/${approvalId}`).then((r) => r.ok ? r.json<{ kind?: string }>() : null).catch(() => null);
+  if (kindRow?.kind === "app_tool") return c.json({ error_code: "app_tool_needs_result" }, 400);
   const res = await stub.fetch(`http://do/requests/${approvalId}/answer`, {
     method: "PUT",
     headers: { "content-type": "application/json" },
