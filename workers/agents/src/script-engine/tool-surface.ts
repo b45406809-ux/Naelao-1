@@ -35,7 +35,7 @@ import { classifyExecutionRouteWithSentry, EXECUTION_ENGINES, runStoredScript } 
 import { buildOperationMap, type PrebuiltOp, type PrebuiltScript } from "./prebuilt/index.js";
 import { isReadSafeOperation } from "./assistant-access.js";
 import { enforceWriteGuardWithSentry } from "@naelao/agent-sdk";
-import { interceptPlatformCli } from "./virtual-cli.js";
+import { directGoalPlanCommand, interceptPlatformCli } from "./virtual-cli.js";
 import { isLegacyShellSyntaxError } from "./shell-parser.js";
 import { machinePrefix } from "./types.js";
 import { validProviderUsage, type UniversalAgentRole } from "@naelao/agent-sdk";
@@ -1376,6 +1376,13 @@ export class ScriptToolSurface {
     op("Naelao", async (args) => {
       const command = String(args["command"] ?? "").trim().replace(/^naelao\s+/, "naelao ");
       const full = /^(naelao|skill|tool)\b/.test(command) ? command : `naelao ${command}`;
+      // A goal plan is one JSON object: run it directly rather than through shell quoting, which an
+      // apostrophe in the plan text breaks.
+      const goalPlan = directGoalPlanCommand(full);
+      if (goalPlan) {
+        const planned = await this.run("engine.plan_and_delegate_goal", goalPlan, { plannerInternal: true });
+        return asResult(planned.ok, planned.output, planned.error);
+      }
       // Judge only what the shell would see: a `;` or `(` inside a quoted --json value is data, and
       // rejecting it refused every goal plan whose text had one (staging, twice in one run).
       if (/[;&|<>`]|\$\(/.test(unquotedShellText(full))) return asResult(false, null, "Naelao runs one command without pipes, redirects or substitution");

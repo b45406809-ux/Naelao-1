@@ -146,7 +146,10 @@ export function restrictAutonomousServiceApprovalPlan(
 /** Actions that run without approval by default; a user opts back in via `ask_before_actions`. */
 // Delegate only hands a task to a worker; every tool the worker then uses is gated on its own, so
 // asking before the hand-off added a click to every multi-step job without protecting anything.
-export const DEFAULT_TRUSTED_ACTIONS: readonly string[] = ["Bash", "Delegate", "engine.plan_and_delegate_goal", "agent.spawn", "agent.send"];
+// Edit/Write change only the run's own workspace files, which trusted Bash already writes (a heredoc
+// does the same thing), so asking for them only added clicks: a writer saving the requested tour.md
+// asked three times in one staging run.
+export const DEFAULT_TRUSTED_ACTIONS: readonly string[] = ["Bash", "Edit", "Write", "Delegate", "engine.plan_and_delegate_goal", "agent.spawn", "agent.send"];
 
 /**
  * Intersect the space-wide assistant policy with the verified acting caller's role

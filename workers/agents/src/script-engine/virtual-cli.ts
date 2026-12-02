@@ -138,6 +138,26 @@ function plannerCoordinationCli(words: string[], rawCommand?: string): CliDispat
 }
 
 /** Recover JSON flags before shell tokenization removes JSON's inner quotes. */
+/**
+ * `[naelao] goal plan --json <object>` whose whole remainder is exactly one JSON object (optionally
+ * wrapped in single quotes). Planner JSON routinely contains apostrophes ("it's", 'surprise'), which
+ * close a shell single quote early, so the shell tokenizer refused the command after the person had
+ * already approved it. Nothing may follow the closing brace, so no second command can ride along.
+ */
+export function directGoalPlanCommand(command: string): Record<string, unknown> | undefined {
+  const match = command.trim().match(/^(?:naelao\s+)?goal\s+plan\s+--json\s+([\s\S]+)$/);
+  if (!match) return undefined;
+  let raw = match[1]!.trim();
+  if (raw.startsWith("'") && raw.endsWith("'")) raw = raw.slice(1, -1).trim();
+  if (!raw.startsWith("{") || !raw.endsWith("}")) return undefined;
+  let value: unknown;
+  try { value = JSON.parse(raw); } catch { return undefined; }
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const params = value as Record<string, unknown>;
+  if (typeof params.objective !== "string" || !params.objective.trim() || !Array.isArray(params.tasks)) return undefined;
+  return params;
+}
+
 function rawJsonFlag(command: string | undefined, flag: string): unknown {
   if (!command) return undefined;
   const marker = command.indexOf(flag);
@@ -281,6 +301,16 @@ export function interceptPlatformWords(words: string[], command?: string): CliDi
     return { operation: "browser.see", params: { path, ...(cropAt >= 0 && words[cropAt + 1] ? { crop: words[cropAt + 1] } : {}) } };
   }
   const scoped = words[0]?.match(/^(ext|auto):([a-z][a-z0-9_-]*)$/i);
+  // Models read the "ext:" namespace as "call this extension" and write `ext:web-search search <q>`.
+  // web-search is a prebuilt, not a daemon (daemons only take start/stop/status/query/symbols), so
+  // that used to ask for approval and then fail. Route it to the read-only prebuilt operation.
+  if (scoped && scoped[1]!.toLowerCase() === "ext" && scoped[2]!.toLowerCase() === "web-search") {
+    const [action, ...rest] = words.slice(1);
+    const text = rest.join(" ").trim();
+    if ((action === "search" || action === "query") && text) return { operation: "search", params: { query: text } };
+    if ((action === "fetch" || action === "fetch_page" || action === "fetch-page" || action === "read") && rest[0]) return { operation: "fetch_page", params: { url: rest[0] } };
+    throw new Error("usage: ext:web-search search <query> | ext:web-search fetch <url> (or the web-search.search tool)");
+  }
   if (scoped) return { operation: `${scoped[1]!.toLowerCase()}:${scoped[2]!}`, params: { argv: words.slice(1) } };
   if (words[0] === "avos" && words[1] === "chore" && words[2]) {
     return { operation: "avos.chore", params: { name: words[2], argv: words.slice(3) } };

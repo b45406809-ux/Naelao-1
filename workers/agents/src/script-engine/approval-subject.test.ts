@@ -38,3 +38,21 @@ describe("Naelao approval subject", () => {
     expect(naelao(`goal plan --json '{"objective":"tour; stops (x)","tasks":[{"id":"t1","title":"a","subtask_spec":"b"}]}'`)).toBe("engine.plan_and_delegate_goal");
   });
 });
+
+describe("goal plan with apostrophes in its JSON", () => {
+  it("is judged as the goal-plan operation, and a trailing command is not", async () => {
+    const { approvalSubjectForAction } = await import("./loop.js");
+    const { directGoalPlanCommand } = await import("./virtual-cli.js");
+    const json = JSON.stringify({ objective: "Plan a tour; save as tour.md", tasks: [{ id: "r", task: "Pick 3 'surprise' stops, it's for tomorrow" }] });
+    const command = `goal plan --json '${json}'`;
+    expect(approvalSubjectForAction("Naelao", { command }).name).toBe("engine.plan_and_delegate_goal");
+    expect(directGoalPlanCommand(command)).toMatchObject({ objective: "Plan a tour; save as tour.md" });
+    expect(directGoalPlanCommand(`${command}; rm -rf x`)).toBeUndefined();
+    expect(directGoalPlanCommand(`goal plan --json '{"objective":"x"}'`)).toBeUndefined();
+  });
+  it("routes ext:web-search to the read-only search operation", async () => {
+    const { interceptPlatformCli } = await import("./virtual-cli.js");
+    expect(interceptPlatformCli("ext:web-search search hidden gems Paris")).toEqual({ operation: "search", params: { query: "hidden gems Paris" } });
+    expect(interceptPlatformCli("ext:web-search fetch https://example.com/a")).toEqual({ operation: "fetch_page", params: { url: "https://example.com/a" } });
+  });
+});

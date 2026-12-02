@@ -44,7 +44,7 @@ import { assessSkillHealth, isSafeToAutoRun } from "./skill-health.js";
 import { applyPlanOp } from "./prebuilt/plan.js";
 import type { PlanState } from "./types.js";
 import { runAfterStep, runBeforeStep, type StepPipeline } from "./step-pipeline.js";
-import { interceptPlatformCli } from "./virtual-cli.js";
+import { directGoalPlanCommand, interceptPlatformCli } from "./virtual-cli.js";
 import { PLATFORM_COMMAND_NAMES } from "./just-bash-shell.js";
 import { evaluateLoopAfterTool } from "./loop-evaluator.js";
 import { beginConsultation, restoreDeliberationState } from "./deliberation-state.js";
@@ -74,6 +74,8 @@ export function approvalSubjectForAction(
   // changes state (goal plan, delegation, writes) keeps its own approval subject.
   if (name === "Naelao" && typeof params.command === "string") {
     const command = params.command.trim();
+    const goalPlan = directGoalPlanCommand(command);
+    if (goalPlan) return { name: "engine.plan_and_delegate_goal", params: goalPlan };
     const full = /^(naelao|skill|tool)\b/.test(command) ? command : `naelao ${command}`;
     if (!/[;&|<>`]|\$\(/.test(unquotedShellText(full))) {
       try {
