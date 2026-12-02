@@ -52,7 +52,10 @@ const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     kb_storage_mb: 100,
     monthly_sessions: 500,
     monthly_tokens: 100_000,
-    max_worker_tokens: 20_000, // owner 2026-12-01: one worker call is ~10k tokens; 2,000 blocked every free-plan worker
+    // owner 2026-12-01: one worker call is ~10k tokens; 2,000 blocked every free-plan worker. 20,000 still
+    // ended every worker after two steps (live UI run 2026-12-02), so a worker may use the plan's monthly
+    // token allowance; the monthly quota still caps total spend.
+    max_worker_tokens: 100_000,
     api_keys: 2,
     webhook_subscriptions: 0,
     custom_tools: false,
@@ -74,7 +77,7 @@ const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     kb_storage_mb: 1_000,
     monthly_sessions: 10_000,
     monthly_tokens: 2_000_000,
-    max_worker_tokens: 20_000,
+    max_worker_tokens: 200_000,
     api_keys: 10,
     webhook_subscriptions: 5,
     custom_tools: true,

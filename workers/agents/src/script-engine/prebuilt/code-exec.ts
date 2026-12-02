@@ -257,8 +257,12 @@ function shellExtensions(ctx: PrebuiltOpContext, writeFile: (path: string, conte
   return (define, markExternal, flush) => {
     const commands = [];
     const runner = ctx.env.codeRunner;
-    if (runner && ctx.env.workspaceFileScope === undefined) {
-      const containerAllowed = ctx.env.maxTier === undefined || ctx.env.maxTier >= 6;
+    // python3/node run in a V8 isolate that exchanges files only through this shell's filesystem,
+    // which enforces a worker's file boundary on every read and write, so file-scoped workers get
+    // them too (they used to hit command_not_available:python3). The project container is not
+    // boundary-checked, so it stays off for them.
+    if (runner) {
+      const containerAllowed = ctx.env.workspaceFileScope === undefined && (ctx.env.maxTier === undefined || ctx.env.maxTier >= 6);
       commands.push(...createRuntimeCommands(define, {
         isolate: async (req) => {
           const result = await runner.run({
