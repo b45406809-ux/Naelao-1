@@ -60,6 +60,14 @@ exceeds $10 of live calls.
 - App: `https://naelao-shell-staging.pages.dev`. Create your own throwaway account through the
   real signup page (e.g. `qa+<timestamp>@naelao.com`, a strong password). The owner approved this;
   email verification is not required. Create one Space for the lab.
+  The yellow "Verify your email address" banner is a reminder only; it blocks nothing. Keep the
+  logged-in browser state (save `storageState` right after signup) and carry on.
+- Spend: the $10 session ceiling in section 2 is the owner's approval for live calls on this
+  account. The NQA02 audit spend gate (separate capped OpenRouter key) is NOT a prerequisite for
+  this lab; staging's normal plan quota and billing meter the calls. Do not stop for it.
+- Disk: you do not need `pnpm install` to drive the browser. Playwright is pre-installed. If an
+  install hits ENOSPC, delete it and run browser work without it; only install when you must run
+  a worker's tests.
 - Driver lessons (learned the hard way):
   - After login there is no textarea. Click the composer pill with
     `getByRole('button', { name: 'Message', exact: true })`. A non-exact match hits the
