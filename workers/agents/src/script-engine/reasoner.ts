@@ -121,6 +121,8 @@ export interface ReasonerDeps {
   resolveCustomModel?: (modelId: string) => Promise<{ baseModel: string; loraAdapterId: string } | null>;
   /** Reserve the bounded, assembled inference request before any provider/local inference. */
   reserveInferenceCost?: (request: { model: string; serializedRequestBytes: number; maxOutputTokens: number }) => Promise<boolean>;
+  /** The provider's usage for the call just reserved, so the host can shrink that call's worst-case hold. */
+  inferenceCompleted?: (usage: { input_tokens: number; output_tokens: number }) => Promise<void>;
   /** NQA02 audit spend gate. Set only when audit mode is on; absent means dispatch is untouched. BYOK is never gated. */
   auditGate?: AuditDispatchGate;
   /** Budget run scope for the audit gate. */
@@ -897,6 +899,7 @@ export class GatewayReasoner implements Reasoner {
     const normalized = normalizeUniversalResponse(await response.json());
     if (normalized.toolCall || !normalized.text.trim()) throw new Error("external_answer_response_invalid");
     this.lastUsage = normalized.usage;
+    if (normalized.usage) await this.deps.inferenceCompleted?.(normalized.usage).catch(() => undefined);
     return { text: normalized.text.trim().slice(0, 3_000), ...(normalized.usage ? { usage: normalized.usage } : {}) };
   }
 
@@ -1308,6 +1311,7 @@ export class GatewayReasoner implements Reasoner {
       : normalizeUniversalResponse(await resp.json());
     const { text, usage, toolCall, thinking, error: streamError } = parsed;
     if (usage) this.lastUsage = usage;
+    if (usage) await this.deps.inferenceCompleted?.(usage).catch(() => undefined);
     if (thinking) this.lastThinking = thinking;
 
     // The provider failed part way through a 200 response.

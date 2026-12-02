@@ -8984,6 +8984,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     let reservationSequence = 0;
     let projectSpendReserved = false;
     let llmQuotaReserved = false;
+    let lastPlanReservationId: string | undefined;
     const planMetered = callerRole === "product_end_user" || BUILDER_CALLER_ROLES.has(callerRole ?? "");
     if (!engineEnv.airGappedOnly && !engineEnv.localModelMachine && !requestedModel.startsWith("local/") && !requestedModel.startsWith("custom/")) {
       let documentCalls = 0;
@@ -9099,6 +9100,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           if (response.status === 402) return false;
           if (!response.ok) throw new Error("monthly_llm_quota_reservation_unavailable");
           llmQuotaReserved = true;
+          lastPlanReservationId = `${runId}:${reservationSequence}`;
           // A project's own spend cap still applies on top of the plan quota.
           if (!(projectId && hasSpendCap)) return true;
         }
@@ -9113,6 +9115,19 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         if (!response.ok) throw new Error("project_spend_reservation_unavailable");
         projectSpendReserved = true;
         return true;
+      } } : {}),
+      ...(planMetered ? { inferenceCompleted: async (usage: { input_tokens: number; output_tokens: number }) => {
+        // Shrink the call's worst-case hold (one token per byte plus the output cap) to what it
+        // used, so a long run and its parallel workers stop stacking ~5x their real use against
+        // the plan's daily window. Settlement at the end of the run is unchanged.
+        const reservationId = lastPlanReservationId;
+        lastPlanReservationId = undefined;
+        if (!reservationId || !this.env.BILLING_WORKER) return;
+        const actual = Math.max(0, Math.trunc(usage.input_tokens + usage.output_tokens));
+        await this.env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/trim", {
+          method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
+          body: JSON.stringify({ reservation_id: reservationId, actual_tokens: actual }),
+        })).catch(() => undefined);
       } } : {}),
       ...(this.env.LOCAL_TUNNEL && userId ? {
         localCompletion: async (payload: Record<string, unknown>) => {
@@ -10961,7 +10976,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // while the work carried on unseen.
     const continuation = this.handleScriptRun(new Request("http://agent-do/script/run", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      // The run reads the caller's role from this header only (never from the body). Without it a
+      // continued run ran as a system wake: billed to the project instead of the person's plan,
+      // and outside the per-caller approval clamp.
+      headers: { "content-type": "application/json", ...(row["caller_role"] ? { "x-naelao-role": String(row["caller_role"]) } : {}) },
       body: JSON.stringify({
         spaceId: row["space_id"], tenantId: row["tenant_id"], agentId: row["agent_id"],
         sessionId: row["session_id"], projectId: row["project_id"] ?? undefined,

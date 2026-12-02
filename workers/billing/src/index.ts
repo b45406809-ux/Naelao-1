@@ -820,6 +820,19 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
   if (!result.meta.changes) return c.json({ error_code: "quota_exceeded", message: "Estimated LLM request would exceed the daily, weekly, or monthly token quota" }, 402);
   return c.json({ reserved: true, reservation_id: id, estimated_tokens: tokens }, 201);
 });
+// Lower one call's hold to the tokens the call actually used, once the provider has answered. A
+// hold is a worst-case estimate (one token per byte plus the full output cap), and holds are only
+// settled when the run ends, so a multi-step run and its parallel workers stacked ~5x their real
+// use and a free plan hit its daily cap at ~25% real usage. Only ever lowers a held reservation.
+app.post("/internal/usage/llm-tokens/reservations/trim", async (c) => {
+  const orgId = c.req.header("x-naelao-tenant-id") ?? "";
+  const body = await c.req.json<{ reservation_id?: string; actual_tokens?: number }>().catch(() => null);
+  const id = body?.reservation_id ?? "", tokens = body?.actual_tokens;
+  if (!orgId || !id || id.length > 200 || !Number.isSafeInteger(tokens) || (tokens as number) < 0 || (tokens as number) > 10_000_000) return c.json({ error_code: "bad_request" }, 400);
+  const result = await c.env.PLATFORM_DB.prepare("UPDATE llm_token_reservations SET estimated_tokens=?,updated_at=datetime('now') WHERE id=? AND org_id=? AND status='held' AND estimated_tokens>?")
+    .bind(tokens, id, orgId, tokens).run();
+  return c.json({ trimmed: result.meta.changes > 0 });
+});
 app.post("/internal/usage/llm-tokens/reservations/release", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";
   const body = await c.req.json<{ run_id?: string }>().catch(() => null);

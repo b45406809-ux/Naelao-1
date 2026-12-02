@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { mintInternalToken } from "@naelao/http";
+import { createFakeD1 } from "../../../tests/stubs/d1-sqlite";
+import billing from "./index.js";
+
+const SECRET = "test-secret";
+const migration = (name: string) => readFileSync(join(__dirname, "../../../infra/migrations", name), "utf8");
+const USAGE_EVENTS = `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL DEFAULT (datetime('now')),
+  event_hash TEXT,schema_version INTEGER NOT NULL DEFAULT 1,unit TEXT,rate_card_version TEXT,cost_credits INTEGER,project_id TEXT,run_id TEXT,provider TEXT,model_id TEXT,payer_kind TEXT,decision TEXT,metadata_json TEXT,
+  service_identity_id TEXT,service_authorization_revision TEXT)`;
+
+function makeDb() {
+  const d1 = createFakeD1([USAGE_EVENTS, migration("0098_llm_token_reservations.sql"), migration("0152_decision_call_reservations.sql"),
+    "ALTER TABLE llm_token_reservations ADD COLUMN service_identity_id TEXT", "ALTER TABLE llm_token_reservations ADD COLUMN service_authorization_revision TEXT",
+    "CREATE TABLE subscriptions(org_id TEXT PRIMARY KEY, plan_tier TEXT)", "CREATE TABLE orgs(id TEXT PRIMARY KEY, plan_tier TEXT, allow_quota_overage INTEGER NOT NULL DEFAULT 0)"]);
+  d1.db.exec("INSERT INTO subscriptions VALUES('org-a','free'); INSERT INTO orgs VALUES('org-a','free',0)");
+  return d1;
+}
+async function post(db: ReturnType<typeof makeDb>, path: string, body: unknown) {
+  const env = { PLATFORM_DB: db, PLATFORM_SECRET: SECRET, QUOTA_CACHE: { get: async () => null, put: async () => {}, delete: async () => {} }, BILLING_EVENTS: { send: async () => {} } };
+  const response = await billing.fetch(new Request(`http://billing${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-naelao-tenant-id": "org-a", "x-naelao-internal-token": await mintInternalToken(SECRET, "org-a") },
+    body: JSON.stringify(body),
+  }), env as never, { waitUntil() {} } as never);
+  return { status: response.status, body: await response.json() as Record<string, unknown> };
+}
+const held = (db: ReturnType<typeof makeDb>) => (db.db.prepare("SELECT estimated_tokens FROM llm_token_reservations WHERE id='r:1'").get() as { estimated_tokens: number }).estimated_tokens;
+
+describe("llm reservation trim", () => {
+  it("lowers a held call to its actual tokens, never raises it, and frees quota for the next call", async () => {
+    const db = makeDb();
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/reserve", { reservation_id: "r:1", run_id: "r", space_id: "s", estimated_tokens: 900_000 })).status).toBe(201);
+    // The free day cap (1M) is now nearly all held, so a second large call is refused...
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/reserve", { reservation_id: "r:2", run_id: "r", space_id: "s", estimated_tokens: 200_000 })).status).toBe(402);
+    // ...until the first call reports what it really used.
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/trim", { reservation_id: "r:1", actual_tokens: 15_000 })).body).toEqual({ trimmed: true });
+    expect(held(db)).toBe(15_000);
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/trim", { reservation_id: "r:1", actual_tokens: 50_000 })).body).toEqual({ trimmed: false });
+    expect(held(db)).toBe(15_000);
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/reserve", { reservation_id: "r:2", run_id: "r", space_id: "s", estimated_tokens: 200_000 })).status).toBe(201);
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/trim", { reservation_id: "r:1", actual_tokens: -1 })).status).toBe(400);
+  });
+});
