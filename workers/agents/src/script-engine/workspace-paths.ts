@@ -41,15 +41,27 @@ export function normalizeWorkspacePath(input: string): string {
   return parts.join("/");
 }
 
+/** The shell's own scratch area (interpreter harness and temp files). Never a deliverable, so a
+ *  file-scoped worker may use it without widening its boundary. */
+const SHELL_SCRATCH_PREFIX = ".naelao/tmp/";
+
 /** Exact host-granted paths for delegated workers; undefined preserves the full project scope. */
 export function isWorkspaceFileAllowed(scope: readonly string[] | undefined, path: string): boolean {
   const normalized = normalizeWorkspacePath(path);
-  return scope === undefined || scope.some(granted => normalizeWorkspacePath(granted) === normalized);
+  if (scope === undefined || normalized.startsWith(SHELL_SCRATCH_PREFIX)) return true;
+  return scope.some(granted => {
+    const target = normalizeWorkspacePath(granted);
+    // A granted path written as a folder ("src/") covers the files below it.
+    return target === normalized || (granted.endsWith("/") && normalized.startsWith(`${target.replace(/\/+$/, "")}/`));
+  });
 }
 
 export function assertWorkspaceFileAllowed(scope: readonly string[] | undefined, path: string): string {
   const normalized = normalizeWorkspacePath(path);
-  if (!isWorkspaceFileAllowed(scope, normalized)) throw new Error("worker_file_scope_denied");
+  if (!isWorkspaceFileAllowed(scope, normalized)) {
+    // Name the path and the boundary so the model can correct itself instead of retrying blind.
+    throw new Error(`worker_file_scope_denied: ${normalized} is outside this task's files (${(scope ?? []).slice(0, 12).join(", ") || "none"})`);
+  }
   return normalized;
 }
 

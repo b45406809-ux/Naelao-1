@@ -15019,6 +15019,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // appendMessage only accepts assistant-authored messages from identity-less internal calls.
     _actorId?: string
   ): Promise<boolean> {
+    // A delegated worker's session is internal (its result returns to the planner), not a chat.
+    if (sessionId.startsWith("subagent-")) return true;
     try {
       const response = await this.env.SPACES_WORKER.fetch(new Request(
         `http://spaces-worker/spaces/${spaceId}/sessions/${sessionId}/messages`,
