@@ -746,6 +746,8 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/me\/export$/,
   /^\/spaces\/([^/]+)\/me\/data$/,
   /^\/spaces\/([^/]+)\/projects(\/[^/]+)?$/,
+  // The Shell ensures the Space bot project on load; Spaces requires current Space membership.
+  /^\/spaces\/([^/]+)\/space-bot$/,
   // The Project Bot review card panel is member-visible; Spaces rechecks current Space membership
   // before reading the SpaceDO cards, and the card list is scoped to the requested project.
   /^\/spaces\/([^/]+)\/pull-request-cards$/,
