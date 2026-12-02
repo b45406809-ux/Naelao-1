@@ -14,7 +14,7 @@
  *  - Isolate request size is bounded: gathered files plus code above ~900 KB go straight to the container.
  */
 import type { Command, ExecResult, ResolvedCommandContext } from "just-bash/browser";
-import { classifyPython, shouldEscalate, sharedTierMemory, TierMemory, type RuntimeTier } from "./python-router.js";
+import { classifyPython, pythonImports, shouldEscalate, sharedTierMemory, TierMemory, type RuntimeTier } from "./python-router.js";
 
 export type RuntimeLanguage = "python" | "javascript";
 export interface RuntimeRunResult { exit_code: number; stdout: string; stderr: string; files?: Record<string, string | null> }
@@ -65,6 +65,60 @@ export async function gatherFiles(fs: ResolvedCommandContext["fs"], cwd: string,
     } catch { /* missing or unreadable: the script will see it as absent */ }
   }
   return files;
+}
+
+const LISTS_DIRECTORY = /\b(?:listdir|scandir|iterdir|glob|walk)\b|readdirSync|readdir\(/;
+
+/**
+ * Workspace files a Python script needs beyond the paths it spells out: the local modules it
+ * imports (recursively, so `import roman` from test_roman.py works) and, when it lists a folder,
+ * the small files directly in its working directory. Before this, only quoted path literals were
+ * sent to the isolate, so every sibling import failed with ModuleNotFoundError (staging).
+ */
+export async function gatherPythonSupport(fs: ResolvedCommandContext["fs"], roots: string[], sources: string[], files: Record<string, string>, listCwd?: string): Promise<void> {
+  let total = Object.values(files).reduce((sum, text) => sum + enc(text), 0);
+  const add = async (path: string): Promise<boolean> => {
+    if (path in files) return true;
+    try {
+      const stat = await fs.stat(path);
+      if (!stat.isFile || stat.size > MAX_FILE_BYTES || total + stat.size > MAX_GATHER_BYTES) return false;
+      const content = await fs.readFile(path);
+      if (content.includes("\0")) return false;
+      files[path] = content; total += stat.size;
+      return true;
+    } catch { return false; }
+  };
+  const queue = [...sources];
+  const seen = new Set<string>();
+  let modules = 0;
+  while (queue.length && modules < 40) {
+    const source = queue.shift()!;
+    for (const name of pythonImports(source)) {
+      const parts = name.split(".");
+      // `import a.b` loads a/__init__.py then a/b; check every prefix.
+      for (let depth = 1; depth <= parts.length; depth++) {
+        const rel = parts.slice(0, depth).join("/");
+        if (seen.has(rel)) continue;
+        seen.add(rel);
+        for (const root of roots) {
+          for (const candidate of [`${rel}.py`, `${rel}/__init__.py`]) {
+            const path = fs.resolvePath(root, candidate);
+            const had = path in files;
+            if (await add(path)) { if (!had) { queue.push(files[path]!); modules++; } break; }
+          }
+        }
+      }
+    }
+  }
+  if (listCwd) {
+    try {
+      let count = 0;
+      for (const name of (await fs.readdir(listCwd)).sort()) {
+        if (count >= 40) break;
+        if (await add(fs.resolvePath(listCwd, name))) count++;
+      }
+    } catch { /* an unreadable folder lists as empty */ }
+  }
 }
 
 async function writeBack(fs: ResolvedCommandContext["fs"], cwd: string, files: Record<string, string | null> | undefined): Promise<string> {
@@ -187,6 +241,22 @@ function containerCommand(spec: RunSpec, tmpBase: string): { command: string; fi
 async function runSpec(spec: RunSpec, stdin: string, ctx: ResolvedCommandContext, hooks: RuntimeHooks, memory: TierMemory): Promise<ExecResult> {
   const { runtime } = spec;
   const gathered = await gatherFiles(ctx.fs, ctx.cwd, [spec.source], spec.rest);
+  // Local modules: their names count as the person's own code, and their sources are judged too
+  // (a local helper that imports pandas still needs the container).
+  const localModules = new Set<string>();
+  let routedSource = spec.source;
+  if (runtime === "python") {
+    const scriptDir = spec.target.kind === "file" ? ctx.fs.resolvePath(spec.target.path, "..") : ctx.cwd;
+    const roots = scriptDir === ctx.cwd ? [ctx.cwd] : [scriptDir, ctx.cwd];
+    await gatherPythonSupport(ctx.fs, roots, [spec.source, ...(spec.target.kind === "module" ? [`import ${spec.target.name}`] : [])], gathered,
+      LISTS_DIRECTORY.test(spec.source) ? ctx.cwd : undefined);
+    for (const [path, text] of Object.entries(gathered)) {
+      if (!path.endsWith(".py")) continue;
+      const root = roots.find((r) => path.startsWith(r.replace(/\/+$/, "") + "/"));
+      const top = root ? path.slice(root.replace(/\/+$/, "").length + 1).split("/")[0]!.replace(/\.py$/, "") : undefined;
+      if (top && /^[A-Za-z_]\w*$/.test(top)) { localModules.add(top); routedSource += "\n" + text; }
+    }
+  }
   if (spec.target.kind === "file") delete gathered[spec.target.path];
   const payload = enc(spec.source) + Object.values(gathered).reduce((sum, text) => sum + enc(text), 0);
   const key = await TierMemory.keyOf(spec.source, runtime + "\0");
@@ -195,7 +265,7 @@ async function runSpec(spec: RunSpec, stdin: string, ctx: ResolvedCommandContext
   if (!hooks.container) tier = "isolate";
   else if (memory.get(key) === "container") tier = "container";
   else if (payload > MAX_ISOLATE_PAYLOAD || enc(stdin) > MAX_ISOLATE_STDIN) tier = "container";
-  else tier = (runtime === "python" ? classifyPython(spec.source, spec.cliArgs) : classifyJavascript(spec.source)).tier;
+  else tier = (runtime === "python" ? classifyPython(routedSource, spec.cliArgs, localModules) : classifyJavascript(spec.source)).tier;
 
   const attempt = async (which: RuntimeTier, escalated: boolean): Promise<RuntimeRunResult> => {
     const started = Date.now();
@@ -271,7 +341,7 @@ export function createRuntimeCommands(defineCommand: DefineCommand, hooks: Runti
  */
 export function buildPythonShellHarness(outputBytes = 1_048_576): string {
   return String.raw`from workers import WorkerEntrypoint, Response
-import builtins, contextlib, errno, io, json, os, pathlib, posixpath, sys, traceback
+import builtins, contextlib, errno, importlib.abc, importlib.util, io, json, os, pathlib, posixpath, sys, traceback
 
 class _Out(io.StringIO):
     def __init__(self, limit):
@@ -476,6 +546,35 @@ def _naelao_run(params):
         (pathlib.Path, 'exists', p_exists), (pathlib.Path, 'is_file', p_is_file), (pathlib.Path, 'is_dir', p_is_dir),
         (pathlib.Path, 'mkdir', p_mkdir), (pathlib.Path, 'unlink', p_unlink), (pathlib.Path, 'iterdir', p_iterdir),
     ]
+    # Local modules (roman.py beside test_roman.py) live in the virtual files, which the normal
+    # import system cannot see. Modules loaded this way are dropped afterwards so a reused isolate
+    # never serves a stale copy to the next run.
+    script = argv[0] if argv and argv[0] not in ('-c', '-', '') and not argv[0].startswith('-') else None
+    roots = []
+    for root in ([posixpath.dirname(norm(script))] if script else []) + [cwd]:
+        if root not in roots:
+            roots.append(root)
+    loaded = []
+    class _VFinder(importlib.abc.MetaPathFinder, importlib.abc.Loader):
+        def find_spec(self, fullname, path=None, target=None):
+            rel = fullname.replace('.', '/')
+            for root in roots:
+                for cand, pkg in ((posixpath.join(root, rel + '.py'), False), (posixpath.join(root, rel, '__init__.py'), True)):
+                    if cand in files:
+                        spec = importlib.util.spec_from_loader(fullname, self, origin=cand, is_package=pkg)
+                        spec.has_location = True
+                        return spec
+            return None
+        def create_module(self, spec):
+            return None
+        def exec_module(self, module):
+            origin = module.__spec__.origin
+            module.__file__ = origin
+            if module.__spec__.submodule_search_locations is not None:
+                module.__path__ = [posixpath.dirname(origin)]
+            loaded.append(module.__name__)
+            exec(compile(files[origin], origin, 'exec'), module.__dict__)
+    finder = _VFinder()
     saved = [(o, n, getattr(o, n)) for o, n, _ in patches]
     saved_sys = (sys.argv, sys.stdin)
     stdout, stderr = _Out(${outputBytes}), _Out(${outputBytes})
@@ -483,6 +582,7 @@ def _naelao_run(params):
     try:
         for o, n, f in patches:
             setattr(o, n, f)
+        sys.meta_path.insert(0, finder)
         sys.argv = argv or ['-c']
         sys.stdin = io.StringIO(str(params.get('stdin') or ''))
         name = argv[0] if argv and argv[0] not in ('-c', '-', '') else '<string>'
@@ -514,6 +614,10 @@ def _naelao_run(params):
     finally:
         for o, n, f in saved:
             setattr(o, n, f)
+        if finder in sys.meta_path:
+            sys.meta_path.remove(finder)
+        for m in loaded:
+            sys.modules.pop(m, None)
         sys.argv, sys.stdin = saved_sys
     changed = {p: v for p, v in files.items() if initial.get(p) != v}
     for p in deleted:

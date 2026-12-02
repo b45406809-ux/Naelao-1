@@ -31,6 +31,18 @@ describe("python3 routing", () => {
     expect(t.onStep).toHaveBeenCalledWith(expect.objectContaining({ runtime: "python", tier: "isolate", exit_code: 0, escalated: false }));
   });
 
+  it("sends a script's local modules (and its folder when it lists it) to the isolate", async () => {
+    const t = setup();
+    await t.fs.mkdir("/w/pkg", { recursive: true });
+    await t.fs.writeFile("/w/roman.py", "import pkg.util\n");
+    await t.fs.writeFile("/w/pkg/__init__.py", "");
+    await t.fs.writeFile("/w/pkg/util.py", "X = 1\n");
+    await t.fs.writeFile("/w/data.csv", "a,b\n");
+    await t.fs.writeFile("/w/test_roman.py", "import os, roman\nprint(os.listdir('.'))\n");
+    await t.bash.exec("cd /w && python3 test_roman.py");
+    expect(Object.keys(t.isolate.mock.calls[0]![0].files).sort()).toEqual(["/w/data.csv", "/w/pkg/__init__.py", "/w/pkg/util.py", "/w/roman.py"]);
+  });
+
   it("sends non-stdlib imports straight to the container", async () => {
     const t = setup();
     const r = await t.bash.exec(`python3 -c 'import pandas'`);
@@ -207,6 +219,14 @@ describe.skipIf(!hasPython)("python shell harness (local CPython)", () => {
     expect(err.stderr).toContain("FileNotFoundError");
     expect(run({ code: "import not_a_real_module_xyz", argv: ["-c"], cwd: "/w", files: {} }).stderr).toContain("ModuleNotFoundError");
     expect(run({ code: "print(1/0)", argv: ["-c"], cwd: "/w", files: {} }).stderr).toContain("ZeroDivisionError");
+  });
+
+  it("imports sibling modules and packages from the virtual files, and forgets them afterwards", () => {
+    const files = { "/w/roman.py": "def to_roman(n):\n    return 'X' * (n // 10)\n", "/w/pkg/__init__.py": "V = 1\n", "/w/pkg/sub.py": "from . import V\nW = V + 1\n" };
+    const out = run({ code: "import roman, pkg.sub\nprint(roman.to_roman(30), pkg.sub.W)", argv: ["test_roman.py"], cwd: "/w", files });
+    expect(out.stderr).toBe("");
+    expect(out.stdout.trim()).toBe("XXX 2");
+    expect(run({ code: "import roman", argv: ["-c"], cwd: "/w", files: {} }).stderr).toContain("ModuleNotFoundError");
   });
 });
 

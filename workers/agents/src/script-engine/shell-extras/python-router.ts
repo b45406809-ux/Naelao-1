@@ -56,8 +56,10 @@ export function pythonImports(source: string): string[] {
   return found;
 }
 
-function moduleVerdict(name: string): string | undefined {
+function moduleVerdict(name: string, local?: ReadonlySet<string>): string | undefined {
   const top = name.split(".")[0] ?? name;
+  // A module that sits in the workspace beside the script is the person's own pure-Python code.
+  if (local?.has(top)) return undefined;
   if (!PYTHON_STDLIB.has(top)) return `non-stdlib module ${top}`;
   if (CONTAINER_ONLY_MODULES.has(top)) return `${top} needs a process, socket or native library`;
   if (CONTAINER_ONLY_DOTTED.some((dotted) => name === dotted || name.startsWith(dotted + "."))) return `${name} needs network or processes`;
@@ -68,16 +70,16 @@ function moduleVerdict(name: string): string | undefined {
  * @param source Python source that will run.
  * @param argv   The raw `python3` command-line arguments (so `-m module` can be judged).
  */
-export function classifyPython(source: string, argv: string[]): TierDecision {
+export function classifyPython(source: string, argv: string[], localModules?: ReadonlySet<string>): TierDecision {
   if (new TextEncoder().encode(source).byteLength > MAX_ISOLATE_SOURCE_BYTES) return { tier: "container", reason: "script larger than 256 KB" };
   const dash = argv.indexOf("-m");
   const module = dash >= 0 ? argv[dash + 1] : undefined;
   if (module) {
-    const verdict = moduleVerdict(module);
+    const verdict = moduleVerdict(module, localModules);
     if (verdict) return { tier: "container", reason: `-m ${module}: ${verdict}` };
   }
   for (const name of pythonImports(source)) {
-    const verdict = moduleVerdict(name);
+    const verdict = moduleVerdict(name, localModules);
     if (verdict) return { tier: "container", reason: verdict };
   }
   if (OS_PROCESS_RE.test(source)) return { tier: "container", reason: "spawns an OS process" };
