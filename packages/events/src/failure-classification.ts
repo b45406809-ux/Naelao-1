@@ -81,6 +81,7 @@ const RULES: Rule[] = [
       /insufficient_credits/i,
 
       /spend[_ ]cap/i,
+      /inference_budget_cap_reached/i,
       /\bquota_exceeded\b/i,
       /infra_quota_exceeded/i,
     ],
@@ -92,6 +93,8 @@ const RULES: Rule[] = [
     summary: "The account's model allowance is spent for now. It resets on its own — work can resume then.",
     patterns: [
       // Workers AI's own out-of-allowance code, seen live when the free neuron budget runs out.
+      // The person's plan token allowance (day/week/month); resets with the window.
+      /plan_token_quota_reached/i,
       /\b4006\b/,
       /out of credits/i,
       /neuron/i,

@@ -193,3 +193,11 @@ describe("classifyFailure — an overloaded provider is self-clearing, not a bad
     expect(c.clears_on_its_own).toBe(false);
   });
 });
+
+describe("inference reservation denials", () => {
+  it("a spent plan allowance resets on its own; a project spend cap needs the owner", () => {
+    expect(classifyFailure("plan_token_quota_reached: your plan's token allowance for today, this week or this month is used up; it resets on its own, or upgrade the plan for more; no inference was sent")).toMatchObject({ kind: "quota_exhausted", agent_actionable: false });
+    expect(classifyFailure("project_spend_cap_reached: this project's spend cap is reached; an owner can raise it; no inference was sent")).toMatchObject({ kind: "budget_ceiling" });
+    expect(classifyFailure("inference_budget_cap_reached: no inference was sent")).toMatchObject({ kind: "budget_ceiling" });
+  });
+});

@@ -120,7 +120,8 @@ export interface ReasonerDeps {
   /** Resolve a space-owned LoRA manifest from SpaceDO/R2. */
   resolveCustomModel?: (modelId: string) => Promise<{ baseModel: string; loraAdapterId: string } | null>;
   /** Reserve the bounded, assembled inference request before any provider/local inference. */
-  reserveInferenceCost?: (request: { model: string; serializedRequestBytes: number; maxOutputTokens: number }) => Promise<boolean>;
+  /** true admits; false (or a denial code such as plan_token_quota_reached) refuses the call. */
+  reserveInferenceCost?: (request: { model: string; serializedRequestBytes: number; maxOutputTokens: number }) => Promise<boolean | string>;
   /** The provider's usage for the call just reserved, so the host can shrink that call's worst-case hold. */
   inferenceCompleted?: (usage: { input_tokens: number; output_tokens: number }) => Promise<void>;
   /** NQA02 audit spend gate. Set only when audit mode is on; absent means dispatch is untouched. BYOK is never gated. */
@@ -874,7 +875,7 @@ export class GatewayReasoner implements Reasoner {
     const query = { model, max_tokens: maxTokens, system, messages: [{ role: "user", content: userContent }] };
     if (this.deps.reserveInferenceCost) {
       const admitted = await this.deps.reserveInferenceCost({ model, serializedRequestBytes: new TextEncoder().encode(JSON.stringify(query)).byteLength, maxOutputTokens: maxTokens });
-      if (!admitted) throw new Error("external_answer_spend_capped");
+      if (admitted !== true) throw new Error("external_answer_spend_capped");
     }
     let response: Response;
     if (model.startsWith("local/")) {
@@ -1136,7 +1137,7 @@ export class GatewayReasoner implements Reasoner {
     }
 
     if (this.deps.reserveInferenceCost) {
-      let admitted = false;
+      let admitted: boolean | string = false;
       try {
         admitted = await this.deps.reserveInferenceCost({
           model: query.model,
@@ -1146,6 +1147,7 @@ export class GatewayReasoner implements Reasoner {
       } catch {
         return { action: "give_up", reason: "inference_budget_reservation_unavailable: no inference was sent" };
       }
+      if (typeof admitted === "string") return { action: "give_up", reason: `${denialReason(admitted)}; no inference was sent` };
       if (!admitted) return { action: "give_up", reason: "inference_budget_cap_reached: no inference was sent" };
     }
 
@@ -1437,4 +1439,11 @@ export class OpenRouterEmbedder implements Embedder {
     const [vector] = await this.media.embed([text]);
     return Array.isArray(vector) ? vector : [];
   }
+}
+
+/** A person-readable reason for a refused inference reservation, led by its stable code. */
+export function denialReason(code: string): string {
+  if (code === "plan_token_quota_reached") return "plan_token_quota_reached: your plan's token allowance for today, this week or this month is used up; it resets on its own, or upgrade the plan for more";
+  if (code === "project_spend_cap_reached") return "project_spend_cap_reached: this project's spend cap is reached; an owner can raise it";
+  return `${code}: inference refused`;
 }

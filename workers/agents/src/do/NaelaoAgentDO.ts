@@ -9097,7 +9097,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               ...(scheduledServiceContext ? { service_identity_id: scheduledServiceContext.service_identity_id,
                 service_authorization_revision: scheduledServiceContext.authorization_revision } : {}) }),
           }));
-          if (response.status === 402) return false;
+          if (response.status === 402) return "plan_token_quota_reached";
           if (!response.ok) throw new Error("monthly_llm_quota_reservation_unavailable");
           llmQuotaReserved = true;
           lastPlanReservationId = `${runId}:${reservationSequence}`;
@@ -9111,7 +9111,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               ...(scheduledServiceContext ? { service_identity_id: scheduledServiceContext.service_identity_id,
                 service_authorization_revision: scheduledServiceContext.authorization_revision } : {}) }) }
         ));
-        if (response.status === 402) return false;
+        if (response.status === 402) return "project_spend_cap_reached";
         if (!response.ok) throw new Error("project_spend_reservation_unavailable");
         projectSpendReserved = true;
         return true;
