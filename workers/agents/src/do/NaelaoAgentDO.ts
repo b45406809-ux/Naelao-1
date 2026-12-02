@@ -11185,7 +11185,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         serviceResumeContext = savedContext;
       } else {
         const fromCheckpoint = reconcileScheduledServiceResumeContext(row["context_json"]);
-        if (row["session_id"]) {
+        // A delegated worker runs under a hidden `subagent-*` session that SpaceDO never stores, so
+        // verifying it always failed and every approved worker action answered 503 "could not read
+        // scheduled session authority" (staging). Its authority is the saved checkpoint, which the
+        // parent run created for this exact worker.
+        if (row["session_id"] && !String(row["session_id"]).startsWith("subagent-")) {
           const sessionReceipt = await verifyHeartbeatSession(this.env.SPACES_WORKER, this.env.PLATFORM_SECRET,
             row["tenant_id"] ?? "", row["space_id"] ?? "", row["session_id"] ?? "", row["project_id"] ?? undefined,
             fromCheckpoint ? { id: fromCheckpoint.service_identity_id, authorizationRevision: fromCheckpoint.authorization_revision } : undefined,
