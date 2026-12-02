@@ -6,7 +6,9 @@ export async function verifyHeartbeatSession(
   spaceId: string,
   sessionId: string,
   projectId?: string,
-  serviceIdentity?: { id: string; authorizationRevision: string }
+  serviceIdentity?: { id: string; authorizationRevision: string },
+  // The person the run acts for, when there is one: a private chat opens only to its creator.
+  actorId?: string
 ): Promise<{ serviceIdentity?: { id: string; authorizationRevision: string } }> {
   let session: { id: string; metadata?: string | Record<string, unknown> };
   try {
@@ -15,6 +17,7 @@ export async function verifyHeartbeatSession(
         `http://spaces/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}`,
         { headers: {
           "x-naelao-tenant-id": tenantId,
+          ...(actorId ? { "x-naelao-user-id": actorId } : {}),
           "x-naelao-internal-token": await mintInternalToken(secret, tenantId),
         } }
       )

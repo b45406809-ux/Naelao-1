@@ -11159,7 +11159,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         if (row["session_id"]) {
           const sessionReceipt = await verifyHeartbeatSession(this.env.SPACES_WORKER, this.env.PLATFORM_SECRET,
             row["tenant_id"] ?? "", row["space_id"] ?? "", row["session_id"] ?? "", row["project_id"] ?? undefined,
-            fromCheckpoint ? { id: fromCheckpoint.service_identity_id, authorizationRevision: fromCheckpoint.authorization_revision } : undefined);
+            fromCheckpoint ? { id: fromCheckpoint.service_identity_id, authorizationRevision: fromCheckpoint.authorization_revision } : undefined,
+            row["user_id"] ?? undefined);
           serviceResumeContext = reconcileScheduledServiceResumeContext(row["context_json"], sessionReceipt.serviceIdentity);
         } else serviceResumeContext = fromCheckpoint;
       }
