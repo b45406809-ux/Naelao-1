@@ -1,4 +1,6 @@
 import { offloadToolOutput, toolOutputKey, toolOutputReadBucket } from "./tool-output.js";
+import { unquotedShellText } from "./shell-quote.js";
+export { unquotedShellText };
 import { normalizeAvosPath } from "./workspace-paths.js";
 /**
  * The complete agent tool surface (spec §3) — exactly six operations. Everything the agent
@@ -1374,7 +1376,9 @@ export class ScriptToolSurface {
     op("Naelao", async (args) => {
       const command = String(args["command"] ?? "").trim().replace(/^naelao\s+/, "naelao ");
       const full = /^(naelao|skill|tool)\b/.test(command) ? command : `naelao ${command}`;
-      if (/[;&|<>`]|\$\(/.test(full)) return asResult(false, null, "Naelao runs one command without pipes, redirects or substitution");
+      // Judge only what the shell would see: a `;` or `(` inside a quoted --json value is data, and
+      // rejecting it refused every goal plan whose text had one (staging, twice in one run).
+      if (/[;&|<>`]|\$\(/.test(unquotedShellText(full))) return asResult(false, null, "Naelao runs one command without pipes, redirects or substitution");
       const result = await this.run("Bash", { commands: full }, { plannerInternal: true });
       return asResult(result.ok, result.output, result.error);
     });

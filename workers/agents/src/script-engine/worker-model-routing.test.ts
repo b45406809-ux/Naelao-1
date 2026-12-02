@@ -1,3 +1,4 @@
+import { platformModelPricing } from "@naelao/billing-core";
 import { describe, expect, it } from "vitest";
 import {
   DEFAULT_WORKING_MODEL,
@@ -67,6 +68,9 @@ describe("automatic worker model routing", () => {
         outputUsdPerToken: 0.6 / 1_000_000,
       })
     ).toBe(true);
+    // The platform's own fallback price for the working model must never trip the ceiling
+    // (it did once billing moved off the 4-bit floor price, refusing every worker on staging).
+    expect(isWorkerPriceAllowed(OPENROUTER_WORKING_MODEL, platformModelPricing(OPENROUTER_WORKING_MODEL))).toBe(true);
     expect(
       isWorkerPriceAllowed(OPENROUTER_WORKING_MODEL, {
         inputUsdPerToken: 1 / 1_000_000,

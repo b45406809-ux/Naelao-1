@@ -128,7 +128,9 @@ export function isWorkerPriceAllowed(
       Number.isFinite(pricing.outputUsdPerToken) &&
       pricing.inputUsdPerToken >= 0 &&
       pricing.outputUsdPerToken >= 0 &&
-      pricing.inputUsdPerToken <= 0.05 / 1_000_000 &&
+      // $0.15/1M input: GLM's routed (non-4-bit) endpoints cost ~$0.11; the old $0.05 ceiling was
+      // set against the cheapest-endpoint floor and refused every worker once billing used real prices.
+      pricing.inputUsdPerToken <= 0.15 / 1_000_000 &&
       pricing.outputUsdPerToken <= 0.6 / 1_000_000
   );
 }

@@ -14,3 +14,18 @@ describe("pickJsonPath", () => {
     expect(pickJsonPath(text, ".a | keys")).toEqual({ ok: false });
   });
 });
+
+import { unquotedShellText } from "./tool-surface";
+describe("unquotedShellText", () => {
+  const bad = (cmd: string) => /[;&|<>`]|\$\(/.test(unquotedShellText(cmd));
+  it("ignores shell characters inside quoted JSON", () => {
+    expect(bad(`naelao goal plan --json '{"objective":"tour; research (stops)"}'`)).toBe(false);
+    expect(bad(`naelao goal plan --json "{\\"a\\":\\"x; y | z\\"}"`)).toBe(false);
+  });
+  it("still refuses real pipes, chains and substitutions", () => {
+    expect(bad("naelao project agents list | head")).toBe(true);
+    expect(bad("naelao a; rm -rf x")).toBe(true);
+    expect(bad('naelao goal plan --json "$(cat x)"')).toBe(true);
+    expect(bad("naelao goal plan --json '{\"a\":1}' > out")).toBe(true);
+  });
+});

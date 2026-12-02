@@ -1,4 +1,5 @@
 import {isReadSafeOperation} from "./assistant-access.js";
+import { unquotedShellText } from "./shell-quote.js";
 import { validProviderUsage } from "@naelao/agent-sdk";
 import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
 /**
@@ -74,10 +75,14 @@ export function approvalSubjectForAction(
   if (name === "Naelao" && typeof params.command === "string") {
     const command = params.command.trim();
     const full = /^(naelao|skill|tool)\b/.test(command) ? command : `naelao ${command}`;
-    if (!/[;&|<>`]|\$\(/.test(full)) {
+    if (!/[;&|<>`]|\$\(/.test(unquotedShellText(full))) {
       try {
         const dispatch = interceptPlatformCli(full);
-        if (dispatch && isReadSafeOperation(dispatch.operation) && dispatch.operation !== "engine.plan_and_delegate_goal")
+        // A goal plan is the same operation the planner may run directly; judge it under that name
+        // so the Space's trusted-action policy applies, instead of a generic shell-command gate
+        // that asked the person to approve every plan.
+        if (dispatch?.operation === "engine.plan_and_delegate_goal") return { name: dispatch.operation, params: dispatch.params };
+        if (dispatch && isReadSafeOperation(dispatch.operation))
           return { name: "Bash", params: { commands: full } };
       } catch (error) {
         // The CLI rejects this command before anything runs, so asking a person to approve it only

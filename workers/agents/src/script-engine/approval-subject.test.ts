@@ -33,5 +33,8 @@ describe("Naelao approval subject", () => {
   it("does not ask before read-only or rejected CLI commands, but gates goal plans", () => {
     expect(naelao("goal status --task t1")).toBe("Bash");
     expect(naelao("goal plan --json '{}'")).toBe("Bash.platform_commands");
+    // A valid plan is judged as the planning operation itself (trusted by default), even when its
+    // quoted text contains shell punctuation.
+    expect(naelao(`goal plan --json '{"objective":"tour; stops (x)","tasks":[{"id":"t1","title":"a","subtask_spec":"b"}]}'`)).toBe("engine.plan_and_delegate_goal");
   });
 });
