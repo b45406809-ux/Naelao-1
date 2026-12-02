@@ -48,3 +48,18 @@ describe("parseUniversalStream with a fake streaming model", () => {
     expect(JSON.stringify(out.toolCall)).toContain("world");
   });
 });
+
+describe("parseUniversalStream with parallel tool calls", () => {
+  const at = (index: number, args: string, name?: string) => ({ choices: [{ delta: { tool_calls: [{ index, function: { ...(name ? { name } : {}), arguments: args } }] } }] });
+  it("keeps the first call's arguments and folds same-tool paths into `paths`", async () => {
+    const out = await parseUniversalStream(sse([
+      at(0, "", "Read"), at(0, '{"path":"sales.csv",'), at(0, '"doing":"read"}'),
+      at(1, "", "Read"), at(1, '{"path":"summary.json"}'),
+    ]));
+    expect(out.toolCall).toEqual({ name: "Read", arguments: { path: "sales.csv", doing: "read", paths: ["sales.csv", "summary.json"] } });
+  });
+  it("ignores a parallel call to a different tool instead of corrupting the first", async () => {
+    const out = await parseUniversalStream(sse([at(0, '{"pattern":"*"}', "Glob"), at(1, '{"path":"a"}', "Read")]));
+    expect(out.toolCall).toEqual({ name: "Glob", arguments: { pattern: "*" } });
+  });
+});

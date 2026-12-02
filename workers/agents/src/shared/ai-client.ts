@@ -335,6 +335,22 @@ export interface StreamProgress {
  * arrived (the caller's own error handling then treats an empty result as a failed turn), which is
  * strictly better than throwing away a nearly-complete reply.
  */
+/** Only one decision runs per turn. When the model fans the same file tool out over several
+ *  paths in parallel, keep them all as `paths` (Read accepts several files) rather than silently
+ *  dropping every call after the first. */
+export function mergeParallelPaths(name: string, args: Record<string, unknown>, others: Array<{ name: string; args: string }>): Record<string, unknown> {
+  if (typeof args["path"] !== "string" || !others.length) return args;
+  const paths = [args["path"] as string];
+  for (const other of others) {
+    if (other.name && other.name !== name) continue;
+    try {
+      const parsed = JSON.parse(other.args || "{}") as Record<string, unknown>;
+      if (typeof parsed["path"] === "string" && !paths.includes(parsed["path"])) paths.push(parsed["path"]);
+    } catch { /* an unreadable extra call is just not merged */ }
+  }
+  return paths.length > 1 ? { ...args, paths } : args;
+}
+
 export async function parseUniversalStream(
   resp: Response,
   onChunk?: (progress: StreamProgress) => void
@@ -356,6 +372,8 @@ export async function parseUniversalStream(
 }> {
   const body = resp.body;
   const progress: StreamProgress = { text: "", toolArguments: "" };
+  let firstCallIndex: number | undefined;
+  const otherCalls = new Map<number, { name: string; args: string }>();
   let thinking = "";
   let streamError: string | undefined;
   let usage: { input_tokens: number; output_tokens: number } | undefined;
@@ -427,9 +445,21 @@ export async function parseUniversalStream(
     for (const key of ["reasoning", "reasoning_content"]) {
       if (typeof delta[key] === "string" && delta[key]) thinking += delta[key] as string;
     }
-    const calls = delta["tool_calls"] as Array<Record<string, unknown>> | undefined;
-    const fn = calls?.[0]?.["function"] as Record<string, unknown> | undefined;
-    if (fn) {
+    // Each delta names its call by `index`. Parallel calls (two Reads at once) used to be glued
+    // into one argument string — `{"path":"a"}{"path":"b"}` — which failed to parse, so the call
+    // arrived with no arguments and the model resent it until the run stalled (staging).
+    for (const call of (delta["tool_calls"] as Array<Record<string, unknown>> | undefined) ?? []) {
+      const fn = call?.["function"] as Record<string, unknown> | undefined;
+      if (!fn) continue;
+      const index = typeof call["index"] === "number" ? call["index"] as number : firstCallIndex ?? 0;
+      firstCallIndex ??= index;
+      if (index !== firstCallIndex) {
+        const other = otherCalls.get(index) ?? { name: "", args: "" };
+        if (typeof fn["name"] === "string" && fn["name"]) other.name = fn["name"] as string;
+        if (typeof fn["arguments"] === "string") other.args += fn["arguments"] as string;
+        otherCalls.set(index, other);
+        continue;
+      }
       if (typeof fn["name"] === "string" && fn["name"]) {
         progress.toolName = fn["name"] as string;
         changed = true;
@@ -499,12 +529,12 @@ export async function parseUniversalStream(
     } catch {
       // Truncated arguments: salvage the string fields we can still read, so a stream that died
       // one byte short of valid JSON still yields a usable decision instead of none at all.
-      for (const key of ["name", "text", "reason", "say", "code"]) {
+      for (const key of ["name", "text", "reason", "say", "code", "path", "pattern", "commands", "task", "doing"]) {
         const v = partialJsonString(progress.toolArguments, key);
         if (v !== undefined) args[key] = v;
       }
     }
-    toolCall = { name: progress.toolName, arguments: args };
+    toolCall = { name: progress.toolName, arguments: mergeParallelPaths(progress.toolName, args, [...otherCalls.values()]) };
   }
 
   return {
@@ -595,7 +625,8 @@ export function normalizeUniversalResponse(data: unknown): {
         usage: u
           ? { input_tokens: u.prompt_tokens ?? 0, output_tokens: u.completion_tokens ?? 0 }
           : undefined,
-        ...(fn?.name ? { toolCall: { name: fn.name, arguments: coerceArgs(fn.arguments) } } : {}),
+        ...(fn?.name ? { toolCall: { name: fn.name, arguments: mergeParallelPaths(fn.name, coerceArgs(fn.arguments),
+          (message?.tool_calls ?? []).slice(1).map((c) => ({ name: c.function?.name ?? "", args: typeof c.function?.arguments === "string" ? c.function.arguments : JSON.stringify(c.function?.arguments ?? {}) }))) } } : {}),
         ...(thinking ? { thinking } : {}),
       };
     }
