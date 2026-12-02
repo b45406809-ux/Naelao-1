@@ -4465,6 +4465,60 @@ app.get(
   }
 );
 
+// ── POST /spaces/:spaceId/sessions/:sessionId/agent/ag-ui ─────────────────────
+// AG-UI's RunAgentInput endpoint, for CopilotKit and other AG-UI clients: the newest user message is
+// saved to the thread and run exactly as the chat runs it (same admission, billing and approvals,
+// via the /agent/run route), then the run streams back as AG-UI events. forwardedProps may carry
+// project_id, model and agent_definition_id. Client-side tools in RunAgentInput.tools are not run;
+// the bot uses its own tools, including ui.render.
+app.post("/spaces/:spaceId/sessions/:sessionId/agent/ag-ui", async (c) => {
+  const tenantId = await requireVerifiedTenant(c);
+  const spaceId = c.req.param("spaceId");
+  const sessionId = c.req.param("sessionId");
+  const input = await c.req.json<{ threadId?: string; runId?: string; messages?: Array<{ id?: string; role?: string; content?: unknown }>; forwardedProps?: Record<string, unknown> }>().catch(() => null);
+  if (!input || !Array.isArray(input.messages)) return c.json({ error_code: "ag_ui_input_invalid", message: "Send an AG-UI RunAgentInput with messages." }, 400);
+  if (input.threadId && input.threadId !== sessionId) return c.json({ error_code: "ag_ui_thread_mismatch", message: "threadId must be this session's id." }, 400);
+  const last = [...input.messages].reverse().find((m) => m?.role === "user");
+  const goal = typeof last?.content === "string" ? last.content.trim()
+    : Array.isArray(last?.content) ? (last!.content as Array<{ type?: string; text?: string }>).filter((p) => p?.type === "text" && typeof p.text === "string").map((p) => p.text).join("\n").trim() : "";
+  if (!goal) return c.json({ error_code: "ag_ui_no_user_message", message: "RunAgentInput needs a user message with text." }, 400);
+  if (goal.length > 32_000) return c.json({ error_code: "payload_too_large" }, 413);
+  const props = input.forwardedProps ?? {};
+  const pick = (key: string) => typeof props[key] === "string" && (props[key] as string).length <= 200 ? { [key]: props[key] as string } : {};
+
+  // Same headers the router minted for this request, so /agent/run applies identical checks.
+  const forward = new Headers(c.req.raw.headers);
+  forward.set("content-type", "application/json");
+  forward.delete("content-length");
+  if (c.env.SPACES_WORKER) {
+    const saved = await c.env.SPACES_WORKER.fetch(new Request(
+      `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/messages`,
+      { method: "POST", headers: forward, body: JSON.stringify({ role: "user", content: goal, client_message_id: last?.id && /^[A-Za-z0-9._:-]{1,128}$/.test(last.id) ? last.id : crypto.randomUUID() }) },
+    ));
+    if (!saved.ok) return c.json({ error_code: "ag_ui_message_not_saved" }, saved.status === 404 || saved.status === 403 ? saved.status : 502);
+  }
+  const started = await app.fetch(new Request(new URL(`/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/agent/run`, c.req.url), {
+    method: "POST", headers: forward,
+    body: JSON.stringify({ goal, ...pick("project_id"), ...pick("model"), ...pick("agent_definition_id") }),
+  }), c.env, c.executionCtx);
+  const startBody = await started.json<Record<string, unknown>>().catch(() => ({} as Record<string, unknown>));
+  const runId = [startBody["id"], startBody["run_id"], startBody["task_id"]].find((v): v is string => typeof v === "string" && v.length > 0);
+  if (!started.ok || !runId) {
+    const message = typeof startBody["message"] === "string" ? startBody["message"] : typeof startBody["error"] === "string" ? startBody["error"] : "The run could not start.";
+    const code = typeof startBody["error_code"] === "string" ? startBody["error_code"] : `http_${started.status}`;
+    const frames = [
+      agUiSseFrame({ type: "RUN_STARTED", threadId: sessionId, runId: input.runId ?? "not-started", timestamp: Date.now() }),
+      agUiSseFrame({ type: "RUN_ERROR", message, code, timestamp: Date.now() }),
+    ].join("");
+    return new Response(frames, { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-store" } });
+  }
+  const streamUrl = new URL(`/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/agent/runs/${encodeURIComponent(runId)}/stream?protocol=ag-ui`, c.req.url);
+  const streamHeaders = new Headers(c.req.raw.headers);
+  streamHeaders.delete("content-type");
+  streamHeaders.delete("content-length");
+  return app.fetch(new Request(streamUrl, { method: "GET", headers: streamHeaders }), c.env, c.executionCtx);
+});
+
 // ── GET /spaces/:spaceId/sessions/:sessionId/context-usage ───────────────────
 // §A1.27: the Claude-Code-web-style context-window usage UI's data source. Two independent
 // numbers: (1) this session's current message-history size against the selected model's context

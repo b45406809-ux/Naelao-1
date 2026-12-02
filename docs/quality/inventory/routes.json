@@ -758,6 +758,7 @@
     {"worker":"agents","method":"GET","path":"/spaces/:spaceId/sessions/:sessionId/agent/interrupted","router_var":"app","file":"workers/agents/src/index.ts","line":3932,"hints":[]},
     {"worker":"agents","method":"POST","path":"/spaces/:spaceId/sessions/:sessionId/agent/interrupted","router_var":"app","file":"workers/agents/src/index.ts","line":3942,"hints":[]},
     {"worker":"agents","method":"POST","path":"/spaces/:spaceId/sessions/:sessionId/agent/mention-run","router_var":"app","file":"workers/agents/src/index.ts","line":2798,"hints":[]},
+    {"worker":"agents","method":"POST","path":"/spaces/:spaceId/sessions/:sessionId/agent/ag-ui","router_var":"app","file":"workers/agents/src/index.ts","line":4474,"hints":[]},
     {"worker":"agents","method":"POST","path":"/spaces/:spaceId/sessions/:sessionId/agent/run","router_var":"app","file":"workers/agents/src/index.ts","line":2180,"hints":[]},
     {"worker":"agents","method":"GET","path":"/spaces/:spaceId/sessions/:sessionId/agent/runs/:runId","router_var":"app","file":"workers/agents/src/index.ts","line":3963,"hints":[]},
     {"worker":"agents","method":"POST","path":"/spaces/:spaceId/sessions/:sessionId/agent/runs/:runId/cancel","router_var":"app","file":"workers/agents/src/index.ts","line":4033,"hints":[]},
