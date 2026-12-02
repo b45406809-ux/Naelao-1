@@ -279,7 +279,7 @@ export function normalizeScriptRunResult(raw: unknown, runId: string): {
 
   if (r?.pending_question) {
     const question = r.pending_question.question;
-    const answer = `I need your answer before I continue: ${question}`;
+    const answer = (r.pending_question as { app_tool?: unknown }).app_tool ? question : `I need your answer before I continue: ${question}`;
     return {
       runId,
       status: "awaiting_approval",

@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { parseCanvasMessage } from "@naelao/agent-sdk";
+import { normalizeAppToolResult, parseCanvasMessage, type AppToolResult } from "@naelao/agent-sdk";
+import { registerAppTools } from "@/lib/app-tools";
 import { isUncertainBusinessActionFailure, parseBusinessActionList, type BusinessActionDefinition } from "@/components/BusinessActionsPanel";
 import { Button } from "@naelao/ui";
 import { callProjectExtensionBusinessAction, callProjectExtensionCanvasGadgetRead, callProjectExtensionSettings, callSpaceSharedExtensionApi,
@@ -46,6 +47,8 @@ export function MicroAppCanvas({ spaceId, appId, projectId = appId, projectScope
   const scopeKey = JSON.stringify([spaceId, appId, projectId, projectScoped, session?.sessionToken ?? null]);
   const scopeKeyRef = React.useRef(scopeKey);
   scopeKeyRef.current = scopeKey;
+  // App tools this micro-app declared for the chat bot, and the calls waiting on the app's answer.
+  const appToolCalls = React.useRef(new Map<string, (result: AppToolResult) => void>());
 
   const sendBusinessActionResult = React.useCallback((requestId: string, ok: boolean, value: unknown) => {
     let result = value;
@@ -69,6 +72,13 @@ export function MicroAppCanvas({ spaceId, appId, projectId = appId, projectScope
     ? `/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/apps/${encodeURIComponent(appId)}/app`
     : `/spaces/${encodeURIComponent(spaceId)}/apps/${encodeURIComponent(appId)}/app`;
   React.useEffect(() => {
+    let unregisterAppTools: () => void = () => undefined;
+    const pendingAppToolCalls = appToolCalls.current;
+    const runInApp = (name: string, args: Record<string, unknown>) => new Promise<AppToolResult>((resolve) => {
+      const id = crypto.randomUUID();
+      pendingAppToolCalls.set(id, resolve);
+      frame.current?.contentWindow?.postMessage({ type: "naelao.app-tool.call", id, name, args }, "*");
+    });
     const receive = (event: MessageEvent) => {
       // A sandbox without allow-same-origin intentionally has a null origin. Source identity is
       // therefore the security boundary; messages from any other window are ignored.
@@ -77,6 +87,27 @@ export function MicroAppCanvas({ spaceId, appId, projectId = appId, projectScope
       const operation = event.data as { type?: unknown; id?: unknown; capability?: unknown; input?: unknown };
       const gadgetRead = event.data as { type?: unknown; id?: unknown; gadgetId?: unknown; operation?: unknown; table?: unknown; recordId?: unknown; limit?: unknown };
       const businessAction = event.data as { type?: unknown; id?: unknown; appId?: unknown; operation?: unknown; actionId?: unknown; input?: unknown };
+      const appToolMessage = event.data as { type?: unknown; id?: unknown; tools?: unknown; ok?: unknown; output?: unknown; error?: unknown };
+      if (appToolMessage?.type === "naelao.app-tools.register") {
+        // The app offers tools the chat bot may call as app.<name>. They run here, in the sandbox.
+        unregisterAppTools();
+        try {
+          unregisterAppTools = registerAppTools(`micro-app:${appId}`, appToolMessage.tools, runInApp);
+          frame.current?.contentWindow?.postMessage({ type: "naelao.app-tools.registered", ok: true }, "*");
+        } catch (error) {
+          unregisterAppTools = () => undefined;
+          frame.current?.contentWindow?.postMessage({ type: "naelao.app-tools.registered", ok: false, error: error instanceof Error ? error.message.slice(0, 300) : "app_tools_invalid" }, "*");
+        }
+        return;
+      }
+      if (appToolMessage?.type === "naelao.app-tool.result") {
+        const resolve = typeof appToolMessage.id === "string" ? appToolCalls.current.get(appToolMessage.id) : undefined;
+        if (!resolve) return;
+        appToolCalls.current.delete(appToolMessage.id as string);
+        try { resolve(normalizeAppToolResult({ ok: appToolMessage.ok, output: appToolMessage.output, error: appToolMessage.error })); }
+        catch { resolve({ ok: false, error: "The app sent a result that could not be read." }); }
+        return;
+      }
       if (businessAction?.type === "naelao.extension.business-action") {
         const validId = typeof businessAction.id === "string" && /^[A-Za-z0-9_-]{1,80}$/.test(businessAction.id);
         const targetAppId = businessAction.appId;
@@ -236,7 +267,13 @@ export function MicroAppCanvas({ spaceId, appId, projectId = appId, projectScope
       }
     };
     window.addEventListener("naelao:mcp-ui-result", relay);
-    return () => { window.removeEventListener("message", receive); window.removeEventListener("naelao:mcp-ui-result", relay); };
+    return () => {
+      window.removeEventListener("message", receive);
+      window.removeEventListener("naelao:mcp-ui-result", relay);
+      unregisterAppTools();
+      for (const resolve of pendingAppToolCalls.values()) resolve({ ok: false, error: "The app was closed before it answered." });
+      pendingAppToolCalls.clear();
+    };
   }, [onAction, projectId, projectScoped, extensionInstallationId, extensionCanvasId, readableGadgets, businessActionApps, session, spaceId, appId, capabilities, scopeKey, sendBusinessActionResult]);
 
   async function confirmBusinessAction() {

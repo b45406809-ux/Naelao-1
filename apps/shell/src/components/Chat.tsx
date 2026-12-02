@@ -44,7 +44,9 @@ import {
   type SpaceMember,
   type ConnectorInfo,
   getShellManifest,
+  submitAppToolResult,
 } from "@/lib/api";
+import { pendingAppToolCall, runAppToolCall } from "@/lib/app-tools";
 import type { SessionCredentials } from "@/lib/api";
 import type { Project } from "@/lib/api";
 import {
@@ -902,6 +904,8 @@ export function Chat({
   // message's bubble instead of pushing a new row — one long message across an approval, the way
   // Claude keeps a single turn going across a mid-turn permission prompt. Any other run (the
   // ordinary case) appends a new message exactly as before.
+  // Set below, once attachToRun exists: runs an app tool the bot called and resumes the run with its result.
+  const runPendingAppToolRef = React.useRef<(messageId: string, pending: AgentRun["pending_question"]) => void>(() => undefined);
   const finalizeAnswer = React.useCallback(
     (
       runId: string,
@@ -936,12 +940,15 @@ export function Chat({
             };
           })
         );
+        if (pendingQuestion?.app_tool) runPendingAppToolRef.current(continuationOf, pendingQuestion);
         return;
       }
+      const newMessageId = `msg_${Date.now()}`;
+      if (pendingQuestion?.app_tool) runPendingAppToolRef.current(newMessageId, pendingQuestion);
       setMessages((prev) => [
         ...prev,
         {
-          id: `msg_${Date.now()}`, role: "assistant", content: answerText,
+          id: newMessageId, role: "assistant", content: answerText,
           created_at: new Date().toISOString(),
           justArrived: true,
           ...(alreadyShown ? { revealedPrefix: alreadyShown } : {}),
@@ -1256,6 +1263,28 @@ export function Chat({
     },
     [spaceId, chatSessionId, sessionKey, session, attachToRun]
   );
+
+  // App tools: the bot called a tool the open micro-app declared. Run it there, hand the result back,
+  // and follow the continuation in the same message bubble, like an answered question.
+  const runPendingAppTool = React.useCallback((messageId: string, pending: AgentRun["pending_question"]) => {
+    const call = pendingAppToolCall(pending);
+    if (!call || !chatSessionId) return;
+    void (async () => {
+      const result = await runAppToolCall(call);
+      try {
+        const { resumed_run_id } = await submitAppToolResult(spaceId, chatSessionId, call.call_id, result, session);
+        if (resumed_run_id) {
+          resumeOriginRef.current.set(resumed_run_id, messageId);
+          setIsLoading(true);
+          storeActiveRunId(spaceId, resumed_run_id, sessionKey);
+          attachToRun(chatSessionId, resumed_run_id);
+        } else watchForResume(call.call_id, messageId);
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "The app's result could not be sent to the bot.");
+      }
+    })();
+  }, [spaceId, chatSessionId, sessionKey, session, attachToRun, watchForResume]);
+  React.useEffect(() => { runPendingAppToolRef.current = runPendingAppTool; }, [runPendingAppTool]);
 
   // §A1.27: reattach to an in-flight run on mount (a reload, or a remount from navigating away
   // and back within the same tab) instead of only showing history with no sign a run is still
@@ -1830,7 +1859,7 @@ export function Chat({
                       }}
                     />
                   )}
-                  {m.role !== "user" && m.pendingQuestion && (
+                  {m.role !== "user" && m.pendingQuestion && !m.pendingQuestion.app_tool && (
                     <InlineQuestionCard
                       spaceId={spaceId}
                       question={m.pendingQuestion}

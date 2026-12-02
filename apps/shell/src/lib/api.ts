@@ -1,5 +1,6 @@
 import { ApiError, readRequestId, requestJson } from "./request";
 import type { ExtensionBusinessAction, ProjectKind } from "@naelao/agent-sdk";
+import { activeAppTools, type AppToolResult } from "./app-tools";
 import type { SpaceCoordinationAuditHistoryPageV2, SpaceCoordinationDraftV2, SpaceCoordinationEntryV2, SpaceCoordinationPageV2, SpaceCoordinationPolicyHistoryPageV2, SpaceCoordinationPolicyV2, SpaceCoordinationPublicationProposal, SpaceCoordinationPublicationProposalPage, SpaceCoordinationProposalAction, SpaceCoordinationSingletonPolicy, SpaceCoordinationSingletonPolicyHistory, SpaceCoordinationUseRequestPage, SpaceCoordinationUseRequestResolution } from "@naelao/agent-sdk";
 import { assertKnowledgeContentWithinScope } from "./knowledge-upload-limits";
 // Product Shell API client — a signed-in product end user talks to the platform via a
@@ -776,6 +777,8 @@ export interface RunPendingApproval {
   question?: string;
   options?: string[];
   questions?: Array<{ question: string; options?: string[] }>;
+  /** Set when the run is waiting for the person's app to run one of its own tools (see lib/app-tools). */
+  app_tool?: { call_id: string; name: string; args: Record<string, unknown>; source: string };
 }
 
 export interface AgentRun {
@@ -1023,6 +1026,8 @@ export async function sendMessage(
         ...(modelOptions?.agentDefinitionId ? { agent_definition_id: modelOptions.agentDefinitionId } : {}),
         ...(modelOptions?.projectId ? { project_id: modelOptions.projectId } : {}),
         ...(modelOptions?.uploadNames?.length ? { upload_names: modelOptions.uploadNames } : {}),
+        // Tools the open micro-app declared; the bot may call them as app.<name>.
+        ...(activeAppTools() ?? {}),
       }),
       session,
       // Starting a run can take well over the 10 s default while the planner admits the model and
@@ -1270,6 +1275,21 @@ export async function rejectAction(
  *  surface attach to it via the SAME pollRun/streamRun machinery an ordinary run uses, instead of
  *  only learning the answer on reload with no activity trail. `resumed_run_id` is null until the
  *  continuation has actually begun (it's recorded the moment it's minted, ahead of it finishing). */
+/** Returns an app tool's result to the paused run; the reply names the continuation run once it exists. */
+export async function submitAppToolResult(
+  spaceId: string,
+  sessionId: string,
+  callId: string,
+  result: AppToolResult,
+  session: SessionCredentials
+): Promise<{ resumed_run_id: string | null }> {
+  const res = await apiFetch<{ resumed_run_id?: string | null }>(
+    `/v1/spaces/${spaceId}/sessions/${sessionId}/agent/app-tools/results`,
+    { method: "POST", body: JSON.stringify({ call_id: callId, ...result }), session, timeoutMs: 30_000, retries: 0 }
+  );
+  return { resumed_run_id: res.resumed_run_id ?? null };
+}
+
 export async function getApprovalResumeStatus(
   spaceId: string,
   approvalId: string,

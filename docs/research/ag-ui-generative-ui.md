@@ -47,9 +47,37 @@ again by the chat. Nothing is rendered as HTML or run as code.
 
 ## Rulings
 
-- Ruling: client-side tools in RunAgentInput (`tools`) are ignored. Why: tool use is gated by the run's
-  permissions, approvals and billing, and a client-declared tool would bypass that. Cost if wrong: map
-  declared frontend tools to AG-UI tool calls that the client answers. That needs a resume path in the run.
+- Client-side tools in RunAgentInput (`tools`) are supported as **app tools** (below). The earlier ruling
+  that ignored them is withdrawn: they run in the person's own browser with the person's own access, so
+  they bypass nothing. What was missing was a way to pause and resume the run, which now exists.
+
+## App tools
+
+An app tool is a tool the person's app declares and runs itself. The bot sees it as `app.<name>`.
+
+There are two sources:
+- **AG-UI clients** (CopilotKit and others) list tools in `RunAgentInput.tools`. Source `ag-ui`.
+- **Naelao micro-apps** in the canvas send `{type: "naelao.app-tools.register", tools}` by postMessage.
+  Source `micro-app:<appId>`. The shell replies with `naelao.app-tools.registered` (`ok`, or `error`).
+
+The flow:
+1. The chat sends the tools with the message as `app_tools` and `app_tool_source` on `/agent/run`. The
+   limits are 20 tools, 8 KB per schema and 32 KB in total (`packages/agent-sdk/src/app-tools.ts`).
+2. When the bot calls `app.<name>`, the loop opens a HITL row of kind `app_tool` and the run pauses. The row
+   records the caller's user id and the session. The run's `pending_question.app_tool` holds
+   `{call_id, name, args, source}`.
+3. The app runs the tool. In an AG-UI stream the call arrives as a standard frontend tool call
+   (TOOL_CALL_START/ARGS/END with `toolCallId = call_id`), then RUN_FINISHED. In Naelao's chat, the shell
+   posts `{type: "naelao.app-tool.call", id, name, args}` to the micro-app, which answers
+   `{type: "naelao.app-tool.result", id, ok, output | error}`. If there is no answer within 60 seconds,
+   or the app has been closed, the result is a failed result.
+4. The result goes back through `POST /spaces/:spaceId/sessions/:sessionId/agent/app-tools/results`
+   (`{call_id, ok, output?, error?}`), or as an AG-UI `tool` message with that `toolCallId`. Only the person
+   whose run made the call, in the same session, can answer it. Results over 32 KB are replaced by a note.
+5. The run resumes with the result as a completed step named `app.<name>`.
+
+App-tool rows never appear in the approvals inbox. Admins cannot approve them or answer them. They expire
+on the usual approval TTL.
 - Ruling: renders are appended to the final answer rather than placed where the bot called them. Why: the
   loop has a single final output. Cost if wrong: the reasoner would place the blocks itself.
 - Ruling: in the Naelao stream, renders appear when the answer is final. AG-UI clients get them live as
