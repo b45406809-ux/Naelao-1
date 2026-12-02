@@ -3065,6 +3065,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               projectId: memoryScope,
               roleRank: () => memoryRoleRank.value,
               mintInternalToken,
+              ...(userId ? { userId } : {}),
+              ...(commitContext?.threadId ? { threadId: commitContext.threadId } : {}),
               ...(env.fastDecision ? { fastDecision: env.fastDecision } : {}),
             }),
             env.fastDecision,

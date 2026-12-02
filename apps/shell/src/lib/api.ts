@@ -5380,3 +5380,28 @@ export interface ManagedServiceDashboard {
     pushDeliveryStatus:"pending"|"running"|"delivered"|"no_subscription"|"suppressed"|"ambiguous"|null;
     emailDeliveryStatus:"pending"|"running"|"provider_accepted"|"provider_rejected"|"ambiguous"|"suppressed"|"no_recipient"|null }>;
 }
+
+// ── Reviewed learnings (team memory a collaborator taught a bot, awaiting owner/manager review) ──
+
+export interface LearningSuggestion {
+  id: string;
+  entity: string;
+  relation: string;
+  attribute: string;
+  proposed_by: string;
+  thread_id: string | null;
+  status: "pending" | "approved" | "rejected";
+  decided_by: string | null;
+  decided_at: string | null;
+  created_at: string;
+}
+
+/** Pending (default) or already-decided learnings. Throws ApiError 403 for non-managers. */
+export async function listLearnings(spaceId: string, projectId: string, session: SessionCredentials, status: "pending" | "decided" = "pending"): Promise<LearningSuggestion[]> {
+  const res = await apiFetch<{ data: LearningSuggestion[] }>(`/v1/spaces/${spaceId}/projects/${projectId}/learnings?status=${status}`, { session });
+  return res.data ?? [];
+}
+
+export async function decideLearning(spaceId: string, projectId: string, suggestionId: string, decision: "approve" | "reject", session: SessionCredentials): Promise<{ id: string; status: string }> {
+  return apiFetch(`/v1/spaces/${spaceId}/projects/${projectId}/learnings/${suggestionId}/${decision}`, { method: "POST", session });
+}

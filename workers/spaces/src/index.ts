@@ -7885,6 +7885,31 @@ app.all("/spaces/:spaceId/projects/:projectId/memory/*", async (c) => {
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
 });
 
+// Reviewed learnings (Grok Bot-style Team Bots): team memory a collaborator taught the bot waits
+// here until the bot's owner or a manager approves or rejects it. SpaceDO checks the reviewer's
+// project/space role; the reviewer id comes only from the router-verified identity.
+app.use("/spaces/:spaceId/projects/:projectId/learnings", requireSpaceMembership({ GET: "member" }));
+app.use("/spaces/:spaceId/projects/:projectId/learnings/*", requireSpaceMembership({ POST: "member" }));
+app.get("/spaces/:spaceId/projects/:projectId/learnings", async (c) => {
+  const { spaceId, projectId } = c.req.param();
+  const identity = getCallerIdentity(c);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+  if (!tenantId || !identity.userId) return c.json({ error_code: "unauthorized", message: "Sign in to review learnings" }, 401);
+  const status = c.req.query("status") === "decided" ? "decided" : "pending";
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const res = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(projectId)}/learnings?status=${status}&viewer_id=${encodeURIComponent(identity.userId)}`, "GET");
+  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+});
+app.post("/spaces/:spaceId/projects/:projectId/learnings/:suggestionId/:decision{approve|reject}", async (c) => {
+  const { spaceId, projectId, suggestionId, decision } = c.req.param();
+  const identity = getCallerIdentity(c);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+  if (!tenantId || !identity.userId) return c.json({ error_code: "unauthorized", message: "Sign in to review learnings" }, 401);
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const res = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(projectId)}/learnings/${encodeURIComponent(suggestionId)}/${decision}?viewer_id=${encodeURIComponent(identity.userId)}`, "POST");
+  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+});
+
 // GET/PATCH a single project — config surface for customer-bot projects (kind,
 // execution_ceiling, channel_config, daily_spend_cap_credits). No-code: the dashboard
 // renders these as form fields, never as a code editor.

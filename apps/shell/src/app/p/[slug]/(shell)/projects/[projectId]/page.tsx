@@ -12,6 +12,7 @@
 // fabricated, same precedent as this codebase's `credits_consumed: null` elsewhere) and each
 // thread/agent's fake run counts. Everything else here is real, fetched data.
 
+import { LearningsReview } from "@/components/LearningsReview";
 import { CHAT_KINDS, chatKind, tierForChatKind, type ChatKind } from "@/lib/chat-kinds";
 import { AgentPolicyPanel } from "@/components/AgentPolicyPanel";
 import { AssistantSidePanelBody } from "@/components/AssistantSidePanels";
@@ -1120,6 +1121,7 @@ export default function ProjectDetailPage() {
       )}
 
       <div className="section-label" ref={settingsRef} style={{ marginTop: 24, scrollMarginTop: 16 }}>Settings</div>
+      {creds && <LearningsReview spaceId={activeSpaceId} projectId={project.id} session={creds} />}
       {creds && project && <ProjectCoordinationProposalPanel spaceId={activeSpaceId} projectId={project.id} session={creds} />}
       {creds && project && <ProjectDecisionReviewPanel spaceId={activeSpaceId} projectId={project.id} session={creds} />}
       <div className="settings-block">

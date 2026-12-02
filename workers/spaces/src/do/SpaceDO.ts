@@ -3697,6 +3697,29 @@ const MIGRATIONS: Migration[] = [
     up: `ALTER TABLE projects ADD COLUMN role TEXT CHECK (role IS NULL OR role = 'space');
       CREATE UNIQUE INDEX IF NOT EXISTS idx_projects_space_bot ON projects(space_id) WHERE role = 'space';`,
   },
+  {
+    version: 169,
+    description: "personal vs team bot memory: project_facts.owner_user_id (facts learned in one person's private chat) and project_memory_suggestions (team learnings from collaborators awaiting owner/editor review)",
+    up: `ALTER TABLE project_facts ADD COLUMN owner_user_id TEXT;
+      DROP INDEX IF EXISTS idx_project_facts_unique;
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_project_facts_unique ON project_facts(project_id, entity, relation, COALESCE(owner_user_id, ''));
+      CREATE INDEX IF NOT EXISTS idx_project_facts_owner ON project_facts(project_id, owner_user_id);
+      CREATE TABLE IF NOT EXISTS project_memory_suggestions (
+        id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        entity TEXT NOT NULL,
+        relation TEXT NOT NULL,
+        attribute TEXT NOT NULL,
+        required_role_rank INTEGER NOT NULL DEFAULT 0,
+        proposed_by TEXT NOT NULL,
+        thread_id TEXT,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','approved','rejected')),
+        decided_by TEXT,
+        decided_at TEXT,
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_project_memory_suggestions_project ON project_memory_suggestions(project_id, status, created_at);`,
+  },
 ];
 
 interface TemplateResourceProposalRow { id: string; blueprint_id: string; requirement_key: string; resource_type: string; required: number;
@@ -7286,6 +7309,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         return this.rememberProjectFact(projFactsMatch[1], request);
       if (method === "GET" && projFactsMatch?.[1])
         return this.recallProjectFacts(projFactsMatch[1], url.searchParams);
+      const learningsMatch = url.pathname.match(/^\/projects\/([^/]+)\/learnings$/);
+      if (method === "GET" && learningsMatch?.[1])
+        return this.listMemorySuggestions(learningsMatch[1], url.searchParams);
+      const learningDecisionMatch = url.pathname.match(/^\/projects\/([^/]+)\/learnings\/([^/]+)\/(approve|reject)$/);
+      if (method === "POST" && learningDecisionMatch?.[1] && learningDecisionMatch[2] && learningDecisionMatch[3])
+        return this.decideMemorySuggestion(learningDecisionMatch[1], learningDecisionMatch[2], learningDecisionMatch[3] as "approve" | "reject", url.searchParams);
       if (url.pathname === "/internal/project-deletion-mark" && method === "POST")
         return this.markProjectDeletion(url.searchParams);
       if (url.pathname === "/internal/project-deletion-backfill" && method === "POST")
@@ -9367,6 +9396,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       );
       sessionsDeleted++;
     }
+
+    // What bots learned about this person in their private chats is theirs; pending team
+    // suggestions they made go too. Approved team memory stays with the team.
+    execute(this.ctx.storage.sql as never, "DELETE FROM project_facts WHERE owner_user_id = ?", userId);
+    execute(this.ctx.storage.sql as never, "DELETE FROM project_memory_suggestions WHERE proposed_by = ? AND status = 'pending'", userId);
 
     // Also remove injection attempt records for this user
     execute(
@@ -11458,6 +11492,62 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   // fabric) but scoped by project_id instead of user_id — the agents-worker side composes this
   // with the local per-agent store via a hybrid MemoryStore (project-memory-client.ts).
 
+  /**
+   * Where a fact learned in a chat goes, like Grok Bot's Team Bots:
+   * - learned in a person's private chat → personal: only recalled in that person's private chats;
+   * - learned in a group chat (or with no thread) by the project's owner/editor, a space
+   *   owner/admin or a system caller → team memory, applied at once;
+   * - learned in a group chat from anyone else → a suggestion an owner/editor approves or rejects.
+   * user_id and thread_id come from the agents worker's authenticated run, never from the model.
+   */
+  private memoryWriteScope(projectId: string, params: URLSearchParams): { kind: "personal"; userId: string } | { kind: "team" } | { kind: "suggestion"; userId: string; threadId: string | null } {
+    const userId = params.get("user_id") ?? "";
+    const threadId = params.get("thread_id");
+    if (userId && this.isPrivateChatOf(threadId, userId)) return { kind: "personal", userId };
+    if (!userId || this.canManageProjectMemory(projectId, userId)) return { kind: "team" };
+    return { kind: "suggestion", userId, threadId };
+  }
+
+  private isPrivateChatOf(threadId: string | null, userId: string): boolean {
+    if (!threadId || !userId) return false;
+    const thread = queryOne<{ thread_tier: string; created_by: string | null }>(this.ctx.storage.sql as never,
+      // Runs pass their chat session id; a thread id works too.
+      "SELECT thread_tier, created_by FROM threads WHERE id = ? OR session_id = ? LIMIT 1", threadId, threadId);
+    return thread?.thread_tier === "tier_4_scratchpad" && thread.created_by === userId;
+  }
+
+  /** Owner and Manager (project owner/editor) — plus space owners/admins — review team learnings. */
+  private canManageProjectMemory(projectId: string, userId: string): boolean {
+    const role = this.getProjectMemberRole(projectId, userId);
+    if (role === "owner" || role === "editor") return true;
+    const spaceId = queryOne<{ space_id: string }>(this.ctx.storage.sql as never, "SELECT space_id FROM projects WHERE id = ?", projectId)?.space_id;
+    return this.isSpaceOwnerOrAdmin(userId, spaceId);
+  }
+
+  private upsertProjectFact(projectId: string, fact: { entity: string; relation: string; attribute: string }, requiredRoleRank: number, ownerUserId: string | null): { id: string; created: boolean } {
+    const now = new Date().toISOString();
+    const existing = queryOne<{ id: string }>(
+      this.ctx.storage.sql as never,
+      "SELECT id FROM project_facts WHERE project_id = ? AND entity = ? AND relation = ? AND COALESCE(owner_user_id, '') = ?",
+      projectId, fact.entity, fact.relation, ownerUserId ?? "",
+    );
+    if (existing) {
+      execute(
+        this.ctx.storage.sql as never,
+        "UPDATE project_facts SET attribute = ?, trust_score = 1.0, required_role_rank = MAX(required_role_rank, ?), updated_at = ? WHERE id = ?",
+        fact.attribute, requiredRoleRank, now, existing.id,
+      );
+      return { id: existing.id, created: false };
+    }
+    const id = crypto.randomUUID();
+    execute(
+      this.ctx.storage.sql as never,
+      "INSERT INTO project_facts (id, project_id, entity, relation, attribute, required_role_rank, owner_user_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      id, projectId, fact.entity, fact.relation, fact.attribute, requiredRoleRank, ownerUserId, now, now,
+    );
+    return { id, created: true };
+  }
+
   private async rememberProjectFact(
     projectId: string,
     request: Request
@@ -11474,40 +11564,50 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         { status: 400 }
       );
     }
-    const requiredRoleRank = Math.max(0, Math.min(3, Number.parseInt(new URL(request.url).searchParams.get("role_rank") ?? "0", 10) || 0));
-    const now = new Date().toISOString();
-    const existing = queryOne<{ id: string }>(
-      this.ctx.storage.sql as never,
-      "SELECT id FROM project_facts WHERE project_id = ? AND entity = ? AND relation = ?",
-      projectId,
-      body.entity,
-      body.relation
-    );
-    if (existing) {
-      execute(
-        this.ctx.storage.sql as never,
-        "UPDATE project_facts SET attribute = ?, trust_score = 1.0, required_role_rank = MAX(required_role_rank, ?), updated_at = ? WHERE id = ?",
-        body.attribute,
-        requiredRoleRank,
-        now,
-        existing.id
-      );
-      return Response.json({ id: existing.id });
+    const params = new URL(request.url).searchParams;
+    const requiredRoleRank = Math.max(0, Math.min(3, Number.parseInt(params.get("role_rank") ?? "0", 10) || 0));
+    const fact = { entity: body.entity, relation: body.relation, attribute: body.attribute };
+    const scope = this.memoryWriteScope(projectId, params);
+    if (scope.kind === "suggestion") {
+      const pending = queryOne<{ id: string }>(this.ctx.storage.sql as never,
+        "SELECT id FROM project_memory_suggestions WHERE project_id = ? AND status = 'pending' AND entity = ? AND relation = ? AND attribute = ?",
+        projectId, fact.entity, fact.relation, fact.attribute);
+      if (pending) return Response.json({ id: pending.id, status: "pending" });
+      const id = crypto.randomUUID();
+      execute(this.ctx.storage.sql as never,
+        "INSERT INTO project_memory_suggestions (id, project_id, entity, relation, attribute, required_role_rank, proposed_by, thread_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        id, projectId, fact.entity, fact.relation, fact.attribute, requiredRoleRank, scope.userId, scope.threadId, new Date().toISOString());
+      return Response.json({ id, status: "pending" }, { status: 202 });
     }
-    const id = crypto.randomUUID();
-    execute(
-      this.ctx.storage.sql as never,
-      "INSERT INTO project_facts (id, project_id, entity, relation, attribute, required_role_rank, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      id,
-      projectId,
-      body.entity,
-      body.relation,
-      body.attribute,
-      requiredRoleRank,
-      now,
-      now
-    );
-    return Response.json({ id }, { status: 201 });
+    const written = this.upsertProjectFact(projectId, fact, requiredRoleRank, scope.kind === "personal" ? scope.userId : null);
+    return Response.json({ id: written.id, scope: scope.kind }, { status: written.created ? 201 : 200 });
+  }
+
+  private listMemorySuggestions(projectId: string, params: URLSearchParams): Response {
+    const viewerId = params.get("viewer_id") ?? "";
+    if (!viewerId || !this.canManageProjectMemory(projectId, viewerId))
+      return Response.json({ error_code: "forbidden", message: "Only the bot's owner or a manager reviews learnings" }, { status: 403 });
+    const status = params.get("status") === "decided" ? "decided" : "pending";
+    const rows = queryAll<Record<string, unknown>>(this.ctx.storage.sql as never,
+      `SELECT id, entity, relation, attribute, proposed_by, thread_id, status, decided_by, decided_at, created_at FROM project_memory_suggestions
+       WHERE project_id = ? AND ${status === "pending" ? "status = 'pending'" : "status != 'pending'"} ORDER BY created_at DESC LIMIT 100`, projectId);
+    return Response.json({ data: rows });
+  }
+
+  private decideMemorySuggestion(projectId: string, suggestionId: string, decision: "approve" | "reject", params: URLSearchParams): Response {
+    const viewerId = params.get("viewer_id") ?? "";
+    if (!viewerId || !this.canManageProjectMemory(projectId, viewerId))
+      return Response.json({ error_code: "forbidden", message: "Only the bot's owner or a manager reviews learnings" }, { status: 403 });
+    const row = queryOne<{ id: string; entity: string; relation: string; attribute: string; required_role_rank: number; status: string }>(this.ctx.storage.sql as never,
+      "SELECT id, entity, relation, attribute, required_role_rank, status FROM project_memory_suggestions WHERE id = ? AND project_id = ?", suggestionId, projectId);
+    if (!row) return Response.json({ error_code: "not_found" }, { status: 404 });
+    if (row.status !== "pending") return Response.json({ error_code: "already_decided", status: row.status }, { status: 409 });
+    const now = new Date().toISOString();
+    const status = decision === "approve" ? "approved" : "rejected";
+    execute(this.ctx.storage.sql as never,
+      "UPDATE project_memory_suggestions SET status = ?, decided_by = ?, decided_at = ? WHERE id = ? AND status = 'pending'", status, viewerId, now, suggestionId);
+    const fact = decision === "approve" ? this.upsertProjectFact(projectId, row, row.required_role_rank, null) : null;
+    return Response.json({ id: suggestionId, status, ...(fact ? { fact_id: fact.id } : {}) });
   }
 
   private recallProjectFacts(
@@ -11521,6 +11621,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const q = (params.get("q") ?? "").slice(0, 2048);
     const limit = parseBoundedInteger(params.get("limit"), 5, 1, 50);
     const roleRank = Math.max(0, Math.min(3, Number.parseInt(params.get("role_rank") ?? "0", 10) || 0));
+    // Personal facts are recalled only in their owner's own private chat; everywhere else the bot
+    // sees team memory alone.
+    const recallUser = params.get("user_id") ?? "";
+    const personalOwner = recallUser && this.isPrivateChatOf(params.get("thread_id"), recallUser) ? recallUser : "";
     const tokens = [...new Set(q
       .toLowerCase()
       .split(/[^a-z0-9]+/)
@@ -11541,8 +11645,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       const rows = queryAll<{ id: string; entity: string; relation: string; attribute: string; trust_score: number; required_role_rank: number; updated_at: string }>(
         this.ctx.storage.sql as never,
         `SELECT id, entity, relation, attribute, trust_score, required_role_rank, updated_at FROM project_facts
-         WHERE project_id = ? AND required_role_rank <= ? ORDER BY updated_at DESC LIMIT ?`,
-        projectId, roleRank, limit,
+         WHERE project_id = ? AND required_role_rank <= ? AND (owner_user_id IS NULL OR owner_user_id = ?) ORDER BY updated_at DESC LIMIT ?`,
+        projectId, roleRank, personalOwner, limit,
       );
       return Response.json({ data: rows.map(row => ({ ...row, relevance_score: 1 })) });
     }
@@ -11557,10 +11661,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     }>(
       this.ctx.storage.sql as never,
       `SELECT id, entity, relation, attribute, trust_score, required_role_rank, updated_at FROM project_facts
-       WHERE project_id = ? AND required_role_rank <= ? AND (${tokenClauses})
+       WHERE project_id = ? AND required_role_rank <= ? AND (owner_user_id IS NULL OR owner_user_id = ?) AND (${tokenClauses})
        ORDER BY trust_score DESC LIMIT ?`,
       projectId,
       roleRank,
+      personalOwner,
       ...tokenParams,
       Math.min(limit * 4, 50)
     );

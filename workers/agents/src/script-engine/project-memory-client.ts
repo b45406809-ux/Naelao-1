@@ -35,6 +35,15 @@ export interface ProjectMemoryClientOptions {
   mintInternalToken: (secret: string, tenantId: string) => Promise<string>;
   /** Optional OpenRouter decision sentry. Deterministic relevance remains the fail-closed fallback. */
   fastDecision?: FastDecisionGateway;
+  /** The person the run answers and the chat it runs in. SpaceDO uses them to keep facts learned
+   *  in a private chat personal and to queue a collaborator's team facts for review. Both come from
+   *  the authenticated run, never from model arguments. */
+  userId?: string;
+  threadId?: string;
+}
+
+function actorQuery(opts: ProjectMemoryClientOptions): string {
+  return `${opts.userId ? `&user_id=${encodeURIComponent(opts.userId)}` : ""}${opts.threadId ? `&thread_id=${encodeURIComponent(opts.threadId)}` : ""}`;
 }
 
 export function roleRankFor(role?: string | number): number {
@@ -125,7 +134,7 @@ export function buildProjectMemoryStore(opts: ProjectMemoryClientOptions): Memor
     async remember(entry) {
       if (!entry.entity || !entry.relation || !entry.attribute) return { id: "" }; // not a fact — hybrid wrapper won't call this path anyway
       const roleRank = roleRankFor(opts.roleRank?.());
-      const resp = await callSpacesWorker(opts, `/memory/facts?role_rank=${roleRank}`, "POST", {
+      const resp = await callSpacesWorker(opts, `/memory/facts?role_rank=${roleRank}${actorQuery(opts)}`, "POST", {
         entity: entry.entity, relation: entry.relation, attribute: entry.attribute,
       });
       if (!resp.ok) return { id: "" };
@@ -134,7 +143,7 @@ export function buildProjectMemoryStore(opts: ProjectMemoryClientOptions): Memor
 
     async recall(query) {
       const roleRank = roleRankFor(opts.roleRank?.());
-      const resp = await callSpacesWorker(opts, `/memory/facts?q=${encodeURIComponent(query.text)}&limit=${query.limit ?? 5}&role_rank=${roleRank}`, "GET");
+      const resp = await callSpacesWorker(opts, `/memory/facts?q=${encodeURIComponent(query.text)}&limit=${query.limit ?? 5}&role_rank=${roleRank}${actorQuery(opts)}`, "GET");
       if (!resp.ok) return [];
       const { data } = await resp.json<{ data: Array<{ id: string; entity: string; relation: string; attribute: string; trust_score: number; relevance_score?: number; required_role_rank?: number; updated_at?: string }> }>();
       const candidates = data.map((r): MemoryRecallResult => ({
