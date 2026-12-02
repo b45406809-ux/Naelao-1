@@ -41,7 +41,7 @@ describe("OpenRouter cheapest-provider routing in the request body", () => {
   it("always includes price-sorted routing and the stripped model id", () => {
     const body = JSON.parse(buildUniversalBody({ ctx: {} as never,
       query: { model: "z-ai/glm-5.3-flash", max_tokens: 10, system: "s", messages: [{ role: "user", content: "hi" }] } }));
-    expect(body.provider).toEqual({ sort: "price", require_parameters: true, preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } });
+    expect(body.provider).toEqual({ sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } });
     expect(body.model).toBe("z-ai/glm-5.3-flash");
   });
 });

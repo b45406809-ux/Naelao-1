@@ -29,7 +29,7 @@ export const DEFAULT_LLM_MODEL = "openrouter/z-ai/glm-5.3-flash";
 /** Mirror of `OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider` in @naelao/billing-core: cheapest
  *  endpoint first, and only endpoints that support every parameter in the request (the cheapest
  *  GLM 5.3 Flash endpoint does not support `tool_choice: required`). */
-const OPENROUTER_PROVIDER_ROUTING = { sort: "price", require_parameters: true, preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } } as const;
+const OPENROUTER_PROVIDER_ROUTING = { sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } } as const;
 const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 const MAX_ERROR_BODY_BYTES = 8 * 1024;

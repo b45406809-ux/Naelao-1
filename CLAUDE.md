@@ -119,9 +119,10 @@ session, or a specific blocker leaves no ready work.
 Every test or live check that calls an LLM uses GLM 5.3 Flash through OpenRouter on the cheapest
 provider: model id `z-ai/glm-5.3-flash` (stored in Naelao as `openrouter/z-ai/glm-5.3-flash`; not
 `-flashx`, `:batch` or `z-ai/glm-5.3`) with request body `provider: { sort: "price",
-require_parameters: true, preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } }`
-(`OPENROUTER_CHEAPEST_PROVIDER_ROUTING` in billing-core; the two preferences keep price order but move
-slow or degraded endpoints last, and never block a request). It is also the
+require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 },
+preferred_max_latency: { p90: 3 } }` (`OPENROUTER_CHEAPEST_PROVIDER_ROUTING` in billing-core): cheapest
+non-4-bit endpoint first; 4-bit endpoints failed tool calls far more often; the two preferences move
+slow or degraded endpoints last and never block a request). It is also the
 free plan's default model. Keep test prompts tiny. Do not use another model for tests unless the
 test is specifically about that model.
 

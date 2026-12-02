@@ -13,7 +13,7 @@ export interface SchemaRepairEnv {
 const OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions";
 /** `GLM_5_3_FLASH_OPENROUTER_ID` / `OPENROUTER_CHEAPEST_PROVIDER_ROUTING` in @naelao/billing-core. */
 const REPAIR_MODEL = "z-ai/glm-5.3-flash";
-const REPAIR_PROVIDER_ROUTING = { sort: "price", require_parameters: true, preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } } as const;
+const REPAIR_PROVIDER_ROUTING = { sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } } as const;
 const MAX_REPAIR_JSON_BYTES = 65_536;
 
 function extractResponse(result: unknown): unknown {

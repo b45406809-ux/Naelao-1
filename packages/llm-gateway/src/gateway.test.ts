@@ -62,7 +62,7 @@ describe("LLM gateway (OpenRouter direct)", () => {
     expect(headers.has("cf-aig-authorization")).toBe(false);
     const body = JSON.parse(String(init?.body));
     expect(body.model).toBe("z-ai/glm-5.3-flash");
-    expect(body.provider).toEqual({ sort: "price", require_parameters: true, preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } });
+    expect(body.provider).toEqual({ sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } });
     expect(body.messages[0]).toMatchObject({ role: "system" });
     expect(result).toMatchObject({
       id: "resp-1",

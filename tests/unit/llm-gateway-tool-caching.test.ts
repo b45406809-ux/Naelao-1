@@ -65,7 +65,7 @@ describe("callLlm — OpenRouter wire body", () => {
       ],
     });
     expect(body.model).toBe("z-ai/glm-5.3-flash");
-    expect(body.provider).toEqual({ sort: "price", require_parameters: true, preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } });
+    expect(body.provider).toEqual({ sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } });
     const system = body.messages[0].content as Array<{ cache_control?: unknown }>;
     expect(system[0]!.cache_control).toBeUndefined();
     expect(system[1]!.cache_control).toEqual({ type: "ephemeral" });

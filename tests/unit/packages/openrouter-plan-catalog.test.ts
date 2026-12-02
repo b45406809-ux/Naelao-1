@@ -47,8 +47,8 @@ describe("default model per plan", () => {
 
 describe("cheapest-provider routing", () => {
   it("sorts by price and requires parameter support for catalog models only", () => {
-    expect(OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider).toEqual({ sort: "price", require_parameters: true, preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } });
-    expect(openRouterProviderRouting(GLM_5_3_FLASH_MODEL)).toEqual({ provider: { sort: "price", require_parameters: true, preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } } });
+    expect(OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider).toEqual({ sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } });
+    expect(openRouterProviderRouting(GLM_5_3_FLASH_MODEL)).toEqual({ provider: { sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } } });
     expect(openRouterProviderRouting("@cf/meta/llama-3.3-70b-instruct-fp8-fast")).toBeUndefined();
     expect(openRouterProviderRouting("openrouter/someone/not-in-catalog")).toBeUndefined();
   });

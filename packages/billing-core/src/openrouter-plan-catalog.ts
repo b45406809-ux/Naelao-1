@@ -57,21 +57,26 @@ export const GLM_5_3_FLASH_MODEL = `${OPENROUTER_MODEL_PREFIX}${GLM_5_3_FLASH_OP
  * `preferred_min_throughput` / `preferred_max_latency` (p90 over OpenRouter's rolling 5-minute
  * window) keep the price order but move endpoints that are currently slow or degraded to the end
  * of the list. They are preferences, never filters, so a request still runs when every endpoint
- * misses them. Measured with scripts/openrouter-routing-probe.mjs (2026-12-02): median agent-sized
- * call 3.4 s -> 2.4 s at about the same price; the cheapest endpoint was then 43% up.
+ * misses them. `quantizations` excludes 4-bit (fp4/nvfp4/mxfp4/int4) endpoints: those are the
+ * cheapest GLM 5.3 Flash endpoints and they picked the wrong tool on almost half of one-step
+ * agent tasks. scripts/openrouter-routing-probe.mjs, 14 trials each (2026-12-02): cheapest 4-bit
+ * 8/14 correct, median ~5 s; this routing 13/14 correct, median ~3 s, at ~3x a still tiny
+ * per-token price. Unlike the preferences, the quantization list is a filter.
  */
 export const OPENROUTER_CHEAPEST_PROVIDER_ROUTING = Object.freeze({
   provider: Object.freeze({ sort: "price", require_parameters: true,
+    quantizations: Object.freeze(["fp8", "fp16", "bf16", "unknown"]),
     preferred_min_throughput: Object.freeze({ p90: 50 }), preferred_max_latency: Object.freeze({ p90: 3 }) }),
 });
 
 /** Request fields to merge into an OpenRouter body for `model`, or undefined for other models. */
-export type OpenRouterProviderRouting = { sort: string; require_parameters: boolean;
+export type OpenRouterProviderRouting = { sort: string; require_parameters: boolean; quantizations: string[];
   preferred_min_throughput: { p90: number }; preferred_max_latency: { p90: number } };
 
 export function openRouterProviderRouting(model: string): { provider: OpenRouterProviderRouting } | undefined {
   return model.startsWith(OPENROUTER_MODEL_PREFIX) && isPlanCatalogModel(model)
     ? { provider: { ...OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider,
+        quantizations: [...OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider.quantizations],
         preferred_min_throughput: { ...OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider.preferred_min_throughput },
         preferred_max_latency: { ...OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider.preferred_max_latency } } }
     : undefined;
