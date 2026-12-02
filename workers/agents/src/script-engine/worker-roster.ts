@@ -29,7 +29,8 @@ export const WORKER_ROSTER: readonly RosterWorker[] = [
     skills: ["reusable-command-authoring"], prebuilts: ["code-exec", "file-manager", "r2-workspace", "workspace", "runtime-discovery"], tier: "standard",
     tips: "Write files with a heredoc (cat > f.py << 'EOF'), run them with python3/node, and answer as soon as the requested check passes. Read and write CSV with Python's csv module, never by splitting on commas." },
   { id: "researcher", title: "Researcher", use_for: "search the web, read pages and documents, compare sources, cite",
-    tools: ["web-search.search", "web-search.fetch_page", "Bash"], shell: ["fetch-md", "curl", "jq"], skills: ["conversation-research-worker"], prebuilts: ["web-search", "knowledge-base", "conversation", "document-processing", "code-exec"], tier: "economy" },
+    tools: ["web-search.search", "web-search.fetch_page", "Bash"], shell: ["fetch-md", "curl", "jq"], skills: ["conversation-research-worker"], prebuilts: ["web-search", "knowledge-base", "conversation", "document-processing", "code-exec"], tier: "economy",
+    tips: "Search before you answer: run web-search.search (or fetch-md <url>) for every fact that can change (hours, prices, dates, events, addresses) and read at least one source page. Never answer from memory alone. Answer with the findings and their source URLs." },
   { id: "data", title: "Data analyst", use_for: "CSV/JSON/YAML/SQLite data: clean, query, summarise, chart-ready tables",
     tools: ["Bash", "Read", "Write", "code.execute_python"], shell: ["sqlite3", "python3", "jq", "yq", "awk", "sort"], skills: [], prebuilts: ["attachments", "document-processing", "code-exec", "file-manager", "r2-workspace"], tier: "economy",
     tips: "Read and write CSV with Python's csv module (csv.DictReader/DictWriter), never by splitting on commas: values often contain commas. Do the whole transformation in one python3 script, print the result, then answer." },
@@ -38,7 +39,8 @@ export const WORKER_ROSTER: readonly RosterWorker[] = [
   { id: "comms", title: "Communications", use_for: "draft and send email, SMS or calls (sending always needs approval)",
     tools: ["business-email.draft", "business-email.send", "phone.draft", "phone.send"], shell: ["mail", "phone"], skills: [], prebuilts: ["assistant-mail", "assistant-phone", "notifications"], tier: "economy" },
   { id: "writer", title: "Writer", use_for: "documents, reports, canvases and deliverables in the workspace",
-    tools: ["Read", "Write", "Edit", "document-processing.convert"], shell: ["cat", "pandoc"], skills: [], prebuilts: ["document-processing", "knowledge-base", "file-manager", "r2-workspace", "artifacts"], tier: "standard" },
+    tools: ["Read", "Write", "Edit", "document-processing.convert"], shell: ["cat", "pandoc"], skills: [], prebuilts: ["document-processing", "knowledge-base", "file-manager", "r2-workspace", "artifacts"], tier: "standard",
+    tips: "Your source material is in this task text (dependency results included); do not search the workspace for it. When the task names an output file, write the complete file with Write before answering, then answer with its path and a short summary." },
 ];
 
 export function findRosterWorker(id: string): RosterWorker | undefined {

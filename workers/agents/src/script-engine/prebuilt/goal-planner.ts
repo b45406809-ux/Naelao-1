@@ -157,7 +157,7 @@ function normalizeTaskBudget(value: unknown, taskId: string, planBudget: number)
   return Math.min(planBudget, value);
 }
 
-function parseTasks(value: unknown, planBudget: number, nestedBudgetPool: boolean): GoalTask[] {
+export function parseTasks(value: unknown, planBudget: number, nestedBudgetPool: boolean): GoalTask[] {
   if (!Array.isArray(value)) throw new Error("tasks must be an array");
   if (!Number.isSafeInteger(planBudget) || planBudget < 1 || planBudget > MAX_SUB_AGENT_BUDGET_TOKENS) throw new Error("goal_plan_budget_invalid");
   const records = value.map((raw, index) => {
@@ -186,16 +186,20 @@ function parseTasks(value: unknown, planBudget: number, nestedBudgetPool: boolea
     const specText = [task.subtask_spec, task.task, task.description, task.instructions, task.goal, task.prompt]
       .find((v) => typeof v === "string" && v.trim()) as string | undefined;
     const budgetTokens = normalizeTaskBudget(task.budget_tokens === undefined ? defaultNestedBudget : task.budget_tokens, taskId, planBudget);
-    const subtaskSpec = String(specText ?? "");
+    const rawSpec = String(specText ?? "");
+    const roleName = String(task.assigned_role ?? task.worker ?? task.role ?? "worker");
+    // A roster role gets the same brief (tools, shell, tips) as `goal delegate`, not just its tool grant.
+    const rosterWorker = findRosterWorker(roleName);
+    const subtaskSpec = rosterWorker && rawSpec && !rawSpec.startsWith("You are the ") ? workerBrief(rosterWorker, rawSpec) : rawSpec;
     const declaredResources = Array.isArray(task.resource_keys) ? task.resource_keys.map(String) : undefined;
     return {
-      id: taskId, title: String(task.title ?? task.name ?? (subtaskSpec ? subtaskSpec.slice(0, 80) : "")),
+      id: taskId, title: String(task.title ?? task.name ?? (rawSpec ? rawSpec.slice(0, 80) : "")),
       subtask_spec: subtaskSpec,
       ...(task.acceptance_criteria !== undefined ? { acceptance_criteria: task.acceptance_criteria as string[] } : {}),
       ...(task.evidence_checks !== undefined ? { evidence_checks: task.evidence_checks as Array<{ criterion: string; operation: string }> } : {}),
       ...(task.decision_refs !== undefined ? { decision_refs: task.decision_refs as Array<{ id: string; revision: number }> } : {}),
       ...(task.human_review_required !== undefined ? { human_review_required: task.human_review_required as string[] } : {}),
-      assigned_role: String(task.assigned_role ?? "worker") as UniversalAgentRole,
+      assigned_role: roleName as UniversalAgentRole,
       ...(Array.isArray(task.worker_tools) ? { worker_tools: task.worker_tools.map(String) } : {}),
       ...(Array.isArray(task.worker_skills) ? { worker_skills: task.worker_skills.map(String) } : {}),
       context_affinity: contextAffinity,
@@ -205,7 +209,9 @@ function parseTasks(value: unknown, planBudget: number, nestedBudgetPool: boolea
       ...(declaredResources ? { resource_keys: declaredResources } : {}),
       ...(typeof task.priority === "number" ? { priority: task.priority } : {}),
       file_paths: filePaths,
-      dependencies: Array.isArray(task.dependencies) ? task.dependencies.map(String) : [],
+      // Models often spell this depends_on (the coordination patterns do); accept the common aliases so a
+      // dependent task is not silently run in parallel without its predecessor's result.
+      dependencies: taskDependencies(task),
       // Peer grants are selected by the host Decisions service after planning. Ignore
       // planner/model-supplied recipients so a plan cannot grant its own access.
       budget_tokens: budgetTokens,
@@ -323,3 +329,9 @@ export const goalPlanner: PrebuiltScript = {
     },
   },
 };
+
+export function taskDependencies(task: Record<string, unknown>): string[] {
+  const raw = task.dependencies ?? task.depends_on ?? task.dependsOn ?? task.deps ?? task.after;
+  if (typeof raw === "string") return raw.split(",").map((item) => item.trim()).filter(Boolean);
+  return Array.isArray(raw) ? raw.map(String) : [];
+}
