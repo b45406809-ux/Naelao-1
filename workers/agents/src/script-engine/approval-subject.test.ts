@@ -10,6 +10,7 @@ describe("Bash approval subject", () => {
     expect(subject("fetch-md https://endoflife.date/api/nodejs.json 2>&1 | head -c 600")).toBe("Bash");
     expect(subject("grep -r document src/ | head")).toBe("Bash");
     expect(subject("avos script run web-search search --params '{\"query\":\"x\"}' | head -c 2000")).toBe("Bash");
+    expect(subject("naelao web-search search --params '{\"query\":\"Python latest\"}'")).toBe("Bash");
     expect(subject("cat > a.py << 'EOF'\nprint(1)\nEOF\npython3 a.py")).toBe("Bash");
   });
 
@@ -23,6 +24,7 @@ describe("Bash approval subject", () => {
       "sh -c 'api get /x'",
       "echo \"$(api get /x)\"",
       "avos script run stripe charge --params '{}'",
+      "naelao stripe charge --params '{}'",
     ]) expect(subject(command), command).toBe("Bash.platform_commands");
   });
 });

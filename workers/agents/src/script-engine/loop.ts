@@ -158,8 +158,12 @@ export function shellCommandWords(source: string): string[] | undefined {
       const word = segment[index]!.split("/").at(-1)!;
       if (word.includes("\u0000")) break; // a quoted command name is unusual; skip it
       if (SHELL_UNANALYZABLE.has(word)) return undefined;
+      // `avos script run <script> <op>` and `naelao <script> <op>`: a read-safe op (web search,
+      // page fetch) changes nothing, so it contributes no gated word.
       if (word === "avos" && segment[index + 1] === "script" && segment[index + 2] === "run"
           && isReadSafeOperation(segment[index + 4] ?? "")) break;
+      if ((word === "naelao" || word === "avos") && segment[index + 1] !== "script"
+          && /^[a-z][a-z0-9-]*$/.test(segment[index + 1] ?? "") && isReadSafeOperation(segment[index + 2] ?? "")) break;
       words.push(word);
       if (!SHELL_COMMAND_WRAPPERS.has(word)) break;
       // The wrapped command follows the wrapper's own options and durations.
