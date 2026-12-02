@@ -15,16 +15,16 @@ const NO_4BIT = ["fp8", "fp16", "bf16", "unknown"];
 const STANDARD = { sort: "price", require_parameters: true, quantizations: NO_4BIT, preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } };
 const TIER_VARIANTS = {
   speed_standard: { provider: STANDARD },
-  speed_fast: { provider: { ...STANDARD, preferred_min_throughput: { p90: 120 }, preferred_max_latency: { p90: 1.5 } } },
+  speed_fast_capped_latency: { provider: { sort: "latency", require_parameters: true, quantizations: NO_4BIT, max_price: { prompt: 0.16, completion: 0.5 } } },
   speed_very_fast: { provider: { sort: "latency", require_parameters: true, quantizations: NO_4BIT } },
   speed_ultra: { provider: { sort: "throughput", require_parameters: true, quantizations: NO_4BIT } },
   think_default: { provider: STANDARD },
-  think_none: { provider: STANDARD, reasoning: { effort: "none" } },
-  think_minimal: { provider: STANDARD, reasoning: { effort: "minimal" } },
-  think_low: { provider: STANDARD, reasoning: { effort: "low" } },
-  think_medium: { provider: STANDARD, reasoning: { effort: "medium" } },
-  think_high: { provider: STANDARD, reasoning: { effort: "high" } },
-  think_xhigh: { provider: STANDARD, reasoning: { effort: "xhigh" } },
+  think_effort_low: { provider: STANDARD, reasoning: { effort: "low" } },
+  think_budget_512: { provider: STANDARD, reasoning: { max_tokens: 512 } },
+  think_budget_2048: { provider: STANDARD, reasoning: { max_tokens: 2048 } },
+  think_budget_8192: { provider: STANDARD, reasoning: { max_tokens: 8192 } },
+  think_enabled: { provider: STANDARD, reasoning: { enabled: true } },
+  think_effort_high_zai: { provider: { only: ["z-ai"], require_parameters: true }, reasoning: { effort: "high" } },
 };
 const ROUTING_VARIANTS = {
   current_price: { sort: "price", require_parameters: true },
@@ -47,9 +47,16 @@ const tools = [
   { type: "function", function: { name: "final_answer", description: "Reply to the user and end the task.",
     parameters: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } } },
 ];
-const user = "Create a file notes/todo.md whose content is exactly the line '- buy milk'.";
+const user = mode === "tiers"
+  ? "A shop sells pens at 3 for $2 and notebooks at $5 each, with 10% off orders over $20. Work out the cheapest total for 7 pens and 3 notebooks, then save just the final dollar amount (like $21.60) to notes/total.md."
+  : "Create a file notes/todo.md whose content is exactly the line '- buy milk'.";
 
 function judge(call) {
+  if (mode === "tiers") {
+    // 7 pens = 2 sets of 3 ($4) + 1 pen; a single pen at 2/3 dollar = 4.6667 -> pens 4.67, notebooks 15, total 19.67 (no discount).
+    if (!call || call.function?.name !== "write_file") return `wrong_tool:${call?.function?.name ?? "none"}`;
+    try { const a = JSON.parse(call.function.arguments); return /19\.6[67]/.test(a.content ?? "") ? "ok" : `wrong_args:${(a.content ?? "").slice(0, 40)}`; } catch { return "bad_json"; }
+  }
   if (!call || call.function?.name !== "write_file") return `wrong_tool:${call?.function?.name ?? "none"}`;
   try {
     const a = JSON.parse(call.function.arguments);
@@ -63,7 +70,7 @@ async function once(name, extra) {
   const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: { authorization: `Bearer ${key}`, "content-type": "application/json", "x-title": "naelao-routing-probe" },
-    body: JSON.stringify({ model: MODEL, stream: true, max_tokens: 4000, tool_choice: "required", tools, ...extra,
+    body: JSON.stringify({ model: MODEL, stream: true, max_tokens: 12000, tool_choice: "required", tools, ...extra,
       usage: { include: true }, messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
     signal: AbortSignal.timeout(120_000),
   }).catch((e) => ({ ok: false, status: 0, text: async () => String(e) }));
