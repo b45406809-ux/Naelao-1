@@ -161,7 +161,6 @@ jobs:
         if: env.TARGET == 'staging' && github.event_name == 'workflow_dispatch' && inputs.sync_secrets
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-          OPENROUTER_API_KEYS: ${{ secrets.OPENROUTER_API_KEYS }}
           CF_API_TOKEN_VALUE: ${{ secrets.CF_API_TOKEN }}
           CF_ANALYTICS_API_TOKEN_VALUE: ${{ secrets.CF_ANALYTICS_API_TOKEN || secrets.CF_API_TOKEN }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
@@ -174,11 +173,6 @@ jobs:
               echo "set $name on $script"
             done
           }
-          # Fall back to the first key of the older list secret (comma, space or newline separated, or a JSON list).
-          if [ -z "$OPENROUTER_API_KEY" ] && [ -n "$OPENROUTER_API_KEYS" ]; then
-            OPENROUTER_API_KEY="$(printf '%s' "$OPENROUTER_API_KEYS" | tr -d '[]"' | tr ',; \t\r' '\n' | grep -v '^$' | head -n 1)"
-            echo "::add-mask::$OPENROUTER_API_KEY"
-          fi
           put OPENROUTER_API_KEY OPENROUTER_API_KEY naelao-agents-staging naelao-spaces-staging naelao-knowledge-staging
           put CF_API_TOKEN CF_API_TOKEN_VALUE naelao-workflows-staging
           put CF_ANALYTICS_API_TOKEN CF_ANALYTICS_API_TOKEN_VALUE naelao-analytics-staging
