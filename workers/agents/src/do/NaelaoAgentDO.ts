@@ -10937,7 +10937,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       `UPDATE interrupted_runs SET continued_run_id = ? WHERE run_id = ?`, continuedRunId, runId
     );
 
-    const res = await this.handleScriptRun(new Request("http://agent-do/script/run", {
+    // Answer with the continuation's id at once and let it run in the background: the chat attaches
+    // to that id and polls it. Holding this request open for the whole run outlasted the client's
+    // request timeout, so every automatic retry showed "The server didn't confirm this change"
+    // while the work carried on unseen.
+    const continuation = this.handleScriptRun(new Request("http://agent-do/script/run", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
@@ -10959,8 +10963,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     this.ctx.storage.sql.exec(
       `UPDATE interrupted_runs SET status = 'continued' WHERE run_id = ?`, runId
     );
-    const payload = await readBoundedResponseJson(res, 2 * 1024 * 1024).catch(() => ({}));
-    return Response.json({ continued: true, run_id: continuedRunId, result: payload });
+    this.ctx.waitUntil(continuation.then(() => undefined, (error: unknown) => {
+      console.error(JSON.stringify({ event: "interrupted_run_continuation_failed", runId, continuedRunId,
+        error: error instanceof Error ? error.message.slice(0, 300) : String(error).slice(0, 300) }));
+    }));
+    return Response.json({ continued: true, run_id: continuedRunId });
   }
 
   /**
@@ -11343,6 +11350,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         at_ms: step.ts - t0, ...(step.ok !== undefined ? { ok: step.ok } : {}),
         ...(step.ok === false && step.detail ? { detail: String(step.detail).slice(0, 600) } : {}),
         ...(step.tokens ? { tokens: step.tokens } : {}),
+        // Argument NAMES only (never values) on a failed call: enough to see a malformed call.
+        ...(step.ok === false && step.params && typeof step.params === "object" ? { arg_keys: Object.keys(step.params).slice(0, 12) } : {}),
       })) }));
     } catch { /* logging never affects the run */ }
     try {

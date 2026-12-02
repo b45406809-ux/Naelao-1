@@ -369,14 +369,35 @@ export function coerceOperationToolCall(toolCall: { name: string; arguments?: un
  * Continue accepting either form for persisted prompts and in-flight legacy calls. Anything
  * unusable (a bare array or a string that isn't JSON) degrades to no arguments.
  */
-function readParams(value: unknown): Record<string, unknown> {
+function readParams(value: unknown, depth = 0): Record<string, unknown> {
   const usable = (v: unknown): v is Record<string, unknown> =>
     !!v && typeof v === "object" && !Array.isArray(v);
   if (typeof value === "string") {
-    const parsed = safeJsonObject(value);
-    return usable(parsed) ? parsed : {};
+    // Providers sometimes double-encode tool arguments, or wrap the object in stray text. Losing
+    // them made a Read arrive with no path and the model resend it until the run stalled.
+    let parsed = safeJsonObject(value);
+    if (parsed === undefined) {
+      const start = value.indexOf("{"), end = value.lastIndexOf("}");
+      if (start >= 0 && end > start) parsed = safeJsonObject(value.slice(start, end + 1));
+    }
+    if (typeof parsed === "string" && depth < 2) return readParams(parsed, depth + 1);
+    return usable(parsed) ? unwrapNestedParams(parsed) : {};
   }
-  return usable(value) ? value : {};
+  return usable(value) ? unwrapNestedParams(value) : {};
+}
+
+/** `{params: {...}}`, `{arguments: {...}}` or `{input: {...}}` around the real arguments: lift
+ *  them, keeping any top-level fields (doing/say) the model also sent. */
+function unwrapNestedParams(value: Record<string, unknown>): Record<string, unknown> {
+  for (const key of ["params", "arguments", "input"]) {
+    const inner = value[key];
+    if (inner && typeof inner === "object" && !Array.isArray(inner)
+        && Object.keys(value).every((k) => k === key || k === "doing" || k === "say")) {
+      const { [key]: _nested, ...rest } = value;
+      return { ...(inner as Record<string, unknown>), ...rest };
+    }
+  }
+  return value;
 }
 
 function safeJsonObject(raw: string): unknown {

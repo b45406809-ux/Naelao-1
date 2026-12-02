@@ -5328,7 +5328,9 @@ export async function resolveInterruptedRun(
 ): Promise<{ continued: boolean; run_id?: string }> {
   return apiFetch<{ continued: boolean; run_id?: string }>(
     `/v1/spaces/${spaceId}/sessions/${sessionId}/agent/interrupted`,
-    { method: "POST", body: JSON.stringify({ run_id: runId, action }), session }
+    // The server answers with the continuation's id at once; allow a slow edge, never retry
+    // (a duplicate continue is refused as "already handled" anyway).
+    { method: "POST", body: JSON.stringify({ run_id: runId, action }), session, timeoutMs: 30_000, retries: 0 }
   );
 }
 
