@@ -113,4 +113,16 @@ describe("HITLApprovalDO request boundaries", () => {
     expect(answered.json.error).toBe("approval_expired");
     vi.useRealTimers();
   });
+
+  it("closes only a finished planner's worker requests in that session", async () => {
+    const instance = createApprovalDO();
+    const since = new Date(Date.now() - 1000).toISOString();
+    await call(instance, "/requests", "POST", request("chat", { run_id: "dispatch:t1" }));
+    await call(instance, "/requests", "POST", request("chat", { run_id: "planner-run" }));
+    await call(instance, "/requests", "POST", request("other", { run_id: "dispatch2:t1" }));
+    const closed = await call(instance, "/close-worker-requests", "POST", { session_id: "chat", since });
+    expect(closed.json.closed).toBe(1);
+    const all = await call(instance, "/requests?session_id=inbox");
+    expect(all.json.approvals.map((a: any) => `${a.session_id}/${a.run_id}`).sort()).toEqual(["chat/planner-run", "other/dispatch2:t1"]);
+  });
 });

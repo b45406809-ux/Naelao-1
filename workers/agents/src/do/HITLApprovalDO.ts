@@ -182,6 +182,22 @@ export class HITLApprovalDO extends DurableObject {
       return Response.json({ approval_id: id, expires_at: new Date(expiresAt).toISOString() }, { status: 201 });
     }
 
+    // POST /close-worker-requests — the planner run that started these workers has ended, so
+    // nobody will consume an answer. Left pending they showed as stale cards in the chat (a
+    // worker's question appeared under a finished answer) and piled up in the inbox.
+    if (method === "POST" && url.pathname === "/close-worker-requests") {
+      const value = await request.json().catch(() => undefined) as { session_id?: unknown; since?: unknown } | undefined;
+      if (!value || typeof value.session_id !== "string" || !value.session_id || typeof value.since !== "string")
+        return Response.json({ error: "invalid_request" }, { status: 400 });
+      const closed = this.ctx.storage.sql.exec(
+        `UPDATE approvals SET status = 'timeout', reject_reason = ?, resolved_at = ?
+          WHERE status = 'pending' AND session_id = ? AND instr(run_id, ':') > 0 AND created_at >= ?`,
+        "The task that asked this has finished — ask again if it is still needed.",
+        new Date().toISOString(), value.session_id, value.since,
+      ).rowsWritten;
+      return Response.json({ closed });
+    }
+
     // GET /requests/:approvalId — poll for approval status
     const approvalMatch = url.pathname.match(/^\/requests\/([^/]+)$/);
     if (method === "GET" && approvalMatch?.[1]) {

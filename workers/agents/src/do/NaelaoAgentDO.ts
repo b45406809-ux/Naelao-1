@@ -8667,6 +8667,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       return this.finishScriptFailure(runId, "script engine unavailable: SCRIPTS_R2 not bound", 503, "script_engine_unavailable");
     }
     engineEnv.runId = runId;
+    const runStartedIso = new Date().toISOString();
     // A delegated worker runs under a hidden `subagent-*` session. Its approvals and questions are
     // filed under the parent's visible chat session so the person sees them while the planner is
     // still waiting, not only after the whole run has given up.
@@ -9718,6 +9719,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // is nothing to report and no more onProgress will fire, so the live window is over.
       const entry = this.liveRuns.get(runId);
       if (entry && !entry.terminal) this.liveRuns.delete(runId);
+      // A finished planner run leaves no one to consume its workers' open questions/approvals.
+      const terminalStatus = entry?.terminal?.status;
+      if (!isSubAgent && sessionId && (terminalStatus === "completed" || terminalStatus === "failed") && this.env.HITL_APPROVAL_DO) {
+        const hitl = this.env.HITL_APPROVAL_DO.get(this.env.HITL_APPROVAL_DO.idFromName(`hitl:${spaceId}`));
+        this.ctx.waitUntil(hitl.fetch(new Request("http://hitl/close-worker-requests", {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ session_id: sessionId, since: runStartedIso }),
+        })).then((r) => r.body?.cancel()).catch(() => undefined));
+      }
     }
   }
 
