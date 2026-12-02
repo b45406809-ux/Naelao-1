@@ -42,7 +42,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 
 const str = (v: unknown, max = 500): v is string => typeof v === "string" && v.length <= max;
 const optStr = (v: unknown, max = 200) => v === undefined || str(v, max);
 const cell = (v: unknown) => v === null || typeof v === "boolean" || (typeof v === "number" && Number.isFinite(v)) || str(v, 2000);
-const SAFE_URL = /^(https:\/\/|\/)[^\s"'<>]*$/;
+const SAFE_URL = /^(https:\/\/|\/(?![\/\\]))[^\s"'<>\\]*$/;
 
 function check(component: UiComponent, p: Record<string, unknown>): string | null {
   switch (component) {

@@ -11,6 +11,8 @@ describe("generative UI", () => {
     expect(validateUiRender({ component: "table", props: { columns: ["A"], rows: [["x", "y"]] } })).toMatchObject({ ok: false });
     expect(validateUiRender({ component: "chart", props: { kind: "pie", labels: ["a"], series: [{ name: "s", values: [1] }, { name: "t", values: [2] }] } })).toMatchObject({ ok: false });
     expect(validateUiRender({ component: "file", props: { name: "x", url: "javascript:alert(1)" } })).toMatchObject({ ok: false });
+    expect(validateUiRender({ component: "file", props: { name: "x", url: "//evil.example/x" } })).toMatchObject({ ok: false });
+    expect(validateUiRender({ component: "file", props: { name: "x", url: "/files/a.pdf" } }).ok).toBe(true);
     expect(validateUiRender({ component: "form", props: { fields: [{ name: "a", label: "A", type: "select" }] } })).toMatchObject({ ok: false });
     expect(validateUiRender({ component: "diff", props: { before: "a", after: "x".repeat(70_000) } })).toMatchObject({ ok: false });
   });

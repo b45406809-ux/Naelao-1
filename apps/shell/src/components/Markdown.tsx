@@ -4,7 +4,8 @@ import * as React from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { GeneratedWidget } from "@/components/widgets/GeneratedWidget";
-import type { WorkflowReceiptCard as WorkflowReceipt } from "@naelao/agent-sdk";
+import { splitUiBlocks, type WorkflowReceiptCard as WorkflowReceipt } from "@naelao/agent-sdk";
+import { GenerativeUi } from "@/components/GenerativeUi";
 
 function WorkflowReceiptCard({ card }: { card: WorkflowReceipt }): React.ReactElement {
   const status = card.status === "succeeded" ? "🟢 Succeeded" : card.status === "failed" ? "🔴 Failed" : "🟡 Cancelled";
@@ -79,6 +80,20 @@ const COMPONENTS = {
 } as const;
 
 function MarkdownImpl({ text, onAction }: { text: string; onAction?: (widgetId: string, value: unknown) => void }): React.ReactElement {
+  // A bot's ui.render output (```naelao-ui blocks) is drawn with Naelao's own components; a block that
+  // fails validation stays as ordinary text.
+  if (text.includes("```naelao-ui")) {
+    const segments = splitUiBlocks(text);
+    if (segments.some((segment) => segment.type === "ui")) {
+      return <>{segments.map((segment, index) => segment.type === "ui"
+        ? <GenerativeUi key={index} render={segment.render} onAction={onAction} />
+        : <MarkdownText key={index} text={segment.text} {...(onAction ? { onAction } : {})} />)}</>;
+    }
+  }
+  return <MarkdownText text={text} {...(onAction ? { onAction } : {})} />;
+}
+
+function MarkdownText({ text, onAction }: { text: string; onAction?: (widgetId: string, value: unknown) => void }): React.ReactElement {
   const receipt = parseReceipt(text);
   if (receipt) return <WorkflowReceiptCard card={receipt} />;
   const parts = text.split(/(<ui_widget\s+type="[^"]+">[\s\S]*?<\/ui_widget>)/g);
