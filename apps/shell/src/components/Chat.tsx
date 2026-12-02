@@ -107,6 +107,10 @@ const POLL_INTERVAL_MS = 1500;
 // the foreground surfaces a soft "still running in the background" notice (reattached on the next
 // reload/interaction) rather than a red error.
 const STALL_TIMEOUT_MS = 120_000;
+// A run the server still reports as running is alive even when its visible steps do not change:
+// a delegated worker can work for minutes inside one Delegate step. Keep watching it in the
+// foreground up to this ceiling instead of declaring a stall after two quiet minutes.
+const RUNNING_WATCH_CAP_MS = 30 * 60_000;
 // A run that failed on one of these is not just "an error" — there's something real to DO about
 // it (upgrade the Space plan or wait for the quota reset), so it gets the UpgradeDialog instead of
 // a bare red banner. See UpgradeDialog's own doc for what each code offers.
@@ -1008,6 +1012,7 @@ export function Chat({
       // run is genuinely moving, so the stall deadline is pushed out — see STALL_TIMEOUT_MS.
       let lastProgressSig = "";
       pollDeadlineRef.current = Date.now() + STALL_TIMEOUT_MS;
+      const watchStartedAt = Date.now();
       pollTimerRef.current = setInterval(async () => {
         if (settled || inFlight) return;
         if (Date.now() > pollDeadlineRef.current) {
@@ -1055,6 +1060,8 @@ export function Chat({
             if (sig !== lastProgressSig) {
               lastProgressSig = sig;
               pollDeadlineRef.current = Date.now() + STALL_TIMEOUT_MS;
+            } else if ((run.status === "running" || run.status === "queued") && Date.now() - watchStartedAt < RUNNING_WATCH_CAP_MS) {
+              pollDeadlineRef.current = Math.min(Date.now() + STALL_TIMEOUT_MS, watchStartedAt + RUNNING_WATCH_CAP_MS);
             }
             return;
           }
