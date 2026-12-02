@@ -1,0 +1,28 @@
+name: OpenRouter routing probe
+# Measures GLM 5.3 Flash latency, provider choice and tool-call correctness under different
+# OpenRouter provider-routing settings. Tiny cost (a few cents at most). Runs on dispatch, or on a
+# push that changes the probe itself.
+on:
+  workflow_dispatch:
+    inputs:
+      trials:
+        description: Trials per routing variant
+        default: "3"
+  push:
+    branches: [Mcbt5s-Backup-2, ccr-f0eba57a-z1ovyr]
+    paths: [scripts/openrouter-routing-probe.mjs, .github/workflows/openrouter-routing-probe.yml]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Probe
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: node scripts/openrouter-routing-probe.mjs "${{ inputs.trials || '3' }}"
