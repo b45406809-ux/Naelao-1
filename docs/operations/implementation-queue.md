@@ -1,5 +1,21 @@
 # Naelao implementation queue
 
+## Checkpoint — staging browser benchmark loop (owner request, 2026-12-02)
+
+Owner asked for browser-driven runs on staging, used like a real user, with hard tasks, fixing failures until clean.
+Driver: Playwright against naelao-shell-staging with a throwaway signup (owner-approved); GLM 5.3 Flash via OpenRouter.
+Fixes pushed and staging-deployed: `8d93ea09` planner Read of spilled output, brace/root globs; `fdc23ee4` parallel
+streamed tool calls parsed by index (a two-file Read arrived with no arguments); `07c74816` planner `Show` tool → `ui.render`;
+`87520550` a finished planner run closes its workers' pending questions/approvals; `1def8379` shell `python3` imports
+sibling workspace modules (gather + virtual import finder + router treats local modules as isolate-safe); `8d2020cf`
+Show description fix (`0c62beed` had a syntax error; its deploy failed before any Worker deploy).
+Live results (staging, mock-free): data CSV+Python+JSON ~100 s pass; roman.py + tests ~100 s pass (was 6 min fail);
+research + chart ~80 s pass with rendered table/chart; web fetch + script + CSV ~65 s pass. Agents tests 2576 pass.
+Owner decisions reported, not changed: GLM billing price floor ($0.0356/$0.0815) is below the routed non-4-bit endpoint
+(~$0.11/$0.375); project-scoped usage never reaches the plan meter so free caps are not enforced ("Plan usage" shows 0).
+Workers AI llama-3.3-70b spend (1.56M neurons, $13.64) came from the pre-teardown deployment, Nov 29 – Dec 1 11:00 UTC;
+zero Workers AI model calls since. **Next action:** more multi-turn and long-horizon browser benchmarks; then resume NPR4/NPR5.
+
 ## Active task — Planner roles, worker roster and just-bash shell (2026-11-30)
 
 - **Latest checkpoint:** NPR1–NPR3 landed via outside commit `d7d41714` / merge `1f9249eb`; NPR1 hardening is `1f427e47`. NPR5 role split is pushed in `2351376b`, with staging run `46528822392` successful. NPR4 capability enforcement is pushed in `887e8186`; its 30 focused tests, Agents typecheck and diff check passed, and staging run `46529077147` succeeded through D1, all Workers, Pages and health probe. Outside commits `2235bbb3`, `73a4a0be`, and merge `a7523891` record baseline production run `46527338438` successful with health dependencies 11/11 and app 200. That production run predates NPR4/NPR5, and production `JUST_BASH_ENABLED` remains false. The newest merge confirms NPR4/NPR5 are not yet on production. Read-only audits: `agents_hmac_contract`, `axe_source_review`, and `contracts_adoption_review`; patches from `npr5_impl` and `npr4_impl` were integrated by the lead.
