@@ -8,6 +8,9 @@ on:
       trials:
         description: Trials per routing variant
         default: "3"
+      mode:
+        description: routing or tiers
+        default: "tiers"
   push:
     branches: [Mcbt5s-Backup-2, ccr-f0eba57a-z1ovyr]
     paths: [scripts/openrouter-routing-probe.mjs, .github/workflows/openrouter-routing-probe.yml]
@@ -25,4 +28,4 @@ jobs:
       - name: Probe
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-        run: node scripts/openrouter-routing-probe.mjs "${{ inputs.trials || '3' }}"
+        run: node scripts/openrouter-routing-probe.mjs "${{ inputs.trials || '5' }}" "${{ inputs.mode || 'tiers' }}"

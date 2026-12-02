@@ -6,15 +6,34 @@
 const key = process.env.OPENROUTER_API_KEY;
 if (!key) { console.error("OPENROUTER_API_KEY missing"); process.exit(1); }
 const trials = Number(process.argv[2] ?? 3);
+// "routing" compares provider-routing variants; "tiers" measures the product's speed tiers and
+// thinking levels (cost, latency, reasoning tokens) so the UI's cost multipliers are evidence-based.
+const mode = process.argv[3] ?? "routing";
 const MODEL = "z-ai/glm-5.3-flash";
 
-const VARIANTS = {
+const NO_4BIT = ["fp8", "fp16", "bf16", "unknown"];
+const STANDARD = { sort: "price", require_parameters: true, quantizations: NO_4BIT, preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } };
+const TIER_VARIANTS = {
+  speed_standard: { provider: STANDARD },
+  speed_fast: { provider: { ...STANDARD, preferred_min_throughput: { p90: 120 }, preferred_max_latency: { p90: 1.5 } } },
+  speed_very_fast: { provider: { sort: "latency", require_parameters: true, quantizations: NO_4BIT } },
+  speed_ultra: { provider: { sort: "throughput", require_parameters: true, quantizations: NO_4BIT } },
+  think_default: { provider: STANDARD },
+  think_none: { provider: STANDARD, reasoning: { effort: "none" } },
+  think_minimal: { provider: STANDARD, reasoning: { effort: "minimal" } },
+  think_low: { provider: STANDARD, reasoning: { effort: "low" } },
+  think_medium: { provider: STANDARD, reasoning: { effort: "medium" } },
+  think_high: { provider: STANDARD, reasoning: { effort: "high" } },
+  think_xhigh: { provider: STANDARD, reasoning: { effort: "xhigh" } },
+};
+const ROUTING_VARIANTS = {
   current_price: { sort: "price", require_parameters: true },
   price_no_fp4: { sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"] },
   price_fast_pref: { sort: "price", require_parameters: true, preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } },
   price_no_fp4_fast_pref: { sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } },
   throughput: { sort: "throughput", require_parameters: true },
 };
+const VARIANTS = mode === "tiers" ? TIER_VARIANTS : Object.fromEntries(Object.entries(ROUTING_VARIANTS).map(([k, provider]) => [k, { provider }]));
 
 // ~8k tokens of agent-like instructions so prompt processing matches a real run.
 const filler = Array.from({ length: 160 }, (_, i) =>
@@ -38,13 +57,13 @@ function judge(call) {
   } catch { return "bad_json"; }
 }
 
-async function once(name, provider) {
+async function once(name, extra) {
   const started = Date.now();
   let firstByte = 0, providerName = "?", usage = {}, text = "", calls = {};
   const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: { authorization: `Bearer ${key}`, "content-type": "application/json", "x-title": "naelao-routing-probe" },
-    body: JSON.stringify({ model: MODEL, stream: true, max_tokens: 400, tool_choice: "required", tools, provider,
+    body: JSON.stringify({ model: MODEL, stream: true, max_tokens: 4000, tool_choice: "required", tools, ...extra,
       usage: { include: true }, messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
     signal: AbortSignal.timeout(120_000),
   }).catch((e) => ({ ok: false, status: 0, text: async () => String(e) }));
@@ -72,16 +91,17 @@ async function once(name, provider) {
   const ms = Date.now() - started;
   const out = usage.completion_tokens ?? 0;
   return { name, ok: true, provider: providerName, ms, ttfb_ms: firstByte, in_tok: usage.prompt_tokens, out_tok: out,
+    reasoning_tok: usage.completion_tokens_details?.reasoning_tokens ?? 0,
     tok_per_s: out && ms > firstByte ? Math.round(out / ((ms - firstByte) / 1000)) : null, cost: usage.cost, verdict: judge(calls[0]) };
 }
 
 const rows = [];
-for (let t = 0; t < trials; t++) for (const [name, provider] of Object.entries(VARIANTS)) {
-  const r = await once(name, provider); rows.push(r); console.log(JSON.stringify(r));
+for (let t = 0; t < trials; t++) for (const [name, extra] of Object.entries(VARIANTS)) {
+  const r = await once(name, extra); rows.push(r); console.log(JSON.stringify(r));
 }
 console.log("\nSUMMARY");
 for (const name of Object.keys(VARIANTS)) {
   const rs = rows.filter((r) => r.name === name); const ok = rs.filter((r) => r.ok);
   const med = (xs) => { const s = xs.filter((x) => x != null).sort((a, b) => a - b); return s.length ? s[Math.floor(s.length / 2)] : null; };
-  console.log(`${name.padEnd(24)} median_ms=${med(ok.map((r) => r.ms))} max_ms=${Math.max(0, ...ok.map((r) => r.ms))} ttfb=${med(ok.map((r) => r.ttfb_ms))} correct=${rs.filter((r) => r.verdict === "ok").length}/${rs.length} providers=${[...new Set(ok.map((r) => r.provider))].join(",")}`);
+  console.log(`${name.padEnd(24)} median_ms=${med(ok.map((r) => r.ms))} max_ms=${Math.max(0, ...ok.map((r) => r.ms))} ttfb=${med(ok.map((r) => r.ttfb_ms))} correct=${rs.filter((r) => r.verdict === "ok").length}/${rs.length} cost=${med(ok.map((r) => r.cost))} out_tok=${med(ok.map((r) => r.out_tok))} reasoning_tok=${med(ok.map((r) => r.reasoning_tok))} providers=${[...new Set(ok.map((r) => r.provider))].join(",")}`);
 }
