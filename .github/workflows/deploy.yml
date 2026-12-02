@@ -34,6 +34,10 @@ on:
         description: "Also build and deploy shell + dashboard"
         type: boolean
         default: true
+      sync_secrets:
+        description: "Staging only: copy model and Cloudflare keys from GitHub secrets into the staging Workers first"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -149,6 +153,30 @@ jobs:
           npx wrangler d1 execute "$DB_ID" \
             --command="SELECT account FROM sandbox_executions LIMIT 0" \
             --remote
+
+      # Owner-approved (2026-12-02): staging Workers get their keys from this repository's GitHub
+      # secrets, so nobody pastes them by hand. Values go to wrangler on stdin and are never printed.
+      # A GitHub secret that is not set is skipped. Never runs for production.
+      - name: Sync staging Worker secrets from GitHub secrets
+        if: env.TARGET == 'staging' && github.event_name == 'workflow_dispatch' && inputs.sync_secrets
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          CF_API_TOKEN_VALUE: ${{ secrets.CF_API_TOKEN }}
+          CF_ANALYTICS_API_TOKEN_VALUE: ${{ secrets.CF_ANALYTICS_API_TOKEN || secrets.CF_API_TOKEN }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: |
+          put() { # put <secret name> <value env var> <worker script>...
+            local name="$1" var="$2"; shift 2
+            if [ -z "${!var}" ]; then echo "skip $name: GitHub secret not set"; return 0; fi
+            for script in "$@"; do
+              printf '%s' "${!var}" | npx wrangler secret put "$name" --name "$script" > /dev/null
+              echo "set $name on $script"
+            done
+          }
+          put OPENROUTER_API_KEY OPENROUTER_API_KEY naelao-agents-staging naelao-spaces-staging naelao-knowledge-staging
+          put CF_API_TOKEN CF_API_TOKEN_VALUE naelao-workflows-staging
+          put CF_ANALYTICS_API_TOKEN CF_ANALYTICS_API_TOKEN_VALUE naelao-analytics-staging
+          put RESEND_API_KEY RESEND_API_KEY naelao-notifications-staging
 
       - name: Deploy Workers
         run: |
