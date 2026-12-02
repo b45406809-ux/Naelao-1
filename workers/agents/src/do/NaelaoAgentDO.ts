@@ -11279,6 +11279,19 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    */
   private persistRunTrace(runId: string, tenantId: string, trace: TraceStep[]): void {
     if (trace.length === 0) return;
+    // One log line per persisted batch so Workers observability shows where a run's time went
+    // (each step's phase, tool name, duration, outcome and offset from the first step). No
+    // params, output, narration or thinking: those can hold user content.
+    try {
+      const t0 = trace[0]!.ts;
+      console.log(JSON.stringify({ event: "run_trace_steps", runId, steps: trace.map(step => ({
+        seq: step.seq, phase: step.phase, ...(step.name ? { name: step.name } : {}),
+        ...(step.duration_ms !== undefined ? { ms: step.duration_ms } : {}),
+        at_ms: step.ts - t0, ...(step.ok !== undefined ? { ok: step.ok } : {}),
+        ...(step.ok === false && step.detail ? { detail: String(step.detail).slice(0, 160) } : {}),
+        ...(step.tokens ? { tokens: step.tokens } : {}),
+      })) }));
+    } catch { /* logging never affects the run */ }
     try {
       for (const step of trace) {
         this.ctx.storage.sql.exec(
