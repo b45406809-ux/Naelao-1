@@ -18,16 +18,21 @@ export interface RosterWorker {
   /** Host capability families permitted for this worker; this list is intersected with current config. */
   prebuilts: string[];
   tier: "economy" | "standard" | "strong";
+  /** Short working habits that stop common wasted steps (a staging data worker spent its whole budget
+   *  splitting CSV lines on commas that were inside quoted item names). */
+  tips?: string;
 }
 
 export const WORKER_ROSTER: readonly RosterWorker[] = [
   { id: "coder", title: "Coder", use_for: "write or change files, run scripts (python3/node), build, test, archives",
     tools: ["Bash", "Read", "Write", "Edit", "code.run_js", "code.execute_python"], shell: ["python3", "node", "tar", "zip", "yq", "jq", "sqlite3", "curl"],
-    skills: ["reusable-command-authoring"], prebuilts: ["code-exec", "file-manager", "r2-workspace", "workspace", "runtime-discovery"], tier: "standard" },
+    skills: ["reusable-command-authoring"], prebuilts: ["code-exec", "file-manager", "r2-workspace", "workspace", "runtime-discovery"], tier: "standard",
+    tips: "Write files with a heredoc (cat > f.py << 'EOF'), run them with python3/node, and answer as soon as the requested check passes. Read and write CSV with Python's csv module, never by splitting on commas." },
   { id: "researcher", title: "Researcher", use_for: "search the web, read pages and documents, compare sources, cite",
     tools: ["web-search.search", "web-search.fetch_page", "Bash"], shell: ["fetch-md", "curl", "jq"], skills: ["conversation-research-worker"], prebuilts: ["web-search", "knowledge-base", "conversation", "document-processing", "code-exec"], tier: "economy" },
   { id: "data", title: "Data analyst", use_for: "CSV/JSON/YAML/SQLite data: clean, query, summarise, chart-ready tables",
-    tools: ["Bash", "Read", "Write", "code.execute_python"], shell: ["sqlite3", "python3", "jq", "yq", "awk", "sort"], skills: [], prebuilts: ["attachments", "document-processing", "code-exec", "file-manager", "r2-workspace"], tier: "economy" },
+    tools: ["Bash", "Read", "Write", "code.execute_python"], shell: ["sqlite3", "python3", "jq", "yq", "awk", "sort"], skills: [], prebuilts: ["attachments", "document-processing", "code-exec", "file-manager", "r2-workspace"], tier: "economy",
+    tips: "Read and write CSV with Python's csv module (csv.DictReader/DictWriter), never by splitting on commas: values often contain commas. Do the whole transformation in one python3 script, print the result, then answer." },
   { id: "browser", title: "Browser operator", use_for: "operate websites: log in, click, fill forms, screenshot",
     tools: ["browser-use.navigate", "browser-use.act", "browser-use.screenshot"], shell: ["browse", "see"], skills: [], prebuilts: ["browser-use", "browser-demonstrations", "web-search"], tier: "standard" },
   { id: "comms", title: "Communications", use_for: "draft and send email, SMS or calls (sending always needs approval)",
@@ -41,11 +46,12 @@ export function findRosterWorker(id: string): RosterWorker | undefined {
 }
 
 /** The brief handed to a delegated worker so it knows its role, tools and skills. */
-export function workerBrief(worker: Pick<RosterWorker, "title" | "tools" | "shell" | "skills">, task: string): string {
+export function workerBrief(worker: Pick<RosterWorker, "title" | "tools" | "shell" | "skills" | "tips">, task: string): string {
   return [
     `You are the ${worker.title} worker.`,
     `Use these tools: ${worker.tools.join(", ") || "none"}.`,
     worker.shell.length ? `Shell commands available in Bash: ${worker.shell.join(", ")}.` : "",
+    worker.tips ?? "",
     worker.skills.length ? `Read these skills first (skill read <name>): ${worker.skills.join(", ")}.` : "",
     `Task: ${task}`,
   ].filter(Boolean).join("\n");
