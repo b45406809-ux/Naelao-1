@@ -228,3 +228,5 @@ export type { ModelClass, WorkerExecutionKind, WorkerExecutionPolicy, AssistantV
 export { ASSISTANT_VOICE_CATALOG, ASSISTANT_VOICE_CATALOG_RESEARCH, approvedAssistantVoice, resolveAssistantVoiceProfile } from "./assistant-voice-catalog.js";
 export type { ApprovedAssistantVoice } from "./assistant-voice-catalog.js";
 export * from "./execution-environments.js";
+export * from "./generative-ui.js";
+export * from "./ag-ui.js";
