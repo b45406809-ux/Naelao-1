@@ -79,7 +79,18 @@ const COMPONENTS = {
   },
 } as const;
 
-function MarkdownImpl({ text, onAction }: { text: string; onAction?: (widgetId: string, value: unknown) => void }): React.ReactElement {
+/** A growing answer can end part-way through a ```naelao-ui block; showing that half-sent JSON as a
+ *  code block flashed raw `{"component":"table",...}` text until the finished message arrived. */
+export function withoutUnfinishedUiBlock(text: string): string {
+  const start = text.lastIndexOf("```naelao-ui");
+  if (start < 0) return text;
+  const bodyStart = text.indexOf("\n", start);
+  if (bodyStart >= 0 && text.indexOf("\n```", bodyStart) >= 0) return text;
+  return text.slice(0, start).trimEnd();
+}
+
+function MarkdownImpl({ text: fullText, onAction }: { text: string; onAction?: (widgetId: string, value: unknown) => void }): React.ReactElement {
+  const text = withoutUnfinishedUiBlock(fullText);
   // A bot's ui.render output (```naelao-ui blocks) is drawn with Naelao's own components; a block that
   // fails validation stays as ordinary text.
   if (text.includes("```naelao-ui")) {

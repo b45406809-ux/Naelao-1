@@ -1284,6 +1284,10 @@ export class ScriptToolSurface {
     const op = (name: string, fn: (args: Record<string, unknown>) => Promise<ScriptRunResult>) =>
       this.ops.set(name, { prebuilt: meta, op: async (args) => { const result = await fn(args); if (!result.ok) throw new Error(result.error); return result.output; } });
 
+    // Models sometimes repeat the internal storage key (spaces/<id>/projects/<id>/workspace/…, even
+    // twice) instead of the workspace path; every staging planner turn opened with that failed Read.
+    const workspaceRelative = (value: unknown): string => String(value ?? "").trim()
+      .replace(/^\/?(?:spaces\/[^/]+\/(?:projects\/[^/]+\/)?workspace(?:\/|$))+/, "");
     op("Read", async (args) => {
       // Accept the spellings other agent tools use, and several files at once; a missing `path`
       // made the model resend the identical call until the stall limit ended the run.
@@ -1297,7 +1301,7 @@ export class ScriptToolSurface {
         }
         return asResult(true, { files: results });
       }
-      const path = String(args["path"] ?? args["file_path"] ?? args["filePath"] ?? args["file"] ?? many[0] ?? "").trim();
+      const path = workspaceRelative(args["path"] ?? args["file_path"] ?? args["filePath"] ?? args["file"] ?? many[0]);
       if (!path) return asResult(false, null, "path is required, for example {\"path\": \"summary.json\"}");
       const query = typeof args["query"] === "string" ? args["query"].trim() : "";
       if (query) {
@@ -1331,7 +1335,7 @@ export class ScriptToolSurface {
       // No pattern means "what is here": listing everything is the only sensible reading, and
       // refusing it sent the model round the same failed call until the stall limit ended the run.
       const pattern = String(args["pattern"] ?? args["glob"] ?? "").trim() || "*";
-      const files = await listFiles(String(args["path"] ?? ""));
+      const files = await listFiles(workspaceRelative(args["path"]));
       if (!files) return asResult(false, null, "could not list the workspace");
       const matcher = globRegex(pattern.includes("/") ? pattern : `**/${pattern}`);
       const matches = files.filter((file) => matcher.test(file) || (!pattern.includes("/") && globRegex(pattern).test(file)));
@@ -1341,7 +1345,7 @@ export class ScriptToolSurface {
       const pattern = String(args["pattern"] ?? "");
       if (!pattern) return asResult(false, null, "pattern is required");
       const flags = args["ignore_case"] === true ? "-rniE" : "-rnE";
-      const out = await shell(`grep ${flags} -e ${quote(pattern)} ${quote(String(args["path"] ?? "") || ".")} || true`);
+      const out = await shell(`grep ${flags} -e ${quote(pattern)} ${quote(workspaceRelative(args["path"]) || ".")} || true`);
       let lines = out.stdout.split("\n").filter(Boolean).map((line) => line.replace(/^\.\//, ""));
       if (typeof args["glob"] === "string" && args["glob"]) { const matcher = globRegex(String(args["glob"]).includes("/") ? String(args["glob"]) : `**/${args["glob"]}`); lines = lines.filter((line) => matcher.test(line.split(":")[0] ?? "") || globRegex(String(args["glob"])).test((line.split(":")[0] ?? "").split("/").pop() ?? "")); }
       return asResult(out.ok, { pattern, matches: lines.slice(0, 300), truncated: lines.length > 300 }, out.error);

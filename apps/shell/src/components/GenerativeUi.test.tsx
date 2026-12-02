@@ -44,4 +44,10 @@ describe("generative UI in chat", () => {
   it("diffs lines", () => {
     expect(diffLines("a\nb\nc", "a\nc\nd")).toEqual([{ kind: " ", text: "a" }, { kind: "-", text: "b" }, { kind: " ", text: "c" }, { kind: "+", text: "d" }]);
   });
+
+  it("hides a ui block that has not finished arriving", () => {
+    const html = renderToStaticMarkup(<Markdown text={'Done.\n\n```naelao-ui\n{"component":"table","props":{"columns":["a"],"rows":[["x'} />);
+    expect(html).toContain("Done.");
+    expect(html).not.toContain("component");
+  });
 });
