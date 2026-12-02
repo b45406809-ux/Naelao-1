@@ -7919,6 +7919,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    * early validation or provisioning failure must therefore become a terminal run, not a 404.
    */
   private finishScriptFailure(runId: string, error: string, status = 500, errorCode?: string): Response {
+    // A refusal before the run starts leaves no trace steps, so this line is the only record of why.
+    console.warn(JSON.stringify({ event: "script_run_refused", runId, status, errorCode, error: error.slice(0, 300) }));
     this.finishLiveRun(runId, {
       status: "failed",
       error,
@@ -15008,16 +15010,16 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // buildOrchestrationHooks' consultLog param for what populates it.
     metadata?: Record<string, unknown>,
     runId?: string,
-    // The person the run acts for. A private chat only accepts writes carrying its creator's id,
-    // so without it the answer of every run in a private chat was dropped with a 404.
-    actorId?: string
+    // Accepted for call-site symmetry; the write deliberately carries no caller identity, because
+    // appendMessage only accepts assistant-authored messages from identity-less internal calls.
+    _actorId?: string
   ): Promise<boolean> {
     try {
       const response = await this.env.SPACES_WORKER.fetch(new Request(
         `http://spaces-worker/spaces/${spaceId}/sessions/${sessionId}/messages`,
         {
           method: "POST",
-          headers: await this.internalHeaders(tenantId, { "content-type": "application/json", ...(actorId ? { "x-naelao-user-id": actorId } : {}) }),
+          headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
           body: JSON.stringify({
             role: "assistant", content: answer, agent_id: agentId,
             ...(metadata ? { metadata } : {}),

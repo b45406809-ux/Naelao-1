@@ -6958,7 +6958,13 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (privateSession) {
         const privateThread = queryOne<{ created_by: string; client_encrypted: number }>(this.ctx.storage.sql as never, "SELECT created_by, client_encrypted FROM threads WHERE session_id = ? AND thread_tier = 'tier_4_scratchpad'", privateSession);
         if (privateThread) {
-          if (privateThread.created_by !== request.headers.get("x-naelao-user-id")) return Response.json({ error_code: "not_found" }, { status: 404 });
+          // The platform's own write-back (the agent saving its answer into the chat it was asked in)
+          // carries no caller identity at all; the router always sets one for people, so only an
+          // internal service can arrive without it. Let that one write through; every read and every
+          // person-originated call still needs the creator's id.
+          const internalMessageWrite = request.method === "POST" && url.pathname.endsWith("/messages")
+            && !request.headers.has("x-naelao-user-id") && !request.headers.has("x-naelao-role");
+          if (!internalMessageWrite && privateThread.created_by !== request.headers.get("x-naelao-user-id")) return Response.json({ error_code: "not_found" }, { status: 404 });
           if (privateThread.client_encrypted === 1 && request.method === "POST" && url.pathname.endsWith("/messages")) {
             const message = await request.clone().json<{ content?: string }>();
             if (typeof message.content !== "string" || !parseScratchpadCiphertext(message.content)) return Response.json({ error_code: "scratchpad_ciphertext_required" }, { status: 400 });

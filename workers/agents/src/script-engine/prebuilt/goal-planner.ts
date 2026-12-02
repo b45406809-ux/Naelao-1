@@ -296,7 +296,8 @@ export const goalPlanner: PrebuiltScript = {
       if (unfinished.length) {
         const describe = (task: (typeof tasks)[number]): string => {
           const state = dispatch.tasks[task.id] as { status?: string; decisionReviewReason?: string; result?: { status?: string; error?: unknown } } | undefined;
-          const why = state?.decisionReviewReason ?? state?.result?.status ?? (state?.result?.error !== undefined ? String(state.result.error) : undefined);
+          const why = [state?.decisionReviewReason ?? state?.result?.status, state?.result?.error !== undefined ? String(state.result.error) : undefined]
+            .filter(Boolean).join("; ") || undefined;
           return `${task.id}=${state?.status ?? "missing"}${why ? `(${why.slice(0, 200)})` : ""}`;
         };
         // A worker that stopped for a person's approval or answer is WAITING, not failed. Reporting it as
