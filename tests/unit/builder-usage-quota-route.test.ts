@@ -155,8 +155,8 @@ describe("billing worker — GET /internal/usage/llm-tokens/check", () => {
     expect(res.status).toBe(403);
   });
 
-  it("allows a free-tier org under its 100,000 monthly token limit", async () => {
-    const { env } = makeEnv({ planTier: "free", monthlyTokensUsed: 5_000 });
+  it("allows a free-tier org under its 5,000,000 monthly token limit", async () => {
+    const { env } = makeEnv({ planTier: "free", monthlyTokensUsed: 250_000 });
     const token = await mintInternalToken(SECRET, "tenant-1");
     const res = await billingWorker.fetch(
       new Request("https://billing.naelao.com/internal/usage/llm-tokens/check", {
@@ -166,11 +166,11 @@ describe("billing worker — GET /internal/usage/llm-tokens/check", () => {
     );
     expect(res.status).toBe(200);
     const body = await res.json() as { allowed: boolean; current: number; limit: number; plan_tier: string };
-    expect(body).toMatchObject({ allowed: true, current: 5_000, limit: 100_000, plan_tier: "free" });
+    expect(body).toMatchObject({ allowed: true, current: 250_000, limit: 5_000_000, plan_tier: "free" });
   });
 
   it("blocks a free-tier org that has exceeded its monthly token limit", async () => {
-    const { env } = makeEnv({ planTier: "free", monthlyTokensUsed: 150_000 });
+    const { env } = makeEnv({ planTier: "free", monthlyTokensUsed: 7_500_000 });
     const token = await mintInternalToken(SECRET, "tenant-1");
     const res = await billingWorker.fetch(
       new Request("https://billing.naelao.com/internal/usage/llm-tokens/check", {
@@ -182,8 +182,8 @@ describe("billing worker — GET /internal/usage/llm-tokens/check", () => {
     expect(body.allowed).toBe(false);
   });
 
-  it("a growth-tier org gets the higher 2,000,000 token limit, not the free-tier ceiling", async () => {
-    const { env } = makeEnv({ planTier: "growth", monthlyTokensUsed: 150_000 });
+  it("a growth-tier org gets the higher 100,000,000 token limit, not the free-tier ceiling", async () => {
+    const { env } = makeEnv({ planTier: "growth", monthlyTokensUsed: 7_500_000 });
     const token = await mintInternalToken(SECRET, "tenant-1");
     const res = await billingWorker.fetch(
       new Request("https://billing.naelao.com/internal/usage/llm-tokens/check", {
@@ -192,11 +192,11 @@ describe("billing worker — GET /internal/usage/llm-tokens/check", () => {
       env as never, execCtx
     );
     const body = await res.json() as { allowed: boolean; limit: number };
-    expect(body).toMatchObject({ allowed: true, limit: 2_000_000 });
+    expect(body).toMatchObject({ allowed: true, limit: 100_000_000 });
   });
 
   it("usage is scoped per-org — tenant-1's heavy usage never affects tenant-2's own check", async () => {
-    const { env } = makeEnv({ planTier: "free", usageRows: [{ org_id: "tenant-1", quantity: 500_000 }] });
+    const { env } = makeEnv({ planTier: "free", usageRows: [{ org_id: "tenant-1", quantity: 25_000_000 }] });
     const token = await mintInternalToken(SECRET, "tenant-2");
     const res = await billingWorker.fetch(
       new Request("https://billing.naelao.com/internal/usage/llm-tokens/check", {
@@ -212,9 +212,9 @@ describe("billing worker — GET /internal/usage/llm-tokens/check", () => {
   // window it crosses (day/week/month), not just month; allow_quota_overage turns that block
   // into a soft pass instead.
   it("blocks a free-tier org that breaches only the DAILY ceiling, even though monthly usage is still low", async () => {
-    // free daily ceiling is 20_000 — this fake DB returns the same figure for every window, so
-    // 25_000 breaches day (20_000) well before it would ever threaten month (100_000).
-    const { env } = makeEnv({ planTier: "free", monthlyTokensUsed: 25_000 });
+    // free daily ceiling is 1_000_000 — this fake DB returns the same figure for every window, so
+    // 1_250_000 breaches day (1_000_000) well before it would ever threaten month (5_000_000).
+    const { env } = makeEnv({ planTier: "free", monthlyTokensUsed: 1_250_000 });
     const token = await mintInternalToken(SECRET, "tenant-1");
     const res = await billingWorker.fetch(
       new Request("https://billing.naelao.com/internal/usage/llm-tokens/check", {
@@ -227,7 +227,7 @@ describe("billing worker — GET /internal/usage/llm-tokens/check", () => {
   });
 
   it("allow_quota_overage=true turns a real breach into a soft pass with overage:true, not a block", async () => {
-    const { env } = makeEnv({ planTier: "free", monthlyTokensUsed: 150_000, allowOverage: true });
+    const { env } = makeEnv({ planTier: "free", monthlyTokensUsed: 7_500_000, allowOverage: true });
     const token = await mintInternalToken(SECRET, "tenant-1");
     const res = await billingWorker.fetch(
       new Request("https://billing.naelao.com/internal/usage/llm-tokens/check", {
@@ -240,7 +240,7 @@ describe("billing worker — GET /internal/usage/llm-tokens/check", () => {
   });
 
   it("allow_quota_overage=false (the default) still blocks exactly as before", async () => {
-    const { env } = makeEnv({ planTier: "free", monthlyTokensUsed: 150_000, allowOverage: false });
+    const { env } = makeEnv({ planTier: "free", monthlyTokensUsed: 7_500_000, allowOverage: false });
     const token = await mintInternalToken(SECRET, "tenant-1");
     const res = await billingWorker.fetch(
       new Request("https://billing.naelao.com/internal/usage/llm-tokens/check", {
@@ -274,14 +274,14 @@ describe("quota gate — plan tier comes from the same authority everything else
   }
 
   it("honors orgs.plan_tier when there is no subscription row shape to match", async () => {
-    const body = await checkQuotaRoute(makeEnv({ orgPlanTier: "enterprise", monthlyTokensUsed: 500_000 }));
+    const body = await checkQuotaRoute(makeEnv({ orgPlanTier: "enterprise", monthlyTokensUsed: 25_000_000 }));
     expect(body.plan_tier).toBe("enterprise");
     // 500k tokens would be far past free's 100k ceiling; on enterprise it must not be blocked.
     expect(body.allowed).toBe(true);
   });
 
   it("prefers orgs.plan_tier over a stale subscriptions row", async () => {
-    const body = await checkQuotaRoute(makeEnv({ orgPlanTier: "enterprise", planTier: "free", monthlyTokensUsed: 500_000 }));
+    const body = await checkQuotaRoute(makeEnv({ orgPlanTier: "enterprise", planTier: "free", monthlyTokensUsed: 25_000_000 }));
     expect(body.plan_tier).toBe("enterprise");
     expect(body.allowed).toBe(true);
   });
@@ -292,7 +292,7 @@ describe("quota gate — plan tier comes from the same authority everything else
   });
 
   it("resolves to free — the most restrictive tier — when neither source knows the org", async () => {
-    const body = await checkQuotaRoute(makeEnv({ planTier: undefined as unknown as string, monthlyTokensUsed: 200_000 }));
+    const body = await checkQuotaRoute(makeEnv({ planTier: undefined as unknown as string, monthlyTokensUsed: 10_000_000 }));
     expect(body.allowed).toBe(false);
   });
 });

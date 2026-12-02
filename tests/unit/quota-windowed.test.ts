@@ -48,38 +48,38 @@ function makeUsageDb(usage: { day: number; week: number; month: number }) {
 describe("checkWindowedQuota (Phase 4)", () => {
   it("allows when every configured window (day/week/month) is under its own real limit", async () => {
     const { kv } = makeKv();
-    // growth: maxDailyTokens 200_000, maxWeeklyTokens 700_000, maxMonthlyTokens 2_000_000
-    const db = makeUsageDb({ day: 1_000, week: 5_000, month: 50_000 });
+    // growth: maxDailyTokens 10_000_000, maxWeeklyTokens 35_000_000, maxMonthlyTokens 100_000_000
+    const db = makeUsageDb({ day: 50_000, week: 250_000, month: 2_500_000 });
     const result = await checkWindowedQuota(kv, db, "org1", "llm_tokens", "growth");
-    expect(result).toMatchObject({ allowed: true, window: "month", current: 50_000, limit: 2_000_000 });
+    expect(result).toMatchObject({ allowed: true, window: "month", current: 2_500_000, limit: 100_000_000 });
   });
 
   it("blocks when the DAILY ceiling alone is breached, even though week/month are fine", async () => {
     const { kv } = makeKv();
-    const db = makeUsageDb({ day: 200_000, week: 5_000, month: 50_000 });
+    const db = makeUsageDb({ day: 10_000_000, week: 250_000, month: 2_500_000 });
     const result = await checkWindowedQuota(kv, db, "org1", "llm_tokens", "growth");
-    expect(result).toMatchObject({ allowed: false, window: "day", current: 200_000, limit: 200_000 });
+    expect(result).toMatchObject({ allowed: false, window: "day", current: 10_000_000, limit: 10_000_000 });
   });
 
   it("blocks when the WEEKLY ceiling alone is breached", async () => {
     const { kv } = makeKv();
-    const db = makeUsageDb({ day: 1_000, week: 700_000, month: 50_000 });
+    const db = makeUsageDb({ day: 50_000, week: 35_000_000, month: 2_500_000 });
     const result = await checkWindowedQuota(kv, db, "org1", "llm_tokens", "growth");
-    expect(result).toMatchObject({ allowed: false, window: "week", current: 700_000, limit: 700_000 });
+    expect(result).toMatchObject({ allowed: false, window: "week", current: 35_000_000, limit: 35_000_000 });
   });
 
   it("blocks on the MONTHLY ceiling when day/week are within their own limits", async () => {
     const { kv } = makeKv();
-    const db = makeUsageDb({ day: 1_000, week: 5_000, month: 2_000_000 });
+    const db = makeUsageDb({ day: 50_000, week: 250_000, month: 100_000_000 });
     const result = await checkWindowedQuota(kv, db, "org1", "llm_tokens", "growth");
     expect(result).toMatchObject({ allowed: false, window: "month" });
   });
 
   it("allowOverage=true reports allowed:true + overage:true instead of blocking on a real breach", async () => {
     const { kv } = makeKv();
-    const db = makeUsageDb({ day: 200_000, week: 5_000, month: 50_000 });
+    const db = makeUsageDb({ day: 10_000_000, week: 250_000, month: 2_500_000 });
     const result = await checkWindowedQuota(kv, db, "org1", "llm_tokens", "growth", true);
-    expect(result).toMatchObject({ allowed: true, overage: true, window: "day", current: 200_000, limit: 200_000 });
+    expect(result).toMatchObject({ allowed: true, overage: true, window: "day", current: 10_000_000, limit: 10_000_000 });
   });
 
   it("a metric with no dedicated daily/weekly ceiling (infra_credits) only ever checks monthly", async () => {
@@ -160,10 +160,10 @@ describe("getUsageSummary reports each window against its OWN real limit (Phase 
   it("llm_tokens: daily/weekly/monthly each get their own tier-specific ceiling", async () => {
     const db = makeUsageDb({ day: 100, week: 200, month: 300 });
     const summary = await getUsageSummary(db, "org1", "llm_tokens", "growth");
-    // growth: maxDailyTokens 200_000, maxWeeklyTokens 700_000, maxMonthlyTokens 2_000_000
-    expect(summary.daily).toEqual({ used: 100, limit: 200_000 });
-    expect(summary.weekly).toEqual({ used: 200, limit: 700_000 });
-    expect(summary.monthly).toEqual({ used: 300, limit: 2_000_000 });
+    // growth: maxDailyTokens 10_000_000, maxWeeklyTokens 35_000_000, maxMonthlyTokens 100_000_000
+    expect(summary.daily).toEqual({ used: 100, limit: 10_000_000 });
+    expect(summary.weekly).toEqual({ used: 200, limit: 35_000_000 });
+    expect(summary.monthly).toEqual({ used: 300, limit: 100_000_000 });
   });
 
   it("api_calls (no dedicated daily/weekly ceiling) falls back to the monthly limit for every window", async () => {

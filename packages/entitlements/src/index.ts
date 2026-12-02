@@ -45,13 +45,15 @@ export interface PlanLimits {
 }
 
 const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
+  // owner 2026-12-02: every tier's token limits raised 50x once plan metering was enforced on project runs
+  // (one ordinary agent task uses 60k-230k tokens; free previously allowed ~1 task a month).
   free: {
     spaces: 3,
     seats: 1,
     kb_documents_per_space: 10,
     kb_storage_mb: 100,
     monthly_sessions: 500,
-    monthly_tokens: 100_000,
+    monthly_tokens: 5_000_000,
     // owner 2026-12-01: one worker call is ~10k tokens; 2,000 blocked every free-plan worker. 20,000 still
     // ended every worker after two steps (live UI run 2026-12-02), so a worker may use the plan's monthly
     // token allowance; the monthly quota still caps total spend.
@@ -64,8 +66,8 @@ const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     sso: false,
     audit_log_retention_days: 7,
     monthly_infra_credits: 5_000,
-    daily_tokens: 20_000,
-    weekly_tokens: 50_000,
+    daily_tokens: 1_000_000,
+    weekly_tokens: 2_500_000,
     stt_seconds_per_hour: 300,
     stt_seconds_per_day: 900,
     stt_seconds_per_week: 2_400,
@@ -76,7 +78,7 @@ const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     kb_documents_per_space: 100,
     kb_storage_mb: 1_000,
     monthly_sessions: 10_000,
-    monthly_tokens: 2_000_000,
+    monthly_tokens: 100_000_000,
     max_worker_tokens: 200_000,
     api_keys: 10,
     webhook_subscriptions: 5,
@@ -86,8 +88,8 @@ const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     sso: false,
     audit_log_retention_days: 30,
     monthly_infra_credits: 100_000,
-    daily_tokens: 200_000,
-    weekly_tokens: 700_000,
+    daily_tokens: 10_000_000,
+    weekly_tokens: 35_000_000,
     stt_seconds_per_hour: 1_800,
     stt_seconds_per_day: 7_200,
     stt_seconds_per_week: 28_800,
@@ -98,7 +100,7 @@ const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     kb_documents_per_space: 1_000,
     kb_storage_mb: 10_000,
     monthly_sessions: 100_000,
-    monthly_tokens: 20_000_000,
+    monthly_tokens: 1_000_000_000,
     max_worker_tokens: 200_000,
     api_keys: 50,
     webhook_subscriptions: 25,
@@ -108,8 +110,8 @@ const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     sso: true,
     audit_log_retention_days: 90,
     monthly_infra_credits: 1_000_000,
-    daily_tokens: 2_000_000,
-    weekly_tokens: 7_000_000,
+    daily_tokens: 100_000_000,
+    weekly_tokens: 350_000_000,
     stt_seconds_per_hour: 7_200,
     stt_seconds_per_day: 28_800,
     stt_seconds_per_week: 144_000,
@@ -120,7 +122,7 @@ const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     kb_documents_per_space: 10_000,
     kb_storage_mb: 100_000,
     monthly_sessions: 1_000_000,
-    monthly_tokens: 200_000_000,
+    monthly_tokens: 10_000_000_000,
     max_worker_tokens: 2_000_000,
     api_keys: 200,
     webhook_subscriptions: 100,
@@ -130,8 +132,8 @@ const PLAN_LIMITS: Record<PlanTier, PlanLimits> = {
     sso: true,
     audit_log_retention_days: 365,
     monthly_infra_credits: 10_000_000,
-    daily_tokens: 20_000_000,
-    weekly_tokens: 70_000_000,
+    daily_tokens: 1_000_000_000,
+    weekly_tokens: 3_500_000_000,
     stt_seconds_per_hour: 36_000,
     stt_seconds_per_day: 144_000,
     stt_seconds_per_week: 720_000,
