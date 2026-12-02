@@ -2,7 +2,7 @@
 // `productConfig.planSubscription`; B9 checkout will move it to a table. Everything here is pure data plus three
 // Space-scoped routes (GET /plan, POST /plan/quote, POST /plan/change) and the shared settings gate.
 import {
-  DEFAULT_PLAN_CATALOG, SANDBOX_PROFILE_ORDER, classPlan, classPlanIds, evaluateSpaceUsage, planClass, quotePlanChange, retailMonthlyUsd,
+  ACCOUNTS_PER_PROFILE, DEFAULT_PLAN_CATALOG, SANDBOX_PROFILE_ORDER, classPlan, classPlanIds, evaluateSpaceUsage, planClass, quotePlanChange, retailMonthlyUsd,
   templatePlanOffers, validateTemplateBilling, windowCredits,
   type EffortCeiling, type PlanCatalog, type PlanLevel, type PlanOffer, type PlanViolation, type SandboxProfile, type SpacePlanUsage, type TemplateBillingConfig,
 } from "@naelao/billing-core";
@@ -88,6 +88,12 @@ export function planUsageFromConfig(config: Record<string, unknown>): SpacePlanU
   if (typeof browser === "boolean") usage.browser = browser;
   const profile = obj(pc.sandbox).profile ?? obj(pc.runtime).size;
   if (typeof profile === "string" && (SANDBOX_PROFILE_ORDER as readonly string[]).includes(profile)) usage.sandboxProfile = profile as SandboxProfile;
+  // The Space's shared computer (productConfig.computer): its size, how many project bots may use it at
+  // once, and which projects have a computer of their own.
+  const computer = obj(pc.computer);
+  if (usage.sandboxProfile === undefined && typeof computer.profile === "string" && (SANDBOX_PROFILE_ORDER as readonly string[]).includes(computer.profile)) usage.sandboxProfile = computer.profile as SandboxProfile;
+  if (typeof computer.accounts === "number" && Number.isFinite(computer.accounts)) usage.computerAccounts = computer.accounts;
+  if (Array.isArray(computer.dedicatedProjects)) usage.dedicatedComputers = new Set(computer.dedicatedProjects).size;
   const conc = pc.concurrency;
   if (typeof conc === "number" && Number.isFinite(conc)) usage.concurrentRuns = conc;
   else {
@@ -254,4 +260,31 @@ export function registerSpacePlanRoutes<T extends SpacePlanEnv>(app: Hono<{ Bind
       .bind(JSON.stringify(updated), new Date().toISOString(), spaceId, tenantId).run();
     return c.json({ from: sub.level, to, quote, applied: quote.kind === "upgrade", scheduled: quote.kind === "downgrade", plan: next });
   });
+}
+
+const COMPUTER_PROJECT_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/;
+
+/**
+ * Shape check for productConfig.computer before it is saved. The plan gate checks it against the plan; this
+ * checks what the plan cannot: values are well formed and the chosen computer is big enough for the number of
+ * bots allowed on it at once. Returns an error message, or null when the setting is fine.
+ */
+export function computerSettingsError(value: unknown): string | null {
+  if (value === undefined) return null;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return "computer must be an object";
+  const computer = value as Record<string, unknown>;
+  const unknown = Object.keys(computer).filter((key) => !["profile", "accounts", "dedicatedProjects"].includes(key));
+  if (unknown.length) return `Unsupported computer settings: ${unknown.join(", ")}`;
+  const profile = computer.profile ?? "standard-1";
+  if (typeof profile !== "string" || !(SANDBOX_PROFILE_ORDER as readonly string[]).includes(profile)) return `computer.profile must be one of ${SANDBOX_PROFILE_ORDER.join(", ")}`;
+  if (computer.accounts !== undefined) {
+    if (typeof computer.accounts !== "number" || !Number.isInteger(computer.accounts) || computer.accounts < 1 || computer.accounts > 64) return "computer.accounts must be a whole number from 1 to 64";
+    const fits = ACCOUNTS_PER_PROFILE[profile as SandboxProfile];
+    if (computer.accounts > fits) return `A ${profile} computer can run ${fits} bot${fits === 1 ? "" : "s"} at once; choose a bigger computer or fewer bots`;
+  }
+  if (computer.dedicatedProjects !== undefined) {
+    if (!Array.isArray(computer.dedicatedProjects) || computer.dedicatedProjects.length > 500
+      || computer.dedicatedProjects.some((id) => typeof id !== "string" || !COMPUTER_PROJECT_ID.test(id))) return "computer.dedicatedProjects must be a list of project ids";
+  }
+  return null;
 }

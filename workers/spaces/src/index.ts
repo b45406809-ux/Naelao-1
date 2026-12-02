@@ -55,7 +55,7 @@ import { registerRecipeRoutes } from "./routes/recipes.js";
 import { registerMarketplaceRoutes } from "./routes/marketplace.js";
 import { loadPlanCatalog } from "./plan-catalog.js";
 import { registerPlanClassRoutes } from "./routes/plan-classes.js";
-import { registerSpacePlanRoutes, readPlanSubscription, initialPlanSubscription, parseConfig, enforcePlanGate, gateSettingsChange, shellPlanProjection } from "./routes/space-plan.js";
+import { registerSpacePlanRoutes, readPlanSubscription, initialPlanSubscription, parseConfig, enforcePlanGate, gateSettingsChange, shellPlanProjection, computerSettingsError } from "./routes/space-plan.js";
 import { registerDeskDropRoutes } from "./routes/desk-drop.js";
 import { conformanceDigest, type BlueprintConformanceParams } from "./BlueprintConformanceWorkflow.js";
 import { loadCertifiedBlueprint } from "./certified-blueprint.js";
@@ -721,6 +721,9 @@ app.post("/spaces/:spaceId/spaces", async (c) => {
       .bind(owner.root.id, owner.tenantId).first<{ config_json: string | null }>().catch(() => null);
     const rootPc = await loadEffectiveProductConfig(c.env, owner.root.spacetype_id, rootConfig?.config_json ?? null).catch(() => null);
     const planSubscription = rootPc?.billing ? initialPlanSubscription(rootPc.billing, new Date(), await loadPlanCatalog(c.env)) : null;
+    // Project ids differ per Space, so a template can set the computer's size and bots at once but not which projects get their own.
+    const templateComputer = rootPc?.computer && !computerSettingsError(rootPc.computer)
+      ? { ...(rootPc.computer.profile ? { profile: rootPc.computer.profile } : {}), ...(rootPc.computer.accounts ? { accounts: rootPc.computer.accounts } : {}) } : null;
     const created = await createSpaceRecord(c.env, {
       tenantId: owner.tenantId,
       ...(planSubscription ? { planSubscription: planSubscription as unknown as Record<string, unknown> } : {}),
@@ -729,7 +732,11 @@ app.post("/spaces/:spaceId/spaces", async (c) => {
       spacetypeId: owner.root.spacetype_id,
       ...(typeof body.blueprint_id === "string" ? { blueprintId: body.blueprint_id } : {}),
       ...(typeof body.template_listing_id === "string" ? { templateListingId: body.template_listing_id } : {}),
-      ...(typeof body.assistant_email_mode==="string"?{configOverrides:{assistantEmailProvisioning:{provider:"agentmail",defaultMode:body.assistant_email_mode,provisionOnCreate:body.assistant_email_mode==="naelao_managed"}}}:{}),
+      ...(typeof body.assistant_email_mode==="string"||templateComputer?{configOverrides:{
+        ...(typeof body.assistant_email_mode==="string"?{assistantEmailProvisioning:{provider:"agentmail",defaultMode:body.assistant_email_mode,provisionOnCreate:body.assistant_email_mode==="naelao_managed"}}:{}),
+        // The template builder's shared-computer setup (size, bots at once). Plan limits still apply on later edits.
+        ...(templateComputer?{productConfig:{computer:templateComputer}}:{}),
+      }}:{}),
       initialMembership: { productSpaceId: owner.root.id, endUserId: owner.userId, role: "owner" },
     });
     return c.json({ id: created.id, name: body.name, status: created.status,
@@ -10028,10 +10035,10 @@ app.patch("/spaces/:spaceId/model-config", async (c) => {
 });
 
 // PATCH /spaces/:spaceId/product-config — the plan-limited Space settings the shell edits (voice, phone, browser,
-// sandbox, concurrency). Body {productConfig:{voice?:{enabled},phone?:{lines},browser?:{enabled},sandbox?:{profile},concurrency?}}
+// sandbox, concurrency, computer). Body {productConfig:{voice?:{enabled},phone?:{lines},browser?:{enabled},sandbox?:{profile},concurrency?}}
 // is shallow-merged into the Space's own productConfig override. `?preview=1` saves nothing and returns
 // {ok, violations, upgradeTo, upgrade_quote}. Saving is checked against productConfig.planSubscription (see enforcePlanGate).
-const PLAN_SETTINGS_KEYS = ["voice", "phone", "browser", "sandbox", "concurrency"] as const;
+const PLAN_SETTINGS_KEYS = ["voice", "phone", "browser", "sandbox", "concurrency", "computer"] as const;
 app.use("/spaces/:spaceId/product-config", requireSpaceMembership({ PATCH: "admin" }));
 app.patch("/spaces/:spaceId/product-config", async (c) => {
   const spaceId = c.req.param("spaceId");
@@ -10046,6 +10053,8 @@ app.patch("/spaces/:spaceId/product-config", async (c) => {
   const preview = c.req.query("preview") === "1";
   const unknownKeys = Object.keys(patch).filter((key) => !(PLAN_SETTINGS_KEYS as readonly string[]).includes(key) && !(preview && key === "modelConfig"));
   if (unknownKeys.length) return c.json({ error_code: "bad_request", message: `Unsupported settings: ${unknownKeys.join(", ")}` }, 400);
+  const computerError = computerSettingsError((patch as Record<string, unknown>).computer);
+  if (computerError) return c.json({ error_code: "bad_request", message: computerError }, 400);
   const before = parseConfig(owned.configJson);
   const beforePc = (before.productConfig && typeof before.productConfig === "object" ? before.productConfig : {}) as Record<string, unknown>;
   const merged: Record<string, unknown> = { ...beforePc, ...(patch as Record<string, unknown>) };

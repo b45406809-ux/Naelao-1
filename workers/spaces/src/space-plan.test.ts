@@ -3,7 +3,7 @@ import { mintInternalToken } from "@naelao/http";
 import { createDOStorage } from "../../../tests/unit/helpers/sqlite-do-shim";
 import worker from "./index.js";
 import { SpaceTypeRegistryDO } from "./do/SpaceTypeRegistryDO.js";
-import { gateSettingsChange, initialPlanSubscription, planUsageFromConfig, readPlanSubscription, type PlanSubscription } from "./routes/space-plan.js";
+import { computerSettingsError, gateSettingsChange, initialPlanSubscription, planUsageFromConfig, readPlanSubscription, type PlanSubscription } from "./routes/space-plan.js";
 
 const secret = "plan-class-test-secret";
 const billing = { classId: "personal_assistant", shownPlans: ["A", "B", "C"], markupPct: 20, defaultPlan: "A" };
@@ -188,5 +188,27 @@ describe("settings against the plan", () => {
   it("spaces without a plan are never gated", async () => {
     const h = harness({ config: {}, env: { PLAN_GATING_ENFORCED: "true" } });
     expect((await call(h, "PATCH", "/spaces/space-1/product-config", { productConfig: { phone: { lines: 50 } } })).status).toBe(200);
+  });
+});
+
+describe("shared Space computer settings", () => {
+  it("maps size, bots at once and own computers onto plan usage", () => {
+    expect(planUsageFromConfig({ productConfig: { computer: { profile: "standard-2", accounts: 3, dedicatedProjects: ["a", "b", "a"] } } }))
+      .toEqual({ sandboxProfile: "standard-2", computerAccounts: 3, dedicatedComputers: 2 });
+  });
+  it("a Simple plan cannot add bots at once or give a project its own computer", () => {
+    const gate = gateSettingsChange(sub(), {}, { productConfig: { computer: { accounts: 2, dedicatedProjects: ["p1"] } } });
+    expect(gate.ok).toBe(false);
+    expect(gate.violations.map((v) => v.key).sort()).toEqual(["computerAccounts", "dedicatedComputers"]);
+    expect(gate.upgradeTo).toBe("C");
+  });
+  it("rejects malformed settings and computers too small for the bots", () => {
+    expect(computerSettingsError(undefined)).toBeNull();
+    expect(computerSettingsError({ profile: "standard-2", accounts: 4, dedicatedProjects: ["p1"] })).toBeNull();
+    expect(computerSettingsError({ profile: "lite", accounts: 2 })).toMatch(/lite computer can run 1 bot at once/);
+    expect(computerSettingsError({ profile: "giant" })).toMatch(/profile/);
+    expect(computerSettingsError({ accounts: 1.5 })).toMatch(/whole number/);
+    expect(computerSettingsError({ dedicatedProjects: ["../x"] })).toMatch(/project ids/);
+    expect(computerSettingsError({ ram: 9 })).toMatch(/Unsupported/);
   });
 });

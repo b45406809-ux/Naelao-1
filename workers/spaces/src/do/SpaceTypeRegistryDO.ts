@@ -11,6 +11,7 @@ import { readBoundedRequestBytes, RequestBodyTooLargeError } from "@naelao/http"
 import { assertTemplateId } from "@naelao/agent-sdk";
 import { validateTemplateBilling, type TemplateBillingConfig } from "@naelao/billing-core";
 import { loadOfferablePlanCatalog, type PlanCatalogEnv } from "../plan-catalog.js";
+import { computerSettingsError } from "../routes/space-plan.js";
 import { LAUNCHPAD_MANIFEST, WORKSPACE_MANIFEST } from "../workspace-manifest.js";
 
 // ── SpaceType Manifest v2 (spec §61) ─────────────────────────────────────────
@@ -127,6 +128,11 @@ export interface SpaceTypeProductConfig {
   /** Vertical certification policy, enforced again by the agents router at dispatch time. */
   modelPolicy?: { mode: "open" | "whitelist_only"; allowedModelIds: string[] };
   compliance?: { airGappedOnly?: boolean };
+  /**
+   * The Space's shared Agent37 computer: its size and how many project bots may use it at once. Every project
+   * bot gets its own account on it; projects with their own computer are chosen per Space (Space settings).
+   */
+  computer?: { profile?: "lite" | "standard-1" | "standard-2" | "standard-3" | "standard-4"; accounts?: number; dedicatedProjects?: string[] };
   /**
    * Tenancy — the data-topology contract (spec G-Y15 CRITICAL, G-Y16). This is the
    * authoritative dimension that maps to a DO topology + isolation strategy:
@@ -545,6 +551,10 @@ export class SpaceTypeRegistryDO extends DurableObject {
           return Response.json({ accepted: false, reason: "Template billing is invalid.", error_code: "template_billing_invalid", errors: billing.errors }, { status: 400 });
         }
         m.productConfig.billing = billing.config;
+      }
+      if (m.productConfig && m.productConfig.computer !== undefined) {
+        const computerError = computerSettingsError(m.productConfig.computer);
+        if (computerError) return Response.json({ accepted: false, reason: computerError, error_code: "template_computer_invalid" }, { status: 400 });
       }
       this.registerManifest(m, body.authorId);
       return Response.json({ accepted: true });
