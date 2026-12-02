@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { mintInternalToken } from "@naelao/http";
-import { GLM_5_3_FLASH_MODEL, OPENROUTER_PLAN_CATALOG_RATE_CARD, planModelCatalog, platformModelPricing, tokensToCreditsAtPrice } from "@naelao/billing-core";
+import { GLM_5_3_FLASH_MODEL, OPENROUTER_PLAN_FALLBACK_RATE_CARD, planModelCatalog, platformModelPricing, tokensToCreditsAtPrice, usdCostToCredits } from "@naelao/billing-core";
 import { validateDynamicOpenRouterPlannerModel, implicitSpaceDefaultModel } from "../../workers/agents/src/index.js";
 import { NaelaoAgentDO } from "../../workers/agents/src/do/NaelaoAgentDO.js";
 import { createDOSqlStorage } from "./helpers/sqlite-do-shim.js";
@@ -43,14 +43,16 @@ describe("admission: payer selection", () => {
   it("plan model -> platform payer from the snapshot, with no vault read", async () => {
     const { env, calls } = makeEnv({ platformKey: "or-platform" });
     const evidence = await validateDynamicOpenRouterPlannerModel(env, TENANT, SPACE, GLM_5_3_FLASH_MODEL);
-    const entry = planModelCatalog("free").find((m) => m.model === GLM_5_3_FLASH_MODEL)!;
+    expect(planModelCatalog("free").some((m) => m.model === GLM_5_3_FLASH_MODEL)).toBe(true);
     expect(evidence).toMatchObject({ model: GLM_5_3_FLASH_MODEL, payer: "platform", payerPlan: "free" });
-    expect(evidence!.promptPriceUsdPerToken).toBeCloseTo(entry.floorInUsdPer1M / 1e6, 12);
+    // Never the cheapest (4-bit) floor: routing does not use those endpoints.
+    expect(evidence!.promptPriceUsdPerToken).toBeCloseTo(platformModelPricing(GLM_5_3_FLASH_MODEL)!.inputUsdPerToken, 12);
     expect(calls).toEqual([]);
   });
 
   it("model outside the plan's models requires BYOK when the Space has no key", async () => {
-    const { env } = makeEnv({ plan: "enterprise", platformKey: "or-platform" });
+    // Free has no platform-paid extra models (paid plans may run extras on the platform key).
+    const { env } = makeEnv({ plan: "free", platformKey: "or-platform" });
     await expect(validateDynamicOpenRouterPlannerModel(env, TENANT, SPACE, OUTSIDE)).rejects.toThrow("byok_key_required");
   });
 
@@ -75,7 +77,8 @@ describe("admission: payer selection", () => {
 
   it("free-plan default works out of the box only when the platform key exists", () => {
     expect(implicitSpaceDefaultModel({ OPENROUTER_API_KEY: "k" })).toBe(GLM_5_3_FLASH_MODEL);
-    expect(implicitSpaceDefaultModel({})).toBe("@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+    // Workers AI models were removed (owner, 2026-12-01): GLM via OpenRouter is the only default.
+    expect(implicitSpaceDefaultModel({})).toBe(GLM_5_3_FLASH_MODEL);
   });
 });
 
@@ -113,8 +116,8 @@ describe("DO: payer claim handling", () => {
     const { dobj } = makeDo();
     const pricing = await dobj.resolveDynamicModelPricing(GLM_5_3_FLASH_MODEL, undefined, platformEvidence()) as { inputUsdPerToken: number; rateCardVersion: string };
     expect(pricing.inputUsdPerToken).toBe(platformModelPricing(GLM_5_3_FLASH_MODEL)!.inputUsdPerToken);
-    expect(pricing.rateCardVersion).toBe(OPENROUTER_PLAN_CATALOG_RATE_CARD);
-    await expect(dobj.resolveDynamicModelPricing(GLM_5_3_FLASH_MODEL, undefined)).rejects.toThrow(/no platform key fallback/);
+    expect(pricing.rateCardVersion).toBe(OPENROUTER_PLAN_FALLBACK_RATE_CARD);
+    await expect(dobj.resolveDynamicModelPricing(GLM_5_3_FLASH_MODEL, undefined)).rejects.toThrow(/own OpenRouter/);
   });
 });
 
@@ -138,9 +141,36 @@ describe("DO: reservation and settlement", () => {
     await dobj.settleRunBilling({ ...base, hasSpendCap: false, tokensUsed: 1500, inputTokens: 1000, outputTokens: 500, notes: [], modelPricing: pricing,
       openRouterPayer: "platform", llmQuotaReserved: true });
     const settle = billing.find((b) => b.path.endsWith("/reservations/settle"))!;
-    expect(settle.body).toMatchObject({ run_id: "run-1", actual_tokens: 1500, model_id: GLM_5_3_FLASH_MODEL, rate_card_version: OPENROUTER_PLAN_CATALOG_RATE_CARD,
+    expect(settle.body).toMatchObject({ run_id: "run-1", actual_tokens: 1500, model_id: GLM_5_3_FLASH_MODEL, rate_card_version: OPENROUTER_PLAN_FALLBACK_RATE_CARD,
       cost_credits: tokensToCreditsAtPrice(1000, 500, pricing.inputUsdPerToken, pricing.outputUsdPerToken) });
     expect(billing.some((b) => b.body.event_type === "llm_tokens_byok")).toBe(false);
+  });
+
+  it("bills the provider-reported cost when every call reported one", async () => {
+    const { dobj, billing } = makeDo();
+    await dobj.settleRunBilling({ ...base, tokensUsed: 1500, inputTokens: 1000, outputTokens: 500, notes: [], modelPricing: platformModelPricing(GLM_5_3_FLASH_MODEL)!,
+      openRouterPayer: "platform", llmQuotaReserved: true, providerCostUsd: 0.0003 });
+    expect(billing.find((b) => b.path.endsWith("/reservations/settle"))!.body).toMatchObject({ cost_credits: usdCostToCredits(0.0003) });
+  });
+
+  it("meters a person's project run (Space chat runs in the Space bot project) against the plan quota", async () => {
+    const pricing = platformModelPricing(GLM_5_3_FLASH_MODEL)!;
+    const reserve = makeDo();
+    let kinds: string[] = [];
+    expect(await reserve.dobj.reserveRunInferenceCost({ ...base, projectId: "p1", hasSpendCap: false, serializedRequestBytes: 400, maxOutputTokens: 256, sequence: 1,
+      modelPricing: pricing, onReserved: (kind: string) => { kinds.push(kind); } })).toBe(true);
+    expect(reserve.billing[0]).toMatchObject({ path: "/internal/usage/llm-tokens/reservations/reserve" });
+    expect(kinds).toEqual(["plan"]);
+    const capped = makeDo({ reserveStatus: 402 });
+    expect(await capped.dobj.reserveRunInferenceCost({ ...base, projectId: "p1", hasSpendCap: false, serializedRequestBytes: 400, maxOutputTokens: 256, sequence: 1,
+      modelPricing: pricing, onReserved: () => {} })).toBe(false);
+
+    const settle = makeDo();
+    await settle.dobj.settleRunBilling({ ...base, projectId: "p1", tokensUsed: 1500, inputTokens: 1000, outputTokens: 500, notes: [], modelPricing: pricing,
+      openRouterPayer: "platform", llmQuotaReserved: true });
+    expect(settle.billing.some((b) => b.path.endsWith("/reservations/settle"))).toBe(true);
+    expect(settle.billing.some((b) => b.body.event_type === "project_llm_tokens")).toBe(false);
+    kinds = [];
   });
 
   it("BYOK settles ledger-only: not_billable, no quota or credit charge", async () => {

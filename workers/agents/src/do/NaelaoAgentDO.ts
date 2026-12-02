@@ -1535,7 +1535,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     input: Parameters<DocumentProcessingGateway[K]>[0];
   }): Promise<Awaited<ReturnType<DocumentProcessingGateway[K]>>> {
     const processingRunId = `document:${args.runId}:${crypto.randomUUID()}`;
-    let reserved = false;
+    let reserved = false, planReserved = false;
     const processor = createScaleDownProcessor({
       gateway: { ...args.credentials },
       ...(args.nativeApiKey ? { nativeApiKey: args.nativeApiKey } : {}),
@@ -1548,14 +1548,14 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         const allowed = await this.reserveRunInferenceCost({ spaceId: args.spaceId, tenantId: args.tenantId, projectId: args.projectId,
           userId: args.userId, callerRole: args.callerRole, hasSpendCap: args.hasSpendCap, runId: processingRunId, model: args.model,
           serializedRequestBytes: request.requestBytes, maxOutputTokens: request.maxOutputTokens, sequence: 1,
-          modelPricing: args.pricing, onReserved: () => { reserved = true; } });
+          modelPricing: args.pricing, onReserved: (kind) => { if (kind === "plan") planReserved = true; else reserved = true; } });
         if (!allowed) throw new Error("document_processing_budget_exhausted");
       },
       recordUsage: async (usage) => this.settleRunBilling({ spaceId: args.spaceId, tenantId: args.tenantId, projectId: args.projectId,
         userId: args.userId, callerRole: args.callerRole, hasSpendCap: args.hasSpendCap,
         runId: processingRunId, model: args.model, modelPricing: args.pricing, tokensUsed: usage.inputTokens + (usage.outputTokens ?? 0),
         inputTokens: usage.inputTokens, outputTokens: usage.outputTokens ?? 0, notes: [], projectSpendReserved: Boolean(args.projectId && args.hasSpendCap && reserved),
-        llmQuotaReserved: Boolean(!args.projectId && BUILDER_CALLER_ROLES.has(args.callerRole) && reserved) }),
+        llmQuotaReserved: planReserved }),
     });
     return processor[args.model === DOCUMENT_MODELS.compress ? "compress" : args.model === DOCUMENT_MODELS.extract ? "extract" : "summarize"](args.input as never) as Awaited<ReturnType<DocumentProcessingGateway[K]>>;
   }
@@ -8984,6 +8984,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     let reservationSequence = 0;
     let projectSpendReserved = false;
     let llmQuotaReserved = false;
+    const planMetered = callerRole === "product_end_user" || BUILDER_CALLER_ROLES.has(callerRole ?? "");
     if (!engineEnv.airGappedOnly && !engineEnv.localModelMachine && !requestedModel.startsWith("local/") && !requestedModel.startsWith("custom/")) {
       let documentCalls = 0;
       const processDocument = async <K extends keyof DocumentProcessingGateway>(operation: K, input: Parameters<DocumentProcessingGateway[K]>[0]) => {
@@ -9015,7 +9016,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             rateCardVersion: `openrouter:${candidate.catalogObservedAt}` };
         }
         const processingRunId = `document:${runId}:${crypto.randomUUID()}`;
-        let reserved = false;
+        let reserved = false, planReserved = false;
         const processor = createScaleDownProcessor({ gateway: { ...credentials }, ...(this.env.SCALEDOWN_API_KEY ? { nativeApiKey: this.env.SCALEDOWN_API_KEY } : {}),
         ...(this.env.SCALEDOWN_DERIVATIVE_CACHE_ENABLED === "true" && this.env.AGENT_CACHE ? {
           cache: this.env.AGENT_CACHE,
@@ -9028,7 +9029,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             sequence: 1, modelPricing: pricing,
             ...(scheduledServiceContext ? { serviceIdentityId: scheduledServiceContext.service_identity_id,
               serviceAuthorizationRevision: scheduledServiceContext.authorization_revision } : {}),
-            onReserved: () => { reserved = true; } });
+            onReserved: (kind) => { if (kind === "plan") planReserved = true; else reserved = true; } });
           if (!allowed) throw new Error("document_processing_budget_exhausted");
         }, recordUsage: async usage => {
           await this.settleRunBilling({ spaceId, tenantId, projectId, userId, callerRole, hasSpendCap,
@@ -9037,7 +9038,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             ...(scheduledServiceContext ? { serviceIdentityId: scheduledServiceContext.service_identity_id,
               serviceAuthorizationRevision: scheduledServiceContext.authorization_revision } : {}),
             projectSpendReserved: Boolean(projectId && hasSpendCap && reserved),
-            llmQuotaReserved: Boolean(!projectId && BUILDER_CALLER_ROLES.has(callerRole ?? "") && reserved) });
+            llmQuotaReserved: planReserved });
         } });
         // The specialized operation settles its own model usage above; the enclosing planner
         // must not reprice these tokens using the planner's model or charge them twice.
@@ -9078,12 +9079,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       manifest: assembled.manifest,
       airGappedOnly: body.airGappedOnly === true,
       ...(openRouterRoute?.payer === "platform" && auditGateFor(this.env) ? { auditGate: auditGateFor(this.env)!, auditRunId: `run:${runId}`, auditIdempotent: !!body.runId } : {}),
-      ...(hasSpendCap && projectId || (callerRole === "product_end_user" || BUILDER_CALLER_ROLES.has(callerRole ?? "")) && !projectId ? { reserveInferenceCost: async (inference: { model: string; serializedRequestBytes: number; maxOutputTokens: number }) => {
+      ...(hasSpendCap && projectId || planMetered ? { reserveInferenceCost: async (inference: { model: string; serializedRequestBytes: number; maxOutputTokens: number }) => {
         // BYOK: the customer's own OpenRouter key pays, so no plan quota or project spend is held.
         if (openRouterRoute?.payer === "byok" && inference.model === body.model) return true;
         const estimate = estimateRequestCostCredits(inference.serializedRequestBytes, inference.maxOutputTokens, inference.model,
           inference.model.startsWith("openrouter/") ? modelPricing : undefined);
-        if (!projectId && (callerRole === "product_end_user" || BUILDER_CALLER_ROLES.has(callerRole ?? ""))) {
+        // The monthly plan quota applies to every platform-paid run by a person, inside a project
+        // or not. It used to apply only outside projects — and every Space chat runs in the Space
+        // bot's project, so nothing reached the meter and free caps were never enforced.
+        if (planMetered) {
           if (!this.env.BILLING_WORKER) throw new Error("monthly_llm_quota_reservation_unavailable");
           const response = await this.env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/reserve", {
             method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
@@ -9095,7 +9099,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           if (response.status === 402) return false;
           if (!response.ok) throw new Error("monthly_llm_quota_reservation_unavailable");
           llmQuotaReserved = true;
-          return true;
+          // A project's own spend cap still applies on top of the plan quota.
+          if (!(projectId && hasSpendCap)) return true;
         }
         const response = await this.env.SPACES_WORKER.fetch(new Request(
           `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId!)}/spend`,
@@ -12384,9 +12389,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (projectSpendReserved && hasSpendCap) await this.settleProjectSpendReservation(spaceId, tenantId, projectId, runId, projectCredits,
         { serviceIdentityId, serviceAuthorizationRevision });
       else if (hasSpendCap) await this.checkAndDebitProjectSpend(spaceId, tenantId, projectId, projectCredits);
-      // Project planner inference shares the same versioned usage ledger as restricted external
-      // answers. Project spend caps remain authoritative; a project-scoped event must not also
-      // enter the platform subscription meter.
+    }
+    const planMetered = BUILDER_CALLER_ROLES.has(callerRole ?? "") || callerRole === "product_end_user";
+    if (projectId && !planMetered) {
+      // Service/automation project runs (no person) stay on the project ledger and spend cap only.
       if (tokensUsed > 0) {
         const modelId = model ?? DEFAULT_WORKING_MODEL;
         await this.recordCanonicalUsageEvent(tenantId, { ...projectLlmUsageEvent({
@@ -12395,9 +12401,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           payer: "platform",
         }), ...tokenSplit, ...(priceMissing ? { price_missing: true } : {}), ...serviceAttribution });
       }
-    } else if (BUILDER_CALLER_ROLES.has(callerRole ?? "") || callerRole === "product_end_user") {
-      // Space Assistant usage without a project is charged to the tenant's monthly plan quota.
-      // Raw tokens feed monthly_tokens; no personal wallet or credit balance is involved.
+    } else if (planMetered) {
+      // A person's platform-paid usage — Space chat (which runs in the Space bot's project),
+      // project chats and their delegated workers — counts against the tenant's monthly plan
+      // quota. One plan-quota event per run; project spend caps are tallied separately above.
       if (llmQuotaReserved) {
         await this.settleLlmTokenReservation(tenantId, runId, tokensUsed, notes, {
           model_id: model ?? DEFAULT_WORKING_MODEL, cost_credits: tokenCredits,
@@ -12625,8 +12632,23 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     runId: string; model: string; serializedRequestBytes: number; maxOutputTokens: number; sequence: number;
     modelPricing: { inputUsdPerToken: number; outputUsdPerToken: number } | undefined;
     serviceIdentityId?: string | undefined; serviceAuthorizationRevision?: string | undefined;
-    onReserved: () => void;
+    /** Called once per reservation made: the person's monthly plan quota and/or the project's spend cap. */
+    onReserved: (kind: "plan" | "project") => void;
   }): Promise<boolean> {
+    // A person's platform-paid inference counts against the tenant's monthly plan quota whether or
+    // not it runs in a project (Space chat always runs in the Space bot's project); a project's own
+    // spend cap applies on top.
+    if (BUILDER_CALLER_ROLES.has(args.callerRole ?? "") || args.callerRole === "product_end_user") {
+      if (!this.env.BILLING_WORKER) throw new Error("monthly_llm_quota_reservation_unavailable");
+      const estimate = estimateRequestCostCredits(args.serializedRequestBytes, args.maxOutputTokens, args.model, args.modelPricing);
+      const response = await this.env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/reserve", {
+        method: "POST", headers: await this.internalHeaders(args.tenantId, { "content-type": "application/json" }),
+        body: JSON.stringify({ reservation_id: `${args.runId}:${args.sequence}`, run_id: args.runId, space_id: args.spaceId, estimated_tokens: estimate.estimatedInputTokens + estimate.reservedOutputTokens }),
+      }));
+      if (response.status === 402) return false;
+      if (!response.ok) throw new Error("monthly_llm_quota_reservation_unavailable");
+      args.onReserved("plan");
+    }
     if (args.projectId && args.hasSpendCap) {
       if (!this.env.SPACES_WORKER) throw new Error("spaces_worker_unavailable");
       const estimate = estimateRequestCostCredits(args.serializedRequestBytes, args.maxOutputTokens, args.model, args.modelPricing);
@@ -12639,19 +12661,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       ));
       if (response.status === 402) return false;
       if (!response.ok) throw new Error("project_spend_reservation_unavailable");
-      args.onReserved();
-      return true;
-    }
-    if (!args.projectId && (BUILDER_CALLER_ROLES.has(args.callerRole ?? "") || args.callerRole === "product_end_user")) {
-      if (!this.env.BILLING_WORKER) throw new Error("monthly_llm_quota_reservation_unavailable");
-      const estimate = estimateRequestCostCredits(args.serializedRequestBytes, args.maxOutputTokens, args.model, args.modelPricing);
-      const response = await this.env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/reserve", {
-        method: "POST", headers: await this.internalHeaders(args.tenantId, { "content-type": "application/json" }),
-        body: JSON.stringify({ reservation_id: `${args.runId}:${args.sequence}`, run_id: args.runId, space_id: args.spaceId, estimated_tokens: estimate.estimatedInputTokens + estimate.reservedOutputTokens }),
-      }));
-      if (response.status === 402) return false;
-      if (!response.ok) throw new Error("monthly_llm_quota_reservation_unavailable");
-      args.onReserved();
+      args.onReserved("project");
     }
     return true;
   }
@@ -14348,7 +14358,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           spaceId: body.spaceId, tenantId: body.tenantId, projectId: body.projectId, userId: body.userId,
           callerRole: body.callerRole, hasSpendCap: gate.hasSpendCap, runId, model, serializedRequestBytes, maxOutputTokens, modelPricing: legacyModelPricing,
           sequence: ++legacyReservationSequence,
-          onReserved: () => { if (body.projectId && gate.hasSpendCap) legacyProjectReserved = true; else if (!body.projectId && BUILDER_CALLER_ROLES.has(body.callerRole ?? "")) legacyLlmQuotaReserved = true; },
+          onReserved: (kind) => { if (kind === "project") legacyProjectReserved = true; else legacyLlmQuotaReserved = true; },
         })
       );
       const { finalAnswer } = loopResult;
