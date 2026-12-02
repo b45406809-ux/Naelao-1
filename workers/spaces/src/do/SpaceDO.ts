@@ -3720,6 +3720,11 @@ const MIGRATIONS: Migration[] = [
       );
       CREATE INDEX IF NOT EXISTS idx_project_memory_suggestions_project ON project_memory_suggestions(project_id, status, created_at);`,
   },
+  {
+    version: 170,
+    description: "threads.client_encrypted: only scratchpads created by a client that encrypts require ciphertext; private Chats and the per-user Space Bot session stay private (creator-only) but accept plain messages",
+    up: `ALTER TABLE threads ADD COLUMN client_encrypted INTEGER NOT NULL DEFAULT 0;`,
+  },
 ];
 
 interface TemplateResourceProposalRow { id: string; blueprint_id: string; requirement_key: string; resource_type: string; required: number;
@@ -6927,34 +6932,34 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         const endUserId = url.searchParams.get("end_user_id");
         if (!session || (endUserId && session.end_user_id !== endUserId))
           return Response.json({ error_code: "not_found" }, { status: 404 });
-        const thread = queryOne<{ project_id: string | null; thread_tier: string; created_by: string | null }>(
+        const thread = queryOne<{ project_id: string | null; thread_tier: string; created_by: string | null; client_encrypted: number }>(
           this.ctx.storage.sql as never,
-          "SELECT project_id, thread_tier, created_by FROM threads WHERE session_id = ? LIMIT 1",
+          "SELECT project_id, thread_tier, created_by, client_encrypted FROM threads WHERE session_id = ? LIMIT 1",
           compactScopeMatch[1]);
         const actorId = request.headers.get("x-naelao-user-id");
         if (thread?.thread_tier === "tier_4_scratchpad" && thread.created_by !== actorId)
           return Response.json({ error_code: "not_found" }, { status: 404 });
         return Response.json({ project_id: thread?.project_id ?? null,
           owned_by_caller: endUserId ? session.end_user_id === endUserId : undefined,
-          private_scratchpad: thread?.thread_tier === "tier_4_scratchpad" });
+          private_scratchpad: thread?.thread_tier === "tier_4_scratchpad" && thread.client_encrypted === 1 });
       }
       // GET /sessions/:id
       const sessionMatch = url.pathname.match(/^\/sessions\/([^/]+)$/);
       if (method === "GET" && sessionMatch?.[1]) {
-        const privateThread = queryOne<{ created_by: string }>(this.ctx.storage.sql as never, "SELECT created_by FROM threads WHERE session_id = ? AND thread_tier = 'tier_4_scratchpad'", sessionMatch[1]);
+        const privateThread = queryOne<{ created_by: string; client_encrypted: number }>(this.ctx.storage.sql as never, "SELECT created_by, client_encrypted FROM threads WHERE session_id = ? AND thread_tier = 'tier_4_scratchpad'", sessionMatch[1]);
         if (privateThread && privateThread.created_by !== request.headers.get("x-naelao-user-id")) return Response.json({ error_code: "not_found" }, { status: 404 });
         const endUserId = url.searchParams.get("end_user_id") ?? undefined;
         const response = this.getSession(sessionMatch[1], endUserId);
-        if (privateThread && response.ok) return Response.json({ ...await response.json<Record<string, unknown>>(), private_scratchpad: true });
+        if (privateThread?.client_encrypted === 1 && response.ok) return Response.json({ ...await response.json<Record<string, unknown>>(), private_scratchpad: true });
         return response;
       }
       // A session URL must not bypass the private thread boundary.
       const privateSession = url.pathname.match(/^\/sessions\/([^/]+)(?:\/.*)?$/)?.[1];
       if (privateSession) {
-        const privateThread = queryOne<{ created_by: string }>(this.ctx.storage.sql as never, "SELECT created_by FROM threads WHERE session_id = ? AND thread_tier = 'tier_4_scratchpad'", privateSession);
+        const privateThread = queryOne<{ created_by: string; client_encrypted: number }>(this.ctx.storage.sql as never, "SELECT created_by, client_encrypted FROM threads WHERE session_id = ? AND thread_tier = 'tier_4_scratchpad'", privateSession);
         if (privateThread) {
           if (privateThread.created_by !== request.headers.get("x-naelao-user-id")) return Response.json({ error_code: "not_found" }, { status: 404 });
-          if (request.method === "POST" && url.pathname.endsWith("/messages")) {
+          if (privateThread.client_encrypted === 1 && request.method === "POST" && url.pathname.endsWith("/messages")) {
             const message = await request.clone().json<{ content?: string }>();
             if (typeof message.content !== "string" || !parseScratchpadCiphertext(message.content)) return Response.json({ error_code: "scratchpad_ciphertext_required" }, { status: 400 });
           }
@@ -13892,6 +13897,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         created_by?: string;
         system_internal?: boolean;
         group_project_ids?: string[];
+        client_encrypted?: boolean;
       }>()
       .catch(() => ({}) as Record<string, never>);
     if (!body.space_id) {
@@ -13969,6 +13975,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       groupProjectIdsJson = JSON.stringify(validated);
     }
     const systemInternal = tier === "tier_3_consult" ? 1 : body.system_internal ? 1 : 0;
+    const clientEncrypted = tier === "tier_4_scratchpad" && body.client_encrypted === true ? 1 : 0;
     const id = body.id ?? crypto.randomUUID();
     const now = new Date().toISOString();
     const tenantId =
@@ -14024,8 +14031,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       }
       execute(
         this.ctx.storage.sql as never,
-        `INSERT INTO threads (id, space_id, user_id, project_id, title, status, parent_thread_id, thread_kind, channel, channel_session_id, session_id, created_at, updated_at, thread_tier, created_by, system_internal, group_project_ids)
-         VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO threads (id, space_id, user_id, project_id, title, status, parent_thread_id, thread_kind, channel, channel_session_id, session_id, created_at, updated_at, thread_tier, created_by, system_internal, group_project_ids, client_encrypted)
+         VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         body.space_id,
         body.user_id ?? null,
@@ -14041,7 +14048,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         tier,
         createdBy,
         systemInternal,
-        groupProjectIdsJson
+        groupProjectIdsJson,
+        clientEncrypted
       );
       await fireCreated(id, body.project_id ?? null);
       const row = queryOne(
@@ -14076,8 +14084,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       }
       execute(
         this.ctx.storage.sql as never,
-        `INSERT INTO threads (id, space_id, user_id, project_id, title, status, parent_thread_id, thread_kind, channel, channel_session_id, session_id, created_at, updated_at, thread_tier, created_by, system_internal, group_project_ids)
-         VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO threads (id, space_id, user_id, project_id, title, status, parent_thread_id, thread_kind, channel, channel_session_id, session_id, created_at, updated_at, thread_tier, created_by, system_internal, group_project_ids, client_encrypted)
+         VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id,
         body.space_id,
         body.user_id ?? null,
@@ -14093,7 +14101,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         tier,
         createdBy,
         systemInternal,
-        groupProjectIdsJson
+        groupProjectIdsJson,
+        clientEncrypted
       );
       await fireCreated(id, body.project_id ?? null);
     }

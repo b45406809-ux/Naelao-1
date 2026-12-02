@@ -6,7 +6,7 @@ function fixture() {
     status: "active", metadata: "{}", created_at: "now", updated_at: "now" };
   const sql = { exec(query: string, ...args: unknown[]) {
     if (query.includes("FROM sessions WHERE id")) return { toArray: () => args[0] === session.id ? [session] : [] };
-    if (query.includes("SELECT project_id, thread_tier, created_by FROM threads WHERE session_id"))
+    if (query.includes("SELECT project_id, thread_tier, created_by, client_encrypted FROM threads WHERE session_id"))
       return { toArray: () => args[0] === session.id ? [{ project_id: "project-1", thread_tier: "tier_2_task", created_by: null }] : [] };
     if (query.includes("SELECT created_by FROM threads WHERE session_id")) return { toArray: () => [] };
     return { toArray: () => [], rowsWritten: 1 };

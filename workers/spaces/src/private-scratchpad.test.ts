@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { SpaceDO } from "./do/SpaceDO.js";
 import { createScratchpadKey, sealScratchpad } from "@naelao/agent-sdk";
-function fixture() {
+function fixture(clientEncrypted = 1) {
   const writes: unknown[][] = [];
   const session = { id: "private-session", space_id: "space", end_user_id: "owner", metadata: "{}", status: "active" };
   const sql = { exec(query: string, ...args: unknown[]) {
-    if (query.startsWith("SELECT created_by FROM threads WHERE session_id")) return { toArray: () => args[0] === session.id ? [{ created_by: "owner" }] : [] };
+    if (query.startsWith("SELECT created_by, client_encrypted FROM threads WHERE session_id")) return { toArray: () => args[0] === session.id ? [{ created_by: "owner", client_encrypted: clientEncrypted }] : [] };
     if (query.includes("FROM sessions WHERE id")) return { toArray: () => args[0] === session.id ? [session] : [] };
     if (query.includes("INSERT INTO messages")) writes.push(args);
     return { toArray: () => [], rowsWritten: 1 };
@@ -37,5 +37,14 @@ describe("private session storage boundary", () => {
     expect(JSON.stringify(f.writes)).toContain("naelao-scratchpad:v1:");
     expect(JSON.stringify(f.writes)).not.toContain("confidential note");
     expect((await f.object.fetch(f.request("/messages", "other", ciphertext))).status).toBe(404);
+  });
+  it("keeps a private Chat creator-only but accepts plain messages when the client does not encrypt", async () => {
+    const f = fixture(0);
+    expect((await f.object.fetch(f.request("/messages", "other", "hello"))).status).toBe(404);
+    const session = await f.object.fetch(f.request("", "owner"));
+    expect(session.status).toBe(200); expect(await session.json()).not.toHaveProperty("private_scratchpad");
+    const response = await f.object.fetch(f.request("/messages", "owner", "hello"));
+    expect(response.status, await response.clone().text()).toBe(201);
+    expect(JSON.stringify(f.writes)).toContain("hello");
   });
 });
