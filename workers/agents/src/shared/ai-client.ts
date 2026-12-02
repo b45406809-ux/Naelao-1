@@ -184,7 +184,7 @@ export interface FailoverModel {
  *  ReasoningParamShape (packages/billing-core's MODEL_CAPABILITIES — see that file's header for
  *  what's actually confirmed vs. inferred per model). */
 export interface ReasoningRequest {
-  param: "reasoning_effort" | "kimi_thinking";
+  param: "reasoning_effort" | "kimi_thinking" | "openrouter_reasoning";
   level: string;
 }
 
@@ -229,7 +229,7 @@ export function buildUniversalBody(opts: {
    */
   stream?: boolean;
   /** OpenRouter provider routing; defaults to the cheapest-provider routing. */
-  providerRouting?: { provider: { sort: string; require_parameters: boolean } };
+  providerRouting?: { provider: OpenRouterProviderRouting };
   /** Ask the provider for a JSON object reply. Only set when the model's catalog entry declares
    *  `response_format`/`structured_outputs` support; ignored in minimal compatibility mode. */
   responseFormat?: { type: "json_object" };
@@ -247,6 +247,7 @@ export function buildUniversalBody(opts: {
     ...(tools && tools.length > 0 ? { tools: toolsWire(tools), tool_choice: opts.toolChoice ?? "required" } : {}),
     ...(!minimal && reasoning?.param === "reasoning_effort" ? { reasoning_effort: reasoning.level } : {}),
     ...(!minimal && reasoning?.param === "kimi_thinking" ? { chat_template_kwargs: { thinking: reasoning.level === "on" } } : {}),
+    ...(!minimal && reasoning?.param === "openrouter_reasoning" ? { reasoning: reasoning.level === "light" ? { effort: "low" } : { enabled: true } } : {}),
     ...(!minimal && opts.responseFormat ? { response_format: opts.responseFormat } : {}),
     ...(opts.stream ? { stream: true, ...(!minimal ? { stream_options: { include_usage: true } } : {}) } : {}),
     ...(opts.providerRouting ?? openRouterChatRouting()),

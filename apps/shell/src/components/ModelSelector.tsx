@@ -25,7 +25,7 @@ export function modelLabel(model: string): string {
 }
 
 const LEVEL_LABELS: Record<string, string> = {
-  off: "Off", on: "On", low: "Low", medium: "Medium", high: "High", max: "Max",
+  off: "Off", on: "On", light: "Light", deep: "Deep", low: "Low", medium: "Medium", high: "High", max: "Max",
 };
 
 export function ModelSelector({

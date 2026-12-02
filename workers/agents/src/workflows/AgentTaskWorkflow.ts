@@ -71,6 +71,8 @@ export interface AgentTaskParams {
   /** The escalation-budget dial (billing-core's EffortLevel) — already validated/defaulted by
    *  the /agent/run route before this Workflow was created. */
   effort?: string;
+  /** Speed tier (billing-core's SpeedLevel), validated by /agent/run; absent = standard. */
+  speed?: string;
   /** Phase 2 item 13 — opt-in progressive tool disclosure, resolved by /agent/run from an
    *  explicit override or the space's own stored config. Absent/false = every existing run's
    *  behavior, unchanged. */
@@ -232,6 +234,7 @@ export class AgentTaskWorkflow extends WorkflowEntrypoint<Env, AgentTaskParams> 
               spaceContext: p.spaceContext,
               reasoningEffort: p.reasoningEffort,
               effort: p.effort,
+              ...(p.speed ? { speed: p.speed } : {}),
               progressiveToolDisclosure: p.progressiveToolDisclosure,
               ...(p.appTools?.length ? { appTools: p.appTools, appToolSource: p.appToolSource } : {}),
             }),

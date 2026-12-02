@@ -30,6 +30,24 @@ export interface EffortOption {
   level: EffortLevel;
   label: string;
   description: string;
+  /** Approximate cost relative to Low from the model's own thinking depth, e.g. "~×3"; empty when
+   *  the level thinks no harder than Low. Billing stays on recorded tokens, so this is an estimate. */
+  badge: string;
+}
+
+/**
+ * Measured output-token cost of each native thinking level relative to the lightest one
+ * (openrouter-routing-probe, 2026-12: GLM 5.3 Flash light ~200-250 vs deep ~1,000-1,400 tokens
+ * per turn, ~×3 the cost per call). Unknown levels count as ×1 rather than guessing.
+ */
+const THINKING_COST_FACTOR: Record<string, number> = { light: 1, deep: 3 };
+
+function thinkingBadge(model: string, level: EffortLevel): string {
+  const lowest = nativeReasoningForEffort(model, "low");
+  const chosen = nativeReasoningForEffort(model, level);
+  if (!lowest || !chosen) return "";
+  const factor = (THINKING_COST_FACTOR[chosen] ?? 1) / (THINKING_COST_FACTOR[lowest] ?? 1);
+  return factor > 1 ? `~×${Math.round(factor * 10) / 10}` : "";
 }
 
 const EFFORT_DESCRIPTIONS: Record<EffortLevel, string> = {
@@ -72,6 +90,7 @@ export function effortLadderForModel(model: string): EffortOption[] {
   return EFFORT_LEVELS.map((level) => ({
     level,
     label: level[0]!.toUpperCase() + level.slice(1),
+    badge: thinkingBadge(model, level),
     // A model with no thinking mode still escalates differently per level; saying so keeps the
     // picker honest instead of implying a thinking depth that model does not have.
     description: hasNativeReasoning
@@ -104,8 +123,9 @@ export function nativeReasoningForEffort(model: string, effort: EffortLevel): st
   const cap = capabilityForModel(model);
   const levels = cap.reasoningLevels;
   if (levels.length === 0) return null;
-  const ladder = effortLadderForModel(model);
-  const idx = ladder.findIndex((o) => o.level === effort);
+  // The ladder is uniform (EFFORT_LEVELS for every model), so index it directly; reading
+  // effortLadderForModel here would recurse, since the ladder's badges call this function.
+  const idx = (EFFORT_LEVELS as readonly string[]).indexOf(effort);
   if (idx < 0) return levels[levels.length - 1] ?? null;
   const nativeIdx = Math.min(levels.length - 1, idx);
   return levels[nativeIdx] ?? null;

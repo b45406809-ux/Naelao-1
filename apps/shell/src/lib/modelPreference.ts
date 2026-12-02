@@ -80,3 +80,26 @@ export function storePreferredEffort(spaceId: string, model: string, effort: str
     /* ignore */
   }
 }
+
+// Speed tier is per space, not per model: it picks providers for whichever model runs.
+function speedStorageKey(spaceId: string): string {
+  return `naelao_preferred_speed:${spaceId}`;
+}
+
+export function getPreferredSpeed(spaceId: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return localStorage.getItem(speedStorageKey(spaceId));
+  } catch {
+    return null;
+  }
+}
+
+export function storePreferredSpeed(spaceId: string, speed: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem(speedStorageKey(spaceId), speed);
+  } catch {
+    /* ignore */
+  }
+}

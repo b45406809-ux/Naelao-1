@@ -71,7 +71,9 @@ export const OPENROUTER_CHEAPEST_PROVIDER_ROUTING = Object.freeze({
 
 /** Request fields to merge into an OpenRouter body for `model`, or undefined for other models. */
 export type OpenRouterProviderRouting = { sort: string; require_parameters: boolean; quantizations: string[];
-  preferred_min_throughput: { p90: number }; preferred_max_latency: { p90: number } };
+  preferred_min_throughput?: { p90: number }; preferred_max_latency?: { p90: number };
+  /** USD per million tokens; OpenRouter skips providers above it (speed tiers cap their price). */
+  max_price?: { prompt: number; completion: number } };
 
 export function openRouterProviderRouting(model: string): { provider: OpenRouterProviderRouting } | undefined {
   return model.startsWith(OPENROUTER_MODEL_PREFIX) && isPlanCatalogModel(model)

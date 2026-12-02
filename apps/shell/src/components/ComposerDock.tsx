@@ -16,7 +16,7 @@
 
 import { DICTATION_AUDIO_CONSTRAINTS, MAX_DICTATION_MS, MIN_DICTATION_MS, dictationContentType, pickDictationMimeType } from "@/lib/dictation";
 import * as React from "react";
-import { ALLOWED_MODELS, capabilityForModel, effortOptionsForModel, nativeReasoningForEffort, type EffortLevel } from "@naelao/billing-core";
+import { ALLOWED_MODELS, capabilityForModel, effortOptionsForModel, nativeReasoningForEffort, speedOptions, type EffortLevel, type SpeedLevel } from "@naelao/billing-core";
 import {
   getConnectorStatus,
   getConnectorMode,
@@ -47,10 +47,11 @@ type DockPanel = "compose" | "model" | "effort" | "agent" | "apps" | "uploads" |
 const MAX_UPLOAD_FILES = 6;
 
 const LEVEL_LABELS: Record<string, string> = {
-  off: "Off", on: "On", low: "Low", medium: "Medium", high: "High", max: "Max",
+  off: "Off", on: "On", light: "Light", deep: "Deep", low: "Low", medium: "Medium", high: "High", max: "Max",
 };
 
 const EFFORT_LABELS: Record<EffortLevel, string> = { low: "Low", medium: "Medium", high: "High", ultra: "Ultra" };
+const SPEED_OPTIONS = speedOptions();
 
 /** Deterministic avatar colour from an id, so the same person is the same colour every render
  *  (and across sessions) without storing anything. */
@@ -103,6 +104,8 @@ export function ComposerDock({
   onModelChange,
   effort,
   onEffortChange,
+  speed = "standard",
+  onSpeedChange,
   /** Shown as the primary pill's label. The business/space name, not the product — this dock is
    *  always scoped to whatever space the conversation belongs to. */
   spaceName,
@@ -136,6 +139,9 @@ export function ComposerDock({
    *  to "low" upstream (Chat.tsx / modelPreference.ts), never left undefined here. */
   effort: EffortLevel;
   onEffortChange: (effort: EffortLevel) => void;
+  /** Speed tier — faster tiers use pricier providers; each option shows its cost multiplier. */
+  speed?: SpeedLevel;
+  onSpeedChange?: (speed: SpeedLevel) => void;
   spaceName?: string | undefined;
   isChildSpace: boolean;
   onNotice?: (message: string) => void;
@@ -442,11 +448,11 @@ export function ComposerDock({
               >
                 <div className="dock-row-icon"><Icon path={ICONS.gauge} size={15} /></div>
                 <div className="dock-row-main">
-                  <div className="dock-row-title">Effort</div>
-                  <div className="dock-row-desc">How far this model is allowed to reach for help</div>
+                  <div className="dock-row-title">Effort &amp; speed</div>
+                  <div className="dock-row-desc">How hard it thinks, and how fast (and pricey) its providers are</div>
                 </div>
                 <div className="dock-row-action">
-                  <span className="dock-pill">{EFFORT_LABELS[effort] ?? effort} →</span>
+                  <span className="dock-pill">{EFFORT_LABELS[effort] ?? effort}{speed !== "standard" ? ` · ${SPEED_OPTIONS.find((o) => o.level === speed)?.label ?? speed}` : ""} →</span>
                 </div>
               </button>
             </div>
@@ -466,7 +472,7 @@ export function ComposerDock({
               <Icon path={ICONS.back} size={15} />
             </button>
             <span className="dock-panel-title">{modelLabel(model)} Effort</span>
-            <span className="dock-panel-note">how far it can reach for help</span>
+            <span className="dock-panel-note">thinking depth and speed</span>
           </div>
           <div className="dock-panel-body" style={{ padding: "4px 12px 12px" }}>
             <div style={{ display: "flex", gap: 4, marginBottom: 10 }}>
@@ -477,8 +483,10 @@ export function ComposerDock({
                   className={`dock-pill${opt.level === effort ? " on" : ""}`}
                   style={{ flex: 1, justifyContent: "center", padding: "8px 0" }}
                   onClick={() => onEffortChange(opt.level)}
+                  title={opt.badge ? `${opt.label}: about ${opt.badge} the cost of Low` : opt.label}
                 >
                   {opt.label}
+                  {opt.badge && <span style={{ marginLeft: 4, fontSize: 10, opacity: 0.7 }}>{opt.badge}</span>}
                 </button>
               ))}
             </div>
@@ -513,6 +521,29 @@ export function ComposerDock({
                 </div>
               );
             })()}
+            {onSpeedChange && (
+              <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--border)" }}>
+                <div style={{ fontSize: 12, color: "var(--text2)", marginBottom: 6 }}>Speed</div>
+                <div style={{ display: "flex", gap: 4, marginBottom: 8 }}>
+                  {SPEED_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.level}
+                      type="button"
+                      className={`dock-pill${opt.level === speed ? " on" : ""}`}
+                      style={{ flex: 1, justifyContent: "center", padding: "8px 0" }}
+                      onClick={() => onSpeedChange(opt.level)}
+                      title={opt.badge ? `${opt.label}: billed at ${opt.badge} the Standard price` : `${opt.label}: base price`}
+                    >
+                      {opt.label}
+                      {opt.badge && <span style={{ marginLeft: 4, fontSize: 10, opacity: 0.7 }}>{opt.badge}</span>}
+                    </button>
+                  ))}
+                </div>
+                <p style={{ fontSize: 12, color: "var(--text3)", lineHeight: 1.5, margin: 0 }}>
+                  {SPEED_OPTIONS.find((o) => o.level === speed)?.description}
+                </p>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -866,7 +897,7 @@ export function ComposerDock({
           title={`Effort: ${EFFORT_LABELS[effort] ?? effort} — ${effortOptionsForModel(model).find((o) => o.level === effort)?.description ?? ""}`}
         >
           <Icon path={ICONS.gauge} size={14} />
-          <span>{EFFORT_LABELS[effort] ?? effort}</span>
+          <span>{EFFORT_LABELS[effort] ?? effort}{speed !== "standard" ? ` · ${SPEED_OPTIONS.find((o) => o.level === speed)?.label ?? speed}` : ""}</span>
         </button>}
         {!threadMode && projectId && (
           <button

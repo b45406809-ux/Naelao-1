@@ -62,8 +62,10 @@ import {
   storePreferredModel,
   getPreferredEffort,
   storePreferredEffort,
+  getPreferredSpeed,
+  storePreferredSpeed,
 } from "@/lib/modelPreference";
-import { ALLOWED_MODELS, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, benchmarkForModel, nativeReasoningForEffort, isValidEffortLevel, effortOptionsForModel, type EffortLevel } from "@naelao/billing-core";
+import { ALLOWED_MODELS, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, benchmarkForModel, nativeReasoningForEffort, isValidEffortLevel, effortOptionsForModel, isSpeedLevel, type EffortLevel, type SpeedLevel } from "@naelao/billing-core";
 import { ContextUsageMeter } from "./ContextUsageMeter";
 import { AssistantSidePanelBody, sidePanelTabs, type SidePanelTab } from "./AssistantSidePanels";
 import { SubthreadPanel, SubthreadEntry } from "./SubthreadPanel";
@@ -538,6 +540,17 @@ export function Chat({
       storePreferredEffort(spaceId, selectedModel, effort);
     },
     [spaceId, selectedModel]
+  );
+  const [selectedSpeed, setSelectedSpeed] = React.useState<SpeedLevel>(() => {
+    const stored = getPreferredSpeed(spaceId);
+    return isSpeedLevel(stored) ? stored : "standard";
+  });
+  const handleSpeedChange = React.useCallback(
+    (speed: SpeedLevel) => {
+      setSelectedSpeed(speed);
+      storePreferredSpeed(spaceId, speed);
+    },
+    [spaceId]
   );
   // A project can select among user-configured workers bound to that project.
   const [agentOptions, setAgentOptions] = React.useState<Array<{ id: string; name: string }>>([]);
@@ -1495,6 +1508,7 @@ export function Chat({
           // what lets the server use the business's configured model.
           ...(modelIsExplicit ? { model: selectedModel } : {}),
           effort: selectedEffort,
+          speed: selectedSpeed,
           ...(selectedReasoningLevel ? { reasoningEffort: selectedReasoningLevel } : {}),
           ...(selectedAgentId ? { agentDefinitionId: selectedAgentId } : {}),
           // Root cause of "files land in the assistant workspace instead of the project
@@ -1523,7 +1537,7 @@ export function Chat({
         setError(userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, "Failed to send message"));
       }
     }
-  }, [isLoading, pendingUploads, inspectedElement, ensureSessionId, spaceId, sessionKey, session, attachToRun, selectedModel, modelIsExplicit, selectedEffort, selectedReasoningLevel, selectedAgentId, sessionId, projectId, group, threadId, chatSessionId, threadChatKind, mentionNames, messages]);
+  }, [isLoading, pendingUploads, inspectedElement, ensureSessionId, spaceId, sessionKey, session, attachToRun, selectedModel, modelIsExplicit, selectedEffort, selectedSpeed, selectedReasoningLevel, selectedAgentId, sessionId, projectId, group, threadId, chatSessionId, threadChatKind, mentionNames, messages]);
 
   /**
    * A message typed while the agent is still working.
@@ -2152,6 +2166,8 @@ export function Chat({
             onModelChange={handleModelChange}
             effort={selectedEffort}
             onEffortChange={handleEffortChange}
+            speed={selectedSpeed}
+            onSpeedChange={handleSpeedChange}
             threadMode={conversationMode}
             trailingAction={chatSessionId ? (
               <OwnerVoiceCall

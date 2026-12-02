@@ -86,7 +86,7 @@ import type { LlmTool, LlmFunctionTool, LlmMessage, ContentBlock } from "@naelao
 import { callLlm, moderateInput, moderateOutput } from "@naelao/llm-gateway";
 import type { SystemBlock } from "@naelao/llm-gateway";
 import { moderateText } from "@naelao/moderation";
-import { isPlatformPaidModel, evaluatePlanModelAccess, platformModelPricing, tokensToCredits, tokensToCreditsAtPrice, estimateRequestCostCredits, infraTimeToCredits, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, resolveEscalationModel, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
+import { isPlatformPaidModel, evaluatePlanModelAccess, platformModelPricing, tokensToCredits, tokensToCreditsAtPrice, estimateRequestCostCredits, infraTimeToCredits, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, resolveEscalationModel, isSpeedLevel, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
 import { getExecutionLimits, getPlanLimits } from "@naelao/entitlements";
 import { externalAnswerCredits, releaseExternalAnswerSpend, settleExternalAnswerSpend } from "./external-channel-spend.js";
 import { channelConnectorCallUsageEvent, projectLlmUsageEvent } from "./project-llm-usage.js";
@@ -8309,6 +8309,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
        *  uses. Governs which model a sub-agent spawn/consult THIS run makes is allowed to run on
        *  — see buildOrchestrationHooks's spawnSubAgent hook and resolveEscalationModel. */
       effort?: string;
+      /** Speed tier (billing-core's SpeedLevel) validated by /agent/run; absent = standard. Picks
+       *  the OpenRouter provider routing and scales this run's price by the tier's multiplier. */
+      speed?: string;
       // §A1 Harness Excellence Phase HX2: resolved by the caller (index.ts) from
       // productConfig.limits.sessionCreditCeiling — this DO has no PLATFORM_DB binding.
       sessionCreditCeiling?: number;
@@ -8905,10 +8908,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         engineEnv.workerModelCandidates = [];
       }
     }
+    const runSpeed = isSpeedLevel(body.speed) && body.speed !== "standard" ? body.speed : undefined;
     let modelPricing: { inputUsdPerToken: number; outputUsdPerToken: number; rateCardVersion?: string } | undefined;
     try {
       const resolvedPricing = await this.resolveDynamicModelPricing(body.model ?? DEFAULT_WORKING_MODEL, byokOverride.openRouterApiKey, openRouterRoute?.platformEvidence);
-      modelPricing = resolvedPricing;
+      modelPricing = resolvedPricing && runSpeed ? priceForSpeed(resolvedPricing, runSpeed) : resolvedPricing;
       if (resolvedPricing?.capabilityEvidence) body.openRouterCapabilityEvidence = resolvedPricing.capabilityEvidence;
       if (isLeaf && !isWorkerPriceAllowed(requestedModel, resolvedPricing)) return this.finishScriptFailure(runId, "The economy worker's live price exceeds its pinned price ceiling; model policy needs review", 503, "worker_model_price_ceiling");
       if (isLeaf && requestedModel.startsWith("openrouter/")) {
@@ -9012,6 +9016,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       contextWindowTokens: contextWindowForModel(body.model ?? DEFAULT_WORKING_MODEL),
       fallbacks: authorizedFailoversForModel(body.model ?? DEFAULT_WORKING_MODEL, this.resolveFailoverChain(body.model ?? DEFAULT_WORKING_MODEL, body.apiKey ?? "")),
       ...(reasoningRequest ? { reasoning: reasoningRequest } : {}),
+      ...(runSpeed ? { providerRouting: openRouterRoutingForSpeed(runSpeed) } : {}),
       // The agent's OWN identity and instructions. Loaded from R2 on every run since the script
       // engine was built, and never once handed to the model — see ReasonerDeps.agentPrompt.
       ...(config.systemPrompt ? { agentPrompt: config.systemPrompt } : {}),

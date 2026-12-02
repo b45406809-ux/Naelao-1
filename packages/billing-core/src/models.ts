@@ -128,9 +128,14 @@ export function contextWindowForModel(model: string): number {
  *    `chat_template_kwargs: { thinking: true|false }` field, and returns the model's reasoning
  *    text in a `reasoning` response field rather than the more common `reasoning_content` name
  *    (Cloudflare's own Kimi K2.6 changelog post names both differences explicitly).
+ *  - "openrouter_reasoning": OpenRouter's unified `reasoning` object. GLM 5.3 Flash cannot turn
+ *    thinking off ("Reasoning is mandatory"), and in the 2026-12 probe any `effort` or
+ *    `max_tokens` value cut thinking to ~150-250 tokens (~2-3 s) while the default or
+ *    `{ enabled: true }` thought for ~1,000-1,400 tokens (~10-14 s). So it has two real levels:
+ *    "light" -> `reasoning: { effort: "low" }`, "deep" -> `reasoning: { enabled: true }`.
  *  - "none": no configurable reasoning mode.
  */
-export type ReasoningParamShape = "reasoning_effort" | "kimi_thinking" | "none";
+export type ReasoningParamShape = "reasoning_effort" | "kimi_thinking" | "openrouter_reasoning" | "none";
 
 export interface ModelCapability {
   /** Ordered low → high. Empty when the model has no configurable reasoning at all. A model with
@@ -149,7 +154,7 @@ const NO_REASONING: ModelCapability = { reasoningLevels: [], reasoningParam: "no
  * request.
  */
 export const MODEL_CAPABILITIES: Record<string, ModelCapability> = {
-  "openrouter/z-ai/glm-5.3-flash": NO_REASONING,
+  "openrouter/z-ai/glm-5.3-flash": { reasoningLevels: ["light", "deep"], reasoningParam: "openrouter_reasoning" },
   "openrouter/deepseek/deepseek-v4.1-flash-1017": NO_REASONING,
   "openrouter/anthropic/claude-haiku-5.5": NO_REASONING,
   "openrouter/anthropic/claude-sonnet-5.5": NO_REASONING,

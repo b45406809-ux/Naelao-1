@@ -18,7 +18,7 @@ import type { UniversalAgentManifest } from "@naelao/agent-sdk";
 import { composeUniversalPrompt } from "./prompt-assembly.js";
 import type { PlannerQuestion, Reasoner, ReasonDecision, ReasonerUsage } from "./loop.js";
 import type { Embedder } from "./types.js";
-import { contextWindowForModel, GLM_5_3_FLASH_MODEL } from "@naelao/billing-core";
+import { contextWindowForModel, GLM_5_3_FLASH_MODEL, type OpenRouterProviderRouting } from "@naelao/billing-core";
 import type { MediaClient } from "../shared/openrouter-media.js";
 import { auditPayloadHash, type AuditDispatchGate } from "../shared/audit-gate.js";
 import { boundReasonerRequestContext } from "./request-context-budget.js";
@@ -85,6 +85,8 @@ export interface ReasonerDeps {
    *  means "don't send anything reasoning-related" (the model doesn't support it, or the caller
    *  didn't choose a level). */
   reasoning?: ReasoningRequest;
+  /** Speed-tier provider routing (billing-core's openRouterRoutingForSpeed); absent = standard. */
+  providerRouting?: { provider: OpenRouterProviderRouting };
   /** Authenticated product end user's saved language preference; explicit turn language wins. */
   preferredLanguage?: string;
   /**
@@ -850,7 +852,7 @@ export class GatewayReasoner implements Reasoner {
       const gateway = openRouterChatUrl();
       const headers = openRouterChatHeaders(this.deps.gateway);
       const externalBody = buildUniversalBody({ ctx: { ...this.deps.ctx, skipCache: true },
-          query: { ...query, model: openRouterModelId(model) }, providerRouting: openRouterChatRouting() });
+          query: { ...query, model: openRouterModelId(model) }, providerRouting: this.deps.providerRouting ?? openRouterChatRouting() });
       const externalDispatch = (locked?: string) => this.fetcher(gateway, { method: "POST", headers, body: locked ?? externalBody });
       response = this.deps.auditGate && model.startsWith("openrouter/")
         ? await this.deps.auditGate({ runId: this.deps.auditRunId ?? `external:${this.deps.ctx.spaceId}`, kind: "external_answer", model,
@@ -1169,7 +1171,7 @@ export class GatewayReasoner implements Reasoner {
           query: { ...query, model: openRouterModelId(query.model) },
           tools: decisionTools(query.model, input.availableOperations),
           toolChoice: "auto",
-          providerRouting: openRouterChatRouting(),
+          providerRouting: this.deps.providerRouting ?? openRouterChatRouting(),
           ...(this.deps.reasoning ? { reasoning: this.deps.reasoning } : {}),
           ...(compatibilityRetries ? { compatibilityMode: "minimal" as const } : {}),
           ...(responseFormat ? { responseFormat } : {}),

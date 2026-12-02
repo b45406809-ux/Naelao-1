@@ -49,7 +49,7 @@ import { transcribeDictation, dictationSettingsView, MAX_DICTATION_AUDIO_BYTES }
 import { planSttCatalog, DEFAULT_STT_MODEL } from "@naelao/billing-core";
 import { readBoundedResponseJson, errorResponse, requestId, notFound, badRequest, unauthorized, forbidden, mintInternalToken, parseBoundedInteger, verifyInternalToken } from "@naelao/http";
 import { EntitlementsChecker, getPlanLimits } from "@naelao/entitlements";
-import { contextWindowForModel, normalizeCatalogPlan, evaluatePlanModelAccess, planModelCatalog, defaultModelForPlan, PLAN_CATALOG_SNAPSHOT, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M, isAllowedModel, ALLOWED_MODELS, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, isPlatformPaidModel, planAllowsPlatformExtraModels, platformModelPricing, resolveOpenRouterPayer, isValidReasoningLevel, capabilityForModel, isValidEffortLevel, type EffortLevel } from "@naelao/billing-core";
+import { contextWindowForModel, normalizeCatalogPlan, evaluatePlanModelAccess, planModelCatalog, defaultModelForPlan, PLAN_CATALOG_SNAPSHOT, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M, isAllowedModel, ALLOWED_MODELS, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, isPlatformPaidModel, planAllowsPlatformExtraModels, platformModelPricing, resolveOpenRouterPayer, isValidReasoningLevel, capabilityForModel, isValidEffortLevel, isSpeedLevel, type EffortLevel } from "@naelao/billing-core";
 import { isValidWorkerUsageSelector } from "./worker-usage-selector.js";
 import { getDOName } from "@naelao/crypto";
 import { detectPromptInjection, detectPolicyViolations } from "@naelao/moderation";
@@ -2203,7 +2203,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
     } },
   )))()) : null;
   const spaceRoleP = early(callerRole === "product_end_user" ? resolveCallerSpaceRole(c, spaceId) : Promise.resolve(undefined));
-  const rawBodyP = early(c.req.json<{ goal?: string; agent_definition_id?: string; project_id?: string; model?: string; reasoning_effort?: string; effort?: string; progressive_tool_disclosure?: boolean; upload_names?: string[]; app_tools?: unknown; app_tool_source?: unknown }>());
+  const rawBodyP = early(c.req.json<{ goal?: string; agent_definition_id?: string; project_id?: string; model?: string; reasoning_effort?: string; effort?: string; speed?: string; progressive_tool_disclosure?: boolean; upload_names?: string[]; app_tools?: unknown; app_tool_source?: unknown }>());
   const resolvedGoalP = early(rawBodyP.then((b) => resolveRunGoal(c.env, tenantId, spaceId, sessionId, b.goal)));
   const spaceRowP = early((async () => c.env.PLATFORM_DB.prepare("SELECT * FROM spaces WHERE id = ? AND tenant_id = ?").bind(spaceId, tenantId).first<SpaceRow>())());
   const planRowP = early((async () => c.env.PLATFORM_DB.prepare("SELECT plan_tier FROM orgs WHERE id = ?").bind(tenantId).first<{ plan_tier: string | null }>())().catch(() => null));
@@ -2463,6 +2463,12 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   if (rawBody.effort && !isValidEffortLevel(effectiveModelForReasoning, rawBody.effort)) {
     throw badRequest(`effort '${rawBody.effort}' is not offered by model '${effectiveModelForReasoning}'`);
   }
+  // Speed — which OpenRouter providers serve this run (billing-core/speed.ts). Faster tiers cost
+  // more and are billed at their multiplier; an unknown value is rejected like an unknown effort.
+  if (rawBody.speed !== undefined && !isSpeedLevel(rawBody.speed)) {
+    throw badRequest(`speed '${String(rawBody.speed)}' is not one of standard, fast, very_fast, ultra`);
+  }
+  const effectiveSpeed = rawBody.speed && rawBody.speed !== "standard" ? rawBody.speed : undefined;
   const effectiveEffort: EffortLevel =
     (rawBody.effort as EffortLevel | undefined) ??
     (modelConfig.effort && isValidEffortLevel(effectiveModelForReasoning, modelConfig.effort)
@@ -2651,6 +2657,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         reasoningEffort: rawBody.reasoning_effort,
         // Escalation-budget dial — see effectiveEffort's own comment above.
         effort: effectiveEffort,
+        ...(effectiveSpeed ? { speed: effectiveSpeed } : {}),
         // Phase 2 item 13 — see effectiveProgressiveToolDisclosure's own comment above.
         progressiveToolDisclosure: effectiveProgressiveToolDisclosure,
         ...appToolFields,
@@ -2731,6 +2738,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         reasoningEffort: rawBody.reasoning_effort,
         // Escalation-budget dial — see effectiveEffort's own comment above.
         effort: effectiveEffort,
+        ...(effectiveSpeed ? { speed: effectiveSpeed } : {}),
         // Phase 2 item 13 — see effectiveProgressiveToolDisclosure's own comment above.
         progressiveToolDisclosure: effectiveProgressiveToolDisclosure,
         ...appToolFields,

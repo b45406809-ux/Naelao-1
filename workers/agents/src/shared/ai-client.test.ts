@@ -45,3 +45,20 @@ describe("OpenRouter cheapest-provider routing in the request body", () => {
     expect(body.model).toBe("z-ai/glm-5.3-flash");
   });
 });
+
+describe("speed tiers and GLM thinking in the request body", () => {
+  const query = { model: "z-ai/glm-5.3-flash", max_tokens: 10, system: "s", messages: [{ role: "user", content: "hi" }] };
+  it("uses the caller's speed-tier routing instead of the default", () => {
+    const body = JSON.parse(buildUniversalBody({ ctx: {} as never, query,
+      providerRouting: { provider: { sort: "throughput", require_parameters: true, quantizations: ["fp8"] } } }));
+    expect(body.provider).toEqual({ sort: "throughput", require_parameters: true, quantizations: ["fp8"] });
+  });
+  it("maps light thinking to a low effort and deep thinking to enabled reasoning", () => {
+    const light = JSON.parse(buildUniversalBody({ ctx: {} as never, query, reasoning: { param: "openrouter_reasoning", level: "light" } }));
+    expect(light.reasoning).toEqual({ effort: "low" });
+    const deep = JSON.parse(buildUniversalBody({ ctx: {} as never, query, reasoning: { param: "openrouter_reasoning", level: "deep" } }));
+    expect(deep.reasoning).toEqual({ enabled: true });
+    const minimal = JSON.parse(buildUniversalBody({ ctx: {} as never, query, compatibilityMode: "minimal", reasoning: { param: "openrouter_reasoning", level: "deep" } }));
+    expect(minimal.reasoning).toBeUndefined();
+  });
+});

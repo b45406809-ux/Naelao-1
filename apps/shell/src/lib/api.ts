@@ -930,6 +930,9 @@ export interface RunModelOptions {
    *  use, independent of reasoningEffort (which only tunes the active model's own thinking
    *  depth). Validated server-side against the resolved model before use. */
   effort?: string;
+  /** Speed tier (billing-core's SpeedLevel). Faster tiers use pricier providers and bill at their
+   *  multiplier; omitted or "standard" means the cheapest reliable providers. */
+  speed?: string;
   /** Which project agent (a bare or `${spaceId}:` composite agent_definition id) should handle
    *  this run — the project thread agent switcher's own selection. Omitted for an assistant
    *  session (no second agent to pick) or when the default binding is fine. */
@@ -1023,6 +1026,7 @@ export async function sendMessage(
         ...(modelOptions?.model ? { model: modelOptions.model } : {}),
         ...(modelOptions?.reasoningEffort ? { reasoning_effort: modelOptions.reasoningEffort } : {}),
         ...(modelOptions?.effort ? { effort: modelOptions.effort } : {}),
+        ...(modelOptions?.speed && modelOptions.speed !== "standard" ? { speed: modelOptions.speed } : {}),
         ...(modelOptions?.agentDefinitionId ? { agent_definition_id: modelOptions.agentDefinitionId } : {}),
         ...(modelOptions?.projectId ? { project_id: modelOptions.projectId } : {}),
         ...(modelOptions?.uploadNames?.length ? { upload_names: modelOptions.uploadNames } : {}),

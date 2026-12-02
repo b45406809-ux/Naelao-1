@@ -214,6 +214,7 @@ export type { ExtensionResourceUnits, ExtensionResourceUnitPrice } from "./credi
 // See the comment near the top of this file — these must come last.
 export * from "./model-benchmarks.js";
 export * from "./effort.js";
+export * from "./speed.js";
 export * from "./plans.js";
 export * from "./marketplace-policy.js";
 export * from "./managed-offering-admission.js";
