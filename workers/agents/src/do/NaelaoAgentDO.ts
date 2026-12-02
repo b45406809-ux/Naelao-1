@@ -86,7 +86,7 @@ import type { LlmTool, LlmFunctionTool, LlmMessage, ContentBlock } from "@naelao
 import { callLlm, moderateInput, moderateOutput } from "@naelao/llm-gateway";
 import type { SystemBlock } from "@naelao/llm-gateway";
 import { moderateText } from "@naelao/moderation";
-import { isPlatformPaidModel, evaluatePlanModelAccess, platformModelPricing, tokensToCredits, tokensToCreditsAtPrice, estimateRequestCostCredits, infraTimeToCredits, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
+import { isPlatformPaidModel, evaluatePlanModelAccess, platformModelPricing, tokensToCredits, tokensToCreditsAtPrice, usdCostToCredits, estimateRequestCostCredits, infraTimeToCredits, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
 import { getExecutionLimits, getPlanLimits } from "@naelao/entitlements";
 import { externalAnswerCredits, releaseExternalAnswerSpend, settleExternalAnswerSpend } from "./external-channel-spend.js";
 import { channelConnectorCallUsageEvent, projectLlmUsageEvent } from "./project-llm-usage.js";
@@ -9385,6 +9385,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         tokensUsed: result.result?.tokens_used ?? 0,
         inputTokens: result.result?.input_tokens ?? 0,
         outputTokens: result.result?.output_tokens ?? 0,
+        ...(typeof result.result?.cost_usd === "number" && !result.result.cost_unknown ? { providerCostUsd: result.result.cost_usd } : {}),
         model: body.model,
         modelPricing,
         ...(openRouterRoute ? { openRouterPayer: openRouterRoute.payer } : {}),
@@ -9648,7 +9649,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           : (failureText ? failureText.slice(0, 500) : "Run did not complete successfully"),
         tokensUsed: result.result?.tokens_used ?? null,
         costCredits: result.result?.input_tokens || result.result?.output_tokens
-          ? (body.model?.startsWith("openrouter/") && modelPricing
+          ? (body.model?.startsWith("openrouter/") && typeof result.result.cost_usd === "number" && !result.result.cost_unknown
+            ? usdCostToCredits(Math.min(Math.max(result.result.cost_usd, 0), 999))
+            : body.model?.startsWith("openrouter/") && modelPricing
             ? tokensToCreditsAtPrice(result.result.input_tokens ?? 0, result.result.output_tokens ?? 0, modelPricing.inputUsdPerToken, modelPricing.outputUsdPerToken)
             : tokensToCredits(result.result.input_tokens ?? 0, result.result.output_tokens ?? 0, body.model ?? DEFAULT_WORKING_MODEL))
           : (result.result?.tokens_used ?? null),
@@ -12263,7 +12266,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
      *  configured — a space that never opted in pays zero extra round-trip cost per run. */
     sessionId?: string | undefined; sessionCreditCeiling?: number | undefined;
     serviceIdentityId?: string | undefined; serviceAuthorizationRevision?: string | undefined;
+    /** OpenRouter's reported charge for every billed call of this run (absent when any call lacked one). */
+    providerCostUsd?: number | undefined;
   }): Promise<void> {
+    const { providerCostUsd } = params;
     const { spaceId, tenantId, projectId, userId, callerRole, hasSpendCap, tokensUsed, inputTokens, outputTokens, model, modelPricing, notes, runId, tier, durationMs, sessionId, sessionCreditCeiling, projectSpendReserved, llmQuotaReserved, chargeInfraToProject, serviceIdentityId, serviceAuthorizationRevision } = params;
     const serviceAttribution = serviceIdentityId && /^scheduled_job:[A-Za-z0-9_-]{1,128}$/.test(serviceIdentityId)
       && serviceAuthorizationRevision && serviceAuthorizationRevision.length <= 128
@@ -12333,7 +12339,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const priceMissing = Boolean(tokensUsed && (inputTokens || outputTokens) && model?.startsWith("openrouter/") && !modelPricing);
     const tokenCredits = tokensUsed ? inputTokens || outputTokens
       ? (model?.startsWith("openrouter/")
-        ? modelPricing
+        // The served endpoint's actual charge comes first: OpenRouter picks the provider per call,
+        // so any catalog price can be well below what was paid (3-4x on staging for GLM).
+        ? typeof providerCostUsd === "number" && Number.isFinite(providerCostUsd) && providerCostUsd >= 0 && providerCostUsd < 1_000
+          ? usdCostToCredits(providerCostUsd)
+          : modelPricing
           ? tokensToCreditsAtPrice(inputTokens, outputTokens, modelPricing.inputUsdPerToken, modelPricing.outputUsdPerToken)
           : (notes.push("Billing: current OpenRouter price evidence unavailable; dynamic model usage was not assigned an invented default price."), 0)
         : tokensToCredits(inputTokens, outputTokens, model ?? DEFAULT_WORKING_MODEL))

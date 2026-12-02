@@ -46,7 +46,7 @@ export function PlanModelRow({ entry, active, onSelect, compact }: { entry: Plan
         {!compact && <span style={{ display: "block", fontSize: 11.5, color: "var(--text3)" }}>Best for: {entry.bestFor}</span>}
       </span>
       <span style={{ color: "var(--text3)", fontSize: 10.5, whiteSpace: "nowrap" }}>
-        {formatUsdPer1M(entry.floorInUsdPer1M)} / {formatUsdPer1M(entry.floorOutUsdPer1M)}{active ? " ✓" : ""}
+        {formatUsdPer1M(entry.listInUsdPer1M)} / {formatUsdPer1M(entry.listOutUsdPer1M)}{active ? " ✓" : ""}
       </span>
     </button>
   );

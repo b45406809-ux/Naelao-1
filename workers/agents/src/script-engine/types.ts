@@ -228,6 +228,10 @@ export interface ScriptRunResult {
    *  Absent for pure script execution, where tokens_used is already 0. */
   input_tokens?: number;
   output_tokens?: number;
+  /** Sum of provider-reported USD charges for those tokens; absent when any call did not report one. */
+  cost_usd?: number | undefined;
+  /** Set when at least one billed call reported no cost, so token prices must be used instead. */
+  cost_unknown?: boolean;
   /** Growth-layer "click Install" onboarding (mcp-connector.ts's resolveServerId): set when the
    *  op failed because a KNOWN catalogue connector isn't connected for this space yet — lets the
    *  reasoning loop's answer name the exact app to install instead of a bare "not found" error,

@@ -63,3 +63,14 @@ describe("parseUniversalStream with parallel tool calls", () => {
     expect(out.toolCall).toEqual({ name: "Glob", arguments: { pattern: "*" } });
   });
 });
+
+describe("provider cost accounting", () => {
+  it("keeps OpenRouter's reported usage.cost beside the tokens", async () => {
+    const out = await parseUniversalStream(sse([tc('{"text":"hi"}', "answer"), { choices: [], usage: { prompt_tokens: 1000, completion_tokens: 10, cost: 0.000116 } }]));
+    expect(out.usage).toEqual({ input_tokens: 1000, output_tokens: 10, cost_usd: 0.000116 });
+  });
+  it("omits a missing or nonsensical cost", async () => {
+    const out = await parseUniversalStream(sse([tc('{"text":"hi"}', "answer"), { choices: [], usage: { prompt_tokens: 5, completion_tokens: 1, cost: -1 } }]));
+    expect(out.usage).toEqual({ input_tokens: 5, output_tokens: 1 });
+  });
+});

@@ -872,7 +872,7 @@ export default function SpacesPage() {
               <CardTitle>{entry.label}{entry.model === planCatalog.default_model && <span style={{ marginLeft: 6, fontSize: 10.5, color: "var(--accent)", fontWeight: 600 }}>DEFAULT</span>}</CardTitle>
               <CardDesc>Best for: {entry.bestFor}</CardDesc>
               <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
-                <Badge color="blue">{formatUsdPer1M(entry.floorInUsdPer1M)} in / {formatUsdPer1M(entry.floorOutUsdPer1M)} out</Badge>
+                <Badge color="blue">{formatUsdPer1M(entry.listInUsdPer1M)} in / {formatUsdPer1M(entry.listOutUsdPer1M)} out</Badge>
                 <Badge color="green">{Math.round(entry.contextLength / 1000)}k context</Badge>
               </div>
             </Card>

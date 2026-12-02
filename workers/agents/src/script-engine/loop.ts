@@ -370,6 +370,8 @@ export type ReasonDecision =
 export interface ReasonerUsage {
   input_tokens: number;
   output_tokens: number;
+  /** Provider-reported USD charge for this call (OpenRouter usage.cost), when reported. */
+  cost_usd?: number;
 }
 
 export interface Reasoner {
@@ -1114,7 +1116,7 @@ export async function runScriptLoop(
       /** Why the loop stopped taking steps, for the message the user eventually reads. */
       let exhaustionReason = "";
       let lastDecision: ReasonDecision | null = null;
-      const usageAcc = { input: 0, output: 0 };
+      const usageAcc: { input: number; output: number; cost?: number; costUnknown?: boolean } = { input: 0, output: 0 };
       // What this run has already done, fed back into every subsequent decide() call. Seeded from
       // a suspended pass's completed steps on resume, so an approval that arrives an hour later
       // continues the work rather than starting it over.
@@ -1306,8 +1308,7 @@ export async function runScriptLoop(
         if (await tenantSuspended()) return tenantSuspensionResult();
         longestStepMs = Math.max(longestStepMs, Date.now() - reasonStart);
         const stepUsage = usageOf(reasoner);
-        usageAcc.input += stepUsage.input;
-        usageAcc.output += stepUsage.output;
+        addUsage(usageAcc, stepUsage);
 
         // The model's context overflowed anyway — a candidate list, an observation snapshot or a
         // single enormous conversation can push a payload over even after the steps are compacted.
@@ -1766,8 +1767,7 @@ export async function runScriptLoop(
             ...(deltaReporter(opts) ? { onDelta: deltaReporter(opts)! } : {}),
           });
           const summaryUsage = usageOf(reasoner);
-          usageAcc.input += summaryUsage.input;
-          usageAcc.output += summaryUsage.output;
+          addUsage(usageAcc, summaryUsage);
           if (summary.action === "answer" || summary.action === "give_up") {
             notes.push(`${level} composed a closing summary after exhausting its steps`);
             return finish(withTokenUsage(
@@ -1840,9 +1840,22 @@ export function approvalPolicyFingerprint(mode: ApprovalMode, actionNames: reado
 }
 
 /** Reads the reasoner's most recently reported usage; zeros when unreported. */
-function usageOf(reasoner: Reasoner): { input: number; output: number } {
+function usageOf(reasoner: Reasoner): { input: number; output: number; cost?: number } {
   const u = validProviderUsage(reasoner.lastUsage);
-  return u ? { input: u.input_tokens, output: u.output_tokens } : { input: 0, output: 0 };
+  if (!u) return { input: 0, output: 0 };
+  const cost = reasoner.lastUsage?.cost_usd;
+  return { input: u.input_tokens, output: u.output_tokens,
+    ...(typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? { cost } : {}) };
+}
+
+/** Adds one call's usage into a run total. A run's cost is known only while every billed call
+ *  reported one; a single unreported call makes the total unknown (billing then uses token prices). */
+function addUsage(total: { input: number; output: number; cost?: number; costUnknown?: boolean }, step: { input: number; output: number; cost?: number }): void {
+  total.input += step.input;
+  total.output += step.output;
+  if (step.input + step.output === 0) return;
+  if (step.cost === undefined) total.costUnknown = true;
+  else total.cost = (total.cost ?? 0) + step.cost;
 }
 
 /** Reads the reasoner's most recently reported chain-of-thought, when it reported one. */
@@ -1865,9 +1878,10 @@ function messageOf(reasoner: Reasoner): string | undefined {
  * input/output breakdown (not just the combined total) so the host can price it per-model —
  * input and output tokens are billed at different rates (spec §15 / billing-core pricing).
  */
-function withTokenUsage(loopResult: LoopResultCore, usage: { input: number; output: number }): LoopResultCore {
+function withTokenUsage(loopResult: LoopResultCore, usage: { input: number; output: number; cost?: number; costUnknown?: boolean }): LoopResultCore {
   const total = usage.input + usage.output;
   if (!loopResult.result || total === 0) return loopResult;
+  const known = !usage.costUnknown && usage.cost !== undefined && loopResult.result.cost_unknown !== true;
   return {
     ...loopResult,
     result: {
@@ -1875,6 +1889,7 @@ function withTokenUsage(loopResult: LoopResultCore, usage: { input: number; outp
       tokens_used: loopResult.result.tokens_used + total,
       input_tokens: (loopResult.result.input_tokens ?? 0) + usage.input,
       output_tokens: (loopResult.result.output_tokens ?? 0) + usage.output,
+      ...(known ? { cost_usd: (loopResult.result.cost_usd ?? 0) + usage.cost! } : { cost_unknown: true, cost_usd: undefined }),
     },
   };
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateResourceCredits, CREDITS_PER_USD, estimateRequestCostCredits, EXTENSION_RESOURCE_UNIT_PRICES, priceExtensionResourceUnits, tokensToCredits, tokensToCreditsAtPrice } from "./credits.js";
+import { calculateResourceCredits, CREDITS_PER_USD, estimateRequestCostCredits, EXTENSION_RESOURCE_UNIT_PRICES, priceExtensionResourceUnits, tokensToCredits, tokensToCreditsAtPrice, usdCostToCredits } from "./credits.js";
 
 describe("standard credit table", () => {
   it("uses one cent credits and exact resource rates", () => {
@@ -89,5 +89,15 @@ describe("extension resource unit prices (D8)", () => {
     expect(calculateResourceCredits("isolate_run", 100)).toBe(1);
     expect(calculateResourceCredits("workflow_step", 20)).toBe(1);
     expect(calculateResourceCredits("container_hour", 2)).toBe(10);
+  });
+});
+
+describe("usdCostToCredits", () => {
+  it("prices the provider-reported cost at the token margin", () => {
+    expect(usdCostToCredits(0)).toBe(0);
+    expect(usdCostToCredits(0.000001)).toBe(1);
+    expect(usdCostToCredits(1)).toBe(tokensToCreditsAtPrice(1_000_000, 0, 1e-6, 0));
+    expect(() => usdCostToCredits(-1)).toThrow(RangeError);
+    expect(() => usdCostToCredits(Number.NaN)).toThrow(RangeError);
   });
 });

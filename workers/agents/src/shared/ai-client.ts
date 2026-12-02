@@ -250,6 +250,8 @@ export function buildUniversalBody(opts: {
     ...(!minimal && reasoning?.param === "openrouter_reasoning" ? { reasoning: reasoning.level === "light" ? { effort: "low" } : { enabled: true } } : {}),
     ...(!minimal && opts.responseFormat ? { response_format: opts.responseFormat } : {}),
     ...(opts.stream ? { stream: true, ...(!minimal ? { stream_options: { include_usage: true } } : {}) } : {}),
+    // OpenRouter usage accounting: puts the served endpoint's real charge in usage.cost.
+    ...(!minimal ? { usage: { include: true } } : {}),
     ...(opts.providerRouting ?? openRouterChatRouting()),
   });
 }
@@ -315,6 +317,16 @@ export function partialJsonString(buffer: string, key: string): string | undefin
 
 /** What one streamed chunk has accumulated SO FAR — handed to the caller's onChunk on every
  *  update, so a UI can render text as it is generated rather than after the fact. */
+/** Token usage, plus the dollar cost OpenRouter reports for the endpoint that actually served the
+ *  call (`usage.cost`). Billing prefers that cost: the provider is chosen per request, so no
+ *  catalog price matches what was charged. */
+export interface ProviderUsage { input_tokens: number; output_tokens: number; cost_usd?: number }
+
+function providerCost(u: unknown): { cost_usd?: number } {
+  const cost = (u as { cost?: unknown } | undefined)?.cost;
+  return typeof cost === "number" && Number.isFinite(cost) && cost >= 0 && cost < 1_000 ? { cost_usd: cost } : {};
+}
+
 export interface StreamProgress {
   /** Plain assistant text accumulated so far (prose outside any tool call). */
   text: string;
@@ -356,7 +368,7 @@ export async function parseUniversalStream(
   onChunk?: (progress: StreamProgress) => void
 ): Promise<{
   text: string;
-  usage: { input_tokens: number; output_tokens: number } | undefined;
+  usage: ProviderUsage | undefined;
   toolCall?: ToolCall;
   thinking?: string;
   /**
@@ -376,7 +388,7 @@ export async function parseUniversalStream(
   const otherCalls = new Map<number, { name: string; args: string }>();
   let thinking = "";
   let streamError: string | undefined;
-  let usage: { input_tokens: number; output_tokens: number } | undefined;
+  let usage: ProviderUsage | undefined;
   if (!body) return { text: "", usage: undefined };
 
   // Asking for a stream is a request, not a guarantee. A provider (or a gateway in front of it)
@@ -428,6 +440,7 @@ export async function parseUniversalStream(
       usage = {
         input_tokens: u.prompt_tokens ?? u.input_tokens ?? 0,
         output_tokens: u.completion_tokens ?? u.output_tokens ?? 0,
+        ...providerCost(u),
       };
     }
     const choice = (evt["choices"] as Array<Record<string, unknown>> | undefined)?.[0];
@@ -554,7 +567,7 @@ export async function parseUniversalStream(
  */
 export function normalizeUniversalResponse(data: unknown): {
   text: string;
-  usage: { input_tokens: number; output_tokens: number } | undefined;
+  usage: ProviderUsage | undefined;
   /** The first tool call the model made, when it made one. Callers that declared a tool set
    *  should prefer this over parsing `text` — see the ToolSpec block above for why. */
   toolCall?: ToolCall;
@@ -598,7 +611,7 @@ export function normalizeUniversalResponse(data: unknown): {
       return {
         text: typeof result["response"] === "string" ? result["response"] : "",
         usage: u
-          ? { input_tokens: u.prompt_tokens ?? 0, output_tokens: u.completion_tokens ?? 0 }
+          ? { input_tokens: u.prompt_tokens ?? 0, output_tokens: u.completion_tokens ?? 0, ...providerCost(u) }
           : undefined,
         ...(wc?.name ? { toolCall: { name: wc.name, arguments: coerceArgs(wc.arguments) } } : {}),
         ...(thinking ? { thinking } : {}),
@@ -623,7 +636,7 @@ export function normalizeUniversalResponse(data: unknown): {
       return {
         text: message?.content ?? "",
         usage: u
-          ? { input_tokens: u.prompt_tokens ?? 0, output_tokens: u.completion_tokens ?? 0 }
+          ? { input_tokens: u.prompt_tokens ?? 0, output_tokens: u.completion_tokens ?? 0, ...providerCost(u) }
           : undefined,
         ...(fn?.name ? { toolCall: { name: fn.name, arguments: mergeParallelPaths(fn.name, coerceArgs(fn.arguments),
           (message?.tool_calls ?? []).slice(1).map((c) => ({ name: c.function?.name ?? "", args: typeof c.function?.arguments === "string" ? c.function.arguments : JSON.stringify(c.function?.arguments ?? {}) }))) } } : {}),

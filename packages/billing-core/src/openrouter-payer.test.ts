@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GLM_5_3_FLASH_MODEL, planModelCatalog } from "./openrouter-plan-catalog.js";
-import { isPlatformPaidModel, planAllowsPlatformExtraModels, platformModelPricing, resolveOpenRouterPayer, OPENROUTER_PLAN_CATALOG_RATE_CARD } from "./openrouter-payer.js";
+import { isPlatformPaidModel, planAllowsPlatformExtraModels, platformModelPricing, resolveOpenRouterPayer, OPENROUTER_PLAN_FALLBACK_RATE_CARD } from "./openrouter-payer.js";
 
 const base = { useOwnKey: false, hasByokKey: false, platformKeyConfigured: true };
 
@@ -40,12 +40,15 @@ describe("resolveOpenRouterPayer", () => {
 });
 
 describe("platformModelPricing", () => {
-  it("uses the cheapest-endpoint snapshot price per token and a versioned rate card", () => {
+  it("falls back to list price plus headroom, never the cheapest 4-bit floor, with a versioned rate card", () => {
     const pricing = platformModelPricing(GLM_5_3_FLASH_MODEL)!;
     const entry = planModelCatalog("free").find((m) => m.model === GLM_5_3_FLASH_MODEL)!;
-    expect(pricing.inputUsdPerToken).toBeCloseTo(entry.floorInUsdPer1M / 1e6, 12);
-    expect(pricing.outputUsdPerToken).toBeCloseTo(entry.floorOutUsdPer1M / 1e6, 12);
-    expect(pricing.rateCardVersion).toBe(OPENROUTER_PLAN_CATALOG_RATE_CARD);
+    expect(pricing.inputUsdPerToken).toBeCloseTo(entry.listInUsdPer1M * 1.1 / 1e6, 12);
+    expect(pricing.outputUsdPerToken).toBeCloseTo(entry.listOutUsdPer1M * 1.1 / 1e6, 12);
+    // The endpoint routing actually used on staging (~$0.1125/$0.375 per 1M) is covered.
+    expect(pricing.inputUsdPerToken * 1e6).toBeGreaterThanOrEqual(0.1125);
+    expect(pricing.outputUsdPerToken * 1e6).toBeGreaterThanOrEqual(0.37);
+    expect(pricing.rateCardVersion).toBe(OPENROUTER_PLAN_FALLBACK_RATE_CARD);
     expect(platformModelPricing("openrouter/x/y")).toBeUndefined();
   });
   it("every curated model has price and a context window the planner accepts (>=200k)", () => {

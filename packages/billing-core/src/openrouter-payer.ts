@@ -45,7 +45,17 @@ export interface PlatformModelPricing {
   label: string;
 }
 
-/** Cheapest-endpoint (floor) price from the catalog snapshot, per token, for a curated model. */
+/**
+ * Fallback per-token price when a response carries no provider cost. The cheapest-endpoint floor is
+ * NOT a usable price: routing excludes 4-bit endpoints and orders by price among the rest, and on
+ * staging GLM 5.3 Flash landed on an endpoint at ~$0.1125/$0.375 per 1M against a $0.0356/$0.0815
+ * floor — 3-4x undercharging. The list price plus headroom covers the non-floor endpoints routing
+ * actually uses; the normal path bills OpenRouter's reported `usage.cost` instead (see usdCostToCredits).
+ */
+export const PLATFORM_FALLBACK_PRICE_HEADROOM = 1.1;
+export const OPENROUTER_PLAN_FALLBACK_RATE_CARD = `openrouter-list-x1.1:${PLAN_CATALOG_SNAPSHOT}`;
+
+/** Per-token fallback price (list × headroom, never below the floor) for a curated platform model. */
 export function platformModelPricing(model: string): PlatformModelPricing | undefined {
   let hit: PlanCatalogModel | undefined;
   for (const plan of CATALOG_PLANS) {
@@ -53,11 +63,12 @@ export function platformModelPricing(model: string): PlatformModelPricing | unde
     if (hit) break;
   }
   if (!hit) return undefined;
+  const perToken = (list: number, floor: number) => Math.max(list * PLATFORM_FALLBACK_PRICE_HEADROOM, floor) / 1_000_000;
   return {
-    inputUsdPerToken: hit.floorInUsdPer1M / 1_000_000,
-    outputUsdPerToken: hit.floorOutUsdPer1M / 1_000_000,
+    inputUsdPerToken: perToken(hit.listInUsdPer1M, hit.floorInUsdPer1M),
+    outputUsdPerToken: perToken(hit.listOutUsdPer1M, hit.floorOutUsdPer1M),
     contextLength: hit.contextLength,
-    rateCardVersion: OPENROUTER_PLAN_CATALOG_RATE_CARD,
+    rateCardVersion: OPENROUTER_PLAN_FALLBACK_RATE_CARD,
     label: hit.label,
   };
 }

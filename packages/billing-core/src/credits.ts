@@ -48,6 +48,18 @@ export function tokensToCreditsAtPrice(input: number, output: number, inputUsdPe
 }
 
 /**
+ * Credits for a provider-reported dollar cost (OpenRouter's `usage.cost`): what the routed endpoint
+ * actually charged, at the same margin as token pricing. Catalog floor prices cannot stand in for it —
+ * routing skips 4-bit endpoints, and the endpoint it lands on cost ~3x the floor on staging.
+ */
+export function usdCostToCredits(costUsd: number): number {
+  if (!Number.isFinite(costUsd) || costUsd < 0 || costUsd > 1_000) throw new RangeError("cost must be a finite USD amount between 0 and 1000");
+  if (costUsd === 0) return 0;
+  const providerCostMicros = Math.ceil(costUsd * 1_000_000);
+  return Math.max(1, Math.ceil(providerCostMicros * DEFAULT_MARGIN * CREDITS_PER_USD / 1_000_000));
+}
+
+/**
  * Conservative pre-execution request estimate. The UTF-8 size of the serialized prompt/tools
  * body is used as an upper-bound proxy for input tokens; this is deliberately an estimate, never
  * a settlement value. `maxOutputTokens` comes from the exact outbound request cap. Dynamic
