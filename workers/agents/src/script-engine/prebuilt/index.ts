@@ -20,6 +20,7 @@ import { fileManager } from "./file-manager.js";
 import { webSearch } from "./web-search.js";
 import { knowledgeBase } from "./knowledge-base.js";
 import { artifacts } from "./artifacts.js";
+import { generativeUi } from "./generative-ui.js";
 import { approvals } from "./approvals.js";
 import { notifications } from "./notifications.js";
 import { subAgent } from "./sub-agent.js";
@@ -119,6 +120,7 @@ export const PREBUILT_SCRIPTS: Record<string, PrebuiltScript> = {
   [webSearch.name]: webSearch,
   [knowledgeBase.name]: knowledgeBase,
   [artifacts.name]: artifacts,
+  [generativeUi.name]: generativeUi,
   [approvals.name]: approvals,
   [notifications.name]: notifications,
   [packageAuthoring.name]: packageAuthoring,
@@ -207,6 +209,7 @@ export {
   webSearch,
   knowledgeBase,
   artifacts,
+  generativeUi,
   approvals,
   notifications,
   subAgent,

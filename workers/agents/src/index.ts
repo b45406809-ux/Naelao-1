@@ -132,6 +132,7 @@ import type { PrebuiltOpContext } from "./script-engine/prebuilt/index.js";
 import { customAgentToConfig } from "./agent-templates.js";
 import { writeAgentConfig, createAgentConfigLockGateway } from "./script-engine/agent-config.js";
 import { actorAddress, parseExtensionPrimitive, type ContainerContract, type ThreadTier } from "@naelao/agent-sdk";
+import { agUiSseFrame, createAgUiTranslator, type RunSnapshot } from "@naelao/agent-sdk";
 import { applyDurableObjectJurisdiction, isSpaceNetworkEgressDenied } from "@naelao/security";
 import { deleteBytesCas, putBytesCas, readBytesWithHash, R2CasConflictError } from "./script-engine/r2-cas.js";
 import { workspacePrefix } from "./script-engine/types.js";
@@ -4430,7 +4431,28 @@ app.get(
       }
     };
 
-    c.executionCtx.waitUntil(pollTask());
+    // AG-UI mode (?protocol=ag-ui): the same run, as standard AG-UI events (text, tool calls, steps,
+    // state, and Naelao's cards and generative UI as CUSTOM events), for CopilotKit and other AG-UI
+    // clients. Same polling and deadline as the Naelao format above.
+    const pollAgUi = async (): Promise<void> => {
+      const translator = createAgUiTranslator({ threadId: sessionId, runId });
+      try {
+        const deadline = Date.now() + 120_000;
+        while (Date.now() < deadline && !translator.finished) {
+          const { body: run } = await fetchRunOrTaskStatus(c.env, tenantId, sessionId, spaceId, runId);
+          for (const event of translator.push(run as unknown as RunSnapshot)) await writer.write(enc.encode(agUiSseFrame(event)));
+          if (translator.finished) break;
+          await new Promise<void>((r) => setTimeout(r, run.partial_answer ? 150 : 350));
+        }
+      } catch (err) {
+        try { await writer.write(enc.encode(agUiSseFrame({ type: "RUN_ERROR", message: err instanceof Error ? err.message : String(err), timestamp: Date.now() }))); }
+        catch { /* ignore write error after close */ }
+      } finally {
+        try { await writer.close(); } catch { /* already closed */ }
+      }
+    };
+
+    c.executionCtx.waitUntil(c.req.query("protocol") === "ag-ui" ? pollAgUi() : pollTask());
 
     return new Response(readable, {
       headers: {

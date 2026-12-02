@@ -65,6 +65,7 @@ import { startDurableWorkflow, workflowHash, workflowRunStub, readWorkflowGrant,
   resolveApprovedJobsGrant, resolveApprovedKnowledgeGrant, resolveApprovedStructuredDataGrant, verifyExtensionArtifactSet, workflowWorkspaceExtensionId, type DurableWorkflowHostEnv } from "../workflows/workflow-host.js";
 import { enqueueExtensionJob, readExtensionJobStatus, type ExtensionJobQueueMessage } from "../workflows/extension-jobs.js";
 import type { DurableWorkflowIdentity } from "@naelao/agent-sdk";
+import { appendUiBlocks, uiRendersFromSteps } from "@naelao/agent-sdk";
 import { normalizePreferredLanguage } from "@naelao/types";
 import { mintInternalToken, verifyInternalToken, broadcastSpaceEvent, readBoundedRequestText, readBoundedRequestBytes, readBoundedResponseJson, readBoundedResponseText, readResponsePrefixText, RequestBodyTooLargeError } from "@naelao/http";
 import { getDOName } from "@naelao/crypto";
@@ -9338,6 +9339,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           result.result.error = `Workspace publication needs attention: ${error instanceof Error ? error.message : String(error)}`;
           if (typeof result.result.output === "string") result.result.output += `\n\n${result.result.error}`;
         }
+      }
+
+      // Generative UI: a ui.render call is shown live (AG-UI CUSTOM event) and kept in the saved
+      // answer as a naelao-ui block, so the thread still shows the table/chart after a reload.
+      if (result.result?.ok && typeof result.result.output === "string") {
+        const renders = uiRendersFromSteps(result.trace ?? []);
+        if (renders.length) result.result.output = appendUiBlocks(result.result.output, renders);
       }
 
       // §A1 Phase HX1 — persist the structured trace this run just produced (see loop.ts's

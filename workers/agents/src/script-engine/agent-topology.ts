@@ -20,7 +20,7 @@ export function isNamedProjectSpecialist(input: {
 
 /** Installed on persistent planners; domain execution tools are granted by explicit profiles/tasks. */
 export const UNIVERSAL_PLANNER_PREBUILTS = [
-  "execution-environments", "goal-planner", "sub-agent", "project-coordination", "model-race", "executive-cabinet",
+  "execution-environments", "goal-planner", "sub-agent", "project-coordination", "model-race", "executive-cabinet", "generative-ui",
 ] as const;
 
 export const UNIVERSAL_AGENT_BASELINE_PREBUILTS = [
