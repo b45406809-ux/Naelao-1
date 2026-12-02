@@ -20,12 +20,14 @@ class RuntimeDb {
   readonly transfers=new Map<string,Record<string,unknown>>();
   readonly deletions=new Map<string,Record<string,unknown>>();
   allocation:Record<string,unknown>|null=null;
+  spaceConfig:Record<string,unknown>={};
   computer:Record<string,unknown>;
   connectionStatus="configured_unverified";
   failNextBatch=false;
   constructor(row:Record<string,unknown>){this.computer=row;}
   prepare(sql:string){return new Statement(this,sql);}
   first<T>(sql:string,values:unknown[]):T|null{
+    if(sql.includes("SELECT config_json FROM spaces"))return {config_json:JSON.stringify(this.spaceConfig)} as T;
     if(sql.startsWith("SELECT id,space_id,project_id FROM sandbox_computers"))return {id:this.computer.id,space_id:this.computer.space_id,project_id:this.computer.project_id} as T;
     if(sql.includes("FROM sandbox_computers c LEFT JOIN sandbox_connections"))return {...this.computer,connection_status:this.connectionStatus} as T;
     if(sql.includes("FROM sandbox_computers c")&&sql.includes("JOIN sandbox_connections conn"))return {connection_status:this.connectionStatus,deleted_at:null} as T;
@@ -38,6 +40,8 @@ class RuntimeDb {
     return null;
   }
   all<T>(sql:string,_values:unknown[]):T[]{
+    if(sql.includes("SELECT DISTINCT account FROM sandbox_executions"))
+      return [...new Set([...this.executions.values()].filter(row=>(row.status==="running"||row.status==="indeterminate")&&row.account).map(row=>row.account))].map(account=>({account}) as T);
     if(sql.includes("FROM sandbox_computers c WHERE tenant_id=?")){
       const operation=[...this.operations.values()].find(item=>item.id===this.computer.active_operation_id);
       return [{...this.computer,active_operation_type:operation?.operation??null,active_operation_status:operation?.status??null} as T];
@@ -86,7 +90,7 @@ class RuntimeDb {
     }else if(sql.includes("UPDATE sandbox_executions SET status=?")){
       const row=this.executions.get(String(v[8]));if(row){row.status=v[0];row.exit_code=v[1];row.truncated=v[2];row.publication_id=v[3];row.workspace_state=v[4];row.result_ciphertext=v[5];row.result_iv=v[6];}
     }else if(sql.includes("INSERT INTO sandbox_executions")){
-      const row={id:v[0],tenant_id:v[1],owner_id:v[2],computer_id:v[3],idempotency_key:v[4],payload_hash:v[5],status:"running",created_at:v[6],updated_at:v[7],request_ciphertext:v[8],request_iv:v[9],provider_execution_name:v[10],recovery_after:v[11],allocation_id:v[12],allocation_generation:v[13]};
+      const row={id:v[0],tenant_id:v[1],owner_id:v[2],computer_id:v[3],idempotency_key:v[4],payload_hash:v[5],status:"running",created_at:v[6],updated_at:v[7],request_ciphertext:v[8],request_iv:v[9],provider_execution_name:v[10],recovery_after:v[11],allocation_id:v[12],allocation_generation:v[13],agentport_agent_id:v[14],account:v[15]};
       this.executions.set(String(v[0]),row);
     }else if(sql.includes("INSERT INTO sandbox_artifact_transfers")){
       const row={id:v[0],tenant_id:v[1],owner_id:v[2],computer_id:v[3],allocation_id:v[4],allocation_generation:v[5],direction:v[6],idempotency_key:v[7],payload_hash:v[8],status:"running",request_json:v[9],created_at:v[10],updated_at:v[11]};
@@ -106,9 +110,9 @@ class RuntimeDb {
   async batch(statements:Statement[]){if(this.failNextBatch){this.failNextBatch=false;throw new Error("simulated D1 unavailable");}const results=[];for(const statement of statements)results.push(await statement.run());return results;}
 }
 
-async function setup(input:{enabled?:boolean;state?:string;executionKey?:string;workspace?:boolean;workspaceHandler?:(body:Record<string,unknown>)=>Response|Promise<Response>}={}){
+async function setup(input:{enabled?:boolean;state?:string;executionKey?:string;workspace?:boolean;shared?:boolean;workspaceHandler?:(body:Record<string,unknown>)=>Response|Promise<Response>}={}){
   const encrypted=await sealConnection(secret,"tenant-a","user-a","connection-a",JSON.stringify({apiKey:"control-secret",instanceKey:"instance-secret"}));
-  const row:Record<string,unknown>={id:"computer-a",tenant_id:"tenant-a",owner_id:"user-a",space_id:input.workspace?"space-a":null,project_id:input.workspace?"project-a":null,branch:"main",template_id:"node",template_version:"v1",
+  const row:Record<string,unknown>={id:"computer-a",tenant_id:"tenant-a",owner_id:"user-a",space_id:input.workspace||input.shared?"space-a":null,project_id:input.workspace?"project-a":null,branch:"main",template_id:"node",template_version:"v1",
     ownership:"customer_owned",filesystem_id:"filesystem-a",filesystem_mode:"snapshot_diff",provider_preference:"agent37",state:input.state??"configured",resources_json:JSON.stringify({cpu:2,memoryMiB:4096,diskGiB:10}),
     idle_timeout_seconds:900,allocation_generation:input.state==="running"?1:0,connection_id:"connection-a",active_operation_id:null,connection_provider:"agent37",connection_ownership:"customer_owned",
     connection_status:"configured_unverified",connection_region:"us",credential_ciphertext:encrypted.ciphertext,credential_iv:encrypted.iv,credential_check_status:"verified",control_plane_verified_at:new Date().toISOString(),
@@ -117,7 +121,7 @@ async function setup(input:{enabled?:boolean;state?:string;executionKey?:string;
   const db=new RuntimeDb(row);
   if(input.state==="running")db.allocation={id:"allocation-a",computer_id:"computer-a",connection_id:"connection-a",provider:"agent37",external_id:"ab12cd34ef",generation:1,status:"active",image_digest:digest};
   const workspaceOperations:string[]=[];
-  const workspaceBinding=input.workspace?{fetch:async(request:Request)=>{
+  const workspaceBinding=input.workspace||input.shared?{fetch:async(request:Request)=>{
     if(new URL(request.url).pathname==="/internal/workspaces/erasure-check")return Response.json({erased:false});
     const body=await request.json() as {operation?:string;stageId?:string};
     if(body.operation)workspaceOperations.push(body.operation);
@@ -356,5 +360,47 @@ describe("Agent37 runtime caller",()=>{
     expect(await response.json()).toMatchObject({error_code:"agent37_customer_connection_required"});
     expect(requests.some(value=>value.startsWith("PUT "))).toBe(false);
     expect([...f.db.transfers.values()][0]).toMatchObject({status:"failed",error_code:"agent37_customer_connection_required"});
+  });
+
+  describe("the Space's shared computer",()=>{
+    const execBody=(cwd?:string)=>JSON.stringify({command:"node",args:["app.js"],timeoutMs:5000,...(cwd?{cwd}:{}),environment:{API_TOKEN:"t"}});
+    function stubExec(sent:Array<Record<string,unknown>>,status=200){
+      vi.stubGlobal("fetch",vi.fn(async(input:URL|RequestInfo,init?:RequestInit)=>{
+        if(String(input).endsWith("/exec")){sent.push(JSON.parse(String(init?.body)));return status===200?Response.json({exit_code:0,stdout:"ok",stderr:"",truncated:false}):Response.json({error:"slow"},{status});}
+        return Response.json({},{status:404});
+      }) as typeof fetch);
+    }
+    it("runs each project's command as that project's own account, inside its home folder",async()=>{
+      const f=await setup({state:"running",shared:true}),sent:Array<Record<string,unknown>>=[];stubExec(sent);
+      const response=await f.send("/computers/computer-a/executions","POST",execBody("repo"),{"idempotency-key":"shared-a","x-naelao-project-id":"project-a"});
+      expect(response.status).toBe(200);
+      const argv=JSON.stringify(sent[0]);
+      expect(argv).toMatch(/naelao-account/);expect(argv).toMatch(/nb_[a-f0-9]{12}/);expect(argv).toMatch(/\/home\/nb_[a-f0-9]{12}\/repo/);
+      const row=[...f.db.executions.values()][0]!;expect(row.account).toMatch(/^nb_[a-f0-9]{12}$/);
+      expect(await (await f.send("/computers/computer-a/executions","POST",execBody("/etc"),{"idempotency-key":"shared-b","x-naelao-project-id":"project-a"})).json()).toMatchObject({error_code:"shared_computer_cwd_outside_home"});
+      expect((await f.send("/computers/computer-a/executions","POST",execBody(),{"idempotency-key":"shared-c"})).status).toBe(400);
+    });
+    it("lets only as many project bots work at once as the Space allows",async()=>{
+      const f=await setup({state:"running",shared:true}),sent:Array<Record<string,unknown>>=[];stubExec(sent,504);
+      f.db.spaceConfig={productConfig:{computer:{profile:"standard-2",accounts:1}}};
+      expect((await f.send("/computers/computer-a/executions","POST",execBody(),{"idempotency-key":"busy-a","x-naelao-project-id":"project-a"})).status).toBe(202);
+      expect((await f.send("/computers/computer-a/executions","POST",execBody(),{"idempotency-key":"busy-a2","x-naelao-project-id":"project-a"})).status).toBe(202);
+      const refused=await f.send("/computers/computer-a/executions","POST",execBody(),{"idempotency-key":"busy-b","x-naelao-project-id":"project-b"});
+      expect(refused.status).toBe(429);expect(await refused.json()).toMatchObject({error_code:"shared_computer_busy",busy:1,limit:1});
+      f.db.spaceConfig={productConfig:{computer:{profile:"standard-2",accounts:2}}};
+      expect((await f.send("/computers/computer-a/executions","POST",execBody(),{"idempotency-key":"busy-b2","x-naelao-project-id":"project-b"})).status).toBe(202);
+    });
+    it("sends a project with its own computer away, and keeps the same request id from replaying another project's result",async()=>{
+      const f=await setup({state:"running",shared:true}),sent:Array<Record<string,unknown>>=[];stubExec(sent);
+      f.db.spaceConfig={productConfig:{computer:{accounts:2,dedicatedProjects:["project-own"]}}};
+      expect(await (await f.send("/computers/computer-a/executions","POST",execBody(),{"idempotency-key":"own","x-naelao-project-id":"project-own"})).json()).toMatchObject({error_code:"project_uses_own_computer"});
+      expect((await f.send("/computers/computer-a/executions","POST",execBody(),{"idempotency-key":"same","x-naelao-project-id":"project-a"})).status).toBe(200);
+      expect(await (await f.send("/computers/computer-a/executions","POST",execBody(),{"idempotency-key":"same","x-naelao-project-id":"project-b"})).json()).toMatchObject({error_code:"idempotency_conflict"});
+    });
+    it("refuses selected-file transfers on the shared computer",async()=>{
+      const f=await setup({state:"running",shared:true});
+      expect(await (await f.send("/computers/computer-a/artifacts","POST",JSON.stringify({direction:"import",paths:["a.txt"]}),{"idempotency-key":"xfer","x-naelao-project-id":"project-a"})).json())
+        .toMatchObject({error_code:"shared_computer_artifact_transfer_unsupported"});
+    });
   });
 });

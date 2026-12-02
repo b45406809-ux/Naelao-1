@@ -11,9 +11,12 @@ function invocation(ctx: PrebuiltOpContext) {
   if (!env.sandboxesWorker || !env.platformSecret || !env.humanInvokerId || !env.runId || !env.projectId || !env.spaceId
     || !env.nativeExecutionAllowed || env.airGappedOnly || env.workspaceFileScope !== undefined
     || !["owner", "editor"].includes(String(env.effectiveRole))) throw new Error("agent37_project_owner_tool_context_required");
-  const resource = `project:${env.projectId}`;
-  return crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([env.tenantId, env.spaceId, resource])))
-    .then(bytes => ({ agentPortAgentId: `naelao_${[...new Uint8Array(bytes)].map(value => value.toString(16).padStart(2, "0")).join("")}` }));
+  // The project's assistant (project computers) and the Space's assistant (the shared Space computer, where this
+  // project's bot works in its own account). The sandboxes worker picks the one that matches the computer.
+  const agentId = (resource: string) => crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([env.tenantId, env.spaceId, resource])))
+    .then(bytes => `naelao_${[...new Uint8Array(bytes)].map(value => value.toString(16).padStart(2, "0")).join("")}`);
+  return Promise.all([agentId(`project:${env.projectId}`), agentId("space")])
+    .then(([agentPortAgentId, spaceAgentPortAgentId]) => ({ agentPortAgentId, spaceAgentPortAgentId }));
 }
 
 async function requestId(ctx: PrebuiltOpContext, action: string, computerId: string, data: unknown) {
@@ -29,6 +32,8 @@ async function call(ctx: PrebuiltOpContext, path: string, method = "GET", body?:
     "x-naelao-role": ctx.env.effectiveRole!,
     "x-naelao-internal-token": await mintInternalToken(ctx.env.platformSecret!, ctx.env.tenantId),
     "x-naelao-agentport-agent-id": agent.agentPortAgentId,
+    "x-naelao-agentport-space-agent-id": agent.spaceAgentPortAgentId,
+    "x-naelao-project-id": ctx.env.projectId!,
   });
   if (body !== undefined) headers.set("content-type", "application/json");
   if (key) headers.set("idempotency-key", key);
@@ -60,10 +65,10 @@ export const agent37: PrebuiltScript = {
   requires_tier: 1,
   description: "Use a customer-owned Agent37 computer only after its owner shares exact actions with this project's assistant. Provider charges come from the customer's Agent37 account. Runtime rollout and live provider acceptance remain gated; never copy provider credentials.",
   paramHints: {
-    "agent37.list": "{} — list this owner's project computer configurations and current provider gates.",
+    "agent37.list": "{} — list this project's own computer and the Space's shared computer (shared: true) with current provider gates. On the shared computer this bot works in its own account and home folder; other bots' files are not visible.",
     "agent37.start": "computer_id. Start a shared Agent37 computer. Starting may spend the owner's Agent37 balance; the owner must have explicitly granted this action.",
     "agent37.sleep": "computer_id. Sleep a shared running Agent37 computer.",
-    "agent37.execute": "computer_id, command, optional args, cwd, timeout_ms, environment and request_id. Run one bounded command on the shared computer.",
+    "agent37.execute": "computer_id, command, optional args, cwd, timeout_ms, environment and request_id. Run one bounded command. On the Space's shared computer it runs as this project's account; cwd must stay inside its home folder, and a 'shared_computer_busy' error means the Space's limit of bots at once is reached (retry later).",
     "agent37.artifact_transfer": "computer_id, direction ('import' or 'stage_output'), selected project paths, optional publish and request_id. Transfers only selected files; no mount or automatic synchronization.",
     "agent37.reconcile_execution": "computer_id and execution_id. Reconcile one named execution without creating a new execution.",
     "agent37.reconcile_artifacts": "computer_id and transfer_id. Reconcile one journaled selected-file transfer.",
@@ -72,9 +77,12 @@ export const agent37: PrebuiltScript = {
     "agent37.list": async (_args, ctx) => {
       const result = await call(ctx, "/computers");
       const computers = Array.isArray(result.computers) ? result.computers as Array<Record<string, unknown>> : [];
-      return { computers: computers.filter(item => {
+      // This project's own computer, and the Space's shared computer (marked shared: this bot uses its own account there).
+      return { computers: computers.flatMap(item => {
         const scope = item.scope as Record<string, unknown> | undefined;
-        return scope?.spaceId === ctx.env.spaceId && scope.projectId === ctx.env.projectId;
+        if (scope?.spaceId !== ctx.env.spaceId) return [];
+        if (scope.projectId === ctx.env.projectId) return [{ ...item, shared: false }];
+        return scope.projectId === undefined || scope.projectId === null ? [{ ...item, shared: true }] : [];
       }), providerGate: await call(ctx, "/providers") };
     },
     "agent37.start": async (args, ctx) => {

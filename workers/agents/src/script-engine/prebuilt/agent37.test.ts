@@ -11,6 +11,8 @@ function fixture() {
     if (new URL(request.url).pathname === "/computers") return Response.json({ computers: [
       { id: "computer-a", scope: { spaceId: "space-a", projectId: "project-a" } },
       { id: "other-project", scope: { spaceId: "space-a", projectId: "project-b" } },
+      { id: "space-computer", scope: { spaceId: "space-a" } },
+      { id: "other-space", scope: { spaceId: "space-b" } },
     ] });
     if (new URL(request.url).pathname === "/providers") return Response.json({ providers: [{ id: "agent37", status: "gated" }] });
     return Response.json({ operation: { status: "complete" }, execution: { status: "succeeded" }, transfer: { status: "staged" } });
@@ -25,10 +27,13 @@ function fixture() {
 }
 
 describe("Agent37 project assistant caller", () => {
-  it("lists only the active project and keeps the runtime gate visible", async () => {
+  it("lists the project's own computer and the Space's shared one, and keeps the runtime gate visible", async () => {
     const f = fixture();
     const result = await agent37.operations["agent37.list"]!({}, f.ctx) as { computers: unknown[]; providerGate: unknown };
-    expect(result.computers).toHaveLength(1);
+    expect(result.computers).toEqual([
+      { id: "computer-a", scope: { spaceId: "space-a", projectId: "project-a" }, shared: false },
+      { id: "space-computer", scope: { spaceId: "space-a" }, shared: true },
+    ]);
     expect(result.providerGate).toMatchObject({ providers: [{ id: "agent37", status: "gated" }] });
   });
 
@@ -40,6 +45,9 @@ describe("Agent37 project assistant caller", () => {
     const expectedAgentId = `naelao_${[...new Uint8Array(expected)].map(value => value.toString(16).padStart(2, "0")).join("")}`;
     expect(start.url).toBe("http://sandboxes/computers/computer-a/start");
     expect(start.headers.get("x-naelao-agentport-agent-id")).toBe(expectedAgentId);
+    const space = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(["tenant-a", "space-a", "space"])));
+    expect(start.headers.get("x-naelao-agentport-space-agent-id")).toBe(`naelao_${[...new Uint8Array(space)].map(value => value.toString(16).padStart(2, "0")).join("")}`);
+    expect(start.headers.get("x-naelao-project-id")).toBe("project-a");
     expect(start.headers.get("x-naelao-user-id")).toBe("user-a");
     expect(start.headers.get("idempotency-key")).toBe("start-one");
     expect(await start.json()).toEqual({ providerBillingConsent: true });

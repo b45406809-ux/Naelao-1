@@ -20,7 +20,8 @@ export interface Agent37AgentPortComputer {
   tenant_id: string;
   owner_id: string;
   space_id: string;
-  project_id: string;
+  /** Null for the Space's shared computer: it is shared with the Space's assistant, and each project bot uses its own account on it. */
+  project_id: string | null;
   connection_id: string;
 }
 
@@ -83,7 +84,7 @@ async function ownerPrincipal(env: Agent37AgentPortEnv, computer: Agent37AgentPo
 }
 
 async function assistantAgent(env: Agent37AgentPortEnv, computer: Agent37AgentPortComputer) {
-  const resource = `project:${computer.project_id}`;
+  const resource = computer.project_id ? `project:${computer.project_id}` : "space";
   const agentId = `naelao_${(await digest(JSON.stringify([computer.tenant_id, computer.space_id, resource])))}`;
   const { result } = await agentPort(env, computer.tenant_id, "/agents", "POST", {
     id: agentId, principalId: computer.tenant_id, principalType: "organization", createdBy: computer.tenant_id,
@@ -199,7 +200,7 @@ export async function shareAgent37ComputerWithAgentPort(env: Agent37AgentPortEnv
         agentport_account_id=excluded.agentport_account_id,owner_link_id=excluded.owner_link_id,capabilities_json=excluded.capabilities_json,
         status='pending',error_code=NULL,updated_at=excluded.updated_at,revoked_at=NULL
       WHERE sandbox_agentport_shares.status IN ('revoked','pending','unknown')`)
-      .bind(shareId, computer.tenant_id, computer.owner_id, computer.space_id, computer.project_id, computer.id, computer.connection_id,
+      .bind(shareId, computer.tenant_id, computer.owner_id, computer.space_id, computer.project_id ?? "", computer.id, computer.connection_id,
         serviceId, principalId, agentId, agentportAccountId, ownerLinkId, JSON.stringify(selected), now, now).run();
     const mapping = await env.PLATFORM_DB.prepare(`SELECT status,connection_id,capabilities_json,agentport_agent_id,agentport_account_id
       FROM sandbox_agentport_shares WHERE tenant_id=? AND computer_id=? AND owner_id=?`)

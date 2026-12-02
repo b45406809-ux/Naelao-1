@@ -9,7 +9,13 @@ import {
   type ProviderKind,
   type RuntimeRequest,
   assertWorkspacePath,
+  admitSharedAccount,
+  commandAsAccount,
+  computerPlacement,
   estimateAgent37Monthly,
+  projectAccountName,
+  readSpaceComputerSettings,
+  type SpaceComputerSettings,
   validateComputerScope,
   validateResourceShape,
 } from "@naelao/sandboxes-core";
@@ -1073,14 +1079,16 @@ async function loadAgent37AgentPortComputer(c: Context<{ Bindings: Env; Variable
     || row.credential_check_status !== "verified" || typeof row.control_plane_verified_at !== "string"
     || !Number.isFinite(Date.parse(row.control_plane_verified_at)) || Date.now() - Date.parse(row.control_plane_verified_at) > 24 * 60 * 60_000)
     return fail("agent37_verified_customer_connection_required", 409);
-  if (typeof row.space_id !== "string" || !row.space_id || typeof row.project_id !== "string" || !row.project_id)
+  // A project computer, or the Space's shared computer (no project): every project bot uses its own account on it.
+  if (typeof row.space_id !== "string" || !row.space_id || (row.project_id !== null && (typeof row.project_id !== "string" || !row.project_id)))
     return fail("agent37_project_scope_required", 409);
+  const projectId = typeof row.project_id === "string" ? row.project_id : null;
   try {
-    if (await projectErased(c.env, String(row.tenant_id), String(row.space_id), String(row.project_id))) return fail("workspace_erased", 410);
+    if (projectId && await projectErased(c.env, String(row.tenant_id), String(row.space_id), projectId)) return fail("workspace_erased", 410);
   } catch { return fail("workspace_erasure_check_unavailable", 503); }
   return {
     id: String(row.id), tenant_id: String(row.tenant_id), owner_id: String(row.owner_id),
-    space_id: String(row.space_id), project_id: String(row.project_id), connection_id: String(row.connection_id),
+    space_id: String(row.space_id), project_id: projectId, connection_id: String(row.connection_id),
   };
 }
 
@@ -1116,9 +1124,46 @@ async function handleAgent37AgentPortRevoke(c: Context<{ Bindings: Env; Variable
   }
 }
 
+/** The Space's shared computer: it belongs to the Space, not to one project. */
+function isSharedSpaceComputer(row: Pick<RuntimeRow, "space_id" | "project_id">): boolean {
+  return Boolean(row.space_id) && !row.project_id;
+}
+
+/** AgentPort agent the caller acts as: the project's assistant on a project computer, the Space's assistant on the shared one. */
+function agentPortAgentHeader(c: Context<{ Bindings: Env; Variables: Vars }>, row: Pick<RuntimeRow, "space_id" | "project_id">): string | undefined {
+  return c.req.header(isSharedSpaceComputer(row) ? "x-naelao-agentport-space-agent-id" : "x-naelao-agentport-agent-id");
+}
+
+interface SharedComputerAccount { account: string; projectId: string; settings: SpaceComputerSettings }
+
+/**
+ * Which account a command on the Space's shared computer runs as. The calling project comes from the trusted
+ * agents worker (internal token). A project the Space gave its own computer may not use the shared one.
+ */
+async function sharedComputerAccount(c: Context<{ Bindings: Env; Variables: Vars }>, row: RuntimeRow): Promise<SharedComputerAccount | Response> {
+  const projectId = c.req.header("x-naelao-project-id") ?? "";
+  if (!idPattern.test(projectId)) return fail("shared_computer_project_required", 400);
+  try {
+    if (await projectErased(c.env, row.tenant_id, row.space_id ?? undefined, projectId)) return fail("workspace_erased", 410);
+  } catch { return fail("workspace_erasure_check_unavailable", 503); }
+  const space = await c.env.PLATFORM_DB.prepare("SELECT config_json FROM spaces WHERE id=? AND tenant_id=? AND status!='deleted'")
+    .bind(row.space_id, row.tenant_id).first<{ config_json: string | null }>();
+  if (!space) return fail("space_not_found", 404);
+  const settings = readSpaceComputerSettings(space.config_json ?? "{}");
+  if (computerPlacement(settings, projectId) === "dedicated") return fail("project_uses_own_computer", 409);
+  return { account: await projectAccountName(row.tenant_id, String(row.space_id), projectId), projectId, settings };
+}
+
+/** Accounts with a command that is running, or whose outcome is still unknown, inside its recovery window. */
+async function busySharedAccounts(db: D1Database, computerId: string): Promise<string[]> {
+  const rows = await db.prepare(`SELECT DISTINCT account FROM sandbox_executions
+    WHERE computer_id=? AND status IN ('running','indeterminate') AND account IS NOT NULL AND recovery_after>?`).bind(computerId, new Date().toISOString()).all<{ account: string }>();
+  return (rows.results ?? []).map((item) => item.account);
+}
+
 async function authorizeAgent37Request(c: Context<{ Bindings: Env; Variables: Vars }>, row: RuntimeRow,
   capability: Agent37AgentPortCapability, operationKey: string, persistedAgentId?: string | null): Promise<Response | null> {
-  const headerAgentId = c.req.header("x-naelao-agentport-agent-id");
+  const headerAgentId = agentPortAgentHeader(c, row);
   if (persistedAgentId !== undefined && headerAgentId && persistedAgentId !== headerAgentId)
     return fail("agentport_agent37_identity_mismatch", 403);
   const agentId = persistedAgentId !== undefined ? persistedAgentId : headerAgentId;
@@ -1240,10 +1285,16 @@ async function handleComputerAction(c: Context<{ Bindings: Env; Variables: Vars 
     if (prior.payload_hash !== payloadHash) return fail("idempotency_conflict", 409);
     return json({ operation: { id: prior.id, type: action, status: prior.status, result: prior.result_json ? JSON.parse(prior.result_json) : null, errorCode: prior.error_code } }, prior.status === "complete" || prior.status === "failed" ? 200 : 202);
   }
-  const agentPortAgentId = c.req.header("x-naelao-agentport-agent-id") ?? null;
+  const agentPortAgentId = agentPortAgentHeader(c, row) ?? null;
   const agentPortFailure = await authorizeAgent37Request(c, row,
     action === "start" ? "agent37.computer.start" : "agent37.computer.sleep", idempotencyKey, agentPortAgentId);
   if (agentPortFailure) return agentPortFailure;
+  // One bot must not put the shared computer to sleep while another bot's command is running on it.
+  if (action === "sleep" && isSharedSpaceComputer(row)) {
+    const shared = await sharedComputerAccount(c, row);
+    if (shared instanceof Response) return shared;
+    if ((await busySharedAccounts(c.env.PLATFORM_DB, row.id)).some((account) => account !== shared.account)) return fail("shared_computer_in_use", 409);
+  }
   if (action === "sleep" && (!currentAllocation || currentAllocation.status !== "active" || !currentAllocation.external_id)) return fail("computer_not_running", 409);
   if (action === "start" && currentAllocation && ["intent", "unknown", "error"].includes(currentAllocation.status)) return fail("allocation_reconciliation_required", 409);
   if (action === "start" && currentAllocation?.status === "active") {
@@ -1526,16 +1577,25 @@ async function handleAgent37Execution(c:Context<{Bindings:Env;Variables:Vars}>):
   if(!Number.isInteger(timeoutMs)||Number(timeoutMs)<1000||Number(timeoutMs)>280_000)return fail("invalid_execution_timeout",400);
   const environment=input.environment??{};
   if(!environment||typeof environment!=="object"||Array.isArray(environment)||Object.keys(environment).length>64||Object.entries(environment as Record<string,unknown>).some(([k,v])=>! /^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(k)||typeof v!=="string"||v.length>8192||(v as string).includes("\0")))return fail("invalid_execution_environment",400);
-  const payloadHash=await sha256(raw),prior=await c.env.PLATFORM_DB.prepare(`SELECT id,payload_hash,status,result_ciphertext,result_iv FROM sandbox_executions WHERE computer_id=? AND idempotency_key=?`)
+  // On the Space's shared computer the command runs as the calling project's own account.
+  const shared=isSharedSpaceComputer(row)?await sharedComputerAccount(c,row):null;if(shared instanceof Response)return shared;
+  const payloadHash=await sha256(shared?`${shared.account}\n${raw}`:raw),prior=await c.env.PLATFORM_DB.prepare(`SELECT id,payload_hash,status,result_ciphertext,result_iv FROM sandbox_executions WHERE computer_id=? AND idempotency_key=?`)
     .bind(row.id,key).first<{id:string;payload_hash:string;status:string;result_ciphertext:string|null;result_iv:string|null}>();
   if(prior){if(prior.payload_hash!==payloadHash)return fail("idempotency_conflict",409);return executionReplay(c,row,prior);}
+  let requestData:{command:string;args:string[];cwd?:string;timeoutMs:number;environment:Record<string,string>}={command,args:args as string[],...(typeof cwd==="string"?{cwd}:{}),timeoutMs:Number(timeoutMs),environment:environment as Record<string,string>};
+  if(shared){
+    try{const wrapped=commandAsAccount({account:shared.account,command,args:args as string[],...(typeof cwd==="string"?{cwd}:{}),environment:environment as Record<string,string>});
+      requestData={command:wrapped.command,args:wrapped.args,timeoutMs:Number(timeoutMs),environment:wrapped.environment};}
+    catch(error){return fail(error instanceof Error?error.message:"invalid_execution_request",400);}
+    const admitted=admitSharedAccount({limit:shared.settings.accounts,busyAccounts:await busySharedAccounts(c.env.PLATFORM_DB,row.id),account:shared.account});
+    if(!admitted.ok)return json({error_code:"shared_computer_busy",message:`${admitted.busy} of ${admitted.limit} bots are already using the Space computer. Try again shortly, or allow more bots at once in Space settings.`,busy:admitted.busy,limit:admitted.limit},429);
+  }
   const executionId=`exec_${crypto.randomUUID()}`,now=new Date().toISOString(),recoveryAfter=new Date(Date.now()+5*60_000).toISOString();
-  const requestData={command,args:args as string[],...(typeof cwd==="string"?{cwd}:{}),timeoutMs:Number(timeoutMs),environment:environment as Record<string,string>};
-  const agentPortAgentId=c.req.header("x-naelao-agentport-agent-id")??null;
+  const agentPortAgentId=agentPortAgentHeader(c,row)??null;
   const sealed=await sealSandboxRecord(c.env.PLATFORM_SECRET,row.tenant_id,row.owner_id,executionId,"request",JSON.stringify(requestData));
   try{
-    await c.env.PLATFORM_DB.prepare(`INSERT INTO sandbox_executions (id,tenant_id,owner_id,computer_id,run_id,idempotency_key,payload_hash,status,created_at,updated_at,request_ciphertext,request_iv,provider_execution_name,recovery_after,allocation_id,allocation_generation,agentport_agent_id)
-      VALUES (?,?,?, ?,NULL,?,?,'running',?,?,?,?,?,?,?,?,?)`).bind(executionId,row.tenant_id,row.owner_id,row.id,key,payloadHash,now,now,sealed.ciphertext,sealed.iv,`naelao-${executionId}`.slice(0,120),recoveryAfter,allocation.id,allocation.generation,agentPortAgentId).run();
+    await c.env.PLATFORM_DB.prepare(`INSERT INTO sandbox_executions (id,tenant_id,owner_id,computer_id,run_id,idempotency_key,payload_hash,status,created_at,updated_at,request_ciphertext,request_iv,provider_execution_name,recovery_after,allocation_id,allocation_generation,agentport_agent_id,account)
+      VALUES (?,?,?, ?,NULL,?,?,'running',?,?,?,?,?,?,?,?,?,?)`).bind(executionId,row.tenant_id,row.owner_id,row.id,key,payloadHash,now,now,sealed.ciphertext,sealed.iv,`naelao-${executionId}`.slice(0,120),recoveryAfter,allocation.id,allocation.generation,agentPortAgentId,shared?shared.account:null).run();
   }catch{
     const raced=await c.env.PLATFORM_DB.prepare(`SELECT id,payload_hash,status,result_ciphertext,result_iv FROM sandbox_executions WHERE computer_id=? AND idempotency_key=?`).bind(row.id,key)
       .first<{id:string;payload_hash:string;status:string;result_ciphertext:string|null;result_iv:string|null}>();
@@ -1605,6 +1665,9 @@ async function handleAgent37ArtifactTransfer(c:Context<{Bindings:Env;Variables:V
   if(!allocation||allocation.status!=="active"||!allocation.external_id||row.state!=="running")return fail("computer_not_running",409);
   if(!allocation.image_digest||normalizeDigest(allocation.image_digest)!==normalizeDigest(String(row.template_digest)))return fail("allocation_image_digest_unverified",409);
   if(!c.env.AGENTS_WORKER)return fail("workspace_coordinator_unavailable",503);
+  // Selected-file transfers read and write project workspace paths with no account mapping yet; on the
+  // shared computer a bot moves files with commands inside its own home folder instead.
+  if(isSharedSpaceComputer(row))return fail("shared_computer_artifact_transfer_unsupported",409);
   let raw:string,input:Record<string,unknown>;
   try{raw=await readBoundedRequestText(c.req.raw,16*1024);input=JSON.parse(raw) as Record<string,unknown>;}catch{return fail("invalid_artifact_transfer",400);}
   const direction=input.direction,paths=input.paths,publish=input.publish===true;
@@ -1619,7 +1682,7 @@ async function handleAgent37ArtifactTransfer(c:Context<{Bindings:Env;Variables:V
   if(prior){if(prior.payload_hash!==payloadHash)return fail("idempotency_conflict",409);return json({transfer:{id:prior.id,status:prior.status,receipt:prior.receipt_json?JSON.parse(prior.receipt_json):null,errorCode:prior.error_code,
     ...(prior.status==="running"||prior.status==="indeterminate"?{reconcileUrl:`/computers/${encodeURIComponent(row.id)}/artifact-transfers/${encodeURIComponent(prior.id)}/reconcile`}:{})}},prior.status==="complete"||prior.status==="published"?200:202);}
   const transferId=`xfer_${crypto.randomUUID()}`,now=new Date().toISOString();
-  const agentPortAgentId=c.req.header("x-naelao-agentport-agent-id")??null;
+  const agentPortAgentId=agentPortAgentHeader(c,row)??null;
   try{
     await c.env.PLATFORM_DB.prepare(`INSERT INTO sandbox_artifact_transfers
       (id,tenant_id,owner_id,computer_id,allocation_id,allocation_generation,direction,idempotency_key,payload_hash,status,request_json,agentport_agent_id,created_at,updated_at)
