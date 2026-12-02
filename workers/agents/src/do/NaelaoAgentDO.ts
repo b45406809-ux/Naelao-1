@@ -4691,17 +4691,17 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         }
         const fanout = childFanout(runtimeEnv?.delegationDepth ?? 1, runtimeEnv?.delegationPlanner ?? true);
         if (!rawTasks.length || rawTasks.length > fanout) throw new Error(`sub-agent fan-out must be within 1..${fanout}`);
-        // Project workers need a Coordinator revision pin. Without the unified workspace there is
-        // no checked way to give a worker a Project branch, so the worker runs Space-scoped in its
-        // own sandbox: it can still execute and return results, but it never writes Project state.
-        // Before this, every Delegate from a Project chat (the Space bot included) threw here and
-        // surfaced as an unexplained needs_review.
-        const sandboxedProjectWorkers = Boolean(projectId && !unifiedProjectWorkspace);
-        if (!sandboxedProjectWorkers) requireImmutableProjectWorkerBase();
-        const branch = sandboxedProjectWorkers ? undefined : await reserveTaskBranch();
+        // Project workers get an isolated Coordinator branch when the unified workspace is on. With
+        // it off the Project runs on its legacy workspace, which the planner itself already writes,
+        // so the worker shares that workspace (the normal-child mode) instead of a branch it cannot
+        // get. Before this, every Delegate from a Project chat (the Space bot included) threw
+        // worker_branch_coordinator_base_required and surfaced as an unexplained needs_review.
+        const sharedLegacyWorkspace = Boolean(projectId && !unifiedProjectWorkspace);
+        if (!sharedLegacyWorkspace) requireImmutableProjectWorkerBase();
+        const branch = sharedLegacyWorkspace ? undefined : await reserveTaskBranch();
         const tasks = await Promise.all(rawTasks.map(async task => {
           const id = typeof task["sub_agent_id"] === "string" ? task["sub_agent_id"] : crypto.randomUUID();
-          if (sandboxedProjectWorkers) return { ...task, sub_agent_id: id, project_workspace: "unavailable" };
+          if (sharedLegacyWorkspace) return { ...task, sub_agent_id: id };
           const old = this.ctx.storage.sql.exec(`SELECT workspace_branch FROM sub_agents WHERE id=?`, id).toArray() as Array<{ workspace_branch: string | null }>;
           const priorBranch = old[0]?.workspace_branch;
           // Migrate pre-isolation sessions on continuation: their current task-branch snapshot
@@ -4732,7 +4732,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         }
 
         try {
-          return await this.spawnSubAgentBatch(tasks, spaceId, agentId, tenantId, apiKey, parentRunId, parentThreadId, sandboxedProjectWorkers ? undefined : projectId, agentDO, userId, currentModel, effort, runtimeEnv?.executionSignal, runtimeEnv,
+          return await this.spawnSubAgentBatch(tasks, spaceId, agentId, tenantId, apiKey, parentRunId, parentThreadId, projectId, agentDO, userId, currentModel, effort, runtimeEnv?.executionSignal, runtimeEnv,
             async (id, workerBranch, attempt) => {
               const assertWorkerActive = () => {
                 const current = this.ctx.storage.sql.exec(`SELECT status,attempt FROM sub_agents WHERE id=?`, id).toArray() as Array<{ status: string; attempt: number }>;
