@@ -292,7 +292,26 @@ export const goalPlanner: PrebuiltScript = {
           message: "The goal is awaiting budget approval: the per-goal credit ceiling would be exceeded. Unfinished tasks have NOT run. Tell the user it is waiting for an owner or admin to raise the ceiling; never report it as done.",
           context_isolation: "no_parent_conversation", max_output_tokens_per_worker: planBudget };
       }
-      if (tasks.some(task => dispatch.tasks[task.id]?.status !== "completed")) throw new Error(`goal_dag_incomplete:${JSON.stringify(dispatch)}`);
+      const unfinished = tasks.filter(task => dispatch.tasks[task.id]?.status !== "completed");
+      if (unfinished.length) {
+        const describe = (task: (typeof tasks)[number]): string => {
+          const state = dispatch.tasks[task.id] as { status?: string; decisionReviewReason?: string; result?: { status?: string; error?: unknown } } | undefined;
+          const why = state?.decisionReviewReason ?? state?.result?.status ?? (state?.result?.error !== undefined ? String(state.result.error) : undefined);
+          return `${task.id}=${state?.status ?? "missing"}${why ? `(${why.slice(0, 200)})` : ""}`;
+        };
+        // A worker that stopped for a person's approval or answer is WAITING, not failed. Reporting it as
+        // a failure made the planner give up while the approval card was still open.
+        const waiting = unfinished.filter(task => {
+          const status = (dispatch.tasks[task.id] as { result?: { status?: string } } | undefined)?.result?.status;
+          return status === "awaiting_human_input" || status === "awaiting_planner_input";
+        });
+        if (waiting.length === unfinished.length) {
+          return { objective, tasks, dispatch, status: "awaiting_human_input", completed: false,
+            message: `Waiting on the person: ${waiting.map(describe).join(", ")}. A worker asked for approval or an answer and has NOT finished. Tell the user what is waiting for them; do not retry the delegation and never report it as done.`,
+            context_isolation: "no_parent_conversation", max_output_tokens_per_worker: planBudget };
+        }
+        throw new Error(`goal_dag_incomplete: ${unfinished.map(describe).join(", ")} :: ${JSON.stringify(dispatch)}`);
+      }
       return { objective, tasks, dispatch, context_isolation: "no_parent_conversation", max_output_tokens_per_worker: planBudget };
     },
   },

@@ -1382,9 +1382,11 @@ export function Chat({
   React.useEffect(() => {
     if (!chatSessionId) return;
     void refreshSessionApprovals();
-    const timer = window.setInterval(() => void refreshSessionApprovals(), 8_000);
+    // While a run is live, a delegated worker can open an approval at any moment and the planner is
+    // blocked on it, so check quickly; an idle thread only needs the slower background check.
+    const timer = window.setInterval(() => void refreshSessionApprovals(), isLoading ? 3_000 : 8_000);
     return () => window.clearInterval(timer);
-  }, [chatSessionId, refreshSessionApprovals]);
+  }, [chatSessionId, refreshSessionApprovals, isLoading]);
 
   // Lazy session creation: the very first send in a fresh thread/Home mints the session here, not
   // on mount — mirrors Claude's own "/new" behavior and means a session only ever exists once

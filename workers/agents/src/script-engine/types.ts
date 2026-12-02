@@ -916,6 +916,8 @@ export interface HITLGateway {
     actionName: string;
     actionInput: Record<string, unknown>;
     description: string;
+    /** How long to hold the request open for an answer before reporting `pending`. */
+    inlineWaitMs?: number;
   }): Promise<{
     approvalId: string;
     approved: boolean;
@@ -1121,6 +1123,9 @@ export interface ScriptEngineEnv {
   orchestration?: OrchestrationHooks;
   /** HITL approval gateway — present when HITLApprovalDO is wired up. */
   hitlGateway?: HITLGateway;
+  /** The visible chat session a delegated worker's approvals and questions are filed under, so they
+   *  appear in the person's chat while the run is live instead of under the hidden worker session. */
+  approvalSessionId?: string;
   /** Exactly-once record of executed actions — present when the host provides one. See
    *  ActionLedger for why "the model can see it already ran" is not on its own a guarantee. */
   actionLedger?: ActionLedger;

@@ -86,7 +86,7 @@ import type { LlmTool, LlmFunctionTool, LlmMessage, ContentBlock } from "@naelao
 import { callLlm, moderateInput, moderateOutput } from "@naelao/llm-gateway";
 import type { SystemBlock } from "@naelao/llm-gateway";
 import { moderateText } from "@naelao/moderation";
-import { isPlatformPaidModel, evaluatePlanModelAccess, platformModelPricing, tokensToCredits, tokensToCreditsAtPrice, estimateRequestCostCredits, infraTimeToCredits, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, resolveEscalationModel, isSpeedLevel, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
+import { isPlatformPaidModel, evaluatePlanModelAccess, platformModelPricing, tokensToCredits, tokensToCreditsAtPrice, estimateRequestCostCredits, infraTimeToCredits, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
 import { getExecutionLimits, getPlanLimits } from "@naelao/entitlements";
 import { externalAnswerCredits, releaseExternalAnswerSpend, settleExternalAnswerSpend } from "./external-channel-spend.js";
 import { channelConnectorCallUsageEvent, projectLlmUsageEvent } from "./project-llm-usage.js";
@@ -399,6 +399,8 @@ const APPROVAL_TTL_MS = 24 * 60 * 60 * 1000;
 /** How long the run holds its request open before suspending. Long enough that someone already
  *  looking at the approval sees an uninterrupted run; short enough not to burn the invocation. */
 const APPROVAL_INLINE_WAIT_MS = 20_000;
+/** A delegated worker's planner is blocked on it, so a worker holds its approval open longer. */
+const APPROVAL_WORKER_INLINE_WAIT_MS = 120_000;
 /**
  * How long a single script-native run may keep taking new steps.
  *
@@ -3520,7 +3522,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           // case feeling synchronous. Nobody answering is NOT a refusal — it returns `pending`,
           // the run suspends with its work intact, and the resume path picks it back up whenever
           // the human actually gets to it.
-          const deadline = Date.now() + APPROVAL_INLINE_WAIT_MS;
+          const deadline = Date.now() + Math.min(Math.max(params.inlineWaitMs ?? APPROVAL_INLINE_WAIT_MS, 0), APPROVAL_WORKER_INLINE_WAIT_MS);
           while (Date.now() < deadline) {
             await new Promise<void>((r) => setTimeout(r, 2_000));
             const pollResp = await stub.fetch(new Request(`http://hitl/requests/${approval_id}`));
@@ -6188,6 +6190,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
                 ...(contract.knowledgeScopes !== undefined ? { knowledge_scopes: contract.knowledgeScopes } : {}),
                 ...(modelRequirements ? {worker_model_requirements:modelRequirements}:{}),
                 parent_run_id: parentRunId,
+                ...((runtimeEnv?.approvalSessionId ?? parentThreadId) ? { approval_session_id: runtimeEnv?.approvalSessionId ?? parentThreadId } : {}),
                 sub_agent_id: subId,
                 max_steps: maxSteps,
                 max_tokens: budgetTokens,
@@ -7523,9 +7526,16 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    *  or undefined when the model has no reasoning capability, no level was requested, or the
    *  requested level isn't one this model actually offers (billing-core's isValidReasoningLevel —
    *  an invalid level is dropped honestly rather than sent through and 400ing at the gateway). */
-  private static resolveReasoningRequest(model: string | undefined, level: string | undefined): ReasoningRequest | undefined {
-    if (!model || !level) return undefined;
+  private static resolveReasoningRequest(model: string | undefined, level: string | undefined, effort?: string): ReasoningRequest | undefined {
+    if (!model) return undefined;
     const { reasoningParam, reasoningLevels } = capabilityForModel(model);
+    // Mandatory-reasoning models (GLM on OpenRouter) think deeply unless asked otherwise, which made
+    // every Low-effort step take 14-19 s. Derive the level from the run's effort when the client
+    // did not choose one, so every surface (API, channels, workers) gets the same default.
+    if (!level && reasoningParam === "openrouter_reasoning") {
+      level = nativeReasoningForEffort(model, effort && isValidEffortLevel(model, effort) ? effort : "low") ?? undefined;
+    }
+    if (!level) return undefined;
     if (reasoningParam === "none" || !reasoningLevels.includes(level)) return undefined;
     return { param: reasoningParam, level };
   }
@@ -8638,6 +8648,20 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       return this.finishScriptFailure(runId, "script engine unavailable: SCRIPTS_R2 not bound", 503, "script_engine_unavailable");
     }
     engineEnv.runId = runId;
+    // A delegated worker runs under a hidden `subagent-*` session. Its approvals and questions are
+    // filed under the parent's visible chat session so the person sees them while the planner is
+    // still waiting, not only after the whole run has given up.
+    const approvalSessionContext = body.context?.["approval_session_id"];
+    if (isSubAgent && typeof approvalSessionContext === "string" && approvalSessionContext.trim() && approvalSessionContext.length <= 256 && engineEnv.hitlGateway) {
+      const approvalSessionId = approvalSessionContext;
+      const gateway = engineEnv.hitlGateway;
+      engineEnv.approvalSessionId = approvalSessionId;
+      engineEnv.hitlGateway = {
+        ...gateway,
+        requestApproval: (params) => gateway.requestApproval({ ...params, sessionId: approvalSessionId, inlineWaitMs: APPROVAL_WORKER_INLINE_WAIT_MS }),
+        ...(gateway.requestQuestion ? { requestQuestion: (params: Parameters<NonNullable<typeof gateway.requestQuestion>>[0]) => gateway.requestQuestion!({ ...params, sessionId: approvalSessionId }) } : {}),
+      };
+    }
     const privateExecutionRoute = engineEnv.airGappedOnly === true || Boolean(engineEnv.localModelMachine) || Boolean(body.localMachineId);
     if (isCloudModelForbiddenOnPrivateRoute(requestedModel, privateExecutionRoute)) {
       return this.finishScriptFailure(runId, "This space requires a local model for private execution", 403, "compliance_violation");
@@ -8873,7 +8897,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // often let the short lease expire, charging idle time without reducing command latency.
     // Every template has a proactive assistant/REPL; product taxonomy never clamps the engine.
     await this.rescheduleAgentAlarm();
-    const reasoningRequest = NaelaoAgentDO.resolveReasoningRequest(body.model, body.reasoningEffort);
+    const reasoningRequest = NaelaoAgentDO.resolveReasoningRequest(body.model, body.reasoningEffort, body.effort);
     // Step 28: a business's OWN Gemini/Groq key wins over the platform key for its own runs. Spread
     // AFTER the env keys so it overrides; a business with none gets the
     // platform key exactly as before — see resolveBusinessLlmOverride's own doc.
@@ -11293,7 +11317,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         seq: step.seq, phase: step.phase, ...(step.name ? { name: step.name } : {}),
         ...(step.duration_ms !== undefined ? { ms: step.duration_ms } : {}),
         at_ms: step.ts - t0, ...(step.ok !== undefined ? { ok: step.ok } : {}),
-        ...(step.ok === false && step.detail ? { detail: String(step.detail).slice(0, 160) } : {}),
+        ...(step.ok === false && step.detail ? { detail: String(step.detail).slice(0, 600) } : {}),
         ...(step.tokens ? { tokens: step.tokens } : {}),
       })) }));
     } catch { /* logging never affects the run */ }
