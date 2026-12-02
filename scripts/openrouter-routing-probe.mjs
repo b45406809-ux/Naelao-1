@@ -15,16 +15,10 @@ const NO_4BIT = ["fp8", "fp16", "bf16", "unknown"];
 const STANDARD = { sort: "price", require_parameters: true, quantizations: NO_4BIT, preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } };
 const TIER_VARIANTS = {
   speed_standard: { provider: STANDARD },
-  speed_fast_capped_latency: { provider: { sort: "latency", require_parameters: true, quantizations: NO_4BIT, max_price: { prompt: 0.16, completion: 0.5 } } },
-  speed_very_fast: { provider: { sort: "latency", require_parameters: true, quantizations: NO_4BIT } },
+  speed_fast: { provider: { sort: "throughput", require_parameters: true, quantizations: NO_4BIT, max_price: { prompt: 0.13, completion: 0.45 } } },
+  speed_very_fast: { provider: { sort: "throughput", require_parameters: true, quantizations: NO_4BIT, max_price: { prompt: 0.16, completion: 0.55 } } },
   speed_ultra: { provider: { sort: "throughput", require_parameters: true, quantizations: NO_4BIT } },
-  think_default: { provider: STANDARD },
-  think_effort_low: { provider: STANDARD, reasoning: { effort: "low" } },
-  think_budget_512: { provider: STANDARD, reasoning: { max_tokens: 512 } },
-  think_budget_2048: { provider: STANDARD, reasoning: { max_tokens: 2048 } },
-  think_budget_8192: { provider: STANDARD, reasoning: { max_tokens: 8192 } },
-  think_enabled: { provider: STANDARD, reasoning: { enabled: true } },
-  think_effort_high_zai: { provider: { only: ["z-ai"], require_parameters: true }, reasoning: { effort: "high" } },
+  think_light_ultra: { provider: { sort: "throughput", require_parameters: true, quantizations: NO_4BIT }, reasoning: { effort: "low" } },
 };
 const ROUTING_VARIANTS = {
   current_price: { sort: "price", require_parameters: true },
