@@ -1304,7 +1304,8 @@ export class ScriptToolSurface {
       const path = workspaceRelative(args["path"] ?? args["file_path"] ?? args["filePath"] ?? args["file"] ?? many[0]);
       if (!path) return asResult(false, null, "path is required, for example {\"path\": \"summary.json\"}");
       const query = typeof args["query"] === "string" ? args["query"].trim() : "";
-      if (query) {
+      const spilled = path.replaceAll("\\", "/").startsWith("/.avos/tmp/tool_out_");
+      if (query && !spilled) {
         const tool = /\.json$/i.test(path) ? "jq" : "yq";
         const out = await shell(`${tool} ${quote(query)} ${quote(path)}`);
         return asResult(out.ok, { path, query, result: out.stdout }, out.error);
@@ -1313,7 +1314,7 @@ export class ScriptToolSurface {
       const end = Math.max(start, Number(args["line_end"]) || start + 399);
       // A spilled tool result lives in the run's private output store, not in the shell filesystem
       // (awk answered "No such file" for the planner's own Delegate output).
-      if (path.replaceAll("\\", "/").startsWith("/.avos/tmp/tool_out_")) {
+      if (spilled) {
         // Read the store directly: routing through read_file re-spilled its own large result, so
         // the planner saw a preview stub with no `content` and an empty file (staging).
         let text: string | null = null;
@@ -1324,6 +1325,13 @@ export class ScriptToolSurface {
           return asResult(false, null, `could not read ${path}: ${error instanceof Error ? error.message : String(error)}`);
         }
         if (text === null) return asResult(false, null, `${path} was not found or has expired; rerun the step that produced it`);
+        // A query against saved output used to go to jq/yq in the shell, which cannot see this
+        // store (ENOENT on staging, twice in one run). Simple paths are answered here instead.
+        if (query) {
+          const picked = pickJsonPath(text, query);
+          if (picked.ok) return asResult(true, { path, query, result: picked.value });
+          // Not JSON or not a simple path: fall through to the plain read below.
+        }
         const all = text.split("\n");
         const lines = all.slice(start - 1, end).map((line, index) => `${String(start + index).padStart(6)}\t${line}`).join("\n");
         return asResult(true, { path, line_start: start, line_end: Math.min(end, all.length), total_lines: all.length, content: lines, ...(end < all.length ? { next_line_start: end + 1 } : {}) });
@@ -1451,4 +1459,23 @@ export class ScriptToolSurface {
       return this.recordExecution(operation, { ok: false, error: error instanceof Error ? error.message : "skill_command_failed", tier: 1, actual_tier: 1, engine: "sqlite_fs", duration_ms: Date.now() - started, tokens_used: 0 });
     }
   }
+}
+
+/** Evaluates a simple jq-style path (`.a.b`, `.items[0].name`, `.["k"]`) over JSON text. */
+export function pickJsonPath(text: string, query: string): { ok: true; value: unknown } | { ok: false } {
+  let value: unknown;
+  try { value = JSON.parse(text); } catch { return { ok: false }; }
+  const q = query.trim();
+  if (q === "." || q === "") return { ok: true, value };
+  if (!q.startsWith(".")) return { ok: false };
+  const tokens = q.match(/\.([A-Za-z_][\w-]*)|\[(\d+)\]|\["([^"]+)"\]|\.\["([^"]+)"\]/g);
+  if (!tokens || tokens.join("") !== q) return { ok: false };
+  for (const token of tokens) {
+    const index = /^\[(\d+)\]$/.exec(token);
+    const key = index ? undefined : (/^\.?\["([^"]+)"\]$/.exec(token)?.[1] ?? token.slice(1));
+    if (value === null || typeof value !== "object") return { ok: true, value: null };
+    value = index ? (Array.isArray(value) ? value[Number(index[1])] : undefined) : (value as Record<string, unknown>)[key!];
+    if (value === undefined) return { ok: true, value: null };
+  }
+  return { ok: true, value };
 }

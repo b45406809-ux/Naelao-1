@@ -1096,7 +1096,10 @@ export class GatewayReasoner implements Reasoner {
     const boundedPayload = JSON.parse(boundedContext.user) as Record<string, unknown>;
     const query: { model: string; max_tokens: number; system: string; messages: Array<{ role: string; content: any }> } = {
       model: queryModel,
-      max_tokens: 1500,
+      // Thinking shares this cap. At 1500, GLM with reasoning on could spend it all thinking and
+      // return no decision — the staging worker then gave up with "unparseable reasoner output".
+      // Only generated tokens are billed, so the larger cap costs nothing when unused.
+      max_tokens: this.deps.reasoning ? 8000 : 1500,
       system: boundedContext.system,
       messages: [{ role: "user", content: perception.imageUrl ? [{ type: "text" as const, text: JSON.stringify(boundedPayload) }, { type: "image_url" as const, image_url: { url: perception.imageUrl } }] : boundedContext.user }],
     };

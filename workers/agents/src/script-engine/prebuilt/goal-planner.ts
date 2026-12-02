@@ -75,7 +75,10 @@ export function validateGoalDag(tasks: GoalTask[]): void {
   const ids = new Set(tasks.map((task) => task.id));
   if (ids.size !== tasks.length) throw new Error("goal task ids must be unique");
   for (const task of tasks) {
-    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(task.id) || !task.title || !task.subtask_spec || !Array.isArray(task.file_paths)) throw new Error(`invalid goal task '${task.id}'`);
+    // Name what is wrong: "invalid goal task 'x'" alone sent the planner round guessing (staging).
+    if (!/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(task.id)) throw new Error(`invalid goal task '${task.id}': id must be letters, digits, '.', '_' or '-' (max 64)`);
+    if (!task.subtask_spec) throw new Error(`invalid goal task '${task.id}': subtask_spec (what the worker must do) is required`);
+    if (!task.title || !Array.isArray(task.file_paths)) throw new Error(`invalid goal task '${task.id}': title and file_paths are required`);
     if (typeof task.assigned_role !== "string" || !task.assigned_role.trim() || task.assigned_role.length > 128) throw new Error(`task '${task.id}' has an invalid assigned_role`);
     for (const [field, value] of [["worker_tools", task.worker_tools], ["worker_skills", task.worker_skills]] as const) {
       if (value !== undefined && (!Array.isArray(value) || value.length > 32 || value.some((name) => typeof name !== "string" || !/^[A-Za-z][A-Za-z0-9_.:-]{0,180}$/.test(name)) || new Set(value).size !== value.length))
@@ -179,11 +182,14 @@ function parseTasks(value: unknown, planBudget: number, nestedBudgetPool: boolea
       ? task.context_affinity
       : filePaths.length > 0 ? "shared" : "isolated";
     const taskId = String(task.id ?? `task-${index + 1}`);
+    // Models write the work as task/description/instructions and the name as name; accept those.
+    const specText = [task.subtask_spec, task.task, task.description, task.instructions, task.goal, task.prompt]
+      .find((v) => typeof v === "string" && v.trim()) as string | undefined;
     const budgetTokens = normalizeTaskBudget(task.budget_tokens === undefined ? defaultNestedBudget : task.budget_tokens, taskId, planBudget);
-    const subtaskSpec = String(task.subtask_spec ?? "");
+    const subtaskSpec = String(specText ?? "");
     const declaredResources = Array.isArray(task.resource_keys) ? task.resource_keys.map(String) : undefined;
     return {
-      id: taskId, title: String(task.title ?? ""),
+      id: taskId, title: String(task.title ?? task.name ?? (subtaskSpec ? subtaskSpec.slice(0, 80) : "")),
       subtask_spec: subtaskSpec,
       ...(task.acceptance_criteria !== undefined ? { acceptance_criteria: task.acceptance_criteria as string[] } : {}),
       ...(task.evidence_checks !== undefined ? { evidence_checks: task.evidence_checks as Array<{ criterion: string; operation: string }> } : {}),
