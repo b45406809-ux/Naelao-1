@@ -29,6 +29,7 @@ import { canManageSpaceSettings } from "@/lib/roles";
 import { PRESENTATION_PROFILE_LABELS, usePresentationProfile, type PresentationProfile, type TechnicalDetailFilter } from "@/lib/presentation-profile";
 import { PlanLimitNotice } from "@/components/PlanLimitNotice";
 import { previewEffort } from "@/lib/plan-api";
+import { SpaceComputerPanel } from "@/components/SpaceComputerPanel";
 import { readPlanLimitInfo, type PlanLimitInfo } from "@/lib/plan-format";
 import { AssistantChannelsPanel } from "@/components/AssistantChannelsPanel";
 import { AssistantVoicePanel } from "@/components/AssistantVoicePanel";
@@ -179,6 +180,7 @@ export default function SettingsPage() {
       <div className="settings-content">
         {tab === "general" && creds && <AssistantChannelsPanel spaceId={activeSpaceId} session={creds} canManage={canManage} />}
         {tab === "general" && creds && <AssistantVoicePanel spaceId={activeSpaceId} session={creds} canManage={canManage} />}
+        {tab === "general" && isChildSpace && creds && <SpaceComputerPanel spaceId={activeSpaceId} session={creds} canManage={canManage} />}
         {tab === "general" && isChildSpace && creds && <SpaceCoordinationPanel spaceId={activeSpaceId} session={creds} canManage={canManage} />}
         {tab === "general" && (
           <GeneralTab

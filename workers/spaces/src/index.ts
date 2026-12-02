@@ -10040,6 +10040,13 @@ app.patch("/spaces/:spaceId/model-config", async (c) => {
 // {ok, violations, upgradeTo, upgrade_quote}. Saving is checked against productConfig.planSubscription (see enforcePlanGate).
 const PLAN_SETTINGS_KEYS = ["voice", "phone", "browser", "sandbox", "concurrency", "computer"] as const;
 app.use("/spaces/:spaceId/product-config", requireSpaceMembership({ PATCH: "admin" }));
+// GET: the plan-limited settings only (never billing, commerce or keys), for the shell's settings panels.
+app.get("/spaces/:spaceId/product-config", async (c) => {
+  const owned = await loadOwnedSpace(c, c.req.param("spaceId"));
+  if (!owned.ok) return c.json({ error_code: owned.error_code, message: owned.message }, owned.status);
+  const pc = (parseConfig(owned.configJson).productConfig ?? {}) as Record<string, unknown>;
+  return c.json({ productConfig: Object.fromEntries(PLAN_SETTINGS_KEYS.filter((key) => pc[key] !== undefined).map((key) => [key, pc[key]])) });
+});
 app.patch("/spaces/:spaceId/product-config", async (c) => {
   const spaceId = c.req.param("spaceId");
   const owned = await loadOwnedSpace(c, spaceId);

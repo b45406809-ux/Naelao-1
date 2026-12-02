@@ -70,3 +70,31 @@ export function previewEffort(spaceId: string, session: SessionCredentials, effo
     session,
   });
 }
+
+/** The Space's shared computer (productConfig.computer). Every project bot has its own account on it. */
+export interface SpaceComputerSettingsDto { profile?: string; accounts?: number; dedicatedProjects?: string[] }
+
+export async function getSpaceComputer(spaceId: string, session: SessionCredentials): Promise<SpaceComputerSettingsDto> {
+  const res = await apiFetch<{ productConfig: { computer?: SpaceComputerSettingsDto } }>(`${base(spaceId)}/product-config`, { session, cache: "no-store" });
+  return res.productConfig.computer ?? {};
+}
+
+export type SaveComputerResult =
+  | { status: "saved"; computer: SpaceComputerSettingsDto }
+  | { status: "over_plan"; violations: PlanViolationDto[]; upgradeTo: string | null };
+
+/** PATCH product-config {computer}. A 402 plan_limit_exceeded is a normal outcome (shows the upgrade). */
+export async function saveSpaceComputer(spaceId: string, session: SessionCredentials, computer: SpaceComputerSettingsDto): Promise<SaveComputerResult> {
+  try {
+    const res = await apiFetch<{ productConfig: { computer?: SpaceComputerSettingsDto } }>(`${base(spaceId)}/product-config`, {
+      method: "PATCH", body: JSON.stringify({ productConfig: { computer } }), session,
+    });
+    return { status: "saved", computer: res.productConfig.computer ?? computer };
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 402) {
+      const body = (e.body ?? {}) as { violations?: PlanViolationDto[]; upgradeTo?: string | null };
+      return { status: "over_plan", violations: body.violations ?? [], upgradeTo: body.upgradeTo ?? null };
+    }
+    throw e;
+  }
+}

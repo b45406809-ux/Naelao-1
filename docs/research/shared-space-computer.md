@@ -39,7 +39,8 @@ project its own computer.
 
 ## Not done yet
 
-- Shell UI: a "Computer" section in Space settings (size, bots at once, projects with their own computer) and a
-  "Use its own computer" switch in project settings. The API exists.
+- Ruling: the "own computer" switch for each project sits in the Space settings **Computer** panel
+  (`SpaceComputerPanel`), not on the project page. Why: it spends the Space's plan allowance and is a Space
+  admin decision. Cost if wrong: add a read-only badge plus a link from project settings.
 - Creating the shared computer automatically for a new Space.
 - Hiding other accounts' processes (`/proc` `hidepid=2`) on the template image.
