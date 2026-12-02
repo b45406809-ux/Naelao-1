@@ -37,6 +37,8 @@ const SECTIONS: Array<{ title: string; fields: Field[] }> = [
     { label: "Seats", path: "capacity.seats", kind: "int" },
     { label: "Sandbox size", path: "capacity.sandboxProfile", kind: "select", options: SANDBOX_PROFILE_ORDER },
     { label: "Always-on sandboxes", path: "capacity.alwaysOnSandboxes", kind: "int" },
+    { label: "Bots on shared computer at once", path: "capacity.computerAccounts", kind: "int" },
+    { label: "Projects with own computer", path: "capacity.dedicatedComputers", kind: "int" },
     { label: "Scheduled workflows", path: "capacity.scheduledWorkflows", kind: "int" },
     { label: "Phone lines", path: "capacity.phoneLines", kind: "int" },
     { label: "Browser", path: "capacity.browser", kind: "toggle" },

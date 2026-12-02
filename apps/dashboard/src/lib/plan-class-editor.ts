@@ -18,7 +18,7 @@ export function clonePlan(plan: ClassPlan): ClassPlan {
 export function blankPlan(level = "A"): ClassPlan {
   return {
     level, name: "New plan", naelaoMonthlyUsd: 10, includedCredits: 500, modelCatalog: "free", maxEffort: "low",
-    capacity: { concurrentRuns: 1, workersPerRun: 1, projects: 1, seats: 1, sandboxProfile: "lite", alwaysOnSandboxes: 0, scheduledWorkflows: 1, phoneLines: 0, browser: false, voice: false, storageGb: 1 },
+    capacity: { concurrentRuns: 1, workersPerRun: 1, projects: 1, seats: 1, sandboxProfile: "lite", alwaysOnSandboxes: 0, computerAccounts: 1, dedicatedComputers: 0, scheduledWorkflows: 1, phoneLines: 0, browser: false, voice: false, storageGb: 1 },
     windows: { per5hPct: 6, perDayPct: 12, perWeekPct: 40 },
   };
 }

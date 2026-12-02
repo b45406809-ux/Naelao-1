@@ -3,7 +3,7 @@
 
 export interface PlanCapacityDto {
   concurrentRuns: number; workersPerRun: number; projects: number; seats: number; sandboxProfile: string;
-  alwaysOnSandboxes: number; scheduledWorkflows: number; phoneLines: number; browser: boolean; voice: boolean; storageGb: number;
+  alwaysOnSandboxes: number; computerAccounts?: number; dedicatedComputers?: number; scheduledWorkflows: number; phoneLines: number; browser: boolean; voice: boolean; storageGb: number;
 }
 
 /** One entry of GET /plan `offers` (the public projection: no Naelao/builder price split). */
@@ -76,6 +76,8 @@ export function capacityRows(offer: PlanOffer): Array<[string, string]> {
     ["Seats", formatCount(c.seats)],
     ["Sandbox size", sandboxLabel(c.sandboxProfile)],
     ["Always-on sandboxes", formatCount(c.alwaysOnSandboxes)],
+    ["Bots on the shared computer at once", formatCount(c.computerAccounts ?? 1)],
+    ["Projects with their own computer", formatCount(c.dedicatedComputers ?? 0)],
     ["Scheduled workflows", formatCount(c.scheduledWorkflows)],
     ["Phone lines", formatCount(c.phoneLines)],
     ["Browser", yn(c.browser)],
@@ -94,7 +96,7 @@ export function windowText(w: PlanOffer["windowCredits"]): string[] {
 
 const VIOLATION_LABEL: Record<string, string> = {
   concurrentRuns: "More concurrent runs", workersPerRun: "More workers per run", projects: "More projects", seats: "More seats",
-  sandboxProfile: "A larger sandbox", alwaysOnSandboxes: "Always-on sandboxes", scheduledWorkflows: "More scheduled workflows",
+  sandboxProfile: "A larger sandbox", alwaysOnSandboxes: "Always-on sandboxes", computerAccounts: "More bots on the shared computer at once", dedicatedComputers: "More projects with their own computer", scheduledWorkflows: "More scheduled workflows",
   phoneLines: "More phone lines", browser: "Browser access", voice: "Voice calling", storageGb: "More storage", effort: "This reasoning effort",
 };
 

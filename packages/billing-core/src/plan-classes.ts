@@ -43,11 +43,32 @@ export interface PlanCapacity {
   sandboxProfile: SandboxProfile;
   /** Sandboxes kept running while idle (the expensive part). */
   alwaysOnSandboxes: number;
+  /**
+   * Bot accounts that can use the Space's shared computer at the same time. Every project bot has its own
+   * account (own home folder, no admin rights) on the one computer the Space shares, like family members on
+   * one PC; this caps how many are signed in at once. The computer's size also caps it (`accountsForProfile`).
+   */
+  computerAccounts: number;
+  /** Projects that may have a computer of their own instead of an account on the shared one. */
+  dedicatedComputers: number;
   scheduledWorkflows: number;
   phoneLines: number;
   browser: boolean;
   voice: boolean;
   storageGb: number;
+}
+
+/**
+ * How many bot accounts a shared computer of this size can run at once (each signed-in account needs some CPU
+ * and memory). OWNER DECISION: placeholder figures, like the plan limits below.
+ */
+export const ACCOUNTS_PER_PROFILE: Readonly<Record<SandboxProfile, number>> = Object.freeze({
+  lite: 1, "standard-1": 2, "standard-2": 4, "standard-3": 8, "standard-4": 16,
+});
+
+/** Concurrent bot accounts on a shared computer: the lower of the plan's limit and what the computer's size can run. */
+export function sharedComputerAccountLimit(capacity: Pick<PlanCapacity, "computerAccounts">, profile: SandboxProfile): number {
+  return Math.max(1, Math.min(capacity.computerAccounts, ACCOUNTS_PER_PROFILE[profile]));
 }
 
 /** Credit limit windows as a percentage of the plan's monthly included credits. */
@@ -95,7 +116,7 @@ const W_MAX: PlanWindows = { per5hPct: 10, perDayPct: 20, perWeekPct: 50 };
 
 function cap(partial: Partial<PlanCapacity> & Pick<PlanCapacity, "concurrentRuns" | "workersPerRun" | "sandboxProfile">): PlanCapacity {
   return {
-    projects: 3, seats: 1, alwaysOnSandboxes: 0, scheduledWorkflows: 2, phoneLines: 0,
+    projects: 3, seats: 1, alwaysOnSandboxes: 0, computerAccounts: 1, dedicatedComputers: 0, scheduledWorkflows: 2, phoneLines: 0,
     browser: false, voice: false, storageGb: 2, ...partial,
   };
 }
@@ -112,13 +133,13 @@ export const DEFAULT_PLAN_CATALOG: PlanCatalog = Object.freeze({
     description: "One person's assistant: chat, tasks, inbox and light automation.",
     plans: plans({
       A: { name: "Simple", naelaoMonthlyUsd: 9, includedCredits: 300, modelCatalog: "free", maxEffort: "low", windows: W_BASE,
-        capacity: cap({ concurrentRuns: 1, workersPerRun: 1, projects: 2, sandboxProfile: "lite", scheduledWorkflows: 1, storageGb: 1 }) },
+        capacity: cap({ concurrentRuns: 1, workersPerRun: 1, projects: 2, sandboxProfile: "lite", computerAccounts: 1, dedicatedComputers: 0, scheduledWorkflows: 1, storageGb: 1 }) },
       B: { name: "Better", naelaoMonthlyUsd: 29, includedCredits: 1500, modelCatalog: "growth", maxEffort: "medium", windows: W_BASE,
-        capacity: cap({ concurrentRuns: 2, workersPerRun: 3, projects: 5, sandboxProfile: "standard-1", scheduledWorkflows: 5, browser: true, storageGb: 5 }) },
+        capacity: cap({ concurrentRuns: 2, workersPerRun: 3, projects: 5, sandboxProfile: "standard-1", computerAccounts: 2, dedicatedComputers: 0, scheduledWorkflows: 5, browser: true, storageGb: 5 }) },
       C: { name: "Pro", naelaoMonthlyUsd: 79, includedCredits: 5000, modelCatalog: "business", maxEffort: "high", windows: W_PRO,
-        capacity: cap({ concurrentRuns: 5, workersPerRun: 6, projects: 15, seats: 2, sandboxProfile: "standard-2", scheduledWorkflows: 15, phoneLines: 1, browser: true, voice: true, storageGb: 20 }) },
+        capacity: cap({ concurrentRuns: 5, workersPerRun: 6, projects: 15, seats: 2, sandboxProfile: "standard-2", computerAccounts: 3, dedicatedComputers: 1, scheduledWorkflows: 15, phoneLines: 1, browser: true, voice: true, storageGb: 20 }) },
       D: { name: "Ultimate", naelaoMonthlyUsd: 249, includedCredits: 20000, modelCatalog: "enterprise", maxEffort: "max", windows: W_MAX,
-        capacity: cap({ concurrentRuns: 15, workersPerRun: 12, projects: 50, seats: 3, sandboxProfile: "standard-4", alwaysOnSandboxes: 1, scheduledWorkflows: 50, phoneLines: 3, browser: true, voice: true, storageGb: 100 }) },
+        capacity: cap({ concurrentRuns: 15, workersPerRun: 12, projects: 50, seats: 3, sandboxProfile: "standard-4", alwaysOnSandboxes: 1, computerAccounts: 6, dedicatedComputers: 3, scheduledWorkflows: 50, phoneLines: 3, browser: true, voice: true, storageGb: 100 }) },
     }),
   },
   business_ops: {
@@ -127,13 +148,13 @@ export const DEFAULT_PLAN_CATALOG: PlanCatalog = Object.freeze({
     description: "A business's assistants: customer messages, sales, operations and back office.",
     plans: plans({
       A: { name: "Starter", naelaoMonthlyUsd: 19, includedCredits: 800, modelCatalog: "free", maxEffort: "low", windows: W_BASE,
-        capacity: cap({ concurrentRuns: 2, workersPerRun: 2, projects: 5, seats: 2, sandboxProfile: "lite", scheduledWorkflows: 5, storageGb: 5 }) },
+        capacity: cap({ concurrentRuns: 2, workersPerRun: 2, projects: 5, seats: 2, sandboxProfile: "lite", computerAccounts: 2, dedicatedComputers: 0, scheduledWorkflows: 5, storageGb: 5 }) },
       B: { name: "Growth", naelaoMonthlyUsd: 59, includedCredits: 3000, modelCatalog: "growth", maxEffort: "medium", windows: W_BASE,
-        capacity: cap({ concurrentRuns: 4, workersPerRun: 4, projects: 15, seats: 5, sandboxProfile: "standard-1", scheduledWorkflows: 20, phoneLines: 1, browser: true, storageGb: 25 }) },
+        capacity: cap({ concurrentRuns: 4, workersPerRun: 4, projects: 15, seats: 5, sandboxProfile: "standard-1", computerAccounts: 3, dedicatedComputers: 1, scheduledWorkflows: 20, phoneLines: 1, browser: true, storageGb: 25 }) },
       C: { name: "Scale", naelaoMonthlyUsd: 149, includedCredits: 9000, modelCatalog: "business", maxEffort: "high", windows: W_PRO,
-        capacity: cap({ concurrentRuns: 10, workersPerRun: 8, projects: 50, seats: 15, sandboxProfile: "standard-2", scheduledWorkflows: 60, phoneLines: 3, browser: true, voice: true, storageGb: 100 }) },
+        capacity: cap({ concurrentRuns: 10, workersPerRun: 8, projects: 50, seats: 15, sandboxProfile: "standard-2", computerAccounts: 6, dedicatedComputers: 3, scheduledWorkflows: 60, phoneLines: 3, browser: true, voice: true, storageGb: 100 }) },
       D: { name: "Enterprise", naelaoMonthlyUsd: 449, includedCredits: 30000, modelCatalog: "enterprise", maxEffort: "max", windows: W_MAX,
-        capacity: cap({ concurrentRuns: 25, workersPerRun: 12, projects: 200, seats: 50, sandboxProfile: "standard-4", alwaysOnSandboxes: 2, scheduledWorkflows: 200, phoneLines: 10, browser: true, voice: true, storageGb: 500 }) },
+        capacity: cap({ concurrentRuns: 25, workersPerRun: 12, projects: 200, seats: 50, sandboxProfile: "standard-4", alwaysOnSandboxes: 2, computerAccounts: 12, dedicatedComputers: 10, scheduledWorkflows: 200, phoneLines: 10, browser: true, voice: true, storageGb: 500 }) },
     }),
   },
   developer: {
@@ -142,13 +163,13 @@ export const DEFAULT_PLAN_CATALOG: PlanCatalog = Object.freeze({
     description: "Coding agents with real sandboxes, repositories and longer runs.",
     plans: plans({
       A: { name: "Hobby", naelaoMonthlyUsd: 15, includedCredits: 600, modelCatalog: "free", maxEffort: "medium", windows: W_BASE,
-        capacity: cap({ concurrentRuns: 1, workersPerRun: 2, projects: 3, sandboxProfile: "standard-1", scheduledWorkflows: 2, storageGb: 5 }) },
+        capacity: cap({ concurrentRuns: 1, workersPerRun: 2, projects: 3, sandboxProfile: "standard-1", computerAccounts: 1, dedicatedComputers: 0, scheduledWorkflows: 2, storageGb: 5 }) },
       B: { name: "Builder", naelaoMonthlyUsd: 49, includedCredits: 2500, modelCatalog: "growth", maxEffort: "high", windows: W_BASE,
-        capacity: cap({ concurrentRuns: 3, workersPerRun: 4, projects: 10, sandboxProfile: "standard-2", scheduledWorkflows: 10, browser: true, storageGb: 25 }) },
+        capacity: cap({ concurrentRuns: 3, workersPerRun: 4, projects: 10, sandboxProfile: "standard-2", computerAccounts: 2, dedicatedComputers: 1, scheduledWorkflows: 10, browser: true, storageGb: 25 }) },
       C: { name: "Pro", naelaoMonthlyUsd: 129, includedCredits: 8000, modelCatalog: "business", maxEffort: "high", windows: W_PRO,
-        capacity: cap({ concurrentRuns: 6, workersPerRun: 8, projects: 30, seats: 2, sandboxProfile: "standard-3", scheduledWorkflows: 30, browser: true, storageGb: 100 }) },
+        capacity: cap({ concurrentRuns: 6, workersPerRun: 8, projects: 30, seats: 2, sandboxProfile: "standard-3", computerAccounts: 4, dedicatedComputers: 2, scheduledWorkflows: 30, browser: true, storageGb: 100 }) },
       D: { name: "Max", naelaoMonthlyUsd: 349, includedCredits: 25000, modelCatalog: "enterprise", maxEffort: "max", windows: W_MAX,
-        capacity: cap({ concurrentRuns: 15, workersPerRun: 12, projects: 100, seats: 5, sandboxProfile: "standard-4", alwaysOnSandboxes: 1, scheduledWorkflows: 100, browser: true, voice: true, storageGb: 300 }) },
+        capacity: cap({ concurrentRuns: 15, workersPerRun: 12, projects: 100, seats: 5, sandboxProfile: "standard-4", alwaysOnSandboxes: 1, computerAccounts: 8, dedicatedComputers: 5, scheduledWorkflows: 100, browser: true, voice: true, storageGb: 300 }) },
     }),
   },
   voice_phone: {
@@ -159,11 +180,11 @@ export const DEFAULT_PLAN_CATALOG: PlanCatalog = Object.freeze({
       A: { name: "Line", naelaoMonthlyUsd: 19, includedCredits: 600, modelCatalog: "free", maxEffort: "low", windows: W_BASE,
         capacity: cap({ concurrentRuns: 1, workersPerRun: 1, projects: 2, sandboxProfile: "lite", phoneLines: 1, voice: true, storageGb: 2 }) },
       B: { name: "Desk", naelaoMonthlyUsd: 49, includedCredits: 2000, modelCatalog: "growth", maxEffort: "medium", windows: W_BASE,
-        capacity: cap({ concurrentRuns: 3, workersPerRun: 2, projects: 5, seats: 3, sandboxProfile: "lite", scheduledWorkflows: 5, phoneLines: 2, voice: true, storageGb: 10 }) },
+        capacity: cap({ concurrentRuns: 3, workersPerRun: 2, projects: 5, seats: 3, sandboxProfile: "lite", computerAccounts: 1, dedicatedComputers: 0, scheduledWorkflows: 5, phoneLines: 2, voice: true, storageGb: 10 }) },
       C: { name: "Center", naelaoMonthlyUsd: 139, includedCredits: 7000, modelCatalog: "business", maxEffort: "high", windows: W_PRO,
-        capacity: cap({ concurrentRuns: 8, workersPerRun: 4, projects: 15, seats: 10, sandboxProfile: "standard-1", scheduledWorkflows: 20, phoneLines: 5, browser: true, voice: true, storageGb: 50 }) },
+        capacity: cap({ concurrentRuns: 8, workersPerRun: 4, projects: 15, seats: 10, sandboxProfile: "standard-1", computerAccounts: 2, dedicatedComputers: 0, scheduledWorkflows: 20, phoneLines: 5, browser: true, voice: true, storageGb: 50 }) },
       D: { name: "Network", naelaoMonthlyUsd: 399, includedCredits: 25000, modelCatalog: "enterprise", maxEffort: "max", windows: W_MAX,
-        capacity: cap({ concurrentRuns: 25, workersPerRun: 8, projects: 50, seats: 30, sandboxProfile: "standard-2", scheduledWorkflows: 80, phoneLines: 20, browser: true, voice: true, storageGb: 200 }) },
+        capacity: cap({ concurrentRuns: 25, workersPerRun: 8, projects: 50, seats: 30, sandboxProfile: "standard-2", computerAccounts: 4, dedicatedComputers: 1, scheduledWorkflows: 80, phoneLines: 20, browser: true, voice: true, storageGb: 200 }) },
     }),
   },
   team_workspace: {
@@ -172,13 +193,13 @@ export const DEFAULT_PLAN_CATALOG: PlanCatalog = Object.freeze({
     description: "Shared assistants and projects for a team.",
     plans: plans({
       A: { name: "Small team", naelaoMonthlyUsd: 29, includedCredits: 1200, modelCatalog: "free", maxEffort: "low", windows: W_BASE,
-        capacity: cap({ concurrentRuns: 2, workersPerRun: 2, projects: 10, seats: 5, sandboxProfile: "lite", scheduledWorkflows: 5, storageGb: 10 }) },
+        capacity: cap({ concurrentRuns: 2, workersPerRun: 2, projects: 10, seats: 5, sandboxProfile: "lite", computerAccounts: 2, dedicatedComputers: 0, scheduledWorkflows: 5, storageGb: 10 }) },
       B: { name: "Team", naelaoMonthlyUsd: 79, includedCredits: 4000, modelCatalog: "growth", maxEffort: "medium", windows: W_BASE,
-        capacity: cap({ concurrentRuns: 5, workersPerRun: 4, projects: 30, seats: 15, sandboxProfile: "standard-1", scheduledWorkflows: 20, browser: true, storageGb: 50 }) },
+        capacity: cap({ concurrentRuns: 5, workersPerRun: 4, projects: 30, seats: 15, sandboxProfile: "standard-1", computerAccounts: 4, dedicatedComputers: 1, scheduledWorkflows: 20, browser: true, storageGb: 50 }) },
       C: { name: "Department", naelaoMonthlyUsd: 199, includedCredits: 12000, modelCatalog: "business", maxEffort: "high", windows: W_PRO,
-        capacity: cap({ concurrentRuns: 12, workersPerRun: 8, projects: 100, seats: 40, sandboxProfile: "standard-2", scheduledWorkflows: 60, phoneLines: 2, browser: true, voice: true, storageGb: 200 }) },
+        capacity: cap({ concurrentRuns: 12, workersPerRun: 8, projects: 100, seats: 40, sandboxProfile: "standard-2", computerAccounts: 8, dedicatedComputers: 3, scheduledWorkflows: 60, phoneLines: 2, browser: true, voice: true, storageGb: 200 }) },
       D: { name: "Organization", naelaoMonthlyUsd: 599, includedCredits: 40000, modelCatalog: "enterprise", maxEffort: "max", windows: W_MAX,
-        capacity: cap({ concurrentRuns: 30, workersPerRun: 12, projects: 500, seats: 150, sandboxProfile: "standard-4", alwaysOnSandboxes: 2, scheduledWorkflows: 200, phoneLines: 10, browser: true, voice: true, storageGb: 1000 }) },
+        capacity: cap({ concurrentRuns: 30, workersPerRun: 12, projects: 500, seats: 150, sandboxProfile: "standard-4", alwaysOnSandboxes: 2, computerAccounts: 16, dedicatedComputers: 10, scheduledWorkflows: 200, phoneLines: 10, browser: true, voice: true, storageGb: 1000 }) },
     }),
   },
 });
@@ -287,6 +308,8 @@ export interface SpacePlanUsage {
   seats?: number;
   sandboxProfile?: SandboxProfile;
   alwaysOnSandboxes?: number;
+  computerAccounts?: number;
+  dedicatedComputers?: number;
   scheduledWorkflows?: number;
   phoneLines?: number;
   browser?: boolean;
@@ -304,7 +327,7 @@ export type PlanEvaluation =
 function violationsFor(plan: ClassPlan, usage: SpacePlanUsage): PlanViolation[] {
   const out: PlanViolation[] = [];
   const c = plan.capacity;
-  const numeric = ["concurrentRuns", "workersPerRun", "projects", "seats", "alwaysOnSandboxes", "scheduledWorkflows", "phoneLines", "storageGb"] as const;
+  const numeric = ["concurrentRuns", "workersPerRun", "projects", "seats", "alwaysOnSandboxes", "computerAccounts", "dedicatedComputers", "scheduledWorkflows", "phoneLines", "storageGb"] as const;
   for (const key of numeric) {
     const requested = usage[key];
     if (typeof requested === "number" && requested > c[key]) out.push({ key, requested, allowed: c[key] });
@@ -420,7 +443,9 @@ export function windowsApplyTo(kind: CreditBucket["kind"]): boolean {
 
 // ---- Operator editing (dashboard) ----------------------------------------------------------------
 
-const CAPACITY_NUMBERS = ["concurrentRuns", "workersPerRun", "projects", "seats", "alwaysOnSandboxes", "scheduledWorkflows", "phoneLines", "storageGb"] as const;
+const CAPACITY_NUMBERS = ["concurrentRuns", "workersPerRun", "projects", "seats", "alwaysOnSandboxes", "computerAccounts", "dedicatedComputers", "scheduledWorkflows", "phoneLines", "storageGb"] as const;
+/** Capacity numbers added after classes were first stored; a stored class without them gets these values. */
+const CAPACITY_ADDED_DEFAULTS: Partial<Record<(typeof CAPACITY_NUMBERS)[number], number>> = { computerAccounts: 1, dedicatedComputers: 0 };
 const MODEL_CATALOGS: readonly CatalogPlan[] = ["free", "growth", "business", "enterprise"];
 
 export type PlanClassValidation = { ok: true; planClass: PlanClass } | { ok: false; errors: string[] };
@@ -456,7 +481,8 @@ export function validatePlanClass(input: unknown): PlanClassValidation {
     if (!MODEL_CATALOGS.includes(modelCatalog)) errors.push(`${at}: model tier must be one of ${MODEL_CATALOGS.join(", ")}`);
     const maxEffort = p.maxEffort as EffortCeiling;
     if (!EFFORT_ORDER.includes(maxEffort)) errors.push(`${at}: max effort must be one of ${EFFORT_ORDER.join(", ")}`);
-    const c = (p.capacity && typeof p.capacity === "object" ? p.capacity : {}) as Record<string, unknown>;
+    const c = { ...(p.capacity && typeof p.capacity === "object" ? p.capacity : {}) } as Record<string, unknown>;
+    for (const [key, value] of Object.entries(CAPACITY_ADDED_DEFAULTS)) if (c[key] === undefined) c[key] = value;
     for (const key of CAPACITY_NUMBERS) {
       const v = c[key];
       if (typeof v !== "number" || !Number.isInteger(v) || v < 0 || v > 1_000_000) errors.push(`${at}: ${key} must be a whole number >= 0`);

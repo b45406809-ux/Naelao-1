@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_PLAN_CATALOG, PLAN_CLASSES, PLAN_LEVELS, SANDBOX_PROFILE_ORDER, buildPlanCatalog, validatePlanClass, BUILDER_MARKUP_RANGE, classPlan, drawCredits, evaluateSpaceUsage,
+  ACCOUNTS_PER_PROFILE, DEFAULT_PLAN_CATALOG, PLAN_CLASSES, sharedComputerAccountLimit, PLAN_LEVELS, SANDBOX_PROFILE_ORDER, buildPlanCatalog, validatePlanClass, BUILDER_MARKUP_RANGE, classPlan, drawCredits, evaluateSpaceUsage,
   quotePlanChange, retailMonthlyUsd, templatePlanOffers, validateTemplateBilling, windowCredits,
 } from "./plan-classes.js";
 
@@ -11,7 +11,7 @@ describe("plan classes catalog", () => {
         const lo = cls.plans[i - 1]!, hi = cls.plans[i]!;
         expect(hi.naelaoMonthlyUsd, `${cls.id} ${hi.level} price`).toBeGreaterThan(lo.naelaoMonthlyUsd);
         expect(hi.includedCredits, `${cls.id} ${hi.level} credits`).toBeGreaterThan(lo.includedCredits);
-        for (const key of ["concurrentRuns", "workersPerRun", "projects", "seats", "alwaysOnSandboxes", "scheduledWorkflows", "phoneLines", "storageGb"] as const) {
+        for (const key of ["concurrentRuns", "workersPerRun", "projects", "seats", "alwaysOnSandboxes", "computerAccounts", "dedicatedComputers", "scheduledWorkflows", "phoneLines", "storageGb"] as const) {
           expect(hi.capacity[key], `${cls.id} ${hi.level} ${key}`).toBeGreaterThanOrEqual(lo.capacity[key]);
         }
         expect(SANDBOX_PROFILE_ORDER.indexOf(hi.capacity.sandboxProfile)).toBeGreaterThanOrEqual(SANDBOX_PROFILE_ORDER.indexOf(lo.capacity.sandboxProfile));
@@ -121,5 +121,28 @@ describe("operator-defined classes", () => {
   });
   it("the seed catalog itself is valid", () => {
     for (const cls of Object.values(DEFAULT_PLAN_CATALOG)) expect(validatePlanClass(cls), cls.id).toMatchObject({ ok: true });
+  });
+});
+
+describe("shared Space computer accounts", () => {
+  it("the limit is the lower of the plan and what the computer size can run, never below one", () => {
+    expect(sharedComputerAccountLimit({ computerAccounts: 6 }, "standard-2")).toBe(ACCOUNTS_PER_PROFILE["standard-2"]);
+    expect(sharedComputerAccountLimit({ computerAccounts: 2 }, "standard-4")).toBe(2);
+    expect(sharedComputerAccountLimit({ computerAccounts: 0 }, "lite")).toBe(1);
+  });
+  it("a stored class saved before computer accounts existed still validates with one account and no own computers", () => {
+    const plan = DEFAULT_PLAN_CATALOG.developer!.plans[0]!;
+    const { computerAccounts: _a, dedicatedComputers: _d, ...oldCapacity } = plan.capacity;
+    const result = validatePlanClass({ id: "legacy", name: "Legacy", plans: [{ ...plan, capacity: oldCapacity }] });
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.planClass.plans[0]!.capacity).toMatchObject({ computerAccounts: 1, dedicatedComputers: 0 });
+  });
+  it("a Space asking for more accounts or own computers than its plan allows gets an upgrade suggestion", () => {
+    const result = evaluateSpaceUsage("personal_assistant", "A", { computerAccounts: 3, dedicatedComputers: 1 });
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.violations.map((v) => v.key).sort()).toEqual(["computerAccounts", "dedicatedComputers"]);
+      expect(result.upgradeTo).toBe("C");
+    }
   });
 });
