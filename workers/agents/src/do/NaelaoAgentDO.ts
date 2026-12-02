@@ -8700,7 +8700,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     this.executionControllers.set(runId, executionController);
     if (this.isCancelRequested(runId)) executionController.abort(new Error("run_cancelled_by_user"));
     if (callerRole) engineEnv.callerRole = callerRole;
-    if (delegation?.filePaths !== undefined) engineEnv.workspaceFileScope = delegation.filePaths;
+    // An explicit file list bounds the worker exactly. An empty list is what a plain Delegate sends
+    // when the planner names no files; it used to forbid every write, so a coding worker could not
+    // create a single file and reported success with nothing on disk. Empty means the Project's
+    // workspace, whose writes are still compare-and-swap checked against concurrent changes.
+    if (delegation?.filePaths !== undefined && delegation.filePaths.length > 0) engineEnv.workspaceFileScope = delegation.filePaths;
     if (delegation?.knowledgeScopes !== undefined) engineEnv.knowledgeScopes = delegation.knowledgeScopes;
     if (isLeaf && delegation?.runtimeCapability) engineEnv.preferredRuntimeCapability = delegation.runtimeCapability;
     if(isLeaf&&delegation){

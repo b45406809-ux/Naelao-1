@@ -27,7 +27,7 @@ import { toolOutputKey, toolOutputReadBucket } from "../tool-output.js";
 
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 import { machinePrefix, workspacePrefix } from "../types.js";
-import { normalizeAvosPath, normalizeWorkspacePath } from "../workspace-paths.js";
+import { assertWorkspaceFileAllowed, normalizeAvosPath, normalizeWorkspacePath } from "../workspace-paths.js";
 import { deleteWorkspaceBytesCas, publishWorkspaceBytesCas, readBytesWithHash } from "../r2-cas.js";
 
 /** Above this, read_file refuses rather than returning a payload that can blow the context of a
@@ -53,14 +53,18 @@ function key(ctx: PrebuiltOpContext, path: string): string {
     if (machinePath.startsWith("tmp/tool_out_")) return toolOutputKey(ctx.env, normalizeAvosPath(String(path)));
     return `${machinePrefix(ctx.env)}${machinePath}`;
   }
-  const clean = normalizeWorkspacePath(String(path));
+  // A delegated worker's file boundary applies to these tools exactly as it does to its shell;
+  // Write/Edit used to ignore it.
+  const clean = assertWorkspaceFileAllowed(ctx.env.workspaceFileScope, String(path));
   return `${workspacePrefix(ctx.env)}${clean}`;
 }
 
-/** Directories may name the workspace root; file operations must still require a file. */
+/** Directories may name the workspace root; file operations must still require a file. Listing a
+ *  folder is not a file access, so the worker file boundary is applied to the files it returns. */
 function directoryKey(ctx: PrebuiltOpContext, path: string): string {
   if (["", ".", "/workspace", "/workspace/"].includes(path)) return workspacePrefix(ctx.env);
-  return `${key(ctx, path).replace(/\/+$/, "")}/`;
+  if (String(path).replaceAll("\\", "/").startsWith("/.avos/")) return `${key(ctx, path).replace(/\/+$/, "")}/`;
+  return `${workspacePrefix(ctx.env)}${normalizeWorkspacePath(String(path)).replace(/\/+$/, "")}/`;
 }
 
 function reqStr(args: Record<string, unknown>, name: string): string {
@@ -679,14 +683,21 @@ export const r2Workspace: PrebuiltScript = {
       return readWindowed(ctx, reqStr(args, "path"), numArg(args, "offset"), numArg(args, "limit"));
     },
     async Edit(args, ctx) {
-      const newString = args["newString"];
-      return editFile(
-        ctx,
-        reqStr(args, "path"),
-        reqStr(args, "oldString"),
-        typeof newString === "string" ? newString : "",
-        requiredExpectedHash(args)
-      );
+      // Models spell these the way other agent tools do (old_string, new_text, file_path); accept
+      // those rather than failing the same call again and again on the name.
+      const pick = (...names: string[]) => names.map(name => args[name]).find((value): value is string => typeof value === "string");
+      const path = pick("path", "file_path", "filePath") ?? reqStr(args, "path");
+      const oldString = pick("oldString", "old_string", "oldText", "old_text") ?? "";
+      const newString = pick("newString", "new_string", "newText", "new_text", "content") ?? "";
+      if (!oldString) {
+        // No text to replace: creating a new file is the only unambiguous meaning.
+        const exists = await bucket(ctx).head(key(ctx, path));
+        if (exists && exists.customMetadata?.["deleted"] !== "true") {
+          throw new Error("'oldString' (string) is required to edit an existing file; use Write to replace the whole file");
+        }
+        return writeFileImpl(ctx, path, newString, null);
+      }
+      return editFile(ctx, path, oldString, newString, requiredExpectedHash(args));
     },
     async Write(args, ctx) {
       return writeFileImpl(ctx, reqStr(args, "path"), reqStr(args, "content"), requiredExpectedHash(args));

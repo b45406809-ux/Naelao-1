@@ -181,7 +181,9 @@ export function resolveAssistantApprovalPlan(
     return { requiresApprovalFor: [...askBefore], approvalMode: "gate_listed" };
   }
   const askSet = new Set(askBefore);
-  const allow = new Set<string>([...(policy?.auto_approved_actions ?? []), ...DEFAULT_TRUSTED_ACTIONS]);
+  // Read-only operations (Read/Glob/Grep, list/read files, web search...) cannot change anything, so
+  // they never needed a person's click; a worker used to stop for approval before every Glob.
+  const allow = new Set<string>([...(policy?.auto_approved_actions ?? []), ...DEFAULT_TRUSTED_ACTIONS, ...READ_SAFE_PREBUILT_OPS]);
   return {
     requiresApprovalFor: [...allow].filter((action) => !askSet.has(action)),
     approvalMode: "gate_unless_listed",
