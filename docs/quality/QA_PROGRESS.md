@@ -1,6 +1,6 @@
 # QA progress checkpoint
 
-Updated 2026-12-03. Environment: staging only. No code fixes, commits, pushes, deploys, or production requests.
+Updated 2026-12-03. Environment: staging only. Narrow code fixes have been pushed to the authorized branch and deployed to staging; no production requests or deployments.
 
 ## Account and test data
 
@@ -23,7 +23,7 @@ Updated 2026-12-03. Environment: staging only. No code fixes, commits, pushes, d
 
 ## Immediate next action
 
-First verify the NQA-009 local fix when the Router test toolchain and staging are available. Before additional live UI/model work, require one passing health check and one read-only messages GET; then rerun T05 and continue T06–T26 on the same account within the authorized spend ceiling, respecting any plan refusal. In parallel, investigate quota aggregates and analytics without accessing transcript content, and correlate T03/NQA-007 request IDs if authorized sanitized logs become available. Never raise limits, edit the database, or use a second account to evade a refusal.
+The first NQA-009 router fix is deployed and the API recovered: staging workflow `47006989623` passed its staging health probe, and the existing T05 session's read-only messages GET returned 200. The project-detail browser retest confirmed the first four routes now pass but exposed seven additional exact owner/admin or read-only detail paths missing from the product-session allowlist. A second minimal path expansion and positive/negative test cases are staged in the temporary worktree. Next: run source/diff checks, update the tracker/queue, commit and push this second route fix, wait for its staging-only workflow, then recheck the same project page and messages. Resume T05 and T06–T26 only after the health + messages gate, on the same account, within the authorized spend ceiling; respect every quota refusal. No new account, quota change, database edit, model retry during unhealthy staging, or production action.
 
 ## Latest checkpoint (2026-12-03, read-only route coverage)
 
@@ -48,7 +48,7 @@ First verify the NQA-009 local fix when the Router test toolchain and staging ar
 - A previous partial dependency install filled root storage. Do not reinstall dependencies.
 - A fast, read-only 22-route sweep was saved at `benchmarks/routes-smoke-2026-12-02.json`. Later API calls returned 429 and some subsequent requests 500 after the burst; these are rate-limit-contaminated. Revisit those pages slowly after cooldown before classifying. The unvisited route tree is listed in `FEATURE_INVENTORY.md`.
 
-- Post-cooldown project detail retest completed on 2026-12-03: single route `/p/naelao/projects/24c5d0ce-eac3-4956-af43-ab098bbd2a87`, navigation 200, page rendered, but visible `Malformed JWT` reproduced. Source review confirmed exact downstream role checks. A narrow set of explicit product-session path patterns plus positive/negative route tests is now implemented locally (NQA-009); test execution and staging retest are pending due missing packages and the staging outage.
+- Post-cooldown project detail retest completed on 2026-12-03: navigation returned 200, but visible `Malformed JWT` reproduced. First fix `7fb05c96` is deployed in `d22b361b`; original product-session 401s cleared and the API health probe plus a read-only messages GET returned success. The same page exposed seven additional exact runtime/admin and knowledge-capability paths returning 401. Their handlers enforce Space owner/admin or Project-admin access. A second exact allowlist expansion and corresponding positive/negative tests are local; staging retest awaits its deploy.
 - Source inspection: `workers/router/src/index.ts` resolves opaque product sessions only when `matchProductEndUserPath` matches an explicit pattern, then populates product-end-user claims. Project detail currently admits `/projects` and `/projects/:id` but does not visibly admit all failing detail subpaths. Requests to unmatched paths fall through to `jwtAuth`; product session token shape is one segment, so `verifyJwt` yields `Malformed JWT`. This is the likely root cause for the reproduced errors, subject to confirmation of each subroute's intended role contract. The customer-facing page should not surface that parser message.
 - Quota scope investigation remains on TODO. Existing source evidence says product sessions resolve to their owning product tenant and plan admission aggregates by tenant/org; this explains why new product accounts can share quota, but sanitized staging aggregates are still needed to know whether the 948.7K settled meter came from prior users, held reservations, or both. No second account or model retry used.
 

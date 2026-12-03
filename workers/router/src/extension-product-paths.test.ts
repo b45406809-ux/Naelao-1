@@ -60,8 +60,15 @@ describe("product session routes for project detail panels", () => {
     "/spaces/s/projects/p/learnings",
     "/spaces/s/projects/p/learnings/suggestion-a/approve",
     "/spaces/s/projects/p/learnings/suggestion-a/reject",
+    "/spaces/s/projects/p/main-runtime-private-state",
+    "/spaces/s/projects/p/main-runtime-restart-recipes",
+    "/spaces/s/projects/p/modal-operations",
+    "/spaces/s/projects/p/runtime-budget-reservations",
+    "/spaces/s/projects/p/workspace-retention",
+    "/spaces/s/projects/p/runtime/compute-admissions",
     "/spaces/s/kb/projects/p/external-publications",
     "/spaces/s/kb/projects/p/external-publications/course_material/sources",
+    "/spaces/s/kb/projects/p/sources/website/crawl/capability",
   ])("resolves Product session identity for the explicitly scoped project panel %s", path => {
     expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path))).toBe(true);
   });
@@ -72,9 +79,16 @@ describe("product session routes for project detail panels", () => {
       "/spaces/s/projects/p/main-runtime-profile/private-state",
       "/spaces/s/projects/p/space-shared-channel-knowledge/install-a/secrets",
       "/spaces/s/projects/p/learnings/suggestion-a/delete",
+      "/spaces/s/projects/p/main-runtime-private-state/backups/backup-a/restore",
+      "/spaces/s/projects/p/modal-operations/delete",
+      "/spaces/s/projects/p/runtime-budget-reservations/other",
+      "/spaces/s/projects/p/workspace-retention/history",
+      "/spaces/s/projects/p/runtime/compute-admissions/cancel",
       "/spaces/s/kb/projects/p/external-publications/course_material/events",
       "/spaces/s/kb/projects/p/external-publications/course_material/search-preview",
       "/spaces/s/kb/projects/p/external-publications/course_material/sources/extra",
+      "/spaces/s/kb/projects/p/sources/website/crawl/capability/extra",
+      "/spaces/s/kb/projects/p/sources/website/crawl/preview",
     ]) expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path))).toBe(false);
   });
 });

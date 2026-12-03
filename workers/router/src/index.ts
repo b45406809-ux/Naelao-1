@@ -695,8 +695,15 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/projects\/[^/]+\/space-shared-channel-knowledge\/[^/]+\/knowledge-grants$/,
   /^\/spaces\/([^/]+)\/projects\/[^/]+\/learnings$/,
   /^\/spaces\/([^/]+)\/projects\/[^/]+\/learnings\/[^/]+\/(?:approve|reject)$/,
+  // These runtime administration reads/writes independently require current Space owner/admin
+  // authority in Agents or Spaces; these exact paths must not become a general Project wildcard.
+  /^\/spaces\/([^/]+)\/projects\/[^/]+\/(?:main-runtime-private-state|main-runtime-restart-recipes|modal-operations|runtime-budget-reservations|workspace-retention)$/,
+  /^\/spaces\/([^/]+)\/projects\/[^/]+\/runtime\/compute-admissions$/,
   /^\/spaces\/([^/]+)\/kb\/projects\/[^/]+\/external-publications$/,
   /^\/spaces\/([^/]+)\/kb\/projects\/[^/]+\/external-publications\/[^/]+\/sources$/,
+  // Capability is a read-only Project-admin query; crawl preview/start operations remain outside
+  // this allowlist until their explicit outbound-fetch authorization flow is reviewed.
+  /^\/spaces\/([^/]+)\/kb\/projects\/[^/]+\/sources\/website\/crawl\/capability$/,
   // The Shell lists the caller's container installations; disabled inventory still requires the
   // Spaces worker's owner/admin or manageable-Project check.
   /^\/spaces\/([^/]+)\/container-installations$/,
