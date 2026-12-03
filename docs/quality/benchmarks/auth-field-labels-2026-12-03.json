@@ -1,0 +1,30 @@
+{
+  "date": "2026-12-03",
+  "environment": "staging",
+  "routes": [
+    {
+      "path": "/login",
+      "http_status": 200,
+      "fields": [
+        { "type": "email", "placeholder": "Email", "id": null, "name": null, "aria_label": null, "aria_labelledby": null, "associated_labels": [] },
+        { "type": "password", "placeholder": "Password", "id": null, "name": null, "aria_label": null, "aria_labelledby": null, "associated_labels": [] }
+      ],
+      "form_submitted": false
+    },
+    {
+      "path": "/signup",
+      "http_status": 200,
+      "fields": [
+        { "type": "text", "placeholder": "Name (optional)", "id": null, "name": null, "aria_label": null, "aria_labelledby": null, "associated_labels": [] },
+        { "type": "email", "placeholder": "Email", "id": null, "name": null, "aria_label": null, "aria_labelledby": null, "associated_labels": [] },
+        { "type": "password", "placeholder": "Password (min 8 characters)", "id": null, "name": null, "aria_label": null, "aria_labelledby": null, "associated_labels": [] }
+      ],
+      "form_submitted": false
+    }
+  ],
+  "notes": [
+    "No credentials were entered.",
+    "Each route also requested GET /api/naelao/v1/desk-drop/session and received 401; no blocking UI error was observed, so this is not classified as a defect.",
+    "Screenshots: evidence/login-mobile-2026-12-03-recheck.png and evidence/signup-mobile-2026-12-03-recheck.png."
+  ]
+}

@@ -203,4 +203,16 @@ Updated 2026-12-03. QA findings and fix status are tracked below. The owner has 
 - **Impact:** Users may be unable to reopen a listed conversation or answer the pending AskUser request through chat.
 - **Proposed solution:** Reconcile list/read authorization and persistence for the exact thread ID, then ensure links route to the canonical project/session detail. Preserve 404 for genuinely unauthorized private threads.
 - **Regression tests:** Create a thread with a linked session and pending question; assert list, direct thread URL and project/session route return the same thread for an authorized user, render the transcript/question card, and reject unauthorized reads without leaking metadata.
+
+## NQA-019 — Login and signup fields have no associated labels
+
+- **Severity:** Medium for accessibility; visual users can infer fields from placeholder text.
+- **Status:** Confirmed in the live staging DOM on 2026-12-03. No form was submitted.
+- **Expected:** Email and password fields, and the optional name field, expose stable accessible names through associated `<label>` elements or an equivalent labeling mechanism. Placeholder text may supplement a label, but should not be the only field identifier.
+- **Actual:** `/login` rendered email and password inputs with placeholders but no `id`, `aria-label`, `aria-labelledby`, or associated `<label>`. `/signup` rendered name, email, and password inputs with the same pattern. Browser navigation returned HTTP 200 on both pages. The login and signup views also each made a GET to `/api/naelao/v1/desk-drop/session` that returned 401; this was not shown as a blocking error and is not classified as a defect here.
+- **Evidence:** Playwright DOM capture and screenshots `benchmarks/auth-field-labels-2026-12-03.json`, `benchmarks/evidence/login-mobile-2026-12-03-recheck.png`, and `benchmarks/evidence/signup-mobile-2026-12-03-recheck.png`. No credentials were entered. Source references: `apps/shell/src/app/p/[slug]/login/page.tsx` and `apps/shell/src/app/p/[slug]/signup/page.tsx`.
+- **Impact:** People using screen readers or other assistive technology may not have a reliable programmatic field name, making account creation and login harder or inaccessible. Placeholder-only identification also disappears as a user types.
+- **Proposed solution:** Add visible labels associated with each field, or an equivalent accessible naming relationship. Preserve placeholders only as examples or format hints. Apply the same labeling check to forgot-password and WhatsApp sign-in fields.
+- **Regression tests:** On login and signup, assert each required input has a non-empty accessible name and can be located by that name; verify the optional name field is also named. Repeat for forgot-password and WhatsApp login. Check labels remain visible at mobile and desktop widths.
+- **Status of fixes:** No code change made.
 - **Status of fixes:** No code change made.

@@ -20,3 +20,4 @@
 These are specifications only; no application test suite was changed during this checkpoint.
 
 | RQ-14 | Workflow draft contains malformed arguments or mock output | Specific inline validation appears and is associated with field; actions disabled without network side effects; correcting input restores preview | Workflow component test + browser E2E |
+| RQ-15 | Product login, signup, forgot-password, and WhatsApp auth fields | Every field has a non-empty accessible name through a visible label or equivalent; labels stay associated on mobile and desktop | Shell component accessibility test + browser E2E |

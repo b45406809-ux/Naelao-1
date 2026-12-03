@@ -4,7 +4,7 @@ Updated 2026-12-03. This inventory records only routes and behavior reached in t
 
 | Area | Observed feature | Evidence | Status |
 |---|---|---|---|
-| Authentication | Product end-user signup and password login; verification banner shown | `qa-lab` setup; account created 22:49:37Z | Signup accepted; verification banner cosmetic per approved lab instructions |
+| Authentication | Product end-user signup and password login; verification banner shown | `qa-lab` setup; account created 22:49:37Z | Signup accepted; verification banner cosmetic per approved lab instructions. Live DOM check found placeholder-only name/email/password fields with no explicit labels on `/login` and `/signup` (NQA-019) |
 | Spaces | List and create a Space | Space `5ba7f270-001e-4e73-9f8c-d67a6c50bcf4`, owner role | Created successfully |
 | Space home | Workspace landing page with recent threads, quick actions (DB, Run agent, Web search, Help me write, Analyze data), and prompt suggestions | `benchmarks/evidence/space-detail.png` | Loads after Space selection; not all actions clicked because they could start model tasks |
 | Responsive Space home | Mobile-width 390 × 844 layout | `benchmarks/evidence/space-home-mobile.png` | No document-level horizontal overflow; composer row has a small horizontally scrollable overflow by design |
@@ -18,7 +18,7 @@ Updated 2026-12-03. This inventory records only routes and behavior reached in t
 | Project detail | Space Bot project overview, chat list and runtime/admin panels | UI-12 | Main page rendered; Managed Runtime State showed `Malformed JWT`; 401s across optional panels are under NQA-009 review after request burst |
 | Sessions list | Standalone session list and heartbeat tab | UI-05 | Empty for this account because its assistant chats are thread-linked and appear under Project threads; copy may be ambiguous |
 | Threads list and detail | Space-wide conversation list, direct chat route, and project-scoped thread route | UI-16, UI-19 | List rendered; T03 list item detail GET returned 404 on both tested routes; NQA-018 |
-| Approvals | Space-wide pending gated actions with approve/always approve/decline controls | UI-19 | T03 AskUser was rendered as a generic approval without an answer input or thread link; NQA-017 |
+| Approvals | Space-wide pending gated actions with approve/always approve/decline controls | UI-19, UI-25 | Read-only post-deploy recheck loaded the pending T03 item with 3 successful inbox reads; AskUser remains rendered as a generic approval without an answer input or thread link; NQA-017 |
 | Message persistence | Assistant answer survives reload | T02 authenticated messages GET and reload | Pass |
 | Quota preflight | Run can be denied before inference with `plan_token_quota_reached` | T04 run `eeb2260a-8dd9-4a54-83b6-9aa8291e1004` | Denial prevented inference; visible meter/account-scope investigation open |
 | Workspace file operation | File creation request submitted | T04 | Blocked before inference; no file created |
