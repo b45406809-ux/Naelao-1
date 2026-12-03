@@ -7710,6 +7710,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (method === "POST" && groupGuestAuthorityMatch?.[1]) {
         return this.resolveGroupGuestAuthority(groupGuestAuthorityMatch[1], request);
       }
+      const groupWorkspaceAuthorityMatch = url.pathname.match(/^\/sessions\/([^/]+)\/group-workspace-authority$/);
+      if (method === "POST" && groupWorkspaceAuthorityMatch?.[1]) {
+        return this.resolveGroupWorkspaceAuthority(groupWorkspaceAuthorityMatch[1], request);
+      }
       const groupMemberActionMatch = url.pathname.match(/^\/groups\/([^/]+)\/members\/([^/]+)$/);
       if (method === "DELETE" && groupMemberActionMatch?.[1] && groupMemberActionMatch[2]) {
         return this.removeBotFromGroup(groupMemberActionMatch[1], groupMemberActionMatch[2], request);
@@ -14076,6 +14080,54 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         accepted_target: membership.accepted_target,
       },
     });
+  }
+
+  /** Bind a chat session to the shared group filesystem only when the running bot's owner
+   * currently owns an accepted bot membership in that group. `is_group` is intentionally true
+   * even for removed guests, so the Agent DO fails closed instead of falling back to private bot
+   * files when group authority has been revoked. */
+  private async resolveGroupWorkspaceAuthority(sessionId: string, request: Request): Promise<Response> {
+    const body = await request.json<{ actor_user_id?: string; bot_id?: string }>()
+      .catch(() => ({} as Record<string, never>));
+    const actorUserId = body.actor_user_id ?? "";
+    const botId = body.bot_id ?? "";
+    if (!botId) return Response.json({ error_code: "bad_request" }, { status: 400 });
+    const thread = queryOne<{ id: string; space_id: string; project_id: string | null; status: string }>(
+      this.ctx.storage.sql as never,
+      "SELECT id,space_id,project_id,status FROM threads WHERE session_id=? LIMIT 1", sessionId);
+    if (!thread) return Response.json({ data: { is_group: false } });
+    const hasGroupHost = queryOne<{ present: number }>(this.ctx.storage.sql as never,
+      "SELECT 1 AS present FROM bot_group_memberships WHERE group_thread_id=? AND role='host' LIMIT 1", thread.id);
+    if (!hasGroupHost) return Response.json({ data: { is_group: false } });
+    if (!actorUserId) return Response.json({ data: { is_group: true, authorized: false } });
+    const groupHost = this.currentGroupHost(thread.id);
+    const hostProject = groupHost ? queryOne<{ created_by: string | null; status: string; space_id: string }>(
+      this.ctx.storage.sql as never,
+      "SELECT created_by,status,space_id FROM projects WHERE id=?", groupHost.host_bot_id) : null;
+    const membership = queryOne<{
+      space_id: string; member_bot_id: string; bot_owner_user_id: string; role: string; status: string;
+      project_owner: string | null; project_status: string | null;
+    }>(this.ctx.storage.sql as never,
+      `SELECT gm.space_id,gm.member_bot_id,gm.bot_owner_user_id,gm.role,gm.status,
+        p.created_by AS project_owner,p.status AS project_status
+       FROM bot_group_memberships gm JOIN projects p ON p.id=gm.member_bot_id
+       WHERE gm.group_thread_id=? AND gm.member_bot_id=? AND gm.bot_owner_user_id=?
+         AND gm.status='accepted' AND p.space_id=gm.space_id`,
+      thread.id, botId, actorUserId);
+    const allowedRole = membership?.role === "host" || membership?.role === "guest";
+    const authorized = thread.status === "active" && groupHost?.space_id === thread.space_id && hostProject?.space_id === thread.space_id &&
+      hostProject.created_by === groupHost.owner_user_id && hostProject.status === "active" &&
+      this.hasLiveSpaceMembership(thread.space_id, groupHost.owner_user_id) && membership && allowedRole &&
+      membership.space_id === thread.space_id && membership.project_owner === actorUserId &&
+      membership.project_status === "active" && this.hasLiveSpaceMembership(thread.space_id, actorUserId);
+    if (!authorized) return Response.json({ data: { is_group: true, authorized: false } });
+    return Response.json({ data: {
+      is_group: true,
+      authorized: true,
+      group_thread_id: thread.id,
+      bot_id: membership.member_bot_id,
+      role: membership.role,
+    } });
   }
 
   private ownerAuthorizedForGroup(threadId: string, actorUserId: string): Response | { host: { space_id: string; host_bot_id: string; owner_user_id: string } } {

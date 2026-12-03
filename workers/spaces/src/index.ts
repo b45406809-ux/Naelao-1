@@ -10533,6 +10533,21 @@ app.post("/internal/spaces/:spaceId/groups/:threadId/guest-authority", async (c)
   return new Response(res.body, { status: res.status, headers: { "content-type": res.headers.get("content-type") ?? "application/json", "cache-control": "no-store" } });
 });
 
+// Resolve an authenticated bot owner's group filesystem for the active chat session. This is
+// internal-only: it reports only the running bot's membership and deliberately returns `is_group`
+// for revoked guests so Agents can fail closed rather than expose the private bot workspace.
+app.use("/internal/spaces/:spaceId/sessions/:sessionId/group-workspace-authority", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.post("/internal/spaces/:spaceId/sessions/:sessionId/group-workspace-authority", async (c) => {
+  const { spaceId, sessionId } = c.req.param();
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!tenantId) return c.json({ error_code: "unauthorized" }, 401);
+  const body = await c.req.json<{ actor_user_id?: string; bot_id?: string }>().catch(() => ({} as Record<string, never>));
+  if (!body.bot_id) return c.json({ error_code: "bad_request" }, 400);
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const res = await forwardToSpaceDO(stub, `/sessions/${encodeURIComponent(sessionId)}/group-workspace-authority`, "POST", JSON.stringify(body));
+  return new Response(res.body, { status: res.status, headers: { "content-type": res.headers.get("content-type") ?? "application/json", "cache-control": "no-store" } });
+});
+
 app.get("/spaces/:spaceId/group-bots", async (c) => {
   const spaceId = c.req.param("spaceId");
   const identity = getCallerIdentity(c);

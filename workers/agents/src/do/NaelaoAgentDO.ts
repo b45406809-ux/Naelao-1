@@ -8438,6 +8438,30 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         return Response.json({ error_code: "group_authority_unavailable" }, { status: 403 });
       }
     }
+    let verifiedGroupWorkspaceId = verifiedGroupExecution?.group_thread_id;
+    if (!verifiedGroupWorkspaceId && this.env.SPACES_WORKER) {
+      try {
+        const authorityResponse = await this.env.SPACES_WORKER.fetch(new Request(
+          `http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/group-workspace-authority`,
+          { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
+            body: JSON.stringify({ ...(userId ? { actor_user_id: userId } : {}), bot_id: projectId }) },
+        ));
+        if (!authorityResponse.ok) return Response.json({ error_code: "group_authority_unavailable" }, { status: 503 });
+        const workspaceAuthority = await readBoundedResponseJson<{ data?: {
+          is_group?: boolean; authorized?: boolean; group_thread_id?: string; bot_id?: string; role?: "host" | "guest";
+        } }>(authorityResponse, 32 * 1024);
+        const group = workspaceAuthority.data;
+        if (group?.is_group) {
+          if (group.authorized !== true || !group.group_thread_id || group.bot_id !== projectId ||
+            (group.role !== "host" && group.role !== "guest")) {
+            return Response.json({ error_code: "group_authority_unavailable" }, { status: 403 });
+          }
+          verifiedGroupWorkspaceId = group.group_thread_id;
+        }
+      } catch {
+        return Response.json({ error_code: "group_authority_unavailable" }, { status: 503 });
+      }
+    }
     // The default agent is the Project lead. A different agent is a leaf specialist only when
     // the authenticated SpaceDO roster confirms it is allowed in this Project.
     const namedProjectSpecialist = projectId && typeof body.context?.["sub_agent_id"] !== "string"
@@ -8774,17 +8798,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     engineEnv.taskId = runId;
     engineEnv.humanInvokerId = userId ?? "system";
     engineEnv.executionSignal = executionController.signal;
-    // Guests get a dedicated R2 group namespace, never the bot owner's project workspace. The
-    // viewer role permits only the existing explicitly read-safe operations; group writes and
-    // host-side publication remain disabled until their own boundaries are implemented.
-    if (verifiedGroupExecution) {
-      engineEnv.groupWorkspaceId = verifiedGroupExecution.group_thread_id;
-      // Guest workspaces use the server-verified group's isolated R2 prefix. Do not set an
-      // empty file scope here: it would hide the group's shared files as well as the bot's
-      // private project workspace. The viewer role remains the write boundary for this phase.
-      // Memory OS stores are owner/session scoped today, not group scoped. Disable the entire
-      // memory surface for guest runs so neither bot-owner nor caller-private memory is visible
-      // or written until a dedicated group-memory scope exists.
+    // Every server-verified group member uses the group R2 namespace, never the bot's private
+    // project workspace. Group memory has no separate scope yet, so disable it for host and guest
+    // runs alike. Guest runs remain viewer-clamped below; the host can create shared group files
+    // without making its private workspace addressable from this run.
+    if (verifiedGroupWorkspaceId) {
+      engineEnv.groupWorkspaceId = verifiedGroupWorkspaceId;
       engineEnv.memoryStore = undefined;
     }
     const mutationGrant = request.headers.get("x-naelao-mutation-grant") ?? body.mutationGrant;

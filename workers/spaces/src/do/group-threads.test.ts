@@ -185,6 +185,36 @@ describe("group threads", () => {
     expect((await call("GET", `/threads/${groupId}?viewer_id=owner-p2`)).status).toBe(404);
   });
 
+  it("binds host and accepted guest owners to the group workspace and fails closed after removal", async () => {
+    const { call, storage } = setup();
+    const created = await call("POST", "/groups", { space_id: "s1", tenant_id: "tenant-1", host_bot_id: "p1", actor_user_id: "owner-p1" });
+    const groupId = ((await created.json()) as { thread: { id: string } }).thread.id;
+    const session = await call("POST", "/sessions", { space_id: "s1", tenant_id: "tenant-1", thread_id: groupId });
+    const sessionId = ((await session.json()) as { id: string }).id;
+    const invite = await call("POST", `/groups/${groupId}/invites`, { actor_user_id: "owner-p1", member_bot_id: "p2", requested_preset: "read_only" });
+    const inviteId = ((await invite.json()) as { data: { id: string } }).data.id;
+    await call("POST", `/group-invitations/${inviteId}/accept`, { actor_user_id: "owner-p2", accepted_preset: "read_only" });
+
+    const host = await call("POST", `/sessions/${sessionId}/group-workspace-authority`, { actor_user_id: "owner-p1", bot_id: "p1" });
+    expect(await host.json()).toEqual({ data: { is_group: true, authorized: true, group_thread_id: groupId, bot_id: "p1", role: "host" } });
+    const guest = await call("POST", `/sessions/${sessionId}/group-workspace-authority`, { actor_user_id: "owner-p2", bot_id: "p2" });
+    expect(await guest.json()).toEqual({ data: { is_group: true, authorized: true, group_thread_id: groupId, bot_id: "p2", role: "guest" } });
+    const wrongOwner = await call("POST", `/sessions/${sessionId}/group-workspace-authority`, { actor_user_id: "owner-p3", bot_id: "p2" });
+    expect(await wrongOwner.json()).toEqual({ data: { is_group: true, authorized: false } });
+    const noActor = await call("POST", `/sessions/${sessionId}/group-workspace-authority`, { bot_id: "p1" });
+    expect(await noActor.json()).toEqual({ data: { is_group: true, authorized: false } });
+
+    await call("DELETE", `/groups/${groupId}/members/p2`, { actor_user_id: "owner-p1" });
+    const removed = await call("POST", `/sessions/${sessionId}/group-workspace-authority`, { actor_user_id: "owner-p2", bot_id: "p2" });
+    expect(await removed.json()).toEqual({ data: { is_group: true, authorized: false } });
+    // The group's host owner losing Space membership revokes the shared namespace for everyone.
+    storage.sql.exec("DELETE FROM space_members WHERE space_id='s1' AND user_id='owner-p1'");
+    const hostMembershipLost = await call("POST", `/sessions/${sessionId}/group-workspace-authority`, { actor_user_id: "owner-p1", bot_id: "p1" });
+    expect(await hostMembershipLost.json()).toEqual({ data: { is_group: true, authorized: false } });
+    const privateChat = await call("POST", "/sessions/private-session/group-workspace-authority", { actor_user_id: "owner-p1", bot_id: "p1" });
+    expect(await privateChat.json()).toEqual({ data: { is_group: false } });
+  });
+
   it("counts pending invitations toward the five-bot group limit", async () => {
     const { call } = setup();
     const created = await call("POST", "/groups", { space_id: "s1", host_bot_id: "p4", actor_user_id: "owner-p4" });
