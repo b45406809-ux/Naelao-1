@@ -1823,6 +1823,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     try { this.ctx.storage.sql.exec(`ALTER TABLE suspended_runs ADD COLUMN payer_evidence_json TEXT`); } catch { /* exists */ }
     // The app tools a paused run had, so the resumed run can still call them.
     try { this.ctx.storage.sql.exec(`ALTER TABLE suspended_runs ADD COLUMN app_tools_json TEXT`); } catch { /* exists */ }
+    try { this.ctx.storage.sql.exec(`ALTER TABLE suspended_runs ADD COLUMN group_authority_json TEXT`); } catch { /* exists */ }
     try { this.ctx.storage.sql.exec(`ALTER TABLE interrupted_runs ADD COLUMN payer_evidence_json TEXT`); } catch { /* exists */ }
     try { this.ctx.storage.sql.exec(`ALTER TABLE interrupted_runs ADD COLUMN deliberation_round INTEGER NOT NULL DEFAULT 0`); } catch { /* exists */ }
 
@@ -3498,6 +3499,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               tool_name: params.actionName,
               tool_input: params.actionInput,
               action_description: params.description,
+              ...(params.approverUserId ? { approver_user_id: params.approverUserId } : {}),
+              ...(params.approvalGroupThreadId ? { approval_group_thread_id: params.approvalGroupThreadId } : {}),
+              ...(params.approvalGuestBotId ? { approval_guest_bot_id: params.approvalGuestBotId } : {}),
               // The whole point of the suspend/resume path: an approval must outlive the request
               // that opened it. HITLApprovalDO's own 30s default is a request-lifetime timeout —
               // fine when the only outcome was "proceed or don't", actively wrong now that the
@@ -3515,7 +3519,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           // always knows what's going on, and uses a channel script to tell the user." Fire this
           // concurrently with the poll below (never awaited) — a slow/failed notification must
           // never delay or fail the approval flow itself.
-          this.ctx.waitUntil(this.notifyApprovalRequested(spaceId, tenantId, agentId, approval_id, params.actionName, params.description));
+          this.ctx.waitUntil(this.notifyApprovalRequested(spaceId, tenantId, agentId, approval_id, params.actionName, params.description, params.approverUserId));
 
           // Short courtesy poll, not a deadline. Someone already looking at the approval answers
           // within seconds, and holding the request open for them keeps the common interactive
@@ -8709,6 +8713,16 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (!engineEnv) {
       return this.finishScriptFailure(runId, "script engine unavailable: SCRIPTS_R2 not bound", 503, "script_engine_unavailable");
     }
+    if (verifiedGroupExecution && engineEnv.hitlGateway) {
+      const gateway = engineEnv.hitlGateway;
+      const guestOwnerId = verifiedGroupExecution.guest_owner_user_id;
+      engineEnv.hitlGateway = {
+        ...gateway,
+        requestApproval: (params) => gateway.requestApproval({ ...params, approverUserId: guestOwnerId,
+          approvalGroupThreadId: verifiedGroupExecution.group_thread_id,
+          approvalGuestBotId: verifiedGroupExecution.guest_bot_id }),
+      };
+    }
     engineEnv.runId = runId;
     const runStartedIso = new Date().toISOString();
     // A delegated worker runs under a hidden `subagent-*` session. Its approvals and questions are
@@ -9392,6 +9406,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           ...(engineEnv.appTools?.length ? { appTools: { tools: engineEnv.appTools, source: engineEnv.appToolSource ?? "ag-ui" } } : {}),
           ...(runServiceContext ? { serviceContext: runServiceContext } : {}),
           ...(delegation ? { delegation } : {}),
+          ...(verifiedGroupExecution ? { groupExecution: verifiedGroupExecution } : {}),
         });
         void this.logAgentActivity(spaceId, tenantId, agentId, "approval_requested", {
           projectId: projectId ?? null,
@@ -9408,6 +9423,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           ...(engineEnv.appTools?.length ? { appTools: { tools: engineEnv.appTools, source: engineEnv.appToolSource ?? "ag-ui" } } : {}),
           ...(runServiceContext ? { serviceContext: runServiceContext } : {}),
           ...(delegation ? { delegation } : {}),
+          ...(verifiedGroupExecution ? { groupExecution: verifiedGroupExecution } : {}),
         });
         void this.logAgentActivity(spaceId, tenantId, agentId, "approval_requested", {
           projectId: projectId ?? null,
@@ -9433,6 +9449,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           ...(engineEnv.appTools?.length ? { appTools: { tools: engineEnv.appTools, source: engineEnv.appToolSource ?? "ag-ui" } } : {}),
           ...(runServiceContext ? { serviceContext: runServiceContext } : {}),
           ...(delegation ? { delegation } : {}),
+          ...(verifiedGroupExecution ? { groupExecution: verifiedGroupExecution } : {}),
         });
         void this.logAgentActivity(spaceId, tenantId, agentId, "approval_requested", {
           projectId: projectId ?? null,
@@ -10883,6 +10900,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       delegation?: DelegationContract;
       payerEvidence?: OpenRouterModelCandidate | undefined;
       appTools?: { tools: unknown[]; source: string };
+      groupExecution?: {
+        group_thread_id: string; space_id: string; host_bot_id: string; guest_bot_id: string;
+        guest_owner_user_id: string; guest_agent_id: string;
+        requested_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
+        accepted_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
+        accepted_target: string | null;
+      };
     }
   ): void {
     try {
@@ -10908,6 +10932,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         payerEvidenceJson(ctx.payerEvidence, ctx.model)
       );
       if (ctx.appTools) this.ctx.storage.sql.exec(`UPDATE suspended_runs SET app_tools_json = ? WHERE approval_id = ?`, JSON.stringify(ctx.appTools), approvalId);
+      if (ctx.groupExecution) this.ctx.storage.sql.exec(`UPDATE suspended_runs SET group_authority_json = ? WHERE approval_id = ?`, JSON.stringify(ctx.groupExecution), approvalId);
     } catch {
       /* the run is already correctly paused; losing the checkpoint must not fail it */
     }
@@ -11170,6 +11195,40 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       return Response.json({ resumed: false, reason: "no suspended run for this approval" });
     }
 
+    let groupExecution: {
+      group_thread_id: string; space_id: string; host_bot_id: string; guest_bot_id: string;
+      guest_owner_user_id: string; guest_agent_id: string;
+      requested_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
+      accepted_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
+      accepted_target: string | null;
+    } | undefined;
+    if (typeof row["group_authority_json"] === "string") {
+      try {
+        groupExecution = JSON.parse(row["group_authority_json"]) as typeof groupExecution;
+        if (!groupExecution || !this.env.SPACES_WORKER || !groupExecution.group_thread_id ||
+            groupExecution.space_id !== row["space_id"] || groupExecution.guest_bot_id !== row["project_id"] ||
+            groupExecution.guest_owner_user_id.length === 0) throw new Error("invalid stored guest authority");
+        const response = await this.env.SPACES_WORKER.fetch(new Request(
+          `http://spaces-worker/internal/spaces/${encodeURIComponent(groupExecution.space_id)}/groups/${encodeURIComponent(groupExecution.group_thread_id)}/guest-authority`,
+          { method: "POST", headers: await this.internalHeaders(row["tenant_id"] ?? "", { "content-type": "application/json" }),
+            body: JSON.stringify({ actor_user_id: groupExecution.guest_owner_user_id, guest_bot_id: groupExecution.guest_bot_id }) },
+        ));
+        const current = response.ok
+          ? await readBoundedResponseJson<{ data?: typeof groupExecution }>(response, 64 * 1024)
+          : {};
+        const data = current.data;
+        if (!data || data.group_thread_id !== groupExecution.group_thread_id || data.space_id !== groupExecution.space_id ||
+            data.host_bot_id !== groupExecution.host_bot_id || data.guest_bot_id !== groupExecution.guest_bot_id ||
+            data.guest_owner_user_id !== groupExecution.guest_owner_user_id || data.guest_agent_id !== groupExecution.guest_agent_id ||
+            data.requested_preset !== groupExecution.requested_preset || data.accepted_preset !== groupExecution.accepted_preset ||
+            data.accepted_target !== groupExecution.accepted_target) throw new Error("guest authority changed while approval was pending");
+        groupExecution = data;
+      } catch {
+        this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status = 'stale' WHERE approval_id = ?`, approvalId);
+        return Response.json({ resumed: false, reason: "group guest authority is no longer active; start a new group run" }, { status: 409 });
+      }
+    }
+
     if (row["status"] === "suspended") {
       // Claim it before doing any work — two concurrent resumes must not both re-enter the loop.
       // RETURNING rather than rowsWritten — see handleContinueInterruptedRun for why that counter
@@ -11199,7 +11258,14 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         const state = await readBoundedResponseJson<{
           status?: string; answer?: string | null; kind?: string; run_id?: string;
           tool_name?: string; tool_input?: string;
+          approver_user_id?: string | null; approval_group_thread_id?: string | null; approval_guest_bot_id?: string | null;
         }>(resp, 2 * 1024 * 1024);
+        if (groupExecution && (state.approver_user_id !== groupExecution.guest_owner_user_id ||
+            state.approval_group_thread_id !== groupExecution.group_thread_id ||
+            state.approval_guest_bot_id !== groupExecution.guest_bot_id)) {
+          this.ctx.storage.sql.exec(`UPDATE suspended_runs SET status = 'stale' WHERE approval_id = ?`, approvalId);
+          return Response.json({ resumed: false, reason: "approval owner or group scope changed" }, { status: 409 });
+        }
         if (state.status === "answered" && (state.kind === "question" || state.kind === "app_tool")) approved = true;
         if (state.status === "approved" && (state.kind ?? "approval") === "approval") {
           let exactInputMatches = false;
@@ -11361,6 +11427,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       sessionId: row["session_id"] ?? "",
       ...(row["project_id"] ? { projectId: row["project_id"] } : {}),
       ...(row["user_id"] ? { userId: row["user_id"] } : {}),
+      ...(groupExecution ? { groupExecution } : {}),
       ...(row["model"] ? { model: row["model"] } : {}),
       ...(storedPayerEvidence(row["payer_evidence_json"], row["model"]) ? { openRouterCapabilityEvidence: storedPayerEvidence(row["payer_evidence_json"], row["model"]) } : {}),
       ...(resumeDelegation ? { functionalRole: resumeDelegation.role, airGappedOnly: resumeDelegation.localOnly,
@@ -11637,8 +11704,24 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     agentId: string,
     approvalId: string,
     actionName: string,
-    description: string
+    description: string,
+    recipientUserId?: string
   ): Promise<void> {
+    if (recipientUserId) {
+      // Guest actions outside the accepted preset belong to the bot owner. Keep this strictly
+      // in-app and recipient-scoped; the caller and Space executives must not see or decide it.
+      void this.logAgentActivity(spaceId, tenantId, agentId, "approval_requested", { summary: "Guest bot requested an owner decision" });
+      void this.createSpaceNotification(spaceId, tenantId, {
+        kind: "approval_requested",
+        title: `Approval needed: '${agentId}' wants to ${actionName}`,
+        body: `${description}\n\nApproval id: ${approvalId}.`,
+        severity: "warning",
+        sourceAgentId: agentId,
+        relatedId: approvalId,
+        recipientUserId,
+      });
+      return;
+    }
     // §A1.17 Phase V: live-sync this the moment it happens, independent of whether email
     // notification is configured below — a connected dashboard/shell client sees the pending
     // approval immediately rather than only via the owner's inbox.

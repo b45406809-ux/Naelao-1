@@ -12461,6 +12461,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       .json<{
         action?: string;
         notification_id?: string;
+        actor_user_id?: string;
         space_id?: string;
         project_id?: string | null;
         kind?: string;
@@ -12487,8 +12488,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       }
       execute(
         this.ctx.storage.sql as never,
-        "UPDATE notifications SET status = 'read', read_at = datetime('now') WHERE id = ? AND status != 'read'",
-        body.notification_id
+        `UPDATE notifications SET status = 'read', read_at = datetime('now')
+         WHERE id = ? AND status != 'read' AND (recipient_user_id IS NULL OR recipient_user_id = ?)`,
+        body.notification_id,
+        body.actor_user_id ?? ""
       );
       return Response.json({ ok: true });
     }
@@ -12559,7 +12562,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       const rows = queryAll(
         this.ctx.storage.sql as never,
         `SELECT * FROM notifications
-         WHERE status = 'unread' AND delivered_at IS NULL
+         WHERE status = 'unread' AND delivered_at IS NULL AND recipient_user_id IS NULL
            AND created_at <= datetime('now', ?)
          ORDER BY created_at ASC LIMIT ?`,
         `-${staleMinutes} minutes`,
@@ -12569,6 +12572,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     }
     const clauses: string[] = [];
     const args: unknown[] = [];
+    const viewerUserId = params.get("viewer_user_id");
+    if (viewerUserId !== null) {
+      clauses.push("(recipient_user_id IS NULL OR recipient_user_id = ?)");
+      args.push(viewerUserId);
+    }
     if (status) {
       clauses.push("status = ?");
       args.push(status);

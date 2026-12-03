@@ -920,6 +920,11 @@ export interface HITLGateway {
     actionName: string;
     actionInput: Record<string, unknown>;
     description: string;
+    /** Verified owner of a guest bot, when this action is outside its accepted group preset. */
+    approverUserId?: string;
+    /** The active group and guest bot whose authority must still exist when decided/resumed. */
+    approvalGroupThreadId?: string;
+    approvalGuestBotId?: string;
     /** How long to hold the request open for an answer before reporting `pending`. */
     inlineWaitMs?: number;
   }): Promise<{

@@ -52,6 +52,22 @@ describe("HITLApprovalDO request boundaries", () => {
     expect(inbox.json.approvals).toHaveLength(2);
   });
 
+  it("lists guest approvals only for their designated bot owner", async () => {
+    const instance = createApprovalDO();
+    const created = await call(instance, "/requests", "POST", request("group-chat", {
+      approver_user_id: "owner-b", approval_group_thread_id: "group-thread", approval_guest_bot_id: "bot-b",
+    }));
+    const approvalId = created.json.approval_id as string;
+
+    expect((await call(instance, `/requests/${approvalId}`)).json).toMatchObject({
+      approver_user_id: "owner-b", approval_group_thread_id: "group-thread", approval_guest_bot_id: "bot-b",
+    });
+    expect((await call(instance, "/requests?session_id=inbox&viewer_user_id=caller-a")).json.approvals).toHaveLength(0);
+    expect((await call(instance, "/requests?session_id=inbox&viewer_user_id=owner-b")).json.approvals).toMatchObject([
+      { id: approvalId, approver_user_id: "owner-b" },
+    ]);
+  });
+
   it("paginates approval lists with a bounded page size and rejects invalid offsets", async () => {
     const instance = createApprovalDO();
     for (let i = 0; i < 51; i++) await call(instance, "/requests", "POST", request("busy"));
@@ -71,6 +87,8 @@ describe("HITLApprovalDO request boundaries", () => {
     expect((await call(instance, "/requests", "POST", request("s", { tool_input: { text: "x".repeat(70_000) } }))).response.status).toBe(400);
     expect((await call(instance, "/requests", "POST", request("s", { options: [1] }))).response.status).toBe(400);
     expect((await call(instance, "/requests", "POST", request("s", { resume_do_id: 42 }))).response.status).toBe(400);
+    expect((await call(instance, "/requests", "POST", request("s", { approver_user_id: "" }))).response.status).toBe(400);
+    expect((await call(instance, "/requests", "POST", request("s", { approval_group_thread_id: "group-thread" }))).response.status).toBe(400);
     expect((await call(instance, "/requests")).json.approvals).toHaveLength(0);
   });
 

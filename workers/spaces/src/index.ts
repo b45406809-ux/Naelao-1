@@ -10229,7 +10229,9 @@ app.get("/spaces/:spaceId/notifications", async (c) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? getCallerIdentity(c).tenantId;
   if (!tenantId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
-  const qs = new URL(c.req.url).search;
+  const params = new URL(c.req.url).searchParams;
+  params.set("viewer_user_id", c.req.header("x-naelao-user-id") ?? "");
+  const qs = `?${params.toString()}`;
   const res = await forwardToSpaceDO(stub, `/notifications${qs}`, "GET");
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
 });
@@ -10244,7 +10246,10 @@ app.post("/spaces/:spaceId/notifications", async (c) => {
   const spaceId = c.req.param("spaceId");
   const tenantId = c.req.header("x-naelao-tenant-id") ?? getCallerIdentity(c).tenantId;
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
-  const res = await forwardToSpaceDO(stub, "/notifications", "POST", JSON.stringify(body));
+  const res = await forwardToSpaceDO(stub, "/notifications", "POST", JSON.stringify({
+    ...body,
+    actor_user_id: c.req.header("x-naelao-user-id") ?? "",
+  }));
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
 });
 

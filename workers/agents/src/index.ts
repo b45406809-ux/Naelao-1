@@ -5258,20 +5258,76 @@ async function requireOwnedSpace(
 
 app.get("/spaces/:spaceId/sessions/:sessionId/approvals", async (c) => {
   const { spaceId, sessionId } = c.req.param();
-  await requireOwnedSpace(c, spaceId);
+  const tenantId = await requireOwnedSpace(c, spaceId);
+  const userId = c.req.header("x-naelao-user-id") ?? "";
+  const activeMember = userId && await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, userId, tenantId);
+  const viewerUserId = activeMember ? userId : "";
   const stub = getHitlDo(c.env, spaceId);
   const runId = c.req.query("run_id");
   const offset = c.req.query("offset");
-  const page = offset === undefined ? "" : `&offset=${encodeURIComponent(offset)}`;
+  const page = `${offset === undefined ? "" : `&offset=${encodeURIComponent(offset)}`}&viewer_user_id=${encodeURIComponent(viewerUserId)}`;
   const url = runId
     ? `/requests?run_id=${encodeURIComponent(runId)}${page}`
     : `/requests?session_id=${encodeURIComponent(sessionId)}${page}`;
-  return stub.fetch(`http://do${url}`);
+  const response = await stub.fetch(`http://do${url}`);
+  if (!response.ok || !viewerUserId) return response;
+  const body = await response.json<{ approvals?: Array<Record<string, unknown>>; has_more?: boolean; next_offset?: number | null }>()
+    .catch(() => null);
+  if (!body || !Array.isArray(body.approvals)) return Response.json({ error_code: "approval_list_unavailable" }, { status: 502 });
+  const approvals = [];
+  for (const approval of body.approvals) {
+    if (typeof approval["approval_group_thread_id"] !== "string" && typeof approval["approval_guest_bot_id"] !== "string") {
+      approvals.push(approval);
+      continue;
+    }
+    if (await approvalGroupScopeIsCurrent(c.env as AgentsEnv, tenantId, spaceId, viewerUserId, approval)) approvals.push(approval);
+  }
+  return c.json({ ...body, approvals });
 });
 
-async function requireApprovalAuthority(c: Parameters<typeof requireOwnedSpace>[0], spaceId: string): Promise<string> {
+async function readApprovalRow(stub: ReturnType<typeof getHitlDo>, approvalId: string): Promise<Record<string, unknown> | null> {
+  const response = await stub.fetch(`http://do/requests/${encodeURIComponent(approvalId)}`);
+  if (!response.ok) return null;
+  return await response.json<Record<string, unknown>>().catch(() => null);
+}
+
+async function approvalGroupScopeIsCurrent(
+  env: AgentsEnv, tenantId: string, spaceId: string, userId: string, row: Record<string, unknown>,
+): Promise<boolean> {
+  const threadId = typeof row["approval_group_thread_id"] === "string" ? row["approval_group_thread_id"] : "";
+  const guestBotId = typeof row["approval_guest_bot_id"] === "string" ? row["approval_guest_bot_id"] : "";
+  const assignedOwner = typeof row["approver_user_id"] === "string" ? row["approver_user_id"] : "";
+  if (!threadId && !guestBotId && !assignedOwner) return true;
+  if (!threadId || !guestBotId || !assignedOwner || assignedOwner !== userId || !env.SPACES_WORKER) return false;
+  try {
+    const token = await mintInternalToken(env.PLATFORM_SECRET, tenantId);
+    const response = await env.SPACES_WORKER.fetch(new Request(
+      `http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/groups/${encodeURIComponent(threadId)}/guest-authority`,
+      { method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": token },
+        body: JSON.stringify({ actor_user_id: userId, guest_bot_id: guestBotId }) },
+    ));
+    if (!response.ok) return false;
+    const body = await response.json<{ data?: { guest_owner_user_id?: string; guest_bot_id?: string; group_thread_id?: string } }>();
+    return body.data?.guest_owner_user_id === userId && body.data.guest_bot_id === guestBotId && body.data.group_thread_id === threadId;
+  } catch { return false; }
+}
+
+async function requireApprovalAuthority(
+  c: Parameters<typeof requireOwnedSpace>[0], spaceId: string, approvalId?: string,
+): Promise<string> {
   const tenantId=await requireOwnedSpace(c,spaceId);const userId=c.req.header("x-naelao-user-id")??"";const role=c.req.header("x-naelao-role");
   if(!userId) throw unauthorized("Human approval authority required");
+  if (approvalId) {
+    const row = await readApprovalRow(getHitlDo(c.env as AgentsEnv, spaceId), approvalId);
+    const assignedOwner = typeof row?.["approver_user_id"] === "string" ? row["approver_user_id"] : null;
+    const groupScoped = typeof row?.["approval_group_thread_id"] === "string" || typeof row?.["approval_guest_bot_id"] === "string";
+    if (assignedOwner || groupScoped) {
+      const membership = await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, userId, tenantId);
+      if (!assignedOwner || userId !== assignedOwner || !membership || !row || !await approvalGroupScopeIsCurrent(c.env as AgentsEnv, tenantId, spaceId, userId, row))
+        throw forbidden("This approval is assigned to the guest bot's owner or its group access has changed");
+      return tenantId;
+    }
+  }
   if(role==="product_end_user") {
     const membership=await resolveEndUserSpaceRole(c.env.PLATFORM_DB,spaceId,userId);
     if(membership!=="owner" && membership!=="admin") throw forbidden("Owner or admin approval authority required");
@@ -5285,7 +5341,7 @@ async function requireApprovalAuthority(c: Parameters<typeof requireOwnedSpace>[
 
 app.put("/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId/approve", async (c) => {
   const { spaceId, approvalId } = c.req.param();
-  const tenantId = await requireApprovalAuthority(c, spaceId);
+  const tenantId = await requireApprovalAuthority(c, spaceId, approvalId);
   if (!await isActiveTenantSpace(c.env, spaceId, tenantId)) return c.json({ error_code: "tenant_suspended" }, 403);
   const stub = getHitlDo(c.env, spaceId);
   const res = await stub.fetch(`http://do/requests/${approvalId}/approve`, { method: "PUT" });
@@ -5346,8 +5402,17 @@ async function resumeSuspendedRun(env: AgentsEnv, tenantId: string, spaceId: str
 // route's response carries none of that risk.
 app.get("/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId", async (c) => {
   const { spaceId, approvalId } = c.req.param();
-  await requireOwnedSpace(c, spaceId);
+  const tenantId = await requireOwnedSpace(c, spaceId);
   const stub = getHitlDo(c.env, spaceId);
+  const userId = c.req.header("x-naelao-user-id") ?? "";
+  const candidate = await readApprovalRow(stub, approvalId);
+  if (!candidate) return c.json({ error_code: "not_found" }, 404);
+  const assignedOwner = typeof candidate["approver_user_id"] === "string" ? candidate["approver_user_id"] : null;
+  const groupScoped = typeof candidate["approval_group_thread_id"] === "string" || typeof candidate["approval_guest_bot_id"] === "string";
+  if ((assignedOwner || groupScoped) && (!assignedOwner || assignedOwner !== userId || !await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, userId, tenantId) ||
+      !await approvalGroupScopeIsCurrent(c.env as AgentsEnv, tenantId, spaceId, userId, candidate))) {
+    return c.json({ error_code: "not_found" }, 404);
+  }
   const res = await stub.fetch(`http://do/requests/${approvalId}`);
   if (!res.ok) return res;
   const body = await res.json<Record<string, unknown>>().catch(() => ({}) as Record<string, unknown>);
@@ -5374,7 +5439,7 @@ app.get("/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId", async (c) 
 
 app.put("/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId/reject", async (c) => {
   const { spaceId, approvalId } = c.req.param();
-  await requireApprovalAuthority(c, spaceId);
+  await requireApprovalAuthority(c, spaceId, approvalId);
   const body = await c.req.json<{ reason?: string }>().catch(() => ({}));
   const stub = getHitlDo(c.env, spaceId);
   return stub.fetch(`http://do/requests/${approvalId}/reject`, {

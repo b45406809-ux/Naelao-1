@@ -60,6 +60,11 @@ interface ApprovalRow {
   options_json: string | null;
   questions_json: string | null;
   answer: string | null;
+  /** Exact human owner who alone may view and decide a guest-bot approval. */
+  approver_user_id: string | null;
+  /** Group context retained for current-authority checks at read, decision and resume. */
+  approval_group_thread_id: string | null;
+  approval_guest_bot_id: string | null;
 }
 
 export class HITLApprovalDO extends DurableObject {
@@ -86,7 +91,10 @@ export class HITLApprovalDO extends DurableObject {
         question           TEXT,
         options_json       TEXT,
         questions_json     TEXT,
-        answer             TEXT
+        answer             TEXT,
+        approver_user_id   TEXT,
+        approval_group_thread_id TEXT,
+        approval_guest_bot_id TEXT
       );
       CREATE INDEX IF NOT EXISTS idx_approvals_run ON approvals(run_id, created_at DESC);
       CREATE INDEX IF NOT EXISTS idx_approvals_status ON approvals(status, created_at DESC);
@@ -106,6 +114,9 @@ export class HITLApprovalDO extends DurableObject {
       "ALTER TABLE approvals ADD COLUMN options_json TEXT",
       "ALTER TABLE approvals ADD COLUMN questions_json TEXT",
       "ALTER TABLE approvals ADD COLUMN answer TEXT",
+      "ALTER TABLE approvals ADD COLUMN approver_user_id TEXT",
+      "ALTER TABLE approvals ADD COLUMN approval_group_thread_id TEXT",
+      "ALTER TABLE approvals ADD COLUMN approval_guest_bot_id TEXT",
     ]) {
       try { this.ctx.storage.sql.exec(migration); } catch { /* already present */ }
     }
@@ -156,6 +167,19 @@ export class HITLApprovalDO extends DurableObject {
           (body.resume_do_id !== undefined && (typeof body.resume_do_id !== "string" || body.resume_do_id.length > 1024))) {
         return Response.json({ error: "invalid_request" }, { status: 400 });
       }
+      if (body.approver_user_id !== undefined && (typeof body.approver_user_id !== "string"
+        || !/^[A-Za-z0-9._:-]{1,160}$/.test(body.approver_user_id))) {
+        return Response.json({ error: "invalid_request" }, { status: 400 });
+      }
+      for (const key of ["approval_group_thread_id", "approval_guest_bot_id"] as const) {
+        if (body[key] !== undefined && (typeof body[key] !== "string" || !/^[A-Za-z0-9._:-]{1,160}$/.test(body[key]))) {
+          return Response.json({ error: "invalid_request" }, { status: 400 });
+        }
+      }
+      if (Boolean(body.approval_group_thread_id) !== Boolean(body.approval_guest_bot_id) ||
+          (body.approval_group_thread_id && !body.approver_user_id)) {
+        return Response.json({ error: "invalid_request" }, { status: 400 });
+      }
 
       const id = crypto.randomUUID();
       const now = new Date().toISOString();
@@ -163,14 +187,17 @@ export class HITLApprovalDO extends DurableObject {
       const expiresAt = Date.now() + ttlMs;
 
       this.ctx.storage.sql.exec(
-        `INSERT INTO approvals (id, run_id, session_id, tool_name, tool_input, action_description, status, created_at, expires_at, resume_do_id, kind, question, options_json, questions_json)
-         VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO approvals (id, run_id, session_id, tool_name, tool_input, action_description, status, created_at, expires_at, resume_do_id, kind, question, options_json, questions_json, approver_user_id, approval_group_thread_id, approval_guest_bot_id)
+         VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         id, body.run_id, body.session_id, body.tool_name,
         serializedToolInput,
         body.action_description, now, expiresAt, body.resume_do_id ?? null,
         body.kind ?? "approval", body.question ?? null,
         Array.isArray(body.options) && body.options.length ? JSON.stringify(body.options) : null,
-        Array.isArray(body.questions) && body.questions.length ? JSON.stringify(body.questions) : null
+        Array.isArray(body.questions) && body.questions.length ? JSON.stringify(body.questions) : null,
+        body.approver_user_id ?? null,
+        body.approval_group_thread_id ?? null,
+        body.approval_guest_bot_id ?? null
       );
 
       // Set alarm to auto-reject when TTL expires
@@ -219,6 +246,7 @@ export class HITLApprovalDO extends DurableObject {
     if (method === "GET" && url.pathname === "/requests") {
       const runId = url.searchParams.get("run_id");
       const sessionId = url.searchParams.get("session_id");
+      const viewerUserId = url.searchParams.get("viewer_user_id") ?? "";
       const offsetText = url.searchParams.get("offset") ?? "0";
       if (!/^(0|[1-9][0-9]{0,6})$/.test(offsetText))
         return Response.json({ error: "invalid_offset" }, { status: 400 });
@@ -229,14 +257,14 @@ export class HITLApprovalDO extends DurableObject {
       );
       const rows = runId
         ? this.ctx.storage.sql
-            .exec(`SELECT * FROM approvals WHERE run_id = ? ORDER BY created_at DESC LIMIT ? OFFSET ?`, runId, MAX_APPROVAL_LIST + 1, offset)
+            .exec(`SELECT * FROM approvals WHERE run_id = ? AND (approver_user_id IS NULL OR approver_user_id = ?) ORDER BY created_at DESC LIMIT ? OFFSET ?`, runId, viewerUserId, MAX_APPROVAL_LIST + 1, offset)
             .toArray() as unknown as ApprovalRow[]
         : sessionId && sessionId !== "inbox"
           ? this.ctx.storage.sql
-            .exec(`SELECT * FROM approvals WHERE session_id = ? AND status = 'pending' AND kind != 'app_tool' ORDER BY created_at DESC LIMIT ? OFFSET ?`, sessionId, MAX_APPROVAL_LIST + 1, offset)
+            .exec(`SELECT * FROM approvals WHERE session_id = ? AND status = 'pending' AND kind != 'app_tool' AND (approver_user_id IS NULL OR approver_user_id = ?) ORDER BY created_at DESC LIMIT ? OFFSET ?`, sessionId, viewerUserId, MAX_APPROVAL_LIST + 1, offset)
             .toArray() as unknown as ApprovalRow[]
         : this.ctx.storage.sql
-            .exec(`SELECT * FROM approvals WHERE status = 'pending' AND kind != 'app_tool' ORDER BY created_at DESC LIMIT ? OFFSET ?`, MAX_APPROVAL_LIST + 1, offset)
+            .exec(`SELECT * FROM approvals WHERE status = 'pending' AND kind != 'app_tool' AND (approver_user_id IS NULL OR approver_user_id = ?) ORDER BY created_at DESC LIMIT ? OFFSET ?`, viewerUserId, MAX_APPROVAL_LIST + 1, offset)
             .toArray() as unknown as ApprovalRow[];
       const hasMore = rows.length > MAX_APPROVAL_LIST;
       return Response.json({ approvals: rows.slice(0, MAX_APPROVAL_LIST), has_more: hasMore,
