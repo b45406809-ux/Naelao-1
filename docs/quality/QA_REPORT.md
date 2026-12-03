@@ -1,6 +1,6 @@
 # Naelao staging QA report
 
-**Interim verdict: NOT READY for a release review.** This is not the final report: T01–T04 and T06–T08 passed; T05 is partial and T09 failed; T10–T26 remain untested. Further feature, role, accessibility, reliability and staging recovery coverage remains open.
+**Interim verdict: NOT READY for a release review.** This is not the final report: T01–T04 and T06–T08 passed; T05 is partial and T09 failed; T10 is blocked by current natural plan headroom; T11–T26 remain untested. Further feature, role, accessibility, reliability and staging recovery coverage remains open.
 
 ## Scope and results
 
@@ -19,7 +19,7 @@
 - Nine inference runs attempted across T01–T09; seven passed, T05 is partial and T09 failed. T01 took 28.161 seconds; T02 took 22.478 seconds; T06/T07 took 54.976/46.068 seconds; T08 took 89.288 seconds; T09 returned its terminal failure after 196.575 seconds. T02's final answer was correct and persisted after reload. No reliable time-to-first-token measurement was captured.
 - Exact USD spend is unavailable in the UI/trace evidence. The campaign stayed under the $10 authorization to the best of available evidence; do not treat unknown provider cost as zero.
 - A successful response used 11,550 input/4 output tokens (T01) and 11,572 input/39 output tokens (T02). Both traces used provider usage and answered without tools, appropriate for the prompts.
-- T03, T04, T06, T07 and T08 passed after the natural daily quota reset. The separate `.txt` smoke hit `plan_token_quota_reached` before inference; it was treated as a correct safety stop. No plan change, database edit, or second-account workaround was attempted.
+- T03, T04, T06, T07 and T08 passed after the natural daily quota reset. The separate `.txt` smoke hit `plan_token_quota_reached` before inference; it was treated as a correct safety stop. No plan change, database edit, or second-account workaround was attempted. A later read-only check after T09 found 935,520/1M daily use; delayed settlement versus shared-tenant usage remains unresolved. T10 was not started because its expected task size exceeds remaining headroom.
 - T05's file-content assertion passed, but a broad staging API outage interrupted status/trace confirmation. A local polling-recovery hardening change now retains the durable run identifier after transient polling errors; automated and live verification are pending (NQA-010/011).
 
 ## Confirmed findings
@@ -56,4 +56,4 @@
 After this report-only checkpoint, the owner directed the work to proceed with narrow fixes and commits. NQA-009's router allowlist and regression cases, plus NQA-011's transient run-poll recovery logic and classification tests, are implemented locally. No deployment or live verification has occurred. Production remains untouched. Continue to report automated/live verification gaps explicitly.
 
 
-T06–T08 also passed: JSON creation/readback (54.976 s), Markdown creation/readback (46.068 s), and Python file/test workflow (89.288 s). T08 fell back from unavailable pytest to `python3 test_is_even.py`; the trace records three passing cases and independent file GETs confirm both files. T07 reload again showed the answer persisted while Last run reset to `—` (NQA-004). Daily meter is 675,260/1M; exact USD spend is unavailable, so no cost total is claimed.
+T06–T08 also passed: JSON creation/readback (54.976 s), Markdown creation/readback (46.068 s), and Python file/test workflow (89.288 s). T08 fell back from unavailable pytest to `python3 test_is_even.py`; the trace records three passing cases and independent file GETs confirm both files. T07 reload again showed the answer persisted while Last run reset to `—` (NQA-004). Daily meter was 935,520/1M at the latest read-only check, with 64,480 remaining; exact USD spend is unavailable, so no cost total is claimed.

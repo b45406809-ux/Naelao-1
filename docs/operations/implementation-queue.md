@@ -1607,3 +1607,6 @@ Owner-authored remote commit `d0470977` adds the NPR1–NPR7 planner/worker/just
 
 
 **Benchmark checkpoint (2026-12-03):** T09 failed. Run `f8fbf32a-5606-41b4-ba6a-24f85f96ec57`, session `c231d3c8-1200-4a1c-975a-6fec04dc42cb`; worker could not resolve `./clamp.js` in the isolated workspace and parent retries exhausted the run. Local replay passed, but the app did not run tests. Findings NQA-014 (Node sibling module resolution) and NQA-015 (retries after worker failure). Daily meter 675,260/1M. Continue at T10 after read-only health/quota check; do not replay T09.
+
+
+**Quota checkpoint (2026-12-03):** Latest same-account context-usage GET: daily 935,520/1,000,000, weekly/monthly 1,884,187. This rose 260,260 from the first post-T09 read (675,260); delayed settlement versus shared-tenant activity is unresolved and does not establish cross-account transcript leakage. T10 is paused before inference because 64,480 daily headroom is below prior multi-step task usage. Continue read-only QA; resume model tasks after natural reset only.

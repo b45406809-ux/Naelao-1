@@ -2,7 +2,7 @@
 
 Ordered for the next lab continuation. Do not bypass limits to clear a task.
 
-1. **Investigate usage isolation and the high initial balance.** Verify intended plan scope for product end-users. Read sanitized aggregate counts for the owning tenant's settled usage, active LLM reservations, and decision reservations. Determine whether pre-existing use belongs to other users under the same product, whether any holds are stale, and whether the user-facing meter needs to include reservations. Do not access another user's transcript and do not create another account to evade quota.
+1. **Investigate usage isolation and the high initial balance.** Code indicates product end-users share the owning product tenant plan; exact earlier 925.5K contribution remains unverified. The meter moved 675,260 → 935,520 after T09 ended, possibly delayed settlement/worker usage or other shared-tenant usage. Obtain sanitized aggregate counts for settled usage and active reservations; do not inspect another user transcript, create an account, raise a limit, or edit quota data. T10 is paused with 64,480 daily headroom pending natural reset.
 2. **Investigate zero Space analytics.** Compare successful run traces with internal activity log acceptance and the `/agent-activity` read path; the public aggregate returned zero despite two successful T01/T02 runs. Check product-end-user scope and swallowed best-effort writer failures.
 3. Correlate T03 session-create reference `e9c87b1a-f52b-47e1-8bb4-a19522029f56` with staging logs; classify after evidence.
 4. Clarify persistence requirements for last-run status: after reload T02's successful answer remained but `Last run` was `—`; T04's quota failure was also gone. Frontend code review found last-run/error state is client-local.
