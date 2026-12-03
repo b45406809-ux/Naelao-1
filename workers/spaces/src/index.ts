@@ -39,6 +39,7 @@ import type { ProvisionMessage } from "./create-space.js";
 import { requireSpaceMembership, resolveEndUserSpaceRole } from "./space-auth.js";
 import { ALLOWED_MODELS, isAllowedModel, evaluatePlanModelAccess, isValidEffortLevel, priceExtensionResourceUnits, isKnownSttModel, isSttModelAllowedForPlan, MEDIA_MODEL_FIELDS, isValidMediaModel } from "@naelao/billing-core";
 import { registerProjectMcpRoutes } from "./routes/mcp.js";
+import { copyGroupWorkspaceFile, validGroupPublishPath } from "./group-workspace-publish.js";
 import { extensionRuntimeWork, registerGadgetMcpRoutes } from "./routes/gadget-mcp.js";
 import { registerExtensionGadgetRoutes } from "./routes/extension-gadget.js";
 import { registerExtensionObjectResourceRoutes } from "./routes/extension-object-resource.js";
@@ -10546,6 +10547,43 @@ app.post("/internal/spaces/:spaceId/sessions/:sessionId/group-workspace-authorit
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const res = await forwardToSpaceDO(stub, `/sessions/${encodeURIComponent(sessionId)}/group-workspace-authority`, "POST", JSON.stringify(body));
   return new Response(res.body, { status: res.status, headers: { "content-type": res.headers.get("content-type") ?? "application/json", "cache-control": "no-store" } });
+});
+
+// The bot owner explicitly selects one private file and confirms its digest before publishing it
+// to the host's group folder. The private source key is assembled only here; group-run tools do
+// not receive the source prefix or a private-workspace capability.
+const groupPublishPath = "/spaces/:spaceId/groups/:threadId/files/publish";
+app.use(groupPublishPath, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use(groupPublishPath, requireSpaceMembership({ POST: "member" }));
+app.post(groupPublishPath, async (c) => {
+  const { spaceId, threadId } = c.req.param();
+  const identity = getCallerIdentity(c);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+  if (!tenantId || !identity.userId) return c.json({ error_code: "unauthorized" }, 401);
+  const body = await c.req.json<{ path?: unknown; expected_source_hash?: unknown; expected_destination_hash?: unknown }>()
+    .catch(() => ({} as Record<string, unknown>));
+  if (!validGroupPublishPath(body.path) || typeof body.expected_source_hash !== "string" || !/^[a-f0-9]{64}$/.test(body.expected_source_hash) ||
+    !(body.expected_destination_hash === null || (typeof body.expected_destination_hash === "string" && /^[a-f0-9]{64}$/.test(body.expected_destination_hash)))) {
+    return c.json({ error_code: "invalid_group_publish_request" }, 400);
+  }
+  if (!c.env.SCRIPTS_R2) return c.json({ error_code: "group_workspace_unavailable" }, 503);
+  if (c.env.UNIFIED_WORKSPACE_ENABLED === "true" || c.env.WORKSPACE_DUAL_READ_ENABLED === "true") {
+    return c.json({ error_code: "group_publish_workspace_backend_unsupported" }, 423);
+  }
+  const spaceStub = await spaceDoStub(c.env, spaceId, tenantId);
+  const authorityResponse = await forwardToSpaceDO(spaceStub, `/groups/${encodeURIComponent(threadId)}/publish-authority`, "POST", JSON.stringify({ actor_user_id: identity.userId }));
+  if (!authorityResponse.ok) return new Response(authorityResponse.body, { status: authorityResponse.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+  const authority = await authorityResponse.json<{ data?: { group_thread_id?: string; host_bot_id?: string; owner_user_id?: string } }>().catch(() => ({}));
+  const hostBotId = authority.data?.host_bot_id;
+  if (authority.data?.group_thread_id !== threadId || authority.data.owner_user_id !== identity.userId || !hostBotId) {
+    return c.json({ error_code: "group_publish_forbidden" }, 403);
+  }
+
+  const result = await copyGroupWorkspaceFile({
+    bucket: c.env.SCRIPTS_R2, spaceId, hostBotId, groupThreadId: threadId, ownerUserId: identity.userId,
+    path: body.path, expectedSourceHash: body.expected_source_hash, expectedDestinationHash: body.expected_destination_hash,
+  });
+  return c.json(result.status === 201 ? { data: result.data } : result, result.status, { "cache-control": "no-store" });
 });
 
 app.get("/spaces/:spaceId/group-bots", async (c) => {

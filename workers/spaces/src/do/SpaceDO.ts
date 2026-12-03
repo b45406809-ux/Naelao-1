@@ -7714,6 +7714,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (method === "POST" && groupWorkspaceAuthorityMatch?.[1]) {
         return this.resolveGroupWorkspaceAuthority(groupWorkspaceAuthorityMatch[1], request);
       }
+      const groupPublishAuthorityMatch = url.pathname.match(/^\/groups\/([^/]+)\/publish-authority$/);
+      if (method === "POST" && groupPublishAuthorityMatch?.[1]) {
+        return this.resolveGroupPublishAuthority(groupPublishAuthorityMatch[1], request);
+      }
       const groupMemberActionMatch = url.pathname.match(/^\/groups\/([^/]+)\/members\/([^/]+)$/);
       if (method === "DELETE" && groupMemberActionMatch?.[1] && groupMemberActionMatch[2]) {
         return this.removeBotFromGroup(groupMemberActionMatch[1], groupMemberActionMatch[2], request);
@@ -14128,6 +14132,13 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       bot_id: membership.member_bot_id,
       role: membership.role,
     } });
+  }
+
+  private async resolveGroupPublishAuthority(threadId: string, request: Request): Promise<Response> {
+    const body = await request.json<{ actor_user_id?: string }>().catch(() => ({} as Record<string, never>));
+    const authorized = this.ownerAuthorizedForGroup(threadId, body.actor_user_id ?? "");
+    if (authorized instanceof Response) return authorized;
+    return Response.json({ data: { group_thread_id: threadId, host_bot_id: authorized.host.host_bot_id, owner_user_id: authorized.host.owner_user_id } });
   }
 
   private ownerAuthorizedForGroup(threadId: string, actorUserId: string): Response | { host: { space_id: string; host_bot_id: string; owner_user_id: string } } {

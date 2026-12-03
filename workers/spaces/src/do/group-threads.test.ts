@@ -215,6 +215,19 @@ describe("group threads", () => {
     expect(await privateChat.json()).toEqual({ data: { is_group: false } });
   });
 
+  it("limits private-file publication authority to the current group host owner", async () => {
+    const { call } = setup();
+    const created = await call("POST", "/groups", { space_id: "s1", tenant_id: "tenant-1", host_bot_id: "p1", actor_user_id: "owner-p1" });
+    const groupId = ((await created.json()) as { thread: { id: string } }).thread.id;
+    const invite = await call("POST", `/groups/${groupId}/invites`, { actor_user_id: "owner-p1", member_bot_id: "p2", requested_preset: "read_only" });
+    const inviteId = ((await invite.json()) as { data: { id: string } }).data.id;
+    await call("POST", `/group-invitations/${inviteId}/accept`, { actor_user_id: "owner-p2", accepted_preset: "read_only" });
+    const host = await call("POST", `/groups/${groupId}/publish-authority`, { actor_user_id: "owner-p1" });
+    expect(await host.json()).toEqual({ data: { group_thread_id: groupId, host_bot_id: "p1", owner_user_id: "owner-p1" } });
+    expect((await call("POST", `/groups/${groupId}/publish-authority`, { actor_user_id: "owner-p2" })).status).toBe(403);
+    expect((await call("POST", `/groups/${groupId}/publish-authority`, { actor_user_id: "owner-p3" })).status).toBe(403);
+  });
+
   it("counts pending invitations toward the five-bot group limit", async () => {
     const { call } = setup();
     const created = await call("POST", "/groups", { space_id: "s1", host_bot_id: "p4", actor_user_id: "owner-p4" });
