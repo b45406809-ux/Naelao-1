@@ -10554,8 +10554,10 @@ app.post("/internal/spaces/:spaceId/sessions/:sessionId/group-workspace-authorit
 // not receive the source prefix or a private-workspace capability.
 const groupPublishPath = "/spaces/:spaceId/groups/:threadId/files/publish";
 const groupPublishCandidatesPath = "/spaces/:spaceId/groups/:threadId/files/publish-candidates";
-app.use([groupPublishPath, groupPublishCandidatesPath], requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
-app.use([groupPublishPath, groupPublishCandidatesPath], requireSpaceMembership({ GET: "member", POST: "member" }));
+app.use(groupPublishPath, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use(groupPublishCandidatesPath, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use(groupPublishPath, requireSpaceMembership({ POST: "member" }));
+app.use(groupPublishCandidatesPath, requireSpaceMembership({ GET: "member" }));
 app.get(groupPublishCandidatesPath, async (c) => {
   const { spaceId, threadId } = c.req.param();
   const identity = getCallerIdentity(c);
@@ -10568,9 +10570,11 @@ app.get(groupPublishCandidatesPath, async (c) => {
   const spaceStub = await spaceDoStub(c.env, spaceId, tenantId);
   const authorityResponse = await forwardToSpaceDO(spaceStub, `/groups/${encodeURIComponent(threadId)}/publish-authority`, "POST", JSON.stringify({ actor_user_id: identity.userId }));
   if (!authorityResponse.ok) return new Response(authorityResponse.body, { status: authorityResponse.status, headers: { "content-type": authorityResponse.headers.get("content-type") ?? "application/json", "cache-control": "no-store" } });
-  const authority = await authorityResponse.json<{ data?: { group_thread_id?: string; host_bot_id?: string; owner_user_id?: string } }>().catch(() => ({}));
-  const hostBotId = authority.data?.host_bot_id;
-  if (authority.data?.group_thread_id !== threadId || authority.data.owner_user_id !== identity.userId || !hostBotId) {
+  const authority = await authorityResponse.json<{ data?: { group_thread_id?: string; host_bot_id?: string; owner_user_id?: string } }>()
+    .catch(() => ({} as { data?: { group_thread_id?: string; host_bot_id?: string; owner_user_id?: string } }));
+  const details = authority.data;
+  const hostBotId = details?.host_bot_id;
+  if (!details || details.group_thread_id !== threadId || details.owner_user_id !== identity.userId || !hostBotId) {
     return c.json({ error_code: "group_publish_forbidden" }, 403);
   }
   const candidates = await listGroupWorkspacePublishCandidates({ bucket: c.env.SCRIPTS_R2, spaceId, hostBotId, groupThreadId: threadId });
@@ -10594,9 +10598,11 @@ app.post(groupPublishPath, async (c) => {
   const spaceStub = await spaceDoStub(c.env, spaceId, tenantId);
   const authorityResponse = await forwardToSpaceDO(spaceStub, `/groups/${encodeURIComponent(threadId)}/publish-authority`, "POST", JSON.stringify({ actor_user_id: identity.userId }));
   if (!authorityResponse.ok) return new Response(authorityResponse.body, { status: authorityResponse.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
-  const authority = await authorityResponse.json<{ data?: { group_thread_id?: string; host_bot_id?: string; owner_user_id?: string } }>().catch(() => ({}));
-  const hostBotId = authority.data?.host_bot_id;
-  if (authority.data?.group_thread_id !== threadId || authority.data.owner_user_id !== identity.userId || !hostBotId) {
+  const authority = await authorityResponse.json<{ data?: { group_thread_id?: string; host_bot_id?: string; owner_user_id?: string } }>()
+    .catch(() => ({} as { data?: { group_thread_id?: string; host_bot_id?: string; owner_user_id?: string } }));
+  const details = authority.data;
+  const hostBotId = details?.host_bot_id;
+  if (!details || details.group_thread_id !== threadId || details.owner_user_id !== identity.userId || !hostBotId) {
     return c.json({ error_code: "group_publish_forbidden" }, 403);
   }
 

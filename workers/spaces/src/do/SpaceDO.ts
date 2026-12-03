@@ -14061,9 +14061,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
          AND gp.space_id=gm.space_id`,
       threadId, guestBotId, host.space_id);
     const presetRank: Record<string, number> = { read_only: 0, shared_files: 1, edit_named_target: 2, full: 3 };
+    const requestedRank = membership ? presetRank[membership.requested_preset] : undefined;
+    const acceptedRank = membership ? presetRank[membership.accepted_preset] : undefined;
     if (!membership || membership.guest_status !== "active" || !membership.guest_agent_id ||
-      presetRank[membership.requested_preset] === undefined || presetRank[membership.accepted_preset] === undefined ||
-      presetRank[membership.accepted_preset] > presetRank[membership.requested_preset]! ||
+      requestedRank === undefined || acceptedRank === undefined || acceptedRank > requestedRank ||
       membership.host_owner_user_id !== host.owner_user_id || membership.host_created_by !== host.owner_user_id ||
       membership.guest_created_by !== membership.bot_owner_user_id ||
       !this.hasLiveSpaceMembership(membership.space_id, membership.host_owner_user_id) ||
