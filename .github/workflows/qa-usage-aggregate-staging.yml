@@ -80,6 +80,9 @@ jobs:
           ORDER BY section, window_name, scope, category;
           SQL
           npx --yes wrangler@4.149.0 d1 execute naelao-platform-staging --config workers/agents/wrangler.toml --env staging --remote --json --file "$RUNNER_TEMP/usage-aggregate/query.sql" > "$RUNNER_TEMP/usage-aggregate/raw.json"
+          echo 'Sanitized aggregate query output sample (query selects aggregates only):'
+          head -c 4096 "$RUNNER_TEMP/usage-aggregate/raw.json"
+          printf '\n'
           node - "$RUNNER_TEMP/usage-aggregate/raw.json" "$RUNNER_TEMP/usage-aggregate/usage-aggregate.json" <<'NODE'
           const fs = require('node:fs');
           const [input, output] = process.argv.slice(2);
