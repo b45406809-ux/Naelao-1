@@ -277,6 +277,31 @@ describe("Space Template activation and shared-extension lifecycle routing", () 
   });
 });
 
+describe("owner-controlled bot group routing", () => {
+  it.each([
+    "/spaces/s/groups",
+    "/spaces/s/groups/thread-1/members",
+    "/spaces/s/groups/thread-1/invites",
+    "/spaces/s/groups/thread-1/members/bot-2",
+    "/spaces/s/groups/thread-1/leave",
+    "/spaces/s/group-invitations",
+    "/spaces/s/group-invitations/invite-1/accept",
+    "/spaces/s/group-invitations/invite-1/decline",
+  ])("routes the exact member-gated group path %s", path => {
+    expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path))).toBe(true);
+  });
+
+  it("does not expose extra group or invitation operations", () => {
+    for (const path of [
+      "/spaces/s/groups/thread-1",
+      "/spaces/s/groups/thread-1/invites/another",
+      "/spaces/s/groups/thread-1/members/bot-2/owner-chat",
+      "/spaces/s/group-invitations/invite-1/delete",
+      "/spaces/s/group-invitations/invite-1/accept/other",
+    ]) expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path))).toBe(false);
+  });
+});
+
 describe("planner worker conflict review routing", () => {
   it.each([
     "/spaces/s/assistant/sub-agents/worker-a/workspace-conflicts/preview",

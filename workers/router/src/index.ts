@@ -806,6 +806,15 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/extension-provider-revocations$/,
   /^\/spaces\/([^/]+)\/assistant\/channel-extensions$/,
   /^\/spaces\/([^/]+)\/threads(\/[^/]+)?$/,
+  // Group membership and invitation operations are Space-member routes; Spaces derives the
+  // acting owner identity from verified claims and separately enforces bot ownership.
+  /^\/spaces\/([^/]+)\/groups$/,
+  /^\/spaces\/([^/]+)\/groups\/([^/]+)\/members$/,
+  /^\/spaces\/([^/]+)\/groups\/([^/]+)\/invites$/,
+  /^\/spaces\/([^/]+)\/groups\/([^/]+)\/members\/([^/]+)$/,
+  /^\/spaces\/([^/]+)\/groups\/([^/]+)\/leave$/,
+  /^\/spaces\/([^/]+)\/group-invitations$/,
+  /^\/spaces\/([^/]+)\/group-invitations\/([^/]+)\/(?:accept|decline)$/,
   /^\/spaces\/([^/]+)\/agent-definitions(\/|$)/,
   /^\/spaces\/([^/]+)\/presence$/,
   /^\/spaces\/([^/]+)\/assistant-communications$/,
