@@ -53,6 +53,13 @@ describe("environment tool host integration", () => {
     expect(assistantCards[0]).toMatchObject({ scope: "ASSISTANT_PRIVATE" });
     expect(eligibleEnvironments(extensionCards as never, { tenantId: "tenant", spaceId: "space", scope: "ASSISTANT_PRIVATE" }, { capabilities: ["cuda"], mode: "capability" })).toHaveLength(0);
   });
+  it("does not expose private project or machine environments to a guest group workspace", async () => {
+    const { ctx } = fixture();
+    ctx.env.groupWorkspaceId = "group-a";
+    await expect(environments.operations["environment.list"]!({}, ctx)).rejects.toThrow("environment_scoped_native_authority_required");
+    expect(ctx.env.containerRuntimeInventory).not.toHaveBeenCalled();
+    expect(ctx.env.localTunnel?.list).not.toHaveBeenCalled();
+  });
   it("imports a small binary from the explicitly selected machine into scoped immutable storage", async () => {
     const { ctx } = fixture();
     const bytes = new Uint8Array([0, 255, 8, 13]);

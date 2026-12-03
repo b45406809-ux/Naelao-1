@@ -70,6 +70,8 @@ describe("R2 Virtual POSIX Workspace", () => {
       .toBe("spaces/space-1/projects/proj-1/workspace/branches/race/task/model/");
     expect(workspacePrefix({ spaceId: "space-1", projectId: "proj-1" }))
       .toBe("spaces/space-1/projects/proj-1/workspace/");
+    expect(workspacePrefix({ spaceId: "space-1", projectId: "proj-1", groupWorkspaceId: "group-1" }))
+      .toBe("spaces/space-1/groups/group-1/workspace/");
     expect(workspacePrefix({ spaceId: "space-1", projectId: "proj-1", spaceWorkspaceExtensionId: "install-1" }))
       .toBe("spaces/space-1/projects/proj-1/workspace/");
     expect(workspacePrefix({ spaceId: "space-1", spaceWorkspaceExtensionId: "install-1" }))
@@ -77,6 +79,19 @@ describe("R2 Virtual POSIX Workspace", () => {
     expect(workspacePrefix({ spaceId: "space-1" })).toBe("spaces/space-1/workspace/");
     expect(() => workspacePrefix({ spaceId: "space-1", projectId: "proj-1", workspaceBranch: "../escape" })).toThrow("invalid path");
     expect(() => workspacePrefix({ spaceId: "space-1", spaceWorkspaceExtensionId: "../escape" })).toThrow("invalid identifier");
+    expect(() => workspacePrefix({ spaceId: "space-1", groupWorkspaceId: "../escape" })).toThrow("invalid identifier");
+  });
+  it("isolates a guest bot's group workspace from its private bot workspace and other groups", async () => {
+    const base = createMockEnv();
+    const groupA = { ...base, groupWorkspaceId: "group-a" };
+    const groupB = { ...base, groupWorkspaceId: "group-b" };
+    await virtualFsWrite(base, "private/owner.txt", "private bot data", null);
+    await virtualFsWrite(groupA, "shared/readme.txt", "group A data", null);
+
+    expect(await virtualFsRead(groupA, "private/owner.txt")).toBeNull();
+    expect(await virtualFsRead(groupA, "shared/readme.txt")).toBe("group A data");
+    expect(await virtualFsRead(groupB, "shared/readme.txt")).toBeNull();
+    expect([...base.store.keys()]).toContain("spaces/space-1/groups/group-a/workspace/shared/readme.txt");
   });
   it("keeps Space-wide extension files out of the Space Assistant and peer extension workspaces", async () => {
     const base = createMockEnv();

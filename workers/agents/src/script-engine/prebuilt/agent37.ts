@@ -9,7 +9,7 @@ const MAX_COMMAND_BYTES = 64 * 1024;
 function invocation(ctx: PrebuiltOpContext) {
   const env = ctx.env;
   if (!env.sandboxesWorker || !env.platformSecret || !env.humanInvokerId || !env.runId || !env.projectId || !env.spaceId
-    || !env.nativeExecutionAllowed || env.airGappedOnly || env.workspaceFileScope !== undefined
+    || !env.nativeExecutionAllowed || env.airGappedOnly || env.groupWorkspaceId || env.workspaceFileScope !== undefined
     || !["owner", "editor"].includes(String(env.effectiveRole))) throw new Error("agent37_project_owner_tool_context_required");
   // The project's assistant (project computers) and the Space's assistant (the shared Space computer, where this
   // project's bot works in its own account). The sandboxes worker picks the one that matches the computer.

@@ -262,7 +262,7 @@ function shellExtensions(ctx: PrebuiltOpContext, writeFile: (path: string, conte
     // them too (they used to hit command_not_available:python3). The project container is not
     // boundary-checked, so it stays off for them.
     if (runner) {
-      const containerAllowed = ctx.env.workspaceFileScope === undefined && (ctx.env.maxTier === undefined || ctx.env.maxTier >= 6);
+      const containerAllowed = ctx.env.workspaceFileScope === undefined && !ctx.env.groupWorkspaceId && (ctx.env.maxTier === undefined || ctx.env.maxTier >= 6);
       commands.push(...createRuntimeCommands(define, {
         isolate: async (req) => {
           const result = await runner.run({

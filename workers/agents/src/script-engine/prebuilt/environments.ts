@@ -53,7 +53,7 @@ async function settleExternalEnvironment(result: unknown, ctx: PrebuiltOpContext
   }
 }
 async function cards(ctx: PrebuiltOpContext, command?: string): Promise<EnvironmentCard[]> {
-  if (!ctx.env.humanInvokerId || Boolean(command) && !ctx.env.nativeExecutionAllowed || ctx.env.airGappedOnly || ctx.env.workspaceFileScope !== undefined) throw new Error("environment_scoped_native_authority_required");
+  if (!ctx.env.humanInvokerId || Boolean(command) && !ctx.env.nativeExecutionAllowed || ctx.env.airGappedOnly || ctx.env.groupWorkspaceId || ctx.env.workspaceFileScope !== undefined) throw new Error("environment_scoped_native_authority_required");
   const now = Date.now(), scope = owner(ctx), result: EnvironmentCard[] = [];
   if (ctx.env.containerRuntimeInventory) {
     const inventory = await ctx.env.containerRuntimeInventory();

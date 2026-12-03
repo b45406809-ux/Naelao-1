@@ -1281,6 +1281,8 @@ export interface ScriptEngineEnv {
   rootRunId?: string;
   /** Unique attempt identity used as the holder for automatic multi-file workspace locks. */
   runId?: string;
+  /** Server-verified group thread. When set, workspace operations use an isolated group R2 prefix instead of the bot's private project workspace. */
+  groupWorkspaceId?: string;
   taskId?: string;
   validateWorkspaceMutation?: (input: { key: string; bytes: Uint8Array; runId?: string }) => Promise<void>;
   artifactValidationState?: { workKey?: string; sessionId?: string; actionName?: string; actionInput?: Record<string,unknown>; pending?: { approvalId: string; expiresAt?: number; diagnosticId: string } };
@@ -1386,26 +1388,31 @@ export interface ScriptEngineEnv {
  * observe_filesystem) and any future one must call this rather than re-deriving the prefix,
  * so the space/project boundary is enforced in exactly one place.
  *
- * Space-scoped (`env.projectId` absent) = the Space Assistant, or a legacy unscoped run.
- * Project-scoped (`env.projectId` set) = an ordinary Naelao Agent thread — every thread's
- * agent within the SAME project reads/writes the SAME filesystem (spec: a project is
- * workspace-scoped; threads within it share one R2 workspace).
+ * Group-scoped (`env.groupWorkspaceId` set) takes precedence over project scope and isolates
+ * accepted group-file access from every bot owner's private workspace. Space-scoped (`projectId`
+ * absent) is the Space Assistant or a legacy unscoped run. Project-scoped means the ordinary
+ * bot workspace shared among that bot's private chats.
  */
 /** Machine scripts stay outside deliverable prefixes, including branch-scoped runs. */
-export function machinePrefix(env: Pick<ScriptEngineEnv, "spaceId" | "projectId" | "workspaceBranch">): string {
-  const base = workspacePrefix({ spaceId: env.spaceId, ...(env.projectId ? { projectId: env.projectId } : {}) }).replace(/workspace\/$/, "avos/");
+export function machinePrefix(env: Pick<ScriptEngineEnv, "spaceId" | "projectId" | "workspaceBranch" | "groupWorkspaceId">): string {
+  const base = workspacePrefix({ spaceId: env.spaceId, ...(env.projectId ? { projectId: env.projectId } : {}), ...(env.groupWorkspaceId ? { groupWorkspaceId: env.groupWorkspaceId } : {}) }).replace(/workspace\/$/, "avos/");
   return env.workspaceBranch ? `${base}branches/${env.workspaceBranch}/` : base;
 }
 
 export function workspacePrefix(
-  env: Pick<ScriptEngineEnv, "spaceId" | "projectId" | "workspaceBranch" | "spaceWorkspaceExtensionId">
+  env: Pick<ScriptEngineEnv, "spaceId" | "projectId" | "workspaceBranch" | "spaceWorkspaceExtensionId" | "groupWorkspaceId">
 ): string {
+  if (env.groupWorkspaceId && !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/.test(env.groupWorkspaceId)) {
+    throw new Error("groupWorkspaceId contains an invalid identifier");
+  }
   if (env.spaceWorkspaceExtensionId && !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/.test(env.spaceWorkspaceExtensionId)) {
     throw new Error("spaceWorkspaceExtensionId contains an invalid identifier");
   }
   // Project-installed extensions keep the shared project workspace. A Space-wide extension
   // gets its own Space Workspace only when there is no project scope.
-  const base = env.projectId
+  const base = env.groupWorkspaceId
+    ? `spaces/${env.spaceId}/groups/${env.groupWorkspaceId}/workspace/`
+    : env.projectId
     ? `spaces/${env.spaceId}/projects/${env.projectId}/workspace/`
     : env.spaceWorkspaceExtensionId
       ? `spaces/${env.spaceId}/space-workspace/extensions/${env.spaceWorkspaceExtensionId}/workspace/`

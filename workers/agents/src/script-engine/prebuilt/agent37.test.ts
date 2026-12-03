@@ -72,4 +72,11 @@ describe("Agent37 project assistant caller", () => {
       .rejects.toThrow("agent37_project_owner_tool_context_required");
     expect(denied.fetch).not.toHaveBeenCalled();
   });
+  it("denies Agent37 access from a group-scoped workspace", async () => {
+    const f = fixture();
+    (f.ctx.env as { groupWorkspaceId?: string }).groupWorkspaceId = "group-a";
+    await expect(agent37.operations["agent37.start"]!({ computer_id: "computer-a" }, f.ctx))
+      .rejects.toThrow("agent37_project_owner_tool_context_required");
+    expect(f.fetch).not.toHaveBeenCalled();
+  });
 });

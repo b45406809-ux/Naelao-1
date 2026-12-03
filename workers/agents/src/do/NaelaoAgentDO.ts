@@ -3409,7 +3409,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
     const invokeSidecarArtifactRoute = async (installationId: string, requestId: string, route: string, method: "GET" | "POST", body?: unknown) => {
       const runId = env.runId;
-      if (airGappedOnly || !userId || !runId || !await nativeGrantActive({ tenantId, spaceId, projectId, agentId, userId, runId }))
+      if (verifiedGroupExecution || airGappedOnly || !userId || !runId || !await nativeGrantActive({ tenantId, spaceId, projectId, agentId, userId, runId }))
         throw new Error("environment_sidecar_transfer_denied");
       const installation = (await installedContainers()).find(item => item.installationId === installationId
         && item.tenantId === tenantId && item.spaceId === spaceId && item.projectId === projectId
@@ -3455,7 +3455,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         namespace: toolSandbox, secret: this.env.PLATFORM_SECRET ?? "",
         actor: () => ({ tenantId, spaceId, projectId, actorId: userId ?? "", agentId,
           runId: env.runId ?? "", branch: env.workspaceBranch, signal: env.executionSignal }),
-        authorize: async actor => !airGappedOnly && (env.maxTier ?? 6) >= 6 && await nativeGrantActive({
+        authorize: async actor => !verifiedGroupExecution && !airGappedOnly && (env.maxTier ?? 6) >= 6 && await nativeGrantActive({
           tenantId: actor.tenantId, spaceId: actor.spaceId, projectId: actor.projectId, agentId: actor.agentId,
           userId: actor.actorId, runId: actor.runId,
         }),
@@ -8774,11 +8774,14 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     engineEnv.taskId = runId;
     engineEnv.humanInvokerId = userId ?? "system";
     engineEnv.executionSignal = executionController.signal;
-    // Until the named/shared-file presets have their own checked publication and approval
-    // boundaries, a guest bot can inspect only non-file data exposed to the group session.
-    // An explicit empty scope is restrictive (undefined remains the normal full-workspace scope).
+    // Guests get a dedicated R2 group namespace, never the bot owner's project workspace. The
+    // viewer role permits only the existing explicitly read-safe operations; group writes and
+    // host-side publication remain disabled until their own boundaries are implemented.
     if (verifiedGroupExecution) {
-      engineEnv.workspaceFileScope = [];
+      engineEnv.groupWorkspaceId = verifiedGroupExecution.group_thread_id;
+      // Guest workspaces use the server-verified group's isolated R2 prefix. Do not set an
+      // empty file scope here: it would hide the group's shared files as well as the bot's
+      // private project workspace. The viewer role remains the write boundary for this phase.
       // Memory OS stores are owner/session scoped today, not group scoped. Disable the entire
       // memory surface for guest runs so neither bot-owner nor caller-private memory is visible
       // or written until a dedicated group-memory scope exists.
