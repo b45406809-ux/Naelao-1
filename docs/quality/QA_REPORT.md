@@ -111,3 +111,8 @@ A read-only `/workflows` draft interaction confirmed NQA-016: malformed JSON dis
 - NQA-007 remains a staging failure: four read-only `/data-ops` calls returned 500; UI reference `8e8da11b-387a-45f6-9c30-55307592de2e`. This blocks live confirmation that NQA-020's deployed GET leaves persisted rows unchanged; the local SpaceDO regression passes 23/23.
 - Project listing had a transient 500 and recovered after cooldown. The isolated QA Project used to reach workflows is recorded in `benchmarks/qa-fix-live-verification-2026-12-03.json`.
 - No model calls, quota changes, additional accounts, external messages, or production access. Readiness remains **NOT READY**.
+
+
+## NQA-007 investigation status (2026-12-03)
+
+A 90-second, manual, staging-only Worker log summary workflow has been prepared. It filters the SpaceDO error event and emits only whitelisted exception categories/counts; it omits raw messages, request identifiers, and secrets. YAML parsing and synthetic sanitizer checks pass. It has not yet been pushed/dispatched, so NQA-007's root cause remains unknown.

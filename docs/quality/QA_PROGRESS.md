@@ -209,3 +209,10 @@ NQA-009 commits `7fb05c96` and `93b446dc` are deployed. Workflow `47009503622` p
 - NQA-007 remains open: Settings made four `/data-ops` GETs, all returned 500 after deploy; UI error reference `8e8da11b-387a-45f6-9c30-55307592de2e`. The source change removes GET insert/prune and SpaceDO tests pass, but the failing live endpoint prevents verifying persisted database state. NQA-020 is locally tested but live persistence verification is blocked by this response.
 - Staging browser evidence is `benchmarks/qa-fix-live-verification-2026-12-03.json`; all interactions were model-free, no workflow saved, no answer submitted, no quota changes, no external messages.
 - Next: push a docs-only verification checkpoint; inspect NQA-007 request evidence/root cause without remote DB writes; continue only safe reachable checks. Live GLM tests for NQA-008/014/015 wait for natural quota headroom; do not create accounts or change limits.
+
+
+## Checkpoint — NQA-007 safe diagnostic preparation (2026-12-03)
+
+- Added `.github/workflows/qa-space-do-errors-staging.yml`, available only through manual dispatch with an exact confirmation on `Mcbt5s-Backup-2`. It tails the staging Spaces Worker for 90 seconds, uses `CF_API_TOKEN` only in the job environment, and uploads only counts plus whitelisted error categories. Raw logs stay in ephemeral runner temp storage and are never printed/uploaded; no Cloudflare writes, production access, customer data, or secrets are included.
+- Validation: PyYAML parse passes; synthetic `space_do_error` with a missing-table message classifies to `missing_table:space_archive_records`; a synthetic request ID, email and secret are absent from the output. `git diff --check` passes. The workflow has not been pushed or run yet.
+- Next: checkpoint/push; wait for any automatic staging deploy; manually dispatch the diagnostic on the target branch; trigger one Settings read during the bounded capture; inspect only sanitized categories and then record a proven root cause or leave NQA-007 open.

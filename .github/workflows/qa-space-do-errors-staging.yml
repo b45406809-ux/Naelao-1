@@ -1,0 +1,98 @@
+name: QA SpaceDO error summary (staging, read only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type capture-staging-space-do-errors
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    if: ${{ inputs.confirm == 'capture-staging-space-do-errors' && github.ref == 'refs/heads/Mcbt5s-Backup-2' }}
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Capture a bounded staging-only SpaceDO error window
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/space-do-errors"
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo 'The staging Cloudflare token is not configured.' >&2
+            exit 1
+          fi
+          set +e
+          timeout --signal=INT 90s npx --yes wrangler@4.149.0 tail naelao-spaces-staging \
+            --config workers/spaces/wrangler.toml --env staging --format json --search space_do_error \
+            > "$RUNNER_TEMP/space-do-errors/raw.jsonl" 2> "$RUNNER_TEMP/space-do-errors/tail.stderr"
+          tail_status=$?
+          set -e
+          if [ "$tail_status" -ne 0 ] && [ "$tail_status" -ne 124 ] && [ "$tail_status" -ne 130 ]; then
+            echo 'The bounded read-only staging log capture failed; raw output was withheld.' >&2
+            exit 1
+          fi
+          node - "$RUNNER_TEMP/space-do-errors/raw.jsonl" "$RUNNER_TEMP/space-do-errors/summary.json" <<'NODE'
+          const fs = require('node:fs');
+          const [input, output] = process.argv.slice(2);
+          const errors = [];
+          function visit(value) {
+            if (typeof value === 'string') {
+              try { visit(JSON.parse(value)); } catch { /* Ignore ordinary log text. */ }
+              return;
+            }
+            if (!value || typeof value !== 'object') return;
+            if (!Array.isArray(value) && value.event === 'space_do_error') {
+              errors.push(typeof value.error === 'string' ? value.error : JSON.stringify(value.error ?? ''));
+            }
+            for (const child of Array.isArray(value) ? value : Object.values(value)) visit(child);
+          }
+          for (const line of fs.readFileSync(input, 'utf8').split(/\r?\n/)) {
+            if (!line.trim()) continue;
+            try { visit(JSON.parse(line)); } catch { /* Ignore non-JSON CLI status lines. */ }
+          }
+          const categories = new Map();
+          for (const message of errors) {
+            const table = message.match(/no such table:\s*([A-Za-z0-9_]+)/i);
+            const column = message.match(/no such column:\s*([A-Za-z0-9_.]+)/i);
+            const category = table ? `missing_table:${table[1]}`
+              : column ? `missing_column:${column[1]}`
+              : /SQLITE_BUSY|database is locked/i.test(message) ? 'sqlite_busy'
+              : /SQLITE_CORRUPT|database disk image is malformed/i.test(message) ? 'sqlite_corrupt'
+              : /SQLITE/i.test(message) ? 'sqlite_error'
+              : /TypeError/.test(message) ? 'type_error'
+              : /ReferenceError/.test(message) ? 'reference_error'
+              : /SyntaxError/.test(message) ? 'syntax_error'
+              : 'other_exception';
+            categories.set(category, (categories.get(category) || 0) + 1);
+          }
+          const summary = {
+            environment: 'staging',
+            window_seconds: 90,
+            event_name: 'space_do_error',
+            matching_event_count: errors.length,
+            error_categories: [...categories].sort(([a], [b]) => a.localeCompare(b)).map(([category, count]) => ({ category, count })),
+            raw_messages_or_identifiers_included: false,
+            writes_performed: false,
+          };
+          fs.writeFileSync(output, JSON.stringify(summary, null, 2) + '\n');
+          console.log(JSON.stringify(summary));
+          NODE
+      - name: Upload sanitized summary
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-space-do-error-summary
+          path: ${{ runner.temp }}/space-do-errors/summary.json
+          if-no-files-found: error
+          retention-days: 3
