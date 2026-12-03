@@ -85,6 +85,8 @@ jobs:
           fi
           QUERY_SQL="$(cat "$RUNNER_TEMP/usage-aggregate/query.sql")"
           npx --yes wrangler@4.149.0 d1 execute naelao-platform-staging --config workers/agents/wrangler.toml --env staging --remote --command "$QUERY_SQL" > "$RUNNER_TEMP/usage-aggregate/usage-aggregate.txt"
+          echo 'Sanitized usage aggregates (query selects aggregate fields only):'
+          cat "$RUNNER_TEMP/usage-aggregate/usage-aggregate.txt"
       - name: Upload sanitized aggregate
         uses: actions/upload-artifact@v4
         with:
