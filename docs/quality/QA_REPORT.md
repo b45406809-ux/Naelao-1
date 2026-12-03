@@ -1,6 +1,6 @@
 # Naelao staging QA report
 
-**Interim verdict: NOT READY for a release review.** This is not the final report: T01–T04 and T06–T08 passed; T05 is partial and T09 failed; T10 is blocked by current natural plan headroom; T11–T26 remain untested. Further feature, role, accessibility, reliability and staging recovery coverage remains open.
+**Interim verdict: NOT READY for a release review.** T01–T04 and T06–T08 passed; T05 is partial and T09 failed. The owner authorized fixing QA findings on 2026-12-03. Local fixes for NQA-008, NQA-014–017 and NQA-020 now pass focused tests/typechecks, but are not yet pushed or staging-verified. T10 is blocked by natural plan headroom; T11–T26 remain untested. Further feature, role, accessibility, reliability and staging recovery coverage remains open.
 
 ## Scope and results
 
@@ -23,6 +23,8 @@
 - T05's file-content assertion passed, but a broad staging API outage interrupted status/trace confirmation. A local polling-recovery hardening change now retains the durable run identifier after transient polling errors; automated and live verification are pending (NQA-010/011).
 
 ## Confirmed findings
+
+**Fix status update (2026-12-03):** Local changes now address the source defects NQA-008, NQA-014, NQA-016, NQA-017 and NQA-020; NQA-015 has a partial prompt/result-level retry mitigation. Focused local suites and typechecks pass. No staging deployment/live retest has occurred for these changes yet, so they remain pending verification and do not change the readiness verdict. NQA-018 was reclassified as a QA identifier transcription error; no product defect was demonstrated.
 
 1. **New product-end-user accounts use their product tenant's shared plan meter.** The new QA account showed about 925.5K/1M daily usage after its first 11.5K-token run. Code inspection confirms plan usage is aggregated by tenant/org ID, while signup gives product end users the product tenant ID. This explains high starting usage if other users or earlier activity used the same tenant. It does not expose message content. Product-level vs user-level quota scope needs an explicit decision.
 2. **Preflight admission versus displayed usage remains unresolved.** T04 was refused before inference while its displayed meter was below the cap. Admission can include the estimated request and active holds, while the UI reports settled use. A later aggregate snapshot had no active reservations, but T04's contemporaneous reservation state was not captured; this is not enough to confirm a meter defect.
@@ -91,3 +93,11 @@ A read-only `/workflows` draft interaction confirmed NQA-016: malformed JSON dis
 
 - Empty login/signup/password-recovery form submissions were blocked by native required-field validation; email-verification actions were disabled while empty. No credentials, tokens, or non-GET requests. Evidence: `benchmarks/auth-empty-validation-2026-12-03.json`.
 - Synthetic malformed-email and short-password inputs were blocked by native browser validation on login/signup/recovery; no form submit request was emitted. Valid reset/verification and email delivery were not tested. Evidence: `benchmarks/auth-invalid-input-validation-2026-12-03.json`.
+
+
+## QA fix phase evidence and limits (2026-12-03)
+
+- Local focused tests: Spaces 23/23; Agents 45/45; Shell repair suite 10/10 plus polling recovery 12/12; root failure classification 21/21. Agents/Spaces/Shell typechecks and package build pass. No live inference was used.
+- Planned staging regressions after checkpoint deploy: workflow malformed-input/correction behavior (NQA-016), AskUser inbox rendering without submitting a response (NQA-017), and repeated read-only `/data-ops` GET with safe persistence observation (NQA-020).
+- NQA-008, NQA-014 and NQA-015 require a GLM 5.3 Flash live reproduction to validate behavior; no extra account, quota adjustment or other model may be used. The account's natural daily cap was near exhausted at the last observation.
+- No commit/push/deploy has occurred for the fixes at the time of this report update. Continue readiness verdict NOT READY until staging checks and the remaining critical user journeys are complete.

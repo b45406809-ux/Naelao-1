@@ -19,7 +19,7 @@ import { classifyPython, pythonImports, shouldEscalate, sharedTierMemory, TierMe
 export type RuntimeLanguage = "python" | "javascript";
 export interface RuntimeRunResult { exit_code: number; stdout: string; stderr: string; files?: Record<string, string | null> }
 export interface RuntimeHooks {
-  isolate(req: { language: RuntimeLanguage; code: string; stdin: string; argv: string[]; files: Record<string, string>; cwd: string }): Promise<RuntimeRunResult>;
+  isolate(req: { language: RuntimeLanguage; code: string; stdin: string; argv: string[]; files: Record<string, string>; cwd: string; modules?: Record<string, string> }): Promise<RuntimeRunResult>;
   container?(req: { command: string; files: Record<string, string> }): Promise<RuntimeRunResult>;
   /** Billing / telemetry: one call per attempt. `escalated` is true for a container retry after a failed isolate run. */
   onStep?(step: { runtime: RuntimeLanguage; tier: RuntimeTier; ms: number; exit_code: number; escalated: boolean }): void;
@@ -121,6 +121,52 @@ export async function gatherPythonSupport(fs: ResolvedCommandContext["fs"], root
   }
 }
 
+const JS_LOCAL_REQUIRE = /\brequire\s*\(\s*(["'])(\.{1,2}\/[^"']+)\1\s*\)/g;
+
+/** Gather only statically named relative CommonJS dependencies from the virtual workspace. */
+export async function gatherJavascriptSupport(
+  fs: ResolvedCommandContext["fs"],
+  entryPath: string,
+  entrySource: string,
+  files: Record<string, string>,
+): Promise<{ sources: string[]; modules: Record<string, string> }> {
+  let total = Object.values(files).reduce((sum, text) => sum + enc(text), 0);
+  const pending: Array<{ path: string; source: string }> = [{ path: entryPath, source: entrySource }];
+  const attempted = new Set<string>();
+  const gatheredSources: string[] = [];
+  const modules: Record<string, string> = {};
+  while (pending.length && gatheredSources.length < 40) {
+    const current = pending.shift()!;
+    for (const match of current.source.matchAll(JS_LOCAL_REQUIRE)) {
+      const request = match[2]!;
+      const base = fs.resolvePath(current.path, "..");
+      const resolved = fs.resolvePath(base, request);
+      const candidates = /\.[A-Za-z0-9]+$/.test(resolved)
+        ? [resolved]
+        : [resolved, `${resolved}.js`, `${resolved}.cjs`, `${resolved}.json`, `${resolved}/index.js`, `${resolved}/index.cjs`, `${resolved}/index.json`];
+      for (const candidate of candidates) {
+        if (attempted.has(candidate)) {
+          break;
+        }
+        attempted.add(candidate);
+        try {
+          const stat = await fs.stat(candidate);
+          if (!stat.isFile || stat.size > MAX_FILE_BYTES || total + stat.size > MAX_GATHER_BYTES) break;
+          const source = await fs.readFile(candidate);
+          if (source.includes("\0")) break;
+          files[candidate] = source;
+          modules[candidate] = source;
+          total += enc(source);
+          gatheredSources.push(source);
+          pending.push({ path: candidate, source });
+          break;
+        } catch { /* unresolved local dependencies are reported by the isolate and can escalate */ }
+      }
+    }
+  }
+  return { sources: gatheredSources, modules };
+}
+
 async function writeBack(fs: ResolvedCommandContext["fs"], cwd: string, files: Record<string, string | null> | undefined): Promise<string> {
   let warnings = "";
   for (const [name, content] of Object.entries(files ?? {})) {
@@ -213,7 +259,7 @@ async function parseNode(bin: string, args: string[], ctx: ResolvedCommandContex
 
 const JS_CONTAINER_PATTERNS: ReadonlyArray<[RegExp, string]> = [
   [/^[ \t]*(?:import[ \t]*[\w{*"'(]|export[ \t])|\bimport\s*\(/m, "ES module syntax"],
-  [/\brequire\s*\(\s*(["'`])(?!(?:node:)?(?:fs|fs\/promises|path|util|os)\1)/, "npm or native module"],
+  [/\brequire\s*\(\s*(["'`])(?!(?:node:)?(?:fs|fs\/promises|path|util|os)\1|\.{1,2}\/)/, "npm or native module"],
   [/\b(?:eval|Function)\s*\(|\bnew\s+Function\b/, "dynamic code"],
   [/\bfetch\s*\(|\bXMLHttpRequest\b|\bWebSocket\b/, "network access"],
 ];
@@ -244,6 +290,7 @@ async function runSpec(spec: RunSpec, stdin: string, ctx: ResolvedCommandContext
   // Local modules: their names count as the person's own code, and their sources are judged too
   // (a local helper that imports pandas still needs the container).
   const localModules = new Set<string>();
+  let javascriptModules: Record<string, string> = {};
   let routedSource = spec.source;
   if (runtime === "python") {
     const scriptDir = spec.target.kind === "file" ? ctx.fs.resolvePath(spec.target.path, "..") : ctx.cwd;
@@ -256,6 +303,11 @@ async function runSpec(spec: RunSpec, stdin: string, ctx: ResolvedCommandContext
       const top = root ? path.slice(root.replace(/\/+$/, "").length + 1).split("/")[0]!.replace(/\.py$/, "") : undefined;
       if (top && /^[A-Za-z_]\w*$/.test(top)) { localModules.add(top); routedSource += "\n" + text; }
     }
+  } else {
+    const entryPath = spec.target.kind === "file" ? spec.target.path : ctx.fs.resolvePath(ctx.cwd, "__naelao_inline__.js");
+    const support = await gatherJavascriptSupport(ctx.fs, entryPath, spec.source, gathered);
+    javascriptModules = support.modules;
+    routedSource += "\n" + support.sources.join("\n");
   }
   if (spec.target.kind === "file") delete gathered[spec.target.path];
   const payload = enc(spec.source) + Object.values(gathered).reduce((sum, text) => sum + enc(text), 0);
@@ -265,13 +317,14 @@ async function runSpec(spec: RunSpec, stdin: string, ctx: ResolvedCommandContext
   if (!hooks.container) tier = "isolate";
   else if (memory.get(key) === "container") tier = "container";
   else if (payload > MAX_ISOLATE_PAYLOAD || enc(stdin) > MAX_ISOLATE_STDIN) tier = "container";
-  else tier = (runtime === "python" ? classifyPython(routedSource, spec.cliArgs, localModules) : classifyJavascript(spec.source)).tier;
+  else tier = (runtime === "python" ? classifyPython(routedSource, spec.cliArgs, localModules) : classifyJavascript(routedSource)).tier;
 
   const attempt = async (which: RuntimeTier, escalated: boolean): Promise<RuntimeRunResult> => {
     const started = Date.now();
     let result: RuntimeRunResult;
     try {
-      if (which === "isolate") result = await hooks.isolate({ language: runtime, code: spec.source, stdin, argv: spec.sysArgv, files: gathered, cwd: ctx.cwd });
+      if (which === "isolate") result = await hooks.isolate({ language: runtime, code: spec.source, stdin, argv: spec.sysArgv, files: gathered, cwd: ctx.cwd,
+        ...(runtime === "javascript" ? { modules: javascriptModules } : {}) });
       else {
         const tmpBase = `${TMP_DIR}/${key.slice(0, 16)}`;
         const built = containerCommand(spec, tmpBase);
@@ -743,15 +796,43 @@ const JS_PROLOGUE = String.raw`export async function run(args) {
     promisify: (f) => (...a) => new Promise((res, rej) => f(...a, (e, v) => e ? rej(e) : res(v))),
   };
   const __os = { EOL: "\n", platform: () => "linux", homedir: () => "/", tmpdir: () => "/tmp", cpus: () => [], type: () => "Linux" };
-  const __req = (name) => {
+  const __moduleFactories = Object.create(null);
+  __MODULE_FACTORIES
+  const __moduleCache = Object.create(null);
+  const __resolveLocal = (name, parent) => {
+    if (!String(name).startsWith("./") && !String(name).startsWith("../")) return null;
+    const base = __normalize(__path.dirname(parent) + "/" + String(name));
+    const candidates = /\.[A-Za-z0-9]+$/.test(base) ? [base] : [base, base + ".js", base + ".cjs", base + ".json", base + "/index.js", base + "/index.cjs", base + "/index.json"];
+    for (const candidate of candidates) if (Object.prototype.hasOwnProperty.call(__moduleFactories, candidate)) return candidate;
+    const e = new Error("Cannot find module '" + name + "' from '" + parent + "'"); e.code = "MODULE_NOT_FOUND"; throw e;
+  };
+  const __loadLocal = (id) => {
+    if (Object.prototype.hasOwnProperty.call(__moduleCache, id)) return __moduleCache[id].exports;
+    const module = { exports: {} };
+    __moduleCache[id] = module;
+    if (id.endsWith(".json")) {
+      try { module.exports = JSON.parse(__moduleFactories[id]); }
+      catch (e) { delete __moduleCache[id]; throw new SyntaxError("Invalid JSON module '" + id + "': " + String(e)); }
+      return module.exports;
+    }
+    const localRequire = (name) => __req(name, id);
+    __moduleFactories[id](module, module.exports, localRequire, id, __path.dirname(id));
+    return module.exports;
+  };
+  const __req = (name, parent) => {
     const n = String(name).replace(/^node:/, "");
     if (n === "fs") return __fs;
     if (n === "fs/promises") return __fs.promises;
     if (n === "path" || n === "path/posix") return __path;
     if (n === "util") return __util;
     if (n === "os") return __os;
+    const id = __resolveLocal(String(name), parent || __mainFile);
+    if (id) return __loadLocal(id);
     const e = new Error("Cannot find module '" + name + "'"); e.code = "MODULE_NOT_FOUND"; throw e;
   };
+  const __argv0 = String((args.argv || [])[0] || "");
+  const __mainFile = /^\//.test(__argv0) && /\.(?:c|m)?js$/i.test(__argv0) ? __normalize(__argv0) : __resolve(__cwd + "/__naelao_inline__.js");
+  const __entryRequire = (name) => __req(name, __mainFile);
   class __Exit { constructor(c) { this.code = c; } }
   const __handlers = {};
   const __process = {
@@ -771,7 +852,7 @@ const JS_PROLOGUE = String.raw`export async function run(args) {
 `;
 const JS_EPILOGUE = String.raw`
       }
-    })(__console, __process, __req, __req, __module, __module.exports, String((args.argv || [])[0] || "[eval]"), __cwd);
+    })(__console, __process, __entryRequire, __entryRequire, __module, __module.exports, String((args.argv || [])[0] || "[eval]"), __path.dirname(__mainFile));
     for (const ev of ["data", "end", "close"]) for (const fn of (__handlers[ev] || [])) await fn(ev === "data" ? __stdin : undefined);
     __status = __process.exitCode || 0;
   } catch (e) {
@@ -793,7 +874,15 @@ const JS_EPILOGUE = String.raw`
  * are rejected by the guest compiler (`code_dependency_not_declared` / `code_dynamic_import_forbidden`) or throw
  * "Cannot find module"; `shouldEscalate` catches all of these so the command moves to the container.
  */
-export function buildJsShellHarness(code: string, outputBytes = 1_048_576): string {
+export function buildJsShellHarness(code: string, outputBytes = 1_048_576, modules: Record<string, string> = {}): string {
   const rewritten = code.replace(/\brequire\s*\(/g, "__naelao_require(");
-  return JS_PROLOGUE.replace("__LIMIT", String(outputBytes)) + rewritten + JS_EPILOGUE;
+  const factories = Object.entries(modules)
+    .filter(([path]) => /\.(?:c?js|json)$/i.test(path))
+    .map(([path, source]) => {
+      const key = JSON.stringify(path);
+      if (path.endsWith(".json")) return `__moduleFactories[${key}] = ${JSON.stringify(source)};`;
+      const body = source.replace(/\brequire\s*\(/g, "__naelao_require(");
+      return `__moduleFactories[${key}] = (module, exports, __naelao_require, __filename, __dirname) => {\n${body}\n};`;
+    }).join("\n");
+  return JS_PROLOGUE.replace("__LIMIT", String(outputBytes)).replace("__MODULE_FACTORIES", factories) + rewritten + JS_EPILOGUE;
 }

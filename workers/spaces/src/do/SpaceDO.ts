@@ -4908,9 +4908,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       const pageCount = this.ctx.storage.sql.exec<Record<string, number>>("PRAGMA page_count").toArray()[0];
       const pageSize = this.ctx.storage.sql.exec<Record<string, number>>("PRAGMA page_size").toArray()[0];
       const allocatedBytes = Number(pageCount?.page_count ?? Object.values(pageCount ?? {})[0] ?? 0) * Number(pageSize?.page_size ?? Object.values(pageSize ?? {})[0] ?? 0);
-      execute(sql, "INSERT INTO space_storage_measurements (id,tenant_id,space_id,allocated_bytes,measured_at) VALUES (?,?,?,?,?)", crypto.randomUUID(), tenantId, spaceId, allocatedBytes, now);
-      execute(sql, "DELETE FROM space_storage_measurements WHERE tenant_id=? AND space_id=? AND datetime(measured_at)<datetime('now','-365 days')", tenantId, spaceId);
-      const measurements = queryAll<{ allocated_bytes: number; measured_at: string }>(sql, "SELECT allocated_bytes,measured_at FROM space_storage_measurements WHERE tenant_id=? AND space_id=? ORDER BY measured_at DESC LIMIT 30", tenantId, spaceId);
+      // This endpoint is also polled by the Settings UI, so keep it strictly read-only.
+      // Include the current SQLite allocation in the response without persisting a sample;
+      // collection and retention cleanup belong in an explicit or scheduled operation.
+      const historicalMeasurements = queryAll<{ allocated_bytes: number; measured_at: string }>(sql,
+        "SELECT allocated_bytes,measured_at FROM space_storage_measurements WHERE tenant_id=? AND space_id=? ORDER BY measured_at DESC LIMIT 29", tenantId, spaceId);
+      const measurements = [{ allocated_bytes: allocatedBytes, measured_at: now }, ...historicalMeasurements];
       const forecast = forecastSpaceStorage(measurements.map(row => ({ allocatedBytes: row.allocated_bytes, measuredAt: row.measured_at })), policy?.target_storage_bytes as number | null ?? null, Number(policy?.warning_threshold_pct ?? 80));
       const archives = queryAll<Record<string, unknown> & { coverage_json?: string | null }>(sql, "SELECT archive_id,kind,status,checksum,plaintext_bytes,row_counts_json,coverage_json,created_by,created_at,restored_at FROM space_archive_records WHERE tenant_id=? AND space_id=? ORDER BY created_at DESC LIMIT 50", tenantId, spaceId)
         .map(({ coverage_json, ...archive }) => ({ ...archive, coverage: parseSpaceArchiveCoverage(coverage_json) }));

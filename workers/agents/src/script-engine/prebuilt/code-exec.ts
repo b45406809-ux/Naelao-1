@@ -267,7 +267,7 @@ function shellExtensions(ctx: PrebuiltOpContext, writeFile: (path: string, conte
         isolate: async (req) => {
           const result = await runner.run({
             name: req.language === "python" ? "code-exec.shell_python" : "code-exec.shell_node",
-            code: req.language === "python" ? "" : buildJsShellHarness(req.code, ISOLATE_IO_BYTES),
+            code: req.language === "python" ? "" : buildJsShellHarness(req.code, ISOLATE_IO_BYTES, req.modules ?? {}),
             tier: 2, language: req.language,
             ...(req.language === "python" ? { pythonHarness: buildPythonShellHarness(ISOLATE_IO_BYTES) } : {}),
             args: { ...(req.language === "python" ? { code: req.code } : {}), stdin: req.stdin, argv: req.argv, files: req.files, cwd: req.cwd },

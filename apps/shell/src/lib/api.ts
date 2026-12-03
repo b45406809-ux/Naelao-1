@@ -1215,6 +1215,7 @@ export interface PendingApproval {
   kind?: "approval" | "question";
   question?: string | null;
   options_json?: string | null;
+  questions_json?: string | null;
   answer?: string | null;
 }
 

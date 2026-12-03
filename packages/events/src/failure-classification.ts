@@ -12,6 +12,8 @@
  */
 
 export type FailureKind =
+  /** Naelao's plan token window refused inference before provider dispatch. */
+  | "plan_quota_exhausted"
   /** The account's model allowance is spent. Clears on its own when the window resets. */
   | "quota_exhausted"
   /** Too many requests right now. Clears on its own, sooner than a quota. */
@@ -87,14 +89,19 @@ const RULES: Rule[] = [
     ],
   },
   {
+    kind: "plan_quota_exhausted",
+    clears_on_its_own: true,
+    agent_actionable: false,
+    summary: "This plan's daily, weekly or monthly token allowance is used up. Wait for its reset or change the plan before continuing.",
+    patterns: [/plan_token_quota_reached/i],
+  },
+  {
     kind: "quota_exhausted",
     clears_on_its_own: true,
     agent_actionable: false,
     summary: "The account's model allowance is spent for now. It resets on its own — work can resume then.",
     patterns: [
       // Workers AI's own out-of-allowance code, seen live when the free neuron budget runs out.
-      // The person's plan token allowance (day/week/month); resets with the window.
-      /plan_token_quota_reached/i,
       /\b4006\b/,
       /out of credits/i,
       /neuron/i,
@@ -272,6 +279,7 @@ function toClassification(rule: Rule): FailureClassification {
 
 /** Every kind, for a UI or a rollup that wants to enumerate them without hardcoding the list. */
 export const FAILURE_KINDS: readonly FailureKind[] = Object.freeze([
+  "plan_quota_exhausted",
   "quota_exhausted",
   "rate_limited",
   "context_overflow",

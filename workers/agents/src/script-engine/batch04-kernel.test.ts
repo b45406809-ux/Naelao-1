@@ -209,7 +209,10 @@ describe("Batch 04 universal kernel", () => {
     expect(result).toMatchObject({ max_output_tokens_per_worker: 2000, context_isolation: "no_parent_conversation" });
     executeGoalDag.mockResolvedValueOnce({ tasks: { a: { status: "failed", workerId: "a" } } });
     await expect(goalPlanner.operations["engine.plan_and_delegate_goal"]!({ objective: "secure auth", tasks }, { env: { orchestration: { persistGoalTasks, spawnSubAgent, executeGoalDag } } as never, run: vi.fn() }))
-      .rejects.toThrow("goal_dag_incomplete");
+      .resolves.toMatchObject({
+        status: "incomplete", completed: false, terminal: true, error_code: "goal_dag_incomplete",
+        message: expect.stringContaining("Do not call plan_and_delegate_goal again"),
+      });
   });
 
   it("executes planner DAG requests through the public Bash CLI boundary", async () => {

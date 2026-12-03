@@ -23,3 +23,15 @@ These are specifications only; no application test suite was changed during this
 | RQ-15 | Product login, signup, forgot-password, and WhatsApp auth field usability enhancement | Computed field names remain non-empty; if persistent labels are added, they remain associated and visible after typing on mobile and desktop | Shell component accessibility test + browser E2E |
 | RQ-16 | Settings `GET /data-ops` and storage measurements | GET changes no persistent rows; explicit/scheduled measurement path is bounded and idempotent; failed reads leave no partial state | SpaceDO unit/integration + staging read-only API E2E |
 | RQ-17 | Space Bot auto-approved-action editor label enhancement | Computed name remains non-empty; if a persistent label is added, verify association and visible context after typing; Add stays disabled while empty; test submits no policy change | Shell component accessibility test + browser E2E |
+
+
+## Added/updated local-fix regressions (2026-12-03)
+
+| ID | Scenario | Expected result | Current evidence / remaining validation |
+|---|---|---|---|
+| RQ-18 | Plan daily/weekly/monthly token exhaustion vs provider throttling | Plan exhaustion terminates promptly with a manual continuation message; provider rate limits remain retryable | Failure-classification and Shell policy tests pass locally; staging GLM test after natural reset |
+| RQ-19 | Node script imports nested local CommonJS and JSON modules | Relative workspace modules resolve in the isolate without host filesystem/network access; module cache is consistent | Agents focused runtime tests pass and generated harness smoke passed; staging GLM task pending |
+| RQ-20 | Goal plan has a worker fail terminally | Parent reports incomplete result and does not repeat the exact failed plan | Planner focused test passes; verify live trace after natural quota reset; add bounded host-side distinct-plan cap separately |
+| RQ-21 | Pending AskUser appears in global Approvals inbox | Question/options render as answer controls and generic approve/decline controls are absent; gated action approvals retain controls | Local component/helper tests pass; staging display check pending (do not submit answer) |
+| RQ-22 | Workflow args/mock output are malformed then corrected | Field-specific error is announced; invalid action disabled without request; valid correction restores preview/actions | Local component/helper tests pass; staging UI check pending |
+| RQ-23 | Repeated data-ops GET and old measurement rows | No persistent writes or pruning occur on GET; returned current sample remains bounded | SpaceDO regression 23/23; staging read-only check pending |

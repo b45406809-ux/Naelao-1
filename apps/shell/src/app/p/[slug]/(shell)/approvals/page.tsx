@@ -13,6 +13,9 @@ import { Button, Badge, Card, CardTitle, CardDesc, useToast, Toast } from "@nael
 import { useProductAuth } from "@/lib/auth-provider";
 import { useProduct } from "@/lib/product-context";
 import { useActiveSpace } from "@/lib/active-space-context";
+import { InlineQuestionCard } from "@/components/InlineQuestionCard";
+import { ApprovalDecisionControls } from "@/components/ApprovalDecisionControls";
+import { toRunPendingQuestion } from "@/lib/approval-question";
 import {
   listAllApprovals,
   listMySpaces,
@@ -171,7 +174,7 @@ export default function ApprovalsPage() {
                   <Badge color="amber">{timeLeft(a.expires_at)}</Badge>
                 </div>
 
-                {params && (
+                {params && a.kind !== "question" && (
                   <pre
                     style={{
                       marginTop: 10,
@@ -189,17 +192,22 @@ export default function ApprovalsPage() {
                   </pre>
                 )}
 
-                <div style={{ display: "flex", gap: 8, marginTop: 12 }}>
-                  <Button onClick={() => void decide(a, true)} disabled={busyId === a.id}>
-                    {busyId === a.id ? "Saving…" : "Approve"}
-                  </Button>
-                  <Button variant="secondary" onClick={() => void alwaysApprove(a)} disabled={busyId === a.id}>
-                    Always approve
-                  </Button>
-                  <Button variant="secondary" onClick={() => void decide(a, false)} disabled={busyId === a.id}>
-                    Decline
-                  </Button>
-                </div>
+                {a.kind === "question" && creds ? (
+                  <InlineQuestionCard
+                    spaceId={a.space_id}
+                    question={toRunPendingQuestion(a)}
+                    session={creds}
+                    onAnswered={() => { show("Answers sent — the agent will continue."); void refresh(); }}
+                  />
+                ) : (
+                  <ApprovalDecisionControls
+                    approval={a}
+                    busy={busyId === a.id}
+                    onApprove={() => void decide(a, true)}
+                    onAlwaysApprove={() => void alwaysApprove(a)}
+                    onDecline={() => void decide(a, false)}
+                  />
+                )}
               </Card>
             );
           })}

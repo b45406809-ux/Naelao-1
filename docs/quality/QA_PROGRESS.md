@@ -187,3 +187,14 @@ NQA-009 commits `7fb05c96` and `93b446dc` are deployed. Workflow `47009503622` p
 
 - Clicked “Forgot password?” from `/login` and “Sign in” from `/signup`; both reached the correct route and heading. No forms submitted, no non-GET requests. The optional `desk-drop/session` GET returned 401 without affecting navigation.
 - Evidence `benchmarks/auth-link-navigation-2026-12-03.json`.
+
+
+## Checkpoint — owner-authorized QA fix phase (2026-12-03)
+
+- The user redirected the discovery-only lab to fix and test findings, while prior constraints remain: staging only, no production, do not bypass natural plan limits, do not create accounts to evade quota, and report live model failures with IDs.
+- Implemented locally (not yet pushed): NQA-008 quota refusal retry classification/UI; NQA-014 Node sibling CommonJS/JSON import support in the isolate; NQA-015 structured terminal incomplete result to prevent repeating the same failed goal plan; NQA-016 workflow draft field validation; NQA-017 AskUser question rendering in Approvals; NQA-020 read-only `/data-ops` GET.
+- Focused tests: Spaces 23/23; Agents 45/45; Shell repair suite 10/10 plus polling recovery 12/12; root failure classification 21/21. Agents, Spaces and Shell typechecks pass; package build passes. All were local/model-free. One initial Shell test failure (missing React import) was fixed and the suite rerun to green. `git diff --check` was green before final docs changes and must be repeated.
+- NQA-015 is partial: same-plan terminal retries are discouraged via structured result/instructions; a hard host-side cap across distinct goal graphs is not implemented or proven.
+- NQA-018 is a QA report error, not a proven product bug: the original artifact used the wrong thread ID (`...b2a87`); the original run artifact recorded `...25af`. A current read-only list did not contain the actual ID and detail returned 404, so old-thread retention is unresolved.
+- Next: review combined code/doc changes; verify no user data or credentials in diffs; run `git diff --check`; commit and push to `origin/Mcbt5s-Backup-2` after fetch/ancestor check; wait for the staging deploy and verify it; exercise non-model changes read-only in staging. Live GLM verification waits for natural quota reset. Never alter plan limits or use another account.
+- No staging deployment or commit has yet been made for this checkpoint. Production, live model spend and outward actions were not used.

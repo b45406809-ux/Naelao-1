@@ -160,6 +160,19 @@ describe("node / js-exec", () => {
     await t.bash.exec(`echo 'console.log(3)' | node`);
     expect(t.isolate.mock.calls[1]![0].code).toBe("console.log(3)\n");
   });
+  it("gathers a script's relative CommonJS dependencies into the isolate request", async () => {
+    const t = setup({ files: {
+      "/job/test.js": "const clamp = require('./clamp.js'); console.log(clamp(12, 0, 10));",
+      "/job/clamp.js": "module.exports = (value, min, max) => Math.max(min, Math.min(max, value));",
+    } });
+    await t.bash.exec("cd /job && node test.js");
+    expect(t.isolate).toHaveBeenCalledTimes(1);
+    expect(t.isolate.mock.calls[0]![0].files).toEqual({
+      "/job/clamp.js": "module.exports = (value, min, max) => Math.max(min, Math.min(max, value));",
+    });
+    expect(t.isolate.mock.calls[0]![0].modules).toEqual(t.isolate.mock.calls[0]![0].files);
+    expect(t.container).not.toHaveBeenCalled();
+  });
   it("sends ES modules, npm packages and fetch to the container", async () => {
     const t = setup();
     for (const code of ["import x from 'y'", "const _ = require('lodash')", "fetch('https://a.b')"]) await t.bash.exec(`node -e "${code}"`);
@@ -235,7 +248,7 @@ describe("javascript shell harness", () => {
   let n = 0;
   async function run(code: string, args: Record<string, unknown> = {}): Promise<RuntimeRunResult> {
     const file = join(dir, `h${n++}.mjs`);
-    writeFileSync(file, buildJsShellHarness(code, 10_000));
+    writeFileSync(file, buildJsShellHarness(code, 10_000, (args.modules as Record<string, string> | undefined) ?? {}));
     const mod = await import(/* @vite-ignore */ pathToFileURL(file).href) as { run(a: unknown): Promise<RuntimeRunResult> };
     return mod.run({ stdin: "", argv: [], files: {}, cwd: "/w", ...args });
   }
@@ -253,6 +266,26 @@ describe("javascript shell harness", () => {
     expect(out.stdout).toBe("a 1 s.js,q\n/b true S\n");
     expect(out.stderr).toBe("warn x\n");
     expect(out.files).toEqual({ "/w/out/r.txt": "I!", "/w/in.txt": null });
+  });
+
+  it("loads nested relative CommonJS modules and JSON from virtual files", async () => {
+    const out = await run([
+      "const clamp = require('./lib/clamp.js');",
+      "const again = require('./lib/clamp.js');",
+      "console.log(clamp(12), clamp === again);",
+    ].join("\n"), {
+      cwd: "/w",
+      argv: ["/w/test.js"],
+      files: {
+        "/w/lib/clamp.js": "const config = require('../config.json'); module.exports = value => Math.max(config.min, Math.min(config.max, value));",
+        "/w/config.json": JSON.stringify({ min: 0, max: 10 }),
+      },
+      modules: {
+        "/w/lib/clamp.js": "const config = require('../config.json'); module.exports = value => Math.max(config.min, Math.min(config.max, value));",
+        "/w/config.json": JSON.stringify({ min: 0, max: 10 }),
+      },
+    });
+    expect(out).toMatchObject({ exit_code: 0, stdout: "10 true\n", stderr: "" });
   });
 
   it("prints -p values and reports uncaught errors and unknown modules", async () => {

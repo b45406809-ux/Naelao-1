@@ -146,6 +146,34 @@ function workspaceCoordinator(storage: WorkspaceStorage, r2: ReturnType<typeof m
 }
 
 describe("SpaceDO owner data operations", () => {
+  it("keeps data-ops GET read-only, including storage history cleanup", async () => {
+    const storage = createDOStorage(), secret = "space-data-ops-test-secret-long-enough";
+    const space = newArchiveSpace({ storage } as never, { PLATFORM_SECRET: secret } as never);
+    const token = await mintInternalToken(secret, "tenant-a");
+    const headers = { "x-naelao-tenant-id": "tenant-a", "x-naelao-internal-token": token };
+    const url = "https://space/data-ops?tenant_id=tenant-a&space_id=space-a";
+
+    // Initialize the SpaceDO schema before seeding historical telemetry.
+    const initialized = await space.fetch(new Request(url, { headers }));
+    expect(initialized.status).toBe(200);
+    storage.sql.exec(`INSERT INTO space_storage_measurements
+      (id,tenant_id,space_id,allocated_bytes,measured_at) VALUES(?,?,?,?,?)`,
+    "old-storage-sample", "tenant-a", "space-a", 4096, "2000-01-01T00:00:00.000Z");
+    const before = storage.sql.exec<{ count: number }>(
+      "SELECT COUNT(*) AS count FROM space_storage_measurements WHERE tenant_id=? AND space_id=?", "tenant-a", "space-a").toArray()[0]!.count;
+
+    for (let index = 0; index < 3; index++) {
+      const response = await space.fetch(new Request(url, { headers }));
+      expect(response.status).toBe(200);
+      expect(await response.json()).toHaveProperty("storage");
+    }
+
+    const after = storage.sql.exec<{ count: number }>(
+      "SELECT COUNT(*) AS count FROM space_storage_measurements WHERE tenant_id=? AND space_id=?", "tenant-a", "space-a").toArray()[0]!.count;
+    expect(after).toBe(before);
+    expect(storage.sql.exec("SELECT id FROM space_storage_measurements WHERE id='old-storage-sample'").toArray()).toHaveLength(1);
+  });
+
   it("snapshots bounded Project object resources and restores bytes without restoring owner grants or leases", async () => {
     const storage = createDOStorage(), secret = "space-data-ops-test-secret-long-enough", r2 = mockR2();
     const space = newArchiveSpace({ storage } as never, { PLATFORM_SECRET: secret, SCRIPTS_R2: r2 as never,

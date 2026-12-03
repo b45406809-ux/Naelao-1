@@ -87,6 +87,8 @@ export function InterruptedRunCard({
         >
           {busy === "continue"
             ? "Continuing…"
+            : interrupted.failure_kind === "plan_quota_exhausted"
+              ? "Continue after reset or plan change"
             : interrupted.clears_on_its_own
               ? "Try again now"
               : "Continue"}

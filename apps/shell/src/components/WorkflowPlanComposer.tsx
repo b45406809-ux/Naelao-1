@@ -9,6 +9,7 @@ import { getProjectExtensionUpdateReceipt, installProjectCanvasExtension, listCo
   saveWorkflowPlanDraft, type ExtensionPublisherKey, type SessionCredentials } from "@/lib/api";
 import { previewExtensionPublisherProvenance } from "@/lib/extension-publisher-provenance";
 import { describeWorkflowError } from "@/lib/workflow-error-message";
+import { validateWorkflowDraftFields } from "@/lib/workflow-draft-validation";
 
 type DraftStep = { id: string; operation: string; args: string; mockResponse: string };
 const newStep = (index: number): DraftStep => ({ id: `step-${index}`, operation: "", args: "{}", mockResponse: JSON.stringify({ simulated: true, step: `step-${index}` }, null, 2) });
@@ -58,6 +59,10 @@ export function WorkflowPlanComposer({ spaceId, projectId, session }: { spaceId:
     return { plan, compiled };
   };
 
+  const fieldErrors = React.useMemo(() => validateWorkflowDraftFields(steps), [steps]);
+  const hasArgumentErrors = Object.values(fieldErrors).some(fields => Boolean(fields.args));
+  const hasMockOutputErrors = Object.values(fieldErrors).some(fields => Boolean(fields.mockResponse));
+
   const save = async () => {
     setBusy(true); setError(null); setSaved(null); setOfflineRun(null);
     try {
@@ -89,7 +94,7 @@ export function WorkflowPlanComposer({ spaceId, projectId, session }: { spaceId:
     } catch (cause) { setError(describeWorkflowError(cause, "Couldn't run the offline workflow check.")); }
   };
 
-  const preview = (() => { try { return build(); } catch { return null; } })();
+  const preview = (() => { if (hasArgumentErrors) return null; try { return build(); } catch { return null; } })();
   const releaseDraft = (() => {
     try {
       if (!/^[a-z][a-z0-9_-]{1,63}$/.test(extensionId) || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)
@@ -163,15 +168,15 @@ export function WorkflowPlanComposer({ spaceId, projectId, session }: { spaceId:
           <legend>Step {index + 1}</legend>
           <label>Step ID<input className="form-input" value={step.id} maxLength={48} onChange={event => update(index, { id: event.target.value })} /></label>
           <label>Capability operation<input className="form-input" value={step.operation} maxLength={96} placeholder="for example, documents.summarize" onChange={event => update(index, { operation: event.target.value })} /></label>
-          <label>Arguments (JSON object)<textarea className="form-input" rows={4} value={step.args} onChange={event => update(index, { args: event.target.value })} spellCheck={false} /></label>
-          <label>Offline mock output (JSON)<textarea className="form-input" rows={3} value={step.mockResponse} onChange={event => update(index, { mockResponse: event.target.value })} spellCheck={false} /><span>This static result is used only by “Run offline mock”. It is never sent to a provider.</span></label>
+          <label>Arguments (JSON object)<textarea className="form-input" rows={4} value={step.args} onChange={event => update(index, { args: event.target.value })} spellCheck={false} aria-invalid={Boolean(fieldErrors[step.id]?.args)} aria-describedby={fieldErrors[step.id]?.args ? `workflow-${index}-args-error` : undefined} />{fieldErrors[step.id]?.args && <span id={`workflow-${index}-args-error`} role="alert">{fieldErrors[step.id]?.args}</span>}</label>
+          <label>Offline mock output (JSON)<textarea className="form-input" rows={3} value={step.mockResponse} onChange={event => update(index, { mockResponse: event.target.value })} spellCheck={false} aria-invalid={Boolean(fieldErrors[step.id]?.mockResponse)} aria-describedby={fieldErrors[step.id]?.mockResponse ? `workflow-${index}-mock-error` : undefined} /><span>This static result is used only by “Run offline mock”. It is never sent to a provider.</span>{fieldErrors[step.id]?.mockResponse && <span id={`workflow-${index}-mock-error`} role="alert">{fieldErrors[step.id]?.mockResponse}</span>}</label>
           <Button type="button" disabled={steps.length <= 1} onClick={() => { setSteps(previous => previous.filter((_, i) => i !== index)); setSaved(null); setOfflineRun(null); setPublisherSignature(""); setInstallConfirmed(false); setInstallResult(null); }}>Remove step</Button>
         </fieldset>
       </li>)}
     </ol>
     <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
       <Button type="button" disabled={steps.length >= 64} onClick={() => { setSteps(previous => { let index = 1; while (previous.some(step => step.id === `step-${index}`)) index++; return [...previous, newStep(index)]; }); setSaved(null); setOfflineRun(null); setPublisherSignature(""); setInstallConfirmed(false); setInstallResult(null); }}>Add step</Button>
-      <Button type="button" disabled={!preview} onClick={runOffline}>Run offline mock</Button>
+      <Button type="button" disabled={!preview || hasMockOutputErrors} onClick={runOffline}>Run offline mock</Button>
       <Button type="button" disabled={busy || !preview} onClick={save}>{busy ? "Validating and saving…" : "Validate and save draft"}</Button>
     </div>
     {preview && <p role="status">Plan preview: {preview.compiled.stepIds.length} step(s), {preview.compiled.capabilities.length} distinct operation(s), {preview.compiled.sourceBytes} generated bytes. Every operation still needs a host-issued grant at runtime.</p>}

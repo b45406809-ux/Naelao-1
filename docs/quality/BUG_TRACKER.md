@@ -73,13 +73,14 @@ Updated 2026-12-03. QA findings and fix status are tracked below. The owner has 
 ## NQA-008 — Hard plan-quota refusal enters a long automatic retry schedule
 
 - **Severity:** Low to Medium (wasted user wait and repeated work; admission gate itself prevented inference).
-- **Status:** Suspected behavior defect; reproduced for one live run, retry semantics and reservation release behavior need server evidence.
+- **Status:** Source fix implemented; focused regression tests pass. Staging/GLM verification remains pending because the QA account is near its natural daily limit. The historical run does not establish whether active reservations contributed to the denial.
 - **Expected:** A plan-window exhaustion should report the limit promptly and tell the user when capacity is expected to return. Brief retries may be reasonable for active reservations that are about to release, but day/week/month exhaustion should not silently consume about two minutes in retries.
 - **Actual:** T04 trace classified the run as `plan_token_quota_reached ... no inference was sent`. The UI showed `Waiting for available capacity, then retrying automatically (attempt 4/4)…` before presenting the refusal. Source policy marks `quota_exhausted` as `clears_on_its_own: true`; Chat runs four backoffs `[5000, 15000, 30000, 60000]` ms. The browser harness took 121.3s because its terminal detector did not recognize the rendered error; this is harness time, not measured user response time. The trace timestamp places the quota `give_up` about 14.5s after the initial `/agent/run` request, before later retry/status interactions.
 - **Evidence:** Session `ee641289-963b-49be-90a5-5d72661faa25`, run `eeb2260a-8dd9-4a54-83b6-9aa8291e1004`; private evidence `/dev/shm/naelao-qa-lab/t04.json`; UI text in `TEST_MATRIX.md`. Source review: `packages/events/src/failure-classification.ts` (`quota_exhausted`, plan-token pattern, clears-on-own) and `apps/shell/src/components/Chat.tsx` (`MAX_QUOTA_RETRY_ATTEMPTS`, `QUOTA_RETRY_DELAYS_MS`, `handleLiveFailure`).
 - **Root cause:** The shared classification treats plan allowance exhaustion and transient provider limits as the same retryable class. T04's exact denial may also have been caused by active reservations, which could clear; the displayed error does not distinguish settled-window exhaustion from temporary held-capacity pressure. Correlate sanitized reservation/admission evidence before deciding whether all retries were wasteful.
-- **Proposed solution:** Preserve the quota gate. Distinguish hard day/week/month usage exhaustion from short-lived reservation contention. Retry only the latter with a short bounded delay; for hard exhaustion, stop immediately and show the reset window. Correct the test harness to treat a rendered billing/quota wall plus failed terminal status as completion.
-- **Regression tests:** Plan quota exhausted on day/week/month ends without long automatic retry; transient held-reservation contention retries at most the bounded short policy; no retry reaches the provider when quota admission denies inference; browser harness recognizes the terminal quota message and records user-visible latency separately from harness timeout.
+- **Change (local source):** Added `plan_quota_exhausted` for the exact `plan_token_quota_reached` denial. Chat treats it as manual-only and the interrupted-run card explains that the user can continue after reset or a plan change. Provider quota and rate-limit classifications keep their existing retry behavior.
+- **Verification:** `tests/unit/failure-classification.test.ts` passes 21/21; Shell focused tests including run-failure policy pass 10/10; Agents, Spaces and Shell typechecks pass. Live run behavior is not yet verified.
+- **Regression tests:** Plan quota denial does not automatically retry; provider quota and rate limits keep their existing bounded retry behavior. Browser verification should also record user-visible latency separately from harness timeout.
 
 ## NQA-009 — Product shell project detail shows raw `Malformed JWT` errors in unsupported panels
 
@@ -113,7 +114,7 @@ Updated 2026-12-03. QA findings and fix status are tracked below. The owner has 
 - **Actual:** `Chat.tsx`'s polling catch stopped the poll, cleared the stored active-run ID and displayed a generic error for all failures, including retry-exhausted network/5xx/429 errors. During T05 the run had persisted an edited file and UI/API polling then failed amid staging 500s; the saved final answer returned after reload, but automatic run status could not be verified.
 - **Root cause:** Poll failure was treated as equivalent to terminal run failure. Durable active-run storage is cleared only when the normal terminal status path is reached, but the catch also cleared it on status-fetch errors.
 - **Change:** Added `isTransientRunPollFailureStatus` and changed the polling catch to retain the active run ID and show a soft background-status notice for status 0, 408, 425, 429 and 5xx. Terminal/non-transient failures keep the existing error path.
-- **Verification:** Added unit coverage for transient and non-transient status classification. `git diff --check` passes. Shell unit tests and staging reattach behavior remain unverified because dependencies are absent and staging APIs are unhealthy.
+- **Verification:** `run-poll-recovery.test.ts` passes 12/12 with the isolated frozen install. Staging reattach/finalize-once behavior remains unverified; prior staging correlation occurred during NQA-010 degradation.
 - **Regression tests:** Simulate an active run whose poll endpoint returns bounded 503s, then recovers; verify the active ID remains available, no duplicate run is submitted, the UI reports uncertain status, and the original run is reattached/finalized once. Confirm 401/403/404 follow the existing hard-error path.
 
 
@@ -146,26 +147,26 @@ Updated 2026-12-03. QA findings and fix status are tracked below. The owner has 
 ## NQA-014 — Node test cannot resolve a sibling workspace module in the isolated runtime
 
 - **Severity:** Medium.
-- **Status:** Confirmed on staging; a local replay of the same files passes.
+- **Status:** Confirmed on staging; source fix and focused tests pass locally. Live GLM task verification remains pending.
 - **Expected:** Running `node clamp.test.js` from the project workspace resolves `require('./clamp.js')` and executes the test, or returns one clear unsupported-runtime error.
 - **Actual:** T09 created valid files, but test execution failed with `Cannot find module '/workspace/clamp.js'` and a workspace sync error. A private local replay of the exact files passed all 10 assertions.
 - **Evidence:** Run `f8fbf32a-5606-41b4-ba6a-24f85f96ec57`, session `c231d3c8-1200-4a1c-975a-6fec04dc42cb`, thread `8ab30e1d-9168-4d9a-9f4a-ff8f64b7ec36`; private trace/file capture `/dev/shm/naelao-qa-lab/t09-post.json`. Both workspace file GETs returned 200.
 - **Root cause:** `workers/agents/src/script-engine/shell-extras/runtime-commands.ts` shows the JavaScript isolate's require shim serves only built-ins; the Node path lacks sibling-module gathering like `gatherPythonSupport`. The fallback/container could not resolve the virtual workspace dependency.
-- **Proposed solution:** Resolve relative CommonJS imports against the virtual workspace and recursively include dependencies in the isolate map, or route the script plus dependencies to a supported container. Keep arbitrary host filesystem access blocked.
-- **Regression tests:** Two-file CommonJS import succeeds in isolate and fallback; missing-module errors are actionable and do not cause repeated dispatch.
-- **Status of fixes:** No code change made.
+- **Change (local source):** The runtime gathers bounded, statically named relative CommonJS dependencies from the virtual workspace, and the isolate harness loads cached `.js`, `.cjs`, and `.json` modules from an explicit in-memory map. Package imports, dynamic imports and network access keep their existing container/denial paths; no host filesystem is exposed.
+- **Verification:** `runtime-commands.test.ts` and `batch04-kernel.test.ts` pass 45/45 combined. A direct Node run of the generated harness passed nested relative imports, JSON loading and module-cache identity (`10 true`). Agents typecheck passes. Live staging execution remains unverified.
+- **Regression tests:** Nested relative CommonJS and JSON imports resolve from virtual workspace files; unsupported external modules remain on the existing path.
 
 ## NQA-015 — Planner repeats work after a failed coding worker until budget exhaustion
 
 - **Severity:** Medium.
-- **Status:** Confirmed in T09; ownership between planner prompt and platform retry policy remains unclear.
+- **Status:** Source-level retry signal fixed and its focused test passes. The change asks the model to stop after this plan's terminal failure; it does not enforce a hard cap on distinct goal graphs. Live GLM verification remains pending.
 - **Expected:** On a terminal worker failure, retrieve its receipt, attempt at most one bounded recovery, and return a clear status before spending the remaining goal budget.
 - **Actual:** The coder failed; planner re-read/re-listed files, delegated again, and continued for eight steps. The run ended with `goal_dag_incomplete` / almost-out-of-budget without a successful test execution. It took 196.6 seconds to return a final answer; the harness's 123.9-second limit expired while the run was still active.
 - **Evidence:** Run `f8fbf32a-5606-41b4-ba6a-24f85f96ec57`, session `c231d3c8-1200-4a1c-975a-6fec04dc42cb`; trace and messages are in the private T09 capture.
 - **Root cause:** Trace proves repeated attempts but not whether prompt, Delegate result contract, retry policy or remaining-token accounting owns the behavior.
-- **Proposed solution:** Propagate terminal worker-failure receipts, cap retries per task, preserve written artifacts, and stop on repeated failures with the same root error.
-- **Regression tests:** Inject workspace sync failure; assert one recovery maximum, no duplicate worker dispatch, bounded run time, and honest final failure.
-- **Status of fixes:** No code change made.
+- **Change (local source):** `plan_and_delegate_goal` now returns a structured terminal `incomplete` result with per-task dispatch details rather than throwing into the generic tool-error path that invited the planner to retry. Its tool guidance tells the planner not to repeat the same plan unless the user authorizes a specific recovery.
+- **Verification:** Updated goal-planner regression is included in the Agents focused run (45/45 across the two Agents test files); Agents typecheck passes. No live model call was made. The hard cap and repeat-failure recovery policy are still unverified.
+- **Regression tests:** A failed worker plan returns an honest terminal result and no generic retry exception. A live test should verify the planner reports failure without redelegating.
 
 
 ## NQA-016 — Workflow editor silently disables actions for invalid JSON
@@ -178,7 +179,9 @@ Updated 2026-12-03. QA findings and fix status are tracked below. The owner has 
 - **Root cause:** `WorkflowPlanComposer.tsx` computes `preview` by calling `build()` and catching errors as `null`, silently discarding the thrown validation message. The buttons are disabled with `!preview`, while `error` is only set inside action handlers that the invalid preview prevents users from invoking.
 - **Proposed solution:** Return a discriminated preview result containing either the compiled preview or a validation message; render the message next to the offending step/field with `role=alert` and `aria-describedby`. Keep both actions disabled until valid, but explain why. Avoid setting React state during render.
 - **Regression tests:** Enter malformed step args and malformed mock output; assert precise field-level message, disabled buttons, no save/run network request. Correct the JSON and verify preview/actions recover; offline mock continues to use local simulation only.
-- **Status of fixes:** No code change made.
+- **Status:** Field-level validation fix implemented; focused tests and Shell typecheck pass. Staging interaction remains pending.
+- **Change (local source):** Invalid arguments and invalid mock-output JSON now show field-specific alerts and set `aria-invalid`/`aria-describedby`. Malformed arguments disable preview, Save and offline mock; malformed mock output disables only offline mock because saving a workflow plan does not include that fixture. Correcting fields clears the validation state.
+- **Verification:** `workflow-draft-validation.test.ts` passes as part of Shell focused tests (10/10 total across four files); Shell typecheck passes. No workflow was saved or executed during repair verification.
 
 ## NQA-017 — Approvals page renders AskUser as a generic approval
 
@@ -191,19 +194,20 @@ Updated 2026-12-03. QA findings and fix status are tracked below. The owner has 
 - **Impact:** A person looking in the centralized Approvals page cannot answer the clarification there; the generic controls can misleadingly suggest the question itself should be approved.
 - **Proposed solution:** Render question-kind entries with the shared question-answer component, including options and a Continue action, or link to the owning thread. Keep always-approve restricted to eligible tool approvals. Add a contract test that question records never render generic approval controls.
 - **Regression tests:** Seed one pending question and one gated tool approval; assert the question renders answer input/options and Continue, while only the tool approval exposes Approve/Always approve/Decline. Confirm no decision is written before the user selects Continue.
-- **Status of fixes:** No code change made.
+- **Status:** AskUser inbox rendering fix implemented; focused tests and Shell typecheck pass. Staging rendering is pending; no question was answered.
+- **Change (local source):** The inbox adapts persisted question fields into the existing answer card and displays parsed question options. Question records no longer render tool parameters or generic Approve/Always approve/Decline controls; gated tool approvals keep those controls.
+- **Verification:** Question adapter and decision-control tests pass as part of Shell focused tests (10/10 total across four files). `answerQuestion` remains the only question-submit action; it was not invoked during repair verification.
 
 ## NQA-018 — Thread list links lead to a 404 detail page for the pending AskUser thread
 
-- **Severity:** Medium (blocks return navigation to a saved conversation and compounds the unanswered-question issue).
-- **Status:** Confirmed in staging for the T03 thread; backend reason is unknown.
+- **Severity:** Not confirmed as a product defect; QA ID mismatch.
+- **Status:** The original follow-up used `4d580c67-967d-4211-b52f-db098bbd2a87`, which is not the thread ID returned by T03's original create response. That wrong ID correctly returned 404. A later staging check used the actual recorded T03 ID `4d580c67-967d-4211-b52f-db85005f25af`; the thread list returned 200/count 11 but did not contain it, and the detail route returned 404. The historical screenshot therefore does not establish a list/detail bug; whether the older thread still exists is unresolved.
 - **Expected:** A thread returned in the Space thread list should open from its generated link and display the saved transcript and any pending question form.
 - **Actual:** T03's thread appeared in `/threads`; opening `/p/naelao/threads/:threadId` called `GET /v1/spaces/:spaceId/threads/:threadId`, returned 404, and displayed “Couldn't load this thread. Try again from Sessions.” The project-scoped thread URL called the same GET and also returned 404 with “Try again from the project.” Neither page displayed an answer input. No approval/question action or model request was made.
-- **Evidence:** Run `04ab33f3-ffe9-4870-9fc9-cd3cbd6f4d3d`, session `5adbe563-0d69-42b9-ad9c-7136b459e9c3`, thread `4d580c67-967d-4211-b52f-db098bbd2a87`; sanitized route captures `benchmarks/askuser-approval-thread-navigation-2026-12-03.json` and private `/dev/shm/naelao-qa-lab/t03-project-thread-readonly.json`.
-- **Root cause:** Unconfirmed. Source review shows `/threads` links use each list row's ID, while both detail pages call the same `getThread` endpoint. The endpoint returns 404 for absent rows and for rows hidden by its visibility checks. The list/detail discrepancy needs sanitized SpaceDO evidence before assigning a precise cause.
-- **Impact:** Users may be unable to reopen a listed conversation or answer the pending AskUser request through chat.
-- **Proposed solution:** Reconcile list/read authorization and persistence for the exact thread ID, then ensure links route to the canonical project/session detail. Preserve 404 for genuinely unauthorized private threads.
-- **Regression tests:** Create a thread with a linked session and pending question; assert list, direct thread URL and project/session route return the same thread for an authorized user, render the transcript/question card, and reject unauthorized reads without leaking metadata.
+- **Evidence:** Original run `04ab33f3-ffe9-4870-9fc9-cd3cbd6f4d3d`, session `5adbe563-0d69-42b9-ad9c-7136b459e9c3`; the sanitized artifact carries the wrong ID. The original private T03 artifact records a different create-response ID. Follow-up read-only staging check returned list 200/count 11 without the actual recorded ID; its detail read returned 404. No writes or model calls were made.
+- **Root cause:** The QA follow-up transcribed the wrong thread ID into both URL attempts. The later actual-ID check could not find that older thread in the current list, so no list/detail authorization mismatch has been demonstrated.
+- **Impact:** No product impact is confirmed by this evidence. The historical result is excluded from confirmed-bug counts; thread-history retention/existence for that old fixture remains unverified.
+- **Disposition:** No application code change. A new controlled thread/list/detail regression should be created in an isolated local test; do not mutate the old staging fixture to force a match.
 
 ## NQA-019 — Authentication and recovery fields use placeholders as visible labels (enhancement)
 
@@ -219,13 +223,14 @@ Updated 2026-12-03. QA findings and fix status are tracked below. The owner has 
 ## NQA-020 — Data-ops GET writes storage measurements and prunes old rows
 
 - **Severity:** Low to Medium (a page read has persistent database side effects and can add repeated storage rows).
-- **Status:** Source-confirmed; staging GET requests were observed, but D1 row counts were not queried.
+- **Status:** Read-side mutation removed in source; focused SpaceDO regression passes. Staging read-only verification remains pending, and NQA-007's 500 root cause remains separate and unresolved.
 - **Expected:** An inventory GET should not mutate persistent state; measurement collection and historical cleanup should be explicit, scheduled, or otherwise idempotently bounded.
 - **Actual:** `GET /v1/spaces/:spaceId/data-ops` enters the SpaceDO GET branch, computes `allocatedBytes`, inserts a `space_storage_measurements` row for each request, then deletes measurements older than 365 days before selecting the latest 30. The UI issued four GET requests during one observed Settings visit, so the handler can write multiple rows during one page view. No database inspection was performed.
 - **Evidence:** `workers/spaces/src/do/SpaceDO.ts:4906-4913`; live repeat request evidence `benchmarks/settings-single-retest-2026-12-03.json` (four GETs, each HTTP 500). The GET-side effect is confirmed from source; whether those failed requests committed inserts is unknown.
 - **Impact:** Routine page navigation changes database state and can inflate measurement history or trigger cleanup unexpectedly. Repeated frontend reads or retries can amplify the side effect.
-- **Proposed solution:** Move measurement and pruning into a scheduled job or explicit write operation with a bounded cadence/idempotency key. Keep GET read-only. Correlate NQA-007 request IDs to determine the 500 root cause independently.
-- **Regression tests:** Assert GET returns the archive/storage response without inserting or deleting rows; test measurement cadence, retention cleanup and bounded retry behavior separately. A failed GET must not leave partial measurement side effects.
+- **Change (local source):** GET now combines the current page-count sample in memory with up to 29 historical measurements; it no longer inserts or prunes rows. Measurement collection and retention cleanup need an explicit/scheduled owner before they are reintroduced.
+- **Verification:** `space-data-ops.test.ts` passes 23/23, including three repeated GETs that preserve row count and an old measurement row. Spaces typecheck passes. Live endpoint behavior is pending because staging previously returned 500.
+- **Regression tests:** The focused test asserts repeated GET has no storage-history mutation. Failed GETs also cannot leave measurement writes from this branch.
 
 ## NQA-021 — Space Bot auto-approved-action input uses placeholder-only visible labeling (enhancement)
 

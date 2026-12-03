@@ -18,6 +18,14 @@ describe("classifyFailure", () => {
     expect(c.agent_actionable).toBe(false);
   });
 
+  it("separates a hard Naelao plan-token denial from retryable provider quota", () => {
+    const plan = classifyFailure("plan_token_quota_reached: your plan's token allowance for today, this week or this month is used up; it resets on its own, or upgrade the plan for more; no inference was sent");
+    expect(plan).toMatchObject({ kind: "plan_quota_exhausted", clears_on_its_own: true, agent_actionable: false });
+
+    const provider = classifyFailure("out of credits for this account");
+    expect(provider).toMatchObject({ kind: "quota_exhausted", clears_on_its_own: true, agent_actionable: false });
+  });
+
   it("keeps a Naelao spend cap separate from a provider quota", () => {
     // Both say "limit", and being told the wrong one is the expensive mistake: waiting for a
     // reset that will never come, or asking the owner for money when nothing is actually capped.
@@ -196,7 +204,7 @@ describe("classifyFailure — an overloaded provider is self-clearing, not a bad
 
 describe("inference reservation denials", () => {
   it("a spent plan allowance resets on its own; a project spend cap needs the owner", () => {
-    expect(classifyFailure("plan_token_quota_reached: your plan's token allowance for today, this week or this month is used up; it resets on its own, or upgrade the plan for more; no inference was sent")).toMatchObject({ kind: "quota_exhausted", agent_actionable: false });
+    expect(classifyFailure("plan_token_quota_reached: your plan's token allowance for today, this week or this month is used up; it resets on its own, or upgrade the plan for more; no inference was sent")).toMatchObject({ kind: "plan_quota_exhausted", agent_actionable: false });
     expect(classifyFailure("project_spend_cap_reached: this project's spend cap is reached; an owner can raise it; no inference was sent")).toMatchObject({ kind: "budget_ceiling" });
     expect(classifyFailure("inference_budget_cap_reached: no inference was sent")).toMatchObject({ kind: "budget_ceiling" });
   });

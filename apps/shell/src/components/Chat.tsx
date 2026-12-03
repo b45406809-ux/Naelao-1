@@ -12,6 +12,7 @@ import { CHAT_KINDS, botShouldAnswer, chatKind, type ChatKind } from "@/lib/chat
 import * as React from "react";
 import Link from "next/link";
 import { isTransientRunPollFailureStatus } from "@/lib/run-poll-recovery";
+import { requiresManualRunFailureAction } from "@/lib/run-failure-policy";
 import {
   ApiError,
   getMessages,
@@ -694,7 +695,6 @@ export function Chat({
   // "user_cancelled": a run stopped by the person themselves must never be retried on their
   // behalf — self-healing exists to fix the AGENT's own mistakes, not to override a deliberate
   // stop the moment they refresh the page.
-  const MANUAL_ONLY_FAILURE_KINDS = React.useRef(new Set(["budget_ceiling", "model_unavailable", "approval_pending", "user_cancelled"])).current;
   // The loop's own cancellation exit (script-engine/loop.ts) writes this exact string as the
   // run's error — matched here so the generic error banner doesn't duplicate the InterruptedRunCard
   // that refreshInterrupted is about to show for the same event; the card already says it, with a
@@ -756,7 +756,7 @@ export function Chat({
         return;
       }
       const kind = got.failure_kind ?? "unknown";
-      if (MANUAL_ONLY_FAILURE_KINDS.has(kind)) {
+      if (requiresManualRunFailureAction(kind)) {
         setSelfHealStatus(null);
         setInterrupted(got);
         return;
@@ -792,7 +792,7 @@ export function Chat({
       setSelfHealStatus({ mode: "fixing", attempt: autoHealAttemptsRef.current, max: MAX_AUTO_HEAL_ATTEMPTS });
       void continueInterruptedRun(sid, got.run_id);
     },
-    [spaceId, session, continueInterruptedRun, MANUAL_ONLY_FAILURE_KINDS]
+    [spaceId, session, continueInterruptedRun]
   );
 
   /** Ends a pending retry the person stopped before it fired — clears the backoff timer, stops the
