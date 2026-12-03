@@ -11,6 +11,7 @@ function setup() {
     const ownerId = `owner-${id}`;
     storage.sql.exec("INSERT INTO projects(id,space_id,name,visibility,status,default_agent_id,created_by) VALUES(?,?,?,'public','active',?,?)", id, "s1", id.toUpperCase(), `bot-${id}`, ownerId);
     storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s1',?,'member')", ownerId);
+    storage.sql.exec("INSERT INTO project_members(project_id,user_id,role) VALUES(?,?,'owner')", id, ownerId);
   }
   storage.sql.exec("INSERT INTO projects(id,space_id,name,visibility,status) VALUES('nobot','s1','NoBot','public','active')");
   storage.sql.exec("INSERT INTO projects(id,space_id,name,visibility,status,default_agent_id) VALUES('other','s2','Other','public','active','x')");
