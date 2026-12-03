@@ -25,11 +25,8 @@ jobs:
       - name: Read staging usage aggregates
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
-          DB_ID: ${{ vars.D1_DATABASE_ID_STAGING }}
         run: |
           set -euo pipefail
-          : "${DB_ID:?D1_DATABASE_ID_STAGING is required}"
           mkdir -p "$RUNNER_TEMP/usage-aggregate"
           cat > "$RUNNER_TEMP/usage-aggregate/query.sql" <<'SQL'
           WITH qa AS (
@@ -42,7 +39,7 @@ jobs:
             SELECT 'month', datetime('now','start of month')
           ), usage AS (
             SELECT w.window_name,
-              CASE WHEN e.space_id=q.qa_space_id THEN 'qa_space' ELSE 'other_spaces' END AS scope,
+              CASE WHEN e.space_id=q.qa_space_id THEN 'qa_space' ELSE 'other_or_unassigned' END AS scope,
               e.event_type AS category,
               COUNT(*) AS row_count,
               SUM(e.quantity) AS quantity_sum
@@ -54,7 +51,7 @@ jobs:
             GROUP BY w.window_name, scope, e.event_type
           ), llm_holds AS (
             SELECT 'llm_reservation' AS section, w.window_name,
-              CASE WHEN r.space_id=q.qa_space_id THEN 'qa_space' ELSE 'other_spaces' END AS scope,
+              CASE WHEN r.space_id=q.qa_space_id THEN 'qa_space' ELSE 'other_or_unassigned' END AS scope,
               r.status AS category,
               COUNT(*) AS row_count,
               SUM(r.estimated_tokens) AS quantity_sum
@@ -65,7 +62,7 @@ jobs:
             GROUP BY w.window_name, scope, r.status
           ), decision_holds AS (
             SELECT 'decision_reservation' AS section, w.window_name,
-              CASE WHEN r.space_id=q.qa_space_id THEN 'qa_space' ELSE 'other_spaces' END AS scope,
+              CASE WHEN r.space_id=q.qa_space_id THEN 'qa_space' ELSE 'other_or_unassigned' END AS scope,
               r.status AS category,
               COUNT(*) AS row_count,
               SUM(r.max_tokens) AS quantity_sum
@@ -82,7 +79,7 @@ jobs:
           SELECT section, window_name, scope, category, row_count, quantity_sum FROM decision_holds
           ORDER BY section, window_name, scope, category;
           SQL
-          npx --yes wrangler@4.149.0 d1 execute "$DB_ID" --remote --json --file "$RUNNER_TEMP/usage-aggregate/query.sql" > "$RUNNER_TEMP/usage-aggregate/raw.json"
+          npx --yes wrangler@4.149.0 d1 execute naelao-platform-staging --config workers/agents/wrangler.toml --env staging --remote --json --file "$RUNNER_TEMP/usage-aggregate/query.sql" > "$RUNNER_TEMP/usage-aggregate/raw.json"
           jq -e '[.. | objects | select(has("section") and has("scope") and has("row_count") and has("quantity_sum")) | {section,window_name,scope,category,row_count,quantity_sum}] | length > 0' "$RUNNER_TEMP/usage-aggregate/raw.json" > /dev/null
           jq '[.. | objects | select(has("section") and has("scope") and has("row_count") and has("quantity_sum")) | {section,window_name,scope,category,row_count,quantity_sum}] | unique' "$RUNNER_TEMP/usage-aggregate/raw.json" > "$RUNNER_TEMP/usage-aggregate/usage-aggregate.json"
       - name: Upload sanitized aggregate
