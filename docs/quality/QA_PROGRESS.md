@@ -156,3 +156,9 @@ NQA-009 commits `7fb05c96` and `93b446dc` are deployed. Workflow `47009503622` p
 
 - `/login`, `/signup`, `/forgot-password`, `/reset-password`, and `/verify-email` were checked at 390×844, 768×1024, and 1365×900. Each returned 200 and had no document-level horizontal overflow. No forms were submitted.
 - Evidence `benchmarks/auth-responsive-geometry-2026-12-03.json`. This does not resolve the placeholder-only accessible-name issue NQA-019 or replace keyboard/screen-reader checks.
+
+## Checkpoint — Space Bot policy form accessibility (2026-12-03)
+
+- Read-only `/dashboard/assistant` visit returned 200 and showed existing approval mode, action allowlist, Bash review, model choices, and provider/channel controls. No control was changed and no credential entered.
+- DOM inspection found the action-name allowlist input has only placeholder `e.g. web-search.search` and no programmatic name; adjacent Add is disabled while empty. Logged as NQA-021/UI-30; screenshot `benchmarks/evidence/assistant-allowlist-input-2026-12-03.png`; regression RQ-17.
+- Other controls sampled on this page had associated labels or ARIA names. The full configuration flows remain untested because they would alter security policy or credentials.

@@ -227,4 +227,15 @@ Updated 2026-12-03. QA findings and fix status are tracked below. The owner has 
 - **Impact:** Routine page navigation changes database state and can inflate measurement history or trigger cleanup unexpectedly. Repeated frontend reads or retries can amplify the side effect.
 - **Proposed solution:** Move measurement and pruning into a scheduled job or explicit write operation with a bounded cadence/idempotency key. Keep GET read-only. Correlate NQA-007 request IDs to determine the 500 root cause independently.
 - **Regression tests:** Assert GET returns the archive/storage response without inserting or deleting rows; test measurement cadence, retention cleanup and bounded retry behavior separately. A failed GET must not leave partial measurement side effects.
+
+## NQA-021 — Space Bot auto-approved-action input has no accessible name
+
+- **Severity:** Low to Medium (an unlabeled control in a security-sensitive approval-policy editor).
+- **Status:** Confirmed in live staging DOM on 2026-12-03; no value was entered and no policy change was made.
+- **Expected:** The action-name input should expose an accessible name describing that it adds an auto-approved action; the placeholder may remain as an example.
+- **Actual:** `/dashboard/assistant` renders the “Actions it never needs to ask about” section and an input with placeholder `e.g. web-search.search`, but no `id`, associated `<label>`, `aria-label`, or `aria-labelledby`. Its adjacent Add button is disabled while empty. Page returned 200 without failed requests.
+- **Evidence:** Playwright DOM capture in `/dev/shm/naelao-qa-lab/assistant-settings-fields.js`; screenshot `benchmarks/evidence/assistant-allowlist-input-2026-12-03.png`. Source: `apps/shell/src/components/ApprovedActionsEditor.tsx:91-106`; explanatory section in `apps/shell/src/app/p/[slug]/(shell)/dashboard/assistant/page.tsx:231-245`.
+- **Impact:** Screen-reader users may not know that the field changes which actions are automatically approved. This reduces safe use of a permission-related control.
+- **Proposed solution:** Add a visible label associated with the field, or a programmatic accessible name that clearly describes the action allowlist. Keep the example in the placeholder.
+- **Regression tests:** Assert the input has a non-empty accessible name associated with the auto-approved-action setting; verify Add stays disabled while empty, and avoid submitting a policy change in the accessibility test.
 - **Status of fixes:** No code change made.

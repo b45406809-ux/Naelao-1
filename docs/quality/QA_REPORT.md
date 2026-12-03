@@ -34,6 +34,7 @@
 8. **Staging API became broadly unavailable during T05.** Multiple read-only APIs returned 500s and health requests timed out. The cause remains unknown; no inference is made about production (NQA-010).
 9. **Authentication and recovery fields rely on placeholders without programmatic labels.** Live staging DOM inspection found this for all ten sampled fields across login, signup, forgot-password, reset-password, and email verification. No credentials or tokens were entered. This can make account access difficult or inaccessible to assistive-technology users (NQA-019).
 10. **Settings inventory reads have persistent side effects.** Source inspection confirms the `GET /data-ops` handler inserts a storage-measurement row and deletes rows older than 365 days. A live Settings page visit issued four such GETs, all returning 500; the source finding is confirmed, but whether those failed requests committed writes and what caused the 500s are unknown (NQA-007/020).
+11. **Auto-approved-action setting has an unlabeled input.** The Space Bot policy screen loaded, but its action allowlist field is identified only by placeholder text. No allowlist or other policy was changed (NQA-021).
 
 ## Security, data integrity, performance
 
