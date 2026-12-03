@@ -151,6 +151,40 @@ describe("group threads", () => {
     expect(rows.data.map((row) => row.status).sort()).toEqual(["accepted", "declined", "left", "removed"]);
   });
 
+  it("returns a current guest run authority only to an accepted group owner and revokes it on membership loss", async () => {
+    const { call, storage } = setup();
+    const created = await call("POST", "/groups", { space_id: "s1", tenant_id: "tenant-1", host_bot_id: "p1", actor_user_id: "owner-p1" });
+    const groupId = ((await created.json()) as { thread: { id: string } }).thread.id;
+    const invited = await call("POST", `/groups/${groupId}/invites`, {
+      actor_user_id: "owner-p1", member_bot_id: "p2", requested_preset: "edit_named_target", requested_target: "website/homepage",
+    });
+    const inviteId = ((await invited.json()) as { data: { id: string } }).data.id;
+    await call("POST", `/group-invitations/${inviteId}/accept`, {
+      actor_user_id: "owner-p2", accepted_preset: "read_only",
+    });
+
+    const resolved = await call("POST", `/groups/${groupId}/guest-authority`, {
+      actor_user_id: "owner-p1", guest_bot_id: "p2",
+    });
+    expect(resolved.status).toBe(200);
+    expect(await resolved.json()).toMatchObject({ data: {
+      group_thread_id: groupId, host_bot_id: "p1", guest_bot_id: "p2", guest_owner_user_id: "owner-p2",
+      guest_agent_id: "bot-p2", requested_preset: "edit_named_target", accepted_preset: "read_only", accepted_target: null,
+    } });
+    const publicThread = await call("GET", `/threads/${groupId}?viewer_id=owner-p1`);
+    const publicJson = await publicThread.json() as Record<string, unknown>;
+    expect(publicJson).not.toHaveProperty("guest_owner_user_id");
+    expect(publicJson).not.toHaveProperty("accepted_preset");
+    expect((await call("POST", `/groups/${groupId}/guest-authority`, { actor_user_id: "owner-p3", guest_bot_id: "p2" })).status).toBe(404);
+
+    storage.sql.exec("UPDATE projects SET created_by='owner-p3' WHERE id='p2'");
+    expect((await call("POST", `/groups/${groupId}/guest-authority`, { actor_user_id: "owner-p1", guest_bot_id: "p2" })).status).toBe(404);
+    storage.sql.exec("UPDATE projects SET created_by='owner-p2' WHERE id='p2'");
+    storage.sql.exec("DELETE FROM space_members WHERE space_id='s1' AND user_id='owner-p2'");
+    expect((await call("POST", `/groups/${groupId}/guest-authority`, { actor_user_id: "owner-p1", guest_bot_id: "p2" })).status).toBe(404);
+    expect((await call("GET", `/threads/${groupId}?viewer_id=owner-p2`)).status).toBe(404);
+  });
+
   it("counts pending invitations toward the five-bot group limit", async () => {
     const { call } = setup();
     const created = await call("POST", "/groups", { space_id: "s1", host_bot_id: "p4", actor_user_id: "owner-p4" });

@@ -7706,6 +7706,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (method === "POST" && groupInvitesMatch?.[1]) {
         return this.inviteBotToGroup(groupInvitesMatch[1], request);
       }
+      const groupGuestAuthorityMatch = url.pathname.match(/^\/groups\/([^/]+)\/guest-authority$/);
+      if (method === "POST" && groupGuestAuthorityMatch?.[1]) {
+        return this.resolveGroupGuestAuthority(groupGuestAuthorityMatch[1], request);
+      }
       const groupMemberActionMatch = url.pathname.match(/^\/groups\/([^/]+)\/members\/([^/]+)$/);
       if (method === "DELETE" && groupMemberActionMatch?.[1] && groupMemberActionMatch[2]) {
         return this.removeBotFromGroup(groupMemberActionMatch[1], groupMemberActionMatch[2], request);
@@ -14007,6 +14011,63 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       `SELECT space_id FROM bot_group_memberships WHERE group_thread_id=? AND bot_owner_user_id=? AND status='accepted'`,
       threadId, userId);
     return Boolean(membership && this.hasLiveSpaceMembership(membership.space_id, userId));
+  }
+
+  /** Internal run-admission contract. Re-check both bot owners' current Space membership and
+   * project ownership at dispatch time; the invite row is not a durable bearer grant. */
+  private async resolveGroupGuestAuthority(threadId: string, request: Request): Promise<Response> {
+    const body = await request.json<{ actor_user_id?: string; guest_bot_id?: string }>()
+      .catch(() => ({} as Record<string, never>));
+    const actorUserId = body.actor_user_id ?? "";
+    const guestBotId = body.guest_bot_id ?? "";
+    const host = this.currentGroupHost(threadId);
+    if (!host || !actorUserId || !guestBotId || !this.isAcceptedGroupOwner(threadId, actorUserId)) {
+      return Response.json({ error_code: "group_authority_unavailable" }, { status: 404 });
+    }
+    const membership = queryOne<{
+      space_id: string; member_bot_id: string; bot_owner_user_id: string; requested_preset: string;
+      requested_target: string | null; accepted_preset: string; accepted_target: string | null;
+      host_owner_user_id: string; host_created_by: string | null; guest_created_by: string | null;
+      guest_status: string; guest_agent_id: string | null;
+    }>(this.ctx.storage.sql as never,
+      `SELECT gm.space_id,gm.member_bot_id,gm.bot_owner_user_id,gm.requested_preset,gm.requested_target,
+        gm.accepted_preset,gm.accepted_target,hm.bot_owner_user_id AS host_owner_user_id,
+        hp.created_by AS host_created_by,gp.created_by AS guest_created_by,gp.status AS guest_status,
+        gp.default_agent_id AS guest_agent_id
+       FROM bot_group_memberships gm
+       JOIN bot_group_memberships hm ON hm.group_thread_id=gm.group_thread_id AND hm.role='host' AND hm.status='accepted'
+       JOIN projects hp ON hp.id=hm.member_bot_id
+       JOIN projects gp ON gp.id=gm.member_bot_id
+       JOIN threads t ON t.id=gm.group_thread_id
+       WHERE gm.group_thread_id=? AND gm.member_bot_id=? AND gm.role='guest' AND gm.status='accepted'
+         AND gm.space_id=? AND t.space_id=gm.space_id AND t.project_id=hm.member_bot_id AND t.status='active'
+         AND hp.space_id=gm.space_id AND hp.status='active'
+         AND gp.space_id=gm.space_id`,
+      threadId, guestBotId, host.space_id);
+    const presetRank: Record<string, number> = { read_only: 0, shared_files: 1, edit_named_target: 2, full: 3 };
+    if (!membership || membership.guest_status !== "active" || !membership.guest_agent_id ||
+      presetRank[membership.requested_preset] === undefined || presetRank[membership.accepted_preset] === undefined ||
+      presetRank[membership.accepted_preset] > presetRank[membership.requested_preset]! ||
+      membership.host_owner_user_id !== host.owner_user_id || membership.host_created_by !== host.owner_user_id ||
+      membership.guest_created_by !== membership.bot_owner_user_id ||
+      !this.hasLiveSpaceMembership(membership.space_id, membership.host_owner_user_id) ||
+      !this.hasLiveSpaceMembership(membership.space_id, membership.bot_owner_user_id) ||
+      (membership.accepted_preset === "edit_named_target" && !membership.accepted_target?.trim())) {
+      return Response.json({ error_code: "group_authority_unavailable" }, { status: 404 });
+    }
+    return Response.json({
+      data: {
+        group_thread_id: threadId,
+        space_id: membership.space_id,
+        host_bot_id: host.host_bot_id,
+        guest_bot_id: membership.member_bot_id,
+        guest_owner_user_id: membership.bot_owner_user_id,
+        guest_agent_id: membership.guest_agent_id,
+        requested_preset: membership.requested_preset,
+        accepted_preset: membership.accepted_preset,
+        accepted_target: membership.accepted_target,
+      },
+    });
   }
 
   private ownerAuthorizedForGroup(threadId: string, actorUserId: string): Response | { host: { space_id: string; host_bot_id: string; owner_user_id: string } } {
