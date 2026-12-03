@@ -121,3 +121,9 @@ NQA-009 commits `7fb05c96` and `93b446dc` are deployed. Workflow `47009503622` p
 - `/spaces` returned 200 at 390×844, showed the latest reconciled activity summary (8 runs, 8 credits, 75% success), and had no failed requests, page errors, or document horizontal overflow. Sampled interactive controls exposed a text label, ARIA name, or title. No action was activated.
 - Evidence: `benchmarks/spaces-mobile-nav-2026-12-03.json`. This does not replace full keyboard or screen-reader verification.
 - Continue with model-free UI coverage; T10+ remain paused until natural quota reset.
+
+## Checkpoint — subspace detail route (2026-12-03)
+
+- To exercise the otherwise unreachable dynamic route, created test-only `QA Lab Subspace A` from the lab Space Bot project. Subspace ID `724a4e6d-0c31-497a-aa39-8128cecc5365`; parent Space and linked project are documented in the evidence JSON. This is the only new test data from this check.
+- Clicked the generated “Open subspace projects” link. The canonical subspace page returned 200, its project list, Space subspace list, and blackboard-route list each returned 200, and it rendered the empty “No active sibling routes” state. No blackboard route, message, broadcast, or permission change was made. Evidence: `benchmarks/subspace-detail-readonly-2026-12-03.json` and screenshot.
+- Multi-subspace route creation, proposal review, resource access, and board messaging remain untested because they change access or publish data. Continue other non-destructive flows.
