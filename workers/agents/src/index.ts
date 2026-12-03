@@ -2822,19 +2822,34 @@ async function resolveThreadGroup(
   env: AgentsEnv,
   tenantId: string,
   spaceId: string,
+  actorUserId: string,
   projectId: string | undefined,
   threadId: string
 ): Promise<GroupMember[] | null> {
   try {
     const token = await mintInternalToken(env.PLATFORM_SECRET, tenantId);
-    const headers = { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": token };
+    const headers = { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": token,
+      ...(actorUserId ? { "x-naelao-user-id": actorUserId, "x-naelao-role": "product_end_user" } : {}) };
     const resp = await env.SPACES_WORKER.fetch(new Request(
       `http://spaces-worker/spaces/${spaceId}/threads/${encodeURIComponent(threadId)}`, { headers }
     ));
     if (!resp.ok) return null;
-    const thread = await resp.json<{ space_id?: string; project_id?: string | null; group_project_ids?: string[] | null }>();
+    const thread = await resp.json<{ space_id?: string; project_id?: string | null; group_project_ids?: string[] | null;
+      bot_group_members?: Array<{ bot_id: string; bot_name?: string; agent_id?: string; status: "pending" | "accepted" }> }>();
     if (thread.space_id !== undefined && thread.space_id !== spaceId) return null;
-    const projectIds = thread.group_project_ids;
+    const ownerControlledMembers = thread.bot_group_members?.filter((member) => member.status === "accepted") ?? [];
+    if (ownerControlledMembers.length > 0) {
+      if (projectId && !ownerControlledMembers.some((member) => member.bot_id === projectId)) return null;
+      const members = ownerControlledMembers.flatMap((member) => {
+        if (!member.agent_id) return [];
+        const keys = [member.bot_name, member.agent_id].filter((key): key is string => typeof key === "string" && key.length > 0);
+        return [{ projectId: member.bot_id, agentId: member.agent_id, keys }];
+      });
+      return members.length > 0 ? members : null;
+    }
+    const projectIds = Array.isArray(thread.group_project_ids) && thread.group_project_ids.length > 0
+      ? thread.group_project_ids
+      : thread.bot_group_members?.filter((member) => member.status === "accepted").map((member) => member.bot_id);
     if (!Array.isArray(projectIds) || projectIds.length === 0) return null;
     if (projectId && !projectIds.includes(projectId)) return null;
     const defsResp = await env.SPACES_WORKER.fetch(new Request(
@@ -2860,7 +2875,7 @@ async function resolveThreadGroup(
 }
 
 app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => {
-  const { tenantId } = getCallerIdentity(c);
+  const { tenantId, userId } = getCallerIdentity(c);
   if (!tenantId) throw unauthorized("Missing tenant identity");
   // S0.2 follow-up: same direct-ingress-bypass risk as /agent/run above — this route also
   // dispatches the reasoning loop (up to MAX_MENTION_DISPATCH agents), so it must require the
@@ -2877,7 +2892,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => 
   if (!await isActiveTenantSpace(c.env, spaceId, tenantId)) return c.json({ error_code: "tenant_suspended" }, 403);
 
   const groupMembers = typeof body.thread_id === "string" && body.thread_id
-    ? await resolveThreadGroup(c.env, tenantId, spaceId, body.project_id, body.thread_id)
+    ? await resolveThreadGroup(c.env, tenantId, spaceId, userId, body.project_id, body.thread_id)
     : null;
   let mentioned: string[];
   let targets: Array<{ agentId: string; projectId: string | undefined }>;

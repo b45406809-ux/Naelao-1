@@ -8724,7 +8724,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     engineEnv.connectorAccountMode = await this.fetchConnectorAccountMode(spaceId, sessionId, tenantId, userId);
     // Group chats (Grok Bot-style shared chats) use the project's shared business accounts only:
     // a person's own connected accounts are for their private chat, where the answer is theirs alone.
-    engineEnv.sharedChat = await this.isSharedChatSession(spaceId, sessionId, tenantId);
+    engineEnv.sharedChat = await this.isSharedChatSession(spaceId, sessionId, tenantId, userId);
     // F14: project daily spend cap was only enforced in the channel-heartbeat drain path
     // (handleChannelHeartbeat) — a direct /script/run call with the same projectId bypassed it
     // entirely. Apply the identical cap-then-execution-ceiling gate here.
@@ -11649,12 +11649,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    *  private chat). The spaces worker lists private chats only to their owner, so a viewer-less
    *  lookup finds the thread exactly when it is shared. Unknown counts as shared: personal
    *  accounts are never exposed to a chat other people might read. */
-  private async isSharedChatSession(spaceId: string, sessionId: string, tenantId: string): Promise<boolean> {
+  private async isSharedChatSession(spaceId: string, sessionId: string, tenantId: string, userId?: string): Promise<boolean> {
     if (!this.env.SPACES_WORKER || !tenantId || !sessionId) return true;
     try {
       const response = await this.env.SPACES_WORKER.fetch(new Request(
         `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/threads?session_id=${encodeURIComponent(sessionId)}`,
-        { headers: await this.internalHeaders(tenantId) },
+        { headers: await this.internalHeaders(tenantId, userId ? { "x-naelao-user-id": userId, "x-naelao-role": "product_end_user" } : undefined) },
       ));
       if (!response.ok) return true;
       const body = await readBoundedResponseJson<{ data?: unknown[] }>(response, 2 * 1024 * 1024);

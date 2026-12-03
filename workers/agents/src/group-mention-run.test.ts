@@ -14,11 +14,16 @@ describe("mention-run in a group thread", () => {
     const order: string[] = [];
     const runProjects: unknown[] = [];
     const posted: string[] = [];
+    let modernGroup = false;
     let running = 0;
     let maxRunning = 0;
     const spaces = fetcherOf(async (req) => {
       const url = new URL(req.url);
-      if (url.pathname.endsWith("/threads/t1")) return Response.json({ space_id: "space-1", project_id: "pB", group_project_ids: ["pB", "pA"] });
+      if (url.pathname.endsWith("/threads/t1")) return Response.json(modernGroup
+        ? { space_id: "space-1", project_id: "pB", group_project_ids: null, group_host_bot_id: "pB",
+            bot_group_members: [{ bot_id: "pB", bot_name: "Beta Project", agent_id: "m2", status: "accepted", role: "host" },
+              { bot_id: "pA", bot_name: "Alpha Project", agent_id: "m1", status: "accepted", role: "guest" }] }
+        : { space_id: "space-1", project_id: "pB", group_project_ids: ["pB", "pA"] });
       if (url.pathname.endsWith("/projects/pA")) return Response.json({ name: "Alpha Project", default_agent_id: "m1" });
       if (url.pathname.endsWith("/projects/pB")) return Response.json({ name: "Beta Project", default_agent_id: "m2" });
       if (url.pathname.endsWith("/agent-definitions")) return Response.json({ data: [{ id: "m1", name: "Alpha" }, { id: "m2", name: "Beta" }, { id: "m3", name: "Gamma" }] });
@@ -48,7 +53,7 @@ describe("mention-run in a group thread", () => {
         const token = await mintInternalToken("s", "tenant-1");
         return origRequest("/spaces/space-1/sessions/sess-1/agent/mention-run", {
           method: "POST",
-          headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-1", "x-naelao-internal-token": token },
+          headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-1", "x-naelao-user-id": "owner-pB", "x-naelao-role": "product_end_user", "x-naelao-internal-token": token },
           body: JSON.stringify({ text, project_id: "pA", thread_id: "t1" }),
         }, env as never, exec as never);
       };
@@ -68,6 +73,11 @@ describe("mention-run in a group thread", () => {
       order.length = 0;
       const outsider = await post("@Nobody please");
       expect(((await outsider.json()) as { dispatched: unknown[] }).dispatched).toHaveLength(2);
+      modernGroup = true;
+      runProjects.length = 0;
+      const modern = await post("@Beta please");
+      expect(((await modern.json()) as { dispatched: Array<{ agent_id: string }> }).dispatched.map((d) => d.agent_id)).toEqual(["m2"]);
+      expect(runProjects).toEqual(["pB"]);
     } finally {
       (spy as { request: unknown }).request = origRequest;
     }

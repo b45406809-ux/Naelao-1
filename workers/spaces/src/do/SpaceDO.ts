@@ -13910,10 +13910,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       ...args
     );
     const groupMembershipRows = queryAll<{
-      group_thread_id: string; member_bot_id: string; bot_owner_user_id: string; role: "host" | "guest"; status: "pending" | "accepted";
+      group_thread_id: string; member_bot_id: string; bot_owner_user_id: string; role: "host" | "guest"; status: "pending" | "accepted"; bot_name: string; agent_id: string;
     }>(this.ctx.storage.sql as never,
-      `SELECT group_thread_id,member_bot_id,bot_owner_user_id,role,status FROM bot_group_memberships
-       WHERE space_id=? AND status IN ('pending','accepted')`, spaceId);
+      `SELECT gm.group_thread_id,gm.member_bot_id,gm.bot_owner_user_id,gm.role,gm.status,p.name AS bot_name,p.default_agent_id AS agent_id
+       FROM bot_group_memberships gm JOIN projects p ON p.id=gm.member_bot_id
+       WHERE gm.space_id=? AND gm.status IN ('pending','accepted')`, spaceId);
     const groupMembershipsByThread = new Map<string, typeof groupMembershipRows>();
     for (const member of groupMembershipRows) {
       const list = groupMembershipsByThread.get(member.group_thread_id) ?? [];
@@ -13952,7 +13953,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       return {
         ...decorated,
         group_host_bot_id: memberships.find((member) => member.role === "host")?.member_bot_id,
-        bot_group_members: visibleMemberships.map((member) => ({ bot_id: member.member_bot_id, role: member.role, status: member.status })),
+        bot_group_members: visibleMemberships.map((member) => ({ bot_id: member.member_bot_id, bot_name: member.bot_name, agent_id: member.agent_id, role: member.role, status: member.status })),
         viewer_group_bot_ids: memberships.filter((member) => member.bot_owner_user_id === viewerId && member.status === "accepted").map((member) => member.member_bot_id),
       };
     });
@@ -14075,9 +14076,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     }
     // Group invitations expose only bot identity metadata. Workspace, files, chats, settings,
     // and owner identity remain behind their existing owner/admin authorization paths.
-    const rows = queryAll<{ id: string; name: string; created_by: string | null; role: string | null }>(this.ctx.storage.sql as never,
-      `SELECT id,name,created_by,role FROM projects WHERE space_id=? AND status='active' AND default_agent_id IS NOT NULL AND created_by IS NOT NULL ORDER BY name COLLATE NOCASE,id`, spaceId);
-    return Response.json({ data: rows.map((row) => ({ id: row.id, name: row.name, owned_by_viewer: row.created_by === viewerId, role: row.role })), count: rows.length });
+    const rows = queryAll<{ id: string; name: string; created_by: string | null; default_agent_id: string; role: string | null }>(this.ctx.storage.sql as never,
+      `SELECT id,name,created_by,default_agent_id,role FROM projects WHERE space_id=? AND status='active' AND default_agent_id IS NOT NULL AND created_by IS NOT NULL ORDER BY name COLLATE NOCASE,id`, spaceId);
+    return Response.json({ data: rows.map((row) => ({ id: row.id, name: row.name, agent_id: row.default_agent_id, owned_by_viewer: row.created_by === viewerId, role: row.role })), count: rows.length });
   }
 
   private listBotGroupMembers(threadId: string, actorUserId: string): Response {
@@ -14531,7 +14532,15 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         return Response.json({ error_code: "not_found", message: "Thread not found" }, { status: 404 });
       }
     }
-    return Response.json(withGroupProjectIds(row));
+    const decorated = withGroupProjectIds(row);
+    if (!isBotGroup) return Response.json(decorated);
+    const members = queryAll<{ member_bot_id: string; bot_name: string; agent_id: string; role: "host" | "guest" }>(this.ctx.storage.sql as never,
+      `SELECT gm.member_bot_id,p.name AS bot_name,p.default_agent_id AS agent_id,gm.role FROM bot_group_memberships gm
+       JOIN projects p ON p.id=gm.member_bot_id WHERE gm.group_thread_id=? AND gm.status='accepted' ORDER BY gm.created_at`, threadId);
+    return Response.json({ ...decorated,
+      group_host_bot_id: members.find((member) => member.role === "host")?.member_bot_id,
+      bot_group_members: members.map((member) => ({ bot_id: member.member_bot_id, bot_name: member.bot_name, agent_id: member.agent_id, role: member.role, status: "accepted" as const })),
+    });
   }
 
   /**

@@ -1921,7 +1921,7 @@ export interface ThreadSummary {
   /** Group threads: 2..5 member projects whose project bots chat together in this one thread (project_id = first member). */
   group_project_ids?: string[] | null;
   /** Accepted or invited member bots for owner-created group chats, scoped to this viewer. */
-  bot_group_members?: Array<{ bot_id: string; role: "host" | "guest"; status: "pending" | "accepted" }>;
+  bot_group_members?: Array<{ bot_id: string; bot_name?: string; agent_id?: string; role: "host" | "guest"; status: "pending" | "accepted" }>;
   /** The bot(s) owned by the current viewer that have accepted membership in this group. */
   viewer_group_bot_ids?: string[];
   group_host_bot_id?: string;

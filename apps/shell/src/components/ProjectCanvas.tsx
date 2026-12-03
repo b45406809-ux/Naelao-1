@@ -10,6 +10,22 @@ export function ProjectCanvas({ project, threads, thread, spaceId, slug, session
   const [group, setGroup] = React.useState<{ members: Array<{ agentId: string; botName: string; projectId: string; projectName: string }>; names: Record<string, string>; rootProjectId: string } | null>(null);
   const groupProjectIds = thread.group_project_ids && thread.group_project_ids.length >= 2 ? thread.group_project_ids : null;
   React.useEffect(() => {
+    const ownerControlledMembers = thread.bot_group_members?.filter((member) => member.status === "accepted") ?? [];
+    if (ownerControlledMembers.length > 0) {
+      const members = ownerControlledMembers.map((member) => ({
+        agentId: member.agent_id ?? "",
+        botName: member.bot_name ?? "Bot",
+        projectId: member.bot_id,
+        projectName: member.bot_name ?? "Bot",
+      }));
+      const names: Record<string, string> = {};
+      for (const member of members) if (member.agentId) {
+        names[member.agentId] = member.botName;
+        names[member.agentId.replace(/^[^:]*:/, "")] = member.botName;
+      }
+      setGroup({ members, names, rootProjectId: thread.group_host_bot_id ?? thread.project_id ?? members[0]!.projectId });
+      return;
+    }
     if (!groupProjectIds) { setGroup(null); return; }
     let cancelled = false;
     void Promise.all([listProjects(spaceId, session, { includeSubspaces: true }), listAgentDefinitions(spaceId, session)]).then(([projects, defs]) => {

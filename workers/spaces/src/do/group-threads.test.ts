@@ -31,7 +31,7 @@ describe("group threads", () => {
     const response = await call("GET", "/group-bots?space_id=s1&viewer_id=owner-p1");
     const payload = await response.json() as { data: Array<Record<string, unknown>>; count: number };
     expect(payload.count).toBe(6);
-    expect(payload.data.find((bot) => bot.id === "p2")).toEqual({ id: "p2", name: "P2", owned_by_viewer: false, role: null });
+    expect(payload.data.find((bot) => bot.id === "p2")).toEqual({ id: "p2", name: "P2", agent_id: "bot-p2", owned_by_viewer: false, role: null });
     expect(payload.data.find((bot) => bot.id === "p1")).toMatchObject({ owned_by_viewer: true });
     expect(payload.data.some((bot) => bot.id === "nobot" || bot.id === "arch")).toBe(false);
     expect(payload.data.every((bot) => !("created_by" in bot) && !("visibility" in bot) && !("files" in bot))).toBe(true);
@@ -74,7 +74,8 @@ describe("group threads", () => {
   });
 
   it("creates owner-controlled groups and enforces the invite, acceptance, decline, removal and leave lifecycle", async () => {
-    const { call } = setup();
+    const { call, storage } = setup();
+    storage.sql.exec("UPDATE projects SET visibility='private' WHERE id='p2'");
     const created = await call("POST", "/groups", { space_id: "s1", tenant_id: "tenant-1", host_bot_id: "p1", actor_user_id: "owner-p1" });
     expect(created.status).toBe(201);
     const createdBody = await created.json() as { thread: { id: string; project_id: string; thread_tier: string } };
@@ -113,7 +114,12 @@ describe("group threads", () => {
       bot_group_members: [{ bot_id: "p1", status: "accepted" }, { bot_id: "p2", status: "accepted" }],
       viewer_group_bot_ids: ["p2"],
     });
-    expect((await call("GET", `/threads/${groupId}?viewer_id=owner-p2`)).status).toBe(200);
+    const guestThread = await call("GET", `/threads/${groupId}?viewer_id=owner-p2`);
+    expect(guestThread.status).toBe(200);
+    expect(await guestThread.json()).toMatchObject({
+      group_host_bot_id: "p1",
+      bot_group_members: [{ bot_id: "p1", role: "host", status: "accepted" }, { bot_id: "p2", role: "guest", status: "accepted" }],
+    });
     expect((await call("GET", `/threads/${groupId}?viewer_id=owner-p3`)).status).toBe(404);
     const unrelatedChatList = await call("GET", `/threads?space_id=s1&project_id=p3&viewer_id=owner-p3`);
     expect(((await unrelatedChatList.json()) as { data: Array<{ id: string }> }).data.map((thread) => thread.id)).not.toContain(groupId);
