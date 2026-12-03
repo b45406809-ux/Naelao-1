@@ -195,7 +195,8 @@ production deployment remain owner-approval gates.
 | Plan queued | `98030ed8` | `git diff --check`; P0–P7 heading check; mapped source paths exist | Owner then said “Start now”; priority was promoted ahead of QA and P0 began. |
 | P0 — source inventory | `da2877d6` | `git diff --check`; whole-repository token sweep; source, route, schema, SDK and test map; internal links pass | Done. Continue with P1: additive chat kinds and group membership/invite contract. |
 | P1.1 — compatible chat-kind mapping | `c9c7e568` | Node runtime smoke; `git diff --check`; staging workflow `47162012697` passed, including ordered D1 migration/schema probe, Workers, Pages and health probe | Done. Tier-3 customer visibility is explicit; worker consultations remain internal. Next: add the membership/invite persistence model and focused migration tests in P1.2.1. |
-| P1.2 — group membership and invite records | Pending | — | Define/implement additive tables, owner-authorized invite lifecycle, and owner bot chat-list projection. |
+| P1.2.1 — additive membership schema | `57f757d3` | Python SQLite smoke verifies constraints; `git diff --check`; staging workflow `47164619253` passed migration preflight, Workers, Pages and health probe. Focused Vitest/typecheck remain unverified: local install is disallowed by the earlier owner instruction, and manual full-test workflow dispatch was rejected because workflow `naelao-full-test.yml` is disabled. | Schema deployed; continue P1.2.2 while retaining the test gap in the queue. |
+| P1.2.2 — authenticated invite lifecycle | Pending | — | Add owner-authorized group creation/invite/accept/decline/remove/leave endpoints with identity sourced from verified caller claims. |
 
 ## Completion condition
 

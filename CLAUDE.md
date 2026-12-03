@@ -2,7 +2,7 @@
 
 ## Current task
 
-**Owner priority override (2026-12-03):** after the owner said “Start now” on the queued [single-owner bots, groups and caller-pays plan](docs/research/single-owner-bots-groups-caller-pays-and-rename-plan.md), it is promoted ahead of the staging QA checkpoint. P0 is complete at `da2877d6`; P1.1 is deployed and verified at `c9c7e568` / staging run `47162012697`; proceed with P1.2.1 additive membership schema, then complete P1.2 lifecycle and P2–P7 in order, committing and pushing every verified substep to `origin/Mcbt5s-Backup-2`; continue staging-only checks, use GLM 5.3 Flash only under the existing under-$10 approval and natural quota, and do not evade plan limits. Then resume the paused QA checkpoint at its exact next action, and after QA resume the planner roles task at NPR4/NPR5. Keep `CLAUDE.md` identical to this file.
+**Owner priority override (2026-12-03):** after the owner said “Start now” on the queued [single-owner bots, groups and caller-pays plan](docs/research/single-owner-bots-groups-caller-pays-and-rename-plan.md), it is promoted ahead of the staging QA checkpoint. P0 is complete at `da2877d6`; P1.1 is deployed and verified at `c9c7e568` / staging run `47162012697`; P1.2.1 membership schema is pushed and staging-deployed at `57f757d3` / run `47164619253`; proceed with P1.2.2 authenticated group/invite lifecycle and P2–P7 in order, committing and pushing every verified substep to `origin/Mcbt5s-Backup-2`; continue staging-only checks, use GLM 5.3 Flash only under the existing under-$10 approval and natural quota, and do not evade plan limits. Then resume the paused QA checkpoint at its exact next action, and after QA resume the planner roles task at NPR4/NPR5. Keep `CLAUDE.md` identical to this file.
 
 
 **Staging restore (owner, 2026-12-01):** after the month pause and full Cloudflare teardown, the owner asked to
@@ -24,7 +24,7 @@ that table after every pushed substep. The owner approved production deploys for
 `JUST_BASH_ENABLED` flag flips only after the NPR6 live proof.
 
 Active plan: [Single-owner bots, group chats, caller-pays billing, and project-to-bot rename](docs/research/single-owner-bots-groups-caller-pays-and-rename-plan.md),
-tasks P0–P7. P0 inventory and P1.1 chat-kind mapping are complete; current task is P1.2.1 additive group-membership schema and migration tests. After this plan, return to the paused QA checkpoint, then resume planner roles at NPR4/NPR5 after the NPR1–NPR3 read-only shell, roster and CLI checkpoint.
+tasks P0–P7. P0 inventory and P1.1 chat-kind mapping are complete; current task is P1.2.2 authenticated group and invitation lifecycle. After this plan, return to the paused QA checkpoint, then resume planner roles at NPR4/NPR5 after the NPR1–NPR3 read-only shell, roster and CLI checkpoint.
 After NPR7, resume the [Quality, reliability, competitive parity and usage/billing monitoring](docs/research/naelao-quality-and-competitive-parity-spec.md)
 plan at **NQA10 — J2 Space/Project lifecycle**, starting with J2.4 template activation defaults and plan-denied fallback decisions. Resume at the exact next action recorded in the queue. Carry-over items
 recorded in the queue: deploy/verify the Space recovery retry flow (`d451c59c`) when deploy
