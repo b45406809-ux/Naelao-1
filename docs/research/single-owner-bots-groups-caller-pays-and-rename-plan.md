@@ -172,6 +172,7 @@ extensions. Enforce the same effective-access and billing contracts in SDK and e
   owners in that group; “anyone” means any eligible group poster. All remain subject to access,
   approval and payer admission — keeps mention preference separate from authorization — cost if
   wrong: an owner may expect a broader/narrower audience.
+- **Group ownership and scope:** new groups are hosted by a bot whose current owner matches `projects.created_by`; missing or mismatched ownership fails closed. P1 groups remain within one Space, and the verified caller must still be a member of that Space — the current thread and membership store is SpaceDO-scoped — cost if wrong: unresolved legacy ownership blocks group management, and cross-Space invitations need a later authorization protocol.
 - **Owner-approved replacement:** caller-pays and the three chat kinds in this plan supersede
   historical Space-plan-pays and four-tier UX rulings — matches the owner's current product model —
   cost if wrong: previously assumed tenant billing behavior changes.
@@ -196,7 +197,7 @@ production deployment remain owner-approval gates.
 | P0 — source inventory | `da2877d6` | `git diff --check`; whole-repository token sweep; source, route, schema, SDK and test map; internal links pass | Done. Continue with P1: additive chat kinds and group membership/invite contract. |
 | P1.1 — compatible chat-kind mapping | `c9c7e568` | Node runtime smoke; `git diff --check`; staging workflow `47162012697` passed, including ordered D1 migration/schema probe, Workers, Pages and health probe | Done. Tier-3 customer visibility is explicit; worker consultations remain internal. Next: add the membership/invite persistence model and focused migration tests in P1.2.1. |
 | P1.2.1 — additive membership schema | `57f757d3` | Python SQLite smoke verifies constraints; `git diff --check`; staging workflow `47164619253` passed migration preflight, Workers, Pages and health probe. Focused Vitest/typecheck remain unverified: local install is disallowed by the earlier owner instruction, and manual full-test workflow dispatch was rejected because workflow `naelao-full-test.yml` is disabled. | Schema deployed; continue P1.2.2 while retaining the test gap in the queue. |
-| P1.2.2 — authenticated invite lifecycle | Pending | — | Add owner-authorized group creation/invite/accept/decline/remove/leave endpoints with identity sourced from verified caller claims. |
+| P1.2.2 — authenticated invite lifecycle | Pending | Node TypeScript syntax checks and `git diff --check`; focused Vitest/typecheck blocked locally by the no-install constraint and disabled full-test workflow. | Implemented locally: authenticated owner group creation, guest invite and accept/decline, host removal, guest leave, five-bot capacity, owner chat-list projection and thread read checks. Staging deploy pending. |
 
 ## Completion condition
 

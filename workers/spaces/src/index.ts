@@ -10494,6 +10494,101 @@ app.post("/internal/builder-api-keys/verify", async c => {
   return verified.valid === true ? c.json({ valid: true, tenant_id: row.tenant_id, scopes: verified.scopes ?? [] }) : c.json({ valid: false });
 });
 
+// Bot-hosted groups and invitations. The Router supplies the authenticated caller headers;
+// this worker checks Space membership, then overwrites actor_user_id before forwarding so a
+// browser cannot claim another bot owner's identity in SpaceDO.
+const botGroupRoutes = [
+  "/spaces/:spaceId/groups",
+  "/spaces/:spaceId/groups/:threadId/members",
+  "/spaces/:spaceId/groups/:threadId/invites",
+  "/spaces/:spaceId/groups/:threadId/members/:botId",
+  "/spaces/:spaceId/groups/:threadId/leave",
+  "/spaces/:spaceId/group-invitations",
+  "/spaces/:spaceId/group-invitations/:membershipId/accept",
+  "/spaces/:spaceId/group-invitations/:membershipId/decline",
+];
+for (const path of botGroupRoutes) {
+  app.use(path, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+  app.use(path, requireSpaceMembership({ GET: "member", POST: "member", DELETE: "member" }));
+}
+
+app.post("/spaces/:spaceId/groups", async (c) => {
+  const spaceId = c.req.param("spaceId");
+  const identity = getCallerIdentity(c);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+  if (!tenantId || !identity.userId) return c.json({ error_code: "unauthorized", message: "An authenticated Space member is required" }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const res = await forwardToSpaceDO(stub, "/groups", "POST", JSON.stringify({ ...body, space_id: spaceId, tenant_id: tenantId, actor_user_id: identity.userId }));
+  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+});
+
+app.get("/spaces/:spaceId/groups/:threadId/members", async (c) => {
+  const { spaceId, threadId } = c.req.param();
+  const identity = getCallerIdentity(c);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+  if (!tenantId || !identity.userId) return c.json({ error_code: "unauthorized", message: "An authenticated Space member is required" }, 401);
+  const qs = new URLSearchParams({ viewer_id: identity.userId });
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const res = await forwardToSpaceDO(stub, `/groups/${encodeURIComponent(threadId)}/members?${qs}`, "GET");
+  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+});
+
+app.post("/spaces/:spaceId/groups/:threadId/invites", async (c) => {
+  const { spaceId, threadId } = c.req.param();
+  const identity = getCallerIdentity(c);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+  if (!tenantId || !identity.userId) return c.json({ error_code: "unauthorized", message: "An authenticated Space member is required" }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const res = await forwardToSpaceDO(stub, `/groups/${encodeURIComponent(threadId)}/invites`, "POST", JSON.stringify({ ...body, actor_user_id: identity.userId }));
+  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+});
+
+app.delete("/spaces/:spaceId/groups/:threadId/members/:botId", async (c) => {
+  const { spaceId, threadId, botId } = c.req.param();
+  const identity = getCallerIdentity(c);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+  if (!tenantId || !identity.userId) return c.json({ error_code: "unauthorized", message: "An authenticated Space member is required" }, 401);
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const res = await forwardToSpaceDO(stub, `/groups/${encodeURIComponent(threadId)}/members/${encodeURIComponent(botId)}`, "DELETE", JSON.stringify({ actor_user_id: identity.userId }));
+  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+});
+
+app.post("/spaces/:spaceId/groups/:threadId/leave", async (c) => {
+  const { spaceId, threadId } = c.req.param();
+  const identity = getCallerIdentity(c);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+  if (!tenantId || !identity.userId) return c.json({ error_code: "unauthorized", message: "An authenticated Space member is required" }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const res = await forwardToSpaceDO(stub, `/groups/${encodeURIComponent(threadId)}/leave`, "POST", JSON.stringify({ ...body, actor_user_id: identity.userId }));
+  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+});
+
+app.get("/spaces/:spaceId/group-invitations", async (c) => {
+  const spaceId = c.req.param("spaceId");
+  const identity = getCallerIdentity(c);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+  if (!tenantId || !identity.userId) return c.json({ error_code: "unauthorized", message: "An authenticated Space member is required" }, 401);
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const res = await forwardToSpaceDO(stub, `/group-invitations?viewer_id=${encodeURIComponent(identity.userId)}`, "GET");
+  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+});
+
+for (const action of ["accept", "decline"] as const) {
+  app.post(`/spaces/:spaceId/group-invitations/:membershipId/${action}`, async (c) => {
+    const { spaceId, membershipId } = c.req.param();
+    const identity = getCallerIdentity(c);
+    const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+    if (!tenantId || !identity.userId) return c.json({ error_code: "unauthorized", message: "An authenticated Space member is required" }, 401);
+    const body = await c.req.json().catch(() => ({}));
+    const stub = await spaceDoStub(c.env, spaceId, tenantId);
+    const res = await forwardToSpaceDO(stub, `/group-invitations/${encodeURIComponent(membershipId)}/${action}`, "POST", JSON.stringify({ ...body, actor_user_id: identity.userId }));
+    return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+  });
+}
+
 // Threads (spec-canonical). A sub-agent spawn or a channel session mirrors in here as a
 // subthread (thread_kind + parent_thread_id) — hidden from the default list unless the
 // project's show_sub_threads is on, or the caller passes include_sub_threads=true.

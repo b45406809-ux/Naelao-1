@@ -7691,6 +7691,36 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         );
       }
 
+      // ── bot-hosted group chats and owner-directed invitations ──────────────────
+      if (method === "POST" && url.pathname === "/groups") {
+        return this.createBotGroup(request);
+      }
+      const groupMembersMatch = url.pathname.match(/^\/groups\/([^/]+)\/members$/);
+      if (method === "GET" && groupMembersMatch?.[1]) {
+        return this.listBotGroupMembers(groupMembersMatch[1], url.searchParams.get("viewer_id") ?? "");
+      }
+      const groupInvitesMatch = url.pathname.match(/^\/groups\/([^/]+)\/invites$/);
+      if (method === "POST" && groupInvitesMatch?.[1]) {
+        return this.inviteBotToGroup(groupInvitesMatch[1], request);
+      }
+      const groupMemberActionMatch = url.pathname.match(/^\/groups\/([^/]+)\/members\/([^/]+)$/);
+      if (method === "DELETE" && groupMemberActionMatch?.[1] && groupMemberActionMatch[2]) {
+        return this.removeBotFromGroup(groupMemberActionMatch[1], groupMemberActionMatch[2], request);
+      }
+      const groupLeaveMatch = url.pathname.match(/^\/groups\/([^/]+)\/leave$/);
+      if (method === "POST" && groupLeaveMatch?.[1]) {
+        return this.leaveBotGroup(groupLeaveMatch[1], request);
+      }
+      if (method === "GET" && url.pathname === "/group-invitations") {
+        return this.listBotGroupInvitations(url.searchParams.get("viewer_id") ?? "");
+      }
+      const groupInvitationActionMatch = url.pathname.match(/^\/group-invitations\/([^/]+)\/(accept|decline)$/);
+      if (method === "POST" && groupInvitationActionMatch?.[1] && groupInvitationActionMatch[2]) {
+        return groupInvitationActionMatch[2] === "accept"
+          ? this.acceptBotGroupInvitation(groupInvitationActionMatch[1], request)
+          : this.declineBotGroupInvitation(groupInvitationActionMatch[1], request);
+      }
+
       // ── threads (spec-canonical; sub-agent/channel mirrors are ordinary subthreads) ────
       // GET /threads?space_id=&project_id=&include_sub_threads=
       if (method === "GET" && url.pathname === "/threads") {
@@ -13834,9 +13864,18 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const clauses = ["space_id = ?"];
     const args: unknown[] = [spaceId];
     if (projectId) {
-      // Group threads are owned by their first project but also listed under every member project.
-      clauses.push("(project_id = ? OR (group_project_ids IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(group_project_ids) WHERE value = ?)))");
-      args.push(projectId, projectId);
+      // Legacy groups are listed through group_project_ids. New bot groups appear under each
+      // accepted member bot, only in that bot owner's chat list.
+      clauses.push("(project_id = ? OR (group_project_ids IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(group_project_ids) WHERE value = ?)) OR EXISTS (SELECT 1 FROM bot_group_memberships gm WHERE gm.group_thread_id=threads.id AND gm.member_bot_id=? AND gm.bot_owner_user_id=? AND gm.status='accepted'))");
+      args.push(projectId, projectId, projectId, viewerId);
+    }
+    // New groups are private even when their host bot is public. No manager mode without a
+    // verified acting user bypasses this owner-membership check.
+    if (viewerId) {
+      clauses.push("(NOT EXISTS (SELECT 1 FROM bot_group_memberships gh WHERE gh.group_thread_id=threads.id AND gh.role='host' AND gh.status='accepted') OR EXISTS (SELECT 1 FROM bot_group_memberships gm WHERE gm.group_thread_id=threads.id AND gm.bot_owner_user_id=? AND gm.status='accepted'))");
+      args.push(viewerId);
+    } else {
+      clauses.push("NOT EXISTS (SELECT 1 FROM bot_group_memberships gh WHERE gh.group_thread_id=threads.id AND gh.role='host' AND gh.status='accepted')");
     }
     // An explicit parent_thread_id ask (the shell's "show what the assistant discussed with the
     // agent about this thread" panel, or the assistant's own thread.list op) is always answered
@@ -13871,6 +13910,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     // project listing. Otherwise omitting project_id would expose private project threads to
     // any Space member even though exact reads correctly hide them.
     const visibleRows = rows.filter((row) => {
+      if (this.currentGroupHost(String(row.id ?? ""))) return Boolean(viewerId && this.isAcceptedGroupOwner(String(row.id), viewerId));
       const rowProjectId = typeof row.project_id === "string" ? row.project_id : "";
       if (!rowProjectId) return true;
       // Access to the requested member project was already checked above.
@@ -13911,6 +13951,239 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       projectId
     );
     return (countRow?.n ?? 0) >= project.max_threads;
+  }
+
+  private hasLiveSpaceMembership(spaceId: string, userId: string): boolean {
+    return Boolean(userId && queryOne<{ user_id: string }>(
+      this.ctx.storage.sql as never,
+      "SELECT user_id FROM space_members WHERE space_id = ? AND user_id = ?",
+      spaceId,
+      userId,
+    ));
+  }
+
+  private currentGroupHost(threadId: string): { space_id: string; host_bot_id: string; owner_user_id: string } | null {
+    return queryOne<{ space_id: string; host_bot_id: string; owner_user_id: string }>(this.ctx.storage.sql as never,
+      `SELECT t.space_id, m.member_bot_id AS host_bot_id, m.bot_owner_user_id AS owner_user_id
+       FROM threads t JOIN bot_group_memberships m ON m.group_thread_id=t.id
+       WHERE t.id=? AND t.status='active' AND t.project_id=m.member_bot_id AND m.role='host' AND m.status='accepted'`, threadId);
+  }
+
+  private isAcceptedGroupOwner(threadId: string, userId: string): boolean {
+    const membership = queryOne<{ space_id: string }>(this.ctx.storage.sql as never,
+      `SELECT space_id FROM bot_group_memberships WHERE group_thread_id=? AND bot_owner_user_id=? AND status='accepted'`,
+      threadId, userId);
+    return Boolean(membership && this.hasLiveSpaceMembership(membership.space_id, userId));
+  }
+
+  private ownerAuthorizedForGroup(threadId: string, actorUserId: string): Response | { host: { space_id: string; host_bot_id: string; owner_user_id: string } } {
+    const host = this.currentGroupHost(threadId);
+    if (!host) return Response.json({ error_code: "not_found", message: "Group chat not found" }, { status: 404 });
+    const owner = queryOne<{ created_by: string | null; space_id: string }>(this.ctx.storage.sql as never,
+      "SELECT created_by,space_id FROM projects WHERE id=? AND status='active'", host.host_bot_id);
+    if (!owner || owner.space_id !== host.space_id || !actorUserId || owner.created_by !== actorUserId ||
+      host.owner_user_id !== actorUserId || !this.hasLiveSpaceMembership(host.space_id, actorUserId)) {
+      return Response.json({ error_code: "forbidden", message: "Only the host bot owner can manage this group" }, { status: 403 });
+    }
+    return { host };
+  }
+
+  private async createBotGroup(request: Request): Promise<Response> {
+    const body = await request.json<{
+      space_id?: string; tenant_id?: string; host_bot_id?: string; actor_user_id?: string; title?: string;
+    }>().catch(() => ({} as Record<string, never>));
+    const spaceId = body.space_id ?? "";
+    const hostBotId = body.host_bot_id ?? "";
+    const actorUserId = body.actor_user_id ?? "";
+    if (!spaceId || !hostBotId || !actorUserId) return Response.json({ error_code: "bad_request", message: "space_id, host_bot_id and authenticated actor are required" }, { status: 400 });
+    const host = queryOne<{ id: string; space_id: string; created_by: string | null; default_agent_id: string | null; status: string }>(
+      this.ctx.storage.sql as never,
+      "SELECT id,space_id,created_by,default_agent_id,status FROM projects WHERE id=?",
+      hostBotId,
+    );
+    if (!host || host.space_id !== spaceId || host.status !== "active" || !host.default_agent_id) {
+      return Response.json({ error_code: "not_found", message: "Host bot not found" }, { status: 404 });
+    }
+    if (host.created_by !== actorUserId || !this.hasLiveSpaceMembership(spaceId, actorUserId)) {
+      return Response.json({ error_code: "forbidden", message: "Only the host bot owner can create its group chat" }, { status: 403 });
+    }
+    const now = new Date().toISOString();
+    const groupThreadId = crypto.randomUUID();
+    const threadResponse = await this.createThread(new Request("http://space/threads", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-naelao-tenant-id": body.tenant_id ?? "" },
+      body: JSON.stringify({
+        id: groupThreadId,
+        space_id: spaceId,
+        tenant_id: body.tenant_id ?? "",
+        project_id: hostBotId,
+        user_id: actorUserId,
+        created_by: actorUserId,
+        title: typeof body.title === "string" && body.title.trim() ? body.title.trim().slice(0, 160) : "Group chat",
+        thread_tier: "tier_2_task",
+        thread_kind: "primary",
+        system_internal: false,
+      }),
+    }));
+    if (!threadResponse.ok) return threadResponse;
+    const thread = await threadResponse.json<Record<string, unknown>>();
+    execute(this.ctx.storage.sql as never,
+      `INSERT INTO bot_group_memberships
+       (id,group_thread_id,space_id,member_bot_id,bot_owner_user_id,role,status,invited_by,accepted_at,created_at,updated_at)
+       VALUES (?,?,?,?,?,'host','accepted',NULL,?,?,?)`,
+      crypto.randomUUID(), groupThreadId, spaceId, hostBotId, actorUserId, now, now, now);
+    return Response.json({ thread, host_bot_id: hostBotId }, { status: 201 });
+  }
+
+  private listBotGroupMembers(threadId: string, actorUserId: string): Response {
+    const host = this.currentGroupHost(threadId);
+    if (!host) return Response.json({ error_code: "not_found", message: "Group chat not found" }, { status: 404 });
+    const actorMembership = queryOne<{ id: string }>(this.ctx.storage.sql as never,
+      `SELECT id FROM bot_group_memberships WHERE group_thread_id=? AND bot_owner_user_id=?
+       AND status='accepted'`, threadId, actorUserId);
+    if (!actorMembership || !this.hasLiveSpaceMembership(host.space_id, actorUserId)) {
+      return Response.json({ error_code: "not_found", message: "Group chat not found" }, { status: 404 });
+    }
+    const rows = queryAll(this.ctx.storage.sql as never,
+      `SELECT member_bot_id,bot_owner_user_id,role,status,requested_preset,requested_target,
+       accepted_preset,accepted_target,invited_by,accepted_at,declined_at,removed_at,created_at,updated_at
+       FROM bot_group_memberships WHERE group_thread_id=? ORDER BY created_at`, threadId);
+    return Response.json({ data: rows, count: rows.length });
+  }
+
+  private async inviteBotToGroup(threadId: string, request: Request): Promise<Response> {
+    const body = await request.json<{
+      actor_user_id?: string; member_bot_id?: string; requested_preset?: string; requested_target?: string;
+    }>().catch(() => ({} as Record<string, never>));
+    const authorized = this.ownerAuthorizedForGroup(threadId, body.actor_user_id ?? "");
+    if (authorized instanceof Response) return authorized;
+    const botId = body.member_bot_id ?? "";
+    if (!botId || !["read_only", "shared_files", "edit_named_target", "full"].includes(body.requested_preset ?? "")) {
+      return Response.json({ error_code: "bad_request", message: "member_bot_id and a supported requested_preset are required" }, { status: 400 });
+    }
+    const requestedPreset = body.requested_preset!;
+    const requestedTarget = typeof body.requested_target === "string" ? body.requested_target.trim() : "";
+    if ((requestedPreset === "edit_named_target" && (!requestedTarget || requestedTarget.length > 200)) ||
+      (requestedPreset !== "edit_named_target" && body.requested_target !== undefined)) {
+      return Response.json({ error_code: "bad_request", message: "requested_target is required only for edit_named_target and must be 1–200 characters" }, { status: 400 });
+    }
+    if (botId === authorized.host.host_bot_id) return Response.json({ error_code: "bad_request", message: "The host bot is already a group member" }, { status: 400 });
+    const guest = queryOne<{ id: string; space_id: string; created_by: string | null; status: string; default_agent_id: string | null }>(
+      this.ctx.storage.sql as never,
+      "SELECT id,space_id,created_by,status,default_agent_id FROM projects WHERE id=?",
+      botId,
+    );
+    if (!guest || guest.space_id !== authorized.host.space_id || guest.status !== "active" || !guest.default_agent_id ||
+      !guest.created_by || !this.hasLiveSpaceMembership(authorized.host.space_id, guest.created_by)) {
+      return Response.json({ error_code: "not_found", message: "Guest bot or its owner is not available in this Space" }, { status: 404 });
+    }
+    const capacity = queryOne<{ count: number }>(this.ctx.storage.sql as never,
+      `SELECT COUNT(*) AS count FROM bot_group_memberships WHERE group_thread_id=? AND status IN ('pending','accepted')`, threadId)?.count ?? 0;
+    if (capacity >= 5) return Response.json({ error_code: "group_capacity_reached", message: "A group can contain at most five bots, including its host and pending invitations" }, { status: 409 });
+    const now = new Date().toISOString();
+    try {
+      execute(this.ctx.storage.sql as never,
+        `INSERT INTO bot_group_memberships
+         (id,group_thread_id,space_id,member_bot_id,bot_owner_user_id,role,status,requested_preset,requested_target,invited_by,created_at,updated_at)
+         VALUES (?,?,?,?,?,'guest','pending',?,?,?,?,?)`,
+        crypto.randomUUID(), threadId, authorized.host.space_id, guest.id, guest.created_by,
+        requestedPreset, requestedPreset === "edit_named_target" ? requestedTarget : null,
+        body.actor_user_id, now, now);
+    } catch (error) {
+      if (/UNIQUE|constraint/i.test((error as Error).message)) return Response.json({ error_code: "group_invitation_exists", message: "This bot already has a pending invitation or is already in the group" }, { status: 409 });
+      throw error;
+    }
+    const invitation = queryOne(this.ctx.storage.sql as never,
+      `SELECT * FROM bot_group_memberships WHERE group_thread_id=? AND member_bot_id=? AND status='pending'`, threadId, botId);
+    return Response.json({ data: invitation }, { status: 201 });
+  }
+
+  private listBotGroupInvitations(actorUserId: string): Response {
+    if (!actorUserId) return Response.json({ error_code: "unauthorized" }, { status: 401 });
+    const rows = queryAll(this.ctx.storage.sql as never,
+      `SELECT m.id,m.group_thread_id,m.space_id,m.member_bot_id,m.bot_owner_user_id,m.requested_preset,
+       m.requested_target,m.invited_by,m.created_at,t.title,t.project_id AS host_bot_id
+       FROM bot_group_memberships m JOIN threads t ON t.id=m.group_thread_id
+       WHERE m.bot_owner_user_id=? AND m.role='guest' AND m.status='pending' AND t.status='active'
+       ORDER BY m.created_at DESC LIMIT 100`, actorUserId);
+    return Response.json({ data: rows, count: rows.length });
+  }
+
+  private async acceptBotGroupInvitation(membershipId: string, request: Request): Promise<Response> {
+    const body = await request.json<{ actor_user_id?: string; accepted_preset?: string; accepted_target?: string }>()
+      .catch(() => ({} as Record<string, never>));
+    const actor = body.actor_user_id ?? "";
+    const invite = queryOne<{
+      id: string; group_thread_id: string; space_id: string; bot_owner_user_id: string; status: string;
+      requested_preset: string; requested_target: string | null;
+    }>(this.ctx.storage.sql as never, "SELECT * FROM bot_group_memberships WHERE id=? AND role='guest'", membershipId);
+    if (!invite || invite.bot_owner_user_id !== actor || invite.status !== "pending" || !this.hasLiveSpaceMembership(invite.space_id, actor)) {
+      return Response.json({ error_code: "not_found", message: "Pending invitation not found" }, { status: 404 });
+    }
+    const acceptedPreset = body.accepted_preset ?? invite.requested_preset;
+    const acceptedTarget = typeof body.accepted_target === "string" ? body.accepted_target.trim() :
+      acceptedPreset === invite.requested_preset ? invite.requested_target ?? "" : "";
+    if (!["read_only", "shared_files", "edit_named_target", "full"].includes(acceptedPreset)) {
+      return Response.json({ error_code: "bad_request", message: "accepted_preset is not supported" }, { status: 400 });
+    }
+    const withinCeiling = acceptedPreset === "read_only" || invite.requested_preset === "full" ||
+      (acceptedPreset === "shared_files" && invite.requested_preset === "shared_files") ||
+      (acceptedPreset === "edit_named_target" && invite.requested_preset === "edit_named_target" && acceptedTarget === invite.requested_target);
+    if (!withinCeiling) return Response.json({ error_code: "access_exceeds_request", message: "Accepted access cannot exceed the access requested for this group" }, { status: 403 });
+    if ((acceptedPreset === "edit_named_target" && (!acceptedTarget || acceptedTarget.length > 200)) ||
+      (acceptedPreset !== "edit_named_target" && body.accepted_target !== undefined)) {
+      return Response.json({ error_code: "bad_request", message: "accepted_target is required only for edit_named_target and must be 1–200 characters" }, { status: 400 });
+    }
+    const now = new Date().toISOString();
+    execute(this.ctx.storage.sql as never,
+      `UPDATE bot_group_memberships SET status='accepted',accepted_preset=?,accepted_target=?,accepted_at=?,updated_at=?
+       WHERE id=? AND status='pending'`, acceptedPreset, acceptedPreset === "edit_named_target" ? acceptedTarget : null, now, now, invite.id);
+    return Response.json({ data: queryOne(this.ctx.storage.sql as never, "SELECT * FROM bot_group_memberships WHERE id=?", invite.id) });
+  }
+
+  private async declineBotGroupInvitation(membershipId: string, request: Request): Promise<Response> {
+    const body = await request.json<{ actor_user_id?: string }>().catch(() => ({} as Record<string, never>));
+    const actor = body.actor_user_id ?? "";
+    const invite = queryOne<{ id: string; space_id: string; bot_owner_user_id: string; status: string }>(
+      this.ctx.storage.sql as never, "SELECT id,space_id,bot_owner_user_id,status FROM bot_group_memberships WHERE id=? AND role='guest'", membershipId);
+    if (!invite || invite.bot_owner_user_id !== actor || invite.status !== "pending" || !this.hasLiveSpaceMembership(invite.space_id, actor)) {
+      return Response.json({ error_code: "not_found", message: "Pending invitation not found" }, { status: 404 });
+    }
+    const now = new Date().toISOString();
+    execute(this.ctx.storage.sql as never,
+      "UPDATE bot_group_memberships SET status='declined',declined_at=?,updated_at=? WHERE id=? AND status='pending'", now, now, invite.id);
+    return Response.json({ data: queryOne(this.ctx.storage.sql as never, "SELECT * FROM bot_group_memberships WHERE id=?", invite.id) });
+  }
+
+  private async removeBotFromGroup(threadId: string, botId: string, request: Request): Promise<Response> {
+    const body = await request.json<{ actor_user_id?: string }>().catch(() => ({} as Record<string, never>));
+    const authorized = this.ownerAuthorizedForGroup(threadId, body.actor_user_id ?? "");
+    if (authorized instanceof Response) return authorized;
+    if (botId === authorized.host.host_bot_id) return Response.json({ error_code: "bad_request", message: "The host bot cannot be removed; archive the group chat" }, { status: 400 });
+    const member = queryOne<{ id: string; status: string }>(this.ctx.storage.sql as never,
+      `SELECT id,status FROM bot_group_memberships WHERE group_thread_id=? AND member_bot_id=? AND role='guest'
+       AND status IN ('pending','accepted')`, threadId, botId);
+    if (!member) return Response.json({ error_code: "not_found", message: "Active group member not found" }, { status: 404 });
+    const now = new Date().toISOString();
+    execute(this.ctx.storage.sql as never,
+      "UPDATE bot_group_memberships SET status='removed',removed_at=?,updated_at=? WHERE id=? AND status IN ('pending','accepted')", now, now, member.id);
+    return Response.json({ data: queryOne(this.ctx.storage.sql as never, "SELECT * FROM bot_group_memberships WHERE id=?", member.id) });
+  }
+
+  private async leaveBotGroup(threadId: string, request: Request): Promise<Response> {
+    const body = await request.json<{ actor_user_id?: string; member_bot_id?: string }>().catch(() => ({} as Record<string, never>));
+    const actor = body.actor_user_id ?? "";
+    const botId = body.member_bot_id ?? "";
+    const member = queryOne<{ id: string; space_id: string; bot_owner_user_id: string; role: string; status: string }>(this.ctx.storage.sql as never,
+      `SELECT id,space_id,bot_owner_user_id,role,status FROM bot_group_memberships
+       WHERE group_thread_id=? AND member_bot_id=? AND status='accepted'`, threadId, botId);
+    if (!member || member.role !== "guest" || member.bot_owner_user_id !== actor || !this.hasLiveSpaceMembership(member.space_id, actor)) {
+      return Response.json({ error_code: "not_found", message: "Accepted guest membership not found" }, { status: 404 });
+    }
+    const now = new Date().toISOString();
+    execute(this.ctx.storage.sql as never,
+      "UPDATE bot_group_memberships SET status='left',removed_at=?,updated_at=? WHERE id=? AND status='accepted'", now, now, member.id);
+    return Response.json({ data: queryOne(this.ctx.storage.sql as never, "SELECT * FROM bot_group_memberships WHERE id=?", member.id) });
   }
 
   /** Validates group_project_ids: 2..5 distinct active projects of this space, each with a project bot
@@ -14188,11 +14461,15 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         { status: 404 }
       );
     }
+    const isBotGroup = Boolean(this.currentGroupHost(threadId));
+    if (isBotGroup && (!viewerId || !this.isAcceptedGroupOwner(threadId, viewerId))) {
+      return Response.json({ error_code: "not_found", message: "Thread not found" }, { status: 404 });
+    }
     // Scratchpads remain private even to space managers; they are personal simulation lanes.
     if (row.thread_tier === "tier_4_scratchpad" && row.created_by !== viewerId) {
       return Response.json({ error_code: "not_found", message: "Thread not found" }, { status: 404 });
     }
-    if (row.project_id && !spaceManager) {
+    if (row.project_id && !spaceManager && !isBotGroup) {
       const project = queryOne<{ visibility: string; space_id: string }>(
         this.ctx.storage.sql as never,
         "SELECT visibility, space_id FROM projects WHERE id = ?",

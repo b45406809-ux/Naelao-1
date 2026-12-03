@@ -7,7 +7,11 @@ function setup() {
   const storage = createDOStorage();
   applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);
   const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "group-test" } as never);
-  for (const id of ["p1", "p2", "p3", "p4", "p5", "p6"]) storage.sql.exec("INSERT INTO projects(id,space_id,name,visibility,status,default_agent_id) VALUES(?,?,?,'public','active',?)", id, "s1", id.toUpperCase(), `bot-${id}`);
+  for (const id of ["p1", "p2", "p3", "p4", "p5", "p6"]) {
+    const ownerId = `owner-${id}`;
+    storage.sql.exec("INSERT INTO projects(id,space_id,name,visibility,status,default_agent_id,created_by) VALUES(?,?,?,'public','active',?,?)", id, "s1", id.toUpperCase(), `bot-${id}`, ownerId);
+    storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s1',?,'member')", ownerId);
+  }
   storage.sql.exec("INSERT INTO projects(id,space_id,name,visibility,status) VALUES('nobot','s1','NoBot','public','active')");
   storage.sql.exec("INSERT INTO projects(id,space_id,name,visibility,status,default_agent_id) VALUES('other','s2','Other','public','active','x')");
   storage.sql.exec("INSERT INTO projects(id,space_id,name,visibility,status,default_agent_id) VALUES('arch','s1','Arch','public','archived','x')");
@@ -53,5 +57,87 @@ describe("group threads", () => {
     await call("POST", "/threads", { id: "t9", space_id: "s1", project_id: "p1" });
     const bad = await call("PATCH", "/threads/t9", { group_project_ids: ["p1"] });
     expect(bad.status).toBe(400);
+  });
+
+  it("creates owner-controlled groups and enforces the invite, acceptance, decline, removal and leave lifecycle", async () => {
+    const { call } = setup();
+    const created = await call("POST", "/groups", { space_id: "s1", tenant_id: "tenant-1", host_bot_id: "p1", actor_user_id: "owner-p1" });
+    expect(created.status).toBe(201);
+    const createdBody = await created.json() as { thread: { id: string; project_id: string; thread_tier: string } };
+    expect(createdBody.thread).toMatchObject({ project_id: "p1", thread_tier: "tier_2_task" });
+    const groupId = createdBody.thread.id;
+
+    const nonOwnerInvite = await call("POST", `/groups/${groupId}/invites`, {
+      actor_user_id: "owner-p2", member_bot_id: "p3", requested_preset: "read_only",
+    });
+    expect(nonOwnerInvite.status).toBe(403);
+
+    const invited = await call("POST", `/groups/${groupId}/invites`, {
+      actor_user_id: "owner-p1", member_bot_id: "p2", requested_preset: "edit_named_target", requested_target: "website/homepage",
+    });
+    expect(invited.status).toBe(201);
+    const inviteBody = await invited.json() as { data: { id: string; status: string; accepted_preset: string | null } };
+    expect(inviteBody.data).toMatchObject({ status: "pending", accepted_preset: null });
+    const visibleToGuestOwner = await call("GET", "/group-invitations?viewer_id=owner-p2");
+    expect(await visibleToGuestOwner.json()).toMatchObject({ count: 1 });
+
+    const wrongOwner = await call("POST", `/group-invitations/${inviteBody.data.id}/accept`, { actor_user_id: "owner-p3" });
+    expect(wrongOwner.status).toBe(404);
+    const elevated = await call("POST", `/group-invitations/${inviteBody.data.id}/accept`, { actor_user_id: "owner-p2", accepted_preset: "full" });
+    expect(elevated.status).toBe(403);
+    const accepted = await call("POST", `/group-invitations/${inviteBody.data.id}/accept`, {
+      actor_user_id: "owner-p2", accepted_preset: "edit_named_target", accepted_target: "website/homepage",
+    });
+    expect(accepted.status).toBe(200);
+    expect(await accepted.json()).toMatchObject({ data: { status: "accepted", accepted_preset: "edit_named_target" } });
+
+    const guestChatList = await call("GET", `/threads?space_id=s1&project_id=p2&viewer_id=owner-p2`);
+    expect(((await guestChatList.json()) as { data: Array<{ id: string }> }).data.map((thread) => thread.id)).toContain(groupId);
+    expect((await call("GET", `/threads/${groupId}?viewer_id=owner-p2`)).status).toBe(200);
+    expect((await call("GET", `/threads/${groupId}?viewer_id=owner-p3`)).status).toBe(404);
+    const unrelatedChatList = await call("GET", `/threads?space_id=s1&project_id=p3&viewer_id=owner-p3`);
+    expect(((await unrelatedChatList.json()) as { data: Array<{ id: string }> }).data.map((thread) => thread.id)).not.toContain(groupId);
+
+    const duplicate = await call("POST", `/groups/${groupId}/invites`, {
+      actor_user_id: "owner-p1", member_bot_id: "p2", requested_preset: "read_only",
+    });
+    expect(duplicate.status).toBe(409);
+    const removed = await call("DELETE", `/groups/${groupId}/members/p2`, { actor_user_id: "owner-p1" });
+    expect(await removed.json()).toMatchObject({ data: { status: "removed", removed_at: expect.any(String) } });
+
+    const declinedInvite = await call("POST", `/groups/${groupId}/invites`, {
+      actor_user_id: "owner-p1", member_bot_id: "p3", requested_preset: "shared_files",
+    });
+    const declinedBody = await declinedInvite.json() as { data: { id: string } };
+    const declined = await call("POST", `/group-invitations/${declinedBody.data.id}/decline`, { actor_user_id: "owner-p3" });
+    expect(await declined.json()).toMatchObject({ data: { status: "declined", declined_at: expect.any(String) } });
+
+    const reInvited = await call("POST", `/groups/${groupId}/invites`, {
+      actor_user_id: "owner-p1", member_bot_id: "p2", requested_preset: "shared_files",
+    });
+    const reInviteBody = await reInvited.json() as { data: { id: string } };
+    const reAccepted = await call("POST", `/group-invitations/${reInviteBody.data.id}/accept`, { actor_user_id: "owner-p2" });
+    expect(reAccepted.status).toBe(200);
+    const left = await call("POST", `/groups/${groupId}/leave`, { actor_user_id: "owner-p2", member_bot_id: "p2" });
+    expect(await left.json()).toMatchObject({ data: { status: "left", removed_at: expect.any(String) } });
+    const rows = (await (await call("GET", `/groups/${groupId}/members?viewer_id=owner-p1`)).json()) as { data: Array<{ status: string }> };
+    expect(rows.data.map((row) => row.status).sort()).toEqual(["accepted", "declined", "left", "removed"]);
+  });
+
+  it("counts pending invitations toward the five-bot group limit", async () => {
+    const { call } = setup();
+    const created = await call("POST", "/groups", { space_id: "s1", host_bot_id: "p4", actor_user_id: "owner-p4" });
+    const groupId = ((await created.json()) as { thread: { id: string } }).thread.id;
+    for (const botId of ["p1", "p2", "p3", "p5"]) {
+      const invite = await call("POST", `/groups/${groupId}/invites`, {
+        actor_user_id: "owner-p4", member_bot_id: botId, requested_preset: "read_only",
+      });
+      expect(invite.status).toBe(201);
+    }
+    const fifthGuest = await call("POST", `/groups/${groupId}/invites`, {
+      actor_user_id: "owner-p4", member_bot_id: "p6", requested_preset: "read_only",
+    });
+    expect(fifthGuest.status).toBe(409);
+    expect(await fifthGuest.json()).toMatchObject({ error_code: "group_capacity_reached" });
   });
 });
