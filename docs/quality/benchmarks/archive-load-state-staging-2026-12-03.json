@@ -1,0 +1,13 @@
+{
+  "deployment_commit": "25c331052ae2524b55141fe5bbb98ec179c54186",
+  "deployment_workflow_run_id": 47071324615,
+  "environment": "staging",
+  "route": "/settings",
+  "data_ops_http_statuses": [500, 500, 500, 500],
+  "loading_state_after_settle": false,
+  "false_empty_archive_state_visible": false,
+  "error_alert_visible": true,
+  "non_get_requests": ["POST /v1/spaces/{space}/space-bot"],
+  "actions_submitted": false,
+  "conclusion": "UI empty-state defect is fixed and staging-verified. Backend data-ops failures remain unresolved."
+}

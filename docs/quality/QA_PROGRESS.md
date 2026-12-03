@@ -239,4 +239,13 @@ NQA-009 commits `7fb05c96` and `93b446dc` are deployed. Workflow `47009503622` p
 - Read-only capture `47070591907` ran the full 90-second staging window. Sanitized summary: exit 124 (expected bounded timeout), zero matching `space_do_error` events, no raw messages/identifiers, no writes. During the window, a read-only Settings visit returned three `/data-ops` HTTP 500s. Root cause remains unknown; do not infer a migration/SQL cause.
 - Local NQA-007 UI correction now shows a loading state and suppresses “No verified archives are available” when the list request fails; fetch errors have their own alert. This does not fix the backend 500.
 - Focused `ArchiveKeyRotationPanel.test.tsx`: 3/3 pass. Shell TypeScript check passes. `git diff --check` remains to be run before the checkpoint.
-- **Next:** run `git diff --check`, commit/push the archive panel fix and QA/queue updates, wait for staging deployment, then repeat one read-only Settings visit and verify the empty-state claim is absent while the endpoint error is visible. Continue model-free QA and other independently fixable defects. Live GLM remains blocked absent natural quota headroom; do not create accounts or change limits.
+- **Next:** continue model-free QA and other independently fixable defects; NQA-007 UI verification is complete, but the backend 500 remains open. Continue only bounded sanitized diagnostics if a safe way to capture the Durable Object exception is identified. Live GLM remains blocked absent natural quota headroom; do not create accounts or change limits.
+
+
+## Checkpoint — NQA-007 archive loading state staging verification (2026-12-03)
+
+- Fix and docs pushed in `25c33105`; staging deploy `47071324615` completed successfully.
+- On `/settings`, four `/data-ops` requests again returned 500. The panel cleared its loading state, did not display “No verified archives are available,” and displayed a request error alert. Evidence: `benchmarks/archive-load-state-staging-2026-12-03.json`.
+- One idempotent `POST /space-bot` occurred during page bootstrap; no archive, rotation, or policy action was submitted.
+- This verifies only the UI false-empty fix; the server-side failure is still unresolved. Bounded log capture `47070591907` had zero matching events.
+- **Next:** continue safe, model-free QA and independently fixable defects; keep NQA-007 backend root cause open unless useful sanitized diagnostics become available.
