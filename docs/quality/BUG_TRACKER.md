@@ -205,17 +205,16 @@ Updated 2026-12-03. QA findings and fix status are tracked below. The owner has 
 - **Proposed solution:** Reconcile list/read authorization and persistence for the exact thread ID, then ensure links route to the canonical project/session detail. Preserve 404 for genuinely unauthorized private threads.
 - **Regression tests:** Create a thread with a linked session and pending question; assert list, direct thread URL and project/session route return the same thread for an authorized user, render the transcript/question card, and reject unauthorized reads without leaking metadata.
 
-## NQA-019 — Authentication and recovery fields have no associated labels
+## NQA-019 — Authentication and recovery fields use placeholders as visible labels (enhancement)
 
-- **Severity:** Medium for accessibility; visual users can infer fields from placeholder text.
-- **Status:** Confirmed in the live staging DOM on 2026-12-03 for login, signup, forgot-password, reset-password, and verify-email. No form was submitted.
-- **Expected:** Email and password fields, and the optional name field, expose stable accessible names through associated `<label>` elements or an equivalent labeling mechanism. Placeholder text may supplement a label, but should not be the only field identifier.
-- **Actual:** Ten inputs sampled across five public auth routes have visible placeholders but no `id`, `aria-label`, `aria-labelledby`, or associated `<label>`: email/password at `/login`; name/email/password at `/signup`; email at `/forgot-password`; reset token/new password at `/reset-password`; verification token/email at `/verify-email`. Each route returned HTTP 200. Each also made a GET to `/api/naelao/v1/desk-drop/session` that returned 401; this did not block the page or display an error, so it is not classified as a defect here.
-- **Evidence:** Sanitized Playwright DOM captures `benchmarks/auth-field-labels-2026-12-03.json` and `benchmarks/auth-recovery-field-labels-2026-12-03.json`; mobile screenshots `benchmarks/evidence/login-mobile-2026-12-03-recheck.png` and `benchmarks/evidence/signup-mobile-2026-12-03-recheck.png`. No credentials or tokens were entered. Source references: `apps/shell/src/app/p/[slug]/login/page.tsx`, `signup/page.tsx`, `forgot-password/page.tsx`, `reset-password/page.tsx`, and `verify-email/page.tsx`.
-- **Impact:** People using screen readers or other assistive technology may not have a reliable programmatic field name, making account creation and login harder or inaccessible. Placeholder-only identification also disappears as a user types.
-- **Proposed solution:** Add visible labels associated with each field, or an equivalent accessible naming relationship. Preserve placeholders only as examples or format hints. Apply the same labeling check to WhatsApp sign-in and other authentication variants.
-- **Regression tests:** On login, signup, forgot-password, reset-password and verify-email, assert each input has a non-empty accessible name and can be located by that name; verify the optional name field is also named. Repeat for WhatsApp login. Check labels remain visible at mobile and desktop widths.
-- **Status of fixes:** No code change made.
+- **Severity:** Low; usability enhancement, not a confirmed accessibility defect.
+- **Status:** Placeholder-only visual labeling confirmed in the live DOM on five routes. Follow-up Chromium accessibility-tree inspection found all ten textboxes expose their placeholder text as a non-empty computed name. No form was submitted.
+- **Expected:** Persistent visible field labels would help users retain field context after typing and are more robust across assistive technologies/browsers. Placeholders can remain as examples.
+- **Actual:** Ten fields across `/login`, `/signup`, `/forgot-password`, `/reset-password`, and `/verify-email` lack explicit `<label>`, `id`, and ARIA naming attributes, but Chromium reports each placeholder as the textbox name. All routes returned HTTP 200. A GET to `/api/naelao/v1/desk-drop/session` returned 401 on each page without a blocking UI error; this is not a finding.
+- **Evidence:** Raw DOM artifacts `benchmarks/auth-field-labels-2026-12-03.json` and `benchmarks/auth-recovery-field-labels-2026-12-03.json`; computed names `benchmarks/auth-accessible-tree-2026-12-03.json`; mobile screenshots `benchmarks/evidence/login-mobile-2026-12-03-recheck.png` and `benchmarks/evidence/signup-mobile-2026-12-03-recheck.png`. No credentials/tokens entered. Source files: login, signup, forgot-password, reset-password, verify-email pages.
+- **Impact:** The placeholders disappear visually once the user types, so a persistent label could improve form clarity. The Chromium tree shows names, so an assistive-technology failure has not been demonstrated; screen readers and other browsers remain untested.
+- **Suggested improvement:** Add persistent visible labels, preserving placeholders as examples. Check WhatsApp sign-in and other auth variants during implementation.
+- **Regression coverage:** RQ-15 verifies computed names and visible label persistence if the enhancement is implemented.
 
 ## NQA-020 — Data-ops GET writes storage measurements and prunes old rows
 
@@ -228,14 +227,14 @@ Updated 2026-12-03. QA findings and fix status are tracked below. The owner has 
 - **Proposed solution:** Move measurement and pruning into a scheduled job or explicit write operation with a bounded cadence/idempotency key. Keep GET read-only. Correlate NQA-007 request IDs to determine the 500 root cause independently.
 - **Regression tests:** Assert GET returns the archive/storage response without inserting or deleting rows; test measurement cadence, retention cleanup and bounded retry behavior separately. A failed GET must not leave partial measurement side effects.
 
-## NQA-021 — Space Bot auto-approved-action input has no accessible name
+## NQA-021 — Space Bot auto-approved-action input uses placeholder-only visible labeling (enhancement)
 
-- **Severity:** Low to Medium (an unlabeled control in a security-sensitive approval-policy editor).
-- **Status:** Confirmed in live staging DOM on 2026-12-03; no value was entered and no policy change was made.
-- **Expected:** The action-name input should expose an accessible name describing that it adds an auto-approved action; the placeholder may remain as an example.
-- **Actual:** `/dashboard/assistant` renders the “Actions it never needs to ask about” section and an input with placeholder `e.g. web-search.search`, but no `id`, associated `<label>`, `aria-label`, or `aria-labelledby`. Its adjacent Add button is disabled while empty. Page returned 200 without failed requests.
-- **Evidence:** Playwright DOM capture in `/dev/shm/naelao-qa-lab/assistant-settings-fields.js`; screenshot `benchmarks/evidence/assistant-allowlist-input-2026-12-03.png`. Source: `apps/shell/src/components/ApprovedActionsEditor.tsx:91-106`; explanatory section in `apps/shell/src/app/p/[slug]/(shell)/dashboard/assistant/page.tsx:231-245`.
-- **Impact:** Screen-reader users may not know that the field changes which actions are automatically approved. This reduces safe use of a permission-related control.
-- **Proposed solution:** Add a visible label associated with the field, or a programmatic accessible name that clearly describes the action allowlist. Keep the example in the placeholder.
-- **Regression tests:** Assert the input has a non-empty accessible name associated with the auto-approved-action setting; verify Add stays disabled while empty, and avoid submitting a policy change in the accessibility test.
+- **Severity:** Low; usability enhancement, not a confirmed accessible-name defect.
+- **Status:** Placeholder-only visual label confirmed in live staging DOM. Chromium accessibility tree exposes `e.g. web-search.search` as the textbox name. No value or policy change.
+- **Expected:** A persistent visible label would preserve context as the user types in this security-sensitive policy editor.
+- **Actual:** `/dashboard/assistant` shows explanatory copy and an input with placeholder `e.g. web-search.search`, no explicit `<label>` or ARIA attribute; Chromium nevertheless exposes a computed textbox name from the placeholder. Add remains disabled while empty. Page returned 200 without failed requests.
+- **Evidence:** Screenshot `benchmarks/evidence/assistant-allowlist-input-2026-12-03.png`; computed name independently reproduced with Playwright. Source: `apps/shell/src/components/ApprovedActionsEditor.tsx:91-106`; explanatory section in `apps/shell/src/app/p/[slug]/(shell)/dashboard/assistant/page.tsx:231-245`.
+- **Impact:** The example disappears visually after typing. Chromium exposes a name, but screen readers and other browsers were not tested.
+- **Suggested improvement:** Add a persistent label that describes the auto-approved action. Keep the example as placeholder text.
+- **Regression coverage:** RQ-17 verifies a computed name and persistent visible label if implemented; do not submit a policy change during accessibility testing.
 - **Status of fixes:** No code change made.

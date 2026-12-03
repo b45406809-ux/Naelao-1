@@ -1,0 +1,15 @@
+{
+  "date": "2026-12-03",
+  "environment": "staging",
+  "browser": "Playwright Chromium accessibility tree",
+  "routes": [
+    { "path": "/login", "http_status": 200, "textboxes": ["Email", "Password"] },
+    { "path": "/signup", "http_status": 200, "textboxes": ["Name (optional)", "Email", "Password (min 8 characters)"] },
+    { "path": "/forgot-password", "http_status": 200, "textboxes": ["Email"] },
+    { "path": "/reset-password", "http_status": 200, "textboxes": ["Reset token", "New password (min 8 characters)"] },
+    { "path": "/verify-email", "http_status": 200, "textboxes": ["Paste verification token", "Your email"] }
+  ],
+  "result": "All 10 fields appeared with a non-empty textbox name equal to their placeholder in the computed Chromium accessibility tree.",
+  "qualification": "No screen reader or non-Chromium browser was tested. The placeholder disappears visually when the field contains a value; persistent visible labels remain a usability enhancement.",
+  "forms_submitted": false
+}

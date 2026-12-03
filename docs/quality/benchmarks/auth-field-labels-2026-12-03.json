@@ -6,8 +6,26 @@
       "path": "/login",
       "http_status": 200,
       "fields": [
-        { "type": "email", "placeholder": "Email", "id": null, "name": null, "aria_label": null, "aria_labelledby": null, "associated_labels": [] },
-        { "type": "password", "placeholder": "Password", "id": null, "name": null, "aria_label": null, "aria_labelledby": null, "associated_labels": [] }
+        {
+          "type": "email",
+          "placeholder": "Email",
+          "id": null,
+          "name": null,
+          "aria_label": null,
+          "aria_labelledby": null,
+          "associated_labels": [],
+          "computed_accessible_name_in_chromium": "Email"
+        },
+        {
+          "type": "password",
+          "placeholder": "Password",
+          "id": null,
+          "name": null,
+          "aria_label": null,
+          "aria_labelledby": null,
+          "associated_labels": [],
+          "computed_accessible_name_in_chromium": "Password"
+        }
       ],
       "form_submitted": false
     },
@@ -15,9 +33,36 @@
       "path": "/signup",
       "http_status": 200,
       "fields": [
-        { "type": "text", "placeholder": "Name (optional)", "id": null, "name": null, "aria_label": null, "aria_labelledby": null, "associated_labels": [] },
-        { "type": "email", "placeholder": "Email", "id": null, "name": null, "aria_label": null, "aria_labelledby": null, "associated_labels": [] },
-        { "type": "password", "placeholder": "Password (min 8 characters)", "id": null, "name": null, "aria_label": null, "aria_labelledby": null, "associated_labels": [] }
+        {
+          "type": "text",
+          "placeholder": "Name (optional)",
+          "id": null,
+          "name": null,
+          "aria_label": null,
+          "aria_labelledby": null,
+          "associated_labels": [],
+          "computed_accessible_name_in_chromium": "Name (optional)"
+        },
+        {
+          "type": "email",
+          "placeholder": "Email",
+          "id": null,
+          "name": null,
+          "aria_label": null,
+          "aria_labelledby": null,
+          "associated_labels": [],
+          "computed_accessible_name_in_chromium": "Email"
+        },
+        {
+          "type": "password",
+          "placeholder": "Password (min 8 characters)",
+          "id": null,
+          "name": null,
+          "aria_label": null,
+          "aria_labelledby": null,
+          "associated_labels": [],
+          "computed_accessible_name_in_chromium": "Password (min 8 characters)"
+        }
       ],
       "form_submitted": false
     }
@@ -25,6 +70,7 @@
   "notes": [
     "No credentials were entered.",
     "Each route also requested GET /api/naelao/v1/desk-drop/session and received 401; no blocking UI error was observed, so this is not classified as a defect.",
-    "Screenshots: evidence/login-mobile-2026-12-03-recheck.png and evidence/signup-mobile-2026-12-03-recheck.png."
+    "Screenshots: evidence/login-mobile-2026-12-03-recheck.png and evidence/signup-mobile-2026-12-03-recheck.png.",
+    "Raw DOM has no associated label or ARIA naming attribute, but a later Playwright Chromium accessibility-tree check exposed each placeholder as the textbox accessible name; see auth-accessible-tree-2026-12-03.json. This is treated as a visible-label usability enhancement, not a confirmed accessibility failure."
   ]
 }

@@ -6,7 +6,15 @@
       "path": "/forgot-password",
       "http_status": 200,
       "fields": [
-        { "type": "email", "placeholder": "Email", "id": null, "aria_label": null, "aria_labelledby": null, "associated_labels": [] }
+        {
+          "type": "email",
+          "placeholder": "Email",
+          "id": null,
+          "aria_label": null,
+          "aria_labelledby": null,
+          "associated_labels": [],
+          "computed_accessible_name_in_chromium": "Email"
+        }
       ],
       "form_submitted": false
     },
@@ -14,8 +22,24 @@
       "path": "/reset-password",
       "http_status": 200,
       "fields": [
-        { "type": "text", "placeholder": "Reset token", "id": null, "aria_label": null, "aria_labelledby": null, "associated_labels": [] },
-        { "type": "password", "placeholder": "New password (min 8 characters)", "id": null, "aria_label": null, "aria_labelledby": null, "associated_labels": [] }
+        {
+          "type": "text",
+          "placeholder": "Reset token",
+          "id": null,
+          "aria_label": null,
+          "aria_labelledby": null,
+          "associated_labels": [],
+          "computed_accessible_name_in_chromium": "Reset token"
+        },
+        {
+          "type": "password",
+          "placeholder": "New password (min 8 characters)",
+          "id": null,
+          "aria_label": null,
+          "aria_labelledby": null,
+          "associated_labels": [],
+          "computed_accessible_name_in_chromium": "New password (min 8 characters)"
+        }
       ],
       "form_submitted": false
     },
@@ -23,14 +47,31 @@
       "path": "/verify-email",
       "http_status": 200,
       "fields": [
-        { "type": "text", "placeholder": "Paste verification token", "id": null, "aria_label": null, "aria_labelledby": null, "associated_labels": [] },
-        { "type": "email", "placeholder": "Your email", "id": null, "aria_label": null, "aria_labelledby": null, "associated_labels": [] }
+        {
+          "type": "text",
+          "placeholder": "Paste verification token",
+          "id": null,
+          "aria_label": null,
+          "aria_labelledby": null,
+          "associated_labels": [],
+          "computed_accessible_name_in_chromium": "Paste verification token"
+        },
+        {
+          "type": "email",
+          "placeholder": "Your email",
+          "id": null,
+          "aria_label": null,
+          "aria_labelledby": null,
+          "associated_labels": [],
+          "computed_accessible_name_in_chromium": "Your email"
+        }
       ],
       "form_submitted": false
     }
   ],
   "notes": [
     "No email, password, verification token, or reset token was entered.",
-    "Each page requested GET /api/naelao/v1/desk-drop/session and received 401; no blocking UI error was observed, so this is not classified as a defect."
+    "Each page requested GET /api/naelao/v1/desk-drop/session and received 401; no blocking UI error was observed, so this is not classified as a defect.",
+    "Raw DOM has no associated label or ARIA naming attribute, but a later Playwright Chromium accessibility-tree check exposed each placeholder as the textbox accessible name; see auth-accessible-tree-2026-12-03.json. This is treated as a visible-label usability enhancement, not a confirmed accessibility failure."
   ]
 }

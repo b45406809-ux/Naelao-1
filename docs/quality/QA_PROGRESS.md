@@ -162,3 +162,8 @@ NQA-009 commits `7fb05c96` and `93b446dc` are deployed. Workflow `47009503622` p
 - Read-only `/dashboard/assistant` visit returned 200 and showed existing approval mode, action allowlist, Bash review, model choices, and provider/channel controls. No control was changed and no credential entered.
 - DOM inspection found the action-name allowlist input has only placeholder `e.g. web-search.search` and no programmatic name; adjacent Add is disabled while empty. Logged as NQA-021/UI-30; screenshot `benchmarks/evidence/assistant-allowlist-input-2026-12-03.png`; regression RQ-17.
 - Other controls sampled on this page had associated labels or ARIA names. The full configuration flows remain untested because they would alter security policy or credentials.
+
+## Correction — computed accessible names on placeholder-only fields (2026-12-03)
+
+- The initial NQA-019/NQA-021 assessment treated missing explicit `<label>`/ARIA attributes as proof of missing accessible names. That was too strong. A follow-up Playwright Chromium accessibility-tree check found non-empty textbox names derived from placeholder text for all ten auth/recovery fields and the Space Bot auto-approved-action input.
+- Reclassified NQA-019 and NQA-021 as low-severity visible-label UX enhancements, not confirmed accessibility defects. Actual screen-reader and cross-browser behavior remains untested. Updated `TEST_MATRIX.md`, `BUG_TRACKER.md`, `QA_REPORT.md`, and `QA_TODO.md`; new evidence `benchmarks/auth-accessible-tree-2026-12-03.json`.
