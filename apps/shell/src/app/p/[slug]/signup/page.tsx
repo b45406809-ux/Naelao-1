@@ -77,27 +77,39 @@ export default function SignupPage() {
         <p style={{ color: "var(--text2)", fontSize: 13, marginBottom: 20 }}>Create your account</p>
 
         <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <label htmlFor="signup-name" style={{ display: "grid", gap: 5, color: "var(--text2)", fontSize: 12 }}>
+            Name (optional)
           <FormInput
+            id="signup-name"
             type="text"
-            placeholder="Name (optional)"
+            placeholder="Your name"
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
           />
+          </label>
+          <label htmlFor="signup-email" style={{ display: "grid", gap: 5, color: "var(--text2)", fontSize: 12 }}>
+            Email
           <FormInput
+            id="signup-email"
             type="email"
-            placeholder="Email"
+            placeholder="name@example.com"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
           />
+          </label>
+          <label htmlFor="signup-password" style={{ display: "grid", gap: 5, color: "var(--text2)", fontSize: 12 }}>
+            Password
           <FormInput
+            id="signup-password"
             type="password"
-            placeholder="Password (min 8 characters)"
+            placeholder="At least 8 characters"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             minLength={8}
             required
           />
+          </label>
           {error && <div style={{ color: "#dc2626", fontSize: 12.5 }}>{error}</div>}
           <Button type="submit" disabled={!isHydrated || submitting}>
             {submitting ? "Creating account…" : "Create account"}

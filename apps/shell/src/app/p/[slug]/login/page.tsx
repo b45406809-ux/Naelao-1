@@ -120,24 +120,32 @@ export default function LoginPage() {
         </div>}
 
         {mode === "password" ? <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <label htmlFor="login-email" style={{ display: "grid", gap: 5, color: "var(--text2)", fontSize: 12 }}>
+            Email
           <input
+            id="login-email"
             type="email"
-            placeholder="Email"
+            placeholder="name@example.com"
             disabled={!isHydrated}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
             style={{ padding: "10px 12px", border: "1px solid var(--border)", borderRadius: 8, background: "var(--surface)", color: "var(--text)" }}
           />
+          </label>
+          <label htmlFor="login-password" style={{ display: "grid", gap: 5, color: "var(--text2)", fontSize: 12 }}>
+            Password
           <input
+            id="login-password"
             type="password"
-            placeholder="Password"
+            placeholder="Enter your password"
             disabled={!isHydrated}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             required
             style={{ padding: "10px 12px", border: "1px solid var(--border)", borderRadius: 8, background: "var(--surface)", color: "var(--text)" }}
           />
+          </label>
           {error && <div style={{ color: "#dc2626", fontSize: 12.5 }}>{error}</div>}
           <button type="submit" disabled={submitting || !isHydrated} style={{ padding: "10px 12px", border: 0, borderRadius: 8, background: "var(--accent)", color: "white", fontWeight: 600, cursor: submitting || !isHydrated ? "default" : "pointer" }}>
             {submitting ? "Signing in…" : "Sign in"}
@@ -146,7 +154,10 @@ export default function LoginPage() {
             Forgot password?
           </Link>
         </form> : <form onSubmit={handleWhatsApp} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <label htmlFor="login-whatsapp-phone" style={{ display: "grid", gap: 5, color: "var(--text2)", fontSize: 12 }}>
+            WhatsApp phone number
           <input
+            id="login-whatsapp-phone"
             type="tel"
             inputMode="tel"
             autoComplete="tel"
@@ -157,9 +168,13 @@ export default function LoginPage() {
             required
             style={{ padding: "10px 12px", border: "1px solid var(--border)", borderRadius: 8, background: "var(--surface)", color: "var(--text)" }}
           />
+          </label>
           {challengeSent && <>
             <p style={{ margin: 0, color: "var(--text2)", fontSize: 12.5 }}>Enter the 6-digit code sent on WhatsApp. You can also use the sign-in link in that message.</p>
+            <label htmlFor="login-whatsapp-code" style={{ display: "grid", gap: 5, color: "var(--text2)", fontSize: 12 }}>
+              6-digit code
             <input
+              id="login-whatsapp-code"
               inputMode="numeric"
               autoComplete="one-time-code"
               pattern="[0-9]{6}"
@@ -170,6 +185,7 @@ export default function LoginPage() {
               required
               style={{ padding: "10px 12px", border: "1px solid var(--border)", borderRadius: 8, background: "var(--surface)", color: "var(--text)", letterSpacing: 4 }}
             />
+            </label>
           </>}
           {error && <div style={{ color: "#dc2626", fontSize: 12.5 }}>{error}</div>}
           <button type="submit" disabled={submitting || !isHydrated || (challengeSent && code.length !== 6)} style={{ padding: "10px 12px", border: 0, borderRadius: 8, background: "var(--accent)", color: "white", fontWeight: 600, cursor: submitting || !isHydrated ? "default" : "pointer" }}>

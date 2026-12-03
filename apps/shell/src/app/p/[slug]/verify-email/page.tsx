@@ -226,12 +226,16 @@ function ManualAndResendForms(props: {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       <form onSubmit={props.onManualSubmit} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <label htmlFor="verify-email-token" style={{ display: "grid", gap: 5, color: "var(--text2)", fontSize: 12 }}>
+          Verification token
         <FormInput
+          id="verify-email-token"
           type="text"
           placeholder="Paste verification token"
           value={props.manualToken}
           onChange={(e) => props.setManualToken(e.target.value)}
         />
+        </label>
         <Button type="submit" disabled={!props.manualToken.trim()}>
           Verify
         </Button>
@@ -239,12 +243,16 @@ function ManualAndResendForms(props: {
 
       <form onSubmit={props.onResend} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
         {!props.knownEmail && (
+          <label htmlFor="verify-email-address" style={{ display: "grid", gap: 5, color: "var(--text2)", fontSize: 12 }}>
+            Email
           <FormInput
+            id="verify-email-address"
             type="email"
             placeholder="Your email"
             value={props.resendEmail}
             onChange={(e) => props.setResendEmail(e.target.value)}
           />
+          </label>
         )}
         <Button type="submit" variant="secondary" disabled={!props.knownEmail && !props.resendEmail}>
           Resend verification email

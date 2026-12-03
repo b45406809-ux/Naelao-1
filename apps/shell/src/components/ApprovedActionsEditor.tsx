@@ -41,6 +41,7 @@ export function ApprovedActionsEditor({
 }) {
   const [draft, setDraft] = React.useState("");
   const [browsing, setBrowsing] = React.useState(false);
+  const actionInputId = React.useId();
 
   function submit() {
     const trimmed = draft.trim();
@@ -88,7 +89,10 @@ export function ApprovedActionsEditor({
       )}
       {canEdit && (
         <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
+          <label htmlFor={actionInputId} style={{ display: "grid", gap: 4, flex: 1, color: "var(--text2)", fontSize: 11.5 }}>
+            Auto-approved action
           <input
+            id={actionInputId}
             className="form-input"
             placeholder="e.g. web-search.search"
             value={draft}
@@ -100,8 +104,9 @@ export function ApprovedActionsEditor({
               }
             }}
             disabled={busy}
-            style={{ flex: 1, fontSize: 11.5, fontFamily: "monospace" }}
+            style={{ fontSize: 11.5, fontFamily: "monospace" }}
           />
+          </label>
           <button type="button" className="btn btn-ghost btn-sm" onClick={submit} disabled={busy || !draft.trim()}>
             Add
           </button>

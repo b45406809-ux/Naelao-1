@@ -68,7 +68,7 @@ Updated 2026-12-03. QA findings and fix status are tracked below. The owner has 
 - **Proposed solution:** Correlate Worker logs with the IDs; identify the failing SQL/runtime operation; make page count handling robust to the deployed SQLite result shape; ensure migrations are applied to newly created SpaceDOs; separate an explicit telemetry write from a safe list/read endpoint if appropriate. Render loading/error state before any empty state, and retry only with a bounded policy.
 - **Additional reproduction:** A later read-only keyboard/form smoke on 2026-12-03 triggered two additional HTTP 500 responses from the same `/data-ops` endpoint during a 2.5-second Settings-page settle. No controls were changed.
 - **Additional reproduction (2026-12-03):** A single later Settings visit returned four `internal_error` 500s: `5bce5372-3ec4-464a-99c3-97d5f7a5a056`, `a95a1343-b441-4e0a-8822-fb109adafb07`, `678103ec-b61e-40cc-a05d-471f43d0e0e6`, and `bcc515a3-b1da-49ee-84db-c307e2244825`. After the first empty-state render the panel displayed a generic unexpected-error message. Evidence: `benchmarks/settings-single-retest-2026-12-03.json`.
-- **Diagnostic attempt (2026-12-03):** A fresh read-only visit using the existing QA account again returned four HTTP 500 responses from the same Space `/data-ops` GET. No controls or records were changed. Workflow `47064653729` failed before its 90-second capture completed and uploaded no artifact; its failure path withheld raw stderr, so this does not identify the endpoint's root cause. The workflow is being revised to emit a safe error category on capture failure before retrying.
+- **Diagnostic attempt (2026-12-03):** A fresh read-only visit using the existing QA account again returned four HTTP 500 responses from the same Space `/data-ops` GET. No controls or records were changed. Workflow `47064653729` failed before its 90-second capture completed and uploaded no artifact. A revised capture (`47066415527`) reported `worker_not_found`, zero matching SpaceDO events and no writes; review found the diagnostic passed an explicit staging Worker name together with `--env staging`, selecting the wrong target. The workflow now lets Wrangler resolve the Worker from `workers/spaces/wrangler.toml`. The application's root cause remains unknown; repeat capture after the next staging deploy.
 - **Regression tests:** Fresh and migrated SpaceDOs return a valid empty archive inventory; storage page-count variants; endpoint errors render immediately and do not claim the archive list is empty; repeated GET request behavior is bounded and documented.
 
 ## NQA-008 — Hard plan-quota refusal enters a long automatic retry schedule
@@ -210,13 +210,14 @@ Updated 2026-12-03. QA findings and fix status are tracked below. The owner has 
 ## NQA-019 — Authentication and recovery fields use placeholders as visible labels (enhancement)
 
 - **Severity:** Low; usability enhancement, not a confirmed accessibility defect.
-- **Status:** Placeholder-only visual labeling confirmed in the live DOM on five routes. Follow-up Chromium accessibility-tree inspection found all ten textboxes expose their placeholder text as a non-empty computed name. No form was submitted.
+- **Status:** Source fix adds persistent visible labels to authentication, recovery and WhatsApp fields on all five routes. Shell typecheck passes; staging browser verification is pending. No form was submitted.
 - **Expected:** Persistent visible field labels would help users retain field context after typing and are more robust across assistive technologies/browsers. Placeholders can remain as examples.
-- **Actual:** Ten fields across `/login`, `/signup`, `/forgot-password`, `/reset-password`, and `/verify-email` lack explicit `<label>`, `id`, and ARIA naming attributes, but Chromium reports each placeholder as the textbox name. All routes returned HTTP 200. A GET to `/api/naelao/v1/desk-drop/session` returned 401 on each page without a blocking UI error; this is not a finding.
+- **Original actual behavior:** Ten fields across `/login`, `/signup`, `/forgot-password`, `/reset-password`, and `/verify-email` relied on placeholders for visible context. Chromium exposed each placeholder as the textbox's computed name. All routes returned HTTP 200; an unrelated Desk Drop session GET returned 401 without a blocking UI error.
 - **Evidence:** Raw DOM artifacts `benchmarks/auth-field-labels-2026-12-03.json` and `benchmarks/auth-recovery-field-labels-2026-12-03.json`; computed names `benchmarks/auth-accessible-tree-2026-12-03.json`; mobile screenshots `benchmarks/evidence/login-mobile-2026-12-03-recheck.png` and `benchmarks/evidence/signup-mobile-2026-12-03-recheck.png`. No credentials/tokens entered. Source files: login, signup, forgot-password, reset-password, verify-email pages.
 - **Impact:** The placeholders disappear visually once the user types, so a persistent label could improve form clarity. The Chromium tree shows names, so an assistive-technology failure has not been demonstrated; screen readers and other browsers remain untested.
-- **Suggested improvement:** Add persistent visible labels, preserving placeholders as examples. Check WhatsApp sign-in and other auth variants during implementation.
-- **Regression coverage:** RQ-15 verifies computed names and visible label persistence if the enhancement is implemented.
+- **Change:** Added associated persistent `<label>` elements and stable input IDs to password login, signup, password recovery, verification token/email and WhatsApp login fields. Placeholders remain as examples.
+- **Verification:** Apps Shell `tsc --noEmit -p apps/shell/tsconfig.json` passes. Next staging browser check should visit all five routes, confirm visible labels and label/input association, and avoid submitting forms or sending WhatsApp/email.
+- **Regression coverage:** RQ-15's computed-name and persistent-label checks are now ready to verify against staging.
 
 ## NQA-020 — Data-ops GET writes storage measurements and prunes old rows
 
@@ -233,11 +234,11 @@ Updated 2026-12-03. QA findings and fix status are tracked below. The owner has 
 ## NQA-021 — Space Bot auto-approved-action input uses placeholder-only visible labeling (enhancement)
 
 - **Severity:** Low; usability enhancement, not a confirmed accessible-name defect.
-- **Status:** Placeholder-only visual label confirmed in live staging DOM. Chromium accessibility tree exposes `e.g. web-search.search` as the textbox name. No value or policy change.
+- **Status:** Source fix adds a persistent associated label to the auto-approved-action input. Shell typecheck passes; staging browser verification is pending. No value or policy change.
 - **Expected:** A persistent visible label would preserve context as the user types in this security-sensitive policy editor.
-- **Actual:** `/dashboard/assistant` shows explanatory copy and an input with placeholder `e.g. web-search.search`, no explicit `<label>` or ARIA attribute; Chromium nevertheless exposes a computed textbox name from the placeholder. Add remains disabled while empty. Page returned 200 without failed requests.
+- **Original actual behavior:** `/dashboard/assistant` showed explanatory copy and an input with placeholder `e.g. web-search.search`, without a persistent visible label; Add remained disabled while empty.
 - **Evidence:** Screenshot `benchmarks/evidence/assistant-allowlist-input-2026-12-03.png`; computed name independently reproduced with Playwright. Source: `apps/shell/src/components/ApprovedActionsEditor.tsx:91-106`; explanatory section in `apps/shell/src/app/p/[slug]/(shell)/dashboard/assistant/page.tsx:231-245`.
 - **Impact:** The example disappears visually after typing. Chromium exposes a name, but screen readers and other browsers were not tested.
-- **Suggested improvement:** Add a persistent label that describes the auto-approved action. Keep the example as placeholder text.
-- **Regression coverage:** RQ-17 verifies a computed name and persistent visible label if implemented; do not submit a policy change during accessibility testing.
-- **Status of fixes:** No code change made.
+- **Change:** Added a React-unique input ID and associated visible “Auto-approved action” label, retaining the example placeholder. No policy value is changed by rendering.
+- **Verification:** Apps Shell typecheck passes. Verify on staging that the label is visible and associated; do not submit a policy change.
+- **Regression coverage:** RQ-17 verifies the computed name and persistent visible label; do not submit a policy change during accessibility testing.
