@@ -1,0 +1,13 @@
+{
+  "date": "2026-12-03",
+  "environment": "staging",
+  "route": "/p/naelao/approvals",
+  "viewport": {"width": 390, "height": 844},
+  "document_width": 390,
+  "horizontal_overflow": false,
+  "approval_button_heights_px": {"Approve": 40, "Always approve": 40, "Decline": 40},
+  "visible_issue": "AskUser question is displayed with serialized metadata and generic approval buttons; see NQA-017.",
+  "screenshot": "evidence/approvals-mobile-2026-12-03.png",
+  "failed_requests": [],
+  "mutations": false
+}
