@@ -39,9 +39,10 @@ jobs:
             SELECT 'month', datetime('now','start of month')
           ), usage AS (
             SELECT w.window_name,
-              CASE WHEN e.space_id=q.qa_space_id THEN 'qa_space' ELSE 'other_or_unassigned' END AS scope,
+              CASE WHEN e.space_id=q.qa_space_id THEN 'qa_space' WHEN e.space_id IS NULL THEN 'unassigned' ELSE 'other_spaces' END AS scope,
               e.event_type AS category,
               COUNT(*) AS row_count,
+              COUNT(DISTINCT e.space_id) AS space_count,
               SUM(e.quantity) AS quantity_sum
             FROM qa q JOIN usage_events e ON e.org_id=q.org_id
             CROSS JOIN windows w
@@ -51,9 +52,10 @@ jobs:
             GROUP BY w.window_name, scope, e.event_type
           ), llm_holds AS (
             SELECT 'llm_reservation' AS section, w.window_name,
-              CASE WHEN r.space_id=q.qa_space_id THEN 'qa_space' ELSE 'other_or_unassigned' END AS scope,
+              CASE WHEN r.space_id=q.qa_space_id THEN 'qa_space' ELSE 'other_spaces' END AS scope,
               r.status AS category,
               COUNT(*) AS row_count,
+              COUNT(DISTINCT r.space_id) AS space_count,
               SUM(r.estimated_tokens) AS quantity_sum
             FROM qa q JOIN llm_token_reservations r ON r.org_id=q.org_id
             CROSS JOIN windows w
@@ -62,9 +64,10 @@ jobs:
             GROUP BY w.window_name, scope, r.status
           ), decision_holds AS (
             SELECT 'decision_reservation' AS section, w.window_name,
-              CASE WHEN r.space_id=q.qa_space_id THEN 'qa_space' ELSE 'other_or_unassigned' END AS scope,
+              CASE WHEN r.space_id=q.qa_space_id THEN 'qa_space' ELSE 'other_spaces' END AS scope,
               r.status AS category,
               COUNT(*) AS row_count,
+              COUNT(DISTINCT r.space_id) AS space_count,
               SUM(r.max_tokens) AS quantity_sum
             FROM qa q JOIN decision_call_reservations r ON r.org_id=q.org_id
             CROSS JOIN windows w
@@ -72,14 +75,14 @@ jobs:
               AND r.created_at >= w.start_at
             GROUP BY w.window_name, scope, r.status
           )
-          SELECT 'settled_usage' AS section, window_name, scope, category, row_count, quantity_sum FROM usage
+          SELECT 'settled_usage' AS section, window_name, scope, category, row_count, space_count, quantity_sum FROM usage
           UNION ALL
-          SELECT section, window_name, scope, category, row_count, quantity_sum FROM llm_holds
+          SELECT section, window_name, scope, category, row_count, space_count, quantity_sum FROM llm_holds
           UNION ALL
-          SELECT section, window_name, scope, category, row_count, quantity_sum FROM decision_holds
+          SELECT section, window_name, scope, category, row_count, space_count, quantity_sum FROM decision_holds
           ORDER BY section, window_name, scope, category;
           SQL
-          if rg -n -i '\b(insert|update|delete|drop|alter|create|replace|vacuum)\b' "$RUNNER_TEMP/usage-aggregate/query.sql"; then
+          if grep -Ein '\b(insert|update|delete|drop|alter|create|replace|vacuum)\b' "$RUNNER_TEMP/usage-aggregate/query.sql"; then
             echo 'Query failed the read-only SQL guard' >&2
             exit 1
           fi
