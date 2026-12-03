@@ -39,6 +39,7 @@
 
 - No cross-account transcript access was attempted. Code evidence points to a shared tenant quota aggregate, not transcript leakage.
 - Unauthenticated access to the T02 messages endpoint returned 401 and direct thread navigation redirected to `/login`; no content was displayed. Authenticated cross-user isolation remains untested.
+- Four additional unauthenticated reads to the lab Space's subspace list, blackboard routes, approvals inbox and analytics returned 401 `unauthorized` without resource data (SEC-02). This does not establish isolation between two authenticated accounts.
 - No unauthorized resource, destructive operation, external message, or production system was tested.
 - Total response latency was 22–28 seconds in the two successful runs. Streaming/first-token latency remains unmeasured.
 - A separate single-sample read-only page pass measured FCP at 0.336–1.636s and slowest API call per page at 0.776–1.143s for Spaces, Approvals, and Agents. These timings do not measure assistant generation; the first `/spaces` load was slower than the other two routes. Repeated shell bootstrap reads were observed but not attributed to a bug. Evidence: `benchmarks/route-performance-2026-12-03.json`.

@@ -140,3 +140,8 @@ NQA-009 commits `7fb05c96` and `93b446dc` are deployed. Workflow `47009503622` p
 - One headless staging navigation each to `/spaces`, `/approvals`, and `/agents` had first-contentful-paint times 1.636s, 0.364s, and 0.336s. Slowest API call per page was 1.143s, 0.776s, and 1.044s respectively; no failed requests or browser page errors occurred.
 - Some shell bootstrap GETs repeat across page loads, alongside an idempotent `POST /space-bot`. One sample is insufficient to call this a defect. Full metrics and limitations are in `benchmarks/route-performance-2026-12-03.json`.
 - Assistant time-to-first-token/streaming is still unmeasured and requires a live run; currently blocked by near-cap plan usage. Continue with non-inference coverage.
+
+## Checkpoint — unauthenticated Space API probes (2026-12-03)
+
+- From a fresh unauthenticated browser context, GETs to subspace listing, sibling blackboard routes, approvals inbox, and Space activity analytics each returned 401 `unauthorized` with no resource data. No cookie/session was present; no write requests were made.
+- Evidence: `benchmarks/unauth-space-resource-probes-2026-12-03.json`. This is not a cross-account isolation test; do not claim that authenticated users in the same tenant cannot read one another's private project/session data.
