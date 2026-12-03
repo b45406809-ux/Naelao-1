@@ -1,9 +1,9 @@
 # Single-owner bots, group chats, caller-pays billing, and project-to-bot rename
 
-Owner-approved product plan (2026-12-03). This is a queued implementation plan; the current
-staging QA task remains active until its checkpoint is complete or explicitly blocked. The owner
-decisions below replace conflicting historical collaboration rulings, including the old default
-that the Space plan pays for every group run.
+Owner-approved product plan (2026-12-03). The owner later said “Start now,” promoting this plan
+ahead of the paused staging QA checkpoint. Work this plan first, then resume that QA checkpoint.
+The owner decisions below replace conflicting historical collaboration rulings, including the old
+default that the Space plan pays for every group run.
 
 ## Product contract
 
@@ -41,8 +41,7 @@ that the Space plan pays for every group run.
 ## Phases and acceptance criteria
 
 Each completed substep is a separate commit and push to `origin/Mcbt5s-Backup-2`, with checks and
-an updated checkpoint row. Keep this plan queued until the active QA checkpoint is complete; then
-work P0 onward in order, one task at a time.
+an updated checkpoint row. Work P0 onward in order, one task at a time.
 
 ### P0 — Inventory (no code changes)
 
@@ -195,7 +194,7 @@ production deployment remain owner-approval gates.
 |---|---|---|---|
 | Plan queued | `98030ed8` | `git diff --check`; P0–P7 heading check; mapped source paths exist | Owner then said “Start now”; priority was promoted ahead of QA and P0 began. |
 | P0 — source inventory | `da2877d6` | `git diff --check`; whole-repository token sweep; source, route, schema, SDK and test map; internal links pass | Done. Continue with P1: additive chat kinds and group membership/invite contract. |
-| P1.1 — compatible chat-kind mapping | Pending | Node runtime smoke; `git diff --check`; Vitest/typecheck pending CI | Owner/group/customer map to existing stored tiers. Tier-3 customer visibility is explicit; worker consultations remain internal. Next: confirm CI, then implement additive group membership/invite records in P1.2. |
+| P1.1 — compatible chat-kind mapping | `c9c7e568` | Node runtime smoke; `git diff --check`; staging workflow `47162012697` passed, including ordered D1 migration/schema probe, Workers, Pages and health probe | Done. Tier-3 customer visibility is explicit; worker consultations remain internal. Next: add the membership/invite persistence model and focused migration tests in P1.2.1. |
 | P1.2 — group membership and invite records | Pending | — | Define/implement additive tables, owner-authorized invite lifecycle, and owner bot chat-list projection. |
 
 ## Completion condition
