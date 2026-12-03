@@ -3410,7 +3410,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
     const invokeSidecarArtifactRoute = async (installationId: string, requestId: string, route: string, method: "GET" | "POST", body?: unknown) => {
       const runId = env.runId;
-      if (verifiedGroupExecution || airGappedOnly || !userId || !runId || !await nativeGrantActive({ tenantId, spaceId, projectId, agentId, userId, runId }))
+      if (env.groupWorkspaceId || airGappedOnly || !userId || !runId || !await nativeGrantActive({ tenantId, spaceId, projectId, agentId, userId, runId }))
         throw new Error("environment_sidecar_transfer_denied");
       const installation = (await installedContainers()).find(item => item.installationId === installationId
         && item.tenantId === tenantId && item.spaceId === spaceId && item.projectId === projectId
@@ -3456,7 +3456,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         namespace: toolSandbox, secret: this.env.PLATFORM_SECRET ?? "",
         actor: () => ({ tenantId, spaceId, projectId, actorId: userId ?? "", agentId,
           runId: env.runId ?? "", branch: env.workspaceBranch, signal: env.executionSignal }),
-        authorize: async actor => !verifiedGroupExecution && !airGappedOnly && (env.maxTier ?? 6) >= 6 && await nativeGrantActive({
+        authorize: async actor => !env.groupWorkspaceId && !airGappedOnly && (env.maxTier ?? 6) >= 6 && await nativeGrantActive({
           tenantId: actor.tenantId, spaceId: actor.spaceId, projectId: actor.projectId, agentId: actor.agentId,
           userId: actor.actorId, runId: actor.runId,
         }),
@@ -8805,7 +8805,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // capability; the host can create group files without exposing private workspace paths.
     if (verifiedGroupWorkspaceId) {
       engineEnv.groupWorkspaceId = verifiedGroupWorkspaceId;
-      engineEnv.memoryStore = undefined;
+      delete engineEnv.memoryStore;
     }
     const mutationGrant = request.headers.get("x-naelao-mutation-grant") ?? body.mutationGrant;
     if (mutationGrant) engineEnv.mutationGrant = mutationGrant;
