@@ -1,5 +1,6 @@
 "use client";
 import { type SessionCredentials, apiFetch } from "@/lib/api";
+import { isProductPanelAuthUnavailable, PRODUCT_PANEL_UNAVAILABLE_MESSAGE } from "@/lib/product-panel-auth";
 import * as React from "react";
 
 type Computer = {
@@ -69,6 +70,7 @@ export function ProjectComputersPanel({
   const [busy, setBusy] = React.useState(false);
   const [usageBusy, setUsageBusy] = React.useState(false);
   const [message, setMessage] = React.useState("");
+  const [authUnavailable, setAuthUnavailable] = React.useState(false);
   const refresh = React.useCallback(async () => {
     setLoading(true);
     try {
@@ -98,6 +100,13 @@ export function ProjectComputersPanel({
       );
       setConnections(connectionInventory.connections);
     } catch (error) {
+      if (isProductPanelAuthUnavailable(error)) {
+        setAuthUnavailable(true);
+        setApiKey("");
+        setInstanceKey("");
+        setMessage("");
+        return;
+      }
       setMessage(
         error instanceof Error
           ? error.message
@@ -319,6 +328,16 @@ export function ProjectComputersPanel({
     } finally {
       setBusy(false);
     }
+  }
+  if (authUnavailable) {
+    return (
+      <section className="settings-block" style={panelStyle}>
+        <div className="section-label" style={{ marginTop: 0 }}>Project computers</div>
+        <p role="status" style={{ color: "var(--text3)", fontSize: 13, marginBottom: 0 }}>
+          {PRODUCT_PANEL_UNAVAILABLE_MESSAGE}
+        </p>
+      </section>
+    );
   }
   return (
     <section className="settings-block" style={panelStyle}>
