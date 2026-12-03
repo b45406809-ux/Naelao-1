@@ -182,3 +182,8 @@ NQA-009 commits `7fb05c96` and `93b446dc` are deployed. Workflow `47009503622` p
 
 - Browser-native email validation blocked malformed test-only email values on login, signup, and forgot-password. The signup and reset-password forms blocked passwords shorter than eight characters. All tested fields showed native validation state; no non-GET request occurred and no form was submitted.
 - No real credentials or tokens were used. Evidence `benchmarks/auth-invalid-input-validation-2026-12-03.json`. Valid reset/verification flows and outbound email behavior remain untested.
+
+## Checkpoint — authentication cross-link navigation (2026-12-03)
+
+- Clicked “Forgot password?” from `/login` and “Sign in” from `/signup`; both reached the correct route and heading. No forms submitted, no non-GET requests. The optional `desk-drop/session` GET returned 401 without affecting navigation.
+- Evidence `benchmarks/auth-link-navigation-2026-12-03.json`.
