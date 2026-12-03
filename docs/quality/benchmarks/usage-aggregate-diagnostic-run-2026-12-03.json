@@ -1,0 +1,14 @@
+{
+  "workflow": "QA usage aggregate (staging, read only)",
+  "workflow_run_id": "47024061537",
+  "commit": "154834f9",
+  "environment": "staging",
+  "status": "failed_before_query",
+  "failure": "The workflow's required D1_DATABASE_ID_STAGING value resolved empty; CF_ACCOUNT_ID also resolved empty.",
+  "query_executed": false,
+  "artifact_uploaded": false,
+  "local_sqlite_syntax_check": "pass",
+  "scope": "Fixed lab Space only; aggregate rows by QA Space versus other or unassigned Spaces, quota window, event type, and reservation status. No user, run, reservation, or transcript identifiers are selected.",
+  "interpretation": "No live usage attribution was obtained. The code path confirms tenant-level quota aggregation, but the 935520-token total cannot be split between the QA Space and other or unassigned Spaces from this run.",
+  "next_action": "Rerun after the authorized staging workflow environment supplies the D1 database ID and Cloudflare account ID."
+}

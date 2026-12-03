@@ -1,0 +1,27 @@
+{
+  "workflow": "QA usage aggregate (staging, read only)",
+  "workflow_run_id": "47026276220",
+  "commit": "f850d15e",
+  "queried_at": "2026-12-03T03:16:08Z",
+  "environment": "staging",
+  "query_effect": {
+    "commands": 1,
+    "rows_written": 0,
+    "changed_db": false,
+    "query_shape": "aggregate counts/sums only; no users, messages, runs, reservation IDs, or Space IDs selected"
+  },
+  "settled_usage": [
+    {"window":"day","scope":"qa_space","event_type":"llm_tokens","event_rows":14,"space_count":1,"tokens":935520},
+    {"window":"week","scope":"qa_space","event_type":"llm_tokens","event_rows":16,"space_count":1,"tokens":958685},
+    {"window":"month","scope":"qa_space","event_type":"llm_tokens","event_rows":16,"space_count":1,"tokens":958685},
+    {"window":"week","scope":"other_spaces","event_type":"llm_tokens","event_rows":13,"space_count":1,"tokens":925502},
+    {"window":"month","scope":"other_spaces","event_type":"llm_tokens","event_rows":13,"space_count":1,"tokens":925502}
+  ],
+  "active_reservations": [],
+  "interpretation": "The initial approximately 925.5K usage shown to the new product end-user account is consistent with 925,502 settled tokens in a separate Space under the same tenant during the prior week/month window. Current-day lab usage is separately attributable to the QA Space and matches the UI/API meter after benchmark runs. Plan quota is shared by owning tenant, not isolated by end-user account. This reveals quota sharing, not access to another Space's private messages.",
+  "limitations": [
+    "The aggregate identifies a Space bucket but does not identify which end-user generated those tokens.",
+    "No active reservations existed at query time; this does not reconstruct holds at the earlier T04 refusal.",
+    "The GitHub artifact download endpoint was blocked from the QA shell; sanitized aggregate output was read from the workflow log."
+  ]
+}
