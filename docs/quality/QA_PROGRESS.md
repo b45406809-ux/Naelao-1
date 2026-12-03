@@ -198,3 +198,14 @@ NQA-009 commits `7fb05c96` and `93b446dc` are deployed. Workflow `47009503622` p
 - NQA-018 is a QA report error, not a proven product bug: the original artifact used the wrong thread ID (`...b2a87`); the original run artifact recorded `...25af`. A current read-only list did not contain the actual ID and detail returned 404, so old-thread retention is unresolved.
 - Next: review combined code/doc changes; verify no user data or credentials in diffs; run `git diff --check`; commit and push to `origin/Mcbt5s-Backup-2` after fetch/ancestor check; wait for the staging deploy and verify it; exercise non-model changes read-only in staging. Live GLM verification waits for natural quota reset. Never alter plan limits or use another account.
 - No staging deployment or commit has yet been made for this checkpoint. Production, live model spend and outward actions were not used.
+
+
+## Checkpoint — QA fix staging verification (2026-12-03)
+
+- Checkpoint `e4b4413b` pushed to `origin/Mcbt5s-Backup-2`; staging workflow `47059989112` succeeded, including Workers/Pages deployment and health probe. No production action.
+- UI verification: NQA-016 passes on staging. With a valid `qa.echo` step, invalid args show an inline alert and disable Save/offline mock; correcting args clears the alert and restores preview/actions; invalid mock output disables only offline mock, leaving Save enabled. No save/run request.
+- NQA-017 passes for display: pending AskUser shows four answer fields and Continue; generic approval controls are absent. No option or answer submitted.
+- A test-only project `QA Fix Verification 2026-12-03` (`64937b89-7112-42c1-be99-34c85d3c990d`) was created in the existing QA Space solely to reach workflow editor. A transient Projects GET 500 recovered after cooldown.
+- NQA-007 remains open: Settings made four `/data-ops` GETs, all returned 500 after deploy; UI error reference `8e8da11b-387a-45f6-9c30-55307592de2e`. The source change removes GET insert/prune and SpaceDO tests pass, but the failing live endpoint prevents verifying persisted database state. NQA-020 is locally tested but live persistence verification is blocked by this response.
+- Staging browser evidence is `benchmarks/qa-fix-live-verification-2026-12-03.json`; all interactions were model-free, no workflow saved, no answer submitted, no quota changes, no external messages.
+- Next: push a docs-only verification checkpoint; inspect NQA-007 request evidence/root cause without remote DB writes; continue only safe reachable checks. Live GLM tests for NQA-008/014/015 wait for natural quota headroom; do not create accounts or change limits.

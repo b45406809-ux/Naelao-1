@@ -24,7 +24,7 @@
 
 ## Confirmed findings
 
-**Fix status update (2026-12-03):** Local changes now address the source defects NQA-008, NQA-014, NQA-016, NQA-017 and NQA-020; NQA-015 has a partial prompt/result-level retry mitigation. Focused local suites and typechecks pass. No staging deployment/live retest has occurred for these changes yet, so they remain pending verification and do not change the readiness verdict. NQA-018 was reclassified as a QA identifier transcription error; no product defect was demonstrated.
+**Fix status update (2026-12-03):** Local changes now address the source defects NQA-008, NQA-014, NQA-016, NQA-017 and NQA-020; NQA-015 has a partial prompt/result-level retry mitigation. Focused local suites and typechecks pass. Staging deployment `47059989112` succeeded. NQA-016 and NQA-017 now pass browser display/interaction checks without saving or answering; NQA-020 persistence is still unverified because `/data-ops` returns 500. NQA-008/014/015 still need live GLM confirmation. NQA-018 was reclassified as a QA identifier transcription error; no product defect was demonstrated.
 
 1. **New product-end-user accounts use their product tenant's shared plan meter.** The new QA account showed about 925.5K/1M daily usage after its first 11.5K-token run. Code inspection confirms plan usage is aggregated by tenant/org ID, while signup gives product end users the product tenant ID. This explains high starting usage if other users or earlier activity used the same tenant. It does not expose message content. Product-level vs user-level quota scope needs an explicit decision.
 2. **Preflight admission versus displayed usage remains unresolved.** T04 was refused before inference while its displayed meter was below the cap. Admission can include the estimated request and active holds, while the UI reports settled use. A later aggregate snapshot had no active reservations, but T04's contemporaneous reservation state was not captured; this is not enough to confirm a meter defect.
@@ -101,3 +101,13 @@ A read-only `/workflows` draft interaction confirmed NQA-016: malformed JSON dis
 - Planned staging regressions after checkpoint deploy: workflow malformed-input/correction behavior (NQA-016), AskUser inbox rendering without submitting a response (NQA-017), and repeated read-only `/data-ops` GET with safe persistence observation (NQA-020).
 - NQA-008, NQA-014 and NQA-015 require a GLM 5.3 Flash live reproduction to validate behavior; no extra account, quota adjustment or other model may be used. The account's natural daily cap was near exhausted at the last observation.
 - No commit/push/deploy has occurred for the fixes at the time of this report update. Continue readiness verdict NOT READY until staging checks and the remaining critical user journeys are complete.
+
+
+## Staging verification after QA repair checkpoint (2026-12-03)
+
+- Commit `e4b4413b` deployed successfully to staging via workflow `47059989112`, including health probe.
+- NQA-016 passes in browser: malformed args show the message, correction restores preview, and invalid mock JSON is separately reported. No workflow saved or executed.
+- NQA-017 passes for display: four AskUser answer fields and Continue appear; generic approval actions are absent. No answer submitted.
+- NQA-007 remains a staging failure: four read-only `/data-ops` calls returned 500; UI reference `8e8da11b-387a-45f6-9c30-55307592de2e`. This blocks live confirmation that NQA-020's deployed GET leaves persisted rows unchanged; the local SpaceDO regression passes 23/23.
+- Project listing had a transient 500 and recovered after cooldown. The isolated QA Project used to reach workflows is recorded in `benchmarks/qa-fix-live-verification-2026-12-03.json`.
+- No model calls, quota changes, additional accounts, external messages, or production access. Readiness remains **NOT READY**.

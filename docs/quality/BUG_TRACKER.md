@@ -179,9 +179,9 @@ Updated 2026-12-03. QA findings and fix status are tracked below. The owner has 
 - **Root cause:** `WorkflowPlanComposer.tsx` computes `preview` by calling `build()` and catching errors as `null`, silently discarding the thrown validation message. The buttons are disabled with `!preview`, while `error` is only set inside action handlers that the invalid preview prevents users from invoking.
 - **Proposed solution:** Return a discriminated preview result containing either the compiled preview or a validation message; render the message next to the offending step/field with `role=alert` and `aria-describedby`. Keep both actions disabled until valid, but explain why. Avoid setting React state during render.
 - **Regression tests:** Enter malformed step args and malformed mock output; assert precise field-level message, disabled buttons, no save/run network request. Correct the JSON and verify preview/actions recover; offline mock continues to use local simulation only.
-- **Status:** Field-level validation fix implemented; focused tests and Shell typecheck pass. Staging interaction remains pending.
+- **Status:** Fixed and verified in local tests plus staging browser (deployment `47059989112`).
 - **Change (local source):** Invalid arguments and invalid mock-output JSON now show field-specific alerts and set `aria-invalid`/`aria-describedby`. Malformed arguments disable preview, Save and offline mock; malformed mock output disables only offline mock because saving a workflow plan does not include that fixture. Correcting fields clears the validation state.
-- **Verification:** `workflow-draft-validation.test.ts` passes as part of Shell focused tests (10/10 total across four files); Shell typecheck passes. No workflow was saved or executed during repair verification.
+- **Verification:** Focused Shell fix suite passes 10/10 and Shell typecheck passes. Staging UI verified the field error, disabled actions, and correction restoring the preview. Malformed mock output disabled only offline mock while Save remained enabled. No workflow was saved or executed. Evidence: `benchmarks/qa-fix-live-verification-2026-12-03.json`.
 
 ## NQA-017 — Approvals page renders AskUser as a generic approval
 
@@ -194,9 +194,9 @@ Updated 2026-12-03. QA findings and fix status are tracked below. The owner has 
 - **Impact:** A person looking in the centralized Approvals page cannot answer the clarification there; the generic controls can misleadingly suggest the question itself should be approved.
 - **Proposed solution:** Render question-kind entries with the shared question-answer component, including options and a Continue action, or link to the owning thread. Keep always-approve restricted to eligible tool approvals. Add a contract test that question records never render generic approval controls.
 - **Regression tests:** Seed one pending question and one gated tool approval; assert the question renders answer input/options and Continue, while only the tool approval exposes Approve/Always approve/Decline. Confirm no decision is written before the user selects Continue.
-- **Status:** AskUser inbox rendering fix implemented; focused tests and Shell typecheck pass. Staging rendering is pending; no question was answered.
+- **Status:** Fixed and verified for display in local tests and staging browser (deployment `47059989112`); no answer was submitted.
 - **Change (local source):** The inbox adapts persisted question fields into the existing answer card and displays parsed question options. Question records no longer render tool parameters or generic Approve/Always approve/Decline controls; gated tool approvals keep those controls.
-- **Verification:** Question adapter and decision-control tests pass as part of Shell focused tests (10/10 total across four files). `answerQuestion` remains the only question-submit action; it was not invoked during repair verification.
+- **Verification:** Question adapter and decision-control tests pass as part of the Shell focused suite (10/10 total). Staging shows four answer fields, Continue, and zero generic decision buttons. `answerQuestion` was not invoked. Evidence: `benchmarks/qa-fix-live-verification-2026-12-03.json`.
 
 ## NQA-018 — Thread list links lead to a 404 detail page for the pending AskUser thread
 
@@ -223,13 +223,13 @@ Updated 2026-12-03. QA findings and fix status are tracked below. The owner has 
 ## NQA-020 — Data-ops GET writes storage measurements and prunes old rows
 
 - **Severity:** Low to Medium (a page read has persistent database side effects and can add repeated storage rows).
-- **Status:** Read-side mutation removed in source; focused SpaceDO regression passes. Staging read-only verification remains pending, and NQA-007's 500 root cause remains separate and unresolved.
+- **Status:** Read-side mutation removed in source and covered locally; deployed UI GET still returns 500, so staging database-side-effect verification is blocked. NQA-007 remains open.
 - **Expected:** An inventory GET should not mutate persistent state; measurement collection and historical cleanup should be explicit, scheduled, or otherwise idempotently bounded.
 - **Actual:** `GET /v1/spaces/:spaceId/data-ops` enters the SpaceDO GET branch, computes `allocatedBytes`, inserts a `space_storage_measurements` row for each request, then deletes measurements older than 365 days before selecting the latest 30. The UI issued four GET requests during one observed Settings visit, so the handler can write multiple rows during one page view. No database inspection was performed.
 - **Evidence:** `workers/spaces/src/do/SpaceDO.ts:4906-4913`; live repeat request evidence `benchmarks/settings-single-retest-2026-12-03.json` (four GETs, each HTTP 500). The GET-side effect is confirmed from source; whether those failed requests committed inserts is unknown.
 - **Impact:** Routine page navigation changes database state and can inflate measurement history or trigger cleanup unexpectedly. Repeated frontend reads or retries can amplify the side effect.
 - **Change (local source):** GET now combines the current page-count sample in memory with up to 29 historical measurements; it no longer inserts or prunes rows. Measurement collection and retention cleanup need an explicit/scheduled owner before they are reintroduced.
-- **Verification:** `space-data-ops.test.ts` passes 23/23, including three repeated GETs that preserve row count and an old measurement row. Spaces typecheck passes. Live endpoint behavior is pending because staging previously returned 500.
+- **Verification:** `space-data-ops.test.ts` passes 23/23, including three repeated GETs that preserve row count and an old measurement row; Spaces typecheck passes. After staging deployment `47059989112`, the Settings page made four read-only GETs and each returned 500 (UI reference `8e8da11b-387a-45f6-9c30-55307592de2e`). This confirms the original service failure persists but does not show whether the deployed GET wrote rows, because it failed before returning data. See `benchmarks/qa-fix-live-verification-2026-12-03.json`.
 - **Regression tests:** The focused test asserts repeated GET has no storage-history mutation. Failed GETs also cannot leave measurement writes from this branch.
 
 ## NQA-021 — Space Bot auto-approved-action input uses placeholder-only visible labeling (enhancement)
