@@ -1,0 +1,20 @@
+{
+  "date": "2026-12-03",
+  "environment": "staging",
+  "route": "/settings",
+  "document_http_status": 200,
+  "data_ops_gets": [
+    { "status": 500, "error_code": "internal_error", "request_id": "5bce5372-3ec4-464a-99c3-97d5f7a5a056" },
+    { "status": 500, "error_code": "internal_error", "request_id": "a95a1343-b441-4e0a-8822-fb109adafb07" },
+    { "status": 500, "error_code": "internal_error", "request_id": "678103ec-b61e-40cc-a05d-471f43d0e0e6" },
+    { "status": 500, "error_code": "internal_error", "request_id": "bcc515a3-b1da-49ee-84db-c307e2244825" }
+  ],
+  "browser_page_errors": [],
+  "visible_state": "After the initial empty-archive state, the panel displayed a generic unexpected-error message and request reference.",
+  "source_review": {
+    "file": "workers/spaces/src/do/SpaceDO.ts",
+    "lines": "4906-4913",
+    "observation": "The GET branch inserts a space_storage_measurements row and deletes measurements older than 365 days before returning the archive inventory. The client invoked only GET; server-side writes were not independently queried."
+  },
+  "scope": "The GET side effect is confirmed from source. It is not established as the cause of the observed HTTP 500s. No archive, retention, or key-rotation action was submitted."
+}

@@ -127,3 +127,10 @@ NQA-009 commits `7fb05c96` and `93b446dc` are deployed. Workflow `47009503622` p
 - To exercise the otherwise unreachable dynamic route, created test-only `QA Lab Subspace A` from the lab Space Bot project. Subspace ID `724a4e6d-0c31-497a-aa39-8128cecc5365`; parent Space and linked project are documented in the evidence JSON. This is the only new test data from this check.
 - Clicked the generated “Open subspace projects” link. The canonical subspace page returned 200, its project list, Space subspace list, and blackboard-route list each returned 200, and it rendered the empty “No active sibling routes” state. No blackboard route, message, broadcast, or permission change was made. Evidence: `benchmarks/subspace-detail-readonly-2026-12-03.json` and screenshot.
 - Multi-subspace route creation, proposal review, resource access, and board messaging remain untested because they change access or publish data. Continue other non-destructive flows.
+
+## Checkpoint — Settings error retest and GET side-effect discovery (2026-12-03)
+
+- A single `/settings` visit returned four `/data-ops` 500 `internal_error` responses (`5bce5372-3ec4-464a-99c3-97d5f7a5a056`, `a95a1343-b441-4e0a-8822-fb109adafb07`, `678103ec-b61e-40cc-a05d-471f43d0e0e6`, `bcc515a3-b1da-49ee-84db-c307e2244825`). The panel ultimately displayed its generic error; no archive or rotation action was taken.
+- Source inspection found NQA-020: the GET branch at `SpaceDO.ts:4906-4913` inserts one storage measurement and prunes rows older than 365 days. The UI made four GETs, but because they all failed and there was no D1 inspection, whether they committed is unknown. Do not conflate this source-confirmed behavior with the unknown 500 root cause.
+- Added sanitized request evidence, UI-28, NQA-020, and regression spec RQ-16. No application source or tests were modified.
+- Next: continue bounded model-free flows; collect no direct DB state for this route absent a separately approved read-only diagnostic.

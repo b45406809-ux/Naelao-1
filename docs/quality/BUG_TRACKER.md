@@ -67,6 +67,7 @@ Updated 2026-12-03. QA findings and fix status are tracked below. The owner has 
 - **Additional observation:** This GET handler inserts a storage-measurement row and deletes measurements older than 365 days; it is not strictly read-only internally. The shell appears to issue the GET multiple times on a single visit, so repeated reads create repeated measurements when the handler succeeds. Confirm intended telemetry behavior and request deduplication in code review.
 - **Proposed solution:** Correlate Worker logs with the IDs; identify the failing SQL/runtime operation; make page count handling robust to the deployed SQLite result shape; ensure migrations are applied to newly created SpaceDOs; separate an explicit telemetry write from a safe list/read endpoint if appropriate. Render loading/error state before any empty state, and retry only with a bounded policy.
 - **Additional reproduction:** A later read-only keyboard/form smoke on 2026-12-03 triggered two additional HTTP 500 responses from the same `/data-ops` endpoint during a 2.5-second Settings-page settle. No controls were changed.
+- **Additional reproduction (2026-12-03):** A single later Settings visit returned four `internal_error` 500s: `5bce5372-3ec4-464a-99c3-97d5f7a5a056`, `a95a1343-b441-4e0a-8822-fb109adafb07`, `678103ec-b61e-40cc-a05d-471f43d0e0e6`, and `bcc515a3-b1da-49ee-84db-c307e2244825`. After the first empty-state render the panel displayed a generic unexpected-error message. Evidence: `benchmarks/settings-single-retest-2026-12-03.json`.
 - **Regression tests:** Fresh and migrated SpaceDOs return a valid empty archive inventory; storage page-count variants; endpoint errors render immediately and do not claim the archive list is empty; repeated GET request behavior is bounded and documented.
 
 ## NQA-008 — Hard plan-quota refusal enters a long automatic retry schedule
@@ -215,4 +216,15 @@ Updated 2026-12-03. QA findings and fix status are tracked below. The owner has 
 - **Proposed solution:** Add visible labels associated with each field, or an equivalent accessible naming relationship. Preserve placeholders only as examples or format hints. Apply the same labeling check to WhatsApp sign-in and other authentication variants.
 - **Regression tests:** On login, signup, forgot-password, reset-password and verify-email, assert each input has a non-empty accessible name and can be located by that name; verify the optional name field is also named. Repeat for WhatsApp login. Check labels remain visible at mobile and desktop widths.
 - **Status of fixes:** No code change made.
+
+## NQA-020 — Data-ops GET writes storage measurements and prunes old rows
+
+- **Severity:** Low to Medium (a page read has persistent database side effects and can add repeated storage rows).
+- **Status:** Source-confirmed; staging GET requests were observed, but D1 row counts were not queried.
+- **Expected:** An inventory GET should not mutate persistent state; measurement collection and historical cleanup should be explicit, scheduled, or otherwise idempotently bounded.
+- **Actual:** `GET /v1/spaces/:spaceId/data-ops` enters the SpaceDO GET branch, computes `allocatedBytes`, inserts a `space_storage_measurements` row for each request, then deletes measurements older than 365 days before selecting the latest 30. The UI issued four GET requests during one observed Settings visit, so the handler can write multiple rows during one page view. No database inspection was performed.
+- **Evidence:** `workers/spaces/src/do/SpaceDO.ts:4906-4913`; live repeat request evidence `benchmarks/settings-single-retest-2026-12-03.json` (four GETs, each HTTP 500). The GET-side effect is confirmed from source; whether those failed requests committed inserts is unknown.
+- **Impact:** Routine page navigation changes database state and can inflate measurement history or trigger cleanup unexpectedly. Repeated frontend reads or retries can amplify the side effect.
+- **Proposed solution:** Move measurement and pruning into a scheduled job or explicit write operation with a bounded cadence/idempotency key. Keep GET read-only. Correlate NQA-007 request IDs to determine the 500 root cause independently.
+- **Regression tests:** Assert GET returns the archive/storage response without inserting or deleting rows; test measurement cadence, retention cleanup and bounded retry behavior separately. A failed GET must not leave partial measurement side effects.
 - **Status of fixes:** No code change made.
