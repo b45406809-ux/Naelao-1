@@ -26,3 +26,5 @@ Updated 2026-12-03. Target `https://naelao-shell-staging.pages.dev`; baseline lo
 | Approvals, workers, web, charts, integrations, tenant isolation | No remaining quota for model-backed suite | NOT TESTED | Resume after natural quota reset; the daily window reset on 2026-12-03, but remaining cases are still pending. |
 
 The suite contains 26 tasks. T01–T04 have passed their stated criteria; T05 file content is correct but its end-to-end result is partial because staging APIs returned 500s. One earlier T03 setup attempt failed intermittently. A separate `.txt` smoke was quota-blocked; see T04 notes. See `TEST_MATRIX.md`, `BUG_TRACKER.md`, and `QA_TODO.md`; do not infer full coverage from this ledger.
+
+| JSON workspace file creation/readback | T06 run `d2f3eb1e-4e22-4d85-a13e-a8e61bdc0b32`, session `d3a52ad1-0739-4915-a5f2-d9232b7c69d8`; trace Delegate/Read succeeded and UI completed | PASS | `totals.json` matched requested object; visible completion 54.976s. Meter +106,590 to 268,218 daily. Exact USD cost unavailable.
