@@ -84,7 +84,7 @@ describe("live guest group authority in durable agent loops", () => {
 describe("group guest connected-app owner approval", () => {
   it("forces mcp.call through HITL and grants one exact dispatch after approval", async () => {
     const params = { server: "billing", tool: "send_invoice", params: { customer_id: "c-1" } };
-    const env: import("./types.js").ScriptEngineEnv = { groupGuestOwnerApprovalRequired: true };
+    const runEnv: import("./types.js").ScriptEngineEnv = { groupGuestOwnerApprovalRequired: true };
     const tools = {
       find: vi.fn(async () => []),
       availableOperations: () => ["mcp.call"],
@@ -97,7 +97,8 @@ describe("group guest connected-app owner approval", () => {
     const reasoner = { decide: vi.fn()
       .mockResolvedValueOnce({ action: "run", name: "mcp.call", params })
       .mockResolvedValueOnce({ action: "answer", text: "The owner-approved app call completed." }) };
-    const result = await runScriptLoop({ ...env, hitlGateway: { requestApproval } } as never,
+    runEnv.hitlGateway = { requestApproval };
+    const result = await runScriptLoop(runEnv as never,
       tools as never, reasoner as never, [], {
         goal: "send the invoice using the connected billing app",
         approvalMode: "gate_listed",
@@ -108,7 +109,7 @@ describe("group guest connected-app owner approval", () => {
 
     expect(requestApproval).toHaveBeenCalledWith(expect.objectContaining({ actionName: "mcp.call", actionInput: params }));
     expect(tools.run).toHaveBeenCalledOnce();
-    const consume = env.consumeGroupGuestOwnerApproval;
+    const consume = runEnv.consumeGroupGuestOwnerApproval;
     expect(consume).toBeDefined();
     expect(await consume!("mcp.call", params)).toBe(true);
     expect(await consume!("mcp.call", params)).toBe(false);
