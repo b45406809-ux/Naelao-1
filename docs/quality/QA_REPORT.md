@@ -1,13 +1,13 @@
 # Naelao staging QA report
 
-**Interim verdict: NOT READY for a release review.** This is not the final report: T01–T04 and T06–T08 passed, T05's content assertion passed but its full interaction is partial, and T09–T26 remain untested. Further feature, role, accessibility, reliability and staging recovery coverage remains open.
+**Interim verdict: NOT READY for a release review.** This is not the final report: T01–T04 and T06–T08 passed; T05 is partial and T09 failed; T10–T26 remain untested. Further feature, role, accessibility, reliability and staging recovery coverage remains open.
 
 ## Scope and results
 
 - Environment: `https://naelao-shell-staging.pages.dev` only.
 - Account: one throwaway `@example.com` product-end-user account; one test Space.
 - Model: GLM 5.3 Flash only.
-- Benchmark tasks attempted: 8 (seven passed, one partial); one earlier setup failure was recovered by retry. T09–T26 remain untested. A separate `.txt` smoke was correctly blocked by quota, without a plan change or second account.
+- Benchmark tasks attempted: 9 (seven passed, one partial, one failed); one earlier setup failure was recovered by retry. T10–T26 remain untested. A separate `.txt` smoke was correctly blocked by quota, without a plan change or second account.
 - Three additional read-only UI probes covered Spaces activity, navigation, and mobile layout; activity totals were incorrect (NQA-005), while navigation and mobile page-width checks passed.
 - One unauthenticated access check returned 401 and redirected to sign-in.
 - After cooldown, Projects and Sessions pages rendered without request failures. The project list showed one bot project; Sessions was empty because current assistant chats are thread-linked. The T02 answer remained visible after reload while its Stats `Last run` status did not.
@@ -16,7 +16,7 @@
 - Post-cooldown checks reproduced `Malformed JWT` on intended project detail panels (NQA-009/UI-12). Narrow exact-path fixes were pushed in `93b446dc`; staging workflow `47009503622` passed and 11 scoped routes returned 200. Computer/provider global reads remain intentionally JWT-only; the product panel now shows an explicit unavailable state (NQA-012), verified in workflow `47011828612`. Knowledge reads still return 404 under a separate `project_access` policy gap (NQA-013).
 - Usage and Analytics pages show zero/no usage despite the successful GLM runs and high tenant plan meter. Their underlying ledgers appear distinct (`usage_events` scoped to Space versus tenant-level plan accounting); the product contract is unresolved, so this is not yet classified as a billing defect.
 - Mobile Space-home smoke at 390 × 844 found no document-level horizontal overflow. This does not cover accessibility or all controls.
-- Eight inference runs attempted across T01–T08; seven passed and T05 is partial. T01 took 28.161 seconds; T02 took 22.478 seconds. T02's final answer was correct and persisted after reload. No reliable time-to-first-token measurement was captured.
+- Nine inference runs attempted across T01–T09; seven passed, T05 is partial and T09 failed. T01 took 28.161 seconds; T02 took 22.478 seconds; T06/T07 took 54.976/46.068 seconds; T08 took 89.288 seconds; T09 returned its terminal failure after 196.575 seconds. T02's final answer was correct and persisted after reload. No reliable time-to-first-token measurement was captured.
 - Exact USD spend is unavailable in the UI/trace evidence. The campaign stayed under the $10 authorization to the best of available evidence; do not treat unknown provider cost as zero.
 - A successful response used 11,550 input/4 output tokens (T01) and 11,572 input/39 output tokens (T02). Both traces used provider usage and answered without tools, appropriate for the prompts.
 - T03, T04, T06, T07 and T08 passed after the natural daily quota reset. The separate `.txt` smoke hit `plan_token_quota_reached` before inference; it was treated as a correct safety stop. No plan change, database edit, or second-account workaround was attempted.
@@ -39,7 +39,7 @@
 - Unauthenticated access to the T02 messages endpoint returned 401 and direct thread navigation redirected to `/login`; no content was displayed. Authenticated cross-user isolation remains untested.
 - No unauthorized resource, destructive operation, external message, or production system was tested.
 - Total response latency was 22–28 seconds in the two successful runs. Streaming/first-token latency remains unmeasured.
-- No page errors were observed in the captured runs. This small sample does not establish reliability or security readiness.
+- No browser JavaScript errors were recorded in the bounded benchmark runs. HTTP reliability was not clean: one T08 thread reload briefly captured 21 HTTP 500s across key UI reads; a following reload and direct read-only checks recovered. NQA-010 remains intermittent.
 - The original rapid 22-route sweep hit rate limits and is treated as contaminated. The slower follow-up rendered the ten listed pages and the separate representative viewport sweep found no horizontal overflow. Many features remain untested.
 - Existing targeted Vitest suites could not start: the installed worker shim points to an absent root `node_modules/.pnpm` Vitest package. No dependency install was attempted due the user's instruction and zero free space.
 
@@ -56,4 +56,4 @@
 After this report-only checkpoint, the owner directed the work to proceed with narrow fixes and commits. NQA-009's router allowlist and regression cases, plus NQA-011's transient run-poll recovery logic and classification tests, are implemented locally. No deployment or live verification has occurred. Production remains untouched. Continue to report automated/live verification gaps explicitly.
 
 
-T06–T08 also passed: JSON creation/readback (54.976 s), Markdown creation/readback (46.068 s), and Python file/test workflow (89.288 s). T08 fell back from unavailable pytest to `python3 test_is_even.py`; the trace records three passing cases and independent file GETs confirm both files. T07 reload again showed the answer persisted while Last run reset to `—` (NQA-004). Daily meter is 550,416/1M; exact USD spend is unavailable, so no cost total is claimed.
+T06–T08 also passed: JSON creation/readback (54.976 s), Markdown creation/readback (46.068 s), and Python file/test workflow (89.288 s). T08 fell back from unavailable pytest to `python3 test_is_even.py`; the trace records three passing cases and independent file GETs confirm both files. T07 reload again showed the answer persisted while Last run reset to `—` (NQA-004). Daily meter is 675,260/1M; exact USD spend is unavailable, so no cost total is claimed.

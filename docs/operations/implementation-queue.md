@@ -1604,3 +1604,6 @@ Owner-authored remote commit `d0470977` adds the NPR1–NPR7 planner/worker/just
 
 
 **Benchmark checkpoint (2026-12-03):** T07 passed on staging with GLM 5.3 Flash. Run `11b762cb-7963-40f6-8196-02963f06a5a8`, session `a5983c53-6d72-4e5e-8589-6bf691d42849`; coder Delegate plus Read and independent file GET matched exact Markdown. Completion 46.068 s; daily quota 349,479/1M. Reload confirmed NQA-004: answer remains, Last run resets to `—`. Next: T08 after quota and health gate.
+
+
+**Benchmark checkpoint (2026-12-03):** T09 failed. Run `f8fbf32a-5606-41b4-ba6a-24f85f96ec57`, session `c231d3c8-1200-4a1c-975a-6fec04dc42cb`; worker could not resolve `./clamp.js` in the isolated workspace and parent retries exhausted the run. Local replay passed, but the app did not run tests. Findings NQA-014 (Node sibling module resolution) and NQA-015 (retries after worker failure). Daily meter 675,260/1M. Continue at T10 after read-only health/quota check; do not replay T09.
