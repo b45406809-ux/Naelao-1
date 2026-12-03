@@ -165,3 +165,16 @@ Updated 2026-12-03. QA findings and fix status are tracked below. The owner has 
 - **Proposed solution:** Propagate terminal worker-failure receipts, cap retries per task, preserve written artifacts, and stop on repeated failures with the same root error.
 - **Regression tests:** Inject workspace sync failure; assert one recovery maximum, no duplicate worker dispatch, bounded run time, and honest final failure.
 - **Status of fixes:** No code change made.
+
+
+## NQA-016 — Workflow editor silently disables actions for invalid JSON
+
+- **Severity:** Low to Medium (blocks correcting a draft without explaining the problem).
+- **Status:** Confirmed in staging through a local draft interaction; no workflow was saved or executed.
+- **Expected:** Invalid JSON in the Arguments field should show a concise inline validation message and associate it with the field; Save and Offline mock may remain disabled until corrected.
+- **Actual:** Entering `{bad json` removes the plan preview and disables both `Run offline mock` and `Validate and save draft`. The only `[role=alert]` is empty and no invalid-JSON message is rendered, so a user cannot tell why both actions are unavailable. The test did not click either disabled action.
+- **Evidence:** Read-only workflow editor UI, 2026-12-03; no model session or run ID applies. Sanitized DOM evidence: `/dev/shm/naelao-qa-lab/offline-invalid-json.json`; screenshot `benchmarks/evidence/workflow-invalid-json.png`. Only the page's idempotent `POST /space-bot` ensure request occurred; there was no save/execute request.
+- **Root cause:** `WorkflowPlanComposer.tsx` computes `preview` by calling `build()` and catching errors as `null`, silently discarding the thrown validation message. The buttons are disabled with `!preview`, while `error` is only set inside action handlers that the invalid preview prevents users from invoking.
+- **Proposed solution:** Return a discriminated preview result containing either the compiled preview or a validation message; render the message next to the offending step/field with `role=alert` and `aria-describedby`. Keep both actions disabled until valid, but explain why. Avoid setting React state during render.
+- **Regression tests:** Enter malformed step args and malformed mock output; assert precise field-level message, disabled buttons, no save/run network request. Correct the JSON and verify preview/actions recover; offline mock continues to use local simulation only.
+- **Status of fixes:** No code change made.

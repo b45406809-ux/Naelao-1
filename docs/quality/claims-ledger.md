@@ -36,3 +36,5 @@ The suite contains 26 tasks. T01–T04 have passed their stated criteria; T05 fi
 | Node local module execution and planner recovery | T09 run `f8fbf32a-5606-41b4-ba6a-24f85f96ec57`; trace failure, readback files, local Node replay | FAIL | App could not resolve `./clamp.js` or complete workspace sync; planner used 8 steps and exhausted its budget. Local replay passed 10 tests; app execution did not. NQA-014/015.
 
 | Existing-account usage scope and delayed T09 settlement | T09 usage GET (675,260/1M early), later read-only context-usage GET (935,520/1M); code review finds product-tenant aggregation | UNRESOLVED / NO LEAKAGE EVIDENCE | Usage increased by 260,260 after the early run capture; could include delayed worker/run settlement or shared-tenant activity. No other user's transcript or D1 usage rows accessed. T10 not submitted because only 64,480 tokens remain.
+
+| Workflow editor explains invalid JSON | Unsaved `/workflows` draft; DOM evidence and screenshot, NQA-016 | FAIL | Invalid arguments silently remove preview and disable Save/Offline mock; alert is empty. No session/run; no app save or execution.

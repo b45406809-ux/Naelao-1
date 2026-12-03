@@ -19,3 +19,5 @@ Ordered for the next lab continuation. Do not bypass limits to clear a task.
 
 15. **NQA-010 follow-up:** staging health and current messages/trace endpoints later recovered. T06–T08 completed successfully, but T05 remains partial. Check its existing file/run with read-only requests only; do not repeat its CSV mutation. Correlate the old 500 request IDs with sanitized staging logs if available.
 16. **NQA-011 verification:** Shell polling now retains the durable run ID after transient network/408/425/429/5xx status-fetch errors and reports uncertainty. Unit classification tests are added but could not execute because the shim dependencies are absent. Run the Shell test when a workable local test environment is available and confirm reopening reattaches and finalizes once after a poll outage.
+
+17. **NQA-016:** show field-level validation text when workflow draft args/mock output are malformed; test that correction restores preview and that disabled actions cause no network calls. Evidence and regression RQ-14 are recorded.

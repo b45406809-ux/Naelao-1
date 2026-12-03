@@ -1613,3 +1613,6 @@ Owner-authored remote commit `d0470977` adds the NPR1–NPR7 planner/worker/just
 
 
 **Read-only accessibility checkpoint (2026-12-03):** Keyboard smoke covered `/new`, `/settings`, `/workflows`, and `/extensions`. Message composer is reachable at Tab 38; sampled visible form fields have associated labels; no trap observed. Two more `/settings/data-ops` reads returned 500, reinforcing NQA-007. No form/settings mutation. Evidence is `docs/quality/benchmarks/evidence/keyboard-a11y-2026-12-03.json`. Continue non-inference QA while usage is 935,520/1M.
+
+
+**Workflow validation checkpoint (2026-12-03):** Confirmed NQA-016 in the staging UI: malformed unsaved args hide the preview and disable Save/Offline mock without an explanation. No save/mock action or workflow API write occurred; only idempotent Space Bot ensure POST. Evidence `docs/quality/benchmarks/evidence/workflow-invalid-json.png`, regression RQ-14. No source fix made; continue non-inference QA while model quota remains paused.

@@ -18,3 +18,5 @@
 | RQ-13 | Completed response updates plan usage while Stats is open | Settled/reserved meter refreshes with a clear label; after reload it matches API | Shell component test + browser E2E |
 
 These are specifications only; no application test suite was changed during this checkpoint.
+
+| RQ-14 | Workflow draft contains malformed arguments or mock output | Specific inline validation appears and is associated with field; actions disabled without network side effects; correcting input restores preview | Workflow component test + browser E2E |

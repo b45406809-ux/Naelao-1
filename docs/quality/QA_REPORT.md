@@ -57,3 +57,6 @@ After this report-only checkpoint, the owner directed the work to proceed with n
 
 
 T06–T08 also passed: JSON creation/readback (54.976 s), Markdown creation/readback (46.068 s), and Python file/test workflow (89.288 s). T08 fell back from unavailable pytest to `python3 test_is_even.py`; the trace records three passing cases and independent file GETs confirm both files. T07 reload again showed the answer persisted while Last run reset to `—` (NQA-004). Daily meter was 935,520/1M at the latest read-only check, with 64,480 remaining; exact USD spend is unavailable, so no cost total is claimed.
+
+
+A read-only `/workflows` draft interaction confirmed NQA-016: malformed JSON disables save/offline mock with an empty alert; no action or remote workflow mutation occurred.
