@@ -1,11 +1,21 @@
 {
   "date": "2026-12-03",
   "environment": "staging",
-  "routes": ["/login", "/signup", "/forgot-password", "/reset-password", "/verify-email"],
-  "viewport_sizes": ["390x844", "768x1024", "1365x900"],
+  "routes": [
+    "/login",
+    "/signup",
+    "/forgot-password",
+    "/reset-password",
+    "/verify-email"
+  ],
+  "viewport_sizes": [
+    "390x844",
+    "768x1024",
+    "1365x900"
+  ],
   "all_pages_http_status": 200,
   "all_pages_document_and_body_width_equal_viewport": true,
   "horizontal_overflow_detected": false,
   "forms_submitted": false,
-  "scope_note": "Geometry-only check. Does not resolve NQA-019 accessible-label issue or replace keyboard/screen-reader testing."
+  "scope_note": "Geometry-only check. Persistent visible labels remain a usability enhancement; computed Chromium names are documented separately. Does not replace keyboard or screen-reader testing."
 }
