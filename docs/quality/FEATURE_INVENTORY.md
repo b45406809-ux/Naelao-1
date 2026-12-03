@@ -29,6 +29,7 @@ Updated 2026-12-03. This inventory records only routes and behavior reached in t
 | Notifications | Approval notice list and read/unread filter | UI-10 | Filter toggled through both settled empty states; list GET returned 200; no notification marked read |
 | Space Usage and Plan | Space usage ledger view, period toggle, plan and credit offers | UI-08 | Pages rendered; usage is empty and plan absent. Product-tenant AI quota accounting has a separate scope; relationship unresolved |
 | Project Bots and workers | Bot/project cards, groups, routines, specialist roster | UI-08 | Pages rendered; no bot, group, worker, routine or policy changes performed |
+| Agent roster and autonomy detail | Existing agents, autonomy choice, exact-name allowlist, tool catalog and template-authored instructions | UI-20 | One Naelao Agent listed; detail loaded with current Run within limits mode and 277-tool catalog. No settings changed. |
 
 ## Not yet inspected
 
