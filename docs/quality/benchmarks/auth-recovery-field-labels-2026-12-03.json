@@ -1,0 +1,36 @@
+{
+  "date": "2026-12-03",
+  "environment": "staging",
+  "routes": [
+    {
+      "path": "/forgot-password",
+      "http_status": 200,
+      "fields": [
+        { "type": "email", "placeholder": "Email", "id": null, "aria_label": null, "aria_labelledby": null, "associated_labels": [] }
+      ],
+      "form_submitted": false
+    },
+    {
+      "path": "/reset-password",
+      "http_status": 200,
+      "fields": [
+        { "type": "text", "placeholder": "Reset token", "id": null, "aria_label": null, "aria_labelledby": null, "associated_labels": [] },
+        { "type": "password", "placeholder": "New password (min 8 characters)", "id": null, "aria_label": null, "aria_labelledby": null, "associated_labels": [] }
+      ],
+      "form_submitted": false
+    },
+    {
+      "path": "/verify-email",
+      "http_status": 200,
+      "fields": [
+        { "type": "text", "placeholder": "Paste verification token", "id": null, "aria_label": null, "aria_labelledby": null, "associated_labels": [] },
+        { "type": "email", "placeholder": "Your email", "id": null, "aria_label": null, "aria_labelledby": null, "associated_labels": [] }
+      ],
+      "form_submitted": false
+    }
+  ],
+  "notes": [
+    "No email, password, verification token, or reset token was entered.",
+    "Each page requested GET /api/naelao/v1/desk-drop/session and received 401; no blocking UI error was observed, so this is not classified as a defect."
+  ]
+}

@@ -109,3 +109,9 @@ NQA-009 commits `7fb05c96` and `93b446dc` are deployed. Workflow `47009503622` p
 - After staging deployment `47026253417` completed successfully, live `/login` and `/signup` both returned HTTP 200. Email/password fields (and optional signup name) had placeholders but no associated labels, IDs, or ARIA naming attributes. No credentials were entered and no form was submitted. Added NQA-019, UI-24, regression item RQ-15, `benchmarks/auth-field-labels-2026-12-03.json`, and mobile screenshots.
 - The same post-deploy read-only `/approvals` check loaded the pending T03 AskUser item; three approval-inbox reads returned 200 with no page errors. No controls were clicked. This confirms page loading only; NQA-017/018 remain open. Evidence: `benchmarks/approvals-recheck-2026-12-03.json` and its screenshot.
 - Next: continue model-free route and accessibility coverage, inspect safe authentication recovery states, and maintain the same staging account. The daily quota remains near its cap; do not send live GLM calls until natural reset.
+
+## Checkpoint — authentication recovery routes (2026-12-03)
+
+- Read-only mobile browser visits to `/forgot-password`, `/reset-password`, and `/verify-email` each returned 200 and rendered their expected title, fields, and button. All five sampled inputs had placeholders but no label association or ARIA accessible-name attributes. No email, password, or token was entered; no form was submitted and there were no page errors. This extends NQA-019/UI-24 to ten fields across five auth/recovery routes.
+- Sanitized artifact: `benchmarks/auth-recovery-field-labels-2026-12-03.json`. The three pages each made a non-blocking `GET /api/naelao/v1/desk-drop/session` that returned 401; recorded as an observation only.
+- Next: continue model-free test coverage (keyboard auth navigation, safe settings and remaining page routes). No live inference until natural quota reset.

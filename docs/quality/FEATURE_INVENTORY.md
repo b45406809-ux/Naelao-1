@@ -4,7 +4,7 @@ Updated 2026-12-03. This inventory records only routes and behavior reached in t
 
 | Area | Observed feature | Evidence | Status |
 |---|---|---|---|
-| Authentication | Product end-user signup and password login; verification banner shown | `qa-lab` setup; account created 22:49:37Z | Signup accepted; verification banner cosmetic per approved lab instructions. Live DOM check found placeholder-only name/email/password fields with no explicit labels on `/login` and `/signup` (NQA-019) |
+| Authentication | Product end-user signup/password login, forgot-password, reset-password, email verification | `qa-lab` setup; account created 22:49:37Z; UI-24 | Signup accepted; verification banner cosmetic per approved lab instructions. All 10 sampled inputs across the five routes rely on placeholders without programmatic labels (NQA-019). Recovery forms were not submitted |
 | Spaces | List and create a Space | Space `5ba7f270-001e-4e73-9f8c-d67a6c50bcf4`, owner role | Created successfully |
 | Space home | Workspace landing page with recent threads, quick actions (DB, Run agent, Web search, Help me write, Analyze data), and prompt suggestions | `benchmarks/evidence/space-detail.png` | Loads after Space selection; not all actions clicked because they could start model tasks |
 | Responsive Space home | Mobile-width 390 × 844 layout | `benchmarks/evidence/space-home-mobile.png` | No document-level horizontal overflow; composer row has a small horizontally scrollable overflow by design |
