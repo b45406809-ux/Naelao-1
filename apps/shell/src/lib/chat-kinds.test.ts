@@ -2,16 +2,20 @@ import { describe, expect, it } from "vitest";
 import { CHAT_KINDS, botShouldAnswer, chatKind, mentionNamesFor, mentionsBot, projectRoleLabel, tierForChatKind } from "./chat-kinds";
 
 describe("chat kinds", () => {
-  it("treats only tier_4 threads as private chats", () => {
-    expect(chatKind({ thread_tier: "tier_4_scratchpad" })).toBe("private");
-    for (const tier of ["tier_1_team", "tier_2_task", "tier_3_consult", undefined] as const) {
-      expect(chatKind({ thread_tier: tier })).toBe("group");
-    }
+  it("maps the four stored tiers to owner, group, and customer chats", () => {
+    expect(chatKind({ thread_tier: "tier_4_scratchpad" })).toBe("owner");
+    expect(chatKind({ thread_tier: "tier_1_team" })).toBe("group");
+    expect(chatKind({ thread_tier: "tier_2_task" })).toBe("group");
+    expect(chatKind({ thread_tier: "tier_3_consult" })).toBe("customer");
+    expect(chatKind({ thread_tier: "tier_3_consult", system_internal: true })).toBeNull();
+    expect(chatKind({ thread_tier: "tier_3_consult", system_internal: 1 })).toBeNull();
+    expect(chatKind({ thread_tier: undefined })).toBe("group");
   });
-  it("creates private chats as tier_4 and group chats as tier_1", () => {
-    expect(tierForChatKind("private")).toBe("tier_4_scratchpad");
+  it("maps new chat kinds back to the compatible stored thread tiers", () => {
+    expect(tierForChatKind("owner")).toBe("tier_4_scratchpad");
     expect(tierForChatKind("group")).toBe("tier_1_team");
-    expect(CHAT_KINDS.map((k) => k.label)).toEqual(["Chats", "Group chats"]);
+    expect(tierForChatKind("customer")).toBe("tier_3_consult");
+    expect(CHAT_KINDS.map((k) => k.label)).toEqual(["Owner chats", "Group chats", "Customer chats"]);
   });
 });
 
@@ -19,8 +23,9 @@ describe("group chat mentions", () => {
   const names = mentionNamesFor({ name: "Launch" }, "Ada");
   const mine = { role: "user", author_type: "user", author_id: "u1" };
   const theirs = { role: "user", author_type: "user", author_id: "u2" };
-  it("always answers in a private chat", () => {
-    expect(botShouldAnswer({ kind: "private", text: "hi", mentionNames: names, senderId: "u1", history: [theirs] })).toBe(true);
+  it("always answers in owner and customer chats", () => {
+    expect(botShouldAnswer({ kind: "owner", text: "hi", mentionNames: names, senderId: "u1", history: [theirs] })).toBe(true);
+    expect(botShouldAnswer({ kind: "customer", text: "hi", mentionNames: names, senderId: "u1", history: [theirs] })).toBe(true);
   });
   it("answers a lone person in a group chat without a mention", () => {
     expect(botShouldAnswer({ kind: "group", text: "hi", mentionNames: names, senderId: "u1", history: [mine] })).toBe(true);

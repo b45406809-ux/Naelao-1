@@ -295,7 +295,7 @@ export function Chat({
   /** Bot group thread (2..5 project bots in one chat). Absent for every ordinary thread. */
   group?: { members: Array<{ agentId: string; botName: string; projectId: string; projectName: string }>; names: Record<string, string>; rootProjectId?: string };
   /** Private chat (always answered) or group chat (the bot answers when @mentioned). */
-  chatKind?: ChatKind;
+  chatKind?: ChatKind | null;
   /** Lower-case handles that call this bot in a group chat (see mentionNamesFor). */
   mentionNames?: string[];
 }) {

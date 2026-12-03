@@ -457,11 +457,12 @@ export default function ProjectDetailPage() {
     return () => window.removeEventListener("focus", onFocus);
   }, [refresh]);
 
-  async function handleNewThread(kind: ChatKind = "private") {
+  async function handleNewThread(kind: ChatKind = "owner") {
     if (!creds) return;
     setCreating(true);
     try {
-      const created = await createThread(activeSpaceId, creds, { project_id: params.projectId, title: kind === "private" ? "New chat" : "New group chat", thread_tier: tierForChatKind(kind) });
+      const title = kind === "owner" ? "New owner chat" : kind === "customer" ? "New customer chat" : "New group chat";
+      const created = await createThread(activeSpaceId, creds, { project_id: params.projectId, title, thread_tier: tierForChatKind(kind) });
       // Open it. Creating a thread and being left staring at the same list is a dead end — the
       // point of making one is to start working in it.
       router.push(`/p/${product.slug}/projects/${params.projectId}/threads/${created.id}`);
@@ -980,7 +981,7 @@ export default function ProjectDetailPage() {
               New group chat
             </button>
           )}
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleNewThread("private")} disabled={creating}>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleNewThread("owner")} disabled={creating}>
             <svg viewBox="0 0 16 16" fill="none" strokeWidth={1.5} stroke="currentColor" width={12} height={12}>
               <line x1="8" y1="3" x2="8" y2="13" /><line x1="3" y1="8" x2="13" y2="8" />
             </svg>

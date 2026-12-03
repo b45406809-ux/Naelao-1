@@ -152,6 +152,10 @@ extensions. Enforce the same effective-access and billing contracts in SDK and e
   worker consultations stay internal execution records and are not exposed as customer chats —
   preserves operational traces while giving external conversations the customer privacy boundary —
   cost if wrong: existing consultation UX requires a separate visible chat kind.
+- **Tier-3 storage compatibility:** a tier-3 thread remains internal unless its creator explicitly
+  marks it as a customer thread (`system_internal=false`); sub-agent threads are always internal —
+  preserves historical tier-3 privacy while supporting customer-channel chats — cost if wrong: a
+  channel adapter that omits the flag keeps its customer conversation out of the visible list.
 - **Permission ordering:** effective permissions are a named capability intersection, not a numeric
   role ranking; “edit named target” is restricted to the exact group-approved resource — prevents
   a preset from implying access to unrelated bot data — cost if wrong: capabilities may need a
@@ -191,7 +195,8 @@ production deployment remain owner-approval gates.
 |---|---|---|---|
 | Plan queued | `98030ed8` | `git diff --check`; P0–P7 heading check; mapped source paths exist | Owner then said “Start now”; priority was promoted ahead of QA and P0 began. |
 | P0 — source inventory | `da2877d6` | `git diff --check`; whole-repository token sweep; source, route, schema, SDK and test map; internal links pass | Done. Continue with P1: additive chat kinds and group membership/invite contract. |
-| P1.1 — chat-kind and membership schema contract | Pending | — | Next: define additive migration and owner-scoped group/invite routes, then implement with focused tests. |
+| P1.1 — compatible chat-kind mapping | Pending | Node runtime smoke; `git diff --check`; Vitest/typecheck pending CI | Owner/group/customer map to existing stored tiers. Tier-3 customer visibility is explicit; worker consultations remain internal. Next: confirm CI, then implement additive group membership/invite records in P1.2. |
+| P1.2 — group membership and invite records | Pending | — | Define/implement additive tables, owner-authorized invite lifecycle, and owner bot chat-list projection. |
 
 ## Completion condition
 

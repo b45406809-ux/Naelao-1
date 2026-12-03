@@ -58,6 +58,38 @@ describe("Space bot project", () => {
     expect(((await shared.json()) as { thread_tier: string }).thread_tier).toBe("tier_1_team");
   });
 
+  it("keeps customer tier-3 threads visible while worker consultations remain internal", async () => {
+    const { call } = setup();
+    const bot = (await (await call("POST", "/projects/space-bot", { space_id: "s1" })).json()) as P;
+    const customer = await call("POST", "/threads", {
+      id: "customer-call", space_id: "s1", project_id: bot.id, created_by: "u1",
+      thread_kind: "channel", thread_tier: "tier_3_consult", system_internal: false,
+    });
+    expect(customer.status).toBe(201);
+    expect(((await customer.json()) as { system_internal: number }).system_internal).toBe(0);
+    const worker = await call("POST", "/threads", {
+      id: "worker-consult", space_id: "s1", project_id: bot.id, created_by: "u1", thread_kind: "sub_agent",
+    });
+    expect(worker.status).toBe(201);
+    expect(((await worker.json()) as { thread_tier: string; system_internal: number })).toMatchObject({
+      thread_tier: "tier_3_consult", system_internal: 1,
+    });
+    const listed = (await (await call("GET", `/threads?space_id=s1&project_id=${bot.id}&viewer_id=u1`)).json()) as { data: Array<{ id: string }> };
+    expect(listed.data.map((thread) => thread.id)).toContain("customer-call");
+    expect(listed.data.map((thread) => thread.id)).not.toContain("worker-consult");
+  });
+
+  it("preserves the historical internal default for tier-3 threads without an explicit customer flag", async () => {
+    const { call } = setup();
+    const bot = (await (await call("POST", "/projects/space-bot", { space_id: "s1" })).json()) as P;
+    const consultation = await call("POST", "/threads", {
+      id: "legacy-consult", space_id: "s1", project_id: bot.id, created_by: "u1", thread_tier: "tier_3_consult",
+    });
+    expect(((await consultation.json()) as { system_internal: number }).system_internal).toBe(1);
+    const listed = (await (await call("GET", `/threads?space_id=s1&project_id=${bot.id}&viewer_id=u1`)).json()) as { data: Array<{ id: string }> };
+    expect(listed.data.map((thread) => thread.id)).not.toContain("legacy-consult");
+  });
+
   it("has no shared team room and resolves a thread by its session id", async () => {
     const { call, storage } = setup();
     const bot = (await (await call("POST", "/projects/space-bot", { space_id: "s1" })).json()) as P;

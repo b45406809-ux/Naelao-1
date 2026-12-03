@@ -13983,7 +13983,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (validated instanceof Response) return validated;
       groupProjectIdsJson = JSON.stringify(validated);
     }
-    const systemInternal = tier === "tier_3_consult" ? 1 : body.system_internal ? 1 : 0;
+    // Tier 3 stores both customer-channel chats and private worker consultations. Preserve the
+    // legacy internal default; customer channel callers must explicitly pass false to expose the
+    // customer conversation in its chat list. Sub-agent threads always remain internal.
+    const systemInternal = kind === "sub_agent" || (tier === "tier_3_consult" && body.system_internal !== false) || body.system_internal === true ? 1 : 0;
     const clientEncrypted = tier === "tier_4_scratchpad" && body.client_encrypted === true ? 1 : 0;
     const id = body.id ?? crypto.randomUUID();
     const now = new Date().toISOString();
