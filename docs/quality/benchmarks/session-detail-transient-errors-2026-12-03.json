@@ -1,0 +1,22 @@
+{
+  "date": "2026-12-03",
+  "environment": "staging",
+  "route": "/p/naelao/sessions/:sessionId",
+  "thread_id": "9ecac7b5-ebeb-49cc-9e71-edba3e42441f",
+  "session_id": "a5983c53-6d72-4e5e-8589-6bf691d42849",
+  "run_id": "11b762cb-7963-40f6-8196-02963f06a5a8",
+  "document_status": 200,
+  "observation": "The URL redirected to the canonical project thread route. Saved answer rendered; Stats showed Last run — and provider usage 36,427 / 198.",
+  "failed_read_requests": [
+    {"path": "/v1/spaces/:spaceId/threads", "status": 500, "code": "internal_error", "count": 4, "refs": ["3a0583b2-b413-41e8-8bca-56b61ff2e889", "06eee045-3b11-4fc7-a449-297cc4ae5e3c", "8eddf1d9-959d-45de-bd26-4f66601f9679", "7a681c99-efa0-4e0a-bfbc-44d708d83b06"]},
+    {"path": "/v1/spaces/:spaceId/threads/:threadId", "status": 500, "code": "internal_error", "count": 2, "refs": ["afb0db1a-30d4-49ec-b3fc-ccfbee865ba4", "79f24316-0f45-47e7-9280-6c030aba58de"]},
+    {"path": "/v1/spaces/:spaceId/agent-definitions", "status": 500, "code": "internal_error", "count": 1, "refs": ["e3a8b223-3a9c-4e6f-a59d-75ae34943f5f"]},
+    {"path": "/v1/spaces/:spaceId/sessions/:sessionId/agent/active-run", "status": 500, "code": "internal_error", "count": 1, "refs": ["8b3ab5ba-0ef9-4935-a3fb-c81897a2aa76"]},
+    {"path": "/v1/spaces/:spaceId/sessions/:sessionId/agent/interrupted", "status": 500, "code": "internal_error", "count": 1, "refs": ["271f1f26-e89f-47f7-9bc7-f7c2981c9026"]},
+    {"path": "/v1/spaces/:spaceId/pull-request-cards", "status": 500, "code": "internal_error", "count": 2, "refs": ["5f7ea4a1-ca3a-438e-8473-aa84178b1554", "45fd8d2e-1726-4b4f-9180-c0ba3f29bfe0"]},
+    {"path": "/v1/spaces/:spaceId/connectors/status", "status": 500, "code": "internal_error", "count": 3, "refs": ["8c4f9fbf-4452-45b4-8dc1-2bdb67e00a58", "4e9c054f-92f4-48a7-8c00-f1b70b63fe43", "77267f84-550a-4c3e-b3a9-6cce30630a5f"]},
+    {"path": "/v1/spaces/:spaceId/sessions/:sessionId/agent/runs/:runId/trace", "status": 500, "code": "internal_error", "count": 1, "refs": ["f4135667-e3d7-424b-af47-502a932fcddd"]}
+  ],
+  "non_get_requests": [{"method": "POST", "path": "/v1/spaces/:spaceId/space-bot", "purpose": "idempotent Space Bot ensure on route load"}],
+  "model_call": false
+}
