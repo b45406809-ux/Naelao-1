@@ -30,3 +30,5 @@ The suite contains 26 tasks. T01–T04 have passed their stated criteria; T05 fi
 | JSON workspace file creation/readback | T06 run `d2f3eb1e-4e22-4d85-a13e-a8e61bdc0b32`, session `d3a52ad1-0739-4915-a5f2-d9232b7c69d8`; trace Delegate/Read succeeded and UI completed | PASS | `totals.json` matched requested object; visible completion 54.976s. Meter +106,590 to 268,218 daily. Exact USD cost unavailable.
 
 | Markdown file creation delegates and verifies output | T07 run `11b762cb-7963-40f6-8196-02963f06a5a8`; Delegate(coder) and Read succeeded; independent workspace GET exact | PASS | Exact title, headings, bullet and next-step text. Completion 46.068s. Reload retained answer but not Last run state (NQA-004).
+
+| Python create-and-test workflow runs fallback command when pytest is absent | T08 run `6e83e3c8-cc51-414f-ad92-32725ca89e41`, session `bc56ac10-ad5e-456c-bb4e-ebd8582bbeb1`; Delegate result records pytest ImportError then `python3 test_is_even.py`, trace output `1/2/3 passed`; file GETs 200 | PASS | Module and assertions match 0→true, 2→true, 3→false. Total completion 89.288s; first-visible latency unmeasured.
