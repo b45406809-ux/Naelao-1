@@ -39,7 +39,7 @@ Full owner-approved plan and P0–P7 acceptance criteria: [Single-owner bots, gr
 
 | Substep | Commit | Checks/evidence | Status / exact next action |
 |---|---|---|---|
-| Plan queued | Pending | `git diff --check`; source-map path check | Queued behind staging QA. After QA completion/block, start P0 and commit `docs/research/bots-and-groups-inventory.md`. |
+| Plan queued | `98030ed8` | `git diff --check`; P0–P7 heading check; all mapped source paths exist; `AGENTS.md` = `CLAUDE.md` | Queued behind staging QA. After QA completion/block, start P0 and commit `docs/research/bots-and-groups-inventory.md`. |
 
 ## Active task — Planner roles, worker roster and just-bash shell (2026-11-30)
 
