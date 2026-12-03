@@ -1,0 +1,187 @@
+{
+  "captured_at": "2026-12-02",
+  "environment": "staging",
+  "model_calls": 2,
+  "source": "Playwright request/response timestamps from private /dev/shm run captures; only method/path/status/duration persisted",
+  "non_get_requests": [
+    {
+      "task": "T01",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot",
+      "status": 200,
+      "duration_ms": 576
+    },
+    {
+      "task": "T01",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/threads",
+      "status": 201,
+      "duration_ms": 287
+    },
+    {
+      "task": "T01",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions",
+      "status": 201,
+      "duration_ms": 363
+    },
+    {
+      "task": "T01",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions/0d9d291f-bad2-4eab-815e-1819c5804c4d/messages",
+      "status": 201,
+      "duration_ms": 514
+    },
+    {
+      "task": "T01",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions/0d9d291f-bad2-4eab-815e-1819c5804c4d/agent/run",
+      "status": 202,
+      "duration_ms": 4766
+    },
+    {
+      "task": "T01",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions/stream-ticket",
+      "status": 200,
+      "duration_ms": 921
+    },
+    {
+      "task": "T02",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot",
+      "status": 200,
+      "duration_ms": 1437
+    },
+    {
+      "task": "T02",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/threads",
+      "status": 201,
+      "duration_ms": 249
+    },
+    {
+      "task": "T02",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions",
+      "status": 201,
+      "duration_ms": 306
+    },
+    {
+      "task": "T02",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions/1aeb0f02-a583-4a26-a6bb-0c272bf60891/messages",
+      "status": 201,
+      "duration_ms": 287
+    },
+    {
+      "task": "T02",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions/1aeb0f02-a583-4a26-a6bb-0c272bf60891/agent/run",
+      "status": 202,
+      "duration_ms": 2858
+    },
+    {
+      "task": "T02",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions/stream-ticket",
+      "status": 200,
+      "duration_ms": 684
+    },
+    {
+      "task": "T03",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot",
+      "status": 200,
+      "duration_ms": 428
+    },
+    {
+      "task": "T03",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/threads",
+      "status": 201,
+      "duration_ms": 281
+    },
+    {
+      "task": "T03",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions",
+      "status": 500,
+      "duration_ms": 66
+    },
+    {
+      "task": "T04",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot",
+      "status": 200,
+      "duration_ms": 606
+    },
+    {
+      "task": "T04",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/threads",
+      "status": 201,
+      "duration_ms": 256
+    },
+    {
+      "task": "T04",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions",
+      "status": 201,
+      "duration_ms": 594
+    },
+    {
+      "task": "T04",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions/ee641289-963b-49be-90a5-5d72661faa25/messages",
+      "status": 201,
+      "duration_ms": 301
+    },
+    {
+      "task": "T04",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions/ee641289-963b-49be-90a5-5d72661faa25/agent/run",
+      "status": 202,
+      "duration_ms": 3506
+    },
+    {
+      "task": "T04",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions/stream-ticket",
+      "status": 200,
+      "duration_ms": 745
+    },
+    {
+      "task": "T04",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions/ee641289-963b-49be-90a5-5d72661faa25/agent/interrupted",
+      "status": 200,
+      "duration_ms": 390
+    },
+    {
+      "task": "T04",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions/stream-ticket",
+      "status": 200,
+      "duration_ms": 406
+    },
+    {
+      "task": "T04",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions/ee641289-963b-49be-90a5-5d72661faa25/agent/interrupted",
+      "status": 200,
+      "duration_ms": 341
+    },
+    {
+      "task": "T04",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions/stream-ticket",
+      "status": 200,
+      "duration_ms": 386
+    },
+    {
+      "task": "T04",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions/ee641289-963b-49be-90a5-5d72661faa25/agent/interrupted",
+      "status": 200,
+      "duration_ms": 352
+    },
+    {
+      "task": "T04",
+      "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions/stream-ticket",
+      "status": 200,
+      "duration_ms": 598
+    },
+    {
+      "task": "settings-page-load",
+      "path": "/v1/spaces/{space}/space-bot",
+      "method": "POST",
+      "status": 200,
+      "duration_ms": 470,
+      "notes": "automatic Space bot ensure on full page navigation"
+    },
+    {
+      "task": "workflow-page-load",
+      "path": "/v1/spaces/{space}/space-bot",
+      "method": "POST",
+      "status": 200,
+      "duration_ms": 470,
+      "notes": "automatic Space bot ensure on full page navigation"
+    }
+  ],
+  "limitations": "T01 used a legacy capture whose response event path was parsed from the router URL. Includes requests that are setup/navigation, user message submission, run creation, stream-ticket issue, and T04 interruption-status polling. No request body or credentials stored."
+}

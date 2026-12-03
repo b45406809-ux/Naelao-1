@@ -1,0 +1,46 @@
+{
+  "captured_at": "2026-12-02T23:15:09.192Z",
+  "space_id": "5ba7f270-001e-4e73-9f8c-d67a6c50bcf4",
+  "project_id": "24c5d0ce-eac3-4956-af43-ab098bbd2a87",
+  "expected_successful_runs": [
+    "0df291bb-9b92-4f0c-bf18-218f8cc746e8",
+    "b305c590-afef-4356-9cca-cfa1d19b5d49"
+  ],
+  "analytics": {
+    "status": 200,
+    "window_days": 30,
+    "runs": {
+      "total": 0,
+      "completed": 0,
+      "failed": 0,
+      "success_rate": null,
+      "vs_prior_period": null
+    },
+    "credits": {
+      "used": 0,
+      "vs_prior_period": null
+    },
+    "tokens_used": 0,
+    "daily_recent": [
+      {
+        "day": "2026-12-01",
+        "credits": 0,
+        "runs": 0
+      },
+      {
+        "day": "2026-12-02",
+        "credits": 0,
+        "runs": 0
+      }
+    ]
+  },
+  "threads_status": 200,
+  "thread_count": 4,
+  "thread_ids": [
+    "d1f0f81a-9faf-41da-a31b-ff44be9ffe95",
+    "3dc4d781-8ee2-4095-b5f3-599fe65fd032",
+    "03fd72c7-8fc3-402a-9d73-3d65d22e155d",
+    "c734aa6f-f5e3-49a1-b145-617308e25dc5"
+  ],
+  "ui_summary": "SPACE ACTIVITY · LAST 30 DAYS\n1\nNaelao QA Lab 2026-12-02\n0 runs · 0 credits\n0 runs\nlast 30 days\nINSTALLED SPACE TEMPLATES\nNaelao QA Lab 2026-12-02\nReview the pinned installed"
+}

@@ -1,0 +1,56 @@
+# Naelao staging QA report
+
+**Interim verdict: NOT READY for a release review.** This is not the final report: T01–T04 passed, T05's content assertion passed but its full interaction is partial, and T06–T26 remain untested. Further feature, role, accessibility, reliability and staging recovery coverage remains open.
+
+## Scope and results
+
+- Environment: `https://naelao-shell-staging.pages.dev` only.
+- Account: one throwaway `@example.com` product-end-user account; one test Space.
+- Model: GLM 5.3 Flash only.
+- Benchmark tasks attempted: 5; four passed, one partial; one earlier setup failure was recovered by retry. T06–T26 remain untested. A separate `.txt` smoke was correctly blocked by quota, without a plan change or second account.
+- Three additional read-only UI probes covered Spaces activity, navigation, and mobile layout; activity totals were incorrect (NQA-005), while navigation and mobile page-width checks passed.
+- One unauthenticated access check returned 401 and redirected to sign-in.
+- After cooldown, Projects and Sessions pages rendered without request failures. The project list showed one bot project; Sessions was empty because current assistant chats are thread-linked. The T02 answer remained visible after reload while its Stats `Last run` status did not.
+- Additional read-only route review covered settings, analytics, extensions, workflows, notifications, usage, plan, assistant settings, bots, and workers. Each page returned HTTP 200 with no browser page errors or failed requests in the slow sweep. Representative pages were checked at mobile (390 × 844), tablet (768 × 1024), and desktop (1365 × 900); no page-level horizontal overflow was found. This is not full accessibility or visual testing.
+- Repeated Settings loads exposed NQA-007: the archive/key-rotation data endpoint consistently returned generic HTTP 500. Across visits, nine request IDs were captured; one 8-second visit produced four failures. The panel initially says there are no verified archives, then shows a generic error around eight seconds later. No archive/rotation action was triggered.
+- A post-cooldown single-route Project Bot detail check reproduced `Malformed JWT` on explicitly intended project panels (NQA-009/UI-12). The narrow route allowlist fix and negative regression cases are now local; automated tests and staging verification are pending.
+- Usage and Analytics pages show zero/no usage despite the successful GLM runs and high tenant plan meter. Their underlying ledgers appear distinct (`usage_events` scoped to Space versus tenant-level plan accounting); the product contract is unresolved, so this is not yet classified as a billing defect.
+- Mobile Space-home smoke at 390 × 844 found no document-level horizontal overflow. This does not cover accessibility or all controls.
+- Five inference calls completed across T01–T05 (T05 is partial). T01 took 28.161 seconds; T02 took 22.478 seconds. T02's final answer was correct and persisted after reload. No reliable time-to-first-token measurement was captured.
+- Exact USD spend is unavailable in the UI/trace evidence. The campaign stayed under the $10 authorization to the best of available evidence; do not treat unknown provider cost as zero.
+- A successful response used 11,550 input/4 output tokens (T01) and 11,572 input/39 output tokens (T02). Both traces used provider usage and answered without tools, appropriate for the prompts.
+- T03 and T04 passed after the natural daily quota reset. The separate `.txt` smoke hit `plan_token_quota_reached` before inference; it was treated as a correct safety stop. No plan change, database edit, or second-account workaround was attempted.
+- T05's file-content assertion passed, but a broad staging API outage interrupted status/trace confirmation. A local polling-recovery hardening change now retains the durable run identifier after transient polling errors; automated and live verification are pending (NQA-010/011).
+
+## Confirmed findings
+
+1. **New product-end-user accounts use their product tenant's shared plan meter.** The new QA account showed about 925.5K/1M daily usage after its first 11.5K-token run. Code inspection confirms plan usage is aggregated by tenant/org ID, while signup gives product end users the product tenant ID. This explains high starting usage if other users or earlier activity used the same tenant. It does not expose message content. Product-level vs user-level quota scope needs an explicit decision.
+2. **The displayed settled-use meter can differ from request admission.** Billing admission includes active reservations; the visible summary reads settled events. At 948.7K/1M, T04 was refused with no inference because the estimated request plus existing reservations could not fit. Exact held rows were not available to inspect.
+3. **One session-creation request returned a generic 500.** T03 failed before a session/run ID; a direct retry on the same thread returned 201. Root cause is unconfirmed and should be correlated with staging logs.
+4. **Last-run status is client-local.** T02's answer and usage persist after reload, but the Stats field shows `Last run —`; T04's quota-refusal reason also disappears. Frontend code review confirms run/error state is not hydrated from durable history. Confirm the desired persistence contract.
+5. **Space activity analytics is not reflecting successful runs.** The `/spaces` page and `agent-analytics` API returned zero runs/credits/tokens after T01 and T02 completed; the thread list contained four threads. The writer is best-effort, so inspect its staging acceptance path.
+6. **Archive and key-rotation inventory repeatedly fails.** `/v1/spaces/:id/data-ops` returns 500 with generic errors on repeated UI requests. The panel reports an empty archive list before the delayed error appears. Server root cause is unknown; correlate the request IDs in NQA-007 with staging Worker logs.
+7. **Project detail panels rejected valid product sessions.** A single-route, post-cooldown check reproduced 401 `Malformed JWT` on scoped project detail APIs. Exact router allowlist paths and positive/negative regression cases are implemented locally; tests and staging recheck are blocked by missing dependencies and staging health (NQA-009).
+8. **Staging API became broadly unavailable during T05.** Multiple read-only APIs returned 500s and health requests timed out. The cause remains unknown; no inference is made about production (NQA-010).
+
+## Security, data integrity, performance
+
+- No cross-account transcript access was attempted. Code evidence points to a shared tenant quota aggregate, not transcript leakage.
+- Unauthenticated access to the T02 messages endpoint returned 401 and direct thread navigation redirected to `/login`; no content was displayed. Authenticated cross-user isolation remains untested.
+- No unauthorized resource, destructive operation, external message, or production system was tested.
+- Total response latency was 22–28 seconds in the two successful runs. Streaming/first-token latency remains unmeasured.
+- No page errors were observed in the captured runs. This small sample does not establish reliability or security readiness.
+- The original rapid 22-route sweep hit rate limits and is treated as contaminated. The slower follow-up rendered the ten listed pages and the separate representative viewport sweep found no horizontal overflow. Many features remain untested.
+- Existing targeted Vitest suites could not start: the installed worker shim points to an absent root `node_modules/.pnpm` Vitest package. No dependency install was attempted due the user's instruction and zero free space.
+
+## Remaining blockers and next steps
+
+1. Continue the mission using `QA_TODO.md`; do not treat this interim report as completion.
+2. Verify the local NQA-009 route fix with Router tests and the staging Project detail page after service recovery; continue investigating NQA-007 and the contaminated UI-13 route separately.
+3. Investigate aggregate usage/reservation scope and the zero Space analytics writer without querying transcript content.
+4. After staging health recovers, rerun T05 once and continue T06–T26 on the same account; do not bypass quota.
+5. Measure streaming with timestamped DOM evidence and continue role/isolation, keyboard/accessibility, integration, error-recovery, and regression coverage.
+
+## Change boundary
+
+After this report-only checkpoint, the owner directed the work to proceed with narrow fixes and commits. NQA-009's router allowlist and regression cases, plus NQA-011's transient run-poll recovery logic and classification tests, are implemented locally. No deployment or live verification has occurred. Production remains untouched. Continue to report automated/live verification gaps explicitly.

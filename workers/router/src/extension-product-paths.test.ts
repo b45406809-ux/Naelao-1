@@ -51,6 +51,34 @@ describe("product session routes for composed project extensions", () => {
   });
 });
 
+describe("product session routes for project detail panels", () => {
+  it.each([
+    "/spaces/s/projects/p/usage",
+    "/spaces/s/projects/p/main-runtime-profile",
+    "/spaces/s/projects/p/space-shared-channel-knowledge",
+    "/spaces/s/projects/p/space-shared-channel-knowledge/install-a/knowledge-grants",
+    "/spaces/s/projects/p/learnings",
+    "/spaces/s/projects/p/learnings/suggestion-a/approve",
+    "/spaces/s/projects/p/learnings/suggestion-a/reject",
+    "/spaces/s/kb/projects/p/external-publications",
+    "/spaces/s/kb/projects/p/external-publications/course_material/sources",
+  ])("resolves Product session identity for the explicitly scoped project panel %s", path => {
+    expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path))).toBe(true);
+  });
+
+  it("does not allow arbitrary project or knowledge subroutes through Product session auth", () => {
+    for (const path of [
+      "/spaces/s/projects/p/usage/details",
+      "/spaces/s/projects/p/main-runtime-profile/private-state",
+      "/spaces/s/projects/p/space-shared-channel-knowledge/install-a/secrets",
+      "/spaces/s/projects/p/learnings/suggestion-a/delete",
+      "/spaces/s/kb/projects/p/external-publications/course_material/events",
+      "/spaces/s/kb/projects/p/external-publications/course_material/search-preview",
+      "/spaces/s/kb/projects/p/external-publications/course_material/sources/extra",
+    ]) expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path))).toBe(false);
+  });
+});
+
 describe("product session routes for self-service data rights", () => {
   it.each(["/spaces/s/me/export", "/spaces/s/me/data", "/spaces/s/product-users/me", "/spaces/s/product-users/me/export",
     "/spaces/s/product-users/me/active-space",

@@ -1,0 +1,45 @@
+{
+  "environment": "staging",
+  "observed_at": "2026-12-02T23:25:00Z",
+  "checks": [
+    {
+      "id": "UI-04",
+      "route_requested": "/p/naelao/projects",
+      "route_final": "/projects/all",
+      "http_status": 200,
+      "settle_wait_ms": 4000,
+      "loading_state": false,
+      "visible_content": "All Projects; one Space bot project",
+      "failed_requests": [],
+      "page_errors": [],
+      "non_get": ["POST /v1/spaces/{space}/space-bot"],
+      "screenshot": "evidence/projects-list.png"
+    },
+    {
+      "id": "UI-05",
+      "route_requested": "/p/naelao/sessions",
+      "route_final": "/sessions",
+      "http_status": 200,
+      "settle_wait_ms": 4000,
+      "loading_state": false,
+      "visible_content": "No conversations yet — start one from Home.",
+      "failed_requests": [],
+      "page_errors": [],
+      "interpretation": "Thread-linked Space assistant conversations are shown under Project threads and excluded from Sessions by the current data model; verify whether the empty-state copy is clear."
+    },
+    {
+      "id": "UI-06",
+      "route_requested": "/p/naelao/projects/{space_bot_project}/threads/{T02_thread}",
+      "http_status": 200,
+      "settle_wait_ms": 4000,
+      "loading_state": false,
+      "answer_persisted": true,
+      "last_run_field_after_reload": "—",
+      "provider_usage_after_reload": "11572 / 39",
+      "failed_requests": [],
+      "page_errors": [],
+      "screenshot": "evidence/t02-thread-after-route-sweep.png"
+    }
+  ],
+  "note": "All are read-only GET/page loads. No model calls were sent."
+}

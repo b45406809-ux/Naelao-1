@@ -686,6 +686,17 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/durable-tasks(?:\/[^/]+)?$/,
   /^\/spaces\/([^/]+)\/projects\/[^/]+\/task-stop$/,
   /^\/spaces\/([^/]+)\/runtime-installations$/,
+  // Project detail panels use opaque Product sessions too. Each target Worker rechecks current
+  // Project membership or Space admin authority; keep these paths explicit rather than allowing
+  // arbitrary project subroutes through product-session authentication.
+  /^\/spaces\/([^/]+)\/projects\/[^/]+\/usage$/,
+  /^\/spaces\/([^/]+)\/projects\/[^/]+\/main-runtime-profile$/,
+  /^\/spaces\/([^/]+)\/projects\/[^/]+\/space-shared-channel-knowledge$/,
+  /^\/spaces\/([^/]+)\/projects\/[^/]+\/space-shared-channel-knowledge\/[^/]+\/knowledge-grants$/,
+  /^\/spaces\/([^/]+)\/projects\/[^/]+\/learnings$/,
+  /^\/spaces\/([^/]+)\/projects\/[^/]+\/learnings\/[^/]+\/(?:approve|reject)$/,
+  /^\/spaces\/([^/]+)\/kb\/projects\/[^/]+\/external-publications$/,
+  /^\/spaces\/([^/]+)\/kb\/projects\/[^/]+\/external-publications\/[^/]+\/sources$/,
   // The Shell lists the caller's container installations; disabled inventory still requires the
   // Spaces worker's owner/admin or manageable-Project check.
   /^\/spaces\/([^/]+)\/container-installations$/,

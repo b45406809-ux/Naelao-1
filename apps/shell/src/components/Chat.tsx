@@ -11,6 +11,7 @@
 import { CHAT_KINDS, botShouldAnswer, chatKind, type ChatKind } from "@/lib/chat-kinds";
 import * as React from "react";
 import Link from "next/link";
+import { isTransientRunPollFailureStatus } from "@/lib/run-poll-recovery";
 import {
   ApiError,
   getMessages,
@@ -1110,12 +1111,20 @@ export function Chat({
           if (!settled) {
             settled = true;
             stopPolling();
-            setStreamingContent("");
             setIsLoading(false);
             setLiveActivity([]);
             setRetryStatus(null);
-            clearActiveRunId(spaceId, sessionKey);
-            setError(userFacingErrorMessage(err, undefined, "Polling failed"));
+            if (err instanceof ApiError && isTransientRunPollFailureStatus(err.status)) {
+              // The durable run may still be executing even though this tab could not read its
+              // status after bounded retries. Keep its id so the mount-time reattach path can
+              // recover it after the service returns; dropping it would strand a successful run
+              // behind a generic error and make a user repeat work that may already have run.
+              setBackgroundNotice("Couldn't confirm the run status. It may still be working; reopen this conversation to check.");
+            } else {
+              setStreamingContent("");
+              clearActiveRunId(spaceId, sessionKey);
+              setError(userFacingErrorMessage(err, undefined, "Polling failed"));
+            }
           }
         } finally {
           inFlight = false;

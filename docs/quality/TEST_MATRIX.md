@@ -1,0 +1,39 @@
+# Test matrix
+
+Updated 2026-12-03. Staging only. The 26-case task suite is in `benchmarks/suite.jsonl`.
+
+| ID | Category | Result | Evidence / notes |
+|---|---|---|---|
+| Setup | Signup, login, create one Space | PASS | Account signup and Space creation returned 201; Space `5ba7f270-001e-4e73-9f8c-d67a6c50bcf4` |
+| T01 | Simple chat | PASS | Run `0df291bb-9b92-4f0c-bf18-218f8cc746e8`; session `0d9d291f-bad2-4eab-815e-1819c5804c4d`; exact `Ready.` answer; 28,161 ms; 11,550 input / 4 output tokens |
+| T02 | Arithmetic reasoning | PASS | Run `b305c590-afef-4356-9cca-cfa1d19b5d49`; session `1aeb0f02-a583-4a26-a6bb-0c272bf60891`; correct $350 with calculation; 22,478 ms; 11,572 input / 39 output tokens; persisted answer confirmed by GET and reload |
+| T03 | Ambiguous request / AskUser | PASS (clarification reached; continuation untested) | On a fresh task, run `04ab33f3-ffe9-4870-9fc9-cd3cbd6f4d3d`, session `5adbe563-0d69-42b9-ad9c-7136b459e9c3`, thread `4d580c67-967d-4211-b52d-db098bbd2a87`. The assistant asked four focused questions about meeting type, report scope, source material and format, then paused in `awaiting_question_answer`; no facts were invented. The harness marked it incomplete because it only looks for an assistant-message substring, not an AskUser card. Earlier independent session-create 500 remains NQA-003. No user answer was submitted. |
+| T04 | File creation CSV | PASS | Run `8e356a14-997d-4b42-8ec7-aef4ce831449`, session `0fd90de0-8b63-4218-b929-30714428f538`, thread `0e43e973-9ccd-4b67-a2e2-213c05175ddd`. Delegate created `attendees.csv`; planner `Read` succeeded; follow-up workspace file list and read endpoints returned 200 and confirmed exact header plus two rows. The first direct file GET returned transient 500/ref `1ecf3684-9ae8-4935-9740-99b93450ff88`; list+read both passed on immediate retry. UI showed `Last run completed`; local harness false-negative was caused by its answer visibility matcher and a 123.7s polling loop, not actual response latency. Daily plan meter rose from 0 to 68,932 after the task. Prior quota-blocked `.txt` smoke (`eeb2260a-8dd9-4a54-83b6-9aa8291e1004`) remains a separate admission test; no quota bypass. |
+| T05 | Edit CSV containing quoted commas | PARTIAL PASS / BLOCKED BY STAGING API ERRORS | Run `8ec4d0aa-2069-4d4f-822f-bb8f2fbaf4dc`, session `6efda963-7ac2-4123-b887-e11a48a88699`, thread `cffd0a46-56df-4786-a8c5-0f42ecce6899`. Independent workspace GET verified exactly four data rows and correct quoting for `"Doe, Jane"` and `"Acme, Inc."`; prior rows are unchanged. However, initial UI showed a generic error and Last run `running`; trace GET returned 500. Reload restored the answer but API generated 61 500s/6s; post-cooldown GET and health checks also failed. Tool selection and stable completion are unverified; NQA-010. |
+| UI-01 | Space activity analytics | FAIL | Space `/agent-analytics?window=30d` returned `runs.total=0`, `tokens_used=0`, while T01/T02 completed and the thread list showed four threads. NQA-005. |
+| UI-02 | Navigate from Spaces list to selected Space home | PASS WITH NOTE | Link selected the active Space and loaded `/new` with recent threads and quick-action controls. One console error reported a 404 resource without a matching captured HTTP response URL; not yet attributable or user-visible. |
+| UI-03 | Mobile Space home at 390 × 844 | PASS WITH NOTE | No page-level horizontal overflow; composer row uses a horizontally scrollable dock. Screenshot `benchmarks/evidence/space-home-mobile.png`. Accessibility and touch-target checks remain untested. |
+| SEC-01 | Unauthenticated access to a private thread/messages API | PASS | Messages API returned 401 `unauthorized`; browser redirected the private thread URL to `/login` and did not display the answer. This is not a cross-account authorization test. |
+| UI-04 | Projects list after route cooldown | PASS | `/projects` redirected to `/projects/all`, rendered one Space bot project after 4s, with no failed requests or page errors. |
+| UI-05 | Sessions empty state | PASS WITH COPY QUESTION | Page loaded with no standalone sessions, while four chats are listed under Project threads. Code model excludes thread-linked sessions from Sessions; verify empty-state copy. |
+| UI-06 | T02 thread reload | PASS WITH STATUS GAP | Answer and provider usage persisted, but Stats `Last run` is `—`; see NQA-004. |
+| UI-07 | Settings archive/key-rotation panel | FAIL | Reproduced 500 on every `GET /data-ops` request; generic alert appears only after ~8s, while empty archive state is shown meanwhile. NQA-007. |
+| UI-08 | Additional product pages (analytics, extensions, workflows, notifications, usage, plan, assistant settings, bots, workers) | PASS WITH OPEN DATA QUESTIONS | All navigations HTTP 200; no page errors/failed requests. Analytics/usage show zero/no usage despite T01/T02; product-vs-Space ledger scope unresolved. No mutations performed. |
+| UI-09 | Responsive page geometry | PASS WITH LIMITS | Dashboard, settings, extensions, workflows, analytics, notifications checked at 390×844, 768×1024, 1365×900; no document horizontal overflow or oversized body child. This is a geometry smoke check, not full visual/accessibility conformance. |
+| UI-10 | Analytics and notification view filters | PASS WITH EMPTY DATA | Analytics 30d/90d controls accepted selection. Notification “Show read too” toggled to “Show unread only”; both settled states were correct for an account with no notifications, and notifications GETs returned 200. |
+| UI-11 | Workflow editor local structure operations | PASS | Added and removed a local step, then `qa.echo` ran through Run offline mock. UI reported 0 provider calls, 0 Worker runs and 0 credits; no workflow was saved or scheduled. |
+| UI-12 | Space Bot project detail panels | FIX IMPLEMENTED — VERIFICATION BLOCKED | Post-cooldown single-route retest reproduced product-session API 401 `Malformed JWT` on project subroutes and visible raw error under Managed Runtime State. Exact router allowlist fix and positive/negative tests are local. Router test runner is missing and staging is unhealthy; see NQA-009. |
+| UI-13 | Existing failed-session detail route after route burst | BLOCKED / RATE-LOAD CONTAMINATED | Page returned 200 but stayed at “Connecting…” while 40 API calls returned 500. Treat as contaminated until one post-cooldown route visit. Capture: `benchmarks/detail-routes-2026-12-03.json`. |
+| T05 | CSV file edit | PARTIAL | Run `8ec4d0aa-2069-4d4f-822f-bb8f2fbaf4dc`, session `6efda963-7ac2-4123-b887-e11a48a88699`; exact quoted CSV persisted, but staging API 500s blocked trace/status confirmation (NQA-010). |
+| T06–T26 | Remaining benchmark suite | NOT RUN | Paused after the broad staging API outage; resume only after one health check and one read-only messages GET recover. |
+| Existing targeted unit suites | Failure classification, quota windows/atomic reservations, and Space archive migrations | BLOCKED BY TOOLCHAIN | Attempted worker Vitest shim; it failed because its target under root `node_modules/.pnpm` is absent. No install attempted, per instruction and full-disk constraint. |
+
+## Summary
+
+- Benchmark task IDs attempted: 5.
+- Passing criteria: T01–T04 complete; T05 content assertion passed but the complete user journey is partial due NQA-010.
+- Intermittent setup failure: one additional T03 session-create attempt before the successful T03 rerun.
+- A separate `.txt` workspace smoke was blocked by explicit quota refusal; the protective gate worked and is documented above.
+- Remaining task IDs T06–T26: 21, plus T05 requires a clean staging rerun after the outage is resolved.
+- Model inference calls: 2. Exact USD spend is unavailable in the UI/trace evidence and is not claimed.
+- Browser page errors: none recorded in the additional page sweep. HTTP 500 on settings `/data-ops` is separately confirmed as NQA-007.

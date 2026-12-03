@@ -1,0 +1,105 @@
+{
+  "captured_at": "2026-12-03",
+  "environment": "staging",
+  "routes": [
+    {
+      "route": "/p/naelao/projects/24c5d0ce-eac3-4956-af43-ab098bbd2a87",
+      "page_http_status": 200,
+      "final_path": "/projects/24c5d0ce-eac3-4956-af43-ab098bbd2a87",
+      "api_request_count": 53,
+      "failed_api_count": 15,
+      "status_counts": {
+        "401": 14,
+        "404": 1
+      },
+      "failed_paths": [
+        "/v1/computers",
+        "/v1/connections",
+        "/v1/providers",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/kb/documents",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/kb/projects/24c5d0ce-eac3-4956-af43-ab098bbd2a87/external-publications",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/kb/projects/24c5d0ce-eac3-4956-af43-ab098bbd2a87/sources/website/crawl/capability",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/projects/24c5d0ce-eac3-4956-af43-ab098bbd2a87/learnings",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/projects/24c5d0ce-eac3-4956-af43-ab098bbd2a87/main-runtime-private-state",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/projects/24c5d0ce-eac3-4956-af43-ab098bbd2a87/main-runtime-profile",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/projects/24c5d0ce-eac3-4956-af43-ab098bbd2a87/modal-operations",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/projects/24c5d0ce-eac3-4956-af43-ab098bbd2a87/runtime-budget-reservations",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/projects/24c5d0ce-eac3-4956-af43-ab098bbd2a87/runtime/compute-admissions",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/projects/24c5d0ce-eac3-4956-af43-ab098bbd2a87/space-shared-channel-knowledge",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/projects/24c5d0ce-eac3-4956-af43-ab098bbd2a87/usage",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/projects/24c5d0ce-eac3-4956-af43-ab098bbd2a87/workspace-retention"
+      ],
+      "visible_text_flags": [
+        "Malformed JWT"
+      ],
+      "non_get": [
+        {
+          "method": "POST",
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot"
+        }
+      ],
+      "classification": "rate/load-contaminated; retry after cooldown before defect classification"
+    },
+    {
+      "route": "/p/naelao/sessions/ee641289-963b-49be-90a5-5d72661faa25",
+      "page_http_status": 200,
+      "final_path": "/sessions/ee641289-963b-49be-90a5-5d72661faa25",
+      "api_request_count": 48,
+      "failed_api_count": 40,
+      "status_counts": {
+        "500": 40
+      },
+      "failed_paths": [
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/models/catalog",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/preferences",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/projects",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions/ee641289-963b-49be-90a5-5d72661faa25/agent/active-run",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions/ee641289-963b-49be-90a5-5d72661faa25/agent/interrupted",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions/ee641289-963b-49be-90a5-5d72661faa25/messages",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions/inbox/approvals",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/threads"
+      ],
+      "visible_text_flags": [
+        "Connecting\u2026"
+      ],
+      "non_get": [
+        {
+          "method": "POST",
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot"
+        }
+      ],
+      "classification": "rate/load-contaminated; retry after cooldown before defect classification"
+    },
+    {
+      "route": "/p/naelao/agents/naelao-agent",
+      "page_http_status": 200,
+      "final_path": "/agents/naelao-agent",
+      "api_request_count": 45,
+      "failed_api_count": 37,
+      "status_counts": {
+        "500": 37
+      },
+      "failed_paths": [
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/agent-definitions",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/agents/naelao-agent/policy",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/assistant-policy",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/assistant/capabilities",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/preferences",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/projects",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/sessions/inbox/approvals",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot",
+        "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/threads"
+      ],
+      "visible_text_flags": [],
+      "non_get": [
+        {
+          "method": "POST",
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/space-bot"
+        }
+      ],
+      "classification": "rate/load-contaminated; retry after cooldown before defect classification"
+    }
+  ],
+  "notes": "Observed after a dense sequence of UI/API requests. Includes 401s on some project administrative/runtime panels and a broad 500 cluster on a later session detail route. Do not treat the 500 cluster as a confirmed product defect until a post-cooldown single-route reproduction."
+}
