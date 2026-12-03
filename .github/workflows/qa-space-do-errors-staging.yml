@@ -35,7 +35,7 @@ jobs:
           fi
           set +e
           timeout --signal=INT 90s npx --yes wrangler@4.149.0 tail \
-            --config workers/spaces/wrangler.toml --env staging --format json --search space_do_error \
+            --config workers/spaces/wrangler.toml --env staging --format json --search Error \
             > "$RUNNER_TEMP/space-do-errors/raw.jsonl" 2> "$RUNNER_TEMP/space-do-errors/tail.stderr"
           tail_status=$?
           set -e
