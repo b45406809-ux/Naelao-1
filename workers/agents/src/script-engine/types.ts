@@ -1286,6 +1286,8 @@ export interface ScriptEngineEnv {
   /** Guest-only capability derived from the current Spaces group-authority response. `shared_files_add_only`
    * permits creating new files under that group's workspace; all updates and deletes remain denied. */
   groupGuestFileAccess?: "read_only" | "shared_files_add_only";
+  /** Fresh server-side membership check required immediately before guest group R2 mutation. */
+  assertGroupGuestAuthorityCurrent?: () => Promise<void>;
   taskId?: string;
   validateWorkspaceMutation?: (input: { key: string; bytes: Uint8Array; runId?: string }) => Promise<void>;
   artifactValidationState?: { workKey?: string; sessionId?: string; actionName?: string; actionInput?: Record<string,unknown>; pending?: { approvalId: string; expiresAt?: number; diagnosticId: string } };

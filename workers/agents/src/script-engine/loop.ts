@@ -702,6 +702,8 @@ export interface RunLoopOptions {
   /** Recheck the tenant/Space grant at every reasoning step boundary. This revocation is a
    * terminal failure, not a user cancellation: it must not create a resumable interrupted run. */
   shouldStopForTenant?: () => boolean | Promise<boolean>;
+  /** Recheck an accepted guest bot's revocable group grant before each reasoning/tool boundary. */
+  shouldStopForGroupAuthority?: () => boolean | Promise<boolean>;
 }
 
 async function reportProgress(opts: RunLoopOptions, checkpoint: LiveCheckpoint): Promise<void> {
@@ -770,6 +772,9 @@ export async function runScriptLoop(
   const invoke = async (name: string, params: Record<string, unknown>): Promise<ScriptRunResult> => {
     if (opts.shouldStopForTenant && await opts.shouldStopForTenant()) {
       return { ok: false, error: "tenant_suspended", tier: 1, duration_ms: 0, tokens_used: 0 };
+    }
+    if (opts.shouldStopForGroupAuthority && await opts.shouldStopForGroupAuthority()) {
+      return { ok: false, error: "group_authority_revoked", tier: 1, duration_ms: 0, tokens_used: 0 };
     }
     if(env.artifactValidationState) { env.artifactValidationState.actionName=name;env.artifactValidationState.actionInput=params; }
     const previous = env.onToolOutput;
@@ -928,7 +933,17 @@ export async function runScriptLoop(
       notes,
     });
   };
+  const groupAuthorityRevokedResult = (): LoopResult => {
+    pushTrace({ phase: "give_up", ok: false, detail: "group bot membership or owner authority is no longer active" });
+    notes.push("Run stopped because this bot's current group authority could not be verified");
+    return finish({
+      level: "L4",
+      result: { ok: false, output: "This run stopped because this bot is no longer authorized for the group.", error: "group_authority_revoked", tier: 1, duration_ms: 0, tokens_used: 0 },
+      notes,
+    });
+  };
   const tenantSuspended = async (): Promise<boolean> => Boolean(opts.shouldStopForTenant && await opts.shouldStopForTenant());
+  const groupAuthorityRevoked = async (): Promise<boolean> => Boolean(opts.shouldStopForGroupAuthority && await opts.shouldStopForGroupAuthority());
 
   /** A run that stopped at the gate, waiting on a human. Deliberately NOT an error result: the
    *  work so far is intact and the action is still pending, so the caller persists a checkpoint
@@ -961,10 +976,12 @@ export async function runScriptLoop(
 
   // 1-2. OBSERVE + FINGERPRINT
   if (await tenantSuspended()) return tenantSuspensionResult();
+  if (await groupAuthorityRevoked()) return groupAuthorityRevokedResult();
   await reportProgress(opts, { phase: "observe", detail: "Observing current state" });
   const observeStart = Date.now();
   const snapshot = await runObserve(env, opts.startupObserve, opts.observeArgs ?? {});
   if (await tenantSuspended()) return tenantSuspensionResult();
+  if (await groupAuthorityRevoked()) return groupAuthorityRevokedResult();
   notes.push(`observed ${snapshot.type} fingerprint=${snapshot.fingerprint.slice(0, 12)}`);
   pushTrace({ phase: "observe", detail: snapshot.type, duration_ms: Date.now() - observeStart, ok: true });
 
@@ -973,6 +990,7 @@ export async function runScriptLoop(
   const findStart = Date.now();
   const candidates = await tools.find(opts.goal, { snapshot, limit: 3 });
   if (await tenantSuspended()) return tenantSuspensionResult();
+  if (await groupAuthorityRevoked()) return groupAuthorityRevokedResult();
   const top = candidates[0];
   notes.push(`find: ${candidates.length} candidate(s)` + (top ? ` top=${top.name} conf=${top.confidence.toFixed(2)}` : ""));
   pushTrace({
@@ -1057,6 +1075,7 @@ export async function runScriptLoop(
         ...(deltaReporter(opts) ? { onDelta: deltaReporter(opts)! } : {}),
       });
       if (await tenantSuspended()) return tenantSuspensionResult();
+      if (await groupAuthorityRevoked()) return groupAuthorityRevokedResult();
       const usage = usageOf(reasoner);
       pushTrace({
         phase: "reason",
@@ -1071,6 +1090,7 @@ export async function runScriptLoop(
       });
       if (decision.action === "patch") {
         if (await tenantSuspended()) return tenantSuspensionResult();
+        if (await groupAuthorityRevoked()) return groupAuthorityRevokedResult();
         await tools.update(decision.name, { code: decision.code }, decision.reason);
         const params = paramsFor(top!, opts.goal);
         const subject = approvalSubjectForAction(decision.name, params, shellOperationNames);
@@ -1196,6 +1216,7 @@ export async function runScriptLoop(
         const steering=await opts.pollSteering?.()??[];
         if(steering.length)opts.goal += "\n\nAuthenticated parent steering (same permissions and budget):\n"+steering.join("\n");
         if (await tenantSuspended()) return tenantSuspensionResult();
+        if (await groupAuthorityRevoked()) return groupAuthorityRevokedResult();
         // Stopped by a person. Not an error and not a failure: the steps already taken are real
         // and are reported, which is the difference between "I stopped, here is what I did" and a
         // run that simply vanishes.
@@ -1313,6 +1334,7 @@ export async function runScriptLoop(
           ...(deltaReporter(opts) ? { onDelta: deltaReporter(opts)! } : {}),
         });
         if (await tenantSuspended()) return tenantSuspensionResult();
+        if (await groupAuthorityRevoked()) return groupAuthorityRevokedResult();
         longestStepMs = Math.max(longestStepMs, Date.now() - reasonStart);
         const stepUsage = usageOf(reasoner);
         addUsage(usageAcc, stepUsage);

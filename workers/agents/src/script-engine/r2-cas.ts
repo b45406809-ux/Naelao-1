@@ -7,6 +7,7 @@ interface WorkspaceCasEnv {
   projectId?: string;
   groupWorkspaceId?: string;
   groupGuestFileAccess?: "read_only" | "shared_files_add_only";
+  assertGroupGuestAuthorityCurrent?: () => Promise<void>;
   withProjectWorkspaceMutation?<T>(operation: () => Promise<T>): Promise<T>;
   workspaceManifestRead?: () => Promise<unknown>;
   publishWorkspaceChecked?: (input: { key: string; bytes: Uint8Array | null; expectedHash: string | null; contentType?: string }) => Promise<{ hash: string | null; revision: number; deleted: boolean }>;
@@ -81,6 +82,10 @@ export async function publishWorkspaceBytesCas(
     const groupGuestCreate = requireGroupGuestCreateOnly(env, key, expectedHash, "write");
     requireProjectWorkspaceMutationBarrier(env, key);
     if(env.validateWorkspaceMutation) await env.validateWorkspaceMutation({key,bytes,...(env.runId?{runId:env.runId}:{})});
+    if (groupGuestCreate) {
+      if (!env.assertGroupGuestAuthorityCurrent) throw new Error("group_guest_authority_revalidation_unavailable");
+      await env.assertGroupGuestAuthorityCurrent();
+    }
     // Group workspaces are R2 projections, not branches in a bot owner's private project
     // coordinator. Bypass a project-scoped checked publisher if one is present on the run.
     if (groupGuestCreate) return putBytesCas(bucket, key, bytes, expectedHash, metadata, httpMetadata);

@@ -8439,6 +8439,27 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         return Response.json({ error_code: "group_authority_unavailable" }, { status: 403 });
       }
     }
+    const groupGuestAuthorityStillCurrent = async (): Promise<boolean> => {
+      const expected = verifiedGroupExecution;
+      if (!expected || !userId || !this.env.SPACES_WORKER) return false;
+      try {
+        const response = await this.env.SPACES_WORKER.fetch(new Request(
+          `http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/groups/${encodeURIComponent(expected.group_thread_id)}/guest-authority`,
+          { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
+            body: JSON.stringify({ actor_user_id: userId, guest_bot_id: expected.guest_bot_id }) },
+        ));
+        if (!response.ok) return false;
+        const current = await readBoundedResponseJson<{ data?: typeof verifiedGroupExecution }>(response, 64 * 1024);
+        const data = current.data;
+        return !!data && data.group_thread_id === expected.group_thread_id && data.space_id === expected.space_id &&
+          data.host_bot_id === expected.host_bot_id && data.guest_bot_id === expected.guest_bot_id &&
+          data.guest_owner_user_id === expected.guest_owner_user_id && data.guest_agent_id === expected.guest_agent_id &&
+          data.requested_preset === expected.requested_preset && data.accepted_preset === expected.accepted_preset &&
+          data.accepted_target === expected.accepted_target;
+      } catch {
+        return false;
+      }
+    };
     let verifiedGroupWorkspaceId = verifiedGroupExecution?.group_thread_id;
     if (!verifiedGroupWorkspaceId && this.env.SPACES_WORKER) {
       try {
@@ -8806,6 +8827,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (verifiedGroupWorkspaceId) {
       engineEnv.groupWorkspaceId = verifiedGroupWorkspaceId;
       delete engineEnv.memoryStore;
+    }
+    if (verifiedGroupExecution) {
+      engineEnv.assertGroupGuestAuthorityCurrent = async () => {
+        if (!await groupGuestAuthorityStillCurrent()) throw new Error("group_authority_revoked");
+      };
     }
     const mutationGrant = request.headers.get("x-naelao-mutation-grant") ?? body.mutationGrant;
     if (mutationGrant) engineEnv.mutationGrant = mutationGrant;
@@ -9397,6 +9423,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           }while(true);
         }}:{}),
         ...(this.env.PLATFORM_DB ? { shouldStopForTenant: () => this.tenantSpaceSuspended(tenantId, spaceId) } : {}),
+        ...(verifiedGroupExecution ? { shouldStopForGroupAuthority: async () => !await groupGuestAuthorityStillCurrent() } : {}),
         ...(continuation?.approvedActionEvidence ? { preApprovedActions: [continuation.approvedActionEvidence] } : {}),
         ...(isLeaf ? { ledgerKey: delegation!.workerId } : continuation?.ledgerKey ? { ledgerKey: continuation.ledgerKey } : {}),
         ...(continuation?.resumeSteps?.length

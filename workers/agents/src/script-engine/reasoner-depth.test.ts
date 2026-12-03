@@ -58,6 +58,29 @@ describe("tenant suspension in durable agent loops", () => {
   });
 });
 
+describe("live guest group authority in durable agent loops", () => {
+  it("stops after reasoning discovers revocation and before the selected tool is invoked", async () => {
+    let checks = 0;
+    const tools = {
+      find: vi.fn(async () => []),
+      availableOperations: () => [],
+      disclosureGroups: () => [],
+      activeCatalog: async () => [],
+      resolveOperationAlias: (name: string, params: Record<string, unknown>) => ({ name, params }),
+      run: vi.fn(),
+    };
+    const reasoner = { decide: vi.fn(async () => ({ action: "run", name: "conversation.search", params: { query: "old notes" } })) };
+    const result = await runScriptLoop({} as never, tools as never, reasoner as never, [], {
+      goal: "search the group conversation",
+      shouldStopForGroupAuthority: async () => ++checks >= 5,
+    });
+
+    expect(result.result?.error).toBe("group_authority_revoked");
+    expect(reasoner.decide).toHaveBeenCalledOnce();
+    expect(tools.run).not.toHaveBeenCalled();
+  });
+});
+
 describe("fresh Space coordination context", () => {
   it("refreshes member-filtered facts before each reasoner decision", async () => {
     let revision = 0;

@@ -132,11 +132,13 @@ describe("shared R2 compare-and-swap", () => {
     const bucket = fakeBucket();
     const key = "spaces/s/groups/g/workspace/notes/summary.md";
     const publishWorkspaceChecked = vi.fn(async () => ({ hash: "a".repeat(64), revision: 1, deleted: false }));
+    const assertGroupGuestAuthorityCurrent = vi.fn(async () => undefined);
     const env = { spaceId: "s", projectId: "guest-bot", groupWorkspaceId: "g",
-      groupGuestFileAccess: "shared_files_add_only" as const, publishWorkspaceChecked };
+      groupGuestFileAccess: "shared_files_add_only" as const, publishWorkspaceChecked, assertGroupGuestAuthorityCurrent };
 
     await expect(publishWorkspaceBytesCas(env, bucket, key, new TextEncoder().encode("shared"), null))
       .resolves.toMatchObject({ hash: await sha256Text("shared") });
+    expect(assertGroupGuestAuthorityCurrent).toHaveBeenCalledOnce();
     expect((await bucket.head(key))?.customMetadata?.sha256).toBe(await sha256Text("shared"));
     // Group files are an R2 projection, never a branch in the guest bot's private workspace.
     expect(publishWorkspaceChecked).not.toHaveBeenCalled();
@@ -164,6 +166,25 @@ describe("shared R2 compare-and-swap", () => {
     await expect(publishWorkspaceBytesCas({ spaceId: "s", groupGuestFileAccess: "shared_files_add_only" }, bucket,
       "spaces/s/groups/g/workspace/new.txt", new TextEncoder().encode("no"), null))
       .rejects.toThrow("group_workspace_write_authority_missing");
+    expect(bucket.entries.size).toBe(0);
+  });
+
+  it("fails closed when fresh guest authority cannot be revalidated at the mutation boundary", async () => {
+    const bucket = fakeBucket();
+    const env = { spaceId: "s", projectId: "guest-bot", groupWorkspaceId: "g",
+      groupGuestFileAccess: "shared_files_add_only" as const };
+    await expect(publishWorkspaceBytesCas(env, bucket, "spaces/s/groups/g/workspace/new.txt", new TextEncoder().encode("no"), null))
+      .rejects.toThrow("group_guest_authority_revalidation_unavailable");
+    expect(bucket.entries.size).toBe(0);
+  });
+
+  it("does not publish a group file after the owner revoked guest membership", async () => {
+    const bucket = fakeBucket();
+    const env = { spaceId: "s", projectId: "guest-bot", groupWorkspaceId: "g",
+      groupGuestFileAccess: "shared_files_add_only" as const,
+      assertGroupGuestAuthorityCurrent: async () => { throw new Error("group_authority_revoked"); } };
+    await expect(publishWorkspaceBytesCas(env, bucket, "spaces/s/groups/g/workspace/new.txt", new TextEncoder().encode("no"), null))
+      .rejects.toThrow("group_authority_revoked");
     expect(bucket.entries.size).toBe(0);
   });
 });
