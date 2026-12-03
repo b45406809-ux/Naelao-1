@@ -1,6 +1,14 @@
 # Naelao implementation queue
 
-## Checkpoint — staging browser benchmark loop (owner request, 2026-12-02)
+## Current task — Single-owner bots and groups, P0–P7 (owner request, 2026-12-03)
+
+The owner said “Start now” after this plan was queued, promoting it ahead of the existing staging QA checkpoint below. Follow P0–P7 in order, one task at a time, then return to the QA checkpoint's exact next action; after QA, resume planner roles at NPR4/NPR5.
+
+Ruling: prioritize the single-owner bots and groups plan immediately after the owner's “Start now” instruction, ahead of the queued staging QA checkpoint — the direct start instruction overrides the earlier “after current task” placement — cost if wrong: QA verification and fixes are delayed until this plan is complete.
+
+**P0 checkpoint:** inventory source drafted at `docs/research/bots-and-groups-inventory.md`; current remote source is `9a13bfbd`. Review/check and push the inventory before P1. **Exact next action:** run `git diff --check`, review the inventory against the code map and repository sweep, then commit/push P0 and advance the pointer to P1.
+
+## Paused checkpoint — staging browser benchmark loop (owner request, 2026-12-02)
 
 **Owner override — QA finding repair (2026-12-03):** owner authorized fixing, testing and checkpointing QA findings. Fixes NQA-008, NQA-014–017 and NQA-020 are committed; focused tests/typechecks pass, and NQA-016/017 plus NQA-019/021 display changes are staging-verified. NQA-007 `/data-ops` still returns HTTP 500. Sanitized capture `47070591907` found zero matching events while reproducing three 500s; backend root cause remains unknown. The archive panel false-empty state is fixed and staging-verified in deployment `47071324615`; a follow-up Settings visit reproduced four 500s, displayed an error alert, and did not claim the archive list was empty. `ArchiveKeyRotationPanel.test.tsx` passes 3/3 and Shell typecheck passes. **NQA-004 verified:** source/docs pushed in `326243a2`; Shell typecheck and full suite (65 files / 210 tests) pass. Staging deployment `47073517942` passed; the existing T02 thread reload showed `Last run: completed` with the saved answer intact and no new inference. **NQA-001/NQA-002 clarification:** the plan meter copy now explains organization-wide sharing and settled-versus-reserved usage; the Shell suite passes 65 files / 210 tests and the Shell typecheck passes. Source/docs were pushed as `98407ebe`; staging deployment `47075566103` passed its health probe. Browser verification of the Stats-panel copy is pending because the selected Cloud workspace is offline and no authenticated browser session is available. The tenant-sharing contract and historical T04 reservation amount remain unresolved. **Exact next action:** restore the selected workspace/browser connection, then inspect the existing T02 Stats panel without inference. Keep GLM checks blocked unless natural quota headroom exists within the approved spend cap. Keep live GLM checks for NQA-008/014/015 blocked unless natural quota headroom exists within the approved spend cap. No production deploy, quota changes, extra accounts, or outward messages.
 

@@ -189,7 +189,8 @@ production deployment remain owner-approval gates.
 
 | Substep | Commit | Checks/evidence | Status / exact next action |
 |---|---|---|---|
-| Plan queued | See implementation queue checkpoint | `git diff --check`; verify mapped source paths | Queued behind staging QA. When QA completes or is explicitly blocked, begin P0 inventory. |
+| Plan queued | `98030ed8` | `git diff --check`; P0–P7 heading check; mapped source paths exist | Owner then said “Start now”; priority was promoted ahead of QA and P0 began. |
+| P0 — source inventory | Pending | `git diff --check`; whole-repository token sweep; source, route, schema, SDK and test map | Inventory drafted in `docs/research/bots-and-groups-inventory.md`; commit and push this substep, then continue to P1's additive chat-kind and group-membership schema design/implementation. |
 
 ## Completion condition
 
