@@ -1601,3 +1601,6 @@ Owner-authored remote commit `d0470977` adds the NPR1–NPR7 planner/worker/just
 
 
 **Benchmark checkpoint (2026-12-03):** T06 passed on staging with GLM 5.3 Flash. Run `d2f3eb1e-4e22-4d85-a13e-a8e61bdc0b32`, session `d3a52ad1-0739-4915-a5f2-d9232b7c69d8`; JSON create plus planner readback succeeded. Completion visible in 54.976 s; daily meter 268,218/1M, weekly 1,216,885/2.5M. The measured amount is token quota, not a verified USD charge. Next case: T07; check quota and health before dispatch, do not bypass plan refusal.
+
+
+**Benchmark checkpoint (2026-12-03):** T07 passed on staging with GLM 5.3 Flash. Run `11b762cb-7963-40f6-8196-02963f06a5a8`, session `a5983c53-6d72-4e5e-8589-6bf691d42849`; coder Delegate plus Read and independent file GET matched exact Markdown. Completion 46.068 s; daily quota 349,479/1M. Reload confirmed NQA-004: answer remains, Last run resets to `—`. Next: T08 after quota and health gate.
