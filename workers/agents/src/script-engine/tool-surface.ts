@@ -1081,8 +1081,14 @@ export class ScriptToolSurface {
       : name === "Bash"
         ? String(params["commands"] ?? params["command"] ?? params["cmd"] ?? "")
         : `${name} ${JSON.stringify(params)}`;
+    const groupOwnerApprovedCall = this.env.effectiveRole === "viewer" && name === "mcp.call" &&
+      this.env.groupGuestOwnerApprovalRequired === true && this.env.consumeGroupGuestOwnerApproval
+        ? await Promise.resolve(this.env.consumeGroupGuestOwnerApproval(name, params)).catch(() => false)
+        : false;
     try {
-      const mutationGrantRequired = await enforceWriteGuardWithSentry(mutationIntent, this.env.mutationGrant, this.env.platformSecret ?? "", {
+      // A confirmed owner approval is the one-use human authorization for this exact group
+      // connector call. Other actions still pass the independent mutation-grant guard.
+      const mutationGrantRequired = groupOwnerApprovedCall ? false : await enforceWriteGuardWithSentry(mutationIntent, this.env.mutationGrant, this.env.platformSecret ?? "", {
         subject: this.env.humanInvokerId ?? "system",
         resource: this.env.projectId ?? this.env.spaceId,
       }, this.env.fastDecision);
@@ -1110,10 +1116,6 @@ export class ScriptToolSurface {
     // prebuilt ops — never a stored script (arbitrary agent-authored code is assumed to
     // mutate; fail closed). Checked before resolution so a refused name never even reads
     // the library (no outcome recorded against the script's stability score).
-    const groupOwnerApprovedCall = this.env.effectiveRole === "viewer" && name === "mcp.call" &&
-      this.env.groupGuestOwnerApprovalRequired === true && this.env.consumeGroupGuestOwnerApproval
-        ? await Promise.resolve(this.env.consumeGroupGuestOwnerApproval(name, params)).catch(() => false)
-        : false;
     if (this.env.effectiveRole === "viewer" && !this.isViewerOperationAllowed(name) && !groupOwnerApprovedCall) {
       return {
         ok: false,

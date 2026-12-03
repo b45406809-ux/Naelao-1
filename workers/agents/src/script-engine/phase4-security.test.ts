@@ -70,12 +70,15 @@ describe("public tool surface", () => {
     await expect(tools.run("mcp.call", params)).resolves.toMatchObject({ ok: false, error: expect.stringContaining("read-only") });
     expect(hubFetch).not.toHaveBeenCalled();
 
+    const fastDecision = vi.fn(async () => ({ value: true, confidence: 1 }));
+    env.fastDecision = { noul: fastDecision } as never;
     env.consumeGroupGuestOwnerApproval = vi.fn(async (operation, input) => {
       if (!approvalAvailable || operation !== "mcp.call" || JSON.stringify(input) !== JSON.stringify(params)) return false;
       approvalAvailable = false;
       return true;
     });
     await expect(tools.run("mcp.call", params)).resolves.toMatchObject({ ok: true, output: { result: "sent" } });
+    expect(fastDecision).not.toHaveBeenCalled();
     expect(hubFetch.mock.calls.some(([request]) => request.headers.get("x-naelao-connector-scope") === "business")).toBe(true);
     const callsAfterApproval = hubFetch.mock.calls.length;
     await expect(tools.run("mcp.call", params)).resolves.toMatchObject({ ok: false, error: expect.stringContaining("read-only") });
