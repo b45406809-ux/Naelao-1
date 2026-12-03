@@ -1,0 +1,40 @@
+{
+  "date": "2026-12-03",
+  "environment": "staging",
+  "run_id": "04ab33f3-ffe9-4870-9fc9-cd3cbd6f4d3d",
+  "session_id": "5adbe563-0d69-42b9-ad9c-7136b459e9c3",
+  "thread_id": "4d580c67-967d-4211-b52f-db098bbd2a87",
+  "approval_page": {
+    "path": "/p/naelao/approvals",
+    "document_status": 200,
+    "item_label": "AskUser",
+    "question_visible": true,
+    "answer_inputs": 0,
+    "actions": ["Approve", "Always approve", "Decline"],
+    "link_to_originating_thread": false
+  },
+  "thread_routes": [
+    {
+      "path": "/p/naelao/threads/:threadId",
+      "document_status": 200,
+      "api": "GET /v1/spaces/:spaceId/threads/:threadId",
+      "api_status": 404,
+      "visible_result": "Couldn't load this thread. Try again from Sessions.",
+      "answer_inputs": 0
+    },
+    {
+      "path": "/p/naelao/projects/:projectId/threads/:threadId",
+      "document_status": 200,
+      "api": "GET /v1/spaces/:spaceId/threads/:threadId",
+      "api_status": 404,
+      "visible_result": "Couldn't load this thread. Try again from the project.",
+      "answer_inputs": 0
+    }
+  ],
+  "side_effects": {
+    "approval_decided": false,
+    "question_answered": false,
+    "model_call": false,
+    "non_get": "POST /v1/spaces/:spaceId/space-bot idempotent ensure"
+  }
+}

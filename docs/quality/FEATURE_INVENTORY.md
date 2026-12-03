@@ -17,6 +17,8 @@ Updated 2026-12-03. This inventory records only routes and behavior reached in t
 | Projects list | `/projects` redirects to `/projects/all` and lists the Space bot project | UI-04 | Loaded after 4 seconds with no request failures |
 | Project detail | Space Bot project overview, chat list and runtime/admin panels | UI-12 | Main page rendered; Managed Runtime State showed `Malformed JWT`; 401s across optional panels are under NQA-009 review after request burst |
 | Sessions list | Standalone session list and heartbeat tab | UI-05 | Empty for this account because its assistant chats are thread-linked and appear under Project threads; copy may be ambiguous |
+| Threads list and detail | Space-wide conversation list, direct chat route, and project-scoped thread route | UI-16, UI-19 | List rendered; T03 list item detail GET returned 404 on both tested routes; NQA-018 |
+| Approvals | Space-wide pending gated actions with approve/always approve/decline controls | UI-19 | T03 AskUser was rendered as a generic approval without an answer input or thread link; NQA-017 |
 | Message persistence | Assistant answer survives reload | T02 authenticated messages GET and reload | Pass |
 | Quota preflight | Run can be denied before inference with `plan_token_quota_reached` | T04 run `eeb2260a-8dd9-4a54-83b6-9aa8291e1004` | Denial prevented inference; visible meter/account-scope investigation open |
 | Workspace file operation | File creation request submitted | T04 | Blocked before inference; no file created |
@@ -54,7 +56,7 @@ Read-only route results are in `benchmarks/routes-smoke-2026-12-02.json`. A rapi
 | `/settings` | 200; channel, voice, computer, archive sections rendered | NQA-007: archive/key-rotation GET returns repeated 500; no write buttons pressed |
 | `/agents` | 200; Naelao Agent and assistant entry points rendered | Read-only; no worker created/config changed |
 | `/projects`, `/projects/all`, project detail | List passed; project detail returned 200; all 11 intended scoped detail routes passed after exact-path allowlist fixes. Three Knowledge project reads returned 404 due NQA-013; global computer/provider calls remain JWT-only and NQA-012 now shows a clear unavailable state |
-| `/sessions`, `/threads`, thread detail | List passed; one existing session detail stayed at “Connecting…” while 40 API requests returned 500 after the dense route sequence | Revisit one route after cooldown; do not classify as product bug yet |
+| `/sessions`, `/threads`, thread detail | Existing sessions page has an empty-state note for thread-linked chats; `/threads` list rendered; T03 thread detail returned 404 at both direct and project-scoped routes (NQA-018). T07 session detail rendered saved content but background reads had intermittent 500s (NQA-010). | Recheck detail/list consistency after staging recovery; inspect canonical IDs and authorization through sanitized SpaceDO evidence |
 | `/discover`, `/workers` | 404 when guessed directly | Not canonical destinations; sidebar labels map to `/spaces` and `/agents`, respectively |
 
 Additional routes discovered in the repository and still pending live review: `/projects/[projectId]/threads/[threadId]` (T01/T02/T06–T09/T04 covers selected thread flows only), `/spaces/[spaceId]/departments/[departmentId]`, `/agents/[agentId]`, `/sessions/[sessionId]`, `/threads`, `/plugins`, `/signup`, `/login`, `/forgot-password`, `/reset-password`, `/verify-email`, `/accept-invitation`. Some are dynamic or require controlled invitation state.

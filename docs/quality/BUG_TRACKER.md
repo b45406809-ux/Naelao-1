@@ -178,3 +178,29 @@ Updated 2026-12-03. QA findings and fix status are tracked below. The owner has 
 - **Proposed solution:** Return a discriminated preview result containing either the compiled preview or a validation message; render the message next to the offending step/field with `role=alert` and `aria-describedby`. Keep both actions disabled until valid, but explain why. Avoid setting React state during render.
 - **Regression tests:** Enter malformed step args and malformed mock output; assert precise field-level message, disabled buttons, no save/run network request. Correct the JSON and verify preview/actions recover; offline mock continues to use local simulation only.
 - **Status of fixes:** No code change made.
+
+## NQA-017 — Approvals page renders AskUser as a generic approval
+
+- **Severity:** Medium (the user is shown decision controls that do not collect the requested information).
+- **Status:** Confirmed in staging; no approval decision made.
+- **Expected:** A pending AskUser questionnaire should show answer fields/options and a Continue action, or link directly to the conversation where the user can answer. Generic approval actions should be reserved for gated actions that can actually be approved or declined.
+- **Actual:** `/p/naelao/approvals` showed the pending item as `AskUser`, displayed its questions/options as serialized text, and offered `Approve`, `Always approve`, and `Decline`; it displayed no answer input or link to the originating thread. No action was clicked.
+- **Evidence:** T03 run `04ab33f3-ffe9-4870-9fc9-cd3cbd6f4d3d`, session `5adbe563-0d69-42b9-ad9c-7136b459e9c3`, thread `4d580c67-967d-4211-b52f-db098bbd2a87`; read-only Playwright capture `/dev/shm/naelao-qa-lab/approvals-readonly.json`; sanitized combined evidence `benchmarks/askuser-approval-thread-navigation-2026-12-03.json`.
+- **Root cause:** Source review shows `listAllApprovals` returns all pending records without filtering by kind, and `approvals/page.tsx` renders every item with generic approve/always-approve/decline controls. The chat already has a distinct `InlineQuestionCard` and `answerQuestion` endpoint, but the global page does not use them.
+- **Impact:** A person looking in the centralized Approvals page cannot answer the clarification there; the generic controls can misleadingly suggest the question itself should be approved.
+- **Proposed solution:** Render question-kind entries with the shared question-answer component, including options and a Continue action, or link to the owning thread. Keep always-approve restricted to eligible tool approvals. Add a contract test that question records never render generic approval controls.
+- **Regression tests:** Seed one pending question and one gated tool approval; assert the question renders answer input/options and Continue, while only the tool approval exposes Approve/Always approve/Decline. Confirm no decision is written before the user selects Continue.
+- **Status of fixes:** No code change made.
+
+## NQA-018 — Thread list links lead to a 404 detail page for the pending AskUser thread
+
+- **Severity:** Medium (blocks return navigation to a saved conversation and compounds the unanswered-question issue).
+- **Status:** Confirmed in staging for the T03 thread; backend reason is unknown.
+- **Expected:** A thread returned in the Space thread list should open from its generated link and display the saved transcript and any pending question form.
+- **Actual:** T03's thread appeared in `/threads`; opening `/p/naelao/threads/:threadId` called `GET /v1/spaces/:spaceId/threads/:threadId`, returned 404, and displayed “Couldn't load this thread. Try again from Sessions.” The project-scoped thread URL called the same GET and also returned 404 with “Try again from the project.” Neither page displayed an answer input. No approval/question action or model request was made.
+- **Evidence:** Run `04ab33f3-ffe9-4870-9fc9-cd3cbd6f4d3d`, session `5adbe563-0d69-42b9-ad9c-7136b459e9c3`, thread `4d580c67-967d-4211-b52f-db098bbd2a87`; sanitized route captures `benchmarks/askuser-approval-thread-navigation-2026-12-03.json` and private `/dev/shm/naelao-qa-lab/t03-project-thread-readonly.json`.
+- **Root cause:** Unconfirmed. Source review shows `/threads` links use each list row's ID, while both detail pages call the same `getThread` endpoint. The endpoint returns 404 for absent rows and for rows hidden by its visibility checks. The list/detail discrepancy needs sanitized SpaceDO evidence before assigning a precise cause.
+- **Impact:** Users may be unable to reopen a listed conversation or answer the pending AskUser request through chat.
+- **Proposed solution:** Reconcile list/read authorization and persistence for the exact thread ID, then ensure links route to the canonical project/session detail. Preserve 404 for genuinely unauthorized private threads.
+- **Regression tests:** Create a thread with a linked session and pending question; assert list, direct thread URL and project/session route return the same thread for an authorized user, render the transcript/question card, and reject unauthorized reads without leaking metadata.
+- **Status of fixes:** No code change made.
