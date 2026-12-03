@@ -374,6 +374,17 @@ export function workerAnswers(value: unknown, depth = 0, found: string[] = []): 
   return found;
 }
 
+const MAX_GOAL_PLAN_INVOCATIONS_PER_RUN = 2;
+
+function stablePlanKey(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stablePlanKey).join(",")}]`;
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b));
+    return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${stablePlanKey(item)}`).join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "undefined";
+}
+
 export class ScriptToolSurface {
   private readonly library: SkillLibrary;
   private readonly ops: Map<string, { op: PrebuiltOp; prebuilt: PrebuiltScript }>;
@@ -400,6 +411,9 @@ export class ScriptToolSurface {
   private readonly assistantRole: AssistantInteractionRole | undefined;
   private readonly defaultSkills: Set<string>;
   private readonly skillAllowlist: Set<string> | undefined;
+  /** A planner may make one materially different recovery attempt, but cannot keep creating
+   * replacement DAGs after a worker failure. Exact repeats are denied immediately. */
+  private readonly goalPlanKeys = new Set<string>();
 
   private recordExecution(operation: string, result: ScriptRunResult): ScriptRunResult {
     try {
@@ -1015,6 +1029,16 @@ export class ScriptToolSurface {
     }
     if (!isToolAllowedForRole(this.role, name)) {
       return { ok: false, error: `role_firewall_denied: ${this.role} cannot execute '${name}'`, tier: 1, duration_ms: Date.now() - started, tokens_used: 0 };
+    }
+    if (name === "engine.plan_and_delegate_goal") {
+      const key = stablePlanKey(params);
+      if (this.goalPlanKeys.has(key)) {
+        return { ok: false, error: "goal_plan_repeat_blocked: this exact plan already ran in this assistant turn; report its result instead of repeating it", tier: 1, duration_ms: Date.now() - started, tokens_used: 0 };
+      }
+      if (this.goalPlanKeys.size >= MAX_GOAL_PLAN_INVOCATIONS_PER_RUN) {
+        return { ok: false, error: "goal_plan_limit_reached: at most two distinct goal plans may run in one assistant turn; report the existing results and unfinished tasks without creating another plan", tier: 1, duration_ms: Date.now() - started, tokens_used: 0 };
+      }
+      this.goalPlanKeys.add(key);
     }
     const manifestPath = typeof params.path === "string" ? params.path.replaceAll("\\", "/").split("/").pop()!.toLowerCase() : "";
     const dependencyManifestEdit = ["Edit", "Write"].includes(name) && /^(?:package\.json|package-lock\.json|npm-shrinkwrap\.json|pnpm-lock\.yaml|yarn\.lock|requirements(?:-[a-z0-9_.-]+)?\.txt|pyproject\.toml|poetry\.lock|pipfile(?:\.lock)?|cargo\.(?:toml|lock))$/.test(manifestPath);

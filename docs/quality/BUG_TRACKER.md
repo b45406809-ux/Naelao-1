@@ -68,6 +68,7 @@ Updated 2026-12-03. QA findings and fix status are tracked below. The owner has 
 - **Proposed solution:** Correlate Worker logs with the IDs; identify the failing SQL/runtime operation; make page count handling robust to the deployed SQLite result shape; ensure migrations are applied to newly created SpaceDOs; separate an explicit telemetry write from a safe list/read endpoint if appropriate. Render loading/error state before any empty state, and retry only with a bounded policy.
 - **Additional reproduction:** A later read-only keyboard/form smoke on 2026-12-03 triggered two additional HTTP 500 responses from the same `/data-ops` endpoint during a 2.5-second Settings-page settle. No controls were changed.
 - **Additional reproduction (2026-12-03):** A single later Settings visit returned four `internal_error` 500s: `5bce5372-3ec4-464a-99c3-97d5f7a5a056`, `a95a1343-b441-4e0a-8822-fb109adafb07`, `678103ec-b61e-40cc-a05d-471f43d0e0e6`, and `bcc515a3-b1da-49ee-84db-c307e2244825`. After the first empty-state render the panel displayed a generic unexpected-error message. Evidence: `benchmarks/settings-single-retest-2026-12-03.json`.
+- **Diagnostic attempt (2026-12-03):** A fresh read-only visit using the existing QA account again returned four HTTP 500 responses from the same Space `/data-ops` GET. No controls or records were changed. Workflow `47064653729` failed before its 90-second capture completed and uploaded no artifact; its failure path withheld raw stderr, so this does not identify the endpoint's root cause. The workflow is being revised to emit a safe error category on capture failure before retrying.
 - **Regression tests:** Fresh and migrated SpaceDOs return a valid empty archive inventory; storage page-count variants; endpoint errors render immediately and do not claim the archive list is empty; repeated GET request behavior is bounded and documented.
 
 ## NQA-008 — Hard plan-quota refusal enters a long automatic retry schedule
@@ -159,43 +160,40 @@ Updated 2026-12-03. QA findings and fix status are tracked below. The owner has 
 ## NQA-015 — Planner repeats work after a failed coding worker until budget exhaustion
 
 - **Severity:** Medium.
-- **Status:** Source-level retry signal fixed and its focused test passes. The change asks the model to stop after this plan's terminal failure; it does not enforce a hard cap on distinct goal graphs. Live GLM verification remains pending.
+- **Status:** A per-run hard limit is implemented and locally tested: an exact plan cannot repeat, and no more than two distinct goal DAGs can be dispatched in one assistant turn. Staging and live GLM verification remain pending.
 - **Expected:** On a terminal worker failure, retrieve its receipt, attempt at most one bounded recovery, and return a clear status before spending the remaining goal budget.
 - **Actual:** The coder failed; planner re-read/re-listed files, delegated again, and continued for eight steps. The run ended with `goal_dag_incomplete` / almost-out-of-budget without a successful test execution. It took 196.6 seconds to return a final answer; the harness's 123.9-second limit expired while the run was still active.
 - **Evidence:** Run `f8fbf32a-5606-41b4-ba6a-24f85f96ec57`, session `c231d3c8-1200-4a1c-975a-6fec04dc42cb`; trace and messages are in the private T09 capture.
 - **Root cause:** Trace proves repeated attempts but not whether prompt, Delegate result contract, retry policy or remaining-token accounting owns the behavior.
 - **Change (local source):** `plan_and_delegate_goal` now returns a structured terminal `incomplete` result with per-task dispatch details rather than throwing into the generic tool-error path that invited the planner to retry. Its tool guidance tells the planner not to repeat the same plan unless the user authorizes a specific recovery.
-- **Verification:** Updated goal-planner regression is included in the Agents focused run (45/45 across the two Agents test files); Agents typecheck passes. No live model call was made. The hard cap and repeat-failure recovery policy are still unverified.
+- **Additional change:** `ScriptToolSurface` fingerprints goal-plan parameters per assistant turn, rejects exact repeats, and permits at most two distinct plans. Rejections cost no model or worker tokens and return a specific limit error.
+- **Verification:** The original goal-planner regression was included in the prior Agents focused run (45/45 across two files). New tool-surface coverage passes as part of `batch04-kernel.test.ts` (19/19), and the Agents TypeScript check passes. No live model call was made.
 - **Regression tests:** A failed worker plan returns an honest terminal result and no generic retry exception. A live test should verify the planner reports failure without redelegating.
 
 
 ## NQA-016 — Workflow editor silently disables actions for invalid JSON
 
 - **Severity:** Low to Medium (blocks correcting a draft without explaining the problem).
-- **Status:** Confirmed in staging through a local draft interaction; no workflow was saved or executed.
+- **Status:** Fixed and staging-verified in deployment `47059989112`; no workflow was saved or executed.
 - **Expected:** Invalid JSON in the Arguments field should show a concise inline validation message and associate it with the field; Save and Offline mock may remain disabled until corrected.
-- **Actual:** Entering `{bad json` removes the plan preview and disables both `Run offline mock` and `Validate and save draft`. The only `[role=alert]` is empty and no invalid-JSON message is rendered, so a user cannot tell why both actions are unavailable. The test did not click either disabled action.
+- **Original actual behavior:** Entering `{bad json` removed the plan preview and disabled both `Run offline mock` and `Validate and save draft` without an explanatory message.
 - **Evidence:** Read-only workflow editor UI, 2026-12-03; no model session or run ID applies. Sanitized DOM evidence: `/dev/shm/naelao-qa-lab/offline-invalid-json.json`; screenshot `benchmarks/evidence/workflow-invalid-json.png`. Only the page's idempotent `POST /space-bot` ensure request occurred; there was no save/execute request.
 - **Root cause:** `WorkflowPlanComposer.tsx` computes `preview` by calling `build()` and catching errors as `null`, silently discarding the thrown validation message. The buttons are disabled with `!preview`, while `error` is only set inside action handlers that the invalid preview prevents users from invoking.
-- **Proposed solution:** Return a discriminated preview result containing either the compiled preview or a validation message; render the message next to the offending step/field with `role=alert` and `aria-describedby`. Keep both actions disabled until valid, but explain why. Avoid setting React state during render.
+- **Change:** Invalid arguments and invalid mock-output JSON now show field-specific alerts and set `aria-invalid`/`aria-describedby`. Malformed arguments disable preview, Save and offline mock; malformed mock output disables only offline mock because saving a workflow plan does not include that fixture. Correcting fields clears the validation state.
 - **Regression tests:** Enter malformed step args and malformed mock output; assert precise field-level message, disabled buttons, no save/run network request. Correct the JSON and verify preview/actions recover; offline mock continues to use local simulation only.
-- **Status:** Fixed and verified in local tests plus staging browser (deployment `47059989112`).
-- **Change (local source):** Invalid arguments and invalid mock-output JSON now show field-specific alerts and set `aria-invalid`/`aria-describedby`. Malformed arguments disable preview, Save and offline mock; malformed mock output disables only offline mock because saving a workflow plan does not include that fixture. Correcting fields clears the validation state.
 - **Verification:** Focused Shell fix suite passes 10/10 and Shell typecheck passes. Staging UI verified the field error, disabled actions, and correction restoring the preview. Malformed mock output disabled only offline mock while Save remained enabled. No workflow was saved or executed. Evidence: `benchmarks/qa-fix-live-verification-2026-12-03.json`.
 
 ## NQA-017 — Approvals page renders AskUser as a generic approval
 
 - **Severity:** Medium (the user is shown decision controls that do not collect the requested information).
-- **Status:** Confirmed in staging; no approval decision made.
+- **Status:** Fixed and staging-verified for display in deployment `47059989112`; no approval decision made.
 - **Expected:** A pending AskUser questionnaire should show answer fields/options and a Continue action, or link directly to the conversation where the user can answer. Generic approval actions should be reserved for gated actions that can actually be approved or declined.
-- **Actual:** `/p/naelao/approvals` showed the pending item as `AskUser`, displayed its questions/options as serialized text, and offered `Approve`, `Always approve`, and `Decline`; it displayed no answer input or link to the originating thread. No action was clicked.
+- **Original actual behavior:** `/p/naelao/approvals` showed the pending item as `AskUser`, displayed its questions/options as serialized text, and offered generic approval controls without an answer input. No action was clicked.
 - **Evidence:** T03 run `04ab33f3-ffe9-4870-9fc9-cd3cbd6f4d3d`, session `5adbe563-0d69-42b9-ad9c-7136b459e9c3`, thread `4d580c67-967d-4211-b52f-db098bbd2a87`; read-only Playwright capture `/dev/shm/naelao-qa-lab/approvals-readonly.json`; sanitized combined evidence `benchmarks/askuser-approval-thread-navigation-2026-12-03.json`.
 - **Root cause:** Source review shows `listAllApprovals` returns all pending records without filtering by kind, and `approvals/page.tsx` renders every item with generic approve/always-approve/decline controls. The chat already has a distinct `InlineQuestionCard` and `answerQuestion` endpoint, but the global page does not use them.
 - **Impact:** A person looking in the centralized Approvals page cannot answer the clarification there; the generic controls can misleadingly suggest the question itself should be approved.
-- **Proposed solution:** Render question-kind entries with the shared question-answer component, including options and a Continue action, or link to the owning thread. Keep always-approve restricted to eligible tool approvals. Add a contract test that question records never render generic approval controls.
+- **Change:** The inbox adapts persisted question fields into the existing answer card and displays parsed question options. Question records no longer render tool parameters or generic Approve/Always approve/Decline controls; gated tool approvals keep those controls.
 - **Regression tests:** Seed one pending question and one gated tool approval; assert the question renders answer input/options and Continue, while only the tool approval exposes Approve/Always approve/Decline. Confirm no decision is written before the user selects Continue.
-- **Status:** Fixed and verified for display in local tests and staging browser (deployment `47059989112`); no answer was submitted.
-- **Change (local source):** The inbox adapts persisted question fields into the existing answer card and displays parsed question options. Question records no longer render tool parameters or generic Approve/Always approve/Decline controls; gated tool approvals keep those controls.
 - **Verification:** Question adapter and decision-control tests pass as part of the Shell focused suite (10/10 total). Staging shows four answer fields, Continue, and zero generic decision buttons. `answerQuestion` was not invoked. Evidence: `benchmarks/qa-fix-live-verification-2026-12-03.json`.
 
 ## NQA-018 — Thread list links lead to a 404 detail page for the pending AskUser thread

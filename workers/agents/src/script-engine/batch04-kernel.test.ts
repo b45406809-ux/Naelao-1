@@ -215,6 +215,29 @@ describe("Batch 04 universal kernel", () => {
       });
   });
 
+  it("bounds goal replanning to two distinct plans per assistant turn and rejects exact repeats", async () => {
+    const executeGoalDag = vi.fn(async (_objective: string, tasks: Array<{ id: string }>) => ({
+      tasks: Object.fromEntries(tasks.map((task) => [task.id, { status: "completed", workerId: task.id }])),
+    }));
+    const tools = new ScriptToolSurface({
+      scriptsBucket: { list: vi.fn(async () => ({ objects: [], truncated: false })) } as unknown as R2Bucket,
+      spaceId: "s", agentId: "a", tenantId: "t", workerTokenBudget: 256,
+      orchestration: {
+        persistGoalTasks: vi.fn(async () => undefined),
+        spawnSubAgent: vi.fn(async () => ({ id: "unused" })),
+        executeGoalDag,
+      },
+    } as ScriptEngineEnv, ["goal-planner"], { plannerScope: "project" });
+    const plan = (objective: string, id: string) => ({ objective, tasks: [{ id, title: id, subtask_spec: `Do ${id}`, assigned_role: "DEV_OPERATOR", file_paths: [] }] });
+
+    const first = plan("first objective", "first");
+    await expect(tools.run("engine.plan_and_delegate_goal", first)).resolves.toMatchObject({ ok: true });
+    await expect(tools.run("engine.plan_and_delegate_goal", first)).resolves.toMatchObject({ ok: false, error: expect.stringContaining("goal_plan_repeat_blocked") });
+    await expect(tools.run("engine.plan_and_delegate_goal", plan("second objective", "second"))).resolves.toMatchObject({ ok: true });
+    await expect(tools.run("engine.plan_and_delegate_goal", plan("third objective", "third"))).resolves.toMatchObject({ ok: false, error: expect.stringContaining("goal_plan_limit_reached") });
+    expect(executeGoalDag).toHaveBeenCalledTimes(2);
+  });
+
   it("executes planner DAG requests through the public Bash CLI boundary", async () => {
     const executeGoalDag = vi.fn(async () => ({ tasks: {
       write: { status: "completed" as const, workerId: "worker:write" },

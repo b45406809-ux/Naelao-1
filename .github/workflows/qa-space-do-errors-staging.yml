@@ -39,13 +39,11 @@ jobs:
             > "$RUNNER_TEMP/space-do-errors/raw.jsonl" 2> "$RUNNER_TEMP/space-do-errors/tail.stderr"
           tail_status=$?
           set -e
-          if [ "$tail_status" -ne 0 ] && [ "$tail_status" -ne 124 ] && [ "$tail_status" -ne 130 ]; then
-            echo 'The bounded read-only staging log capture failed; raw output was withheld.' >&2
-            exit 1
-          fi
+          export TAIL_STATUS="$tail_status"
           node - "$RUNNER_TEMP/space-do-errors/raw.jsonl" "$RUNNER_TEMP/space-do-errors/summary.json" <<'NODE'
           const fs = require('node:fs');
           const [input, output] = process.argv.slice(2);
+          const tailStatus = Number(process.env.TAIL_STATUS || 0);
           const errors = [];
           function visit(value) {
             if (typeof value === 'string') {
@@ -77,10 +75,20 @@ jobs:
               : 'other_exception';
             categories.set(category, (categories.get(category) || 0) + 1);
           }
+          const stderr = fs.readFileSync(input.replace(/raw\.jsonl$/, 'tail.stderr'), 'utf8');
+          const tailErrorCategory = tailStatus === 0 ? 'none'
+            : tailStatus === 124 || tailStatus === 130 ? 'capture_window_ended'
+            : /unauthorized|forbidden|authentication|api token|not authenticated/i.test(stderr) ? 'cloudflare_auth'
+            : /timed? ?out|timeout|ECONNRESET|ECONNREFUSED|ENOTFOUND|network/i.test(stderr) ? 'network_error'
+            : /unknown option|unrecognized option|invalid option|usage:/i.test(stderr) ? 'cli_argument_error'
+            : /script.{0,32}(not found|does not exist)|worker.{0,32}(not found|does not exist)/i.test(stderr) ? 'worker_not_found'
+            : 'command_failure';
           const summary = {
             environment: 'staging',
             window_seconds: 90,
             event_name: 'space_do_error',
+            capture_exit_code: tailStatus,
+            capture_error_category: tailErrorCategory,
             matching_event_count: errors.length,
             error_categories: [...categories].sort(([a], [b]) => a.localeCompare(b)).map(([category, count]) => ({ category, count })),
             raw_messages_or_identifiers_included: false,
