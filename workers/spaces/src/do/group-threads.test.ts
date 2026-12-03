@@ -119,6 +119,7 @@ describe("group threads", () => {
     expect(await guestThread.json()).toMatchObject({
       group_host_bot_id: "p1",
       bot_group_members: [{ bot_id: "p1", role: "host", status: "accepted" }, { bot_id: "p2", role: "guest", status: "accepted" }],
+      viewer_group_bot_ids: ["p2"],
     });
     expect((await call("GET", `/threads/${groupId}?viewer_id=owner-p3`)).status).toBe(404);
     const unrelatedChatList = await call("GET", `/threads?space_id=s1&project_id=p3&viewer_id=owner-p3`);

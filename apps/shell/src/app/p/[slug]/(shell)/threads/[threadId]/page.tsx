@@ -37,10 +37,11 @@ export default function ThreadChatPage() {
     void getThread(activeSpaceId, params.threadId, creds)
       .then(async (t) => {
         if (!cancelled) setThread(t);
-        if (t.project_id) {
+        const visibleBotProjectId = t.viewer_group_bot_ids?.[0] ?? t.project_id;
+        if (visibleBotProjectId) {
           const [nextProject, siblings] = await Promise.all([
-            getProject(activeSpaceId, t.project_id, creds),
-            listThreads(activeSpaceId, creds, { projectId: t.project_id, includeSubThreads: true }),
+            getProject(activeSpaceId, visibleBotProjectId, creds),
+            listThreads(activeSpaceId, creds, { projectId: visibleBotProjectId, includeSubThreads: true }),
           ]);
           if (!cancelled) { setProject(nextProject); setProjectThreads(siblings); }
         } else if (!cancelled) {

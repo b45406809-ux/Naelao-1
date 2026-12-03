@@ -2430,7 +2430,7 @@ export function Chat({
                   const rows = projectThreads.filter((thread) => chatKind(thread) === kind.id);
                   if (rows.length === 0 && kind.id === "group" && project.role === "space") return null;
                   return <React.Fragment key={kind.id}><div className="tp-section">{kind.label}</div>{rows.length === 0 ? <p className="workspace-tab-empty">No {kind.label.toLowerCase()} yet.</p> : rows.map((thread) => (
-                    <Link key={thread.id} className={["tp-thread-link", thread.id === threadId ? "active" : ""].filter(Boolean).join(" ")} href={slug ? `/p/${slug}/projects/${thread.project_id ?? project.id}/threads/${thread.id}` : "#"}>{kind.id === "group" ? "#" : "◌"} {thread.title || kind.label}{thread.group_project_ids && thread.group_project_ids.length >= 2 ? " · Group" : ""}</Link>
+                    <Link key={thread.id} className={["tp-thread-link", thread.id === threadId ? "active" : ""].filter(Boolean).join(" ")} href={slug ? `/p/${slug}/projects/${thread.viewer_group_bot_ids?.[0] ?? thread.project_id ?? project.id}/threads/${thread.id}` : "#"}>{kind.id === "group" ? "#" : "◌"} {thread.title || kind.label}{(thread.bot_group_members?.length ?? 0) > 0 || (thread.group_project_ids?.length ?? 0) >= 2 ? " · Group" : ""}</Link>
                   ))}</React.Fragment>;
                 })}
               </div>

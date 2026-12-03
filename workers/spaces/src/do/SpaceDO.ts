@@ -14534,12 +14534,13 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     }
     const decorated = withGroupProjectIds(row);
     if (!isBotGroup) return Response.json(decorated);
-    const members = queryAll<{ member_bot_id: string; bot_name: string; agent_id: string; role: "host" | "guest" }>(this.ctx.storage.sql as never,
-      `SELECT gm.member_bot_id,p.name AS bot_name,p.default_agent_id AS agent_id,gm.role FROM bot_group_memberships gm
+    const members = queryAll<{ member_bot_id: string; bot_owner_user_id: string; bot_name: string; agent_id: string; role: "host" | "guest" }>(this.ctx.storage.sql as never,
+      `SELECT gm.member_bot_id,gm.bot_owner_user_id,p.name AS bot_name,p.default_agent_id AS agent_id,gm.role FROM bot_group_memberships gm
        JOIN projects p ON p.id=gm.member_bot_id WHERE gm.group_thread_id=? AND gm.status='accepted' ORDER BY gm.created_at`, threadId);
     return Response.json({ ...decorated,
       group_host_bot_id: members.find((member) => member.role === "host")?.member_bot_id,
       bot_group_members: members.map((member) => ({ bot_id: member.member_bot_id, bot_name: member.bot_name, agent_id: member.agent_id, role: member.role, status: "accepted" as const })),
+      viewer_group_bot_ids: members.filter((member) => member.bot_owner_user_id === viewerId).map((member) => member.member_bot_id),
     });
   }
 
