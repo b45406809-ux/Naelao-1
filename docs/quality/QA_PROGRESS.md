@@ -172,3 +172,8 @@ NQA-009 commits `7fb05c96` and `93b446dc` are deployed. Workflow `47009503622` p
 
 - On `/dashboard/assistant`, the “Browse all 277 available tools” control expanded 277 capability lines and “Hide” collapsed them again. No settings changed, no credentials entered, no errors; the page emitted its idempotent Space Bot ensure POST.
 - Evidence `benchmarks/assistant-tool-catalog-2026-12-03.json`. Approval mode, allowlist, model, provider-key and channel controls were not changed.
+
+## Checkpoint — auth empty-field validation (2026-12-03)
+
+- Empty login, signup, forgot-password and reset-password forms were activated through the browser. Native `required` validation focused the first missing field and blocked submission; email verification buttons were disabled while empty. No credentials or tokens were entered and no non-GET request was emitted.
+- Evidence: `benchmarks/auth-empty-validation-2026-12-03.json`. This covers the negative empty-input path only; invalid email formats, reset-token success, password policy and delivery paths remain untested.

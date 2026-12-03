@@ -1,0 +1,14 @@
+{
+  "date": "2026-12-03",
+  "environment": "staging",
+  "routes": [
+    { "path": "/login", "http_status": 200, "empty_submit_blocked_by_required_fields": true, "submit_enabled": true, "non_get_requests": 0 },
+    { "path": "/signup", "http_status": 200, "empty_submit_blocked_by_required_fields": true, "submit_enabled_after_hydration": true, "non_get_requests": 0 },
+    { "path": "/forgot-password", "http_status": 200, "empty_submit_blocked_by_required_fields": true, "submit_enabled": true, "non_get_requests": 0 },
+    { "path": "/reset-password", "http_status": 200, "empty_submit_blocked_by_required_fields": true, "submit_enabled": true, "non_get_requests": 0 },
+    { "path": "/verify-email", "http_status": 200, "empty_submit_blocked_by_disabled_buttons": true, "non_get_requests": 0 }
+  ],
+  "result": "Native required-field validation blocked empty login, signup, forgot-password, and reset-password forms; verification actions were disabled while empty.",
+  "credentials_or_tokens_entered": false,
+  "forms_submitted": false
+}
