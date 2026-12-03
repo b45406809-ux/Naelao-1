@@ -8839,6 +8839,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       engineEnv.groupGuestFileAccess = resolveGroupGuestFileAccess(
         verifiedGroupExecution.requested_preset,
         verifiedGroupExecution.accepted_preset,
+        gate.effectiveRole,
       );
     } else if (gate.effectiveRole !== undefined) {
       // "viewer" makes the whole run read-only — enforced structurally in ScriptToolSurface

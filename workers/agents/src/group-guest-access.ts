@@ -6,8 +6,9 @@ export type GroupGuestFileAccess = "read_only" | "shared_files_add_only";
 export function resolveGroupGuestFileAccess(
   requested: GroupAccessPreset,
   accepted: GroupAccessPreset,
+  ownerRole: "owner" | "editor" | "viewer" | undefined,
 ): GroupGuestFileAccess {
-  return requested === "shared_files" && accepted === "shared_files"
+  return requested === "shared_files" && accepted === "shared_files" && (ownerRole === "owner" || ownerRole === "editor")
     ? "shared_files_add_only"
     : "read_only";
 }

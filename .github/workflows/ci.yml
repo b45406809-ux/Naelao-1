@@ -6,6 +6,11 @@ permissions:
 on:
   push:
     branches: [main, "claude/**", "Mcbt5s-Backup-2"]
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - "sales/**"
+      - "new plan/**"
   pull_request:
     branches: [main]
 
