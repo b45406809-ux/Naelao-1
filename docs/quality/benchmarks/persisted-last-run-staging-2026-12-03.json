@@ -1,0 +1,14 @@
+{
+  "deployment_commit": "326243a2",
+  "deployment_workflow_run_id": 47073517942,
+  "environment": "staging",
+  "route": "/threads/03fd72c7-8fc3-402a-9d73-3d65d22e155d",
+  "existing_run_id": "b305c590-afef-4356-9cca-cfa1d19b5d49",
+  "expected_last_run_status": "completed",
+  "observed_last_run_status": "completed",
+  "existing_answer_still_visible": true,
+  "failed_thread_session_run_requests": [],
+  "non_get_requests": ["POST /v1/spaces/{space}/space-bot"],
+  "new_model_calls": 0,
+  "conclusion": "After reloading the existing QA thread, Stats hydrated Last run from its persisted assistant metadata.run_id. No message was sent."
+}

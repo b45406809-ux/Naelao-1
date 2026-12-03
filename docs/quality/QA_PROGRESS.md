@@ -255,4 +255,11 @@ NQA-009 commits `7fb05c96` and `93b446dc` are deployed. Workflow `47009503622` p
 
 - Source now uses the last assistant message's persisted `metadata.run_id` to fetch the terminal run status when no active run exists; the Stats panel receives `lastRun` after reload. This is a read-only GET and does not alter answer history.
 - Shell TypeScript check is pending. No live inference or new test data is needed; after deployment, open existing T02 and verify “Last run” no longer shows `—`.
-- **Next:** typecheck, `git diff --check`, checkpoint commit/push, wait for staging deploy, then verify the existing QA thread via its recorded T02 identifiers.
+- **Verification:** Shell typecheck passed; the full Shell suite passed (65 files, 210 tests). Source/docs pushed in `326243a2`; staging workflow `47073517942` completed successfully. Existing T02 reloaded from `/threads/03fd72c7-8fc3-402a-9d73-3d65d22e155d`; Stats showed `Last run: completed`, the answer remained visible, and there were no failed thread/session/run requests. No new inference or message was sent. Evidence: `benchmarks/persisted-last-run-staging-2026-12-03.json`.
+
+
+## Checkpoint — NQA-004 staging verification (2026-12-03)
+
+- Existing T02 thread reload after deploy `47073517942` showed `Last run: completed`; its answer remained visible. No failed thread/session/run requests and no new inference. One idempotent `/space-bot` bootstrap POST occurred; no message was sent. Evidence: `benchmarks/persisted-last-run-staging-2026-12-03.json`.
+- Full Shell suite: 65 files / 210 tests passed. Shell TypeScript check passed.
+- NQA-004 is fixed and staging-verified. **Next:** continue remaining safe/model-free QA and independently fixable findings.

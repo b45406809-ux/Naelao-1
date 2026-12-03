@@ -37,13 +37,13 @@ Updated 2026-12-03. QA findings and fix status are tracked below. The owner has 
 ## NQA-004 — Last-run status disappears after thread reload
 
 - **Severity:** Low to Medium.
-- **Status:** Fixed in source; focused Shell typecheck passes. Staging verification against an existing QA thread is pending.
+- **Status:** Fixed and staging-verified in deployment `47073517942`; existing T02 reloaded with `Last run: completed` and its answer intact. No new inference was sent.
 - **Expected:** A user returning to a thread should be able to see the last run state if the Stats panel's “Last run” field is intended to be historical; failed runs should also retain their reason if product requirements expect that.
 - **Actual:** During T04 the live UI displayed the quota refusal. After reload, the thread showed the prompt only, `Messages 1`, and `Last run —`; the failure detail was no longer visible. On T02, the answer persisted and the provider usage remained visible after reload, but the Stats panel also showed `Last run —` despite the successful run.
 - **Evidence:** T04 run `eeb2260a-8dd9-4a54-83b6-9aa8291e1004`, session `ee641289-963b-49be-90a5-5d72661faa25`; T02 run `b305c590-afef-4356-9cca-cfa1d19b5d49`, session `1aeb0f02-a583-4a26-a6bb-0c272bf60891`; T07 run `11b762cb-7963-40f6-8196-02963f06a5a8`, session `a5983c53-6d72-4e5e-8589-6bf691d42849`, thread `9ecac7b5-ebeb-49cc-9e71-edba3e42441f` (answer/provider usage persisted; reloaded Stats showed `Last run —`); screenshot `benchmarks/evidence/t04-post-refresh.png`.
 - **Root cause:** `Chat.tsx` stored `lastRun` only in client-local React state; terminal polling cleared the active run ID. Messages already persist `metadata.run_id`, but the mount reattach path only checked an active run and never queried the latest persisted run for terminal status. Reload therefore restored messages but not the Stats status.
 - **Fix:** On mount, after checking for an active run, the client uses the latest assistant message’s persisted `metadata.run_id` to query the existing run-status endpoint and hydrates the Stats panel for terminal states. This is read-only; answer history remains in the transcript.
-- **Regression tests:** Complete and fail a run, reload, and verify the agreed persistence behavior without starting a duplicate run.
+- **Verification:** Existing T02 thread `03fd72c7-8fc3-402a-9d73-3d65d22e155d`, run `b305c590-afef-4356-9cca-cfa1d19b5d49`; screenshot-free read-only Playwright reload showed `Last run: completed`, the persisted answer, and no failed thread/session/run requests. Evidence: `benchmarks/persisted-last-run-staging-2026-12-03.json`. One idempotent `/space-bot` bootstrap POST occurred; no message was sent. **Regression tests:** reload a completed and failed run, confirm the visible terminal status without starting a duplicate run.
 
 ## NQA-005 — Space activity analytics reports zero after successful assistant runs
 
