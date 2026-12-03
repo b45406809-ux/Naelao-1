@@ -21,7 +21,7 @@ Updated: 2026-12-03. Target: `https://naelao-shell-staging.pages.dev`. The initi
 
 ## Coverage plan
 
-The existing `benchmarks/suite.jsonl` has 26 tasks. Start with simple direct chat and arithmetic, then ambiguity/AskUser, workspace file operations, code execution, web research, generative UI, multi-turn context, worker delegation, approval, and error recovery. Five inference calls covered T01–T05; T05 content was verified but its full user journey remains partial due the staging outage. Continue from `QA_PROGRESS.md` after the staging health gate.
+The existing `benchmarks/suite.jsonl` has 26 tasks. Start with simple direct chat and arithmetic, then ambiguity/AskUser, workspace file operations, code execution, web research, generative UI, multi-turn context, worker delegation, approval, and error recovery. Nine inference runs covered T01–T09: seven passed, T05 partial and T09 failed; T10 is paused with 64,480 daily tokens remaining. Continue from `QA_PROGRESS.md`; use the same account and wait for natural quota reset before another model-backed case.
 
 ## Tooling
 

@@ -13,4 +13,8 @@
 | RQ-09 | Create file then read it back | File content exactly matches request and survives reload | Live GLM browser benchmark + workspace E2E |
 | RQ-10 | Record streaming timeline | First visible token precedes completion; UI continues updating until done | Playwright timestamped DOM E2E |
 
-No tests were added or run in this discovery checkpoint. These are specifications only.
+| RQ-11 | Node script imports a sibling CommonJS workspace module and runs tests in isolate/fallback | Relative module resolves, assertions run once, workspace files sync without host access | Agents runtime unit + workspace integration + staging E2E |
+| RQ-12 | Coder worker hits deterministic sync/module failure | At most one recovery, no duplicate dispatch, parent returns useful failure within budget | Planner/worker integration + live benchmark |
+| RQ-13 | Completed response updates plan usage while Stats is open | Settled/reserved meter refreshes with a clear label; after reload it matches API | Shell component test + browser E2E |
+
+These are specifications only; no application test suite was changed during this checkpoint.

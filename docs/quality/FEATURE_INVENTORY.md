@@ -9,10 +9,10 @@ Updated 2026-12-03. This inventory records only routes and behavior reached in t
 | Space home | Workspace landing page with recent threads, quick actions (DB, Run agent, Web search, Help me write, Analyze data), and prompt suggestions | `benchmarks/evidence/space-detail.png` | Loads after Space selection; not all actions clicked because they could start model tasks |
 | Responsive Space home | Mobile-width 390 × 844 layout | `benchmarks/evidence/space-home-mobile.png` | No document-level horizontal overflow; composer row has a small horizontally scrollable overflow by design |
 | Space assistant | Open private thread and send messages | T01–T04 thread IDs in results | Two answers completed; one session-create failure; one quota refusal |
-| Model selection | UI labels current model as GLM 5.3 Flash · Low | T01/T02/T04 screenshots or captured DOM | Observed; model choice confirmed in run context |
-| Stats panel | Session, message count, last-run state, provider usage, context estimate, day/week/month plan usage | T01, T02, T04 result captures | Display works; plan meter appears one completed run behind on immediate capture; quota usage scope follow-up required |
+| Model selection | UI labels current model as GLM 5.3 Flash · Low | T01/T02/T06–T09/T04 screenshots or captured DOM | Observed; model choice confirmed in run context |
+| Stats panel | Session, message count, last-run state, provider usage, context estimate, day/week/month plan usage | T01, T02, T04 result captures | Display works but may lag a completed run; T07/T08 page reload corrected to current tenant totals. Daily quota is tenant-shared; reservation vs settled scope follow-up required |
 | Space activity analytics | Last-30-day run and credit aggregate | `benchmarks/space-analytics-2026-12-02.json` | HTTP 200 but reports zero runs/credits despite two successful runs and four threads; NQA-005 |
-| Run trace | Authenticated trace returns planner phases and provider token usage | T01/T02/T04 | Working for runs with a created session and run ID |
+| Run trace | Authenticated trace returns planner phases and provider token usage | T01/T02/T06–T09/T04 | Working for runs with a created session and run ID |
 | Private thread access | Unauthenticated API and direct browser navigation | SEC-01 | API denies with 401 and UI redirects to sign-in; other-user tenant isolation not tested |
 | Projects list | `/projects` redirects to `/projects/all` and lists the Space bot project | UI-04 | Loaded after 4 seconds with no request failures |
 | Project detail | Space Bot project overview, chat list and runtime/admin panels | UI-12 | Main page rendered; Managed Runtime State showed `Malformed JWT`; 401s across optional panels are under NQA-009 review after request burst |
@@ -53,8 +53,16 @@ Read-only route results are in `benchmarks/routes-smoke-2026-12-02.json`. A rapi
 | `/plan` | 200; no plan, template offers no plan; credit offers marked Coming soon | Read-only; no purchase |
 | `/settings` | 200; channel, voice, computer, archive sections rendered | NQA-007: archive/key-rotation GET returns repeated 500; no write buttons pressed |
 | `/agents` | 200; Naelao Agent and assistant entry points rendered | Read-only; no worker created/config changed |
-| `/projects`, `/projects/all`, project detail | List passed; detail page rendered with visible `Malformed JWT` and 14 API 401s after a dense route sequence | Revisit after cooldown; NQA-009 is suspected, not confirmed |
+| `/projects`, `/projects/all`, project detail | List passed; project detail returned 200; all 11 intended scoped detail routes passed after exact-path allowlist fixes. Three Knowledge project reads returned 404 due NQA-013; global computer/provider calls remain JWT-only and NQA-012 now shows a clear unavailable state |
 | `/sessions`, `/threads`, thread detail | List passed; one existing session detail stayed at “Connecting…” while 40 API requests returned 500 after the dense route sequence | Revisit one route after cooldown; do not classify as product bug yet |
 | `/discover`, `/workers` | 404 when guessed directly | Not canonical destinations; sidebar labels map to `/spaces` and `/agents`, respectively |
 
-Additional routes discovered in the repository and still pending live review: `/projects/[projectId]/threads/[threadId]` (T01/T02/T04 covers selected thread flows only), `/spaces/[spaceId]/departments/[departmentId]`, `/agents/[agentId]`, `/sessions/[sessionId]`, `/threads`, `/plugins`, `/signup`, `/login`, `/forgot-password`, `/reset-password`, `/verify-email`, `/accept-invitation`. Some are dynamic or require controlled invitation state.
+Additional routes discovered in the repository and still pending live review: `/projects/[projectId]/threads/[threadId]` (T01/T02/T06–T09/T04 covers selected thread flows only), `/spaces/[spaceId]/departments/[departmentId]`, `/agents/[agentId]`, `/sessions/[sessionId]`, `/threads`, `/plugins`, `/signup`, `/login`, `/forgot-password`, `/reset-password`, `/verify-email`, `/accept-invitation`. Some are dynamic or require controlled invitation state.
+
+
+## Latest benchmark workflow observations (2026-12-03)
+
+- Workspace file tools wrote and read JSON, Markdown and Python files in T06–T08. Python fallback `python3 test_is_even.py` ran after pytest was unavailable and reported three passing cases.
+- T09 created valid-looking Node files, but the app runtime could not load the relative sibling module during test execution. Its planner then repeated tool/worker work and returned a terminal failure after 196.6 seconds; see NQA-014/015 and screenshot `benchmarks/evidence/t09-failed-node-run.png`.
+- T07/T08 answers persisted after reload while Stats `Last run` reverted to `—` (NQA-004). One T08 reload showed 21 HTTP 500s, and a later reload plus health/messages checks recovered (NQA-010).
+- Remaining live model tasks are paused at 935,520/1M daily usage; the next suite item is T10 after natural quota reset.
