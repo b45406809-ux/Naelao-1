@@ -177,3 +177,8 @@ NQA-009 commits `7fb05c96` and `93b446dc` are deployed. Workflow `47009503622` p
 
 - Empty login, signup, forgot-password and reset-password forms were activated through the browser. Native `required` validation focused the first missing field and blocked submission; email verification buttons were disabled while empty. No credentials or tokens were entered and no non-GET request was emitted.
 - Evidence: `benchmarks/auth-empty-validation-2026-12-03.json`. This covers the negative empty-input path only; invalid email formats, reset-token success, password policy and delivery paths remain untested.
+
+## Checkpoint — malformed auth input validation (2026-12-03)
+
+- Browser-native email validation blocked malformed test-only email values on login, signup, and forgot-password. The signup and reset-password forms blocked passwords shorter than eight characters. All tested fields showed native validation state; no non-GET request occurred and no form was submitted.
+- No real credentials or tokens were used. Evidence `benchmarks/auth-invalid-input-validation-2026-12-03.json`. Valid reset/verification flows and outbound email behavior remain untested.
