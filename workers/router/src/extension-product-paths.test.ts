@@ -279,6 +279,7 @@ describe("Space Template activation and shared-extension lifecycle routing", () 
 
 describe("owner-controlled bot group routing", () => {
   it.each([
+    "/spaces/s/group-bots",
     "/spaces/s/groups",
     "/spaces/s/groups/thread-1/members",
     "/spaces/s/groups/thread-1/invites",
@@ -293,6 +294,7 @@ describe("owner-controlled bot group routing", () => {
 
   it("does not expose extra group or invitation operations", () => {
     for (const path of [
+      "/spaces/s/group-bots/bot-1",
       "/spaces/s/groups/thread-1",
       "/spaces/s/groups/thread-1/invites/another",
       "/spaces/s/groups/thread-1/members/bot-2/owner-chat",

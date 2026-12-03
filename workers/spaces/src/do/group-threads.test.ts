@@ -17,12 +17,26 @@ function setup() {
   storage.sql.exec("INSERT INTO projects(id,space_id,name,visibility,status,default_agent_id) VALUES('arch','s1','Arch','public','archived','x')");
   const call = (method: string, path: string, body?: unknown) =>
     space.fetch(new Request(`http://space${path}`, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined }));
-  return { call };
+  return { call, storage };
 }
 
 type T = { id: string; project_id: string; group_project_ids: string[] | null };
 
 describe("group threads", () => {
+  it("lists only bot identity metadata for current Space members so owners can invite private bots", async () => {
+    const { call, storage } = setup();
+    storage.sql.exec("UPDATE projects SET visibility='private' WHERE id='p2'");
+    const denied = await call("GET", "/group-bots?space_id=s1&viewer_id=outsider");
+    expect(denied.status).toBe(403);
+    const response = await call("GET", "/group-bots?space_id=s1&viewer_id=owner-p1");
+    const payload = await response.json() as { data: Array<Record<string, unknown>>; count: number };
+    expect(payload.count).toBe(6);
+    expect(payload.data.find((bot) => bot.id === "p2")).toEqual({ id: "p2", name: "P2", owned_by_viewer: false, role: null });
+    expect(payload.data.find((bot) => bot.id === "p1")).toMatchObject({ owned_by_viewer: true });
+    expect(payload.data.some((bot) => bot.id === "nobot" || bot.id === "arch")).toBe(false);
+    expect(payload.data.every((bot) => !("created_by" in bot) && !("visibility" in bot) && !("files" in bot))).toBe(true);
+  });
+
   it("creates a group owned by the first project and lists it under every member without duplicates", async () => {
     const { call } = setup();
     const created = await call("POST", "/threads", { id: "t1", space_id: "s1", group_project_ids: ["p2", "p1"] });
@@ -92,7 +106,13 @@ describe("group threads", () => {
     expect(await accepted.json()).toMatchObject({ data: { status: "accepted", accepted_preset: "edit_named_target" } });
 
     const guestChatList = await call("GET", `/threads?space_id=s1&project_id=p2&viewer_id=owner-p2`);
-    expect(((await guestChatList.json()) as { data: Array<{ id: string }> }).data.map((thread) => thread.id)).toContain(groupId);
+    const guestThreads = ((await guestChatList.json()) as { data: Array<{ id: string; group_host_bot_id?: string; bot_group_members?: Array<{ bot_id: string; status: string }>; viewer_group_bot_ids?: string[] }> }).data;
+    expect(guestThreads.map((thread) => thread.id)).toContain(groupId);
+    expect(guestThreads.find((thread) => thread.id === groupId)).toMatchObject({
+      group_host_bot_id: "p1",
+      bot_group_members: [{ bot_id: "p1", status: "accepted" }, { bot_id: "p2", status: "accepted" }],
+      viewer_group_bot_ids: ["p2"],
+    });
     expect((await call("GET", `/threads/${groupId}?viewer_id=owner-p2`)).status).toBe(200);
     expect((await call("GET", `/threads/${groupId}?viewer_id=owner-p3`)).status).toBe(404);
     const unrelatedChatList = await call("GET", `/threads?space_id=s1&project_id=p3&viewer_id=owner-p3`);

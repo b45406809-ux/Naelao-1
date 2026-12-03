@@ -10498,6 +10498,7 @@ app.post("/internal/builder-api-keys/verify", async c => {
 // this worker checks Space membership, then overwrites actor_user_id before forwarding so a
 // browser cannot claim another bot owner's identity in SpaceDO.
 const botGroupRoutes = [
+  "/spaces/:spaceId/group-bots",
   "/spaces/:spaceId/groups",
   "/spaces/:spaceId/groups/:threadId/members",
   "/spaces/:spaceId/groups/:threadId/invites",
@@ -10511,6 +10512,16 @@ for (const path of botGroupRoutes) {
   app.use(path, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
   app.use(path, requireSpaceMembership({ GET: "member", POST: "member", DELETE: "member" }));
 }
+
+app.get("/spaces/:spaceId/group-bots", async (c) => {
+  const spaceId = c.req.param("spaceId");
+  const identity = getCallerIdentity(c);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+  if (!tenantId || !identity.userId) return c.json({ error_code: "unauthorized", message: "An authenticated Space member is required" }, 401);
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const res = await forwardToSpaceDO(stub, `/group-bots?space_id=${encodeURIComponent(spaceId)}&viewer_id=${encodeURIComponent(identity.userId)}`, "GET");
+  return new Response(res.body, { status: res.status, headers: { "content-type": res.headers.get("content-type") ?? "application/json" } });
+});
 
 app.post("/spaces/:spaceId/groups", async (c) => {
   const spaceId = c.req.param("spaceId");

@@ -7255,6 +7255,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (method === "GET" && url.pathname === "/projects") {
         return this.listProjects(url.searchParams);
       }
+      if (method === "GET" && url.pathname === "/group-bots") {
+        return this.listBotGroupCandidates(url.searchParams);
+      }
       if (method === "GET" && url.pathname === "/projects/blackboard-visible-page") {
         return this.listBlackboardVisibleProjectPage(url.searchParams);
       }
@@ -13906,11 +13909,25 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       `SELECT * FROM threads WHERE ${clauses.join(" AND ")} ORDER BY created_at DESC LIMIT 200`,
       ...args
     );
+    const groupMembershipRows = queryAll<{
+      group_thread_id: string; member_bot_id: string; bot_owner_user_id: string; role: "host" | "guest"; status: "pending" | "accepted";
+    }>(this.ctx.storage.sql as never,
+      `SELECT group_thread_id,member_bot_id,bot_owner_user_id,role,status FROM bot_group_memberships
+       WHERE space_id=? AND status IN ('pending','accepted')`, spaceId);
+    const groupMembershipsByThread = new Map<string, typeof groupMembershipRows>();
+    for (const member of groupMembershipRows) {
+      const list = groupMembershipsByThread.get(member.group_thread_id) ?? [];
+      list.push(member);
+      groupMembershipsByThread.set(member.group_thread_id, list);
+    }
+    const modernGroupThreadIds = new Set(groupMembershipRows.filter((member) => member.role === "host" && member.status === "accepted").map((member) => member.group_thread_id));
     // A space-wide listing must apply the same private-Project visibility checks as an exact
     // project listing. Otherwise omitting project_id would expose private project threads to
     // any Space member even though exact reads correctly hide them.
     const visibleRows = rows.filter((row) => {
-      if (this.currentGroupHost(String(row.id ?? ""))) return Boolean(viewerId && this.isAcceptedGroupOwner(String(row.id), viewerId));
+      const rowId = String(row.id ?? "");
+      if (modernGroupThreadIds.has(rowId)) return Boolean(viewerId && this.hasLiveSpaceMembership(spaceId, viewerId) &&
+        groupMembershipsByThread.get(rowId)?.some((member) => member.bot_owner_user_id === viewerId && member.status === "accepted"));
       const rowProjectId = typeof row.project_id === "string" ? row.project_id : "";
       if (!rowProjectId) return true;
       // Access to the requested member project was already checked above.
@@ -13924,7 +13941,22 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       return project.visibility !== "private" || isSpaceManager || Boolean(viewerId &&
         (this.getProjectMemberRole(rowProjectId, viewerId) !== null || this.isSpaceOwnerOrAdmin(viewerId, spaceId)));
     });
-    return Response.json({ data: visibleRows.map(withGroupProjectIds), count: visibleRows.length });
+    const data = visibleRows.map((row) => {
+      const decorated = withGroupProjectIds(row);
+      const threadId = String(row.id ?? "");
+      if (!modernGroupThreadIds.has(threadId)) return decorated;
+      const memberships = groupMembershipsByThread.get(threadId) ?? [];
+      const viewerIsHostOwner = memberships.some((member) => member.role === "host" && member.bot_owner_user_id === viewerId && member.status === "accepted");
+      const visibleMemberships = memberships.filter((member) => member.status === "accepted" ||
+        (viewerIsHostOwner && member.role === "guest" && member.status === "pending"));
+      return {
+        ...decorated,
+        group_host_bot_id: memberships.find((member) => member.role === "host")?.member_bot_id,
+        bot_group_members: visibleMemberships.map((member) => ({ bot_id: member.member_bot_id, role: member.role, status: member.status })),
+        viewer_group_bot_ids: memberships.filter((member) => member.bot_owner_user_id === viewerId && member.status === "accepted").map((member) => member.member_bot_id),
+      };
+    });
+    return Response.json({ data, count: data.length });
   }
 
   /**
@@ -14033,6 +14065,19 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
        VALUES (?,?,?,?,?,'host','accepted',NULL,?,?,?)`,
       crypto.randomUUID(), groupThreadId, spaceId, hostBotId, actorUserId, now, now, now);
     return Response.json({ thread, host_bot_id: hostBotId }, { status: 201 });
+  }
+
+  private listBotGroupCandidates(params: URLSearchParams): Response {
+    const spaceId = params.get("space_id") ?? "";
+    const viewerId = params.get("viewer_id") ?? "";
+    if (!spaceId || !viewerId || !this.hasLiveSpaceMembership(spaceId, viewerId)) {
+      return Response.json({ error_code: "forbidden", message: "A current Space member is required" }, { status: 403 });
+    }
+    // Group invitations expose only bot identity metadata. Workspace, files, chats, settings,
+    // and owner identity remain behind their existing owner/admin authorization paths.
+    const rows = queryAll<{ id: string; name: string; created_by: string | null; role: string | null }>(this.ctx.storage.sql as never,
+      `SELECT id,name,created_by,role FROM projects WHERE space_id=? AND status='active' AND default_agent_id IS NOT NULL AND created_by IS NOT NULL ORDER BY name COLLATE NOCASE,id`, spaceId);
+    return Response.json({ data: rows.map((row) => ({ id: row.id, name: row.name, owned_by_viewer: row.created_by === viewerId, role: row.role })), count: rows.length });
   }
 
   private listBotGroupMembers(threadId: string, actorUserId: string): Response {

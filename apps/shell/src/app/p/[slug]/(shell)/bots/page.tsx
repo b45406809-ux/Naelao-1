@@ -6,7 +6,7 @@ import { Button, Card, CardDesc, CardTitle } from "@naelao/ui";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { useProduct } from "@/lib/product-context";
 import { useSessionCredentials } from "@/lib/auth-provider";
-import { createThread, listAgentDefinitions, listMySpaces, listProjectStewardReviews, listProjects, listScheduledJobs, listThreads, recordProjectStewardDecision, type AgentDefinitionSummary, type Project, type ProjectStewardReview, type ScheduledJob, type ThreadSummary } from "@/lib/api";
+import { acceptBotGroupInvitation, createBotGroup, createThread, declineBotGroupInvitation, inviteBotToGroup, leaveBotGroup, listAgentDefinitions, listBotGroupCandidates, listBotGroupInvitations, listMySpaces, listProjectStewardReviews, listProjects, listScheduledJobs, listThreads, removeBotFromGroup, recordProjectStewardDecision, type AgentDefinitionSummary, type BotGroupAccessPreset, type BotGroupCandidate, type BotGroupInvitation, type Project, type ProjectStewardReview, type ScheduledJob, type ThreadSummary } from "@/lib/api";
 import { BotAvatar } from "@/lib/botAvatar";
 import { relativeTime } from "@/lib/relativeTime";
 import { canManageSpaceSettings } from "@/lib/roles";
@@ -29,7 +29,14 @@ export default function ProjectBotsPage() {
   const [decisionError, setDecisionError] = React.useState(false);
   const [groupOpen, setGroupOpen] = React.useState(false);
   const [groupName, setGroupName] = React.useState("");
-  const [groupMembers, setGroupMembers] = React.useState<string[]>([]); // member project ids
+  const [groupHostBotId, setGroupHostBotId] = React.useState("");
+  const [groupMembers, setGroupMembers] = React.useState<string[]>([]); // guest bot ids
+  const [groupPreset, setGroupPreset] = React.useState<BotGroupAccessPreset>("read_only");
+  const [groupTarget, setGroupTarget] = React.useState("");
+  const [groupInvitations, setGroupInvitations] = React.useState<BotGroupInvitation[]>([]);
+  const [groupCandidates, setGroupCandidates] = React.useState<BotGroupCandidate[]>([]);
+  const [acceptedGroupPresets, setAcceptedGroupPresets] = React.useState<Record<string, BotGroupAccessPreset>>({});
+  const [groupActionId, setGroupActionId] = React.useState<string | null>(null);
   const [groupCreating, setGroupCreating] = React.useState(false);
   const [groupError, setGroupError] = React.useState<string | null>(null);
   const [reviewNotes, setReviewNotes] = React.useState<Record<string, string>>({});
@@ -41,8 +48,10 @@ export default function ProjectBotsPage() {
     setProjects([]);
     setAgents([]);
     setThreads([]);
-      setScheduledJobs([]);
-      setStewardReviews([]);
+    setGroupCandidates([]);
+    setGroupInvitations([]);
+    setScheduledJobs([]);
+    setStewardReviews([]);
     setCanDecideReviews(false);
     try {
       const [nextProjects, nextAgents, nextThreads, nextJobs, nextReviews, businesses] = await Promise.all([
@@ -58,6 +67,17 @@ export default function ProjectBotsPage() {
       setThreads(nextThreads.filter((thread) => thread.project_id && !thread.parent_thread_id && thread.thread_kind === "primary"));
       setScheduledJobs(nextJobs);
       setStewardReviews(nextReviews);
+      try {
+        setGroupInvitations((await listBotGroupInvitations(activeSpaceId, session)).filter((invite) => invite.space_id === activeSpaceId));
+      } catch {
+        // Group invitations are additive UI; keep the rest of the Bots page usable if an older
+        // staging deployment does not yet expose these routes.
+      }
+      try {
+        setGroupCandidates(await listBotGroupCandidates(activeSpaceId, session));
+      } catch {
+        setGroupCandidates([]);
+      }
       const business = businesses.find((item) => item.id === activeSpaceId);
       setCanDecideReviews(canManageSpaceSettings(isChildSpace, business?.role));
     } catch {
@@ -87,39 +107,88 @@ export default function ProjectBotsPage() {
     return (id && (agentById.get(id)?.name ?? agentById.get(id.replace(/^[^:]*:/, ""))?.name)) || `${project.name} Bot`;
   }, [agentById]);
   const botProjects = React.useMemo(() => projects.filter((project) => project.default_agent_id), [projects]);
+  const botGroupNameById = React.useMemo(() => new Map(groupCandidates.map((candidate) => [candidate.id, candidate.name])), [groupCandidates]);
+  const ownedGroupCandidates = React.useMemo(() => groupCandidates.filter((candidate) => candidate.owned_by_viewer), [groupCandidates]);
   const groupThreads = React.useMemo(
-    () => threads.filter((thread) => (thread.group_project_ids?.length ?? 0) >= 2).sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()),
+    () => threads.filter((thread) => (thread.bot_group_members?.length ?? 0) >= 1 || (thread.group_project_ids?.length ?? 0) >= 2).sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()),
     [threads],
   );
 
   function openGroupDialog() {
     setGroupName("");
+    setGroupHostBotId(ownedGroupCandidates[0]?.id ?? "");
     setGroupMembers([]);
+    setGroupPreset("read_only");
+    setGroupTarget("");
     setGroupError(null);
     setGroupOpen(true);
   }
 
   function toggleMember(id: string) {
-    setGroupMembers((current) => current.includes(id) ? current.filter((item) => item !== id) : current.length >= 5 ? current : [...current, id]);
+    setGroupMembers((current) => current.includes(id) ? current.filter((item) => item !== id) : current.length >= 4 ? current : [...current, id]);
   }
 
   async function createGroup() {
-    if (!session || groupCreating || groupMembers.length < 2 || groupMembers.length > 5) return;
+    if (!session || groupCreating || !groupHostBotId || groupMembers.length < 1 || groupMembers.length > 4 || (groupPreset === "edit_named_target" && !groupTarget.trim())) return;
     setGroupCreating(true);
     setGroupError(null);
     try {
-      const thread = await createThread(activeSpaceId, session, { title: groupName.trim() || "Project group", project_id: groupMembers[0]!, group_project_ids: groupMembers });
-      router.push(`/p/${product.slug}/threads/${thread.id}`);
+      const result = await createBotGroup(activeSpaceId, session, { hostBotId: groupHostBotId, title: groupName.trim() || "Bot group" });
+      for (const memberBotId of groupMembers) {
+        await inviteBotToGroup(activeSpaceId, result.thread.id, session, {
+          memberBotId, requestedPreset: groupPreset,
+          ...(groupPreset === "edit_named_target" ? { requestedTarget: groupTarget.trim() } : {}),
+        });
+      }
+      router.push(`/p/${product.slug}/threads/${result.thread.id}`);
     } catch {
-      setGroupError("Couldn’t create that group. Pick 2 to 5 active projects that each have a bot and try again.");
+      setGroupError("The group may have been created, but an invitation failed. Refresh to review it and invite any remaining bots.");
+      await refresh();
       setGroupCreating(false);
+    }
+  }
+
+  function acceptedPresetOptions(invitation: BotGroupInvitation): BotGroupAccessPreset[] {
+    if (invitation.requested_preset === "full") return ["read_only", "shared_files", "full"];
+    if (invitation.requested_preset === "shared_files") return ["read_only", "shared_files"];
+    if (invitation.requested_preset === "edit_named_target") return ["read_only", "edit_named_target"];
+    return ["read_only"];
+  }
+
+  async function respondToInvitation(invitation: BotGroupInvitation, accept: boolean) {
+    if (!session || groupActionId) return;
+    setGroupActionId(invitation.id);
+    setGroupError(null);
+    try {
+      if (accept) await acceptBotGroupInvitation(activeSpaceId, invitation.id, session, { acceptedPreset: acceptedGroupPresets[invitation.id] ?? invitation.requested_preset });
+      else await declineBotGroupInvitation(activeSpaceId, invitation.id, session);
+      await refresh();
+    } catch {
+      setGroupError("Couldn’t update this invitation. Refresh and try again.");
+    } finally {
+      setGroupActionId(null);
+    }
+  }
+
+  async function updateGroupMember(thread: ThreadSummary, botId: string, remove: boolean) {
+    if (!session || groupActionId) return;
+    setGroupActionId(`${thread.id}:${botId}`);
+    setGroupError(null);
+    try {
+      if (remove) await removeBotFromGroup(activeSpaceId, thread.id, botId, session);
+      else await leaveBotGroup(activeSpaceId, thread.id, botId, session);
+      await refresh();
+    } catch {
+      setGroupError("Couldn’t update group membership. Refresh and try again.");
+    } finally {
+      setGroupActionId(null);
     }
   }
 
   async function startBotThread(project: Project) {
     if (!session || creatingProjectId) return;
     const existing = latestThreadByProject.get(project.id);
-    if (existing && !(existing.group_project_ids?.length)) { openThread(existing.id); return; }
+    if (existing && !(existing.group_project_ids?.length) && !(existing.bot_group_members?.length)) { openThread(existing.id); return; }
     setCreatingProjectId(project.id);
     try {
       const thread = await createThread(activeSpaceId, session, { project_id: project.id, title: projectBotName(project), thread_tier: "tier_4_scratchpad" });
@@ -264,40 +333,87 @@ export default function ProjectBotsPage() {
                   <input value={groupName} maxLength={80} onChange={(event) => setGroupName(event.target.value)} placeholder="Launch crew"
                     style={{ background: "var(--surface2)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 6, padding: "8px 10px", font: "inherit", fontSize: 13 }} />
                 </label>
+                <label style={{ display: "grid", gap: 4, fontSize: 12, color: "var(--text3)" }}>
+                  Host bot
+                  <select value={groupHostBotId} onChange={(event) => { setGroupHostBotId(event.target.value); setGroupMembers((current) => current.filter((id) => id !== event.target.value)); }}
+                    style={{ background: "var(--surface2)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 6, padding: "8px 10px", font: "inherit", fontSize: 13 }}>
+                    {ownedGroupCandidates.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}
+                  </select>
+                </label>
                 <fieldset style={{ border: 0, margin: 0, padding: 0, display: "grid", gap: 6 }}>
-                  <legend style={{ fontSize: 12, color: "var(--text3)", marginBottom: 4 }}>Member projects (pick 2 to 5) · {groupMembers.length} selected</legend>
-                  {botProjects.length === 0 && <span style={{ fontSize: 12, color: "var(--text3)" }}>No projects with a bot available.</span>}
-                  {botProjects.map((project) => (
-                    <label key={project.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
-                      <input type="checkbox" checked={groupMembers.includes(project.id)} disabled={!groupMembers.includes(project.id) && groupMembers.length >= 5} onChange={() => toggleMember(project.id)} />
-                      <BotAvatar id={project.id} name={projectBotName(project)} size={22} />
-                      {project.name} <span style={{ color: "var(--text3)" }}>· {projectBotName(project)}</span>
+                  <legend style={{ fontSize: 12, color: "var(--text3)", marginBottom: 4 }}>Invite guest bots (up to four) · {groupMembers.length} selected</legend>
+                  {groupCandidates.filter((candidate) => candidate.id !== groupHostBotId).length === 0 && <span style={{ fontSize: 12, color: "var(--text3)" }}>No other bot in this Space is available to invite.</span>}
+                  {groupCandidates.filter((candidate) => candidate.id !== groupHostBotId).map((candidate) => (
+                    <label key={candidate.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                      <input type="checkbox" checked={groupMembers.includes(candidate.id)} disabled={!groupMembers.includes(candidate.id) && groupMembers.length >= 4} onChange={() => toggleMember(candidate.id)} />
+                      <BotAvatar id={candidate.id} name={candidate.name} size={22} />
+                      {candidate.name}{candidate.owned_by_viewer && <span style={{ color: "var(--text3)" }}>· Yours</span>}
                     </label>
                   ))}
                 </fieldset>
+                <label style={{ display: "grid", gap: 4, fontSize: 12, color: "var(--text3)" }}>
+                  Requested guest access
+                  <select value={groupPreset} onChange={(event) => setGroupPreset(event.target.value as BotGroupAccessPreset)}
+                    style={{ background: "var(--surface2)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 6, padding: "8px 10px", font: "inherit", fontSize: 13 }}>
+                    <option value="read_only">Read only</option>
+                    <option value="shared_files">Add to shared group files</option>
+                    <option value="edit_named_target">Edit one named target</option>
+                    <option value="full">Full group access</option>
+                  </select>
+                </label>
+                {groupPreset === "edit_named_target" && <label style={{ display: "grid", gap: 4, fontSize: 12, color: "var(--text3)" }}>
+                  Named shared target
+                  <input value={groupTarget} maxLength={200} onChange={(event) => setGroupTarget(event.target.value)} placeholder="e.g. launch-site"
+                    style={{ background: "var(--surface2)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 6, padding: "8px 10px", font: "inherit", fontSize: 13 }} />
+                </label>}
+                <p style={{ margin: 0, fontSize: 11.5, color: "var(--text3)" }}>Each invited bot’s owner must accept. The owner can reduce the requested access before joining.</p>
                 {groupError && <p role="alert" style={{ color: "#dc2626", fontSize: 12, margin: 0 }}>{groupError}</p>}
                 <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <Button disabled={groupCreating || groupMembers.length < 2 || groupMembers.length > 5} onClick={() => void createGroup()}>{groupCreating ? "Creating…" : "Create group"}</Button>
+                  <Button disabled={groupCreating || !groupHostBotId || groupMembers.length < 1 || groupMembers.length > 4 || (groupPreset === "edit_named_target" && !groupTarget.trim())} onClick={() => void createGroup()}>{groupCreating ? "Creating…" : "Create group and invite"}</Button>
                   <Button variant="ghost" disabled={groupCreating} onClick={() => setGroupOpen(false)}>Cancel</Button>
                 </div>
               </div>
             )}
+            {groupInvitations.length > 0 && <section aria-label="Bot group invitations" className="settings-block" style={{ padding: 14, marginBottom: 12 }}>
+              <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Invitations for your bots</div>
+              <div style={{ display: "grid", gap: 8 }}>
+                {groupInvitations.map((invitation) => <div key={invitation.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                  <span style={{ fontSize: 12, color: "var(--text2)" }}><strong>{invitation.title ?? "Bot group"}</strong> · for {botGroupNameById.get(invitation.member_bot_id) ?? "your bot"} · requests {invitation.requested_preset.replaceAll("_", " ")}{invitation.requested_target ? ` for ${invitation.requested_target}` : ""}</span>
+                  <span style={{ display: "flex", gap: 6 }}>
+                    <select aria-label={`Access for ${botGroupNameById.get(invitation.member_bot_id) ?? "invited bot"}`} value={acceptedGroupPresets[invitation.id] ?? invitation.requested_preset} onChange={(event) => setAcceptedGroupPresets((current) => ({ ...current, [invitation.id]: event.target.value as BotGroupAccessPreset }))}
+                      style={{ background: "var(--surface2)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 6, padding: "6px 8px", font: "inherit", fontSize: 12 }}>
+                      {acceptedPresetOptions(invitation).map((preset) => <option key={preset} value={preset}>Accept {preset.replaceAll("_", " ")}</option>)}
+                    </select>
+                    <Button disabled={groupActionId !== null} onClick={() => void respondToInvitation(invitation, true)}>{groupActionId === invitation.id ? "Saving…" : "Accept"}</Button>
+                    <Button variant="ghost" disabled={groupActionId !== null} onClick={() => void respondToInvitation(invitation, false)}>Decline</Button>
+                  </span>
+                </div>)}
+              </div>
+            </section>}
+            {groupError && !groupOpen && <p role="alert" style={{ color: "#dc2626", fontSize: 12, margin: "0 0 8px" }}>{groupError}</p>}
             {groupThreads.length === 0 ? (
-              <p style={{ color: "var(--text3)", fontSize: 12.5, margin: 0 }}>No groups yet. Create one to have 2 to 5 projects’ bots work together in a single chat.</p>
+              <p style={{ color: "var(--text3)", fontSize: 12.5, margin: 0 }}>No groups yet. Create a group hosted by one bot and invite other bots.</p>
             ) : (
               <div className="grid-3">
                 {groupThreads.map((thread) => {
-                  const members = thread.group_project_ids ?? [];
+                  const members = thread.bot_group_members ?? (thread.group_project_ids ?? []).map((id) => ({ bot_id: id, role: "guest" as const, status: "accepted" as const }));
+                  const ownBotIds = thread.viewer_group_bot_ids ?? [];
+                  const isHostOwner = ownBotIds.includes(thread.group_host_bot_id ?? "");
                   return (
                     <Card key={thread.id}>
                       <button type="button" onClick={() => openThread(thread.id)} aria-label={`Open group ${thread.title ?? "Bot group"}`}
                         style={{ all: "unset", cursor: "pointer", display: "grid", gap: 8, width: "100%" }}>
                         <CardTitle>{thread.title ?? "Bot group"}</CardTitle>
                         <span style={{ display: "flex", alignItems: "center" }}>
-                          {members.map((id, index) => <span key={id} style={{ marginLeft: index === 0 ? 0 : -8 }}><BotAvatar id={id} name={projects.find((item) => item.id === id)?.name ?? "Project"} size={28} ring /></span>)}
+                          {members.map((member, index) => <span key={member.bot_id} style={{ marginLeft: index === 0 ? 0 : -8 }}><BotAvatar id={member.bot_id} name={projects.find((item) => item.id === member.bot_id)?.name ?? "Bot"} size={28} ring /></span>)}
                         </span>
-                        <span style={{ fontSize: 11.5, color: "var(--text3)" }}>{members.map((id) => projects.find((item) => item.id === id)?.name ?? "Project").join(", ")} · updated {relativeTime(thread.updated_at)}</span>
+                        <span style={{ fontSize: 11.5, color: "var(--text3)" }}>{members.map((member) => `${botGroupNameById.get(member.bot_id) ?? projects.find((item) => item.id === member.bot_id)?.name ?? "Bot"}${member.status === "pending" ? " (invited)" : ""}`).join(", ")} · updated {relativeTime(thread.updated_at)}</span>
                       </button>
+                      {members.filter((member) => member.role === "guest" && (isHostOwner || ownBotIds.includes(member.bot_id))).map((member) => (
+                        <Button key={member.bot_id} variant="ghost" disabled={groupActionId !== null} onClick={() => void updateGroupMember(thread, member.bot_id, isHostOwner)}>
+                          {groupActionId === `${thread.id}:${member.bot_id}` ? "Saving…" : isHostOwner ? `Remove ${botGroupNameById.get(member.bot_id) ?? "guest bot"}` : "Leave group"}
+                        </Button>
+                      ))}
                     </Card>
                   );
                 })}

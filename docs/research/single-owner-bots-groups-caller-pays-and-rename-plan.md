@@ -5,6 +5,8 @@ ahead of the paused staging QA checkpoint. Work this plan first, then resume tha
 The owner decisions below replace conflicting historical collaboration rulings, including the old
 default that the Space plan pays for every group run.
 
+Ruling: Space members may discover active, individually owned bot names/IDs only to invite a bot; the directory returns no owner IDs, chats, settings, files, or workspace data — enables cross-owner group invites while retaining private bot state — cost if wrong: bot existence/name visibility within the Space may be broader than desired.
+
 ## Product contract
 
 1. **A bot is the product unit.** A bot is one job, one owner, its own files, apps, memory,
@@ -198,7 +200,8 @@ production deployment remain owner-approval gates.
 | P1.1 — compatible chat-kind mapping | `c9c7e568` | Node runtime smoke; `git diff --check`; staging workflow `47162012697` passed, including ordered D1 migration/schema probe, Workers, Pages and health probe | Done. Tier-3 customer visibility is explicit; worker consultations remain internal. Next: add the membership/invite persistence model and focused migration tests in P1.2.1. |
 | P1.2.1 — additive membership schema | `57f757d3` | Python SQLite smoke verifies constraints; `git diff --check`; staging workflow `47164619253` passed migration preflight, Workers, Pages and health probe. Focused Vitest/typecheck remain unverified: local install is disallowed by the earlier owner instruction, and manual full-test workflow dispatch was rejected because workflow `naelao-full-test.yml` is disabled. | Schema deployed; continue P1.2.2 while retaining the test gap in the queue. |
 | P1.2.2 — authenticated invite lifecycle | `db264225` | Node TypeScript syntax checks and `git diff --check`; staging workflow `47168510139` passed ordered schema probe, Workers, Pages and health probe. Focused Vitest/typecheck remain blocked by no-install constraint and disabled full-test workflow. | Deployed. Follow-up found product-session routes were not allowlisted. Next: add exact allowlist entries and path tests. |
-| P1.2.2.1 — product-session routing | Pending | `git diff --check`; focused Router Vitest unavailable locally. | Add exact group/invitation paths to product session allowlist and test included/excluded paths. |
+| P1.2.2.1 — product-session routing | `80b2e0b5` | `git diff --check`; Node TS syntax checks; focused Router Vitest unavailable locally. Staging workflow `47170605434` passed ordered schema probe, Workers, Pages and health probe. | Exact allowlist paths plus positive/negative route assertions pushed. Confirm workflow; then add private bot-identity directory and Shell invite UI. |
+| P1.2.2.2 — bot directory and group UI | Pending | Node syntax checks for SpaceDO/Spaces/Router TypeScript; `git diff --check`; added Spaces tests not run locally; Shell typecheck unavailable. | Local implementation adds identity-only same-Space bot discovery, UI host/guest selection, requested access, owner-reduced acceptance, decline, host removal and guest leave. Commit/push, inspect staging build/deploy, then perform staging browser acceptance. |
 
 ## Completion condition
 

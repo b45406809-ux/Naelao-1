@@ -1426,6 +1426,7 @@ export interface Project {
   max_threads: number;
   allowed_agent_ids: string[] | null;
   created_at: string;
+  created_by?: string | null;
   last_activity_at?: string | null;
   // Project kinds select interaction layout; domain capabilities come from templates/extensions.
   kind?: ProjectKind;
@@ -1919,8 +1920,45 @@ export interface ThreadSummary {
   session_id: string | null;
   /** Group threads: 2..5 member projects whose project bots chat together in this one thread (project_id = first member). */
   group_project_ids?: string[] | null;
+  /** Accepted or invited member bots for owner-created group chats, scoped to this viewer. */
+  bot_group_members?: Array<{ bot_id: string; role: "host" | "guest"; status: "pending" | "accepted" }>;
+  /** The bot(s) owned by the current viewer that have accepted membership in this group. */
+  viewer_group_bot_ids?: string[];
+  group_host_bot_id?: string;
   created_at: string;
   updated_at: string;
+}
+
+export type BotGroupAccessPreset = "read_only" | "shared_files" | "edit_named_target" | "full";
+export interface BotGroupInvitation {
+  id: string;
+  group_thread_id: string;
+  space_id: string;
+  member_bot_id: string;
+  requested_preset: BotGroupAccessPreset;
+  requested_target: string | null;
+  host_bot_id: string;
+  title: string | null;
+}
+
+export interface BotGroupCandidate {
+  id: string;
+  name: string;
+  owned_by_viewer: boolean;
+  role: string | null;
+}
+
+export interface BotGroupMembership extends Omit<BotGroupInvitation, "host_bot_id" | "title"> {
+  host_bot_id?: string;
+  title?: string | null;
+  bot_owner_user_id: string;
+  role: "host" | "guest";
+  status: "pending" | "accepted" | "declined" | "removed" | "left";
+  accepted_preset: BotGroupAccessPreset | null;
+  accepted_target: string | null;
+  invited_by: string | null;
+  accepted_at: string | null;
+  removed_at: string | null;
 }
 
 export async function listThreads(
@@ -1974,6 +2012,65 @@ export async function createThread(
   opts: { title?: string; project_id?: string; thread_tier?: "tier_1_team" | "tier_2_task" | "tier_3_consult" | "tier_4_scratchpad"; group_project_ids?: string[] } = {}
 ): Promise<ThreadSummary> {
   return apiFetch(`/v1/spaces/${spaceId}/threads`, { method: "POST", body: JSON.stringify(opts), session });
+}
+
+export async function createBotGroup(
+  spaceId: string,
+  session: SessionCredentials,
+  input: { hostBotId: string; title?: string },
+): Promise<{ thread: ThreadSummary; host_bot_id: string }> {
+  return apiFetch(`/v1/spaces/${spaceId}/groups`, {
+    method: "POST", session, body: JSON.stringify({ host_bot_id: input.hostBotId, ...(input.title ? { title: input.title } : {}) }),
+  });
+}
+
+export async function listBotGroupCandidates(spaceId: string, session: SessionCredentials): Promise<BotGroupCandidate[]> {
+  const response = await apiFetch<{ data: BotGroupCandidate[]; count: number }>(`/v1/spaces/${spaceId}/group-bots`, { session });
+  return response.data;
+}
+
+export async function inviteBotToGroup(
+  spaceId: string,
+  threadId: string,
+  session: SessionCredentials,
+  input: { memberBotId: string; requestedPreset: BotGroupAccessPreset; requestedTarget?: string },
+): Promise<{ data: BotGroupMembership }> {
+  return apiFetch(`/v1/spaces/${spaceId}/groups/${encodeURIComponent(threadId)}/invites`, {
+    method: "POST", session,
+    body: JSON.stringify({ member_bot_id: input.memberBotId, requested_preset: input.requestedPreset,
+      ...(input.requestedTarget ? { requested_target: input.requestedTarget } : {}) }),
+  });
+}
+
+export async function listBotGroupInvitations(spaceId: string, session: SessionCredentials): Promise<BotGroupInvitation[]> {
+  const response = await apiFetch<{ data: BotGroupInvitation[]; count: number }>(`/v1/spaces/${spaceId}/group-invitations`, { session });
+  return response.data;
+}
+
+export async function acceptBotGroupInvitation(
+  spaceId: string,
+  membershipId: string,
+  session: SessionCredentials,
+  input?: { acceptedPreset?: BotGroupAccessPreset; acceptedTarget?: string },
+): Promise<{ data: BotGroupMembership }> {
+  return apiFetch(`/v1/spaces/${spaceId}/group-invitations/${encodeURIComponent(membershipId)}/accept`, {
+    method: "POST", session, body: JSON.stringify({ ...(input?.acceptedPreset ? { accepted_preset: input.acceptedPreset } : {}),
+      ...(input?.acceptedTarget ? { accepted_target: input.acceptedTarget } : {}) }),
+  });
+}
+
+export async function declineBotGroupInvitation(spaceId: string, membershipId: string, session: SessionCredentials): Promise<void> {
+  await apiFetch(`/v1/spaces/${spaceId}/group-invitations/${encodeURIComponent(membershipId)}/decline`, { method: "POST", session, body: "{}" });
+}
+
+export async function removeBotFromGroup(spaceId: string, threadId: string, botId: string, session: SessionCredentials): Promise<void> {
+  await apiFetch(`/v1/spaces/${spaceId}/groups/${encodeURIComponent(threadId)}/members/${encodeURIComponent(botId)}`, { method: "DELETE", session, body: "{}" });
+}
+
+export async function leaveBotGroup(spaceId: string, threadId: string, botId: string, session: SessionCredentials): Promise<void> {
+  await apiFetch(`/v1/spaces/${spaceId}/groups/${encodeURIComponent(threadId)}/leave`, {
+    method: "POST", session, body: JSON.stringify({ member_bot_id: botId }),
+  });
 }
 
 /** Set (2..5 member projects) or clear (null) a thread's project group. */

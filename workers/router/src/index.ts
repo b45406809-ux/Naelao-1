@@ -808,6 +808,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/threads(\/[^/]+)?$/,
   // Group membership and invitation operations are Space-member routes; Spaces derives the
   // acting owner identity from verified claims and separately enforces bot ownership.
+  /^\/spaces\/([^/]+)\/group-bots$/,
   /^\/spaces\/([^/]+)\/groups$/,
   /^\/spaces\/([^/]+)\/groups\/([^/]+)\/members$/,
   /^\/spaces\/([^/]+)\/groups\/([^/]+)\/invites$/,
