@@ -3725,6 +3725,51 @@ const MIGRATIONS: Migration[] = [
     description: "threads.client_encrypted: only scratchpads created by a client that encrypts require ciphertext; private Chats and the per-user Space Bot session stay private (creator-only) but accept plain messages",
     up: `ALTER TABLE threads ADD COLUMN client_encrypted INTEGER NOT NULL DEFAULT 0;`,
   },
+  {
+    version: 171,
+    description: "bot_group_memberships: additive invite lifecycle and owner-accepted access ceiling for group chats",
+    up: `CREATE TABLE IF NOT EXISTS bot_group_memberships (
+        id TEXT PRIMARY KEY,
+        group_thread_id TEXT NOT NULL,
+        space_id TEXT NOT NULL,
+        member_bot_id TEXT NOT NULL,
+        bot_owner_user_id TEXT NOT NULL,
+        role TEXT NOT NULL CHECK (role IN ('host','guest')),
+        status TEXT NOT NULL CHECK (status IN ('pending','accepted','declined','removed','left')),
+        requested_preset TEXT CHECK (requested_preset IS NULL OR requested_preset IN ('read_only','shared_files','edit_named_target','full')),
+        requested_target TEXT,
+        accepted_preset TEXT CHECK (accepted_preset IS NULL OR accepted_preset IN ('read_only','shared_files','edit_named_target','full')),
+        accepted_target TEXT,
+        invited_by TEXT,
+        accepted_at TEXT,
+        declined_at TEXT,
+        removed_at TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        CHECK ((role = 'host' AND status = 'accepted' AND requested_preset IS NULL AND accepted_preset IS NULL AND invited_by IS NULL)
+            OR (role = 'guest' AND requested_preset IS NOT NULL AND invited_by IS NOT NULL)),
+        CHECK (requested_preset IS NULL OR
+            (requested_preset = 'edit_named_target' AND requested_target IS NOT NULL AND length(trim(requested_target)) > 0) OR
+            (requested_preset != 'edit_named_target' AND requested_target IS NULL)),
+        CHECK (accepted_preset IS NULL OR
+            (accepted_preset = 'edit_named_target' AND accepted_target IS NOT NULL AND length(trim(accepted_target)) > 0) OR
+            (accepted_preset != 'edit_named_target' AND accepted_target IS NULL)),
+        CHECK (status != 'accepted' OR role = 'host' OR (accepted_preset IS NOT NULL AND accepted_at IS NOT NULL)),
+        CHECK (status != 'pending' OR (accepted_preset IS NULL AND accepted_at IS NULL AND declined_at IS NULL AND removed_at IS NULL)),
+        CHECK (status != 'declined' OR (accepted_preset IS NULL AND declined_at IS NOT NULL)),
+        CHECK (status NOT IN ('removed','left') OR removed_at IS NOT NULL)
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_group_memberships_active_bot
+        ON bot_group_memberships(group_thread_id, member_bot_id)
+        WHERE status IN ('pending','accepted');
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_group_memberships_host
+        ON bot_group_memberships(group_thread_id)
+        WHERE role = 'host' AND status = 'accepted';
+      CREATE INDEX IF NOT EXISTS idx_bot_group_memberships_owner
+        ON bot_group_memberships(bot_owner_user_id, status, updated_at);
+      CREATE INDEX IF NOT EXISTS idx_bot_group_memberships_thread
+        ON bot_group_memberships(group_thread_id, status, created_at);`,
+  },
 ];
 
 interface TemplateResourceProposalRow { id: string; blueprint_id: string; requirement_key: string; resource_type: string; required: number;

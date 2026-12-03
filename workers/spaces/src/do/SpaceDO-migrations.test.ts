@@ -225,7 +225,7 @@ describe("SpaceDO migration replay", () => {
 
   it("loads the SpaceDO migration runner without generated package aliases", async () => {
     const space = await import("./SpaceDO");
-    expect(space.SPACE_DO_MIGRATIONS.at(-1)?.version).toBe(170);
+    expect(space.SPACE_DO_MIGRATIONS.at(-1)?.version).toBe(171);
     const storage = createDOStorage();
     applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, space.SPACE_DO_MIGRATIONS);
     expect(storage.sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('event_triggers')").toArray().map(column => column.name)).toContain("updated_by");
@@ -272,6 +272,34 @@ describe("SpaceDO migration replay", () => {
     expect(storage.sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('space_coordination_entries')").toArray().map(column => column.name)).toContain("schema_version");
     expect(storage.sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('space_coordination_entries')").toArray().map(column => column.name)).toContain("last_confirmed_at");
     expect(storage.sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('space_coordination_entries')").toArray().map(column => column.name)).toContain("expires_at");
+    expect(storage.sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('bot_group_memberships')").toArray().map(column => column.name))
+      .toEqual(expect.arrayContaining(["group_thread_id", "member_bot_id", "bot_owner_user_id", "role", "status", "requested_preset", "accepted_preset", "invited_by", "accepted_at", "removed_at"]));
+  });
+
+  it("adds an append-preserving group invitation record with access and lifecycle constraints", async () => {
+    const space = await import("./SpaceDO");
+    const storage = createDOStorage();
+    applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, space.SPACE_DO_MIGRATIONS);
+
+    storage.sql.exec(`INSERT INTO bot_group_memberships
+      (id,group_thread_id,space_id,member_bot_id,bot_owner_user_id,role,status,invited_by,created_at,updated_at)
+      VALUES ('host','thread','space','host-bot','host-user','host','accepted',NULL,'t0','t0')`);
+    storage.sql.exec(`INSERT INTO bot_group_memberships
+      (id,group_thread_id,space_id,member_bot_id,bot_owner_user_id,role,status,requested_preset,invited_by,created_at,updated_at)
+      VALUES ('invite','thread','space','guest-bot','guest-user','guest','pending','read_only','host-user','t1','t1')`);
+    expect(storage.sql.exec<{ status: string; accepted_preset: string | null }>(
+      "SELECT status,accepted_preset FROM bot_group_memberships WHERE id='invite'").toArray())
+      .toEqual([{ status: "pending", accepted_preset: null }]);
+
+    expect(() => storage.sql.exec(`INSERT INTO bot_group_memberships
+      (id,group_thread_id,space_id,member_bot_id,bot_owner_user_id,role,status,requested_preset,invited_by,created_at,updated_at)
+      VALUES ('duplicate','thread','space','guest-bot','guest-user','guest','pending','read_only','host-user','t2','t2')`)).toThrow();
+    expect(() => storage.sql.exec(`INSERT INTO bot_group_memberships
+      (id,group_thread_id,space_id,member_bot_id,bot_owner_user_id,role,status,requested_preset,requested_target,invited_by,created_at,updated_at)
+      VALUES ('bad-target','thread','space','other-bot','other-user','guest','pending','edit_named_target',NULL,'host-user','t2','t2')`)).toThrow();
+    expect(() => storage.sql.exec(`INSERT INTO bot_group_memberships
+      (id,group_thread_id,space_id,member_bot_id,bot_owner_user_id,role,status,requested_preset,invited_by,created_at,updated_at)
+      VALUES ('bad-accept','thread','space','other-bot','other-user','guest','accepted','read_only','host-user','t2','t2')`)).toThrow();
   });
 
   it("backfills the active phone settings revision before pinned calls use it", async () => {
