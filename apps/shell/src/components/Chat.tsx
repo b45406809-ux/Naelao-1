@@ -1354,10 +1354,14 @@ export function Chat({
           activeRunId = active.run_id;
           if (active.live_steps?.length) setLiveActivity(active.live_steps);
           if (active.partial_answer) setStreamingContent(active.partial_answer);
+        } else {
+          // Terminal run status is not part of the persisted message payload, but its run id is.
+          // Hydrate the Stats panel from that id so a reload does not erase “Last run”.
+          activeRunId = latestPersistedRunId ?? null;
         }
       } catch {
         // Fall back to this tab's own memory of what it started.
-        activeRunId = getActiveRunId(spaceId, sessionKey);
+        activeRunId = getActiveRunId(spaceId, sessionKey) ?? latestPersistedRunId ?? null;
       }
       if (cancelled || !activeRunId) return;
       try {
@@ -1368,7 +1372,8 @@ export function Chat({
           storeActiveRunId(spaceId, activeRunId, sessionKey);
           attachToRun(chatSessionId, activeRunId);
         } else {
-          // Already resolved while we were away — history (fetched above) already reflects it.
+          // Already resolved while we were away — messages are loaded, and this status is for Stats.
+          setLastRun(run);
           clearActiveRunId(spaceId, sessionKey);
           setLiveActivity([]);
           setStreamingContent("");
@@ -1384,7 +1389,7 @@ export function Chat({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- attachToRun/session intentionally
     // excluded: this should only re-run when the session actually changes, not on every render
     // attachToRun/session identity happens to change.
-  }, [chatSessionId, spaceId, sessionKey]);
+  }, [chatSessionId, latestPersistedRunId, spaceId, sessionKey]);
 
   const refreshSessionApprovals = React.useCallback(async () => {
     if (!chatSessionId) return;

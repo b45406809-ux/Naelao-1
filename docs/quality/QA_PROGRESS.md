@@ -249,3 +249,10 @@ NQA-009 commits `7fb05c96` and `93b446dc` are deployed. Workflow `47009503622` p
 - One idempotent `POST /space-bot` occurred during page bootstrap; no archive, rotation, or policy action was submitted.
 - This verifies only the UI false-empty fix; the server-side failure is still unresolved. Bounded log capture `47070591907` had zero matching events.
 - **Next:** continue safe, model-free QA and independently fixable defects; keep NQA-007 backend root cause open unless useful sanitized diagnostics become available.
+
+
+## Checkpoint — NQA-004 persisted run-status hydration (2026-12-03)
+
+- Source now uses the last assistant message's persisted `metadata.run_id` to fetch the terminal run status when no active run exists; the Stats panel receives `lastRun` after reload. This is a read-only GET and does not alter answer history.
+- Shell TypeScript check is pending. No live inference or new test data is needed; after deployment, open existing T02 and verify “Last run” no longer shows `—`.
+- **Next:** typecheck, `git diff --check`, checkpoint commit/push, wait for staging deploy, then verify the existing QA thread via its recorded T02 identifiers.
