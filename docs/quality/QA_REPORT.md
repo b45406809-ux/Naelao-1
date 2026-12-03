@@ -46,6 +46,7 @@
 - Agent roster/detail pages loaded; one Naelao Agent was listed, with its current “Run within limits” autonomy and 277-tool catalog entry. No settings were changed. Evidence: `benchmarks/agent-detail-readonly-2026-12-03.json`.
 - The Approvals page at 390×844 had no horizontal overflow; visible decision buttons were 40px high. The question display issue remains NQA-017. Screenshot: `benchmarks/evidence/approvals-mobile-2026-12-03.png`.
 - The invitation acceptance route handled a missing token safely: it displayed an invalid-link message, disabled Accept, and sent no requests. A valid token flow remains untested. Evidence: `benchmarks/invitation-invalid-link-readonly-2026-12-03.json`.
+- Knowledge rendered the empty state; its Add dialog showed the 1 MiB Space limit and supported file types, with Add disabled while empty. No content was submitted. Form labels are a follow-up accessibility check. Evidence: `benchmarks/knowledge-empty-and-add-dialog-2026-12-03.json`.
 - The original rapid 22-route sweep hit rate limits and is treated as contaminated. The slower follow-up rendered the ten listed pages and the separate representative viewport sweep found no horizontal overflow. Many features remain untested.
 - Existing targeted Vitest suites could not start: the installed worker shim points to an absent root `node_modules/.pnpm` Vitest package. No dependency install was attempted due the user's instruction and zero free space.
 

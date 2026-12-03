@@ -31,6 +31,7 @@ Updated 2026-12-03. This inventory records only routes and behavior reached in t
 | Project Bots and workers | Bot/project cards, groups, routines, specialist roster | UI-08 | Pages rendered; no bot, group, worker, routine or policy changes performed |
 | Agent roster and autonomy detail | Existing agents, autonomy choice, exact-name allowlist, tool catalog and template-authored instructions | UI-20 | One Naelao Agent listed; detail loaded with current Run within limits mode and 277-tool catalog. No settings changed. |
 | Space invitation acceptance | Redeem a tokenized invitation after matching-account authentication | UI-22 | Missing-token negative path shows a clear error and disables acceptance; no invite or membership mutation. Token flow itself remains untested. |
+| Knowledge | Curated documents, search, add document | UI-23 | Empty state rendered; add dialog exposes file types and limit, submit disabled without content. No document added; title/body controls have no explicit label element in sampled DOM. |
 
 ## Not yet inspected
 

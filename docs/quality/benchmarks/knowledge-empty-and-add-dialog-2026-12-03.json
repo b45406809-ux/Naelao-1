@@ -1,0 +1,18 @@
+{
+  "date": "2026-12-03",
+  "environment": "staging",
+  "route": "/p/naelao/knowledge",
+  "document_status": 200,
+  "empty_state": "Nothing here yet. Add a document the assistant should know about — it becomes searchable across every conversation, not just one.",
+  "search_button_disabled_when_empty": true,
+  "add_dialog": {
+    "opened": true,
+    "space_text_limit": "1 MiB",
+    "accepted_file_types": ["PDF", "DOCX", "XLSX", "PPTX", "PNG", "JPEG", "TXT", "MD", "CSV", "JSON", "TS", "TSX", "JS", "JSX", "PY", "YAML", "LOG"],
+    "add_button_disabled_without_content": true,
+    "title_and_content_fields_have_explicit_label_elements": false
+  },
+  "failed_requests": [],
+  "non_get_requests": ["POST /v1/spaces/:spaceId/space-bot idempotent ensure"],
+  "document_uploaded_or_created": false
+}
