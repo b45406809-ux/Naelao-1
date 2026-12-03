@@ -32,6 +32,21 @@ describe("public tool surface", () => {
       ok: true, output: { ok: false, error: expect.stringContaining("Unknown operation") },
     });
   });
+
+  it("exposes only add-only Write for the exact shared_files guest capability", async () => {
+    const sharedFiles = new ScriptToolSurface({ scriptsBucket: bucket, spaceId: "s", agentId: "a", tenantId: "t",
+      effectiveRole: "viewer", groupWorkspaceId: "g", groupGuestFileAccess: "shared_files_add_only" }, ["r2-workspace"]);
+    const readOnly = new ScriptToolSurface({ scriptsBucket: bucket, spaceId: "s", agentId: "a", tenantId: "t",
+      effectiveRole: "viewer", groupWorkspaceId: "g", groupGuestFileAccess: "read_only" }, ["r2-workspace"]);
+
+    expect(sharedFiles.availableOperations()).toContain("Write");
+    expect(sharedFiles.availableOperations()).not.toContain("Edit");
+    expect(sharedFiles.availableOperations()).not.toContain("write_file");
+    expect(sharedFiles.availableOperations()).not.toContain("Bash");
+    expect(readOnly.availableOperations()).not.toContain("Write");
+    expect(sharedFiles.availableOperationsGrouped().flatMap(group => Object.values(group.paramHints ?? {}))
+      .some(hint => hint.includes("expectedHash: null"))).toBe(true);
+  });
 });
 
 describe("declarative pipelines", () => {

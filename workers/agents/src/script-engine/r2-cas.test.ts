@@ -127,4 +127,43 @@ describe("shared R2 compare-and-swap", () => {
     expect(calls).toEqual(["acquire", "release"]);
     expect(bucket.entries.has(key)).toBe(true);
   });
+
+  it("allows shared_files guests to create only new files in the verified group prefix", async () => {
+    const bucket = fakeBucket();
+    const key = "spaces/s/groups/g/workspace/notes/summary.md";
+    const publishWorkspaceChecked = vi.fn(async () => ({ hash: "a".repeat(64), revision: 1, deleted: false }));
+    const env = { spaceId: "s", projectId: "guest-bot", groupWorkspaceId: "g",
+      groupGuestFileAccess: "shared_files_add_only" as const, publishWorkspaceChecked };
+
+    await expect(publishWorkspaceBytesCas(env, bucket, key, new TextEncoder().encode("shared"), null))
+      .resolves.toMatchObject({ hash: await sha256Text("shared") });
+    expect((await bucket.head(key))?.customMetadata?.sha256).toBe(await sha256Text("shared"));
+    // Group files are an R2 projection, never a branch in the guest bot's private workspace.
+    expect(publishWorkspaceChecked).not.toHaveBeenCalled();
+    await expect(publishWorkspaceBytesCas(env, bucket, key, new TextEncoder().encode("replace"), await sha256Text("shared")))
+      .rejects.toThrow("group_guest_shared_files_create_only");
+    await expect(deleteWorkspaceBytesCas(env, bucket, key, await sha256Text("shared")))
+      .rejects.toThrow("group_guest_shared_files_create_only");
+    await expect(publishWorkspaceBytesCas(env, bucket, "spaces/s/projects/guest-bot/workspace/private.md", new TextEncoder().encode("private"), null))
+      .rejects.toThrow("group_guest_workspace_scope_mismatch");
+    expect(bucket.entries.size).toBe(1);
+  });
+
+  it("keeps read_only guests and non-group keys denied at the CAS boundary", async () => {
+    const bucket = fakeBucket();
+    const env = { spaceId: "s", projectId: "guest-bot", groupWorkspaceId: "g", groupGuestFileAccess: "read_only" as const };
+    await expect(publishWorkspaceBytesCas(env, bucket, "spaces/s/groups/g/workspace/new.txt", new TextEncoder().encode("no"), null))
+      .rejects.toThrow("group_guest_workspace_read_only");
+    await expect(deleteWorkspaceBytesCas(env, bucket, "spaces/s/groups/g/workspace/new.txt", null))
+      .rejects.toThrow("group_guest_workspace_read_only");
+    expect(bucket.entries.size).toBe(0);
+  });
+
+  it("fails closed if the group guest capability is not bound to a verified group id", async () => {
+    const bucket = fakeBucket();
+    await expect(publishWorkspaceBytesCas({ spaceId: "s", groupGuestFileAccess: "shared_files_add_only" }, bucket,
+      "spaces/s/groups/g/workspace/new.txt", new TextEncoder().encode("no"), null))
+      .rejects.toThrow("group_workspace_write_authority_missing");
+    expect(bucket.entries.size).toBe(0);
+  });
 });

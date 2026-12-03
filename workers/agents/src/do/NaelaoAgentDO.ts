@@ -130,6 +130,7 @@ import { routeMentionsWithSentry } from "../script-engine/mention-router.js";
 import { GatewayReasoner, OpenRouterEmbedder } from "../script-engine/reasoner.js";
 import { readVisibleSpaceCoordinationFacts, renderSpaceCoordinationContext } from "../script-engine/prebuilt/space-coordination.js";
 import { resolveAssistantApprovalPlan, restrictAutonomousServiceApprovalPlan, type AssistantEffectiveRole } from "../script-engine/assistant-access.js";
+import { resolveGroupGuestFileAccess } from "../group-guest-access.js";
 import { buildCodeRunner, type WorkerLoaderBinding } from "../script-engine/code-runner.js";
 import { SkillLibrary } from "../script-engine/skill-library.js";
 import { bindCodeRpc, type CodeRpcBinding } from "../script-engine/code-rpc-broker.js";
@@ -8800,8 +8801,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     engineEnv.executionSignal = executionController.signal;
     // Every server-verified group member uses the group R2 namespace, never the bot's private
     // project workspace. Group memory has no separate scope yet, so disable it for host and guest
-    // runs alike. Guest runs remain viewer-clamped below; the host can create shared group files
-    // without making its private workspace addressable from this run.
+    // runs alike. Guests are viewer-clamped below, with only the exact shared_files add-only
+    // capability; the host can create group files without exposing private workspace paths.
     if (verifiedGroupWorkspaceId) {
       engineEnv.groupWorkspaceId = verifiedGroupWorkspaceId;
       engineEnv.memoryStore = undefined;
@@ -8831,9 +8832,14 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (!gate.ok) return this.finishScriptFailureResponse(runId, gate.response);
     const { hasSpendCap } = gate;
     if (verifiedGroupExecution) {
-      // Group presets are being rolled out additively. Until all preset-specific capabilities
-      // and owner approvals are available, every guest execution stays at the read-only ceiling.
+      // Only the exact accepted shared_files preset grants add-only publication into this
+      // isolated group workspace. Unsupported broader presets remain read-only until their own
+      // path and side-effect boundaries are enforced. The Spaces authority was rechecked above.
       engineEnv.effectiveRole = "viewer";
+      engineEnv.groupGuestFileAccess = resolveGroupGuestFileAccess(
+        verifiedGroupExecution.requested_preset,
+        verifiedGroupExecution.accepted_preset,
+      );
     } else if (gate.effectiveRole !== undefined) {
       // "viewer" makes the whole run read-only — enforced structurally in ScriptToolSurface
       // (script.create/update/delete, stored scripts, and non-read-safe prebuilt ops all

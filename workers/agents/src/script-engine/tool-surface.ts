@@ -510,7 +510,7 @@ export class ScriptToolSurface {
       const descriptor = this.ops.get(operation);
       return Boolean(descriptor && isToolAllowedForRole(this.role, operation, descriptor.prebuilt.requires_tier)
         && (env.maxTier === undefined || descriptor.prebuilt.requires_tier <= env.maxTier)
-        && (env.effectiveRole !== "viewer" || isReadSafeOperation(operation))
+        && (env.effectiveRole !== "viewer" || this.isViewerOperationAllowed(operation))
         && (!this.plannerScope || isPlannerOperationAllowed(this.plannerScope, operation)));
     };
     env.codeDispatch = async (scope, capability, input, signal) => {
@@ -529,11 +529,32 @@ export class ScriptToolSurface {
     // Effective Project viewer access also limits discovery. Dispatch already blocks these
     // operations, but exposing their names, descriptions and parameter hints can reveal
     // capabilities/resources that the acting user cannot exercise.
-    if (this.env.effectiveRole === "viewer" && !isReadSafeOperation(name)) return false;
+    if (this.env.effectiveRole === "viewer" && !this.isViewerOperationAllowed(name)) return false;
     if (!this.plannerScope) return true;
     // A persistent planner sees the stable Bash/REPL surface. Coordination remains executable
     // only after virtual-cli has parsed an explicit `naelao ...` command into a typed dispatch.
     return !PLANNER_INTERNAL_OPERATIONS.has(name) && isPlannerOperationAllowed(this.plannerScope, name);
+  }
+
+  /** The shared_files preset adds exactly one operation to a viewer's read surface. The CAS layer
+   * separately enforces group-prefix-only create semantics, so this never grants Edit or Bash. */
+  private isViewerOperationAllowed(name: string): boolean {
+    return isReadSafeOperation(name)
+      || (this.env.groupGuestFileAccess === "shared_files_add_only" && name === "Write");
+  }
+
+  private operationDescription(name: string, fallback: string): string {
+    if (this.env.groupGuestFileAccess === "shared_files_add_only" && name === "Write") {
+      return "Create a new file in this group's shared workspace. Existing files cannot be overwritten or deleted.";
+    }
+    return fallback;
+  }
+
+  private operationHint(name: string, fallback?: string): string | undefined {
+    if (this.env.groupGuestFileAccess === "shared_files_add_only" && name === "Write") {
+      return "path (new file only), content (string), expectedHash: null (required; existing files cannot be overwritten)";
+    }
+    return fallback;
   }
 
   /**
@@ -552,7 +573,8 @@ export class ScriptToolSurface {
       const hint = prebuilt.paramHints?.[opName];
       const haystack = new Set(tokenize(`${opName} ${prebuilt.name} ${prebuilt.description} ${hint ?? ""}`));
       const hits = wanted.length === 0 ? 0 : wanted.filter((w) => haystack.has(w)).length;
-      scored.push({ name: opName, script: prebuilt.name, description: prebuilt.description, ...(hint ? { paramHint: hint } : {}), hits });
+      scored.push({ name: opName, script: prebuilt.name, description: this.operationDescription(opName, prebuilt.description),
+        ...(this.operationHint(opName, hint) ? { paramHint: this.operationHint(opName, hint)! } : {}), hits });
     }
     scored.sort((a, b) => b.hits - a.hits || a.name.localeCompare(b.name));
     let top = scored.filter((s) => s.hits > 0).slice(0, 8);
@@ -581,9 +603,9 @@ export class ScriptToolSurface {
     return {
       name,
       script: entry.prebuilt.name,
-      script_description: entry.prebuilt.description,
+      script_description: this.operationDescription(name, entry.prebuilt.description),
       requires_tier: entry.prebuilt.requires_tier,
-      ...(entry.prebuilt.paramHints?.[name] ? { param_hint: entry.prebuilt.paramHints[name] } : {}),
+      ...(this.operationHint(name, entry.prebuilt.paramHints?.[name]) ? { param_hint: this.operationHint(name, entry.prebuilt.paramHints?.[name]) } : {}),
     };
   }
 
@@ -708,12 +730,13 @@ export class ScriptToolSurface {
       const hint = prebuilt.paramHints?.[opName];
       if (existing) {
         existing.operations.push(opName);
-        if (hint) existing.paramHints[opName] = hint;
+        const operationHint = this.operationHint(opName, hint);
+        if (operationHint) existing.paramHints[opName] = operationHint;
       } else {
         byScript.set(prebuilt.name, {
-          description: prebuilt.description,
+          description: this.operationDescription(opName, prebuilt.description),
           operations: [opName],
-          paramHints: hint ? { [opName]: hint } : {},
+          paramHints: this.operationHint(opName, hint) ? { [opName]: this.operationHint(opName, hint)! } : {},
         });
       }
     }
@@ -1076,7 +1099,7 @@ export class ScriptToolSurface {
     // prebuilt ops — never a stored script (arbitrary agent-authored code is assumed to
     // mutate; fail closed). Checked before resolution so a refused name never even reads
     // the library (no outcome recorded against the script's stability score).
-    if (this.env.effectiveRole === "viewer" && !isReadSafeOperation(name)) {
+    if (this.env.effectiveRole === "viewer" && !this.isViewerOperationAllowed(name)) {
       return {
         ok: false,
         error:

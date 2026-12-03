@@ -5,6 +5,8 @@ interface WorkspaceCasEnv {
   runId?: string;
   spaceId?: string;
   projectId?: string;
+  groupWorkspaceId?: string;
+  groupGuestFileAccess?: "read_only" | "shared_files_add_only";
   withProjectWorkspaceMutation?<T>(operation: () => Promise<T>): Promise<T>;
   workspaceManifestRead?: () => Promise<unknown>;
   publishWorkspaceChecked?: (input: { key: string; bytes: Uint8Array | null; expectedHash: string | null; contentType?: string }) => Promise<{ hash: string | null; revision: number; deleted: boolean }>;
@@ -39,6 +41,19 @@ function requireProjectWorkspaceMutationBarrier(env: WorkspaceCasEnv, key: strin
   }
 }
 
+/** Group guest authority is server-derived and applies only to the isolated group prefix.
+ *  `shared_files` means append to the shared surface by creating a new path, never replacing or
+ *  deleting a file another participant may rely on. This check sits below every workspace writer. */
+function requireGroupGuestCreateOnly(env: WorkspaceCasEnv, key: string, expectedHash: string | null, operation: "write" | "delete"): boolean {
+  if (!env.groupGuestFileAccess) return false;
+  if (!env.spaceId || !env.groupWorkspaceId) throw new Error("group_workspace_write_authority_missing");
+  const prefix = `spaces/${env.spaceId}/groups/${env.groupWorkspaceId}/workspace/`;
+  if (!key.startsWith(prefix)) throw new Error("group_guest_workspace_scope_mismatch");
+  if (env.groupGuestFileAccess !== "shared_files_add_only") throw new Error("group_guest_workspace_read_only");
+  if (operation !== "write" || expectedHash !== null) throw new Error("group_guest_shared_files_create_only");
+  return true;
+}
+
 export interface CasWriteResult { hash: string; etag: string }
 export interface CasReadResult { bytes: Uint8Array; hash: string; etag: string; metadata: Record<string, string>; contentType?: string }
 
@@ -63,8 +78,12 @@ export async function publishWorkspaceBytesCas(
   httpMetadata?: R2HTTPMetadata,
 ): Promise<CasWriteResult> {
   const publish = async (): Promise<CasWriteResult> => {
+    const groupGuestCreate = requireGroupGuestCreateOnly(env, key, expectedHash, "write");
     requireProjectWorkspaceMutationBarrier(env, key);
     if(env.validateWorkspaceMutation) await env.validateWorkspaceMutation({key,bytes,...(env.runId?{runId:env.runId}:{})});
+    // Group workspaces are R2 projections, not branches in a bot owner's private project
+    // coordinator. Bypass a project-scoped checked publisher if one is present on the run.
+    if (groupGuestCreate) return putBytesCas(bucket, key, bytes, expectedHash, metadata, httpMetadata);
     if (env.publishWorkspaceChecked) {
       const result = await env.publishWorkspaceChecked({ key, bytes, expectedHash, ...(httpMetadata?.contentType ? { contentType: httpMetadata.contentType } : {}) });
       if (!result.hash || !Number.isSafeInteger(result.revision)) throw new Error("workspace_checked_publication_unconfirmed");
@@ -97,6 +116,7 @@ export async function deleteWorkspaceBytesCas(
   expectedHash: string | null,
 ): Promise<{ deleted: boolean; etag?: string }> {
   const remove = async (): Promise<{ deleted: boolean; etag?: string }> => {
+    requireGroupGuestCreateOnly(env, key, expectedHash, "delete");
     requireProjectWorkspaceMutationBarrier(env, key);
     if (env.publishWorkspaceChecked) {
       const result = await env.publishWorkspaceChecked({ key, bytes: null, expectedHash });

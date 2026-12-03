@@ -1283,6 +1283,9 @@ export interface ScriptEngineEnv {
   runId?: string;
   /** Server-verified group thread. When set, workspace operations use an isolated group R2 prefix instead of the bot's private project workspace. */
   groupWorkspaceId?: string;
+  /** Guest-only capability derived from the current Spaces group-authority response. `shared_files_add_only`
+   * permits creating new files under that group's workspace; all updates and deletes remain denied. */
+  groupGuestFileAccess?: "read_only" | "shared_files_add_only";
   taskId?: string;
   validateWorkspaceMutation?: (input: { key: string; bytes: Uint8Array; runId?: string }) => Promise<void>;
   artifactValidationState?: { workKey?: string; sessionId?: string; actionName?: string; actionInput?: Record<string,unknown>; pending?: { approvalId: string; expiresAt?: number; diagnosticId: string } };
