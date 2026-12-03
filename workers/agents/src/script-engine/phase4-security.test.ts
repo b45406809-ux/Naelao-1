@@ -47,6 +47,40 @@ describe("public tool surface", () => {
     expect(sharedFiles.availableOperationsGrouped().flatMap(group => Object.values(group.paramHints ?? {}))
       .some(hint => hint.includes("expectedHash: null"))).toBe(true);
   });
+
+  it("requires an exact one-use bot-owner approval before a group guest calls a connected app", async () => {
+    const hubFetch = vi.fn(async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (path.endsWith("/connector-aliases")) return Response.json({ data: [] });
+      if (path.endsWith("/mcp-servers")) return Response.json({ data: [{ id: "server-1", name: "billing" }] });
+      if (path.endsWith("/tools/call")) return Response.json({ result: "sent" });
+      return Response.json({ message: "unexpected route" }, { status: 404 });
+    });
+    let approvalAvailable = true;
+    const params = { server: "billing", tool: "send_invoice", params: { customer_id: "c-1" } };
+    const env: import("./types.js").ScriptEngineEnv = { scriptsBucket: bucket, spaceId: "s", agentId: "guest", tenantId: "t", projectId: "guest",
+      userId: "caller", platformSecret: "test-secret", mcpHubWorker: { fetch: hubFetch } as unknown as Fetcher,
+      effectiveRole: "viewer" as const, groupGuestOwnerApprovalRequired: true, sharedChat: true,
+      connectorAccountMode: { billing: "personal" } };
+    const tools = new ScriptToolSurface(env, ["mcp-connector"], { plannerScope: "project" });
+
+    expect(tools.availableOperations()).toContain("mcp.call");
+    expect(tools.availableOperations()).not.toContain("Bash");
+    expect(tools.availableOperations()).not.toContain("Edit");
+    await expect(tools.run("mcp.call", params)).resolves.toMatchObject({ ok: false, error: expect.stringContaining("read-only") });
+    expect(hubFetch).not.toHaveBeenCalled();
+
+    env.consumeGroupGuestOwnerApproval = vi.fn(async (operation, input) => {
+      if (!approvalAvailable || operation !== "mcp.call" || JSON.stringify(input) !== JSON.stringify(params)) return false;
+      approvalAvailable = false;
+      return true;
+    });
+    await expect(tools.run("mcp.call", params)).resolves.toMatchObject({ ok: true, output: { result: "sent" } });
+    expect(hubFetch.mock.calls.some(([request]) => request.headers.get("x-naelao-connector-scope") === "business")).toBe(true);
+    const callsAfterApproval = hubFetch.mock.calls.length;
+    await expect(tools.run("mcp.call", params)).resolves.toMatchObject({ ok: false, error: expect.stringContaining("read-only") });
+    expect(hubFetch).toHaveBeenCalledTimes(callsAfterApproval);
+  });
 });
 
 describe("declarative pipelines", () => {

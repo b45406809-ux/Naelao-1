@@ -1288,6 +1288,10 @@ export interface ScriptEngineEnv {
   groupGuestFileAccess?: "read_only" | "shared_files_add_only";
   /** Fresh server-side membership check required immediately before guest group R2 mutation. */
   assertGroupGuestAuthorityCurrent?: () => Promise<void>;
+  /** Group guests may discover connected-app calls, but dispatch requires a one-use owner approval. */
+  groupGuestOwnerApprovalRequired?: boolean;
+  /** One-use capability installed only after exact owner approval; consumed by one matching call. */
+  consumeGroupGuestOwnerApproval?: (operation: string, params: Readonly<Record<string, unknown>>) => boolean | Promise<boolean>;
   taskId?: string;
   validateWorkspaceMutation?: (input: { key: string; bytes: Uint8Array; runId?: string }) => Promise<void>;
   artifactValidationState?: { workKey?: string; sessionId?: string; actionName?: string; actionInput?: Record<string,unknown>; pending?: { approvalId: string; expiresAt?: number; diagnosticId: string } };

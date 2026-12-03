@@ -81,6 +81,42 @@ describe("live guest group authority in durable agent loops", () => {
   });
 });
 
+describe("group guest connected-app owner approval", () => {
+  it("forces mcp.call through HITL and grants one exact dispatch after approval", async () => {
+    const params = { server: "billing", tool: "send_invoice", params: { customer_id: "c-1" } };
+    const env: import("./types.js").ScriptEngineEnv = { groupGuestOwnerApprovalRequired: true };
+    const tools = {
+      find: vi.fn(async () => []),
+      availableOperations: () => ["mcp.call"],
+      disclosureGroups: () => [],
+      activeCatalog: async () => "mcp.call",
+      resolveOperationAlias: (name: string, input: Record<string, unknown>) => ({ name, params: input }),
+      run: vi.fn(async () => ({ ok: true, output: { sent: true }, tier: 2, duration_ms: 1, tokens_used: 0 })),
+    };
+    const requestApproval = vi.fn(async () => ({ approved: true, pending: false, approvalId: "owner-approval" }));
+    const reasoner = { decide: vi.fn()
+      .mockResolvedValueOnce({ action: "run", name: "mcp.call", params })
+      .mockResolvedValueOnce({ action: "answer", text: "The owner-approved app call completed." }) };
+    const result = await runScriptLoop({ ...env, hitlGateway: { requestApproval } } as never,
+      tools as never, reasoner as never, [], {
+        goal: "send the invoice using the connected billing app",
+        approvalMode: "gate_listed",
+        requiresApprovalFor: [],
+        alwaysGatedActions: ["mcp.call"],
+        maxSteps: 3,
+      });
+
+    expect(requestApproval).toHaveBeenCalledWith(expect.objectContaining({ actionName: "mcp.call", actionInput: params }));
+    expect(tools.run).toHaveBeenCalledOnce();
+    const consume = env.consumeGroupGuestOwnerApproval;
+    expect(consume).toBeDefined();
+    expect(await consume!("mcp.call", params)).toBe(true);
+    expect(await consume!("mcp.call", params)).toBe(false);
+    expect(await consume!("mcp.call", { ...params, tool: "refund_invoice" })).toBe(false);
+    expect(result.result?.ok).toBe(true);
+  });
+});
+
 describe("fresh Space coordination context", () => {
   it("refreshes member-filtered facts before each reasoner decision", async () => {
     let revision = 0;

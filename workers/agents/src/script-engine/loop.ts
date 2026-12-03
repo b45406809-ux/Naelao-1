@@ -787,6 +787,7 @@ export async function runScriptLoop(
     // A grant is scoped to one approved invocation and cannot survive the next gate.
     delete env.authorizeBlackboardPublication;
     delete env.authorizeBlackboardAction;
+    delete env.consumeGroupGuestOwnerApproval;
     if (opts.refreshApprovalPolicy) {
       try {
         const latest = await opts.refreshApprovalPolicy();
@@ -819,6 +820,15 @@ export async function runScriptLoop(
     const standingAllowed = await checkStanding();
     const outcome: GateOutcome = standingAllowed ? { verdict:"proceed" } : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint);
     if (standingAllowed) notes.push(`Blackboard standing sharing policy authorized '${name}'`);
+    if (env.groupGuestOwnerApprovalRequired === true && name === "mcp.call" && outcome.verdict === "proceed") {
+      const approvedParams = stableStringify(params);
+      let used = false;
+      env.consumeGroupGuestOwnerApproval = (operation, input) => {
+        if (used || operation !== name || stableStringify(input) !== approvedParams) return false;
+        used = true;
+        return true;
+      };
+    }
     if (name === "blackboard.publish" && outcome.verdict === "proceed") {
       const approved = stableStringify({ summary: params.summary, capabilities: params.capabilities ?? [], evidence: params.evidence ?? [] });
       const projectId = env.projectId;

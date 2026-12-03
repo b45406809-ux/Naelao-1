@@ -8862,6 +8862,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // isolated group workspace. Unsupported broader presets remain read-only until their own
       // path and side-effect boundaries are enforced. The Spaces authority was rechecked above.
       engineEnv.effectiveRole = "viewer";
+      // Connected-app operations are visible to the guest planner only so it can request a
+      // one-use approval from its owner. ScriptToolSurface still refuses dispatch until the
+      // loop installs exact approval evidence; shell/private workspace tools remain hidden.
+      engineEnv.groupGuestOwnerApprovalRequired = true;
       engineEnv.groupGuestFileAccess = resolveGroupGuestFileAccess(
         verifiedGroupExecution.requested_preset,
         verifiedGroupExecution.accepted_preset,
@@ -9005,6 +9009,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       requiresApprovalFor = plan.requiresApprovalFor;
       approvalMode = plan.approvalMode;
     }
+    if (verifiedGroupExecution) alwaysGatedActions = [...new Set([...alwaysGatedActions, "mcp.call"])] as string[];
     let currentApprovalPolicyFingerprint = approvalPolicyFingerprint(approvalMode, requiresApprovalFor, undefined, alwaysGatedActions);
     // Template mode controls presentation and seeded work only. Approval policy and autonomous
     // kernel capabilities are identical for Cowork and Venture OS projects.
@@ -9372,6 +9377,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               requiresApprovalFor = policyPlan.requiresApprovalFor;
               approvalMode = policyPlan.approvalMode;
             }
+            if (verifiedGroupExecution) alwaysGatedActions = [...new Set([...alwaysGatedActions, "mcp.call"])];
             currentApprovalPolicyFingerprint = approvalPolicyFingerprint(approvalMode, requiresApprovalFor, policyVersion, alwaysGatedActions);
             return { requiresApprovalFor, approvalMode, policyVersion, alwaysGatedActions };
           },

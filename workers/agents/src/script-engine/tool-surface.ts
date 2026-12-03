@@ -529,11 +529,12 @@ export class ScriptToolSurface {
     // Effective Project viewer access also limits discovery. Dispatch already blocks these
     // operations, but exposing their names, descriptions and parameter hints can reveal
     // capabilities/resources that the acting user cannot exercise.
-    if (this.env.effectiveRole === "viewer" && !this.isViewerOperationAllowed(name)) return false;
+    if (this.env.effectiveRole === "viewer" && !this.isViewerOperationDiscoverable(name)) return false;
+    const approvedGroupConnector = this.env.groupGuestOwnerApprovalRequired === true && name === "mcp.call";
     if (!this.plannerScope) return true;
     // A persistent planner sees the stable Bash/REPL surface. Coordination remains executable
     // only after virtual-cli has parsed an explicit `naelao ...` command into a typed dispatch.
-    return !PLANNER_INTERNAL_OPERATIONS.has(name) && isPlannerOperationAllowed(this.plannerScope, name);
+    return !PLANNER_INTERNAL_OPERATIONS.has(name) && (approvedGroupConnector || isPlannerOperationAllowed(this.plannerScope, name));
   }
 
   /** The shared_files preset adds exactly one operation to a viewer's read surface. The CAS layer
@@ -543,9 +544,18 @@ export class ScriptToolSurface {
       || (this.env.groupGuestFileAccess === "shared_files_add_only" && name === "Write");
   }
 
+  /** A group guest can see connected-app calls as approval-gated opportunities. Visibility does
+   * not grant dispatch; run() additionally consumes exact one-use owner approval evidence. */
+  private isViewerOperationDiscoverable(name: string): boolean {
+    return this.isViewerOperationAllowed(name) || (this.env.groupGuestOwnerApprovalRequired === true && name === "mcp.call");
+  }
+
   private operationDescription(name: string, fallback: string): string {
     if (this.env.groupGuestFileAccess === "shared_files_add_only" && name === "Write") {
       return "Create a new file in this group's shared workspace. Existing files cannot be overwritten or deleted.";
+    }
+    if (this.env.groupGuestOwnerApprovalRequired === true && name === "mcp.call") {
+      return "Call a connected app using this bot owner's business account. Every group call requires this bot owner's approval.";
     }
     return fallback;
   }
@@ -1041,7 +1051,8 @@ export class ScriptToolSurface {
     // A planner tool may read through a read-safe operation on the planner's behalf (Read of a
     // spilled tool result); nothing that changes state crosses the planner boundary this way.
     const plannerInternalRead = invocation.plannerInternal === true && isReadSafeOperation(name);
-    if (this.plannerScope && !invocation.delegatedByCabinet && !plannerInternalRead && !isPlannerOperationAllowed(this.plannerScope, name)) {
+    const approvedGroupConnector = this.env.groupGuestOwnerApprovalRequired === true && name === "mcp.call";
+    if (this.plannerScope && !invocation.delegatedByCabinet && !plannerInternalRead && !approvedGroupConnector && !isPlannerOperationAllowed(this.plannerScope, name)) {
       return {
         ok: false,
         error: `planner_capability_boundary: delegate '${name}' to a worker instead of running it from the ${this.plannerScope} planner`,
@@ -1099,7 +1110,11 @@ export class ScriptToolSurface {
     // prebuilt ops — never a stored script (arbitrary agent-authored code is assumed to
     // mutate; fail closed). Checked before resolution so a refused name never even reads
     // the library (no outcome recorded against the script's stability score).
-    if (this.env.effectiveRole === "viewer" && !this.isViewerOperationAllowed(name)) {
+    const groupOwnerApprovedCall = this.env.effectiveRole === "viewer" && name === "mcp.call" &&
+      this.env.groupGuestOwnerApprovalRequired === true && this.env.consumeGroupGuestOwnerApproval
+        ? await Promise.resolve(this.env.consumeGroupGuestOwnerApproval(name, params)).catch(() => false)
+        : false;
+    if (this.env.effectiveRole === "viewer" && !this.isViewerOperationAllowed(name) && !groupOwnerApprovedCall) {
       return {
         ok: false,
         error:
