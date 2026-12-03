@@ -263,3 +263,10 @@ NQA-009 commits `7fb05c96` and `93b446dc` are deployed. Workflow `47009503622` p
 - Existing T02 thread reload after deploy `47073517942` showed `Last run: completed`; its answer remained visible. No failed thread/session/run requests and no new inference. One idempotent `/space-bot` bootstrap POST occurred; no message was sent. Evidence: `benchmarks/persisted-last-run-staging-2026-12-03.json`.
 - Full Shell suite: 65 files / 210 tests passed. Shell TypeScript check passed.
 - NQA-004 is fixed and staging-verified. **Next:** continue remaining safe/model-free QA and independently fixable findings.
+
+
+## Checkpoint — quota meter scope and reservation copy (2026-12-03)
+
+- The plan meter now identifies itself as shared and explains that usage is shared across members and Spaces on the organization account. It also says the displayed value reflects settled tokens while active run reservations may temporarily reduce quota available to a new run.
+- This is a copy-only clarification; quota behavior, limits and accounting were not changed. NQA-001's choice between shared and per-end-user quota remains a product decision; NQA-002's historical T04 reservation contribution remains unverified.
+- **Next:** run focused Shell tests/typecheck, diff check, commit/push, deploy, then inspect the existing QA thread's Stats panel without making a model call.

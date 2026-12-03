@@ -225,7 +225,10 @@ export function ContextUsageMeter({
       {/* Plan usage — day/week/month against the org's token limit, as progress bars. */}
       {(usage.daily_limit !== null || usage.weekly_limit !== null || usage.monthly_limit !== null) && (
         <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
-          <div style={{ fontSize: 11, color: "var(--text3)", fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.4 }}>Plan usage</div>
+          <div style={{ fontSize: 11, color: "var(--text3)", fontWeight: 600, textTransform: "uppercase", letterSpacing: 0.4 }}>Plan usage · shared</div>
+          <p style={{ margin: 0, color: "var(--text3)", fontSize: 11 }}>
+            Usage is shared across members and Spaces on this organization account. This meter shows settled tokens; active run reservations can temporarily reduce the quota available to a new run.
+          </p>
           {([
             { label: "Today", used: usage.daily_used, limit: usage.daily_limit },
             { label: "This week", used: usage.weekly_used, limit: usage.weekly_limit },
