@@ -145,3 +145,9 @@ NQA-009 commits `7fb05c96` and `93b446dc` are deployed. Workflow `47009503622` p
 
 - From a fresh unauthenticated browser context, GETs to subspace listing, sibling blackboard routes, approvals inbox, and Space activity analytics each returned 401 `unauthorized` with no resource data. No cookie/session was present; no write requests were made.
 - Evidence: `benchmarks/unauth-space-resource-probes-2026-12-03.json`. This is not a cross-account isolation test; do not claim that authenticated users in the same tenant cannot read one another's private project/session data.
+
+## Checkpoint — assistant streaming source review (2026-12-03)
+
+- Source review confirms `Chat.tsx` starts ticketed SSE when available and falls back to `pollUntilDone`; fallback interval is 1,500 ms (`Chat.tsx:101, 988-1132`). On each `running` response the client uses `partial_answer` and updates visible `streamingContent` (`Chat.tsx:1036-1052`). `streamRun` accumulates SSE deltas and falls back to polling on SSE error (`Chat.tsx:1137-1245`).
+- This shows intended progressive rendering but does not prove the staging browser displayed text before the run completed. T01/T02 full durations were 28.161s/22.478s; neither captured first visible token. Under the current plan, SSE unavailability is expected and polling is the relevant path. Keep claims-ledger row NOT VERIFIED.
+- After natural quota reset, run the RQ-10 Playwright timeline with GLM 5.3 Flash only: submission, first visible partial, each text growth, terminal response, and polling cadence. No live inference now.

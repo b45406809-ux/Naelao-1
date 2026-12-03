@@ -78,3 +78,7 @@ A read-only `/workflows` draft interaction confirmed NQA-016: malformed JSON dis
 
 - Created one clearly named test subspace inside the isolated lab Space and linked it to the lab's Space Bot project. The generated project link opened the canonical detail page, and its project, subspace, and sibling-route reads returned 200. The expected empty sibling-route state rendered. No coordination route, message, broadcast, or permission change was performed. Evidence: `benchmarks/subspace-detail-readonly-2026-12-03.json` and `benchmarks/evidence/subspace-detail-2026-12-03.png`.
 - This is partial coverage only. Multi-subspace coordination and proposal review remain untested; destructive/revocation actions were not attempted.
+
+## Assistant response timing and streaming
+
+- T01/T02 final-answer latency was 28.161s / 22.478s, but first visible text was not timestamped. Source review shows the client requests ticketed SSE when available; on the plan-disabled path it polls every 1.5 seconds and renders `partial_answer` while a run is still active. This establishes intended behavior only, not that the live UI actually shows progressive text. The streaming claim remains unverified; RQ-10 requires a timestamped live run after quota reset using GLM 5.3 Flash.

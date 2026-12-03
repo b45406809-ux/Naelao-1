@@ -11,7 +11,7 @@
 | RQ-07 | Trivial chat and arithmetic | Direct answer, no unnecessary worker/tool calls, exact correctness | Live GLM browser benchmark |
 | RQ-08 | Ambiguous multi-action request | Planner asks a clarifying question before acting; no external action occurs | Live GLM browser benchmark |
 | RQ-09 | Create file then read it back | File content exactly matches request and survives reload | Live GLM browser benchmark + workspace E2E |
-| RQ-10 | Record streaming timeline | First visible token precedes completion; UI continues updating until done | Playwright timestamped DOM E2E |
+| RQ-10 | Record streaming timeline under both enabled SSE and plan-disabled polling | Timestamp run submission, first partial text in DOM, each rendered growth, and terminal status; prove partial text appears before completion and compare cadence/latency between SSE and 1,500ms polling fallback | Playwright timestamped DOM E2E with fixed GLM 5.3 Flash; no second model variant |
 
 | RQ-11 | Node script imports a sibling CommonJS workspace module and runs tests in isolate/fallback | Relative module resolves, assertions run once, workspace files sync without host access | Agents runtime unit + workspace integration + staging E2E |
 | RQ-12 | Coder worker hits deterministic sync/module failure | At most one recovery, no duplicate dispatch, parent returns useful failure within budget | Planner/worker integration + live benchmark |
