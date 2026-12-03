@@ -81,7 +81,7 @@ describe("public tool surface", () => {
     expect(fastDecision).not.toHaveBeenCalled();
     expect(hubFetch.mock.calls.some(([request]) => request.headers.get("x-naelao-connector-scope") === "business")).toBe(true);
     const callsAfterApproval = hubFetch.mock.calls.length;
-    await expect(tools.run("mcp.call", params)).resolves.toMatchObject({ ok: false, error: expect.stringContaining("read-only") });
+    await expect(tools.run("mcp.call", params)).resolves.toMatchObject({ ok: false, error: expect.stringContaining("destructive_mutation_denied") });
     expect(hubFetch).toHaveBeenCalledTimes(callsAfterApproval);
   });
 });
