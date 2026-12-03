@@ -134,3 +134,9 @@ NQA-009 commits `7fb05c96` and `93b446dc` are deployed. Workflow `47009503622` p
 - Source inspection found NQA-020: the GET branch at `SpaceDO.ts:4906-4913` inserts one storage measurement and prunes rows older than 365 days. The UI made four GETs, but because they all failed and there was no D1 inspection, whether they committed is unknown. Do not conflate this source-confirmed behavior with the unknown 500 root cause.
 - Added sanitized request evidence, UI-28, NQA-020, and regression spec RQ-16. No application source or tests were modified.
 - Next: continue bounded model-free flows; collect no direct DB state for this route absent a separately approved read-only diagnostic.
+
+## Checkpoint — route performance sample (2026-12-03)
+
+- One headless staging navigation each to `/spaces`, `/approvals`, and `/agents` had first-contentful-paint times 1.636s, 0.364s, and 0.336s. Slowest API call per page was 1.143s, 0.776s, and 1.044s respectively; no failed requests or browser page errors occurred.
+- Some shell bootstrap GETs repeat across page loads, alongside an idempotent `POST /space-bot`. One sample is insufficient to call this a defect. Full metrics and limitations are in `benchmarks/route-performance-2026-12-03.json`.
+- Assistant time-to-first-token/streaming is still unmeasured and requires a live run; currently blocked by near-cap plan usage. Continue with non-inference coverage.

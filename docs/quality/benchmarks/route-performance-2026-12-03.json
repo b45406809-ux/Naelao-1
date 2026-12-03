@@ -1,0 +1,46 @@
+{
+  "date": "2026-12-03",
+  "environment": "staging",
+  "browser": "preinstalled Playwright Chromium, headless",
+  "method": "One full navigation per route, then 2.5 seconds of settling; no LLM task submitted.",
+  "routes": [
+    {
+      "path": "/spaces",
+      "http_status": 200,
+      "dom_content_loaded_ms": 1617,
+      "first_contentful_paint_ms": 1636,
+      "load_event_ms": 1848,
+      "api_request_count": 17,
+      "slowest_api_ms": 1143,
+      "failed_requests": 0,
+      "page_errors": 0
+    },
+    {
+      "path": "/approvals",
+      "http_status": 200,
+      "dom_content_loaded_ms": 277,
+      "first_contentful_paint_ms": 364,
+      "load_event_ms": 379,
+      "api_request_count": 16,
+      "slowest_api_ms": 776,
+      "failed_requests": 0,
+      "page_errors": 0
+    },
+    {
+      "path": "/agents",
+      "http_status": 200,
+      "dom_content_loaded_ms": 279,
+      "first_contentful_paint_ms": 336,
+      "load_event_ms": 386,
+      "api_request_count": 15,
+      "slowest_api_ms": 1044,
+      "failed_requests": 0,
+      "page_errors": 0
+    }
+  ],
+  "observation": "Full navigations repeatedly fetched some shell bootstrap resources (profile, Space manifest, threads, approvals) and issued an idempotent Space Bot ensure POST. This is a single-sample observation with no established user impact or root cause; do not classify as a bug yet.",
+  "limits": [
+    "This measures route rendering and API calls, not assistant first-token or streamed-token latency.",
+    "No statistical benchmark or regression threshold was established."
+  ]
+}
