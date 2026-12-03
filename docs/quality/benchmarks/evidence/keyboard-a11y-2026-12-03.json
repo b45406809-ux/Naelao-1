@@ -1,0 +1,66 @@
+{
+  "date": "2026-12-03",
+  "target": "staging",
+  "mutations": "none; no forms submitted and no settings changed",
+  "routes": [
+    {
+      "path": "/new",
+      "tabs_captured": 18,
+      "visible_focus_targets": 18,
+      "http_errors": []
+    },
+    {
+      "path": "/settings",
+      "tabs_captured": 18,
+      "visible_focus_targets": 18,
+      "http_errors": [
+        {
+          "status": 500,
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/data-ops"
+        },
+        {
+          "status": 500,
+          "path": "/v1/spaces/5ba7f270-001e-4e73-9f8c-d67a6c50bcf4/data-ops"
+        }
+      ]
+    },
+    {
+      "path": "/workflows",
+      "tabs_captured": 18,
+      "visible_focus_targets": 18,
+      "http_errors": []
+    },
+    {
+      "path": "/extensions",
+      "tabs_captured": 18,
+      "visible_focus_targets": 18,
+      "http_errors": []
+    }
+  ],
+  "chat_composer": {
+    "keyboard_reachable": true,
+    "tab_index_from_body": 38,
+    "note": "Nine recent-thread links plus quick actions and sidebar controls precede the Message composer; no keyboard trap observed."
+  },
+  "visible_form_controls": {
+    "/settings": {
+      "count": 34,
+      "controls_without_associated_label": 0
+    },
+    "/workflows": {
+      "count": 9,
+      "controls_without_associated_label": 3
+    },
+    "/extensions": {
+      "count": 3,
+      "controls_without_associated_label": 0
+    }
+  },
+  "known_route_error": {
+    "route": "/settings",
+    "status": 500,
+    "path": "/v1/spaces/{space}/data-ops",
+    "observations": 2,
+    "related": "NQA-007"
+  }
+}

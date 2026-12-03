@@ -1610,3 +1610,6 @@ Owner-authored remote commit `d0470977` adds the NPR1–NPR7 planner/worker/just
 
 
 **Quota checkpoint (2026-12-03):** Latest same-account context-usage GET: daily 935,520/1,000,000, weekly/monthly 1,884,187. This rose 260,260 from the first post-T09 read (675,260); delayed settlement versus shared-tenant activity is unresolved and does not establish cross-account transcript leakage. T10 is paused before inference because 64,480 daily headroom is below prior multi-step task usage. Continue read-only QA; resume model tasks after natural reset only.
+
+
+**Read-only accessibility checkpoint (2026-12-03):** Keyboard smoke covered `/new`, `/settings`, `/workflows`, and `/extensions`. Message composer is reachable at Tab 38; sampled visible form fields have associated labels; no trap observed. Two more `/settings/data-ops` reads returned 500, reinforcing NQA-007. No form/settings mutation. Evidence is `docs/quality/benchmarks/evidence/keyboard-a11y-2026-12-03.json`. Continue non-inference QA while usage is 935,520/1M.

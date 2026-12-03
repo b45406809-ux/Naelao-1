@@ -66,3 +66,5 @@ Additional routes discovered in the repository and still pending live review: `/
 - T09 created valid-looking Node files, but the app runtime could not load the relative sibling module during test execution. Its planner then repeated tool/worker work and returned a terminal failure after 196.6 seconds; see NQA-014/015 and screenshot `benchmarks/evidence/t09-failed-node-run.png`.
 - T07/T08 answers persisted after reload while Stats `Last run` reverted to `—` (NQA-004). One T08 reload showed 21 HTTP 500s, and a later reload plus health/messages checks recovered (NQA-010).
 - Remaining live model tasks are paused at 935,520/1M daily usage; the next suite item is T10 after natural quota reset.
+
+- Keyboard focus reached the `/new` Message composer after 38 Tab presses from the page body; quick actions, recent threads, and sidebar controls came first. Visible settings, workflow and extension form controls were associated with labels in the sampled DOM. This is a limited keyboard smoke, not a screen-reader or focus-indicator audit. Evidence `benchmarks/evidence/keyboard-a11y-2026-12-03.json`.
