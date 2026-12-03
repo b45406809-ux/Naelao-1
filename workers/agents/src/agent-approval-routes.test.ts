@@ -54,8 +54,8 @@ describe("guest bot owner approvals", () => {
     };
     const spaceApproval = { id: "approval-space-1", session_id: "other-session", status: "pending", tool_name: "invoice.create", tool_input: "{}" };
     const requests: string[] = [];
-    const hitl = { fetch: vi.fn(async (input: string | Request) => {
-      const request = typeof input === "string" ? new Request(input) : input;
+    const hitl = { fetch: vi.fn(async (input: string | Request, init?: RequestInit) => {
+      const request = typeof input === "string" ? new Request(input, init) : input;
       const url = new URL(request.url);
       requests.push(`${request.method} ${url.pathname}${url.search}`);
       if (url.pathname === "/requests/approval-group-1" && request.method === "GET") return Response.json(approval);

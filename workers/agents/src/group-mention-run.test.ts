@@ -78,7 +78,7 @@ describe("mention-run in a group thread", () => {
       expect(((await outsider.json()) as { dispatched: unknown[] }).dispatched).toHaveLength(2);
       modernGroup = true;
       runProjects.length = 0;
-      const modern = await post("@Beta please");
+      const modern = await post("@m2 please");
       expect(((await modern.json()) as { dispatched: Array<{ agent_id: string }> }).dispatched.map((d) => d.agent_id)).toEqual(["m2"]);
       expect(runProjects).toEqual(["pB"]);
     } finally {
