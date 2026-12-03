@@ -41,14 +41,12 @@ export function normalizeWorkspacePath(input: string): string {
   return parts.join("/");
 }
 
-/** The shell's own scratch area (interpreter harness and temp files). Never a deliverable, so a
- *  file-scoped worker may use it without widening its boundary. */
-const SHELL_SCRATCH_PREFIX = ".naelao/tmp/";
-
 /** Exact host-granted paths for delegated workers; undefined preserves the full project scope. */
 export function isWorkspaceFileAllowed(scope: readonly string[] | undefined, path: string): boolean {
   const normalized = normalizeWorkspacePath(path);
-  if (scope === undefined || normalized.startsWith(SHELL_SCRATCH_PREFIX)) return true;
+  // The private interpreter scratch area is available to an unscoped run, but it must not
+  // override an explicit host scope (including [] for a guest with no file grants).
+  if (scope === undefined) return true;
   return scope.some(granted => {
     const target = normalizeWorkspacePath(granted);
     // A granted path written as a folder ("src/") covers the files below it.

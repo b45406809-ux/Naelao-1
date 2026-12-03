@@ -12,6 +12,7 @@ import { codeExec } from "./prebuilt/code-exec.js";
 import { r2Workspace } from "./prebuilt/r2-workspace.js";
 import { workspace } from "./prebuilt/workspace.js";
 import { withWorkspaceManifestRead } from "./workspace-r2-compat.js";
+import { isWorkspaceFileAllowed } from "./workspace-paths.js";
 
 function createMockEnv() {
   const store = new Map();
@@ -340,6 +341,12 @@ describe("R2 Virtual POSIX Workspace", () => {
     expect(await virtualFsGrep(env, "other", "src")).toEqual([]);
     await expect(codeExec.operations.Bash({ commands: "cat src/other.ts" }, { env, run: async () => undefined })).rejects.toThrow("worker_file_scope_denied");
     await expect(codeExec.operations["code.execute_python"]({ code: "open('src/other.ts').read()" }, { env, run: async () => undefined })).rejects.toThrow("worker_file_scope_native_execution_unavailable");
+  });
+
+  it("does not let interpreter scratch bypass an explicit empty workspace scope", async () => {
+    expect(isWorkspaceFileAllowed(undefined, ".naelao/tmp/tool.log")).toBe(true);
+    expect(isWorkspaceFileAllowed([], ".naelao/tmp/tool.log")).toBe(false);
+    expect(isWorkspaceFileAllowed([".naelao/tmp/tool.log"], ".naelao/tmp/tool.log")).toBe(true);
   });
 
   it("executes virtual shell commands directly", async () => {

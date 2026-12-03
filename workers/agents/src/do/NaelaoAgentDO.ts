@@ -8318,6 +8318,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       sessionId?: string;
       userId?: string;
       projectId?: string;
+      groupExecution?: {
+        group_thread_id: string; space_id: string; host_bot_id: string; guest_bot_id: string;
+        guest_owner_user_id: string; guest_agent_id: string;
+        requested_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
+        accepted_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
+        accepted_target: string | null;
+      };
       workspaceBranch?: string;
       context?: Record<string, unknown>;
       apiKey?: string;
@@ -8390,6 +8397,42 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       ?? (delegatedWorker ? undefined : await this.resolveSpaceBotProjectId(spaceId, tenantId)) ?? undefined;
     if (!projectId) {
       return Response.json({ error_code: "space_bot_unavailable", message: "Every run needs a project; the Space bot could not be resolved." }, { status: 503 });
+    }
+    let verifiedGroupExecution: typeof body.groupExecution;
+    if (body.groupExecution) {
+      const grant = body.groupExecution;
+      if (!userId || grant.space_id !== spaceId || grant.guest_bot_id !== projectId || grant.guest_agent_id !== agentId ||
+        !grant.group_thread_id || !grant.host_bot_id) {
+        return Response.json({ error_code: "group_authority_unavailable" }, { status: 403 });
+      }
+      try {
+        const scopeResponse = await this.env.SPACES_WORKER!.fetch(new Request(
+          `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/compact-scope`,
+          { headers: await this.internalHeaders(tenantId, { "x-naelao-user-id": userId }) },
+        ));
+        if (!scopeResponse.ok) return Response.json({ error_code: "group_authority_unavailable" }, { status: 403 });
+        const scope = await readBoundedResponseJson<{ thread_id?: string | null; project_id?: string | null }>(scopeResponse, 64 * 1024);
+        if (scope.thread_id !== grant.group_thread_id || scope.project_id !== grant.host_bot_id) {
+          return Response.json({ error_code: "group_authority_unavailable" }, { status: 403 });
+        }
+        const authorityResponse = await this.env.SPACES_WORKER.fetch(new Request(
+          `http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/groups/${encodeURIComponent(grant.group_thread_id)}/guest-authority`,
+          { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
+            body: JSON.stringify({ actor_user_id: userId, guest_bot_id: projectId }) },
+        ));
+        if (!authorityResponse.ok) return Response.json({ error_code: "group_authority_unavailable" }, { status: 403 });
+        const current = await readBoundedResponseJson<{ data?: typeof body.groupExecution }>(authorityResponse, 64 * 1024);
+        if (!current.data || current.data.group_thread_id !== grant.group_thread_id ||
+          current.data.host_bot_id !== grant.host_bot_id || current.data.guest_bot_id !== grant.guest_bot_id ||
+          current.data.guest_owner_user_id !== grant.guest_owner_user_id || current.data.guest_agent_id !== grant.guest_agent_id ||
+          current.data.requested_preset !== grant.requested_preset || current.data.accepted_preset !== grant.accepted_preset ||
+          current.data.accepted_target !== grant.accepted_target) {
+          return Response.json({ error_code: "group_authority_unavailable" }, { status: 403 });
+        }
+        verifiedGroupExecution = current.data;
+      } catch {
+        return Response.json({ error_code: "group_authority_unavailable" }, { status: 403 });
+      }
     }
     // The default agent is the Project lead. A different agent is a leaf specialist only when
     // the authenticated SpaceDO roster confirms it is allowed in this Project.
@@ -8717,6 +8760,16 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     engineEnv.taskId = runId;
     engineEnv.humanInvokerId = userId ?? "system";
     engineEnv.executionSignal = executionController.signal;
+    // Until the named/shared-file presets have their own checked publication and approval
+    // boundaries, a guest bot can inspect only non-file data exposed to the group session.
+    // An explicit empty scope is restrictive (undefined remains the normal full-workspace scope).
+    if (verifiedGroupExecution) {
+      engineEnv.workspaceFileScope = [];
+      // Memory OS stores are owner/session scoped today, not group scoped. Disable the entire
+      // memory surface for guest runs so neither bot-owner nor caller-private memory is visible
+      // or written until a dedicated group-memory scope exists.
+      engineEnv.memoryStore = undefined;
+    }
     const mutationGrant = request.headers.get("x-naelao-mutation-grant") ?? body.mutationGrant;
     if (mutationGrant) engineEnv.mutationGrant = mutationGrant;
     // §A1 connector default-vs-personal switch: read once per run, best-effort — a failure or an
@@ -8736,18 +8789,23 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // must call the identical gate logic rather than each carrying their own copy.
     const gate = await this.enforceRunGates({
       spaceId, tenantId, projectId, userId, callerRole,
+      projectAccessUserId: verifiedGroupExecution?.guest_owner_user_id,
       sessionId, agentId, runId, sessionCreditCeiling: effectiveSessionCreditCeiling,
     });
     if (!gate.ok) return this.finishScriptFailureResponse(runId, gate.response);
     const { hasSpendCap } = gate;
-    if (gate.effectiveRole !== undefined) {
+    if (verifiedGroupExecution) {
+      // Group presets are being rolled out additively. Until all preset-specific capabilities
+      // and owner approvals are available, every guest execution stays at the read-only ceiling.
+      engineEnv.effectiveRole = "viewer";
+    } else if (gate.effectiveRole !== undefined) {
       // "viewer" makes the whole run read-only — enforced structurally in ScriptToolSurface
       // (script.create/update/delete, stored scripts, and non-read-safe prebuilt ops all
       // refuse). editor/owner run unclamped at the six-op surface.
       engineEnv.effectiveRole = gate.effectiveRole;
     }
     if (engineEnv.memoryRoleRank) {
-      engineEnv.memoryRoleRank.value = roleRankFor(gate.effectiveRole ?? callerRole);
+      engineEnv.memoryRoleRank.value = roleRankFor(verifiedGroupExecution ? "viewer" : gate.effectiveRole ?? callerRole);
     }
     if (gate.maxTier !== undefined) {
       engineEnv.maxTier = gate.maxTier;
@@ -8759,13 +8817,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       engineEnv.progressiveToolDisclosure = true;
     }
     // App tools: validated again here because a resumed run reads them back from storage.
-    try {
-      const appTools = validateAppTools(body.appTools);
-      if (appTools.length && isAppToolSource(body.appToolSource)) {
-        engineEnv.appTools = appTools;
-        engineEnv.appToolSource = body.appToolSource;
-      }
-    } catch { /* invalid app tools were refused at the edge; a bad stored copy just drops them */ }
+    if (!verifiedGroupExecution) {
+      try {
+        const appTools = validateAppTools(body.appTools);
+        if (appTools.length && isAppToolSource(body.appToolSource)) {
+          engineEnv.appTools = appTools;
+          engineEnv.appToolSource = body.appToolSource;
+        }
+      } catch { /* invalid app tools were refused at the edge; a bad stored copy just drops them */ }
+    }
 
     // Load the agent's 4-file config; without it the agent is not provisioned.
     const config = await this.loadAgentConfigHealed(
@@ -11973,6 +12033,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    */
   private async enforceRunGates(opts: {
     spaceId: string; tenantId: string; projectId?: string | undefined; userId?: string | undefined; callerRole?: string | undefined;
+    /** A group mention is billed to userId (the caller), but project ACL is checked against the
+     *  accepted guest bot's owner. Never substitute this for payer/quota attribution. */
+    projectAccessUserId?: string | undefined;
     /** §A1 Harness Excellence Phase HX2: session token-budget guard — sessionId/agentId/runId
      *  are needed to open (and describe) a HITL approval when the ceiling is hit; ceiling itself
      *  comes from productConfig.limits.sessionCreditCeiling, resolved by the caller (index.ts —
@@ -11982,7 +12045,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     | { ok: true; hasSpendCap: boolean; effectiveRole?: AssistantEffectiveRole | undefined; maxTier?: ExecutionTier | undefined }
     | { ok: false; response: Response }
   > {
-    const { spaceId, tenantId, projectId, userId, callerRole, sessionId, agentId, runId, sessionCreditCeiling } = opts;
+    const { spaceId, tenantId, projectId, userId, callerRole, projectAccessUserId, sessionId, agentId, runId, sessionCreditCeiling } = opts;
     if (this.env.PLATFORM_DB && await this.tenantSpaceSuspended(tenantId, spaceId)) {
       return { ok: false, response: Response.json({ error_code: "tenant_suspended" }, { status: 403 }) };
     }
@@ -12019,8 +12082,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // per-user clamp — the run keeps the assistant's own base grant, per the clamp's own doc
       // in SpaceDO.resolveAssistantEffectiveRole. Fails CLOSED on a lookup error: an
       // authorization check that fails open isn't one (fetchProjectConfig/F17 precedent).
-      if (userId && !userId.startsWith("channel:")) {
-        const access = await this.fetchAssistantAccess(spaceId, tenantId, projectId, userId);
+      const accessUserId = projectAccessUserId ?? userId;
+      if (accessUserId && !accessUserId.startsWith("channel:")) {
+        const access = await this.fetchAssistantAccess(spaceId, tenantId, projectId, accessUserId);
         if (access.status === "error") {
           return {
             ok: false,

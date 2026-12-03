@@ -65,6 +65,46 @@ describe("agent run session ownership", () => {
     expect(fetch).toHaveBeenCalledOnce();
   });
 
+  it("fails closed when a cross-bot group run has no current guest authority", async () => {
+    const secret = "agent-session-scope-test-secret";
+    const tenantId = "tenant-a";
+    const paths: string[] = [];
+    const fetch = vi.fn(async (input: RequestInfo | URL) => {
+      const request = input instanceof Request ? input : new Request(input);
+      const url = new URL(request.url);
+      paths.push(url.pathname);
+      if (url.pathname.endsWith("/compact-scope")) return Response.json({
+        project_id: "host-bot", thread_id: "group-thread", private_scratchpad: false,
+      });
+      if (url.pathname.endsWith("/guest-authority")) return new Response(null, { status: 403 });
+      return new Response(null, { status: 404 });
+    });
+    const response = await worker.fetch(new Request(
+      "https://agents.test/spaces/space-a/sessions/session-b/agent/run",
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-naelao-tenant-id": tenantId,
+          "x-naelao-user-id": "caller-a",
+          "x-naelao-role": "product_end_user",
+          "x-naelao-internal-token": await mintInternalToken(secret, tenantId),
+        },
+        body: JSON.stringify({ goal: "answer in group", project_id: "guest-bot" }),
+      },
+    ), {
+      PLATFORM_SECRET: secret,
+      PLATFORM_DB: {
+        prepare() { return { bind() { return { first: async () => ({ id: "space-a" }) }; } }; },
+      },
+      SPACES_WORKER: { fetch },
+    } as never, {} as never);
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toEqual({ error_code: "project_session_scope_mismatch" });
+    expect(paths.some((path) => path.endsWith("/groups/group-thread/guest-authority"))).toBe(true);
+  });
+
   it("applies the same ownership gate to connector preferences and other session subroutes", async () => {
     const secret = "agent-session-scope-test-secret";
     const tenantId = "tenant-a";

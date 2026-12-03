@@ -2172,6 +2172,43 @@ async function resolveRunGoal(
 
 // ── POST /spaces/:spaceId/sessions/:sessionId/agent/run ───────────────────────
 
+type GroupGuestExecutionAuthority = {
+  group_thread_id: string;
+  space_id: string;
+  host_bot_id: string;
+  guest_bot_id: string;
+  guest_owner_user_id: string;
+  guest_agent_id: string;
+  requested_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
+  accepted_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
+  accepted_target: string | null;
+};
+
+async function resolveGroupGuestExecutionAuthority(
+  env: AgentsEnv, tenantId: string, spaceId: string, threadId: string,
+  actorUserId: string, hostBotId: string, guestBotId: string,
+): Promise<GroupGuestExecutionAuthority | null> {
+  if (!env.SPACES_WORKER || !actorUserId || !threadId || !hostBotId || !guestBotId) return null;
+  try {
+    const token = await mintInternalToken(env.PLATFORM_SECRET, tenantId);
+    const response = await env.SPACES_WORKER.fetch(new Request(
+      `http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/groups/${encodeURIComponent(threadId)}/guest-authority`,
+      { method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": token },
+        body: JSON.stringify({ actor_user_id: actorUserId, guest_bot_id: guestBotId }) },
+    ));
+    if (!response.ok) return null;
+    const data = await response.json<{ data?: GroupGuestExecutionAuthority }>().then((value) => value.data).catch(() => undefined);
+    const presets = new Set(["read_only", "shared_files", "edit_named_target", "full"]);
+    if (!data || data.group_thread_id !== threadId || data.space_id !== spaceId || data.host_bot_id !== hostBotId ||
+      data.guest_bot_id !== guestBotId || !data.guest_owner_user_id || !data.guest_agent_id ||
+      !presets.has(data.requested_preset) || !presets.has(data.accepted_preset) ||
+      (data.accepted_preset === "edit_named_target" && !data.accepted_target?.trim())) return null;
+    return data;
+  } catch {
+    return null;
+  }
+}
+
 app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   const { tenantId, userId, role: callerRole } = getCallerIdentity(c);
   if (!tenantId) {
@@ -2228,17 +2265,16 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   if (!scopeResponseP) return c.json({ error_code: "session_scope_unavailable" }, 503);
   const scopeResponse = await scopeResponseP;
   if (!scopeResponse.ok) return c.json({ error_code: "session_unavailable" }, 404);
-  const canonicalScope = await scopeResponse.json<{ project_id?: string | null; private_scratchpad?: boolean }>().catch(() => null);
+  const canonicalScope = await scopeResponse.json<{ project_id?: string | null; thread_id?: string | null; private_scratchpad?: boolean }>().catch(() => null);
   if (!canonicalScope) return c.json({ error_code: "session_scope_unavailable" }, 503);
   if (canonicalScope.private_scratchpad) return c.json({ error_code: "private_scratchpad_client_only" }, 403);
-  const verifiedProjectId = canonicalScope.project_id ?? undefined;
+  const sessionProjectId = canonicalScope.project_id ?? undefined;
+  let verifiedProjectId = sessionProjectId;
 
   // A product end user can be the OWNER of their own business, not just a customer of it. Without
   // resolving that, the F-36 clamp downgraded yolo for them unconditionally — so an owner who set
   // their own business to autonomous still had every action gated with nobody but themself to
   // approve it. Resolved from business_memberships server-side; a builder caller skips the lookup.
-  const spaceRole = await spaceRoleP;
-
   const rawBody = await rawBodyP;
   if (rawBody.upload_names !== undefined && (!Array.isArray(rawBody.upload_names) || rawBody.upload_names.length > 6 || rawBody.upload_names.some(name => typeof name !== "string" || name.length > 200))) {
     return c.json({ error_code: "chat_attachment_reference_invalid" }, 400);
@@ -2252,7 +2288,25 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   }
   const body = { ...rawBody, goal: resolvedGoal };
 
-  if (rawBody.project_id !== undefined && rawBody.project_id !== verifiedProjectId) return c.json({ error_code: "project_session_scope_mismatch" }, 403);
+  let groupExecution: GroupGuestExecutionAuthority | undefined;
+  if (rawBody.project_id !== undefined && rawBody.project_id !== verifiedProjectId) {
+    const candidateProjectId = rawBody.project_id;
+    if (canonicalScope.thread_id && sessionProjectId && candidateProjectId && userId) {
+      const authority = await resolveGroupGuestExecutionAuthority(c.env, tenantId, spaceId, canonicalScope.thread_id,
+        userId, sessionProjectId, candidateProjectId);
+      if (authority) {
+        groupExecution = authority;
+        verifiedProjectId = authority.guest_bot_id;
+      }
+    }
+    if (!groupExecution) return c.json({ error_code: "project_session_scope_mismatch" }, 403);
+  }
+  if (groupExecution && rawBody.upload_names?.length) {
+    return c.json({ error_code: "group_attachment_scope_unavailable", message: "Attachments are not available for guest bot runs until group file sharing is configured." }, 403);
+  }
+  const spaceRole = groupExecution
+    ? (await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, groupExecution.guest_owner_user_id)) ?? undefined
+    : await spaceRoleP;
 
   let attachmentProjectId: string | undefined;
   if (rawBody.upload_names?.length) {
@@ -2572,7 +2626,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   // testing locally); absent either preference, or when AGENT_TASK_WORKFLOW/TASK_DO aren't
   // wired at all, this falls through to the synchronous path below unchanged.
   const preferHeader = (c.req.header("prefer") ?? "").toLowerCase();
-  const preferSync = preferHeader.includes("respond-sync");
+  const preferSync = Boolean(groupExecution) || preferHeader.includes("respond-sync");
   const callbackUrl = (body as Record<string, unknown>)["callback_url"] as string | undefined;
   const doKey = voiceExecutionKey ?? (rawBody.agent_definition_id ? `${sessionId}:${rawBody.agent_definition_id}` : sessionId);
 
@@ -2744,6 +2798,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         // Phase 2 item 13 — see effectiveProgressiveToolDisclosure's own comment above.
         progressiveToolDisclosure: effectiveProgressiveToolDisclosure,
         ...appToolFields,
+        ...(groupExecution ? { groupExecution } : {}),
         // The id returned to the client below. Without sending it, the DO minted its own and
         // persisted the run trace under that instead — so GET .../runs/:runId/trace (HX1's
         // builder-facing observability) could never find a trace for any id a caller actually had.

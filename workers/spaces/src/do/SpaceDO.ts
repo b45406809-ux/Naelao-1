@@ -6980,14 +6980,14 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         const endUserId = url.searchParams.get("end_user_id");
         if (!session || (endUserId && session.end_user_id !== endUserId))
           return Response.json({ error_code: "not_found" }, { status: 404 });
-        const thread = queryOne<{ project_id: string | null; thread_tier: string; created_by: string | null; client_encrypted: number }>(
+        const thread = queryOne<{ id: string; project_id: string | null; thread_tier: string; created_by: string | null; client_encrypted: number }>(
           this.ctx.storage.sql as never,
-          "SELECT project_id, thread_tier, created_by, client_encrypted FROM threads WHERE session_id = ? LIMIT 1",
+          "SELECT id, project_id, thread_tier, created_by, client_encrypted FROM threads WHERE session_id = ? LIMIT 1",
           compactScopeMatch[1]);
         const actorId = request.headers.get("x-naelao-user-id");
         if (thread?.thread_tier === "tier_4_scratchpad" && thread.created_by !== actorId)
           return Response.json({ error_code: "not_found" }, { status: 404 });
-        return Response.json({ project_id: thread?.project_id ?? null,
+        return Response.json({ project_id: thread?.project_id ?? null, thread_id: thread?.id ?? null,
           owned_by_caller: endUserId ? session.end_user_id === endUserId : undefined,
           private_scratchpad: thread?.thread_tier === "tier_4_scratchpad" && thread.client_encrypted === 1 });
       }
