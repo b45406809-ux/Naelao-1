@@ -1,0 +1,198 @@
+# Single-owner bots, group chats, caller-pays billing, and project-to-bot rename
+
+Owner-approved product plan (2026-12-03). This is a queued implementation plan; the current
+staging QA task remains active until its checkpoint is complete or explicitly blocked. The owner
+decisions below replace conflicting historical collaboration rulings, including the old default
+that the Space plan pays for every group run.
+
+## Product contract
+
+1. **A bot is the product unit.** A bot is one job, one owner, its own files, apps, memory,
+   settings and many chats. Existing internal project IDs and storage remain in place.
+2. **One owner per bot.** Do not expose project-member roles or public/private project visibility.
+   Ownership transfers only after the recipient accepts. Space owners/admins may inspect bot
+   settings and usage, pause a bot and remove it from groups, but cannot read its owner's private
+   chats.
+3. **Three chat kinds:** `owner` (private to its bot owner), `group` (hosted by one bot, with
+   invited member bots), and `customer` (WhatsApp, phone, widget and other external-channel
+   conversations, private to that customer). They replace the user-visible four thread tiers.
+4. **Collaboration is through groups.** A group is a chat/thread on its host bot. Members are bots
+   with owners. Each member's owner sees the group in their bot's chat list and may post. A bot
+   answers on @mention using the existing mention rules.
+5. **Guest access is bounded and owner-approved.** Group creators choose read-only, add to shared
+   group files, edit a named shared target, or full access. The guest bot's owner accepts the
+   requested preset. Effective access is the intersection/minimum of the group preset, accepted
+   owner ceiling, bot grants and the owner's current Space membership. Membership loss revokes
+   access immediately. Guests cannot read another bot's owner chats, private memory or private
+   files. Side effects beyond the preset require approval from the bot's owner, not the caller.
+6. **The originator pays by default.** When A mentions B, A's existing plan pays for B's run. A
+   host may fund a group pool; eligible mentions draw from it until depleted, then fall back to the
+   caller. B's owner chooses a guest model and optional cheaper fallback. Before dispatch, check
+   the caller's remaining allowance at the guest model's estimated price. If unaffordable, use the
+   configured fallback if affordable; otherwise reply with the guest-model price and caller
+   balance, with no model call. Nested bot runs remain charged to the human who started the chain.
+   Enforce a chain depth cap and a total bot-reply cap per originating human message. B can set
+   mention policy to nobody, group members or anyone.
+7. **User/developer wording:** use “bot” instead of “project” and “chat” instead of
+   “thread/session” in visible UI, docs and public SDK/API surfaces. Keep database columns, DO
+   names and internal IDs stable; add a source comment explaining `project = bot`. No destructive
+   rename migration.
+
+## Phases and acceptance criteria
+
+Each completed substep is a separate commit and push to `origin/Mcbt5s-Backup-2`, with checks and
+an updated checkpoint row. Keep this plan queued until the active QA checkpoint is complete; then
+work P0 onward in order, one task at a time.
+
+### P0 — Inventory (no code changes)
+
+Produce `docs/research/bots-and-groups-inventory.md`. Inventory every route, UI surface, test,
+SDK export, data model and caller using project members, visibility, thread tiers, or visible
+“project” wording. Start from the code map below, search all callers, and record current behavior,
+authorization, tests and migration dependencies. Later phases use this inventory as their source
+of truth.
+
+### P1 — Chat kinds and group membership (additive)
+
+Add the chat-kind contract and compatibility mapping: `tier_4_scratchpad` → owner;
+`tier_1_team`/`tier_2_task` → group; `tier_3_consult`/call → customer. Worker consultations remain
+internal execution records rather than customer chats (see Ruling). Add group membership keyed by
+host group chat/thread and member bot, recording bot owner, host/guest role, requested and accepted
+preset, inviter, acceptance time and removal time. Add create, invite, accept, decline, remove and
+leave flows. Each member owner's bot chat list shows the group. Keep changes additive and preserve
+legacy IDs. Group size cap: five bots total, host included.
+
+### P2 — Guest access and privacy
+
+Implement preset permissions, owner acceptance, access intersection, immediate membership-loss
+revocation and approval routing to the bot owner. Group runs must not load a guest's private owner
+chat, private memory or private files. Preset expansion requires fresh owner acceptance; reductions
+and membership loss take effect immediately. Tests must prove: a guest cannot read another bot's
+owner chat/private memory; losing Space membership revokes group access immediately; requested
+access above the accepted ceiling is clamped; side effects outside the effective preset request
+owner approval.
+
+### P3 — Caller-pays billing
+
+Reuse the current reservation/trim path; do not create a second meter. Implement caller plan
+admission, optional host-funded group pool with caller fallback, bot owner's guest model and
+optional cheaper fallback, preflight price/balance refusal without inference, originator billing
+through nested calls, and caps. Persist payer user ID, bot owner ID and group ID on every usage
+record. Tests: A pays for B; pool pays then caller pays; unaffordable guest model uses affordable
+fallback; no affordable option refuses without a model call; nested calls bill the originator and
+stop at the depth/reply cap. Use the existing org/tenant plan reservation as the payer's plan
+entitlement; a user ID is attribution, not a new wallet.
+
+### P4 — Ownership and Space oversight
+
+Implement ownership transfer with recipient acceptance and an atomic ownership switch. Space
+owner/admin oversight exposes settings and usage, pause, and group removal controls, without
+allowing reads of owner chats. Test old-owner/new-owner authority before, during and after transfer
+and the admin privacy boundary.
+
+### P5 — Retire project sharing (non-destructive)
+
+For projects with members or public visibility, migrate to one bot owner and a group hosted by that
+bot with former members' bots invited. Use the authoritative current owner; quarantine ambiguous
+or missing ownership instead of guessing. Only create a starter bot for a former member if P0 shows
+it is required to preserve that member's existing state/relationships. Remove sharing UI/API paths
+after migration. Retain legacy tables and columns; dropping them is blocked pending separate owner
+approval. Use reviewed additive migrations through the authorized workflow only.
+
+### P6 — Public naming
+
+Rename visible Shell, docs, sites, onboarding and templates to “bot” and “chat”. Add public SDK/API
+names (`bot`, `botId`, `/bots/...`) while retaining existing project names as deprecated aliases.
+Keep internal project identifiers and Durable Object names unchanged. Add compatibility tests for
+old aliases and new names.
+
+### P7 — Group SDK and extensions
+
+Add bot/extension APIs and SDK tools: `group.post`, `group.read`, `group.members`, and
+`group.board` (claim, submit, review, vote), built on the existing Blackboard. Let group creators
+choose a group template or install extensions. Ship first-party task-board and leaderboard
+extensions. Enforce the same effective-access and billing contracts in SDK and extension routes.
+
+## Code map to verify in P0
+
+- `apps/shell/src/lib/chat-kinds.ts`: current private/group mapping, mention behavior and role
+  labels.
+- `packages/agent-sdk/src/types.ts`: `ThreadTier`, `ProjectMode`, actor-address and runtime-thread
+  types.
+- `workers/spaces/src/do/SpaceDO.ts`: project visibility/membership ACLs, thread list/read,
+  project owner/memory, Space bot, group thread membership and migrations.
+- `docs/research/collab-like-team-bots.md`: historical collaboration decisions; caller-pays below
+  supersedes its “Space plan pays every run” ruling.
+- `workers/agents/src/do/NaelaoAgentDO.ts`: shared-chat session detection and business-scope
+  connector identity. Group bots use their owner's business-scope apps, never the caller's.
+- Billing admission/reservation/trim in `workers/agents/src/script-engine/reasoner.ts`,
+  `NaelaoAgentDO`, `workers/billing/src/index.ts`, and usage-event schemas/migrations.
+- Blackboard and coordination in `workers/spaces/src/blackboard-*.ts`,
+  `project-coordination-retirement.ts`, and `routes/space-coordination.ts`.
+- Extension surfaces in `packages/agent-sdk/src/extensions.ts`, `canvas-runtime.ts` and
+  `widgets.ts`, plus their route consumers and tests.
+
+## Recorded rulings
+
+- **Group size:** five bots total including the host, matching the current 2–5 group-thread
+  validation until usage/security evidence supports changing it — preserves existing bounded fanout
+  and minimizes migration risk — cost if wrong: larger teams need nested groups or a later cap
+  increase.
+- **Nested chain:** at most three bot executions from the initiating human mention — bounds
+  latency, recursion and caller spend while permitting a short delegation chain — cost if wrong:
+  legitimate deeper collaborations stop early.
+- **Reply cap:** at most four bot replies for one originating human message, across the whole chain
+  and fanout — bounds noisy groups and spend — cost if wrong: wide groups may not all answer.
+- **Billing account:** caller attribution is the initiating human's `payer_user_id`, but reservation
+  and settlement use that user's existing organization/tenant entitlement through the current
+  reserve/trim path; do not create a personal wallet — aligns with current org-scoped plan metering
+  and avoids a second ledger — cost if wrong: cross-org payer entitlement may be too broad or too
+  restrictive and needs a product/billing migration.
+- **Legacy tier 3 and worker consultations:** tier 3 call/consult maps to a customer chat; internal
+  worker consultations stay internal execution records and are not exposed as customer chats —
+  preserves operational traces while giving external conversations the customer privacy boundary —
+  cost if wrong: existing consultation UX requires a separate visible chat kind.
+- **Permission ordering:** effective permissions are a named capability intersection, not a numeric
+  role ranking; “edit named target” is restricted to the exact group-approved resource — prevents
+  a preset from implying access to unrelated bot data — cost if wrong: capabilities may need a
+  richer resource-scoped policy model.
+- **Migration owner:** use the existing authoritative owner field; if absent or contradictory,
+  quarantine and preserve existing rows for review — avoids silently transferring private bot data
+  — cost if wrong: some legacy projects need manual owner resolution before migration.
+- **Starter bots:** do not auto-create by default; P0 must show that one is necessary to preserve a
+  former member's state or relationship before adding an inert bot with a pending invite — avoids
+  unexpected agents and billing — cost if wrong: a former member may need a deliberate setup step.
+- **Ownership transfer:** the existing owner remains authoritative until the recipient accepts,
+  then ownership changes atomically — prevents an unowned or double-controlled interval — cost if
+  wrong: transfer completion is delayed until the recipient acts.
+- **Mention policy:** “nobody” means owner-only direct use; “group members” means accepted bot
+  owners in that group; “anyone” means any eligible group poster. All remain subject to access,
+  approval and payer admission — keeps mention preference separate from authorization — cost if
+  wrong: an owner may expect a broader/narrower audience.
+- **Owner-approved replacement:** caller-pays and the three chat kinds in this plan supersede
+  historical Space-plan-pays and four-tier UX rulings — matches the owner's current product model —
+  cost if wrong: previously assumed tenant billing behavior changes.
+
+## Verification and safety
+
+For each phase run affected Workers' typecheck and Vitest, relevant root tests, and `git diff
+--check`. Verify a staging deployment after code/migration phases; never use production. After P2,
+P3 and P5, use two throwaway staging accounts only when natural quota and the approved under-$10
+live-GLM budget allow. Host A invites B's bot; B accepts read-only; A mentions B; verify A is payer,
+B's private chat is not visible, write access asks B's owner, and B can remove its bot. Record
+session/run IDs. Stop live calls at natural quota exhaustion; never create accounts or alter limits
+to bypass it. Use GLM 5.3 Flash only, with tiny prompts. Do not apply migrations by hand, enable
+rollout flags, drop legacy data, or deploy production. Legacy sharing table/column deletion and
+production deployment remain owner-approval gates.
+
+## Checkpoints
+
+| Substep | Commit | Checks/evidence | Status / exact next action |
+|---|---|---|---|
+| Plan queued | See implementation queue checkpoint | `git diff --check`; verify mapped source paths | Queued behind staging QA. When QA completes or is explicitly blocked, begin P0 inventory. |
+
+## Completion condition
+
+Record every phase as done or blocked with a resume condition, preserve all rulings, and list
+owner-approval gates (legacy table/column deletion and production deployment). Do not call the plan
+complete while any phase or live acceptance remains unverified.

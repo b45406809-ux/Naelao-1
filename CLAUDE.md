@@ -2,7 +2,7 @@
 
 ## Current task
 
-**Temporary owner override (2026-12-03):** The user has authorized fixing and testing the documented staging QA findings. Complete the QA-fix checkpoint in `docs/operations/implementation-queue.md` first: review tests/docs, commit and push each coherent checkpoint to `origin/Mcbt5s-Backup-2`, wait for staging-only deployment, and verify safe staging behaviors. Do not deploy production, bypass natural GLM quota, create accounts to evade limits, or send external messages. Once this redirected QA checkpoint is complete or explicitly blocked, resume the planner roles plan at NPR4/NPR5 below. Keep `CLAUDE.md` identical to this file.
+**Temporary owner override (2026-12-03):** The user has authorized fixing and testing the documented staging QA findings. Complete the QA-fix checkpoint in `docs/operations/implementation-queue.md` first: review tests/docs, commit and push each coherent checkpoint to `origin/Mcbt5s-Backup-2`, wait for staging-only deployment, and verify safe staging behaviors. Do not deploy production, bypass natural GLM quota, create accounts to evade limits, or send external messages. Once this redirected QA checkpoint is complete or explicitly blocked, execute the queued [single-owner bots, groups and caller-pays plan](docs/research/single-owner-bots-groups-caller-pays-and-rename-plan.md) from P0 through P7; then resume the planner roles plan at NPR4/NPR5 below. Keep `CLAUDE.md` identical to this file.
 
 
 **Staging restore (owner, 2026-12-01):** after the month pause and full Cloudflare teardown, the owner asked to
