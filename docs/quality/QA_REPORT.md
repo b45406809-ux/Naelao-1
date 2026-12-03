@@ -40,6 +40,7 @@
 - No unauthorized resource, destructive operation, external message, or production system was tested.
 - Total response latency was 22–28 seconds in the two successful runs. Streaming/first-token latency remains unmeasured.
 - No browser JavaScript errors were recorded in the bounded benchmark runs. HTTP reliability was not clean: one T08 thread reload briefly captured 21 HTTP 500s across key UI reads; a following reload and direct read-only checks recovered. NQA-010 remains intermittent.
+- A later read-only `/plugins` → `/extensions` visit also stalled during repeated read-only 500s, then rendered normally on an isolated retry after 12 seconds. `/threads` rendered its conversation list. The latest UI usage display (935.5K/1M) matched the usage API (935,520); this does not explain tenant-level attribution. NQA-010 remains open. Evidence: `benchmarks/extensions-transient-readout-2026-12-03.json`.
 - The original rapid 22-route sweep hit rate limits and is treated as contaminated. The slower follow-up rendered the ten listed pages and the separate representative viewport sweep found no horizontal overflow. Many features remain untested.
 - Existing targeted Vitest suites could not start: the installed worker shim points to an absent root `node_modules/.pnpm` Vitest package. No dependency install was attempted due the user's instruction and zero free space.
 
