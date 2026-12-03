@@ -1,0 +1,94 @@
+name: QA usage aggregate (staging, read only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type run-staging-read-only to query sanitized usage aggregates
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  aggregate:
+    if: ${{ inputs.confirm == 'run-staging-read-only' }}
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read staging usage aggregates
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
+          DB_ID: ${{ vars.D1_DATABASE_ID_STAGING }}
+        run: |
+          set -euo pipefail
+          : "${DB_ID:?D1_DATABASE_ID_STAGING is required}"
+          mkdir -p "$RUNNER_TEMP/usage-aggregate"
+          cat > "$RUNNER_TEMP/usage-aggregate/query.sql" <<'SQL'
+          WITH qa AS (
+            SELECT id AS qa_space_id, tenant_id AS org_id
+            FROM spaces
+            WHERE id = '5ba7f270-001e-4e73-9f8c-d67a6c50bcf4'
+          ), windows(window_name, start_at) AS (
+            SELECT 'day', datetime('now','start of day') UNION ALL
+            SELECT 'week', datetime('now','-7 days') UNION ALL
+            SELECT 'month', datetime('now','start of month')
+          ), usage AS (
+            SELECT w.window_name,
+              CASE WHEN e.space_id=q.qa_space_id THEN 'qa_space' ELSE 'other_spaces' END AS scope,
+              e.event_type AS category,
+              COUNT(*) AS row_count,
+              SUM(e.quantity) AS quantity_sum
+            FROM qa q JOIN usage_events e ON e.org_id=q.org_id
+            CROSS JOIN windows w
+            WHERE e.recorded_at >= w.start_at
+              AND e.event_type IN ('llm_tokens','decision_tokens')
+              AND (e.schema_version < 2 OR e.payer_kind='plan_quota')
+            GROUP BY w.window_name, scope, e.event_type
+          ), llm_holds AS (
+            SELECT 'llm_reservation' AS section, w.window_name,
+              CASE WHEN r.space_id=q.qa_space_id THEN 'qa_space' ELSE 'other_spaces' END AS scope,
+              r.status AS category,
+              COUNT(*) AS row_count,
+              SUM(r.estimated_tokens) AS quantity_sum
+            FROM qa q JOIN llm_token_reservations r ON r.org_id=q.org_id
+            CROSS JOIN windows w
+            WHERE r.status='held' AND julianday(r.expires_at)>julianday('now')
+              AND r.created_at >= w.start_at
+            GROUP BY w.window_name, scope, r.status
+          ), decision_holds AS (
+            SELECT 'decision_reservation' AS section, w.window_name,
+              CASE WHEN r.space_id=q.qa_space_id THEN 'qa_space' ELSE 'other_spaces' END AS scope,
+              r.status AS category,
+              COUNT(*) AS row_count,
+              SUM(r.max_tokens) AS quantity_sum
+            FROM qa q JOIN decision_call_reservations r ON r.org_id=q.org_id
+            CROSS JOIN windows w
+            WHERE r.status IN ('held','uncertain')
+              AND r.created_at >= w.start_at
+            GROUP BY w.window_name, scope, r.status
+          )
+          SELECT 'settled_usage' AS section, window_name, scope, category, row_count, quantity_sum FROM usage
+          UNION ALL
+          SELECT section, window_name, scope, category, row_count, quantity_sum FROM llm_holds
+          UNION ALL
+          SELECT section, window_name, scope, category, row_count, quantity_sum FROM decision_holds
+          ORDER BY section, window_name, scope, category;
+          SQL
+          npx --yes wrangler@4.149.0 d1 execute "$DB_ID" --remote --json --file "$RUNNER_TEMP/usage-aggregate/query.sql" > "$RUNNER_TEMP/usage-aggregate/raw.json"
+          jq -e '[.. | objects | select(has("section") and has("scope") and has("row_count") and has("quantity_sum")) | {section,window_name,scope,category,row_count,quantity_sum}] | length > 0' "$RUNNER_TEMP/usage-aggregate/raw.json" > /dev/null
+          jq '[.. | objects | select(has("section") and has("scope") and has("row_count") and has("quantity_sum")) | {section,window_name,scope,category,row_count,quantity_sum}] | unique' "$RUNNER_TEMP/usage-aggregate/raw.json" > "$RUNNER_TEMP/usage-aggregate/usage-aggregate.json"
+      - name: Upload sanitized aggregate
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-usage-aggregate
+          path: ${{ runner.temp }}/usage-aggregate/usage-aggregate.json
+          if-no-files-found: error
+          retention-days: 3
