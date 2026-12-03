@@ -1,0 +1,14 @@
+{
+  "workflow_run_id": 47070591907,
+  "deployment_run_id": 47069096000,
+  "environment": "staging",
+  "window_seconds": 90,
+  "capture_exit_code": 124,
+  "capture_error_category": "capture_window_ended",
+  "matching_event_count": 0,
+  "error_categories": [],
+  "settings_data_ops_http_statuses": [500, 500, 500],
+  "raw_messages_or_identifiers_included": false,
+  "writes_performed": false,
+  "conclusion": "The endpoint failure was reproduced during the bounded capture, but the staging log stream exposed no matching SpaceDO exception. Backend root cause remains unknown."
+}

@@ -31,4 +31,10 @@ describe("ArchiveKeyRotationPanel export caller", () => {
     expect(markup).toContain("16 MiB per object");
     expect(markup).toContain("64 MiB total captured object bytes");
   });
+
+  it("does not claim the archive list is empty while its initial request is pending", () => {
+    const markup = renderToStaticMarkup(<ArchiveKeyRotationPanel spaceId="space-a" session={{ sessionToken: "session", endUserId: "owner-a" }} canManage={true} />);
+    expect(markup).toContain("Loading archive and rotation records…");
+    expect(markup).not.toContain("No verified archives are available.");
+  });
 });

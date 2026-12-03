@@ -13,17 +13,28 @@ export function ArchiveKeyRotationPanel({ spaceId, session, canManage }: { space
   const [restorePreview, setRestorePreview] = React.useState<SpaceArchiveRestorePreview | null>(null);
   const [pendingExport, setPendingExport] = React.useState<{ key: string; requestId: string } | null>(null);
   const [busy, setBusy] = React.useState(false);
+  const [loading, setLoading] = React.useState(true);
+  const [loadError, setLoadError] = React.useState("");
   const [error, setError] = React.useState("");
   const [message, setMessage] = React.useState("");
   const exportRequestKey = session ? spaceArchiveExportRequestKey(spaceId, session.endUserId) : null;
   const refresh = React.useCallback(async () => {
     if (!session || !canManage) return;
-    const result = await getSpaceDataOps(spaceId, session);
-    setJobs(result.rewrap_jobs ?? []);
-    setArchives(result.archives ?? []);
-    setRestores(result.restores ?? []);
+    setLoading(true);
+    setLoadError("");
+    try {
+      const result = await getSpaceDataOps(spaceId, session);
+      setJobs(result.rewrap_jobs ?? []);
+      setArchives(result.archives ?? []);
+      setRestores(result.restores ?? []);
+    } catch (e) {
+      setLoadError(userFacingErrorMessage(e, undefined, "Could not load archive rotation jobs"));
+      throw e;
+    } finally {
+      setLoading(false);
+    }
   }, [canManage, session, spaceId]);
-  React.useEffect(() => { void refresh().catch((e) => setError(userFacingErrorMessage(e, undefined, "Could not load archive rotation jobs"))); }, [refresh]);
+  React.useEffect(() => { void refresh().catch(() => undefined); }, [refresh]);
   React.useEffect(() => {
     if (!session || !exportRequestKey) { setPendingExport(null); return; }
     try {
@@ -141,7 +152,9 @@ export function ArchiveKeyRotationPanel({ spaceId, session, canManage }: { space
             Recorded coverage · {archive.coverage.spaceRows.toLocaleString()} Space rows across {archive.coverage.spaceTables.toLocaleString()} tables · {archive.coverage.capturedObjects.toLocaleString()} captured objects · {archive.coverage.projectWorkspaces.toLocaleString()} Project workspaces · {archive.coverage.projectRuntimeSettings.toLocaleString()} runtime settings · {archive.coverage.signedMicroAppActors.toLocaleString()} signed MicroApp actors{archive.coverage.knowledgeDocuments !== undefined ? ` · ${archive.coverage.knowledgeDocuments.toLocaleString()} Knowledge documents / ${archive.coverage.knowledgeChunks?.toLocaleString() ?? 0} chunks · omitted ${archive.coverage.knowledgeOmissions?.nonIndexedDocuments ?? 0} non-indexed and ${archive.coverage.knowledgeOmissions?.deletionFencedDocuments ?? 0} deletion-fenced` : ""} · omitted {archive.coverage.microAppOmissions.privateScopeInstallations} per-user, {archive.coverage.microAppOmissions.unsupportedInstallations} unsupported, {archive.coverage.microAppOmissions.uninitializedActors} uninitialized.
           </span> : <span style={{ color: "var(--text3)", fontSize: 11 }}>Coverage detail was not recorded for this older archive. The archive remains available under its original restore rules.</span>}
         </div>)}
-        {archives.every(archive => archive.status !== "verified") && <span style={{ color: "var(--text3)", fontSize: 12 }}>No verified archives are available.</span>}
+        {loading && <span role="status" style={{ color: "var(--text3)", fontSize: 12 }}>Loading archive and rotation records…</span>}
+        {!loading && !loadError && archives.every(archive => archive.status !== "verified") && <span style={{ color: "var(--text3)", fontSize: 12 }}>No verified archives are available.</span>}
+        {loadError && <p role="alert" style={{ color: "#b42318", fontSize: 12 }}>{loadError}</p>}
         {restorePreview && <div className="settings-block" style={{ display: "grid", gap: 8 }}>
           <strong style={{ fontSize: 12 }}>Review archive {restorePreview.archive_id.slice(0, 8)}</strong>
         <span style={{ color: "var(--text3)", fontSize: 12 }}>Merge mode · {restorePreview.object_references_verified} object references verified · {restorePreview.object_restore_required_count} missing objects need restoration · {restorePreview.project_runtime_settings?.will_restore.main_runtime_profile ?? 0} main runtime profiles and {restorePreview.project_runtime_settings?.will_restore.restart_recipes ?? 0} inert restart recipe sets can be restored · {restorePreview.project_runtime_settings?.preserved_current.main_runtime_profile ?? 0} current profiles and {restorePreview.project_runtime_settings?.preserved_current.restart_recipes ?? 0} current recipe sets will be preserved · {restorePreview.safety_actions.archived_active_event_trigger_count} archived active event triggers will not be reactivated · {restorePreview.safety_actions.would_insert_active_tasks_blocked_for_human_intervention} restored active tasks will be blocked for human review ({restorePreview.safety_actions.archived_terminal_task_count} terminal tasks retain their archived status) · {Object.values(restorePreview.safety_actions.owner_managed_grant_rows_not_restored ?? {}).reduce((sum, count) => sum + count, 0)} owner-managed grant rows will be skipped and must be reapproved.</span>
