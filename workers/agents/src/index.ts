@@ -1894,6 +1894,11 @@ app.use("/spaces/:spaceId/sessions/:sessionId/*", async (c, next) => {
   // handlers demand, so a plain member keeps today's 404.
   if (sessionId === "inbox") {
     const role = await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, userId);
+    const approvalInboxRoute = /^\/spaces\/[^/]+\/sessions\/inbox\/approvals(?:\/[^/]+(?:\/(?:approve|reject))?)?$/.test(new URL(c.req.url).pathname);
+    // A group guest bot's owner may be a Space member rather than an admin. Let that owner reach
+    // the approval handlers; they validate the assigned owner and live group authority on every
+    // read/decision. Other inbox routes retain the owner/admin restriction.
+    if (approvalInboxRoute) return role ? next() : c.json({ error_code: "session_unavailable" }, 404);
     return role === "owner" || role === "admin" ? next() : c.json({ error_code: "session_unavailable" }, 404);
   }
   const response = await c.env.SPACES_WORKER.fetch(new Request(
@@ -5275,9 +5280,14 @@ app.get("/spaces/:spaceId/sessions/:sessionId/approvals", async (c) => {
     .catch(() => null);
   if (!body || !Array.isArray(body.approvals)) return Response.json({ error_code: "approval_list_unavailable" }, { status: 502 });
   const approvals = [];
+  const isProductEndUser = c.req.header("x-naelao-role") === "product_end_user";
+  const canReviewSpaceApprovals = activeMember === "owner" || activeMember === "admin";
   for (const approval of body.approvals) {
-    if (typeof approval["approval_group_thread_id"] !== "string" && typeof approval["approval_guest_bot_id"] !== "string") {
-      approvals.push(approval);
+    const groupScoped = typeof approval["approval_group_thread_id"] === "string" || typeof approval["approval_guest_bot_id"] === "string";
+    if (!groupScoped) {
+      // Ordinary members receive only approvals assigned to their bot owner identity. Legacy
+      // Space-wide approvals remain visible to Space owners/admins and authenticated builders.
+      if (!isProductEndUser || canReviewSpaceApprovals) approvals.push(approval);
       continue;
     }
     if (await approvalGroupScopeIsCurrent(c.env as AgentsEnv, tenantId, spaceId, viewerUserId, approval)) approvals.push(approval);
@@ -5409,7 +5419,12 @@ app.get("/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId", async (c) 
   if (!candidate) return c.json({ error_code: "not_found" }, 404);
   const assignedOwner = typeof candidate["approver_user_id"] === "string" ? candidate["approver_user_id"] : null;
   const groupScoped = typeof candidate["approval_group_thread_id"] === "string" || typeof candidate["approval_guest_bot_id"] === "string";
-  if ((assignedOwner || groupScoped) && (!assignedOwner || assignedOwner !== userId || !await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, userId, tenantId) ||
+  const productEndUser = c.req.header("x-naelao-role") === "product_end_user";
+  const membership = productEndUser ? await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, userId, tenantId) : null;
+  if (productEndUser && (!membership || (!assignedOwner && !groupScoped && membership !== "owner" && membership !== "admin"))) {
+    return c.json({ error_code: "not_found" }, 404);
+  }
+  if ((assignedOwner || groupScoped) && (!assignedOwner || assignedOwner !== userId || (productEndUser && !membership) ||
       !await approvalGroupScopeIsCurrent(c.env as AgentsEnv, tenantId, spaceId, userId, candidate))) {
     return c.json({ error_code: "not_found" }, 404);
   }

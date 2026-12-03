@@ -74,7 +74,7 @@ describe("agent run session ownership", () => {
       const url = new URL(request.url);
       paths.push(url.pathname);
       if (url.pathname.endsWith("/compact-scope")) return Response.json({
-        project_id: "host-bot", thread_id: "group-thread", private_scratchpad: false,
+        project_id: "host-bot", thread_id: "group-thread", owned_by_caller: true, private_scratchpad: false,
       });
       if (url.pathname.endsWith("/guest-authority")) return new Response(null, { status: 403 });
       return new Response(null, { status: 404 });

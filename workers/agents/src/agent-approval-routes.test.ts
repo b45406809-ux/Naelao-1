@@ -52,15 +52,17 @@ describe("guest bot owner approvals", () => {
       approval_group_thread_id: "group-thread-a", approval_guest_bot_id: "bot-b",
       status: "pending", tool_name: "connector.send", tool_input: "{}",
     };
+    const spaceApproval = { id: "approval-space-1", session_id: "other-session", status: "pending", tool_name: "invoice.create", tool_input: "{}" };
     const requests: string[] = [];
     const hitl = { fetch: vi.fn(async (input: string | Request) => {
       const request = typeof input === "string" ? new Request(input) : input;
       const url = new URL(request.url);
       requests.push(`${request.method} ${url.pathname}${url.search}`);
       if (url.pathname === "/requests/approval-group-1" && request.method === "GET") return Response.json(approval);
+      if (url.pathname === "/requests/approval-space-1" && request.method === "GET") return Response.json(spaceApproval);
       if (url.pathname === "/requests/approval-group-1/approve" && request.method === "PUT") return Response.json({ approved: true });
       if (url.pathname === "/requests" && url.searchParams.get("session_id") === "inbox" && request.method === "GET") {
-        return Response.json({ approvals: url.searchParams.get("viewer_user_id") === "owner-b" ? [approval] : [] });
+        return Response.json({ approvals: [approval, spaceApproval] });
       }
       return new Response(null, { status: 404 });
     }) };
@@ -111,7 +113,9 @@ describe("guest bot owner approvals", () => {
     expect(callerDecision.status).toBe(403);
 
     const ownerList = await requestAs(base, "GET", "owner-b", bindings);
-    expect((await ownerList.json() as { approvals: Array<{ id: string }> }).approvals).toMatchObject([{ id: "approval-group-1" }]);
+    expect((await ownerList.json() as { approvals: Array<{ id: string }> }).approvals.map((row) => row.id)).toEqual(["approval-group-1"]);
+    expect((await requestAs(`${base}/approval-space-1`, "GET", "owner-b", bindings)).status).toBe(404);
+    expect((await requestAs(`${base}/approval-space-1/approve`, "PUT", "owner-b", bindings)).status).toBe(403);
     const ownerRead = await requestAs(`${base}/approval-group-1`, "GET", "owner-b", bindings);
     expect(ownerRead.status).toBe(200);
     const ownerDecision = await requestAs(`${base}/approval-group-1/approve`, "PUT", "owner-b", bindings);

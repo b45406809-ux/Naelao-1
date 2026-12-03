@@ -19,6 +19,9 @@ describe("mention-run in a group thread", () => {
     let maxRunning = 0;
     const spaces = fetcherOf(async (req) => {
       const url = new URL(req.url);
+      if (url.pathname.endsWith("/sessions/sess-1/compact-scope")) return Response.json({
+        owned_by_caller: true, project_id: "pB", thread_id: "t1", private_scratchpad: false,
+      });
       if (url.pathname.endsWith("/threads/t1")) return Response.json(modernGroup
         ? { space_id: "space-1", project_id: "pB", group_project_ids: null, group_host_bot_id: "pB",
             bot_group_members: [{ bot_id: "pB", bot_name: "Beta Project", agent_id: "m2", status: "accepted", role: "host" },
