@@ -39,10 +39,13 @@ import {
   type InterruptedRun,
   type ChatUpload,
   getProject,
+  listGroupPublishCandidates,
+  publishGroupFile,
   listAgentDefinitions,
   listSpaceMembers,
   getConnectorStatus,
   type AgentDefinitionSummary,
+  type GroupPublishCandidate,
   type SpaceMember,
   type ConnectorInfo,
   getShellManifest,
@@ -98,6 +101,7 @@ import { splitErrorRef, userFacingErrorMessage } from "@/lib/user-facing-errors"
 import { isTrustedDomInspectionMessage } from "@/lib/dom-inspector-message";
 import { OwnerVoiceCall } from "./OwnerVoiceCall";
 import { applyAnswerDelta, resolveFinalAnswer, THINKING_LABEL } from "./stream-render";
+import { canShowGroupFilePublisher } from "@/lib/group-publish-access";
 
 const POLL_INTERVAL_MS = 1500;
 // A STALL deadline, not a total cap. It used to be a flat 60s ceiling on the whole run, which
@@ -389,6 +393,57 @@ export function Chat({
     }
   }, []);
   const [panelTab, setPanelTab] = React.useState<WorkspaceTab>("stats");
+  const [publishDialogOpen, setPublishDialogOpen] = React.useState(false);
+  const [publishCandidates, setPublishCandidates] = React.useState<GroupPublishCandidate[]>([]);
+  const [publishCandidatesTruncated, setPublishCandidatesTruncated] = React.useState(false);
+  const [selectedPublishPath, setSelectedPublishPath] = React.useState("");
+  const [publishLoading, setPublishLoading] = React.useState(false);
+  const [publishError, setPublishError] = React.useState<string | null>(null);
+  const [publishSuccess, setPublishSuccess] = React.useState<string | null>(null);
+  const canPublishGroupFile = canShowGroupFilePublisher({ group: Boolean(group), threadId, groupHostBotId: group?.rootProjectId, projectId: project?.id, projectOwnerId: project?.created_by, viewerId: session.endUserId });
+  const openGroupPublishDialog = React.useCallback(async () => {
+    if (!threadId || !canPublishGroupFile) return;
+    setPublishDialogOpen(true);
+    setPublishLoading(true);
+    setPublishError(null);
+    setPublishSuccess(null);
+    try {
+      const preview = await listGroupPublishCandidates(spaceId, threadId, session);
+      setPublishCandidates(preview.data);
+      setPublishCandidatesTruncated(preview.truncated);
+      setSelectedPublishPath((current) => preview.data.some((item) => item.path === current) ? current : preview.data[0]?.path ?? "");
+    } catch (error) {
+      setPublishError(error instanceof Error ? error.message : "Could not load files for this group.");
+    } finally {
+      setPublishLoading(false);
+    }
+  }, [threadId, canPublishGroupFile, spaceId, session]);
+  const publishSelectedGroupFile = React.useCallback(async () => {
+    if (!threadId || !selectedPublishPath || !canPublishGroupFile) return;
+    const candidate = publishCandidates.find((item) => item.path === selectedPublishPath);
+    if (!candidate) return;
+    setPublishLoading(true);
+    setPublishError(null);
+    setPublishSuccess(null);
+    try {
+      const result = await publishGroupFile(spaceId, threadId, session, candidate);
+      setPublishSuccess(`Published ${result.path} to this group.`);
+    } catch (error) {
+      setPublishError(error instanceof Error ? error.message : "Could not publish this file. Refresh the preview and try again.");
+      setPublishLoading(false);
+      return;
+    }
+    try {
+      const refreshed = await listGroupPublishCandidates(spaceId, threadId, session);
+      setPublishCandidates(refreshed.data);
+      setPublishCandidatesTruncated(refreshed.truncated);
+      setSelectedPublishPath(candidate.path);
+    } catch {
+      // The publish already succeeded; keep that result visible if the refreshed preview fails.
+    } finally {
+      setPublishLoading(false);
+    }
+  }, [threadId, selectedPublishPath, canPublishGroupFile, publishCandidates, spaceId, session]);
   const [workspaceTabs, setWorkspaceTabs] = React.useState<WorkspaceTab[]>(["stats"]);
   const workspaceTabsStorageKey = React.useMemo(
     () => `naelao:workspace-tabs:${spaceId}:${threadId ? `thread:${threadId}` : `session:${sessionId ?? sessionKey}`}`,
@@ -2190,6 +2245,44 @@ export function Chat({
                 ))}
               </span>
               <span>{isLoading ? "Bots are replying…" : "@name to ask one bot; no mention = everyone replies in turn"}</span>
+              {canPublishGroupFile && (
+                <button type="button" onClick={() => void openGroupPublishDialog()} disabled={publishLoading}
+                  style={{ border: "1px solid var(--border)", borderRadius: 999, padding: "5px 10px", background: "var(--surface)", color: "var(--text1)", cursor: "pointer" }}>
+                  Share a bot file
+                </button>
+              )}
+            </div>
+          )}
+          {publishDialogOpen && canPublishGroupFile && (
+            <div role="presentation" onClick={(event) => { if (event.target === event.currentTarget) setPublishDialogOpen(false); }}
+              style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,.55)", display: "grid", placeItems: "center", padding: 16 }}>
+              <section role="dialog" aria-modal="true" aria-labelledby="group-publish-title" style={{ width: "min(520px, 100%)", maxHeight: "80vh", overflow: "auto", background: "var(--surface)", color: "var(--text1)", border: "1px solid var(--border)", borderRadius: 16, padding: 20, boxShadow: "0 20px 70px rgba(0,0,0,.35)" }}>
+                <h2 id="group-publish-title" style={{ margin: "0 0 8px", fontSize: 18 }}>Share one file with this group</h2>
+                <p style={{ color: "var(--text2)", fontSize: 13, lineHeight: 1.5, marginTop: 0 }}>The selected file is copied from your bot’s private workspace into the group workspace. Group members cannot browse your private files.</p>
+                {publishLoading && <p role="status">Loading file preview…</p>}
+                {!publishLoading && publishCandidates.length === 0 && !publishError && <p>No eligible files found. Files over 2 MiB and private or build-system paths are excluded.</p>}
+                {publishCandidatesTruncated && <p role="status" style={{ fontSize: 12, color: "var(--text3)" }}>More workspace entries exist; this preview is limited to the first 100.</p>}
+                {publishCandidates.length > 0 && (
+                  <label style={{ display: "grid", gap: 6, fontSize: 13 }}>
+                    Private bot file
+                    <select value={selectedPublishPath} onChange={(event) => setSelectedPublishPath(event.target.value)} style={{ width: "100%", padding: 10, borderRadius: 8, background: "var(--surface2)", color: "var(--text1)", border: "1px solid var(--border)" }}>
+                      {publishCandidates.map((candidate) => <option key={candidate.path} value={candidate.path}>{candidate.path} · {candidate.size.toLocaleString()} bytes{candidate.destination_too_large ? " · existing group copy is too large to replace" : candidate.destination_hash ? " · replaces current group copy" : " · new group file"}</option>)}
+                    </select>
+                  </label>
+                )}
+                {selectedPublishPath && (() => {
+                  const candidate = publishCandidates.find((item) => item.path === selectedPublishPath);
+                  return candidate ? <p style={{ fontSize: 11, color: "var(--text3)", overflowWrap: "anywhere" }}>Source SHA-256: {candidate.source_hash}<br />Group destination: {candidate.destination_hash ? `existing copy (${candidate.destination_hash.slice(0, 12)}…)` : "new file"}</p> : null;
+                })()}
+                {publishError && <p role="alert" style={{ color: "var(--danger, #d44)" }}>{publishError}</p>}
+                {publishSuccess && <p role="status">{publishSuccess}</p>}
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 }}>
+                  <button type="button" onClick={() => setPublishDialogOpen(false)} disabled={publishLoading}>Close</button>
+                  <button type="button" onClick={() => void publishSelectedGroupFile()} disabled={publishLoading || !selectedPublishPath || publishCandidates.find((item) => item.path === selectedPublishPath)?.destination_too_large}>
+                    {publishLoading ? "Working…" : publishCandidates.find((item) => item.path === selectedPublishPath)?.destination_too_large ? "Cannot replace oversized group file" : publishCandidates.find((item) => item.path === selectedPublishPath)?.destination_hash ? "Confirm replace in group" : "Publish file to group"}
+                  </button>
+                </div>
+              </section>
             </div>
           )}
           <ComposerDock

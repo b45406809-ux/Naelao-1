@@ -2073,6 +2073,18 @@ export async function leaveBotGroup(spaceId: string, threadId: string, botId: st
   });
 }
 
+export type GroupPublishCandidate = { path: string; size: number; source_hash: string; destination_hash: string | null; destination_too_large: boolean };
+export async function listGroupPublishCandidates(spaceId: string, threadId: string, session: SessionCredentials): Promise<{ data: GroupPublishCandidate[]; truncated: boolean }> {
+  const response = await apiFetch<{ data: GroupPublishCandidate[]; truncated?: boolean }>(`/v1/spaces/${encodeURIComponent(spaceId)}/groups/${encodeURIComponent(threadId)}/files/publish-candidates`, { session, cache: "no-store" });
+  return { data: response.data ?? [], truncated: response.truncated === true };
+}
+export async function publishGroupFile(spaceId: string, threadId: string, session: SessionCredentials, candidate: GroupPublishCandidate): Promise<{ group_thread_id: string; path: string; size: number; sha256: string }> {
+  const response = await apiFetch<{ data: { group_thread_id: string; path: string; size: number; sha256: string } }>(`/v1/spaces/${encodeURIComponent(spaceId)}/groups/${encodeURIComponent(threadId)}/files/publish`, {
+    method: "POST", session, body: JSON.stringify({ path: candidate.path, expected_source_hash: candidate.source_hash, expected_destination_hash: candidate.destination_hash }),
+  });
+  return response.data;
+}
+
 /** Set (2..5 member projects) or clear (null) a thread's project group. */
 export async function updateThreadGroup(spaceId: string, threadId: string, groupProjectIds: string[] | null, session: SessionCredentials): Promise<ThreadSummary> {
   return apiFetch(`/v1/spaces/${spaceId}/threads/${threadId}`, { method: "PATCH", body: JSON.stringify({ group_project_ids: groupProjectIds }), session });

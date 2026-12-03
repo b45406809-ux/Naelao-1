@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { copyGroupWorkspaceFile, validGroupPublishPath } from "./group-workspace-publish.js";
+import { copyGroupWorkspaceFile, listGroupWorkspacePublishCandidates, validGroupPublishPath } from "./group-workspace-publish.js";
 
 function sha256(bytes: Uint8Array): Promise<string> {
   return crypto.subtle.digest("SHA-256", bytes).then((digest) => [...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, "0")).join(""));
@@ -9,6 +9,10 @@ function bucketFixture() {
   const objects = new Map<string, { bytes: Uint8Array; etag: string; customMetadata: Record<string, string>; contentType?: string }>();
   let etag = 0;
   const bucket = {
+    list: async ({ prefix, limit }: { prefix: string; limit: number }) => ({
+      objects: [...objects.entries()].filter(([key]) => key.startsWith(prefix)).slice(0, limit).map(([key, row]) => ({ key, size: row.bytes.length, customMetadata: row.customMetadata })),
+      truncated: false,
+    }),
     get: async (key: string) => {
       const row = objects.get(key);
       return row ? { key, size: row.bytes.length, etag: row.etag, customMetadata: row.customMetadata,
@@ -62,5 +66,19 @@ describe("group private-file publication", () => {
     const result = await copyGroupWorkspaceFile({ ...input, bucket, expectedSourceHash: "0".repeat(64), expectedDestinationHash: "1".repeat(64) });
     expect(result).toMatchObject({ status: 409, error_code: "group_publish_source_changed" });
     expect(new TextDecoder().decode(objects.get(destinationKey)!.bytes)).toBe("shared");
+  });
+
+  it("previews only safe bounded private files and reports the same-path group destination hash", async () => {
+    const { bucket, objects } = bucketFixture();
+    const privatePrefix = `spaces/${input.spaceId}/projects/${input.hostBotId}/workspace/`;
+    const groupPrefix = `spaces/${input.spaceId}/groups/${input.groupThreadId}/workspace/`;
+    const source = new TextEncoder().encode("owner source");
+    const shared = new TextEncoder().encode("old shared copy");
+    objects.set(`${privatePrefix}notes/brief.md`, { bytes: source, etag: "source", customMetadata: {} });
+    objects.set(`${privatePrefix}.env`, { bytes: new TextEncoder().encode("secret"), etag: "secret", customMetadata: {} });
+    objects.set(`${privatePrefix}node_modules/pkg.js`, { bytes: new TextEncoder().encode("build"), etag: "build", customMetadata: {} });
+    objects.set(`${groupPrefix}notes/brief.md`, { bytes: shared, etag: "shared", customMetadata: {} });
+    const candidates = await listGroupWorkspacePublishCandidates({ bucket, spaceId: input.spaceId, hostBotId: input.hostBotId, groupThreadId: input.groupThreadId });
+    expect(candidates).toEqual({ candidates: [{ path: "notes/brief.md", size: source.length, source_hash: await sha256(source), destination_hash: await sha256(shared), destination_too_large: false }], truncated: false });
   });
 });

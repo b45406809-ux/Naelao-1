@@ -39,7 +39,7 @@ import type { ProvisionMessage } from "./create-space.js";
 import { requireSpaceMembership, resolveEndUserSpaceRole } from "./space-auth.js";
 import { ALLOWED_MODELS, isAllowedModel, evaluatePlanModelAccess, isValidEffortLevel, priceExtensionResourceUnits, isKnownSttModel, isSttModelAllowedForPlan, MEDIA_MODEL_FIELDS, isValidMediaModel } from "@naelao/billing-core";
 import { registerProjectMcpRoutes } from "./routes/mcp.js";
-import { copyGroupWorkspaceFile, validGroupPublishPath } from "./group-workspace-publish.js";
+import { copyGroupWorkspaceFile, listGroupWorkspacePublishCandidates, validGroupPublishPath } from "./group-workspace-publish.js";
 import { extensionRuntimeWork, registerGadgetMcpRoutes } from "./routes/gadget-mcp.js";
 import { registerExtensionGadgetRoutes } from "./routes/extension-gadget.js";
 import { registerExtensionObjectResourceRoutes } from "./routes/extension-object-resource.js";
@@ -10553,8 +10553,29 @@ app.post("/internal/spaces/:spaceId/sessions/:sessionId/group-workspace-authorit
 // to the host's group folder. The private source key is assembled only here; group-run tools do
 // not receive the source prefix or a private-workspace capability.
 const groupPublishPath = "/spaces/:spaceId/groups/:threadId/files/publish";
-app.use(groupPublishPath, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
-app.use(groupPublishPath, requireSpaceMembership({ POST: "member" }));
+const groupPublishCandidatesPath = "/spaces/:spaceId/groups/:threadId/files/publish-candidates";
+app.use([groupPublishPath, groupPublishCandidatesPath], requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use([groupPublishPath, groupPublishCandidatesPath], requireSpaceMembership({ GET: "member", POST: "member" }));
+app.get(groupPublishCandidatesPath, async (c) => {
+  const { spaceId, threadId } = c.req.param();
+  const identity = getCallerIdentity(c);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+  if (!tenantId || !identity.userId) return c.json({ error_code: "unauthorized" }, 401);
+  if (!c.env.SCRIPTS_R2) return c.json({ error_code: "group_workspace_unavailable" }, 503);
+  if (c.env.UNIFIED_WORKSPACE_ENABLED === "true" || c.env.WORKSPACE_DUAL_READ_ENABLED === "true") {
+    return c.json({ error_code: "group_publish_workspace_backend_unsupported" }, 423);
+  }
+  const spaceStub = await spaceDoStub(c.env, spaceId, tenantId);
+  const authorityResponse = await forwardToSpaceDO(spaceStub, `/groups/${encodeURIComponent(threadId)}/publish-authority`, "POST", JSON.stringify({ actor_user_id: identity.userId }));
+  if (!authorityResponse.ok) return new Response(authorityResponse.body, { status: authorityResponse.status, headers: { "content-type": authorityResponse.headers.get("content-type") ?? "application/json", "cache-control": "no-store" } });
+  const authority = await authorityResponse.json<{ data?: { group_thread_id?: string; host_bot_id?: string; owner_user_id?: string } }>().catch(() => ({}));
+  const hostBotId = authority.data?.host_bot_id;
+  if (authority.data?.group_thread_id !== threadId || authority.data.owner_user_id !== identity.userId || !hostBotId) {
+    return c.json({ error_code: "group_publish_forbidden" }, 403);
+  }
+  const candidates = await listGroupWorkspacePublishCandidates({ bucket: c.env.SCRIPTS_R2, spaceId, hostBotId, groupThreadId: threadId });
+  return c.json({ data: candidates.candidates, truncated: candidates.truncated }, 200, { "cache-control": "no-store" });
+});
 app.post(groupPublishPath, async (c) => {
   const { spaceId, threadId } = c.req.param();
   const identity = getCallerIdentity(c);

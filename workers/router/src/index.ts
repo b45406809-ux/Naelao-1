@@ -813,6 +813,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/groups\/([^/]+)\/members$/,
   /^\/spaces\/([^/]+)\/groups\/([^/]+)\/invites$/,
   /^\/spaces\/([^/]+)\/groups\/([^/]+)\/files\/publish$/,
+  /^\/spaces\/([^/]+)\/groups\/([^/]+)\/files\/publish-candidates$/,
   /^\/spaces\/([^/]+)\/groups\/([^/]+)\/members\/([^/]+)$/,
   /^\/spaces\/([^/]+)\/groups\/([^/]+)\/leave$/,
   /^\/spaces\/([^/]+)\/group-invitations$/,
