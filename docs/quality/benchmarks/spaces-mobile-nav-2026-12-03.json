@@ -1,0 +1,16 @@
+{
+  "date": "2026-12-03",
+  "environment": "staging",
+  "route": "/spaces",
+  "http_status": 200,
+  "viewport": { "width": 390, "height": 844 },
+  "page_errors": [],
+  "failed_requests": [],
+  "document_width": 390,
+  "viewport_width": 390,
+  "visible_interactive_controls_without_text_aria_name_or_title": 0,
+  "notes": [
+    "The Space card and Space activity summary rendered with 8 runs, 8 credits, and 75% success, consistent with the latest analytics read.",
+    "This is a route and responsive accessibility smoke check, not a full keyboard or screen-reader audit."
+  ]
+}

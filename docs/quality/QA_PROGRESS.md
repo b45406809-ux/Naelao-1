@@ -115,3 +115,9 @@ NQA-009 commits `7fb05c96` and `93b446dc` are deployed. Workflow `47009503622` p
 - Read-only mobile browser visits to `/forgot-password`, `/reset-password`, and `/verify-email` each returned 200 and rendered their expected title, fields, and button. All five sampled inputs had placeholders but no label association or ARIA accessible-name attributes. No email, password, or token was entered; no form was submitted and there were no page errors. This extends NQA-019/UI-24 to ten fields across five auth/recovery routes.
 - Sanitized artifact: `benchmarks/auth-recovery-field-labels-2026-12-03.json`. The three pages each made a non-blocking `GET /api/naelao/v1/desk-drop/session` that returned 401; recorded as an observation only.
 - Next: continue model-free test coverage (keyboard auth navigation, safe settings and remaining page routes). No live inference until natural quota reset.
+
+## Checkpoint — Spaces list mobile/navigation smoke (2026-12-03)
+
+- `/spaces` returned 200 at 390×844, showed the latest reconciled activity summary (8 runs, 8 credits, 75% success), and had no failed requests, page errors, or document horizontal overflow. Sampled interactive controls exposed a text label, ARIA name, or title. No action was activated.
+- Evidence: `benchmarks/spaces-mobile-nav-2026-12-03.json`. This does not replace full keyboard or screen-reader verification.
+- Continue with model-free UI coverage; T10+ remain paused until natural quota reset.
