@@ -167,3 +167,8 @@ NQA-009 commits `7fb05c96` and `93b446dc` are deployed. Workflow `47009503622` p
 
 - The initial NQA-019/NQA-021 assessment treated missing explicit `<label>`/ARIA attributes as proof of missing accessible names. That was too strong. A follow-up Playwright Chromium accessibility-tree check found non-empty textbox names derived from placeholder text for all ten auth/recovery fields and the Space Bot auto-approved-action input.
 - Reclassified NQA-019 and NQA-021 as low-severity visible-label UX enhancements, not confirmed accessibility defects. Actual screen-reader and cross-browser behavior remains untested. Updated `TEST_MATRIX.md`, `BUG_TRACKER.md`, `QA_REPORT.md`, and `QA_TODO.md`; new evidence `benchmarks/auth-accessible-tree-2026-12-03.json`.
+
+## Checkpoint — assistant tools catalog interaction (2026-12-03)
+
+- On `/dashboard/assistant`, the “Browse all 277 available tools” control expanded 277 capability lines and “Hide” collapsed them again. No settings changed, no credentials entered, no errors; the page emitted its idempotent Space Bot ensure POST.
+- Evidence `benchmarks/assistant-tool-catalog-2026-12-03.json`. Approval mode, allowlist, model, provider-key and channel controls were not changed.

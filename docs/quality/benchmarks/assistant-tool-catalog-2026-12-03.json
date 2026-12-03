@@ -1,0 +1,17 @@
+{
+  "date": "2026-12-03",
+  "environment": "staging",
+  "route": "/dashboard/assistant",
+  "http_status": 200,
+  "action": "Expand then collapse the available-tools catalog",
+  "visible_capability_count": 277,
+  "expanded_content_visible": true,
+  "Hide_control_collapses_content": true,
+  "failed_requests": 0,
+  "page_errors": 0,
+  "settings_changed": false,
+  "credentials_entered": false,
+  "non_get_requests": [
+    { "method": "POST", "path": "/v1/spaces/{spaceId}/space-bot", "status": 200, "note": "Idempotent ensure request emitted by the shell page; no policy change or run." }
+  ]
+}
