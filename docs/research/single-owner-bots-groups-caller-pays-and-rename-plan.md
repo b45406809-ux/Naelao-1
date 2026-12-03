@@ -190,7 +190,8 @@ production deployment remain owner-approval gates.
 | Substep | Commit | Checks/evidence | Status / exact next action |
 |---|---|---|---|
 | Plan queued | `98030ed8` | `git diff --check`; P0–P7 heading check; mapped source paths exist | Owner then said “Start now”; priority was promoted ahead of QA and P0 began. |
-| P0 — source inventory | Pending | `git diff --check`; whole-repository token sweep; source, route, schema, SDK and test map | Inventory drafted in `docs/research/bots-and-groups-inventory.md`; commit and push this substep, then continue to P1's additive chat-kind and group-membership schema design/implementation. |
+| P0 — source inventory | `da2877d6` | `git diff --check`; whole-repository token sweep; source, route, schema, SDK and test map; internal links pass | Done. Continue with P1: additive chat kinds and group membership/invite contract. |
+| P1.1 — chat-kind and membership schema contract | Pending | — | Next: define additive migration and owner-scoped group/invite routes, then implement with focused tests. |
 
 ## Completion condition
 

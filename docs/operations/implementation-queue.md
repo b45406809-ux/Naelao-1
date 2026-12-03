@@ -6,7 +6,7 @@ The owner said “Start now” after this plan was queued, promoting it ahead of
 
 Ruling: prioritize the single-owner bots and groups plan immediately after the owner's “Start now” instruction, ahead of the queued staging QA checkpoint — the direct start instruction overrides the earlier “after current task” placement — cost if wrong: QA verification and fixes are delayed until this plan is complete.
 
-**P0 checkpoint:** inventory source drafted at `docs/research/bots-and-groups-inventory.md`; current remote source is `9a13bfbd`. Review/check and push the inventory before P1. **Exact next action:** run `git diff --check`, review the inventory against the code map and repository sweep, then commit/push P0 and advance the pointer to P1.
+**P0 checkpoint:** `docs/research/bots-and-groups-inventory.md` is pushed in `da2877d6`; it records the project owner/ACL and visibility model, thread tiers and groups, Shell/API/SDK surfaces, SpaceDO/Agents/billing/Blackboard paths, and related tests. `git diff --check`, whole-repository token sweep, source path checks and internal Markdown links passed. **Exact next action:** define P1's additive chat-kind and bot-group/invite contract, then implement the migration and authorization-checked routes with focused tests.
 
 ## Paused checkpoint — staging browser benchmark loop (owner request, 2026-12-02)
 
