@@ -79,10 +79,12 @@ apply to UI, SDK, tool dispatch and scheduled extension work.
 ## Next implementation step
 
 P7.2.1 provides public client SDK transcript methods with live session authorization. P7.2.2
-defines the SDK invocation envelope and adds the internal one-capability authority resolver. The
-resolver and adapter are not wired into executable workflows yet: the host has no trusted group
-extension trigger or bot-authored group-post path. Focused SDK and SpaceDO tests and typechecks pass;
-staging evidence is recorded in the plan queue. Broader repository CI remains red in known aggregate
-categories. Next P7.2.3: add a host-derived invocation context and effect dispatcher, with revocation
-checks on every operation, before making `ctx.group` available. P7.3 can then add group-scoped board
-state. Package the first-party task-board and leaderboard extensions only after that boundary passes.
+defines the SDK invocation envelope and adds the internal one-capability authority resolver. Focused
+SDK and SpaceDO tests, and Agent SDK/Spaces typechecks pass; CI `47355085626` passes lint and full
+TypeScript and runs both new tests green. Staging `47355085645` passes ordered schema probe, Workers,
+Pages and health. Aggregate CI remains red on unrelated broad test and generated-inventory failures
+documented in the implementation queue. The resolver and adapter are not wired into executable
+workflows yet: the host has no trusted group extension trigger or bot-authored group-post path. Next
+P7.2.3: add a host-derived invocation context and effect dispatcher, with revocation checks on every
+operation, before making `ctx.group` available. P7.3 can then add group-scoped board state. Package
+the first-party task-board and leaderboard extensions only after that boundary passes.
