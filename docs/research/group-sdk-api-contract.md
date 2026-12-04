@@ -1,6 +1,6 @@
 # Group SDK and extension API contract
 
-Status: P7.1 discovery checkpoint, 2026-12-04. This is an implementation contract derived from
+Status: P7.2.1 deployed checkpoint (`c80e9efa`, staging run `47349435507`), 2026-12-04. This is an implementation contract derived from
 the current Router, Spaces, Agents and Agent SDK paths. It does not grant new access by itself.
 
 ## Existing primitives
@@ -65,7 +65,10 @@ apply to UI, SDK, tool dispatch and scheduled extension work.
 
 ## Next implementation step
 
-P7.2.1 provides the public client SDK transcript methods with live session authorization. P7.2.2
+P7.2.1 provides the public client SDK transcript methods with live session authorization. Focused
+SDK/Spaces/Agents suites and all four affected typechecks pass; CI lint/typecheck and staging
+deployment pass. Broader repository CI remains red in existing aggregate categories, recorded in
+the plan queue. P7.2.2
 must still define and test the minimal extension invocation envelope and server-side group access
 resolver before exposing these capabilities to extension installations. P7.3 can then add the
 group-scoped board schema and state machine. Only after those boundaries pass focused tests should
