@@ -192,3 +192,92 @@ test("J2.3: switching Spaces ignores stale requests and persists the selection a
     await remoteContext.close();
   }
 });
+
+test("J2.4: template review keeps the plan model default and reports runtime/STT fallback decisions", async ({ page }, testInfo) => {
+  const { spaceId, productSlug } = await getQaFixture(page);
+  const email = `j2-4-${testInfo.project.name}-${crypto.randomUUID()}@example.test`;
+  const password = "browser-test-password";
+  const signup = await page.request.post(`http://127.0.0.1:8788/spaces/${spaceId}/end-users/signup`, {
+    data: { email, password, display_name: "Template Activation Test User" },
+  });
+  expect(signup.status()).toBe(201);
+  const templateId = `qa-template-${crypto.randomUUID()}`;
+  const listingId = `qa-listing-${crypto.randomUUID()}`;
+  const targetSpaceId = `qa-target-${crypto.randomUUID()}`;
+  const expectedUsageModel = "template-author-estimate";
+  const requestBodies: Record<string, unknown>[] = [];
+  let activationPayload: Record<string, unknown> | null = null;
+  await page.route("**/v1/marketplace**", route => route.fulfill({ json: {
+    data: [{ id: listingId, space_type_id: templateId, name: "QA J2.4 Template", description: "Local browser fixture",
+      author_name: "Naelao QA", price_cents: 0, pricing_model: "freemium_tiered",
+      requirements: { extensions: [], credentials: [], runtimes: [] },
+      expectedUsage: { conversations_per_month: 10, interactions_per_conversation: 2, managed_model_id: expectedUsageModel } }],
+    meta: { total: 1, page: 1, per_page: 100 },
+  } }));
+  await page.goto(`/p/${productSlug}/login`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("textbox", { name: "Email" }).fill(email);
+  await page.getByRole("textbox", { name: "Password" }).fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces$`));
+
+  await page.route(`**/v1/spaces/${spaceId}/template-listings/${listingId}/fork`, route => route.fulfill({ status: 201, json: { space_type_id: templateId } }));
+  await page.route(`**/v1/spaces/${spaceId}/spaces`, async route => {
+    if (route.request().method() !== "POST") return route.continue();
+    return route.fulfill({ status: 201, json: { id: targetSpaceId, name: "QA J2.4 activation", status: "active", pending_blueprint_id: templateId } });
+  });
+  await page.route(`**/v1/spaces/${targetSpaceId}/blueprints/${templateId}/activation-preview`, route => route.fulfill({ json: {
+    ready: true, blueprint_id: templateId, target_space_id: targetSpaceId,
+    projects: [{ project_id: "assistant", project_name: "Assistant" }], business_roles: [],
+    coordination_defaults: null, expected_usage_defaults: { conversations_per_month: 10, interactions_per_conversation: 2, managed_model_id: expectedUsageModel },
+    coordination_policy_current: null, coordination_singleton_policy_current: null, setup_schema_version: null, setup_fields: [],
+    assistant_channel_defaults: null, dependencies: [], extension_connections: [],
+    extension_requirements: { knowledge: [], actions: [] }, runtime_requirements: [], setup_credentials: [], blockers: [],
+    requires_human_activation: true, installs_or_grants_applied: false, subspace_roles: [], route_proposals: [], subspace_mapping_options: [],
+    security: { publishable: true, blockers: [] }, evaluation: { passed: 50, total: 50, evidence: "state-delta", issued_at: "2026-12-04T00:00:00.000Z" },
+    cost_estimate: { status: "unavailable", currency: "USD", as_of: "2026-12-04T00:00:00.000Z", known_one_time_costs: [],
+      not_estimated: [], total_estimate_cents: null, managed_model_catalog_status: "unavailable", available_managed_models: [],
+      managed_model_scenario: null, expected_monthly_usage: { basis: "template_author_assumption", conversations: 10,
+        interactions_per_conversation: 2, projected_interactions: 20, estimated_cost_cents: null, model_id: expectedUsageModel, model_calls_per_interaction: 1 } },
+  } }));
+  await page.route(`**/v1/spaces/${targetSpaceId}/blueprints/${templateId}/setup-draft`, route => route.fulfill({ json: {
+    exists: false, binding_matches: false, revision: 0, values: {},
+  } }));
+  await page.route(`**/v1/spaces/${targetSpaceId}/blueprints/${templateId}/activate`, async route => {
+    const body = route.request().postDataJSON() as Record<string, unknown>;
+    requestBodies.push(body);
+    activationPayload = {
+      projectIds: ["qa-created-assistant"],
+      runtimeProfiles: { decisions: [{ project_id: "assistant", image_profile: "qa-base", size_profile: "standard-2", status: "downgraded", reason: "plan_required", minimum_plan: "growth" }], applied: [] },
+      stt: { decisions: [
+        { scope: "space", project_id: null, requested: "deepgram/nova-3", applied: "openai/whisper-large-v3-turbo", status: "fallback", reason: "not_in_plan" },
+        { scope: "project", project_id: "assistant", requested: "openai/whisper-large-v3-turbo", applied: "openai/whisper-large-v3-turbo", status: "applied", reason: null },
+      ] },
+    };
+    return route.fulfill({ status: 200, json: activationPayload });
+  });
+
+  await page.getByRole("button", { name: "New Space" }).click();
+  await page.getByPlaceholder("What is this Space for?").fill("QA J2.4 activation");
+  await page.getByLabel("Space Template (optional)").selectOption(listingId);
+  await page.getByRole("button", { name: "Create Space", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Review Space Template" })).toBeVisible();
+  await expect(page.getByText("Ready for your approval")).toBeVisible();
+  await expect(page.getByText(/Template author’s planning projection/)).toBeVisible();
+  const activateResponse = page.waitForResponse(response => response.request().method() === "POST"
+    && response.url().endsWith(`/v1/spaces/${targetSpaceId}/blueprints/${templateId}/activate`));
+  await page.getByRole("button", { name: "Approve and install" }).click();
+  expect((await activateResponse).status()).toBe(200);
+  const activation = activationPayload as {
+    runtimeProfiles?: { decisions?: Array<Record<string, unknown>> };
+    stt?: { decisions?: Array<Record<string, unknown>> };
+  } | null;
+  if (!activation) throw new Error("Activation mock did not capture its response payload.");
+  expect(activation.runtimeProfiles?.decisions).toMatchObject([{ status: "downgraded", reason: "plan_required" }]);
+  expect(activation.stt?.decisions).toMatchObject([
+    { scope: "space", status: "fallback", reason: "not_in_plan", applied: "openai/whisper-large-v3-turbo" },
+    { scope: "project", status: "applied", applied: "openai/whisper-large-v3-turbo" },
+  ]);
+  expect(requestBodies).toHaveLength(1);
+  expect(requestBodies[0]).not.toHaveProperty("managed_model_id");
+  // The template's model id is a planning estimate. It must not become the active plan model.
+});
