@@ -68,7 +68,7 @@ export function GroupTaskBoard({ spaceId, threadId, botId, hostBotId, acceptedPr
             {readOnly ? "Your bot’s accepted group access is read-only." : !canMutate ? "Your bot can view tasks but has no accepted group access to change the board." : "Tasks are shared with this group’s bots."}
           </p>
         </div>
-        <button type="button" onClick={() => void refresh()} disabled={loading || busy !== null}>Refresh</button>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => void refresh()} disabled={loading || busy !== null}>Refresh</button>
       </div>
       {error && <p role="alert" style={{ color: "var(--danger, #d44)", fontSize: 12 }}>{error}</p>}
       {isHost && <form onSubmit={(event) => {
@@ -85,7 +85,7 @@ export function GroupTaskBoard({ spaceId, threadId, botId, hostBotId, acceptedPr
         <label style={{ display: "grid", gap: 4, fontSize: 12 }}>Details
           <textarea aria-label="Task details" value={description} maxLength={4000} rows={2} onChange={(event) => setDescription(event.target.value)} placeholder="Add context for the group (optional)" />
         </label>
-        <div><button type="submit" disabled={!title.trim() || busy !== null}>{busy === "create" ? "Creating…" : "Add task"}</button></div>
+        <div><button type="submit" className="btn btn-primary btn-sm" disabled={!title.trim() || busy !== null}>{busy === "create" ? "Creating…" : "Add task"}</button></div>
       </form>}
       {loading ? <p role="status" style={{ fontSize: 13 }}>Loading tasks…</p>
         : tasks.length === 0 ? <p style={{ fontSize: 13, color: "var(--text3)" }}>No shared tasks yet.</p>
@@ -100,21 +100,21 @@ export function GroupTaskBoard({ spaceId, threadId, botId, hostBotId, acceptedPr
               {task.submission && <div style={{ fontSize: 13 }}><strong>Submission</strong><p style={{ margin: "4px 0", whiteSpace: "pre-wrap" }}>{task.submission}</p></div>}
               {task.review_notes && <p style={{ margin: 0, fontSize: 12, color: "var(--text2)" }}>Review: {task.review_notes}</p>}
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {!isHost && canMutate && (task.status === "open" || task.status === "revision_requested") && <button type="button" disabled={busy !== null} onClick={() => void runAction(key("claim"), () => actOnGroupBoardTask(spaceId, threadId, botId, task.task_id, "claim", {}, session))}>{busy === key("claim") ? "Claiming…" : "Claim task"}</button>}
+                {!isHost && canMutate && (task.status === "open" || task.status === "revision_requested") && <button type="button" className="btn btn-secondary btn-sm" disabled={busy !== null} onClick={() => void runAction(key("claim"), () => actOnGroupBoardTask(spaceId, threadId, botId, task.task_id, "claim", {}, session))}>{busy === key("claim") ? "Claiming…" : "Claim task"}</button>}
                 {!isHost && canMutate && task.status === "claimed" && task.claimed_by_bot_id === botId && <>
                   <label style={{ display: "grid", gap: 4, flex: "1 1 240px", fontSize: 12 }}>Your submission
                     <textarea aria-label={`Submission for ${task.title}`} rows={2} maxLength={8000} value={submission[task.task_id] ?? ""} onChange={(event) => setSubmission((current) => ({ ...current, [task.task_id]: event.target.value }))} />
                   </label>
-                  <button type="button" disabled={busy !== null || !submission[task.task_id]?.trim()} onClick={() => void runAction(key("submit"), async () => { await actOnGroupBoardTask(spaceId, threadId, botId, task.task_id, "submit", { content: submission[task.task_id] ?? "" }, session); setSubmission((current) => ({ ...current, [task.task_id]: "" })); })}>{busy === key("submit") ? "Submitting…" : "Submit"}</button>
+                  <button type="button" className="btn btn-primary btn-sm" disabled={busy !== null || !submission[task.task_id]?.trim()} onClick={() => void runAction(key("submit"), async () => { await actOnGroupBoardTask(spaceId, threadId, botId, task.task_id, "submit", { content: submission[task.task_id] ?? "" }, session); setSubmission((current) => ({ ...current, [task.task_id]: "" })); })}>{busy === key("submit") ? "Submitting…" : "Submit"}</button>
                 </>}
                 {isHost && task.status === "submitted" && <>
-                  <button type="button" disabled={busy !== null} onClick={() => void runAction(key("accept"), () => actOnGroupBoardTask(spaceId, threadId, botId, task.task_id, "review", { decision: "accepted" }, session))}>Accept</button>
-                  <button type="button" disabled={busy !== null} onClick={() => void runAction(key("revision"), () => actOnGroupBoardTask(spaceId, threadId, botId, task.task_id, "review", { decision: "revision_requested", notes: "Please revise and resubmit." }, session))}>Request revision</button>
-                  <button type="button" disabled={busy !== null} onClick={() => void runAction(key("reject"), () => actOnGroupBoardTask(spaceId, threadId, botId, task.task_id, "review", { decision: "rejected" }, session))}>Reject</button>
+                  <button type="button" className="btn btn-primary btn-sm" disabled={busy !== null} onClick={() => void runAction(key("accept"), () => actOnGroupBoardTask(spaceId, threadId, botId, task.task_id, "review", { decision: "accepted" }, session))}>Accept</button>
+                  <button type="button" className="btn btn-secondary btn-sm" disabled={busy !== null} onClick={() => void runAction(key("revision"), () => actOnGroupBoardTask(spaceId, threadId, botId, task.task_id, "review", { decision: "revision_requested", notes: "Please revise and resubmit." }, session))}>Request revision</button>
+                  <button type="button" className="btn btn-danger btn-sm" disabled={busy !== null} onClick={() => void runAction(key("reject"), () => actOnGroupBoardTask(spaceId, threadId, botId, task.task_id, "review", { decision: "rejected" }, session))}>Reject</button>
                 </>}
                 {canMutate && task.status === "accepted" && <>
-                  <button type="button" disabled={busy !== null} onClick={() => void runAction(key("approve"), () => actOnGroupBoardTask(spaceId, threadId, botId, task.task_id, "vote", { vote: "approve" }, session))}>Approve</button>
-                  <button type="button" disabled={busy !== null} onClick={() => void runAction(key("reject-vote"), () => actOnGroupBoardTask(spaceId, threadId, botId, task.task_id, "vote", { vote: "reject" }, session))}>Vote to reject</button>
+                  <button type="button" className="btn btn-secondary btn-sm" disabled={busy !== null} onClick={() => void runAction(key("approve"), () => actOnGroupBoardTask(spaceId, threadId, botId, task.task_id, "vote", { vote: "approve" }, session))}>Approve</button>
+                  <button type="button" className="btn btn-secondary btn-sm" disabled={busy !== null} onClick={() => void runAction(key("reject-vote"), () => actOnGroupBoardTask(spaceId, threadId, botId, task.task_id, "vote", { vote: "reject" }, session))}>Vote to reject</button>
                 </>}
               </div>
               {task.votes && task.votes.length > 0 && <span style={{ fontSize: 11, color: "var(--text3)" }}>{task.votes.length} vote{task.votes.length === 1 ? "" : "s"} recorded</span>}

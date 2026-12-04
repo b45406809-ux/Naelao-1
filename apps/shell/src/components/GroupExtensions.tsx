@@ -96,20 +96,22 @@ export function GroupExtensions({ spaceId, threadId, botId, hostBotId, acceptedP
     <div data-testid="group-extension-controls" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", padding: "4px 0" }}>
       {error && <span role="alert" style={{ color: "var(--danger, #d44)", fontSize: 12 }}>{error}</span>}
       {isHost && taskBoard && <button type="button" disabled={busy !== null}
+        className={activeIds.has(TASK_BOARD_ID) ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm"}
         onClick={() => void toggleExtension(TASK_BOARD_ID)}>
         {busy === TASK_BOARD_ID ? "Saving…" : activeIds.has(TASK_BOARD_ID) ? "Remove task board" : "Install task board"}
       </button>}
-      {activeIds.has(TASK_BOARD_ID) && <button type="button" aria-expanded={taskBoardOpen} onClick={() => setTaskBoardOpen(open => !open)}>
+      {activeIds.has(TASK_BOARD_ID) && <button type="button" className="btn btn-secondary btn-sm" aria-expanded={taskBoardOpen} onClick={() => setTaskBoardOpen(open => !open)}>
         {taskBoardOpen ? "Hide task board" : "Task board"}
       </button>}
       {isHost && leaderboardExtension && <button type="button" disabled={busy !== null}
+        className={activeIds.has(LEADERBOARD_ID) ? "btn btn-secondary btn-sm" : "btn btn-primary btn-sm"}
         onClick={() => void toggleExtension(LEADERBOARD_ID)}>
         {busy === LEADERBOARD_ID ? "Saving…" : activeIds.has(LEADERBOARD_ID) ? "Remove leaderboard" : "Install leaderboard"}
       </button>}
-      {activeIds.has(LEADERBOARD_ID) && <button type="button" aria-expanded={leaderboardOpen} onClick={() => void showLeaderboard()}>
+      {activeIds.has(LEADERBOARD_ID) && <button type="button" className="btn btn-secondary btn-sm" aria-expanded={leaderboardOpen} onClick={() => void showLeaderboard()}>
         {leaderboardOpen ? "Hide leaderboard" : "Leaderboard"}
       </button>}
-      <button type="button" onClick={() => void refresh()} disabled={busy !== null}>Refresh extensions</button>
+      <button type="button" className="btn btn-secondary btn-sm" onClick={() => void refresh()} disabled={busy !== null}>Refresh extensions</button>
     </div>
     {taskBoardOpen && activeIds.has(TASK_BOARD_ID) && <GroupTaskBoard spaceId={spaceId} threadId={threadId} botId={botId}
       hostBotId={hostBotId} acceptedPreset={acceptedPreset ?? null} session={session} />}
@@ -117,7 +119,7 @@ export function GroupExtensions({ spaceId, threadId, botId, hostBotId, acceptedP
       style={{ borderTop: "1px solid var(--border)", borderBottom: "1px solid var(--border)", padding: "12px 16px", background: "var(--surface)" }}>
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
         <h2 id="group-leaderboard-title" style={{ fontSize: 15, margin: 0 }}>Group leaderboard</h2>
-        <button type="button" disabled={leaderboardLoading} onClick={() => void loadLeaderboard()}>{leaderboardLoading ? "Loading…" : "Refresh"}</button>
+        <button type="button" className="btn btn-secondary btn-sm" disabled={leaderboardLoading} onClick={() => void loadLeaderboard()}>{leaderboardLoading ? "Loading…" : "Refresh"}</button>
       </div>
       {leaderboardError && <p role="alert" style={{ color: "var(--danger, #d44)", fontSize: 12 }}>{leaderboardError}</p>}
       {leaderboardLoading ? <p role="status" style={{ fontSize: 13 }}>Loading scores…</p>

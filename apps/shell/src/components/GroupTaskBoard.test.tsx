@@ -12,8 +12,10 @@ describe("GroupTaskBoard", () => {
     const guest = renderToStaticMarkup(<GroupTaskBoard {...base} />);
     expect(host).toContain("New task");
     expect(host).toContain("Add task");
+    expect(host).toContain('class="btn btn-primary btn-sm"');
     expect(guest).not.toContain("New task");
     expect(guest).not.toContain("Add task");
+    expect(guest).toContain('class="btn btn-secondary btn-sm"');
   });
 
   it("labels read-only guest access and omits guest mutation controls", () => {
