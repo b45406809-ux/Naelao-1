@@ -33,13 +33,13 @@ describe("workflow routing", () => {
     expect(await durableWorkflowRunId({ ...base, installationId: "install-a", extensionId: "ext_trade", definitionId: "cancel_order" }, base.startKey)).not.toBe(first);
   });
 
-  it("namespaces group workflow idempotency by the server-resolved binding and validates its generation", async () => {
+  it("keeps a reused group start key on the same run so changed bindings can be rejected", async () => {
     const base = { tenantId: "tenant", spaceId: "space", projectId: "bot", actorId: "owner", installationId: "install-a", extensionId: "ext_group", definitionId: "workflow" };
     const binding = { threadId: "group-a", sessionId: "session-a", botId: "bot", installationGeneration: 2 };
     const first = await durableWorkflowRunId({ ...base, groupBinding: binding }, "same-start");
     expect(await durableWorkflowRunId({ ...base, groupBinding: binding }, "same-start")).toBe(first);
-    expect(await durableWorkflowRunId({ ...base, groupBinding: { ...binding, threadId: "group-b" } }, "same-start")).not.toBe(first);
-    expect(await durableWorkflowRunId({ ...base, groupBinding: { ...binding, installationGeneration: 3 } }, "same-start")).not.toBe(first);
+    expect(await durableWorkflowRunId({ ...base, groupBinding: { ...binding, threadId: "group-b" } }, "same-start")).toBe(first);
+    expect(await durableWorkflowRunId({ ...base, groupBinding: { ...binding, installationGeneration: 3 } }, "same-start")).toBe(first);
 
     const identity: DurableWorkflowIdentity = { schema: 1, runId: "wf-run", tenantId: "tenant", spaceId: "space", projectId: "bot",
       actorId: "owner", agentId: "agent", installationId: "install-a", definitionId: "workflow", grantVersion: "v1", codeDigest: "a".repeat(64),

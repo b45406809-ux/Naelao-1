@@ -10627,6 +10627,25 @@ app.post("/internal/spaces/:spaceId/groups/:threadId/extension-authority", async
   return new Response(res.body, { status: res.status, headers: { "content-type": res.headers.get("content-type") ?? "application/json", "cache-control": "no-store" } });
 });
 
+// Execute one declared group.* extension operation through the owning SpaceDO so live
+// installation, group, membership, Space-member, and capability checks happen immediately before
+// the effect. No public Router path is registered for this internal endpoint.
+app.use("/internal/spaces/:spaceId/groups/:threadId/extension-effect", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.post("/internal/spaces/:spaceId/groups/:threadId/extension-effect", async (c) => {
+  const { spaceId, threadId } = c.req.param();
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!tenantId) return c.json({ error_code: "unauthorized" }, 401);
+  const body = await c.req.json<{ installation_id?: string; capability?: string; operation?: string; content?: string; idempotency_key?: string }>()
+    .catch(() => ({} as Record<string, never>));
+  if (!body.installation_id || !body.capability || !body.operation || !body.idempotency_key) return c.json({ error_code: "bad_request" }, 400);
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const res = await forwardToSpaceDO(stub, `/groups/${encodeURIComponent(threadId)}/extension-effect`, "POST", JSON.stringify({
+    tenant_id: tenantId, space_id: spaceId, installation_id: body.installation_id, capability: body.capability,
+    operation: body.operation, ...(body.content !== undefined ? { content: body.content } : {}), idempotency_key: body.idempotency_key,
+  }));
+  return new Response(res.body, { status: res.status, headers: { "content-type": res.headers.get("content-type") ?? "application/json", "cache-control": "no-store" } });
+});
+
 // Resolve an authenticated bot owner's group filesystem for the active chat session. This is
 // internal-only: it reports only the running bot's membership and deliberately returns `is_group`
 // for revoked guests so Agents can fail closed rather than expose the private bot workspace.

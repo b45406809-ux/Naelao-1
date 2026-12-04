@@ -32,7 +32,7 @@ describe("group extension authority", () => {
     storage.sql.exec(`INSERT INTO sessions(id,space_id,tenant_id,status,created_at,updated_at) VALUES(?,'space-1','tenant-1','active','now','now')`, sessionId);
     storage.sql.exec("UPDATE threads SET session_id=? WHERE id=?", sessionId, threadId);
 
-    const manifestJson = JSON.stringify({ id: "ext_group_helper", type: "extension", capabilityRequirements: ["group.read", "group.members"] });
+    const manifestJson = JSON.stringify({ id: "ext_group_helper", type: "extension", capabilityRequirements: ["group.read", "group.post", "group.members"] });
     storage.sql.exec("INSERT INTO installed_extensions(extension_id,manifest_json,installed_by,installed_at,updated_at) VALUES('ext_group_helper',?,'publisher','now','now')", manifestJson);
     storage.sql.exec(`INSERT INTO extension_releases(extension_id,version,manifest_json,artifact_sha256,host_signature,created_by,created_at)
       VALUES('ext_group_helper','1.0.0',?,?,'host-signature','publisher','now')`, manifestJson, "a".repeat(64));
@@ -50,11 +50,32 @@ describe("group extension authority", () => {
       session_id: sessionId, bot_id: "guest", installation_id: "guest-install", extension_id: "ext_group_helper",
       installation_generation: 1, role: "guest", accepted_preset: "read_only", capability: "group.read" } });
     expect(JSON.stringify(allowedBody)).not.toContain("guest-owner");
-    expect((await resolve("group.post")).status).toBe(403);
+    expect((await resolve("group.post")).status).toBe(200);
+    expect((await resolve("group.members")).status).toBe(200);
     expect((await resolve("group.read", "missing-install")).status).toBe(404);
+
+    const effect = (operation: string, idempotencyKey: string, content?: string) => call("POST", `/groups/${threadId}/extension-effect`, {
+      tenant_id: "tenant-1", space_id: "space-1", installation_id: "guest-install", capability: operation, operation,
+      idempotency_key: idempotencyKey, ...(content === undefined ? {} : { content }),
+    });
+    const posted = await effect("group.post", "wf-run:post-1", "hello from bot");
+    expect(posted.status).toBe(200);
+    expect(await posted.json()).toMatchObject({ role: "assistant", author_type: "agent", author_id: "guest-agent", content: "hello from bot" });
+    const duplicate = await effect("group.post", "wf-run:post-1", "hello from bot");
+    expect(await duplicate.json()).toMatchObject({ role: "assistant", author_id: "guest-agent", deduplicated: true });
+    const transcript = await effect("group.read", "wf-run:read-1");
+    expect(await transcript.json()).toMatchObject({ data: [{ content: "hello from bot", role: "assistant", author_id: "guest-agent" }] });
+    const members = await effect("group.members", "wf-run:members-1");
+    expect(members.status).toBe(200);
+    expect(await members.text()).not.toContain("guest-owner");
+    expect((await effect("group.post", "wf-run:too-large", "x".repeat(131_073))).status).toBe(400);
+    expect((await call("POST", `/groups/${threadId}/extension-effect`, { tenant_id: "tenant-1", space_id: "space-1", installation_id: "guest-install",
+      capability: "group.read", operation: "group.post", idempotency_key: "wf-run:mismatch", content: "bad" })).status).toBe(400);
+    expect(storage.sql.exec<{ count: number }>("SELECT COUNT(*) AS count FROM messages WHERE session_id=?", sessionId).toArray()[0]?.count).toBe(1);
 
     storage.sql.exec("DELETE FROM space_members WHERE space_id='space-1' AND user_id='guest-owner'");
     expect((await resolve("group.read")).status).toBe(404);
+    expect((await effect("group.read", "wf-run:read-after-removal")).status).toBe(404);
     storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('space-1','guest-owner','member')");
     storage.sql.exec("DELETE FROM space_members WHERE space_id='space-1' AND user_id='host-owner'");
     expect((await resolve("group.read")).status).toBe(404);

@@ -243,8 +243,44 @@ export interface StartDurableWorkflowOptions {
   name: string; params: Record<string, unknown>; startKey: string;
   workflowClass?: WorkflowClass | undefined; budgetKey?: string | undefined; budgetCredits?: number | undefined;
   installationId?: string | undefined; extensionId?: string | undefined; expiresAt?: number;
+  /** Passed only by the verified group-mention run closure; never from workflow arguments. */
+  groupTrigger?: { threadId: string; sessionId: string; botId: string; ownerId: string };
   jobAuthorization?: { requirementId: string; targetWorkflowId: string; manifestSha256: string; resourceSha256: string;
     installationGeneration: number; grantRevision: number; releaseVersion: string; artifactSha256: string };
+}
+
+export async function resolveGroupWorkflowBinding(env: DurableWorkflowHostEnv, input: {
+  tenantId: string; spaceId: string; projectId: string; actorId: string; agentId: string; name: string;
+  installationId: string; extensionId: string; trigger: NonNullable<StartDurableWorkflowOptions["groupTrigger"]>;
+}): Promise<NonNullable<DurableWorkflowIdentity["groupBinding"]>> {
+  if (input.trigger.botId !== input.projectId || input.trigger.ownerId !== input.actorId) throw new Error("workflow_group_trigger_scope_mismatch");
+  const grant = await readWorkflowGrant(env, { tenantId: input.tenantId, spaceId: input.spaceId, actorId: input.actorId,
+    agentId: input.agentId, projectId: input.projectId, installationId: input.installationId });
+  const declaration = assertDeclaredExtensionWorkflow(grant.installation, input.name, input.extensionId);
+  const groupCapabilities = declaration?.toolNames.filter((item): item is "group.read" | "group.post" | "group.members" =>
+    item === "group.read" || item === "group.post" || item === "group.members") ?? [];
+  if (!groupCapabilities.length || groupCapabilities.length !== declaration?.toolNames.length) throw new Error("workflow_group_capabilities_only");
+  let generation: number | undefined;
+  for (const capability of groupCapabilities) {
+    const response = await env.SPACES_WORKER.fetch(new Request(
+      `http://spaces-worker/internal/spaces/${encodeURIComponent(input.spaceId)}/groups/${encodeURIComponent(input.trigger.threadId)}/extension-authority`,
+      { method: "POST", headers: await workflowHeaders(env, input.tenantId, input.actorId),
+        body: JSON.stringify({ installation_id: input.installationId, capability }) },
+    ));
+    if (!response.ok) throw new Error("workflow_group_authority_unavailable");
+    const resolved = await readBoundedResponseJson<{ data?: { tenant_id?: string; space_id?: string; group_thread_id?: string; session_id?: string;
+      bot_id?: string; installation_id?: string; extension_id?: string; installation_generation?: number; capability?: string } }>(response, 32 * 1024);
+    const data = resolved.data;
+    if (!data || data.tenant_id !== input.tenantId || data.space_id !== input.spaceId || data.group_thread_id !== input.trigger.threadId
+      || data.session_id !== input.trigger.sessionId || data.bot_id !== input.projectId || data.installation_id !== input.installationId
+      || data.extension_id !== input.extensionId || data.capability !== capability || !Number.isSafeInteger(data.installation_generation)
+      || Number(data.installation_generation) < 1 || generation !== undefined && generation !== data.installation_generation) {
+      throw new Error("workflow_group_authority_mismatch");
+    }
+    generation = Number(data.installation_generation);
+  }
+  if (!generation) throw new Error("workflow_group_authority_unavailable");
+  return { threadId: input.trigger.threadId, sessionId: input.trigger.sessionId, botId: input.projectId, installationGeneration: generation };
 }
 
 async function assertJobDispatchAuthorization(installation: WorkflowInstallationGrant | undefined, options: StartDurableWorkflowOptions): Promise<void> {
@@ -278,18 +314,27 @@ export function resolveExtensionResourceBudget(installation: WorkflowInstallatio
 export async function startDurableWorkflow(env: DurableWorkflowHostEnv, options: StartDurableWorkflowOptions): Promise<{ id: string; queued: boolean; durable: true }> {
   if (!env.SCRIPTS_R2 || !env.AGENT_SCRIPT_WORKFLOW || !env.LOADER) throw new Error("dynamic_workflow_runtime_unavailable");
   const workflowClass = options.workflowClass ?? "ephemeral_task";
+  let groupBinding: DurableWorkflowIdentity["groupBinding"];
+  if (options.groupTrigger) {
+    if (workflowClass !== "vertical_extension" || !options.projectId || !options.installationId || !options.extensionId) throw new Error("workflow_group_trigger_scope_mismatch");
+    groupBinding = await resolveGroupWorkflowBinding(env, { tenantId: options.tenantId, spaceId: options.spaceId, projectId: options.projectId,
+      actorId: options.actorId, agentId: options.agentId, name: options.name, installationId: options.installationId,
+      extensionId: options.extensionId, trigger: options.groupTrigger });
+  }
   const runId = await durableWorkflowRunId({ tenantId: options.tenantId, spaceId: options.spaceId, actorId: options.actorId,
     ...(options.projectId ? { projectId: options.projectId } : {}),
     ...(workflowClass === "vertical_extension" ? {
       ...(options.installationId ? { installationId: options.installationId } : {}),
       ...(options.extensionId ? { extensionId: options.extensionId } : {}), definitionId: options.name,
+      ...(groupBinding ? { groupBinding } : {}),
     } : {}) }, options.startKey);
   const stub = workflowRunStub(env, { ...options, runId });
   // A repeated start keeps its original code pin and expiry even after a code update.
   const prior = await stub.existing();
   const inputDigest = await workflowHash(serializeWorkflowCheckpoint(options.params, 4 * 1024 * 1024));
   if (prior) {
-    if (prior.inputDigest !== inputDigest || prior.identity.agentId !== options.agentId || prior.identity.installationId !== options.installationId || prior.identity.definitionId !== options.name || prior.identity.workflowClass !== (options.workflowClass ?? "ephemeral_task")) throw new Error("workflow_start_key_conflict");
+    if (prior.inputDigest !== inputDigest || prior.identity.agentId !== options.agentId || prior.identity.installationId !== options.installationId || prior.identity.definitionId !== options.name || prior.identity.workflowClass !== (options.workflowClass ?? "ephemeral_task")
+      || JSON.stringify(prior.identity.groupBinding ?? null) !== JSON.stringify(groupBinding ?? null)) throw new Error("workflow_start_key_conflict");
     if (prior.identity.workflowClass === "vertical_extension") {
       const replayGrant = await readWorkflowGrant(env, { tenantId: options.tenantId, spaceId: options.spaceId, agentId: options.agentId, actorId: options.actorId, ...(options.projectId ? { projectId: options.projectId } : {}), ...(options.installationId ? { installationId: options.installationId } : {}) });
       await assertJobDispatchAuthorization(replayGrant.installation, options);
@@ -333,7 +378,7 @@ export async function startDurableWorkflow(env: DurableWorkflowHostEnv, options:
   }
   if (!script?.code || script.metadata.runtime !== "workflow") throw new Error("workflow_script_not_found");
   const codeDigest = await workflowHash(script.code);
-  const identity: DurableWorkflowIdentity = { schema: 1, runId, tenantId: options.tenantId, spaceId: options.spaceId, ...(options.projectId ? { projectId: options.projectId } : {}), actorId: options.actorId, agentId: options.agentId, ...(options.installationId ? { installationId: options.installationId } : {}),
+  const identity: DurableWorkflowIdentity = { schema: 1, runId, tenantId: options.tenantId, spaceId: options.spaceId, ...(options.projectId ? { projectId: options.projectId } : {}), actorId: options.actorId, agentId: options.agentId, ...(options.installationId ? { installationId: options.installationId } : {}), ...(groupBinding ? { groupBinding } : {}),
     startKey: options.startKey, definitionId: options.name, codeDigest, codeKey: "workflow-code/" + options.tenantId + "/" + options.spaceId + "/" + codeDigest + ".js", grantVersion: grant.version,
     reservationId: runId, expiresAt: options.expiresAt ?? Date.now() + 90 * 86400_000, workflowClass, capabilities: script.metadata.code_capabilities ?? [] };
   validateDurableWorkflowIdentity(identity);

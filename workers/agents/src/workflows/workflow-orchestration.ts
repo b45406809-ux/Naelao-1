@@ -9,7 +9,8 @@ interface WorkflowInventoryRow {
   manifest?: unknown;
 }
 
-export function createWorkflowHooks(env: DurableWorkflowHostEnv, scope: { tenantId: string; spaceId: string; projectId?: string; agentId: string; actorId?: string }, parentRunId: string, tools: ScriptToolSurface): Partial<OrchestrationHooks> {
+export function createWorkflowHooks(env: DurableWorkflowHostEnv, scope: { tenantId: string; spaceId: string; projectId?: string; agentId: string; actorId?: string;
+  groupTrigger?: { threadId: string; sessionId: string; botId: string; ownerId: string } }, parentRunId: string, tools: ScriptToolSurface): Partial<OrchestrationHooks> {
   const actor = (): string => { if (!scope.actorId || scope.actorId === "system") throw new Error("workflow_actor_required"); return scope.actorId; };
   const journal = (runId: string) => workflowRunStub(env, { ...scope, runId });
   return {
@@ -71,7 +72,8 @@ export function createWorkflowHooks(env: DurableWorkflowHostEnv, scope: { tenant
     workflowRun: async (name, params, options = {}) => {
       const startKey = options.startKey ?? await workflowHash(JSON.stringify([parentRunId, name]));
       const result = await startDurableWorkflow(env, { ...scope, actorId: actor(), name, params, startKey, ...(options.workflowClass ? { workflowClass: options.workflowClass as WorkflowClass } : {}),
-        budgetKey: options.budgetKey, budgetCredits: options.budgetCredits, installationId: options.installationId, extensionId: options.extensionId });
+        budgetKey: options.budgetKey, budgetCredits: options.budgetCredits, installationId: options.installationId, extensionId: options.extensionId,
+        ...(scope.groupTrigger && options.workflowClass === "vertical_extension" ? { groupTrigger: scope.groupTrigger } : {}) });
       return { ...result, instanceId: result.id, workflow: name, context: "clean", max_context_tokens: options.maxContextTokens ?? 2000 };
     },
     workflowStatus: async (id) => journal(id).status(actor()),

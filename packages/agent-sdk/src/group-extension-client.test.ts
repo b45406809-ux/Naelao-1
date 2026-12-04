@@ -25,7 +25,7 @@ describe("group extension client", () => {
 
     expect(() => group.read("bad key")).toThrow("group_step_key_invalid");
     expect(() => group.post("post-empty", "   ")).toThrow("group_message_content_required");
-    expect(() => group.post("post-too-large", "x".repeat(1_000_001))).toThrow("group_message_too_large");
+    expect(() => group.post("post-too-large", "x".repeat(131_073))).toThrow("group_message_too_large");
     expect(host.post).toHaveBeenCalledTimes(1);
   });
 });

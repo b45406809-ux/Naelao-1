@@ -170,9 +170,11 @@ export async function durableWorkflowRunId(scope: Pick<DurableWorkflowIdentity, 
   if (!IDENTITY_TOKEN.test(startKey)) throw new Error("workflow_start_key_required");
   // Keep legacy project/actor idempotency stable. Composed extension runs add their
   // installation and workflow identity so parallel bots cannot collide on a reused key.
-  const namespace = scope.installationId || scope.extensionId || scope.definitionId || scope.groupBinding
-    ? [scope.installationId ?? "", scope.extensionId ?? "", scope.definitionId ?? "", scope.groupBinding?.threadId ?? "",
-      scope.groupBinding?.sessionId ?? "", scope.groupBinding?.botId ?? "", String(scope.groupBinding?.installationGeneration ?? "")]
+  // Group binding is intentionally excluded from run-id derivation. Reusing a start key with a
+  // different group must find the prior run and fail the identity comparison instead of
+  // silently starting a second workflow in the attacker's chosen group.
+  const namespace = scope.installationId || scope.extensionId || scope.definitionId
+    ? [scope.installationId ?? "", scope.extensionId ?? "", scope.definitionId ?? ""]
     : [];
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([scope.tenantId, scope.spaceId, scope.projectId ?? "", scope.actorId, ...namespace, startKey])));
   return "wf-" + Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");

@@ -43,7 +43,7 @@ export function createGroupExtensionClient(host: GroupExtensionHostAdapter): Gro
     post: (stepKey: string, content: string) => {
       validateStepKey(stepKey);
       if (typeof content !== "string" || !content.trim()) throw new Error("group_message_content_required");
-      if (new TextEncoder().encode(content).byteLength > 1_000_000) throw new Error("group_message_too_large");
+      if (new TextEncoder().encode(content).byteLength > 131_072) throw new Error("group_message_too_large");
       return host.post(stepKey, content);
     },
     members: (stepKey: string) => { validateStepKey(stepKey); return host.members(stepKey); },

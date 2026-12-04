@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { assertDeclaredExtensionWorkflow, extensionWorkflowName, readWorkflowGrant, resolveApprovedJobsGrant, resolveApprovedObjectGrant, resolveApprovedStructuredDataGrant,
+import { assertDeclaredExtensionWorkflow, extensionWorkflowName, readWorkflowGrant, resolveGroupWorkflowBinding, resolveApprovedJobsGrant, resolveApprovedObjectGrant, resolveApprovedStructuredDataGrant,
   resolveExtensionGadgetAppId, resolveExtensionResourceBudget, verifyExtensionArtifactSet, workflowHash, workflowWorkspaceExtensionId,
   type DurableWorkflowHostEnv, type WorkflowInstallationGrant } from "./workflow-host.js";
 
@@ -9,6 +9,52 @@ const installation: WorkflowInstallationGrant = {
 };
 
 describe("verified extension workflow identity", () => {
+  it("derives a group workflow binding from the active installation and exact resolver scope", async () => {
+    const requests: Request[] = [];
+    let spoofSession = false;
+    let extraCapability = false;
+    const env = {
+      PLATFORM_SECRET: "group-workflow-secret",
+      SPACES_WORKER: { fetch: async (request: Request) => {
+        requests.push(request);
+        const url = new URL(request.url);
+        if (url.pathname === "/spaces/space/members") return Response.json({ data: [{ user_id: "owner", role: "member" }] });
+        if (url.pathname === "/spaces/space/projects/bot/assistant-access") return Response.json({ effective_role: "owner", authorization_revision: 4 });
+        if (url.pathname === "/spaces/space/workflow-installations/install") return Response.json({
+          instance: { tenant_id: "tenant", space_id: "space", project_id: "bot", instance_id: "install", generation: 9, status: "active", scope: "PROJECT_BOUND" },
+          manifest: { id: "ext_group", bundle: { id: "ext_group", version: "1.0.0", primitives: [
+            { kind: "workflow", id: "reply", entry: "./reply.ts", steps: [], toolNames: ["group.read", "group.post", "group.members", ...(extraCapability ? ["orders.place"] : [])] },
+          ] } },
+        });
+        const capability = (await request.clone().json() as { capability: string }).capability;
+        return Response.json({ data: { tenant_id: "tenant", space_id: "space", group_thread_id: "group", session_id: spoofSession ? "spoofed-session" : "session",
+          bot_id: "bot", installation_id: "install", extension_id: "ext_group", installation_generation: 9, capability } });
+      } },
+      SCRIPTS_R2: { get: async () => ({ size: 0, text: async () => "" }) },
+    } as unknown as DurableWorkflowHostEnv;
+    const binding = await resolveGroupWorkflowBinding(env, { tenantId: "tenant", spaceId: "space", projectId: "bot", actorId: "owner",
+      agentId: "agent", name: "reply", installationId: "install", extensionId: "ext_group",
+      trigger: { threadId: "group", sessionId: "session", botId: "bot", ownerId: "owner" } });
+    expect(binding).toEqual({ threadId: "group", sessionId: "session", botId: "bot", installationGeneration: 9 });
+    expect(requests.slice(-3).map(request => new URL(request.url).pathname)).toEqual([
+      "/internal/spaces/space/groups/group/extension-authority",
+      "/internal/spaces/space/groups/group/extension-authority",
+      "/internal/spaces/space/groups/group/extension-authority",
+    ]);
+    await expect(resolveGroupWorkflowBinding(env, { tenantId: "tenant", spaceId: "space", projectId: "bot", actorId: "caller",
+      agentId: "agent", name: "reply", installationId: "install", extensionId: "ext_group",
+      trigger: { threadId: "group", sessionId: "session", botId: "bot", ownerId: "owner" } })).rejects.toThrow("workflow_group_trigger_scope_mismatch");
+    spoofSession = true;
+    await expect(resolveGroupWorkflowBinding(env, { tenantId: "tenant", spaceId: "space", projectId: "bot", actorId: "owner",
+      agentId: "agent", name: "reply", installationId: "install", extensionId: "ext_group",
+      trigger: { threadId: "group", sessionId: "session", botId: "bot", ownerId: "owner" } })).rejects.toThrow("workflow_group_authority_mismatch");
+    spoofSession = false;
+    extraCapability = true;
+    await expect(resolveGroupWorkflowBinding(env, { tenantId: "tenant", spaceId: "space", projectId: "bot", actorId: "owner",
+      agentId: "agent", name: "reply", installationId: "install", extensionId: "ext_group",
+      trigger: { threadId: "group", sessionId: "session", botId: "bot", ownerId: "owner" } })).rejects.toThrow("workflow_group_capabilities_only");
+  });
+
   it("rejects an oversized agent config from R2 metadata before materializing its text", async () => {
     const text = vi.fn(async () => "oversized");
     const env = {

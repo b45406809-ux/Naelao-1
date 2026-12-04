@@ -7927,6 +7927,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (method === "POST" && groupExtensionAuthorityMatch?.[1]) {
         return this.resolveGroupExtensionAuthority(groupExtensionAuthorityMatch[1], request);
       }
+      const groupExtensionEffectMatch = url.pathname.match(/^\/groups\/([^/]+)\/extension-effect$/);
+      if (method === "POST" && groupExtensionEffectMatch?.[1]) {
+        return this.dispatchGroupExtensionEffect(groupExtensionEffectMatch[1], request);
+      }
       const groupWorkspaceAuthorityMatch = url.pathname.match(/^\/sessions\/([^/]+)\/group-workspace-authority$/);
       if (method === "POST" && groupWorkspaceAuthorityMatch?.[1]) {
         return this.resolveGroupWorkspaceAuthority(groupWorkspaceAuthorityMatch[1], request);
@@ -14963,6 +14967,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   private async resolveGroupExtensionAuthority(threadId: string, request: Request): Promise<Response> {
     const body = await request.json<{ tenant_id?: string; space_id?: string; installation_id?: string; capability?: string }>()
       .catch(() => ({} as Record<string, never>));
+    return this.resolveGroupExtensionAuthorityFromInput(threadId, body);
+  }
+
+  private resolveGroupExtensionAuthorityFromInput(threadId: string, body: { tenant_id?: string; space_id?: string; installation_id?: string; capability?: string }): Response {
     const tenantId = body.tenant_id ?? "";
     const spaceId = body.space_id ?? "";
     const installationId = body.installation_id ?? "";
@@ -15019,6 +15027,70 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       installation_generation: installation.generation, role: installation.member_role,
       accepted_preset: installation.member_preset, capability,
     } }, { headers: { "cache-control": "no-store" } });
+  }
+
+  /** Execute one narrowly scoped durable extension effect after resolving current authority in
+   * this same DO turn. The caller supplies only an installation, a declared capability, and the
+   * operation payload; bot, session, role, preset, and generation always come from storage. */
+  private async dispatchGroupExtensionEffect(threadId: string, request: Request): Promise<Response> {
+    const body = await request.json<{ tenant_id?: string; space_id?: string; installation_id?: string; capability?: string;
+      operation?: string; content?: string; idempotency_key?: string }>().catch(() => ({} as Record<string, never>));
+    const capability = body.capability ?? "";
+    const operation = body.operation ?? "";
+    if (!body.tenant_id || !body.space_id || !body.installation_id || !["group.read", "group.post", "group.members"].includes(capability)
+      || operation !== capability || typeof body.idempotency_key !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,255}$/.test(body.idempotency_key)
+      || Object.keys(body).some(key => !["tenant_id", "space_id", "installation_id", "capability", "operation", "content", "idempotency_key"].includes(key))) {
+      return Response.json({ error_code: "group_extension_effect_invalid" }, { status: 400 });
+    }
+    if (operation === "group.post" && (typeof body.content !== "string" || !body.content.trim() || new TextEncoder().encode(body.content).byteLength > SpaceDO.MAX_MESSAGE_CONTENT_BYTES)) {
+      return Response.json({ error_code: "group_extension_message_invalid" }, { status: 400 });
+    }
+    if (operation !== "group.post" && body.content !== undefined) return Response.json({ error_code: "group_extension_effect_invalid" }, { status: 400 });
+    const authorityResponse = this.resolveGroupExtensionAuthorityFromInput(threadId, {
+      tenant_id: body.tenant_id, space_id: body.space_id, installation_id: body.installation_id, capability,
+    });
+    if (!authorityResponse.ok) return authorityResponse;
+    const authority = await authorityResponse.json<{ data?: { session_id: string; bot_id: string; tenant_id: string; space_id: string } }>();
+    const data = authority.data;
+    if (!data?.session_id || data.tenant_id !== body.tenant_id || data.space_id !== body.space_id) {
+      return Response.json({ error_code: "group_extension_authority_unavailable" }, { status: 404 });
+    }
+    // The response parse yielded the event loop. Recheck synchronously, then do not await again
+    // before reading or writing the transcript so a concurrent removal cannot slip between the
+    // final authority decision and the operation.
+    const latestAuthority = this.resolveGroupExtensionAuthorityFromInput(threadId, {
+      tenant_id: body.tenant_id, space_id: body.space_id, installation_id: body.installation_id, capability,
+    });
+    if (!latestAuthority.ok) return latestAuthority;
+    if (operation === "group.read") {
+      const rows = queryAll<Record<string, unknown>>(this.ctx.storage.sql as never,
+        `SELECT id,session_id,role,content,created_at,author_type,author_id FROM messages
+         WHERE session_id=? ORDER BY rowid DESC LIMIT 20`, data.session_id).reverse();
+      return Response.json({ data: rows }, { headers: { "cache-control": "private, no-store" } });
+    }
+    if (operation === "group.members") {
+      const rows = queryAll<Record<string, unknown>>(this.ctx.storage.sql as never,
+        `SELECT member_bot_id AS bot_id,role,status,accepted_preset,accepted_target
+         FROM bot_group_memberships WHERE group_thread_id=? AND status IN ('pending','accepted')
+         ORDER BY created_at,member_bot_id`, threadId);
+      return Response.json({ data: rows }, { headers: { "cache-control": "private, no-store" } });
+    }
+    const agent = queryOne<{ default_agent_id: string | null }>(this.ctx.storage.sql as never,
+      "SELECT default_agent_id FROM projects WHERE id=? AND space_id=? AND status='active'", data.bot_id, data.space_id);
+    if (!agent?.default_agent_id) return Response.json({ error_code: "group_extension_bot_unavailable" }, { status: 404 });
+    const prior = queryOne<{ id: string; role: string; author_type: string; author_id: string | null; created_at: string }>(this.ctx.storage.sql as never,
+      "SELECT id,role,author_type,author_id,created_at FROM messages WHERE session_id=? AND client_message_id=?", data.session_id, body.idempotency_key);
+    if (prior) return Response.json({ ...prior, session_id: data.session_id, deduplicated: true });
+    const id = crypto.randomUUID();
+    const now = new Date().toISOString();
+    const authorType = agent.default_agent_id === "naelao-agent" ? "assistant" : "agent";
+    execute(this.ctx.storage.sql as never,
+      `INSERT INTO messages (id,session_id,role,content,tool_call_id,tool_name,token_count,created_at,author_type,author_id,metadata,client_message_id)
+       VALUES (?,?, 'assistant', ?,NULL,NULL,NULL,?,?,?,'{}',?)`,
+      id, data.session_id, body.content, now, authorType, agent.default_agent_id, body.idempotency_key);
+    execute(this.ctx.storage.sql as never, "UPDATE sessions SET updated_at=? WHERE id=?", now, data.session_id);
+    execute(this.ctx.storage.sql as never, "UPDATE projects SET last_activity_at=? WHERE id=? AND space_id=?", now, data.bot_id, data.space_id);
+    return Response.json({ id, session_id: data.session_id, role: "assistant", author_type: authorType, author_id: agent.default_agent_id, content: body.content, created_at: now });
   }
 
   private resolveGroupBoardActor(threadId: string, input: { tenant_id?: string; space_id?: string; actor_user_id?: string; bot_id?: string }, write: boolean):

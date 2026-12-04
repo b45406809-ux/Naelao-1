@@ -1274,6 +1274,41 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const config = this.env.SCRIPTS_R2 ? await loadAgentConfig(this.env.SCRIPTS_R2, identity.spaceId, identity.agentId) : null;
     if (!config) return Response.json({ error: "workflow_agent_unavailable" }, { status: 503 });
     if (config.requiresApprovalFor?.includes(body.operation)) return Response.json({ error: "workflow_human_approval_required" }, { status: 409 });
+    if (["group.read", "group.post", "group.members"].includes(body.operation)) {
+      const binding = identity.groupBinding;
+      const capability = body.operation;
+      if (identity.workflowClass !== "vertical_extension" || !binding || !identity.projectId || !identity.installationId || !identity.definitionId
+        || binding.botId !== identity.projectId || !identity.capabilities.includes(capability)) {
+        return Response.json({ error_code: "workflow_group_binding_invalid" }, { status: 403 });
+      }
+      const params = body.params ?? {};
+      if (!params || typeof params !== "object" || Array.isArray(params)
+        || Object.keys(params).some(key => capability === "group.post" ? key !== "content" : true)
+        || capability === "group.post" && (typeof params.content !== "string" || !params.content.trim()
+          || new TextEncoder().encode(params.content).byteLength > 131_072)) {
+        return Response.json({ error_code: "workflow_group_effect_invalid" }, { status: 400 });
+      }
+      const authority = await this.env.SPACES_WORKER?.fetch(new Request(
+        `http://spaces-worker/internal/spaces/${encodeURIComponent(identity.spaceId)}/groups/${encodeURIComponent(binding.threadId)}/extension-authority`,
+        { method: "POST", headers: await this.internalHeaders(identity.tenantId, { "content-type": "application/json" }),
+          body: JSON.stringify({ installation_id: identity.installationId, capability }) },
+      ));
+      if (!authority?.ok) return Response.json({ error_code: "workflow_group_authority_revoked" }, { status: 403 });
+      const current = await readBoundedResponseJson<{ data?: { tenant_id?: string; space_id?: string; group_thread_id?: string; session_id?: string;
+        bot_id?: string; installation_id?: string; extension_id?: string; installation_generation?: number; capability?: string } }>(authority, 32 * 1024);
+      const resolved = current.data;
+      if (!resolved || resolved.tenant_id !== identity.tenantId || resolved.space_id !== identity.spaceId || resolved.group_thread_id !== binding.threadId
+        || resolved.session_id !== binding.sessionId || resolved.bot_id !== binding.botId || resolved.installation_id !== identity.installationId
+        || resolved.extension_id !== grant.installation?.manifest.id || resolved.installation_generation !== binding.installationGeneration || resolved.capability !== capability) {
+        return Response.json({ error_code: "workflow_group_authority_revoked" }, { status: 403 });
+      }
+      return this.env.SPACES_WORKER!.fetch(new Request(
+        `http://spaces-worker/internal/spaces/${encodeURIComponent(identity.spaceId)}/groups/${encodeURIComponent(binding.threadId)}/extension-effect`,
+        { method: "POST", headers: await this.internalHeaders(identity.tenantId, { "content-type": "application/json" }),
+          body: JSON.stringify({ installation_id: identity.installationId, capability, operation: capability,
+            ...(capability === "group.post" ? { content: params.content } : {}), idempotency_key: body.idempotencyKey }) },
+      ));
+    }
     if (body.operation.startsWith("document.") && !this.consumeWorkflowDocumentCall(identity.runId))
       return Response.json({ error_code: "document_workflow_call_limit" }, { status: 429 });
     if (body.operation === "extension.resource.structured_data") {
@@ -3986,7 +4021,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // own caller (index.ts) already defaults an absent request to "low".
     currentModel?: string,
     effort?: string,
-    runtimeEnv?: ScriptEngineEnv
+    runtimeEnv?: ScriptEngineEnv,
+    groupTrigger?: { threadId: string; sessionId: string; botId: string; ownerId: string }
   ): import("../script-engine/types.js").OrchestrationHooks {
     const hooks: import("../script-engine/types.js").OrchestrationHooks = {};
     const workspaceBindings = this.env as unknown as {
@@ -5641,7 +5677,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       };
     }
 
-    if (tools) Object.assign(hooks, createWorkflowHooks(this.env, { tenantId, spaceId, agentId, ...(projectId ? { projectId } : {}), ...(userId ? { actorId: userId } : {}) }, parentRunId, tools));
+    if (tools) Object.assign(hooks, createWorkflowHooks(this.env, { tenantId, spaceId, agentId, ...(projectId ? { projectId } : {}),
+      ...(groupTrigger ? { actorId: groupTrigger.ownerId, groupTrigger } : userId ? { actorId: userId } : {}) }, parentRunId, tools));
 
     return hooks;
   }
@@ -9096,7 +9133,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // scripts) — read lazily at call time, so ordering relative to runScriptLoop is safe.
     const consultLog: Array<{ thread_id: string; agent_id: string; title: string }> = [];
     if(typeof body.context?.["steering_parent_do_id"]==="string")engineEnv.steeringParentDoId=body.context["steering_parent_do_id"];
-    engineEnv.orchestration = this.buildOrchestrationHooks(spaceId, agentId, tenantId, body.apiKey ?? "", continuation?.goalResume?.parentRunId ?? runId, sessionId, projectId, tools, userId, consultLog, body.model, body.effort, engineEnv);
+    engineEnv.orchestration = this.buildOrchestrationHooks(spaceId, agentId, tenantId, body.apiKey ?? "", continuation?.goalResume?.parentRunId ?? runId, sessionId, projectId, tools, userId, consultLog, body.model, body.effort, engineEnv,
+      verifiedGroupExecution ? { threadId: verifiedGroupExecution.group_thread_id, sessionId, botId: verifiedGroupExecution.guest_bot_id, ownerId: verifiedGroupExecution.guest_owner_user_id } : undefined);
     if (delegation && this.env.TASK_BLACKBOARD_ENABLED === "true" && this.env.NAELAO_AGENT_DO && /^[a-f0-9]{64}:/.test(delegation.workerId)) {
       const parent = this.env.NAELAO_AGENT_DO.get(this.env.NAELAO_AGENT_DO.idFromString(delegation.parentDoId));
       engineEnv.orchestration.taskBlackboard = async (action, input) => {
