@@ -32,6 +32,7 @@ async function signIn(page: import("@playwright/test").Page, productSlug: string
   await page.getByRole("textbox", { name: "Password" }).fill("browser-test-password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/(?:new|spaces)$`));
+  await page.waitForLoadState("networkidle");
 }
 
 test("J1.5: email invitation is accepted on mobile with the invited Space role", async ({ page }, testInfo) => {

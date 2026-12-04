@@ -56,20 +56,30 @@ test("J1.4: Product and Builder password reset links work once and reject expire
   expect(mail.reset_url).toContain(`/p/${productSlug}/reset-password#token=`);
 
   await page.goto(mail.reset_url!, { waitUntil: "domcontentloaded" });
+  await page.waitForLoadState("networkidle");
   await expect(page.getByPlaceholder("Reset token")).toHaveCount(0);
-  await page.getByPlaceholder("New password (min 8 characters)").fill("new-browser-password");
+  await page.getByRole("textbox", { name: "New password" }).fill("new-browser-password");
+  const resetResponsePromise = page.waitForResponse(response =>
+    response.request().method() === "POST" && response.url().endsWith(`/v1/spaces/${spaceId}/end-users/reset-password`));
   await page.getByRole("button", { name: "Update password" }).click();
+  const resetResponse = await resetResponsePromise;
+  expect(resetResponse.status()).toBe(200);
   await expect(page.getByText("Password updated. Sign in with your new password.")).toBeVisible();
   const reused = await page.request.post(`http://127.0.0.1:8787/v1/spaces/${spaceId}/end-users/reset-password`, {
     data: { token: mail.token, new_password: "another-browser-password" },
   });
   expect(reused.status()).toBe(400);
   await page.goto(mail.reset_url!, { waitUntil: "domcontentloaded" });
+  await page.waitForLoadState("networkidle");
   await expect(page.getByPlaceholder("Reset token")).toHaveCount(0);
-  await page.getByPlaceholder("New password (min 8 characters)").fill("another-browser-password");
+  await page.getByRole("textbox", { name: "New password" }).fill("another-browser-password");
+  const reusedUiResponsePromise = page.waitForResponse(response =>
+    response.request().method() === "POST" && response.url().endsWith(`/v1/spaces/${spaceId}/end-users/reset-password`));
   await page.getByRole("button", { name: "Update password" }).click();
+  const reusedUiResponse = await reusedUiResponsePromise;
+  expect(reusedUiResponse.status()).toBe(400);
   await expect(page.locator("p[role='alert']")).toContainText("This reset link is invalid or has expired");
-  await expect(page.getByPlaceholder("New password (min 8 characters)")).toHaveCount(1);
+  await expect(page.getByRole("textbox", { name: "New password" })).toHaveCount(1);
   const login = await page.request.post(`http://127.0.0.1:8787/v1/spaces/${spaceId}/end-users/login`, {
     data: { email, password: "new-browser-password" },
   });
@@ -84,9 +94,14 @@ test("J1.4: Product and Builder password reset links work once and reject expire
   });
   expect(await expire.json()).toEqual({ expired: true });
   await page.goto(expiredMail.reset_url!, { waitUntil: "domcontentloaded" });
+  await page.waitForLoadState("networkidle");
   await expect(page.getByPlaceholder("Reset token")).toHaveCount(0);
-  await page.getByPlaceholder("New password (min 8 characters)").fill("another-browser-password");
+  await page.getByRole("textbox", { name: "New password" }).fill("another-browser-password");
+  const expiredUiResponsePromise = page.waitForResponse(response =>
+    response.request().method() === "POST" && response.url().endsWith(`/v1/spaces/${spaceId}/end-users/reset-password`));
   await page.getByRole("button", { name: "Update password" }).click();
+  const expiredUiResponse = await expiredUiResponsePromise;
+  expect(expiredUiResponse.status()).toBe(400);
   await expect(page.getByText("This reset link is invalid or has expired")).toBeVisible();
 
   // The Builder UI now talks to the real local Auth Worker, D1 token store, and outbox dispatcher.

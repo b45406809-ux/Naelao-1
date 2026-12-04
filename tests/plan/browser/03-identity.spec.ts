@@ -80,9 +80,9 @@ test("J1.2: resend accepted, rate-limited, and neutral after verification", asyn
   // The signup form is server rendered before its submit handler hydrates. Wait for the
   // Product session check to finish so Playwright cannot trigger native GET form submission.
   await expect(createAccountButton).toBeEnabled();
-  await page.getByPlaceholder("Name (optional)").fill("J1.2 Unverified User");
+  await page.getByRole("textbox", { name: "Name (optional)" }).fill("J1.2 Unverified User");
   await page.getByRole("textbox", { name: "Email" }).fill(unverifiedEmail);
-  await page.getByPlaceholder("Password (min 8 characters)").fill("browser-test-password");
+  await page.getByRole("textbox", { name: "Password" }).fill("browser-test-password");
   const signupResponsePromise = page.waitForResponse((response) =>
     response.request().method() === "POST" && response.url().endsWith("/end-users/signup"),
   );

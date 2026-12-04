@@ -46,6 +46,7 @@ test("J2.2: a failed Space retries its saved intent and reports when intent is m
     const retrySpaceId = await createFailedSpace(`QA J2.2 Retry ${testInfo.project.name}`);
     await page.goto(`/p/${productSlug}/spaces/${retrySpaceId}`, { waitUntil: "domcontentloaded" });
     await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/new$`));
+    await page.waitForLoadState("load");
     await page.goto(`/p/${productSlug}/dashboard`, { waitUntil: "domcontentloaded" });
     await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/dashboard$`));
     await expect(page.getByText("error", { exact: true })).toBeVisible();
@@ -176,6 +177,7 @@ test("J2.3: switching Spaces ignores stale requests and persists the selection a
   await switchTo(firstName);
   await firstStarted;
   await switchTo(secondName);
+  await page.goto(`/p/${productSlug}/dashboard`, { waitUntil: "domcontentloaded" });
   await expect(page.getByText(secondProject, { exact: true })).toBeVisible();
   releaseFirst();
   await expect(page.getByText(firstProject, { exact: true })).toHaveCount(0);

@@ -43,7 +43,7 @@ jobs:
       - name: Install Chromium and WebKit with system dependencies
         run: pnpm --filter @naelao/tests exec playwright install --with-deps chromium webkit
       - name: Run J1.2 through J1.6 and J2.1 through J2.4
-        run: pnpm --filter @naelao/tests exec playwright test --config playwright.plan.config.ts --project '${{ matrix.project }}' --grep 'J1.2|J1.3|J1.4|J1.5|J1.6|J2.1|J2.2|J2.3|J2.4'
+        run: pnpm --filter @naelao/tests exec playwright test --config playwright.plan.config.ts --project '${{ matrix.project }}' --workers=1 --grep 'J1.2|J1.3|J1.4|J1.5|J1.6|J2.1|J2.2|J2.3|J2.4'
       - name: Upload browser traces on failure
         if: failure()
         uses: actions/upload-artifact@v4
