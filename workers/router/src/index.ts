@@ -1780,15 +1780,61 @@ api.all("/spaces/:spaceId/assistant/*", async (c) =>
 
 // Public vocabulary: internally, project = bot. The old project route remains the
 // compatibility implementation and owns authorization; these exact aliases only rewrite paths.
+function hasConflictingAliasIdentifier(url: URL, expectedId: string, queryNames: string[]): boolean {
+  return queryNames.some((name) => url.searchParams.getAll(name).some((value) => value !== expectedId));
+}
+
+async function hasConflictingAliasBodyIdentifier(request: Request, expectedId: string, bodyNames: string[]): Promise<boolean> {
+  if (!request.headers.get("content-type")?.toLowerCase().includes("application/json")) return false;
+  const body = await request.clone().json().catch(() => null) as Record<string, unknown> | null;
+  return !!body && !Array.isArray(body) && bodyNames.some((name) => typeof body[name] === "string" && body[name] !== expectedId);
+}
+
+async function withBotIdentifier(response: Response, fallbackBotId?: string): Promise<Response> {
+  if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) return response;
+  const payload = await response.clone().json().catch(() => null) as unknown;
+  if (payload === null) return response;
+  const identify = (value: unknown): unknown => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    const row = value as Record<string, unknown>;
+    const botId = typeof row.bot_id === "string" ? row.bot_id
+      : typeof row.id === "string" ? row.id
+      : typeof row.project_id === "string" ? row.project_id
+      : fallbackBotId;
+    return botId ? { ...row, bot_id: botId } : row;
+  };
+  let result: unknown = payload;
+  if (Array.isArray(payload)) result = payload.map(identify);
+  else if (payload && typeof payload === "object") {
+    const record = payload as Record<string, unknown>;
+    if (Array.isArray(record.data)) result = { ...record, data: record.data.map(identify) };
+    else if (record.data && typeof record.data === "object") result = { ...record, data: identify(record.data) };
+    else result = identify(record);
+  }
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  headers.delete("content-encoding");
+  headers.delete("etag");
+  headers.set("content-type", "application/json; charset=utf-8");
+  return new Response(JSON.stringify(result), { status: response.status, statusText: response.statusText, headers });
+}
+
 api.all("/spaces/:spaceId/bots", async c => {
   const url = new URL(c.req.url);
   url.pathname = url.pathname.replace(/\/bots$/, "/projects");
-  return proxyTo(c.env.SPACES_WORKER, c.get("claims"), new Request(url, c.req.raw), c.env.PLATFORM_SECRET);
+  const response = await proxyTo(c.env.SPACES_WORKER, c.get("claims"), new Request(url, c.req.raw), c.env.PLATFORM_SECRET);
+  return withBotIdentifier(response);
 });
 api.all("/spaces/:spaceId/bots/:botId", async c => {
+  const botId = c.req.param("botId");
   const url = new URL(c.req.url);
-  url.pathname = url.pathname.replace(/\/bots\/[^/]+$/, `/projects/${encodeURIComponent(c.req.param("botId"))}`);
-  return proxyTo(c.env.SPACES_WORKER, c.get("claims"), new Request(url, c.req.raw), c.env.PLATFORM_SECRET);
+  if (!botId) return c.json({ error_code: "not_found" }, 404);
+  if (hasConflictingAliasIdentifier(url, botId, ["bot_id", "project_id"]) || await hasConflictingAliasBodyIdentifier(c.req.raw, botId, ["bot_id", "project_id"])) {
+    return c.json({ error_code: "identifier_conflict", message: "bot_id and project_id must match the bot path" }, 400);
+  }
+  url.pathname = url.pathname.replace(/\/bots\/[^/]+$/, `/projects/${encodeURIComponent(botId)}`);
+  const response = await proxyTo(c.env.SPACES_WORKER, c.get("claims"), new Request(url, c.req.raw), c.env.PLATFORM_SECRET);
+  return withBotIdentifier(response, botId);
 });
 const proxyBotWorkspaceFileRead = async (c: Context<{ Bindings: Env; Variables: { claims: NaelaoJwtClaims } }>) => {
   const botId = c.req.param("botId");
@@ -1806,8 +1852,10 @@ api.get("/spaces/:spaceId/bots/:botId/chats", async c => {
   const botId = c.req.param("botId");
   if (!botId) return c.json({ error_code: "not_found" }, 404);
   const url = new URL(c.req.url);
+  if (hasConflictingAliasIdentifier(url, botId, ["bot_id", "project_id"])) {
+    return c.json({ error_code: "identifier_conflict", message: "bot_id and project_id must match the bot path" }, 400);
+  }
   url.pathname = url.pathname.replace(/\/bots\/[^/]+\/chats$/, "/threads");
-  // The path is authoritative. A conflicting project_id query must never widen the chat list.
   url.searchParams.set("project_id", botId);
   url.searchParams.set("bot_chat", "true");
   const response = await proxyTo(c.env.SPACES_WORKER, c.get("claims"), new Request(url, c.req.raw), c.env.PLATFORM_SECRET);
@@ -1836,8 +1884,11 @@ api.all("/spaces/:spaceId/bots/:botId/chats/:chatId", async c => {
   const chatId = c.req.param("chatId");
   if (!botId || !chatId) return c.json({ error_code: "not_found" }, 404);
   const url = new URL(c.req.url);
+  if (hasConflictingAliasIdentifier(url, botId, ["bot_id", "project_id"]) || hasConflictingAliasIdentifier(url, chatId, ["chat_id", "thread_id"])) {
+    return c.json({ error_code: "identifier_conflict", message: "bot_id/chat_id must match the bot chat path" }, 400);
+  }
   url.pathname = url.pathname.replace(/\/bots\/[^/]+\/chats\/[^/]+$/, `/threads/${encodeURIComponent(chatId)}`);
-  // Keep both authorization coordinates path-authoritative; query parameters are caller input.
+  // The path is authoritative; reject duplicate identifiers that disagree instead of silently selecting one.
   url.searchParams.set("bot_chat", "true");
   url.searchParams.set("bot_id", botId);
   url.searchParams.delete("viewer_id");
