@@ -3813,6 +3813,37 @@ const MIGRATIONS: Migration[] = [
       ALTER TABLE projects ADD COLUMN bot_paused_at TEXT;
       ALTER TABLE projects ADD COLUMN bot_paused_by TEXT;`,
   },
+  {
+    version: 176,
+    description: "additive tracking and metadata-only quarantine for legacy project-sharing conversion",
+    up: `CREATE TABLE IF NOT EXISTS bot_legacy_share_conversions (
+        space_id TEXT NOT NULL,
+        source_type TEXT NOT NULL CHECK (source_type IN ('project','group_thread')),
+        source_id TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('pending','converted','quarantined')),
+        host_bot_id TEXT,
+        group_thread_id TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (space_id,source_type,source_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_bot_legacy_share_conversions_status
+        ON bot_legacy_share_conversions(space_id,status,source_type);
+      CREATE TABLE IF NOT EXISTS bot_legacy_share_issues (
+        issue_id TEXT PRIMARY KEY,
+        space_id TEXT NOT NULL,
+        source_type TEXT NOT NULL CHECK (source_type IN ('project','group_thread')),
+        source_id TEXT NOT NULL,
+        issue_code TEXT NOT NULL CHECK (issue_code IN ('missing_owner','owner_not_current_member','host_not_executable','member_no_bot','member_ambiguous_bot','member_not_current_member','group_capacity_exceeded','invalid_legacy_group')),
+        details_json TEXT NOT NULL DEFAULT '{}',
+        status TEXT NOT NULL DEFAULT 'open' CHECK (status IN ('open','resolved','dismissed')),
+        created_at TEXT NOT NULL,
+        resolved_at TEXT,
+        UNIQUE(space_id,source_type,source_id,issue_code)
+      );
+      CREATE INDEX IF NOT EXISTS idx_bot_legacy_share_issues_space
+        ON bot_legacy_share_issues(space_id,status,issue_code,created_at);`,
+  },
 ];
 
 interface TemplateResourceProposalRow { id: string; blueprint_id: string; requirement_key: string; resource_type: string; required: number;
