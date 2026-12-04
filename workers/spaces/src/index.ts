@@ -10588,6 +10588,8 @@ const botGroupRoutes = [
   "/spaces/:spaceId/group-invitations",
   "/spaces/:spaceId/group-invitations/:membershipId/accept",
   "/spaces/:spaceId/group-invitations/:membershipId/decline",
+  "/spaces/:spaceId/groups/:threadId/board",
+  "/spaces/:spaceId/groups/:threadId/board/:taskId/:action",
 ];
 for (const path of botGroupRoutes) {
   app.use(path, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
@@ -10734,6 +10736,47 @@ app.get("/spaces/:spaceId/groups/:threadId/members", async (c) => {
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const res = await forwardToSpaceDO(stub, `/groups/${encodeURIComponent(threadId)}/members?${qs}`, "GET");
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+});
+
+app.get("/spaces/:spaceId/groups/:threadId/board", async (c) => {
+  const { spaceId, threadId } = c.req.param();
+  const identity = getCallerIdentity(c);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+  const botId = c.req.query("bot_id") ?? "";
+  if (!tenantId || !identity.userId || !botId) return c.json({ error_code: "unauthorized" }, 401);
+  const qs = new URLSearchParams({ tenant_id: tenantId, space_id: spaceId, viewer_id: identity.userId, bot_id: botId });
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const res = await forwardToSpaceDO(stub, `/groups/${encodeURIComponent(threadId)}/board?${qs}`, "GET");
+  return new Response(res.body, { status: res.status, headers: { "content-type": res.headers.get("content-type") ?? "application/json", "cache-control": "private, no-store" } });
+});
+
+app.post("/spaces/:spaceId/groups/:threadId/board", async (c) => {
+  const { spaceId, threadId } = c.req.param();
+  const identity = getCallerIdentity(c);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+  if (!tenantId || !identity.userId) return c.json({ error_code: "unauthorized" }, 401);
+  const body = await c.req.json<{ bot_id?: string; title?: string; description?: string }>().catch(() => ({} as { bot_id?: string; title?: string; description?: string }));
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const res = await forwardToSpaceDO(stub, `/groups/${encodeURIComponent(threadId)}/board`, "POST", JSON.stringify({
+    ...body, tenant_id: tenantId, space_id: spaceId, actor_user_id: identity.userId,
+  }));
+  return new Response(res.body, { status: res.status, headers: { "content-type": res.headers.get("content-type") ?? "application/json", "cache-control": "private, no-store" } });
+});
+
+app.post("/spaces/:spaceId/groups/:threadId/board/:taskId/:action", async (c) => {
+  const { spaceId, threadId, taskId, action } = c.req.param();
+  if (!["claim", "submit", "review", "vote"].includes(action)) return c.json({ error_code: "not_found" }, 404);
+  const identity = getCallerIdentity(c);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+  if (!tenantId || !identity.userId) return c.json({ error_code: "unauthorized" }, 401);
+  const body = await c.req.json<{ bot_id?: string; content?: string; decision?: string; notes?: string; vote?: string }>().catch(() => ({} as {
+    bot_id?: string; content?: string; decision?: string; notes?: string; vote?: string;
+  }));
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const res = await forwardToSpaceDO(stub, `/groups/${encodeURIComponent(threadId)}/board/${encodeURIComponent(taskId)}/${action}`, "POST", JSON.stringify({
+    ...body, tenant_id: tenantId, space_id: spaceId, actor_user_id: identity.userId,
+  }));
+  return new Response(res.body, { status: res.status, headers: { "content-type": res.headers.get("content-type") ?? "application/json", "cache-control": "private, no-store" } });
 });
 
 app.post("/spaces/:spaceId/groups/:threadId/invites", async (c) => {

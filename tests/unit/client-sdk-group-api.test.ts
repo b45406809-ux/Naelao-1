@@ -51,4 +51,30 @@ describe("client SDK group helpers", () => {
       "/v1/spaces/space-1/bots/bot-1/chats/chat-2",
     ]);
   });
+
+  it("provides typed board lifecycle calls without accepting owner or membership identities", async () => {
+    const calls: Array<{ method: string; path: string; body: unknown }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(String(input));
+      calls.push({ method: init?.method ?? "GET", path: `${url.pathname}${url.search}`, body: init?.body ? JSON.parse(String(init.body)) : null });
+      return Response.json({ data: { task_id: "task-1", status: "accepted", votes: [] } });
+    }));
+    const client = createClient({ baseUrl: "https://api.example.test" });
+    await client.group.board.list("space-1", "bot-2", "chat-3");
+    await client.group.board.create("space-1", "bot-1", "chat-3", { title: "Review" });
+    await client.group.board.claim("space-1", "bot-2", "chat-3", "task-1");
+    await client.group.board.submit("space-1", "bot-2", "chat-3", "task-1", "Done");
+    await client.group.board.review("space-1", "bot-1", "chat-3", "task-1", "accepted");
+    await client.group.board.vote("space-1", "bot-2", "chat-3", "task-1", "approve");
+
+    expect(calls.map(({ method, path }) => [method, path])).toEqual([
+      ["GET", "/v1/spaces/space-1/groups/chat-3/board?bot_id=bot-2"],
+      ["POST", "/v1/spaces/space-1/groups/chat-3/board"],
+      ["POST", "/v1/spaces/space-1/groups/chat-3/board/task-1/claim"],
+      ["POST", "/v1/spaces/space-1/groups/chat-3/board/task-1/submit"],
+      ["POST", "/v1/spaces/space-1/groups/chat-3/board/task-1/review"],
+      ["POST", "/v1/spaces/space-1/groups/chat-3/board/task-1/vote"],
+    ]);
+    expect(calls.slice(1).every(({ body }) => !("actor_user_id" in (body as object)) && !("owner_user_id" in (body as object)))).toBe(true);
+  });
 });

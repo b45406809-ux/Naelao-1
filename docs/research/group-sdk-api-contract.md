@@ -14,6 +14,7 @@ the current Router, Spaces, Agents and Agent SDK paths. It does not grant new ac
 | Client SDK group transcript helpers | `client.group.read/post/members` | Added in P7.2.1. Chat lookup and membership routes remain the authority source; SpaceDO verifies active host, bot owner, accepted membership and live Space membership for transcript access. Guests cannot change connector/session settings, approve actions or delete transcript history. |
 | Group mention execution | `POST /v1/spaces/:spaceId/sessions/:sessionId/agent/mention-run` | The nested `/agent/run` dispatch is accepted for a group session only with a 60-second HMAC bound to tenant, Space, session and initiating user; direct unsigned group runs remain denied. |
 | Extension group invocation scope | `POST /internal/spaces/:spaceId/groups/:threadId/extension-authority` | Added in P7.2.2. Internal-HMAC only; accepts installation ID and one capability. SpaceDO resolves the active pinned `PROJECT_BOUND` installation, checks its manifest declaration and current project owner, group membership, active linked session, and live Space membership on every invocation. Response omits owner IDs and secrets. |
+| Group task board | `GET/POST /v1/spaces/:spaceId/groups/:threadId/board`; `POST .../board/:taskId/{claim,submit,review,vote}` | Added in P7.3.1. Each request verifies the signed-in owner, a selected bot they own, current accepted group membership and live Space membership. Tasks/events/votes are additive SpaceDO records bound to tenant, Space and group thread. Host creates/reviews; guests with `shared_files`, `edit_named_target` or `full` may claim/submit/vote; `read_only` members may read only. |
 | Existing shared workspace | `/spaces/:spaceId/groups/:threadId/files/publish` and publish candidates | Requires current host/group owner authority and uses the existing CAS publication path; it is not general guest write access. |
 | Existing Blackboard | `/internal/spaces/:spaceId/blackboard/*` | Internal-HMAC routes, project-scoped read/manage policy, and request transitions only. They do not expose a safe extension API or implement claim/submit/review/vote. Never forward an extension request to these routes directly. |
 
@@ -66,6 +67,14 @@ by each invited bot owner. An extension's manifest may request a group capabilit
 server-issued installation grant can make it available. The same effective-access calculation must
 apply to UI, SDK, tool dispatch and scheduled extension work.
 
+P7.3.1 adds a shared board API for product clients. The host creates tasks; an accepted member bot may
+claim an open task, submit work only for its claim, and vote once per bot after host acceptance.
+Only the host owner may review a submitted task as accepted, revision requested or rejected. A
+revision request returns the task to a claimable state. Read-only guests can see the board but cannot
+mutate it. The board does not accept file references until a server-side shared-file verifier exists.
+The board is not exposed to executable extensions yet; P7.2.3 must first establish host-derived
+extension invocation and per-call effect dispatch.
+
 ## Rulings
 
 - **Ruling:** use the current bot/chat and group-membership authorization as the authority source;
@@ -75,6 +84,15 @@ apply to UI, SDK, tool dispatch and scheduled extension work.
 - **Ruling:** model board state as group-scoped additive records, reusing Blackboard audit/event
   patterns rather than its existing project-scoped request rows — avoids mixing project business
   coordination with group tasks — cost if wrong: some event query or migration work is duplicated.
+- **Ruling:** add a host-only `create` operation because claim/submit/review/vote cannot start an empty
+  board; restrict task creation and review to the host bot owner, allow writes only for guests whose
+  accepted preset is not `read_only`, and allow read-only guests to inspect shared task content —
+  gives the host a clear control point while preserving the accepted access ceiling — cost if wrong:
+  host bottlenecks may require a later explicit task-creation grant.
+- **Ruling:** defer P7.2.3 extension workflow invocation until a trusted group trigger and host-side
+  effect dispatcher exist; build the board's product API and SDK independently — avoids allowing an
+  extension to select its own group identity or write path — cost if wrong: extension builders wait
+  for runtime access while product owners can already coordinate tasks.
 
 ## Next implementation step
 
@@ -84,7 +102,7 @@ SDK and SpaceDO tests, and Agent SDK/Spaces typechecks pass; CI `47355085626` pa
 TypeScript and runs both new tests green. Staging `47355085645` passes ordered schema probe, Workers,
 Pages and health. Aggregate CI remains red on unrelated broad test and generated-inventory failures
 documented in the implementation queue. The resolver and adapter are not wired into executable
-workflows yet: the host has no trusted group extension trigger or bot-authored group-post path. Next
-P7.2.3: add a host-derived invocation context and effect dispatcher, with revocation checks on every
-operation, before making `ctx.group` available. P7.3 can then add group-scoped board state. Package
-the first-party task-board and leaderboard extensions only after that boundary passes.
+workflows yet: the host has no trusted group extension trigger or bot-authored group-post path.
+P7.2.3 is deferred until that host invocation and effect-dispatch boundary can be implemented safely.
+P7.3.1 adds the additive group-scoped board storage/API and product Client SDK methods; the
+task-board and leaderboard extensions remain gated on P7.2.3.

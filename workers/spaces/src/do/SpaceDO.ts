@@ -3876,6 +3876,56 @@ const MIGRATIONS: Migration[] = [
         candidate_group_chats INTEGER NOT NULL DEFAULT 0 CHECK (candidate_group_chats = 0)
       );`,
   },
+  {
+    version: 179,
+    description: "add tenant- and group-scoped shared task board with append-only activity and one vote per bot",
+    up: `CREATE TABLE IF NOT EXISTS bot_group_board_tasks (
+        task_id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        space_id TEXT NOT NULL,
+        group_thread_id TEXT NOT NULL,
+        title TEXT NOT NULL CHECK(length(title) BETWEEN 1 AND 160),
+        description TEXT NOT NULL DEFAULT '' CHECK(length(description) <= 4000),
+        status TEXT NOT NULL CHECK(status IN ('open','claimed','submitted','accepted','revision_requested','rejected')),
+        created_by_bot_id TEXT NOT NULL,
+        claimed_by_bot_id TEXT,
+        submission TEXT,
+        review_decision TEXT CHECK(review_decision IS NULL OR review_decision IN ('accepted','revision_requested','rejected')),
+        review_notes TEXT,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        FOREIGN KEY(group_thread_id) REFERENCES threads(id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_bot_group_board_tasks_scope
+        ON bot_group_board_tasks(tenant_id,space_id,group_thread_id,status,created_at);
+      CREATE TABLE IF NOT EXISTS bot_group_board_events (
+        event_id TEXT PRIMARY KEY,
+        tenant_id TEXT NOT NULL,
+        space_id TEXT NOT NULL,
+        group_thread_id TEXT NOT NULL,
+        task_id TEXT NOT NULL REFERENCES bot_group_board_tasks(task_id),
+        event_type TEXT NOT NULL CHECK(event_type IN ('created','claimed','submitted','reviewed','voted')),
+        actor_bot_id TEXT NOT NULL,
+        actor_user_id TEXT NOT NULL,
+        details_json TEXT NOT NULL DEFAULT '{}',
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_bot_group_board_events_scope
+        ON bot_group_board_events(tenant_id,space_id,group_thread_id,task_id,created_at);
+      CREATE TABLE IF NOT EXISTS bot_group_board_votes (
+        tenant_id TEXT NOT NULL,
+        space_id TEXT NOT NULL,
+        group_thread_id TEXT NOT NULL,
+        task_id TEXT NOT NULL REFERENCES bot_group_board_tasks(task_id),
+        voter_bot_id TEXT NOT NULL,
+        voter_user_id TEXT NOT NULL,
+        vote TEXT NOT NULL CHECK(vote IN ('approve','reject')),
+        created_at TEXT NOT NULL,
+        PRIMARY KEY(task_id,voter_bot_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_bot_group_board_votes_scope
+        ON bot_group_board_votes(tenant_id,space_id,group_thread_id,task_id);`,
+  },
 ];
 
 interface TemplateResourceProposalRow { id: string; blueprint_id: string; requirement_key: string; resource_type: string; required: number;
@@ -7420,6 +7470,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       const botPauseMatch = url.pathname.match(/^\/projects\/([^/]+)\/bot-pause$/);
       if (method === "POST" && botPauseMatch?.[1]) return this.setBotPaused(botPauseMatch[1], request);
       if (method === "GET" && url.pathname === "/groups/admin-memberships") return this.listSpaceManagedGroupMemberships(url.searchParams);
+      const groupBoardMatch = url.pathname.match(/^\/groups\/([^/]+)\/board(?:\/([^/]+)\/(claim|submit|review|vote))?$/);
+      if (groupBoardMatch?.[1] && method === "GET" && !groupBoardMatch[2]) return this.listGroupBoard(groupBoardMatch[1], url.searchParams);
+      if (groupBoardMatch?.[1] && method === "POST" && !groupBoardMatch[2]) return this.createGroupBoardTask(groupBoardMatch[1], request);
+      if (groupBoardMatch?.[1] && groupBoardMatch[2] && groupBoardMatch[3] && method === "POST") {
+        return this.applyGroupBoardAction(groupBoardMatch[1], groupBoardMatch[2], groupBoardMatch[3] as "claim" | "submit" | "review" | "vote", request);
+      }
       const projectSubspacesMatch = url.pathname.match(/^\/projects\/([^/]+)\/sub-spaces$/);
       if (method === "GET" && projectSubspacesMatch?.[1]) {
         return this.listProjectSubspaces(projectSubspacesMatch[1]);
@@ -14961,6 +15017,138 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       installation_generation: installation.generation, role: installation.member_role,
       accepted_preset: installation.member_preset, capability,
     } }, { headers: { "cache-control": "no-store" } });
+  }
+
+  private resolveGroupBoardActor(threadId: string, input: { tenant_id?: string; space_id?: string; actor_user_id?: string; bot_id?: string }, write: boolean):
+    Response | { tenantId: string; spaceId: string; actorId: string; botId: string; role: "host" | "guest" } {
+    const host = this.currentGroupHost(threadId);
+    if (!host) return Response.json({ error_code: "group_not_found" }, { status: 404 });
+    const tenantId = input.tenant_id ?? "";
+    const spaceId = input.space_id ?? "";
+    const actorId = input.actor_user_id ?? "";
+    const botId = input.bot_id ?? "";
+    if (!tenantId || spaceId !== host.space_id || !actorId || !botId || !this.hasLiveSpaceMembership(spaceId, actorId)) {
+      return Response.json({ error_code: "group_board_forbidden" }, { status: 403 });
+    }
+    const member = queryOne<{ member_bot_id: string; bot_owner_user_id: string; role: "host" | "guest"; accepted_preset: string | null;
+      project_owner: string | null; project_status: string }>(this.ctx.storage.sql as never,
+      `SELECT gm.member_bot_id,gm.bot_owner_user_id,gm.role,gm.accepted_preset,p.created_by AS project_owner,p.status AS project_status
+       FROM bot_group_memberships gm JOIN projects p ON p.id=gm.member_bot_id AND p.space_id=gm.space_id
+       WHERE gm.group_thread_id=? AND gm.space_id=? AND gm.member_bot_id=? AND gm.status='accepted'`, threadId, spaceId, botId);
+    if (!member || member.bot_owner_user_id !== actorId || member.project_owner !== actorId || member.project_status !== "active") {
+      return Response.json({ error_code: "group_board_forbidden" }, { status: 403 });
+    }
+    if (member.role === "guest" && !["read_only", "shared_files", "edit_named_target", "full"].includes(String(member.accepted_preset))) {
+      return Response.json({ error_code: "group_board_forbidden" }, { status: 403 });
+    }
+    if (write && member.role === "guest" && member.accepted_preset === "read_only") {
+      return Response.json({ error_code: "group_board_read_only" }, { status: 403 });
+    }
+    return { tenantId, spaceId, actorId, botId, role: member.role };
+  }
+
+  private listGroupBoard(threadId: string, params: URLSearchParams): Response {
+    const actor = this.resolveGroupBoardActor(threadId, {
+      tenant_id: params.get("tenant_id") ?? "", space_id: params.get("space_id") ?? "",
+      actor_user_id: params.get("viewer_id") ?? "", bot_id: params.get("bot_id") ?? "",
+    }, false);
+    if (actor instanceof Response) return actor;
+    const rows = queryAll<Record<string, unknown>>(this.ctx.storage.sql as never,
+      `SELECT task_id,title,description,status,created_by_bot_id,claimed_by_bot_id,submission,review_decision,review_notes,created_at,updated_at
+       FROM bot_group_board_tasks WHERE tenant_id=? AND space_id=? AND group_thread_id=? ORDER BY created_at,task_id`, actor.tenantId, actor.spaceId, threadId);
+    const data = rows.map((task) => ({ ...task,
+      votes: queryAll<{ vote: string }>(this.ctx.storage.sql as never,
+        "SELECT vote FROM bot_group_board_votes WHERE tenant_id=? AND space_id=? AND group_thread_id=? AND task_id=? ORDER BY created_at,voter_bot_id",
+        actor.tenantId, actor.spaceId, threadId, String(task.task_id)),
+    }));
+    return Response.json({ data }, { headers: { "cache-control": "private, no-store" } });
+  }
+
+  private async createGroupBoardTask(threadId: string, request: Request): Promise<Response> {
+    const body = await request.json<{ tenant_id?: string; space_id?: string; actor_user_id?: string; bot_id?: string; title?: string; description?: string }>()
+      .catch(() => ({} as { tenant_id?: string; space_id?: string; actor_user_id?: string; bot_id?: string; title?: string; description?: string }));
+    const actor = this.resolveGroupBoardActor(threadId, body, true);
+    if (actor instanceof Response) return actor;
+    if (actor.role !== "host") return Response.json({ error_code: "group_board_host_only" }, { status: 403 });
+    const title = typeof body.title === "string" ? body.title.trim() : "";
+    const description = typeof body.description === "string" ? body.description.trim() : "";
+    if (!title || title.length > 160 || description.length > 4000) return Response.json({ error_code: "invalid_group_board_task" }, { status: 400 });
+    const now = new Date().toISOString();
+    const taskId = crypto.randomUUID();
+    this.ctx.storage.transactionSync(() => {
+      execute(this.ctx.storage.sql as never,
+        `INSERT INTO bot_group_board_tasks(task_id,tenant_id,space_id,group_thread_id,title,description,status,created_by_bot_id,created_at,updated_at)
+         VALUES(?,?,?,?,?,?,'open',?,?,?)`, taskId, actor.tenantId, actor.spaceId, threadId, title, description, actor.botId, now, now);
+      execute(this.ctx.storage.sql as never,
+        `INSERT INTO bot_group_board_events(event_id,tenant_id,space_id,group_thread_id,task_id,event_type,actor_bot_id,actor_user_id,details_json,created_at)
+         VALUES(?,?,?,?,?,'created',?,?,?,?)`, crypto.randomUUID(), actor.tenantId, actor.spaceId, threadId, taskId, actor.botId, actor.actorId, JSON.stringify({ title }), now);
+    });
+    return Response.json({ data: queryOne(this.ctx.storage.sql as never,
+      "SELECT task_id,title,description,status,created_by_bot_id,claimed_by_bot_id,submission,review_decision,review_notes,created_at,updated_at FROM bot_group_board_tasks WHERE task_id=?", taskId) }, { status: 201 });
+  }
+
+  private async applyGroupBoardAction(threadId: string, taskId: string, action: "claim" | "submit" | "review" | "vote", request: Request): Promise<Response> {
+    const body = await request.json<{ tenant_id?: string; space_id?: string; actor_user_id?: string; bot_id?: string;
+      content?: string; decision?: string; notes?: string; vote?: string }>().catch(() => ({} as {
+        tenant_id?: string; space_id?: string; actor_user_id?: string; bot_id?: string; content?: string; decision?: string; notes?: string; vote?: string;
+      }));
+    const actor = this.resolveGroupBoardActor(threadId, body, true);
+    if (actor instanceof Response) return actor;
+    if (action === "review" && actor.role !== "host") return Response.json({ error_code: "group_board_host_only" }, { status: 403 });
+    const task = queryOne<{ task_id: string; status: string; claimed_by_bot_id: string | null }>(this.ctx.storage.sql as never,
+      `SELECT task_id,status,claimed_by_bot_id FROM bot_group_board_tasks WHERE task_id=? AND tenant_id=? AND space_id=? AND group_thread_id=?`,
+      taskId, actor.tenantId, actor.spaceId, threadId);
+    if (!task) return Response.json({ error_code: "group_board_task_not_found" }, { status: 404 });
+    const now = new Date().toISOString();
+    let updateSql: string | undefined;
+    let values: unknown[] = [];
+    let eventType: "claimed" | "submitted" | "reviewed" = "claimed";
+    let details: Record<string, unknown> = {};
+    if (action === "claim") {
+      if (task.status === "claimed" && task.claimed_by_bot_id === actor.botId) return Response.json({ data: task });
+      if (task.status !== "open" && task.status !== "revision_requested") return Response.json({ error_code: "group_board_invalid_transition" }, { status: 409 });
+      updateSql = "UPDATE bot_group_board_tasks SET status='claimed',claimed_by_bot_id=?,submission=NULL,review_decision=NULL,review_notes=NULL,updated_at=? WHERE task_id=? AND status=?";
+      values = [actor.botId, now, taskId, task.status]; details = { from: task.status, to: "claimed" };
+    } else if (action === "submit") {
+      if (task.status !== "claimed" || task.claimed_by_bot_id !== actor.botId) return Response.json({ error_code: "group_board_claim_required" }, { status: 409 });
+      const content = typeof body.content === "string" ? body.content.trim() : "";
+      if (!content || content.length > 8000) return Response.json({ error_code: "invalid_group_board_submission" }, { status: 400 });
+      updateSql = "UPDATE bot_group_board_tasks SET status='submitted',submission=?,updated_at=? WHERE task_id=? AND status='claimed' AND claimed_by_bot_id=?";
+      values = [content, now, taskId, actor.botId]; eventType = "submitted"; details = { characters: content.length };
+    } else if (action === "review") {
+      const decision = body.decision;
+      if (task.status !== "submitted" || !["accepted", "revision_requested", "rejected"].includes(String(decision))) return Response.json({ error_code: "group_board_invalid_review" }, { status: 409 });
+      const notes = typeof body.notes === "string" ? body.notes.trim() : "";
+      if (notes.length > 4000) return Response.json({ error_code: "invalid_group_board_review" }, { status: 400 });
+      updateSql = "UPDATE bot_group_board_tasks SET status=?,review_decision=?,review_notes=?,updated_at=? WHERE task_id=? AND status='submitted'";
+      values = [decision, decision, notes || null, now, taskId]; eventType = "reviewed"; details = { decision, notes: notes || null };
+    } else {
+      if (task.status !== "accepted" || !["approve", "reject"].includes(String(body.vote))) return Response.json({ error_code: "group_board_invalid_vote" }, { status: 409 });
+      const existingVote = queryOne<{ voter_bot_id: string }>(this.ctx.storage.sql as never,
+        "SELECT voter_bot_id FROM bot_group_board_votes WHERE task_id=? AND voter_bot_id=?", taskId, actor.botId);
+      if (existingVote) return Response.json({ error_code: "group_board_vote_already_recorded" }, { status: 409 });
+      this.ctx.storage.transactionSync(() => {
+        execute(this.ctx.storage.sql as never,
+          `INSERT INTO bot_group_board_votes(tenant_id,space_id,group_thread_id,task_id,voter_bot_id,voter_user_id,vote,created_at) VALUES(?,?,?,?,?,?,?,?)`,
+          actor.tenantId, actor.spaceId, threadId, taskId, actor.botId, actor.actorId, body.vote, now);
+        execute(this.ctx.storage.sql as never,
+          `INSERT INTO bot_group_board_events(event_id,tenant_id,space_id,group_thread_id,task_id,event_type,actor_bot_id,actor_user_id,details_json,created_at)
+           VALUES(?,?,?,?,?,'voted',?,?,?,?)`, crypto.randomUUID(), actor.tenantId, actor.spaceId, threadId, taskId, actor.botId, actor.actorId, JSON.stringify({ vote: body.vote }), now);
+      });
+      return Response.json({ data: { task_id: taskId, vote: body.vote,
+        votes: queryAll(this.ctx.storage.sql as never, "SELECT vote FROM bot_group_board_votes WHERE tenant_id=? AND space_id=? AND group_thread_id=? AND task_id=? ORDER BY created_at,voter_bot_id", actor.tenantId, actor.spaceId, threadId, taskId) } });
+    }
+    this.ctx.storage.transactionSync(() => {
+      execute(this.ctx.storage.sql as never, updateSql!, ...values);
+      execute(this.ctx.storage.sql as never,
+        `INSERT INTO bot_group_board_events(event_id,tenant_id,space_id,group_thread_id,task_id,event_type,actor_bot_id,actor_user_id,details_json,created_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?)`, crypto.randomUUID(), actor.tenantId, actor.spaceId, threadId, taskId, eventType,
+        actor.botId, actor.actorId, JSON.stringify(details), now);
+    });
+    const updated = queryOne(this.ctx.storage.sql as never,
+      `SELECT task_id,title,description,status,created_by_bot_id,claimed_by_bot_id,submission,review_decision,review_notes,created_at,updated_at
+       FROM bot_group_board_tasks WHERE task_id=? AND tenant_id=? AND space_id=? AND group_thread_id=?`, taskId, actor.tenantId, actor.spaceId, threadId);
+    return Response.json({ data: updated });
   }
 
   /** Bind a chat session to the shared group filesystem only when the running bot's owner

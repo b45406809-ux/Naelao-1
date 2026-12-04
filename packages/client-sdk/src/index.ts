@@ -93,6 +93,23 @@ export interface GroupMemberSummary {
   accepted_target?: string | null;
 }
 
+export type GroupBoardTaskStatus = "open" | "claimed" | "submitted" | "accepted" | "revision_requested" | "rejected";
+
+export interface GroupBoardTask {
+  task_id: string;
+  title: string;
+  description: string;
+  status: GroupBoardTaskStatus;
+  created_by_bot_id: string;
+  claimed_by_bot_id: string | null;
+  submission: string | null;
+  review_decision: "accepted" | "revision_requested" | "rejected" | null;
+  review_notes: string | null;
+  created_at: string;
+  updated_at: string;
+  votes?: Array<{ vote: "approve" | "reject" }>;
+}
+
 export interface Message {
   id: string;
   session_id: string;
@@ -169,6 +186,21 @@ export class NaelaoClient {
         return [{ bot_id: row.member_bot_id, role: row.role as GroupMemberSummary["role"], status: row.status as GroupMemberSummary["status"],
           accepted_preset, accepted_target: typeof row.accepted_target === "string" ? row.accepted_target : null }];
       }) };
+    },
+    board: {
+      list: (spaceId: string, botId: string, chatId: string) =>
+        this.get<GroupBoardTask[]>(this.withQuery(`/v1/spaces/${encodeURIComponent(spaceId)}/groups/${encodeURIComponent(chatId)}/board`, { bot_id: botId })),
+      create: (spaceId: string, botId: string, chatId: string, input: { title: string; description?: string }) =>
+        this.post<GroupBoardTask>(`/v1/spaces/${encodeURIComponent(spaceId)}/groups/${encodeURIComponent(chatId)}/board`, { bot_id: botId, ...input }),
+      claim: (spaceId: string, botId: string, chatId: string, taskId: string) =>
+        this.post<GroupBoardTask>(`/v1/spaces/${encodeURIComponent(spaceId)}/groups/${encodeURIComponent(chatId)}/board/${encodeURIComponent(taskId)}/claim`, { bot_id: botId }),
+      submit: (spaceId: string, botId: string, chatId: string, taskId: string, content: string) =>
+        this.post<GroupBoardTask>(`/v1/spaces/${encodeURIComponent(spaceId)}/groups/${encodeURIComponent(chatId)}/board/${encodeURIComponent(taskId)}/submit`, { bot_id: botId, content }),
+      review: (spaceId: string, botId: string, chatId: string, taskId: string, decision: "accepted" | "revision_requested" | "rejected", notes?: string) =>
+        this.post<GroupBoardTask>(`/v1/spaces/${encodeURIComponent(spaceId)}/groups/${encodeURIComponent(chatId)}/board/${encodeURIComponent(taskId)}/review`, { bot_id: botId, decision, ...(notes ? { notes } : {}) }),
+      vote: (spaceId: string, botId: string, chatId: string, taskId: string, vote: "approve" | "reject") =>
+        this.post<{ task_id: string; vote: "approve" | "reject"; votes: Array<{ vote: "approve" | "reject" }> }>(
+          `/v1/spaces/${encodeURIComponent(spaceId)}/groups/${encodeURIComponent(chatId)}/board/${encodeURIComponent(taskId)}/vote`, { bot_id: botId, vote }),
     },
   };
 
