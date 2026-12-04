@@ -29,6 +29,7 @@ import { DOCUMENT_MODELS, summarizeDocumentInChunks, validateVoiceChannelRespons
   resolveExtensionJobResourceRequest, resolveExtensionKnowledgeResourceRequest, resolveExtensionObjectResourceRequest, resolveExtensionStructuredDataRequest, validateExtensionResourceValue, type DocumentProcessingGateway } from "@naelao/agent-sdk";
 import { opaqueExternalSubject } from "../channel-external-quota.js";
 import { resolveEndUserSpaceRole } from "../../../spaces/src/space-auth.js";
+import { groupPoolAdmissionDisposition } from "../group-pool-admission.js";
 
 type AssistantApprovalPolicySnapshot = {
   approval_mode: "always_ask" | "yolo";
@@ -9194,7 +9195,18 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     let projectSpendReserved = false;
     let llmQuotaReserved = false;
     let lastPlanReservationId: string | undefined;
+    const groupPoolReservations = new Map<string, { projectId: string; model: string; pricing?: { inputUsdPerToken: number; outputUsdPerToken: number } }>();
+    const pendingGroupPoolReservationIds: string[] = [];
+    const releaseGroupPoolReservation = async (reservationId: string, projectId: string): Promise<void> => {
+      if (!this.env.SPACES_WORKER) return;
+      await this.env.SPACES_WORKER.fetch(new Request(
+        `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/spend`,
+        { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
+          body: JSON.stringify({ action: "release_reservation", reservation_id: reservationId }) },
+      )).catch(() => undefined);
+    };
     const planMetered = callerRole === "product_end_user" || BUILDER_CALLER_ROLES.has(callerRole ?? "");
+    if (verifiedGroupExecution?.host_pool_enabled && !planMetered) throw new Error("group_pool_caller_plan_required");
     if (!engineEnv.airGappedOnly && !engineEnv.localModelMachine && !requestedModel.startsWith("local/") && !requestedModel.startsWith("custom/")) {
       let documentCalls = 0;
       const processDocument = async <K extends keyof DocumentProcessingGateway>(operation: K, input: Parameters<DocumentProcessingGateway[K]>[0]) => {
@@ -9298,26 +9310,81 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         const inferencePricing = verifiedGroupGuestFallback?.model === inference.model ? fallbackModelPricing : modelPricing;
         const estimate = estimateRequestCostCredits(inference.serializedRequestBytes, inference.maxOutputTokens, inference.model,
           inference.model.startsWith("openrouter/") ? inferencePricing : undefined);
+        const applyGuestFallback = (): void => {
+          if (verifiedGroupGuestFallback?.model !== inference.model) return;
+          body.model = inference.model;
+          body.openRouterCapabilityEvidence = verifiedGroupGuestFallback.evidence;
+          if (fallbackModelPricing) modelPricing = fallbackModelPricing;
+        };
+        const hostPoolEnabled = verifiedGroupExecution?.host_pool_enabled === true;
+        let hostPoolReservationId: string | undefined;
+        if (hostPoolEnabled && (!verifiedGroupExecution || !this.env.SPACES_WORKER)) throw new Error("group_pool_reservation_unavailable");
+        if (hostPoolEnabled && verifiedGroupExecution && this.env.SPACES_WORKER) {
+          const hostProjectId = verifiedGroupExecution.host_bot_id;
+          const reservationId = `${runId}:pool:${++reservationSequence}`;
+          const poolResponse = await this.env.SPACES_WORKER.fetch(new Request(
+            `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(hostProjectId)}/spend`,
+            { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
+              body: JSON.stringify({ action: "reserve", reservation_id: reservationId, run_id: runId, credits: estimate.estimatedCredits }) },
+          ));
+          const disposition = groupPoolAdmissionDisposition(true, poolResponse.status);
+          if (disposition === "unavailable") throw new Error("group_pool_reservation_unavailable");
+          if (disposition === "host_pool") {
+            hostPoolReservationId = reservationId;
+            groupPoolReservations.set(reservationId, { projectId: hostProjectId, model: inference.model,
+              ...(inferencePricing ? { pricing: inferencePricing } : {}) });
+            pendingGroupPoolReservationIds.push(reservationId);
+          }
+        }
+        const releaseCurrentPoolHold = async (): Promise<void> => {
+          if (!hostPoolReservationId || !verifiedGroupExecution) return;
+          await releaseGroupPoolReservation(hostPoolReservationId, verifiedGroupExecution.host_bot_id);
+          groupPoolReservations.delete(hostPoolReservationId);
+          const pendingIndex = pendingGroupPoolReservationIds.indexOf(hostPoolReservationId);
+          if (pendingIndex >= 0) pendingGroupPoolReservationIds.splice(pendingIndex, 1);
+        };
         // The monthly plan quota applies to every platform-paid run by a person, inside a project
         // or not. It used to apply only outside projects — and every Space chat runs in the Space
         // bot's project, so nothing reached the meter and free caps were never enforced.
         if (planMetered && !(llmQuotaReserved && lastPlanReservationId)) {
-          if (!this.env.BILLING_WORKER) throw new Error("monthly_llm_quota_reservation_unavailable");
-          const response = await this.env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/reserve", {
-            method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
-            body: JSON.stringify({ reservation_id: `${runId}:${++reservationSequence}`, run_id: runId, space_id: spaceId,
-              estimated_tokens: estimate.estimatedInputTokens + estimate.reservedOutputTokens,
-              ...(userId ? { payer_user_id: userId } : {}),
-              ...(groupBillingAttribution ? { bot_owner_id: groupBillingAttribution.botOwnerId, group_id: groupBillingAttribution.groupId } : {}),
-              ...(scheduledServiceContext ? { service_identity_id: scheduledServiceContext.service_identity_id,
-                service_authorization_revision: scheduledServiceContext.authorization_revision } : {}) }),
-          }));
-          if (response.status === 402) return "plan_token_quota_reached";
-          if (!response.ok) throw new Error("monthly_llm_quota_reservation_unavailable");
+          if (!this.env.BILLING_WORKER) {
+            await releaseCurrentPoolHold();
+            throw new Error("monthly_llm_quota_reservation_unavailable");
+          }
+          let response: Response;
+          try {
+            response = await this.env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/reserve", {
+              method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
+              body: JSON.stringify({ reservation_id: `${runId}:${++reservationSequence}`, run_id: runId, space_id: spaceId,
+                estimated_tokens: estimate.estimatedInputTokens + estimate.reservedOutputTokens,
+                ...(userId ? { payer_user_id: userId } : {}),
+                ...(groupBillingAttribution ? { bot_owner_id: groupBillingAttribution.botOwnerId, group_id: groupBillingAttribution.groupId } : {}),
+                ...(scheduledServiceContext ? { service_identity_id: scheduledServiceContext.service_identity_id,
+                  service_authorization_revision: scheduledServiceContext.authorization_revision } : {}) }),
+            }));
+          } catch (error) {
+            await releaseCurrentPoolHold();
+            throw error;
+          }
+          if (response.status === 402) {
+            await releaseCurrentPoolHold();
+            return "plan_token_quota_reached";
+          }
+          if (!response.ok) {
+            await releaseCurrentPoolHold();
+            throw new Error("monthly_llm_quota_reservation_unavailable");
+          }
           llmQuotaReserved = true;
           lastPlanReservationId = `${runId}:${reservationSequence}`;
           // A project's own spend cap still applies on top of the plan quota.
-          if (!(projectId && hasSpendCap)) return true;
+          if (hostPoolEnabled || !(projectId && hasSpendCap)) {
+            applyGuestFallback();
+            return true;
+          }
+        }
+        if (hostPoolEnabled) {
+          applyGuestFallback();
+          return true;
         }
         const response = await this.env.SPACES_WORKER.fetch(new Request(
           `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId!)}/spend`,
@@ -9329,25 +9396,36 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         if (response.status === 402) return "project_spend_cap_reached";
         if (!response.ok) throw new Error("project_spend_reservation_unavailable");
         projectSpendReserved = true;
-        if (verifiedGroupGuestFallback?.model === inference.model) {
-          body.model = inference.model;
-          body.openRouterCapabilityEvidence = verifiedGroupGuestFallback.evidence;
-          if (fallbackModelPricing) modelPricing = fallbackModelPricing;
-        }
+        applyGuestFallback();
         return true;
       } } : {}),
-      ...(planMetered ? { inferenceCompleted: async (usage: { input_tokens: number; output_tokens: number }) => {
+      ...(planMetered || verifiedGroupExecution?.host_pool_enabled ? { inferenceCompleted: async (usage: { input_tokens: number; output_tokens: number }) => {
         // Shrink the call's worst-case hold (one token per byte plus the output cap) to what it
         // used, so a long run and its parallel workers stop stacking ~5x their real use against
         // the plan's daily window. Settlement at the end of the run is unchanged.
         const reservationId = lastPlanReservationId;
         lastPlanReservationId = undefined;
-        if (!reservationId || !this.env.BILLING_WORKER) return;
         const actual = Math.max(0, Math.trunc(usage.input_tokens + usage.output_tokens));
-        await this.env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/trim", {
-          method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
-          body: JSON.stringify({ reservation_id: reservationId, actual_tokens: actual }),
-        })).catch(() => undefined);
+        if (reservationId && this.env.BILLING_WORKER) {
+          await this.env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/trim", {
+            method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
+            body: JSON.stringify({ reservation_id: reservationId, actual_tokens: actual }),
+          })).catch(() => undefined);
+        }
+        const poolReservationId = pendingGroupPoolReservationIds.shift();
+        const poolReservation = poolReservationId ? groupPoolReservations.get(poolReservationId) : undefined;
+        if (poolReservationId && poolReservation && this.env.SPACES_WORKER) {
+          const credits = poolReservation.pricing
+            ? tokensToCreditsAtPrice(Math.max(0, Math.trunc(usage.input_tokens)), Math.max(0, Math.trunc(usage.output_tokens)),
+              poolReservation.pricing.inputUsdPerToken, poolReservation.pricing.outputUsdPerToken)
+            : tokensToCredits(actual, 0, poolReservation.model);
+          const response = await this.env.SPACES_WORKER.fetch(new Request(
+            `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(poolReservation.projectId)}/spend`,
+            { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
+              body: JSON.stringify({ action: "settle_reservation", reservation_id: poolReservationId, credits }) },
+          )).catch(() => undefined);
+          if (response?.ok) groupPoolReservations.delete(poolReservationId);
+        }
       } } : {}),
       ...(this.env.LOCAL_TUNNEL && userId ? {
         localCompletion: async (payload: Record<string, unknown>) => {
@@ -9626,8 +9704,16 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         return Response.json(result);
       }
 
-      const settleRun = (): Promise<void> => this.settleRunBilling({
-        spaceId, tenantId, projectId, userId, callerRole, hasSpendCap, runId,
+      const settleRun = async (): Promise<void> => {
+        for (const reservationId of pendingGroupPoolReservationIds.splice(0)) {
+          const reservation = groupPoolReservations.get(reservationId);
+          if (!reservation) continue;
+          await releaseGroupPoolReservation(reservationId, reservation.projectId);
+          groupPoolReservations.delete(reservationId);
+        }
+        await this.settleRunBilling({
+        spaceId, tenantId, projectId, userId, callerRole,
+        hasSpendCap: verifiedGroupExecution?.host_pool_enabled ? false : hasSpendCap, runId,
         tokensUsed: result.result?.tokens_used ?? 0,
         inputTokens: result.result?.input_tokens ?? 0,
         outputTokens: result.result?.output_tokens ?? 0,
@@ -9644,7 +9730,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         ...(typeof scheduledServiceContext?.service_identity_id === "string" && typeof scheduledServiceContext.authorization_revision === "string"
           ? { serviceIdentityId: scheduledServiceContext.service_identity_id,
             serviceAuthorizationRevision: scheduledServiceContext.authorization_revision } : {}),
-      });
+        });
+      };
 
       // MS-26: a goal held for budget approval is a WAITING outcome. Nothing is published or reported as
       // done: the run reports the existing `awaiting_approval` status with the structured detail
