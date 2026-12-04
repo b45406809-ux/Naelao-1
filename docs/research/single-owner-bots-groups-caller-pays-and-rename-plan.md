@@ -7,6 +7,9 @@ default that the Space plan pays for every group run.
 
 Ruling: Space members may discover active, individually owned bot names/IDs only to invite a bot; the directory returns no owner IDs, chats, settings, files, or workspace data — enables cross-owner group invites while retaining private bot state — cost if wrong: bot existence/name visibility within the Space may be broader than desired.
 Ruling: Space owners/admins may list active and pending group guest membership metadata and remove a guest bot only while they hold current Space admin authority; the response excludes transcripts, owner chats, files, and owner IDs, and the host bot cannot be removed — provides incident oversight without widening private-chat access — cost if wrong: admins may see limited bot and group names within their Space.
+Ruling: the `role=space` singleton remains the Space system assistant and is excluded from personal-bot sharing conversion because it has no individual owner and its Space-wide job is distinct — preserves the required Space assistant while personal bots move to one owner — cost if wrong: a system-managed assistant remains an explicit exception to the one-human-owner rule.
+Ruling: a former collaborator is mapped only when exactly one active, same-Space, individually owned bot with a default agent matches that user; zero or multiple matches are quarantined and no starter bot is created — prevents guessing or creating billable agents — cost if wrong: some former collaborators need manual resolution before they can rejoin.
+Ruling: if a legacy public/shared project or group exceeds the five-bot limit, preserve its data, privatize legacy project access and quarantine the unresolved membership set instead of splitting one collaboration into disconnected groups — preserves a clear access boundary and the approved cap — cost if wrong: former collaborators temporarily lose access while the group is resolved.
 
 ## Product contract
 
@@ -100,6 +103,30 @@ or missing ownership instead of guessing. Only create a starter bot for a former
 it is required to preserve that member's existing state/relationships. Remove sharing UI/API paths
 after migration. Retain legacy tables and columns; dropping them is blocked pending separate owner
 approval. Use reviewed additive migrations through the authorized workflow only.
+
+For P5, run the conversion before retiring any legacy route. A conversion candidate is an active
+non-`role=space` project with public visibility or a non-owner `project_members` row. Use
+`projects.created_by` as its host owner; if that owner is missing or not a current member of the
+same Space, quarantine the record rather than infer an owner. For each explicit former member, map
+the user only to exactly one active same-Space individually owned bot with a default agent. For a
+public project, include current Space members as former collaborators. No bot or multiple matching
+bots is a quarantined case; do not create starter bots.
+
+For eligible candidates, create or reuse a host-owned group chat with an accepted host membership
+and pending `read_only` guest invitations; owners still accept before any guest can read or act.
+Convert existing `group_project_ids` chats using their explicit bot IDs, retaining their chat IDs.
+Enforce the five-bot total including pending invites. If all former members do not fit, keep the
+source record and membership data in a metadata-only quarantine, privatize the legacy project and
+remove its non-owner ACL rows so legacy access cannot bypass the group boundary. Preserve all
+messages and files. Keep `project_members` and visibility columns/tables; only remove stale grants
+in the additive data conversion. The `role=space` singleton remains the existing Space system
+assistant and is not rewritten as a user-owned bot.
+
+The migration must be idempotent and transactional. Add a per-source conversion record and
+metadata-only issue rows with a resolution state; never log messages, file contents, credentials or
+private owner-chat data. First expose a dry-run count by issue category and a scoped admin report,
+then convert in bounded batches and verify each batch before the exact legacy share APIs/UI are
+retired. Do not delete legacy tables or columns.
 
 ### P6 — Public naming
 
@@ -264,6 +291,7 @@ production deployment remain owner-approval gates.
 | P4.1 — accepted ownership transfer | Deployed; broad CI remains red | Additive migration 174 and request/inbox/accept/decline/cancel routes are deployed. Acceptance transaction switches project owner, project ACL and guest-model policy; host groups follow the bot, guest memberships are revoked, and host-pool opt-in is cleared. The former owner retains creator-only historical tier-4 chat access, with no current bot execution authority. Transfers reject the Space bot and any bot with unrelated legacy project members until P5 migration. Focused ownership-transfer tests pass 2/2 in CI; typecheck and lint pass. CI `47271813556` fails broader root, contract and package/worker suites, including the stale migration-version assertion (expected 172, current 174) and generated quality-inventory drift; these failures are not evidence against the focused transfer tests. Staging `47271813647` succeeds. Local SQLite migration smoke, TS/TSX syntax checks and `git diff --check` passed before push; focused Vitest could not start locally because built `@naelao/tracing` and Hono are missing. | Complete. Continue with reversible owner/admin pause and run-admission enforcement, then metadata-only admin group removal. |
 | P4.2 — reversible pause and enforcement | Deployed (`1a11c65b`) | Additive migration 175 adds reversible pause fields separate from archive. Owner and Space owner/admin can pause/resume; ordinary members cannot pause or read a private bot. The project UI shows the control only to owner/admin and explains in-flight work may finish. The shared run gate returns 423 before new inference/reservation; paused inbound channel events are held before dispatch and left retryable. Focused Spaces tests pass 13/13 locally (pause authorization and migration replay); Agents admission tests pass 3/3; Router product-path tests pass 151/151. CI `47274725934` passes lint and full workspace typecheck; its focused bot-pause (2/2), migration replay (11/11), Agents admission (3/3) and Router path (151/151) suites pass. Broad CI remains red: 15/835 package/worker test files failed (820 passed), 23/5,366 tests failed (5,336 passed, 7 skipped), and the generated quality inventory is stale; failures are not classified by this substep. Staging `47274725768` succeeds through migration 175, Workers, Pages and health. | Complete; P4.3 is deployed as `49c856ca`. |
 | P4.3 — metadata-only Space-admin group removal | `49c856ca` | Local Spaces group-thread Vitest passes 11/11; local Router product-path Vitest passes 152/152; Spaces typecheck passes. CI `47276916147` lint and full workspace typecheck pass; focused Spaces `group-threads.test.ts` passes 11/11. Broad suites remain red: unit/integration 91/344 files and 374/3,397 tests failed; contract 2/17 files and 2/178 tests failed; package/worker 15/835 files and 23/5,368 tests failed (5,338 pass, 7 skipped); quality-inventory check fails on existing generated drift. Router and Shell local typechecks are blocked by unbuilt workspace exports, but CI workspace typecheck passes. Staging workflow `47276916000` succeeds through schema preflight, Workers, Pages and health probe. `git diff --check` passes. | Deployed. Space admins get metadata-only guest membership oversight and can revoke a guest; no transcript route is exposed and hosts cannot be removed. Next: P5 inventory the concrete migration data and idempotency requirements, then add a reviewed, additive conversion with quarantine for ambiguous owners before retiring legacy sharing reads/writes. |
+| P5.0 — legacy sharing conversion rules | docs-only checkpoint | Read-only inventory of project visibility, creator ownership, `project_members`, legacy `group_project_ids`, bot owner mapping, Space singleton behavior and five-bot cap; `git diff --check` | Design set: only unique current same-Space bot owners become pending read-only guests; unresolved owners and over-cap projects are quarantined and legacy visibility is privatized; no starter bot or legacy table deletion. Next: add dry-run/issue schema and deterministic SQLite fixtures before wiring any live conversion. |
 
 
 ## Completion condition
