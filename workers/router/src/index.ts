@@ -772,6 +772,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // are intentionally not part of this alias.
   /^\/spaces\/([^/]+)\/bots\/[^/]+\/workspace\/files$/,
   /^\/spaces\/([^/]+)\/bots\/[^/]+\/workspace\/files\/[^/]+(?:\/[^/]+)*$/,
+  /^\/spaces\/([^/]+)\/bots\/[^/]+\/chats$/,
   /^\/spaces\/([^/]+)\/projects(\/[^/]+)?$/,
   // The Shell ensures the Space bot project on load; Spaces requires current Space membership.
   /^\/spaces\/([^/]+)\/space-bot$/,
@@ -1794,6 +1795,33 @@ const proxyBotWorkspaceFileRead = async (c: Context<{ Bindings: Env; Variables: 
 };
 api.get("/spaces/:spaceId/bots/:botId/workspace/files", proxyBotWorkspaceFileRead);
 api.get("/spaces/:spaceId/bots/:botId/workspace/files/*", proxyBotWorkspaceFileRead);
+api.get("/spaces/:spaceId/bots/:botId/chats", async c => {
+  const botId = c.req.param("botId");
+  if (!botId) return c.json({ error_code: "not_found" }, 404);
+  const url = new URL(c.req.url);
+  url.pathname = url.pathname.replace(/\/bots\/[^/]+\/chats$/, "/threads");
+  // The path is authoritative. A conflicting project_id query must never widen the chat list.
+  url.searchParams.set("project_id", botId);
+  const response = await proxyTo(c.env.SPACES_WORKER, c.get("claims"), new Request(url, c.req.raw), c.env.PLATFORM_SECRET);
+  if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) return response;
+  const payload = await response.clone().json().catch(() => null) as Record<string, unknown> | null;
+  if (!payload || !Array.isArray(payload.data)) return response;
+  const data = payload.data.map((value: unknown) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    const row = value as Record<string, unknown>;
+    const chatId = typeof row.chat_id === "string" ? row.chat_id : typeof row.id === "string" ? row.id : undefined;
+    const resultBotId = typeof row.group_host_bot_id === "string" ? row.group_host_bot_id
+      : typeof row.bot_id === "string" ? row.bot_id
+      : typeof row.project_id === "string" ? row.project_id : botId;
+    return { ...row, ...(chatId ? { chat_id: chatId } : {}), bot_id: resultBotId };
+  });
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  headers.delete("content-encoding");
+  headers.delete("etag");
+  headers.set("content-type", "application/json; charset=utf-8");
+  return new Response(JSON.stringify({ ...payload, data }), { status: response.status, headers });
+});
 
 // Spaces CRUD → spaces worker
 // F15: this catch-all MUST be registered AFTER every specific /spaces/:spaceId/... route

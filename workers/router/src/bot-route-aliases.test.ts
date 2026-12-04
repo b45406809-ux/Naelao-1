@@ -74,4 +74,36 @@ describe("public bot collection and detail aliases (P6.3)", () => {
     ];
     for (const path of denied) expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path)), path).toBe(false);
   });
+
+  it("pins bot chat listings to the path bot and adds additive chat vocabulary", async () => {
+    const secret = "bot-chat-list-alias-test-secret";
+    const seen: Array<{ method: string; url: string }> = [];
+    const spacesFetch = vi.fn(async (request: Request) => {
+      seen.push({ method: request.method, url: `${new URL(request.url).pathname}${new URL(request.url).search}` });
+      return Response.json({ data: [
+        { id: "owner-chat", project_id: "bot-1", title: "Private chat" },
+        { id: "group-chat", project_id: "host-bot", group_host_bot_id: "host-bot", title: "Group chat" },
+      ], count: 2 });
+    });
+    const token = await signJwt({ sub: "owner-1", tid: "tenant-1", email: "owner@example.test", role: "owner", scopes: [] }, secret);
+    const PLATFORM_DB = { prepare: () => ({ bind: () => ({ first: async () => ({ status: "active", reseller_status: "active" }) }) }) } as unknown as D1Database;
+    const env = { ENVIRONMENT: "test", JWT_SECRET: secret, PLATFORM_SECRET: secret, PLATFORM_DB,
+      SPACES_WORKER: { fetch: spacesFetch }, AGENTS_WORKER: { fetch: vi.fn() } } as unknown as Env;
+    const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+
+    const response = await app.request("/v1/spaces/space-1/bots/bot-1/chats?project_id=other-bot&limit=5", { headers }, env);
+    expect(response.status).toBe(200);
+    expect(seen).toEqual([{ method: "GET", url: "/spaces/space-1/threads?project_id=bot-1&limit=5" }]);
+    const body = await response.json() as { data: Array<Record<string, unknown>>; count: number };
+    expect(body.count).toBe(2);
+    expect(body.data).toEqual([
+      { id: "owner-chat", chat_id: "owner-chat", project_id: "bot-1", bot_id: "bot-1", title: "Private chat" },
+      { id: "group-chat", chat_id: "group-chat", project_id: "host-bot", group_host_bot_id: "host-bot", bot_id: "host-bot", title: "Group chat" },
+    ]);
+  });
+
+  it("allows only the bot chat collection, not chat detail paths", () => {
+    expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test("/spaces/space-1/bots/bot-1/chats"))).toBe(true);
+    expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test("/spaces/space-1/bots/bot-1/chats/chat-1"))).toBe(false);
+  });
 });
