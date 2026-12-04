@@ -82,14 +82,24 @@ conversion process. It does not authorize a global cutover or production data ch
   suites pass 38/38; Spaces `tsc --noEmit -p .` and `git diff --check` pass. Browser acceptance is
   not yet run. The retirement page still needs staging verification against a dedicated QA Space.
 - A follow-up read audit found additional stale-ACL consumers: project detail reads, public project
-  automation access, helper calls that read `project_members`, and user-created chats. P5.4.3 makes
-  `getProjectMemberRole` return only the canonical bot owner after retirement, independently gates
-  project detail and automation routes to the bot owner/Space admin, and denies new owner-chat
-  creation to former collaborators. Seven focused Spaces suites pass 39/39 and Spaces typecheck
-  passes. This follow-up is local and awaits the P5.4.2 workflow before its own push.
+  automation access, helper calls that read `project_members`, and user-created chats. P5.4.3
+  (`cb5ebdc3`) makes `getProjectMemberRole` return only the canonical bot owner after retirement,
+  independently gates project detail and automation routes to the bot owner/Space admin, and denies
+  new owner-chat creation to former collaborators. Archived owner chats remain owner-only. Seven
+  focused Spaces suites pass 39/39 and Spaces typecheck passes. Staging `47294188621` succeeds; CI
+  `47294188510` passes lint/typecheck and repeats the earlier broad failures (unit/integration 91/344
+  files and 374 tests, contracts 2/17, package/workers 18/836 files and 33 tests, native Node 1/61,
+  stale generated inventory). The recurring `thread-hierarchy` failure is also present in run
+  `47292051414`, so it predates this patch.
+- The first live retirement action on the dedicated staging QA Space returned 401 `Malformed JWT`
+  (`e5a521c0-d15e-470a-8646-9e0594f74cc6`). The preview showed zero project and group candidates,
+  and the failed request did not write the retirement marker. Root cause: Router's exact product
+  session allowlist had preview/convert entries but omitted `/bot-sharing-migration/retire`.
+  P5.4.4 adds only this exact path and a nested-path rejection test (Router suite 155/155 locally).
+  A local Shell copy update replaces the misleading "remaining candidates" message on generic API
+  failure. The focused Router route suite passes 155/155. P5.4.4 is ready for commit/push after P5.4.3 staging succeeded.
 - Still open: archived-thread reads and cross-surface verification, removal/omission of legacy
   visibility/member controls, complete staging-tenant inventory, and live isolated retirement
-  acceptance. Do not retire any production Space or remove legacy schema. Next: finish P5.4.3,
-  deploy the remaining audit changes, finish archived-record access checks, then exercise preview
-  → bounded conversion → retirement → owner and former-member readback on a fresh isolated staging
-  Space.
+  acceptance. Do not retire any production Space or remove legacy schema. Next: complete archived
+  record access checks, deploy the exact-route correction, then exercise preview → retirement →
+  owner and former-member readback on the same isolated staging Space.

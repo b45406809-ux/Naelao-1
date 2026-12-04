@@ -818,6 +818,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/group-memberships$/,
   /^\/spaces\/([^/]+)\/bot-sharing-migration\/preview$/,
   /^\/spaces\/([^/]+)\/bot-sharing-migration\/convert$/,
+  /^\/spaces\/([^/]+)\/bot-sharing-migration\/retire$/,
   /^\/spaces\/([^/]+)\/groups\/([^/]+)\/leave$/,
   /^\/spaces\/([^/]+)\/group-invitations$/,
   /^\/spaces\/([^/]+)\/group-invitations\/([^/]+)\/(?:accept|decline)$/,

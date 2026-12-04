@@ -170,7 +170,7 @@ export default function ProjectBotsPage() {
     } catch {
       setLegacySharingError(action === "convert"
         ? "The conversion batch did not finish. Refresh the preview and retry."
-        : "Retirement was not recorded. Refresh the preview; remaining candidates may need conversion first.");
+        : "Retirement was not recorded. Refresh the preview and retry, or contact support if this keeps happening.");
     } finally {
       setLegacySharingAction(false);
     }
