@@ -636,7 +636,9 @@ export default function ProjectBotsPage() {
                   </div>
                   <span className="badge badge-blue">{project.role === "space" ? "Space" : "Planner"}</span>
                 </div>
-                <CardDesc>{planner?.name ?? "Bot"}{project.description ? ` · ${project.description}` : ""}</CardDesc>
+                <CardDesc>{project.role === "space"
+                  ? "Space assistant. Chats are private to you."
+                  : `${planner?.name ?? "Bot"}${project.description ? ` · ${project.description}` : ""}`}</CardDesc>
                 <div style={{ minHeight: 34, fontSize: 11.5, color: "var(--text3)", margin: "10px 0" }}>
                   {latestThread ? `Last chat activity ${relativeTime(latestThread.updated_at)}` : "No chats yet"}
                 </div>
