@@ -1549,7 +1549,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         const allowed = await this.reserveRunInferenceCost({ spaceId: args.spaceId, tenantId: args.tenantId, projectId: args.projectId,
           userId: args.userId, callerRole: args.callerRole, hasSpendCap: args.hasSpendCap, runId: processingRunId, model: args.model,
           serializedRequestBytes: request.requestBytes, maxOutputTokens: request.maxOutputTokens, sequence: 1,
-          modelPricing: args.pricing, onReserved: (kind) => { if (kind === "plan") planReserved = true; else reserved = true; } });
+          modelPricing: args.pricing, payerUserId: args.userId,
+          onReserved: (kind) => { if (kind === "plan") planReserved = true; else reserved = true; } });
         if (!allowed) throw new Error("document_processing_budget_exhausted");
       },
       recordUsage: async (usage) => this.settleRunBilling({ spaceId: args.spaceId, tenantId: args.tenantId, projectId: args.projectId,
@@ -14607,7 +14608,6 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           spaceId: body.spaceId, tenantId: body.tenantId, projectId: body.projectId, userId: body.userId,
           callerRole: body.callerRole, hasSpendCap: gate.hasSpendCap, runId, model, serializedRequestBytes, maxOutputTokens, modelPricing: legacyModelPricing,
           payerUserId: body.userId,
-          ...(body.groupExecution ? { botOwnerId: body.groupExecution.guest_owner_user_id, groupId: body.groupExecution.group_thread_id } : {}),
           sequence: ++legacyReservationSequence,
           onReserved: (kind) => { if (kind === "project") legacyProjectReserved = true; else legacyLlmQuotaReserved = true; },
         })

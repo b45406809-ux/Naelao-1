@@ -145,6 +145,12 @@ jobs:
             --command="SELECT input_tokens,output_tokens FROM usage_events LIMIT 0" \
             --remote
           npx wrangler d1 execute "$DB_ID" \
+            --command="SELECT payer_user_id,bot_owner_id,group_id FROM llm_token_reservations LIMIT 0" \
+            --remote
+          npx wrangler d1 execute "$DB_ID" \
+            --command="SELECT payer_user_id,bot_owner_id,group_id FROM usage_events LIMIT 0" \
+            --remote
+          npx wrangler d1 execute "$DB_ID" \
             --command="SELECT id,revision,body_json,archived FROM plan_classes LIMIT 0" \
             --remote
           npx wrangler d1 execute "$DB_ID" \

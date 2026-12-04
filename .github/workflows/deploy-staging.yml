@@ -163,6 +163,8 @@ jobs:
           npx wrangler d1 execute "$DB_ID" --command="SELECT id,org_id,status,sending_paused_reason FROM nemail_tenants LIMIT 0" --remote
           npx wrangler d1 execute "$DB_ID" --command="SELECT id,tenant_id,payload_sha256 FROM managed_execution_approvals LIMIT 0" --remote
           npx wrangler d1 execute "$DB_ID" --command="SELECT metadata_json FROM usage_events LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT payer_user_id,bot_owner_id,group_id FROM llm_token_reservations LIMIT 0" --remote
+          npx wrangler d1 execute "$DB_ID" --command="SELECT payer_user_id,bot_owner_id,group_id FROM usage_events LIMIT 0" --remote
           npx wrangler d1 execute "$DB_ID" --command="SELECT id,provider,event_id,body_sha256 FROM provider_event_dead_letters LIMIT 0" --remote
 
       - name: Deploy preflight (staging, offline)

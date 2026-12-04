@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0314_sandbox_execution_accounts",
+  "requiredSchemaVersion": "0315_group_llm_billing_attribution",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1259,6 +1259,10 @@
     {
       "filename": "0314_sandbox_execution_accounts.sql",
       "sha256": "1c52e980906995fb85a87619e277965f93f9248e357995859de8aaaa831ae2d1"
+    },
+    {
+      "filename": "0315_group_llm_billing_attribution.sql",
+      "sha256": "e5932c0a0e7a763c31b473d9599b962c6e12ad1aacc820b5be051d2ca0b8b41a"
     }
   ]
 }
