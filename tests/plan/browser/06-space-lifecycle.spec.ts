@@ -150,7 +150,7 @@ test("J2.3: switching Spaces ignores stale requests and persists the selection a
     await firstGate;
     const origin = route.request().headers().origin;
     await route.fulfill({
-      json: { data: [{ id: `stale-${first.id}`, name: firstProject }], count: 1 },
+      json: { data: [{ id: `stale-${first.id}`, name: firstProject, status: "active" }], count: 1 },
       headers: origin ? { "access-control-allow-origin": origin, "access-control-allow-credentials": "true" } : {},
     });
   });
@@ -158,7 +158,7 @@ test("J2.3: switching Spaces ignores stale requests and persists the selection a
     if (route.request().method() !== "GET") return route.continue();
     const origin = route.request().headers().origin;
     return route.fulfill({
-      json: { data: [{ id: `current-${second.id}`, name: secondProject }], count: 1 },
+      json: { data: [{ id: `current-${second.id}`, name: secondProject, status: "active" }], count: 1 },
       headers: origin ? { "access-control-allow-origin": origin, "access-control-allow-credentials": "true" } : {},
     });
   });
