@@ -39,8 +39,7 @@ async function getResetMail(page: import("@playwright/test").Page, spaceId: stri
 async function requestResetFromShell(page: import("@playwright/test").Page, productSlug: string, email: string) {
   await page.goto(`/p/${productSlug}/login`, { waitUntil: "domcontentloaded" });
   await page.getByRole("link", { name: "Forgot password?" }).click();
-  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/forgot-password$`));
-  await page.waitForLoadState("networkidle");
+  await page.waitForURL(new RegExp(`/p/${productSlug}/forgot-password$`), { waitUntil: "networkidle" });
   await page.getByRole("textbox", { name: "Email" }).fill(email);
   await page.getByRole("button", { name: "Send reset link" }).click();
   await expect(page.getByText("If an account with that email exists, a reset link has been sent.")).toBeVisible();
@@ -55,6 +54,7 @@ test("J1.4: Product and Builder password reset links work once and reject expire
   const mail = await getResetMail(page, spaceId, account.end_user_id);
   expect(mail.reset_url).toContain(`/p/${productSlug}/reset-password#token=`);
 
+  await page.waitForURL(new RegExp(`/p/${productSlug}/forgot-password$`), { waitUntil: "networkidle" });
   await page.goto(mail.reset_url!, { waitUntil: "domcontentloaded" });
   await page.waitForLoadState("networkidle");
   await expect(page.getByPlaceholder("Reset token")).toHaveCount(0);

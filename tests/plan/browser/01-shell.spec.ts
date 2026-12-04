@@ -162,7 +162,18 @@ test("J2.1: create the first Space and show provisioning status", async ({ page 
   expect(createResponse.status()).toBe(201);
   const created = await createResponse.json() as { id: string; status: "active" | "provisioning" };
   if (created.status === "active") {
-    await page.waitForURL(new RegExp(`/p/${productSlug}/new$`), { waitUntil: "networkidle" });
+    const session = await page.evaluate((id) => {
+      const value = localStorage.getItem(`naelao_product_session:${id}`);
+      return value ? JSON.parse(value) as { session_token: string; end_user_id: string } : null;
+    }, spaceId);
+    expect(session?.session_token).toBeTruthy();
+    const spacesResponse = await page.request.get(`http://127.0.0.1:8787/v1/spaces/${spaceId}/my-spaces`, {
+      headers: { authorization: `Bearer ${session!.session_token}`, "x-naelao-end-user-id": session!.end_user_id },
+    });
+    expect(spacesResponse.status(), `my-spaces response for newly created ${created.id}`).toBe(200);
+    const spacesBody = await spacesResponse.json() as { data: Array<{ id: string }> };
+    expect(spacesBody.data.some((space) => space.id === created.id), `my-spaces ids: ${spacesBody.data.map((space) => space.id).join(",")}`).toBeTruthy();
+    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/new$`), { timeout: 15_000 });
     await expect(page.locator(".space-name")).toContainText(name);
     await expect(page.locator(".home-view h1")).toHaveCSS("opacity", "1");
     await expectNoSeriousAccessibilityViolations(page);

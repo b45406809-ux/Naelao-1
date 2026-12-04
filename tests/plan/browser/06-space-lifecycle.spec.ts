@@ -46,7 +46,20 @@ test("J2.2: a failed Space retries its saved intent and reports when intent is m
     const retrySpaceId = await createFailedSpace(`QA J2.2 Retry ${testInfo.project.name}`);
     await page.goto(`/p/${productSlug}/spaces/${retrySpaceId}`, { waitUntil: "domcontentloaded" });
     await page.waitForURL(new RegExp(`/p/${productSlug}/new$`), { waitUntil: "networkidle" });
-    await page.goto(`/p/${productSlug}/dashboard`, { waitUntil: "domcontentloaded" });
+    const openDashboard = async () => {
+      if ((page.viewportSize()?.width ?? 1280) <= 900) {
+        const sidebar = page.locator("#sidebar");
+        if (!(await sidebar.evaluate((element) => element.classList.contains("mobile-open")))) {
+          const homeMenu = page.locator(".home-mobile-menu-btn");
+          if (await homeMenu.isVisible()) await homeMenu.click();
+          else await page.locator(".shell-mobile-topbar button").click();
+          await expect(sidebar).toHaveClass(/mobile-open/);
+        }
+      }
+      await page.getByRole("button", { name: "Dashboard", exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/dashboard$`));
+    };
+    await openDashboard();
     await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/dashboard$`));
     await expect(page.getByText("error", { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "Retry setup" })).toBeVisible();
@@ -69,8 +82,7 @@ test("J2.2: a failed Space retries its saved intent and reports when intent is m
     expect(await removed.json()).toEqual({ removed: true });
     await page.goto(`/p/${productSlug}/spaces/${missingIntentSpaceId}`, { waitUntil: "domcontentloaded" });
     await page.waitForURL(new RegExp(`/p/${productSlug}/new$`), { waitUntil: "networkidle" });
-    await page.goto(`/p/${productSlug}/dashboard`, { waitUntil: "domcontentloaded" });
-    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/dashboard$`));
+    await openDashboard();
     await expect(page.getByText("error", { exact: true })).toBeVisible();
     const missingResponse = page.waitForResponse(response =>
       response.request().method() === "POST" && response.url().endsWith(`/v1/spaces/${missingIntentSpaceId}/provisioning/retry`));
@@ -136,11 +148,19 @@ test("J2.3: switching Spaces ignores stale requests and persists the selection a
     if (route.request().method() !== "GET") return route.continue();
     firstRequestStarted();
     await firstGate;
-    await route.fulfill({ json: { data: [{ id: `stale-${first.id}`, name: firstProject }], count: 1 } });
+    const origin = route.request().headers().origin;
+    await route.fulfill({
+      json: { data: [{ id: `stale-${first.id}`, name: firstProject }], count: 1 },
+      headers: origin ? { "access-control-allow-origin": origin, "access-control-allow-credentials": "true" } : {},
+    });
   });
   await page.route(`**/v1/spaces/${second.id}/projects`, route => {
     if (route.request().method() !== "GET") return route.continue();
-    return route.fulfill({ json: { data: [{ id: `current-${second.id}`, name: secondProject }], count: 1 } });
+    const origin = route.request().headers().origin;
+    return route.fulfill({
+      json: { data: [{ id: `current-${second.id}`, name: secondProject }], count: 1 },
+      headers: origin ? { "access-control-allow-origin": origin, "access-control-allow-credentials": "true" } : {},
+    });
   });
 
   await page.goto(`/p/${productSlug}/dashboard`, { waitUntil: "domcontentloaded" });
