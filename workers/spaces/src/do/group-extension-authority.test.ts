@@ -64,8 +64,17 @@ describe("group extension authority", () => {
     expect(await posted.json()).toMatchObject({ role: "assistant", author_type: "agent", author_id: "guest-agent", content: "hello from bot" });
     const duplicate = await effect("group.post", "wf-run:post-1", "hello from bot");
     expect(await duplicate.json()).toMatchObject({ role: "assistant", author_id: "guest-agent", deduplicated: true });
+    storage.sql.exec(`INSERT INTO messages (id,session_id,role,content,tool_call_id,tool_name,created_at,author_type,author_id,metadata)
+      VALUES ('private-system-row',?,'system','private system prompt',NULL,NULL,'now','tool',NULL,'{}'),
+        ('private-tool-row',?,'tool','private tool payload',NULL,'internal.lookup','now','tool',NULL,'{}'),
+        ('private-tool-call-row',?,'assistant','private tool arguments','tool-call-1','internal.lookup','now','agent','guest-agent','{}')`,
+      sessionId, sessionId, sessionId);
     const transcript = await effect("group.read", "wf-run:read-1");
-    expect(await transcript.json()).toMatchObject({ data: [{ content: "hello from bot", role: "assistant", author_id: "guest-agent" }] });
+    const transcriptText = await transcript.text();
+    expect(transcriptText).toContain("hello from bot");
+    expect(transcriptText).not.toContain("private system prompt");
+    expect(transcriptText).not.toContain("private tool payload");
+    expect(transcriptText).not.toContain("private tool arguments");
     const members = await effect("group.members", "wf-run:members-1");
     expect(members.status).toBe(200);
     const memberText = await members.text();
@@ -75,7 +84,7 @@ describe("group extension authority", () => {
     expect((await effect("group.post", "wf-run:too-large", "x".repeat(131_073))).status).toBe(400);
     expect((await call("POST", `/groups/${threadId}/extension-effect`, { tenant_id: "tenant-1", space_id: "space-1", installation_id: "guest-install",
       capability: "group.read", operation: "group.post", idempotency_key: "wf-run:mismatch", content: "bad" })).status).toBe(400);
-    expect(storage.sql.exec<{ count: number }>("SELECT COUNT(*) AS count FROM messages WHERE session_id=?", sessionId).toArray()[0]?.count).toBe(1);
+    expect(storage.sql.exec<{ count: number }>("SELECT COUNT(*) AS count FROM messages WHERE session_id=?", sessionId).toArray()[0]?.count).toBe(4);
 
     storage.sql.exec("DELETE FROM space_members WHERE space_id='space-1' AND user_id='guest-owner'");
     expect((await resolve("group.read")).status).toBe(404);

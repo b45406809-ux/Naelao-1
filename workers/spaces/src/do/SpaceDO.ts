@@ -15065,7 +15065,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (operation === "group.read") {
       const rows = queryAll<Record<string, unknown>>(this.ctx.storage.sql as never,
         `SELECT id,session_id,role,content,created_at,author_type,author_id FROM messages
-         WHERE session_id=? ORDER BY rowid DESC LIMIT 20`, data.session_id).reverse();
+         WHERE session_id=? AND role IN ('user','assistant') AND tool_call_id IS NULL AND tool_name IS NULL
+         ORDER BY rowid DESC LIMIT 20`, data.session_id).reverse();
       return Response.json({ data: rows }, { headers: { "cache-control": "private, no-store" } });
     }
     if (operation === "group.members") {

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { DurableWorkflowIdentity } from "@naelao/agent-sdk";
 import { MAX_WORKFLOW_EFFECTS, WorkflowJournal, type WorkflowJournalRecord, type WorkflowJournalStorage } from "./workflow-state.js";
 
 function storageFixture() {
@@ -19,6 +20,25 @@ function storageFixture() {
 }
 
 describe("WorkflowJournal usage accounting", () => {
+  it("rejects a start-key replay whose persisted group binding changed", async () => {
+    const fixture = storageFixture();
+    const input = { schema: 1 as const, r2_key: "workflow-artifacts/tenant/space/run/input.json", sha256: "b".repeat(64), bytes: 2 };
+    const identity = { schema: 1, runId: "run", tenantId: "tenant", spaceId: "space", projectId: "bot", actorId: "owner",
+      agentId: "agent", installationId: "install", definitionId: "workflow", grantVersion: "grant", codeDigest: "a".repeat(64),
+      codeKey: "workflow-code/tenant/space/code.js", startKey: "start-key", expiresAt: Date.now() + 60_000,
+      workflowClass: "vertical_extension", capabilities: ["group.read"],
+      groupBinding: { threadId: "group-a", sessionId: "session-a", botId: "bot", installationGeneration: 2 },
+    } as DurableWorkflowIdentity;
+    const run = fixture.values.get("run") as WorkflowJournalRecord;
+    Object.assign(run, { identity, input, inputDigest: input.sha256 });
+    fixture.values.set("run", run);
+
+    const journal = new WorkflowJournal(fixture.storage);
+    await expect(journal.initialize(identity, input, {})).resolves.toMatchObject({ identity });
+    await expect(journal.initialize({ ...identity, groupBinding: { ...identity.groupBinding!, threadId: "group-b" } }, input, {}))
+      .rejects.toThrow("workflow_start_key_conflict");
+  });
+
   it("records bounded durable step checkpoints idempotently and rejects conflicting replay", async () => {
     const fixture = storageFixture();
     const journal = new WorkflowJournal(fixture.storage);
