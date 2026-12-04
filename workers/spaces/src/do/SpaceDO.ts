@@ -3770,6 +3770,19 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_bot_group_memberships_thread
         ON bot_group_memberships(group_thread_id, status, created_at);`,
   },
+  {
+    version: 172,
+    description: "per-bot owner-controlled guest model and optional affordability fallback",
+    up: `CREATE TABLE IF NOT EXISTS bot_guest_model_policies (
+        project_id TEXT PRIMARY KEY,
+        space_id TEXT NOT NULL,
+        owner_user_id TEXT NOT NULL,
+        guest_model_id TEXT NOT NULL,
+        fallback_model_id TEXT,
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_bot_guest_model_policies_space ON bot_guest_model_policies(space_id, project_id);`,
+  },
 ];
 
 interface TemplateResourceProposalRow { id: string; blueprint_id: string; requirement_key: string; resource_type: string; required: number;
@@ -7310,6 +7323,13 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           url.searchParams
         );
       }
+      const guestModelPolicyMatch = url.pathname.match(/^\/projects\/([^/]+)\/guest-model-policy$/);
+      if (method === "GET" && guestModelPolicyMatch?.[1]) {
+        return this.getBotGuestModelPolicy(guestModelPolicyMatch[1], url.searchParams.get("viewer_id") ?? "");
+      }
+      if (method === "PUT" && guestModelPolicyMatch?.[1]) {
+        return this.putBotGuestModelPolicy(guestModelPolicyMatch[1], request);
+      }
       // PATCH /projects/:id — configure kind / execution_ceiling / channel_config / spend cap
       if (method === "PATCH" && projectIdMatch?.[1]) {
         return this.updateProject(projectIdMatch[1], request);
@@ -10614,6 +10634,50 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       channel_config: safeJsonParseObj(row.channel_config),
       allowed_agent_ids: safeJsonParseAgentIds(row.allowed_agent_ids),
     });
+  }
+
+  private getBotGuestModelPolicy(projectId: string, viewerId: string): Response {
+    if (!viewerId) return Response.json({ error_code: "not_found" }, { status: 404 });
+    const project = queryOne<{ space_id: string; created_by: string | null }>(this.ctx.storage.sql as never,
+      "SELECT space_id,created_by FROM projects WHERE id=? AND status='active'", projectId);
+    if (!project || !project.created_by || project.created_by !== viewerId ||
+      !queryOne<{ user_id: string }>(this.ctx.storage.sql as never,
+        "SELECT user_id FROM space_members WHERE space_id=? AND user_id=?", project.space_id, viewerId)) {
+      return Response.json({ error_code: "not_found" }, { status: 404 });
+    }
+    const policy = queryOne<{ project_id: string; guest_model_id: string; fallback_model_id: string | null; updated_at: string }>(
+      this.ctx.storage.sql as never,
+      "SELECT project_id,guest_model_id,fallback_model_id,updated_at FROM bot_guest_model_policies WHERE project_id=? AND owner_user_id=? AND space_id=?",
+      projectId, viewerId, project.space_id);
+    return Response.json({ data: policy ?? null });
+  }
+
+  private async putBotGuestModelPolicy(projectId: string, request: Request): Promise<Response> {
+    const body = await request.json<{ actor_user_id?: string; guest_model_id?: unknown; fallback_model_id?: unknown }>()
+      .catch(() => ({} as { actor_user_id?: string; guest_model_id?: unknown; fallback_model_id?: unknown }));
+    const actorId = body.actor_user_id?.trim() ?? "";
+    const validModelId = (value: unknown): value is string => typeof value === "string" && value.length <= 200 &&
+      /^openrouter\/[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._:/-]*$/i.test(value);
+    if (!actorId || !validModelId(body.guest_model_id) ||
+      (body.fallback_model_id !== undefined && body.fallback_model_id !== null && !validModelId(body.fallback_model_id)) ||
+      body.fallback_model_id === body.guest_model_id) {
+      return Response.json({ error_code: "bad_request", message: "Choose a valid OpenRouter guest model and a different optional fallback" }, { status: 400 });
+    }
+    const project = queryOne<{ space_id: string; created_by: string | null }>(this.ctx.storage.sql as never,
+      "SELECT space_id,created_by FROM projects WHERE id=? AND status='active'", projectId);
+    if (!project || !project.created_by || project.created_by !== actorId ||
+      !queryOne<{ user_id: string }>(this.ctx.storage.sql as never,
+        "SELECT user_id FROM space_members WHERE space_id=? AND user_id=?", project.space_id, actorId)) {
+      return Response.json({ error_code: "not_found" }, { status: 404 });
+    }
+    const updatedAt = new Date().toISOString();
+    execute(this.ctx.storage.sql as never,
+      `INSERT INTO bot_guest_model_policies(project_id,space_id,owner_user_id,guest_model_id,fallback_model_id,updated_at)
+       VALUES(?,?,?,?,?,?) ON CONFLICT(project_id) DO UPDATE SET space_id=excluded.space_id,owner_user_id=excluded.owner_user_id,
+       guest_model_id=excluded.guest_model_id,fallback_model_id=excluded.fallback_model_id,updated_at=excluded.updated_at`,
+      projectId, project.space_id, actorId, body.guest_model_id, body.fallback_model_id ?? null, updatedAt);
+    return Response.json({ data: { project_id: projectId, guest_model_id: body.guest_model_id,
+      fallback_model_id: body.fallback_model_id ?? null, updated_at: updatedAt } });
   }
 
   private listProjectSubspaces(projectId: string): Response {

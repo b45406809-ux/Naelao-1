@@ -186,6 +186,30 @@ describe("group threads", () => {
     expect((await call("GET", `/threads/${groupId}?viewer_id=owner-p2`)).status).toBe(404);
   });
 
+  it("lets only the bot owner configure a guest model and optional fallback", async () => {
+    const { call, storage } = setup();
+    const path = "/projects/p2/guest-model-policy";
+    const saved = await call("PUT", path, {
+      actor_user_id: "owner-p2", guest_model_id: "openrouter/z-ai/glm-5.3-flash",
+      fallback_model_id: "openrouter/openai/gpt-4.1-mini",
+    });
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toMatchObject({ data: {
+      project_id: "p2", guest_model_id: "openrouter/z-ai/glm-5.3-flash",
+      fallback_model_id: "openrouter/openai/gpt-4.1-mini",
+    } });
+    expect(await (await call("GET", `${path}?viewer_id=owner-p2`)).json()).toMatchObject({ data: {
+      project_id: "p2", guest_model_id: "openrouter/z-ai/glm-5.3-flash",
+      fallback_model_id: "openrouter/openai/gpt-4.1-mini",
+    } });
+    expect((await call("PUT", path, { actor_user_id: "owner-p1", guest_model_id: "openrouter/z-ai/glm-5.3-flash" })).status).toBe(404);
+    expect((await call("GET", `${path}?viewer_id=owner-p1`)).status).toBe(404);
+    expect((await call("PUT", path, { actor_user_id: "owner-p2", guest_model_id: "not-a-model" })).status).toBe(400);
+    expect((await call("PUT", path, { actor_user_id: "owner-p2", guest_model_id: "openrouter/z-ai/glm-5.3-flash", fallback_model_id: "openrouter/z-ai/glm-5.3-flash" })).status).toBe(400);
+    storage.sql.exec("DELETE FROM space_members WHERE space_id='s1' AND user_id='owner-p2'");
+    expect((await call("GET", `${path}?viewer_id=owner-p2`)).status).toBe(404);
+  });
+
   it("binds host and accepted guest owners to the group workspace and fails closed after removal", async () => {
     const { call, storage } = setup();
     const created = await call("POST", "/groups", { space_id: "s1", tenant_id: "tenant-1", host_bot_id: "p1", actor_user_id: "owner-p1" });

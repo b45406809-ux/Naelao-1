@@ -5866,6 +5866,32 @@ app.use("/spaces/:spaceId/projects", requireInternalHmac((c) => (c as unknown as
 app.use("/spaces/:spaceId/projects", requireSpaceMembership({ GET: "member", POST: "member" }));
 app.use("/spaces/:spaceId/projects/:projectId", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
 app.use("/spaces/:spaceId/projects/:projectId", requireSpaceMembership({ GET: "member" }));
+const botGuestModelPolicyPath = "/spaces/:spaceId/projects/:projectId/guest-model-policy";
+app.use(botGuestModelPolicyPath, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use(botGuestModelPolicyPath, requireSpaceMembership({ GET: "member", PUT: "member" }));
+app.get(botGuestModelPolicyPath, async (c) => {
+  const { spaceId, projectId } = c.req.param();
+  const identity = getCallerIdentity(c);
+  if (!identity.tenantId || !identity.userId) return c.json({ error_code: "unauthorized" }, 401);
+  const stub = await spaceDoStub(c.env, spaceId, identity.tenantId);
+  const response = await forwardToSpaceDO(stub,
+    `/projects/${encodeURIComponent(projectId)}/guest-model-policy?viewer_id=${encodeURIComponent(identity.userId)}`, "GET");
+  return new Response(response.body, { status: response.status,
+    headers: { "content-type": response.headers.get("content-type") ?? "application/json", "cache-control": "no-store" } });
+});
+app.put(botGuestModelPolicyPath, async (c) => {
+  const { spaceId, projectId } = c.req.param();
+  const identity = getCallerIdentity(c);
+  if (!identity.tenantId || !identity.userId) return c.json({ error_code: "unauthorized" }, 401);
+  let body: Record<string, unknown>;
+  try { body = await c.req.json<Record<string, unknown>>(); }
+  catch { return c.json({ error_code: "bad_request" }, 400); }
+  const stub = await spaceDoStub(c.env, spaceId, identity.tenantId);
+  const response = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(projectId)}/guest-model-policy`, "PUT",
+    JSON.stringify({ ...body, actor_user_id: identity.userId }));
+  return new Response(response.body, { status: response.status,
+    headers: { "content-type": response.headers.get("content-type") ?? "application/json", "cache-control": "no-store" } });
+});
 registerProjectMcpRoutes(app, requireManageableAutomationProject);
 
 // The LSP indexer is an optional, owner-installed project extension. Templates can name
