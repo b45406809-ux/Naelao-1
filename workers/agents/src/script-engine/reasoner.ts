@@ -18,12 +18,13 @@ import type { UniversalAgentManifest } from "@naelao/agent-sdk";
 import { composeUniversalPrompt } from "./prompt-assembly.js";
 import type { PlannerQuestion, Reasoner, ReasonDecision, ReasonerUsage } from "./loop.js";
 import type { Embedder } from "./types.js";
-import { contextWindowForModel, GLM_5_3_FLASH_MODEL, type OpenRouterProviderRouting } from "@naelao/billing-core";
+import { contextWindowForModel, estimateRequestCostCredits, GLM_5_3_FLASH_MODEL, type OpenRouterProviderRouting } from "@naelao/billing-core";
 import type { MediaClient } from "../shared/openrouter-media.js";
 import { auditPayloadHash, type AuditDispatchGate } from "../shared/audit-gate.js";
 import { boundReasonerRequestContext } from "./request-context-budget.js";
 import { isOpenRouterPlannerCandidate, type OpenRouterModelCandidate } from "../shared/openrouter-model-catalog.js";
 import { mayRetryGroupGuestFallback } from "../group-guest-model.js";
+import { denialReason } from "./budget-denial.js";
 
 export const DEPTH_MODELS = Object.freeze({
   1: GLM_5_3_FLASH_MODEL,
@@ -1140,12 +1141,14 @@ export class GatewayReasoner implements Reasoner {
       }
     }
 
+    let budgetRequestBytes = 0;
     if (this.deps.reserveInferenceCost) {
+      budgetRequestBytes = new TextEncoder().encode(JSON.stringify({ system: query.system, messages: query.messages, tools })).byteLength;
       let admitted: boolean | string = false;
       try {
         admitted = await this.deps.reserveInferenceCost({
           model: query.model,
-          serializedRequestBytes: new TextEncoder().encode(JSON.stringify({ system: query.system, messages: query.messages, tools })).byteLength,
+          serializedRequestBytes: budgetRequestBytes,
           maxOutputTokens: query.max_tokens,
         });
       } catch {
@@ -1157,7 +1160,7 @@ export class GatewayReasoner implements Reasoner {
           try {
             admitted = await this.deps.reserveInferenceCost({
               model: fallback.model,
-              serializedRequestBytes: new TextEncoder().encode(JSON.stringify({ system: query.system, messages: query.messages, tools })).byteLength,
+              serializedRequestBytes: budgetRequestBytes,
               maxOutputTokens: query.max_tokens,
             });
           } catch {
@@ -1169,7 +1172,25 @@ export class GatewayReasoner implements Reasoner {
           }
         }
       }
-      if (typeof admitted === "string") return { action: "give_up", reason: `${denialReason(admitted)}; no inference was sent` };
+      if (typeof admitted === "string") {
+        let estimatedCredits: number | undefined;
+        const promptPrice = activeModelEvidence?.promptPriceUsdPerToken;
+        const completionPrice = activeModelEvidence?.completionPriceUsdPerToken;
+        if (query.model.startsWith("openrouter/") && promptPrice !== undefined && completionPrice !== undefined) {
+          try {
+            estimatedCredits = estimateRequestCostCredits(budgetRequestBytes, query.max_tokens, query.model, {
+              inputUsdPerToken: promptPrice,
+              outputUsdPerToken: completionPrice,
+            }).estimatedCredits;
+          } catch { /* Keep a safe generic refusal if the estimate cannot be computed. */ }
+        }
+        return { action: "give_up", reason: `${denialReason(admitted, {
+          model: query.model,
+          estimatedInputTokens: budgetRequestBytes,
+          maxOutputTokens: query.max_tokens,
+          ...(estimatedCredits !== undefined ? { estimatedCredits } : {}),
+        })}; no inference was sent` };
+      }
       if (!admitted) return { action: "give_up", reason: "inference_budget_cap_reached: no inference was sent" };
     }
 
@@ -1461,11 +1482,4 @@ export class OpenRouterEmbedder implements Embedder {
     const [vector] = await this.media.embed([text]);
     return Array.isArray(vector) ? vector : [];
   }
-}
-
-/** A person-readable reason for a refused inference reservation, led by its stable code. */
-export function denialReason(code: string): string {
-  if (code === "plan_token_quota_reached") return "plan_token_quota_reached: your plan's token allowance for today, this week or this month is used up; it resets on its own, or upgrade the plan for more";
-  if (code === "project_spend_cap_reached") return "project_spend_cap_reached: this project's spend cap is reached; an owner can raise it";
-  return `${code}: inference refused`;
 }
