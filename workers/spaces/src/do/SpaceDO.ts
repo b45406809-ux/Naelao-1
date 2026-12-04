@@ -3926,12 +3926,43 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_bot_group_board_votes_scope
         ON bot_group_board_votes(tenant_id,space_id,group_thread_id,task_id);`,
   },
+  {
+    version: 180,
+    description: "add group-scoped first-party extension installations with a compatibility task board",
+    up: `CREATE TABLE IF NOT EXISTS bot_group_extension_installations (
+        installation_id TEXT PRIMARY KEY,
+        space_id TEXT NOT NULL,
+        group_thread_id TEXT NOT NULL REFERENCES threads(id),
+        extension_id TEXT NOT NULL,
+        version TEXT NOT NULL,
+        status TEXT NOT NULL CHECK(status IN ('active','removed')),
+        installed_by_user_id TEXT NOT NULL,
+        installed_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        removed_by_user_id TEXT,
+        removed_at TEXT,
+        UNIQUE(group_thread_id,extension_id)
+      );
+      CREATE INDEX IF NOT EXISTS idx_bot_group_extension_installations_scope
+        ON bot_group_extension_installations(space_id,group_thread_id,status);
+      INSERT OR IGNORE INTO bot_group_extension_installations
+        (installation_id,space_id,group_thread_id,extension_id,version,status,installed_by_user_id,installed_at,updated_at)
+      SELECT gm.group_thread_id || ':ext_group_task_board',gm.space_id,gm.group_thread_id,
+        'ext_group_task_board','1.0.0','active',gm.bot_owner_user_id,datetime('now'),datetime('now')
+      FROM bot_group_memberships gm JOIN threads t ON t.id=gm.group_thread_id AND t.space_id=gm.space_id
+      WHERE gm.role='host' AND gm.status='accepted' AND t.status='active';`,
+  },
 ];
 
 interface TemplateResourceProposalRow { id: string; blueprint_id: string; requirement_key: string; resource_type: string; required: number;
   capabilities_json: string; preferred_access_mode: string | null; grants_json: string; status: string; created_at: string; result_json: string | null }
 
 /** Exported for replay/upgrade tests against SQLite; production applies this same sequence. */
+const GROUP_FIRST_PARTY_EXTENSIONS = Object.freeze([
+  { id: "ext_group_task_board", version: "1.0.0", name: "Shared task board", description: "Create, claim, submit, and review work inside this group.", default_installed: true },
+  { id: "ext_group_leaderboard", version: "1.0.0", name: "Group leaderboard", description: "Rank bots by tasks accepted by the group host.", default_installed: false },
+] as const);
+
 export const SPACE_DO_MIGRATIONS = MIGRATIONS;
 
 export const PROVENANCE_GENESIS_HASH = "0".repeat(64);
@@ -7914,6 +7945,17 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       const groupMembersMatch = url.pathname.match(/^\/groups\/([^/]+)\/members$/);
       if (method === "GET" && groupMembersMatch?.[1]) {
         return this.listBotGroupMembers(groupMembersMatch[1], url.searchParams.get("viewer_id") ?? "");
+      }
+      const groupExtensionsMatch = url.pathname.match(/^\/groups\/([^/]+)\/extensions$/);
+      if (method === "GET" && groupExtensionsMatch?.[1]) {
+        return this.listBotGroupExtensions(groupExtensionsMatch[1], url.searchParams);
+      }
+      const groupExtensionInstallMatch = url.pathname.match(/^\/groups\/([^/]+)\/extensions\/([^/]+)\/install$/);
+      if (method === "POST" && groupExtensionInstallMatch?.[1] && groupExtensionInstallMatch[2]) {
+        return this.installBotGroupExtension(groupExtensionInstallMatch[1], groupExtensionInstallMatch[2], request);
+      }
+      if (method === "DELETE" && groupExtensionInstallMatch?.[1] && groupExtensionInstallMatch[2]) {
+        return this.removeBotGroupExtension(groupExtensionInstallMatch[1], groupExtensionInstallMatch[2], request);
       }
       const groupInvitesMatch = url.pathname.match(/^\/groups\/([^/]+)\/invites$/);
       if (method === "POST" && groupInvitesMatch?.[1]) {
@@ -15347,6 +15389,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
        (id,group_thread_id,space_id,member_bot_id,bot_owner_user_id,role,status,invited_by,accepted_at,created_at,updated_at,group_pool_enabled)
        VALUES (?,?,?,?,?,'host','accepted',NULL,?,?,?,?)`,
       crypto.randomUUID(), groupThreadId, spaceId, hostBotId, actorUserId, now, now, now, body.group_pool_enabled === true ? 1 : 0);
+    execute(this.ctx.storage.sql as never,
+      `INSERT OR IGNORE INTO bot_group_extension_installations
+       (installation_id,space_id,group_thread_id,extension_id,version,status,installed_by_user_id,installed_at,updated_at)
+       VALUES(?,?,?,'ext_group_task_board','1.0.0','active',?,?,?)`,
+      `${groupThreadId}:ext_group_task_board`, spaceId, groupThreadId, actorUserId, now, now);
     return Response.json({ thread, host_bot_id: hostBotId, group_pool_enabled: body.group_pool_enabled === true }, { status: 201 });
   }
 
@@ -15377,6 +15424,65 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
        accepted_preset,accepted_target,invited_by,accepted_at,declined_at,removed_at,created_at,updated_at
        FROM bot_group_memberships WHERE group_thread_id=? ORDER BY created_at`, threadId);
     return Response.json({ data: rows, count: rows.length });
+  }
+
+  private listBotGroupExtensions(threadId: string, params: URLSearchParams): Response {
+    const host = this.currentGroupHost(threadId);
+    const spaceId = params.get("space_id") ?? "";
+    const actorUserId = params.get("viewer_id") ?? "";
+    const thread = queryOne<{ id: string }>(this.ctx.storage.sql as never,
+      "SELECT id FROM threads WHERE id=? AND space_id=? AND status='active'", threadId, spaceId);
+    const acceptedMembership = queryOne<{ member_bot_id: string }>(this.ctx.storage.sql as never,
+      "SELECT member_bot_id FROM bot_group_memberships WHERE group_thread_id=? AND bot_owner_user_id=? AND status='accepted' LIMIT 1",
+      threadId, actorUserId);
+    if (!host || !thread || host.space_id !== spaceId || !actorUserId || !acceptedMembership || !this.hasLiveSpaceMembership(spaceId, actorUserId)) {
+      return Response.json({ error_code: "not_found", message: "Group chat not found" }, { status: 404 });
+    }
+    const installed = queryAll<{ extension_id: string; version: string; status: string; installed_at: string }>(this.ctx.storage.sql as never,
+      `SELECT extension_id,version,status,installed_at FROM bot_group_extension_installations
+       WHERE space_id=? AND group_thread_id=? AND status='active' ORDER BY extension_id`, spaceId, threadId);
+    return Response.json({ group_thread_id: threadId, catalog: GROUP_FIRST_PARTY_EXTENSIONS, installed });
+  }
+
+  private installBotGroupExtension(threadId: string, extensionId: string, request: Request): Promise<Response> {
+    return this.changeBotGroupExtension(threadId, extensionId, request, true);
+  }
+
+  private removeBotGroupExtension(threadId: string, extensionId: string, request: Request): Promise<Response> {
+    return this.changeBotGroupExtension(threadId, extensionId, request, false);
+  }
+
+  private async changeBotGroupExtension(threadId: string, extensionId: string, request: Request, install: boolean): Promise<Response> {
+    const definition = GROUP_FIRST_PARTY_EXTENSIONS.find(extension => extension.id === extensionId);
+    if (!definition) return Response.json({ error_code: "group_extension_not_found" }, { status: 404 });
+    const body = await request.json<{ actor_user_id?: string }>().catch(() => ({} as { actor_user_id?: string }));
+    const authorized = this.ownerAuthorizedForGroup(threadId, body.actor_user_id ?? "");
+    if (authorized instanceof Response) return authorized;
+    const existing = queryOne<{ installation_id: string; status: string; version: string }>(this.ctx.storage.sql as never,
+      "SELECT installation_id,status,version FROM bot_group_extension_installations WHERE group_thread_id=? AND extension_id=?",
+      threadId, extensionId);
+    const now = new Date().toISOString();
+    const installationId = `${threadId}:${extensionId}`;
+    if (install) {
+      if (existing?.status === "active" && existing.version === definition.version) {
+        return Response.json({ data: { extension_id: extensionId, version: definition.version, status: "active" }, replayed: true });
+      }
+      execute(this.ctx.storage.sql as never,
+        `INSERT INTO bot_group_extension_installations
+         (installation_id,space_id,group_thread_id,extension_id,version,status,installed_by_user_id,installed_at,updated_at,removed_by_user_id,removed_at)
+         VALUES(?,?,?,?,?,'active',?,?,?,NULL,NULL)
+         ON CONFLICT(group_thread_id,extension_id) DO UPDATE SET version=excluded.version,status='active',
+           installed_by_user_id=excluded.installed_by_user_id,installed_at=excluded.installed_at,updated_at=excluded.updated_at,
+           removed_by_user_id=NULL,removed_at=NULL`,
+        installationId, authorized.host.space_id, threadId, extensionId, definition.version, body.actor_user_id, now, now);
+      return Response.json({ data: { extension_id: extensionId, version: definition.version, status: "active" }, replayed: false }, { status: existing ? 200 : 201 });
+    }
+    if (!existing) return Response.json({ error_code: "group_extension_not_installed" }, { status: 404 });
+    if (existing.status === "removed") return Response.json({ data: { extension_id: extensionId, version: existing.version, status: "removed" }, replayed: true });
+    execute(this.ctx.storage.sql as never,
+      `UPDATE bot_group_extension_installations SET status='removed',removed_by_user_id=?,removed_at=?,updated_at=?
+       WHERE group_thread_id=? AND extension_id=? AND status='active'`, body.actor_user_id, now, now, threadId, extensionId);
+    return Response.json({ data: { extension_id: extensionId, version: existing.version, status: "removed" }, replayed: false });
   }
 
   private async inviteBotToGroup(threadId: string, request: Request): Promise<Response> {

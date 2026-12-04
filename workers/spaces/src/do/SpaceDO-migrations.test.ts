@@ -225,7 +225,7 @@ describe("SpaceDO migration replay", () => {
 
   it("loads the SpaceDO migration runner without generated package aliases", async () => {
     const space = await import("./SpaceDO");
-    expect(space.SPACE_DO_MIGRATIONS.at(-1)?.version).toBe(179);
+    expect(space.SPACE_DO_MIGRATIONS.at(-1)?.version).toBe(180);
     const storage = createDOStorage();
     applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, space.SPACE_DO_MIGRATIONS);
     expect(storage.sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('event_triggers')").toArray().map(column => column.name)).toContain("updated_by");
@@ -236,7 +236,7 @@ describe("SpaceDO migration replay", () => {
     expect(storage.sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('space_template_setup_drafts')").toArray().map(column => column.name)).toContain("setup_values_ciphertext");
     expect(storage.sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('space_blueprint_installations')").toArray().map(column => column.name)).toContain("extension_requirements_review_json");
     expect(storage.sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('space_blueprint_installations')").toArray().map(column => column.name)).toContain("listing_id");
-    for (const table of ["bot_group_board_tasks", "bot_group_board_events", "bot_group_board_votes"])
+    for (const table of ["bot_group_board_tasks", "bot_group_board_events", "bot_group_board_votes", "bot_group_extension_installations"])
       expect(storage.sql.exec<{ name: string }>(`SELECT name FROM sqlite_master WHERE type='table' AND name='${table}'`).toArray()).toHaveLength(1);
     expect(storage.sql.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name='bot_legacy_share_conversions'").toArray()).toHaveLength(1);
     expect(storage.sql.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name='bot_legacy_share_issues'").toArray()).toHaveLength(1);
@@ -282,6 +282,24 @@ describe("SpaceDO migration replay", () => {
     expect(storage.sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('space_coordination_entries')").toArray().map(column => column.name)).toContain("expires_at");
     expect(storage.sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('bot_group_memberships')").toArray().map(column => column.name))
       .toEqual(expect.arrayContaining(["group_thread_id", "member_bot_id", "bot_owner_user_id", "role", "status", "requested_preset", "accepted_preset", "invited_by", "accepted_at", "removed_at"]));
+  });
+
+  it("seeds the compatibility task board for groups created before group-scoped installs", () => {
+    const storage = createDOStorage();
+    const migrationStorage = storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T };
+    applyMigrations(migrationStorage, SPACE_DO_MIGRATIONS.filter(migration => migration.version < 180));
+    storage.sql.exec("INSERT INTO projects(id,space_id,name,created_by,default_agent_id,status) VALUES(?,?,?,?,?,'active')",
+      "host-bot", "space-a", "Host bot", "owner-a", "agent-a");
+    storage.sql.exec("INSERT INTO threads(id,space_id,user_id,project_id,status) VALUES(?,?,?,?, 'active')",
+      "group-a", "space-a", "owner-a", "host-bot");
+    storage.sql.exec(`INSERT INTO bot_group_memberships
+      (id,group_thread_id,space_id,member_bot_id,bot_owner_user_id,role,status,invited_by,accepted_at,created_at,updated_at)
+      VALUES(?,?,?,?,?,'host','accepted',NULL,?,?,?)`,
+    "membership-a", "group-a", "space-a", "host-bot", "owner-a", "2026-12-04", "2026-12-04", "2026-12-04");
+    applyMigrations(migrationStorage, SPACE_DO_MIGRATIONS.filter(migration => migration.version === 180));
+    expect(storage.sql.exec<{ extension_id: string; status: string }>(
+      "SELECT extension_id,status FROM bot_group_extension_installations WHERE group_thread_id='group-a'").toArray())
+      .toEqual([{ extension_id: "ext_group_task_board", status: "active" }]);
   });
 
   it("adds an append-preserving group invitation record with access and lifecycle constraints", async () => {
