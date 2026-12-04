@@ -6,6 +6,7 @@ import { Button, Badge, Card, CardTitle, CardDesc, FormInput, FormSelect, Modal,
 import { useProduct } from "@/lib/product-context";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
+import { botHref } from "@/lib/bot-routes";
 import { listMySpaces, createSpace, getSpaceAnalytics, listSpaceTemplates, forkSpaceTemplate, activateSpaceTemplate, previewSpaceTemplateActivation, getSpaceTemplateSetupDraft, saveSpaceTemplateSetupDraft, listSpaceTemplateInstallations, getProjectWorkspaceCleanupStatus, previewSpaceTemplateSetupUpdate, applySpaceTemplateSetupUpdate, previewSpaceTemplateInstallationLifecycle, applySpaceTemplateInstallationLifecycle, archiveAndCleanupProjectWorkspace, previewSpaceSharedExtensionImport, importSpaceSharedExtension, previewSpaceSharedExtensionInstall, installSpaceSharedExtension, type ProjectWorkspaceCleanupResult, type ProjectWorkspaceCleanupStatusItem, type SpaceTemplateInstallationRecord, type SpaceTemplateInstallationLifecyclePreview, type SpaceTemplateActivationPreview, type SpaceTemplateSetupMigrationPreview, type SpaceTemplateExpectedUsageV1, type SpaceTemplateSetupValue, type SpaceTemplateSetupValues, type SpaceSummary, type SpaceTemplateListing, type SpaceSharedExtensionImportReview, type SpaceSharedExtensionInstallReview } from "@/lib/api";
 import { listModelBenchmarks, DEFAULT_WORKING_MODEL, type CostTier } from "@naelao/billing-core";
 import { isBlueprintSetupFieldVisible, resolveBlueprintSetupFieldHelpText, resolveBlueprintSetupFieldLabel, resolveBlueprintSetupOptionLabel, type BlueprintSetupField } from "@naelao/agent-sdk";
@@ -1251,7 +1252,7 @@ export default function SpacesPage() {
           <ul>
           {knowledgeSetupProjects.projectIds.map((projectId, index) => (
             <li key={projectId}>
-              <Link href={`/p/${product.slug}/projects/${encodeURIComponent(projectId)}?setup=knowledge`} onClick={() => {
+              <Link href={botHref(product.slug, projectId, { setup: "knowledge" })} onClick={() => {
                 const handoff = knowledgeSetupProjects;
                 if (handoff) setActiveSpace(handoff.spaceId, spaces.find(space => space.id === handoff.spaceId)?.name ?? null);
               }}>
@@ -1356,7 +1357,7 @@ export default function SpacesPage() {
                   {safeTemplateProjectIds(record.project_ids).length ? <ul style={{ margin: 0, paddingLeft: 18 }}>
                     {safeTemplateProjectIds(record.project_ids).map((projectId, index) => (
                       <li key={projectId}>
-                        <Link href={`/p/${encodeURIComponent(product.slug)}/projects/${encodeURIComponent(projectId)}`} onClick={() => {
+                        <Link href={botHref(product.slug, projectId)} onClick={() => {
                           const space = templateStatusSpace;
                           if (space) setActiveSpace(space.id, space.name);
                         }}>Open generated Project {index + 1}</Link>

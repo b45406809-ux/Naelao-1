@@ -10,6 +10,7 @@ import { useProduct } from "@/lib/product-context";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { PROJECT_KINDS, type ProjectKind } from "@naelao/agent-sdk";
+import { botHref } from "@/lib/bot-routes";
 import {
   listProjects,
   createProject,
@@ -93,7 +94,7 @@ export default function ProjectsAllPage() {
       ) : (
         <div className="grid-3">
           {projects.map((p) => (
-            <Link key={p.id} href={`/p/${product.slug}/projects/${p.id}`} style={{ textDecoration: "none" }}>
+            <Link key={p.id} href={botHref(product.slug, p.id)} style={{ textDecoration: "none" }}>
               <Card>
                 <CardTitle>{p.name}</CardTitle>
                 {p.description && <CardDesc>{p.description}</CardDesc>}

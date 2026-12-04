@@ -10,6 +10,7 @@ import { Chat } from "@/components/Chat";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { useProduct } from "@/lib/product-context";
+import { botChatHref } from "@/lib/bot-routes";
 import { listThreads } from "@/lib/api";
 
 export default function SessionPage() {
@@ -48,7 +49,7 @@ export default function SessionPage() {
       .then((threads) => {
         if (cancelled) return;
         const thread = threads.find((t) => t.project_id);
-        if (thread) router.replace(`/p/${product.slug}/projects/${thread.project_id}/threads/${thread.id}`);
+        if (thread?.project_id) router.replace(botChatHref(product.slug, thread.project_id, thread.id));
         else setResolved(true);
       })
       .catch(() => { if (!cancelled) setResolved(true); });

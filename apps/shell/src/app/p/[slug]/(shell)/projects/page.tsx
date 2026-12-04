@@ -17,6 +17,7 @@ import { useProduct } from "@/lib/product-context";
 import { useSessionCredentials } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { listProjects } from "@/lib/api";
+import { botHref } from "@/lib/bot-routes";
 
 const GENERAL_PROJECT_NAME = "General";
 
@@ -31,7 +32,7 @@ export default function ProjectsRootPage() {
     listProjects(activeSpaceId, creds)
       .then((projects) => {
         const general = projects.find((p) => p.name === GENERAL_PROJECT_NAME);
-        router.replace(`/p/${product.slug}/projects/${general ? general.id : "all"}`);
+        router.replace(general ? botHref(product.slug, general.id) : `/p/${product.slug}/projects/all`);
       })
       .catch(() => router.replace(`/p/${product.slug}/projects/all`));
   }, [activeSpaceId, creds, product.slug, router]);

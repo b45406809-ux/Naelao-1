@@ -10,6 +10,7 @@ import { acceptBotGroupInvitation, actOnBotOwnershipTransfer, convertLegacyBotSh
 import { BotAvatar } from "@/lib/botAvatar";
 import { relativeTime } from "@/lib/relativeTime";
 import { canManageSpaceSettings } from "@/lib/roles";
+import { botChatHref, botHref } from "@/lib/bot-routes";
 
 export default function ProjectBotsPage() {
   const product = useProduct();
@@ -203,7 +204,7 @@ export default function ProjectBotsPage() {
           ...(groupPreset === "edit_named_target" ? { requestedTarget: groupTarget.trim() } : {}),
         });
       }
-      router.push(`/p/${product.slug}/threads/${result.thread.id}`);
+      router.push(botChatHref(product.slug, groupHostBotId, result.thread.id));
     } catch {
       setGroupError("The group may have been created, but an invitation failed. Refresh to review it and invite any remaining bots.");
       await refresh();
@@ -300,11 +301,11 @@ export default function ProjectBotsPage() {
   async function startBotThread(project: Project) {
     if (!session || creatingProjectId) return;
     const existing = latestThreadByProject.get(project.id);
-    if (existing && !(existing.group_project_ids?.length) && !(existing.bot_group_members?.length)) { openThread(existing.id); return; }
+    if (existing && !(existing.group_project_ids?.length) && !(existing.bot_group_members?.length)) { openThread(project.id, existing.id); return; }
     setCreatingProjectId(project.id);
     try {
       const thread = await createThread(activeSpaceId, session, { project_id: project.id, title: projectBotName(project), thread_tier: "tier_4_scratchpad" });
-      router.push(`/p/${product.slug}/threads/${thread.id}`);
+      router.push(botChatHref(product.slug, project.id, thread.id));
     } catch {
       setLoadError(true);
       setCreatingProjectId(null);
@@ -316,14 +317,18 @@ export default function ProjectBotsPage() {
     setCreatingProjectId(project.id);
     try {
       const thread = await createThread(activeSpaceId, session, { project_id: project.id, title: projectBotName(project), thread_tier: "tier_4_scratchpad" });
-      router.push(`/p/${product.slug}/threads/${thread.id}${panel ? `?panel=${panel}` : ""}`);
+      router.push(botChatHref(product.slug, project.id, thread.id, { panel }));
     } catch {
       setLoadError(true);
       setCreatingProjectId(null);
     }
   }
 
-  const openThread = (threadId: string, panel?: "crons") => router.push(`/p/${product.slug}/threads/${threadId}${panel ? `?panel=${panel}` : ""}`);
+  const openThread = (botId: string | undefined, threadId: string, panel?: "crons") => {
+    router.push(botId
+      ? botChatHref(product.slug, botId, threadId, { panel })
+      : `/p/${product.slug}/threads/${encodeURIComponent(threadId)}${panel ? `?panel=${encodeURIComponent(panel)}` : ""}`);
+  };
 
   async function decideReview(review: ProjectStewardReview, action: "acknowledge" | "snooze" | "dismiss") {
     if (!session || !canDecideReviews || savingReviewKey) return;
@@ -380,7 +385,7 @@ export default function ProjectBotsPage() {
                     <Button variant="ghost" disabled={savingReviewKey !== null} onClick={() => void decideReview(review, "snooze")}>Snooze 7 days</Button>
                     <Button variant="ghost" disabled={savingReviewKey !== null} onClick={() => void decideReview(review, "dismiss")}>Dismiss</Button>
                   </>}
-                  <Button variant="secondary" onClick={() => router.push(`/p/${product.slug}/projects/${review.project_id}`)}>Review bot</Button>
+                  <Button variant="secondary" onClick={() => router.push(botHref(product.slug, review.project_id))}>Review bot</Button>
                 </div>
                 {canDecideReviews && <label style={{ display: "grid", gap: 4, flexBasis: "100%", fontSize: 11, color: "var(--text3)" }}>
                   Review note (optional)
@@ -581,7 +586,7 @@ export default function ProjectBotsPage() {
                   const isHostOwner = ownBotIds.includes(thread.group_host_bot_id ?? "");
                   return (
                     <Card key={thread.id}>
-                      <button type="button" onClick={() => openThread(thread.id)} aria-label={`Open group ${thread.title ?? "Bot group"}`}
+                      <button type="button" onClick={() => openThread(thread.group_host_bot_id ?? thread.project_id ?? undefined, thread.id)} aria-label={`Open group ${thread.title ?? "Bot group"}`}
                         style={{ all: "unset", cursor: "pointer", display: "grid", gap: 8, width: "100%" }}>
                         <CardTitle>{thread.title ?? "Bot group"}</CardTitle>
                         <span style={{ display: "flex", alignItems: "center" }}>
@@ -650,12 +655,12 @@ export default function ProjectBotsPage() {
                       : "No proactive routine set"}
                 </div>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                  {latestThread && <Button variant="secondary" onClick={() => openThread(latestThread.id)}>Continue</Button>}
-                  <Button variant="secondary" disabled={creatingProjectId !== null} onClick={() => latestThread ? openThread(latestThread.id, "crons") : void startThread(project, "crons")}>Routines</Button>
+                  {latestThread && <Button variant="secondary" onClick={() => openThread(project.id, latestThread.id)}>Continue</Button>}
+                  <Button variant="secondary" disabled={creatingProjectId !== null} onClick={() => latestThread ? openThread(project.id, latestThread.id, "crons") : void startThread(project, "crons")}>Routines</Button>
                   <Button disabled={creatingProjectId !== null} onClick={() => void startThread(project)}>
                     {isCreating ? "Opening…" : latestThread ? "New chat" : "Chat with bot"}
                   </Button>
-                  <Button variant="ghost" onClick={() => router.push(project.role === "space" ? `/p/${product.slug}/dashboard/assistant` : `/p/${product.slug}/projects/${project.id}`)}>{project.role === "space" ? "Space bot settings" : "Bot settings"}</Button>
+                  <Button variant="ghost" onClick={() => router.push(project.role === "space" ? `/p/${product.slug}/dashboard/assistant` : botHref(product.slug, project.id))}>{project.role === "space" ? "Space bot settings" : "Bot settings"}</Button>
                 </div>
                 {project.role !== "space" && groupCandidates.some((candidate) => candidate.id === project.id && candidate.owned_by_viewer) && <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
                   <select aria-label={`New owner for ${project.name}`} value={transferRecipientByBot[project.id] ?? ""} onChange={(event) => setTransferRecipientByBot((current) => ({ ...current, [project.id]: event.target.value }))}

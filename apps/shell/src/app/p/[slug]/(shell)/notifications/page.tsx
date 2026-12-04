@@ -12,6 +12,7 @@ import { Badge, Card, CardTitle, CardDesc, Button } from "@naelao/ui";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { getBrowserPushConfig, listNotifications, markNotificationRead, removeBrowserPushSubscription, saveBrowserPushSubscription, type AppNotification } from "@/lib/api";
+import { botHref } from "@/lib/bot-routes";
 
 function severityColor(severity: AppNotification["severity"]): "green" | "amber" | "red" {
   if (severity === "critical") return "red";
@@ -181,7 +182,7 @@ export default function NotificationsPage() {
                   )}
                   {(n.project_id || n.related_id) && <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
                     {n.related_id && <Link className="btn btn-secondary btn-sm" href={`/p/${params.slug}/sessions/${encodeURIComponent(n.related_id)}`}>Open task conversation</Link>}
-                    {n.project_id && <Link className="btn btn-ghost btn-sm" href={`/p/${params.slug}/projects/${encodeURIComponent(n.project_id)}`}>Open project</Link>}
+                    {n.project_id && <Link className="btn btn-ghost btn-sm" href={botHref(params.slug, n.project_id)}>Open bot</Link>}
                   </div>}
                 </div>
                 <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>

@@ -16,6 +16,7 @@ import { useProduct } from "@/lib/product-context";
 import { useProductAuth } from "@/lib/auth-provider";
 import { ActiveSpaceProvider, useActiveSpace } from "@/lib/active-space-context";
 import { PresentationProfileProvider } from "@/lib/presentation-profile";
+import { botChatHref, botHref } from "@/lib/bot-routes";
 import {
   getShellManifest,
   getMe,
@@ -337,14 +338,14 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
         primaryNav={primaryNav}
         moreNav={moreNav}
         projects={projects.map((p) => ({ id: p.id, label: p.name }))}
-        onOpenProject={(id) => router.push(`/p/${product.slug}/projects/${id}`)}
+        onOpenProject={(id) => router.push(botHref(product.slug, id))}
         onMoreProjects={() => router.push(`/p/${product.slug}/projects/all`)}
         {...(canUseWorkspace
           ? { onNewThread: handleNewSession, onNewProject: () => router.push(`/p/${product.slug}/projects/all`) }
           : {})}
         threads={sessions.slice(0, SIDEBAR_RECENT_SESSIONS).map((s) => ({ id: s.id, label: s.title ?? "Untitled conversation" }))}
-        onOpenThread={(id) => spaceBotId && router.push(`/p/${product.slug}/projects/${spaceBotId}/threads/${id}`)}
-        onMoreThreads={() => spaceBotId && router.push(`/p/${product.slug}/projects/${spaceBotId}`)}
+        onOpenThread={(id) => spaceBotId && router.push(botChatHref(product.slug, spaceBotId, id))}
+        onMoreThreads={() => spaceBotId && router.push(botHref(product.slug, spaceBotId))}
         // One extra row is fetched so "more" only shows when there really are more.
         hasMoreThreads={sessions.length > SIDEBAR_RECENT_SESSIONS}
         projectThreads={recentProjectThreads.slice(0, SIDEBAR_RECENT_PROJECT_THREADS).map((thread) => ({
@@ -352,7 +353,7 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
           label: thread.title ?? "Untitled thread",
           ...(thread.project_id ? { projectId: thread.project_id } : {}),
         }))}
-        onOpenProjectThread={(threadId) => router.push(`/p/${product.slug}/threads/${threadId}`)}
+        onOpenProjectThread={(threadId, botId) => router.push(botChatHref(product.slug, botId, threadId))}
         onMoreProjectThreads={() => router.push(`/p/${product.slug}/threads`)}
         hasMoreProjectThreads={recentProjectThreads.length > SIDEBAR_RECENT_PROJECT_THREADS}
         spaceSwitcher={{

@@ -82,6 +82,7 @@ import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import * as React from "react";
 import { GroupThreadMark } from "@/lib/botAvatar";
+import { botChatHref, botHref } from "@/lib/bot-routes";
 
 const STATUS_BADGE: Record<string, "green" | "amber" | "blue" | undefined> = {
   active: "green",
@@ -467,7 +468,7 @@ export default function ProjectDetailPage() {
       const created = await createThread(activeSpaceId, creds, { project_id: params.projectId, title, thread_tier: tierForChatKind(kind) });
       // Open it. Creating a thread and being left staring at the same list is a dead end — the
       // point of making one is to start working in it.
-      router.push(`/p/${product.slug}/projects/${params.projectId}/threads/${created.id}`);
+      router.push(botChatHref(product.slug, params.projectId, created.id));
     } catch (err) {
       show(err instanceof Error ? err.message : "Failed to create thread");
     } finally {
@@ -938,7 +939,7 @@ export default function ProjectDetailPage() {
         {allProjects.map((p) => (
           <Link
             key={p.id}
-            href={`/p/${product.slug}/projects/${p.id}`}
+            href={botHref(product.slug, p.id)}
             className={`space-tree-item${p.id === params.projectId ? " active" : ""}`}
             style={{ textDecoration: "none" }}
           >
@@ -1035,7 +1036,7 @@ export default function ProjectDetailPage() {
             const rows = visibleThreads.filter((thread) => chatKind(thread) === tier.id);
             if (rows.length === 0 && tier.id === "group" && project.role === "space") return null;
             return <section key={tier.id} className="settings-block" style={{ padding: 12 }}><div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 6 }}><strong style={{ fontSize: 13 }}>{tier.label}</strong><span style={{ fontSize: 10.5, color: "var(--text3)" }}>{tier.description}</span></div>{rows.length === 0 ? <p style={{ color: "var(--text3)", fontSize: 12, margin: 0 }}>No {tier.label.toLowerCase()}.</p> : rows.map((t) => (
-            <Link key={t.id} href={`/p/${product.slug}/projects/${t.project_id ?? params.projectId}/threads/${t.id}`} style={{ textDecoration: "none" }}>
+            <Link key={t.id} href={botChatHref(product.slug, t.project_id ?? params.projectId, t.id)} style={{ textDecoration: "none" }}>
               <div className="workflow-item">
                 <div className="workflow-icon">
                   <svg viewBox="0 0 16 16" fill="none" strokeWidth={1.5} stroke="var(--accent)" width={14} height={14}>
@@ -1062,7 +1063,7 @@ export default function ProjectDetailPage() {
 
       <Link
         className="project-files-row"
-        href={latestThread ? `/p/${product.slug}/threads/${latestThread.id}?panel=canvas:deliverable` : `/p/${product.slug}/projects/${project.id}`}
+        href={latestThread ? botChatHref(product.slug, project.id, latestThread.id, { panel: "canvas:deliverable" }) : botHref(product.slug, project.id)}
         aria-disabled={!latestThread}
         onClick={(event) => { if (!latestThread) event.preventDefault(); }}
       >

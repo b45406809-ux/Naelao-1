@@ -101,6 +101,7 @@ import { InlineApprovalCard } from "./InlineApprovalCard";
 import { InlineQuestionCard } from "./InlineQuestionCard";
 import { InlineArtifactCard } from "./InlineArtifactCard";
 import { CitationBadges } from "./CitationBadge";
+import { botHref } from "../lib/bot-routes";
 
 export type SidePanelTab =
   | "config"
@@ -652,7 +653,7 @@ function GoalDecisionHoldNotice({ reason, decisionRefs, projectId, productSlug }
     <div><strong>Task held for Project decision review.</strong> {goalDecisionHoldMessage(reason)}</div>
     {decisionRefs?.length ? <div>Referenced decisions: {decisionRefs.map(ref => `${ref.id.slice(0, 48)} · revision ${ref.revision}`).join("; ")}</div> : null}
     {projectId
-      ? <div><Link href={`/p/${encodeURIComponent(productSlug)}/projects/${encodeURIComponent(projectId)}#project-decision-review-heading`} style={{ color: "var(--accent)" }}>Open the Project decision register</Link>. Review does not change or resume this task.</div>
+      ? <div><Link href={`${botHref(productSlug, projectId)}#project-decision-review-heading`} style={{ color: "var(--accent)" }}>Open the bot decision register</Link>. Review does not change or resume this task.</div>
       : <div>Open this task from its authorized Project conversation to inspect the current decision.</div>}
   </div>;
 }

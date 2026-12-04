@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { useProduct } from "@/lib/product-context";
 import { useProductAuth } from "@/lib/auth-provider";
+import { botHref } from "@/lib/bot-routes";
 import {
   createSubspaceBlackboardRoute,
   listDepartmentProjects,
@@ -253,7 +254,7 @@ export default function DepartmentProjectsPage() {
       ) : (
         <div className="grid-2">
           {projects.map((project) => (
-            <Link key={project.id} href={`/p/${product.slug}/projects/${encodeURIComponent(project.id)}?departmentId=${encodeURIComponent(department.id)}`} className="card" style={{ textDecoration: "none" }}>
+            <Link key={project.id} href={botHref(product.slug, project.id, { departmentId: department.id })} className="card" style={{ textDecoration: "none" }}>
               <div className="card-title">{project.name}</div>
               {project.description && <div className="card-desc">{project.description}</div>}
             </Link>

@@ -14,6 +14,7 @@ import { useRouter } from "next/navigation";
 import { useProduct } from "@/lib/product-context";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
+import { botChatHref, botHref } from "@/lib/bot-routes";
 import { ensureSpaceBot, listThreads, startSpaceBotThread, type ThreadSummary } from "@/lib/api";
 import { relativeTime } from "@/lib/relativeTime";
 import { ComposerDock } from "@/components/ComposerDock";
@@ -123,7 +124,7 @@ export default function HomePage() {
       // metadata and is what makes the sidebar/recent list readable instead of a wall of ids.
       const { project, thread } = await startSpaceBotThread(activeSpaceId, creds, trimmed.slice(0, 80));
       window.dispatchEvent(new CustomEvent("naelao:session-created", { detail: { spaceId: activeSpaceId, sessionId: thread.id, projectId: project.id } }));
-      router.push(`/p/${product.slug}/projects/${project.id}/threads/${thread.id}?q=${encodeURIComponent(trimmed)}`);
+      router.push(botChatHref(product.slug, project.id, thread.id, { q: trimmed }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't start a conversation");
       setStarting(false);
@@ -282,7 +283,9 @@ export default function HomePage() {
               {sessions.map((s) => (
                 <Link
                   key={s.id}
-                  href={`/p/${product.slug}/projects/${s.project_id ?? spaceBotId ?? ""}/threads/${s.id}`}
+                  href={s.project_id || spaceBotId
+                    ? botChatHref(product.slug, String(s.project_id ?? spaceBotId), s.id)
+                    : `/p/${product.slug}/threads/${encodeURIComponent(s.id)}`}
                   style={{
                     display: "flex",
                     justifyContent: "space-between",
@@ -303,7 +306,7 @@ export default function HomePage() {
               ))}
             </div>
             <Link
-              href={`/p/${product.slug}/projects/${spaceBotId ?? "all"}`}
+              href={spaceBotId ? botHref(product.slug, spaceBotId) : `/p/${product.slug}/projects/all`}
               style={{ display: "inline-block", marginTop: 12, fontSize: 12.5, color: "var(--text3)", textDecoration: "none" }}
             >
               All sessions →
