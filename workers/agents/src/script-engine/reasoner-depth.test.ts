@@ -151,7 +151,7 @@ describe("fresh Space coordination context", () => {
 
 describe("pre-inference spend admission", () => {
   const input = { goal: "answer", level: "L2", snapshot: {}, candidates: [], availableOperations: [] } as never;
-  const deps = (reserveInferenceCost: () => Promise<boolean>) => ({
+  const deps = (reserveInferenceCost: () => Promise<boolean | string>) => ({
     apiKey: "", gateway: { openRouterApiKey: "test" },
     ctx: { spaceId: "space", agentId: "agent", model: "test-model" }, model: "test-model",
     reserveInferenceCost,
@@ -167,6 +167,13 @@ describe("pre-inference spend admission", () => {
   it("fails closed when reservation status cannot be verified", async () => {
     const decision = await new GatewayReasoner(deps(async () => { throw new Error("offline"); })).decide(input);
     expect(decision).toMatchObject({ action: "give_up", reason: "inference_budget_reservation_unavailable: no inference was sent" });
+  });
+
+  it("does not dispatch a model call after caller-plan quota denial", async () => {
+    const fetcher = vi.fn(async () => Response.json({ choices: [{ message: { content: "unexpected" } }] }));
+    const decision = await new GatewayReasoner({ ...deps(async () => "plan_token_quota_reached"), fetcher }).decide(input);
+    expect(decision).toMatchObject({ action: "answer", text: expect.stringContaining("No inference was sent") });
+    expect(fetcher).not.toHaveBeenCalled();
   });
 });
 

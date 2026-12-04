@@ -29,7 +29,7 @@ import { DOCUMENT_MODELS, summarizeDocumentInChunks, validateVoiceChannelRespons
   resolveExtensionJobResourceRequest, resolveExtensionKnowledgeResourceRequest, resolveExtensionObjectResourceRequest, resolveExtensionStructuredDataRequest, validateExtensionResourceValue, type DocumentProcessingGateway } from "@naelao/agent-sdk";
 import { opaqueExternalSubject } from "../channel-external-quota.js";
 import { resolveEndUserSpaceRole } from "../../../spaces/src/space-auth.js";
-import { groupPoolAdmissionDisposition } from "../group-pool-admission.js";
+import { forgetGroupPoolReservation, groupPoolAdmissionDisposition, releaseTrackedGroupPoolReservation } from "../group-pool-admission.js";
 
 type AssistantApprovalPolicySnapshot = {
   approval_mode: "always_ask" | "yolo";
@@ -9197,13 +9197,18 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     let lastPlanReservationId: string | undefined;
     const groupPoolReservations = new Map<string, { projectId: string; model: string; pricing?: { inputUsdPerToken: number; outputUsdPerToken: number } }>();
     const pendingGroupPoolReservationIds: string[] = [];
-    const releaseGroupPoolReservation = async (reservationId: string, projectId: string): Promise<void> => {
-      if (!this.env.SPACES_WORKER) return;
-      await this.env.SPACES_WORKER.fetch(new Request(
-        `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/spend`,
-        { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
-          body: JSON.stringify({ action: "release_reservation", reservation_id: reservationId }) },
-      )).catch(() => undefined);
+    const releaseGroupPoolReservation = async (reservationId: string, projectId: string): Promise<boolean> => {
+      if (!this.env.SPACES_WORKER) return false;
+      try {
+        const response = await this.env.SPACES_WORKER.fetch(new Request(
+          `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/spend`,
+          { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
+            body: JSON.stringify({ action: "release_reservation", reservation_id: reservationId }) },
+        ));
+        return response.ok;
+      } catch {
+        return false;
+      }
     };
     const planMetered = callerRole === "product_end_user" || BUILDER_CALLER_ROLES.has(callerRole ?? "");
     if (verifiedGroupExecution?.host_pool_enabled && !planMetered) throw new Error("group_pool_caller_plan_required");
@@ -9338,10 +9343,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         }
         const releaseCurrentPoolHold = async (): Promise<void> => {
           if (!hostPoolReservationId || !verifiedGroupExecution) return;
-          await releaseGroupPoolReservation(hostPoolReservationId, verifiedGroupExecution.host_bot_id);
-          groupPoolReservations.delete(hostPoolReservationId);
-          const pendingIndex = pendingGroupPoolReservationIds.indexOf(hostPoolReservationId);
-          if (pendingIndex >= 0) pendingGroupPoolReservationIds.splice(pendingIndex, 1);
+          await releaseTrackedGroupPoolReservation(hostPoolReservationId, groupPoolReservations, pendingGroupPoolReservationIds,
+            () => releaseGroupPoolReservation(hostPoolReservationId!, verifiedGroupExecution.host_bot_id));
         };
         // The monthly plan quota applies to every platform-paid run by a person, inside a project
         // or not. It used to apply only outside projects — and every Space chat runs in the Space
@@ -9424,7 +9427,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
               body: JSON.stringify({ action: "settle_reservation", reservation_id: poolReservationId, credits }) },
           )).catch(() => undefined);
-          if (response?.ok) groupPoolReservations.delete(poolReservationId);
+          if (response?.ok) forgetGroupPoolReservation(poolReservationId, groupPoolReservations, pendingGroupPoolReservationIds);
         }
       } } : {}),
       ...(this.env.LOCAL_TUNNEL && userId ? {
@@ -9705,11 +9708,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       }
 
       const settleRun = async (): Promise<void> => {
-        for (const reservationId of pendingGroupPoolReservationIds.splice(0)) {
-          const reservation = groupPoolReservations.get(reservationId);
-          if (!reservation) continue;
-          await releaseGroupPoolReservation(reservationId, reservation.projectId);
-          groupPoolReservations.delete(reservationId);
+        for (const [reservationId, reservation] of [...groupPoolReservations]) {
+          await releaseTrackedGroupPoolReservation(reservationId, groupPoolReservations, pendingGroupPoolReservationIds,
+            () => releaseGroupPoolReservation(reservationId, reservation.projectId));
         }
         await this.settleRunBilling({
         spaceId, tenantId, projectId, userId, callerRole,
