@@ -9154,7 +9154,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (verifiedGroupGuestFallback) {
         try {
           const fallbackRoute = this.openRouterPayerFor(verifiedGroupGuestFallback.model, verifiedGroupGuestFallback.evidence);
-          const fallbackResolved = fallbackRoute?.payer === openRouterRoute?.payer
+          const fallbackResolved = fallbackRoute && openRouterRoute && fallbackRoute.payer === openRouterRoute.payer
             ? await this.resolveDynamicModelPricing(verifiedGroupGuestFallback.model, byokOverride.openRouterApiKey, fallbackRoute.platformEvidence)
             : undefined;
           if (fallbackResolved?.capabilityEvidence &&
