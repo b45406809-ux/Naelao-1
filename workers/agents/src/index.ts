@@ -822,16 +822,32 @@ async function isCurrentProjectMemberForChannel(
   if (!env.SPACES_WORKER) return null;
   try {
     const response = await env.SPACES_WORKER.fetch(new Request(
-      `http://spaces-worker/spaces/${encodeURIComponent(route.space_id)}/projects/${encodeURIComponent(route.project_id)}/members`,
+      `http://spaces-worker/spaces/${encodeURIComponent(route.space_id)}/projects/${encodeURIComponent(route.project_id)}/assistant-access?user_id=${encodeURIComponent(route.user_id)}`,
       { headers: { "x-naelao-tenant-id": route.tenant_id, "x-naelao-user-id": route.user_id,
         "x-naelao-role": "product_end_user", "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, route.tenant_id) } },
     ));
     if (!response.ok) return null;
-    const members = await readBoundedResponseJson<{ data?: Array<{ user_id?: string; role?: string }> }>(response, 256 * 1024);
-    return Boolean(members.data?.some(member => member.user_id === route.user_id
-      && ["owner", "editor", "viewer"].includes(member.role ?? "")));
+    const access = await readBoundedResponseJson<{ effective_role?: string | null }>(response, 16 * 1024);
+    return ["owner", "editor", "viewer"].includes(access.effective_role ?? "");
   } catch {
     return null;
+  }
+}
+
+async function currentProjectAssistantRole(
+  spacesWorker: Fetcher,
+  input: { spaceId: string; projectId: string; userId: string; headers: HeadersInit },
+): Promise<{ available: true; role: string | null } | { available: false }> {
+  try {
+    const response = await spacesWorker.fetch(new Request(
+      `http://spaces-worker/spaces/${encodeURIComponent(input.spaceId)}/projects/${encodeURIComponent(input.projectId)}/assistant-access?user_id=${encodeURIComponent(input.userId)}`,
+      { headers: input.headers },
+    ));
+    if (!response.ok) return { available: false };
+    const access = await readBoundedResponseJson<{ effective_role?: string | null }>(response, 16 * 1024);
+    return { available: true, role: typeof access.effective_role === "string" ? access.effective_role : null };
+  } catch {
+    return { available: false };
   }
 }
 
@@ -4778,12 +4794,9 @@ app.get("/spaces/:spaceId/sessions/:sessionId/context-usage", async (c) => {
     const member = members.data?.find((entry) => entry.user_id === userId);
     if (!member) throw forbidden("Space membership is required for session usage");
     if (scope.project_id) {
-      const projectResponse = await c.env.SPACES_WORKER.fetch(new Request(
-        `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(scope.project_id)}/members`, { headers }));
-      if (!projectResponse.ok) return c.json({ error_code: "project_membership_unavailable" }, 503);
-      const projectMembers = await projectResponse.json<{ data?: Array<{ user_id?: string }> }>();
-      if (!projectMembers.data?.some((entry) => entry.user_id === userId)
-        && !["owner", "admin"].includes(member.role ?? "")) throw forbidden("Project membership is required for session usage");
+      const projectAccess = await currentProjectAssistantRole(c.env.SPACES_WORKER, { spaceId, projectId: scope.project_id, userId, headers });
+      if (!projectAccess.available) return c.json({ error_code: "project_membership_unavailable" }, 503);
+      if (!projectAccess.role) throw forbidden("Project membership is required for session usage");
     }
   }
 
@@ -4902,12 +4915,9 @@ app.post("/spaces/:spaceId/sessions/:sessionId/compact", async (c) => {
     const member = members.data?.find((entry) => entry.user_id === userId);
     if (!member) throw forbidden("Space membership is required for compaction");
     if (scope.project_id) {
-      const projectResponse = await c.env.SPACES_WORKER.fetch(new Request(
-        `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(scope.project_id)}/members`, { headers }));
-      if (!projectResponse.ok) return c.json({ error_code: "project_membership_unavailable" }, 503);
-      const projectMembers = await projectResponse.json<{ data?: Array<{ user_id?: string }> }>();
-      if (!projectMembers.data?.some((entry) => entry.user_id === userId)
-        && !["owner", "admin"].includes(member.role ?? "")) throw forbidden("Project membership is required for compaction");
+      const projectAccess = await currentProjectAssistantRole(c.env.SPACES_WORKER, { spaceId, projectId: scope.project_id, userId, headers });
+      if (!projectAccess.available) return c.json({ error_code: "project_membership_unavailable" }, 503);
+      if (!projectAccess.role) throw forbidden("Project membership is required for compaction");
     }
   }
 
@@ -6739,13 +6749,10 @@ async function projectMainRuntimeImageProfiles(env: AgentsEnv): Promise<Eligible
 async function projectDecisionReviewAccess(c: Context<{ Bindings: AgentsEnv }>, spaceId: string, projectId: string, tenantId: string, userId: string) {
   if (!c.env.SPACES_WORKER) throw new Error("project_decision_authority_unavailable");
   const token = await mintInternalToken(c.env.PLATFORM_SECRET, tenantId);
-  const response = await c.env.SPACES_WORKER.fetch(new Request(
-    `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/members`,
-    { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId, "x-naelao-role": getCallerIdentity(c).role, "x-naelao-internal-token": token } },
-  ));
-  if (!response.ok) throw new Error("project_decision_authority_unavailable");
-  const roster = await response.json<{ data?: Array<{ user_id?: string; role?: string }> }>().catch(() => null);
-  const projectRole = roster?.data?.find(member => member.user_id === userId)?.role ?? null;
+  const access = await currentProjectAssistantRole(c.env.SPACES_WORKER, { spaceId, projectId, userId,
+    headers: { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId, "x-naelao-role": getCallerIdentity(c).role, "x-naelao-internal-token": token } });
+  if (!access.available) throw new Error("project_decision_authority_unavailable");
+  const projectRole = access.role;
   let spaceAdmin = false;
   try { await requireApprovalAuthority(c, spaceId); spaceAdmin = true; }
   catch { /* a current project owner can review without Space-owner authority */ }
@@ -10406,11 +10413,9 @@ app.post("/spaces/:spaceId/projects/:projectId/channel-extensions/:installationI
     return c.json({ error_code: "extension_installation_scope_mismatch" }, 403);
   }
   if (assignedTo) {
-    const membersResponse = await c.env.SPACES_WORKER.fetch(new Request(
-      `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/members`, { headers }));
-    if (!membersResponse.ok) return c.json({ error_code: "project_members_unavailable" }, 503);
-    const members = await membersResponse.json<{ data?: Array<{ user_id?: string }> }>();
-    if (!members.data?.some(member => member.user_id === assignedTo)) return c.json({ error_code: "assignee_not_project_member" }, 400);
+    const assigneeAccess = await currentProjectAssistantRole(c.env.SPACES_WORKER, { spaceId, projectId, userId: assignedTo, headers });
+    if (!assigneeAccess.available) return c.json({ error_code: "project_members_unavailable" }, 503);
+    if (!assigneeAccess.role) return c.json({ error_code: "assignee_not_project_member" }, 400);
   }
   const stub = await getAgentDOForSpace(c.env, tenantId, spaceId, "naelao-agent", c.get("requestId") ?? "");
   return stub.fetch(new Request("http://agent-do/channels/extensions/inbox/assign", { method: "POST", headers: { "content-type": "application/json" },
@@ -11461,17 +11466,12 @@ app.post("/spaces/:spaceId/assistant/channels", async (c) => {
     if (projectId) {
       await requireProjectAccessForManagedProfile(c, spaceId, projectId, false);
       if (!c.env.SPACES_WORKER) return c.json({ error_code: "project_membership_unavailable" }, 503);
-      const projectMembersResponse = await c.env.SPACES_WORKER.fetch(new Request(
-        `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/members`,
-        { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId,
+      const targetAccess = await currentProjectAssistantRole(c.env.SPACES_WORKER, { spaceId, projectId, userId: targetUserId,
+        headers: { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId,
           "x-naelao-role": getCallerIdentity(c).role,
-          "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } },
-      ));
-      if (!projectMembersResponse.ok) return c.json({ error_code: "project_membership_unavailable" }, 503);
-      const projectMembers = await readBoundedResponseJson<{ data?: Array<{ user_id?: string; role?: string }> }>(projectMembersResponse, 256 * 1024)
-        .catch(() => ({} as { data?: Array<{ user_id?: string; role?: string }> }));
-      if (!projectMembers.data?.some(member => member.user_id === targetUserId
-        && ["owner", "editor", "viewer"].includes(member.role ?? ""))) {
+          "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } });
+      if (!targetAccess.available) return c.json({ error_code: "project_membership_unavailable" }, 503);
+      if (!["owner", "editor", "viewer"].includes(targetAccess.role ?? "")) {
         return c.json({ error_code: "member_not_in_project" }, 409);
       }
     }

@@ -3173,13 +3173,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // Until an installation supplies its own live grant resolver, it cannot inherit an
       // anonymous space grant by attaching a fabricated installation/version to the invocation.
       if (scope.installationId || scope.grantVersion) return false;
-      if (!scope.projectId || member.role === "owner" || member.role === "admin") return true;
-      const projectResponse = await this.env.SPACES_WORKER.fetch(new Request("http://spaces-worker/spaces/" + encodeURIComponent(scope.spaceId) + "/projects/" + encodeURIComponent(scope.projectId) + "/members", {
+      if (!scope.projectId) return true;
+      const projectResponse = await this.env.SPACES_WORKER.fetch(new Request("http://spaces-worker/spaces/" + encodeURIComponent(scope.spaceId) + "/projects/" + encodeURIComponent(scope.projectId) + "/assistant-access?user_id=" + encodeURIComponent(scope.userId), {
         headers: { "x-naelao-tenant-id": scope.tenantId, "x-naelao-internal-token": internal, "x-naelao-user-id": scope.userId },
       }));
       if (!projectResponse.ok) return false;
-      const projectMembers = await readBoundedResponseJson<{ data?: Array<{ user_id: string; role: string }> }>(projectResponse, 2 * 1024 * 1024);
-      return Boolean(projectMembers.data?.some((entry) => entry.user_id === scope.userId && roleRankFor(entry.role) >= memoryRoleRank.value));
+      const projectAccess = await readBoundedResponseJson<{ effective_role?: string | null }>(projectResponse, 16 * 1024);
+      return Boolean(projectAccess.effective_role && roleRankFor(projectAccess.effective_role) >= memoryRoleRank.value);
     };
     if (!airGappedOnly && this.env.CREDENTIALS_WORKER) env.codeProxyRequest = async (scope, input, signal) => {
       if (signal.aborted || typeof input.url !== "string" || typeof input.credentialName !== "string") throw new Error("code_proxy_request_invalid");
@@ -3217,14 +3217,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (!member || roleRankFor(member.role) < memoryRoleRank.value || !Number.isSafeInteger(member.authorization_revision)
         || Number(member.authorization_revision) < 1) return false;
       const revision = `space:${member.authorization_revision}`;
-      if (!params.projectId || member.role === "owner" || member.role === "admin") return revision;
-      const projectResponse = await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(params.spaceId)}/projects/${encodeURIComponent(params.projectId)}/members`, { headers: internal }));
+      if (!params.projectId) return revision;
+      const projectResponse = await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(params.spaceId)}/projects/${encodeURIComponent(params.projectId)}/assistant-access?user_id=${encodeURIComponent(params.userId)}`, { headers: { ...internal, "x-naelao-user-id": params.userId } }));
       if (!projectResponse.ok) return false;
-      const projectMembers = await readBoundedResponseJson<{ data?: Array<{ user_id: string; role: string; authorization_revision?: number }> }>(projectResponse, 2 * 1024 * 1024);
-      const projectMember = projectMembers.data?.find((entry) => entry.user_id === params.userId);
-      if (!projectMember || roleRankFor(projectMember.role) < memoryRoleRank.value
-        || !Number.isSafeInteger(projectMember.authorization_revision) || Number(projectMember.authorization_revision) < 1) return false;
-      return `${revision}.project:${projectMember.authorization_revision}`;
+      const projectAccess = await readBoundedResponseJson<{ effective_role?: string | null; authorization_revision?: number | null }>(projectResponse, 16 * 1024);
+      if (!projectAccess.effective_role || roleRankFor(projectAccess.effective_role) < memoryRoleRank.value
+        || !Number.isSafeInteger(projectAccess.authorization_revision) || Number(projectAccess.authorization_revision) < 1) return false;
+      return `${revision}.project:${projectAccess.authorization_revision}`;
     };
     const nativeGrantActive = async (params: Parameters<typeof nativeGrantRevision>[0]): Promise<boolean> => Boolean(await nativeGrantRevision(params));
     const installedContainers = async (): Promise<InstalledContainer[]> => {
@@ -10304,14 +10303,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (!this.env.SPACES_WORKER) return false;
     try {
       const response = await this.env.SPACES_WORKER.fetch(new Request(
-        `http://spaces-worker/spaces/${encodeURIComponent(input.spaceId)}/projects/${encodeURIComponent(projectId)}/members`,
+        `http://spaces-worker/spaces/${encodeURIComponent(input.spaceId)}/projects/${encodeURIComponent(projectId)}/assistant-access?user_id=${encodeURIComponent(input.userId)}`,
         { headers: { "x-naelao-tenant-id": input.tenantId, "x-naelao-user-id": input.userId,
           "x-naelao-role": "product_end_user", "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, input.tenantId) } },
       ));
       if (!response.ok) return false;
-      const members = await readBoundedResponseJson<{ data?: Array<{ user_id?: string; role?: string }> }>(response, 256 * 1024);
-      return Boolean(members.data?.some(member => member.user_id === input.userId
-        && ["owner", "editor", "viewer"].includes(member.role ?? "")));
+      const access = await readBoundedResponseJson<{ effective_role?: string | null }>(response, 16 * 1024);
+      return ["owner", "editor", "viewer"].includes(access.effective_role ?? "");
     } catch {
       return false;
     }
@@ -11009,10 +11007,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const member = members.data?.find(row => row.user_id === input.actorId);
     if (!member) return [];
     if (input.event.projectId) {
-      const projectResponse = await this.env.SPACES_WORKER.fetch(new Request(`${base}/projects/${encodeURIComponent(input.event.projectId)}/members`, { headers }));
+      const projectResponse = await this.env.SPACES_WORKER.fetch(new Request(`${base}/projects/${encodeURIComponent(input.event.projectId)}/assistant-access?user_id=${encodeURIComponent(input.actorId)}`, { headers: { ...headers, "x-naelao-user-id": input.actorId } }));
       if (!projectResponse.ok) return [];
-      const projectMembers = await readBoundedResponseJson<{ data?: Array<{ user_id: string }> }>(projectResponse, 512 * 1024);
-      if (!projectMembers.data?.some(row => row.user_id === input.actorId) && !["owner", "admin"].includes(member.role ?? "")) return [];
+      const projectAccess = await readBoundedResponseJson<{ effective_role?: string | null }>(projectResponse, 16 * 1024);
+      if (!projectAccess.effective_role) return [];
     }
     const resolver = await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(input.event.spaceId)}/widget-event-subscribers`, {
       method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ event: input.event, actorId: input.actorId }),

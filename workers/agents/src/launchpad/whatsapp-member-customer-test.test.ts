@@ -50,8 +50,8 @@ function fixture() {
   vi.stubGlobal("fetch", providerFetch);
   const spacesFetch = vi.fn(async (request: Request) => {
     const path = new URL(request.url).pathname;
-    if (path.endsWith(`/projects/${projectId}/members`))
-      return Response.json({ data: [{ user_id: userId, role: "owner" }] });
+    if (path.endsWith(`/projects/${projectId}/assistant-access`))
+      return Response.json({ effective_role: "owner", authorization_revision: 1 });
     if (path.endsWith(`/workflow-installations/${installationId}`)) return Response.json({
       instance: { instance_id: installationId, tenant_id: tenantId, space_id: spaceId, project_id: projectId,
         status: "active", scope: "PROJECT_SHARED" },

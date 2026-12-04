@@ -95,8 +95,12 @@ describe("verified extension workflow identity", () => {
       generation: 4, status: "active", scope: "PROJECT_BOUND" }, manifest: { id: "ext_catalog", resourceRequirements: [] }, budget });
     const env = {
       PLATFORM_SECRET: "test-secret",
-      SPACES_WORKER: { fetch: async (request: Request) => new URL(request.url).pathname.endsWith("/members")
-        ? Response.json({ data: [{ user_id: "user", role: "owner" }] }) : Response.json(snapshot()) },
+      SPACES_WORKER: { fetch: async (request: Request) => {
+        const path = new URL(request.url).pathname;
+        if (path.endsWith("/members")) return Response.json({ data: [{ user_id: "user", role: "owner" }] });
+        if (path.endsWith("/assistant-access")) return Response.json({ effective_role: "owner", authorization_revision: 1 });
+        return Response.json(snapshot());
+      } },
       SCRIPTS_R2: { get: async () => ({ size: 0, text: async () => "" }) },
     } as unknown as DurableWorkflowHostEnv;
     const scope = { tenantId: "tenant", spaceId: "space", actorId: "user", agentId: "agent", installationId: "install-a", projectId: "project-a" };
@@ -105,6 +109,25 @@ describe("verified extension workflow identity", () => {
     const after = await readWorkflowGrant(env, scope);
     expect(before.version).not.toBe(after.version);
     expect(after.installation?.budget).toMatchObject({ monthly_credits: 200, revision: 2 });
+  });
+
+  it("revokes a project workflow when retired sharing removes the actor's effective role", async () => {
+    const requests: string[] = [];
+    const env = {
+      PLATFORM_SECRET: "test-secret",
+      SPACES_WORKER: { fetch: async (request: Request) => {
+        const path = new URL(request.url).pathname;
+        requests.push(path);
+        if (path.endsWith("/members")) return Response.json({ data: [{ user_id: "former-member", role: "owner" }] });
+        if (path.endsWith("/assistant-access")) return Response.json({ effective_role: null, authorization_revision: null });
+        return Response.json({});
+      } },
+      SCRIPTS_R2: { get: async () => ({ size: 0, text: async () => "" }) },
+    } as unknown as DurableWorkflowHostEnv;
+
+    await expect(readWorkflowGrant(env, { tenantId: "tenant", spaceId: "space", projectId: "private-project",
+      actorId: "former-member", agentId: "agent" })).rejects.toThrow("workflow_project_membership_revoked");
+    expect(requests).toEqual(["/spaces/space/members", "/spaces/space/projects/private-project/assistant-access"]);
   });
 
   it("authorizes a Gadget only for a project-member workflow bound inside its exact active install", () => {

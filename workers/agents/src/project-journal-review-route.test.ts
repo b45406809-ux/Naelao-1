@@ -25,7 +25,7 @@ function harness(projectRole: "owner" | "editor" | "viewer") {
   };
   const spacesWorker = { async fetch(input: Request | string, init?: RequestInit) {
     const request = typeof input === "string" ? new Request(input, init) : input;
-    if (new URL(request.url).pathname.endsWith("/members")) return Response.json({ data: [{ user_id: userId, role: projectRole }] });
+    if (new URL(request.url).pathname.endsWith("/assistant-access")) return Response.json({ effective_role: projectRole, authorization_revision: 1 });
     return Response.json({ project_id: projectId });
   } };
   const env = { PLATFORM_SECRET: secret, SPACES_WORKER: spacesWorker, SCRIPTS_R2: bucket } as never;

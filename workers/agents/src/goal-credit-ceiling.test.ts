@@ -112,7 +112,7 @@ async function harness(options: { flag?: string; projectRole?: "owner" | "editor
       sql.includes("FROM spaces") ? { id: spaceId } : sql.includes("FROM org_members") ? { role: options.orgRole ?? "owner" } : null }) }) },
     SPACES_WORKER: { async fetch(input: Request | string) {
       const request = typeof input === "string" ? new Request(input) : input;
-      if (new URL(request.url).pathname.endsWith("/members")) return Response.json({ data: [{ user_id: userId, role: options.projectRole ?? "viewer" }] });
+      if (new URL(request.url).pathname.endsWith("/assistant-access")) return Response.json({ effective_role: options.projectRole ?? "viewer", authorization_revision: 1 });
       return Response.json({ project_id: projectId });
     } },
     TASK_DO: { idFromName: (n: string) => n, get: () => ({ fetch: (i: string | Request, init?: RequestInit) => taskDo.fetch(typeof i === "string" ? new Request(i, init) : i) }) },

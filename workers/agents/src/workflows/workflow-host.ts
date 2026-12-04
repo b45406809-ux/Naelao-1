@@ -172,14 +172,15 @@ export async function readWorkflowGrant(env: DurableWorkflowHostEnv, scope: Pick
   const members = await readBoundedResponseJson<{ data?: Array<Record<string, unknown>> }>(response, 2 * 1024 * 1024);
   const member = members.data?.find((row) => row.user_id === scope.actorId);
   if (!member) throw new Error("workflow_membership_revoked");
-  const role = String(member.role);
+  let role = String(member.role);
   let projectMember: unknown = null;
   if (scope.projectId) {
-    const projectResponse = await env.SPACES_WORKER.fetch(new Request(base + "/projects/" + encodeURIComponent(scope.projectId) + "/members", { headers }));
+    const projectResponse = await env.SPACES_WORKER.fetch(new Request(base + "/projects/" + encodeURIComponent(scope.projectId) + "/assistant-access?user_id=" + encodeURIComponent(scope.actorId), { headers: { ...headers, "x-naelao-user-id": scope.actorId } }));
     if (!projectResponse.ok) throw new Error("workflow_project_unavailable");
-    const rows = await readBoundedResponseJson<{ data?: Array<Record<string, unknown>> }>(projectResponse, 2 * 1024 * 1024);
-    projectMember = rows.data?.find((row) => row.user_id === scope.actorId) ?? null;
-    if (!projectMember && role !== "owner" && role !== "admin") throw new Error("workflow_project_membership_revoked");
+    const access = await readBoundedResponseJson<{ effective_role?: string | null; authorization_revision?: number | null }>(projectResponse, 16 * 1024);
+    if (!access.effective_role) throw new Error("workflow_project_membership_revoked");
+    projectMember = { effective_role: access.effective_role, authorization_revision: access.authorization_revision ?? null };
+    role = access.effective_role;
   }
   let installation: WorkflowInstallationGrant | null = null;
   if (scope.installationId) {

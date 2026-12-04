@@ -12,7 +12,7 @@ describe("container work inside durable workflows", () => {
         requests.push(request);
         const path = new URL(request.url).pathname;
         if (path === "/spaces/space-a/members") return Response.json({ data: [{ user_id: "owner-a", role: "owner" }] });
-        if (path === "/spaces/space-a/projects/project-a/members") return Response.json({ data: [{ user_id: "owner-a", role: "owner" }] });
+        if (path === "/spaces/space-a/projects/project-a/assistant-access") return Response.json({ effective_role: "owner", authorization_revision: 1 });
         if (path === "/spaces/space-a/workflow-installations/instance-a") return Response.json({ instance: {
           instance_id: "instance-a", tenant_id: "tenant-a", space_id: "space-a", project_id: "project-a", status: "active",
         } });
@@ -136,8 +136,8 @@ describe("container work inside durable workflows", () => {
       const url = new URL(request.url);
       if (url.pathname === "/spaces/space/members")
         return Response.json({ data: [{ user_id: "member", role: "member" }] });
-      if (url.pathname === "/spaces/space/projects/project/members")
-        return Response.json({ data: [{ user_id: "member", role: "editor" }] });
+      if (url.pathname === "/spaces/space/projects/project/assistant-access")
+        return Response.json({ effective_role: "editor", authorization_revision: 1 });
       if (url.pathname === "/spaces/space/container-installations")
         return Response.json({
           installations: [

@@ -7485,10 +7485,14 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           assistantAccessMatch[1],
           uid
         );
+        const revision = effective ? queryOne<{ revision: number }>(this.ctx.storage.sql as never,
+          "SELECT revision FROM membership_authority_revisions WHERE scope_type='project' AND scope_id=? AND user_id=?",
+          assistantAccessMatch[1], uid)?.revision ?? 1 : null;
         return Response.json({
           project_id: assistantAccessMatch[1],
           user_id: uid,
           effective_role: effective,
+          authorization_revision: revision,
         });
       }
       // POST /projects/:id/activate-thread — hard exclusive-mode lock (§A1.17 Phase T3)

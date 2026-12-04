@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { BrowserSessionDO } from "./BrowserSessionDO.js";
 import type { BrowserSessionRecord } from "./browser-session-state.js";
 
-function harness(initial?: BrowserSessionRecord, projectErasing = false) {
+function harness(initial?: BrowserSessionRecord, projectErasing = false, spacesWorker?: { fetch(request: Request): Promise<Response> }) {
   const values = new Map<string, unknown>();
   const statements: string[] = [];
   if (initial) values.set("browser-session", initial);
@@ -22,7 +22,7 @@ function harness(initial?: BrowserSessionRecord, projectErasing = false) {
     async setAlarm() {},
     async deleteAlarm() {},
   };
-  return { instance: new BrowserSessionDO({ storage } as never, { ENVIRONMENT: "test", PLATFORM_SECRET: "test", PLATFORM_DB: database } as never), values, statements };
+  return { instance: new BrowserSessionDO({ storage } as never, { ENVIRONMENT: "test", PLATFORM_SECRET: "test", PLATFORM_DB: database, SPACES_WORKER: spacesWorker } as never), values, statements };
 }
 
 const scope = {
@@ -87,5 +87,20 @@ describe("BrowserSessionDO authorization edge cases", () => {
     expect(await response.json()).toMatchObject({ status: "closed" });
     expect(values.get("closed")).toBe(true);
     expect(statements.some(sql => sql.includes("INSERT INTO workspace_browser_session_registry"))).toBe(false);
+  });
+
+  it("revokes a Space admin's browser grant when retired project sharing removes project access", async () => {
+    const paths: string[] = [];
+    const spacesWorker = { fetch: async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      paths.push(path);
+      if (path.endsWith("/members")) return Response.json({ data: [{ user_id: scope.actorId, role: "admin" }] });
+      if (path.endsWith("/assistant-access")) return Response.json({ effective_role: null, authorization_revision: null });
+      return Response.json({}, { status: 404 });
+    } };
+    const { instance } = harness(undefined, false, spacesWorker);
+    await expect((instance as unknown as { authorize(scope: typeof projectScope, mutation: boolean): Promise<void> })
+      .authorize(projectScope, false)).rejects.toThrow("browser_grant_revoked");
+    expect(paths).toEqual(["/spaces/space-a/members", "/spaces/space-a/projects/project-a/assistant-access"]);
   });
 });

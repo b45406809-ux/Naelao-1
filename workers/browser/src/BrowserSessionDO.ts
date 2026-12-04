@@ -143,10 +143,12 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
     const members = await response.json<{ data?: Array<{ user_id: string; role: string }> }>();
     const member = members.data?.find(item => item.user_id === scope.actorId);
     if (!member || (mutation && !["owner", "admin", "editor", "operator", "member"].includes(member.role))) throw new Error("browser_grant_revoked");
-    if (scope.projectId && member.role !== "owner" && member.role !== "admin") {
-      const project = await this.env.SPACES_WORKER.fetch(new Request("http://spaces-worker/spaces/" + encodeURIComponent(scope.spaceId) + "/projects/" + encodeURIComponent(scope.projectId) + "/members", { headers }));
-      const roster = project.ok ? await project.json<{ data?: Array<{ user_id: string; role: string }> }>() : {};
-      if (!roster.data?.some(item => item.user_id === scope.actorId && (!mutation || ["owner", "admin", "editor", "operator", "member"].includes(item.role)))) throw new Error("browser_grant_revoked");
+    if (scope.projectId) {
+      const project = await this.env.SPACES_WORKER.fetch(new Request("http://spaces-worker/spaces/" + encodeURIComponent(scope.spaceId) + "/projects/" + encodeURIComponent(scope.projectId) + "/assistant-access?user_id=" + encodeURIComponent(scope.actorId), { headers: { ...headers, "x-naelao-user-id": scope.actorId } }));
+      if (!project.ok) throw new Error("browser_grant_revoked");
+      const access = await project.json<{ effective_role?: string | null }>();
+      const allowedRoles = mutation ? ["owner", "editor"] : ["owner", "editor", "viewer"];
+      if (!allowedRoles.includes(access.effective_role ?? "")) throw new Error("browser_grant_revoked");
     }
   }
 
