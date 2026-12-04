@@ -8328,6 +8328,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         group_thread_id: string; space_id: string; host_bot_id: string; guest_bot_id: string;
         guest_owner_user_id: string; guest_agent_id: string;
         guest_model_id?: string; fallback_model_id?: string;
+        host_pool_enabled?: boolean;
         requested_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
         accepted_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
         accepted_target: string | null;
@@ -11051,6 +11052,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       groupExecution?: {
         group_thread_id: string; space_id: string; host_bot_id: string; guest_bot_id: string;
         guest_owner_user_id: string; guest_agent_id: string;
+        host_pool_enabled?: boolean;
         requested_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
         accepted_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
         accepted_target: string | null;
@@ -11346,6 +11348,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     let groupExecution: {
       group_thread_id: string; space_id: string; host_bot_id: string; guest_bot_id: string;
       guest_owner_user_id: string; guest_agent_id: string;
+      host_pool_enabled?: boolean;
       requested_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
       accepted_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
       accepted_target: string | null;
