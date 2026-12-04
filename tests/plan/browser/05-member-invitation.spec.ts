@@ -85,8 +85,8 @@ test("J1.5: email invitation is accepted on mobile with the invited Space role",
   await page.evaluate((id) => localStorage.removeItem(`naelao_product_session:${id}`), spaceId);
 
   await signIn(page, productSlug, recipientEmail);
-  // The email invitation opens in a new tab; keep its fragment token separate from the
-  // sign-in tab's route transitions, as the UI instructs recipients to reopen the link.
+  // Open the emailed URL in a separate tab after sign-in; keep its fragment token separate
+  // from any still-settling route transition in the sign-in tab.
   const invitationPage = await page.context().newPage();
   await invitationPage.goto(invitationUrl!, { waitUntil: "domcontentloaded" });
   await invitationPage.waitForLoadState("networkidle");

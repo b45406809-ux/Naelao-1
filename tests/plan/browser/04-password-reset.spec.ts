@@ -55,8 +55,8 @@ test("J1.4: Product and Builder password reset links work once and reject expire
   expect(mail.reset_url).toContain(`/p/${productSlug}/reset-password#token=`);
 
   await page.waitForURL(new RegExp(`/p/${productSlug}/forgot-password$`), { waitUntil: "networkidle" });
-  // Email reset links open in a fresh tab. Keeping the request-flow tab separate prevents a
-  // pending Next route transition from cancelling the reset-link navigation.
+  // Open the emailed URL in a separate tab after the request tab has settled. This keeps its
+  // one-time-token route separate from pending auth-route transitions in the request flow.
   const resetPage = await page.context().newPage();
   await resetPage.goto(mail.reset_url!, { waitUntil: "domcontentloaded" });
   await resetPage.waitForLoadState("networkidle");

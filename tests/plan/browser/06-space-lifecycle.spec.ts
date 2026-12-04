@@ -213,7 +213,9 @@ test("J2.3: switching Spaces ignores stale requests and persists the selection a
     }
     // A real sidebar click avoids racing the Shell's delayed /new redirect after Space change.
     await page.getByRole("button", { name: "Bots", exact: true }).click();
-    await page.waitForURL(new RegExp(`/p/${productSlug}/bots$`), { waitUntil: "networkidle" });
+    // J2.3 intentionally holds one projects GET open to prove stale responses are ignored;
+    // waiting for networkidle here would deadlock the journey before it can release that GET.
+    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/bots$`));
   };
   await switchTo(firstName);
   // The dashboard does not render the bot list. Open Bots so the delayed Space A project
