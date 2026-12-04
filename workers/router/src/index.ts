@@ -1,4 +1,4 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { requestId, jwtAuth, errorResponse, unauthorized, mintInternalToken, readDeskSession, readBoundedResponseJson } from "@naelao/http";
 import { signHmac } from "@naelao/crypto";
 import type { NaelaoJwtClaims } from "@naelao/types";
@@ -767,6 +767,11 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // owner/Space authorization as their deprecated project routes. Keep the match exact so a
   // Product session cannot reach arbitrary bot subresources through this alias.
   /^\/spaces\/([^/]+)\/bots(?:\/[^/]+)?$/,
+  // Product sessions may read only a bot's workspace file listing and individual files. The
+  // Spaces handlers retain membership and workspace-policy checks; migration/repair/write paths
+  // are intentionally not part of this alias.
+  /^\/spaces\/([^/]+)\/bots\/[^/]+\/workspace\/files$/,
+  /^\/spaces\/([^/]+)\/bots\/[^/]+\/workspace\/files\/[^/]+(?:\/[^/]+)*$/,
   /^\/spaces\/([^/]+)\/projects(\/[^/]+)?$/,
   // The Shell ensures the Space bot project on load; Spaces requires current Space membership.
   /^\/spaces\/([^/]+)\/space-bot$/,
@@ -1777,6 +1782,18 @@ api.all("/spaces/:spaceId/bots/:botId", async c => {
   url.pathname = url.pathname.replace(/\/bots\/[^/]+$/, `/projects/${encodeURIComponent(c.req.param("botId"))}`);
   return proxyTo(c.env.SPACES_WORKER, c.get("claims"), new Request(url, c.req.raw), c.env.PLATFORM_SECRET);
 });
+const proxyBotWorkspaceFileRead = async (c: Context<{ Bindings: Env; Variables: { claims: NaelaoJwtClaims } }>) => {
+  const botId = c.req.param("botId");
+  if (!botId) return c.json({ error_code: "not_found" }, 404);
+  const url = new URL(c.req.url);
+  url.pathname = url.pathname.replace(
+    /\/bots\/[^/]+(?=\/workspace\/files(?:\/|$))/,
+    `/projects/${encodeURIComponent(botId)}`
+  );
+  return proxyTo(c.env.SPACES_WORKER, c.get("claims"), new Request(url, c.req.raw), c.env.PLATFORM_SECRET);
+};
+api.get("/spaces/:spaceId/bots/:botId/workspace/files", proxyBotWorkspaceFileRead);
+api.get("/spaces/:spaceId/bots/:botId/workspace/files/*", proxyBotWorkspaceFileRead);
 
 // Spaces CRUD → spaces worker
 // F15: this catch-all MUST be registered AFTER every specific /spaces/:spaceId/... route

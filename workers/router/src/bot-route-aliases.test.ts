@@ -27,10 +27,51 @@ describe("public bot collection and detail aliases (P6.3)", () => {
     ]);
   });
 
+  it("rewrites only read-only workspace list and file paths", async () => {
+    const secret = "bot-route-workspace-alias-test-secret";
+    const seen: Array<{ method: string; path: string }> = [];
+    const spacesFetch = vi.fn(async (request: Request) => {
+      seen.push({ method: request.method, path: new URL(request.url).pathname + new URL(request.url).search });
+      return Response.json({ reached: "spaces" });
+    });
+    const token = await signJwt({ sub: "owner-1", tid: "tenant-1", email: "owner@example.test", role: "owner", scopes: [] }, secret);
+    const PLATFORM_DB = { prepare: () => ({ bind: () => ({ first: async () => ({ status: "active", reseller_status: "active" }) }) }) } as unknown as D1Database;
+    const env = { ENVIRONMENT: "test", JWT_SECRET: secret, PLATFORM_SECRET: secret, PLATFORM_DB,
+      SPACES_WORKER: { fetch: spacesFetch }, AGENTS_WORKER: { fetch: vi.fn() } } as unknown as Env;
+    const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+
+    expect((await app.request("/v1/spaces/space-1/bots/bot-1/workspace/files?limit=20", { headers }, env)).status).toBe(200);
+    expect((await app.request("/v1/spaces/space-1/bots/bot-1/workspace/files/src/main.ts", { headers }, env)).status).toBe(200);
+    expect((await app.request("/v1/spaces/space-1/bots/bot-1/workspace/files/src/main.ts", {
+      method: "POST", headers, body: JSON.stringify({ content: "must not be written through this alias" }),
+    }, env)).status).toBe(200);
+
+    expect(seen).toEqual([
+      { method: "GET", path: "/spaces/space-1/projects/bot-1/workspace/files?limit=20" },
+      { method: "GET", path: "/spaces/space-1/projects/bot-1/workspace/files/src/main.ts" },
+      { method: "POST", path: "/spaces/space-1/bots/bot-1/workspace/files/src/main.ts" },
+    ]);
+  });
+
   it("allows only the exact bot collection and detail paths for Product sessions", () => {
     const allowed = ["/spaces/space-1/bots", "/spaces/space-1/bots/bot-1"];
     for (const path of allowed) expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path)), path).toBe(true);
     const denied = ["/spaces/space-1/bots/", "/spaces/space-1/bots/bot-1/members", "/spaces/space-1/bots/bot-1/spend"];
+    for (const path of denied) expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path)), path).toBe(false);
+  });
+
+  it("allows only workspace file reads and does not expose repair or migration paths", () => {
+    const allowed = [
+      "/spaces/space-1/bots/bot-1/workspace/files",
+      "/spaces/space-1/bots/bot-1/workspace/files/src/main.ts",
+      "/spaces/space-1/bots/bot-1/workspace/files/folder with spaces/notes.md",
+    ];
+    for (const path of allowed) expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path)), path).toBe(true);
+    const denied = [
+      "/spaces/space-1/bots/bot-1/workspace/migrate",
+      "/spaces/space-1/bots/bot-1/workspace/repair",
+      "/spaces/space-1/bots/bot-1/workspace/files/",
+    ];
     for (const path of denied) expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path)), path).toBe(false);
   });
 });
