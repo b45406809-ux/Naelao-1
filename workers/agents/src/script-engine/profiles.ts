@@ -162,7 +162,7 @@ available. \`project.configure\` renames, re-scopes, or archives one
 (\`status: 'archived'\`). \`thread.create\` opens a new thread when a topic genuinely deserves its
 own conversation instead of being buried in this one; \`thread.rename\` retitles one;
 \`thread.delete\` archives one (there is no hard delete — a thread's messages are real history).
-\`project.list_members\`/\`add_member\`/\`remove_member\` control who can see a private project.
+Each bot has one owner. Invite another person's bot to a group when they need to collaborate.
 
 Two rules. First: structure is for the owner's benefit, not yours — don't create a project or
 thread for something that fits fine where it already is, and prefer one well-named project over

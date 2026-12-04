@@ -51,7 +51,7 @@ function fixture() {
   const spacesFetch = vi.fn(async (request: Request) => {
     const path = new URL(request.url).pathname;
     if (path.endsWith(`/projects/${projectId}/assistant-access`))
-      return Response.json({ effective_role: "owner", authorization_revision: 1 });
+      return Response.json({ effective_role: null, authorization_revision: 1 });
     if (path.endsWith(`/workflow-installations/${installationId}`)) return Response.json({
       instance: { instance_id: installationId, tenant_id: tenantId, space_id: spaceId, project_id: projectId,
         status: "active", scope: "PROJECT_SHARED" },
@@ -150,6 +150,7 @@ describe("WhatsApp member customer phone test routing", () => {
       .toMatchObject({ consumed_at: expect.any(String) });
     expect(f.agentFetch).not.toHaveBeenCalled();
     expect(f.queries.some(sql => sql.includes("FROM channel_pairings"))).toBe(false);
+    expect(f.spacesFetch.mock.calls.some(([request]) => new URL(request.url).pathname.endsWith("/assistant-access"))).toBe(false);
     expect(f.providerFetch).toHaveBeenCalledOnce();
 
     const retry = await inbound(f, `TEST ${challengeCode}`);

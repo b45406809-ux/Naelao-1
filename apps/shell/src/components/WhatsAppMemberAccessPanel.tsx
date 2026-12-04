@@ -8,7 +8,6 @@ import {
   endAssistantWhatsAppCustomerTest,
   getAssistantWhatsAppCustomerTestStatus,
   listAssistantChannelMemberAccess,
-  listProjectMembers,
   listSpaceMembers,
   revokeAssistantChannelMemberContact,
   setAssistantChannelMemberAccess,
@@ -83,18 +82,13 @@ export function WhatsAppMemberAccessPanel({
         setCustomerTestChallenge(null);
       }
       if (canManage) {
-        if (projectId) {
-          const members = await listProjectMembers(spaceId, projectId, session);
-          setRoster(members.map(member => ({ user_id: member.user_id, label: member.user_id, role: member.role, active: true })));
-        } else {
-          const members = await listSpaceMembers(spaceId, session);
-          setRoster(members.map(member => ({
-            user_id: member.end_user_id,
-            label: member.display_name || member.end_user_id,
-            role: member.role,
-            active: member.status === "active",
-          })).filter(member => member.active));
-        }
+        const members = await listSpaceMembers(spaceId, session);
+        setRoster(members.map(member => ({
+          user_id: member.end_user_id,
+          label: member.display_name || member.end_user_id,
+          role: member.role,
+          active: member.status === "active",
+        })).filter(member => member.active));
       } else {
         setRoster([]);
       }
@@ -123,7 +117,7 @@ export function WhatsAppMemberAccessPanel({
   const hasOwnEnabledGrant = ownGrants.some(grant => grant.status === "enabled");
   const ownContactVerified = ownGrants.some(grant => Boolean(grant.contact_verified));
   const hasCurrentProjectGrant = !!projectId && currentScopeGrants.some(grant => grant.status === "enabled");
-  const scopeLabel = activeScope ? `Project ${activeScope}` : "Space assistant";
+  const scopeLabel = activeScope ? `Bot ${activeScope}` : "Space assistant";
 
   async function saveGrant(userId: string, status: AssistantChannelMemberAccess["status"]) {
     setSavingUser(userId);
@@ -240,7 +234,7 @@ export function WhatsAppMemberAccessPanel({
       {canManage && <section style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--border)" }} aria-label="Manage WhatsApp member grants">
         <strong style={{ fontSize: 11.5 }}>Member grants for {scopeLabel}</strong>
         <p style={{ margin: "4px 0 7px", color: "var(--text3)", fontSize: 10.5, lineHeight: 1.45 }}>
-          Access is off until granted. Members must verify their own WhatsApp contact before routing is available.
+          Access is off until granted. Active Space members must verify their own WhatsApp contact before routing is available.
         </p>
         {roster.length === 0 && !loadError && <p style={{ fontSize: 10.5, color: "var(--text3)" }}>No active members are available in this scope.</p>}
         {roster.map(member => {
@@ -277,9 +271,9 @@ export function WhatsAppMemberAccessPanel({
         <strong style={{ fontSize: 11.5 }}>Your member route</strong>
         {ownGrants.length > 0 ? <div style={{ marginTop: 5, fontSize: 10.5, color: "var(--text2)" }}>
           {ownGrants.map(grant => <div key={`${grant.project_id ?? "space"}:${grant.revision}`}>
-            {grant.project_id ? `Project ${grant.project_id}` : "Space assistant"}: {grant.status}{grant.contact_verified ? " · contact verified" : " · contact not verified"}{grant.last_used_at ? ` · last used ${new Date(grant.last_used_at).toLocaleString()}` : " · not used yet"}{grant.selected_until ? ` · selected until ${new Date(grant.selected_until).toLocaleString()}` : ""}
+            {grant.project_id ? `Bot ${grant.project_id}` : "Space assistant"}: {grant.status}{grant.contact_verified ? " · contact verified" : " · contact not verified"}{grant.last_used_at ? ` · last used ${new Date(grant.last_used_at).toLocaleString()}` : " · not used yet"}{grant.selected_until ? ` · selected until ${new Date(grant.selected_until).toLocaleString()}` : ""}
           </div>)}
-          <p style={{ margin: "5px 0 0", fontSize: 10, color: "var(--text3)" }}>Project routes also require your current Project membership. Grant, contact and membership checks run again for each message.</p>
+          <p style={{ margin: "5px 0 0", fontSize: 10, color: "var(--text3)" }}>Bot routes require an active Space membership and an explicit admin grant. Membership and grant checks run again for each message.</p>
         </div> : <p style={{ margin: "4px 0 0", fontSize: 10.5, color: "var(--text3)" }}>No WhatsApp member grant is recorded in this Space.</p>}
         {mode === "customer_service_only" && <p style={{ margin: "5px 0 0", fontSize: 10.5, color: "var(--text3)" }}>Member assistant routing is paused while this connection is in Customer service only mode.</p>}
         {!enabled && <p style={{ margin: "5px 0 0", fontSize: 10.5, color: "var(--text3)" }}>WhatsApp is turned off for this connection.</p>}

@@ -2037,7 +2037,7 @@ export async function startSpaceBotThread(spaceId: string, session: SessionCrede
 export async function createThread(
   spaceId: string,
   session: SessionCredentials,
-  opts: { title?: string; project_id?: string; thread_tier?: "tier_1_team" | "tier_2_task" | "tier_3_consult" | "tier_4_scratchpad"; group_project_ids?: string[] } = {}
+  opts: { title?: string; project_id?: string; thread_tier?: "tier_1_team" | "tier_2_task" | "tier_3_consult" | "tier_4_scratchpad" } = {}
 ): Promise<ThreadSummary> {
   return apiFetch(`/v1/spaces/${spaceId}/threads`, { method: "POST", body: JSON.stringify(opts), session });
 }
@@ -2174,11 +2174,6 @@ export async function publishGroupFile(spaceId: string, threadId: string, sessio
     method: "POST", session, body: JSON.stringify({ path: candidate.path, expected_source_hash: candidate.source_hash, expected_destination_hash: candidate.destination_hash }),
   });
   return response.data;
-}
-
-/** Set (2..5 member projects) or clear (null) a thread's project group. */
-export async function updateThreadGroup(spaceId: string, threadId: string, groupProjectIds: string[] | null, session: SessionCredentials): Promise<ThreadSummary> {
-  return apiFetch(`/v1/spaces/${spaceId}/threads/${threadId}`, { method: "PATCH", body: JSON.stringify({ group_project_ids: groupProjectIds }), session });
 }
 
 export async function getThread(spaceId: string, threadId: string, session: SessionCredentials): Promise<ThreadSummary> {
@@ -3494,11 +3489,6 @@ export async function listChannelExtensionInboxNotes(spaceId: string, projectId:
 export async function addChannelExtensionInboxNote(spaceId: string, projectId: string, installationId: string, eventId: string, noteText: string, session: SessionCredentials): Promise<ChannelExtensionInboxNote> {
   const result = await apiFetch<{ note: ChannelExtensionInboxNote }>(`/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/channel-extensions/${encodeURIComponent(installationId)}/inbox/notes`, { method: "POST", session, body: JSON.stringify({ event_id: eventId, note_text: noteText }) });
   return result.note;
-}
-
-export async function listProjectMembers(spaceId: string, projectId: string, session: SessionCredentials): Promise<Array<{ user_id: string; role: string }>> {
-  const result = await apiFetch<{ data?: Array<{ user_id: string; role: string }> }>(`/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/members`, { session });
-  return result.data ?? [];
 }
 
 export interface ChannelExtensionInboxPage {

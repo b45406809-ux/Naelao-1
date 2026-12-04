@@ -1,7 +1,7 @@
 /**
  * workspace-admin (§A1.17 Phase G) — lets an agent (specifically the Launchpad business-builder
- * Space Assistant) actually SCAFFOLD a business: create/list/configure projects, manage who can
- * see a project, and read the space's agent roster. Tier 2 (pure orchestration over the
+ * Space Assistant) actually SCAFFOLD a business: create/list/configure owner-controlled bots and
+ * read the Space's agent roster. Tier 2 (pure orchestration over the
  * already-existing spaces-worker project routes — no new backend mechanism, per the "reuse, don't
  * reinvent" principle).
  *
@@ -11,26 +11,20 @@
  * inside the SAME Worker as that route (both in workers/agents), and a Durable Object has no
  * "call my own Worker's HTTP router" primitive, so the sequence is replicated against the spaces
  * worker binding directly, using the identical project-templates catalogue.
- * `project.create` is the ad-hoc counterpart: a plain named project for something the catalogue
+ * `project.create` is the ad-hoc counterpart: a plain named bot for something the catalogue
  * has no template for, which is what a person clicking "New project" in the shell gets.
  *
  * ACTING USER (§A1.18 follow-up — this fixes a real bug, not just attribution). Every call below
  * forwards `x-naelao-user-id` when the run has an acting user. Without it the spaces worker
- * computes `created_by: undefined, system_caller: true`, and since a project defaults to
- * `visibility:'private'`, `SpaceDO.createProject`'s "creator is always an implicit project_members
- * owner" insert is skipped (`if (... && body.created_by)`) — so `listProjects`' viewer filter hid
- * every assistant-scaffolded project from everyone except a space owner/admin. The person who
- * asked for the project could not see it. Forwarding the user also correctly CLAMPS the assistant
- * to what that person could do unaided (a plain member asking for a project-member change now gets
- * the same 403 they would get themselves), which is the same principle F-36's
- * `resolveAssistantEffectiveRole` already established.
+ * computes `created_by: undefined, system_caller: true`; an ownerless bot is invalid under the
+ * single-owner model, so create is refused unless there is an acting Space member. Forwarding
+ * that identity makes the caller the bot's canonical owner and preserves user-level audit.
  *
- * All mutating ops (`project.create`, `project.create_from_template`, `project.configure`,
- * `project.add_member`, `project.remove_member`) are gate-worthy action names — under the default
- * guided policy the owner reviews structural changes before they happen. Read-only ops
- * (`project.list`, `project.list_members`, `agent.list`) are never gated. Archiving a project is
+ * All mutating ops (`project.create`, `project.create_from_template`, `project.configure`) are
+ * gate-worthy action names — under the default guided policy the owner reviews structural changes
+ * before they happen. Read-only ops (`project.list`, `agent.list`) are never gated. Archiving a bot is
  * `project.configure` with `status: 'archived'` rather than its own op — the PATCH is a
- * passthrough, so name/description/visibility/caps/agent-bindings/status all go through one place.
+ * passthrough, so name/description/caps/agent-bindings/status all go through one place.
  */
 
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
@@ -62,10 +56,10 @@ async function spacesCall(ctx: PrebuiltOpContext, method: string, path: string, 
 export const workspaceAdmin: PrebuiltScript = {
   name: "workspace-admin",
   description:
-    "Scaffold and manage a Space workspace: create projects, " +
-    "schedule project work, list and reconfigure projects (including renaming and archiving them), " +
-    "control private-project membership, and read the Space's installed assistant roster. " +
-    "Creating or reconfiguring a project is a structural change to the Space — a Space manager " +
+    "Scaffold and manage a Space workspace: create owner-controlled bots, " +
+    "schedule bot work, list and reconfigure bots (including renaming and archiving them), " +
+    "and read the Space's installed assistant roster. " +
+    "Creating or reconfiguring a bot is a structural change to the Space — a Space manager " +
     "reviews it before it happens.",
   domain: "api",
   requires_tier: 2,
@@ -75,68 +69,31 @@ export const workspaceAdmin: PrebuiltScript = {
     "project.create": async (a, c) => {
       const name = String(a["name"] ?? "").trim();
       if (!name) throw new Error("project.create requires name");
-      // A project created on a SYSTEM run (a cron wake, a channel drain) has no acting user, so
-      // SpaceDO skips its "the creator is an implicit project_members owner" insert — and the
-      // default `private` visibility then hides it from every business member except an
-      // owner/admin. Observed live: an unattended wake-up built a real project, posted a real
-      // brief into it, and produced something ordinary members could not see, belonging to
-      // nobody. When the assistant acts for the business rather than for a person, the business
-      // is the audience. An explicit visibility from the caller still wins.
-      const systemRun = !c.env.userId;
+      if (!c.env.userId) throw new Error("A person must own each new bot. Ask an active Space member to create it.");
+      if (a["visibility"] !== undefined) throw new Error("Bot visibility is owner-only and can no longer be configured.");
       return spacesCall(c, "POST", `/spaces/${c.env.spaceId}/projects`, {
         name,
         ...(a["description"] ? { description: String(a["description"]) } : {}),
-        ...(a["visibility"] ? { visibility: String(a["visibility"]) } : systemRun ? { visibility: "public" } : {}),
         ...(a["default_agent_id"] ? { default_agent_id: String(a["default_agent_id"]) } : {}),
         ...(Array.isArray(a["allowed_agent_ids"]) ? { allowed_agent_ids: a["allowed_agent_ids"] } : {}),
       });
     },
     "project.list": (_a, c) => spacesCall(c, "GET", `/spaces/${c.env.spaceId}/projects`),
     "project.configure": async (a, c) => {
-      const { project_id, ...patch } = a;
+      const { project_id, visibility, ...patch } = a;
       if (!project_id) throw new Error("project.configure requires project_id");
+      if (visibility !== undefined) throw new Error("Bot visibility is owner-only and can no longer be configured.");
       return spacesCall(c, "PATCH", `/spaces/${c.env.spaceId}/projects/${String(project_id)}`, patch);
-    },
-    // Project membership (§A1.17 Phase T1 ACL) — who can see/work in a private project. Reaching
-    // these at all requires the acting user to be an admin of the Space, enforced by
-    // requireSpaceMembership on the route, not re-implemented here.
-    "project.list_members": async (a, c) => {
-      const projectId = String(a["project_id"] ?? "") || c.env.projectId;
-      if (!projectId) throw new Error("project.list_members requires project_id");
-      return spacesCall(c, "GET", `/spaces/${c.env.spaceId}/projects/${encodeURIComponent(projectId)}/members`);
-    },
-    "project.add_member": async (a, c) => {
-      const projectId = String(a["project_id"] ?? "") || c.env.projectId;
-      const userId = String(a["user_id"] ?? "");
-      if (!projectId || !userId) throw new Error("project.add_member requires project_id and user_id");
-      return spacesCall(c, "POST", `/spaces/${c.env.spaceId}/projects/${encodeURIComponent(projectId)}/members`, {
-        user_id: userId,
-        ...(a["role"] ? { role: String(a["role"]) } : {}),
-      });
-    },
-    "project.remove_member": async (a, c) => {
-      const projectId = String(a["project_id"] ?? "") || c.env.projectId;
-      const userId = String(a["user_id"] ?? "");
-      if (!projectId || !userId) throw new Error("project.remove_member requires project_id and user_id");
-      return spacesCall(
-        c, "DELETE",
-        `/spaces/${c.env.spaceId}/projects/${encodeURIComponent(projectId)}/members/${encodeURIComponent(userId)}`
-      );
     },
     "agent.list": (_a, c) => spacesCall(c, "GET", `/spaces/${c.env.spaceId}/agent-definitions?space_id=${encodeURIComponent(c.env.spaceId)}`),
   },
   // See PrebuiltScript.paramHints's own doc (project-coordination.ts has the fuller story).
   paramHints: {
-    "project.create": "name (string, REQUIRED). description (string, optional). visibility " +
-      "(\"private\"|\"public\", optional). default_agent_id/allowed_agent_ids (optional).",
+    "project.create": "name (string, REQUIRED). description (string, optional). " +
+      "default_agent_id/allowed_agent_ids (optional). Requires an acting Space member to become the bot owner.",
     "project.list": "no parameters.",
-    "project.configure": "project_id (string, REQUIRED — the project to change). Every other field " +
-      "is a partial patch (e.g. name, description, status:\"archived\", visibility).",
-    "project.list_members": "project_id (string, optional — defaults to this run's own project).",
-    "project.add_member": "project_id (string, optional — defaults to this run's own project). " +
-      "user_id (string, REQUIRED). role (string, optional).",
-    "project.remove_member": "project_id (string, optional — defaults to this run's own project). " +
-      "user_id (string, REQUIRED).",
+    "project.configure": "project_id (string, REQUIRED — the bot to change). Every other field " +
+      "is a partial patch (e.g. name, description, status:\"archived\"). Visibility is not configurable.",
     "agent.list": "no parameters.",
   },
 };

@@ -17,6 +17,8 @@ Ruling: retire legacy sharing per Space through an additive, admin-confirmed ret
 Ruling: once a Space retires legacy sharing, resolve project ownership only from `projects.created_by`; reject new public visibility, non-owner member grants, and legacy group rosters, and constrain owner-chat reads to the owner while keeping admin metadata oversight — closes the old ACL grant and transcript-read paths without disrupting accepted bot groups — cost if wrong: existing integrations that depend on project member rosters or public bot discovery must move to bot ownership and group membership APIs.
 Ruling: if a source already recorded as converted becomes publicly shared or regains non-owner members/legacy group IDs, clear the legacy access and quarantine it instead of recreating access from the stale conversion record — prevents an old source from bypassing the one-owner and owner-acceptance boundaries — cost if wrong: a deliberate legacy re-share is treated as an unresolved migration issue and requires explicit resolution.
 
+Ruling: WhatsApp staff routing requires current active Space membership plus the bot-scoped explicit admin grant; extension inbox assignments may target active owner/admin/member roles but confer no inbox read access — preserves the owner-approved employee-phone workflow without restoring project-member ACLs — cost if wrong: viewers and non-members cannot be assigned as staff.
+
 ## Product contract
 
 1. **A bot is the product unit.** A bot is one job, one owner, its own files, apps, memory,
@@ -306,6 +308,8 @@ production deployment remain owner-approval gates.
 
 
 | P5.4.6 — canonical project authority consumers | `129cd4b8` | Local focused suites pass: Agents 5/29 plus 2/21, Spaces 4/13, Browser 2/7; all three worker typechecks pass; full Browser 24/24; `git diff --check` passes. CI `47300567835` passes lint/full typecheck and changed suites; broad unit/contract/package/native/inventory jobs remain red. Staging `47300567803` succeeds. Live isolated Space retirement readback is verified; no model call, account creation or invite. | Done. Runtime project callers use assistant-access; former-member readback is still blocked because a real invite would send email. Next: P5.6.1 remove/replace remaining visible project-member roster surfaces; preserve migration endpoints for unretired Spaces and retain schema. |
+| P5.6.1 — retire user-facing project roster controls | pending | Removes workspace-admin project member CRUD and visibility editing; Shell channel grants and inbox assignment use active Space-member roster; user-facing bot labels updated; obsolete `listProjectMembers` and legacy group mutation helper removed. Checks: workspace-admin 11/11; Agents typecheck and focused WhatsApp/inbox tests 23/23; Shell typecheck; `git diff --check`. No live model call or staging account mutation. | Implemented locally; commit/push and CI/staging verification pending. Keep migration and backend legacy compatibility for unretired Spaces. Next: fetch/inspect remote, commit/push this slice, then inspect remaining P5.6 callers. |
+
 
 
 ## Completion condition

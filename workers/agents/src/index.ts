@@ -44,6 +44,7 @@ import { inferWorkspaceContentType, isInlineTextContentType, resolveFileContentT
 import { encodeWorkspaceFileContent } from "./workspace/workspace-file-response.js";
 import { routeAgentRequest } from "agents";
 import { resolveEndUserSpaceRole } from "../../spaces/src/space-auth.js";
+import { canAssignChannelInboxTo } from "./channel-inbox-assignee.js";
 import { roleRankFor } from "./script-engine/project-memory-client.js";
 import { transcribeDictation, dictationSettingsView, MAX_DICTATION_AUDIO_BYTES } from "./voice/dictation-stt.js";
 import { planSttCatalog, DEFAULT_STT_MODEL } from "@naelao/billing-core";
@@ -718,9 +719,8 @@ async function completeWhatsappMemberContactChallenge(
       .bind(challenge.tenant_id, challenge.space_id, challenge.user_id).all<{ project_id: string }>();
     for (const grant of currentGrants.results ?? []) {
       if (!grant.project_id) return "verified";
-      const projectMember = await isCurrentProjectMemberForChannel(env, {
+      const projectMember = await isCurrentSpaceMemberForChannel(env, {
         tenant_id: challenge.tenant_id, space_id: challenge.space_id, user_id: challenge.user_id,
-        project_id: grant.project_id,
       });
       if (projectMember === null) return "unavailable";
       if (projectMember) return "verified";
@@ -743,9 +743,8 @@ async function completeWhatsappMemberContactChallenge(
   let hasCurrentRoute = false;
   for (const grant of grants.results ?? []) {
     if (!grant.project_id) { hasCurrentRoute = true; break; }
-    const currentProjectMember = await isCurrentProjectMemberForChannel(env, {
+    const currentProjectMember = await isCurrentSpaceMemberForChannel(env, {
       tenant_id: challenge.tenant_id, space_id: challenge.space_id, user_id: challenge.user_id,
-      project_id: grant.project_id,
     });
     if (currentProjectMember === null) return "unavailable";
     if (currentProjectMember) { hasCurrentRoute = true; break; }
@@ -815,20 +814,12 @@ interface WhatsappMemberRouteCandidate {
   sender_key: string;
 }
 
-async function isCurrentProjectMemberForChannel(
+async function isCurrentSpaceMemberForChannel(
   env: AgentsEnv,
-  route: Pick<WhatsappMemberRouteCandidate, "tenant_id" | "space_id" | "user_id"> & { project_id: string },
+  route: Pick<WhatsappMemberRouteCandidate, "tenant_id" | "space_id" | "user_id">,
 ): Promise<boolean | null> {
-  if (!env.SPACES_WORKER) return null;
   try {
-    const response = await env.SPACES_WORKER.fetch(new Request(
-      `http://spaces-worker/spaces/${encodeURIComponent(route.space_id)}/projects/${encodeURIComponent(route.project_id)}/assistant-access?user_id=${encodeURIComponent(route.user_id)}`,
-      { headers: { "x-naelao-tenant-id": route.tenant_id, "x-naelao-user-id": route.user_id,
-        "x-naelao-role": "product_end_user", "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, route.tenant_id) } },
-    ));
-    if (!response.ok) return null;
-    const access = await readBoundedResponseJson<{ effective_role?: string | null }>(response, 16 * 1024);
-    return ["owner", "editor", "viewer"].includes(access.effective_role ?? "");
+    return Boolean(await resolveEndUserSpaceRole(env.PLATFORM_DB, route.space_id, route.user_id, route.tenant_id));
   } catch {
     return null;
   }
@@ -886,15 +877,15 @@ async function resolveWhatsappMemberRouteCandidates(
       .bind(providerRouteKey, senderKey).all<WhatsappMemberRouteCandidate>();
     if ((result.results ?? []).length > 64) return { bound: true, customerServiceOnly, routes: [], unavailable: true, providerRouteKey, senderKey };
     const routes: WhatsappMemberRouteCandidate[] = [];
-    const projectMemberships = new Map<string, boolean | null>();
+    const spaceMemberships = new Map<string, boolean | null>();
     for (const candidate of result.results ?? []) {
       if (!await resolveEndUserSpaceRole(env.PLATFORM_DB, candidate.space_id, candidate.user_id, candidate.tenant_id)) continue;
       if (candidate.project_id) {
-        const key = `${candidate.tenant_id}\u001f${candidate.space_id}\u001f${candidate.project_id}\u001f${candidate.user_id}`;
-        let projectMember = projectMemberships.get(key);
+        const key = `${candidate.tenant_id}\u001f${candidate.space_id}\u001f${candidate.user_id}`;
+        let projectMember = spaceMemberships.get(key);
         if (projectMember === undefined) {
-          projectMember = await isCurrentProjectMemberForChannel(env, candidate);
-          projectMemberships.set(key, projectMember);
+          projectMember = await isCurrentSpaceMemberForChannel(env, candidate);
+          spaceMemberships.set(key, projectMember);
         }
         if (projectMember === null) return { bound: true, customerServiceOnly, routes: [], unavailable: true, providerRouteKey, senderKey };
         if (!projectMember) continue;
@@ -958,8 +949,8 @@ async function isWhatsappCustomerTestAuthorityCurrent(
       .bind(test.space_id, test.tenant_id).first(),
   ]);
   if (!contact || !grant || link?.extension_script_sha256 !== test.handler_sha256 || !space) return false;
-  const projectMember = await isCurrentProjectMemberForChannel(env, {
-    tenant_id: test.tenant_id, space_id: test.space_id, user_id: test.user_id, project_id: test.project_id,
+  const projectMember = await isCurrentSpaceMemberForChannel(env, {
+    tenant_id: test.tenant_id, space_id: test.space_id, user_id: test.user_id,
   });
   if (!projectMember) return false;
   const installation = await fetchInstalledConnectionContext(env, test.tenant_id, test.space_id, test.project_id, test.installation_id);
@@ -10413,9 +10404,9 @@ app.post("/spaces/:spaceId/projects/:projectId/channel-extensions/:installationI
     return c.json({ error_code: "extension_installation_scope_mismatch" }, 403);
   }
   if (assignedTo) {
-    const assigneeAccess = await currentProjectAssistantRole(c.env.SPACES_WORKER, { spaceId, projectId, userId: assignedTo, headers });
-    if (!assigneeAccess.available) return c.json({ error_code: "project_members_unavailable" }, 503);
-    if (!assigneeAccess.role) return c.json({ error_code: "assignee_not_project_member" }, 400);
+    const assigneeRole = await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, assignedTo, tenantId);
+    if (!assigneeRole) return c.json({ error_code: "assignee_not_space_member" }, 400);
+    if (!canAssignChannelInboxTo(assigneeRole)) return c.json({ error_code: "assignee_cannot_manage_inbox" }, 400);
   }
   const stub = await getAgentDOForSpace(c.env, tenantId, spaceId, "naelao-agent", c.get("requestId") ?? "");
   return stub.fetch(new Request("http://agent-do/channels/extensions/inbox/assign", { method: "POST", headers: { "content-type": "application/json" },
@@ -10768,11 +10759,11 @@ app.get("/spaces/:spaceId/assistant/channels", async (c) => {
       const { userId } = getCallerIdentity(c);
       if (!userId || !projectId || projectId.length > 128 || !/^[A-Za-z0-9_-]{1,128}$/.test(installationId))
         return c.json({ error_code: "whatsapp_customer_test_scope_invalid" }, 400);
-      const projectMember = await isCurrentProjectMemberForChannel(c.env, {
-        tenant_id: tenantId, space_id: spaceId, user_id: userId, project_id: projectId,
+      const projectMember = await isCurrentSpaceMemberForChannel(c.env, {
+        tenant_id: tenantId, space_id: spaceId, user_id: userId,
       });
-      if (projectMember === null) return c.json({ error_code: "project_membership_unavailable" }, 503);
-      if (!projectMember) throw forbidden("Current Project membership is required to view your phone-test status");
+      if (projectMember === null) return c.json({ error_code: "space_membership_unavailable" }, 503);
+      if (!projectMember) throw forbidden("Current Space membership is required to view your phone-test status");
       const route = activePlatformWhatsappRoute(c.env);
       const now = new Date().toISOString();
       const test = route ? await c.env.PLATFORM_DB.prepare(`SELECT t.expires_at,t.package_version FROM assistant_channel_member_customer_test_sessions t
@@ -11220,11 +11211,11 @@ app.post("/spaces/:spaceId/assistant/channels", async (c) => {
       return c.json({ error_code: "whatsapp_customer_test_scope_invalid" }, 400);
     if (!await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, userId, tenantId))
       throw forbidden("An active Space membership is required to start a customer phone test");
-    const projectMember = await isCurrentProjectMemberForChannel(c.env, {
-      tenant_id: tenantId, space_id: spaceId, user_id: userId, project_id: projectId,
+    const projectMember = await isCurrentSpaceMemberForChannel(c.env, {
+      tenant_id: tenantId, space_id: spaceId, user_id: userId,
     });
-    if (projectMember === null) return c.json({ error_code: "project_membership_unavailable" }, 503);
-    if (!projectMember) throw forbidden("Current Project membership is required to start a customer phone test");
+    if (projectMember === null) return c.json({ error_code: "space_membership_unavailable" }, 503);
+    if (!projectMember) throw forbidden("Current Space membership is required to start a customer phone test");
     if (await isSpaceNetworkEgressDenied(c.env.PLATFORM_DB, spaceId)) return c.json({ error_code: "air_gap_egress_denied" }, 403);
 
     const route = activePlatformWhatsappRoute(c.env);
@@ -11348,10 +11339,10 @@ app.post("/spaces/:spaceId/assistant/channels", async (c) => {
     let hasCurrentRoute = false;
     for (const grant of memberGrants.results ?? []) {
       if (!grant.project_id) { hasCurrentRoute = true; break; }
-      const currentProjectMember = await isCurrentProjectMemberForChannel(c.env, {
-        tenant_id: tenantId, space_id: spaceId, user_id: userId, project_id: grant.project_id,
+      const currentProjectMember = await isCurrentSpaceMemberForChannel(c.env, {
+        tenant_id: tenantId, space_id: spaceId, user_id: userId,
       });
-      if (currentProjectMember === null) return c.json({ error_code: "project_membership_unavailable" }, 503);
+      if (currentProjectMember === null) return c.json({ error_code: "space_membership_unavailable" }, 503);
       if (currentProjectMember) { hasCurrentRoute = true; break; }
     }
     if (!hasCurrentRoute) return c.json({ error_code: "whatsapp_member_access_not_granted" }, 403);
