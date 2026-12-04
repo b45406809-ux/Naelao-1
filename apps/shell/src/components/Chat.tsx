@@ -103,6 +103,7 @@ import { isTrustedDomInspectionMessage } from "@/lib/dom-inspector-message";
 import { OwnerVoiceCall } from "./OwnerVoiceCall";
 import { applyAnswerDelta, resolveFinalAnswer, THINKING_LABEL } from "./stream-render";
 import { canShowGroupFilePublisher } from "@/lib/group-publish-access";
+import { GroupTaskBoard } from "./GroupTaskBoard";
 
 const POLL_INTERVAL_MS = 1500;
 // A STALL deadline, not a total cap. It used to be a flat 60s ceiling on the whole run, which
@@ -298,7 +299,7 @@ export function Chat({
   projectThreads?: ThreadSummary[];
   slug?: string;
   /** Bot group thread (2..5 project bots in one chat). Absent for every ordinary thread. */
-  group?: { members: Array<{ agentId: string; botName: string; projectId: string; projectName: string }>; names: Record<string, string>; rootProjectId?: string };
+  group?: { members: Array<{ agentId: string; botName: string; projectId: string; projectName: string }>; names: Record<string, string>; rootProjectId?: string; viewerBotId?: string; viewerAccessPreset?: string | null };
   /** Private chat (always answered) or group chat (the bot answers when @mentioned). */
   chatKind?: ChatKind | null;
   /** Lower-case handles that call this bot in a group chat (see mentionNamesFor). */
@@ -395,6 +396,7 @@ export function Chat({
   }, []);
   const [panelTab, setPanelTab] = React.useState<WorkspaceTab>("stats");
   const [publishDialogOpen, setPublishDialogOpen] = React.useState(false);
+  const [groupBoardOpen, setGroupBoardOpen] = React.useState(false);
   const [publishCandidates, setPublishCandidates] = React.useState<GroupPublishCandidate[]>([]);
   const [publishCandidatesTruncated, setPublishCandidatesTruncated] = React.useState(false);
   const [selectedPublishPath, setSelectedPublishPath] = React.useState("");
@@ -2252,7 +2254,16 @@ export function Chat({
                   Share a bot file
                 </button>
               )}
+              {threadId && group.rootProjectId && group.viewerBotId && (
+                <button type="button" aria-expanded={groupBoardOpen} onClick={() => setGroupBoardOpen((open) => !open)}
+                  style={{ border: "1px solid var(--border)", borderRadius: 999, padding: "5px 10px", background: "var(--surface)", color: "var(--text1)", cursor: "pointer" }}>
+                  {groupBoardOpen ? "Hide task board" : "Task board"}
+                </button>
+              )}
             </div>
+          )}
+          {groupBoardOpen && group && threadId && group.rootProjectId && group.viewerBotId && (
+            <GroupTaskBoard spaceId={spaceId} threadId={threadId} botId={group.viewerBotId} hostBotId={group.rootProjectId} acceptedPreset={group.viewerAccessPreset ?? null} session={session} />
           )}
           {publishDialogOpen && canPublishGroupFile && (
             <div role="presentation" onClick={(event) => { if (event.target === event.currentTarget) setPublishDialogOpen(false); }}

@@ -59,7 +59,7 @@ export function ProjectCanvas({ project, threads, thread, spaceId, slug, session
       projectThreads={threads}
       slug={slug}
       {...(thread.session_id ? { sessionId: thread.session_id } : {})}
-      {...(group ? { group } : { chatKind: chatKind(thread), mentionNames: mentionNamesFor(project, project.role === "space" ? "Space bot" : null) })}
+      {...(group ? { group: { ...group, viewerBotId: project.id, viewerAccessPreset: thread.viewer_group_access_presets?.[project.id] ?? null } } : { chatKind: chatKind(thread), mentionNames: mentionNamesFor(project, project.role === "space" ? "Space bot" : null) })}
       {...(initialMessage ? { initialMessage } : {})}
     />
   </div>;

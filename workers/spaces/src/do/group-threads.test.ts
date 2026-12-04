@@ -108,12 +108,13 @@ describe("group threads", () => {
     expect(await accepted.json()).toMatchObject({ data: { status: "accepted", accepted_preset: "edit_named_target" } });
 
     const guestChatList = await call("GET", `/threads?space_id=s1&project_id=p2&viewer_id=owner-p2`);
-    const guestThreads = ((await guestChatList.json()) as { data: Array<{ id: string; group_host_bot_id?: string; bot_group_members?: Array<{ bot_id: string; status: string }>; viewer_group_bot_ids?: string[] }> }).data;
+    const guestThreads = ((await guestChatList.json()) as { data: Array<{ id: string; group_host_bot_id?: string; bot_group_members?: Array<{ bot_id: string; status: string }>; viewer_group_bot_ids?: string[]; viewer_group_access_presets?: Record<string, string | null> }> }).data;
     expect(guestThreads.map((thread) => thread.id)).toContain(groupId);
     expect(guestThreads.find((thread) => thread.id === groupId)).toMatchObject({
       group_host_bot_id: "p1",
       bot_group_members: [{ bot_id: "p1", status: "accepted" }, { bot_id: "p2", status: "accepted" }],
       viewer_group_bot_ids: ["p2"],
+      viewer_group_access_presets: { p2: "edit_named_target" },
     });
     const canonicalGuestChats = await call("GET", `/threads?space_id=s1&project_id=p2&viewer_id=owner-p2&bot_chat=true`);
     expect(((await canonicalGuestChats.json()) as { data: Array<{ id: string }> }).data.map((thread) => thread.id)).toContain(groupId);
@@ -123,7 +124,10 @@ describe("group threads", () => {
       group_host_bot_id: "p1",
       bot_group_members: [{ bot_id: "p1", role: "host", status: "accepted" }, { bot_id: "p2", role: "guest", status: "accepted" }],
       viewer_group_bot_ids: ["p2"],
+      viewer_group_access_presets: { p2: "edit_named_target" },
     });
+    const hostThread = await call("GET", `/threads/${groupId}?viewer_id=owner-p1`);
+    expect(await hostThread.json()).toMatchObject({ viewer_group_access_presets: { p1: null } });
     const canonicalGuestThread = await call("GET", `/threads/${groupId}?viewer_id=owner-p2&bot_chat=true&bot_id=p2`);
     expect(canonicalGuestThread.status).toBe(200);
     expect(await canonicalGuestThread.json()).toMatchObject({ group_host_bot_id: "p1", viewer_group_bot_ids: ["p2"] });

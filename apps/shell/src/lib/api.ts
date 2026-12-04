@@ -1929,12 +1929,21 @@ export interface ThreadSummary {
   bot_group_members?: Array<{ bot_id: string; bot_name?: string; agent_id?: string; role: "host" | "guest"; status: "pending" | "accepted" }>;
   /** The bot(s) owned by the current viewer that have accepted membership in this group. */
   viewer_group_bot_ids?: string[];
+  /** Access ceilings keyed only by the current viewer's own accepted bot IDs. */
+  viewer_group_access_presets?: Record<string, BotGroupAccessPreset | null>;
   group_host_bot_id?: string;
   created_at: string;
   updated_at: string;
 }
 
 export type BotGroupAccessPreset = "read_only" | "shared_files" | "edit_named_target" | "full";
+export type GroupBoardTaskStatus = "open" | "claimed" | "submitted" | "accepted" | "revision_requested" | "rejected";
+export interface GroupBoardTask {
+  task_id: string; title: string; description: string; status: GroupBoardTaskStatus;
+  created_by_bot_id: string; claimed_by_bot_id: string | null; submission: string | null;
+  review_decision: "accepted" | "revision_requested" | "rejected" | null; review_notes: string | null;
+  created_at: string; updated_at: string; votes?: Array<{ vote: "approve" | "reject" }>;
+}
 export interface BotGroupInvitation {
   id: string;
   group_thread_id: string;
@@ -2138,6 +2147,28 @@ export async function leaveBotGroup(spaceId: string, threadId: string, botId: st
   await apiFetch(`/v1/spaces/${spaceId}/groups/${encodeURIComponent(threadId)}/leave`, {
     method: "POST", session, body: JSON.stringify({ member_bot_id: botId }),
   });
+}
+
+export async function listGroupBoardTasks(spaceId: string, threadId: string, botId: string, session: SessionCredentials): Promise<GroupBoardTask[]> {
+  const response = await apiFetch<{ data: GroupBoardTask[] }>(
+    `/v1/spaces/${encodeURIComponent(spaceId)}/groups/${encodeURIComponent(threadId)}/board?bot_id=${encodeURIComponent(botId)}`,
+    { session, cache: "no-store" },
+  );
+  return response.data;
+}
+
+export async function createGroupBoardTask(spaceId: string, threadId: string, botId: string, input: { title: string; description?: string }, session: SessionCredentials): Promise<GroupBoardTask> {
+  const response = await apiFetch<{ data: GroupBoardTask }>(
+    `/v1/spaces/${encodeURIComponent(spaceId)}/groups/${encodeURIComponent(threadId)}/board`,
+    { method: "POST", session, body: JSON.stringify({ bot_id: botId, ...input }) },
+  );
+  return response.data;
+}
+
+export async function actOnGroupBoardTask(spaceId: string, threadId: string, botId: string, taskId: string,
+  action: "claim" | "submit" | "review" | "vote", input: { content?: string; decision?: "accepted" | "revision_requested" | "rejected"; notes?: string; vote?: "approve" | "reject" }, session: SessionCredentials): Promise<unknown> {
+  return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/groups/${encodeURIComponent(threadId)}/board/${encodeURIComponent(taskId)}/${action}`,
+    { method: "POST", session, body: JSON.stringify({ bot_id: botId, ...input }) });
 }
 
 export async function listBotOwnershipTransfers(spaceId: string, session: SessionCredentials): Promise<BotOwnershipTransfer[]> {
