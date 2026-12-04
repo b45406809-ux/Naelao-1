@@ -8516,10 +8516,14 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const now = new Date().toISOString();
     let acquired = false;
     this.ctx.storage.transactionSync(() => {
-      acquired = this.ctx.storage.sql.exec(`INSERT OR IGNORE INTO space_blueprint_installations(space_id,blueprint_id,artifact_sha256,required_extensions_json,setup_values_json,setup_schema_json,setup_schema_version,listing_id,setup_revision,status,created_at,updated_at,extension_requirements_review_json)
+      this.ctx.storage.sql.exec(`INSERT OR IGNORE INTO space_blueprint_installations(space_id,blueprint_id,artifact_sha256,required_extensions_json,setup_values_json,setup_schema_json,setup_schema_version,listing_id,setup_revision,status,created_at,updated_at,extension_requirements_review_json)
         VALUES(?,?,?,?,?,?,?,?,1,'installing',?,?,?)`, targetSpaceId, blueprint.id, artifactHash,
         JSON.stringify([...new Set(blueprint.requiredExtensions ?? [])].sort()), setupValuesJson, setupSchemaJson,
-        blueprint.setupSchemaVersion ?? null, listingId, now, now, extensionRequirementsReviewJson).rowsWritten === 1;
+        blueprint.setupSchemaVersion ?? null, listingId, now, now, extensionRequirementsReviewJson);
+      // Workerd can report rowsWritten=0 for a successful INSERT OR IGNORE. Read SQLite's
+      // connection-local change count before leaving this synchronous transaction instead.
+      const changed = this.ctx.storage.sql.exec("SELECT changes() AS changed").toArray()[0] as { changed?: unknown } | undefined;
+      acquired = Number(changed?.changed) === 1;
     });
     if (!acquired) {
       const concurrent = queryOne<{ artifact_sha256: string; setup_values_json: string | null; setup_schema_json: string | null; status: string; result_json: string | null; listing_id: string | null; extension_requirements_review_json: string | null; lifecycle_state: string }>(this.ctx.storage.sql as never,
