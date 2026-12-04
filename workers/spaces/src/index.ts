@@ -10859,6 +10859,9 @@ app.get("/spaces/:spaceId/threads", async (c) => {
   const qs = new URLSearchParams({ space_id: spaceId });
   const projectId = c.req.query("project_id");
   if (projectId) qs.set("project_id", projectId);
+  // Canonical bot chat listing is owner-private/group-only and must not backfill a legacy
+  // project-wide team room as a side effect of GET.
+  if (c.req.query("bot_chat") === "true") qs.set("bot_chat", "true");
   if (identity.userId) qs.set("viewer_id", identity.userId);
   else qs.set("space_manager", "1");
   const includeSubThreads = c.req.query("include_sub_threads");

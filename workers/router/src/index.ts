@@ -1802,6 +1802,7 @@ api.get("/spaces/:spaceId/bots/:botId/chats", async c => {
   url.pathname = url.pathname.replace(/\/bots\/[^/]+\/chats$/, "/threads");
   // The path is authoritative. A conflicting project_id query must never widen the chat list.
   url.searchParams.set("project_id", botId);
+  url.searchParams.set("bot_chat", "true");
   const response = await proxyTo(c.env.SPACES_WORKER, c.get("claims"), new Request(url, c.req.raw), c.env.PLATFORM_SECRET);
   if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) return response;
   const payload = await response.clone().json().catch(() => null) as Record<string, unknown> | null;

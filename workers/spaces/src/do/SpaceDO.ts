@@ -14561,6 +14561,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const spaceId = params.get("space_id") ?? "";
     const projectId = params.get("project_id");
     const viewerId = params.get("viewer_id") ?? "";
+    const botChatOnly = params.get("bot_chat") === "true";
     const legacySharingRetired = this.isLegacySharingRetired(spaceId);
     const includeSystem = params.get("include_system") === "true";
     if (projectId) {
@@ -14592,7 +14593,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         "SELECT id FROM threads WHERE project_id = ? AND thread_tier = 'tier_1_team' AND status = 'active' LIMIT 1",
         projectId
       );
-      if (!teamRoom) {
+      if (!botChatOnly && !teamRoom) {
         const now = new Date().toISOString();
         execute(
           this.ctx.storage.sql as never,
@@ -14625,6 +14626,21 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         clauses.push("(project_id = ? OR (group_project_ids IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(group_project_ids) WHERE value = ?)) OR EXISTS (SELECT 1 FROM bot_group_memberships gm WHERE gm.group_thread_id=threads.id AND gm.member_bot_id=? AND gm.bot_owner_user_id=? AND gm.status='accepted'))");
         args.push(projectId, projectId, projectId, viewerId);
       }
+    }
+    // Canonical bot chat lists contain only their owner's private chats and explicitly accepted
+    // bot-group memberships. Keep this predicate in SQL so unrelated legacy rows cannot crowd
+    // the 200-row window, and never materialize a legacy team room for a read-only list.
+    if (botChatOnly) {
+      if (!projectId || !viewerId) return Response.json({ data: [], count: 0 });
+      clauses.push(`(
+        (project_id = ? AND thread_tier = 'tier_4_scratchpad' AND created_by = ? AND system_internal = 0 AND group_project_ids IS NULL)
+        OR EXISTS (
+          SELECT 1 FROM bot_group_memberships gm
+          WHERE gm.group_thread_id = threads.id AND gm.member_bot_id = ?
+            AND gm.bot_owner_user_id = ? AND gm.status = 'accepted'
+        )
+      )`);
+      args.push(projectId, viewerId, projectId, viewerId);
     }
     // New groups are private even when their host bot is public. No manager mode without a
     // verified acting user bypasses this owner-membership check.

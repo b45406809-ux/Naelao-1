@@ -80,6 +80,28 @@ describe("Space bot project", () => {
     expect(outsiderList.status).toBe(404);
   });
 
+  it("limits canonical bot chat lists to owner chats and accepted groups without creating a team room", async () => {
+    const { call, storage } = setup();
+    storage.sql.exec("INSERT INTO projects(id,space_id,name,visibility,status,default_agent_id,created_at,created_by) VALUES('bot-1','s1','Bot','public','active','naelao-agent','2026-01-01T00:00:00Z','u1')");
+    storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s1','u1','member')");
+    storage.sql.exec(`INSERT INTO threads(id,space_id,project_id,title,status,thread_kind,thread_tier,system_internal,created_by,created_at,updated_at)
+      VALUES('owner-chat','s1','bot-1','Private','active','primary','tier_4_scratchpad',0,'u1','2026-01-01','2026-01-01'),
+            ('other-chat','s1','bot-1','Other owner','active','primary','tier_4_scratchpad',0,'u2','2026-01-02','2026-01-02'),
+            ('team-room','s1','bot-1','Legacy team','active','primary','tier_1_team',0,'u1','2026-01-03','2026-01-03'),
+            ('customer-chat','s1','bot-1','Customer','active','primary','tier_3_consult',0,'u1','2026-01-04','2026-01-04'),
+            ('internal-chat','s1','bot-1','Internal','active','primary','tier_4_scratchpad',1,'u1','2026-01-05','2026-01-05')`);
+
+    const listed = await call("GET", "/threads?space_id=s1&project_id=bot-1&viewer_id=u1&bot_chat=true");
+    expect(listed.status).toBe(200);
+    expect(await listed.json()).toMatchObject({ data: [expect.objectContaining({ id: "owner-chat" })], count: 1 });
+    expect(storage.sql.exec<{ id: string }>("SELECT id FROM threads WHERE project_id='bot-1' AND thread_tier='tier_1_team'").toArray().map((row) => row.id)).toEqual(["team-room"]);
+
+    storage.sql.exec("DELETE FROM threads WHERE id='team-room'");
+    const noBackfill = await call("GET", "/threads?space_id=s1&project_id=bot-1&viewer_id=u1&bot_chat=true");
+    expect(noBackfill.status).toBe(200);
+    expect(storage.sql.exec<{ id: string }>("SELECT id FROM threads WHERE project_id='bot-1' AND thread_tier='tier_1_team'").toArray()).toEqual([]);
+  });
+
   it("keeps customer tier-3 threads visible while worker consultations remain internal", async () => {
     const { call, storage } = setup();
     storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s1','u1','member')");

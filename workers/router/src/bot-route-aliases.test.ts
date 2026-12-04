@@ -93,7 +93,7 @@ describe("public bot collection and detail aliases (P6.3)", () => {
 
     const response = await app.request("/v1/spaces/space-1/bots/bot-1/chats?project_id=other-bot&limit=5", { headers }, env);
     expect(response.status).toBe(200);
-    expect(seen).toEqual([{ method: "GET", url: "/spaces/space-1/threads?project_id=bot-1&limit=5" }]);
+    expect(seen).toEqual([{ method: "GET", url: "/spaces/space-1/threads?project_id=bot-1&limit=5&bot_chat=true" }]);
     const body = await response.json() as { data: Array<Record<string, unknown>>; count: number };
     expect(body.count).toBe(2);
     expect(body.data).toEqual([

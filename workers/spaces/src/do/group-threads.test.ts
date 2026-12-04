@@ -115,6 +115,8 @@ describe("group threads", () => {
       bot_group_members: [{ bot_id: "p1", status: "accepted" }, { bot_id: "p2", status: "accepted" }],
       viewer_group_bot_ids: ["p2"],
     });
+    const canonicalGuestChats = await call("GET", `/threads?space_id=s1&project_id=p2&viewer_id=owner-p2&bot_chat=true`);
+    expect(((await canonicalGuestChats.json()) as { data: Array<{ id: string }> }).data.map((thread) => thread.id)).toContain(groupId);
     const guestThread = await call("GET", `/threads/${groupId}?viewer_id=owner-p2`);
     expect(guestThread.status).toBe(200);
     expect(await guestThread.json()).toMatchObject({
@@ -125,6 +127,8 @@ describe("group threads", () => {
     expect((await call("GET", `/threads/${groupId}?viewer_id=owner-p3`)).status).toBe(404);
     const unrelatedChatList = await call("GET", `/threads?space_id=s1&project_id=p3&viewer_id=owner-p3`);
     expect(((await unrelatedChatList.json()) as { data: Array<{ id: string }> }).data.map((thread) => thread.id)).not.toContain(groupId);
+    const unrelatedCanonicalChats = await call("GET", `/threads?space_id=s1&project_id=p3&viewer_id=owner-p3&bot_chat=true`);
+    expect(((await unrelatedCanonicalChats.json()) as { data: Array<{ id: string }> }).data.map((thread) => thread.id)).not.toContain(groupId);
 
     const duplicate = await call("POST", `/groups/${groupId}/invites`, {
       actor_user_id: "owner-p1", member_bot_id: "p2", requested_preset: "read_only",
