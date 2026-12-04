@@ -315,7 +315,7 @@ export default function ProjectBotsPage() {
     if (!session || creatingProjectId) return;
     setCreatingProjectId(project.id);
     try {
-      const thread = await createThread(activeSpaceId, session, { project_id: project.id, title: "Project Bot", thread_tier: "tier_4_scratchpad" });
+      const thread = await createThread(activeSpaceId, session, { project_id: project.id, title: projectBotName(project), thread_tier: "tier_4_scratchpad" });
       router.push(`/p/${product.slug}/threads/${thread.id}${panel ? `?panel=${panel}` : ""}`);
     } catch {
       setLoadError(true);
@@ -600,22 +600,22 @@ export default function ProjectBotsPage() {
               </div>
             )}
           </section>
-          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Projects</div>
+          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Your bots</div>
         </>
       )}
 
       {loading ? (
-        <p style={{ color: "var(--text3)", fontSize: 13 }}>Loading project Bots…</p>
+        <p style={{ color: "var(--text3)", fontSize: 13 }}>Loading bots…</p>
       ) : loadError ? (
         <div role="alert" style={{ display: "flex", alignItems: "center", gap: 12, color: "#dc2626", fontSize: 13 }}>
-          <span>Couldn’t load project Bots or start that thread.</span>
+          <span>Couldn’t load bots or open a chat.</span>
           <Button variant="secondary" onClick={() => void refresh()}>Retry</Button>
         </div>
       ) : projects.length === 0 ? (
         <div className="settings-block" style={{ padding: 16 }}>
-          <CardTitle>No projects yet</CardTitle>
-          <CardDesc>Create a project to get a project-scoped Bot with its own internal threads and workspace.</CardDesc>
-          <Button style={{ marginTop: 12 }} onClick={() => router.push(`/p/${product.slug}/projects/all`)}>Create a project</Button>
+          <CardTitle>No bots yet</CardTitle>
+          <CardDesc>Create a bot to give it one job, a private workspace, tools, settings, and chats.</CardDesc>
+          <Button style={{ marginTop: 12 }} onClick={() => router.push(`/p/${product.slug}/projects/all`)}>Create a bot</Button>
         </div>
       ) : (
         <div className="grid-3">
@@ -632,13 +632,13 @@ export default function ProjectBotsPage() {
                 <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
                   <div>
                     <CardTitle>{project.name}</CardTitle>
-                    <div style={{ fontSize: 11, color: "var(--text3)", marginTop: 3 }}>{project.role === "space" ? "Space bot · Sees every project · Chats are private to you" : "Internal Project Bot · Project scoped"}</div>
+                    <div style={{ fontSize: 11, color: "var(--text3)", marginTop: 3 }}>{project.role === "space" ? "Space bot · Shared Space assistant · Chats are private to you" : "Bot · Private to you"}</div>
                   </div>
                   <span className="badge badge-blue">{project.role === "space" ? "Space" : "Planner"}</span>
                 </div>
-                <CardDesc>{planner?.name ?? "Project Bot"}{project.description ? ` · ${project.description}` : ""}</CardDesc>
+                <CardDesc>{planner?.name ?? "Bot"}{project.description ? ` · ${project.description}` : ""}</CardDesc>
                 <div style={{ minHeight: 34, fontSize: 11.5, color: "var(--text3)", margin: "10px 0" }}>
-                  {latestThread ? `Last thread activity ${relativeTime(latestThread.updated_at)}` : "No project threads yet"}
+                  {latestThread ? `Last chat activity ${relativeTime(latestThread.updated_at)}` : "No chats yet"}
                 </div>
                 <div style={{ minHeight: 30, fontSize: 11.5, color: "var(--text3)", marginBottom: 10 }}>
                   {nextRoutine
@@ -651,9 +651,9 @@ export default function ProjectBotsPage() {
                   {latestThread && <Button variant="secondary" onClick={() => openThread(latestThread.id)}>Continue</Button>}
                   <Button variant="secondary" disabled={creatingProjectId !== null} onClick={() => latestThread ? openThread(latestThread.id, "crons") : void startThread(project, "crons")}>Routines</Button>
                   <Button disabled={creatingProjectId !== null} onClick={() => void startThread(project)}>
-                    {isCreating ? "Opening…" : latestThread ? "New thread" : "Talk to Project Bot"}
+                    {isCreating ? "Opening…" : latestThread ? "New chat" : "Chat with bot"}
                   </Button>
-                  <Button variant="ghost" onClick={() => router.push(project.role === "space" ? `/p/${product.slug}/dashboard/assistant` : `/p/${product.slug}/projects/${project.id}`)}>{project.role === "space" ? "Space bot settings" : "Project settings"}</Button>
+                  <Button variant="ghost" onClick={() => router.push(project.role === "space" ? `/p/${product.slug}/dashboard/assistant` : `/p/${product.slug}/projects/${project.id}`)}>{project.role === "space" ? "Space bot settings" : "Bot settings"}</Button>
                 </div>
                 {project.role !== "space" && groupCandidates.some((candidate) => candidate.id === project.id && candidate.owned_by_viewer) && <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
                   <select aria-label={`New owner for ${project.name}`} value={transferRecipientByBot[project.id] ?? ""} onChange={(event) => setTransferRecipientByBot((current) => ({ ...current, [project.id]: event.target.value }))}
