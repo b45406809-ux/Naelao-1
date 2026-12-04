@@ -122,7 +122,24 @@ test("J1.4: Product and Builder password reset links work once and reject expire
   await page.getByRole("link", { name: "Forgot password?" }).click();
   await page.waitForURL("http://127.0.0.1:3000/reset-password", { waitUntil: "domcontentloaded" });
   await page.getByPlaceholder("you@example.com").fill(builderEmail);
+  const builderRequestErrors: string[] = [];
+  page.on("pageerror", (error) => builderRequestErrors.push(error.message));
+  page.on("requestfailed", (request) => {
+    if (request.url().includes("/v1/auth/request-password-reset")) {
+      builderRequestErrors.push(`${request.method()} ${new URL(request.url()).pathname}: ${request.failure()?.errorText ?? "request failed"}`);
+    }
+  });
+  const builderRequestResponsePromise = page.waitForResponse((response) =>
+    response.request().method() === "POST" && response.url().endsWith("/v1/auth/request-password-reset"));
   await page.getByRole("button", { name: "Send reset link" }).click();
+  const builderRequestResponse = await builderRequestResponsePromise;
+  const builderRequestBody = await builderRequestResponse.json().catch(() => null);
+  console.log("J1.4 Builder reset request", JSON.stringify({
+    status: builderRequestResponse.status(),
+    body: builderRequestBody,
+    browserErrors: builderRequestErrors,
+  }));
+  expect(builderRequestResponse.status()).toBe(200);
   await expect(page.getByText("If an account with that email exists, a reset link has been sent.")).toBeVisible();
 
   const builderEmailResponse = await page.request.get(`http://127.0.0.1:8787/__test/browser/builder-reset-email?email=${encodeURIComponent(builderEmail)}`);

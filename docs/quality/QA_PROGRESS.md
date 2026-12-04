@@ -1,5 +1,12 @@
 # QA progress checkpoint
 
+## NQA10 browser checkpoint — Builder reset request (2026-12-04)
+
+- Latest source checkpoint: `c623d5dd`; staging deploy `47441402935` succeeded. Browser matrix `47441402905` failed on all four projects at J1.4 while submitting the Builder password-reset request: the expected generic confirmation did not appear. Other desktop cases J2.2–J2.4 passed; the browser run is not green.
+- The trace error identifies the exact assertion but not the API response. Added test-only diagnostics to record the request status, generic response body, and page/request errors; no reset token, email address, or password is logged.
+- **Next:** `git diff --check`, commit/push the diagnostic change, then inspect CI logs for the Builder reset response and browser errors. If the API reports success but the confirmation remains absent, investigate the dashboard route/state; if it fails or never arrives, trace the local bridge/service path. Keep production out of scope; no paid LLM calls or account-limit changes.
+
+
 Updated 2026-12-03. Environment: staging only. Narrow code fixes have been pushed to the authorized branch and deployed to staging; no production requests or deployments.
 
 ## NQA10 browser checkpoint (2026-12-04)
