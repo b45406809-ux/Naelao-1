@@ -43,6 +43,10 @@ import { appToolHint, appToolOperation } from "@naelao/agent-sdk";
 import { isToolAllowedForRole } from "./agent-firewall.js";
 import { isPlannerOperationAllowed, type AssistantInteractionRole, type PlannerScope } from "./agent-topology.js";
 
+const GROUP_MEMBER_READ_ONLY_OPERATIONS: ReadonlySet<string> = new Set([
+  "Read", "Glob", "Grep", "search", "fetch_page", "extract_content", "ui.render",
+]);
+
 function executionEngine(value: unknown): ScriptRunResult["engine"] | undefined {
   return typeof value === "string" && Object.values(EXECUTION_ENGINES).includes(value as NonNullable<ScriptRunResult["engine"]>)
     ? value as NonNullable<ScriptRunResult["engine"]>
@@ -540,6 +544,9 @@ export class ScriptToolSurface {
   /** The shared_files preset adds exactly one operation to a viewer's read surface. The CAS layer
    * separately enforces group-prefix-only create semantics, so this never grants Edit or Bash. */
   private isViewerOperationAllowed(name: string): boolean {
+    if (this.env.groupMemberInvocationReadOnly === true) {
+      return GROUP_MEMBER_READ_ONLY_OPERATIONS.has(name);
+    }
     return isReadSafeOperation(name)
       || (this.env.groupGuestFileAccess === "shared_files_add_only" && name === "Write");
   }

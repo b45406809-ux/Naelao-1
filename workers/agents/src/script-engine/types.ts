@@ -1283,6 +1283,8 @@ export interface ScriptEngineEnv {
   runId?: string;
   /** Server-verified group thread. When set, workspace operations use an isolated group R2 prefix instead of the bot's private project workspace. */
   groupWorkspaceId?: string;
+  /** Cross-owner invocations are limited to the shared transcript/group workspace and public web reads. */
+  groupMemberInvocationReadOnly?: boolean;
   /** Guest-only capability derived from the current Spaces group-authority response. `shared_files_add_only`
    * permits creating new files under that group's workspace; all updates and deletes remain denied. */
   groupGuestFileAccess?: "read_only" | "shared_files_add_only";

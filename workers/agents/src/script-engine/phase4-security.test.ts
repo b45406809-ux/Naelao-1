@@ -48,6 +48,22 @@ describe("public tool surface", () => {
       .some(hint => hint.includes("expectedHash: null"))).toBe(true);
   });
 
+  it("limits cross-owner bot mentions to the group workspace and public web reads", async () => {
+    const tools = new ScriptToolSurface({ scriptsBucket: bucket, spaceId: "s", agentId: "host", tenantId: "t",
+      projectId: "host", effectiveRole: "viewer", groupWorkspaceId: "group-1", groupMemberInvocationReadOnly: true },
+      ["r2-workspace", "web-search", "business-email", "mcp-connector", "knowledge-base"]);
+    const operations = tools.availableOperations();
+    expect(operations).toContain("Read");
+    expect(operations).toContain("search");
+    expect(operations).toContain("fetch_page");
+    expect(operations).not.toContain("mail.inbox");
+    expect(operations).not.toContain("mcp.call");
+    expect(operations).not.toContain("knowledge.search");
+    expect(operations).not.toContain("Write");
+    expect(operations).not.toContain("Bash");
+    await expect(tools.run("mail.inbox", {})).resolves.toMatchObject({ ok: false });
+  });
+
   it("requires an exact one-use bot-owner approval before a group guest calls a connected app", async () => {
     const hubFetch = vi.fn(async (request: Request) => {
       const path = new URL(request.url).pathname;

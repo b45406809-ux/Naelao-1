@@ -14111,28 +14111,33 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       "SELECT created_by,status,space_id FROM projects WHERE id=?", groupHost.host_bot_id) : null;
     const membership = queryOne<{
       space_id: string; member_bot_id: string; bot_owner_user_id: string; role: string; status: string;
-      project_owner: string | null; project_status: string | null;
+      project_owner: string | null; project_status: string | null; project_agent_id: string | null;
     }>(this.ctx.storage.sql as never,
       `SELECT gm.space_id,gm.member_bot_id,gm.bot_owner_user_id,gm.role,gm.status,
-        p.created_by AS project_owner,p.status AS project_status
+        p.created_by AS project_owner,p.status AS project_status,p.default_agent_id AS project_agent_id
        FROM bot_group_memberships gm JOIN projects p ON p.id=gm.member_bot_id
-       WHERE gm.group_thread_id=? AND gm.member_bot_id=? AND gm.bot_owner_user_id=?
-         AND gm.status='accepted' AND p.space_id=gm.space_id`,
-      thread.id, botId, actorUserId);
+       WHERE gm.group_thread_id=? AND gm.member_bot_id=? AND gm.status='accepted'
+         AND p.space_id=gm.space_id`,
+      thread.id, botId);
     const allowedRole = membership?.role === "host" || membership?.role === "guest";
     const authorized = thread.status === "active" && groupHost?.space_id === thread.space_id && hostProject?.space_id === thread.space_id &&
       hostProject.created_by === groupHost.owner_user_id && hostProject.status === "active" &&
       this.hasLiveSpaceMembership(thread.space_id, groupHost.owner_user_id) && membership && allowedRole &&
-      membership.space_id === thread.space_id && membership.project_owner === actorUserId &&
-      membership.project_status === "active" && this.hasLiveSpaceMembership(thread.space_id, actorUserId);
+      membership.space_id === thread.space_id && membership.project_owner === membership.bot_owner_user_id &&
+      this.isAcceptedGroupOwner(thread.id, actorUserId) &&
+      membership.project_status === "active" && Boolean(membership.project_agent_id) &&
+      this.hasLiveSpaceMembership(thread.space_id, membership.bot_owner_user_id) &&
+      this.hasLiveSpaceMembership(thread.space_id, actorUserId);
     if (!authorized) return Response.json({ data: { is_group: true, authorized: false } });
     return Response.json({ data: {
       is_group: true,
       authorized: true,
       group_thread_id: thread.id,
       bot_id: membership.member_bot_id,
+      agent_id: membership.project_agent_id,
       bot_owner_user_id: membership.bot_owner_user_id,
       role: membership.role,
+      ...(actorUserId === membership.bot_owner_user_id ? {} : { actor_is_bot_owner: false }),
     } });
   }
 

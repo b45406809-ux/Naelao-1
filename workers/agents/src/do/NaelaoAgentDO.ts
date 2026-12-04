@@ -8405,6 +8405,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       return Response.json({ error_code: "space_bot_unavailable", message: "Every run needs a project; the Space bot could not be resolved." }, { status: 503 });
     }
     let verifiedGroupExecution: typeof body.groupExecution;
+    let verifiedGroupMemberInvocation: { group_thread_id: string; bot_id: string; bot_owner_user_id: string; agent_id: string } | undefined;
     let groupBillingAttribution: { groupId: string; botOwnerId: string } | undefined;
     if (body.groupExecution) {
       const grant = body.groupExecution;
@@ -8473,7 +8474,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         ));
         if (!authorityResponse.ok) return Response.json({ error_code: "group_authority_unavailable" }, { status: 503 });
         const workspaceAuthority = await readBoundedResponseJson<{ data?: {
-          is_group?: boolean; authorized?: boolean; group_thread_id?: string; bot_id?: string; bot_owner_user_id?: string; role?: "host" | "guest";
+          is_group?: boolean; authorized?: boolean; group_thread_id?: string; bot_id?: string; bot_owner_user_id?: string; agent_id?: string; role?: "host" | "guest"; actor_is_bot_owner?: boolean;
         } }>(authorityResponse, 32 * 1024);
         const group = workspaceAuthority.data;
         if (group?.is_group) {
@@ -8483,11 +8484,36 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           }
           verifiedGroupWorkspaceId = group.group_thread_id;
           groupBillingAttribution = { groupId: group.group_thread_id, botOwnerId: group.bot_owner_user_id };
+          if (group.actor_is_bot_owner === false) {
+            if (group.agent_id !== agentId) return Response.json({ error_code: "group_authority_unavailable" }, { status: 403 });
+            verifiedGroupMemberInvocation = { group_thread_id: group.group_thread_id, bot_id: projectId,
+              bot_owner_user_id: group.bot_owner_user_id, agent_id: group.agent_id };
+          }
         }
       } catch {
         return Response.json({ error_code: "group_authority_unavailable" }, { status: 503 });
       }
     }
+    const groupMemberInvocationStillCurrent = async (): Promise<boolean> => {
+      const expected = verifiedGroupMemberInvocation;
+      if (!expected || !userId || !this.env.SPACES_WORKER) return false;
+      try {
+        const response = await this.env.SPACES_WORKER.fetch(new Request(
+          `http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/group-workspace-authority`,
+          { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
+            body: JSON.stringify({ actor_user_id: userId, bot_id: expected.bot_id }) },
+        ));
+        if (!response.ok) return false;
+        const current = await readBoundedResponseJson<{ data?: {
+          is_group?: boolean; authorized?: boolean; group_thread_id?: string; bot_id?: string;
+          bot_owner_user_id?: string; agent_id?: string; actor_is_bot_owner?: boolean;
+        } }>(response, 32 * 1024);
+        const data = current.data;
+        return data?.is_group === true && data.authorized === true && data.actor_is_bot_owner === false &&
+          data.group_thread_id === expected.group_thread_id && data.bot_id === expected.bot_id &&
+          data.bot_owner_user_id === expected.bot_owner_user_id && data.agent_id === expected.agent_id;
+      } catch { return false; }
+    };
     // The default agent is the Project lead. A different agent is a leaf specialist only when
     // the authenticated SpaceDO roster confirms it is allowed in this Project.
     const namedProjectSpecialist = projectId && typeof body.context?.["sub_agent_id"] !== "string"
@@ -8832,9 +8858,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       engineEnv.groupWorkspaceId = verifiedGroupWorkspaceId;
       delete engineEnv.memoryStore;
     }
-    if (verifiedGroupExecution) {
+    if (verifiedGroupExecution || verifiedGroupMemberInvocation) {
       engineEnv.assertGroupGuestAuthorityCurrent = async () => {
-        if (!await groupGuestAuthorityStillCurrent()) throw new Error("group_authority_revoked");
+        const current = verifiedGroupExecution
+          ? await groupGuestAuthorityStillCurrent()
+          : await groupMemberInvocationStillCurrent();
+        if (!current) throw new Error("group_authority_revoked");
       };
     }
     const mutationGrant = request.headers.get("x-naelao-mutation-grant") ?? body.mutationGrant;
@@ -8856,7 +8885,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // must call the identical gate logic rather than each carrying their own copy.
     const gate = await this.enforceRunGates({
       spaceId, tenantId, projectId, userId, callerRole,
-      projectAccessUserId: verifiedGroupExecution?.guest_owner_user_id,
+      projectAccessUserId: verifiedGroupExecution?.guest_owner_user_id ?? verifiedGroupMemberInvocation?.bot_owner_user_id,
       sessionId, agentId, runId, sessionCreditCeiling: effectiveSessionCreditCeiling,
     });
     if (!gate.ok) return this.finishScriptFailureResponse(runId, gate.response);
@@ -8875,6 +8904,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         verifiedGroupExecution.accepted_preset,
         gate.effectiveRole,
       );
+    } else if (verifiedGroupMemberInvocation) {
+      // Cross-owner invocations can use the shared transcript and group namespace only. They
+      // never inherit the target bot owner's private workspace, memory, apps or side-effect tools.
+      engineEnv.effectiveRole = "viewer";
+      engineEnv.groupMemberInvocationReadOnly = true;
     } else if (gate.effectiveRole !== undefined) {
       // "viewer" makes the whole run read-only — enforced structurally in ScriptToolSurface
       // (script.create/update/delete, stored scripts, and non-read-safe prebuilt ops all
@@ -8894,7 +8928,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       engineEnv.progressiveToolDisclosure = true;
     }
     // App tools: validated again here because a resumed run reads them back from storage.
-    if (!verifiedGroupExecution) {
+    if (!verifiedGroupExecution && !verifiedGroupMemberInvocation) {
       try {
         const appTools = validateAppTools(body.appTools);
         if (appTools.length && isAppToolSource(body.appToolSource)) {
@@ -9437,7 +9471,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           }while(true);
         }}:{}),
         ...(this.env.PLATFORM_DB ? { shouldStopForTenant: () => this.tenantSpaceSuspended(tenantId, spaceId) } : {}),
-        ...(verifiedGroupExecution ? { shouldStopForGroupAuthority: async () => !await groupGuestAuthorityStillCurrent() } : {}),
+        ...(verifiedGroupExecution || verifiedGroupMemberInvocation ? { shouldStopForGroupAuthority: async () =>
+          !(verifiedGroupExecution ? await groupGuestAuthorityStillCurrent() : await groupMemberInvocationStillCurrent()) } : {}),
         ...(continuation?.approvedActionEvidence ? { preApprovedActions: [continuation.approvedActionEvidence] } : {}),
         ...(isLeaf ? { ledgerKey: delegation!.workerId } : continuation?.ledgerKey ? { ledgerKey: continuation.ledgerKey } : {}),
         ...(continuation?.resumeSteps?.length
