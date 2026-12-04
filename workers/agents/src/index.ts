@@ -2187,6 +2187,7 @@ type GroupGuestExecutionAuthority = {
   guest_agent_id: string;
   guest_model_id?: string;
   fallback_model_id?: string;
+  host_pool_enabled?: boolean;
   requested_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
   accepted_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
   accepted_target: string | null;

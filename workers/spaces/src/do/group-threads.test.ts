@@ -152,6 +152,39 @@ describe("group threads", () => {
     expect(rows.data.map((row) => row.status).sort()).toEqual(["accepted", "declined", "left", "removed"]);
   });
 
+  it("requires an existing host spend cap for opt-in group pool and exposes the setting only to current guest authority", async () => {
+    const { call, storage } = setup();
+    const invalidFlag = await call("POST", "/groups", {
+      space_id: "s1", tenant_id: "tenant-1", host_bot_id: "p1", actor_user_id: "owner-p1", group_pool_enabled: "yes",
+    });
+    expect(invalidFlag.status).toBe(400);
+
+    const denied = await call("POST", "/groups", {
+      space_id: "s1", tenant_id: "tenant-1", host_bot_id: "p1", actor_user_id: "owner-p1", group_pool_enabled: true,
+    });
+    expect(denied.status).toBe(409);
+    expect(await denied.json()).toMatchObject({ error_code: "group_pool_requires_host_spend_cap" });
+
+    storage.sql.exec("UPDATE projects SET daily_spend_cap_credits=500 WHERE id='p1'");
+    const created = await call("POST", "/groups", {
+      space_id: "s1", tenant_id: "tenant-1", host_bot_id: "p1", actor_user_id: "owner-p1", group_pool_enabled: true,
+    });
+    expect(created.status).toBe(201);
+    const createdBody = await created.json() as { group_pool_enabled: boolean; thread: { id: string } };
+    expect(createdBody.group_pool_enabled).toBe(true);
+    const groupId = createdBody.thread.id;
+    const invited = await call("POST", `/groups/${groupId}/invites`, {
+      actor_user_id: "owner-p1", member_bot_id: "p2", requested_preset: "read_only",
+    });
+    const inviteId = ((await invited.json()) as { data: { id: string } }).data.id;
+    expect((await call("POST", `/group-invitations/${inviteId}/accept`, { actor_user_id: "owner-p2" })).status).toBe(200);
+
+    const authority = await call("POST", `/groups/${groupId}/guest-authority`, { actor_user_id: "owner-p1", guest_bot_id: "p2" });
+    expect(authority.status).toBe(200);
+    expect(await authority.json()).toMatchObject({ data: { host_pool_enabled: true } });
+    expect((await call("POST", `/groups/${groupId}/guest-authority`, { actor_user_id: "owner-p3", guest_bot_id: "p2" })).status).toBe(404);
+  });
+
   it("returns a current guest run authority only to an accepted group owner and revokes it on membership loss", async () => {
     const { call, storage } = setup();
     await call("PUT", "/projects/p2/guest-model-policy", {

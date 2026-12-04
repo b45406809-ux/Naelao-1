@@ -8436,6 +8436,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           current.data.host_bot_id !== grant.host_bot_id || current.data.guest_bot_id !== grant.guest_bot_id ||
           current.data.guest_owner_user_id !== grant.guest_owner_user_id || current.data.guest_agent_id !== grant.guest_agent_id ||
           current.data.guest_model_id !== grant.guest_model_id || current.data.fallback_model_id !== grant.fallback_model_id ||
+          current.data.host_pool_enabled !== grant.host_pool_enabled ||
           current.data.requested_preset !== grant.requested_preset || current.data.accepted_preset !== grant.accepted_preset ||
           current.data.accepted_target !== grant.accepted_target) {
           return Response.json({ error_code: "group_authority_unavailable" }, { status: 403 });

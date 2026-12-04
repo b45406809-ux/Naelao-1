@@ -2017,10 +2017,10 @@ export async function createThread(
 export async function createBotGroup(
   spaceId: string,
   session: SessionCredentials,
-  input: { hostBotId: string; title?: string },
+  input: { hostBotId: string; title?: string; poolEnabled?: boolean },
 ): Promise<{ thread: ThreadSummary; host_bot_id: string }> {
   return apiFetch(`/v1/spaces/${spaceId}/groups`, {
-    method: "POST", session, body: JSON.stringify({ host_bot_id: input.hostBotId, ...(input.title ? { title: input.title } : {}) }),
+    method: "POST", session, body: JSON.stringify({ host_bot_id: input.hostBotId, ...(input.title ? { title: input.title } : {}), ...(input.poolEnabled === true ? { group_pool_enabled: true } : {}) }),
   });
 }
 
