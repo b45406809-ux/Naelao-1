@@ -56,15 +56,35 @@ describe("group-scoped first-party extension installations", () => {
     ] });
     expect((await call("POST", `/groups/${thread.id}/extensions/ext_unknown/install`, input("host-owner"))).status).toBe(404);
 
+    storage.sql.exec(`INSERT INTO bot_group_board_tasks
+      (task_id,tenant_id,space_id,group_thread_id,title,description,status,created_by_bot_id,claimed_by_bot_id,created_at,updated_at)
+      VALUES('accepted-task','tenant-1','s1',?,'Accepted task','', 'accepted','host','guest','now','now')`, thread.id);
+    const leaderboard = await call("GET", `/groups/${thread.id}/leaderboard?space_id=s1&viewer_id=guest-owner`);
+    expect(leaderboard.status).toBe(200);
+    const leaderboardBody = await leaderboard.json() as { data: Array<Record<string, unknown>> };
+    expect(leaderboardBody.data).toEqual([{ bot_id: "guest", bot_name: "guest", accepted_tasks: 1 }]);
+    expect(JSON.stringify(leaderboardBody)).not.toContain("owner_user_id");
+
     const removePath = `/groups/${thread.id}/extensions/ext_group_leaderboard/install`;
     expect((await call("DELETE", removePath, input("guest-owner"))).status).toBe(403);
     expect((await call("DELETE", removePath, input("host-owner"))).status).toBe(200);
     expect(await (await call("DELETE", removePath, input("host-owner"))).json()).toMatchObject({ replayed: true });
+    expect((await call("GET", `/groups/${thread.id}/leaderboard?space_id=s1&viewer_id=guest-owner`)).status).toBe(404);
     expect(await (await call("GET", listPath(thread.id, "host-owner"))).json()).toMatchObject({
       installed: [{ extension_id: "ext_group_task_board", status: "active" }],
     });
 
+    expect((await call("DELETE", `/groups/${thread.id}/extensions/ext_group_task_board/install`, input("host-owner"))).status).toBe(200);
+    const boardResponse = await call("GET", `/groups/${thread.id}/board?tenant_id=tenant-1&space_id=s1&viewer_id=host-owner&bot_id=host`);
+    expect(boardResponse.status).toBe(404);
+    expect(await boardResponse.json()).toMatchObject({ error_code: "group_extension_not_installed" });
+
     await call("DELETE", `/groups/${thread.id}/members/guest`, input("host-owner"));
     expect((await call("GET", listPath(thread.id, "guest-owner"))).status).toBe(404);
+
+    expect((await call("POST", `/groups/${thread.id}/extensions/ext_group_task_board/install`, input("host-owner"))).status).toBe(200);
+    storage.sql.exec("DELETE FROM space_members WHERE space_id='s1' AND user_id='host-owner'");
+    expect((await call("GET", listPath(thread.id, "host-owner"))).status).toBe(404);
+    expect((await call("GET", `/groups/${thread.id}/board?tenant_id=tenant-1&space_id=s1&viewer_id=host-owner&bot_id=host`)).status).toBe(403);
   });
 });

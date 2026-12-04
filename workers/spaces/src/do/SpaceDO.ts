@@ -7957,6 +7957,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (method === "DELETE" && groupExtensionInstallMatch?.[1] && groupExtensionInstallMatch[2]) {
         return this.removeBotGroupExtension(groupExtensionInstallMatch[1], groupExtensionInstallMatch[2], request);
       }
+      const groupLeaderboardMatch = url.pathname.match(/^\/groups\/([^/]+)\/leaderboard$/);
+      if (method === "GET" && groupLeaderboardMatch?.[1]) {
+        return this.listBotGroupLeaderboard(groupLeaderboardMatch[1], url.searchParams);
+      }
       const groupInvitesMatch = url.pathname.match(/^\/groups\/([^/]+)\/invites$/);
       if (method === "POST" && groupInvitesMatch?.[1]) {
         return this.inviteBotToGroup(groupInvitesMatch[1], request);
@@ -15144,9 +15148,14 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const spaceId = input.space_id ?? "";
     const actorId = input.actor_user_id ?? "";
     const botId = input.bot_id ?? "";
-    if (!tenantId || spaceId !== host.space_id || !actorId || !botId || !this.hasLiveSpaceMembership(spaceId, actorId)) {
+    if (!tenantId || spaceId !== host.space_id || !actorId || !botId || !this.hasLiveSpaceMembership(spaceId, actorId) ||
+      !this.hasLiveSpaceMembership(spaceId, host.owner_user_id)) {
       return Response.json({ error_code: "group_board_forbidden" }, { status: 403 });
     }
+    const installation = queryOne<{ installation_id: string }>(this.ctx.storage.sql as never,
+      `SELECT installation_id FROM bot_group_extension_installations
+       WHERE group_thread_id=? AND space_id=? AND extension_id='ext_group_task_board' AND status='active'`, threadId, spaceId);
+    if (!installation) return Response.json({ error_code: "group_extension_not_installed" }, { status: 404 });
     const member = queryOne<{ member_bot_id: string; bot_owner_user_id: string; role: "host" | "guest"; accepted_preset: string | null;
       project_owner: string | null; project_status: string }>(this.ctx.storage.sql as never,
       `SELECT gm.member_bot_id,gm.bot_owner_user_id,gm.role,gm.accepted_preset,p.created_by AS project_owner,p.status AS project_status
@@ -15435,13 +15444,43 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const acceptedMembership = queryOne<{ member_bot_id: string }>(this.ctx.storage.sql as never,
       "SELECT member_bot_id FROM bot_group_memberships WHERE group_thread_id=? AND bot_owner_user_id=? AND status='accepted' LIMIT 1",
       threadId, actorUserId);
-    if (!host || !thread || host.space_id !== spaceId || !actorUserId || !acceptedMembership || !this.hasLiveSpaceMembership(spaceId, actorUserId)) {
+    if (!host || !thread || host.space_id !== spaceId || !actorUserId || !acceptedMembership ||
+      !this.hasLiveSpaceMembership(spaceId, actorUserId) || !this.hasLiveSpaceMembership(spaceId, host.owner_user_id)) {
       return Response.json({ error_code: "not_found", message: "Group chat not found" }, { status: 404 });
     }
     const installed = queryAll<{ extension_id: string; version: string; status: string; installed_at: string }>(this.ctx.storage.sql as never,
       `SELECT extension_id,version,status,installed_at FROM bot_group_extension_installations
        WHERE space_id=? AND group_thread_id=? AND status='active' ORDER BY extension_id`, spaceId, threadId);
     return Response.json({ group_thread_id: threadId, catalog: GROUP_FIRST_PARTY_EXTENSIONS, installed });
+  }
+
+  private listBotGroupLeaderboard(threadId: string, params: URLSearchParams): Response {
+    const host = this.currentGroupHost(threadId);
+    const spaceId = params.get("space_id") ?? "";
+    const viewerId = params.get("viewer_id") ?? "";
+    const thread = queryOne<{ id: string }>(this.ctx.storage.sql as never,
+      "SELECT id FROM threads WHERE id=? AND space_id=? AND status='active'", threadId, spaceId);
+    const member = queryOne<{ id: string }>(this.ctx.storage.sql as never,
+      "SELECT id FROM bot_group_memberships WHERE group_thread_id=? AND bot_owner_user_id=? AND status='accepted' LIMIT 1", threadId, viewerId);
+    const installed = queryOne<{ installation_id: string }>(this.ctx.storage.sql as never,
+      `SELECT installation_id FROM bot_group_extension_installations
+       WHERE group_thread_id=? AND space_id=? AND extension_id='ext_group_leaderboard' AND status='active'`, threadId, spaceId);
+    if (!host || !thread || host.space_id !== spaceId || !viewerId || !member ||
+      !this.hasLiveSpaceMembership(spaceId, viewerId) || !this.hasLiveSpaceMembership(spaceId, host.owner_user_id)) {
+      return Response.json({ error_code: "not_found", message: "Group chat not found" }, { status: 404 });
+    }
+    if (!installed) return Response.json({ error_code: "group_extension_not_installed" }, { status: 404 });
+    const data = queryAll<{ bot_id: string; bot_name: string; accepted_tasks: number }>(this.ctx.storage.sql as never,
+      `SELECT task.claimed_by_bot_id AS bot_id,project.name AS bot_name,COUNT(*) AS accepted_tasks
+       FROM bot_group_board_tasks task
+       JOIN bot_group_memberships membership ON membership.group_thread_id=task.group_thread_id
+         AND membership.member_bot_id=task.claimed_by_bot_id AND membership.status='accepted'
+       JOIN space_members owner_membership ON owner_membership.space_id=membership.space_id AND owner_membership.user_id=membership.bot_owner_user_id
+       JOIN projects project ON project.id=task.claimed_by_bot_id AND project.space_id=task.space_id
+         AND project.created_by=membership.bot_owner_user_id AND project.status='active'
+       WHERE task.space_id=? AND task.group_thread_id=? AND task.status='accepted' AND task.claimed_by_bot_id IS NOT NULL
+       GROUP BY task.claimed_by_bot_id,project.name ORDER BY accepted_tasks DESC,project.name COLLATE NOCASE,bot_id`, spaceId, threadId);
+    return Response.json({ group_thread_id: threadId, data }, { headers: { "cache-control": "private, no-store" } });
   }
 
   private installBotGroupExtension(threadId: string, extensionId: string, request: Request): Promise<Response> {

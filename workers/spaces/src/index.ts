@@ -10584,6 +10584,7 @@ const botGroupRoutes = [
   "/spaces/:spaceId/groups/:threadId/members",
   "/spaces/:spaceId/groups/:threadId/extensions",
   "/spaces/:spaceId/groups/:threadId/extensions/:extensionId/install",
+  "/spaces/:spaceId/groups/:threadId/leaderboard",
   "/spaces/:spaceId/groups/:threadId/invites",
   "/spaces/:spaceId/groups/:threadId/members/:botId",
   "/spaces/:spaceId/groups/:threadId/leave",
@@ -10787,6 +10788,17 @@ app.delete("/spaces/:spaceId/groups/:threadId/extensions/:extensionId/install", 
   if (!tenantId || !identity.userId) return c.json({ error_code: "unauthorized", message: "An authenticated Space member is required" }, 401);
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const res = await forwardToSpaceDO(stub, `/groups/${encodeURIComponent(threadId)}/extensions/${encodeURIComponent(extensionId)}/install`, "DELETE", JSON.stringify({ actor_user_id: identity.userId }));
+  return new Response(res.body, { status: res.status, headers: { "content-type": res.headers.get("content-type") ?? "application/json", "cache-control": "private, no-store" } });
+});
+
+app.get("/spaces/:spaceId/groups/:threadId/leaderboard", async (c) => {
+  const { spaceId, threadId } = c.req.param();
+  const identity = getCallerIdentity(c);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+  if (!tenantId || !identity.userId) return c.json({ error_code: "unauthorized", message: "An authenticated Space member is required" }, 401);
+  const qs = new URLSearchParams({ space_id: spaceId, viewer_id: identity.userId });
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const res = await forwardToSpaceDO(stub, `/groups/${encodeURIComponent(threadId)}/leaderboard?${qs}`, "GET");
   return new Response(res.body, { status: res.status, headers: { "content-type": res.headers.get("content-type") ?? "application/json", "cache-control": "private, no-store" } });
 });
 

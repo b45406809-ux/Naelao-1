@@ -1944,6 +1944,9 @@ export interface GroupBoardTask {
   review_decision: "accepted" | "revision_requested" | "rejected" | null; review_notes: string | null;
   created_at: string; updated_at: string; votes?: Array<{ vote: "approve" | "reject" }>;
 }
+export interface GroupExtensionCatalogItem { id: string; version: string; name: string; description: string; default_installed: boolean }
+export interface GroupExtensionInstallation { extension_id: string; version: string; status: "active" | "removed"; installed_at: string }
+export interface GroupLeaderboardEntry { bot_id: string; bot_name: string; accepted_tasks: number }
 export interface BotGroupInvitation {
   id: string;
   group_thread_id: string;
@@ -2169,6 +2172,25 @@ export async function actOnGroupBoardTask(spaceId: string, threadId: string, bot
   action: "claim" | "submit" | "review" | "vote", input: { content?: string; decision?: "accepted" | "revision_requested" | "rejected"; notes?: string; vote?: "approve" | "reject" }, session: SessionCredentials): Promise<unknown> {
   return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/groups/${encodeURIComponent(threadId)}/board/${encodeURIComponent(taskId)}/${action}`,
     { method: "POST", session, body: JSON.stringify({ bot_id: botId, ...input }) });
+}
+
+export async function listGroupExtensions(spaceId: string, threadId: string, session: SessionCredentials): Promise<{
+  catalog: GroupExtensionCatalogItem[]; installed: GroupExtensionInstallation[];
+}> {
+  return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/groups/${encodeURIComponent(threadId)}/extensions`, { session, cache: "no-store" });
+}
+
+export async function setGroupExtensionInstalled(spaceId: string, threadId: string, extensionId: string, installed: boolean,
+  session: SessionCredentials): Promise<void> {
+  await apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/groups/${encodeURIComponent(threadId)}/extensions/${encodeURIComponent(extensionId)}/install`, {
+    method: installed ? "POST" : "DELETE", session,
+  });
+}
+
+export async function listGroupLeaderboard(spaceId: string, threadId: string, session: SessionCredentials): Promise<GroupLeaderboardEntry[]> {
+  const response = await apiFetch<{ data: GroupLeaderboardEntry[] }>(
+    `/v1/spaces/${encodeURIComponent(spaceId)}/groups/${encodeURIComponent(threadId)}/leaderboard`, { session, cache: "no-store" });
+  return response.data;
 }
 
 export async function listBotOwnershipTransfers(spaceId: string, session: SessionCredentials): Promise<BotOwnershipTransfer[]> {
