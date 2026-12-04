@@ -1,5 +1,6 @@
 import { assertExtensionId, type ExtensionId, type GadgetScope, type GadgetTier, type RuntimeScope, type ExecutionMode, type PermissionAction } from "./types.js";
 import type { CanvasLayout } from "./canvas-runtime.js";
+import type { GroupExtensionClient } from "./group-extension-client.js";
 import { WIDGET_EVENT_TYPES, type WidgetEventType } from "./widget-events.js";
 import { validateSetupFieldDefinitions, validateSetupFieldValues } from "./blueprint-setup-fields.js";
 import type { BlueprintSetupValue } from "./blueprint-setup-fields.js";
@@ -1103,6 +1104,8 @@ export interface ExtensionWorkflowContext<TParams = Record<string, unknown>> {
   readonly params: TParams;
   readonly gadgets: ExtensionWorkflowGadgets;
   readonly resources: ExtensionWorkflowResources;
+  /** Present only for a host-authorized group workflow; this SDK shape does not grant access. */
+  readonly group?: GroupExtensionClient;
   /** Public web search uses the workflow's declared `search` tool and the Space's egress policy. */
   readonly search: {
     web(stepKey: string, input: { query: string; limit?: number }): Promise<ExtensionWebSearchResult>;

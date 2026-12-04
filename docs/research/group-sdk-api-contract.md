@@ -13,6 +13,7 @@ the current Router, Spaces, Agents and Agent SDK paths. It does not grant new ac
 | Post a message | `POST /v1/spaces/:spaceId/sessions/:sessionId/messages` | Message transport is session-scoped. The group thread is linked through `threads.session_id`/`thread_id`; callers need the group's session ID and the current agent/owner boundary. Do not treat a bare thread ID as a session ID. |
 | Client SDK group transcript helpers | `client.group.read/post/members` | Added in P7.2.1. Chat lookup and membership routes remain the authority source; SpaceDO verifies active host, bot owner, accepted membership and live Space membership for transcript access. Guests cannot change connector/session settings, approve actions or delete transcript history. |
 | Group mention execution | `POST /v1/spaces/:spaceId/sessions/:sessionId/agent/mention-run` | The nested `/agent/run` dispatch is accepted for a group session only with a 60-second HMAC bound to tenant, Space, session and initiating user; direct unsigned group runs remain denied. |
+| Extension group invocation scope | `POST /internal/spaces/:spaceId/groups/:threadId/extension-authority` | Added in P7.2.2. Internal-HMAC only; accepts installation ID and one capability. SpaceDO resolves the active pinned `PROJECT_BOUND` installation, checks its manifest declaration and current project owner, group membership, active linked session, and live Space membership on every invocation. Response omits owner IDs and secrets. |
 | Existing shared workspace | `/spaces/:spaceId/groups/:threadId/files/publish` and publish candidates | Requires current host/group owner authority and uses the existing CAS publication path; it is not general guest write access. |
 | Existing Blackboard | `/internal/spaces/:spaceId/blackboard/*` | Internal-HMAC routes, project-scoped read/manage policy, and request transitions only. They do not expose a safe extension API or implement claim/submit/review/vote. Never forward an extension request to these routes directly. |
 
@@ -26,6 +27,16 @@ Space membership, or above the owner's accepted guest preset, deny the invocatio
 every write and immediately before dispatch; cached setup-time grants cannot survive membership
 removal.
 
+P7.2.2 gives each extension call one capability at a time. The resolver accepts only an installation
+ID and capability from its trusted worker caller; it ignores caller-supplied bot, owner, and preset
+fields. The installation must be active, bot-bound (`PROJECT_BOUND`), pinned to a published release,
+and its installed manifest must declare the requested `group.read`, `group.post`, or `group.members`
+capability. The host bot and member bot must both be active, their current owners must still belong
+to the Space, and the group thread must be active and linked to a session. The returned
+`GroupExtensionInvocationContext` exposes the selected chat and bot scope without an owner user ID.
+Legacy unpinned installations cannot invoke these group capabilities until republished and installed
+from a pinned release.
+
 `group.read` reads only the selected group's visible transcript/projection. `group.post` can post
 only to that same group and must use its verified session association. `group.members` returns the
 minimum public roster (`bot_id`, display name, host/guest role, accepted access summary and current
@@ -35,7 +46,9 @@ The current four presets remain the ceiling: `read_only`, `shared_files`, `edit_
 `full`, always intersected with the guest owner's accepted ceiling, the bot's own grants and live
 Space membership. Existing project workspace reads or writes must not be reinterpreted as
 group-shared permissions. Any external side effect remains owner-approved by the bot whose
-credentials or business account would be used.
+credentials or business account would be used. The extension adapter is a type and operation
+contract only at this checkpoint; no workflow receives `ctx.group` until the host can derive the
+group from a trusted invocation and route each operation through live authority checks.
 
 ## Blackboard and group board boundary
 
@@ -65,11 +78,11 @@ apply to UI, SDK, tool dispatch and scheduled extension work.
 
 ## Next implementation step
 
-P7.2.1 provides the public client SDK transcript methods with live session authorization. Focused
-SDK/Spaces/Agents suites and all four affected typechecks pass; CI lint/typecheck and staging
-deployment pass. Broader repository CI remains red in existing aggregate categories, recorded in
-the plan queue. P7.2.2
-must still define and test the minimal extension invocation envelope and server-side group access
-resolver before exposing these capabilities to extension installations. P7.3 can then add the
-group-scoped board schema and state machine. Only after those boundaries pass focused tests should
-the first-party task-board and leaderboard extensions be packaged.
+P7.2.1 provides public client SDK transcript methods with live session authorization. P7.2.2
+defines the SDK invocation envelope and adds the internal one-capability authority resolver. The
+resolver and adapter are not wired into executable workflows yet: the host has no trusted group
+extension trigger or bot-authored group-post path. Focused SDK and SpaceDO tests and typechecks pass;
+staging evidence is recorded in the plan queue. Broader repository CI remains red in known aggregate
+categories. Next P7.2.3: add a host-derived invocation context and effect dispatcher, with revocation
+checks on every operation, before making `ctx.group` available. P7.3 can then add group-scoped board
+state. Package the first-party task-board and leaderboard extensions only after that boundary passes.

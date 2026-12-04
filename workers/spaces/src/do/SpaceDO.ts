@@ -7867,6 +7867,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (method === "POST" && groupGuestAuthorityMatch?.[1]) {
         return this.resolveGroupGuestAuthority(groupGuestAuthorityMatch[1], request);
       }
+      const groupExtensionAuthorityMatch = url.pathname.match(/^\/groups\/([^/]+)\/extension-authority$/);
+      if (method === "POST" && groupExtensionAuthorityMatch?.[1]) {
+        return this.resolveGroupExtensionAuthority(groupExtensionAuthorityMatch[1], request);
+      }
       const groupWorkspaceAuthorityMatch = url.pathname.match(/^\/sessions\/([^/]+)\/group-workspace-authority$/);
       if (method === "POST" && groupWorkspaceAuthorityMatch?.[1]) {
         return this.resolveGroupWorkspaceAuthority(groupWorkspaceAuthorityMatch[1], request);
@@ -14894,6 +14898,69 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         accepted_target: membership.accepted_target,
       },
     });
+  }
+
+  /** Resolve one extension capability from its active bot-bound installation on every invocation.
+   * Caller-supplied bot, owner, actor and preset fields are intentionally ignored. */
+  private async resolveGroupExtensionAuthority(threadId: string, request: Request): Promise<Response> {
+    const body = await request.json<{ tenant_id?: string; space_id?: string; installation_id?: string; capability?: string }>()
+      .catch(() => ({} as Record<string, never>));
+    const tenantId = body.tenant_id ?? "";
+    const spaceId = body.space_id ?? "";
+    const installationId = body.installation_id ?? "";
+    const capability = body.capability ?? "";
+    if (!tenantId || !spaceId || !installationId || !["group.read", "group.post", "group.members"].includes(capability)) {
+      return Response.json({ error_code: "group_extension_authority_unavailable" }, { status: 404 });
+    }
+    const installation = queryOne<{
+      tenant_id: string; space_id: string; instance_id: string; extension_id: string; scope: string; status: string;
+      project_id: string | null; generation: number; release_version: string | null; pinned_artifact_sha256: string | null;
+      manifest_json: string; bot_owner_id: string | null; bot_status: string;
+      group_space_id: string; session_id: string | null; host_bot_id: string; host_owner_id: string | null;
+      member_role: string; member_status: string; member_owner_id: string; member_preset: string | null;
+      host_member_owner_id: string; host_member_status: string;
+    }>(this.ctx.storage.sql as never,
+      `SELECT i.tenant_id,i.space_id,i.instance_id,i.extension_id,i.scope,i.status,i.project_id,i.generation,i.release_version,
+        m.pinned_artifact_sha256,m.manifest_json,
+        p.created_by AS bot_owner_id,p.status AS bot_status,t.space_id AS group_space_id,t.session_id,t.project_id AS host_bot_id,
+        hp.created_by AS host_owner_id,gm.role AS member_role,gm.status AS member_status,
+        gm.bot_owner_user_id AS member_owner_id,gm.accepted_preset AS member_preset,
+        hm.bot_owner_user_id AS host_member_owner_id,hm.status AS host_member_status
+       FROM extension_instances i
+       JOIN extension_installation_manifests m ON m.instance_id=i.instance_id AND m.tenant_id=i.tenant_id AND m.space_id=i.space_id
+       JOIN projects p ON p.id=i.project_id AND p.space_id=i.space_id
+       JOIN bot_group_memberships gm ON gm.member_bot_id=i.project_id AND gm.group_thread_id=? AND gm.space_id=i.space_id
+       JOIN threads t ON t.id=gm.group_thread_id AND t.space_id=i.space_id AND t.status='active' AND t.thread_kind='primary'
+       JOIN projects hp ON hp.id=t.project_id AND hp.space_id=t.space_id AND hp.status='active'
+       JOIN bot_group_memberships hm ON hm.group_thread_id=t.id AND hm.member_bot_id=hp.id AND hm.role='host'
+       WHERE i.instance_id=? AND i.tenant_id=? AND i.space_id=? AND i.scope='PROJECT_BOUND' AND i.status='active'
+         AND p.status='active' AND gm.status='accepted' AND hm.status='accepted'`,
+      threadId, installationId, tenantId, spaceId);
+    if (!installation || !installation.project_id || installation.scope !== "PROJECT_BOUND" || installation.status !== "active" ||
+      !installation.release_version || !installation.pinned_artifact_sha256 ||
+      installation.tenant_id !== tenantId || installation.space_id !== spaceId || installation.group_space_id !== spaceId ||
+      !installation.session_id || installation.bot_status !== "active" || installation.member_status !== "accepted" ||
+      installation.host_member_status !== "accepted" || installation.member_owner_id !== installation.bot_owner_id ||
+      installation.host_member_owner_id !== installation.host_owner_id ||
+      !this.hasLiveSpaceMembership(spaceId, installation.bot_owner_id ?? "") ||
+      !this.hasLiveSpaceMembership(spaceId, installation.host_owner_id ?? "")) {
+      return Response.json({ error_code: "group_extension_authority_unavailable" }, { status: 404 });
+    }
+    let manifest: { capabilityRequirements?: unknown };
+    try { manifest = JSON.parse(installation.manifest_json) as { capabilityRequirements?: unknown }; }
+    catch { return Response.json({ error_code: "group_extension_authority_unavailable" }, { status: 404 }); }
+    const validMemberPreset = installation.member_role === "host" ? installation.member_preset === null
+      : installation.member_role === "guest" && ["read_only", "shared_files", "edit_named_target", "full"].includes(String(installation.member_preset));
+    if (!validMemberPreset) return Response.json({ error_code: "group_extension_authority_unavailable" }, { status: 404 });
+    if (!Array.isArray(manifest.capabilityRequirements) || !manifest.capabilityRequirements.includes(capability)) {
+      return Response.json({ error_code: "group_extension_capability_not_declared" }, { status: 403 });
+    }
+    return Response.json({ data: {
+      tenant_id: tenantId, space_id: spaceId, group_thread_id: threadId, session_id: installation.session_id,
+      bot_id: installation.project_id, installation_id: installation.instance_id, extension_id: installation.extension_id,
+      installation_generation: installation.generation, role: installation.member_role,
+      accepted_preset: installation.member_preset, capability,
+    } }, { headers: { "cache-control": "no-store" } });
   }
 
   /** Bind a chat session to the shared group filesystem only when the running bot's owner
