@@ -2311,7 +2311,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         // A guest owner controls the model used when their bot answers in a group. The caller's
         // request body cannot override that choice; the usual plan/model admission still runs
         // below before the provider is contacted.
-        body.model = selectGroupGuestModel(body.model, authority.guest_model_id);
+        const selectedGuestModel = selectGroupGuestModel(body.model, authority.guest_model_id);
+        if (selectedGuestModel !== undefined) body.model = selectedGuestModel;
       }
     }
     if (!groupExecution) return c.json({ error_code: "project_session_scope_mismatch" }, 403);
