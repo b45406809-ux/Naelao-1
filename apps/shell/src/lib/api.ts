@@ -4296,7 +4296,9 @@ export interface SpaceSummary {
 
 /** List Spaces owned or joined by the signed-in user inside this product. */
 export async function listMySpaces(productSpaceId: string, session: SessionCredentials): Promise<SpaceSummary[]> {
-  const res = await apiFetch<{ data: SpaceSummary[]; count: number }>(`/v1/spaces/${productSpaceId}/my-spaces`, { session });
+  // Membership is live authorization state (and drives the compatibility route that switches
+  // active Spaces). Never reuse a cached roster after a create, invite, removal, or role change.
+  const res = await apiFetch<{ data: SpaceSummary[]; count: number }>(`/v1/spaces/${productSpaceId}/my-spaces`, { session, cache: "no-store" });
   return res.data;
 }
 

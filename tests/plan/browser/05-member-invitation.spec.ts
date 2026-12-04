@@ -85,10 +85,15 @@ test("J1.5: email invitation is accepted on mobile with the invited Space role",
   await page.evaluate((id) => localStorage.removeItem(`naelao_product_session:${id}`), spaceId);
 
   await signIn(page, productSlug, recipientEmail);
-  await page.goto(invitationUrl!, { waitUntil: "domcontentloaded" });
-  await expect(page.getByRole("heading", { name: /Join QA browser/ })).toBeVisible();
-  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/accept-invitation$`));
-  await page.getByRole("button", { name: "Accept Space invitation" }).click();
-  await expect(page.getByText("Your Space membership role is viewer.")).toBeVisible();
-  await expect(page.getByText("Additional resource grants applied: no.")).toBeVisible();
+  // The email invitation opens in a new tab; keep its fragment token separate from the
+  // sign-in tab's route transitions, as the UI instructs recipients to reopen the link.
+  const invitationPage = await page.context().newPage();
+  await invitationPage.goto(invitationUrl!, { waitUntil: "domcontentloaded" });
+  await invitationPage.waitForLoadState("networkidle");
+  await expect(invitationPage.getByRole("heading", { name: /Join QA browser/ })).toBeVisible();
+  await expect(invitationPage).toHaveURL(new RegExp(`/p/${productSlug}/accept-invitation$`));
+  await invitationPage.getByRole("button", { name: "Accept Space invitation" }).click();
+  await expect(invitationPage.getByText("Your Space membership role is viewer.")).toBeVisible();
+  await expect(invitationPage.getByText("Additional resource grants applied: no.")).toBeVisible();
+  await invitationPage.close();
 });

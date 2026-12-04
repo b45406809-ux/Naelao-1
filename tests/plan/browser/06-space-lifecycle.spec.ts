@@ -198,13 +198,30 @@ test("J2.3: switching Spaces ignores stale requests and persists the selection a
       await expect(page.locator("#sidebar")).not.toHaveClass(/mobile-open/);
     }
   };
+  const openBots = async () => {
+    if ((page.viewportSize()?.width ?? 1280) <= 900) {
+      const sidebar = page.locator("#sidebar");
+      if (!(await sidebar.evaluate((element) => element.classList.contains("mobile-open")))) {
+        const homeMenu = page.locator(".home-mobile-menu-btn");
+        if (await homeMenu.isVisible()) await homeMenu.click();
+        else await page.locator(".shell-mobile-topbar button").click();
+        await expect(sidebar).toHaveClass(/mobile-open/);
+      }
+    } else {
+      const openSidebar = page.getByRole("button", { name: "Open sidebar" });
+      if (await openSidebar.isVisible()) await openSidebar.click();
+    }
+    // A real sidebar click avoids racing the Shell's delayed /new redirect after Space change.
+    await page.getByRole("button", { name: "Bots", exact: true }).click();
+    await page.waitForURL(new RegExp(`/p/${productSlug}/bots$`), { waitUntil: "networkidle" });
+  };
   await switchTo(firstName);
-  // The dashboard does not render the bot list. Open the Bots page so the delayed
-  // Space A project request and the post-switch Space B request are both observable.
-  await page.goto(`/p/${productSlug}/bots`, { waitUntil: "domcontentloaded" });
+  // The dashboard does not render the bot list. Open Bots so the delayed Space A project
+  // request and the post-switch Space B request are both observable.
+  await openBots();
   await firstStarted;
   await switchTo(secondName);
-  await page.goto(`/p/${productSlug}/bots`, { waitUntil: "domcontentloaded" });
+  await openBots();
   await expect(page.getByText(secondProject, { exact: true })).toBeVisible();
   releaseFirst();
   await expect(page.getByText(firstProject, { exact: true })).toHaveCount(0);

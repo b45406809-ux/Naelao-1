@@ -55,31 +55,35 @@ test("J1.4: Product and Builder password reset links work once and reject expire
   expect(mail.reset_url).toContain(`/p/${productSlug}/reset-password#token=`);
 
   await page.waitForURL(new RegExp(`/p/${productSlug}/forgot-password$`), { waitUntil: "networkidle" });
-  await page.goto(mail.reset_url!, { waitUntil: "domcontentloaded" });
-  await page.waitForLoadState("networkidle");
-  await expect(page.getByPlaceholder("Reset token")).toHaveCount(0);
-  await page.getByRole("textbox", { name: "New password" }).fill("new-browser-password");
-  const resetResponsePromise = page.waitForResponse(response =>
+  // Email reset links open in a fresh tab. Keeping the request-flow tab separate prevents a
+  // pending Next route transition from cancelling the reset-link navigation.
+  const resetPage = await page.context().newPage();
+  await resetPage.goto(mail.reset_url!, { waitUntil: "domcontentloaded" });
+  await resetPage.waitForLoadState("networkidle");
+  await expect(resetPage.getByPlaceholder("Reset token")).toHaveCount(0);
+  await resetPage.getByRole("textbox", { name: "New password" }).fill("new-browser-password");
+  const resetResponsePromise = resetPage.waitForResponse(response =>
     response.request().method() === "POST" && response.url().endsWith(`/v1/spaces/${spaceId}/end-users/reset-password`));
-  await page.getByRole("button", { name: "Update password" }).click();
+  await resetPage.getByRole("button", { name: "Update password" }).click();
   const resetResponse = await resetResponsePromise;
   expect(resetResponse.status()).toBe(200);
-  await expect(page.getByText("Password updated. Sign in with your new password.")).toBeVisible();
+  await expect(resetPage.getByText("Password updated. Sign in with your new password.")).toBeVisible();
   const reused = await page.request.post(`http://127.0.0.1:8787/v1/spaces/${spaceId}/end-users/reset-password`, {
     data: { token: mail.token, new_password: "another-browser-password" },
   });
   expect(reused.status()).toBe(400);
-  await page.goto(mail.reset_url!, { waitUntil: "domcontentloaded" });
-  await page.waitForLoadState("networkidle");
-  await expect(page.getByPlaceholder("Reset token")).toHaveCount(0);
-  await page.getByRole("textbox", { name: "New password" }).fill("another-browser-password");
-  const reusedUiResponsePromise = page.waitForResponse(response =>
+  await resetPage.goto(mail.reset_url!, { waitUntil: "domcontentloaded" });
+  await resetPage.waitForLoadState("networkidle");
+  await expect(resetPage.getByPlaceholder("Reset token")).toHaveCount(0);
+  await resetPage.getByRole("textbox", { name: "New password" }).fill("another-browser-password");
+  const reusedUiResponsePromise = resetPage.waitForResponse(response =>
     response.request().method() === "POST" && response.url().endsWith(`/v1/spaces/${spaceId}/end-users/reset-password`));
-  await page.getByRole("button", { name: "Update password" }).click();
+  await resetPage.getByRole("button", { name: "Update password" }).click();
   const reusedUiResponse = await reusedUiResponsePromise;
   expect(reusedUiResponse.status()).toBe(400);
-  await expect(page.locator("p[role='alert']")).toContainText("This reset link is invalid or has expired");
-  await expect(page.getByRole("textbox", { name: "New password" })).toHaveCount(1);
+  await expect(resetPage.locator("p[role='alert']")).toContainText("This reset link is invalid or has expired");
+  await expect(resetPage.getByRole("textbox", { name: "New password" })).toHaveCount(1);
+  await resetPage.close();
   const login = await page.request.post(`http://127.0.0.1:8787/v1/spaces/${spaceId}/end-users/login`, {
     data: { email, password: "new-browser-password" },
   });
@@ -93,16 +97,18 @@ test("J1.4: Product and Builder password reset links work once and reject expire
     data: { spaceId, endUserId: expiredAccount.end_user_id },
   });
   expect(await expire.json()).toEqual({ expired: true });
-  await page.goto(expiredMail.reset_url!, { waitUntil: "domcontentloaded" });
-  await page.waitForLoadState("networkidle");
-  await expect(page.getByPlaceholder("Reset token")).toHaveCount(0);
-  await page.getByRole("textbox", { name: "New password" }).fill("another-browser-password");
-  const expiredUiResponsePromise = page.waitForResponse(response =>
+  const expiredResetPage = await page.context().newPage();
+  await expiredResetPage.goto(expiredMail.reset_url!, { waitUntil: "domcontentloaded" });
+  await expiredResetPage.waitForLoadState("networkidle");
+  await expect(expiredResetPage.getByPlaceholder("Reset token")).toHaveCount(0);
+  await expiredResetPage.getByRole("textbox", { name: "New password" }).fill("another-browser-password");
+  const expiredUiResponsePromise = expiredResetPage.waitForResponse(response =>
     response.request().method() === "POST" && response.url().endsWith(`/v1/spaces/${spaceId}/end-users/reset-password`));
-  await page.getByRole("button", { name: "Update password" }).click();
+  await expiredResetPage.getByRole("button", { name: "Update password" }).click();
   const expiredUiResponse = await expiredUiResponsePromise;
   expect(expiredUiResponse.status()).toBe(400);
-  await expect(page.getByText("This reset link is invalid or has expired")).toBeVisible();
+  await expect(expiredResetPage.getByText("This reset link is invalid or has expired")).toBeVisible();
+  await expiredResetPage.close();
 
   // The Builder UI now talks to the real local Auth Worker, D1 token store, and outbox dispatcher.
   const builderEmail = `j1-4-builder-${crypto.randomUUID()}@example.test`;
@@ -113,8 +119,7 @@ test("J1.4: Product and Builder password reset links work once and reject expire
   expect(registered.status()).toBe(201);
   await page.goto("http://127.0.0.1:3000/login", { waitUntil: "domcontentloaded" });
   await page.getByRole("link", { name: "Forgot password?" }).click();
-  await expect(page).toHaveURL("http://127.0.0.1:3000/reset-password");
-  await page.waitForLoadState("networkidle");
+  await page.waitForURL("http://127.0.0.1:3000/reset-password", { waitUntil: "networkidle" });
   await page.getByPlaceholder("you@example.com").fill(builderEmail);
   await page.getByRole("button", { name: "Send reset link" }).click();
   await expect(page.getByText("If an account with that email exists, a reset link has been sent.")).toBeVisible();
@@ -126,17 +131,19 @@ test("J1.4: Product and Builder password reset links work once and reject expire
   expect(builderMail.provider_receipt_id).toMatch(/^qa-auth-mail-/);
   const builderResetUrl = builderMail.body.match(/http:\/\/127\.0\.0\.1:3000\/reset-password#token=[^\s]+/)?.[0];
   expect(builderResetUrl).toBeTruthy();
-  await page.goto("http://127.0.0.1:3000/login", { waitUntil: "domcontentloaded" });
-  await page.goto(builderResetUrl!, { waitUntil: "domcontentloaded" });
-  await expect(page.getByLabel("New password")).toHaveCount(1);
-  await page.getByLabel("New password").fill("builder-new-password");
-  await page.getByRole("button", { name: "Reset password" }).click();
-  await expect(page.getByText("Your password has been updated.")).toBeVisible();
-  await page.goto("http://127.0.0.1:3000/login", { waitUntil: "domcontentloaded" });
-  await page.goto(builderResetUrl!, { waitUntil: "domcontentloaded" });
-  await page.getByLabel("New password").fill("builder-another-password");
-  await page.getByRole("button", { name: "Reset password" }).click();
-  await expect(page.locator("p[role='alert']")).toContainText("This reset link is invalid or has expired");
+  const builderResetPage = await page.context().newPage();
+  await builderResetPage.goto(builderResetUrl!, { waitUntil: "domcontentloaded" });
+  await builderResetPage.waitForLoadState("networkidle");
+  await expect(builderResetPage.getByLabel("New password")).toHaveCount(1);
+  await builderResetPage.getByLabel("New password").fill("builder-new-password");
+  await builderResetPage.getByRole("button", { name: "Reset password" }).click();
+  await expect(builderResetPage.getByText("Your password has been updated.")).toBeVisible();
+  await builderResetPage.goto(builderResetUrl!, { waitUntil: "domcontentloaded" });
+  await builderResetPage.waitForLoadState("networkidle");
+  await builderResetPage.getByLabel("New password").fill("builder-another-password");
+  await builderResetPage.getByRole("button", { name: "Reset password" }).click();
+  await expect(builderResetPage.locator("p[role='alert']")).toContainText("This reset link is invalid or has expired");
+  await builderResetPage.close();
 
   const builderLogin = await page.request.post("http://127.0.0.1:8787/v1/auth/login", {
     data: { email: builderEmail, password: "builder-new-password" },
