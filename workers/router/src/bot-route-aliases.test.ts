@@ -1,0 +1,36 @@
+import { describe, expect, it, vi } from "vitest";
+import { signJwt } from "@naelao/auth";
+import { app, PRODUCT_END_USER_PATH_PATTERNS, type Env } from "./index";
+
+describe("public bot collection and detail aliases (P6.3)", () => {
+  it("rewrites list and detail aliases to the existing project handlers", async () => {
+    const secret = "bot-route-alias-test-secret";
+    const seen: Array<{ method: string; url: string; body: string }> = [];
+    const spacesFetch = vi.fn(async (request: Request) => {
+      seen.push({ method: request.method, url: `${new URL(request.url).pathname}${new URL(request.url).search}`, body: request.method === "GET" ? "" : await request.text() });
+      return Response.json({ reached: "spaces" });
+    });
+    const token = await signJwt({ sub: "owner-1", tid: "tenant-1", email: "owner@example.test", role: "owner", scopes: [] }, secret);
+    const PLATFORM_DB = { prepare: () => ({ bind: () => ({ first: async () => ({ status: "active", reseller_status: "active" }) }) }) } as unknown as D1Database;
+    const env = { ENVIRONMENT: "test", JWT_SECRET: secret, PLATFORM_SECRET: secret, PLATFORM_DB,
+      SPACES_WORKER: { fetch: spacesFetch }, AGENTS_WORKER: { fetch: vi.fn() } } as unknown as Env;
+    const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+
+    expect((await app.request("/v1/spaces/space-1/bots?include_subspaces=1", { headers }, env)).status).toBe(200);
+    expect((await app.request("/v1/spaces/space-1/bots/bot-1?view=summary", {
+      method: "PATCH", headers, body: JSON.stringify({ name: "Renamed bot" }),
+    }, env)).status).toBe(200);
+
+    expect(seen).toEqual([
+      { method: "GET", url: "/spaces/space-1/projects?include_subspaces=1", body: "" },
+      { method: "PATCH", url: "/spaces/space-1/projects/bot-1?view=summary", body: JSON.stringify({ name: "Renamed bot" }) },
+    ]);
+  });
+
+  it("allows only the exact bot collection and detail paths for Product sessions", () => {
+    const allowed = ["/spaces/space-1/bots", "/spaces/space-1/bots/bot-1"];
+    for (const path of allowed) expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path)), path).toBe(true);
+    const denied = ["/spaces/space-1/bots/", "/spaces/space-1/bots/bot-1/members", "/spaces/space-1/bots/bot-1/spend"];
+    for (const path of denied) expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path)), path).toBe(false);
+  });
+});

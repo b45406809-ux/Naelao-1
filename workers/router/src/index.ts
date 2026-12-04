@@ -763,6 +763,10 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/product-users\/me\/micro-apps\/(?:[A-Za-z0-9._:-]|%[0-9A-Fa-f]{2}){1,768}\/[a-z][a-z0-9_-]{1,63}\/(?:activate|uninstall|app|api\/(?:data|storage)|mcp)$/,
   /^\/spaces\/([^/]+)\/me\/export$/,
   /^\/spaces\/([^/]+)\/me\/data$/,
+  // Canonical public bot collection and detail aliases; the Spaces handlers retain the same
+  // owner/Space authorization as their deprecated project routes. Keep the match exact so a
+  // Product session cannot reach arbitrary bot subresources through this alias.
+  /^\/spaces\/([^/]+)\/bots(?:\/[^/]+)?$/,
   /^\/spaces\/([^/]+)\/projects(\/[^/]+)?$/,
   // The Shell ensures the Space bot project on load; Spaces requires current Space membership.
   /^\/spaces\/([^/]+)\/space-bot$/,
@@ -1760,6 +1764,19 @@ api.all("/spaces/:spaceId/projects/:projectId/channel-extensions/:installationId
 api.all("/spaces/:spaceId/assistant/*", async (c) =>
   proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET)
 );
+
+// Public vocabulary: internally, project = bot. The old project route remains the
+// compatibility implementation and owns authorization; these exact aliases only rewrite paths.
+api.all("/spaces/:spaceId/bots", async c => {
+  const url = new URL(c.req.url);
+  url.pathname = url.pathname.replace(/\/bots$/, "/projects");
+  return proxyTo(c.env.SPACES_WORKER, c.get("claims"), new Request(url, c.req.raw), c.env.PLATFORM_SECRET);
+});
+api.all("/spaces/:spaceId/bots/:botId", async c => {
+  const url = new URL(c.req.url);
+  url.pathname = url.pathname.replace(/\/bots\/[^/]+$/, `/projects/${encodeURIComponent(c.req.param("botId"))}`);
+  return proxyTo(c.env.SPACES_WORKER, c.get("claims"), new Request(url, c.req.raw), c.env.PLATFORM_SECRET);
+});
 
 // Spaces CRUD → spaces worker
 // F15: this catch-all MUST be registered AFTER every specific /spaces/:spaceId/... route
