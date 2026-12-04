@@ -68,6 +68,8 @@ export function routeWorkflow(declaration: WorkflowDeclaration): RoutedWorkflow 
 export interface DurableWorkflowIdentity {
   schema: 1; runId: string; tenantId: string; spaceId: string; projectId?: string;
   actorId: string; agentId: string; installationId?: string; definitionId?: string; grantVersion: string;
+  /** Server-resolved binding. Present only for extension workflows started by a verified group mention. */
+  groupBinding?: { threadId: string; sessionId: string; botId: string; installationGeneration: number };
   codeDigest: string; codeKey: string; startKey: string; reservationId?: string;
   expiresAt: number; workflowClass: WorkflowClass; capabilities: readonly string[];
 }
@@ -125,9 +127,14 @@ export function isTerminalWorkflow(status: DurableWorkflowStatus): boolean { ret
 export function validateDurableWorkflowIdentity(identity: DurableWorkflowIdentity, now = Date.now()): void {
   if (identity.schema !== 1) throw new Error("workflow_schema_unsupported");
   for (const value of [identity.runId, identity.tenantId, identity.spaceId, identity.actorId, identity.agentId, identity.grantVersion, identity.startKey,
-    ...(identity.projectId ? [identity.projectId] : []), ...(identity.installationId ? [identity.installationId] : [])]) {
+    ...(identity.projectId ? [identity.projectId] : []), ...(identity.installationId ? [identity.installationId] : []),
+    ...(identity.groupBinding ? [identity.groupBinding.threadId, identity.groupBinding.sessionId, identity.groupBinding.botId] : [])]) {
     if (!IDENTITY_TOKEN.test(value)) throw new Error("workflow_invalid_identity");
   }
+  if (identity.groupBinding && (identity.workflowClass !== "vertical_extension" || !identity.projectId || !identity.installationId
+    || identity.groupBinding.botId !== identity.projectId || !Number.isSafeInteger(identity.groupBinding.installationGeneration)
+    || identity.groupBinding.installationGeneration < 1 || !identity.capabilities.some(capability => ["group.read", "group.post", "group.members"].includes(capability))))
+    throw new Error("workflow_group_binding_invalid");
   if (!SHA256.test(identity.codeDigest)) throw new Error("workflow_invalid_code_digest");
   if (!identity.codeKey.startsWith("workflow-code/" + identity.tenantId + "/" + identity.spaceId + "/") || identity.codeKey.includes("..")) throw new Error("workflow_code_scope_mismatch");
   if (!Number.isSafeInteger(identity.expiresAt) || identity.expiresAt <= now) throw new Error("workflow_expired");
@@ -159,12 +166,13 @@ export function serializeWorkflowCheckpoint(value: unknown, maxBytes = 1024): st
   if (new TextEncoder().encode(json).byteLength >= maxBytes) throw new Error("workflow_checkpoint_requires_r2_pointer");
   return json;
 }
-export async function durableWorkflowRunId(scope: Pick<DurableWorkflowIdentity, "tenantId" | "spaceId" | "projectId" | "actorId"> & { installationId?: string; extensionId?: string; definitionId?: string }, startKey: string): Promise<string> {
+export async function durableWorkflowRunId(scope: Pick<DurableWorkflowIdentity, "tenantId" | "spaceId" | "projectId" | "actorId"> & { installationId?: string; extensionId?: string; definitionId?: string; groupBinding?: DurableWorkflowIdentity["groupBinding"] }, startKey: string): Promise<string> {
   if (!IDENTITY_TOKEN.test(startKey)) throw new Error("workflow_start_key_required");
   // Keep legacy project/actor idempotency stable. Composed extension runs add their
   // installation and workflow identity so parallel bots cannot collide on a reused key.
-  const namespace = scope.installationId || scope.extensionId || scope.definitionId
-    ? [scope.installationId ?? "", scope.extensionId ?? "", scope.definitionId ?? ""]
+  const namespace = scope.installationId || scope.extensionId || scope.definitionId || scope.groupBinding
+    ? [scope.installationId ?? "", scope.extensionId ?? "", scope.definitionId ?? "", scope.groupBinding?.threadId ?? "",
+      scope.groupBinding?.sessionId ?? "", scope.groupBinding?.botId ?? "", String(scope.groupBinding?.installationGeneration ?? "")]
     : [];
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([scope.tenantId, scope.spaceId, scope.projectId ?? "", scope.actorId, ...namespace, startKey])));
   return "wf-" + Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");

@@ -22,26 +22,30 @@ export interface GroupExtensionInvocationContext {
 /** The host binds each method to an installation and resolves authority again before execution.
  * Extension code receives only operations, never a general client or caller-selectable IDs. */
 export interface GroupExtensionHostAdapter {
-  read(): Promise<Message[]>;
-  post(content: string): Promise<Message>;
-  members(): Promise<GroupMemberSummary[]>;
+  read(stepKey: string): Promise<Message[]>;
+  post(stepKey: string, content: string): Promise<Message>;
+  members(stepKey: string): Promise<GroupMemberSummary[]>;
 }
 
 export interface GroupExtensionClient {
-  read(): Promise<Message[]>;
-  post(content: string): Promise<Message>;
-  members(): Promise<GroupMemberSummary[]>;
+  read(stepKey: string): Promise<Message[]>;
+  post(stepKey: string, content: string): Promise<Message>;
+  members(stepKey: string): Promise<GroupMemberSummary[]>;
 }
 
 /** Create the intentionally narrow group API made available to a hosted extension invocation. */
 export function createGroupExtensionClient(host: GroupExtensionHostAdapter): GroupExtensionClient {
+  const validateStepKey = (stepKey: string): void => {
+    if (typeof stepKey !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/.test(stepKey)) throw new Error("group_step_key_invalid");
+  };
   return Object.freeze({
-    read: () => host.read(),
-    post: (content: string) => {
+    read: (stepKey: string) => { validateStepKey(stepKey); return host.read(stepKey); },
+    post: (stepKey: string, content: string) => {
+      validateStepKey(stepKey);
       if (typeof content !== "string" || !content.trim()) throw new Error("group_message_content_required");
       if (new TextEncoder().encode(content).byteLength > 1_000_000) throw new Error("group_message_too_large");
-      return host.post(content);
+      return host.post(stepKey, content);
     },
-    members: () => host.members(),
+    members: (stepKey: string) => { validateStepKey(stepKey); return host.members(stepKey); },
   });
 }

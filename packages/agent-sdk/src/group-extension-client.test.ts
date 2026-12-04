@@ -9,21 +9,23 @@ const context: GroupExtensionInvocationContext = {
 
 describe("group extension client", () => {
   it("exposes only host-bound group operations and rejects invalid or oversized posts before dispatch", async () => {
-    const host = { read: vi.fn(async () => []), post: vi.fn(async (content: string) => ({ id: "m1", session_id: "session", role: "user" as const, content, created_at: "now" })),
+    const host = { read: vi.fn(async (_stepKey: string) => []), post: vi.fn(async (stepKey: string, content: string) => ({ id: "m1", session_id: "session", role: "assistant" as const, content, created_at: stepKey })),
       members: vi.fn(async () => []) };
     const group = createGroupExtensionClient(host);
 
-    await group.read();
-    await group.post("hello group");
-    await group.members();
+    await group.read("read-transcript");
+    await group.post("post-reply", "hello group");
+    await group.members("list-members");
     expect(host.read).toHaveBeenCalledOnce();
-    expect(host.post).toHaveBeenCalledWith("hello group");
+    expect(host.read).toHaveBeenCalledWith("read-transcript");
+    expect(host.post).toHaveBeenCalledWith("post-reply", "hello group");
     expect(host.members).toHaveBeenCalledOnce();
     expect(Object.keys(group).sort()).toEqual(["members", "post", "read"]);
     expect(context).not.toHaveProperty("owner_user_id");
 
-    expect(() => group.post("   ")).toThrow("group_message_content_required");
-    expect(() => group.post("x".repeat(1_000_001))).toThrow("group_message_too_large");
+    expect(() => group.read("bad key")).toThrow("group_step_key_invalid");
+    expect(() => group.post("post-empty", "   ")).toThrow("group_message_content_required");
+    expect(() => group.post("post-too-large", "x".repeat(1_000_001))).toThrow("group_message_too_large");
     expect(host.post).toHaveBeenCalledTimes(1);
   });
 });

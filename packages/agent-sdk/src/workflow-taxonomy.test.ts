@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { WORKFLOW_CLASS_POLICIES, durableWorkflowRunId, routeWorkflow } from "./workflow-taxonomy.js";
+import { WORKFLOW_CLASS_POLICIES, durableWorkflowRunId, routeWorkflow, validateDurableWorkflowIdentity, type DurableWorkflowIdentity } from "./workflow-taxonomy.js";
 
 describe("Workflow Taxonomy Policies (Item 4)", () => {
   it("defines durable policies for company automations", () => {
@@ -31,6 +31,23 @@ describe("workflow routing", () => {
     expect(await durableWorkflowRunId({ ...base, installationId: "install-a", extensionId: "ext_trade", definitionId: "place_order" }, base.startKey)).toBe(first);
     expect(await durableWorkflowRunId({ ...base, installationId: "install-b", extensionId: "ext_trade", definitionId: "place_order" }, base.startKey)).not.toBe(first);
     expect(await durableWorkflowRunId({ ...base, installationId: "install-a", extensionId: "ext_trade", definitionId: "cancel_order" }, base.startKey)).not.toBe(first);
+  });
+
+  it("namespaces group workflow idempotency by the server-resolved binding and validates its generation", async () => {
+    const base = { tenantId: "tenant", spaceId: "space", projectId: "bot", actorId: "owner", installationId: "install-a", extensionId: "ext_group", definitionId: "workflow" };
+    const binding = { threadId: "group-a", sessionId: "session-a", botId: "bot", installationGeneration: 2 };
+    const first = await durableWorkflowRunId({ ...base, groupBinding: binding }, "same-start");
+    expect(await durableWorkflowRunId({ ...base, groupBinding: binding }, "same-start")).toBe(first);
+    expect(await durableWorkflowRunId({ ...base, groupBinding: { ...binding, threadId: "group-b" } }, "same-start")).not.toBe(first);
+    expect(await durableWorkflowRunId({ ...base, groupBinding: { ...binding, installationGeneration: 3 } }, "same-start")).not.toBe(first);
+
+    const identity: DurableWorkflowIdentity = { schema: 1, runId: "wf-run", tenantId: "tenant", spaceId: "space", projectId: "bot",
+      actorId: "owner", agentId: "agent", installationId: "install-a", definitionId: "workflow", grantVersion: "v1", codeDigest: "a".repeat(64),
+      codeKey: "workflow-code/tenant/space/" + "a".repeat(64) + ".js", startKey: "same-start", expiresAt: Date.now() + 60_000,
+      workflowClass: "vertical_extension", capabilities: ["group.read"], groupBinding: binding };
+    expect(() => validateDurableWorkflowIdentity(identity)).not.toThrow();
+    expect(() => validateDurableWorkflowIdentity({ ...identity, groupBinding: { ...binding, installationGeneration: 0 } })).toThrow("workflow_group_binding_invalid");
+    expect(() => validateDurableWorkflowIdentity({ ...identity, workflowClass: "ephemeral_task" })).toThrow("workflow_group_binding_invalid");
   });
 
   it("isolates class budgets and targets reports", () => {
