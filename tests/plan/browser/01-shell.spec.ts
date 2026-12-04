@@ -155,6 +155,12 @@ test("J2.1: create the first Space and show provisioning status", async ({ page 
   await page.getByRole("button", { name: "New Space" }).click();
   const name = `QA First Space ${testInfo.project.name}`;
   await page.getByPlaceholder("What is this Space for?").fill(name);
+  const browserMembershipResponses: Array<{ status: number; data?: Array<{ id: string }> }> = [];
+  page.on("response", async (response) => {
+    if (response.request().method() !== "GET" || !response.url().endsWith(`/v1/spaces/${spaceId}/my-spaces`)) return;
+    const body = await response.json().catch(() => null) as { data?: Array<{ id: string }> } | null;
+    browserMembershipResponses.push({ status: response.status(), ...(body?.data ? { data: body.data } : {}) });
+  });
   const createResponsePromise = page.waitForResponse(response =>
     response.request().method() === "POST" && response.url().endsWith(`/v1/spaces/${spaceId}/spaces`));
   await page.getByRole("button", { name: "Create Space", exact: true }).click();
@@ -173,7 +179,9 @@ test("J2.1: create the first Space and show provisioning status", async ({ page 
     expect(spacesResponse.status(), `my-spaces response for newly created ${created.id}`).toBe(200);
     const spacesBody = await spacesResponse.json() as { data: Array<{ id: string }> };
     expect(spacesBody.data.some((space) => space.id === created.id), `my-spaces ids: ${spacesBody.data.map((space) => space.id).join(",")}`).toBeTruthy();
-    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/new$`), { timeout: 15_000 });
+    await expect(page,
+      `active Space ${created.id} is present in authenticated API read, but browser routing did not complete; browser my-spaces responses: ${JSON.stringify(browserMembershipResponses)}`,
+    ).toHaveURL(new RegExp(`/p/${productSlug}/new$`), { timeout: 15_000 });
     await expect(page.locator(".space-name")).toContainText(name);
     await expect(page.locator(".home-view h1")).toHaveCSS("opacity", "1");
     await expectNoSeriousAccessibilityViolations(page);

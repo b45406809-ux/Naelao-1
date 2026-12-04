@@ -26,12 +26,14 @@ async function createVerifiedAccount(page: import("@playwright/test").Page, spac
   return account;
 }
 
-async function signIn(page: import("@playwright/test").Page, productSlug: string, email: string) {
+async function signIn(page: import("@playwright/test").Page, productSlug: string, email: string, expectedRoute: "new" | "spaces") {
   await page.goto(`/p/${productSlug}/login`, { waitUntil: "domcontentloaded" });
   await page.getByRole("textbox", { name: "Email" }).fill(email);
   await page.getByRole("textbox", { name: "Password" }).fill("browser-test-password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.waitForURL(new RegExp(`/p/${productSlug}/(?:new|spaces)$`), { waitUntil: "networkidle" });
+  // The login may first route through the Space picker before restoring an active Space.
+  // Wait for the expected settled destination, not network idle during that redirect.
+  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/${expectedRoute}$`));
 }
 
 test("J1.5: email invitation is accepted on mobile with the invited Space role", async ({ page }, testInfo) => {
@@ -52,7 +54,7 @@ test("J1.5: email invitation is accepted on mobile with the invited Space role",
   await page.addInitScript(({ productSpaceId, activeSpaceId }) => {
     sessionStorage.setItem(`naelao:active-space:${productSpaceId}`, JSON.stringify({ id: activeSpaceId, name: "QA invitation Space" }));
   }, { productSpaceId: spaceId, activeSpaceId: memberSpaceId });
-  await signIn(page, productSlug, ownerEmail);
+  await signIn(page, productSlug, ownerEmail, "new");
   await page.goto(`/p/${productSlug}/settings`, { waitUntil: "domcontentloaded" });
   await page.getByText("Members", { exact: true }).click();
   await expect(page.getByLabel("Member email")).toBeVisible();
@@ -84,7 +86,7 @@ test("J1.5: email invitation is accepted on mobile with the invited Space role",
   expect(logout.status()).toBe(204);
   await page.evaluate((id) => localStorage.removeItem(`naelao_product_session:${id}`), spaceId);
 
-  await signIn(page, productSlug, recipientEmail);
+  await signIn(page, productSlug, recipientEmail, "spaces");
   // Open the emailed URL in a separate tab after sign-in; keep its fragment token separate
   // from any still-settling route transition in the sign-in tab.
   const invitationPage = await page.context().newPage();

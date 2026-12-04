@@ -2,6 +2,12 @@
 
 Updated 2026-12-03. Environment: staging only. Narrow code fixes have been pushed to the authorized branch and deployed to staging; no production requests or deployments.
 
+## NQA10 browser checkpoint (2026-12-04)
+
+- Browser matrix `47436358033` completed all four projects. J2.3 passes on all projects. J1.4 fails on all four because the Builder reset replay reused a page whose React state still showed the successful-reset screen; this is a test harness issue and is corrected by opening the consumed link in a fresh page. J2.1 fails on tablet and mobile WebKit: the separate authenticated `my-spaces` read includes the created active Space, but the UI route remains `/spaces`; the browser's own response has not yet been captured, so product cause remains unconfirmed. J1.5 failed on mobile WebKit when a test navigated to Settings before the seeded active-Space redirect completed; the helper now waits for its expected destination.
+- Current local changes are limited to browser tests plus the queue checkpoint. J2.1 now records only response status and Space IDs, not user data. `git diff --check` passes. No local Playwright dependencies are present; skipped installs per the lab instruction.
+- **Next:** push the diagnostic test correction and inspect all four browser shards plus staging health. If J2.1 remains red, use the recorded browser response to identify whether membership fetch/auth or route timing is responsible before changing application code.
+
 ## Account and test data
 
 - Created `qa-codex-20261202@example.com` at 2026-12-02 22:49:37Z; password is retained only in `/dev/shm/naelao-qa-lab/credentials.json` (mode 0600), outside the repo.

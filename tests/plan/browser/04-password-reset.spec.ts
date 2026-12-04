@@ -138,12 +138,18 @@ test("J1.4: Product and Builder password reset links work once and reject expire
   await builderResetPage.getByLabel("New password").fill("builder-new-password");
   await builderResetPage.getByRole("button", { name: "Reset password" }).click();
   await expect(builderResetPage.getByText("Your password has been updated.")).toBeVisible();
-  await builderResetPage.goto(builderResetUrl!, { waitUntil: "domcontentloaded" });
-  await builderResetPage.waitForLoadState("networkidle");
-  await builderResetPage.getByLabel("New password").fill("builder-another-password");
-  await builderResetPage.getByRole("button", { name: "Reset password" }).click();
-  await expect(builderResetPage.locator("p[role='alert']")).toContainText("This reset link is invalid or has expired");
   await builderResetPage.close();
+
+  // A real replay opens the consumed email link in a fresh page. Reusing the successful
+  // reset page keeps its `resetDone` React state mounted and hides the form, which made
+  // this test fail before it could verify server-side single-use enforcement.
+  const builderReplayPage = await page.context().newPage();
+  await builderReplayPage.goto(builderResetUrl!, { waitUntil: "domcontentloaded" });
+  await builderReplayPage.waitForLoadState("networkidle");
+  await builderReplayPage.getByLabel("New password").fill("builder-another-password");
+  await builderReplayPage.getByRole("button", { name: "Reset password" }).click();
+  await expect(builderReplayPage.locator("p[role='alert']")).toContainText("This reset link is invalid or has expired");
+  await builderReplayPage.close();
 
   const builderLogin = await page.request.post("http://127.0.0.1:8787/v1/auth/login", {
     data: { email: builderEmail, password: "builder-new-password" },
