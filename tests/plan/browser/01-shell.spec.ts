@@ -155,11 +155,44 @@ test("J2.1: create the first Space and show provisioning status", async ({ page 
   await page.getByRole("button", { name: "New Space" }).click();
   const name = `QA First Space ${testInfo.project.name}`;
   await page.getByPlaceholder("What is this Space for?").fill(name);
-  const browserMembershipResponses: Array<{ status: number; data?: Array<{ id: string }> }> = [];
+  const browserMembershipResponses: Array<{ status: number; spaceIds: string[] }> = [];
+  const browserMembershipFailures: string[] = [];
+  const browserRoutes: string[] = [];
+  await page.addInitScript(() => {
+    const key = "__qa_j21_route_events";
+    const record = (route: string) => {
+      try {
+        const current = JSON.parse(sessionStorage.getItem(key) ?? "[]") as string[];
+        current.push(route);
+        sessionStorage.setItem(key, JSON.stringify(current.slice(-12)));
+      } catch { /* diagnostic only */ }
+    };
+    const originalPushState = history.pushState.bind(history);
+    const originalReplaceState = history.replaceState.bind(history);
+    history.pushState = ((...args: Parameters<History["pushState"]>) => {
+      const result = originalPushState(...args);
+      record(new URL(String(args[2] ?? location.href), location.href).pathname.replace(/\/p\/[^/]+/, "/p/:slug"));
+      return result;
+    }) as History["pushState"];
+    history.replaceState = ((...args: Parameters<History["replaceState"]>) => {
+      const result = originalReplaceState(...args);
+      record(new URL(String(args[2] ?? location.href), location.href).pathname.replace(/\/p\/[^/]+/, "/p/:slug"));
+      return result;
+    }) as History["replaceState"];
+  });
+  page.on("requestfailed", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname.endsWith(`/v1/spaces/${spaceId}/my-spaces`)) browserMembershipFailures.push(request.failure()?.errorText ?? "request failed");
+  });
   page.on("response", async (response) => {
-    if (response.request().method() !== "GET" || !response.url().endsWith(`/v1/spaces/${spaceId}/my-spaces`)) return;
+    const url = new URL(response.url());
+    if (response.request().method() !== "GET" || !url.pathname.endsWith(`/v1/spaces/${spaceId}/my-spaces`)) return;
     const body = await response.json().catch(() => null) as { data?: Array<{ id: string }> } | null;
-    browserMembershipResponses.push({ status: response.status(), ...(body?.data ? { data: body.data } : {}) });
+    browserMembershipResponses.push({ status: response.status(), spaceIds: body?.data?.map((space) => space.id) ?? [] });
+  });
+  page.on("framenavigated", (frame) => {
+    if (frame !== page.mainFrame()) return;
+    try { browserRoutes.push(new URL(frame.url()).pathname.replace(/\/p\/[^/]+/, "/p/:slug")); } catch { /* ignore non-URL frames */ }
   });
   const createResponsePromise = page.waitForResponse(response =>
     response.request().method() === "POST" && response.url().endsWith(`/v1/spaces/${spaceId}/spaces`));
@@ -179,9 +212,12 @@ test("J2.1: create the first Space and show provisioning status", async ({ page 
     expect(spacesResponse.status(), `my-spaces response for newly created ${created.id}`).toBe(200);
     const spacesBody = await spacesResponse.json() as { data: Array<{ id: string }> };
     expect(spacesBody.data.some((space) => space.id === created.id), `my-spaces ids: ${spacesBody.data.map((space) => space.id).join(",")}`).toBeTruthy();
-    await expect(page,
-      `active Space ${created.id} is present in authenticated API read, but browser routing did not complete; browser my-spaces responses: ${JSON.stringify(browserMembershipResponses)}`,
-    ).toHaveURL(new RegExp(`/p/${productSlug}/new$`), { timeout: 15_000 });
+    try {
+      await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/new$`), { timeout: 15_000 });
+    } catch (error) {
+      const historyRoutes = await page.evaluate(() => JSON.parse(sessionStorage.getItem("__qa_j21_route_events") ?? "[]") as string[]).catch(() => [] as string[]);
+      throw new Error(`${error instanceof Error ? error.message : String(error)}\nJ2.1 diagnostics: ${JSON.stringify({ browserMembershipResponses, browserMembershipFailures, browserRoutes, historyRoutes })}`);
+    }
     await expect(page.locator(".space-name")).toContainText(name);
     await expect(page.locator(".home-view h1")).toHaveCSS("opacity", "1");
     await expectNoSeriousAccessibilityViolations(page);

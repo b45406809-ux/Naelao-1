@@ -118,8 +118,9 @@ test("J1.4: Product and Builder password reset links work once and reject expire
   });
   expect(registered.status()).toBe(201);
   await page.goto("http://127.0.0.1:3000/login", { waitUntil: "domcontentloaded" });
+  await page.waitForLoadState("networkidle");
   await page.getByRole("link", { name: "Forgot password?" }).click();
-  await page.waitForURL("http://127.0.0.1:3000/reset-password", { waitUntil: "networkidle" });
+  await page.waitForURL("http://127.0.0.1:3000/reset-password", { waitUntil: "domcontentloaded" });
   await page.getByPlaceholder("you@example.com").fill(builderEmail);
   await page.getByRole("button", { name: "Send reset link" }).click();
   await expect(page.getByText("If an account with that email exists, a reset link has been sent.")).toBeVisible();

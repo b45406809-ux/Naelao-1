@@ -34,6 +34,8 @@ async function signIn(page: import("@playwright/test").Page, productSlug: string
   // The login may first route through the Space picker before restoring an active Space.
   // Wait for the expected settled destination, not network idle during that redirect.
   await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/${expectedRoute}$`));
+  if (expectedRoute === "new") await expect(page.locator(".home-view h1")).toBeVisible();
+  else await expect(page.getByRole("button", { name: "New Space" })).toBeVisible();
 }
 
 test("J1.5: email invitation is accepted on mobile with the invited Space role", async ({ page }, testInfo) => {
