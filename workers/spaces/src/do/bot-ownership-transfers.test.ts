@@ -45,6 +45,22 @@ describe("bot ownership transfer", () => {
     expect(storage.sql.exec("SELECT created_by FROM projects WHERE id='bot-a'").toArray()).toEqual([{ created_by: "owner-a" }]);
   });
 
+  it("ignores inert legacy member rows when transferring an owner bot after Space retirement", async () => {
+    const { call, storage } = setup();
+    storage.sql.exec("INSERT INTO project_members(project_id,user_id,role) VALUES('bot-a','owner-c','editor')");
+    storage.sql.exec("INSERT INTO bot_legacy_share_retirements(space_id,retired_by,retired_at) VALUES('space-a','owner-a',?)", new Date().toISOString());
+
+    expect(await (await call("GET", "/projects/bot-a/assistant-access?user_id=owner-c")).json()).toMatchObject({ effective_role: null });
+    const created = await call("POST", "/projects/bot-a/ownership-transfers", { actor_user_id: "owner-a", recipient_user_id: "owner-b" });
+    expect(created.status).toBe(201);
+    const transferId = ((await created.json()) as { data: { id: string } }).data.id;
+    const accepted = await call("POST", `/bot-ownership-transfers/${transferId}/accept`, { actor_user_id: "owner-b" });
+    expect(accepted.status).toBe(200);
+    expect(storage.sql.exec("SELECT created_by FROM projects WHERE id='bot-a'").toArray()).toEqual([{ created_by: "owner-b" }]);
+    expect(await (await call("GET", "/projects/bot-a/assistant-access?user_id=owner-a")).json()).toMatchObject({ effective_role: null });
+    expect(await (await call("GET", "/projects/bot-a/assistant-access?user_id=owner-b")).json()).toMatchObject({ effective_role: "owner" });
+  });
+
   it("atomically transfers ownership, revokes accepted guest grants, keeps host groups, and preserves private chat history", async () => {
     const { call, storage } = setup();
     const now = new Date().toISOString();

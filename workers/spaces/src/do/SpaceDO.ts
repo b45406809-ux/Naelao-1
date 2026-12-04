@@ -11233,7 +11233,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (!this.hasLiveSpaceMembership(project.space_id, recipient)) {
       return Response.json({ error_code: "recipient_not_in_space", message: "The recipient must be an active member of this Space" }, { status: 400 });
     }
-    const members = queryAll<{ user_id: string }>(this.ctx.storage.sql as never,
+    const members = this.isLegacySharingRetired(project.space_id) ? [] : queryAll<{ user_id: string }>(this.ctx.storage.sql as never,
       "SELECT user_id FROM project_members WHERE project_id=?", projectId);
     if (members.some((member) => member.user_id !== actor && member.user_id !== recipient)) {
       return Response.json({ error_code: "legacy_project_membership_requires_migration", message: "Resolve existing bot sharing before transferring ownership" }, { status: 409 });
@@ -11283,7 +11283,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         new Date().toISOString(), transferId);
       return Response.json({ error_code: "bot_owner_changed", message: "The bot owner changed before this transfer was accepted" }, { status: 409 });
     }
-    const members = queryAll<{ user_id: string }>(this.ctx.storage.sql as never,
+    const projectSpace = queryOne<{ space_id: string }>(this.ctx.storage.sql as never,
+      "SELECT space_id FROM projects WHERE id=?", transfer.project_id)?.space_id;
+    const members = projectSpace && this.isLegacySharingRetired(projectSpace) ? [] : queryAll<{ user_id: string }>(this.ctx.storage.sql as never,
       "SELECT user_id FROM project_members WHERE project_id=?", transfer.project_id);
     if (members.some((member) => member.user_id !== transfer.from_user_id && member.user_id !== transfer.to_user_id)) {
       return Response.json({ error_code: "legacy_project_membership_requires_migration" }, { status: 409 });
@@ -12144,10 +12146,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       execute(sql,
         "INSERT INTO space_assistants(space_id,assistant_actor_id,parent_assistant_actor_id,hierarchy_role) VALUES(?,?,?,'DEPARTMENT_LEAD')",
         childId, `assistant:space:${childId}`, `assistant:space:${root.id}`);
-      execute(sql,
-        `INSERT OR IGNORE INTO space_members(space_id,user_id,role,joined_at)
-         SELECT ?, user_id, CASE role WHEN 'owner' THEN 'owner' WHEN 'viewer' THEN 'viewer' ELSE 'member' END, added_at
-         FROM project_members WHERE project_id=?`, childId, project.id);
+      if (!this.isLegacySharingRetired(project.space_id)) {
+        execute(sql,
+          `INSERT OR IGNORE INTO space_members(space_id,user_id,role,joined_at)
+           SELECT ?, user_id, CASE role WHEN 'owner' THEN 'owner' WHEN 'viewer' THEN 'viewer' ELSE 'member' END, added_at
+           FROM project_members WHERE project_id=?`, childId, project.id);
+      }
       if (project.created_by) execute(sql,
         "INSERT OR IGNORE INTO space_members(space_id,user_id,role,joined_at) VALUES(?,?,'owner',?)",
         childId, project.created_by, now);
@@ -12180,6 +12184,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     userId: string
   ): "owner" | "editor" | "viewer" | null {
     if (!userId) return null; // no acting user — not this clamp's job (see doc above)
+    const project = queryOne<{ space_id: string; created_by: string | null }>(this.ctx.storage.sql as never,
+      "SELECT space_id,created_by FROM projects WHERE id=?", projectId);
+    const legacySharingRetired = Boolean(project && this.isLegacySharingRetired(project.space_id));
+    if (!project || (legacySharingRetired && project.created_by !== userId)) return null;
     const row = queryOne<{ role: string; assistant_mode: string }>(
       this.ctx.storage.sql as never,
       "SELECT role, assistant_mode FROM project_members WHERE project_id = ? AND user_id = ?",
@@ -12191,9 +12199,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       // project. An owner in an unrelated Space must not inherit this private-project grant.
       // Knowledge intentionally remains stricter and requires explicit Project membership; that
       // cross-service product-policy difference is documented rather than inferred away here.
-      const project = queryOne<{ space_id: string }>(this.ctx.storage.sql as never,
-        "SELECT space_id FROM projects WHERE id = ?", projectId);
-      return project && this.isSpaceOwnerOrAdmin(userId, project.space_id) ? "owner" : null;
+      if (legacySharingRetired && project.created_by === userId) return "owner";
+      return this.isSpaceOwnerOrAdmin(userId, project.space_id) ? "owner" : null;
     }
     if (row.assistant_mode === "none") return null;
     if (row.assistant_mode === "read_only") return "viewer";

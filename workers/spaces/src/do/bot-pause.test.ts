@@ -55,6 +55,8 @@ describe("bot pause", () => {
     expect((await call("GET", "/projects/bot-a?viewer_id=admin-a&space_manager=1")).status).toBe(200);
     expect((await call("GET", "/projects/bot-a/automation-access?space_id=space-a&user_id=member-a&access=read")).status).toBe(403);
     expect((await call("GET", "/projects/bot-a/automation-access?space_id=space-a&user_id=owner-a&access=read")).status).toBe(200);
+    expect(await (await call("GET", "/projects/bot-a/assistant-access?user_id=member-a")).json()).toMatchObject({ effective_role: null });
+    expect(await (await call("GET", "/projects/bot-a/assistant-access?user_id=owner-a")).json()).toMatchObject({ effective_role: "owner" });
     expect((await call("POST", "/threads", { id: "former-member-chat", space_id: "space-a", project_id: "bot-a", created_by: "member-a" })).status).toBe(404);
     storage.sql.exec("INSERT INTO threads(id,space_id,project_id,title,status,thread_kind,created_by) VALUES('archived-owner-chat','space-a','bot-a','Archive','archived','primary','owner-a')");
     expect((await call("GET", "/threads/archived-owner-chat?viewer_id=member-a")).status).toBe(404);

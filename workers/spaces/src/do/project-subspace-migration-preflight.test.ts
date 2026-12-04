@@ -332,4 +332,24 @@ describe("project to subspace migration preflight", () => {
       { status: "active", direction: "return_to_parent" },
     ]);
   });
+
+  it("does not turn retired legacy project members into subspace members during graduation", async () => {
+    const storage = createDOStorage();
+    const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "preflight-test-secret" } as never);
+    await space.fetch(new Request("https://space/projects/project-a/subspace-migration-preflight"));
+    const now = new Date().toISOString();
+    storage.sql.exec("INSERT INTO spaces(id,parent_id,name,space_type,tenancy_mode,depth,status,settings,created_at) VALUES('root',NULL,'Company','launchpad','team',0,'active','{}',?)", now);
+    storage.sql.exec("INSERT INTO projects(id,space_id,name,created_by) VALUES('project-a','root','Bot','owner-a')");
+    storage.sql.exec("INSERT INTO project_members(project_id,user_id,role) VALUES('project-a','owner-a','owner'),('project-a','former-member','editor')");
+    storage.sql.exec("INSERT INTO bot_legacy_share_retirements(space_id,retired_by,retired_at) VALUES('root','owner-a',?)", now);
+
+    const graduate = await space.fetch(new Request("https://space/projects/project-a/graduate-to-subspace", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ actor_id: "owner-a", tenant_id: "tenant" }),
+    }));
+    expect(graduate.status).toBe(201);
+    const { subspace_id: subspaceId } = await graduate.json() as { subspace_id: string };
+    expect(storage.sql.exec("SELECT user_id,role FROM space_members WHERE space_id=? ORDER BY user_id", subspaceId).toArray())
+      .toEqual([{ user_id: "owner-a", role: "owner" }]);
+  });
 });

@@ -95,11 +95,32 @@ conversion process. It does not authorize a global cutover or production data ch
   (`e5a521c0-d15e-470a-8646-9e0594f74cc6`). The preview showed zero project and group candidates,
   and the failed request did not write the retirement marker. Root cause: Router's exact product
   session allowlist had preview/convert entries but omitted `/bot-sharing-migration/retire`.
-  P5.4.4 adds only this exact path and a nested-path rejection test (Router suite 155/155 locally).
-  A local Shell copy update replaces the misleading "remaining candidates" message on generic API
-  failure. The focused Router route suite passes 155/155. P5.4.4 is ready for commit/push after P5.4.3 staging succeeded.
-- Still open: archived-thread reads and cross-surface verification, removal/omission of legacy
-  visibility/member controls, complete staging-tenant inventory, and live isolated retirement
-  acceptance. Do not retire any production Space or remove legacy schema. Next: complete archived
-  record access checks, deploy the exact-route correction, then exercise preview → retirement →
-  owner and former-member readback on the same isolated staging Space.
+  P5.4.4 (`b7ed8c6c`) adds only this exact path and a nested-path rejection test (Router suite
+  155/155 locally). A Shell copy update replaces the misleading "remaining candidates" message on
+  generic API failure. CI `47295543959` passes lint/typecheck and repeats the same broad failures as
+  the previous run; staging `47295543896` succeeds. The live retry returns POST 200 with
+  `retired=true`; the post-refresh preview GET returns 200 with zero candidates, one conversion
+  record, no open quarantine and a true retirement marker. The UI removes the retire button and
+  reports retirement. Owner project settings remain available. No model call. Screenshots are at
+  `/tmp/naelao-retirement-action-result.png`, `/tmp/naelao-retirement-readback.png`, and
+  `/tmp/naelao-retirement-owner-settings.png`. Former-member readback remains unverified: this
+  isolated fixture has no former project member, and an invitation would queue an email; none was
+  sent.
+- A deeper P5.4.5 audit found three direct `project_members` consumers that bypassed the retired
+  canonical-owner check: assistant effective role resolution, ownership transfer validation, and
+  project-to-subspace graduation copying old project members into new Space memberships. The local
+  guard denies stale non-owner assistant access, ignores those rows when checking transfers, and
+  skips copying them into a graduated Space; the project owner is still added as Space owner.
+  Focused Spaces suites pass 12/12 and Spaces typecheck passes. This follow-up is local pending
+  P5.4.4 staging acceptance.
+- Repository-wide caller inventory also found Agents worker consumers of the soon-retired
+  `/projects/:id/members` route for session usage/compaction authorization, extension review and
+  assignment, WhatsApp access, memory/native execution grants, widget delivery, customer testing,
+  workflow authorization, browser session authorization, and the workspace-admin prebuilt. Shell also retains a project-member API caller and legacy sharing display controls. These currently fail closed on the route's 410, disabling owner
+  workflows if not migrated. P5.4.6 must move each consumer to canonical project-owner/Space-role
+  checks or accepted bot-group authority before legacy route removal; do not restore the old roster.
+- Still open: removal/omission of legacy visibility/member controls, complete staging-tenant
+  inventory, and live isolated retirement acceptance. Do not retire any production Space or remove
+  legacy schema. Next: push the locally verified P5.4.5 guard, then migrate remaining Agents
+  `/projects/:id/members` callers before broad route/UI retirement. Former-member readback needs a
+  non-email test-membership path or a fixture that already contains a former member.
