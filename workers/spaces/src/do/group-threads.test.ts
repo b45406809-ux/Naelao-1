@@ -349,4 +349,20 @@ describe("group threads", () => {
     expect((await call("GET", `/threads/${groupId}?viewer_id=owner-p2`)).status).toBe(404);
     expect(await (await call("GET", "/groups/admin-memberships?space_id=s1&viewer_id=space-admin")).json()).toMatchObject({ count: 0, data: [] });
   });
+
+  it("provides a read-only, metadata-only legacy-sharing preview to Space admins", async () => {
+    const { call, storage } = setup();
+    storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s1','space-admin','admin')");
+    const denied = await call("GET", "/bot-sharing-migration/preview?space_id=s1&viewer_id=owner-p1");
+    expect(denied.status).toBe(403);
+    const response = await call("GET", "/bot-sharing-migration/preview?space_id=s1&viewer_id=space-admin");
+    expect(response.status).toBe(200);
+    const preview = await response.json() as Record<string, unknown>;
+    expect(preview).toMatchObject({ read_only: true, metadata_only: true, conversion_records: 0, open_quarantine_records: 0 });
+    expect(preview).not.toHaveProperty("user_ids");
+    expect(preview).not.toHaveProperty("messages");
+    expect(preview).not.toHaveProperty("files");
+    expect(preview).not.toHaveProperty("owner_ids");
+    expect((preview.issue_counts as Record<string, number>).group_capacity_exceeded).toBeGreaterThan(0);
+  });
 });

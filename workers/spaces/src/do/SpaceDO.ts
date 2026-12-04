@@ -1,4 +1,5 @@
 import { assistantVoiceSettings } from "../assistant-voice-settings.js";
+import { previewLegacyGroup, previewLegacySharedProject, type LegacyShareBotCandidate } from "../bot-sharing-migration-preview.js";
 import { EntitlementsChecker, assertExecutionPlanResources, getExecutionLimits } from "@naelao/entitlements";
 import { parseScratchpadCiphertext } from "@naelao/agent-sdk";
 import { parseArtifactLinters, lintArtifact } from "@naelao/agent-sdk";
@@ -7332,6 +7333,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (method === "GET" && url.pathname === "/group-bots") {
         return this.listBotGroupCandidates(url.searchParams);
       }
+      if (method === "GET" && url.pathname === "/bot-sharing-migration/preview") {
+        return this.previewBotSharingMigration(url.searchParams);
+      }
       if (method === "GET" && url.pathname === "/projects/blackboard-visible-page") {
         return this.listBlackboardVisibleProjectPage(url.searchParams);
       }
@@ -10762,6 +10766,64 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
        WHERE gm.space_id=? AND gm.role='guest' AND gm.status IN ('pending','accepted')
        ORDER BY hp.name, t.updated_at DESC, gp.name`, spaceId);
     return Response.json({ data, count: data.length, metadata_only: true }, { headers: { "cache-control": "private, no-store" } });
+  }
+
+  private previewBotSharingMigration(params: URLSearchParams): Response {
+    const spaceId = params.get("space_id") ?? "";
+    const actorId = params.get("viewer_id") ?? "";
+    if (!spaceId || !actorId || !this.hasLiveSpaceMembership(spaceId, actorId) || !this.isSpaceOwnerOrAdmin(actorId, spaceId)) {
+      return Response.json({ error_code: "forbidden" }, { status: 403, headers: { "cache-control": "private, no-store" } });
+    }
+    const botRows = queryAll<LegacyShareBotCandidate & { space_id: string }>(this.ctx.storage.sql as never,
+      `SELECT id,created_by,default_agent_id,status,role,space_id FROM projects WHERE space_id=? AND status='active'`, spaceId);
+    const currentSpaceMemberUserIds = queryAll<{ user_id: string }>(this.ctx.storage.sql as never,
+      "SELECT user_id FROM space_members WHERE space_id=?", spaceId).map((row) => row.user_id);
+    const projectRows = queryAll<LegacyShareBotCandidate & { visibility: string; role: string | null }>(this.ctx.storage.sql as never,
+      `SELECT id,created_by,default_agent_id,status,role,visibility FROM projects WHERE space_id=? AND status='active'`, spaceId);
+    const projectMemberRows = queryAll<{ project_id: string; user_id: string }>(this.ctx.storage.sql as never,
+      `SELECT pm.project_id,pm.user_id FROM project_members pm JOIN projects p ON p.id=pm.project_id
+       WHERE p.space_id=? AND p.status='active'`, spaceId);
+    const membersByProject = new Map<string, string[]>();
+    for (const row of projectMemberRows) membersByProject.set(row.project_id, [...(membersByProject.get(row.project_id) ?? []), row.user_id]);
+    const issueCounts: Record<string, number> = {};
+    let candidateProjects = 0;
+    let readyProjects = 0;
+    for (const project of projectRows) {
+      const preview = previewLegacySharedProject({ project, projectMemberUserIds: membersByProject.get(project.id) ?? [],
+        currentSpaceMemberUserIds, bots: botRows });
+      if (!preview.candidate) continue;
+      candidateProjects += 1;
+      if (preview.issues.length === 0) readyProjects += 1;
+      for (const issue of preview.issues) issueCounts[issue] = (issueCounts[issue] ?? 0) + 1;
+    }
+    const legacyGroups = queryAll<{ id: string; project_id: string; group_project_ids: string }>(this.ctx.storage.sql as never,
+      `SELECT t.id,t.project_id,t.group_project_ids FROM threads t
+       WHERE t.space_id=? AND t.status='active' AND t.group_project_ids IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM bot_group_memberships gm WHERE gm.group_thread_id=t.id AND gm.role='host' AND gm.status='accepted')`, spaceId);
+    let candidateGroups = 0;
+    let readyGroups = 0;
+    for (const group of legacyGroups) {
+      candidateGroups += 1;
+      const memberBotIds = safeJsonParseAgentIds(group.group_project_ids) ?? [];
+      const issues = previewLegacyGroup({ group: { threadId: group.id, hostBotId: group.project_id, memberBotIds },
+        bots: botRows, currentSpaceMemberUserIds });
+      if (issues.length === 0) readyGroups += 1;
+      for (const issue of issues) issueCounts[issue] = (issueCounts[issue] ?? 0) + 1;
+    }
+    return Response.json({
+      space_id: spaceId,
+      read_only: true,
+      metadata_only: true,
+      candidate_projects: candidateProjects,
+      ready_projects: readyProjects,
+      candidate_legacy_group_chats: candidateGroups,
+      ready_legacy_group_chats: readyGroups,
+      issue_counts: issueCounts,
+      conversion_records: queryOne<{ count: number }>(this.ctx.storage.sql as never,
+        "SELECT COUNT(*) AS count FROM bot_legacy_share_conversions WHERE space_id=?", spaceId)?.count ?? 0,
+      open_quarantine_records: queryOne<{ count: number }>(this.ctx.storage.sql as never,
+        "SELECT COUNT(*) AS count FROM bot_legacy_share_issues WHERE space_id=? AND status='open'", spaceId)?.count ?? 0,
+    }, { headers: { "cache-control": "private, no-store" } });
   }
 
   private getBotGuestModelPolicy(projectId: string, viewerId: string): Response {
