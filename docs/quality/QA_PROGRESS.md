@@ -1,5 +1,13 @@
 # QA progress checkpoint
 
+## NQA10 — J1.4 hydration investigation (2026-12-04)
+
+- Staging deploy `47443047298` succeeded with `/health/dependencies` at 11/11. Browser run `47443047286` failed all four projects at J1.4. Desktop/mobile Chromium timed out waiting for the Builder reset POST. Tablet/WebKit retried; one tablet attempt emitted the expected generic HTTP 200 but then had no accepted email available from the test fixture. Tablet's first route attempt remained at `/login` after the forgot-password link click. This suggests the test may interact with the Next.js controlled form before it hydrates, but this remains a hypothesis pending rerun.
+- J2.1 had first-attempt route failures in tablet and mobile WebKit while `my-spaces` consistently returned the newly created Space ID; browser history stayed on `/spaces`. It passed desktop and mobile Chromium. Mobile WebKit also retains a J1.5 navigation interruption to `/new`.
+- Test-only adjustment now waits for the dashboard reset page to reach network idle before filling, bounds route and response waits to 15 seconds, and reports only sanitized start/status/body/error data. The email-fixture assertion includes its HTTP status/error code. No application source has changed in this checkpoint.
+- A fresh staging QA account was created at the owner's request with a made-up `example.com` address. Its password is stored outside the repository in `/tmp/naelao-qa-private/staging-account.env` (mode 0600); it was not included in this log or any commit. No chat, agent run, or model call was made. The visible email-verification banner appeared. Live usage meter inspection is still pending.
+- **Next:** update the queue with the same checkpoint, run `git diff --check`, commit/push the hydration-safe browser test, and review the next four-project matrix. Then continue signed-in staging QA without invoking an agent, and keep J2.1 open until the route cause is identified.
+
 ## NQA10 browser checkpoint — Builder reset request (2026-12-04)
 
 - Latest source checkpoint: `c623d5dd`; staging deploy `47441402935` succeeded. Browser matrix `47441402905` failed on all four projects at J1.4 while submitting the Builder password-reset request: the expected generic confirmation did not appear. Other desktop cases J2.2–J2.4 passed; the browser run is not green.

@@ -120,19 +120,32 @@ test("J1.4: Product and Builder password reset links work once and reject expire
   await page.goto("http://127.0.0.1:3000/login", { waitUntil: "domcontentloaded" });
   await page.waitForLoadState("networkidle");
   await page.getByRole("link", { name: "Forgot password?" }).click();
-  await page.waitForURL("http://127.0.0.1:3000/reset-password", { waitUntil: "domcontentloaded" });
+  await page.waitForURL("http://127.0.0.1:3000/reset-password", { waitUntil: "domcontentloaded", timeout: 15_000 });
+  // Wait for the dashboard's client handlers to hydrate before filling this controlled React
+  // form. Interacting at DOMContentLoaded alone can leave the DOM value out of React state, so
+  // the submit sends an empty email and the non-enumerating API quite correctly returns 200.
+  await page.waitForLoadState("networkidle");
+  await expect(page.getByPlaceholder("you@example.com")).toBeVisible();
   await page.getByPlaceholder("you@example.com").fill(builderEmail);
   const builderRequestErrors: string[] = [];
+  const builderRequestStarts: string[] = [];
   page.on("pageerror", (error) => builderRequestErrors.push(error.message));
+  page.on("request", (request) => {
+    if (request.url().includes("/v1/auth/request-password-reset")) {
+      builderRequestStarts.push(request.method());
+    }
+  });
   page.on("requestfailed", (request) => {
     if (request.url().includes("/v1/auth/request-password-reset")) {
       builderRequestErrors.push(`${request.method()} ${new URL(request.url()).pathname}: ${request.failure()?.errorText ?? "request failed"}`);
     }
   });
   const builderRequestResponsePromise = page.waitForResponse((response) =>
-    response.request().method() === "POST" && response.url().endsWith("/v1/auth/request-password-reset"));
+    response.request().method() === "POST" && response.url().endsWith("/v1/auth/request-password-reset"), { timeout: 15_000 });
   await page.getByRole("button", { name: "Send reset link" }).click();
-  const builderRequestResponse = await builderRequestResponsePromise;
+  const builderRequestResponse = await builderRequestResponsePromise.catch((error) => {
+    throw new Error(`${error instanceof Error ? error.message : String(error)}\nJ1.4 Builder request diagnostics: ${JSON.stringify({ builderRequestStarts, builderRequestErrors })}`);
+  });
   const builderRequestBody = await builderRequestResponse.json().catch(() => null);
   console.log("J1.4 Builder reset request", JSON.stringify({
     status: builderRequestResponse.status(),
@@ -143,8 +156,9 @@ test("J1.4: Product and Builder password reset links work once and reject expire
   await expect(page.getByText("If an account with that email exists, a reset link has been sent.")).toBeVisible();
 
   const builderEmailResponse = await page.request.get(`http://127.0.0.1:8787/__test/browser/builder-reset-email?email=${encodeURIComponent(builderEmail)}`);
-  expect(builderEmailResponse.ok()).toBeTruthy();
-  const builderMail = await builderEmailResponse.json() as { provider_accepted: boolean; status: string; provider_receipt_id: string; body: string };
+  const builderEmailBody = await builderEmailResponse.json().catch(() => null);
+  expect(builderEmailResponse.ok(), `Builder reset email fixture status ${builderEmailResponse.status()}: ${JSON.stringify(builderEmailBody)}`).toBeTruthy();
+  const builderMail = builderEmailBody as { provider_accepted: boolean; status: string; provider_receipt_id: string; body: string };
   expect(builderMail).toMatchObject({ provider_accepted: true, status: "accepted" });
   expect(builderMail.provider_receipt_id).toMatch(/^qa-auth-mail-/);
   const builderResetUrl = builderMail.body.match(/http:\/\/127\.0\.0\.1:3000\/reset-password#token=[^\s]+/)?.[0];
