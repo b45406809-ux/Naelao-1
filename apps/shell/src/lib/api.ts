@@ -3,6 +3,7 @@ import type { ExtensionBusinessAction, ProjectKind } from "@naelao/agent-sdk";
 import { activeAppTools, type AppToolResult } from "./app-tools";
 import type { SpaceCoordinationAuditHistoryPageV2, SpaceCoordinationDraftV2, SpaceCoordinationEntryV2, SpaceCoordinationPageV2, SpaceCoordinationPolicyHistoryPageV2, SpaceCoordinationPolicyV2, SpaceCoordinationPublicationProposal, SpaceCoordinationPublicationProposalPage, SpaceCoordinationProposalAction, SpaceCoordinationSingletonPolicy, SpaceCoordinationSingletonPolicyHistory, SpaceCoordinationUseRequestPage, SpaceCoordinationUseRequestResolution } from "@naelao/agent-sdk";
 import { assertKnowledgeContentWithinScope } from "./knowledge-upload-limits";
+import { buildCreateBotGroupPayload, type CreateBotGroupInput } from "./bot-group-payload";
 // Product Shell API client — a signed-in product end user talks to the platform via a
 // product-scoped nps_... session token (ProductUserDO-backed), never the builder's platform JWT.
 // Ported from apps/portal/src/lib/api.ts's proven hybrid-auth pattern (Three-Tier Platform
@@ -2017,10 +2018,10 @@ export async function createThread(
 export async function createBotGroup(
   spaceId: string,
   session: SessionCredentials,
-  input: { hostBotId: string; title?: string; poolEnabled?: boolean },
+  input: CreateBotGroupInput,
 ): Promise<{ thread: ThreadSummary; host_bot_id: string }> {
   return apiFetch(`/v1/spaces/${spaceId}/groups`, {
-    method: "POST", session, body: JSON.stringify({ host_bot_id: input.hostBotId, ...(input.title ? { title: input.title } : {}), ...(input.poolEnabled === true ? { group_pool_enabled: true } : {}) }),
+    method: "POST", session, body: JSON.stringify(buildCreateBotGroupPayload(input)),
   });
 }
 

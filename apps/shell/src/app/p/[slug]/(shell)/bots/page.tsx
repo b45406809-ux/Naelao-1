@@ -346,12 +346,12 @@ export default function ProjectBotsPage() {
                 <div style={{ display: "grid", gap: 4 }}>
                   <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12, color: groupHostHasDailyCap ? "var(--text2)" : "var(--text3)" }}>
                     <input type="checkbox" checked={groupPoolEnabled && groupHostHasDailyCap} disabled={!groupHostHasDailyCap} onChange={(event) => setGroupPoolEnabled(event.target.checked)} />
-                    Use the host bot’s daily spend cap for group mentions
+                    Use the host bot’s daily spend cap for platform-paid group mentions
                   </label>
                   <p style={{ margin: 0, paddingLeft: 22, fontSize: 11.5, color: "var(--text3)" }}>
                     {groupHostHasDailyCap
-                      ? "The cap is shared with the host bot’s other runs. If it is exhausted, the person who mentions a bot uses their plan; plan usage still applies to every run."
-                      : "Set a positive daily spend cap on the host bot to enable this. Plan usage applies to every run either way."}
+                      ? "For platform-paid runs, this cap is shared with the host bot’s other runs. If it is exhausted, the caller’s plan is used and its quota still applies. BYOK runs continue to use the caller’s key."
+                      : "Set a positive daily spend cap on the host bot to enable this for platform-paid runs. Those runs still use the caller’s plan quota; BYOK runs use the caller’s key."}
                   </p>
                 </div>
                 <fieldset style={{ border: 0, margin: 0, padding: 0, display: "grid", gap: 6 }}>
