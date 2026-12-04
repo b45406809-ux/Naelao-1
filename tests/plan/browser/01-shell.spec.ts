@@ -138,6 +138,14 @@ test("J2.1: create the first Space and show provisioning status", async ({ page 
     data: { email, password, display_name: "First Space Test User" },
   });
   expect(signup.status()).toBe(201);
+  const { end_user_id: userId } = await signup.json() as { end_user_id: string };
+  const verificationEmail = await page.request.get(
+    `http://127.0.0.1:8787/__test/browser/verification-email?spaceId=${encodeURIComponent(spaceId)}&endUserId=${encodeURIComponent(userId)}`,
+  );
+  expect(verificationEmail.ok()).toBeTruthy();
+  const verification = await verificationEmail.json() as { token: string };
+  const verified = await page.request.post(`http://127.0.0.1:8788/spaces/${spaceId}/end-users/verify-email`, { data: { token: verification.token } });
+  expect(verified.status()).toBe(200);
 
   await page.goto(`/p/${productSlug}/login`, { waitUntil: "domcontentloaded" });
   await page.getByRole("textbox", { name: "Email" }).fill(email);
@@ -154,7 +162,7 @@ test("J2.1: create the first Space and show provisioning status", async ({ page 
   expect(createResponse.status()).toBe(201);
   const created = await createResponse.json() as { id: string; status: "active" | "provisioning" };
   if (created.status === "active") {
-    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces/${created.id}$`));
+    await page.waitForURL(new RegExp(`/p/${productSlug}/new$`), { waitUntil: "networkidle" });
     await expect(page.locator(".space-name")).toContainText(name);
     await expect(page.locator(".home-view h1")).toHaveCSS("opacity", "1");
     await expectNoSeriousAccessibilityViolations(page);

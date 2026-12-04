@@ -45,8 +45,7 @@ test("J2.2: a failed Space retries its saved intent and reports when intent is m
 
     const retrySpaceId = await createFailedSpace(`QA J2.2 Retry ${testInfo.project.name}`);
     await page.goto(`/p/${productSlug}/spaces/${retrySpaceId}`, { waitUntil: "domcontentloaded" });
-    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/new$`));
-    await page.waitForLoadState("load");
+    await page.waitForURL(new RegExp(`/p/${productSlug}/new$`), { waitUntil: "networkidle" });
     await page.goto(`/p/${productSlug}/dashboard`, { waitUntil: "domcontentloaded" });
     await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/dashboard$`));
     await expect(page.getByText("error", { exact: true })).toBeVisible();
@@ -69,7 +68,7 @@ test("J2.2: a failed Space retries its saved intent and reports when intent is m
     const removed = await page.request.post("http://127.0.0.1:8787/__test/browser/qa-remove-provisioning-intent", { data: { spaceId: missingIntentSpaceId } });
     expect(await removed.json()).toEqual({ removed: true });
     await page.goto(`/p/${productSlug}/spaces/${missingIntentSpaceId}`, { waitUntil: "domcontentloaded" });
-    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/new$`));
+    await page.waitForURL(new RegExp(`/p/${productSlug}/new$`), { waitUntil: "networkidle" });
     await page.goto(`/p/${productSlug}/dashboard`, { waitUntil: "domcontentloaded" });
     await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/dashboard$`));
     await expect(page.getByText("error", { exact: true })).toBeVisible();
@@ -132,12 +131,17 @@ test("J2.3: switching Spaces ignores stale requests and persists the selection a
   const firstGate = new Promise<void>(resolve => { releaseFirst = resolve; });
   const firstStarted = new Promise<void>(resolve => { firstRequestStarted = resolve; });
   await page.route(`**/v1/spaces/${first.id}/projects`, async route => {
+    // apiFetch uses authorization and JSON headers, so cross-origin reads are preflighted.
+    // Let OPTIONS complete; only delay the projects GET to reproduce the stale-response race.
+    if (route.request().method() !== "GET") return route.continue();
     firstRequestStarted();
     await firstGate;
     await route.fulfill({ json: { data: [{ id: `stale-${first.id}`, name: firstProject }], count: 1 } });
   });
-  await page.route(`**/v1/spaces/${second.id}/projects`, route =>
-    route.fulfill({ json: { data: [{ id: `current-${second.id}`, name: secondProject }], count: 1 } }));
+  await page.route(`**/v1/spaces/${second.id}/projects`, route => {
+    if (route.request().method() !== "GET") return route.continue();
+    return route.fulfill({ json: { data: [{ id: `current-${second.id}`, name: secondProject }], count: 1 } });
+  });
 
   await page.goto(`/p/${productSlug}/dashboard`, { waitUntil: "domcontentloaded" });
   const switchTo = async (name: string) => {
@@ -168,7 +172,7 @@ test("J2.3: switching Spaces ignores stale requests and persists the selection a
     await expect(page.locator(".space-name")).toHaveText(name);
     // The selection updates before the Shell finishes routing home. This fixture's root route
     // redirects to /new; wait for that final page so the pathname effect has closed the drawer.
-    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/new$`));
+    await page.waitForURL(new RegExp(`/p/${productSlug}/new$`), { waitUntil: "networkidle" });
     if ((page.viewportSize()?.width ?? 1280) <= 900) {
       await expect(page.locator(".home-mobile-menu-btn")).toBeVisible();
       await expect(page.locator("#sidebar")).not.toHaveClass(/mobile-open/);
