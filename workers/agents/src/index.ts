@@ -54,7 +54,7 @@ import { isValidWorkerUsageSelector } from "./worker-usage-selector.js";
 import { getDOName } from "@naelao/crypto";
 import { detectPromptInjection, detectPolicyViolations } from "@naelao/moderation";
 import { expireToolOutputs } from "./script-engine/tool-output-expiry.js";
-import { fetchOpenRouterCatalog, fetchPublicOpenRouterCatalog, isOpenRouterPlannerCandidate, platformCandidateForModel, type OpenRouterModelCandidate } from "./shared/openrouter-model-catalog.js";
+import { fetchOpenRouterCatalog, fetchPublicOpenRouterCatalog, isCheaperCompatiblePlannerFallback, isOpenRouterPlannerCandidate, platformCandidateForModel, type OpenRouterModelCandidate } from "./shared/openrouter-model-catalog.js";
 import { runOpenRouterEntitlementPreflight } from "./shared/openrouter-entitlement.js";
 import { recommendOpenRouterModels } from "./shared/openrouter-model-recommendations.js";
 import { parseMentions, detectImplicitSignals, classifyFailure, type MentionableAgent } from "@naelao/events";
@@ -2426,6 +2426,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   const implicitDefaultModel = implicitSpaceDefaultModel(c.env);
   const policyModel = body.model ?? configuredModel ?? implicitDefaultModel;
   let dynamicModelCandidate: OpenRouterModelCandidate | null = null;
+  let dynamicFallbackModelCandidate: OpenRouterModelCandidate | null = null;
   const policyResult = validateModelForSpacePolicy(policyModel, spacePolicy);
   if (!policyResult.ok) return c.json({ error_code: policyResult.error_code, message: policyResult.message }, 400);
   if (airGappedOnly && !policyModel.startsWith("local/")) {
@@ -2478,6 +2479,28 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
       outUsdPer1M: (dynamicModelCandidate.completionPriceUsdPerToken ?? Number.NaN) * 1e6,
     });
     if (!access.allowed) return c.json({ error_code: "model_not_in_plan", message: access.message, upgrade_to: access.upgradeTo }, 403);
+  }
+
+  // A group guest fallback is optional and fail-closed: failure to validate it leaves the
+  // configured guest model usable, but never authorizes an unpriced or cross-payer substitution.
+  if (groupExecution?.fallback_model_id && groupExecution.guest_model_id === policyModel && dynamicModelCandidate) {
+    const fallbackPolicy = validateModelForSpacePolicy(groupExecution.fallback_model_id, spacePolicy);
+    if (fallbackPolicy.ok) {
+      try {
+        const candidate = await validateDynamicOpenRouterPlannerModel(c.env, tenantId, spaceId,
+          groupExecution.fallback_model_id, { planRow: await planRowP, configJson: spaceRow.config_json });
+        const planRow = await planRowP;
+        const access = candidate && evaluatePlanModelAccess(planRow ? planRow.plan_tier : "free", candidate.model, {
+          inUsdPer1M: (candidate.promptPriceUsdPerToken ?? Number.NaN) * 1e6,
+          outUsdPer1M: (candidate.completionPriceUsdPerToken ?? Number.NaN) * 1e6,
+        });
+        if (candidate && access?.allowed && isCheaperCompatiblePlannerFallback(dynamicModelCandidate, candidate)) {
+          dynamicFallbackModelCandidate = candidate;
+        }
+      } catch {
+        // The primary remains the selected model; unknown fallback authority is never used.
+      }
+    }
   }
 
   let modelConfig: { model?: string; effort?: string; progressiveToolDisclosure?: boolean } = {};
@@ -2798,6 +2821,10 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         // The public, non-secret capability snapshot validated above. Rechecked at the actual
         // provider dispatch so media/tool requirements fail closed if evidence is missing/stale.
         ...(dynamicModelCandidate ? { openRouterCapabilityEvidence: dynamicModelCandidate } : {}),
+        ...(groupExecution && dynamicFallbackModelCandidate ? { groupGuestFallback: {
+          model: dynamicFallbackModelCandidate.model,
+          evidence: dynamicFallbackModelCandidate,
+        } } : {}),
         // §A1 Harness Excellence Phase HX2: threaded through the same path as model above.
         sessionCreditCeiling,
         context: { worker_token_budget: workerTokenBudget,...voiceParentDoId?{steering_parent_do_id:voiceParentDoId}:{} },

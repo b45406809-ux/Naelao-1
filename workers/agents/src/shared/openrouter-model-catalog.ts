@@ -27,6 +27,26 @@ export interface OpenRouterModelCandidate {
   payerPlan?: string;
 }
 
+/** A guest-model fallback must preserve the admitted planner contract and be strictly cheaper
+ *  on at least one token rate. Unknown/stale evidence never authorizes an automatic switch. */
+export function isCheaperCompatiblePlannerFallback(
+  primary: OpenRouterModelCandidate | undefined,
+  fallback: OpenRouterModelCandidate | undefined,
+  now = Date.now(),
+): fallback is OpenRouterModelCandidate {
+  if (!primary || !fallback || primary.model === fallback.model || !isOpenRouterPlannerCandidate(primary, now) || !isOpenRouterPlannerCandidate(fallback, now)) return false;
+  if (primary.payer !== fallback.payer || primary.payerPlan !== fallback.payerPlan) return false;
+  if ((fallback.contextLength ?? 0) < (primary.contextLength ?? 0)) return false;
+  const input = primary.promptPriceUsdPerToken;
+  const output = primary.completionPriceUsdPerToken;
+  const fallbackInput = fallback.promptPriceUsdPerToken;
+  const fallbackOutput = fallback.completionPriceUsdPerToken;
+  if (input === undefined || output === undefined || fallbackInput === undefined || fallbackOutput === undefined ||
+      !Number.isFinite(input) || !Number.isFinite(output) || !Number.isFinite(fallbackInput) || !Number.isFinite(fallbackOutput) ||
+      input < 0 || output < 0 || fallbackInput < 0 || fallbackOutput < 0) return false;
+  return fallbackInput <= input && fallbackOutput <= output && (fallbackInput < input || fallbackOutput < output);
+}
+
 export type ModelModality = "text" | "image" | "audio" | "video" | "speech";
 export interface NormalizedModelCapabilities {
   source: "openrouter_public_catalog";

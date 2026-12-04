@@ -23,6 +23,7 @@ import type { MediaClient } from "../shared/openrouter-media.js";
 import { auditPayloadHash, type AuditDispatchGate } from "../shared/audit-gate.js";
 import { boundReasonerRequestContext } from "./request-context-budget.js";
 import { isOpenRouterPlannerCandidate, type OpenRouterModelCandidate } from "../shared/openrouter-model-catalog.js";
+import { mayRetryGroupGuestFallback } from "../group-guest-model.js";
 
 export const DEPTH_MODELS = Object.freeze({
   1: GLM_5_3_FLASH_MODEL,
@@ -74,6 +75,8 @@ export interface ReasonerDeps {
   model?: string;
   /** Fresh catalog capability evidence resolved for this Space's active BYOK key at the router. */
   openRouterCapabilityEvidence?: OpenRouterModelCandidate;
+  /** Only set for a server-authorized group guest run; never sourced from model output or user JSON. */
+  groupGuestFallback?: { model: string; evidence: OpenRouterModelCandidate };
   /** Resolved from the selected provider model by the host; bounds the complete request, not
    * only the run-history block. */
   contextWindowTokens?: number;
@@ -1126,8 +1129,9 @@ export class GatewayReasoner implements Reasoner {
     // catalog snapshot. Carry that non-secret evidence all the way to dispatch and re-check it
     // immediately before billing/provider I/O. Catalog membership is not key entitlement; only
     // a user-requested inference can establish that, and provider errors remain visible.
+    let activeModelEvidence = this.deps.openRouterCapabilityEvidence;
     if (query.model.startsWith("openrouter/")) {
-      const evidence = this.deps.openRouterCapabilityEvidence;
+      const evidence = activeModelEvidence;
       if (!evidence || evidence.model !== query.model || !isOpenRouterPlannerCandidate(evidence)) {
         return { action: "give_up", reason: "model_capability_unverified: fresh text, tools, context, or price evidence is unavailable; no inference was sent" };
       }
@@ -1146,6 +1150,24 @@ export class GatewayReasoner implements Reasoner {
         });
       } catch {
         return { action: "give_up", reason: "inference_budget_reservation_unavailable: no inference was sent" };
+      }
+      const fallback = this.deps.groupGuestFallback;
+      if (mayRetryGroupGuestFallback(admitted, activeModelEvidence, fallback)) {
+        if (!perception.imageUrl || fallback.evidence.inputModalities?.includes("image")) {
+          try {
+            admitted = await this.deps.reserveInferenceCost({
+              model: fallback.model,
+              serializedRequestBytes: new TextEncoder().encode(JSON.stringify({ system: query.system, messages: query.messages, tools })).byteLength,
+              maxOutputTokens: query.max_tokens,
+            });
+          } catch {
+            return { action: "give_up", reason: "inference_budget_reservation_unavailable: no inference was sent" };
+          }
+          if (admitted === true) {
+            query.model = fallback.model;
+            activeModelEvidence = fallback.evidence;
+          }
+        }
       }
       if (typeof admitted === "string") return { action: "give_up", reason: `${denialReason(admitted)}; no inference was sent` };
       if (!admitted) return { action: "give_up", reason: "inference_budget_cap_reached: no inference was sent" };
@@ -1208,7 +1230,7 @@ export class GatewayReasoner implements Reasoner {
         method: "POST",
         headers,
         body: buildUniversalBody({
-          ctx: { ...this.deps.ctx, skipCache: true },
+          ctx: { ...this.deps.ctx, model: query.model, skipCache: true },
           query: { ...query, model: openRouterModelId(query.model) },
           tools: decisionTools(query.model, input.availableOperations),
           toolChoice: "auto",

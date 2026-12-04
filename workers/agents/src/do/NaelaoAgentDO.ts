@@ -96,7 +96,7 @@ import type { ReasoningRequest, GatewayOpts } from "../shared/ai-client.js";
 import { createMediaClient, type MediaClient } from "../shared/openrouter-media.js";
 import { authorizedFailoversForModel, byokProviderForModel, BYOK_PROVIDER_KEY_FIELD, openRouterComplete, OPENROUTER_KEY_MISSING_CODE, OPENROUTER_KEY_MISSING_MESSAGE } from "../shared/ai-client.js";
 import { inheritPlatformPayerEvidence } from "../shared/openrouter-child-payer.js";
-import { fetchOpenRouterCatalog, findFreshOpenRouterPriceCandidate, isOpenRouterPlannerCandidate, type OpenRouterModelCandidate } from "../shared/openrouter-model-catalog.js";
+import { fetchOpenRouterCatalog, findFreshOpenRouterPriceCandidate, isCheaperCompatiblePlannerFallback, isOpenRouterPlannerCandidate, type OpenRouterModelCandidate } from "../shared/openrouter-model-catalog.js";
 import { fetchOpenRouterGenerationUsage, retryDelayMs } from "../shared/openrouter-usage.js";
 import {
   ScriptToolSurface,
@@ -8327,6 +8327,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       groupExecution?: {
         group_thread_id: string; space_id: string; host_bot_id: string; guest_bot_id: string;
         guest_owner_user_id: string; guest_agent_id: string;
+        guest_model_id?: string; fallback_model_id?: string;
         requested_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
         accepted_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
         accepted_target: string | null;
@@ -8336,6 +8337,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       apiKey?: string;
       model?: string;
       openRouterCapabilityEvidence?: OpenRouterModelCandidate;
+      groupGuestFallback?: { model: string; evidence: OpenRouterModelCandidate };
       /** A chosen reasoning-effort/thinking level for `model`, already validated by the caller
        *  (index.ts's /agent/run route) against billing-core's isValidReasoningLevel — an invalid
        *  or unsupported level for the chosen model is dropped rather than trusted again here,
@@ -8433,6 +8435,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         if (!current.data || current.data.group_thread_id !== grant.group_thread_id ||
           current.data.host_bot_id !== grant.host_bot_id || current.data.guest_bot_id !== grant.guest_bot_id ||
           current.data.guest_owner_user_id !== grant.guest_owner_user_id || current.data.guest_agent_id !== grant.guest_agent_id ||
+          current.data.guest_model_id !== grant.guest_model_id || current.data.fallback_model_id !== grant.fallback_model_id ||
           current.data.requested_preset !== grant.requested_preset || current.data.accepted_preset !== grant.accepted_preset ||
           current.data.accepted_target !== grant.accepted_target) {
           return Response.json({ error_code: "group_authority_unavailable" }, { status: 403 });
@@ -8441,6 +8444,18 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         groupBillingAttribution = { groupId: current.data.group_thread_id, botOwnerId: current.data.guest_owner_user_id };
       } catch {
         return Response.json({ error_code: "group_authority_unavailable" }, { status: 403 });
+      }
+    }
+    let verifiedGroupGuestFallback: { model: string; evidence: OpenRouterModelCandidate } | undefined;
+    if (verifiedGroupExecution && body.groupGuestFallback &&
+        body.model === verifiedGroupExecution.guest_model_id &&
+        body.groupGuestFallback.model === verifiedGroupExecution.fallback_model_id &&
+        body.groupGuestFallback.model === body.groupGuestFallback.evidence.model &&
+        isCheaperCompatiblePlannerFallback(body.openRouterCapabilityEvidence, body.groupGuestFallback.evidence)) {
+      const fallbackRoute = this.openRouterPayerFor(body.groupGuestFallback.model, body.groupGuestFallback.evidence);
+      const primaryRoute = this.openRouterPayerFor(body.model, body.openRouterCapabilityEvidence);
+      if (fallbackRoute && primaryRoute && fallbackRoute.payer === primaryRoute.payer) {
+        verifiedGroupGuestFallback = body.groupGuestFallback;
       }
     }
     const groupGuestAuthorityStillCurrent = async (): Promise<boolean> => {
@@ -8458,6 +8473,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         return !!data && data.group_thread_id === expected.group_thread_id && data.space_id === expected.space_id &&
           data.host_bot_id === expected.host_bot_id && data.guest_bot_id === expected.guest_bot_id &&
           data.guest_owner_user_id === expected.guest_owner_user_id && data.guest_agent_id === expected.guest_agent_id &&
+          data.guest_model_id === expected.guest_model_id && data.fallback_model_id === expected.fallback_model_id &&
           data.requested_preset === expected.requested_preset && data.accepted_preset === expected.accepted_preset &&
           data.accepted_target === expected.accepted_target;
       } catch {
@@ -9130,10 +9146,29 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
     const runSpeed = isSpeedLevel(body.speed) && body.speed !== "standard" ? body.speed : undefined;
     let modelPricing: { inputUsdPerToken: number; outputUsdPerToken: number; rateCardVersion?: string } | undefined;
+    let fallbackModelPricing: { inputUsdPerToken: number; outputUsdPerToken: number; rateCardVersion?: string } | undefined;
     try {
       const resolvedPricing = await this.resolveDynamicModelPricing(body.model ?? DEFAULT_WORKING_MODEL, byokOverride.openRouterApiKey, openRouterRoute?.platformEvidence);
       modelPricing = resolvedPricing && runSpeed ? priceForSpeed(resolvedPricing, runSpeed) : resolvedPricing;
       if (resolvedPricing?.capabilityEvidence) body.openRouterCapabilityEvidence = resolvedPricing.capabilityEvidence;
+      if (verifiedGroupGuestFallback) {
+        try {
+          const fallbackRoute = this.openRouterPayerFor(verifiedGroupGuestFallback.model, verifiedGroupGuestFallback.evidence);
+          const fallbackResolved = fallbackRoute?.payer === openRouterRoute?.payer
+            ? await this.resolveDynamicModelPricing(verifiedGroupGuestFallback.model, byokOverride.openRouterApiKey, fallbackRoute.platformEvidence)
+            : undefined;
+          if (fallbackResolved?.capabilityEvidence &&
+              isCheaperCompatiblePlannerFallback(resolvedPricing?.capabilityEvidence ?? body.openRouterCapabilityEvidence,
+                fallbackResolved.capabilityEvidence)) {
+            fallbackModelPricing = runSpeed ? priceForSpeed(fallbackResolved, runSpeed) : fallbackResolved;
+            verifiedGroupGuestFallback = { model: verifiedGroupGuestFallback.model, evidence: fallbackResolved.capabilityEvidence };
+          } else {
+            verifiedGroupGuestFallback = undefined;
+          }
+        } catch {
+          verifiedGroupGuestFallback = undefined;
+        }
+      }
       if (isLeaf && !isWorkerPriceAllowed(requestedModel, resolvedPricing)) return this.finishScriptFailure(runId, "The economy worker's live price exceeds its pinned price ceiling; model policy needs review", 503, "worker_model_price_ceiling");
       if (isLeaf && requestedModel.startsWith("openrouter/")) {
         // A plan-paid worker (inherited platform-payer evidence for this exact model) has no owner pool; its
@@ -9237,6 +9272,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       ctx: { spaceId, agentId, model: body.model ?? DEFAULT_WORKING_MODEL },
       ...(body.model ? { model: body.model } : {}),
       ...(body.openRouterCapabilityEvidence ? { openRouterCapabilityEvidence: body.openRouterCapabilityEvidence } : {}),
+      ...(verifiedGroupGuestFallback ? { groupGuestFallback: verifiedGroupGuestFallback } : {}),
       contextWindowTokens: contextWindowForModel(body.model ?? DEFAULT_WORKING_MODEL),
       fallbacks: authorizedFailoversForModel(body.model ?? DEFAULT_WORKING_MODEL, this.resolveFailoverChain(body.model ?? DEFAULT_WORKING_MODEL, body.apiKey ?? "")),
       ...(reasoningRequest ? { reasoning: reasoningRequest } : {}),
@@ -9257,12 +9293,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       ...(hasSpendCap && projectId || planMetered ? { reserveInferenceCost: async (inference: { model: string; serializedRequestBytes: number; maxOutputTokens: number }) => {
         // BYOK: the customer's own OpenRouter key pays, so no plan quota or project spend is held.
         if (openRouterRoute?.payer === "byok" && inference.model === body.model) return true;
+        const inferencePricing = verifiedGroupGuestFallback?.model === inference.model ? fallbackModelPricing : modelPricing;
         const estimate = estimateRequestCostCredits(inference.serializedRequestBytes, inference.maxOutputTokens, inference.model,
-          inference.model.startsWith("openrouter/") ? modelPricing : undefined);
+          inference.model.startsWith("openrouter/") ? inferencePricing : undefined);
         // The monthly plan quota applies to every platform-paid run by a person, inside a project
         // or not. It used to apply only outside projects — and every Space chat runs in the Space
         // bot's project, so nothing reached the meter and free caps were never enforced.
-        if (planMetered) {
+        if (planMetered && !(llmQuotaReserved && lastPlanReservationId)) {
           if (!this.env.BILLING_WORKER) throw new Error("monthly_llm_quota_reservation_unavailable");
           const response = await this.env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/reserve", {
             method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
@@ -9290,6 +9327,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         if (response.status === 402) return "project_spend_cap_reached";
         if (!response.ok) throw new Error("project_spend_reservation_unavailable");
         projectSpendReserved = true;
+        if (verifiedGroupGuestFallback?.model === inference.model) {
+          body.model = inference.model;
+          body.openRouterCapabilityEvidence = verifiedGroupGuestFallback.evidence;
+          if (fallbackModelPricing) modelPricing = fallbackModelPricing;
+        }
         return true;
       } } : {}),
       ...(planMetered ? { inferenceCompleted: async (usage: { input_tokens: number; output_tokens: number }) => {

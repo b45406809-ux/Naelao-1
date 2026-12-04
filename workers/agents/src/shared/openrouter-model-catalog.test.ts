@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchOpenRouterCatalog, findFreshOpenRouterPriceCandidate, findOpenRouterCatalogCandidate, isOpenRouterPlannerCandidate, normalizeOpenRouterCapabilities, openRouterCatalogForTest } from "./openrouter-model-catalog.js";
+import { fetchOpenRouterCatalog, findFreshOpenRouterPriceCandidate, findOpenRouterCatalogCandidate, isCheaperCompatiblePlannerFallback, isOpenRouterPlannerCandidate, normalizeOpenRouterCapabilities, openRouterCatalogForTest } from "./openrouter-model-catalog.js";
 
 describe("OpenRouter model catalog", () => {
   beforeEach(() => { vi.restoreAllMocks(); openRouterCatalogForTest.reset(); });
@@ -94,6 +94,22 @@ describe("OpenRouter model catalog", () => {
     expect(isOpenRouterPlannerCandidate({ id: "c", model: "openrouter/c", name: "C", contextLength: 262_144, inputModalities: ["image"], outputModalities: ["text"], supportedParameters: ["tools"], ...evidence }, 1_001)).toBe(false);
     expect(isOpenRouterPlannerCandidate({ id: "d", model: "openrouter/d", name: "D", contextLength: 128_000, inputModalities: ["text"], outputModalities: ["text"], supportedParameters: ["tools"], ...evidence }, 1_001)).toBe(false);
     expect(isOpenRouterPlannerCandidate({ id: "e", model: "openrouter/e", name: "E", contextLength: 262_144, inputModalities: ["text"], outputModalities: ["text"], supportedParameters: ["tools"], ...evidence }, 15 * 60_000 + 1_001)).toBe(false);
+  });
+
+  it("allows only a fresh, same-payer, context-preserving fallback that is strictly cheaper", () => {
+    const now = 1_001;
+    const primary = { id: "vendor/primary", model: "openrouter/vendor/primary", name: "Primary", contextLength: 262_144,
+      inputModalities: ["text"], outputModalities: ["text"], supportedParameters: ["tools"],
+      promptPriceUsdPerToken: 0.000002, completionPriceUsdPerToken: 0.000004,
+      catalogObservedAt: new Date(1_000).toISOString(), payer: "platform" as const, payerPlan: "pro" };
+    const fallback = { ...primary, id: "vendor/fallback", model: "openrouter/vendor/fallback", name: "Fallback",
+      promptPriceUsdPerToken: 0.000001, completionPriceUsdPerToken: 0.000003 };
+    expect(isCheaperCompatiblePlannerFallback(primary, fallback, now)).toBe(true);
+    expect(isCheaperCompatiblePlannerFallback(primary, { ...fallback, payer: "byok" }, now)).toBe(false);
+    expect(isCheaperCompatiblePlannerFallback(primary, { ...fallback, contextLength: 16_384 }, now)).toBe(false);
+    expect(isCheaperCompatiblePlannerFallback(primary, { ...fallback, promptPriceUsdPerToken: 0.000002,
+      completionPriceUsdPerToken: 0.000004 }, now)).toBe(false);
+    expect(isCheaperCompatiblePlannerFallback(primary, { ...fallback, catalogObservedAt: new Date(-1_000_000).toISOString() }, now)).toBe(false);
   });
 
   it("normalizes known media capabilities and leaves absent or stale evidence unknown", () => {
