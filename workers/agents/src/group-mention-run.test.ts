@@ -15,6 +15,7 @@ describe("mention-run in a group thread", () => {
     const runProjects: unknown[] = [];
     const posted: string[] = [];
     let modernGroup = false;
+    let crowdedGroup = false;
     let running = 0;
     let maxRunning = 0;
     const spaces = fetcherOf(async (req) => {
@@ -24,8 +25,14 @@ describe("mention-run in a group thread", () => {
       });
       if (url.pathname.endsWith("/threads/t1")) return Response.json(modernGroup
         ? { space_id: "space-1", project_id: "pB", group_project_ids: null, group_host_bot_id: "pB",
-            bot_group_members: [{ bot_id: "pB", bot_name: "Beta Project", agent_id: "m2", status: "accepted", role: "host" },
-              { bot_id: "pA", bot_name: "Alpha Project", agent_id: "m1", status: "accepted", role: "guest" }] }
+            bot_group_members: crowdedGroup
+              ? [{ bot_id: "pB", bot_name: "Beta Project", agent_id: "m2", status: "accepted", role: "host" },
+                { bot_id: "pA", bot_name: "Alpha Project", agent_id: "m1", status: "accepted", role: "guest" },
+                { bot_id: "pC", bot_name: "Gamma Project", agent_id: "m3", status: "accepted", role: "guest" },
+                { bot_id: "pD", bot_name: "Delta Project", agent_id: "m4", status: "accepted", role: "guest" },
+                { bot_id: "pE", bot_name: "Epsilon Project", agent_id: "m5", status: "accepted", role: "guest" }]
+              : [{ bot_id: "pB", bot_name: "Beta Project", agent_id: "m2", status: "accepted", role: "host" },
+                { bot_id: "pA", bot_name: "Alpha Project", agent_id: "m1", status: "accepted", role: "guest" }] }
         : { space_id: "space-1", project_id: "pB", group_project_ids: ["pB", "pA"] });
       if (url.pathname.endsWith("/projects/pA")) return Response.json({ name: "Alpha Project", default_agent_id: "m1" });
       if (url.pathname.endsWith("/projects/pB")) return Response.json({ name: "Beta Project", default_agent_id: "m2" });
@@ -81,6 +88,10 @@ describe("mention-run in a group thread", () => {
       const modern = await post("@m2 please");
       expect(((await modern.json()) as { dispatched: Array<{ agent_id: string }> }).dispatched.map((d) => d.agent_id)).toEqual(["m2"]);
       expect(runProjects).toEqual(["pB"]);
+      crowdedGroup = true;
+      const capped = await post("hello everyone");
+      expect(((await capped.json()) as { dispatched: Array<{ agent_id: string }> }).dispatched.map((d) => d.agent_id))
+        .toEqual(["m2", "m1", "m3", "m4"]);
     } finally {
       (spy as { request: unknown }).request = origRequest;
     }

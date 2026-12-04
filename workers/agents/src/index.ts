@@ -2834,7 +2834,9 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
 // reply must be persisted into the thread's shared message transcript, attributed to the
 // replying agent, before this endpoint returns — the async Workflow path has no such
 // callback-to-messages wiring today (a separate, real follow-up, not solved here).
-const MAX_MENTION_DISPATCH = 5;
+// One human message may fan out to at most four bot replies. The same bound applies to
+// private and group threads so a five-bot group cannot produce five simultaneous responses.
+const MAX_MENTION_DISPATCH = 4;
 
 /** Resolves the project's @mentionable agent roster (id+name, filtered to allowed_agent_ids) and
  *  its default_agent_id fallback. Degrades to an empty roster/no default (never throws) when
