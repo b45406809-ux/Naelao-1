@@ -7501,6 +7501,22 @@ app.post(botOwnershipTransferActionPath, async (c) => {
   const response = await forwardToSpaceDO(stub, `/bot-ownership-transfers/${encodeURIComponent(c.req.param("transferId"))}/${action}`, "POST", JSON.stringify({ actor_user_id: identity.userId }));
   return new Response(response.body, { status: response.status, headers: { "content-type": response.headers.get("content-type") ?? "application/json" } });
 });
+const botPausePath = "/spaces/:spaceId/projects/:projectId/bot-pause";
+app.use(botPausePath, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use(botPausePath, requireSpaceMembership({ POST: "member" }));
+app.post(botPausePath, async (c) => {
+  const identity = getCallerIdentity(c);
+  if (!identity.tenantId || !identity.userId) return c.json({ error_code: "unauthorized" }, 401);
+  let body: { paused?: unknown };
+  try { body = await c.req.json() as { paused?: unknown }; }
+  catch { return c.json({ error_code: "bad_request" }, 400); }
+  if (typeof body.paused !== "boolean") return c.json({ error_code: "bad_request", message: "paused must be a boolean" }, 400);
+  const stub = await spaceDoStub(c.env, c.req.param("spaceId"), identity.tenantId);
+  const response = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(c.req.param("projectId"))}/bot-pause`, "POST",
+    JSON.stringify({ paused: body.paused, actor_user_id: identity.userId }));
+  return new Response(response.body, { status: response.status,
+    headers: { "content-type": response.headers.get("content-type") ?? "application/json", "cache-control": "private, no-store" } });
+});
 app.use("/spaces/:spaceId/projects/:projectId/activate-thread", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
 app.use("/spaces/:spaceId/projects/:projectId/activate-thread", requireSpaceMembership({ POST: "member" }));
 app.use("/spaces/:spaceId/projects/:projectId/mode", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));

@@ -1429,6 +1429,10 @@ export interface Project {
   created_at: string;
   created_by?: string | null;
   last_activity_at?: string | null;
+  bot_paused?: boolean | 0 | 1;
+  bot_paused_at?: string | null;
+  bot_paused_by?: string | null;
+  viewer_can_pause?: boolean;
   // Project kinds select interaction layout; domain capabilities come from templates/extensions.
   kind?: ProjectKind;
   external_channel_profile?: number | boolean;
@@ -2099,6 +2103,14 @@ export async function requestBotOwnershipTransfer(spaceId: string, projectId: st
 
 export async function actOnBotOwnershipTransfer(spaceId: string, transferId: string, action: "accept" | "decline" | "cancel", session: SessionCredentials): Promise<void> {
   await apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/bot-ownership-transfers/${encodeURIComponent(transferId)}/${action}`, { method: "POST", session, body: "{}" });
+}
+
+export async function setBotPaused(spaceId: string, projectId: string, paused: boolean, session: SessionCredentials): Promise<{
+  project_id: string; bot_paused: boolean; bot_paused_at: string | null; bot_paused_by: string | null;
+}> {
+  return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/bot-pause`, {
+    method: "POST", session, body: JSON.stringify({ paused }), cache: "no-store",
+  });
 }
 
 export type GroupPublishCandidate = { path: string; size: number; source_hash: string; destination_hash: string | null; destination_too_large: boolean };

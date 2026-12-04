@@ -709,7 +709,7 @@ function safeCalculate(expression: string): number {
 // ProjectConfig fetch result distinguishes a missing config from an unavailable policy record.
 // Callers fail closed on an error instead of silently dropping execution and spend limits.
 type ProjectConfigResult =
-  | { status: "found"; execution_ceiling: number; daily_spend_cap_credits: number; external_daily_message_cap: number }
+  | { status: "found"; execution_ceiling: number; daily_spend_cap_credits: number; external_daily_message_cap: number; bot_paused: boolean }
   | { status: "not_found" }
   | { status: "error" };
 
@@ -12446,6 +12446,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         };
       }
       if (projectCfg.status === "found") {
+        if (projectCfg.bot_paused) {
+          return { ok: false, response: Response.json({ error_code: "bot_paused", message: "This bot is paused by its owner or a Space administrator." }, { status: 423 }) };
+        }
         if (projectCfg.daily_spend_cap_credits > 0) {
           hasSpendCap = true;
           const spend = await this.checkAndDebitProjectSpend(spaceId, tenantId, projectId, 0);
@@ -13141,9 +13144,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       }));
       if (resp.status === 404) return { status: "not_found" };
       if (!resp.ok) return { status: "error" };
-      const data = await readBoundedResponseJson<{ execution_ceiling: number; daily_spend_cap_credits: number; external_daily_message_cap?: number }>(resp, 2 * 1024 * 1024);
+      const data = await readBoundedResponseJson<{ execution_ceiling: number; daily_spend_cap_credits: number; external_daily_message_cap?: number; bot_paused?: boolean | number }>(resp, 2 * 1024 * 1024);
       return { status: "found", execution_ceiling: data.execution_ceiling, daily_spend_cap_credits: data.daily_spend_cap_credits,
-        external_daily_message_cap: Number.isInteger(data.external_daily_message_cap) ? Number(data.external_daily_message_cap) : 0 };
+        external_daily_message_cap: Number.isInteger(data.external_daily_message_cap) ? Number(data.external_daily_message_cap) : 0,
+        bot_paused: data.bot_paused === true || data.bot_paused === 1 };
     } catch {
       return { status: "error" };
     }
@@ -14088,6 +14092,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         continue;
       }
       const msgProjectConfig = msg.project_id ? projectConfigs.get(msg.project_id) : undefined;
+      // Keep inbound events retryable while a bot is paused. The message claim is released in
+      // this loop's finally block, so resume allows the ordinary drain to pick it up again.
+      if (msgProjectConfig?.status === "found" && msgProjectConfig.bot_paused) continue;
       channelReservation.enabled = Boolean(msg.project_id && msgProjectConfig?.status === "found" && msgProjectConfig.daily_spend_cap_credits > 0);
       channelReservation.projectId = msg.project_id ?? "";
       channelReservation.runId = `channel:${msg.id}`;

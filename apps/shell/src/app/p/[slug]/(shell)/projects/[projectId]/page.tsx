@@ -56,6 +56,7 @@ import {
   publishExternalKnowledge,
   setExternalKnowledgePublicationArchived,
   setSpaceSharedChannelKnowledge,
+  setBotPaused,
   unpublishExternalKnowledge,
   updateProject,
   type AgentDefinitionSummary,
@@ -173,6 +174,7 @@ export default function ProjectDetailPage() {
   // space; the settings section is still shown to a plain member (read-only save attempt
   // will surface the 403 via toast rather than pre-computing role client-side).
   const [savingSettings, setSavingSettings] = React.useState(false);
+  const [savingPause, setSavingPause] = React.useState(false);
   const [draftMaxThreads, setDraftMaxThreads] = React.useState("0");
   const [draftExecutionCeiling, setDraftExecutionCeiling] = React.useState("5");
   const [draftSpendCap, setDraftSpendCap] = React.useState("0");
@@ -490,6 +492,23 @@ export default function ProjectDetailPage() {
       show(err instanceof Error ? err.message : "Failed to save settings (admin role required)");
     } finally {
       setSavingSettings(false);
+    }
+  }
+
+  async function handleBotPauseToggle() {
+    if (!creds || !project || savingPause) return;
+    const paused = !project.bot_paused;
+    if (paused && !window.confirm(`Pause ${project.name}? New chats, scheduled runs and automatic customer replies will wait until you resume this bot. Work already in progress may finish.`)) return;
+    setSavingPause(true);
+    try {
+      const result = await setBotPaused(activeSpaceId, params.projectId, paused, creds);
+      setProject(current => current ? { ...current, bot_paused: result.bot_paused ? 1 : 0,
+        bot_paused_at: result.bot_paused_at, bot_paused_by: result.bot_paused_by } : current);
+      show(paused ? "Bot paused" : "Bot resumed");
+    } catch (err) {
+      show(err instanceof Error ? err.message : "Couldn't update bot status");
+    } finally {
+      setSavingPause(false);
     }
   }
 
@@ -966,6 +985,9 @@ export default function ProjectDetailPage() {
           </div>
         </div>
         <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+          {project.viewer_can_pause && <button type="button" className="btn btn-ghost btn-sm" onClick={() => void handleBotPauseToggle()} disabled={savingPause}>
+            {savingPause ? "Saving…" : project.bot_paused ? "Resume bot" : "Pause bot"}
+          </button>}
           <button
             type="button"
             className="btn btn-ghost btn-sm"
@@ -989,6 +1011,10 @@ export default function ProjectDetailPage() {
           </button>
         </div>
       </div>
+
+      {Boolean(project.bot_paused) && <div role="status" className="settings-block" style={{ padding: 12, margin: "0 0 14px", borderColor: "var(--warning, #d99b24)" }}>
+        <strong>This bot is paused.</strong> New chats and automatic customer replies are held until an owner or Space admin resumes it. Work already in progress may finish.
+      </div>}
 
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
         <div className="section-label" style={{ margin: 0 }}>Chats</div>

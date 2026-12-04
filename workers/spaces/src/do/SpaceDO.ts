@@ -3806,6 +3806,13 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_bot_ownership_transfers_recipient
         ON bot_ownership_transfers(space_id,to_user_id,status,created_at);`,
   },
+  {
+    version: 175,
+    description: "reversible bot pause state, separate from project archival",
+    up: `ALTER TABLE projects ADD COLUMN bot_paused INTEGER NOT NULL DEFAULT 0 CHECK (bot_paused IN (0,1));
+      ALTER TABLE projects ADD COLUMN bot_paused_at TEXT;
+      ALTER TABLE projects ADD COLUMN bot_paused_by TEXT;`,
+  },
 ];
 
 interface TemplateResourceProposalRow { id: string; blueprint_id: string; requirement_key: string; resource_type: string; required: number;
@@ -7321,6 +7328,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (method === "POST" && ownershipTransferActionMatch?.[1] && ownershipTransferActionMatch[2]) {
         return this.actOnBotOwnershipTransfer(ownershipTransferActionMatch[1], ownershipTransferActionMatch[2] as "accept" | "decline" | "cancel", request);
       }
+      const botPauseMatch = url.pathname.match(/^\/projects\/([^/]+)\/bot-pause$/);
+      if (method === "POST" && botPauseMatch?.[1]) return this.setBotPaused(botPauseMatch[1], request);
       const projectSubspacesMatch = url.pathname.match(/^\/projects\/([^/]+)\/sub-spaces$/);
       if (method === "GET" && projectSubspacesMatch?.[1]) {
         return this.listProjectSubspaces(projectSubspacesMatch[1]);
@@ -9852,6 +9861,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       visibility: string;
       created_by: string | null;
       created_at: string;
+      bot_paused: number;
+      bot_paused_at: string | null;
+      bot_paused_by: string | null;
       last_activity_at: string | null;
       kind: string;
       is_singleton_kind: number;
@@ -10667,7 +10679,35 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       ...row,
       channel_config: safeJsonParseObj(row.channel_config),
       allowed_agent_ids: safeJsonParseAgentIds(row.allowed_agent_ids),
+      ...(params !== undefined ? { viewer_can_pause: Boolean(viewerId &&
+        (row.created_by === viewerId || this.isSpaceOwnerOrAdmin(viewerId, row.space_id))) } : {}),
     });
+  }
+
+  private async setBotPaused(projectId: string, request: Request): Promise<Response> {
+    const body = await request.json<{ actor_user_id?: string; paused?: unknown }>()
+      .catch(() => ({} as { actor_user_id?: string; paused?: unknown }));
+    const actorId = body.actor_user_id?.trim() ?? "";
+    if (!actorId || typeof body.paused !== "boolean") {
+      return Response.json({ error_code: "bad_request", message: "actor_user_id and boolean paused are required" }, { status: 400 });
+    }
+    const project = queryOne<{ space_id: string; created_by: string | null; status: string }>(this.ctx.storage.sql as never,
+      "SELECT space_id,created_by,status FROM projects WHERE id=?", projectId);
+    if (!project || project.status !== "active" || !this.hasLiveSpaceMembership(project.space_id, actorId)) {
+      return Response.json({ error_code: "not_found", message: "Active bot not found" }, { status: 404 });
+    }
+    if (project.created_by !== actorId && !this.isSpaceOwnerOrAdmin(actorId, project.space_id)) {
+      return Response.json({ error_code: "forbidden", message: "Only this bot's owner or a Space owner/admin can pause it" }, { status: 403 });
+    }
+    const paused = body.paused ? 1 : 0;
+    const now = new Date().toISOString();
+    execute(this.ctx.storage.sql as never,
+      "UPDATE projects SET bot_paused=?,bot_paused_at=?,bot_paused_by=? WHERE id=? AND space_id=? AND status='active'",
+      paused, body.paused ? now : null, body.paused ? actorId : null, projectId, project.space_id);
+    const saved = queryOne<{ bot_paused: number; bot_paused_at: string | null; bot_paused_by: string | null }>(this.ctx.storage.sql as never,
+      "SELECT bot_paused,bot_paused_at,bot_paused_by FROM projects WHERE id=? AND space_id=?", projectId, project.space_id);
+    return Response.json({ project_id: projectId, bot_paused: saved?.bot_paused === 1,
+      bot_paused_at: saved?.bot_paused_at ?? null, bot_paused_by: saved?.bot_paused_by ?? null });
   }
 
   private getBotGuestModelPolicy(projectId: string, viewerId: string): Response {

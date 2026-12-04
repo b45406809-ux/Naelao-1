@@ -821,6 +821,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/bot-ownership-transfers$/,
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/ownership-transfers$/,
   /^\/spaces\/([^/]+)\/bot-ownership-transfers\/([^/]+)\/(?:accept|decline|cancel)$/,
+  /^\/spaces\/([^/]+)\/projects\/([^/]+)\/bot-pause$/,
   /^\/spaces\/([^/]+)\/agent-definitions(\/|$)/,
   /^\/spaces\/([^/]+)\/presence$/,
   /^\/spaces\/([^/]+)\/assistant-communications$/,

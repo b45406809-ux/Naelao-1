@@ -314,11 +314,13 @@ describe("owner-controlled bot group routing", () => {
       "/spaces/s/bot-ownership-transfers/transfer-1/accept",
       "/spaces/s/bot-ownership-transfers/transfer-1/decline",
       "/spaces/s/bot-ownership-transfers/transfer-1/cancel",
+      "/spaces/s/projects/bot-1/bot-pause",
     ]) expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path))).toBe(true);
     for (const path of [
       "/spaces/s/bot-ownership-transfers/transfer-1",
       "/spaces/s/bot-ownership-transfers/transfer-1/accept/other",
       "/spaces/s/projects/bot-1/ownership-transfers/transfer-1",
+      "/spaces/s/projects/bot-1/bot-pause/other",
     ]) expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path))).toBe(false);
   });
 });
