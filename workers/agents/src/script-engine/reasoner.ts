@@ -24,7 +24,7 @@ import { auditPayloadHash, type AuditDispatchGate } from "../shared/audit-gate.j
 import { boundReasonerRequestContext } from "./request-context-budget.js";
 import { isOpenRouterPlannerCandidate, type OpenRouterModelCandidate } from "../shared/openrouter-model-catalog.js";
 import { mayRetryGroupGuestFallback } from "../group-guest-model.js";
-import { denialReason } from "./budget-denial.js";
+import { budgetDenialReply } from "./budget-denial.js";
 
 export const DEPTH_MODELS = Object.freeze({
   1: GLM_5_3_FLASH_MODEL,
@@ -1184,12 +1184,12 @@ export class GatewayReasoner implements Reasoner {
             }).estimatedCredits;
           } catch { /* Keep a safe generic refusal if the estimate cannot be computed. */ }
         }
-        return { action: "give_up", reason: `${denialReason(admitted, {
+        return budgetDenialReply(admitted, {
           model: query.model,
           estimatedInputTokens: budgetRequestBytes,
           maxOutputTokens: query.max_tokens,
           ...(estimatedCredits !== undefined ? { estimatedCredits } : {}),
-        })}; no inference was sent` };
+        });
       }
       if (!admitted) return { action: "give_up", reason: "inference_budget_cap_reached: no inference was sent" };
     }
