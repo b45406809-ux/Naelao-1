@@ -10744,14 +10744,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     // all externally routed reads supply a server-derived viewer_id.
     const viewerId = params?.get("viewer_id") ?? "";
     const isSpaceManager = params?.get("space_manager") === "1";
-    if (
-      params !== undefined &&
-      row.visibility === "private" &&
-      !isSpaceManager &&
-      (!viewerId ||
-        (this.getProjectMemberRole(projectId, viewerId) === null &&
-          !this.isSpaceOwnerOrAdmin(viewerId, row.space_id)))
-    ) {
+    const legacySharingRetired = params !== undefined && this.isLegacySharingRetired(row.space_id);
+    const retiredReadDenied = legacySharingRetired && !isSpaceManager &&
+      (!viewerId || (row.created_by !== viewerId && !this.isSpaceOwnerOrAdmin(viewerId, row.space_id)));
+    const privateReadDenied = !legacySharingRetired && row.visibility === "private" && !isSpaceManager &&
+      (!viewerId || (this.getProjectMemberRole(projectId, viewerId) === null && !this.isSpaceOwnerOrAdmin(viewerId, row.space_id)));
+    if (params !== undefined && (retiredReadDenied || privateReadDenied)) {
       // Deliberately identical to a missing id: callers cannot use status, body, or wording as
       // an existence oracle for confidential workstations.
       return Response.json(
@@ -11399,9 +11397,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   ): Response {
     const spaceId = params.get("space_id") ?? "";
     const userId = params.get("user_id") ?? "";
-    const project = queryOne<{ space_id: string; status: string; visibility: string }>(
+    const project = queryOne<{ space_id: string; status: string; visibility: string; created_by: string | null }>(
       this.ctx.storage.sql as never,
-      "SELECT space_id, status, visibility FROM projects WHERE id = ?",
+      "SELECT space_id, status, visibility, created_by FROM projects WHERE id = ?",
       projectId
     );
     if (
@@ -11416,7 +11414,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     }
     const role = this.getProjectMemberRole(projectId, userId);
     const readable = params.get("access") === "read";
-    const publicSpaceMember = readable && project.visibility === "public" && Boolean(queryOne(
+    const legacySharingRetired = this.isLegacySharingRetired(project.space_id);
+    const publicSpaceMember = !legacySharingRetired && readable && project.visibility === "public" && Boolean(queryOne(
       this.ctx.storage.sql as never,
       "SELECT 1 AS member FROM space_members WHERE space_id=? AND user_id=?",
       project.space_id,
@@ -11425,10 +11424,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const allowed =
       params.get("space_manager") === "1" ||
       this.isSpaceOwnerOrAdmin(userId, project.space_id) ||
-      role === "owner" ||
-      role === "editor" ||
-      (readable && role === "viewer") ||
-      publicSpaceMember;
+      project.created_by === userId ||
+      (!legacySharingRetired && (role === "owner" || role === "editor" || (readable && role === "viewer") || publicSpaceMember));
     if (!allowed)
       return Response.json(
         {
@@ -11886,12 +11883,17 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     userId: string
   ): "owner" | "editor" | "viewer" | null {
     if (!userId) return null;
-    const row = queryOne<{ role: string }>(
+    const row = queryOne<{ role: string | null; created_by: string | null; legacy_sharing_retired: number }>(
       this.ctx.storage.sql as never,
-      "SELECT role FROM project_members WHERE project_id = ? AND user_id = ?",
+      `SELECT p.created_by,pm.role,
+         EXISTS(SELECT 1 FROM bot_legacy_share_retirements retired WHERE retired.space_id=p.space_id) AS legacy_sharing_retired
+       FROM projects p LEFT JOIN project_members pm ON pm.project_id=p.id AND pm.user_id=?
+       WHERE p.id=?`,
+      userId,
       projectId,
-      userId
     );
+    if (!row) return null;
+    if (row.legacy_sharing_retired) return row.created_by === userId ? "owner" : null;
     return (row?.role as "owner" | "editor" | "viewer" | undefined) ?? null;
   }
 
@@ -15187,12 +15189,15 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       body.project_id = body.group_project_ids[0];
     }
     if (body.project_id) {
-      const project = queryOne<{ id: string; space_id: string; status: string; visibility: string }>(
+      const project = queryOne<{ id: string; space_id: string; status: string; visibility: string; created_by: string | null }>(
         this.ctx.storage.sql as never,
-        "SELECT id, space_id, status, visibility FROM projects WHERE id = ?",
+        "SELECT id, space_id, status, visibility, created_by FROM projects WHERE id = ?",
         body.project_id,
       );
       if (!project || project.space_id !== body.space_id || project.status === "archived") {
+        return Response.json({ error_code: "not_found", message: "Project not found" }, { status: 404 });
+      }
+      if (createdBy && this.isLegacySharingRetired(body.space_id) && project.created_by !== createdBy) {
         return Response.json({ error_code: "not_found", message: "Project not found" }, { status: 404 });
       }
       // User-created threads must already be allowed into a private project. Mirrored

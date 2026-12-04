@@ -81,8 +81,15 @@ conversion process. It does not authorize a global cutover or production data ch
 - P5.4.2 local checks: Shell legacy-sharing API tests pass 2/2; Spaces Blackboard/group/migration
   suites pass 38/38; Spaces `tsc --noEmit -p .` and `git diff --check` pass. Browser acceptance is
   not yet run. The retirement page still needs staging verification against a dedicated QA Space.
+- A follow-up read audit found additional stale-ACL consumers: project detail reads, public project
+  automation access, helper calls that read `project_members`, and user-created chats. P5.4.3 makes
+  `getProjectMemberRole` return only the canonical bot owner after retirement, independently gates
+  project detail and automation routes to the bot owner/Space admin, and denies new owner-chat
+  creation to former collaborators. Seven focused Spaces suites pass 39/39 and Spaces typecheck
+  passes. This follow-up is local and awaits the P5.4.2 workflow before its own push.
 - Still open: archived-thread reads and cross-surface verification, removal/omission of legacy
   visibility/member controls, complete staging-tenant inventory, and live isolated retirement
-  acceptance. Do not retire any production Space or remove legacy schema. Next: deploy P5.4.2,
-  finish archived-record access checks, then exercise preview → bounded conversion → retirement →
-  owner and former-member readback on a fresh isolated staging Space.
+  acceptance. Do not retire any production Space or remove legacy schema. Next: finish P5.4.3,
+  deploy the remaining audit changes, finish archived-record access checks, then exercise preview
+  → bounded conversion → retirement → owner and former-member readback on a fresh isolated staging
+  Space.
