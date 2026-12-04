@@ -91,7 +91,7 @@ describe("Space bot project", () => {
             ('customer-chat','s1','bot-1','Customer','active','primary','tier_3_consult',0,'u1','2026-01-04','2026-01-04'),
             ('internal-chat','s1','bot-1','Internal','active','primary','tier_4_scratchpad',1,'u1','2026-01-05','2026-01-05')`);
 
-    const listed = await call("GET", "/threads?space_id=s1&project_id=bot-1&viewer_id=u1&bot_chat=true");
+    const listed = await call("GET", "/threads?space_id=s1&project_id=bot-1&viewer_id=u1&bot_chat=true&include_system=true");
     expect(listed.status).toBe(200);
     expect(await listed.json()).toMatchObject({ data: [expect.objectContaining({ id: "owner-chat" })], count: 1 });
     expect(storage.sql.exec<{ id: string }>("SELECT id FROM threads WHERE project_id='bot-1' AND thread_tier='tier_1_team'").toArray().map((row) => row.id)).toEqual(["team-room"]);

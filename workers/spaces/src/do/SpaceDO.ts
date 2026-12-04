@@ -14641,6 +14641,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         )
       )`);
       args.push(projectId, viewerId, projectId, viewerId);
+      // Caller-supplied include_system must not expand the public bot chat surface.
+      clauses.push("system_internal = 0");
     }
     // New groups are private even when their host bot is public. No manager mode without a
     // verified acting user bypasses this owner-membership check.
@@ -14665,7 +14667,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     } else if (!showSubThreads) {
       clauses.push("thread_kind = 'primary'");
     }
-    if (!includeSystem) clauses.push("system_internal = 0");
+    if (!includeSystem && !botChatOnly) clauses.push("system_internal = 0");
     // Scratchpads never become visible through manager flags or broad project listings.
     if (viewerId) {
       clauses.push("(thread_tier != 'tier_4_scratchpad' OR created_by = ?)");
