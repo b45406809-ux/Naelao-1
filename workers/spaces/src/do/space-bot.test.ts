@@ -58,8 +58,29 @@ describe("Space bot project", () => {
     expect(((await shared.json()) as { thread_tier: string }).thread_tier).toBe("tier_1_team");
   });
 
+  it("lists only the current member's Space bot chats after legacy sharing is retired", async () => {
+    const { call, storage } = setup();
+    const bot = (await (await call("POST", "/projects/space-bot", { space_id: "s1" })).json()) as P;
+    storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s1','u1','member'),('s1','u2','admin')");
+    storage.sql.exec("INSERT INTO bot_legacy_share_retirements(space_id,retired_by,retired_at) VALUES('s1','u2',?)", new Date().toISOString());
+    const created = await call("POST", "/threads", { id: "u1-private", space_id: "s1", project_id: bot.id, created_by: "u1" });
+    expect(created.status).toBe(201);
+
+    const ownerList = await call("GET", `/threads?space_id=s1&project_id=${bot.id}&viewer_id=u1`);
+    expect(ownerList.status).toBe(200);
+    expect(await ownerList.json()).toMatchObject({ data: [expect.objectContaining({ id: "u1-private", thread_tier: "tier_4_scratchpad" })] });
+
+    const otherMemberList = await call("GET", `/threads?space_id=s1&project_id=${bot.id}&viewer_id=u2`);
+    expect(otherMemberList.status).toBe(200);
+    expect(await otherMemberList.json()).toMatchObject({ data: [] });
+
+    const outsiderList = await call("GET", `/threads?space_id=s1&project_id=${bot.id}&viewer_id=outsider`);
+    expect(outsiderList.status).toBe(404);
+  });
+
   it("keeps customer tier-3 threads visible while worker consultations remain internal", async () => {
-    const { call } = setup();
+    const { call, storage } = setup();
+    storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s1','u1','member')");
     const bot = (await (await call("POST", "/projects/space-bot", { space_id: "s1" })).json()) as P;
     const customer = await call("POST", "/threads", {
       id: "customer-call", space_id: "s1", project_id: bot.id, created_by: "u1",
@@ -74,7 +95,7 @@ describe("Space bot project", () => {
     expect(((await worker.json()) as { thread_tier: string; system_internal: number })).toMatchObject({
       thread_tier: "tier_3_consult", system_internal: 1,
     });
-    const listed = (await (await call("GET", `/threads?space_id=s1&project_id=${bot.id}&viewer_id=u1`)).json()) as { data: Array<{ id: string }> };
+    const listed = (await (await call("GET", `/threads?space_id=s1&project_id=${bot.id}&viewer_id=u1&include_sub_threads=true`)).json()) as { data: Array<{ id: string }> };
     expect(listed.data.map((thread) => thread.id)).toContain("customer-call");
     expect(listed.data.map((thread) => thread.id)).not.toContain("worker-consult");
   });

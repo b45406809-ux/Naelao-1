@@ -96,6 +96,7 @@ describe("worker preference routes (Worker)", () => {
     const calls: string[] = [];
     const stub = { fetch: vi.fn(async (r: Request) => { const u = new URL(r.url); calls.push(`${r.method} ${u.pathname}${u.search}`);
       if (u.pathname.endsWith("/members")) return Response.json({ data: members });
+      if (u.pathname === "/projects/p1") return Response.json({ id: "p1", created_by: "u1" });
       return Response.json({ ok: true }); }) };
     const env = { ENVIRONMENT: "test", PLATFORM_SECRET: secret,
       PLATFORM_DB: { prepare: () => { const s: { bind: () => unknown; first: () => Promise<unknown> } = { bind: () => s, first: async () => ({ found: 1, role: endUserRole }) }; return s; } },

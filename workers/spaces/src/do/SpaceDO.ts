@@ -14569,7 +14569,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (
         !project ||
         (legacySharingRetired
-          ? (!viewerId || project.created_by !== viewerId)
+          ? (!viewerId || (project.role === "space"
+            ? !this.hasLiveSpaceMembership(spaceId, viewerId)
+            : project.created_by !== viewerId))
           : (project.visibility === "private" && (!viewerId ||
               (this.getProjectMemberRole(projectId, viewerId) === null && !this.isSpaceOwnerOrAdmin(viewerId, project.space_id)))))
       ) {
@@ -15200,16 +15202,19 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       body.project_id = body.group_project_ids[0];
     }
     if (body.project_id) {
-      const project = queryOne<{ id: string; space_id: string; status: string; visibility: string; created_by: string | null }>(
+      const project = queryOne<{ id: string; space_id: string; status: string; visibility: string; role: string | null; created_by: string | null }>(
         this.ctx.storage.sql as never,
-        "SELECT id, space_id, status, visibility, created_by FROM projects WHERE id = ?",
+        "SELECT id, space_id, status, visibility, role, created_by FROM projects WHERE id = ?",
         body.project_id,
       );
       if (!project || project.space_id !== body.space_id || project.status === "archived") {
         return Response.json({ error_code: "not_found", message: "Project not found" }, { status: 404 });
       }
-      if (createdBy && this.isLegacySharingRetired(body.space_id) && project.created_by !== createdBy) {
-        return Response.json({ error_code: "not_found", message: "Project not found" }, { status: 404 });
+      if (createdBy && this.isLegacySharingRetired(body.space_id)) {
+        const authorizedSpaceBotChat = project.role === "space" && this.hasLiveSpaceMembership(body.space_id, createdBy);
+        if (!authorizedSpaceBotChat && project.created_by !== createdBy) {
+          return Response.json({ error_code: "not_found", message: "Project not found" }, { status: 404 });
+        }
       }
       // User-created threads must already be allowed into a private project. Mirrored
       // service threads have no creator and are authorized by their authenticated worker route.
