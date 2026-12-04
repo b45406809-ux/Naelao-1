@@ -225,7 +225,7 @@ describe("SpaceDO migration replay", () => {
 
   it("loads the SpaceDO migration runner without generated package aliases", async () => {
     const space = await import("./SpaceDO");
-    expect(space.SPACE_DO_MIGRATIONS.at(-1)?.version).toBe(176);
+    expect(space.SPACE_DO_MIGRATIONS.at(-1)?.version).toBe(177);
     const storage = createDOStorage();
     applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, space.SPACE_DO_MIGRATIONS);
     expect(storage.sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('event_triggers')").toArray().map(column => column.name)).toContain("updated_by");
@@ -238,6 +238,7 @@ describe("SpaceDO migration replay", () => {
     expect(storage.sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('space_blueprint_installations')").toArray().map(column => column.name)).toContain("listing_id");
     expect(storage.sql.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name='bot_legacy_share_conversions'").toArray()).toHaveLength(1);
     expect(storage.sql.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name='bot_legacy_share_issues'").toArray()).toHaveLength(1);
+    expect(storage.sql.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table' AND name='bot_legacy_share_quarantine_members'").toArray()).toHaveLength(1);
     expect(storage.sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('bot_legacy_share_issues')").toArray().map(column => column.name))
       .not.toContain("message_content");
     expect(storage.sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('bot_guest_model_policies')").toArray().map(column => column.name)).toContain("fallback_model_id");

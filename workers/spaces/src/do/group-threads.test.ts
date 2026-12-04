@@ -365,4 +365,113 @@ describe("group threads", () => {
     expect(preview).not.toHaveProperty("owner_ids");
     expect((preview.issue_counts as Record<string, number>).group_capacity_exceeded).toBeGreaterThan(0);
   });
+
+  it("converts eligible shared projects atomically, creates pending read-only invitations, and is idempotent", async () => {
+    const { call, storage } = setup();
+    storage.sql.exec("DELETE FROM space_members WHERE space_id='s1' AND user_id NOT IN ('owner-p1','owner-p2')");
+    storage.sql.exec("UPDATE projects SET visibility='private' WHERE id!='p1'");
+    storage.sql.exec("INSERT INTO project_members(project_id,user_id,role) VALUES('p1','owner-p2','editor')");
+    storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s1','space-admin','admin')");
+    storage.sql.exec("INSERT INTO projects(id,space_id,name,visibility,status,default_agent_id,created_by) VALUES('admin-bot','s1','Admin bot','private','active','agent-admin','space-admin')");
+    const path = "/bot-sharing-migration/convert?space_id=s1&viewer_id=space-admin";
+    const converted = await call("POST", path, { confirmation: "convert_legacy_sharing", limit: 2 });
+    expect(converted.status).toBe(200);
+    expect(await converted.json()).toMatchObject({ processed: 1, converted: 1, projects_converted: 1, quarantined: 0 });
+    expect(storage.sql.exec<{ visibility: string }>("SELECT visibility FROM projects WHERE id='p1'").toArray()[0]?.visibility).toBe("private");
+    expect(storage.sql.exec<{ count: number }>("SELECT COUNT(*) AS count FROM project_members WHERE project_id='p1' AND user_id='owner-p2'").toArray()[0]?.count).toBe(0);
+    const conversion = storage.sql.exec<{ group_thread_id: string; status: string }>(
+      "SELECT group_thread_id,status FROM bot_legacy_share_conversions WHERE space_id='s1' AND source_type='project' AND source_id='p1'").toArray()[0];
+    expect(conversion?.status).toBe("converted");
+    expect(storage.sql.exec<{ role: string; status: string; requested_preset: string | null }>(
+      "SELECT role,status,requested_preset FROM bot_group_memberships WHERE group_thread_id=? ORDER BY role DESC", conversion?.group_thread_id).toArray())
+      .toEqual([{ role: "host", status: "accepted", requested_preset: null },
+        { role: "guest", status: "pending", requested_preset: "read_only" },
+        { role: "guest", status: "pending", requested_preset: "read_only" }]);
+    const repeat = await call("POST", path, { confirmation: "convert_legacy_sharing", limit: 2 });
+    expect(await repeat.json()).toMatchObject({ processed: 0, converted: 0, quarantined: 0 });
+    expect(storage.sql.exec<{ count: number }>("SELECT COUNT(*) AS count FROM bot_group_memberships WHERE group_thread_id=?", conversion?.group_thread_id).toArray()[0]?.count).toBe(3);
+  });
+
+  it("quarantines ambiguous legacy project owners and revokes legacy ACL visibility", async () => {
+    const { call, storage } = setup();
+    storage.sql.exec("DELETE FROM space_members WHERE space_id='s1' AND user_id NOT IN ('owner-p1','owner-p2')");
+    storage.sql.exec("UPDATE projects SET visibility='private' WHERE id!='p1'");
+    storage.sql.exec("INSERT INTO projects(id,space_id,name,visibility,status,default_agent_id,created_by) VALUES('p2-extra','s1','Extra','private','active','agent-extra','owner-p2')");
+    storage.sql.exec("INSERT INTO project_members(project_id,user_id,role) VALUES('p1','owner-p2','editor')");
+    storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s1','space-admin','admin')");
+    storage.sql.exec("INSERT INTO projects(id,space_id,name,visibility,status,default_agent_id,created_by) VALUES('admin-bot','s1','Admin bot','private','active','agent-admin','space-admin')");
+    const response = await call("POST", "/bot-sharing-migration/convert?space_id=s1&viewer_id=space-admin", {
+      confirmation: "convert_legacy_sharing", limit: 1,
+    });
+    expect(await response.json()).toMatchObject({ processed: 1, quarantined: 1, converted: 0 });
+    expect(storage.sql.exec<{ status: string }>("SELECT status FROM bot_legacy_share_conversions WHERE source_type='project' AND source_id='p1'").toArray()[0]?.status).toBe("quarantined");
+    expect(storage.sql.exec<{ issue_code: string }>("SELECT issue_code FROM bot_legacy_share_issues WHERE source_type='project' AND source_id='p1'").toArray().map((row) => row.issue_code)).toContain("member_ambiguous_bot");
+    expect(storage.sql.exec<{ member_user_id: string; candidate_bot_ids_json: string }>(
+      "SELECT member_user_id,candidate_bot_ids_json FROM bot_legacy_share_quarantine_members WHERE source_type='project' AND source_id='p1'").toArray())
+      .toContainEqual({ member_user_id: "owner-p2", candidate_bot_ids_json: '["p2","p2-extra"]' });
+    expect(storage.sql.exec<{ visibility: string }>("SELECT visibility FROM projects WHERE id='p1'").toArray()[0]?.visibility).toBe("private");
+    expect(storage.sql.exec<{ count: number }>("SELECT COUNT(*) AS count FROM project_members WHERE project_id='p1' AND user_id='owner-p2'").toArray()[0]?.count).toBe(0);
+    expect(storage.sql.exec<{ count: number }>("SELECT COUNT(*) AS count FROM bot_group_memberships WHERE group_thread_id IN (SELECT group_thread_id FROM bot_legacy_share_conversions WHERE source_id='p1')").toArray()[0]?.count).toBe(0);
+    const preview = await call("GET", "/bot-sharing-migration/preview?space_id=s1&viewer_id=space-admin");
+    expect(await preview.json()).toMatchObject({ open_quarantine_records: 1, issue_counts: { member_ambiguous_bot: 1 } });
+  });
+
+  it("converts legacy group chats in place before project ACL batches", async () => {
+    const { call, storage } = setup();
+    storage.sql.exec("UPDATE projects SET visibility='private' WHERE id IN ('p1','p2')");
+    const legacy = await call("POST", "/threads", { id: "legacy-group", space_id: "s1", group_project_ids: ["p1", "p2"] });
+    expect(legacy.status).toBe(201);
+    storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s1','space-admin','admin')");
+    const response = await call("POST", "/bot-sharing-migration/convert?space_id=s1&viewer_id=space-admin", {
+      confirmation: "convert_legacy_sharing", limit: 1,
+    });
+    expect(await response.json()).toMatchObject({ processed: 1, converted: 1, groups_converted: 1, projects_converted: 0 });
+    expect(storage.sql.exec<{ group_project_ids: string | null }>("SELECT group_project_ids FROM threads WHERE id='legacy-group'").toArray()[0]?.group_project_ids).toBeNull();
+    expect(storage.sql.exec<{ role: string; status: string; requested_preset: string | null }>(
+      "SELECT role,status,requested_preset FROM bot_group_memberships WHERE group_thread_id='legacy-group' ORDER BY role DESC").toArray())
+      .toEqual([{ role: "host", status: "accepted", requested_preset: null }, { role: "guest", status: "pending", requested_preset: "read_only" }]);
+    expect((await call("GET", "/threads/legacy-group?viewer_id=owner-p2")).status).toBe(404);
+    expect(storage.sql.exec<{ status: string }>("SELECT status FROM bot_legacy_share_conversions WHERE source_type='group_thread' AND source_id='legacy-group'").toArray()[0]?.status).toBe("converted");
+  });
+
+  it("quarantines an over-cap legacy group, preserves its bot roster metadata, and clears the legacy access list", async () => {
+    const { call, storage } = setup();
+    storage.sql.exec("INSERT INTO threads(id,space_id,project_id,title,status,group_project_ids,created_by) VALUES(?,?,?,?,?,?,?)",
+      "legacy-over-cap", "s1", "p1", "Old group", "active", JSON.stringify(["p1", "p2", "p3", "p4", "p5", "p6"]), "owner-p1");
+    storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s1','space-admin','admin')");
+    const result = await call("POST", "/bot-sharing-migration/convert?space_id=s1&viewer_id=space-admin", {
+      confirmation: "convert_legacy_sharing", limit: 1,
+    });
+    expect(await result.json()).toMatchObject({ processed: 1, quarantined: 1, converted: 0 });
+    expect(storage.sql.exec<{ group_project_ids: string | null }>("SELECT group_project_ids FROM threads WHERE id='legacy-over-cap'").toArray()[0]?.group_project_ids).toBeNull();
+    expect(storage.sql.exec<{ status: string }>("SELECT status FROM bot_legacy_share_conversions WHERE source_type='group_thread' AND source_id='legacy-over-cap'").toArray()[0]?.status).toBe("quarantined");
+    expect(storage.sql.exec<{ member_bot_id: string }>("SELECT member_bot_id FROM bot_legacy_share_quarantine_members WHERE source_type='group_thread' AND source_id='legacy-over-cap'").toArray().map((row) => row.member_bot_id).sort())
+      .toEqual(["p1", "p2", "p3", "p4", "p5", "p6"]);
+    expect(storage.sql.exec<{ issue_code: string }>("SELECT issue_code FROM bot_legacy_share_issues WHERE source_type='group_thread' AND source_id='legacy-over-cap'").toArray().map((row) => row.issue_code)).toContain("group_capacity_exceeded");
+  });
+
+  it("preserves malformed legacy membership payloads in private quarantine metadata before clearing access", async () => {
+    const { call, storage } = setup();
+    storage.sql.exec("INSERT INTO threads(id,space_id,project_id,title,status,group_project_ids,created_by) VALUES(?,?,?,?,?,?,?)",
+      "legacy-malformed", "s1", "p1", "Old group", "active", "not-json", "owner-p1");
+    storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s1','space-admin','admin')");
+    const result = await call("POST", "/bot-sharing-migration/convert?space_id=s1&viewer_id=space-admin", {
+      confirmation: "convert_legacy_sharing", limit: 1,
+    });
+    expect(await result.json()).toMatchObject({ processed: 1, quarantined: 1, converted: 0 });
+    expect(storage.sql.exec<{ source_members_json: string }>(
+      "SELECT source_members_json FROM bot_legacy_share_quarantine_members WHERE source_type='group_thread' AND source_id='legacy-malformed'").toArray())
+      .toContainEqual({ source_members_json: "not-json" });
+    expect(storage.sql.exec<{ group_project_ids: string | null }>("SELECT group_project_ids FROM threads WHERE id='legacy-malformed'").toArray()[0]?.group_project_ids).toBeNull();
+  });
+
+  it("requires explicit admin confirmation and caps each conversion batch at twenty sources", async () => {
+    const { call, storage } = setup();
+    storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s1','space-admin','admin')");
+    const path = "/bot-sharing-migration/convert?space_id=s1&viewer_id=space-admin";
+    expect((await call("POST", path, { limit: 1 })).status).toBe(400);
+    expect((await call("POST", path, { confirmation: "convert_legacy_sharing", limit: 21 })).status).toBe(400);
+    expect((await call("POST", "/bot-sharing-migration/convert?space_id=s1&viewer_id=owner-p1", { confirmation: "convert_legacy_sharing" })).status).toBe(403);
+    expect(storage.sql.exec<{ count: number }>("SELECT COUNT(*) AS count FROM bot_legacy_share_conversions").toArray()[0]?.count).toBe(0);
+  });
 });

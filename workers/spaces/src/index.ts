@@ -10773,6 +10773,22 @@ app.get(botSharingMigrationPreviewPath, async (c) => {
   } });
 });
 
+const botSharingMigrationConvertPath = "/spaces/:spaceId/bot-sharing-migration/convert";
+app.use(botSharingMigrationConvertPath, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use(botSharingMigrationConvertPath, requireSpaceMembership({ POST: "admin" }));
+app.post(botSharingMigrationConvertPath, async (c) => {
+  const { spaceId } = c.req.param();
+  const identity = getCallerIdentity(c);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+  if (!tenantId || !identity.userId) return c.json({ error_code: "unauthorized" }, 401);
+  const qs = new URLSearchParams({ space_id: spaceId, viewer_id: identity.userId });
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const res = await forwardToSpaceDO(stub, `/bot-sharing-migration/convert?${qs}`, "POST", await c.req.text());
+  return new Response(res.body, { status: res.status, headers: {
+    "content-type": res.headers.get("content-type") ?? "application/json", "cache-control": "private, no-store",
+  } });
+});
+
 app.post("/spaces/:spaceId/groups/:threadId/leave", async (c) => {
   const { spaceId, threadId } = c.req.param();
   const identity = getCallerIdentity(c);

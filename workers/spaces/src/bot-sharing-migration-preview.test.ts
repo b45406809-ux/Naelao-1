@@ -49,5 +49,9 @@ describe("legacy sharing migration preview", () => {
       group: { threadId: "thread", hostBotId: "host", memberBotIds: ["host", "guest", "extra"] },
       bots: [bot("host", "alice"), bot("guest", "bob")], currentSpaceMemberUserIds: ["alice", "bob"],
     })).toContain("invalid_legacy_group");
+    expect(previewLegacyGroup({
+      group: { threadId: "thread", hostBotId: "host", memberBotIds: ["guest", "host"] },
+      bots: [bot("host", "alice"), bot("guest", "bob")], currentSpaceMemberUserIds: ["alice", "bob"],
+    })).toContain("invalid_legacy_group");
   });
 });

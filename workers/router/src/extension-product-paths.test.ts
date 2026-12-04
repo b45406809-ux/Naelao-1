@@ -289,6 +289,7 @@ describe("owner-controlled bot group routing", () => {
     "/spaces/s/groups/thread-1/leave",
     "/spaces/s/group-memberships",
     "/spaces/s/bot-sharing-migration/preview",
+    "/spaces/s/bot-sharing-migration/convert",
     "/spaces/s/group-invitations",
     "/spaces/s/group-invitations/invite-1/accept",
     "/spaces/s/group-invitations/invite-1/decline",
@@ -306,6 +307,7 @@ describe("owner-controlled bot group routing", () => {
       "/spaces/s/groups/thread-1/members/bot-2/owner-chat",
       "/spaces/s/group-memberships/thread-1",
       "/spaces/s/bot-sharing-migration/preview/projects",
+      "/spaces/s/bot-sharing-migration/convert/again",
       "/spaces/s/group-invitations/invite-1/delete",
       "/spaces/s/group-invitations/invite-1/accept/other",
     ]) expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path))).toBe(false);

@@ -1,5 +1,5 @@
 import { assistantVoiceSettings } from "../assistant-voice-settings.js";
-import { previewLegacyGroup, previewLegacySharedProject, type LegacyShareBotCandidate } from "../bot-sharing-migration-preview.js";
+import { previewLegacyGroup, previewLegacySharedProject, type LegacyShareBotCandidate, type LegacyShareIssueCode } from "../bot-sharing-migration-preview.js";
 import { EntitlementsChecker, assertExecutionPlanResources, getExecutionLimits } from "@naelao/entitlements";
 import { parseScratchpadCiphertext } from "@naelao/agent-sdk";
 import { parseArtifactLinters, lintArtifact } from "@naelao/agent-sdk";
@@ -3845,6 +3845,25 @@ const MIGRATIONS: Migration[] = [
       CREATE INDEX IF NOT EXISTS idx_bot_legacy_share_issues_space
         ON bot_legacy_share_issues(space_id,status,issue_code,created_at);`,
   },
+  {
+    version: 177,
+    description: "preserve legacy share member identity metadata for later quarantine review without restoring ACL access",
+    up: `CREATE TABLE IF NOT EXISTS bot_legacy_share_quarantine_members (
+        record_id TEXT PRIMARY KEY,
+        space_id TEXT NOT NULL,
+        source_type TEXT NOT NULL CHECK (source_type IN ('project','group_thread')),
+        source_id TEXT NOT NULL,
+        issue_code TEXT NOT NULL CHECK (issue_code IN ('missing_owner','owner_not_current_member','host_not_executable','member_no_bot','member_ambiguous_bot','member_not_current_member','group_capacity_exceeded','invalid_legacy_group')),
+        member_user_id TEXT,
+        member_bot_id TEXT,
+        candidate_bot_ids_json TEXT NOT NULL DEFAULT '[]',
+        source_members_json TEXT,
+        created_at TEXT NOT NULL,
+        CHECK (member_user_id IS NOT NULL OR member_bot_id IS NOT NULL OR source_members_json IS NOT NULL)
+      );
+      CREATE INDEX IF NOT EXISTS idx_bot_legacy_share_quarantine_source
+        ON bot_legacy_share_quarantine_members(space_id,source_type,source_id,issue_code);`,
+  },
 ];
 
 interface TemplateResourceProposalRow { id: string; blueprint_id: string; requirement_key: string; resource_type: string; required: number;
@@ -7336,6 +7355,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (method === "GET" && url.pathname === "/bot-sharing-migration/preview") {
         return this.previewBotSharingMigration(url.searchParams);
       }
+      if (method === "POST" && url.pathname === "/bot-sharing-migration/convert") {
+        return this.convertBotSharingMigration(request, url.searchParams);
+      }
       if (method === "GET" && url.pathname === "/projects/blackboard-visible-page") {
         return this.listBlackboardVisibleProjectPage(url.searchParams);
       }
@@ -10810,6 +10832,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (issues.length === 0) readyGroups += 1;
       for (const issue of issues) issueCounts[issue] = (issueCounts[issue] ?? 0) + 1;
     }
+    for (const issue of queryAll<{ issue_code: string; count: number }>(this.ctx.storage.sql as never,
+      `SELECT issue_code,COUNT(*) AS count FROM bot_legacy_share_issues
+       WHERE space_id=? AND status='open' GROUP BY issue_code`, spaceId)) {
+      issueCounts[issue.issue_code] = (issueCounts[issue.issue_code] ?? 0) + issue.count;
+    }
     return Response.json({
       space_id: spaceId,
       read_only: true,
@@ -10824,6 +10851,203 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       open_quarantine_records: queryOne<{ count: number }>(this.ctx.storage.sql as never,
         "SELECT COUNT(*) AS count FROM bot_legacy_share_issues WHERE space_id=? AND status='open'", spaceId)?.count ?? 0,
     }, { headers: { "cache-control": "private, no-store" } });
+  }
+
+  private async convertBotSharingMigration(request: Request, params: URLSearchParams): Promise<Response> {
+    const spaceId = params.get("space_id") ?? "";
+    const actorId = params.get("viewer_id") ?? "";
+    const headers = { "cache-control": "private, no-store" };
+    if (!spaceId || !actorId || !this.hasLiveSpaceMembership(spaceId, actorId) || !this.isSpaceOwnerOrAdmin(actorId, spaceId)) {
+      return Response.json({ error_code: "forbidden" }, { status: 403, headers });
+    }
+    const body = await request.json<{ confirmation?: string; limit?: number }>().catch(() => ({} as Record<string, never>));
+    if (body.confirmation !== "convert_legacy_sharing") {
+      return Response.json({ error_code: "explicit_confirmation_required" }, { status: 400, headers });
+    }
+    const limit = body.limit ?? 20;
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 20) {
+      return Response.json({ error_code: "invalid_batch_limit", maximum: 20 }, { status: 400, headers });
+    }
+
+    const groupRows = queryAll<{ id: string; project_id: string; group_project_ids: string }>(this.ctx.storage.sql as never,
+      `SELECT t.id,t.project_id,t.group_project_ids FROM threads t
+       WHERE t.space_id=? AND t.status='active' AND t.group_project_ids IS NOT NULL
+         AND NOT EXISTS (SELECT 1 FROM bot_group_memberships gm WHERE gm.group_thread_id=t.id AND gm.role='host' AND gm.status='accepted')
+         AND NOT EXISTS (SELECT 1 FROM bot_legacy_share_conversions c WHERE c.space_id=t.space_id AND c.source_type='group_thread' AND c.source_id=t.id)
+       ORDER BY t.id LIMIT ?`, spaceId, limit);
+    const projectLimit = Math.max(0, limit - groupRows.length);
+    const projectRows = projectLimit > 0 ? queryAll<LegacyShareBotCandidate & { visibility: string; name: string }>(this.ctx.storage.sql as never,
+      `SELECT p.id,p.created_by,p.default_agent_id,p.status,p.role,p.visibility,p.name FROM projects p
+       WHERE p.space_id=? AND p.status='active' AND (p.role IS NULL OR p.role!='space')
+         AND (p.visibility='public' OR EXISTS(SELECT 1 FROM project_members pm WHERE pm.project_id=p.id AND pm.user_id!=COALESCE(p.created_by,'')))
+         AND NOT EXISTS (SELECT 1 FROM bot_legacy_share_conversions c WHERE c.space_id=p.space_id AND c.source_type='project' AND c.source_id=p.id)
+       ORDER BY p.id LIMIT ?`, spaceId, projectLimit) : [];
+
+    const counts = { processed: 0, converted: 0, quarantined: 0, groups_converted: 0, projects_converted: 0 };
+    const now = new Date().toISOString();
+    const issueUpsert = (sourceType: "project" | "group_thread", sourceId: string, issueCode: string, details: Record<string, number>) => {
+      execute(this.ctx.storage.sql as never,
+        `INSERT INTO bot_legacy_share_issues(issue_id,space_id,source_type,source_id,issue_code,details_json,status,created_at)
+         VALUES(?,?,?,?,?,?, 'open',?) ON CONFLICT(space_id,source_type,source_id,issue_code)
+         DO UPDATE SET details_json=excluded.details_json,status='open',resolved_at=NULL`,
+        crypto.randomUUID(), spaceId, sourceType, sourceId, issueCode, JSON.stringify(details), now);
+    };
+    const quarantineMember = (sourceType: "project" | "group_thread", sourceId: string, issueCode: LegacyShareIssueCode,
+      memberUserId: string | null, memberBotId: string | null, candidateBotIds: string[], sourceMembersJson: string | null = null) => {
+      execute(this.ctx.storage.sql as never,
+        `INSERT INTO bot_legacy_share_quarantine_members
+         (record_id,space_id,source_type,source_id,issue_code,member_user_id,member_bot_id,candidate_bot_ids_json,source_members_json,created_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?)`, crypto.randomUUID(), spaceId, sourceType, sourceId, issueCode,
+        memberUserId, memberBotId, JSON.stringify(candidateBotIds), sourceMembersJson, now);
+    };
+    const quarantineLegacyProjectAccess = (projectId: string, ownerId: string | null) => {
+      execute(this.ctx.storage.sql as never, "UPDATE projects SET visibility='private' WHERE id=? AND space_id=?", projectId, spaceId);
+      execute(this.ctx.storage.sql as never,
+        `DELETE FROM project_members WHERE project_id=? AND (? IS NULL OR user_id!=?)
+         AND EXISTS(SELECT 1 FROM projects WHERE id=? AND space_id=?)`, projectId, ownerId, ownerId, projectId, spaceId);
+    };
+    const insertHostMembership = (groupThreadId: string, hostBotId: string, ownerId: string) => {
+      execute(this.ctx.storage.sql as never,
+        `INSERT INTO bot_group_memberships
+         (id,group_thread_id,space_id,member_bot_id,bot_owner_user_id,role,status,invited_by,accepted_at,created_at,updated_at)
+         VALUES (?,?,?,?,?,'host','accepted',NULL,?,?,?)`,
+        crypto.randomUUID(), groupThreadId, spaceId, hostBotId, ownerId, now, now, now);
+    };
+    const insertGuestInvitations = (groupThreadId: string, hostOwnerId: string, guestBotIds: string[], bots: LegacyShareBotCandidate[]) => {
+      const byId = new Map(bots.map((bot) => [bot.id, bot]));
+      for (const botId of guestBotIds) {
+        const guest = byId.get(botId);
+        if (!guest?.created_by) throw new Error("legacy guest changed during conversion");
+        execute(this.ctx.storage.sql as never,
+          `INSERT INTO bot_group_memberships
+           (id,group_thread_id,space_id,member_bot_id,bot_owner_user_id,role,status,requested_preset,requested_target,invited_by,created_at,updated_at)
+           VALUES (?,?,?, ?,?,'guest','pending','read_only',NULL,?,?,?)`,
+          crypto.randomUUID(), groupThreadId, spaceId, botId, guest.created_by, hostOwnerId, now, now);
+      }
+    };
+    const recordConversion = (sourceType: "project" | "group_thread", sourceId: string, status: "converted" | "quarantined", hostBotId: string | null, groupThreadId: string | null) => {
+      execute(this.ctx.storage.sql as never,
+        `INSERT INTO bot_legacy_share_conversions(space_id,source_type,source_id,status,host_bot_id,group_thread_id,created_at,updated_at)
+         VALUES(?,?,?,?,?,?,?,?)`, spaceId, sourceType, sourceId, status, hostBotId, groupThreadId, now, now);
+    };
+
+    try {
+      // Convert explicit legacy groups first: each transaction replaces the old thread-level
+      // access list with pending owner-accepted memberships before project ACLs are retired.
+      for (const group of groupRows) {
+        const outcome = this.ctx.storage.transactionSync(() => {
+          if (queryOne(this.ctx.storage.sql as never,
+            "SELECT 1 AS found FROM bot_legacy_share_conversions WHERE space_id=? AND source_type='group_thread' AND source_id=?", spaceId, group.id)) return "skipped" as const;
+          const currentThread = queryOne<{ project_id: string | null; group_project_ids: string }>(this.ctx.storage.sql as never,
+            "SELECT project_id,group_project_ids FROM threads WHERE id=? AND space_id=? AND status='active'", group.id, spaceId);
+          if (!currentThread || !currentThread.group_project_ids) return "skipped" as const;
+          const botRows = queryAll<LegacyShareBotCandidate>(this.ctx.storage.sql as never,
+            "SELECT id,created_by,default_agent_id,status,role FROM projects WHERE space_id=? AND status='active'", spaceId);
+          const currentSpaceMemberUserIds = queryAll<{ user_id: string }>(this.ctx.storage.sql as never,
+            "SELECT user_id FROM space_members WHERE space_id=?", spaceId).map((row) => row.user_id);
+          const memberBotIds = safeJsonParseAgentIds(currentThread.group_project_ids) ?? [];
+          const issues = previewLegacyGroup({ group: { threadId: group.id, hostBotId: currentThread.project_id, memberBotIds }, bots: botRows, currentSpaceMemberUserIds });
+          const host = botRows.find((bot) => bot.id === currentThread.project_id);
+          if (issues.length) {
+            if (currentThread.project_id) quarantineLegacyProjectAccess(currentThread.project_id, host?.created_by ?? null);
+            execute(this.ctx.storage.sql as never, "UPDATE threads SET group_project_ids=NULL,updated_at=? WHERE id=? AND space_id=?", now, group.id, spaceId);
+            for (const issue of issues) issueUpsert("group_thread", group.id, issue, { member_count: memberBotIds.length });
+            const recordIssue = issues.includes("group_capacity_exceeded") ? "group_capacity_exceeded" : issues[0] ?? "invalid_legacy_group";
+            for (const memberBotId of memberBotIds) {
+              const memberBot = botRows.find((bot) => bot.id === memberBotId);
+              quarantineMember("group_thread", group.id, recordIssue, memberBot?.created_by ?? null, memberBotId, [memberBotId], currentThread.group_project_ids);
+            }
+            if (memberBotIds.length === 0 && currentThread.project_id) {
+              quarantineMember("group_thread", group.id, recordIssue, host?.created_by ?? null, currentThread.project_id, [], currentThread.group_project_ids);
+            } else if (memberBotIds.length === 0) {
+              quarantineMember("group_thread", group.id, recordIssue, null, null, [], currentThread.group_project_ids);
+            }
+            recordConversion("group_thread", group.id, "quarantined", currentThread.project_id, group.id);
+            return "quarantined" as const;
+          }
+          if (!currentThread.project_id || !host?.created_by) throw new Error("validated legacy group host disappeared");
+          insertHostMembership(group.id, currentThread.project_id, host.created_by);
+          insertGuestInvitations(group.id, host.created_by, memberBotIds.filter((id) => id !== currentThread.project_id), botRows);
+          execute(this.ctx.storage.sql as never, "UPDATE threads SET group_project_ids=NULL,updated_at=? WHERE id=? AND space_id=?", now, group.id, spaceId);
+          recordConversion("group_thread", group.id, "converted", currentThread.project_id, group.id);
+          return "converted" as const;
+        });
+        if (outcome !== "skipped") {
+          counts.processed += 1;
+          if (outcome === "converted") { counts.converted += 1; counts.groups_converted += 1; }
+          else counts.quarantined += 1;
+        }
+      }
+
+      for (const project of projectRows) {
+        const outcome = this.ctx.storage.transactionSync(() => {
+          if (queryOne(this.ctx.storage.sql as never,
+            "SELECT 1 AS found FROM bot_legacy_share_conversions WHERE space_id=? AND source_type='project' AND source_id=?", spaceId, project.id)) return "skipped" as const;
+          const currentProject = queryOne<LegacyShareBotCandidate & { visibility: string; name: string }>(this.ctx.storage.sql as never,
+            "SELECT id,created_by,default_agent_id,status,role,visibility,name FROM projects WHERE id=? AND space_id=? AND status='active'", project.id, spaceId);
+          if (!currentProject) return "skipped" as const;
+          const botRows = queryAll<LegacyShareBotCandidate>(this.ctx.storage.sql as never,
+            "SELECT id,created_by,default_agent_id,status,role FROM projects WHERE space_id=? AND status='active'", spaceId);
+          const currentSpaceMemberUserIds = queryAll<{ user_id: string }>(this.ctx.storage.sql as never,
+            "SELECT user_id FROM space_members WHERE space_id=?", spaceId).map((row) => row.user_id);
+          const projectMemberUserIds = queryAll<{ user_id: string }>(this.ctx.storage.sql as never,
+            "SELECT user_id FROM project_members WHERE project_id=?", project.id).map((row) => row.user_id);
+          const classification = previewLegacySharedProject({ project: currentProject, projectMemberUserIds, currentSpaceMemberUserIds, bots: botRows });
+          if (!classification.candidate) return "skipped" as const;
+          if (classification.issues.length) {
+            const formerUserIds = new Set(projectMemberUserIds.filter((id) => id !== currentProject.created_by));
+            if (currentProject.visibility === "public") {
+              for (const userId of currentSpaceMemberUserIds) if (userId !== currentProject.created_by) formerUserIds.add(userId);
+            }
+            for (const memberUserId of formerUserIds) {
+              const candidateBotIds = botRows.filter((bot) => bot.id !== project.id && bot.created_by === memberUserId && bot.status === "active" &&
+                bot.default_agent_id !== null && bot.role !== "space").map((bot) => bot.id).sort();
+              const issueCode: LegacyShareIssueCode = !currentSpaceMemberUserIds.includes(memberUserId) ? "member_not_current_member"
+                : candidateBotIds.length === 0 ? "member_no_bot"
+                : candidateBotIds.length > 1 ? "member_ambiguous_bot"
+                : classification.issues.includes("group_capacity_exceeded") ? "group_capacity_exceeded"
+                : classification.issues[0] ?? "invalid_legacy_group";
+              quarantineMember("project", project.id, issueCode, memberUserId, null, candidateBotIds);
+            }
+            if (formerUserIds.size === 0 && currentProject.created_by && classification.issues.some((issue) =>
+              issue === "missing_owner" || issue === "owner_not_current_member" || issue === "host_not_executable")) {
+              const hostIssue = classification.issues.find((issue): issue is LegacyShareIssueCode =>
+                issue === "missing_owner" || issue === "owner_not_current_member" || issue === "host_not_executable") ?? "host_not_executable";
+              quarantineMember("project", project.id, hostIssue, currentProject.created_by, project.id, []);
+            }
+            quarantineLegacyProjectAccess(project.id, currentProject.created_by);
+            for (const issue of classification.issues) issueUpsert("project", project.id, issue, {
+              member_count: new Set(projectMemberUserIds.filter((id) => id !== currentProject.created_by)).size,
+              mapped_bot_count: classification.guestBotIds.length,
+            });
+            recordConversion("project", project.id, "quarantined", project.id, null);
+            return "quarantined" as const;
+          }
+          let groupThreadId: string | null = null;
+          if (classification.guestBotIds.length > 0) {
+            groupThreadId = crypto.randomUUID();
+            execute(this.ctx.storage.sql as never,
+              `INSERT INTO threads(id,space_id,user_id,project_id,title,status,thread_kind,created_at,updated_at,thread_tier,created_by,system_internal)
+               VALUES(?,?,?,?,?,'active','primary',?,?,'tier_2_task',?,0)`,
+              groupThreadId, spaceId, currentProject.created_by, project.id, "Group chat", now, now, currentProject.created_by);
+            if (!currentProject.created_by) throw new Error("validated shared project owner disappeared");
+            insertHostMembership(groupThreadId, project.id, currentProject.created_by);
+            insertGuestInvitations(groupThreadId, currentProject.created_by, classification.guestBotIds, botRows);
+          }
+          quarantineLegacyProjectAccess(project.id, currentProject.created_by);
+          recordConversion("project", project.id, "converted", project.id, groupThreadId);
+          return "converted" as const;
+        });
+        if (outcome !== "skipped") {
+          counts.processed += 1;
+          if (outcome === "converted") { counts.converted += 1; counts.projects_converted += 1; }
+          else counts.quarantined += 1;
+        }
+      }
+    } catch {
+      return Response.json({ error_code: "legacy_share_batch_failed", ...counts }, { status: 500, headers });
+    }
+    return Response.json({ space_id: spaceId, batch_limit: limit, ...counts, metadata_only: true }, { headers });
   }
 
   private getBotGuestModelPolicy(projectId: string, viewerId: string): Response {

@@ -88,7 +88,7 @@ export function previewLegacyGroup(input: {
 }): LegacyShareIssueCode[] {
   const members = new Set(input.group.memberBotIds);
   const hostId = input.group.hostBotId;
-  if (!hostId || members.size < 2 || !members.has(hostId) || members.size !== input.group.memberBotIds.length) {
+  if (!hostId || input.group.memberBotIds[0] !== hostId || members.size < 2 || members.size !== input.group.memberBotIds.length) {
     return ["invalid_legacy_group"];
   }
   if (members.size > 5) return ["group_capacity_exceeded"];
