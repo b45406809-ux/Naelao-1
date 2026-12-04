@@ -191,8 +191,9 @@ test("J2.3: switching Spaces ignores stale requests and persists the selection a
     await spaceOption.click();
     await expect(page.locator(".space-name")).toHaveText(name);
     // The selection updates before the Shell finishes routing home. This fixture's root route
-    // redirects to /new; wait for that final page so the pathname effect has closed the drawer.
-    await page.waitForURL(new RegExp(`/p/${productSlug}/new$`), { waitUntil: "networkidle" });
+    // redirects to /new; wait for that final URL without waiting on the deliberately held stale
+    // projects request from Space A.
+    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/new$`));
     if ((page.viewportSize()?.width ?? 1280) <= 900) {
       await expect(page.locator(".home-mobile-menu-btn")).toBeVisible();
       await expect(page.locator("#sidebar")).not.toHaveClass(/mobile-open/);
