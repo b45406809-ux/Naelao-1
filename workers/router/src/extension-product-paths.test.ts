@@ -306,6 +306,21 @@ describe("owner-controlled bot group routing", () => {
       "/spaces/s/group-invitations/invite-1/accept/other",
     ]) expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path))).toBe(false);
   });
+
+  it("routes only the owner-transfer inbox and exact request/decision paths", () => {
+    for (const path of [
+      "/spaces/s/bot-ownership-transfers",
+      "/spaces/s/projects/bot-1/ownership-transfers",
+      "/spaces/s/bot-ownership-transfers/transfer-1/accept",
+      "/spaces/s/bot-ownership-transfers/transfer-1/decline",
+      "/spaces/s/bot-ownership-transfers/transfer-1/cancel",
+    ]) expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path))).toBe(true);
+    for (const path of [
+      "/spaces/s/bot-ownership-transfers/transfer-1",
+      "/spaces/s/bot-ownership-transfers/transfer-1/accept/other",
+      "/spaces/s/projects/bot-1/ownership-transfers/transfer-1",
+    ]) expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path))).toBe(false);
+  });
 });
 
 describe("planner worker conflict review routing", () => {

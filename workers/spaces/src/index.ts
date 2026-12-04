@@ -7468,6 +7468,39 @@ app.use("/spaces/:spaceId/projects/:projectId/members", requireInternalHmac((c) 
 app.use("/spaces/:spaceId/projects/:projectId/members", requireSpaceMembership({ GET: "member", POST: "admin" }));
 app.use("/spaces/:spaceId/projects/:projectId/members/:userId", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
 app.use("/spaces/:spaceId/projects/:projectId/members/:userId", requireSpaceMembership({ DELETE: "admin" }));
+const botOwnershipTransferInboxPath = "/spaces/:spaceId/bot-ownership-transfers";
+const botOwnershipTransferRequestPath = "/spaces/:spaceId/projects/:projectId/ownership-transfers";
+const botOwnershipTransferActionPath = "/spaces/:spaceId/bot-ownership-transfers/:transferId/:action";
+for (const path of [botOwnershipTransferInboxPath, botOwnershipTransferRequestPath, botOwnershipTransferActionPath]) {
+  app.use(path, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+}
+app.use(botOwnershipTransferInboxPath, requireSpaceMembership({ GET: "member" }));
+app.use(botOwnershipTransferRequestPath, requireSpaceMembership({ POST: "member" }));
+app.use(botOwnershipTransferActionPath, requireSpaceMembership({ POST: "member" }));
+app.get(botOwnershipTransferInboxPath, async (c) => {
+  const identity = getCallerIdentity(c);
+  if (!identity.tenantId || !identity.userId) return c.json({ error_code: "unauthorized" }, 401);
+  const stub = await spaceDoStub(c.env, c.req.param("spaceId"), identity.tenantId);
+  const response = await forwardToSpaceDO(stub, `/bot-ownership-transfers?viewer_id=${encodeURIComponent(identity.userId)}`, "GET");
+  return new Response(response.body, { status: response.status, headers: { "content-type": response.headers.get("content-type") ?? "application/json", "cache-control": "private, no-store" } });
+});
+app.post(botOwnershipTransferRequestPath, async (c) => {
+  const identity = getCallerIdentity(c);
+  if (!identity.tenantId || !identity.userId) return c.json({ error_code: "unauthorized" }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  const stub = await spaceDoStub(c.env, c.req.param("spaceId"), identity.tenantId);
+  const response = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(c.req.param("projectId"))}/ownership-transfers`, "POST", JSON.stringify({ ...body, actor_user_id: identity.userId }));
+  return new Response(response.body, { status: response.status, headers: { "content-type": response.headers.get("content-type") ?? "application/json" } });
+});
+app.post(botOwnershipTransferActionPath, async (c) => {
+  const identity = getCallerIdentity(c);
+  if (!identity.tenantId || !identity.userId) return c.json({ error_code: "unauthorized" }, 401);
+  const action = c.req.param("action");
+  if (action !== "accept" && action !== "decline" && action !== "cancel") return c.json({ error_code: "not_found" }, 404);
+  const stub = await spaceDoStub(c.env, c.req.param("spaceId"), identity.tenantId);
+  const response = await forwardToSpaceDO(stub, `/bot-ownership-transfers/${encodeURIComponent(c.req.param("transferId"))}/${action}`, "POST", JSON.stringify({ actor_user_id: identity.userId }));
+  return new Response(response.body, { status: response.status, headers: { "content-type": response.headers.get("content-type") ?? "application/json" } });
+});
 app.use("/spaces/:spaceId/projects/:projectId/activate-thread", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
 app.use("/spaces/:spaceId/projects/:projectId/activate-thread", requireSpaceMembership({ POST: "member" }));
 app.use("/spaces/:spaceId/projects/:projectId/mode", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));

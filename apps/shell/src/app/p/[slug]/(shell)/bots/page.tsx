@@ -6,7 +6,7 @@ import { Button, Card, CardDesc, CardTitle } from "@naelao/ui";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { useProduct } from "@/lib/product-context";
 import { useSessionCredentials } from "@/lib/auth-provider";
-import { acceptBotGroupInvitation, createBotGroup, createThread, declineBotGroupInvitation, inviteBotToGroup, leaveBotGroup, listAgentDefinitions, listBotGroupCandidates, listBotGroupInvitations, listMySpaces, listProjectStewardReviews, listProjects, listScheduledJobs, listThreads, removeBotFromGroup, recordProjectStewardDecision, type AgentDefinitionSummary, type BotGroupAccessPreset, type BotGroupCandidate, type BotGroupInvitation, type Project, type ProjectStewardReview, type ScheduledJob, type ThreadSummary } from "@/lib/api";
+import { acceptBotGroupInvitation, actOnBotOwnershipTransfer, createBotGroup, createThread, declineBotGroupInvitation, inviteBotToGroup, leaveBotGroup, listAgentDefinitions, listBotGroupCandidates, listBotGroupInvitations, listBotOwnershipTransfers, listMySpaces, listProjectStewardReviews, listProjects, listScheduledJobs, listSpaceMembers, listThreads, removeBotFromGroup, requestBotOwnershipTransfer, recordProjectStewardDecision, type AgentDefinitionSummary, type BotGroupAccessPreset, type BotGroupCandidate, type BotGroupInvitation, type BotOwnershipTransfer, type Project, type ProjectStewardReview, type ScheduledJob, type SpaceMember, type ThreadSummary } from "@/lib/api";
 import { BotAvatar } from "@/lib/botAvatar";
 import { relativeTime } from "@/lib/relativeTime";
 import { canManageSpaceSettings } from "@/lib/roles";
@@ -35,6 +35,11 @@ export default function ProjectBotsPage() {
   const [groupPreset, setGroupPreset] = React.useState<BotGroupAccessPreset>("read_only");
   const [groupTarget, setGroupTarget] = React.useState("");
   const [groupInvitations, setGroupInvitations] = React.useState<BotGroupInvitation[]>([]);
+  const [ownershipTransfers, setOwnershipTransfers] = React.useState<BotOwnershipTransfer[]>([]);
+  const [spaceMembers, setSpaceMembers] = React.useState<SpaceMember[]>([]);
+  const [transferRecipientByBot, setTransferRecipientByBot] = React.useState<Record<string, string>>({});
+  const [ownershipActionId, setOwnershipActionId] = React.useState<string | null>(null);
+  const [ownershipError, setOwnershipError] = React.useState<string | null>(null);
   const [groupCandidates, setGroupCandidates] = React.useState<BotGroupCandidate[]>([]);
   const [acceptedGroupPresets, setAcceptedGroupPresets] = React.useState<Record<string, BotGroupAccessPreset>>({});
   const [groupActionId, setGroupActionId] = React.useState<string | null>(null);
@@ -51,6 +56,8 @@ export default function ProjectBotsPage() {
     setThreads([]);
     setGroupCandidates([]);
     setGroupInvitations([]);
+    setOwnershipTransfers([]);
+    setSpaceMembers([]);
     setScheduledJobs([]);
     setStewardReviews([]);
     setCanDecideReviews(false);
@@ -73,6 +80,13 @@ export default function ProjectBotsPage() {
       } catch {
         // Group invitations are additive UI; keep the rest of the Bots page usable if an older
         // staging deployment does not yet expose these routes.
+      }
+      try {
+        setOwnershipTransfers(await listBotOwnershipTransfers(activeSpaceId, session));
+        setSpaceMembers(await listSpaceMembers(activeSpaceId, session));
+      } catch {
+        setOwnershipTransfers([]);
+        setSpaceMembers([]);
       }
       try {
         setGroupCandidates(await listBotGroupCandidates(activeSpaceId, session));
@@ -185,6 +199,39 @@ export default function ProjectBotsPage() {
       setGroupError("Couldn’t update group membership. Refresh and try again.");
     } finally {
       setGroupActionId(null);
+    }
+  }
+
+  async function offerBotTransfer(project: Project) {
+    const recipientUserId = transferRecipientByBot[project.id]?.trim();
+    if (!session || !recipientUserId || ownershipActionId) return;
+    setOwnershipActionId(project.id);
+    setOwnershipError(null);
+    try {
+      await requestBotOwnershipTransfer(activeSpaceId, project.id, recipientUserId, session);
+      setTransferRecipientByBot((current) => ({ ...current, [project.id]: "" }));
+      await refresh();
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "";
+      setOwnershipError(message.includes("legacy_project_membership_requires_migration")
+        ? `Resolve existing project sharing for ${project.name} before transferring it.`
+        : `Couldn’t offer ${project.name} to that Space member. Refresh and try again.`);
+    } finally {
+      setOwnershipActionId(null);
+    }
+  }
+
+  async function respondToOwnershipTransfer(transfer: BotOwnershipTransfer, action: "accept" | "decline" | "cancel") {
+    if (!session || ownershipActionId) return;
+    setOwnershipActionId(transfer.id);
+    setOwnershipError(null);
+    try {
+      await actOnBotOwnershipTransfer(activeSpaceId, transfer.id, action, session);
+      await refresh();
+    } catch {
+      setOwnershipError("Couldn’t update this ownership offer. Refresh and try again.");
+    } finally {
+      setOwnershipActionId(null);
     }
   }
 
@@ -404,6 +451,26 @@ export default function ProjectBotsPage() {
                 </div>)}
               </div>
             </section>}
+            {ownershipTransfers.length > 0 && <section aria-label="Bot ownership offers" className="settings-block" style={{ padding: 14, marginBottom: 12 }}>
+              <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Bot ownership offers</div>
+              <div style={{ display: "grid", gap: 8 }}>
+                {ownershipTransfers.map((transfer) => {
+                  const memberName = spaceMembers.find((member) => member.end_user_id === (transfer.direction === "incoming" ? transfer.from_user_id : transfer.to_user_id))?.display_name?.trim() || "a Space member";
+                  return <div key={transfer.id} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                    <span style={{ fontSize: 12, color: "var(--text2)" }}>{transfer.direction === "incoming"
+                      ? <>Accept ownership of <strong>{transfer.bot_name}</strong> from {memberName}? Existing owner chats stay private to their creator, and accepted guest groups must invite the bot again.</>
+                      : <>Ownership offer for <strong>{transfer.bot_name}</strong> is waiting for {memberName}.</>}</span>
+                    <span style={{ display: "flex", gap: 6 }}>
+                      {transfer.direction === "incoming" ? <>
+                        <Button disabled={ownershipActionId !== null} onClick={() => void respondToOwnershipTransfer(transfer, "accept")}>{ownershipActionId === transfer.id ? "Saving…" : "Accept ownership"}</Button>
+                        <Button variant="ghost" disabled={ownershipActionId !== null} onClick={() => void respondToOwnershipTransfer(transfer, "decline")}>Decline</Button>
+                      </> : <Button variant="ghost" disabled={ownershipActionId !== null} onClick={() => void respondToOwnershipTransfer(transfer, "cancel")}>{ownershipActionId === transfer.id ? "Canceling…" : "Cancel offer"}</Button>}
+                    </span>
+                  </div>;
+                })}
+              </div>
+            </section>}
+            {ownershipError && <p role="alert" style={{ color: "#dc2626", fontSize: 12, margin: "0 0 8px" }}>{ownershipError}</p>}
             {groupError && !groupOpen && <p role="alert" style={{ color: "#dc2626", fontSize: 12, margin: "0 0 8px" }}>{groupError}</p>}
             {groupThreads.length === 0 ? (
               <p style={{ color: "var(--text3)", fontSize: 12.5, margin: 0 }}>No groups yet. Create a group hosted by one bot and invite other bots.</p>
@@ -489,6 +556,14 @@ export default function ProjectBotsPage() {
                   </Button>
                   <Button variant="ghost" onClick={() => router.push(project.role === "space" ? `/p/${product.slug}/dashboard/assistant` : `/p/${product.slug}/projects/${project.id}`)}>{project.role === "space" ? "Space bot settings" : "Project settings"}</Button>
                 </div>
+                {project.role !== "space" && groupCandidates.some((candidate) => candidate.id === project.id && candidate.owned_by_viewer) && <div style={{ display: "flex", gap: 8, marginTop: 10, flexWrap: "wrap" }}>
+                  <select aria-label={`New owner for ${project.name}`} value={transferRecipientByBot[project.id] ?? ""} onChange={(event) => setTransferRecipientByBot((current) => ({ ...current, [project.id]: event.target.value }))}
+                    style={{ minWidth: 180, background: "var(--surface2)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 6, padding: "7px 9px", font: "inherit", fontSize: 12 }}>
+                    <option value="">Choose a Space member</option>
+                    {spaceMembers.filter((member) => member.status === "active" && member.end_user_id !== project.created_by).map((member) => <option key={member.end_user_id} value={member.end_user_id}>{member.display_name?.trim() || "Space member"}</option>)}
+                  </select>
+                  <Button variant="ghost" disabled={ownershipActionId !== null || !transferRecipientByBot[project.id]} onClick={() => void offerBotTransfer(project)}>{ownershipActionId === project.id ? "Sending…" : "Offer ownership"}</Button>
+                </div>}
               </Card>
             );
           })}

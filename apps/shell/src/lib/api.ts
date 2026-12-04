@@ -1962,6 +1962,17 @@ export interface BotGroupMembership extends Omit<BotGroupInvitation, "host_bot_i
   removed_at: string | null;
 }
 
+export interface BotOwnershipTransfer {
+  id: string;
+  space_id: string;
+  project_id: string;
+  bot_name: string;
+  from_user_id: string;
+  to_user_id: string;
+  direction: "incoming" | "outgoing";
+  created_at: string;
+}
+
 export async function listThreads(
   spaceId: string,
   session: SessionCredentials,
@@ -2072,6 +2083,22 @@ export async function leaveBotGroup(spaceId: string, threadId: string, botId: st
   await apiFetch(`/v1/spaces/${spaceId}/groups/${encodeURIComponent(threadId)}/leave`, {
     method: "POST", session, body: JSON.stringify({ member_bot_id: botId }),
   });
+}
+
+export async function listBotOwnershipTransfers(spaceId: string, session: SessionCredentials): Promise<BotOwnershipTransfer[]> {
+  const response = await apiFetch<{ data: BotOwnershipTransfer[]; count: number }>(`/v1/spaces/${encodeURIComponent(spaceId)}/bot-ownership-transfers`, { session, cache: "no-store" });
+  return response.data ?? [];
+}
+
+export async function requestBotOwnershipTransfer(spaceId: string, projectId: string, recipientUserId: string, session: SessionCredentials): Promise<{ id: string; status: "pending" }> {
+  const response = await apiFetch<{ data: { id: string; status: "pending" } }>(`/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/ownership-transfers`, {
+    method: "POST", session, body: JSON.stringify({ recipient_user_id: recipientUserId.trim() }),
+  });
+  return response.data;
+}
+
+export async function actOnBotOwnershipTransfer(spaceId: string, transferId: string, action: "accept" | "decline" | "cancel", session: SessionCredentials): Promise<void> {
+  await apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/bot-ownership-transfers/${encodeURIComponent(transferId)}/${action}`, { method: "POST", session, body: "{}" });
 }
 
 export type GroupPublishCandidate = { path: string; size: number; source_hash: string; destination_hash: string | null; destination_too_large: boolean };

@@ -3788,6 +3788,24 @@ const MIGRATIONS: Migration[] = [
     description: "opt-in host bot project budget pool for group chats",
     up: `ALTER TABLE bot_group_memberships ADD COLUMN group_pool_enabled INTEGER NOT NULL DEFAULT 0 CHECK (group_pool_enabled IN (0,1));`,
   },
+  {
+    version: 174,
+    description: "pending bot ownership transfers with recipient acceptance",
+    up: `CREATE TABLE IF NOT EXISTS bot_ownership_transfers (
+        id TEXT PRIMARY KEY,
+        space_id TEXT NOT NULL,
+        project_id TEXT NOT NULL,
+        from_user_id TEXT NOT NULL,
+        to_user_id TEXT NOT NULL,
+        status TEXT NOT NULL CHECK (status IN ('pending','accepted','declined','canceled')),
+        created_at TEXT NOT NULL,
+        resolved_at TEXT
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS idx_bot_ownership_transfers_pending_project
+        ON bot_ownership_transfers(project_id) WHERE status='pending';
+      CREATE INDEX IF NOT EXISTS idx_bot_ownership_transfers_recipient
+        ON bot_ownership_transfers(space_id,to_user_id,status,created_at);`,
+  },
 ];
 
 interface TemplateResourceProposalRow { id: string; blueprint_id: string; requirement_key: string; resource_type: string; required: number;
@@ -7292,6 +7310,17 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (method === "GET" && projectIdMatch?.[1]) {
         return this.getProject(projectIdMatch[1], url.searchParams);
       }
+      if (method === "GET" && url.pathname === "/bot-ownership-transfers") {
+        return this.listBotOwnershipTransfers(url.searchParams.get("viewer_id") ?? "");
+      }
+      const ownershipTransferRequestMatch = url.pathname.match(/^\/projects\/([^/]+)\/ownership-transfers$/);
+      if (method === "POST" && ownershipTransferRequestMatch?.[1]) {
+        return this.createBotOwnershipTransfer(ownershipTransferRequestMatch[1], request);
+      }
+      const ownershipTransferActionMatch = url.pathname.match(/^\/bot-ownership-transfers\/([^/]+)\/(accept|decline|cancel)$/);
+      if (method === "POST" && ownershipTransferActionMatch?.[1] && ownershipTransferActionMatch[2]) {
+        return this.actOnBotOwnershipTransfer(ownershipTransferActionMatch[1], ownershipTransferActionMatch[2] as "accept" | "decline" | "cancel", request);
+      }
       const projectSubspacesMatch = url.pathname.match(/^\/projects\/([^/]+)\/sub-spaces$/);
       if (method === "GET" && projectSubspacesMatch?.[1]) {
         return this.listProjectSubspaces(projectSubspacesMatch[1]);
@@ -10685,6 +10714,119 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       fallback_model_id: body.fallback_model_id ?? null, updated_at: updatedAt } });
   }
 
+  private listBotOwnershipTransfers(viewerId: string): Response {
+    if (!viewerId) return Response.json({ error_code: "unauthorized" }, { status: 401 });
+    const rows = queryAll<Record<string, unknown> & { space_id: string; from_user_id: string; to_user_id: string }>(this.ctx.storage.sql as never,
+      `SELECT t.id,t.space_id,t.project_id,t.from_user_id,t.to_user_id,t.created_at,p.name AS bot_name
+       FROM bot_ownership_transfers t JOIN projects p ON p.id=t.project_id
+       WHERE (t.to_user_id=? OR t.from_user_id=?) AND t.status='pending' AND p.status='active'
+       ORDER BY t.created_at`, viewerId, viewerId);
+    // Always bind both ownership sides explicitly; the current viewer sees only offers they
+    // received or initiated, never a different bot owner's pending handoff.
+    const data = rows.filter((row) => this.hasLiveSpaceMembership(row.space_id, viewerId)).map((row) => ({
+      ...row, direction: row.to_user_id === viewerId ? "incoming" : "outgoing",
+    }));
+    return Response.json({ data, count: data.length });
+  }
+
+  private async createBotOwnershipTransfer(projectId: string, request: Request): Promise<Response> {
+    const body = await request.json<{ actor_user_id?: string; recipient_user_id?: string }>()
+      .catch(() => ({} as { actor_user_id?: string; recipient_user_id?: string }));
+    const actor = body.actor_user_id?.trim() ?? "";
+    const recipient = body.recipient_user_id?.trim() ?? "";
+    if (!actor || !recipient || actor === recipient || recipient.length > 200) {
+      return Response.json({ error_code: "bad_request", message: "A different Space member must accept the bot transfer" }, { status: 400 });
+    }
+    const project = queryOne<{ id: string; space_id: string; created_by: string | null; status: string; role: string | null }>(this.ctx.storage.sql as never,
+      "SELECT id,space_id,created_by,status,role FROM projects WHERE id=?", projectId);
+    if (!project || project.status !== "active" || project.role === "space" || project.created_by !== actor ||
+      !this.hasLiveSpaceMembership(project.space_id, actor)) {
+      return Response.json({ error_code: "not_found", message: "Owned bot not found" }, { status: 404 });
+    }
+    if (!this.hasLiveSpaceMembership(project.space_id, recipient)) {
+      return Response.json({ error_code: "recipient_not_in_space", message: "The recipient must be an active member of this Space" }, { status: 400 });
+    }
+    const members = queryAll<{ user_id: string }>(this.ctx.storage.sql as never,
+      "SELECT user_id FROM project_members WHERE project_id=?", projectId);
+    if (members.some((member) => member.user_id !== actor && member.user_id !== recipient)) {
+      return Response.json({ error_code: "legacy_project_membership_requires_migration", message: "Resolve existing bot sharing before transferring ownership" }, { status: 409 });
+    }
+    const pending = queryOne<{ id: string }>(this.ctx.storage.sql as never,
+      "SELECT id FROM bot_ownership_transfers WHERE project_id=? AND status='pending'", projectId);
+    if (pending) return Response.json({ error_code: "ownership_transfer_pending" }, { status: 409 });
+    const id = crypto.randomUUID();
+    const createdAt = new Date().toISOString();
+    execute(this.ctx.storage.sql as never,
+      `INSERT INTO bot_ownership_transfers(id,space_id,project_id,from_user_id,to_user_id,status,created_at)
+       VALUES(?,?,?,?,?,'pending',?)`, id, project.space_id, projectId, actor, recipient, createdAt);
+    return Response.json({ data: { id, project_id: projectId, recipient_user_id: recipient, status: "pending", created_at: createdAt } }, { status: 201 });
+  }
+
+  private async actOnBotOwnershipTransfer(transferId: string, action: "accept" | "decline" | "cancel", request: Request): Promise<Response> {
+    const body = await request.json<{ actor_user_id?: string }>().catch(() => ({} as { actor_user_id?: string }));
+    const actor = body.actor_user_id?.trim() ?? "";
+    const transfer = queryOne<{ id: string; space_id: string; project_id: string; from_user_id: string; to_user_id: string; status: string }>(this.ctx.storage.sql as never,
+      "SELECT id,space_id,project_id,from_user_id,to_user_id,status FROM bot_ownership_transfers WHERE id=?", transferId);
+    if (!transfer || transfer.status !== "pending" || !actor || !this.hasLiveSpaceMembership(transfer.space_id, actor)) {
+      return Response.json({ error_code: "not_found", message: "Pending ownership transfer not found" }, { status: 404 });
+    }
+    if ((action === "cancel" && actor !== transfer.from_user_id) ||
+        (action !== "cancel" && actor !== transfer.to_user_id)) {
+      return Response.json({ error_code: "not_found", message: "Pending ownership transfer not found" }, { status: 404 });
+    }
+    const now = new Date().toISOString();
+    if (action !== "accept") {
+      const status = action === "decline" ? "declined" : "canceled";
+      execute(this.ctx.storage.sql as never,
+        "UPDATE bot_ownership_transfers SET status=?,resolved_at=? WHERE id=? AND status='pending'",
+        status, now, transferId);
+      return Response.json({ data: { id: transferId, status } });
+    }
+    if (!this.hasLiveSpaceMembership(transfer.space_id, transfer.from_user_id)) {
+      execute(this.ctx.storage.sql as never,
+        "UPDATE bot_ownership_transfers SET status='canceled',resolved_at=? WHERE id=? AND status='pending'",
+        new Date().toISOString(), transferId);
+      return Response.json({ error_code: "owner_membership_revoked" }, { status: 409 });
+    }
+    const project = queryOne<{ created_by: string | null; status: string }>(this.ctx.storage.sql as never,
+      "SELECT created_by,status FROM projects WHERE id=? AND space_id=?", transfer.project_id, transfer.space_id);
+    if (!project || project.status !== "active" || project.created_by !== transfer.from_user_id) {
+      execute(this.ctx.storage.sql as never,
+        "UPDATE bot_ownership_transfers SET status='canceled',resolved_at=? WHERE id=? AND status='pending'",
+        new Date().toISOString(), transferId);
+      return Response.json({ error_code: "bot_owner_changed", message: "The bot owner changed before this transfer was accepted" }, { status: 409 });
+    }
+    const members = queryAll<{ user_id: string }>(this.ctx.storage.sql as never,
+      "SELECT user_id FROM project_members WHERE project_id=?", transfer.project_id);
+    if (members.some((member) => member.user_id !== transfer.from_user_id && member.user_id !== transfer.to_user_id)) {
+      return Response.json({ error_code: "legacy_project_membership_requires_migration" }, { status: 409 });
+    }
+    this.ctx.storage.transactionSync(() => {
+      execute(this.ctx.storage.sql as never,
+        "UPDATE projects SET created_by=? WHERE id=? AND space_id=? AND created_by=? AND status='active'",
+        transfer.to_user_id, transfer.project_id, transfer.space_id, transfer.from_user_id);
+      execute(this.ctx.storage.sql as never,
+        "DELETE FROM project_members WHERE project_id=? AND user_id=?", transfer.project_id, transfer.from_user_id);
+      execute(this.ctx.storage.sql as never,
+        `INSERT INTO project_members(project_id,user_id,role,assistant_mode,added_at) VALUES(?,?,'owner','inherit',?)
+         ON CONFLICT(project_id,user_id) DO UPDATE SET role='owner',assistant_mode='inherit'`,
+        transfer.project_id, transfer.to_user_id, now);
+      execute(this.ctx.storage.sql as never,
+        `UPDATE bot_group_memberships SET bot_owner_user_id=?,group_pool_enabled=0,updated_at=?
+         WHERE member_bot_id=? AND role='host' AND status='accepted'`, transfer.to_user_id, now, transfer.project_id);
+      execute(this.ctx.storage.sql as never,
+        `UPDATE bot_group_memberships SET status='removed',removed_at=?,updated_at=?
+         WHERE member_bot_id=? AND role='guest' AND status IN ('pending','accepted')`, now, now, transfer.project_id);
+      execute(this.ctx.storage.sql as never,
+        "UPDATE bot_guest_model_policies SET owner_user_id=?,updated_at=? WHERE project_id=? AND owner_user_id=?",
+        transfer.to_user_id, now, transfer.project_id, transfer.from_user_id);
+      execute(this.ctx.storage.sql as never,
+        "UPDATE bot_ownership_transfers SET status='accepted',resolved_at=? WHERE id=? AND status='pending'",
+        now, transferId);
+    });
+    return Response.json({ data: { id: transferId, project_id: transfer.project_id, owner_user_id: transfer.to_user_id, status: "accepted" } });
+  }
+
   private listProjectSubspaces(projectId: string): Response {
     const project = queryOne<{ space_id: string }>(this.ctx.storage.sql as never,
       "SELECT space_id FROM projects WHERE id=?", projectId);
@@ -14028,6 +14170,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         rowProjectId,
       );
       if (!project || project.space_id !== spaceId) return false;
+      // A former bot owner keeps their own historical owner chats after a transfer. This does
+      // not grant access to the bot, its files, settings, or new owner's chats.
+      if (row.thread_tier === "tier_4_scratchpad" && row.created_by === viewerId) return true;
       return project.visibility !== "private" || isSpaceManager || Boolean(viewerId &&
         (this.getProjectMemberRole(rowProjectId, viewerId) !== null || this.isSpaceOwnerOrAdmin(viewerId, spaceId)));
     });
@@ -14734,7 +14879,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (row.thread_tier === "tier_4_scratchpad" && row.created_by !== viewerId) {
       return Response.json({ error_code: "not_found", message: "Thread not found" }, { status: 404 });
     }
-    if (row.project_id && !spaceManager && !isBotGroup) {
+    if (row.project_id && !spaceManager && !isBotGroup &&
+      !(row.thread_tier === "tier_4_scratchpad" && row.created_by === viewerId)) {
       const project = queryOne<{ visibility: string; space_id: string }>(
         this.ctx.storage.sql as never,
         "SELECT visibility, space_id FROM projects WHERE id = ?",
