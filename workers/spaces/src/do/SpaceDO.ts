@@ -7330,6 +7330,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       }
       const botPauseMatch = url.pathname.match(/^\/projects\/([^/]+)\/bot-pause$/);
       if (method === "POST" && botPauseMatch?.[1]) return this.setBotPaused(botPauseMatch[1], request);
+      if (method === "GET" && url.pathname === "/groups/admin-memberships") return this.listSpaceManagedGroupMemberships(url.searchParams);
       const projectSubspacesMatch = url.pathname.match(/^\/projects\/([^/]+)\/sub-spaces$/);
       if (method === "GET" && projectSubspacesMatch?.[1]) {
         return this.listProjectSubspaces(projectSubspacesMatch[1]);
@@ -10708,6 +10709,28 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       "SELECT bot_paused,bot_paused_at,bot_paused_by FROM projects WHERE id=? AND space_id=?", projectId, project.space_id);
     return Response.json({ project_id: projectId, bot_paused: saved?.bot_paused === 1,
       bot_paused_at: saved?.bot_paused_at ?? null, bot_paused_by: saved?.bot_paused_by ?? null });
+  }
+
+  private listSpaceManagedGroupMemberships(params: URLSearchParams): Response {
+    const spaceId = params.get("space_id") ?? "";
+    const actorId = params.get("viewer_id") ?? "";
+    if (!spaceId || !actorId || !this.hasLiveSpaceMembership(spaceId, actorId) || !this.isSpaceOwnerOrAdmin(actorId, spaceId)) {
+      return Response.json({ error_code: "forbidden" }, { status: 403, headers: { "cache-control": "private, no-store" } });
+    }
+    const data = queryAll<{
+      thread_id: string; host_bot_id: string; host_bot_name: string; bot_id: string; bot_name: string;
+      status: string; accepted_preset: string | null; created_at: string; updated_at: string;
+    }>(this.ctx.storage.sql as never,
+      `SELECT gm.group_thread_id AS thread_id, hm.member_bot_id AS host_bot_id, hp.name AS host_bot_name,
+        gm.member_bot_id AS bot_id, gp.name AS bot_name, gm.status, gm.accepted_preset, gm.created_at, gm.updated_at
+       FROM bot_group_memberships gm
+       JOIN bot_group_memberships hm ON hm.group_thread_id=gm.group_thread_id AND hm.role='host' AND hm.status='accepted'
+       JOIN threads t ON t.id=gm.group_thread_id AND t.space_id=gm.space_id AND t.project_id=hm.member_bot_id AND t.status='active'
+       JOIN projects hp ON hp.id=hm.member_bot_id AND hp.space_id=gm.space_id AND hp.status='active'
+       JOIN projects gp ON gp.id=gm.member_bot_id AND gp.space_id=gm.space_id AND gp.status='active'
+       WHERE gm.space_id=? AND gm.role='guest' AND gm.status IN ('pending','accepted')
+       ORDER BY hp.name, t.updated_at DESC, gp.name`, spaceId);
+    return Response.json({ data, count: data.length, metadata_only: true }, { headers: { "cache-control": "private, no-store" } });
   }
 
   private getBotGuestModelPolicy(projectId: string, viewerId: string): Response {
@@ -14607,9 +14630,17 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
   private async removeBotFromGroup(threadId: string, botId: string, request: Request): Promise<Response> {
     const body = await request.json<{ actor_user_id?: string }>().catch(() => ({} as Record<string, never>));
-    const authorized = this.ownerAuthorizedForGroup(threadId, body.actor_user_id ?? "");
-    if (authorized instanceof Response) return authorized;
-    if (botId === authorized.host.host_bot_id) return Response.json({ error_code: "bad_request", message: "The host bot cannot be removed; archive the group chat" }, { status: 400 });
+    const actorId = body.actor_user_id ?? "";
+    const host = this.currentGroupHost(threadId);
+    if (!host) return Response.json({ error_code: "not_found", message: "Group chat not found" }, { status: 404 });
+    const hostOwner = queryOne<{ created_by: string | null }>(this.ctx.storage.sql as never,
+      "SELECT created_by FROM projects WHERE id=? AND space_id=? AND status='active'", host.host_bot_id, host.space_id)?.created_by;
+    const mayManageAsHost = Boolean(actorId && hostOwner === actorId && host.owner_user_id === actorId && this.hasLiveSpaceMembership(host.space_id, actorId));
+    const mayManageAsSpaceAdmin = Boolean(actorId && this.hasLiveSpaceMembership(host.space_id, actorId) && this.isSpaceOwnerOrAdmin(actorId, host.space_id));
+    if (!mayManageAsHost && !mayManageAsSpaceAdmin) {
+      return Response.json({ error_code: "forbidden", message: "Only the host bot owner or a Space owner/admin can manage group membership" }, { status: 403 });
+    }
+    if (botId === host.host_bot_id) return Response.json({ error_code: "bad_request", message: "The host bot cannot be removed; archive the group chat" }, { status: 400 });
     const member = queryOne<{ id: string; status: string }>(this.ctx.storage.sql as never,
       `SELECT id,status FROM bot_group_memberships WHERE group_thread_id=? AND member_bot_id=? AND role='guest'
        AND status IN ('pending','accepted')`, threadId, botId);

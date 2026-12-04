@@ -1966,6 +1966,18 @@ export interface BotGroupMembership extends Omit<BotGroupInvitation, "host_bot_i
   removed_at: string | null;
 }
 
+export interface SpaceManagedBotGroupMembership {
+  thread_id: string;
+  host_bot_id: string;
+  host_bot_name: string;
+  bot_id: string;
+  bot_name: string;
+  status: "pending" | "accepted";
+  accepted_preset: BotGroupAccessPreset | null;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface BotOwnershipTransfer {
   id: string;
   space_id: string;
@@ -2081,6 +2093,12 @@ export async function declineBotGroupInvitation(spaceId: string, membershipId: s
 
 export async function removeBotFromGroup(spaceId: string, threadId: string, botId: string, session: SessionCredentials): Promise<void> {
   await apiFetch(`/v1/spaces/${spaceId}/groups/${encodeURIComponent(threadId)}/members/${encodeURIComponent(botId)}`, { method: "DELETE", session, body: "{}" });
+}
+
+export async function listSpaceManagedBotGroupMemberships(spaceId: string, session: SessionCredentials): Promise<SpaceManagedBotGroupMembership[]> {
+  const response = await apiFetch<{ data: SpaceManagedBotGroupMembership[]; count: number; metadata_only: true }>(
+    `/v1/spaces/${encodeURIComponent(spaceId)}/group-memberships`, { session, cache: "no-store" });
+  return response.data;
 }
 
 export async function leaveBotGroup(spaceId: string, threadId: string, botId: string, session: SessionCredentials): Promise<void> {

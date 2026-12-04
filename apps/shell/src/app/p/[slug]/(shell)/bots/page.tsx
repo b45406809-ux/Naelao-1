@@ -6,7 +6,7 @@ import { Button, Card, CardDesc, CardTitle } from "@naelao/ui";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { useProduct } from "@/lib/product-context";
 import { useSessionCredentials } from "@/lib/auth-provider";
-import { acceptBotGroupInvitation, actOnBotOwnershipTransfer, createBotGroup, createThread, declineBotGroupInvitation, inviteBotToGroup, leaveBotGroup, listAgentDefinitions, listBotGroupCandidates, listBotGroupInvitations, listBotOwnershipTransfers, listMySpaces, listProjectStewardReviews, listProjects, listScheduledJobs, listSpaceMembers, listThreads, removeBotFromGroup, requestBotOwnershipTransfer, recordProjectStewardDecision, type AgentDefinitionSummary, type BotGroupAccessPreset, type BotGroupCandidate, type BotGroupInvitation, type BotOwnershipTransfer, type Project, type ProjectStewardReview, type ScheduledJob, type SpaceMember, type ThreadSummary } from "@/lib/api";
+import { acceptBotGroupInvitation, actOnBotOwnershipTransfer, createBotGroup, createThread, declineBotGroupInvitation, inviteBotToGroup, leaveBotGroup, listAgentDefinitions, listBotGroupCandidates, listBotGroupInvitations, listBotOwnershipTransfers, listMySpaces, listProjectStewardReviews, listProjects, listScheduledJobs, listSpaceManagedBotGroupMemberships, listSpaceMembers, listThreads, removeBotFromGroup, requestBotOwnershipTransfer, recordProjectStewardDecision, type AgentDefinitionSummary, type BotGroupAccessPreset, type BotGroupCandidate, type BotGroupInvitation, type BotOwnershipTransfer, type Project, type ProjectStewardReview, type ScheduledJob, type SpaceManagedBotGroupMembership, type SpaceMember, type ThreadSummary } from "@/lib/api";
 import { BotAvatar } from "@/lib/botAvatar";
 import { relativeTime } from "@/lib/relativeTime";
 import { canManageSpaceSettings } from "@/lib/roles";
@@ -35,6 +35,8 @@ export default function ProjectBotsPage() {
   const [groupPreset, setGroupPreset] = React.useState<BotGroupAccessPreset>("read_only");
   const [groupTarget, setGroupTarget] = React.useState("");
   const [groupInvitations, setGroupInvitations] = React.useState<BotGroupInvitation[]>([]);
+  const [adminGroupMemberships, setAdminGroupMemberships] = React.useState<SpaceManagedBotGroupMembership[]>([]);
+  const [adminGroupLoadError, setAdminGroupLoadError] = React.useState(false);
   const [ownershipTransfers, setOwnershipTransfers] = React.useState<BotOwnershipTransfer[]>([]);
   const [spaceMembers, setSpaceMembers] = React.useState<SpaceMember[]>([]);
   const [transferRecipientByBot, setTransferRecipientByBot] = React.useState<Record<string, string>>({});
@@ -56,6 +58,8 @@ export default function ProjectBotsPage() {
     setThreads([]);
     setGroupCandidates([]);
     setGroupInvitations([]);
+    setAdminGroupMemberships([]);
+    setAdminGroupLoadError(false);
     setOwnershipTransfers([]);
     setSpaceMembers([]);
     setScheduledJobs([]);
@@ -94,7 +98,17 @@ export default function ProjectBotsPage() {
         setGroupCandidates([]);
       }
       const business = businesses.find((item) => item.id === activeSpaceId);
-      setCanDecideReviews(canManageSpaceSettings(isChildSpace, business?.role));
+      const canManageSpace = canManageSpaceSettings(isChildSpace, business?.role);
+      setCanDecideReviews(canManageSpace);
+      if (canManageSpace) {
+        try {
+          setAdminGroupMemberships(await listSpaceManagedBotGroupMemberships(activeSpaceId, session));
+          setAdminGroupLoadError(false);
+        } catch {
+          setAdminGroupMemberships([]);
+          setAdminGroupLoadError(true);
+        }
+      } else setAdminGroupMemberships([]);
     } catch {
       setLoadError(true);
     } finally {
@@ -197,6 +211,22 @@ export default function ProjectBotsPage() {
       await refresh();
     } catch {
       setGroupError("Couldn’t update group membership. Refresh and try again.");
+    } finally {
+      setGroupActionId(null);
+    }
+  }
+
+  async function removeAdminManagedGroupBot(membership: SpaceManagedBotGroupMembership) {
+    if (!session || groupActionId) return;
+    const actionId = `admin:${membership.thread_id}:${membership.bot_id}`;
+    if (!window.confirm(`Remove ${membership.bot_name} from the group hosted by ${membership.host_bot_name}? This revokes future access. The group chat remains private to its owners and members.`)) return;
+    setGroupActionId(actionId);
+    setGroupError(null);
+    try {
+      await removeBotFromGroup(activeSpaceId, membership.thread_id, membership.bot_id, session);
+      await refresh();
+    } catch {
+      setGroupError("Couldn’t remove this bot from the group. Refresh and try again.");
     } finally {
       setGroupActionId(null);
     }
@@ -376,6 +406,19 @@ export default function ProjectBotsPage() {
               <div id="bots-groups-title" style={{ fontSize: 13, fontWeight: 600 }}>Groups</div>
               <Button variant="secondary" onClick={openGroupDialog}>New group</Button>
             </div>
+            {canDecideReviews && <section aria-label="Space-admin group membership oversight" className="settings-block" style={{ padding: 14, marginBottom: 12 }}>
+              <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 4 }}>Space-admin membership controls</div>
+              <p style={{ fontSize: 11.5, color: "var(--text3)", margin: "0 0 8px" }}>This view shows membership metadata only. Removing a bot revokes its future access; group conversations stay private to their owners and members.</p>
+              {adminGroupLoadError ? <p role="alert" style={{ fontSize: 12, color: "var(--text3)", margin: 0 }}>Group membership metadata is unavailable. Refresh the page and try again.</p> : adminGroupMemberships.length === 0 ? <p style={{ fontSize: 12, color: "var(--text3)", margin: 0 }}>No active or pending guest memberships to manage.</p> : <div style={{ display: "grid", gap: 7 }}>
+                {adminGroupMemberships.map((membership) => <div key={`${membership.thread_id}:${membership.bot_id}`} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", borderTop: "1px solid var(--border)", paddingTop: 7 }}>
+                  <span style={{ fontSize: 12, color: "var(--text2)" }}><strong>{membership.bot_name}</strong> in a group hosted by <strong>{membership.host_bot_name}</strong> · {membership.status}{membership.accepted_preset ? ` · ${membership.accepted_preset.replaceAll("_", " ")}` : ""}</span>
+                  <Button variant="ghost" disabled={groupActionId !== null} onClick={() => void removeAdminManagedGroupBot(membership)}>
+                    {groupActionId === `admin:${membership.thread_id}:${membership.bot_id}` ? "Removing…" : "Remove bot"}
+                  </Button>
+                </div>)}
+              </div>}
+              {groupError && <p role="alert" style={{ color: "#dc2626", fontSize: 12, margin: "8px 0 0" }}>{groupError}</p>}
+            </section>}
             {groupOpen && (
               <div role="dialog" aria-label="New bot group" className="settings-block" style={{ padding: 14, marginBottom: 12, display: "grid", gap: 10 }}>
                 <label style={{ display: "grid", gap: 4, fontSize: 12, color: "var(--text3)" }}>

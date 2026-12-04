@@ -10741,6 +10741,22 @@ app.delete("/spaces/:spaceId/groups/:threadId/members/:botId", async (c) => {
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
 });
 
+const botGroupOversightPath = "/spaces/:spaceId/group-memberships";
+app.use(botGroupOversightPath, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use(botGroupOversightPath, requireSpaceMembership({ GET: "admin" }));
+app.get(botGroupOversightPath, async (c) => {
+  const { spaceId } = c.req.param();
+  const identity = getCallerIdentity(c);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+  if (!tenantId || !identity.userId) return c.json({ error_code: "unauthorized" }, 401);
+  const qs = new URLSearchParams({ space_id: spaceId, viewer_id: identity.userId });
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const res = await forwardToSpaceDO(stub, `/groups/admin-memberships?${qs}`, "GET");
+  return new Response(res.body, { status: res.status, headers: {
+    "content-type": res.headers.get("content-type") ?? "application/json", "cache-control": "private, no-store",
+  } });
+});
+
 app.post("/spaces/:spaceId/groups/:threadId/leave", async (c) => {
   const { spaceId, threadId } = c.req.param();
   const identity = getCallerIdentity(c);

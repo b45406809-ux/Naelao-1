@@ -322,4 +322,31 @@ describe("group threads", () => {
     expect(fifthGuest.status).toBe(409);
     expect(await fifthGuest.json()).toMatchObject({ error_code: "group_capacity_reached" });
   });
+
+  it("lets a Space admin remove a guest through membership metadata without reading the group chat", async () => {
+    const { call, storage } = setup();
+    storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s1','space-admin','admin')");
+    const created = await call("POST", "/groups", { space_id: "s1", host_bot_id: "p1", actor_user_id: "owner-p1" });
+    const groupId = ((await created.json()) as { thread: { id: string } }).thread.id;
+    const invite = await call("POST", `/groups/${groupId}/invites`, { actor_user_id: "owner-p1", member_bot_id: "p2", requested_preset: "read_only" });
+    const inviteId = ((await invite.json()) as { data: { id: string } }).data.id;
+    await call("POST", `/group-invitations/${inviteId}/accept`, { actor_user_id: "owner-p2", accepted_preset: "read_only" });
+
+    const adminList = await call("GET", "/groups/admin-memberships?space_id=s1&viewer_id=space-admin");
+    expect(adminList.status).toBe(200);
+    expect(await adminList.json()).toMatchObject({
+      metadata_only: true,
+      count: 1,
+      data: [{ thread_id: groupId, host_bot_id: "p1", bot_id: "p2", status: "accepted", accepted_preset: "read_only" }],
+    });
+    expect((await call("GET", "/groups/admin-memberships?space_id=s1&viewer_id=owner-p3")).status).toBe(403);
+    expect((await call("DELETE", `/groups/${groupId}/members/p2`, { actor_user_id: "owner-p3" })).status).toBe(403);
+    expect((await call("DELETE", `/groups/${groupId}/members/p1`, { actor_user_id: "space-admin" })).status).toBe(400);
+
+    const removed = await call("DELETE", `/groups/${groupId}/members/p2`, { actor_user_id: "space-admin" });
+    expect(await removed.json()).toMatchObject({ data: { status: "removed", removed_at: expect.any(String) } });
+    expect((await call("GET", `/threads/${groupId}?viewer_id=space-admin`)).status).toBe(404);
+    expect((await call("GET", `/threads/${groupId}?viewer_id=owner-p2`)).status).toBe(404);
+    expect(await (await call("GET", "/groups/admin-memberships?space_id=s1&viewer_id=space-admin")).json()).toMatchObject({ count: 0, data: [] });
+  });
 });
