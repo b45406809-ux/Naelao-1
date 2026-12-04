@@ -1,1747 +1,342 @@
-# Naelao implementation queue
+# Single-owner bots, group chats, caller-pays billing, and project-to-bot rename
 
-## Current task — Single-owner bots and groups, P0–P7 (owner request, 2026-12-03)
+Owner-approved product plan (2026-12-03). The owner later said “Start now,” promoting this plan
+ahead of the paused staging QA checkpoint. Work this plan first, then resume that QA checkpoint.
+The owner decisions below replace conflicting historical collaboration rulings, including the old
+default that the Space plan pays for every group run.
 
-**Current exact checkpoint (2026-12-04):** P6.9 API aliases deploy at `05c907f0` (staging `47341689903` succeeds); P6.10 client SDK bot/chat methods deploy at `ddfede4d` (staging `47343456414` succeeds). P7.1 authorization mapping is in `docs/research/group-sdk-api-contract.md`. P7.2.1 `c80e9efa` adds group transcript SDK helpers and a server-side authorization boundary; focused suites pass client SDK 4/4, Spaces 28/28, Agents 7/7, and all four typechecks pass. CI `47349435579` passes lint/full TypeScript and changed tests; broad baseline failures are recorded above. Staging `47349435507` succeeds through schema probe, Workers, Pages and health. Group `/agent/run` is reachable only through a 60-second HMAC-bound internal mention dispatch. P7.2.2 `ecc9a671` adds a typed extension invocation context/client and internal-HMAC resolver for active pinned bot installations; it checks each bot owner’s live Space membership and declared capability. Focused SDK tests pass 1/1, SpaceDO tests 24/24, Agent SDK/Spaces typechecks and `git diff --check` pass. CI `47355085626` passes lint/full TypeScript and both new tests; aggregate unit/integration remains red on broad existing worker, native Node and generated inventory failures. Staging `47355085645` succeeds through schema probe, Workers, Pages and health. This contract is not wired into executable workflows because no trusted group extension trigger or bot-authored post path exists yet. **Ruling:** define the adapter contract but do not inject it into extensions until the host can derive the group and revalidate every operation — prevents extensions selecting identity/scope in input — cost if wrong: extension runtime access waits for the next substep. **Ruling:** defer P7.2.3 extension runtime access until a trusted group trigger and host-side effect dispatcher exist; keep the P7.2.2 adapter unexposed. **P7.3.1 checkpoint:** commit `ba80aa38` is pushed; Spaces focused suites pass 24/24 plus typecheck; Router route tests pass 160/160 plus typecheck; Client SDK group test passes 3/3 plus typecheck; `git diff --check` passes. The code push triggered staging deployment; result is pending. **Exact next action:** match the Deploy (launch stack) workflow by SHA `ba80aa38`, wait for success, then verify the board API routing on staging without live model calls. Internal Blackboard routes remain private. After the board foundation, continue P7.3, then return to P7.2.3 before exposing group capabilities to executable extensions.
-
-The owner said “Start now” after this plan was queued, promoting it ahead of the existing staging QA checkpoint below. Follow P0–P7 in order, one task at a time, then return to the QA checkpoint's exact next action; after QA, resume planner roles at NPR4/NPR5. P5.1's additive conversion ledger and P5.2's read-only admin preview (`a3c5181f`) are deployed and verified. P5.3 bounded conversion code is pushed as `21e28577`; staging `47284843749` passes schema preflight, Workers, Pages and health, and conversion was verified in an isolated QA Space. P5.4.1 retirement code (`a2f622f4`) is pushed as `12ce68d7`; staging `47290122450` succeeds, CI `47290122398` passes lint and workspace typecheck but fails broad suites (unit/integration 91/344 files/374 tests, contracts 2/17, package/workers 18/836 files/33 tests, native Node failure, stale generated inventory). P5.4.2 Shell migration controls and the Blackboard retirement guard are pushed as `b3e7f150`; CI `47292051414` fails broad suites after lint/typecheck passed, with the same pre-existing broad failure categories, and staging `47292051410` succeeds. P5.4.3 (`cb5ebdc3`) is pushed; focused Spaces checks pass 39/39 with typecheck; staging `47294188621` succeeds. CI `47294188510` passes lint and workspace typecheck but repeats broad failures from `47292051414`: unit/integration 91 files/374 tests, contracts 2/17, packages/workers 18/33 tests, native Node 1/61 and stale generated quality inventory. The recurring `thread-hierarchy` failure is present in both CI runs and is not introduced by P5.4.3. The first live retirement attempt on the dedicated staging QA Space returned 401 `Malformed JWT` (request `e5a521c0-d15e-470a-8646-9e0594f74cc6`), with no mutation. After the exact-route fix deployed, the retry succeeded (POST 200; retired marker true). A fresh preview GET returned 200: zero project and group candidates, one conversion record, zero open quarantine records, and `legacy_sharing_retired=true`; after reload, the retire button is absent and the retirement status is shown. Owner project settings still open successfully. Screenshot evidence: `/tmp/naelao-retirement-action-result.png`, `/tmp/naelao-retirement-readback.png`, `/tmp/naelao-retirement-owner-settings.png`. No LLM runs. Former-member readback remains unverified because the fixture has no prior former project member and an invitation would queue an email; no invite was sent. Root cause: Router's exact product-session allowlist forwarded preview and convert but omitted the retire endpoint. P5.4.4 (`b7ed8c6c`) is pushed with the exact retire path and positive/negative route tests (155/155); CI `47295543959` passes lint/typecheck and repeats the previous broad suite failures (unit/integration 91/344 files and 374 tests; contracts 2/17; packages/workers 18/836 files and 33 tests; native Node 1/61; stale quality inventory). Staging `47295543896` succeeds. The live admin retry on the dedicated staging QA Space succeeds with POST 200 (`retired=true`, `idempotent=false`); after refresh, preview GET returns 200 with retirement marker=true, zero project/group candidates, one conversion record and zero unresolved quarantine records. The UI no longer shows the retire button, and owner project settings remain accessible. No model call. Shell's error text no longer suggests candidates remain when the server request fails. P5.4.5 (`71c1692b`) is pushed; its staging workflow `47297639876` succeeds. CI `47297639831` passes lint and workspace typecheck but its broad unit/integration run remains red from stale test/schema fixtures and unrelated failures already present across previous checkpoints (including `reasoner-tool-calling`, `scheduled-jobs`, `usage-events-v2-migration`, generated inventory, and missing migration columns); no P5.4.5 focused suite is implicated. P5.4.6 local source audit found `/members` consumers in Agents and Browser that would fail or preserve stale Space-admin bypass after retirement. They now use the canonical `assistant-access` result for project usage/compaction, decision review, inbox assignees, WhatsApp member routes, code/native grants, widget delivery, Browser sessions and durable workflows. Retired project admins no longer inherit owner-only project access; no project role or response fails closed. Workspace-admin roster CRUD remains intentionally on the retired endpoint pending P5.6 removal. Focused local checks: Agents 5 suites/29 tests pass plus goal-credit-ceiling/project-task-stop 21/21 after refreshing their assistant-access fixtures; Spaces 4 suites/13 tests pass; Browser 2 suites/7 tests pass; Agents, Spaces and Browser typechecks pass; `git diff --check` passes. Full Browser suite passes 24/24. Full Agents suite before fixture refresh reported 2 failures and 2,625 passing/7 skipped across 401 files; both failures were old `/members` stubs and their updated focused suites now pass. Full Spaces suite reported 19 failures and 932 passing/10 failed files, including stale fixture/schema failures (`project-extension-agent-maintenance`, `project-extension-lifecycle`, `gadget-mcp-crud`, `thread-hierarchy`, `session-compact-scope`, `space-coordination`, and unrelated route/notification tests). The package build attempt exposed this checkout's pnpm version auto-installing and blocking on ignored lifecycle scripts; lock/workspace manifests were restored, and required package dist artifacts were generated locally with `tsc` only. No live model call. **Ruling:** project-scoped runtime authority must always come from `assistant-access`, including for Space owners/admins, because retired projects are private to their canonical owner; keep only Space-scoped actions on Space membership — prevents a stale admin shortcut from reading or mutating owner bot data — cost if wrong: administrators may need an explicit future group-scoped grant for some project operations. **Latest verified checkpoint:** P5.6.2 commit `eab3fad6` is pushed and deployed. Its SpaceDO authorization exception is limited to the canonical `role=space` system bot and current Space members; `tier_4_scratchpad` rows remain filtered to their creator. Local Space bot and worker-preferences suites pass 22/22; Spaces typecheck and `git diff --check` pass. CI `47308739742` passes lint/full typecheck and the affected suites (Space bot 8/8, worker preferences 14/14). Broad failures remain: unit/integration 93 files/376 tests, contracts 2 failures, package/worker 16 files/31 tests, native Node 1/61, stale generated quality inventory. Staging `47308739688` succeeds. On the existing QA user's `/bots` page, the Space bot ensure POST returns 200; `GET /threads?project_id=53ef2fb3-6541-49b5-a3d1-6ea049cfff20` returns 200 with the caller's empty private-chat list. No chat or message was created and no model called. Screenshot `/tmp/naelao-spacebot-p562.png`; one generic resource-404 console message remains unclassified. **Ruling:** treat the `role=space` assistant as system-owned; current Space membership can create/list only that member's chats under the existing thread-tier filter — makes the shared Space assistant usable without granting access to another member's conversations — cost if wrong: a member-scoped bot grant may be needed if its ownership model changes. P5 migration/retirement code is complete; legacy routes/schema remain for unretired Spaces until each is converted and retired. Destructive schema deletion remains blocked on separate owner approval. **Current task:** P6.2.1 finish user-facing bot/chat copy on the primary `/bots` page. P6.2 `5925e018` is pushed and staging deploy `47311777106` succeeds. Browser `/bots` shows the new heading and subtitle; every observed API request returned 200, with no failed requests or model call. Screenshot `/tmp/naelao-bot-copy-p562.png`. CI `47311777239` passes lint and workspace typecheck and the changed Shell tests; its broad test job remains red on existing package/worker assertions, one native Node test and stale generated inventory. P6.2.1 `c29946fd` is deployed (`47314082412` success): the `/bots` cards and states now use bot/chat wording, all 26 observed requests succeeded, and no chat or model was used. Screenshot `/tmp/naelao-bot-copy-p621.png`. CI `47314082354` passes lint/typecheck; its broad test job still fails on existing package/worker assertions and stale inventory. P6.2.2 `5902712f` is deployed (`47316137713` success): new/existing/legacy Space bot descriptions now say only that chats are private; Spaces typecheck and `space-bot.test.ts` (8/8) pass. Browser showed the first-load list/ensure race (GET `/projects` before POST `/space-bot`), then a second load showed the new value. P6.2.3 (`11c32a8d`) is pushed and deployed (`47318582558` success). Shell typecheck and Vitest (68 files/215 tests) pass. First-load browser `/bots` shows “Space assistant. Chats are private to you.” independent of stored description; all 26 observed API requests return 200, with no chat or model call. Screenshot `/tmp/naelao-bot-copy-p623.png`. CI `47318581925` passes lint and full TypeScript typecheck; broad unit/integration fails on existing repository failures and stale generated quality inventory. P6.3 (`77b33095`) adds exact bot collection/detail route aliases and preserves the legacy `/projects` handlers as the authorization source. Router typecheck and focused tests pass (157/157); staging `47320388365` succeeds. Existing QA browser GETs return 200 for both `/spaces/:spaceId/bots` and `/spaces/:spaceId/bots/:botId`; no write/chat/model action. CI `47320388251` passes lint and full TypeScript typecheck; broad tests remain red (16 package/worker files, 31 failures, one native Node test, stale generated quality inventory). Ruling: do not proxy all bot subresources with a wildcard before reviewing each method/path; old internal and retired project routes must not become newly public. P6.4 (`07f28ce6`) adds GET-only bot workspace file-list and individual-file aliases. Router typecheck and focused tests pass (159/159); staging `47322931782` succeeds. In the existing QA browser session, legacy and bot file lists both return 200 with count 0; a unique missing-file read returns 404 on both routes. No file contents were read, and no writes, chats or model calls were made. CI `47322931762` passes lint/typecheck and the new Router suite (4/4); broad suites remain red (unit/integration 93/344 files; contracts 2/17; packages/workers 16/838 files and 31 test failures; native Node 1 failure; stale generated quality inventory). P6.5 (`d3f9b3b2`) adds `GET /spaces/:spaceId/bots/:botId/chats`. Router typecheck and focused tests pass (161/161); staging `47324887769` succeeds. Existing QA browser reads compare legacy and bot lists: both return 200, count/IDs match (0), and a conflicting query cannot change the path bot. Responses preserve legacy fields and add `chat_id`/`bot_id`. No writes, new chats or model runs. CI `47324887715` passes lint/typecheck and the new Router suite (6/6); broad suites remain red (unit/integration 93/344 files; contracts 2/17; packages/workers 16/838 files; native Node 1 failure; stale generated quality inventory). **Current task:** P6.6 bot-scoped chat detail authorization. P6.5.1.1 (`e87d6bb0`) is pushed and deployed; staging `47329081732` succeeds. CI passes lint/full typecheck and changed suites (Router alias 6/6, Space bot 9/9, group threads 21/21); broad CI failures remain in recorded baseline categories. Browser `/bots` read: legacy chat list returned 200; canonical bot list returned 200 with `{count:0}` despite conflicting `project_id` and `include_system=true`. No chats/messages/models were created. Screenshot `/tmp/naelao-p6511-bot-chat-check.png`; the throwaway QA session was revoked after verification. Exact next action: trace `GET /threads/:threadId` and group membership decoration; add owner/accepted-guest/unrelated-bot/private-chat regression tests; then add the exact read-only bot chat-detail route with a fail-closed path-bot authorization check. P5.6.2 commit `eab3fad6` is pushed and deployed; Space bot listing returns 200 for the existing QA member. Local `space-bot.test.ts` and `worker-preferences.test.ts` pass 22/22; Spaces typecheck passes. CI `47308739742` passes lint/full typecheck and the affected suites (8/8, 14/14); broad failures remain (unit/integration 93 files/376 tests, contracts 2 failures, package/worker 16 files/31 tests, native Node 1/61, generated inventory stale). Staging `47308739688` succeeds. Browser evidence on `/bots`: singleton ensure POST 200; `GET /threads?project_id=53ef2fb3-6541-49b5-a3d1-6ea049cfff20` 200 with the caller's empty private-chat list; screenshot `/tmp/naelao-spacebot-p562.png`; no chat/message or model call. One generic resource-404 console message remains unclassified. P6.1 audit `docs/research/bots-and-groups-rename-audit.md` was committed as `924f581a`; docs-only CI/deploy are skipped by repository path filters. Canonical public route ruling: `/spaces/:spaceId/bots` and `/spaces/:spaceId/bots/:botId/chats`; old project/thread/session paths become deprecated adapters. P6.2 changes only the primary bot list labels/descriptions, preserving internal project paths; it is implemented locally. Shell typecheck and Shell Vitest (68 files/215 tests) pass. **Exact next action:** run `git diff --check`, fetch/inspect, commit/push the UI slice, verify CI/staging and inspect the rendered copy. Then implement the new bot/chat routes and aliases. P3.3.5 caller-pays acceptance and former-member readback remain blocked by second-account/email constraints; legacy schema deletion remains separately approval-gated. CI broad failures remain open and unclassified.
-
-**P5.3.1 checkpoint:** commit `21e28577` is pushed and fetched back from `origin/Mcbt5s-Backup-2`. Local Spaces migration/conversion/preview suites pass 32/32, Spaces typecheck passes, Router product-path tests pass 154/154, and `git diff --check` passes. CI `47284843776` passes lint, full workspace typecheck and focused changed suites; the full test job retains the existing broad failure categories (91/344 repository unit/integration files, 2/17 contracts files, 15/836 package/worker files, 60/61 native tests and stale quality inventory). Staging `47284843749` passes schema preflight, Workers, Pages and health probe. **Ruling:** keep these broad CI failures open and unclassified until separately compared; the affected P5.3 suites are green — prevents unrelated baseline failures from being misattributed to this change — cost if wrong: a correlated regression could remain hidden in a broad failure bucket. Live isolated staging acceptance: create public bot → preview (candidate=1, ready=1) → convert (processed=1, converted=1) → preview (candidate=0, record=1) → repeat (processed=0); owner readback confirms private visibility. Anonymous conversion is denied (401), invalid confirmation is denied (400), and preview remains unchanged; no LLM call. **Next action:** audit remaining legacy sharing writers/readers and tests. Retire a Space's legacy writers only after its scoped preview reports zero unprocessed candidates and every quarantined source has its legacy visibility/ACL bypass revoked; open quarantine metadata may remain for later admin resolution.
-
-**P5.4.1 checkpoint:** code commit `a2f622f4` adds migration 178, authenticated Space-admin retirement confirmation with an atomic zero-candidate check, idempotent marker reporting in preview, and per-Space write/read guards. It also re-quarantines a previously converted source if legacy sharing is reopened, handles a pre-existing accepted host membership without duplication, and switches two internal owner-authority lookups from the project-member roster to canonical `created_by`. Local Spaces `group-threads`, migration-preview and migration-replay suites pass 35/35; Spaces typecheck and `git diff --check` pass. It is pushed as `12ce68d7`; staging `47290122450` passes. CI `47290122398` passes lint/typecheck but reports broad failures: unit/integration 91 failed files/374 tests, contracts 2 failed files, package/worker 18 failed files/33 tests, native Node failure and stale generated inventory. These failures require comparison against prior checkpoints and remain unclassified; focused P5.4.1 suites are green. **Ruling:** keep unresolved legacy quarantine metadata after retirement only when conversion has already cleared its executable ACL/visibility fields; retain the schema until separately approved cleanup — this permits later resolution without restoring access — cost if wrong: quarantined member metadata remains stored longer than necessary. **Next action:** complete the retired/archived read audit and Shell status/control UI, then perform live isolated staging retirement acceptance. The legacy schema remains.
-
-**P5.4.2 checkpoint:** commit `b3e7f150` is pushed and verified on the remote. It adds Shell API wrappers and a Space-admin migration panel for preview, bounded conversion (20 records), explicit retirement confirmation and status; the page suppresses legacy `group_project_ids` entries after retirement. The Blackboard project's paginated card-discovery route now blocks legacy public/member ACLs after retirement while preserving bot-owner rows and explicit Space-manager oversight. Shell API tests pass 2/2; Spaces Blackboard/group/migration suites pass 38/38; Spaces typecheck and `git diff --check` pass. CI `47292051414` passes lint/typecheck but fails broad suites in the existing categories (details above); staging `47292051410` succeeds. **Ruling:** a retired Space's Blackboard project-card discovery must use bot ownership for ordinary members, not legacy public flags or project-member rows; keep explicit Space-admin oversight — prevents a shared-card listing from bypassing retirement — cost if wrong: previously shared cards disappear for former collaborators until a group-scoped publication path is built. **Exact next action:** P5.4.3 is pushed and its CI/staging are being checked.
-
-**P5.4.3 checkpoint:** commit `cb5ebdc3` is pushed. An expanded audit showed stale legacy ACLs could still authorize project details, automation reads, project-role consumers and creating a new user chat against a retired public bot. The patch makes `getProjectMemberRole` owner-only for retired Spaces, applies owner/admin rules to project detail and automation access, and denies former collaborators new user chats; archived owner chats remain owner-only. Seven focused Spaces suites pass 39/39; Spaces typecheck and `git diff --check` pass. CI `47294188510` repeats the previously observed broad test failures while lint/typecheck pass; staging `47294188621` succeeds. **Ruling:** a retired Space's old `project_members` rows have no authority anywhere; a bot owner and Space administrators retain the existing settings/oversight access, and only the bot owner may start an owner chat — makes retirement effective across service callers, not just visible routes — cost if wrong: a legacy collaborator loses residual access immediately and must be invited through a bot group. **Exact next action:** complete archived transcript access audit and the live retirement route fix in P5.4.4.
-
-**P5.4.4 checkpoint:** commit `b7ed8c6c` is pushed; live staging admin retirement previously failed with 401 `Malformed JWT`, request `e5a521c0-d15e-470a-8646-9e0594f74cc6`; preview remained at zero candidates and no retirement mutation occurred. The Shell action was valid, but Router's exact end-user route allowlist omitted `/bot-sharing-migration/retire`, so the product session was not forwarded. Local patch adds only the exact route, with positive and nested-path-negative tests (Router product-route suite 155/155); Shell now gives a generic retry/support message on API failure. `git diff --check` passes; local Router typecheck cannot resolve generated `@naelao/http` and `@naelao/crypto` outputs, so CI must verify workspace typecheck. **Ruling:** forward the exact retirement action route through the product-session allowlist and keep the existing SpaceDO admin authorization and transaction checks as the enforcement boundary — allows the intended admin UI action without broadening routes — cost if wrong: an unintended caller may reach the handler, which must still deny non-admins. **Exact next action:** wait for this commit’s CI/staging, retry the same isolated staging preview → retire flow, then record exact API/UI state.
-
-**P5.4.5 checkpoint (`71c1692b`, pushed):** the archived ACL audit found three direct `project_members` consumers that bypassed retired-space canonical-owner rules: assistant effective role resolution, ownership-transfer preflight (creation and acceptance), and project-to-subspace graduation copying old members into the new Space. The local fix denies assistant grants to stale non-owner rows, preserves the canonical owner role, ignores retired ACL rows when transferring ownership, and does not turn them into child-Space memberships during graduation. Focused Spaces suites pass 12/12 and `npx tsc --noEmit -p .` passes; `git diff --check` passes. Staging `47297639876` succeeds; CI `47297639831` passes lint/typecheck but the full unit/integration job remains red on unrelated stale fixture/schema failures. **Ruling:** after a Space retires legacy sharing, treat `project_members` as retained migration metadata only; never use it to authorize, block transfer, or grant membership in a newly graduated Space — makes retirement effective for indirect consumers — cost if wrong: legitimate old collaborators must be invited as bots or explicitly added through new Space membership. **Next:** migrate Agents and Browser project authorization consumers to current assistant-access (P5.4.6).
-
-**P5.4.6 inventory (local):** closing the legacy `GET /projects/:id/members` route with 410 also affects Agents callers that still use it for session usage/compaction access, extension assignment and review, WhatsApp member routes, memory/native execution grant checks, widget event delivery, customer testing, workflow authorization, browser session authorization, and the workspace-admin prebuilt. Shell also retains a project-member API caller and legacy sharing display controls. Several treat any non-2xx as an unavailable authority and fail closed, so the endpoint closure can disable owner workflows even though P5.4.3 corrected `getProjectMemberRole`. **Ruling:** migrate those callers to canonical owner/Space-role checks or accepted bot-group authority before removing member-roster reads; do not re-open the roster API — closes legacy sharing without turning a retired ACL into an outage or reintroducing access — cost if wrong: some workflows remain unavailable until the new owner/group checks ship. **P5.4.6 implementation (`129cd4b8`, pushed and deployed):** runtime callers use canonical `assistant-access` for project usage/compaction, decision review, inbox assignees, WhatsApp member routes, code/native grants, widget delivery, Browser sessions and durable workflows. Retired project administrators no longer inherit owner-only access. Workspace-admin roster CRUD and Shell `listProjectMembers` callers remain for P5.6 removal or replacement. Focused checks pass: Agents 5 suites/29 tests plus 2/21, Spaces 4/13, Browser 2/7; all three typechecks pass; full Browser passes 24/24; `git diff --check` passes. CI `47300567835` passes lint/full typecheck and all directly changed worker suites, while broad unit/contract/package/native/inventory jobs remain red. Staging `47300567803` succeeds. The live isolated Space retirement is confirmed with no LLM call; former-member readback remains unverified because there is no existing former member and an invite would send email. **Ruling:** retired project settings and usage remain visible to Space admins, while owner chats/private data remain owner-only — preserves the approved oversight/privacy boundary — cost if wrong: administrators need a future group-scoped grant to manage additional bot operations. **Exact next action:** P5.6.1, remove/replace visible project-member roster UI and tools; keep conversion, preview and retirement routes available only for Spaces that have not retired legacy sharing. Retain schema.
-
-Ruling: prioritize the single-owner bots and groups plan immediately after the owner's “Start now” instruction, ahead of the queued staging QA checkpoint — the direct start instruction overrides the earlier “after current task” placement — cost if wrong: QA verification and fixes are delayed until this plan is complete.
-
+Ruling: Space members may discover active, individually owned bot names/IDs only to invite a bot; the directory returns no owner IDs, chats, settings, files, or workspace data — enables cross-owner group invites while retaining private bot state — cost if wrong: bot existence/name visibility within the Space may be broader than desired.
+Ruling: Space owners/admins may list active and pending group guest membership metadata and remove a guest bot only while they hold current Space admin authority; the response excludes transcripts, owner chats, files, and owner IDs, and the host bot cannot be removed — provides incident oversight without widening private-chat access — cost if wrong: admins may see limited bot and group names within their Space.
+Ruling: the `role=space` singleton remains the Space system assistant and is excluded from personal-bot sharing conversion because it has no individual owner and its Space-wide job is distinct — preserves the required Space assistant while personal bots move to one owner — cost if wrong: a system-managed assistant remains an explicit exception to the one-human-owner rule.
+Ruling: a former collaborator is mapped only when exactly one active, same-Space, individually owned bot with a default agent matches that user; zero or multiple matches are quarantined and no starter bot is created — prevents guessing or creating billable agents — cost if wrong: some former collaborators need manual resolution before they can rejoin.
+Ruling: if a legacy public/shared project or group exceeds the five-bot limit, preserve its data, privatize legacy project access and quarantine the unresolved membership set instead of splitting one collaboration into disconnected groups — preserves a clear access boundary and the approved cap — cost if wrong: former collaborators temporarily lose access while the group is resolved.
 Ruling: legacy sharing conversion is an explicit Space-admin action, requires the literal confirmation `convert_legacy_sharing`, and processes at most 20 sources per request with group chats first — provides a bounded, retryable transition with a human-controlled authorization point — cost if wrong: Spaces with many legacy records require more admin batch requests.
-
 Ruling: when conversion quarantines a source and revokes its legacy ACL, preserve the former user/bot IDs and candidate bot IDs only in a private internal metadata ledger, while preview and conversion responses expose aggregate counts and issue codes only — prevents ACL cleanup from destroying the information needed to resolve the case without exposing identities in product responses — cost if wrong: internal identity metadata is retained until the quarantine is resolved under a later retention rule.
-
 Ruling: preserve the original legacy group-membership JSON in that same internal quarantine ledger when it is malformed or contains entries that cannot be represented as bot IDs — ensures clearing the executable legacy ACL does not erase corrupt membership evidence — cost if wrong: malformed legacy payloads are retained as private metadata until resolution.
+Ruling: retire legacy sharing per Space through an additive, admin-confirmed retirement marker only after a fresh preview reports zero unprocessed public/shared project candidates and zero legacy group-thread candidates; preserve and report quarantined records after their ACL bypass is revoked — avoids globally disabling legacy reads before each Space is migrated while making retirement independently verifiable — cost if wrong: owners/admins must run the migration/retirement flow in each affected Space before the old paths disappear there.
+Ruling: once a Space retires legacy sharing, resolve project ownership only from `projects.created_by`; reject new public visibility, non-owner member grants, and legacy group rosters, and constrain owner-chat reads to the owner while keeping admin metadata oversight — closes the old ACL grant and transcript-read paths without disrupting accepted bot groups — cost if wrong: existing integrations that depend on project member rosters or public bot discovery must move to bot ownership and group membership APIs.
+Ruling: if a source already recorded as converted becomes publicly shared or regains non-owner members/legacy group IDs, clear the legacy access and quarantine it instead of recreating access from the stale conversion record — prevents an old source from bypassing the one-owner and owner-acceptance boundaries — cost if wrong: a deliberate legacy re-share is treated as an unresolved migration issue and requires explicit resolution.
 
-Ruling: expose guest owner identity only through a Spaces internal-HMAC authority lookup consumed by Agents; revalidate the active group, accepted membership, project ownership, and both owners’ live Space membership at run dispatch — the stored invitation is not a bearer grant and only the owner approval path needs the owner id — cost if wrong: an internal service compromise could expose owner identity, so the endpoint must remain unavailable to product routes and responses must be no-store.
+Ruling: WhatsApp staff routing requires current active Space membership plus the bot-scoped explicit admin grant; extension inbox assignments may target active owner/admin/member roles but confer no inbox read access — preserves the owner-approved employee-phone workflow without restoring project-member ACLs — cost if wrong: viewers and non-members cannot be assigned as staff.
 
-Ruling: until shared-file, named-target and owner-approval capabilities have dedicated enforcement, clamp every group guest run to read-only and disable all Memory OS access, workspace-file access, attachments and client-declared app tools; the present memory and file stores are not group-scoped — this prevents an accepted broader preset from widening access before its enforcement exists — cost if wrong: legitimate accepted presets remain temporarily less capable.
+## Product contract
 
-Ruling: route guest bot approvals to the guest bot's owner and recheck current group and Space membership at read, decision, and resumed execution; deliver alerts only in the recipient's in-app notification inbox and exclude them from automatic email/WhatsApp escalation — the caller and Space administrators must not approve a guest bot's out-of-preset action — cost if wrong: a revoked grant can strand a pending action until a fresh run is started.
+1. **A bot is the product unit.** A bot is one job, one owner, its own files, apps, memory,
+   settings and many chats. Existing internal project IDs and storage remain in place.
+2. **One owner per bot.** Do not expose project-member roles or public/private project visibility.
+   Ownership transfers only after the recipient accepts. Space owners/admins may inspect bot
+   settings and usage, pause a bot and remove it from groups, but cannot read its owner's private
+   chats.
+3. **Three chat kinds:** `owner` (private to its bot owner), `group` (hosted by one bot, with
+   invited member bots), and `customer` (WhatsApp, phone, widget and other external-channel
+   conversations, private to that customer). They replace the user-visible four thread tiers.
+4. **Collaboration is through groups.** A group is a chat/thread on its host bot. Members are bots
+   with owners. Each member's owner sees the group in their bot's chat list and may post. A bot
+   answers on @mention using the existing mention rules.
+5. **Guest access is bounded and owner-approved.** Group creators choose read-only, add to shared
+   group files, edit a named shared target, or full access. The guest bot's owner accepts the
+   requested preset. Effective access is the intersection/minimum of the group preset, accepted
+   owner ceiling, bot grants and the owner's current Space membership. Membership loss revokes
+   access immediately. Guests cannot read another bot's owner chats, private memory or private
+   files. Side effects beyond the preset require approval from the bot's owner, not the caller.
+6. **The originator pays by default.** When A mentions B, A's existing plan pays for B's run. A
+   host may fund a group pool; eligible mentions draw from it until depleted, then fall back to the
+   caller. B's owner chooses a guest model and optional cheaper fallback. Before dispatch, check
+   the caller's remaining allowance at the guest model's estimated price. If unaffordable, use the
+   configured fallback if affordable; otherwise reply with the guest-model price and caller
+   balance, with no model call. Nested bot runs remain charged to the human who started the chain.
+   Enforce a chain depth cap and a total bot-reply cap per originating human message. B can set
+   mention policy to nobody, group members or anyone.
+7. **User/developer wording:** use “bot” instead of “project” and “chat” instead of
+   “thread/session” in visible UI, docs and public SDK/API surfaces. Keep database columns, DO
+   names and internal IDs stable; add a source comment explaining `project = bot`. No destructive
+   rename migration.
 
-Ruling: a different accepted group owner may invoke a member bot only in the isolated group transcript/R2 workspace, with Memory OS, app tools and side effects disabled; allow only group-file reads and public web search, and revalidate caller, target owner, default agent and Space membership during the run — this makes cross-owner mentions usable without exposing private context — cost if wrong: bots cannot use private business data or take group actions until a scoped owner-approved contract exists.
+## Phases and acceptance criteria
 
-Ruling: implement the `shared_files` preset as create-only files in the isolated group R2 workspace, requiring the current request and bot-owner acceptance to equal `shared_files` and the owner's existing project assistant role to allow editing; disallow overwrite, deletion, private-workspace writes, viewer/unknown owner roles, and all writes for `read_only`, `edit_named_target`, or `full` until their specific boundaries are implemented — owner acceptance authorizes only the in-preset capability and owner permissions remain an independent ceiling — cost if wrong: guests cannot update or remove shared files, and accepted shared_files guests with viewer mode remain read-only.
+Each completed substep is a separate commit and push to `origin/Mcbt5s-Backup-2`, with checks and
+an updated checkpoint row. Work P0 onward in order, one task at a time.
 
-Ruling: group file operations must resolve to a dedicated `spaces/<space>/groups/<thread>/workspace/` R2 prefix, never either bot's private project workspace; keep guest file operations read-only and deny container/Agent37/machine access until the host publication and per-preset writer boundaries exist — private file isolation takes precedence over enabling writes — cost if wrong: shared group files remain unavailable for guests until a host publication path is added.
+### P0 — Inventory (no code changes)
 
-Ruling: the host publishes private files only through an explicit owner-initiated, per-file copy into the group namespace; validate the relative path and source digest, use compare-and-swap for the destination, and do not let group runs address the private source prefix — the user must knowingly select each shared artifact while group chats remain unable to read private bot files — cost if wrong: bulk or automated publication needs a later reviewed contract.
+Produce `docs/research/bots-and-groups-inventory.md`. Inventory every route, UI surface, test,
+SDK export, data model and caller using project members, visibility, thread tiers, or visible
+“project” wording. Start from the code map below, search all callers, and record current behavior,
+authorization, tests and migration dependencies. Later phases use this inventory as their source
+of truth.
 
-Ruling: the first effect outside an accepted group preset that a guest may request for owner approval is a configured business-scope `mcp.call`; bind approval to one canonical connector operation and its parameters, consume it once before dispatch, and keep every other unsupported effect denied until its resource boundary is separately reviewed — this enables a concrete external side effect without exposing private workspace or shell tools — cost if wrong: some useful group actions remain unavailable while the allowlist is narrow.
+### P1 — Chat kinds and group membership (additive)
 
-Ruling: keep `edit_named_target` and `full` fail-closed until the accepted target is represented by a canonical resource identifier with a per-operation enforcement boundary; the current target is free text and no guest-safe host-resource resolver exists. `full` still cannot grant another bot’s private chats, memory or files. This avoids turning labels or free text into authority — cost if wrong: guests wait for editing and broader group tools until those resource contracts ship.
+Add the chat-kind contract and compatibility mapping: `tier_4_scratchpad` → owner;
+`tier_1_team`/`tier_2_task` → group; `tier_3_consult`/call → customer. Worker consultations remain
+internal execution records rather than customer chats (see Ruling). Add group membership keyed by
+host group chat/thread and member bot, recording bot owner, host/guest role, requested and accepted
+preset, inviter, acceptance time and removal time. Add create, invite, accept, decline, remove and
+leave flows. Each member owner's bot chat list shows the group. Keep changes additive and preserve
+legacy IDs. Group size cap: five bots total, host included.
 
-Ruling: persist caller, target bot owner and group identifiers on existing LLM reservations and usage events, while the current tenant plan quota remains the only admission/settlement meter — this gives caller-pays audit attribution without introducing a second wallet — cost if wrong: the org-scoped plan may not match the individual payer's entitlement, and correcting that requires an explicit billing-model migration.
+### P2 — Guest access and privacy
 
-Ruling: evaluate guest-model affordability through the invoking caller's existing tenant plan quota and the bot's project spend cap; record the caller as payer on existing reservations, and do not claim or create a per-person wallet — this reuses the current admission and settlement path — cost if wrong: owners who expect individual credits will need a separate billing-model decision and migration.
+Implement preset permissions, owner acceptance, access intersection, immediate membership-loss
+revocation and approval routing to the bot owner. Group runs must not load a guest's private owner
+chat, private memory or private files. Preset expansion requires fresh owner acceptance; reductions
+and membership loss take effect immediately. Tests must prove: a guest cannot read another bot's
+owner chat/private memory; losing Space membership revokes group access immediately; requested
+access above the accepted ceiling is clamped; side effects outside the effective preset request
+owner approval.
 
-Ruling: persist a bot's guest model and optional fallback in an additive SpaceDO policy table; only the current bot creator who remains a Space member may read or change it, and runtime must still validate the selected model against the caller's active plan and live model evidence — this keeps model selection with the bot owner without treating a stored id as authorization — cost if wrong: a future ownership-transfer flow must update the policy's recorded owner atomically.
+### P3 — Caller-pays billing
 
-Ruling: transfer only an active non-Space bot when no unrelated users remain in `project_members`; block legacy-shared bots until P5 migrates sharing into groups — avoids silently stripping collaborator access — cost if wrong: owners of legacy-shared bots wait for migration before handoff.
+Reuse the current reservation/trim path; do not create a second meter. Implement caller plan
+admission, optional host-funded group pool with caller fallback, bot owner's guest model and
+optional cheaper fallback, preflight price/balance refusal without inference, originator billing
+through nested calls, and caps. Persist payer user ID, bot owner ID and group ID on every usage
+record. Tests: A pays for B; pool pays then caller pays; unaffordable guest model uses affordable
+fallback; no affordable option refuses without a model call; nested calls bill the originator and
+stop at the depth/reply cap. Use the existing org/tenant plan reservation as the payer's plan
+entitlement; a user ID is attribution, not a new wallet.
 
-Ruling: on accepted transfer, retain prior tier-4 chats for their creator only and deny them current bot execution; reassign host groups, remove the transferred bot from guest groups until reinvited, and clear host-pool opt-in — preserves chat privacy and requires new-owner consent for renewed guest grants and pooled spend — cost if wrong: handoff requires group reinvites and pool re-enable.
+### P4 — Ownership and Space oversight
 
-**P3.1.1 verified:** `be61ed71` registers migration 0315, checksum/schema version, release-runner expectations and deploy-time probes. Python SQLite smoke, release-manifest validation and 30 focused Python tests pass; staging `47236452111` passed. CI `47236452096` lint/typecheck passed; broad tests failed. P2.8.1 `3efeb2af` CI lint/typecheck and focused suites passed (`phase4-security` 6/6, session scope 5/5, mention run 1/1, lifecycle 8/8); staging `47238688876` and duplicate deploy `47239123361` passed. P3.2 `1f20fdc8` staging `47241149090` passed; CI `47243422918` lint/typecheck and focused suites passed (mention 1/1, lifecycle 8/8, session scope 5/5, phase4 security 6/6). **P3.3.1 staging:** `e716461a` adds additive owner-controlled guest-model/fallback storage and routes; staging `47245681606` passed and CI lint/typecheck passed. Broad tests `47245681684` failed without per-test details. **P3.3.2 staging:** `f1c9ddd7` returns owner policy through internal authority and applies owner model before normal caller plan/Space-policy/live-catalog validation; staging `47247373405` succeeded. CI `47247373504` lint passed; typecheck and broad tests failed. Preinstalled TypeScript reproduced an exact-optional assignment at `workers/agents/src/index.ts:2314`; `ffc4d072` fixes it by assigning only a defined selection. Staging `47249134361` passed, and CI `47249134464` lint/typecheck passed. The broad job failed on 91/344 files and 374/3,397 tests, with model/reasoner, scheduled-job, migration-fixture and other failures; native `prepare-dynamic-containers` also failed (expected 1, actual 0). Focused model helper passes 3/3; local group lifecycle test is blocked by missing `@naelao/db` dist, and dedicated group CI output is unavailable. Keep broad CI failures open/unclassified. **P3.3.3 complete:** commits `308ce1c7` and `8e82a5d5` add the group-only, evidence-validated cheaper fallback on project spend-cap denial. It preserves payer/plan/context compatibility and reuses the caller's existing plan quota reservation; plan quota denials and provider errors do not trigger fallback. Focused tests pass (catalog/group policy 15/15 locally; CI catalog 10/10, reasoner fallback 2/2, guest model 3/3). CI `47253848847` lint and all-workspace TypeScript typecheck pass. Broader CI remains red and unclassified: repository unit/integration 91/344 files and 374/3,397 tests failed; package/worker suite 15/831 files and 23/5,349 tests failed (5,319 pass, 7 skipped); contract suite 2/17 files and 2/178 tests failed; generated quality-inventory check also fails. Staging `47253849007` passed schema, Workers, Pages and health. No live inference or quota changes. **Next:** P3.3.4 affordability/refusal details, preserving the tenant plan meter and adding no personal wallet.
-**P3.3.4 implementation:** `ce73fc83` + `43a27590` format confirmed budget denials as assistant answers with estimated maximum hold in credits/model and request token estimate when pricing evidence permits, distinguish caller plan allowance from bot-owner project cap, state that no inference was sent, and give next steps. Exact remaining plan usage and owner cap balance are not disclosed in group transcript (see Ruling). Isolated formatter tests pass 3/3; `ce73fc83` CI lint/typecheck and formatter test 3/3 passed; staging `47255819488` succeeded. Broad CI is still red/unclassified: unit/integration 91/344 files, 374/3,397 tests; package/worker 15/832 files, 23/5,352 tests (5,322 pass, 7 skipped); contract 2/17 files, 2/178 tests; quality inventory fails. Follow-up `43a27590` adds normal chat-answer behavior; CI `47257158029` lint/typecheck and formatter tests (3/3) pass; staging `47257158028` passes. Broad failures remain red/unclassified (unit/integration 91/344 files and 374/3,397 tests; package/worker 15/832 files and 23/5,352 tests, 5,322 pass and 7 skipped; contract 2/17 files and 2/178 tests; generated inventory fails). No live inference or quota changes. **P3.3.5 checkpoint:** ruling recorded below. Substep `57f80aa5` adds additive migration 173, host positive-cap validation, stored host-membership opt-in and guest-authority exposure; its group-thread test passes 10/10 and staging `47259416969` succeeds. CI `47259417006` lint passes but typecheck found missing optional pool fields in pending/resumed authority shapes, fixed and pushed as `58295ff7`. CI `47260524035` and staging `47260524034` are pending. Broad failures in `47259417006` match the open unclassified failures: unit/integration 91/344 files, contract 2/17 files, package/worker 16/832 files (816 pass), and generated quality inventory. Local focused test/typecheck remain blocked by missing built `@naelao/tracing` and `@cloudflare/workers-types`. **Next:** wait for `58295ff7` CI/staging, then implement existing-ledger pool reservation/release/settlement and caller fallback; test admission, exhaustion and plan quota denial. No live inference or quota changes.
-Ruling: a guest bot may switch to its owner-configured fallback only after a confirmed project-spend-cap denial, and only when fresh evidence shows the fallback has the same payer/plan, at least the primary's context window, text/tool capability, and no higher input/output rate (with at least one strictly lower rate); plan-token quota denials and provider errors remain hard stops because a cheaper model does not reduce the existing token-based plan reservation — cost if wrong: callers may be refused instead of receiving a lower-cost fallback if plan admission later becomes dollar-based.
-Ruling: group-visible budget refusals may show the estimated maximum hold and model, but must direct the payer to check exact plan usage privately and must not reveal the payer's remaining tenant quota or the bot owner's project-cap balance in the shared transcript — group chats include other owners and bots, so exact account balances are private billing data — cost if wrong: callers may need to open their private usage panel to understand their precise remaining allowance. Return a budget denial as a normal assistant answer with an explicit no-inference-sent statement, not a failed run — the user must see the refusal in chat — cost if wrong: the normal answer state could conceal a genuine platform failure if only confirmed budget denial codes use this path.
-Ruling: implement the optional host-funded group pool through the host bot project's existing daily spend cap and `project_spend` reservation/settlement ledger; each inference first attempts the host bot project reservation, settles successful reservations against that host project, and treats a cap-exhausted (402) response as caller-plan fallback. A non-cap service error fails closed. Keep the existing tenant token-plan reservation mandatory and caller-attributed for every platform-paid inference; it remains the only plan meter. For a pool-enabled group run, do not also reserve the guest bot's project cap: the host project cap is the group spend gate, and after it is exhausted the caller's existing plan quota is checked without holding the guest cap. Do not create a wallet, top-up balance, second usage-settlement ledger, or group-only cap. The pool shares the host bot's daily project budget with its other runs — this reuses existing meters and permits the requested caller fallback — cost if wrong: the pool is an admission/spend-cap allocation while tenant plan tokens remain caller-attributed, and guest bot daily caps do not constrain pool-enabled group invocations; owners expecting an independent per-user financial transfer, per-group balance, or simultaneous guest-bot cap need a separate reviewed billing contract.
+Implement ownership transfer with recipient acceptance and an atomic ownership switch. Space
+owner/admin oversight exposes settings and usage, pause, and group removal controls, without
+allowing reads of owner chats. Test old-owner/new-owner authority before, during and after transfer
+and the admin privacy boundary.
 
-**P2 history:** P2.2 `fbb186f4`, P2.3 `95f3ad53`, P2.4.1 `fef8c9a5`, P2.4.2 `24717b42`, and P2.4.3 `eec118d7` are deployed. P2.4.2 staging workflow `47192730623` and P2.4.3 workflow `47197210385` passed on retry after Cloudflare queue-consumer API error `10013`. P2.4.4 owner-only preview/picker code (`a51474a3`) initially deployed Workers but failed Shell typecheck; `0cdbb5b0` fixed exact-optional property types and staging workflow `47203543391` passed D1/schema, Workers, Pages and health. Added regressions cover safe preview filtering, source/destination digests, route allowlisting, and owner-only UI visibility. Local focused Vitest/typecheck are still unavailable without installing dependencies. **P2.4.4 exact next action (completed below):** implement capability-specific `shared_files` access and keep `read_only`, `edit_named_target` and `full` clamped until their dedicated authorization is enforced. Owner approvals, current membership and add-only/no-overwrite semantics were incorporated into P2.5; authenticated browser acceptance remains quota-gated.
+### P5 — Retire project sharing (non-destructive)
 
-**P2.5 implementation checkpoint:** code commit `27a21ab9` is pushed. It exposes the guest `Write` operation only after the server revalidates the exact `shared_files` request and owner acceptance; the central R2 CAS permits only a new path under that group namespace, with overwrite, delete, private paths and unsupported presets denied. Capability-resolution, tool-surface and CAS regressions are added. `git diff --check` and the 16-case preset matrix pass. Local Vitest/typecheck were not run: the user's no-install instruction remains in force; an accidental `pnpm exec` attempt invoked pnpm's workspace install preflight and was interrupted before dependencies were added. Staging run `47208080800` is not the latest code. The CI branch trigger was added in follow-up `fb3bf173`. **P2.5.1 owner-role follow-up:** commit `55f99a24` requires owner/editor effective role in addition to exact `shared_files` request and acceptance; viewer and missing roles stay read-only. `git diff --check` and a 64-case runtime matrix pass. CI `47209262450` found callback scope/type errors plus quota/model-catalog test failures. `dbdf41dc` corrected the callbacks and optional-memory handling. CI `47210497667` exposed earlier group publish/authority route type errors; `3a59cadc` fixes these with per-route middleware, typed fail-closed JSON fallbacks and guarded rank variables. On `3a59cadc`, lint and full monorepo TypeScript typecheck pass; CI `47211445186` still fails at the root unit suite in `tests/unit/packages/entitlements.test.ts:35`, `tests/unit/packages/model-benchmarks-and-effort.test.ts`, and `tests/unit/packages/openrouter-plan-catalog.test.ts:38`, before the dedicated group worker suites execute. Staging `47211445156` passed D1/schema, Workers, Pages and health for `3a59cadc`. To preserve fail visibility while still testing independently, `0f80baf2` changes the downstream CI steps (contracts, package/worker suites, native tests, conformance and inventory) to run with `always()`; the root unit failure still keeps the workflow red. CI `47214674982` and staging `47214674869` are queued. CI `47214674982` completed: lint and full monorepo typecheck passed; unit/integration, cross-layer contracts, package/worker tests, native Node tests and quality-inventory validation failed. The independent Spaces suite exposed a `group-threads` lifecycle test failure because its direct-SQL fixture seeded `created_by` and Space membership but omitted the `project_members` owner row that the production project-creation path inserts. The production privacy check correctly hid that private bot; this is a fixture fidelity issue, not evidence of a product defect. Staging deploy `47214674869` passed D1/schema, Workers, Pages and health. **P2.5.5 verified:** commit `cde2c53a` seeds each test bot owner in `project_members`, matching production project creation. CI `47217282628` confirms `group-threads.test.ts` passes all 8 tests; lint and monorepo typecheck pass. The overall workflow remains red for unrelated root/cross-layer/package tests and three additional group-related test paths: `agent-approval-routes.test.ts` (member-owner inbox blocked), `agent-run-session-scope.test.ts` and `group-mention-run.test.ts` (ownership metadata missing from mocks). Staging deploy `47217282500` passed D1/schema, Workers, Pages and health. **P2.5.6 pushed:** code commit `bfa04c21` allows active Space members to reach only approval routes; handlers still verify assigned owner and current group authority, and the inbox hides unassigned Space approvals from regular members. CI `47220222909` passed lint and full monorepo typecheck but remained red for broad existing failures plus two group test fixture issues. Staging deploy `47220222666` passed D1/schema, Workers, Pages and health. **P2.5.7 verified:** commit `d58aee23` fixes the HITL mock to preserve `PUT` RequestInit and changes the mention test to the exact `@m2` bot ID. CI `47222288545` passed lint and full monorepo typecheck and all affected group suites: approval 3/3, scope 5/5, mention 1/1, lifecycle 8/8; the overall suite remains red on 16 unrelated test files (24/5,334 tests) and one unrelated native Node test. Staging `47222288417` passed migrations/schema, Workers, Pages and health. **P2.5.8 verified:** commit `c940e760` revalidates guest authority at the run-loop and tool-dispatch boundaries and immediately before group R2 create. Missing/unavailable authority fails closed; regressions cover mid-run revocation and mutation rejection. CI `47225200766`: lint and full TypeScript typecheck passed; focused group suites passed: `reasoner-depth.test.ts` 14/14, `r2-cas.test.ts` 13/13, approvals 3/3, run scope 5/5, mention 1/1, lifecycle 8/8, and group workspace publish 4/4. Broader suites remain red: root tests 372/3,397, contracts 2/178, worker tests 23/5,337, native 1/61, and stale quality inventory. Some root workspace tests call the project-scoped R2 writer without its required mutation barrier; the focused group CAS suite passed. Staging `47225200871` passed. **P2.6 connector approval verified:** `mcp.call` is an explicit guest exception only for configured business-scope connectors; every call is owner-gated, and approval is a one-use exact-operation/parameter capability consumed before dispatch. `c86ccfa7` fixes the test fixture to inspect the same mutable environment object passed to the loop. CI `47231418813`: lint and full monorepo typecheck pass; focused tests pass (`reasoner-depth` 15/15, phase4 security 5/5, approval routes 3/3, session scope 5/5, group mention 1/1, lifecycle 8/8, group publish 4/4). Broad CI remains red: root 90/344 files, cross-layer contracts 2/17, package/worker 15/829 files and 23/5,339 tests, plus native and stale inventory failures. Staging `47229507059` and `47231418726` passed. No live inference or new account. **Next:** audit remaining group presets and side-effect classes; implement only operations with a verifiable group/external resource boundary and exact approval binding. Keep Bash/private-workspace access and unsupported operations denied. P2 remains open; `edit_named_target` and `full` stay clamped until a canonical target schema/resolver exists, and required two-owner live acceptance is quota-gated. P2.7 audit found no additional safe generic effect beyond `mcp.call`; P3 caller-pays billing is the next independent task.
+For projects with members or public visibility, migrate to one bot owner and a group hosted by that
+bot with former members' bots invited. Use the authoritative current owner; quarantine ambiguous
+or missing ownership instead of guessing. Only create a starter bot for a former member if P0 shows
+it is required to preserve that member's existing state/relationships. Remove sharing UI/API paths
+after migration. Retain legacy tables and columns; dropping them is blocked pending separate owner
+approval. Use reviewed additive migrations through the authorized workflow only.
 
-Ruling: include `Mcbt5s-Backup-2` in the normal CI push branches because the existing CI ran only on `main` and `claude/**`, leaving implementation checkpoints on this staging branch with no automated Vitest/typecheck run; ignore documentation-only pushes to avoid rerunning code checks for checkpoint text — required checks should run on the branch receiving the requested commits — cost if wrong: code pushes consume additional CI time and can be changed back after the plan.
+For P5, run the conversion before retiring any legacy route. A conversion candidate is an active
+non-`role=space` project with public visibility or a non-owner `project_members` row. Use
+`projects.created_by` as its host owner; if that owner is missing or not a current member of the
+same Space, quarantine the record rather than infer an owner. For each explicit former member, map
+the user only to exactly one active same-Space individually owned bot with a default agent. For a
+public project, include current Space members as former collaborators. No bot or multiple matching
+bots is a quarantined case; do not create starter bots.
 
-Ruling: revalidate accepted guest membership at every reasoning/tool boundary and immediately before the group R2 create, failing closed when membership changes or the authority service is unavailable — group grants are revocable and a dispatch-time snapshot can outlive removal — cost if wrong: per-action SpaceDO checks add latency and can stop group work during a transient authority-service outage.
+For eligible candidates, create or reuse a host-owned group chat with an accepted host membership
+and pending `read_only` guest invitations; owners still accept before any guest can read or act.
+Convert existing `group_project_ids` chats using their explicit bot IDs, retaining their chat IDs.
+Enforce the five-bot total including pending invites. If all former members do not fit, keep the
+source record and membership data in a metadata-only quarantine, privatize the legacy project and
+remove its non-owner ACL rows so legacy access cannot bypass the group boundary. Preserve all
+messages and files. Keep `project_members` and visibility columns/tables; only remove stale grants
+in the additive data conversion. The `role=space` singleton remains the existing Space system
+assistant and is not rewritten as a user-owned bot.
 
-Ruling: retain `workflow_dispatch` on branch CI as an explicit fallback for SHA-specific verification when push-run listings lag; a later push run may coexist with the manual run — this keeps verification possible during event/API delays — cost if wrong: duplicate CI consumes runner time and the fallback trigger could be removed if it proves unnecessary.
+The migration must be idempotent and transactional. Add a per-source conversion record and
+metadata-only issue rows with a resolution state; never log messages, file contents, credentials or
+private owner-chat data. First expose a dry-run count by issue category and a scoped admin report,
+then convert in bounded batches and verify each batch before the exact legacy share APIs/UI are
+retired. Do not delete legacy tables or columns.
 
-P2.3 verification update: commit `95f3ad53` is pushed; staging workflow `47186281232` passed D1/schema, Workers, Pages and health probe. Deployment compiles the changed code; focused Vitest/typecheck are still not run locally. **Next action:** publish this docs checkpoint, then implement and test one access preset at a time, retaining the read-only fallback for unsupported capabilities.
+### P6 — Public naming
 
-**P2.4.1 verification:** `fef8c9a5` is pushed and staging workflow `47189238215` passed D1/schema, Workers, Pages and health probe. Guest workspace reads use the server-verified thread-specific R2 prefix, isolated from private bot files. Memory OS remains disabled and container/Agent37/machine/environment/sidecar artifact paths fail closed. Viewer role still blocks writes; no host publication or shared-file writer exists yet. Added regression cases cover group prefix separation and deny environment/Agent37 paths. Node syntax and diff checks pass; focused Vitest/typecheck remain unavailable without installation. **Exact next action:** bind host group runs to the same namespace and add an explicit publication path before enabling the `shared_files` write preset.
+Rename visible Shell, docs, sites, onboarding and templates to “bot” and “chat”. Add public SDK/API
+names (`bot`, `botId`, `/bots/...`) while retaining existing project names as deprecated aliases.
+Keep internal project identifiers and Durable Object names unchanged. Add compatibility tests for
+old aliases and new names.
 
-**P0 checkpoint:** `docs/research/bots-and-groups-inventory.md` is pushed in `da2877d6`; it maps ownership/ACL, visibility, chat tiers, Shell/API/SDK, SpaceDO/Agents/billing/Blackboard and tests. `git diff --check`, repository token sweep, source/path checks and internal links passed. **P1.1 complete:** commit `c9c7e568` maps tier 4→owner, tier 1/2→group, visible tier 3→customer, and keeps internal consultations hidden. Node runtime smoke and `git diff --check` passed. Local Vitest/typecheck were not run because dependencies are absent and the user previously said to skip `pnpm install`; dependencies were installed only in the isolated CI runner. Staging workflow `47162012697` passed: ordered D1 migrations/schema probe, Workers deploy, Shell/dashboard Pages and health probe. **Ruling:** keep tier 3 internal by default and require `system_internal=false` for a customer chat; sub-agent chats remain internal — preserves historical privacy while enabling channel chats — cost if wrong: an adapter omitting the flag leaves its customer chats hidden. **P1.2.1 implementation:** additive `bot_group_memberships` migration v171 records host/guest membership, pending/accepted/declined/removed/left state, invitation and acceptance timestamps, and requested/accepted access ceilings; legacy rows are untouched. SQLite smoke passes for schema, valid host/pending/accepted rows, duplicate active membership, missing named target and incomplete acceptance; `git diff --check` passes. Focused Vitest/typecheck are pending CI because local dependencies are intentionally absent. **Staging:** workflow `47164619253` passed ordered D1/schema probe, Workers deploy, Pages and health probe. **Test limitation:** local Vitest/typecheck remain unverified because the owner previously instructed us to skip dependency installation; dispatching the existing `naelao-full-test.yml` was rejected (HTTP 422: workflow disabled). **P1.2.2 implementation pushed:** `db264225` adds owner-verified group creation/invites, acceptance/decline, removal/leave, five-bot cap, membership-projected chat listing and read checks. Node TypeScript syntax checks and `git diff --check` passed; local Vitest/typecheck unavailable as above. Staging deployment `47168510139` passed ordered schema probe, Worker and Pages deploy, and health probe. **Follow-up found:** the product-session router exact-path allowlist omitted the new routes, so signed-in end-user requests would be denied before reaching Spaces. **P1.2.2.1 route fix pushed:** `80b2e0b5` adds exact product-session allowlist paths for group lifecycle routes, with positive and negative path tests; `git diff --check` and Node syntax checks pass. Staging workflow `47170605434` passed ordered schema probe, Worker and Pages deploy, and health probe. **Ruling:** Space members may discover active, individually owned bot names/IDs only to invite a bot; the directory returns no owner IDs, chats, settings, files, or workspace data — enables cross-owner group invites while retaining private bot state — cost if wrong: bot existence/name visibility within the Space may be broader than desired. **P1.2.2.2 pushed/deployed:** `e78a60cf` added a same-Space identity-only bot directory and Shell UI for host/guest selection, access request, owner-reduced acceptance, decline, host removal and guest leave. Staging workflow `47172493687` passed ordered schema probe, Workers, Pages and health probe. Source audit found the mention dispatcher only understood legacy `group_project_ids`, while new groups use accepted membership rows; that would prevent guest bots from being called and attempt project reads across private-owner boundaries. **P1.2.3 pushed:** `161b66ea` updates the Shell Canvas and Agents mention dispatcher to resolve accepted new-group bot memberships, uses verified actor identity to read the group, returns only the membership’s bot name/agent ID, and retains legacy `group_project_ids` behavior. It also marks group sessions shared so they use business-scoped connectors. Added tests cover modern dispatch and thread membership projection; Node TS syntax checks and `git diff --check` passed, but Vitest/typecheck were not run because install is disallowed and the full-test workflow is disabled. Staging workflow `47175066203` failed at the ordered D1 migration/schema step before Workers or Pages deployed: `release migration failed closed: {'text': 'terminated'}`. No manual migration or database change was attempted. Follow-up source trace found the generic thread page and sidebar still route through the host’s private project. **P1.2.3.1 pushed:** `8d78b02b` now returns the viewer’s accepted bot IDs on group thread reads and routes the generic thread page/sidebar through that owner-visible bot. `git diff --check` and Node TS syntax checks passed; Shell build and tests await staging CI. **P1.2.3.2 staging recovery:** the normal workflow for `03766871`, run `47176428133`, passed the ordered D1 migration/schema gate, Workers, Pages, and health probe. No manual database changes were made. **P2.1 pushed:** commit `1f378fb5` adds a Spaces internal-HMAC guest-authority endpoint and tests its live membership, owner consistency, accepted preset ceiling and non-disclosure to public thread reads. `git diff --check`, Node syntax checks and the source SQL smoke passed; local Vitest/typecheck remain unrun without dependencies. Staging workflow `47178701368` passed. **P2.2 implementation:** mention/run admission now requires current authority, the Agent DO revalidates group/session/bot/owner/preset before execution, guest project ACL uses the guest owner while caller quota attribution remains with the caller, and guest runs disable attachments, private Memory OS, workspace files, and client app tools while clamping to viewer. A regression also closes the empty-file-scope scratch bypass. Node syntax checks and `git diff --check` pass; focused tests are added but unrun because dependencies are absent and installation is disallowed. **Exact next action:** fetch and inspect remote, push P2.2, then wait for staging deployment before further code changes; next implement owner-routed approvals and preset-specific capabilities.
+### P7 — Group SDK and extensions
 
-## Paused checkpoint — staging browser benchmark loop (owner request, 2026-12-02)
+Add bot/extension APIs and SDK tools: `group.post`, `group.read`, `group.members`, and
+`group.board` (claim, submit, review, vote), built on the existing Blackboard. Let group creators
+choose a group template or install extensions. Ship first-party task-board and leaderboard
+extensions. Enforce the same effective-access and billing contracts in SDK and extension routes.
 
-**Owner override — QA finding repair (2026-12-03):** owner authorized fixing, testing and checkpointing QA findings. Fixes NQA-008, NQA-014–017 and NQA-020 are committed; focused tests/typechecks pass, and NQA-016/017 plus NQA-019/021 display changes are staging-verified. NQA-007 `/data-ops` still returns HTTP 500. Sanitized capture `47070591907` found zero matching events while reproducing three 500s; backend root cause remains unknown. The archive panel false-empty state is fixed and staging-verified in deployment `47071324615`; a follow-up Settings visit reproduced four 500s, displayed an error alert, and did not claim the archive list was empty. `ArchiveKeyRotationPanel.test.tsx` passes 3/3 and Shell typecheck passes. **NQA-004 verified:** source/docs pushed in `326243a2`; Shell typecheck and full suite (65 files / 210 tests) pass. Staging deployment `47073517942` passed; the existing T02 thread reload showed `Last run: completed` with the saved answer intact and no new inference. **NQA-001/NQA-002 clarification:** the plan meter copy now explains organization-wide sharing and settled-versus-reserved usage; the Shell suite passes 65 files / 210 tests and the Shell typecheck passes. Source/docs were pushed as `98407ebe`; staging deployment `47075566103` passed its health probe. Browser verification of the Stats-panel copy is pending because the selected Cloud workspace is offline and no authenticated browser session is available. The tenant-sharing contract and historical T04 reservation amount remain unresolved. **Exact next action:** restore the selected workspace/browser connection, then inspect the existing T02 Stats panel without inference. Keep GLM checks blocked unless natural quota headroom exists within the approved spend cap. Keep live GLM checks for NQA-008/014/015 blocked unless natural quota headroom exists within the approved spend cap. No production deploy, quota changes, extra accounts, or outward messages.
+## Code map to verify in P0
 
-Owner asked for browser-driven runs on staging, used like a real user, with hard tasks, fixing failures until clean.
-**QA fix checkpoint (2026-12-03, owner authorized implementation/commits):** T01–T04 pass; T05's CSV contents were independently read back correctly, but its run-status/trace interaction is partial because staging then returned 61 API 500s in six seconds and health probes timed out (NQA-010). Fix `7fb05c96` and queue checkpoint `d22b361b` are pushed; staging workflow `47006989623` completed successfully, including health probe. A read-only messages GET returned 200. The first NQA-009 exact product-session allowlist fix cleared the original four project-detail 401s. The post-deploy browser retest then exposed seven additional exact routes returning 401; source review verified their handlers enforce owner/admin or Project-admin access. A second narrow allowlist expansion is now in the local/temp worktree with positive/negative regression cases. NQA-011 polling recovery remains deployed: transient status errors retain the durable run ID and partial output. The second expansion passes `git diff --check` and a Node source smoke for 7 exact allowed paths + 10 excluded paths; official Router/Shell Vitest and type checks remain blocked because dependency shims point to missing packages; no install attempted. **Second route fix verified:** commit `93b446dc` is pushed; staging workflow `47009503622` succeeded. Same Project page returned 200 and all 11 intended scoped detail endpoints returned 200; the T05 session messages GET returned 200. Read-only follow-up isolated remaining raw `Malformed JWT` to global JWT-only `/computers`, `/providers`, and `/connections` calls in ProjectComputersPanel. NQA-012 records the exact trust-boundary issue; a client guard clears key form state and displays an unavailable message without allowing global product-session access. **NQA-012 verified:** `fcddd67d` is pushed; staging workflow `47011828612` succeeded. Playwright verified the explicit unavailable message, no raw JWT parser text, and no provider-key fields or panel controls; the global JWT-only APIs remain closed. Screenshot is tracked at `docs/quality/benchmarks/evidence/product-computer-unavailable.png`. The T05 messages GET remains 200. **NQA-013 diagnosis:** three Knowledge reads return 404; the owning worker checks `project_access`, and repo search found no synchronizing writer (existing TBR07 concern). Exact missing-row vs database-error cause is unverified; do not modify ACL records. **Next action:** read the existing T05 file/run and quota evidence, then continue T05 and T06–T26 using only the existing QA account, GLM 5.3 Flash, and remaining natural quota within $10. No second account to evade limits, production access, or customer-data mutation.
+- `apps/shell/src/lib/chat-kinds.ts`: current private/group mapping, mention behavior and role
+  labels.
+- `packages/agent-sdk/src/types.ts`: `ThreadTier`, `ProjectMode`, actor-address and runtime-thread
+  types.
+- `workers/spaces/src/do/SpaceDO.ts`: project visibility/membership ACLs, thread list/read,
+  project owner/memory, Space bot, group thread membership and migrations.
+- `docs/research/collab-like-team-bots.md`: historical collaboration decisions; caller-pays below
+  supersedes its “Space plan pays every run” ruling.
+- `workers/agents/src/do/NaelaoAgentDO.ts`: shared-chat session detection and business-scope
+  connector identity. Group bots use their owner's business-scope apps, never the caller's.
+- Billing admission/reservation/trim in `workers/agents/src/script-engine/reasoner.ts`,
+  `NaelaoAgentDO`, `workers/billing/src/index.ts`, and usage-event schemas/migrations.
+- Blackboard and coordination in `workers/spaces/src/blackboard-*.ts`,
+  `project-coordination-retirement.ts`, and `routes/space-coordination.ts`.
+- Extension surfaces in `packages/agent-sdk/src/extensions.ts`, `canvas-runtime.ts` and
+  `widgets.ts`, plus their route consumers and tests.
 
-**QA discovery checkpoint (2026-12-03, current instruction: no fixes):** User clarified that every checkpoint should be committed and pushed. Read-only aggregate run `47026276220` confirms plan quota is shared by owning `org_id`: one other Space had 925,502 settled tokens in the prior week/month, explaining the new end-user's initial near-limit meter; the QA Space later accumulated 935,520 tokens today. No active reservations were present during the query, which wrote zero rows. No user identity or message data was accessed. The diagnostic workflow/schema and evidence are in `docs/quality/benchmarks/usage-aggregate-2026-12-03.json`. NQA-001's remaining item is the product decision on tenant-wide versus per-end-customer quota; NQA-002 historical reservation cause remains unknown. A docs-only checkpoint is prepared; commit and push it after `git diff --check`, fetch and ancestor validation. **Exact next action:** continue model-free staging routes, UI, accessibility and interaction checks while the same account's natural daily limit is near; resume T10 only after the natural quota resets. Do not fix code, create accounts, alter quota data, or access production.
-Driver: Playwright against naelao-shell-staging with a throwaway signup (owner-approved); GLM 5.3 Flash via OpenRouter.
-Fixes pushed and staging-deployed: `8d93ea09` planner Read of spilled output, brace/root globs; `fdc23ee4` parallel
-streamed tool calls parsed by index (a two-file Read arrived with no arguments); `07c74816` planner `Show` tool → `ui.render`;
-`87520550` a finished planner run closes its workers' pending questions/approvals; `1def8379` shell `python3` imports
-sibling workspace modules (gather + virtual import finder + router treats local modules as isolate-safe); `8d2020cf`
-Show description fix (`0c62beed` had a syntax error; its deploy failed before any Worker deploy).
-Live results (staging, mock-free): data CSV+Python+JSON ~100 s pass; roman.py + tests ~100 s pass (was 6 min fail);
-research + chart ~80 s pass with rendered table/chart; web fetch + script + CSV ~65 s pass. Agents tests 2576 pass.
-Billing (owner, 2026-12-02): runs bill OpenRouter's returned `usage.cost` (rate card `openrouter-usage-cost`), falling back to list price ×1.1 (`openrouter-list-x1.1:2026-11-30`); builder and product-end-user runs, project runs and their workers included, reserve and settle against the plan meter (`llm_tokens`/`plan_quota`); plan token limits raised 50× (owner choice). Live: Plan usage showed 303.2K / 1.0M after a run. Not yet live-verified: a row carrying the `openrouter-usage-cost` rate card. Workers AI llama-3.3-70b spend (1.56M neurons, $13.64) came from the pre-teardown deployment, Nov 29 – Dec 1 11:00 UTC;
-zero Workers AI model calls since. Later slices: `f948d26d` planner file tools strip a leaked `spaces/<id>/projects/<id>/workspace/` prefix (every planner turn opened with a failed Read) and the chat hides a half-arrived naelao-ui block (raw table JSON flashed before the saved message loaded); `329aa10d` worker briefs carry tips (CSV via the csv module; a data worker spent 100k tokens splitting quoted names on commas). Three-turn chat (create CSV → add column with Python → top-2 bar chart) passes end to end. Unreproduced: one first message sent milliseconds after the composer opened produced no request (3/3 retries sent normally); treat as a driver timing race unless it recurs. Observation: chats in one Space share the Space-bot project workspace, so same-named files from other chats are reused. Owner run t32 (Paris tour goal plan) needed two retries: the plan said `depends_on`, which parsed as no dependencies, so the writer ran beside the researcher with no input and wrote nothing; roster-role goal tasks got no brief; the researcher answered from memory; planner follow-ups to workers showed approval cards. Fixed in `f9f74a29` (dependency aliases, roster brief on goal tasks, researcher/writer tips) and `d32bdb83` (agent.spawn/agent.send trusted like Delegate; planner Edit stays under always_ask). Agents tests 2584 pass. t33 (same prompt, after `d32bdb83`) completed with tour.md and a table, but only through a self-heal continuation: plan-quota holds ran ~5x real use (planner 466k held / 92k used; three parallel runs held ~1.3M for ~260k real), so the free 1M daily window refused the planner mid-run; the shell's continuation then ran without the caller role (billed to the project, outside the approval clamp); five approval cards appeared (goal plan with apostrophes in its JSON, `ext:web-search search`, three writer Edits). Provider cost is live-verified: rows carry `openrouter-usage-cost`. Fixed in `214a0628` (billing `/reservations/trim` + reasoner `inferenceCompleted` shrinks each call's hold to actual; continuation forwards `x-naelao-role`) and `e3459c1e` (direct goal-plan JSON path, ext:web-search → read-only search, Edit/Write default-trusted like Bash). Agents 2587 / billing 189 tests pass. t34 (after `e3459c1e`): zero approval cards; trimmed holds ~12k per call (was ~66k); every row `llm_tokens`/`plan_quota` with `openrouter-usage-cost`; the run then stopped on a genuine cap: the QA org had used 925.5k of the free 1M daily tokens across the day's benchmarks. `5be04607` names that refusal (`plan_token_quota_reached` → resetting allowance; `project_spend_cap_reached` → owner cap) instead of "cause isn't recognised". Observation: one tour goal plan costs ~350k tokens (planner ~113k, researcher ~120k, writer ~119k; ~10–15k context resent per call), so a free plan fits ~3 such tasks a day — a token-efficiency target. **Next action:** after the UTC day reset (or with a fresh owner-approved throwaway signup), rerun t34 to confirm one clean run; then reduce per-call context for workers; then resume NPR4/NPR5.
+## Recorded rulings
 
-**P4.1 deployed checkpoint (`fbd4acb8`):** accepted ownership transfer is deployed on staging `47271813647` (success). CI `47271813556` typecheck and lint pass; focused `bot-ownership-transfers.test.ts` passes 2/2. Broad unit/integration, contract and package/worker jobs fail, including an obsolete SpaceDO migration-version assertion (expected 172, actual 174) and generated quality-inventory drift; other failures remain unclassified. Transfer preserves creator-only historical chats, revokes guest memberships, reassigns host groups, clears host-pool opt-in, and blocks bots with unresolved legacy project members. The local Vitest limitation remains missing built `@naelao/tracing` and Hono. **Next:** implement additive reversible pause state, owner/admin API and UI, enforce it at all shared run-admission and external-message dispatch boundaries, and correct the migration version assertion. Then add metadata-only Space-admin group removal.
+- **Bot pause:** pause blocks newly admitted runs at the shared admission gate and holds automatic external replies before dispatch; inbound channel events remain retryable for the next normal drain after resume. Already-admitted work may finish, and pausing never grants administrators access to owner chats — this provides a reversible safety control without cancelling external work mid-flight — cost if wrong: in-flight work may complete after an administrator pauses the bot.
 
-Ruling: a bot pause blocks new admissions at the shared run gate and holds channel replies before dispatch; leave inbound events retryable for the next normal drain after resume, while work already admitted may finish — pause is a reversible stop control and must not claim cancellation of external work already running — cost if wrong: an in-flight action may finish after an administrator pauses the bot.
+- **Group size:** five bots total including the host, matching the current 2–5 group-thread
+  validation until usage/security evidence supports changing it — preserves existing bounded fanout
+  and minimizes migration risk — cost if wrong: larger teams need nested groups or a later cap
+  increase.
+- **Nested chain:** at most three bot executions from the initiating human mention — bounds
+  latency, recursion and caller spend while permitting a short delegation chain — cost if wrong:
+  legitimate deeper collaborations stop early.
+- **Reply cap:** at most four bot replies for one originating human message, across the whole chain
+  and fanout — bounds noisy groups and spend — cost if wrong: wide groups may not all answer.
+- **Billing account:** caller attribution is the initiating human's `payer_user_id`, but reservation
+  and settlement use that user's existing organization/tenant entitlement through the current
+  reserve/trim path; do not create a personal wallet — aligns with current org-scoped plan metering
+  and avoids a second ledger — cost if wrong: cross-org payer entitlement may be too broad or too
+  restrictive and needs a product/billing migration.
+- **Legacy tier 3 and worker consultations:** tier 3 call/consult maps to a customer chat; internal
+  worker consultations stay internal execution records and are not exposed as customer chats —
+  preserves operational traces while giving external conversations the customer privacy boundary —
+  cost if wrong: existing consultation UX requires a separate visible chat kind.
+- **Tier-3 storage compatibility:** a tier-3 thread remains internal unless its creator explicitly
+  marks it as a customer thread (`system_internal=false`); sub-agent threads are always internal —
+  preserves historical tier-3 privacy while supporting customer-channel chats — cost if wrong: a
+  channel adapter that omits the flag keeps its customer conversation out of the visible list.
+- **Permission ordering:** effective permissions are a named capability intersection, not a numeric
+  role ranking; “edit named target” is restricted to the exact group-approved resource — prevents
+  a preset from implying access to unrelated bot data — cost if wrong: capabilities may need a
+  richer resource-scoped policy model.
+- **Migration owner:** use the existing authoritative owner field; if absent or contradictory,
+  quarantine and preserve existing rows for review — avoids silently transferring private bot data
+  — cost if wrong: some legacy projects need manual owner resolution before migration.
+- **Starter bots:** do not auto-create by default; P0 must show that one is necessary to preserve a
+  former member's state or relationship before adding an inert bot with a pending invite — avoids
+  unexpected agents and billing — cost if wrong: a former member may need a deliberate setup step.
+- **Ownership transfer:** the existing owner remains authoritative until the recipient accepts,
+  then ownership changes atomically — prevents an unowned or double-controlled interval — cost if
+  wrong: transfer completion is delayed until the recipient acts.
+- **Transfer scope:** only transfer an active non-Space bot when its project membership has no
+  unrelated users; block legacy-shared bots until P5 migration — avoids silently removing
+  collaborators while enforcing one owner — cost if wrong: transfers wait for legacy sharing
+  migration on affected bots.
+- **Transfer history and group grants:** keep historical tier-4 chats visible only to their
+  creator and non-runnable after bot transfer; reassign host groups to the incoming owner, revoke
+  the transferred bot's guest memberships, and clear host-pool opt-in — preserves private history
+  and requires the new owner to knowingly renew guest access or shared spending — cost if wrong:
+  the new owner must reinvite the bot to groups and re-enable eligible host pools.
+- **Mention policy:** “nobody” means owner-only direct use; “group members” means accepted bot
+  owners in that group; “anyone” means any eligible group poster. All remain subject to access,
+  approval and payer admission — keeps mention preference separate from authorization — cost if
+  wrong: an owner may expect a broader/narrower audience.
+- **Cross-owner bot invocation:** an accepted group owner may invoke another accepted member bot
+  only in that group's isolated transcript and R2 workspace, with memory and client app tools
+  disabled and an explicit read-only allowlist limited to group files and public web search.
+  Revalidate the caller, target bot owner, target default agent and Space membership during the
+  run — permits the specified group mention flow without exposing private chat, files, memory or
+  connected-account data — cost if wrong: bots cannot use private business data or perform group
+  actions until an owner-approved resource-scoped capability exists.
+- **Group ownership and scope:** new groups are hosted by a bot whose current owner matches `projects.created_by`; missing or mismatched ownership fails closed. P1 groups remain within one Space, and the verified caller must still be a member of that Space — the current thread and membership store is SpaceDO-scoped — cost if wrong: unresolved legacy ownership blocks group management, and cross-Space invitations need a later authorization protocol.
+- **Owner-approved replacement:** caller-pays and the three chat kinds in this plan supersede
+  historical Space-plan-pays and four-tier UX rulings — matches the owner's current product model —
+  cost if wrong: previously assumed tenant billing behavior changes.
+- **Shared-file guest access:** implement `shared_files` as add-only creation in the isolated group
+  R2 workspace, and grant it only when the current group request and owner acceptance are both
+  exactly `shared_files`; all overwrites, deletes, private-workspace paths, and the unsupported
+  `edit_named_target`/`full` presets remain denied. The owner-approved preset authorizes these
+  in-scope additions only when the bot owner's effective project role is editor or owner; a viewer
+  or unknown role remains read-only. The existing owner-routed approval path still handles effects
+  outside the preset — protects existing group artifacts and preserves the identity of the approver —
+  cost if wrong: guests cannot revise or remove a file they created, and accepted shared_files guests
+  with viewer mode remain read-only until their owner changes that grant.
 
-Ruling: only the bot owner or current Space owner/admin may pause or resume, and this control does not grant access to owner chats — aligns Space oversight with the private-chat boundary — cost if wrong: ordinary Space members cannot help pause a bot during an incident.
+## Verification and safety
 
-**P4.2 deployed checkpoint (`1a11c65b`):** staging run `47274725768` succeeds through additive migration 175, Workers, Pages and health. CI `47274725934` passes lint and full workspace typecheck. Focused CI tests pass: bot-pause 2/2, migration replay 11/11, Agents admission 3/3 and Router product paths 151/151. Package/worker suite is red at 15/835 files (820 pass) and 23/5,366 tests (5,336 pass, 7 skipped); generated quality inventory is stale. These broad failures are not classified by this substep. The local partial checkout also cannot complete package typechecks because workspace exports are unbuilt; `git diff --check` passes. **Next:** P4.3 metadata-only Space-admin group removal.
+For each phase run affected Workers' typecheck and Vitest, relevant root tests, and `git diff
+--check`. Verify a staging deployment after code/migration phases; never use production. After P2,
+P3 and P5, use two throwaway staging accounts only when natural quota and the approved under-$10
+live-GLM budget allow. Host A invites B's bot; B accepts read-only; A mentions B; verify A is payer,
+B's private chat is not visible, write access asks B's owner, and B can remove its bot. Record
+session/run IDs. Stop live calls at natural quota exhaustion; never create accounts or alter limits
+to bypass it. Use GLM 5.3 Flash only, with tiny prompts. Do not apply migrations by hand, enable
+rollout flags, drop legacy data, or deploy production. Legacy sharing table/column deletion and
+production deployment remain owner-approval gates.
 
-**P4.3 deployed checkpoint (`49c856ca`):** admin group membership oversight is metadata-only. An active Space owner/admin can list pending/accepted guest memberships and remove a guest bot; the host cannot be removed. No transcript, owner-chat, file or owner-ID fields are returned, and removal only updates membership status/timestamps. Local Spaces `group-threads.test.ts` passes 11/11; Router product paths pass 152/152; Spaces typecheck passes. CI `47276916147`: lint and full workspace typecheck pass; focused group-thread test passes 11/11. Broad CI remains red: unit/integration 91/344 files and 374/3,397 tests fail; contracts 2/17 files and 2/178 tests fail; package/worker 15/835 files and 23/5,368 tests fail (5,338 pass, 7 skipped); quality inventory reports generated drift. These repository-wide failures are not attributed to P4.3. Staging `47276916000` succeeds through schema preflight, Workers, Pages and health probe. `git diff --check` passes. **Next:** P5 data inventory and additive migration design; preserve legacy ACL tables/columns and quarantine ambiguous owners.
-
-**P5.1 schema checkpoint (`0198453c`):** additive migration 176 adds the per-source conversion ledger and metadata-only issue/quarantine ledger; no legacy project, ACL, thread, message or file rows are mutated. Focused migration replay tests pass 11/11 and Spaces typecheck passes. CI `47279120333` passes lint, workspace typecheck and migration replay; broad unit/integration (91/344 files, 374 failing tests), contracts (2/17 files, 2 failing tests), package/worker (15/835 files, 23 failing tests), and generated quality inventory remain red at the recurring baseline. Staging `47279120183` passes schema preflight, Workers, Pages and health probe. **Next:** P5.2 aggregate-only dry-run preview.
-
-**P5.2 preview checkpoint (`a3c5181f`):** added a read-only classifier for legacy shared/public projects and explicit `group_project_ids`, plus an admin-gated Spaces endpoint that returns counts and issue codes only. The SpaceDO repeats owner/admin authorization; product routing uses an exact allowlist and the response is no-store. Locally, Spaces group/migration-preview/migration-replay suites pass 26/26, Router product-path tests pass 153/153, Spaces `tsc --noEmit -p .` passes, and `git diff --check` passes. One Vite warning reports a missing source map for the existing `template-stt.js`; tests pass. Staging deploy `47280601261` succeeds through ordered schema preflight, Workers, Pages and health. CI `47280601236`: lint, full workspace typecheck and conformance (2/2) pass; focused Router and Spaces tests pass (153/153, 12/12, 3/3); unit/integration fails 91/344 files and 374 tests; contracts fail 2/17 files and 2 tests; package/worker fails 16/836 files and 24/5,373 tests (820 pass, 7 skipped); native Node fails 1/61 (`publish-registry` expectation); quality inventory is stale. The prior package/worker baseline was 15/835 files and 23 tests, so one additional failure is not attributed without comparison. These broad failures remain open and unclassified; none is in the new focused suites. **Exact next action:** commit this documentation checkpoint, then implement P5.3 bounded conversion with deterministic SQLite fixtures. Do not start live data conversion before a separate preview and conversion invocation workflow is reviewed.
-
-## Current plan reference — Single-owner bots, group chats, caller-pays billing and project-to-bot rename (owner request, 2026-12-03)
-
-Full owner-approved plan and P0–P7 acceptance criteria: [Single-owner bots, groups, caller-pays and rename](../research/single-owner-bots-groups-caller-pays-and-rename-plan.md). The owner explicitly promoted this plan ahead of the staging QA checkpoint; finish or explicitly block it before resuming QA, then return to planner roles. The product decisions in this plan supersede conflicting historical collaboration rulings in `collab-like-team-bots.md`.
-
-**Rulings:**
-
-- Ruling: limit a group to five bots total including its host — preserves the current validated 2–5 group bound and limits fanout — cost if wrong: larger teams need nested groups or a later cap increase.
-- Ruling: cap nested execution at depth three from the initiating human mention — bounds latency, recursion and caller spend — cost if wrong: deeper legitimate delegation stops early.
-- Ruling: cap a human message at four bot replies across nested calls and fanout — bounds noise and spend — cost if wrong: not every eligible group bot can answer.
-- Ruling: record the initiating human as payer, but reserve/settle through their existing organization/tenant entitlement and the current reserve/trim meter — avoids a second wallet and follows present billing scope — cost if wrong: org-scoped entitlement may be too broad or restrictive for caller-pays.
-- Ruling: keep worker consultations as internal execution records, while mapping tier-3 consult/call to customer chat — preserves traces and isolates external conversations — cost if wrong: consultation UX needs another visible kind.
-- Ruling: new group management uses `projects.created_by` as the single bot owner and fails closed when it is missing or mismatched; P1 group bots and owners remain within the host Space — matches the current SpaceDO boundary and avoids guessing from legacy ACL rows — cost if wrong: ambiguous legacy bots and cross-Space group use wait for an explicit resolution protocol.
-- Ruling: compute effective access as a resource-scoped capability intersection; “edit named target” applies only to that target — prevents a role label from widening access to unrelated bot data — cost if wrong: a richer resource policy may be needed.
-- Ruling: migrate using the authoritative current owner field and quarantine missing or contradictory ownership — protects private data from inferred reassignment — cost if wrong: manual resolution delays some migrations.
-- Ruling: do not auto-create starter bots unless P0 shows one is needed to preserve existing member state or relationships — avoids unexpected agents and billing — cost if wrong: former members may need an explicit setup step.
-- Ruling: ownership transfers only after recipient acceptance, with an atomic owner switch — avoids an unowned or double-controlled interval — cost if wrong: transfer waits for recipient action.
-- Ruling: “nobody” means owner-only direct use, “group members” means accepted bot owners, and “anyone” means eligible group posters, all subject to access and payer checks — separates mention preference from authorization — cost if wrong: the audience may differ from an owner's expectation.
-- Ruling: caller-pays and three chat kinds in this plan replace historical Space-plan-pays and four-tier UX rulings — follows the owner's current product decision — cost if wrong: earlier tenant-billing assumptions change.
-- Ruling: Space owners/admins may list active and pending group guest membership metadata and remove a guest bot only while they hold current Space admin authority; the response excludes transcripts, owner chats, files, and owner IDs, and the host bot cannot be removed — provides incident oversight without widening private-chat access — cost if wrong: admins may see limited bot and group names within their Space.
-- Ruling: the `role=space` singleton remains the Space system assistant and is excluded from personal-bot sharing conversion because it has no individual owner and its Space-wide job is distinct — preserves the required Space assistant while personal bots move to one owner — cost if wrong: a system-managed assistant remains an explicit exception to the one-human-owner rule.
-- Ruling: a former collaborator is mapped only when exactly one active, same-Space, individually owned bot with a default agent matches that user; zero or multiple matches are quarantined and no starter bot is created — prevents guessing or creating billable agents — cost if wrong: some former collaborators need manual resolution before they can rejoin.
-- Ruling: if a legacy public/shared project or group exceeds the five-bot limit, preserve its data, privatize legacy project access and quarantine the unresolved membership set instead of splitting one collaboration into disconnected groups — preserves a clear access boundary and the approved cap — cost if wrong: former collaborators temporarily lose access while the group is resolved.
-- Ruling: the migration preview is admin-gated, read-only, no-store, and returns only aggregate counts and issue codes; keep bot/user/thread IDs and content out of the product response — lets administrators evaluate scope before conversion without exposing private identities or transcripts — cost if wrong: administrators need a later protected detail view to resolve individual cases.
+## Checkpoints
 
 | Substep | Commit | Checks/evidence | Status / exact next action |
 |---|---|---|---|
-| Plan queued | `98030ed8` | `git diff --check`; P0–P7 heading check; mapped source paths exist; `AGENTS.md` = `CLAUDE.md` | Promoted by owner instruction; P0 complete in `da2877d6`. |
-| P1.1 — chat-kind mapping | `c9c7e568` | Node runtime smoke; `git diff --check`; staging workflow `47162012697` passed D1/schema probe, Workers, Pages and health probe | Done. |
-| P1.2.1 — additive membership schema | `57f757d3` | Python SQLite smoke against migration v171; `git diff --check`; staging workflow `47164619253` passed schema probe, Workers, Pages and health probe; Vitest/typecheck unverified (manual test workflow disabled; local install disallowed) | Deployed; test gap recorded. Next: implement P1.2.2 authenticated invite lifecycle. |
-| P1.2.2 — authenticated invite lifecycle | Pending | Node TypeScript syntax checks; `git diff --check`; focused Vitest/typecheck unavailable (local dependency installation disallowed; manual test workflow disabled) | Local implementation adds create/invite/accept/decline/remove/leave routes, verified actor injection, five-bot cap, membership chat-list projection and read checks. Commit/push, inspect staging deployment. |
-
-## Active task — Planner roles, worker roster and just-bash shell (2026-11-30)
-
-- **Latest checkpoint:** NPR1–NPR3 landed via outside commit `d7d41714` / merge `1f9249eb`; NPR1 hardening is `1f427e47`. NPR5 role split is pushed in `2351376b`, with staging run `46528822392` successful. NPR4 capability enforcement is pushed in `887e8186`; its 30 focused tests, Agents typecheck and diff check passed, and staging run `46529077147` succeeded through D1, all Workers, Pages and health probe. Outside commits `2235bbb3`, `73a4a0be`, and merge `a7523891` record baseline production run `46527338438` successful with health dependencies 11/11 and app 200. That production run predates NPR4/NPR5, and production `JUST_BASH_ENABLED` remains false. The newest merge confirms NPR4/NPR5 are not yet on production. Read-only audits: `agents_hmac_contract`, `axe_source_review`, and `contracts_adoption_review`; patches from `npr5_impl` and `npr4_impl` were integrated by the lead.
-- **Blocked:** NPR6 needs one staging live execution of python3/node/sqlite3. The workspace has no owner app session, and the NQA02 spend gate still requires a separately capped OpenRouter key. NPR7 production flag enablement/deploy waits for that proof. Resume when the owner completes the run in the staging app or provides/configures the approved capped key.
-- **Next action:** resume NPR6 when the owner runs the one python3/node/sqlite3 proof in the staging app or configures the NQA02 capped spend key. Then flip the production flag and deploy the tested branch through NPR7.
-
-## Paused task — Quality, reliability and competitive parity (2026-11-30)
-
-- [x] **NQA01 — Scaffold.** Seeded 25 defects, 11 journey groups / 45 cases, and 22 capability rows from spec v2. Added register schemas and `node infra/scripts/quality-validate.mjs`. Validator passes locally. Checkpoint `f75c0309` plus validation-completion checkpoint in current history.
-- [ ] **NQA02 — Spend gate.** Model-free part complete (substeps 1–3: `d75d66d2`, `dbdedd7c`, this checkpoint). Substep 3: audit-mode routing lock (`provider` rewritten to sort price + require_parameters + allow_fallbacks:false + max_price from `AUDIT_SPEND_CONFIG.priceBounds`; model override / fallback list / TTS / unlisted STT / missing bounds → denied, zero dispatch), pre-step `auditBudgetCheck` on script run start/redelivery/resume, sub-agent spawn and both queue consumers (terminal `failed` + `error_code: budget_stopped`), redelivery idempotency `runId:stepId:attempt` with replay, stream usage settlement via pass-through observer, 50/80/stop `audit_budget_threshold` logs. Checks: billing-core 124/124 + tsc; agents tsc clean, src/shared 115/115, full 363 files pass / 3 known-base fail; agent-sdk 288/289 (foundry-space base). Sonnet ~205k tokens. Ruling: terminal outcome reuses `failed` with error_code `budget_stopped` — no new status for consumers — UI must map the code. Ruling: priceBounds/max_price in USD per million tokens (OpenRouter's documented unit) — verify before live smoke. Ruling: stopped queue messages are acked and logged, not retried — avoids max_retries loops — tick waits for next sweep. Ruling: channel sessions keep `channel:<agentId>` scope without idempotency — no stable run id — a channel redelivery can re-dispatch. **Blocked: live smoke — owner creates a separate OpenRouter key with $5 lifetime limit and short expiry; lead sets `AUDIT_SPEND_CONFIG` (caps, priceBounds, allowedModels incl. GLM 5.3 Flash + STT models, SYSTEM_ONE_MODEL=GLM) on staging only; confirm final-SSE `usage.cost` and decisions endpoint accepts `provider`.**
-- [x] **NQA03 — Inventory generators.** `infra/scripts/quality-inventory.mjs` (write / `--check` / `--live <env>`) generates `docs/quality/inventory/{pages,routes,workers,bindings,queues,crons,config,state-machines,externals}.json` (857 Hono routes + 435 manual pathname dispatches, 29 wrangler files, 616 binding rows, 60 queues, 40 crons, 191 state tables, 17 externals). CI `test` job runs `--check`. Unit test `tests/unit/quality-inventory.test.ts`. `--live` written but not yet run (lead-only, read-only). Findings for NQA04/05: `workers_dev` only top-level in most TOMLs (router/ws-gateway unset); 195 `/internal/` routes need public-reachability analysis; secrets only heuristically declared; loop-built routes missed. Ruling: own minimal TOML parser — `smol-toml` not resolvable from root — unusual TOML syntax fails loudly. Ruling: skip gitignored build dirs (`.vercel`, `build`, …) — lead found `--check` differed between dev and clean trees — new build dirs must be added to `SKIP_DIRS`. Sonnet subagent ~121k tokens.
-
-- [x] **NQA04 — Deploy preflight.** `infra/environment/required-config.json` (21 deployed workers: vars, secrets required/any_of/feature-gated, bindings, frontends, email binding, domains, house org, agents↔artifact placeholder), `infra/scripts/deploy-preflight.mjs` (`--env`, `--worker`, `--offline`, `--deploy`), `infra/scripts/deploy-worker.sh`; `deploy-agents.sh` runs preflight first (bypass only `NAELAO_SKIP_PREFLIGHT=1`, logged) and now forwards extra `--var` args. Lead fixed the real D-008 drift: `deploy-staging.yml` and `deploy-prod.yml` deploy agents only via `deploy-agents.sh` and run an offline preflight gate. Tests 13/13 (one failing fixture per D-002/008/010/012/015/018/019/020). Offline: staging and production 89/89. Live read-only (lead): staging 128 checks pass with warns only after dropping the guessed `staging-app.naelao.com`; production 133/134 pass, 1 warn after correcting apex to Pages `naelao-launch`. Warns: D-002 tenant value write-only unless exported; zone routes unreadable (token lacks zone Workers Routes read) so the agentport-staging route is unverified. Sonnet subagent ~165k tokens. Rulings recorded in the subagent report: intentionally empty feature-gated vars allow-listed; PLATFORM_SECRET required on 15 workers; agents needs one of AIG/Anthropic/OpenRouter keys; house org plan ∈ growth/business/enterprise.
-- [x] **NQA16 — Competitive inventory.** Substeps 1–2 done: 55 rows (C-01..C-55) with Grok Bot 1.0, Hermes v0.23.5, OpenClaw v2026.11.12 cells (documented evidence + sources; versions and ambiguities in `docs/quality/comparators.json`), Naelao status for C-23..C-55 from source reading (10 present-unverified, 18 partial, 5 missing; 7 marked ambiguous). Haiku subagents ~332k tokens total. Substep 3: 7 rows added (C-56..C-62 → 62 total) and the 7 ambiguous rows resolved from source (C-24/30/31/44 partial, C-40/50 present-unverified, C-49 missing). Exit met: every row has evidence level and Naelao status; all comparator evidence is documented-only, so no parity claimed. Many C-56..C-62 comparator cells are `unknown` (docs subpages not fetched). Haiku ~0.4M tokens total.
-- [x] **NQA05 — Contract tests.** Slice 1 (`tests/contract/`, 58 pass + 2 expected-fail) and slice 2 (149 tests; shared zod contracts for StreamTicketValue, NotifyRequest, ProvisionMessage, EventsQueueMessage) are recorded above. Shared ProvisionMessage is adopted by Spaces and Provisioner (`1e49e492`); EventsQueueMessage is adopted by the workflows consumer and lifecycle producers (`4c8ee476`). All nine queue consumer families now have contract coverage, including admin DLQ (`b8e83d8d`) and notifications DLQ (`23453ce5`). D-028 confirmed Product-session routes fixed and unknown wrappers reviewed (`37d3d2fc`, `22dfdb6a`). D-029 stream-ticket roles are fail-closed (`8afc235e`); D-030 route inventory covers all Wrangler workers (`7c19dec8`); Agents internal HMAC producer coverage added (`3ea4ef33`). Exit: 170/170 contract tests pass across 15 files; D-028 exact route triage has no confirmed missing Product flow, and unknown dynamic or owner/admin routes are documented in the review checkpoint.
-- [x] **D-027 / D-026 fixed** (`645cafbf`): end-user voice routes allowlisted in router; `space.provisioned` and `org.erased` acked as informational (unknown types still retry→DLQ). Ruling: end users may call dictation — shell already sends `nps_` sessions there; STT is capped per plan and 4 MiB per clip — note agents uses `requireVerifiedTenant` without a per-end-user role check (verify in NQA17). Sonnet ~81k tokens. Not deployed.
-- [x] **NQA06 — State machines.** Code done (`dd160e85`): `workers/spaces/src/state-machines/` (Space status, product_auth_email_outbox) and `workers/notifications/src/state-machines/` (delivery attempts) with seeded property tests (redelivery, out-of-order, terminal stays terminal); reconcilers + HMAC-guarded operator routes, dry-run by default: spaces `POST /internal/reconcile/spaces` (D-022: requeue saved intent for error/provisioning > 30 min), `POST /internal/reconcile/auth-email-outbox` (D-021), notifications `POST /internal/reconcile/delivery-attempts`; cron logs read-only `stuck_*_detected` signals. D-021 root cause: notify replays a stored outcome for a stable notification_id, so 409 forever — 409 now terminal. Real machine differs from spec: no `recovering` state (recovery is error→provisioning); PATCH could overwrite error/provisioning/deleted — now limited to active|draft|paused sources. Checks: spaces tsc clean, vitest 842/846 (4 known-base: executive-contacts, gadget-mcp-crud ×2, project-extension-lifecycle); notifications 69/69; contract 60/60. Sonnet ~178k tokens. Rulings: 409 terminal, 403 retryable; abandoned notify claims stay attempt_ambiguous; Space reconciler relies on age threshold (no retry cap column); owner-on-active-Space invariant checked in model only (owner in SpaceDO). Complete: staging deployment is verified in GitHub Actions run `46418012660`; both owner-authorized production reconciliations and their results were recorded in `a0523109` / D-021 and D-022.
-- [ ] **NQA07 — Failure visibility.** Slice 1 (`63639677`): router `withRequestId` forwards `x-request-id` on every service binding; `@naelao/http` `errorResponse` logs structured `{event, request_id, code, status}` on 5xx; spaces onError/413 carry request_id; shell `ApiError.requestId` + "(Ref: id)" in Chat banner; dashboard `withErrorRef` (ByokKeysPanel); team-only `GET /v1/builder/operator/health` (via spaces `/builder/operator/whoami`), `/health/dependencies?detail=1` delegates when credentialed; `[observability] enabled` for router/spaces/notifications all envs (resource map regenerated; deploy needs owner OK). Checks: http 34/34, router 193/194 (base), spaces 844/848 (base), notifications 70/70, shell lib 94/94, contract+parity 202/202, preflight offline 89/89 both envs. Sonnet ~153k tokens. Rulings: no blanket request_id middleware (would break ~16 exact-body tests) — bare `c.json` errors lack it; ref appended to message text not ApiError.message. Remaining slice 2: agents + other workers, queue/DO propagation, dashboard ~25 err.message sites, shell pages beyond Chat, observability on remaining workers. D-031 filed (worker-deployment-coverage base failure).
-  - NQA07 slice 2 (`0a8c39d2`): `@naelao/http` requestId middleware logs every 5xx (`http_5xx`) and adds request_id to 5xx JSON bodies; agents mints/forwards ids, `withStubRequestId` on DO fetch, channel-session queue messages carry request_id; agentport gains requestId + onError; request-id tests in billing/auth/knowledge/credentials/agentport; `[observability]` on 18 more workers (resource map regenerated); dashboard 26 sites use `withErrorRef`, shell 13 components use `userFacingErrorMessage`; D-031 fixed (coverage test credits agents only via deploy-agents.sh <env>). Checks: tsc clean (http, dashboard, shell, agents, touched workers); http 35, shell 141, auth 41, credentials 23, agentport 38, billing 184, tests/ 204; agents/spaces/router only known-base failures; knowledge 10–11 pre-existing failures filed D-032. Sonnet ~144k tokens. Ruling: request_id injected into 5xx bodies only, 4xx via header — 4xx injection broke ~18 exact-body tests — clients read the header. **Remaining for exit:** staging failure correlation (needs safe failure trigger + request-id-filtered Workers Logs). Billing unmatched-route JSON 404, top-level SpaceDO/NaelaoAgentDO catch logs, and AgentTick queue request IDs are implemented. TransactionCoordinator saga and TaskDO alarm records have no originating request ID available without persisting a new field; keep that extension gated on a durable correlation contract.**
-  - NQA05 slice 2 (`bdda1820`): tests/contract 13 files / 149 tests; shared zod contracts in `packages/types/src/contracts.ts` (`@naelao/types/contracts`: StreamTicketValue, NotifyRequest, ProvisionMessage, EventsQueueMessage) validated against real producers/consumers; queue coverage 7/9; agent internal headers covered; D-028 triage fixture (7 likely bugs). New defects D-033..D-035. zod added to packages/types (lockfile frozen-install verified). Sonnet ~283k tokens. Remaining: adopt shared schemas at call sites; fix the D-028 scanner query-suffix artifact; triage D-028's 7 likely bugs against shell UI.
-- **Deploy 2026-11-30 (owner authorized staging + production).** All 21 workers deployed to staging and production via `infra/scripts/deploy-worker.sh` (preflight per worker; agents via deploy-agents.sh with build pin); shell + dashboard rebuilt and deployed to both. agentport switched from zone routes to custom domains (`dd8ee1f4`; token lacks zone route edit). Live: staging and production `/health/dependencies` 11/11; app/dash/agentport/naelao.com 200; `x-request-id` header + `request_id` in error bodies verified on both. Initial production dry-run found **5 Spaces in `error`** and **10 `product_auth_email_outbox` rows pending after `notification_http_409`**. The owner-authorized cleanup later set those email rows to `failed` and the five test Spaces to `deleted`; final counts and authorization are recorded in `a0523109` and D-021/D-022. Remaining NQA07 exit: inject one failure per layer and match UI Ref to Workers Logs.
-- **Deploy path = GitHub Actions** (owner choice 2026-11-30). `.github/workflows/deploy.yml` runs the proven launch procedure: `infra/scripts/deploy-all-workers.sh` (21 workers via deploy-worker.sh live preflight; agents via deploy-agents.sh) + `infra/scripts/deploy-frontends.sh` (shell + dashboard Pages) + `/health/dependencies` probe. Staging: automatic on push to `Mcbt5s-Backup-2` (docs/md-only pushes skipped) or manual run. Production: manual run only with confirm `deploy-production` (owner action). Needs repo/environment secret `CF_API_TOKEN` (optional `CF_ACCOUNT_ID`). Does not apply D1 migrations. Old `deploy-staging.yml` / `deploy-prod.yml` (main/tag triggers) left untouched; they still run the full test suite, D1 baseline migrations and 8 never-deployed workers, so they are not the launch path. Agents with no Cloudflare credentials in their shell deploy by pushing and reading the Actions run. NQA08 config checkpoint `562c23a7` triggered run 46393826185; all 21 Workers, shell and dashboard deployed successfully, and the health probe returned `{"ok":true,"checked":11,"failed":0}`. The checkout changed from three Chromium-only projects to four required projects; `playwright --list` passes. NQA07 failure-correlation remains blocked on a safe staging injection mechanism and request-id Workers Logs query; NQA08 is the active execution path, with its checkpoint below.
-**Latest checkpoint:** NQA06 rollout is complete: staging deployment/health passed in GitHub Actions run `46418012660`; state-machine tests pass Spaces 11/11 and Notifications 2/2; owner-authorized production cleanup is recorded in `a0523109` and D-021/D-022. NQA07 slices add a Billing JSON 404 (`3ad4a055`), request-id-correlated top-level SpaceDO/NaelaoAgentDO failures (`8ac1a6ee`), and stable IDs on all five AgentTick roster messages plus extension-job queue sends (current checkpoint). AgentTick IDs reach Agents DO and internal worker calls; retry logs include the same message ID. Checks: AgentTick selected unit checks 11 pass (broad scheduled-jobs run still contains stale SQLite migration fixtures and a stale Project Steward response fixture); Agents request-id/extension-job suites 11/11; queue contract 24/24; full contract suite 170/170; Agents typecheck passes. Prior focused Billing 2/2 and Spaces DO/route 3/3 + Agents request-ID 4/4 also pass. Read-only subagents reviewed Billing 404, DO boundaries, and AgentTick producer/consumer paths; no subagent edited files. Ruling: generate one UUID per queue send and keep it in the message body so redelivery preserves it; job idempotency remains separate. The DO context adapters stay narrow because global threading would touch 149 SpaceDO helper call sites; asynchronous saga/alarm logs stay without invented IDs pending a durable contract. **Remaining:** NQA07 live failure correlation needs a safe staging failure trigger and request-id-filtered Workers Logs. NQA08 staging browser acceptance needs its QA fixture API. **Next ready local task:** NQA09 J1 onboarding/identity cases, since the NQA08 local browser matrix is complete; recheck the two live prerequisites when their dependencies change.
-
-## Quality plan resume checkpoint — NQA09 (2026-11-30)
-
-**NQA09 is active; J1.1 is complete.** Commit `2492f6fd` adds the local browser J1.1 flow, encrypted outbox token retrieval restricted to the run-scoped `qa-space-*` fixture, a fake local notification provider receipt, and the verification API proxy route. It fixes D-039: token consumption now uses `UPDATE ... RETURNING` so the migration trigger's second update cannot make D1's affected-row count look empty. Product auth hydration now rechecks the saved Product session after an in-flight Desk Drop lookup, preserving signup sessions. A read-only subagent (`nqa09_j1_coverage`) confirmed the acceptance criteria, route bridge gap, and safe local-only fixture approach; it changed no files.
-
-Checks: `workers/spaces` product-end-user-routes 19/19; Spaces typecheck; Shell typecheck; J1.1 desktop and mobile Chromium 2/2. Mobile WebKit and tablet could not launch because this host lacks GTK/WebKit libraries. The first J1.1 run exposed D-039 at the first failing boundary; its post-fix Chromium runs pass. GitHub Actions staging deploy for `2492f6fd` is run `46426820325` and is still in progress at this checkpoint. `quality-validate.mjs` passes with 39 defects, 11 journey groups / 45 cases, and 62 capabilities.
-
-**Ruling:** retrieve verification tokens only from the encrypted outbox through the loopback-only test worker, scoped by the fixture space and newly signed-up end-user ID — tests verify the real link and accepted ledger state without a live email provider; cost if wrong: local test worker exposes a verification token to another local process, but only for a disposable QA account. **Next action:** complete J1.2 resend/rate-limit and already-verified no-send cases, then J1.3–J1.6 in §5. Do not close NQA09 until all six cases are implemented and each failure is filed/fixed or has a blocker.
-
-**Latest NQA09 checkpoint (2026-11-30):** J1.2 is fixed in `147dd508`: resend creates accepted email, verified-user resend is neutral/no-send, burst limit is covered; D-040 fixed, route tests 19/19 and Spaces typecheck pass. J1.3 is implemented in `12614f0b` + `f544a121`: wrong password, login/reload, expired token then fresh login, logout/reload, and 429 message; local desktop Chromium and Actions run `46431732938` pass. Sign-out uses the Product logout API because an account without a Space is gated by Create-Space on settings; J1.2 covers the real limiter while J1.3 injects 429 to keep its UI assertion deterministic.
-
-J1.4 implementation is in `270cb5c0`; typography follow-up is `cc95094a`. Product end-user forgot/reset pages now consume emailed fragment links, hide the token from history, submit single-use reset, and show generic invalid/expired errors. Builder Dashboard now has end-to-end browser coverage through the real Auth Worker, D1 outbox, accepted local notification receipt and actual reset link; separate account covers true expired-token rejection. D-041 is fixed by using `UPDATE ... RETURNING id` instead of trigger-sensitive `meta.changes`. Checks: Spaces product auth/outbox tests 19/19; Auth Worker tests 40/40 including genuine expired token; Spaces, Shell, Dashboard typechecks; quality validator 41 defects / 11 groups / 45 cases / 62 capabilities; `git diff --check`; J1.4 passed in all four Actions browser projects in run `46444862448` (desktop Chromium, mobile Chromium, mobile WebKit, tablet). The same matrix had two J1.2 signup-response timeouts (desktop Chromium and mobile WebKit) and one retry/flaky timeout (mobile Chromium). A read-only subagent traced the nested Router/RateLimitDO bridge but could not establish a root cause because GitHub denied the trace artifact; no J1.4 test failed. **Ruling:** keep J1.4 closed on its four passing project results and track the independent J1.2 browser timeout for reproduction/fix before NQA09 exit — the timeout is real and unresolved, but available logs do not identify a product defect; cost if wrong: J1.2 may remain intermittently red in CI.
-
-Outside changes since `c9dd0628`: `c9758eab` revised the all-model picker and `ece5e259` regenerated route/external inventories; both were integrated before this work. `245b74b4` changed Shell typography to DM Sans and was merged; reset pages were aligned. A read-only J1.4 review (`nqa09_recovery_invite_review`) found no token-scope issue and prompted real Builder UI/Auth Worker coverage plus an expired-token backend regression; it edited no files. The browser test Auth path bypasses Router pre-auth rate limiting through the local bridge so it can exercise real Auth reset/outbox behavior without adding another local Router harness; Router limit coverage remains separate.
-
-**Latest NQA09 checkpoint (2026-11-30):** GitHub Actions run `46444862448` passed J1.4 in all four browser projects. It failed only J1.2’s browser signup wait in desktop Chromium and mobile WebKit, with mobile Chromium passing after retry; the read-only `j12_ci_timeout_investigation` confirmed no trace artifact was accessible and did not establish a code defect. The `j15_invitation_review` read-only review found that J1.5 is not implemented as specified: member invitations are copy-only and no invitation email/outbox exists. J1.5 substep 1 adds encrypted invitation email outbox storage and bounded lease/retry dispatch in `infra/migrations/0311_space_member_invitation_email_outbox.sql` and `workers/spaces/src/space-member-invitation-email-outbox.ts`; focused outbox tests pass 2/2, Spaces typecheck passes, and `git diff --check` passes. **Next action:** integrate the outbox into authenticated invitation creation and scheduled delivery, then add the local provider/UI/mobile acceptance journey; reproduce and resolve J1.2’s CI timeout before NQA09 exit.
-
-**Latest NQA09 checkpoint (2026-11-30):** J1.5 integration now sends a verified recipient a one-time fragment link through the encrypted invitation outbox, revalidates current Space/Product and inviter authority before dispatch, retries transient provider failures, and shows delivery state in Settings without exposing the bearer token. The local browser fixture captures a fake accepted Notification receipt and the mobile journey accepts the link as the recipient and confirms the assigned viewer role with no additional grants. The staging deploy workflow applies the reviewed ordered migration set and probes schema 0311 before Workers deploy. Checks: Spaces invitation/outbox tests 8/8, Spaces and Shell typechecks, Shell invitation component/link tests 5/5, release migration tests 22/22, release manifest validator, `git diff --check`, and local mobile Chromium J1.5 1/1. The local Playwright journey exposed two fixture/test-model issues and fixed them: membership fixture insertion now uses `RETURNING` because D1 trigger side effects make `meta.changes` report 2, and role verification uses the acceptance response because a viewer cannot read the full member roster. A read-only `j15_email_review` identified and prompted fixes for the missing Space egress scope and missing current Product-user state check before delivery; `j12_ci_timeout_investigation` reconfirmed that the J1.2 timeout cause remains unproven (its shared signup IP can exhaust limits, but an HTTP 429 would still satisfy the response waiter). `test_validate_deployment_manifest.py` remains at its existing base failure: 1 of 14 tests reports staging worker-order and Router dependency-probe mismatches against the legacy deploy workflows. Commit `0dc94bb9` contains the J1.5 slice. Outside changes since `6a270182`: `a1ffc3c6` adds a usage/billing model proposal, `d338cf10` merges branch history, and `3c5d6534` regenerates three quality inventory files; none touched the J1.5 files, and they were merged before this checkpoint. **Ruling:** include the invitation Space ID in the notification so the Notifications worker can enforce that Space’s egress policy; cost if wrong: invitations may be blocked for opted-out Spaces, which is preferable to bypassing policy. **Next action:** implement J1.6 by hiding the WhatsApp sign-in tab when its provider is unavailable, then reproduce J1.2 locally and keep it open until the CI timeout is resolved or its blocker is evidenced.
-
-**Latest NQA09 checkpoint (2026-11-30):** J1.6 is implemented: the public Product lookup reports only a boolean availability computed from native auth, valid Twilio/Meta sender configuration, and the Space egress policy; the login page hides the WhatsApp tab when unavailable. Checks: Product auth route tests 20/20, Spaces and Shell typechecks, `git diff --check`, and local mobile Chromium J1.6 1/1. Outside changes since `1903762c`: `2ebd364c` improves owner Product-user Settings routes and user-facing auth errors, `e2c2ff5a` fixes analytics/workflow/push-notification behavior, `7fb926ce` and `5bc34991` regenerate inventories, and `2b98c851` merges branch history. The changes in `apps/shell/src/lib/api.ts` and `workers/spaces/src/index.ts` were merged cleanly with this slice; I reran the affected typechecks. The J1.5 staging deploy run `46457865044` and browser plan run `46457864985` remain in progress; the next push is queued behind the staging deployment run `46458190092`. **Next action:** reproduce J1.2 locally on mobile Chromium, inspect the Actions logs for its earlier timeout pattern, and keep NQA09 open until J1.2 is resolved or has a concrete blocker.
-
-**Latest NQA09 checkpoint (2026-11-30):** J1.2 CI trace review found the signup button was clicked before the client submit handler hydrated: the failed desktop trace shows a native GET navigation to the signup page, no signup POST, no JavaScript page error, and an incomplete Playwright click. The unrelated Desk Drop 401s were not causal. The signup submit button now stays disabled until Product auth hydration completes, and the browser case waits for it before filling the form. Local desktop Chromium J1.2 passes 1/1; Shell typecheck and `git diff --check` pass. Outside commits since `0a6293a0`: `95c8a077` adds the per-Space Usage page, `c2cb4a65` adds billing rate cards and token split/price-missing accounting, and `b4508372` regenerates quality inventories. They were fast-forwarded, do not overlap this slice, and add independent NQA02 local work to the queue; keep the active NQA09 task in focus until its acceptance is met. **Next action:** confirm the pushed J1.2 case across the four GitHub Actions browser projects; after a pass, close J1.2 and continue the NQA09 readiness review.
-
-Staging deploy run `46461699022` then failed before Workers or Pages deployment because outside migration `0312_usage_events_token_split.sql` was absent from the release manifest. The migration is additive and preserves existing `quantity` sums; I registered its SHA, advanced the required schema version, and added a live D1 column probe for `input_tokens`/`output_tokens`. `validate_release_manifest.py` confirms 312 migrations, its unit suite passes 5/5, and `git diff --check` passes. `validate_deployment_manifest.py` still has the known base mismatches: legacy staging worker order and missing Router dependency probes. **Next action:** push the release-manifest repair, then verify the automatic staging run applies the migration and completes deployment; also check browser run `46462254585` for J1.2 across all four projects.
-
-Staging run `46462688813` picked up the migration registration but the release runner reported only `Wrangler exited 1` with no stderr, before Workers/Pages deployment. Cause is unproven; no direct Cloudflare access was used. The runner now extracts only explicit Wrangler JSON `error`/`message` fields on this failure path and never logs result rows. Regression coverage proves a partial D1 result containing an email is not exposed; release migration tests pass 23/23 and the 312-file manifest validator passes. Outside commits `0f510ae7` (expanded usage/billing model spec) and `740b4b80` (history merge) arrived after the prior checkpoint; neither overlaps this diagnostics slice. **Next action:** push the diagnostic fix and inspect the staging run's concrete migration error before considering any migration repair; check browser run `46462254585` independently for J1.2 acceptance.
-
-Browser run `46462254585` passed 18/24 but failed J1.2 in four projects: expected-success resend calls received 429. Trace review confirmed the local bridge assigned all projects the same `127.0.0.1` rate-limit identity, so parallel journeys exhausted one shared token bucket. The loopback-only bridge now maps a validated per-test UUID to a deterministic RFC 2544 synthetic IP; it drops the test header before forwarding, and direct `page.request` calls use the same key. Both CORS allowlists include the local header. Read-only `qa_ip_isolation_review` confirmed the header stays confined to the local bridge and advised the page plus explicit API-request header usage; it edited no files. The helper unit tests pass 2/2, and local desktop/mobile Chromium J1.2 passes 2/2. **Next action:** push this isolation fix and verify J1.2 across all four GitHub Actions browser projects; inspect the new staging run for the specific D1 migration error.
-
-The isolation regression now routes the test UUID only to local API requests, avoiding propagation to fonts or other origins. Rechecked after this change: helper unit tests 2/2; local desktop/mobile Chromium J1.2 2/2; bridge syntax and `git diff --check` pass. The staging run after diagnostic commit `8a8f8195` reports `D1 migration lock is owned by Deploy (launch stack)-46462688813`; it confirms the failed execution retains its lock. **Ruling:** inspect the durable staging ledger and lock through GitHub Actions before resuming; do not clear the lock or retry the D1 write without that evidence, because the failed migration's applied state is not yet confirmed. **Next action:** push the J1.2 isolation fix; then add a read-only GitHub Actions lock/ledger inspection before deciding whether the stale lock can be safely reconciled.
-
-Read-only staging inspection in run `46466656412` confirmed the lock belongs to terminal failed run `46462688813`, acquired at `2026-11-30 16:31:31`, with `last_migration=0312_usage_events_token_split.sql`, `last_error=Wrangler exited 1`, and no 0312 ledger receipt. **Ruling:** the release runner applies migration SQL and its ledger receipt in one atomic D1 file; absent receipt means the failed attempt rolled back, so deleting only this exact stale schema lock is safe — cost if wrong: a lost receipt could hide an applied schema change, which the atomic D1 execution prevents. The workflow now reconciles only a staging lock matching that exact owner, timestamp, migration and error, and only while the ledger receipt remains absent; it then reruns the read-only lock check before applying the migration. There is no production reconciliation path. Release migration tests pass 25/25, the 312-file manifest validator passes, Python compile and `git diff --check` pass. The guarded change is pushed; staging run `46468433240` is applying it. The J1 acceptance work does not depend on this unrelated billing migration, so NQA09 is complete and the deployment continues independently.
-
-Browser run `46466123888` passed 22 runnable J1.2–J1.6/J2.1 cases across all four projects; two desktop/tablet skips are intentional because J1.5 invitation acceptance is mobile-only. J1.1 passed in run `46426820246`; J1.3 passed in `46431732938`; J1.4's four-project pass is recorded in `46444862448`. D-042 and D-043 are fixed with local and CI evidence. NQA09 J1 onboarding/identity is complete. Outside commits after `85c61e9a`: `7a059dd0` adds billing plan classes, `9bc786c7` merges branch history, and `bea4e417` records billing design decisions. They do not overlap the current change and add NQA02 work to the queue; merge commit `0acd5c32` integrates them with the guarded lock reconciliation. **Next ready task:** NQA10 J2 Space/Project lifecycle; start with J2.2 provision-failure injection, saved-intent retry, and missing-intent error coverage.
-
-## Quality plan resume checkpoint — NQA10 (2026-11-30)
-
-**NQA10 is active; J2.1–J2.3 are accepted and J2.4 is next.**
-
-- [x] **J2.1** First Space creation, visible provisioning state, and accessible active view.
-- [x] **J2.2** Injected provisioning failure, saved-intent retry, and missing-intent recovery message.
-- [x] **J2.3** In-flight Space switch plus active-Space persistence across reload and fresh browser context.
-- [ ] **J2.4 (active)** Template activation applies runtime/STT/model defaults and reports plan-denied fallback decisions.
-- [ ] **J2.5** Project create/archive/cleanup, Tier 6 branch allocation reuse, and cleanup status.
-- [ ] **J2.6** Delete/leave Space and prove data is inaccessible and the erasure outbox drains.
-- [ ] **J2 probes** Double-submit/two-tab creation, provisioning queue redelivery, and Space name collisions.
-
-J2.2 creates a run-scoped Space through the Shell, injects a fake local provisioner failure, retries through the real Router/Spaces retry API, verifies that both queue sends exactly match the durable outbox intent, and confirms a clear UI message plus no second send when the intent is removed. The fake queue and its controls exist only in the loopback browser runtime and accept only `qa-*` Spaces named for J2.2. No live provisioning or remote D1 write occurred.
-
-J2.2 exposed D-044: the shell redirected owners away from the Dashboard when all their Spaces were in error, hiding the recovery control. The active-Space selector now falls back to an error Space, and retry maps `provisioning_intent_unavailable` to a support instruction. Local checks pass: retry route tests 4/4; Spaces and Shell typechecks; desktop Chromium J2.2 1/1; `git diff --check`. The first local run found both the unreachable failed-only route and a test navigation race; the UI fallback fixed the product issue, and the journey now waits for the compatibility route to finish selection before opening Dashboard. D-044 is closed with local and four-project CI evidence.
-
-**Verified checkpoint:** `c27356fb` adds the fake provisioner seam, Shell retry/message coverage, queue route bridge and failed-only Space recovery selection. Merge `00061de1` integrated outside billing work. Focused retry tests pass 4/4, Spaces and Shell typechecks pass after rebuilding `@naelao/billing-core`, the quality validator passes (44 defects / 11 groups / 45 cases / 62 capabilities), and desktop Chromium J2.2 passes 1/1 on the merged tree. GitHub Actions browser run `46474478057` passes J2.2 on desktop Chromium, mobile Chromium, mobile WebKit and tablet (25 passed, 2 intentional skips). Staging run `46474477605` succeeded: D1 migration/schema checks, Workers, Pages and health probe all passed. The same browser run recorded a J2.1 mobile-Chromium failure on the initial attempt that passed on retry; read-only review/reproduction is in progress and this is tracked separately from J2.2. **Next action:** implement J2.3 in-flight Space switching and active-Space persistence across reloads and devices.
-
-Read-only `j21_flake_review` found no retrievable trace artifact; the GitHub log confirms the create click left the page at `/spaces` until the 15-second URL assertion failed, then the retry passed. The current create handler awaits Space/template refresh before navigating for an active Space, so a slow refresh is a plausible cause. The plan-class merge did not change that handler. **Ruling:** keep J2.1 accepted based on its earlier four-project pass and this retry pass; if the failure recurs, first test delayed list/template refresh and route from the create response without waiting for nonessential refresh — this avoids adding an unproven change now; cost if wrong: a rare create-navigation stall can remain.
-
-**Subagent assignments:** `j21_flake_review` read-only analysis of run `46474478057`; returned likely delayed refresh as a cause, with no edits/tests. Prior `j23_space_switch_review` read-only source analysis found same-tab `sessionStorage` persistence but no cross-device persistence and identified unguarded asynchronous manifest/project state updates after a switch; no edits.
-
-**J2.3 local implementation checkpoint:** the Shell now reads and writes the last active Product Space through the verified Product user's `ProductUserDO` preference. The new narrow route derives the product user and root from verified claims, stores only `active_space_id`, validates the current same-product membership on writes and reads, and clears a stale preference after removal/deletion. It does not reuse `/me/preferences` (platform-user-only) or the Space-scoped presentation preference route. The context hydrates from that account preference, keeps session storage as a best-effort fallback, and serializes writes so rapid selections cannot persist out of order. Shell manifest, project and conversation-list effects discard late responses after the selected Space changes and clear the old Space's sidebar state before loading the new one. D-045 records the stale-response defect and remains open until the CI matrix verifies the fix.
-
-Local checks: Spaces active-space route tests 16/16; Router product-session path tests 121/121; Spaces and Shell typechecks; J2.3 desktop Chromium passes 1/1, including a delayed A response, B switch, reload and fresh browser context; quality inventory is current (9 files), quality registers validate (45 defects), and `git diff --check` passes. Read-only subagents `j23_preference_api_audit` and `j23_race_test_audit` confirmed ProductUserDO as the correct account-scoped storage, documented current membership checks, and recommended the delayed-response regression; neither edited files. **Next action:** verify the pushed J2.3 implementation in the four-project GitHub Actions browser matrix, inspect its staging run, then close D-045 and J2.3 if all projects pass.
-
-**J2.3 browser harness follow-up:** Actions run `46479543236` passed desktop Chromium but failed mobile Chromium, mobile WebKit and tablet because the test clicked the Space switcher while the responsive drawer was closed. Trace review led to the route-specific menu/open-state handling and sidebar scrolling in the test. Pushed commit `aac91189` still failed J2.3 on those three projects in run `46490177200`: the trace showed the Space name updates before navigation finishes, so the route effect closes the drawer before the next Space click, leaving the second item outside the viewport. The helper now waits for navigation to `/p/<productSlug>` after each selection. Local J2.3 mobile Chromium and desktop Chromium both pass 1/1 with this timing correction. **Next action:** checkpoint and push the route-wait correction, then verify a new four-project browser matrix before closing D-045/J2.3.
-
-**Staging retries for `aac91189`:** run `46490177277` attempt 1 deployed Workers but Pages failed with Cloudflare `Unknown internal error occurred`. Attempt 2 then failed the `browser` Worker preflight because Wrangler could not list its secrets (transient API error); attempt 3 deployed other Workers but the `workflows` Worker failed at the Cloudflare API with `workflows.api.error.authentication.upstream` / code `10100`. **Ruling:** continue retrying the authorized GitHub Actions staging job with backoff — each failure is a Cloudflare API/upstream error, and the fixed staging workflow performs the same idempotent deploy/preflight sequence — cost if wrong: another staged deployment attempt may re-upload already deployed Workers. **Next action:** after the one-minute backoff, rerun the failed staging Actions job; then wait for completion before pushing another change that triggers staging.
-
-**J2.3 checkpoint update:** the one-minute-backoff staging retry, attempt 4 of run `46490177277` (job `142117443042`), completed successfully: token check, frozen install, package build, offline preflight, Cloudflare auth, ordered D1 migrations/schema verification, all Workers, Pages, and health probe passed. The route-wait harness correction is committed as `66b8b984`; local desktop and mobile Chromium each pass 1/1. **Outside changes seen:** `f30e58b3` (`fix(shell): project page is a clean overview — threads first, canvases via a link, subspaces under Settings`) was integrated in merge `d6101c68`; its project page/CSS changes are independent of J2.3. During checkpointing, remote advanced with `af92f9f3` (`fix(chat): first stream byte immediately, faster polling while the answer is written, Thinking… label and live cursor`) and `9105d383` (`chore(quality): regenerate inventory`); both are integrated in merge `649712dd`. The chat change adds stream-render and Agents stream tests; the inventory refresh updates generated routes/externals only. **Next action:** run the quality validator and focused checks for the integrated chat stream changes, then fetch/inspect the remote tip and push the checkpoint to `refs/heads/Mcbt5s-Backup-2`; verify the resulting four-project browser matrix and staging run before closing D-045/J2.3.
-
-Read-only subagent `j23_route_wait_review` reviewed the route wait in `66b8b984`: it covers the app's redirect from Dashboard to the selected Space before the next mobile drawer interaction; no clear flake was found. It did not edit files or run tests. The full four-project matrix remains the acceptance check.
-
-**J2.3 CI follow-up:** staging run `46497221365` for `54ef0f4a` succeeded through D1/schema verification, all Workers, Pages and health probe. Browser run `46497221248` failed J2.3 in all four projects. The desktop trace shows the selection did switch to Space B, but the root route redirected to `/new`, which the test's exact-root URL expectation rejected. Mobile Chromium/WebKit/tablet traces show the next option was outside the viewport while the off-canvas drawer was closing; the test had scrolled `.sidebar-nav`, although the Space switcher is in the footer and has its own scroll container. Read-only `j23_route_wait_review` independently confirmed the click never dispatched on mobile and found no product persistence failure evidence in that run. **Ruling:** fix the journey to click and scroll the actual `.space-item`, accept the observed `/new` root redirect, and allow the route's post-navigation frames to settle before the next drawer interaction — this follows the trace and exercises the intended switches; cost if wrong: a real navigation regression or a browser-specific drawer race could still be missed until the next matrix. The updated helper passes local mobile Chromium and desktop Chromium 1/1 each. **Next action:** push this harness correction with the recorded failures, then verify the four-project CI matrix and staging run before closing D-045/J2.3.
-
-**Outside changes seen:** remote advanced during the push check with `cb17f198` (chat latency/session-cache and parallel-read optimizations across Agents, Router, Spaces, Billing and Shell), merge `288eb9e9`, `e60879a9` (just-bash interpreter with its feature flag off), `5b10f9bb` (flag enabled for staging only; production remains off), and inventory refreshes `65d85440`, `f4752306` and `4478bc6b`; integrated in merge `97a318b9`. The regenerated inventory and new worker tests are included. These changes do not amend the NQA10/J2.3 acceptance criteria; no production deploy or production flag enablement was performed. Merged-tree checks pass: quality validator (45 defects / 11 groups / 45 cases / 62 capabilities), inventory `--check` (9 files), Agents focused tests 19/19 and typecheck, Router focused tests 16/16 and typecheck, Spaces focused tests 9/9 and typecheck, Shell typecheck, and `git diff --check`. The first Agents test attempt preceded the frozen install and could not resolve just-bash; after `pnpm install --frozen-lockfile`, all 19 tests pass. **Next action:** see the J2.3 follow-up checkpoint immediately below.
-
-**J2.3 follow-up (2026-11-30):** remote advanced to `c9dbd214` after the last confirmed checkpoint `fd781ac7`. Outside commits `8f0a1fee`, `2b909484`, `e0d9d5d3`, `b50c3ad4`, `969d6a27`, and `c9dbd214` were integrated; they extend just-bash shell functionality and refresh generated inventories without changing J2.3 requirements. Frozen install completed. Focused Agents shell tests pass 133/133, Agents typecheck passes, quality validation reports 45 defects / 11 groups / 45 cases / 62 capabilities, inventory check passes (9 files), and `git diff --check` passes. GitHub Actions staging run `46504911538` completed successfully for `c9dbd214` (D1/schema, all Workers, Pages and health probe). Browser run `46504276640` failed only J2.3 mobile Chromium after two 120-second retries; trace logs showed the click on `.shell-mobile-topbar button` was intercepted by the unverified-email ownership banner, so the drawer never opened. **Ruling:** verify the disposable J2.3 account through the existing encrypted local QA outbox before browser navigation; the banner is unrelated to Space switching and must not obstruct that journey. With this fixture verification, the final `/new` route wait, actual `.space-item` click/scroll, and closed-drawer assertion, local mobile Chromium and desktop Chromium each pass 1/1. The result confirms the URL and drawer race handling on both local projects; the four-project matrix remains required. Prior browser run `46502786979` also exposed an independent J2.1 flaky assertion: creation may validly return `status=provisioning` and stay on `/spaces`, while its Axe retry caught the home heading during fade-in. Read-only `j23_route_wait_review` traced both cases. The subagent owned only `tests/plan/browser/01-shell.spec.ts`, added a response-aware active/provisioning assertion and waited for the heading opacity to reach 1 before Axe; its patch review and `git diff --check` pass. Local J2.1 mobile Chromium passes 1/1. **Checkpoint:** commits `9560c438`, `c07a02fe`, and `4240b074` are pushed to `origin/Mcbt5s-Backup-2`. Browser matrix run `46508607853` succeeded with 28 passed and two flaky J2.1 retries; J2.3 passed on all four projects. Staging run `46508608121` for `c07a02fe` succeeded. The current staging run `46510551212` for `4240b074` is in progress. J2.1’s remaining Axe failures were serious `color-contrast` findings on `.dock-avatar` in desktop Chromium and tablet, not the home heading; the earlier fade-in theory was incorrect. The white initials use dynamic HSL backgrounds at 45% lightness, which can be too bright. The avatar palette is now set to 30% lightness, with computed minimum contrast 5.14:1 across all hues; local desktop Chromium J2.1 passes 1/1. **Next action:** after staging run `46510551212` completes, fetch/inspect origin and push the avatar contrast fix, then verify a new four-project matrix and staging run before closing J2.1/J2.3.
-
-
-**J2.3 mobile Chromium CI diagnosis:** the `b50c3ad4` browser run `46504276640` failed after two 120-second retries because the unverified-email banner intercepted the mobile menu click. The existing QA outbox token is used to verify this disposable test account before navigation; local mobile and desktop Chromium both now pass. This root cause and correction are recorded above.
-
-**Additional test-fixture follow-up:** while checking merged Agents shell changes, the full Agents test run exposed the Telnyx public-extension webhook test failing before the answer command. The recent settings pin (`2742c355`) requires the host `AGENTS_WORKER` dispatch, but this test did not provide one; call behavior correctly failed closed by hanging up. The test-only fixture now supplies the host response `{ settings_revision: null }`, and the isolated Telnyx webhook suite passes 4/4. No production code changed. **Checkpoint:** commit `4240b074` pushed the narrow Telnyx fixture correction; its isolated suite passes 4/4. The active staging run `46510551212` includes this change. The full Agents suite now passes 2,506 tests with 7 skipped. In the same run, two stale tests exposed outside changes: scheduled dispatch release now permits `outcome_unknown` and its test expectation was updated; product Space authorization also checks `spaces.product_id` and `product_end_users`, so the video-frame settings fixture now models those tables. Their focused suites pass 6/6 and 5/5. These two test-only corrections are committed locally as `fa2d752b`; the avatar contrast fix is committed as `f9b1ae93`. The current staging run `46510551212` for `4240b074` is still active. **Next action:** after it completes, fetch/inspect origin and push current HEAD so the J2.1 fix and Agents fixture corrections enter the same next browser/staging run; verify its full matrix and staging result.
-
-**Outside changes integrated:** owner commit `badd7c4f` (`fix(agents): approval resume and failed-run continue keep the plan's platform-payer evidence`) and merge `c4e490fd` are integrated at `e8615b00`; owner commit `4cd6af16` (`chore(agents): log why just-bash hands a script back to the legacy shell path`) and merge `9a5bcf6c` are also integrated. The latter adds fallback-reason logging in Agents and does not change J2 acceptance. The source line offsets from `badd7c4f` required regenerated route/external inventories; quality registers validate (45 defects / 11 journey groups / 45 cases / 62 capabilities), inventory `--check` passes (9 files), and `git diff --check` passes. Agents typecheck passes; the full Agents suite passes 2,506 tests with 7 skipped; the focused just-bash suite after `4cd6af16` passes 18/18. Staging runs `46510551212`, `46511371717`, `46512598813`, and `46514586106` all succeeded (D1/schema, all Workers, Pages, health). Browser run `46512598735` passed 30 tests with 2 intentional skips across J1.2–J1.6 and J2.1–J2.3; J2.1, J2.2 and J2.3 passed on all four browser projects, with no retries. **Parallel read-only subagent reviews:** `j24_template_audit` inspected the J2.4 activation sources/tests and found STT/runtime plan decisions covered by worker tests but no browser journey; managed-model defaults are not a template field, and activation fallback decisions are not surfaced in the Shell. `j25_project_audit` inspected Project cleanup and Tier 6 sources/tests and found implementation coverage but no browser journey. `j26_space_delete_audit` found Space deletion is owner/admin soft-delete with no erasure; whole-organization erasure has a separate cooling-off outbox flow and no browser acceptance. None edited files or ran tests. **Ruling:** J2.4 “model default” means the active plan’s resolved managed-model default; `expectedUsage.managed_model_id` remains an estimate only and never overrides runtime selection — treating estimate data as an executable model choice could bypass plan admission; cost if wrong: a template-authored managed-model default remains unmodeled and would need a separate reviewed contract. J2.4 will assert the resolved plan default and API `runtimeProfiles.decisions` / `stt.decisions` for denied fallbacks. **Transition:** J2.1/J2.2/J2.3 are closed by four-project browser acceptance `46512598735` and staging runs `46512598813` and `46514586106`; AGENTS.md and CLAUDE.md now point at J2.4. **Checkpoints:** `c61713f3`, `9ee570e0`, `3b37e980`, and `6e14b7bb` are pushed. **Next action:** implement J2.4 template activation browser coverage for applied plan defaults and denied runtime/STT fallback decisions.
-
-**Outside changes since `3c2acde1`:** `6af51b8d` makes billing plan classes operator-editable; `ec87cafd` merges branch history; `fb09d7b9` adds server-side Space plan gating; `ba7b97ce` regenerates inventories; `96fc5983` adds Shell and dashboard plan-class UI; `1e0eccf2` adds stored plan classes, operator editing API and SDK/Foundry template billing; and `826cbe3b` refreshes inventories. Integrated at `00061de1`. These add independent NQA02 billing work and do not alter J2.2's saved-intent contract. The plan-class migration and shell layout overlap warranted the post-merge typecheck and browser rerun above.
-
-The separate staging deploy run `46468433240` completed successfully: ordered D1 migrations and required schema probe, all Workers, shell/dashboard Pages, and health probe passed.
-
-## Active task — Space error and settings recovery (2026-11-30)
-
-- [x] **Fix missing proposal identity routing.** Exact Space and Project coordination-proposal
-  paths now pass product-session identity resolution; the Spaces worker retains owner/admin and
-  project-member authorization. Router tests pass 114/114 and typecheck passes. Checkpoint:
-  `79bf0b10` on `origin/Mcbt5s-Backup-2`.
-- [x] **Add safe failed-Space recovery and owner UI.** Retry is owner/admin-only, accepts only an
-  errored Space with its valid saved `space_provision` outbox payload, resets that exact intent,
-  and uses the existing queue retry and provisioner lease. The dashboard offers retry, explains
-  why Settings are unavailable, polls status, and reloads once active. The focused retry tests pass
-  4/4, router tests pass 116/116, and Spaces/router/Shell typechecks pass. No data was deleted and
-  no live retry ran.
-- [ ] **Deploy and verify live recovery separately.** Requires a deployment authorized for this
-  UI/recovery change and a staging Space/session to exercise queued retry, activation, voice settings
-  and coordination settings. Keep the existing STT staging transcription/usage gate separate.
-
-**Latest checkpoint:** NQA08 local matrix is complete: `5def3ea6` adds axe checks and fixes D-036..D-038; `755ae999` adds a run-scoped `qa-*` local fixture; J1.3 and J2.1 pass on all four projects in GitHub Actions run `46409662522` (local stack), and `playwright --list` shows 12 cases. Local desktop/mobile Chromium also pass 4/4. Local WebKit/tablet remain unavailable because the host lacks GTK/WebKit libraries. The staging health-only deployment run `46408500271` passed 11/11; **blocked: staging browser acceptance** because the live app has no authorized API to create and tear down an isolated `qa-*` tenant, while the local fixture is intentionally loopback-only. Resume when a staging QA fixture API or equivalent safe test credential path exists; do not leave test accounts or Spaces. `ad9a16b5` fixed the excluded pnpm patch in the modal-host Docker context; its CI run `46408770769` passes. Outside commits `b7d2631f` and `43ce03c1` were merged in `cb62d383`: redirect handling, product plan model selection, and refreshed route/external inventories. `quality-inventory --check` and the register validator pass. NQA07 remains blocked on a staging-only failure trigger and request-id-filtered Workers Logs. **Next ready substep:** NQA05 D-028 — permit the four confirmed reachable Product-session routes, then classify unused tunnel API wrappers as unknown. NQA05 shared-type adoption follows. NQA08 staging acceptance remains open.
-dashboard action are locally verified and pushed at `d451c59c`. The retry suite passes 4/4; router
-tests pass 116/116; Spaces, router and Shell typechecks pass. `wrangler whoami` reports that this
-workspace is not authenticated. No retry or deployment ran live. Next action: after Wrangler
-authentication, separate deployment authorization for this recovery change, and an available
-staging Space/session, deploy the required Workers and Shell, then verify errored Space → retry →
-active and check voice/coordination Settings. Keep the STT acceptance separate: it also needs
-Wrangler authentication and an existing staging session/Space ID before transcription and
-`stt_seconds` verification.
-
-This is the live checklist for one session working through one plan at a time. The latest confirmed
-commit on `origin/Mcbt5s-Backup-2` is the recovery checkpoint; fetch the branch tip before resuming.
-The Tier 6 plan was activated first and its local acceptance work is verified; its separate live
-acceptance remains open. An AGENTS.md pointer, when present, identifies the single active task; when
-no local task is ready, the pointer is absent. The previous
-claims checkpoint at `2b80e458` had parked the remaining functional claims workflow. Use the
-checklist and linked ledgers to determine readiness and record a reason if the order changes.
-
-## How to resume and advance
-
-1. A new session can start with **start**. Follow the [startup instructions](../../AGENTS.md#start-or-resume)
-   to recover the current checkout from `origin/Mcbt5s-Backup-2`, then use the queue entry and
-   its latest checkpoint to choose exactly where to resume. Bring the AGENTS.md pointer into
-   sync if it is stale.
-2. When activating a plan, turn its remaining ready requirements into ordered checkboxes under that
-   plan. Preserve the requirement IDs and use the linked ledger's verified status. Historical
-   checkpoints can supply evidence. Use one task and one evidence entry for overlapping requirements.
-3. After each finished task, check off its row and record a code commit or PR, relevant checks, and
-   the level of acceptance in its linked ledger. A short queue entry can link to the ledger evidence.
-   If code is ready and only live acceptance remains, track that acceptance as a distinct unchecked
-   item. Keep every unfinished or blocked task unchecked.
-4. Promote the next ready task from the same plan, update the single current pointer in AGENTS.md,
-   and save the implementation and its handoff in the verified checkpoint history. Push authorized
-   checkpoints to `Mcbt5s-Backup-2`, then continue with the task already selected. An interruption
-   can resume from the same pointer without rereading the other plans.
-5. Finish a plan when its tracked tasks are verified. If all remaining work in it is blocked,
-   record the exact dependency and how to resume it, leave the plan unchecked, and proceed to the
-   next ready plan. Clear the old active pointer when switching. Remove the Current task section
-   from AGENTS.md only after the readiness review below. Recheck parked items when their recorded
-   dependency changes.
-
-## Before stopping for blockers
-
-- Review all unchecked plan entries, including paused, parked and reconciled plans. Check the
-  outstanding requirements against current source, the latest ledger evidence and the specific
-  dependency. A plan label, a finished demo, or the end of the numbered list does not establish
-  that its requirements are complete.
-- Separate work that needs live access, external approval or an unresolved product decision
-  from any independent local implementation, integration or verification. When local verification
-  is authorized, a previous note that tests were not requested is historical context. Add relevant
-  local checks to the queue and carry them out. Keep deployment and live acceptance open separately.
-- Activate and continue the first ready item in queue order. If nothing can proceed, record the
-  exact remaining dependency and resume condition for each parked plan. Report the status as
-  blocked with work remaining. Mark the full queue complete only when every requirement is verified.
-
-## Checkpoint format
-
-Each checkpoint inside an open task should save a small, verified change and a handoff in the
-same commit. Update the **Latest checkpoint** under the active plan with the task and slice,
-what landed, what verification ran and its result, and the exact next action. Name a file,
-function or verification command when that helps the next session pick up the work. Link
-longer evidence in the task ledger, and keep older checkpoints in Git history or that ledger.
-The containing commit identifies the checkpoint. Link earlier evidence commits where useful.
-
-Keep the task unchecked between slices. Record a blocker only with the missing prerequisite,
-the work already saved, and a condition for retrying. Preserve unpushed work when the checkout
-survives. After local data loss, fetch the recovery branch and pick up from its latest saved
-handoff. Anything that had yet to reach that branch may need to be redone.
-
-## Proposed plan — Quality, reliability, and competitive parity
-
-See the [spec v2](../research/naelao-quality-and-competitive-parity-spec.md): seed defect register
-(25 real launch defects as regressions), full surface inventory, 11 journey groups across 4
-viewports/engines and all roles/plans, contract, state-machine, config-preflight, failure-visibility,
-security, billing, email, voice, mobile/a11y, performance and chaos audits, a 22-row competitor matrix
-seed, and tasks NQA01–NQA20. Planning only; nothing implemented. When activated, begin NQA01
-(`docs/quality/` scaffold). Live model cases wait for NQA02 and a separate capped audit key.
-
-## Paused plan — Single Project Tier 6 runtime
-
-See the [plan](../research/single-project-tier-6-runtime-plan.md). It governs S4 and related S3/U10
-execution and erasure work. Reuse the managed-services ledger for overlapping evidence.
-
-- [x] **SPR01 — Inventory and contract.** Trace all runtime starts, including attachment
-  tools, extension tools, prewarm and restore, across Project and branch scopes. Map each caller
-  to the main runtime, a container-free service, an explicit external tool, or historical cleanup.
-  Record the first locally verifiable admission or routing gap and the existing erasure coverage;
-  the source map and existing erasure routes are documented in the
-  [SPR ledger](../research/single-project-tier-6-runtime-progress.md).
-- [x] **SPR01 — Revalidate the runtime-start inventory on the active branch.** Current source routes
-  Project main execution, video audio/frame extraction, scanned-PDF rendering and Project-native
-  extension execution through `sandbox:<space>:<project>`. Project `MEDIA_SANDBOX` and
-  `DOCUMENT_SANDBOX` references remain for historical erasure/discovery, not new Project starts;
-  explicit AgentPort/tunnel execution remains separately authorized. Four focused routing,
-  attachment and specialist-workspace suites pass 56/56; Agents typecheck and `git diff --check`
-  pass. No additional local SPR01 code gap was found. Keep Cloudflare lifecycle and erasure acceptance
-  blocked separately as recorded below.
-- [x] **SPR02 — One allocation and image profiles.** Enforce Project-wide admission across
-  branches, select approved capabilities before starting, and fence image replacement and recovery.
-  - [x] **SPR02.1 — Stable Project runtime identity and branch admission.** Project branch IDs
-    resolve to `sandbox:<space>:<project>` while retaining the exact branch in invocation scope.
-    Race branches now participate in Project-main generation, active-branch fencing, writer
-    admission and snapshot retention. In unified-workspace mode, the Workspace Coordinator
-    hydrates and stages its run branch; the shared Durable Object serializes Container/workspace
-    routes. `ToolSandboxDO` tests pass 37/37; DynamicSandbox, routing and execution tests pass 68/68;
-    Agents typecheck and `git diff --check` pass. See the [SPR ledger](../research/single-project-tier-6-runtime-progress.md).
-  - [x] **SPR02.2 — Host-owned capability admission for Project images.** Approved dynamic
-    `TOOL_SANDBOX` pins can declare a unique Project profile ID and immutable capability list.
-    Authenticated operation requirements are checked against the current Project base image before
-    execution registration, writer reservation, billing/capacity admission or Container start. A
-    missing capability returns a structured error with only fully matching profile IDs present in
-    the deployed image map.
-    Current Project base image has no FFmpeg or PDF-render capabilities and no Project profile pin
-    is configured. DynamicSandbox and container-policy tests pass 55/55; `ToolSandboxDO` tests
-    pass 38/38; Agents typecheck and `git diff --check` pass. See the [SPR ledger](../research/single-project-tier-6-runtime-progress.md).
-  - [x] **SPR02.3 — Owner-selected Project image profile.** The owner/admin settings API now stores
-    a requested image profile separately from its size tier under the existing optimistic version
-    fence. Reads and writes expose only profiles meeting the tenant plan and whose exact image pin
-    is present in the deployed DynamicSandbox image map. The selected size must meet the image
-    minimum. Profile settings, audit rows and version 1 archives include the image profile; older
-    archives default to `base`. Profile route, settings/archive and container-policy tests pass
-    23/23; DynamicSandbox tests pass 44/44; Agents typecheck and `git diff --check` pass. The saved
-    request is not applied to a running Container yet; SPR02.4 owns the checked replacement.
-  - [x] **SPR02.4 — Checked image replacement and recovery.** DynamicSandbox resolves the saved
-    Project image from trusted D1, verifies its exact deployed digest, capability declaration,
-    minimum size and current plan before execution/resource admission. A durable replacement intent
-    fences the prior generation as `recovery_required`; the old Container and billing hold must be
-    confirmed stopped/settled before the new selection and next generation can start. Uncertain
-    stop/start outcomes remain fenced until inspection reconciliation. Image-specific snapshots are
-    marked `reference_dropped` and never restored to the replacement; the new image hydrates from
-    checked Project workspace content. Stop/start uncertainty, stale pins, capabilities and checked
-    workspace recovery pass in the local fixtures. The focused regression set passes 139 tests
-    across eight suites; Agents typecheck and `git diff --check` pass. No Cloudflare image was built,
-    deployed or started live.
-- [x] **SPR03 — Migrate native tool callers.** Route video audio, video frame, PDF and
-  extension native processing through the Project runtime while preserving isolation and operation
-  limits.
-  - [x] **SPR03.1 — Video audio extraction.** The prebuilt caller carries the active Project into
-    the authenticated attachment route. Project video extraction now targets
-    `sandbox:<space>:<project>` through DynamicSandbox when enabled, with host-created
-    `media.audio_extract` admission. The route preserves input, 60-second extraction, base64 and
-    output bounds, and forwards capability/profile errors. Projectless video fails before R2 read;
-    ordinary audio remains on the container-free transcription service. Attachment route and
-    prebuilt caller tests pass 22/22; Agents typecheck and `git diff --check` pass. No live image or
-    provider operation was run.
-  - [x] **SPR03.2 — Video frame sampling.** The authenticated frame-analysis route now requires
-    Project context before reading R2, and calls `sandbox:<space>:<project>` through DynamicSandbox
-    or the legacy main runtime with host-created `media.frame_extract` admission. It preserves the
-    owner toggle, task ownership, Space egress and attachment revalidation, 0/10/20-second sampling,
-    frame/JPEG/output bounds, image validation, quota accounting, timestamps and provenance.
-    Projectless requests cannot create a specialist allocation. Attachment route and prebuilt tests
-    pass 24/24; ToolSandbox and DynamicSandbox tests pass 89/89; Agents typecheck and
-    `git diff --check` pass. No provider operation or live image was run.
-  - [x] **SPR03.3 — Scanned PDF rendering.** Project-scoped `attachment.ocr` PDF requests target
-    `sandbox:<space>:<project>` through DynamicSandbox or the main runtime with host-created
-    `document.pdf_render` admission. The route preserves task/Space owner and egress checks, daily
-    OCR quota accounting, the 1 MiB PDF input limit, five-page window, 8 MiB renderer response cap,
-    page image checks and untrusted OCR provenance. Projectless scanned PDFs return
-    `scanned_pdf_project_required` before body reads, quota reservation or runtime calls; they cannot
-    start a Space Assistant DocumentSandbox. Attachment route/prebuilt tests pass 28/28; ToolSandbox
-    and DynamicSandbox tests pass 90/90; Agents typecheck and `git diff --check` pass. The checked-in
-    base has no PDF capability or selected deployed profile, so Project rendering remains fail-closed
-    until an approved image profile is available. No provider operation or live image was run.
-  - [x] **SPR03.4 — Extension native tools.** Project Bash, managed environment execution,
-    prewarm and image-tagged stored scripts recheck the live native grant, active Project install,
-    approved image and `extension.native_execute`, then execute on the exact owner-selected image in
-    `sandbox:<space>:<project>`. Project artifact import/export uses checked workspace copies with
-    idempotent digest recovery. Explicit AgentPort/tunnel execution stays independent; old sidecar
-    status/reset/receipt routes remain for cleanup and historical allocations. Seven focused suites
-    pass 136/136; Agents typecheck and `git diff --check` pass. See the [SPR ledger](../research/single-project-tier-6-runtime-progress.md).
-- [x] **SPR04 — Retire direct specialist execution.** Stop new first-party Project
-  allocations in Document/Media sandboxes after the replacement routes pass. Preserve cleanup,
-  reconciliation and erasure of historical runtimes.
-  - [x] **SPR04.1 — Gate Project-scoped specialist execution.** Project-scoped `/exec` and
-    `/prewarm` on DocumentSandboxDO and MediaSandboxDO return `project_runtime_specialist_retired`
-    in the shared allocation admission hook before execution receipts, reservation, billing or
-    Container start. Main-runtime attachment routes and historical cleanup remain available.
-    ToolSandboxDO, DynamicSandboxDO, specialist-workspace and attachment caller tests pass 146/146;
-    Agents typecheck and `git diff --check` pass. See the [SPR ledger](../research/single-project-tier-6-runtime-progress.md).
-  - [x] **SPR04.2 — Reconcile specialist discovery and deployment metadata.** Project `runtime.list`
-    and `runtime.find`, managed environment availability and command/planned-runtime resolution expose
-    only the exact deployed dynamic TOOL_SANDBOX images carrying `extension.native_execute`. Project
-    image-tagged calls fail before resolving a sidecar; the Project runtime catalog and installation
-    route admit only these same native-capable images, and blueprint runtime requirements fail closed
-    without one. Projectless catalogue and sidecar behavior remains. Agents discovery, environment and
-    CodeRunner suites pass 35/35; Spaces blueprint tests pass 28/28. Agents/Spaces typechecks, Shell
-    build/type validation and `git diff --check` pass. Fixed specialist pins/bindings remain for
-    Space Assistant execution and historical cleanup. See the [SPR ledger](../research/single-project-tier-6-runtime-progress.md).
-  - [x] **SPR04.3 — Verify historical cleanup and recovery paths.** Cleanup seeds the stable legacy
-    Document (`sandbox:<space>:<project>`) and Media (`attachment-media:<space>:<project>`) names,
-    dispatches exact registered historical objects, and retains failed receipts for retry before
-    workspace erasure advances. Five cleanup/runtime suites pass 132/132; Agents typecheck and
-    `git diff --check` pass. Arbitrary unregistered historical DO IDs cannot be enumerated and the
-    provider snapshot purge API is unsupported; see the [SPR ledger](../research/single-project-tier-6-runtime-progress.md).
-- [ ] **Paused · SPR05 — Local acceptance complete; live acceptance blocked.** All seven local
-  criteria are verified and mapped below; the separate Cloudflare acceptance remains open.
-- [x] **SPR05.1 — Shared Project allocation and isolation.** Concurrent Shell, FFmpeg and PDF
-  requests across branches share one runtime generation, provider admission and billing reservation;
-  a second Project receives a separate runtime identity and allocation under the same tenant quota.
-  DynamicSandbox and routing tests pass 57/57. See the [SPR ledger](../research/single-project-tier-6-runtime-progress.md).
-- [x] **SPR05.2 — Admission and authority failures.** Missing capabilities, attachment ownership,
-  air-gap egress, revoked Project extension grants, Project deletion and unavailable writer/compute
-  admission are mapped to local fixtures. New regressions prove a revoked extension grant stops
-  before runtime lookup and an unavailable compute-admission binding stops before billing or start.
-  Six Agents suites pass 138/138; Agents typecheck and `git diff --check` pass. See the [SPR ledger](../research/single-project-tier-6-runtime-progress.md).
-- [x] **SPR05.3 — Replacement and recovery safety.** Profile replacement, lost-claim recovery,
-  interrupted starts, unknown stop outcomes, checked Project workspace hydration, and runtime
-  scratch isolation are mapped to local fixtures. Four Agents suites pass 118/118; Agents typecheck,
-  container server syntax checks and `git diff --check` pass. See the [SPR ledger](../research/single-project-tier-6-runtime-progress.md).
-- [x] **SPR05.4 — Container-free and Project attachment paths.** Ordinary audio transcription and
-  image analysis explicitly assert no Media or Project runtime calls. Authenticated Project video
-  audio, bounded frame sampling and scanned-PDF tests assert main-runtime identity, capability
-  admission, owner/egress gates, limits and no specialist fallback. Three Agents suites pass 43/43;
-  Agents typecheck and `git diff --check` pass. See the [SPR ledger](../research/single-project-tier-6-runtime-progress.md).
-- [x] **SPR05.5 — Explicit external tools.** Agent37 and tunnel fixtures enforce explicit
-  owner/user routes, project or machine grants, scoped filesystem access and selected artifact
-  transfers. A managed Project shell or extension capability denial does not fall back to a local
-  computer. Five Agents suites pass 56/56; Agents typecheck and `git diff --check` pass. See the [SPR ledger](../research/single-project-tier-6-runtime-progress.md).
-- [x] **SPR05.6 — Erasure and tombstone.** Historical Document/Media and registered sidecar
-  cleanup, retry receipts, Project tombstone barriers, and truthful provider outcomes are mapped
-  to local fixtures. Three Agents suites pass 114/114; Agents typecheck and `git diff --check`
-  pass. See the [SPR ledger](../research/single-project-tier-6-runtime-progress.md).
-- [x] **SPR05.7 — Evidence and live boundary review.** All seven criteria are mapped to local
-  fixtures in the SPR ledger, with mock/local evidence separated from deployed behavior. Readiness
-  review found no local SPR work remaining; the live acceptance is blocked as recorded below.
-- [ ] **Blocked · Separate live acceptance.** Requires approved jurisdiction-specific Sandboxes/D1/R2
-  configuration and access policy, a deployed Project image with the required capabilities, and an
-  authorized Cloudflare journey for cold/warm allocation, capacity/billing, stop/reconciliation,
-  recovery, snapshot retention and erasure. Physical snapshot purge is unsupported, and historical
-  unregistered Durable Object IDs are not enumerable through the available namespace API. No live
-  operation or deployment ran; keep rollout gated.
-
-**Owner decision 2026-11-29 (sandbox consolidation):** `DynamicSandboxDO` is the only container. The Tool,
-Document and Media sandbox classes, bindings, container entries and Dockerfiles were deleted, the base
-image preinstalls ffmpeg and poppler, `DYNAMIC_CONTAINERS_ENABLED` was removed, and wrangler migration
-`v18-retire-tool-document-media-sandboxes` deletes the three classes. No legacy erasure inventory is kept for
-them (owner confirmed no live runtimes). Local evidence only; see
-[sandbox-consolidation](../research/sandbox-consolidation.md). Deployment and live acceptance stay separate.
-
-**Latest checkpoint:** NQA08 local matrix is complete: `5def3ea6` adds axe checks and fixes D-036..D-038; `755ae999` adds a run-scoped `qa-*` local fixture; J1.3 and J2.1 pass on all four projects in GitHub Actions run `46409662522` (local stack), and `playwright --list` shows 12 cases. Local desktop/mobile Chromium also pass 4/4. Local WebKit/tablet remain unavailable because the host lacks GTK/WebKit libraries. The staging health-only deployment run `46408500271` passed 11/11; **blocked: staging browser acceptance** because the live app has no authorized API to create and tear down an isolated `qa-*` tenant, while the local fixture is intentionally loopback-only. Resume when a staging QA fixture API or equivalent safe test credential path exists; do not leave test accounts or Spaces. `ad9a16b5` fixed the excluded pnpm patch in the modal-host Docker context; its CI run `46408770769` passes. Outside commits `b7d2631f` and `43ce03c1` were merged in `cb62d383`: redirect handling, product plan model selection, and refreshed route/external inventories. `quality-inventory --check` and the register validator pass. NQA07 remains blocked on a staging-only failure trigger and request-id-filtered Workers Logs. **Next ready substep:** NQA05 D-028 — permit the four confirmed reachable Product-session routes, then classify unused tunnel API wrappers as unknown. NQA05 shared-type adoption follows. NQA08 staging acceptance remains open.
-local evidence from live evidence in the [SPR ledger](../research/single-project-tier-6-runtime-progress.md).
-SPR05.1–SPR05.6 test counts and results remain on their checked task rows. Agents typecheck and
-`git diff --check` pass; no live provider operation or deployment ran. Readiness review found no
-independent ready work in the earlier APW, PW, S/U, SC, U, K, EP, TBR or P entries; their exact
-policy, authority, jurisdiction, price and deployment dependencies remain recorded. The reconciled
-AgentPort and AgentPhone reviews also found no source-only work without verified provider/API or
-commercial evidence. The first ready task was the requested WhatsApp member-phone regression suite;
-it is now complete at 20/20, with Agents typecheck and `git diff --check` passing. The post-test
-review initially found no independent local task. A final APW07 audit selected a barrier-driven
-local race regression for cancellation after publication authorization while the Artifact Worker
-request is pending; it now passes 16/16. This verifies the integration helper's host contract only,
-not real Agent DO permit storage or deployed Coordinator behavior. A follow-up source review found
-that validation receipts omit the already-checked worker source-base pin, so that local lineage task
-is now complete: 39/39 across four focused suites, Agents typecheck and `git diff --check` pass.
-The delegation-admission test fixture was also corrected to use its declared local worker model.
-APW08 budget-resume coverage now passes 17/17, with Agents typecheck and `git diff --check` passing.
-Saved actor/Project scope revalidation also passes in the 19/19 delegation suite. Current
-runtime-route revalidation on resume passes in the 20/20 suite. The stale workspace-checkpoint pin
-regression now passes in the 22/22 delegation suite, Agents typecheck and `git diff --check` pass.
-The current Project assistant-access gate also passes revoked/unavailable regression cases (2/2),
-with Agents typecheck and `git diff --check` clean. Approval-resume contract and parent start-fence
-coverage now passes 30/30 across four focused suites. Next is the APW08/PW/EP caller and contract
-readiness review. Live and other policy/contract/provider/practitioner acceptance remains separate.
-The SPR01 inventory was refreshed on the active branch: current Project main, attachment and native
-extension execution use the stable Project main object, while specialist namespaces remain for
-historical cleanup/discovery. Four focused routing/attachment/specialist suites pass 56/56, Agents
-typecheck and `git diff --check` pass. No further local SPR01 implementation gap was found; the
-separate live lifecycle/erasure blocker remains. **Exact next action:** continue the queued APW08
-recovery and topology readiness review.
-
-## Paused plan — Managed services and sidecar runtime
-
-**Managed services and sidecar runtime.** See the [plan](../research/managed-services-and-sidecar-runtime-plan.md)
-and [progress ledger](../research/managed-services-and-sidecar-implementation-progress.md).
-
-- [x] **S/U · S1 — Reconcile current source and activate the first ready implementation gap.**
-  Complete milestone S1 from the managed-services plan using this branch's current source; refresh
-  coverage for plan sections 1–20 and inherited U01–U12, reusing later implementation evidence and
-  marking policy/provider/deployment dependencies precisely. Keep gates disabled and preserve data.
-
-- [x] **S/U · S3/U10 — Require registered host identity before Project runtime work.**
-  `ToolSandboxDO.registerWorkspaceRuntime` now rejects a missing or mismatched host-derived name
-  and fails closed if the Project runtime registry is unavailable. Agents typecheck and
-  `git diff --check` pass; no tests, migration or deployment ran.
-
-- [x] **S/U · S3/U10 — Finish the Project runtime erasure caller audit.**
-  Project execution/workspace and sidecar artifact transfer/list/outcome routes register their exact
-  host-derived Durable Object names. Direct Project video and scanned-PDF attachment routes now do
-  the same for Media and Document sandboxes; Media identity validation matches its
-  `attachment-media:…` name. D1 first-touch registration is conditional on no erasure tombstone.
-  Feature-off private-state backup/restore, runtime snapshot references, cleanup namespaces,
-  provider deletion queues and residual provider/historical namespace limits were reconciled in the
-  progress ledger. Agents typecheck and `git diff --check` pass; no tests, migration or deployment ran.
-
-- [ ] **Blocked · S/U · S3/U10 — Regional and deployed erasure acceptance.** The local caller audit
-  is complete. Resume after jurisdiction-specific Sandboxes/D1/R2 configuration and access policy
-  are approved and an authorized deployed erasure journey verifies each runtime receipt. Cloudflare
-  exposes no supported physical snapshot purge in this code; provider snapshot deletion/expiry
-  evidence remains separate. Historic sidecar Durable Objects created before registry registration
-  cannot be enumerated through a namespace API, so inventory completeness for those objects also
-  needs an accepted migration or provider-supported discovery path.
-
-**S1 checkpoint:** the progress ledger now maps sections 1–20 to their owning implementation and
-evidence records, and the U01–U12 matrix was reconciled against the current branch. U06–U08 remain
-blocked on the absent supported runtime adapter/flush contract; U09's local private-state and
-restart metadata remain feature-off; U11's supported cost alerts remain informational; U12's
-dependency staging is wired. The source audit found one actionable U10 gap: current Project
-execution/workspace callers send a host-derived object name, but `ToolSandboxDO.registerWorkspaceRuntime`
-silently skips erasure registration if it is missing. Source review only; no tests, migrations,
-deployment or live acceptance ran. This historical gap is fixed by the checked U10 checkpoints below.
-
-**Latest S3/U10 checkpoint:** caller search also found direct Project video and scanned-PDF requests
-to MediaSandboxDO and DocumentSandboxDO. Those routes now send the exact runtime identity, and
-MediaSandboxDO validates its actual `attachment-media:…` Durable Object name. Runtime identity and
-tombstone-conditional D1 registration now cover the reachable execution, workspace, artifact and
-attachment paths. The source audit found no further local fix. Regional/deployed acceptance, physical
-provider snapshot deletion evidence and discovery of historical unregistered sidecars remain
-blocked as detailed above. **Next action:** no S/U source-only task is ready; resume this plan when
-one of its recorded runtime, provider, policy or deployment dependencies changes, and recheck the
-parked plans for newly ready work.
-
-**S/U remaining-work review:** supported S2 account, grant and entitlement lanes are implemented
-locally. U05/U06 still require a supported runtime transport contract; U09 backup use requires
-approved key and jurisdiction bindings; U10 has only the regional/deployed/provider limits above;
-U11 lacks authoritative invoice/billed-idle feeds and deployed cost measures; U12 awaits CI event
-and image-parity evidence. Modal has a separately hosted, gated Node service and local journal, but
-no Agents binding/caller or authoritative per-sandbox cost receipt. Its create path remains blocked
-until pricing, metering and provider acceptance are defined. Other open S/U rows retain their exact
-product, provider and live gates in the plan and progress ledger.
-
-**Queue readiness:** PW worker-branch retention is blocked on owner policy. APW open work is blocked
-on cost/quality, retention, task-control or staging acceptance contracts; APW07–APW09 point to
-owning plans. S/U has no source-only task: regional/deployed erasure acceptance and historical
-namespace discovery need jurisdiction/provider support. SC03 still lacks explicit durable native
-invocation consent, alarm-safe current-authority revalidation and pre-dispatch Billing admission;
-SC04 lacks owner-approved Space/Project caps. The Unified plan's current executable code work is
-tracked by S/U, SC, PW, K, EP, TBR and P; its remaining workspace/runtime acceptance needs authorized
-deployed/provider evidence. Preserve `infra/scripts/__pycache__/` and keep rollout defaults disabled.
-
-## Paused plan — Mature Knowledge platform
-
-**Mature Knowledge platform.** See the [plan](../research/mature-knowledge-platform-plan.md) and
-[progress ledger](../research/mature-knowledge-platform-implementation-progress.md).
-
-- [x] **K15 — Reconcile managed-index follow-up against scoped retrieval/deletion.** Current
-  extension publication filtering and host rehydration are recorded in the K ledger and
-  [follow-up](../extension-search.md#follow-up-for-managed-private-indexes). AI Search remains a
-  disabled candidate; its metadata map, identifier/list limits, freshness and cleanup contract are
-  not proven.
-- [x] **K26 — Report actual bounded retrieval result counts.** RAG now emits hit counts on cached
-  and uncached search events; Knowledge passes the count through the bounded privacy-safe telemetry
-  and records it in Analytics Engine. RAG/Knowledge typechecks and `git diff --check` pass; no tests,
-  deployment or live acceptance ran.
-- [x] **K19 — Reconcile and fence the signed extension Knowledge search API.** The SDK result includes
-  source content hash/revision and bounded citation coordinates. The Knowledge service now fails
-  closed if document deletion or publication revision changes during retrieval. Knowledge typecheck
-  and `git diff --check` pass; no tests, deployment or live acceptance ran.
-- [x] **K18 — Add an owner-only collection-scoped search preview.** Project owners/admins can preview
-  up to three passages against one exact published collection revision. The owner route and signed
-  extension route share the same pre-ranked document fence, current source/chunk rehydration,
-  deletion check and final publication revision fence; the Project Shell displays plain-text source
-  passages and line/heading provenance. Knowledge typecheck and targeted Shell typecheck pass;
-  `git diff --check` passes. Full Shell typecheck remains blocked by stale `.next/types` references
-  to four missing routes. No tests, deployment or live acceptance ran.
-- [x] **K20 — Fence Space-shared channel Knowledge grants at result handoff.** Channel dispatch now
-  re-reads each used collection revision and the Space-shared installation grant immediately before
-  passing passages to the extension runner. A changed or unavailable authority clears all retrieved
-  context, records a failed dispatch, and requires human review. Agents typecheck and
-  `git diff --check` pass; no tests, deployment or live acceptance ran.
-- [x] **K26 — Instrument publication-scoped retrieval outcomes.** The shared extension/owner preview
-  helper records fixed surface/outcome labels plus bounded latency and returned-hit count. It emits
-  no query or tenant/Space/Project/publication/document/installation identifiers, and Analytics
-  errors cannot alter retrieval. Knowledge typecheck and `git diff --check` pass; no tests,
-  deployment or live acceptance ran.
-- [x] **K21 — Add D1-backed result-cache freshness fencing.** Migration 0284 seeds and advances a
-  per-tenant/Space source generation for canonical content, Space/member access, Project ACL,
-  publication and website connection changes. Grounded KV and semantic-vector caches bind to the
-  exact generation while preserving the separate deletion generation. Knowledge/RAG typechecks and
-  `git diff --check` pass. No tests, migration apply, deployment or live acceptance ran; cache gates
-  remain false.
-- [ ] **Blocked · K21 — Deployed freshness acceptance.** Resume after separately authorized migration
-  apply and deployed update/revocation/delete race evidence. Keep cache flags false until accepted.
-- [ ] **Blocked · K20 — Agent semantic response-cache identity/effect contract.** Its caller currently
-  provides only tenant/Space and query; session memory, Project/user/role and effect/extension-grant
-  scope are absent. Resume when a host-owned contract can identify reusable read-only responses and
-  their exact authority revisions. Keep both Agents and Knowledge cache flags false meanwhile.
-  MS-11 landed the key-only `responseCacheIdentity` (agents `shared/`); still missing before any serving: caller `memoryRevision`, `grantRevision` and read-only effect classification.
-- [ ] **Blocked · K15 — Implement and validate isolated managed-index adapter.** Resume after exact
-  pre-retrieval scope fields and limits, current publication/source revision mapping, asynchronous
-  deletion/retention and isolated cost evidence are established. Keep general user search on its
-  current exact D1/Vectorize ACL paths and leave all provider gates off.
-
-**Latest K21 checkpoint:** the D1 source-generation fence is implemented locally across current
-content and D1 access/publication mutation paths. The shared Agents response cache remains disabled
-because freshness does not establish safe caller/effect identity. No migration or deployment ran.
-**Next action:** K21/K20 rollout acceptance remains parked. EP06's exact-install monthly credit and
-unpriced resource-unit views are now complete locally; its remaining resource pricing/cap and
-provider/live acceptance dependencies are recorded below.
-
-## Paused plan — Extensible platform and managed resources
-
-**Extensible platform and managed resources.** See the [plan](../research/extensible-platform-and-managed-resources-plan.md)
-and [platform progress ledger](../research/platform-completion-and-guided-templates-progress.md).
-
-- [x] **EP06 — Show exact-install current-month credit usage against its approved cap.** The owner
-  usage route now returns the exact current installation budget revision, month-to-date settled
-  `infra_credits`, unexpired held reservations and remaining cap under Billing's UTC month window.
-  It uses tenant/Space/Project/install filters. Spaces typecheck and `git diff --check` pass; targeted
-  Shell typecheck passes. Full Shell typecheck remains blocked by four stale `.next/types` route refs.
-  No tests, deployment or live acceptance ran; resource gates remain off.
-- [x] **EP06 — Show exact-install unpriced resource-unit totals.** The owner view now reports this
-  UTC month's `extension_resource_requests` as invocations, `extension_resource_jobs` as job units,
-  and `extension_resource_bytes` as request/response payload bytes, all scoped to the exact
-  tenant/Space/Project/install. No provider cost is inferred.
-- [ ] **Blocked · EP06 — Cross-resource quotes and reservations.** Workflow credits are admitted and
-  settled through Billing, while resource invocations, job units and payload bytes are recorded
-  separately as unpriced usage after the effect. There is no approved resource-unit price or unit-cap
-  contract from which to calculate a safe cross-resource quote. Resume after the owner-approved
-  resource pricing/cap contract exists; do not convert units into credits locally.
-  Update: the owner-approved versioned unit price table (D8, MS-14) has landed locally as `priceExtensionResourceUnits` (mock/local only); quotes and reservations still wait on MS-15 to MS-17.
-- [ ] **Blocked · EP06 — Provider cost and deployed lifecycle acceptance.** Owner inventory exposes
-  declared/current provider connections, cleanup receipts and bounded job receipts. Provider invoices,
-  shared-overhead reconciliation and deployed cleanup/export/uninstall outcomes need authorized
-  provider and live acceptance evidence.
-
-**Latest EP06 checkpoint:** the owner view reports exact-install UTC-month settled and held internal
-credits, approved cap/revision, invocation totals, job units and request/response payload bytes. The
-Spaces worker and targeted Shell typechecks plus `git diff --check` pass. The full Shell typecheck is
-still blocked by stale generated `.next/types` references. No tests, migration, deployment, provider
-call or live acceptance ran; resource gates remain off.
-**Next action:** park EP06's remaining cross-resource pricing/cap and provider/live evidence gates;
-resume the active plan shown below.
-
-## Previous plan checkpoint — Template business roles and member onboarding
-
-**Template business roles and member onboarding.** See the [plan](../research/template-business-roles-and-member-onboarding-plan.md)
-and [progress ledger](../research/template-business-roles-and-member-onboarding-progress.md).
-
-- [x] **TBR11 — Reconcile direct scheduled-script run-budget admission.** Source inspection found
-  the script can invoke nested operations; its Project daily-cap hold is fixed at one credit and is
-  created only when that cap is enabled. `settle_run` does not enforce the hold amount, while direct
-  jobs cannot receive `max_run_credits` through the owner API. A run-only hold cannot bound nested
-  effects, so the scheduled identity/revision alone is insufficient for a consumed per-run ceiling.
-- [ ] **Blocked · TBR11 — Atomic per-effect scheduled-script ceiling.** Resume after a host contract
-  can bind an owner-approved direct-job ceiling to exact current job identity/revision and consume it
-  across nested effects before each effect. Reconciliation must preserve unknown outcomes and actual
-  usage; do not borrow creator/owner grants or treat the current post-run usage tally as admission.
-- [x] **TBR12 — Prevent duplicate member-onboarding actions.** `SpaceMemberOnboardingPanel` now
-  locks concurrent invitation/proposal mutations, disables repeated submit/revoke actions, labels
-  the active action, and sets `aria-busy` on the active form/button. The targeted Shell typecheck and
-  `git diff --check` pass; no tests, browser, deployment or live acceptance ran.
-- [x] **TBR08 — Audit acting-member assistant clamps at extension-resource dispatch.** The current
-  Project effective role now gates typed workflow resource operations and direct Gadget operations
-  at Agents dispatch: viewers can use only exact read operations; writes and unknown mappings deny.
-  Space-only answer caches were removed from `/agent/run` and Knowledge search because they could
-  return answers across Project/role scopes. The remaining grounded-result cache includes Project,
-  role and user. Agents/Knowledge typechecks and `git diff --check` pass; no tests, deployment,
-  provider call or live acceptance ran.
-
-**Latest TBR08 checkpoint:** `WorkflowRunDO` revalidates its actor, membership and installation on
-each effect. The Agent host then resolves the current Project role through `enforceRunGates` before
-dispatch. Previously the direct `extension.resource.*` and `extension.gadget.*` branches bypassed
-the viewer filter in `ScriptToolSurface`; they now allow only exact reads for viewers. The
-Space-scoped semantic full-response cache also bypassed that host gate and could return another
-actor's Project data; `/agent/run` no longer reads or writes that shared response cache. Knowledge
-search also stopped reading its legacy tenant/Space-only answer cache, whose Vectorize filter
-omitted Project, role and user. Its grounded-result cache still keys by exact Project, role-rank and
-user. TBR08 remains PARTIAL for other channel, provider, cache and delegation surfaces. TBR11's
-direct-script ceiling remains blocked on an owner-approved per-effect admission contract.
-
-**Next action:** continue with P05 from the ordered platform plan: trace whether current host
-authority can represent Space-shared provider connections across signed dependencies, activation,
-owner selection and revocation; do not infer beneficiary, payer or shared authority.
-
-## Parked plan — Platform completion and guided templates
-
-**Platform completion and guided templates.** See the
-[plan](../research/platform-completion-and-guided-templates-plan.md) and
-[progress ledger](../research/platform-completion-and-guided-templates-progress.md).
-
-- [x] **P05 — Trace Space-shared provider-connection scope.** Reconcile signed Blueprint
-  dependencies, activation, owner connection selection and revocation against current host
-  authority. **Latest checkpoint:** source trace complete; current records cannot express a safe
-  Space-wide connection. See the P05 ledger entry. Keep the broader P05 requirement partial and
-  the provider path gated.
-- [x] **P06 — Continue the bounded customer voice-package caller.** Reconcile the installed signed
-  phone package's owner dashboard and operations against current installation, line, call-pin and
-  provider records. The source trace found the existing bounded scope already covers owner-published
-  settings, revision history/rollback drafts, synthetic scenarios and exact-install line/call/cost
-  status. P06 remains partial for first-party signed distribution/catalog, managed provisioning,
-  verified cost/quality and deployed carrier acceptance; those need publisher/provider evidence.
-- [x] **P07 — Fail closed on custom worker-model capability claims.** Reconcile the custom-model
-  manifest and worker-selection/resume paths. A custom model has no trusted modality/context/tool
-  profile today; do not infer capability from its base model or adapter ID. Enforce current private
-  route and required-capability fences after saved-session model restoration. The host now rejects
-  unsupported required-capability selections, prevents resumed worker settings from changing a
-  local-only or BYOK route, and rechecks current model evidence after restoration. Custom-model
-  capability selection itself remains unavailable.
-- [x] **P08 — Reconcile bounded sampled-frame authorization and quota.** Trace current attachment
-  ownership, owner opt-in, feature gate, egress, size/time limits and OCR/visual quota at the route
-  and provider handoff. The route now rechecks active Space/tenant, current owner opt-in and egress,
-  and the exact unexpired task attachment before media extraction, after extraction and immediately
-  before model dispatch. P08 remains partial for deployed MediaSandbox/Workers AI and provider
-  acceptance; no gate was enabled.
-- [x] **P09 — Reconcile the disabled provider-training action.** Verify imports and every reachable
-  `submit_training` caller against the current provider API/account, consent, dataset deletion,
-  evaluation and billing contract. The owner lifecycle route reaches SpaceDO, which returns an
-  explicit `training_unavailable` 501; import remains a separate existing-adapter path. No provider
-  training API or billing call is reachable. P09 remains partial pending a verified provider/account,
-  consent/data lifecycle, evaluation and billing contract.
-- [x] **P10 — Reconcile signed extension update recovery.** Trace reachable Space-shared and
-  Project-bound owner review/apply/status/recovery callers against exact publisher, installation,
-  generation, dependency, runtime-drain and update-receipt fences. Implement a missing recovery slice
-  only where current records enforce it; preserve unsupported migration/authority changes as gated.
-
-**P10 checkpoint:** Space-shared review binds the signed source/candidate and exact installation; apply
-rechecks the current paused version, publisher, candidate artifact, dependency closure and runtime
-drain. Gadget migrations use deterministic operation keys and MicroApp receipts; the final pin change
-and update receipt are atomic. Owner status lists durable receipts, and a retry with the same review
-token returns the matching receipt. Project review/apply binds installation generation, source and
-candidate manifest/artifact, publisher key, request ID and runtime drain. The reachable resume action
-discovers staged receipts and revalidates the exact staged generation, both signed releases, compiled
-artifacts and active publisher key before issuing a fresh token for the same request. Project recovery
-is intentionally bound to the original receipt actor; another owner/admin cannot take over without a
-separate authority contract. No current-record recovery slice was missing, so no code changed. P10/P24
-remain partial for broader authority/connection/price changes, migration policy, cross-tenant artifact
-rights, scanning/retention and deployed/live acceptance. Evidence is in the P ledger's P10 checkpoint.
-
-**Parked requirements:** P01/P02 still need operator-attested resource separation, read-only receipts,
-per-D1 baselines and deployed isolation; P03/P20 need product policy; P05/P06/P09 need verified
-provider/marketplace terms, account and pricing contracts; P07 needs trusted custom-model capability
-profiles; P08/P10/P24 retain provider/deployed acceptance and the broader lifecycle contracts. The
-remaining P01–P24 dependencies are itemized in the linked progress ledger's current status index.
-No additional local source-only P task is ready. Resume when a listed contract/evidence dependency
-changes or relevant source changes.
-
-## Reconciled plan — AgentPort managed messaging providers
-
-See the [plan](../research/agentport-messaging-providers-managed-resale-plan.md) and [progress
-ledger](../research/agentport-messaging-providers-managed-resale-progress.md).
-
-- [x] **Reconcile current AgentPort and messaging callers.** Trace provider adapter and reachable
-  channel/event/session, consent, owner credential, billing, Knowledge and deletion paths against
-  the current managed-services, channel, extension and shared-compute records. Separate code gaps
-  supported by current authority from provider agreement, account, pricing, jurisdiction and live
-  acceptance gates. Do not provision accounts, send messages, buy service or enable a provider.
-
-**Latest checkpoint:** NQA08 local matrix is complete: `5def3ea6` adds axe checks and fixes D-036..D-038; `755ae999` adds a run-scoped `qa-*` local fixture; J1.3 and J2.1 pass on all four projects in GitHub Actions run `46409662522` (local stack), and `playwright --list` shows 12 cases. Local desktop/mobile Chromium also pass 4/4. Local WebKit/tablet remain unavailable because the host lacks GTK/WebKit libraries. The staging health-only deployment run `46408500271` passed 11/11; **blocked: staging browser acceptance** because the live app has no authorized API to create and tear down an isolated `qa-*` tenant, while the local fixture is intentionally loopback-only. Resume when a staging QA fixture API or equivalent safe test credential path exists; do not leave test accounts or Spaces. `ad9a16b5` fixed the excluded pnpm patch in the modal-host Docker context; its CI run `46408770769` passes. Outside commits `b7d2631f` and `43ce03c1` were merged in `cb62d383`: redirect handling, product plan model selection, and refreshed route/external inventories. `quality-inventory --check` and the register validator pass. NQA07 remains blocked on a staging-only failure trigger and request-id-filtered Workers Logs. **Next ready substep:** NQA05 D-028 — permit the four confirmed reachable Product-session routes, then classify unused tunnel API wrappers as unknown. NQA05 shared-type adoption follows. NQA08 staging acceptance remains open.
-native Cloudflare Email lane, and reachable AgentMail and Telnyx-specific paths. AgentMail event
-dispatch carries references and checks owner-selected routes; local unlink clears saved credentials
-and revokes AgentPort access but does not erase upstream provider data. No ClawMessenger, Linq, Photon
-or Sendblue adapter exists, and no current authority or records support implementing one. No tests or
-typechecks ran; `git diff --check` passed. Evidence: the AgentPort messaging progress ledger.
-**Next action:** reconcile AP01–AP06 against this branch's provider-neutral SDK, verified-capability
-UI and AgentPhone gates. Keep AgentPhone absent and unavailable without verified provider evidence.
-
-## Reconciled plan — AgentPhone and AgentPort adapter evaluation
-
-See the [plan](../research/agentphone-agentport-adapter-evaluation-plan.md) and [progress
-ledger](../research/agentphone-agentport-adapter-evaluation-progress.md).
-
-- [x] **AP01–AP06 — Reconcile current capability, SDK and setup surfaces.** The generic operator-
-  verified capability gate, provider-neutral typed AgentPort metadata and owner setup-scope UI are
-  present. No AgentPhone adapter or current verified provider evidence exists; AP02–AP05 and live
-  AP06 acceptance remain provider/API/commercial gates.
-
-**Latest checkpoint:** NQA08 local matrix is complete: `5def3ea6` adds axe checks and fixes D-036..D-038; `755ae999` adds a run-scoped `qa-*` local fixture; J1.3 and J2.1 pass on all four projects in GitHub Actions run `46409662522` (local stack), and `playwright --list` shows 12 cases. Local desktop/mobile Chromium also pass 4/4. Local WebKit/tablet remain unavailable because the host lacks GTK/WebKit libraries. The staging health-only deployment run `46408500271` passed 11/11; **blocked: staging browser acceptance** because the live app has no authorized API to create and tear down an isolated `qa-*` tenant, while the local fixture is intentionally loopback-only. Resume when a staging QA fixture API or equivalent safe test credential path exists; do not leave test accounts or Spaces. `ad9a16b5` fixed the excluded pnpm patch in the modal-host Docker context; its CI run `46408770769` passes. Outside commits `b7d2631f` and `43ce03c1` were merged in `cb62d383`: redirect handling, product plan model selection, and refreshed route/external inventories. `quality-inventory --check` and the register validator pass. NQA07 remains blocked on a staging-only failure trigger and request-id-filtered Workers Logs. **Next ready substep:** NQA05 D-028 — permit the four confirmed reachable Product-session routes, then classify unused tunnel API wrappers as unknown. NQA05 shared-type adoption follows. NQA08 staging acceptance remains open.
-ManagedServicesPanel shows only the newest currently verified capability and explicitly separates
-scope from connection/live availability. SDK discovery is provider-declaration metadata only. No
-AgentPhone support was found; Telnyx managed and streaming gates remain false. No tests or typechecks
-ran; no provider action occurred. Evidence: the AP progress ledger.
-**Handoff:** this reconciliation advanced to WhatsApp source tracing, which is complete. Focused
-WhatsApp member-phone regression tests were then run and passed; remaining provider/phone acceptance
-is blocked by the separate dependencies recorded in that plan. The post-test readiness review found
-no next independent local task.
-
-## Paused plan — WhatsApp member routing and extension testing
-
-See the [plan](../../new%20plan/WHATSAPP-MEMBER-ROUTING-AND-EXTENSION-TESTING-PLAN.md).
-
-- [x] **Reconcile current WhatsApp member, customer and test routing.** Trace the current shared
-  inbound pairing, provider webhook, contact verification, membership/Project checks, extension
-  execution, simulation and replay callers. The source review and first supported inbound-routing
-  fixes are recorded in the [progress ledger](../research/whatsapp-member-routing-and-extension-testing-progress.md).
-
-- [x] **Add one-turn customer extension simulation.** The Channels panel now runs the exact active
-  WhatsApp handler through the no-capability isolate for an owner/admin with project access. Reply,
-  answer-request and session-update outputs are staged for display; Knowledge/model answering,
-  attachment reads, provider delivery and persistent session writes are excluded. Agent and
-  targeted Shell typechecks passed; the full Shell typecheck still reports stale `.next/types`
-  imports for missing generated routes. No tests, provider actions or deployment ran.
-
-- [x] **Add member grants and verified contact routing.** Requires a multi-Space/project sender
-  selection model that preserves the plan's per-member identity and current membership checks; do
-  not reuse executive contacts or infer ownership from pairing.
-
-  - [x] Add admin-managed WhatsApp member grants for Space or exact Project scope, including
-    revisioned audit events. This grants record is not yet used to route inbound messages.
-  - [x] Add member-started, short-lived single-use contact verification and a separate hashed
-    multi-Space sender map. The signed inbound code proves contact control and binds the sender to
-    the requesting member and Space; it does not use pairing or executive-contact records.
-  - [x] Route verified senders to the current granted Space/Project assistant. Multiple choices
-    require a sender-scoped, 30-minute `USE` selection. The Agent DO rechecks the exact contact,
-    grant, Space membership, channel state, Project membership and current selection before
-    transcript persistence, assistant execution and reply delivery.
-  - [x] Add owner/member setup and route visibility, and an explicit Customer service only versus
-    Staff and customers connection mode. The Channels panel manages exact-scope grants, self
-    verification/replacement/revocation, current route selection and last successful use. The
-    connection mode gates member and executive routing; customer-only inbound uses the customer
-    extension path or remains in human review.
-
-- [x] **Add isolated conversation replay.** The owner/admin Project inbox now replays a selected
-  WhatsApp event through the current signed installation in a fresh isolate conversation. Active
-  settings and optional current session state are snapshotted; edited input is transient. Replies,
-  answer requests, Knowledge and tool behavior are staged through no-op simulation adapters. No
-  provider effects or session writes run. The audit retains only bounded metadata and conversation
-  deletion clears linked audit rows. Agents/Spaces typechecks and `git diff --check` pass; full Shell
-  typecheck reports only stale `.next/types` imports for four missing routes. No tests, migration,
-  provider action or deployment ran.
-
-- [x] **Add a customer-service WhatsApp SDK example.** Build a versioned channel-only package
-  example with owner-approved scoped Knowledge, bounded session state, staff escalation through the
-  host inbox and documentation of the synthetic test/replay surfaces. Do not include provider
-  credentials or claim unverified live behavior.
-
-- [ ] **Blocked · Add bounded WhatsApp member phone testing — live acceptance.** Source routing and
-  focused local regression coverage are complete; migration and real phone/provider acceptance
-  remain open under the dependency below. Offer an optional, expiring single-use entry
-  challenge for an authenticated member's verified sender, exact destination, Project and active
-  extension installation. Keep every test turn on the customer handler before privileged routing;
-  support explicit exit/revocation and show test status in the dashboard and chat.
-
-  - [x] Implement source routing and status. Redemption runs before pairing, verification, member
-    selection and executive commands. Test turns use their pinned customer handler and an isolated
-    conversation/memory scope; the Agent DO rechecks current membership, grant, contact, destination,
-    channel binding and installed version before handling and delivery. Explicit chat/dashboard exit,
-    access-change revocation, retry receipts, inbox marking and chat labels are wired.
-  - [x] **WhatsApp member-phone local regression tests.** A real-SQLite in-memory D1 fixture covers
-    challenge redemption before pairing, duplicate provider retry, expired challenge, pinned
-    customer-handler dispatch with executive routing disabled, active-session expiry/revocation, and
-    idempotent exit. The Agent DO rejects a session when its current-authority check fails. Three
-    Agents suites pass 20/20; Agents typecheck and `git diff --check` pass. No remote migration ran.
-  - [ ] **Blocked — migration and live phone acceptance.** Requires separate authorization to apply
-    migration `0289`, a configured test account, and provider/UI acceptance. No migration, provider
-    message or deployment has run.
-
-**Latest checkpoint:** NQA08 local matrix is complete: `5def3ea6` adds axe checks and fixes D-036..D-038; `755ae999` adds a run-scoped `qa-*` local fixture; J1.3 and J2.1 pass on all four projects in GitHub Actions run `46409662522` (local stack), and `playwright --list` shows 12 cases. Local desktop/mobile Chromium also pass 4/4. Local WebKit/tablet remain unavailable because the host lacks GTK/WebKit libraries. The staging health-only deployment run `46408500271` passed 11/11; **blocked: staging browser acceptance** because the live app has no authorized API to create and tear down an isolated `qa-*` tenant, while the local fixture is intentionally loopback-only. Resume when a staging QA fixture API or equivalent safe test credential path exists; do not leave test accounts or Spaces. `ad9a16b5` fixed the excluded pnpm patch in the modal-host Docker context; its CI run `46408770769` passes. Outside commits `b7d2631f` and `43ce03c1` were merged in `cb62d383`: redirect handling, product plan model selection, and refreshed route/external inventories. `quality-inventory --check` and the register validator pass. NQA07 remains blocked on a staging-only failure trigger and request-id-filtered Workers Logs. **Next ready substep:** NQA05 D-028 — permit the four confirmed reachable Product-session routes, then classify unused tunnel API wrappers as unknown. NQA05 shared-type adoption follows. NQA08 staging acceptance remains open.
-webhook before pairing, verification, member route selection or executive commands. Active turns
-forward only to the pinned customer handler with executive routing disabled and a separate Agent DO
-conversation/memory scope. The Agent DO revalidates the contact, grant, Space/Project membership,
-exact channel binding, test expiry and installed package version before handling and again before
-answer, delivery and state persistence. Chat shows active/exit labels, the Project inbox marks test
-events, and contact/grant/mode/channel/extension changes close active sessions and consume pending
-challenges. Provider retry receipts retain only HMAC event keys for seven days. Migration `0289`
-remains unapplied. The local follow-up adds webhook and Agent DO regression fixtures; three Agents
-suites pass 20/20, Agents typecheck and `git diff --check` pass. Provider fetches are intercepted;
-no provider message, migration, deployment or live phone acceptance ran. **Resume condition:** obtain
-separate authorization to apply migration `0289`, configure a test account and authorize provider/UI
-phone acceptance.
-
-**Readiness review after the local tests:** all remaining unchecked plan items were rechecked against
-their current queue entries and ledgers. The first pass found no independent local task; a final APW07
-review identified a barrier-driven publication-race regression that does not require external policy
-or provider access, so the queue now selects that task. Other remaining work depends on
-policy/product contracts, jurisdiction/provider discovery, external pricing/API evidence, live
-deployment access or practitioner validation. Their exact dependencies and resume conditions are
-recorded in each plan section.
-
-## Paused plan — Commercial cleaning Space template
-
-See the [plan](../research/commercial-cleaning-space-template-plan.md) and [progress ledger](../research/commercial-cleaning-space-template-progress.md).
-
-- [x] **Reconcile the existing Space Template and extension source.** The SDK has a portable,
-  secret-free `SpaceBlueprint` contract and a private reference-template pattern. No commercial
-  cleaning template, domain records, or operational integrations exist. Marketplace and runtime
-  machinery is generic; it does not prove an installed vertical workflow. The source map and exact
-  first slice are recorded in the progress ledger.
-- [x] **Add the first fictional operations demo Blueprint.** Use one pilot project with synthetic
-  site, scope, shift, inspection and blocked-work records plus a review packet. Keep it data-only:
-  no credentials, connections, access grants, purchases, live sends or safety instructions. The SDK
-  typecheck and `git diff --check` pass; no tests or activation ran.
-- [ ] **Blocked — operational workflow and pilot validation.** Resume after practitioner discovery
-  establishes the approved site/visit/correction records and transitions, and focused tests are
-  requested. Partner contact, payment, provider setup and deployed acceptance remain separately
-  unauthorized.
-
-**Latest checkpoint:** NQA08 local matrix is complete: `5def3ea6` adds axe checks and fixes D-036..D-038; `755ae999` adds a run-scoped `qa-*` local fixture; J1.3 and J2.1 pass on all four projects in GitHub Actions run `46409662522` (local stack), and `playwright --list` shows 12 cases. Local desktop/mobile Chromium also pass 4/4. Local WebKit/tablet remain unavailable because the host lacks GTK/WebKit libraries. The staging health-only deployment run `46408500271` passed 11/11; **blocked: staging browser acceptance** because the live app has no authorized API to create and tear down an isolated `qa-*` tenant, while the local fixture is intentionally loopback-only. Resume when a staging QA fixture API or equivalent safe test credential path exists; do not leave test accounts or Spaces. `ad9a16b5` fixed the excluded pnpm patch in the modal-host Docker context; its CI run `46408770769` passes. Outside commits `b7d2631f` and `43ce03c1` were merged in `cb62d383`: redirect handling, product plan model selection, and refreshed route/external inventories. `quality-inventory --check` and the register validator pass. NQA07 remains blocked on a staging-only failure trigger and request-id-filtered Workers Logs. **Next ready substep:** NQA05 D-028 — permit the four confirmed reachable Product-session routes, then classify unused tunnel API wrappers as unknown. NQA05 shared-type adoption follows. NQA08 staging acceptance remains open.
-with synthetic site, scope, shift, blocked task, inspection, exception and unsent client-update
-fixtures. It has no credentials, connectors, permissions or live writes. SDK typecheck and
-`git diff --check` pass. No tests, activation, partner contact, payment or provider operation ran.
-**Next action:** wait for practitioner-approved operational records/transitions and requested test
-coverage before extending this vertical workflow. The queue advances to the corporate-recovery
-claims prototype.
-
-## Paused plan — Corporate recovery claims prototype
-
-See the [plan](../research/corporate-recovery-claims-prototype-plan.md) and [progress ledger](../research/corporate-recovery-claims-prototype-progress.md).
-
-- [x] **Reconcile the current template, document and evidence source.** No vertical claims register,
-  correction workflow, page-provenance store or brief generator exists. Generic Knowledge, document
-  and artifact services do not establish those behaviors. The source map and partner/legal gates are
-  recorded in the progress ledger.
-- [x] **Add a private synthetic claims-review demo Blueprint.** Include the fictional claim/ledger
-  variance, duplicate reference, missing document, ambiguous field, second currency and a review
-  packet. Label legal/status conventions illustrative. Keep it data-only without real parsing,
-  persistence, permissions, legal decisions, credentials or external effects. The exported SDK
-  Blueprint includes source-indexed fictional fixtures, a USD 6,000 variance, explicit missing
-  delivery record, duplicate candidate, unreadable invoice suffix, separate EUR claim, illustrative
-  status labels and draft meeting brief. SDK typecheck and `git diff --check` pass; no tests ran.
-- [ ] **Blocked — Functional claims register and evidence workflow.** The plan's import, correction
-  history, role isolation, revised brief and export require a separate source design beyond the
-  static data-only Blueprint. Resume after the owner selects that functional scope and practitioners
-  validate the status/checklist language and access contract; request focused tests before making
-  behavioral guarantees. No practitioner contact or real data is authorized.
-
-**Latest checkpoint:** NQA08 local matrix is complete: `5def3ea6` adds axe checks and fixes D-036..D-038; `755ae999` adds a run-scoped `qa-*` local fixture; J1.3 and J2.1 pass on all four projects in GitHub Actions run `46409662522` (local stack), and `playwright --list` shows 12 cases. Local desktop/mobile Chromium also pass 4/4. Local WebKit/tablet remain unavailable because the host lacks GTK/WebKit libraries. The staging health-only deployment run `46408500271` passed 11/11; **blocked: staging browser acceptance** because the live app has no authorized API to create and tear down an isolated `qa-*` tenant, while the local fixture is intentionally loopback-only. Resume when a staging QA fixture API or equivalent safe test credential path exists; do not leave test accounts or Spaces. `ad9a16b5` fixed the excluded pnpm patch in the modal-host Docker context; its CI run `46408770769` passes. Outside commits `b7d2631f` and `43ce03c1` were merged in `cb62d383`: redirect handling, product plan model selection, and refreshed route/external inventories. `quality-inventory --check` and the register validator pass. NQA07 remains blocked on a staging-only failure trigger and request-id-filtered Workers Logs. **Next ready substep:** NQA05 D-028 — permit the four confirmed reachable Product-session routes, then classify unused tunnel API wrappers as unknown. NQA05 shared-type adoption follows. NQA08 staging acceptance remains open.
-fictional claim and ledger records, page/excerpt references, an explicit missing delivery item,
-ambiguous invoice suffix, duplicate candidate, separate-currency example and simulation-only review
-packet. Ledger rows reconcile to USD 42,000; the displayed variance is USD 6,000. The SDK typecheck
-and `git diff --check` pass. No tests, practitioner contact, real data, listing, payment or live
-effect ran. **Next action:** hold functional workflow work until its scope, practitioner-validated
-status/checklist language and access contract are approved, then request focused test coverage.
-
-## Previous plan checkpoint — Resumable workers, durable workflows and branches
-
-See the [plan](../research/resumable-workers-durable-workflows-and-branches-plan.md) and
-[progress ledger](../research/resumable-workers-durable-workflows-and-branches-progress.md).
-
-- [x] **PW01–PW06 — Source-to-ledger reconciliation.** Current code matches the saved summaries for
-  branch/runtime routing, goal graph and signed communication, named leases, checked integration,
-  per-attempt usage receipts, and exact-attempt publication permits. Remaining gaps and the source
-  evidence are in the PW ledger. No runtime/deployed acceptance is inferred.
-- [x] **PW06 — Direct scheduled-script pre-effect revision fence.** After policy and Project spend
-  admission, the direct scheduled-script path rechecks the persisted service session and exact
-  enabled job revision/script immediately before `tools.run`. A stale or unavailable authority
-  attempts zero settlement for the Project spend reservation and fails closed. Agents typecheck and
-  `git diff --check` pass; no tests or deployed acceptance ran. This fence cannot cancel an operation
-  after it starts.
-- [x] **PW06 — Scheduled direct-script outcome reconciliation.** Before direct dispatch, one D1 batch
-  records the exact run identity, authorization revision and bounded attempt receipt in both the
-  dispatch claim and run history with `outcome_unknown`. Later sweeps stay blocked until an
-  owner/admin resolves that exact run with evidence. Ambiguous responses and script-level failures
-  remain unknown; no provider rollback or completion is inferred. Agents and Spaces typechecks,
-  Shell source-only typecheck and `git diff --check` pass; no tests or deployed acceptance ran.
-- [x] **PW01 — Require an immutable Coordinator base for Project worker branches.** Project worker
-  spawning now requires the unified-workspace flag and Coordinator binding before reserving the
-  parent task branch; worker-branch reservation repeats the guard. The legacy R2 seed path cannot
-  dispatch a Project worker. Agents typecheck and `git diff --check` pass; no tests or deployed
-  acceptance ran.
-- [ ] **Blocked · PW01 — Worker-branch retention and deletion semantics.** The current ledgers do
-  not define an approved branch TTL or deletion policy. Preserve staged branch content; resume when
-  the applicable owner approves retention, cleanup and recovery semantics. D9 (owner-approved
-  2026-11-25) now defines 7 days after publication and 30 days after failed/terminated end; MS-20
-  landed the local slice (Coordinator `/v1/branch/retire`, flag-gated alarm sweep, NaelaoAgentDO
-  retire calls) behind `WORKER_BRANCH_RETENTION_ENABLED`, default off. Local evidence only; live
-  enablement and deployed acceptance remain.
-- [x] **PW02 — Correlate directed help requests with durable replies.** Task-blackboard messages can
-  include an authenticated reply reference. The transaction checks the original question/blocker
-  was addressed to the replying worker and the reply includes the original sender; existing host
-  recipient grants still apply. Original and reply messages remain separate durable records, and
-  goal activity UI displays the linked request. Agents typecheck, Shell source-only typecheck and
-  `git diff --check` pass; no tests or deployed acceptance ran.
-- [x] **PW02 — Recheck private-Project access for goal activity messages.** The route now forwards
-  the authenticated caller role and AgentDO rechecks current Project read scope before projecting
-  each Project-backed goal. Revoked/denied scopes omit that complete goal; thrown authority errors
-  return 503. Agents worker typecheck and `git diff --check` pass; no tests or deployed acceptance
-  ran.
-
-**PW02 checkpoint.** Goal Activity now revalidates the actor's current Project read scope inside
-`NaelaoAgentDO.handleGoalActivity` before reading and returning a Project-backed journal, task
-projection or blackboard messages. The authenticated route forwards the caller role for the
-membership and Project authority check. A denied scope filters the entire goal; an authority
-exception returns 503. Agents worker typecheck and `git diff --check` pass. No tests, deployment or
-live acceptance ran.
-
-The PW plan has no remaining ready task: worker-branch retention/deletion remains blocked pending
-an approved owner policy. The APW plan remains parked because its open cost, retention and live
-acceptance work has explicit dependencies, while APW07–APW09 overlaps owning plans. The next plan
-in the ordered list is S/U.
-
-## Previous plan checkpoint — Adaptive planner, worker coordination and memory
-
-**Adaptive planner, worker coordination and memory.** See the [plan](../research/adaptive-planner-worker-swarm-memory-plan.md)
-and [progress ledger](../research/adaptive-planner-worker-swarm-memory-progress.md). APW01 was
-reconciled in that ledger. Existing partial implementations remain recorded there.
-
-- [x] **APW02 — Host admission for dynamic goal graph expansion.** Structured proposals can add at
-  most three one-level children under the 12-task graph limit. The host derives stable child identity
-  and authority, checks the parent's unused worker-token budget, actor scope, decision references and
-  Billing path at admission, then rechecks authorization, decisions and Billing path at dispatch.
-  It persists task membership/grants and serializes admissions against the graph limit. Expansion remains disabled
-  unless explicitly enabled. See the APW ledger's 2026-11-23 checkpoint.
-- [x] **APW02 — Goal-run evidence joins and report-only routing history.** Verification, queue/execution
-  timing, worker model tokens/budget and internal-credit usage now join through stable task worker IDs.
-  Progressive concurrency changes retain a bounded 32-entry journal history with the triggering task
-  outcome and verification outcome where available. This is report-only; no routing behavior changed.
-- [ ] **Blocked · APW02 — Cost-aware routing selection.** Do not tune concurrency from internal credits
-  until a per-goal spend objective and a controlled quality/cost comparison baseline are defined. The
-  current receipts are observable, but include unpriced events and do not represent provider invoices.
-  Resume after the comparative evaluation contract supplies those inputs; keep progressive routing
-  disabled meanwhile.
-- [x] **APW02 — Hierarchical planner tree.** Root graphs admit at most four depth-two planners;
-  nested planners can create leaf tasks only. Each graph remains capped at 12 tasks, and nested child
-  task-token allocations sum within the assigned parent-task ceiling. The delegated child receives
-  that assigned ceiling in its host context; signed scope and caller authorization remain inherited.
-- [x] **APW02 — Safe cancellation of redundant workers.** Explicit independent `redundancy_group`s can
-  stop remaining work after a completed and verified result. Dispatch cancellation is fenced in the
-  durable outbox and exact-attempt child start check; late results and uncertain effects remain visible.
-  `GOAL_REDUNDANT_CANCELLATION_ENABLED` is off by default.
-- [x] **APW02 — Comparative protocol and deterministic fixture.** The paired protocol and local
-  scheduler/evidence fixture compare one-worker, sequential and adaptive arms with synthetic tasks,
-  host evidence, lost-ack recovery, latency and resource exclusion. It records no model-quality,
-  provider-cost or deployed-runtime claim. See the [protocol](../benchmarks/adaptive-goal-routing-comparative-protocol.md)
-  and APW ledger follow-up.
-- [ ] **Blocked · APW02 — Real-runtime/provider comparative acceptance and cost-aware routing.** Resume
-  after staging runtime/provider access is available, a per-goal spend ceiling and quality/latency
-  thresholds are approved, a powered representative task set and blinded rubric are frozen, and
-  provider usage can be reconciled to invoices. Keep progressive routing, dynamic expansion and
-  redundant-worker cancellation disabled until separately accepted and authorized.
-- [x] **APW03 — Goal task branch lineage projection.** Goal activity now joins the exact worker row
-  only after checking parent-run, tenant, Space, actor and Project scope. It shows the branch base,
-  recorded checkpoint pin, checked validation receipts and publication attempt status without
-  exposing worker output. The UI labels the checkpoint as recorded and not rechecked for freshness.
-  See the APW03 ledger follow-up.
-- [x] **APW03 — Conflict review and owner decision controls.** The existing worker conflict receipt
-  already has fresh version previews, expected-hash checks, reviewer-authored resolution and checked
-  publication. Added a Project Journal decision register panel with exact-revision approve/reject,
-  explicit supersession and workspace-pin rechecks. Stale proposals can be rejected, never approved.
-  See the APW03 ledger follow-up.
-- [x] **APW04 — Memory source provenance audit.** Knowledge source adapter,
-  source revision, source hash, grant revision and chunk hash now flow through scoped search,
-  citations and agent citation metadata. Project, Space and personal memory adapters expose stable
-  row IDs and update/create timestamps but no content revision/hash; those exact gaps are in the APW
-  ledger. Local/mock verification is recorded in the APW ledger; timestamps remain freshness
-  metadata, not immutable revisions.
-  See the APW ledger follow-up.
-- [x] **APW04 — Retention invalidation and context privacy evaluation.** Recall validates promoted
-  semantic vectors against live actor-scoped SQLite rows, so failed vector cleanup cannot restore a
-  deleted note. Local tests also cover bounded actor-filtered ingress, role-gated facts, denial of
-  Project Knowledge retrieval before search without membership, and isolation of fact/Fabric/Wiki
-  recall between Projects. See the APW ledger follow-ups.
-- [ ] **Blocked · APW04 — Retention schedule approval.** Personal and Project Fabric/Wiki plus
-  promoted vectors have no approved TTL or erase schedule; current code only decays facts and caps
-  unpromoted episodes. Resume after a retention owner approves per-class duration and deletion
-  semantics. Do not introduce a new expiry without that policy. Under D9 (owner-approved 2026-11-25) the run-log retention slice (MS-21) has landed locally behind `RUN_LOG_RETENTION_ENABLED` (default off); Project-memory retention (MS-22) has landed locally behind `PROJECT_MEMORY_RETENTION_ENABLED` (default off): SpaceDO migration 163, a deletion tombstone, an owner/admin memory hold and a bounded alarm sweep of 30-day-deleted Projects; personal memory, live acceptance and the live schedule remain open.
-- [x] **APW05 — Goal/task and runtime admission/accounting comparison.** Goal workers inherit bounded
-  token budgets and ordinary model calls reserve against configured Project spend caps or plan token
-  quotas; System One decisions use separate durable Billing holds. These do not define an aggregate
-  per-goal credit ceiling. Dynamic extension workflows have owner-set
-  run/monthly credit budgets and durable reservations; default AgentTaskWorkflow initializes its
-  workflow journal without a run-credit budget. Its optional session ceiling is checked before a
-  run and incremented after settlement, not atomically reserved. Shared compute enforces configured
-  global/tenant limits and has hierarchical tenant/Space/Project/actor promotion, but no task
-  priority weights. Exact path comparison and blockers are recorded in the APW ledger.
-- [ ] **Blocked · APW05 — Aggregate goal credits and cost-aware scheduling.** No approved per-goal
-  or per-task credit ceiling, cost/quality objective, or task-priority weights exist. Resume after
-  those policies and their exact Billing reservation contract are approved; keep model/runtime
-  cost selection and automatic thrash control disabled meanwhile. MS-18 local slice landed (flag
-  `GOAL_CREDIT_CEILING_ENABLED`, off): a per-goal 200-credit ceiling gates task dispatch and an
-  owner/admin raise route resumes it. MS-26 landed locally (same flag): a budget-held goal reports the existing `awaiting_approval` run status with `pending_budget_approval` (never completion) and a raise re-enters the same goal journal once; live Billing reservation acceptance remains.
-- [ ] **Blocked · APW05 — Provider USD acceptance.** Internal credits and per-inference price
-  snapshots are not invoice-reconciled provider charges. Resume with staging/provider access,
-  representative controlled task runs, approved thresholds and reconciled invoices; reuse the APW02
-  comparative protocol and blocker rather than duplicating its evaluation.
-- [x] **APW06 — Goal decision-hold remediation.** Goal task rows map stale/missing decision reasons,
-  display the exact referenced IDs/revisions and link directly to the Project Journal review panel.
-  The link does not mutate or resume the task; the existing Project route rechecks current access,
-  proposal revision and workspace pin. Source-only Shell typecheck and `git diff --check` pass;
-  local UI evidence only, no browser/deployed acceptance.
-- [x] **APW06 — Authorized conversation stop control.** The processing-task stop sends the task/run
-  ID through the existing conversation-scoped cancel route. The route requires Space membership or
-  access to that exact session; AgentDO persists `cancelling`, signals the active operation and the
-  loop checks cancellation at step boundaries. The UI warns that in-flight work may finish or be
-  interrupted, committed external effects are not undone, and the final result must be reviewed
-  before retry. Project task activity remains read-only for run control.
-- [ ] **Blocked · APW06 — Project task pause/cancel controls.** Project list/detail authorization
-  permits status viewing, not mutation. The generic `WorkflowRunDO.cancel` path is not public and
-  can terminate a workflow without reconciling `TaskDO`; goal-DAG cancellation is only for redundant
-  workers. Resume after an owner/admin authority contract and a durable task/workflow cancellation
-  receipt define status reconciliation and uncertain-effect review. Keep Project task controls
-  read-only until then. **Stop slice landed locally (MS-07):** owner/admin or Project-owner `POST /spaces/:spaceId/projects/:projectId/task-stop` forwards to the conversation AgentDO stop and writes a durable `task_control_receipts` row (`stopped`, `already_terminal`, `uncertain`); pause/resume stay out of scope and `WorkflowRunDO.cancel` stays unused. Mock/local evidence only.
-- [ ] **Blocked · APW06 — Topology and budget preferences.** User/admin preferences need an approved
-  authority and precedence contract before changing worker count, model/runtime routing or budget.
-  Resume when that contract is approved; keep existing rollout defaults unchanged. Local slice MS-23 landed: a pure precedence resolver (`workers/agents/src/shared/worker-preferences.ts`, 19/19 tests); Local slice MS-24 landed: SpaceDO migration 164 plus Space limits, Project override, own-user preference and owner/admin audit routes with bounds validation and one audit row per change (mock/local evidence); Local slice MS-25 landed behind `WORKER_PREFERENCES_ENABLED` (off): goal start snapshots the resolved preferences on the goal journal and applies them to worker capacity, model tier policy and the MS-18 ceiling (mock/local evidence); live acceptance and enabling the flag remain.
-- [ ] **Blocked · APW06 — Real-runtime/deployed acceptance.** Resume with staging runtime access and
-  separately accepted pause/cancel and task-control behavior; do not treat local/mock UI evidence
-  as live acceptance.
-- [ ] **APW07–APW09 — Cross-plan integration, recovery, and evaluation.** A bounded Goal Activity
-  review signal now flags completed workers with distinct reported paths under the same exact Project
-  decision revision. It is explicitly untrusted, review-only, and does not establish semantic conflict
-  or authorize publication. Deterministic candidate classes (same path, migration, dependency
-  manifest, exported interface, unknown) landed locally as `workerOutputConflictCandidates`; still
-  untrusted and review-only, and the owner-approved taxonomy for confirmed conflicts remains open.
-  Its test passes 3/3; Agents/Shell typechecks and `git diff --check` pass.
-  Full APW07 classification still needs an APW/PW-approved evidence taxonomy, including interface
-  evidence and uncertainty handling. The barrier-driven publication-race test and source-base
-  validation lineage are complete. Validation
-  receipts pin source base/commit, target revision/manifest, candidate and validation heads, command
-  digest and publication outcome. Coordinator conflict reasons cover deterministic text/path/content
-  collisions, not semantic/interface conflicts across files; resume classification after APW/PW owners
-  approve the evidence taxonomy, candidate-versus-confirmed states, uncertainty handling and whether
-  any classifier may use an existing task budget. Keep every classification untrusted and review-only.
-  The local Node fixture does not exercise parent-DO permit storage against a real Coordinator DO;
-  resume with authorized multi-DO staging access and cancellation before/after the permit. APW08 local
-  budget, saved-scope, current-route, workspace-pin, access-gate, approval-resume fencing and interrupted-
-  resume recovery tests are complete. User-facing pause/resume/approval still needs an owner/admin authority and durable
-  status/effect-reconciliation contract; template/SDK topology declarations need a reviewed
-  reusable-definition contract. Real interruption acceptance needs the deployed runtime. APW09 still needs a frozen representative
-  quality/economics evaluation, complete provider-charge reconciliation and authorized real-runtime
-  acceptance. Track each slice in PW, EP, workflow, platform, SC and TBR as applicable; see the APW
-  ledger for the requirement mapping.
-- [x] **APW07 — Barrier-test cancellation during an authorized publication request.**
-  `worker-integration-validation.test.ts` pauses the simulated Artifact Worker request after
-  `authorizePublication` returns, cancels while that request is pending, then releases it and checks
-  the publication result is recorded without claiming rollback or replay. The focused suite passes
-  16/16; Agents typecheck and `git diff --check` pass. This is local helper/host-contract evidence,
-  not real DO storage concurrency or deployed Coordinator acceptance.
-- [x] **APW07 — Preserve the worker source-base pin in validation lineage.** Validation receipts now
-  carry the actual source-branch parent, Coordinator revision and manifest hash; the safe Goal Activity
-  projection validates pins against the current lineage while preserving legacy receipts without a
-  pin. Focused validation/lineage/route/delegation tests pass 39/39; Agents typecheck and
-  `git diff --check` pass. The delegation test fixture now dispatches through its declared local model.
-  This is local source evidence only; no real multi-DO Coordinator acceptance ran.
-- [x] **APW08 — Revalidate resumed-worker token budget.** Tests prove a resumed worker receives the
-  lesser of its saved budget and the current parent budget, minus prior token use; a zero remainder is
-  denied without dispatch. `delegation-admission.test.ts` passes 17/17, Agents typecheck and
-  `git diff --check` pass. This is local recovery evidence, not deployed runtime acceptance.
-- [x] **APW08 — Revalidate saved worker scope on resume.** Actor and Project mismatch fixtures prove a
-  resumed worker is rejected before dispatch when its saved scope differs from the current parent
-  request. `delegation-admission.test.ts` passes 19/19, Agents typecheck and `git diff --check` pass.
-  This verifies scope matching locally; live membership/grant revocation and runtime acceptance remain
-  separate.
-- [x] **APW08 — Revalidate a resumed worker's runtime route.** A saved remote model is rejected under
-  the current local-only parent policy before any child request; prior token usage is preserved.
-  `delegation-admission.test.ts` passes 20/20, Agents typecheck and `git diff --check` pass. This is a
-  local policy-fixture test; live route/capability acceptance remains separate.
-- [x] **APW08 — Revalidate saved workspace checkpoint pins during resume.** Regression cases with a
-  changed revision or manifest hash prove the saved payload is withheld from the resumed child and a
-  stale-checkpoint notice is used instead. `delegation-admission.test.ts` passes 22/22, Agents
-  typecheck and `git diff --check` pass. Coordinator pin reads are mocked; live workspace acceptance
-  remains separate.
-- [x] **APW08 — Revalidate current Project access on resumed worker execution.** The child execution
-  gate reads current Project assistant access for each attempt; direct gate tests prove revoked access
-  and an unavailable authority both fail closed. `worker-run-access-revalidation.test.ts` passes 2/2,
-  Agents typecheck and `git diff --check` pass. The unit test does not simulate actual child-DO
-  dispatch, live membership revocation or deployed acceptance.
-- [x] **APW08 — Preserve delegated approval-resume fencing.** Continuation context now carries the
-  HMAC-bound worker attempt and runtime capability, plus signed resume authorization after HITL
-  resolution. The parent start check atomically moves only the exact waiting attempt to `running`;
-  duplicate, stale-attempt and unmarked fresh-run requests are denied. Four focused suites pass
-  30/30; Agents typecheck and `git diff --check` pass. These are local fixtures, not cross-DO runtime
-  acceptance.
-- [x] **APW08 — Revalidate the resumed worker's runtime capability.** A worker's signed preferred
-  capability is matched against the current Project runtime inventory and installed binaries before
-  dispatch. A regression removes `ffmpeg` from the current inventory and proves the managed command
-  fails without using a stale image or external machine; the approval-resume fixture separately
-  proves the signed capability is forwarded in continuation context. The environment,
-  approval-context and delegation-contract suites pass 28/28; Agents typecheck and `git diff --check`
-  pass. These are local fixtures, not deployed capability acceptance.
-- [x] **APW08 — Recover a claimed approval continuation after DO interruption.** A persisted
-  `resuming` checkpoint reuses its saved continuation run ID; partial continuation tokens are
-  included in the remaining-budget check. The parent records that exact resumed run ID and accepts
-  only it for an idempotent start-check after recovery; other fresh IDs remain denied. The recovery,
-  parent-admission and delegation-contract suites pass 29/29; Agents typecheck and `git diff --check`
-  pass. Local fixtures do not simulate actual DO eviction or deployed recovery.
-- [x] **APW08 — Remaining recovery and topology readiness review.** Current source confirms delegated
-  `long_running` work has no wall-clock deadline; its expiry, approval-wait and resume semantics need
-  an owner-reviewed contract. SDK `workerRoles` bind primitives but do not define reusable task/workflow
-  topology; APW/PW/TBR owners must review the versioned schema, topology/model/capability/evidence/
-  communication fields, reuse lifecycle and host-only authority/budget rule before implementation.
-  Local approval recovery is covered, while real DO eviction/cross-DO/provider-effect acceptance needs
-  authorized staging bindings and a disposable effect fixture. No independent APW08 code gap remains.
-  See the [APW ledger](../research/adaptive-planner-worker-swarm-memory-progress.md).
-
-**Latest checkpoint:** NQA08 local matrix is complete: `5def3ea6` adds axe checks and fixes D-036..D-038; `755ae999` adds a run-scoped `qa-*` local fixture; J1.3 and J2.1 pass on all four projects in GitHub Actions run `46409662522` (local stack), and `playwright --list` shows 12 cases. Local desktop/mobile Chromium also pass 4/4. Local WebKit/tablet remain unavailable because the host lacks GTK/WebKit libraries. The staging health-only deployment run `46408500271` passed 11/11; **blocked: staging browser acceptance** because the live app has no authorized API to create and tear down an isolated `qa-*` tenant, while the local fixture is intentionally loopback-only. Resume when a staging QA fixture API or equivalent safe test credential path exists; do not leave test accounts or Spaces. `ad9a16b5` fixed the excluded pnpm patch in the modal-host Docker context; its CI run `46408770769` passes. Outside commits `b7d2631f` and `43ce03c1` were merged in `cb62d383`: redirect handling, product plan model selection, and refreshed route/external inventories. `quality-inventory --check` and the register validator pass. NQA07 remains blocked on a staging-only failure trigger and request-id-filtered Workers Logs. **Next ready substep:** NQA05 D-028 — permit the four confirmed reachable Product-session routes, then classify unused tunnel API wrappers as unknown. NQA05 shared-type adoption follows. NQA08 staging acceptance remains open.
-candidates in `0abb4433`; route and helper regressions pass 9/9 in pushed commit `4e040d97`, Agents
-and Shell typechecks pass, and `git diff --check` passes. The authorized Goal Activity caller receives
-the candidate; a different actor receives no goal. Full classification remains blocked on the APW/PW evidence contract.
-On remote tip `9a1ea1a1`, `worker-integration-validation.test.ts`,
-`environments.test.ts`, `delegation-contract.test.ts`, `worker-run-access-revalidation.test.ts`,
-`delegated-worker-approval-resume.test.ts` and `delegation-admission.test.ts` pass **70/70**;
-Agents typecheck and `git diff --check` pass. This is local revalidation only. APW08 deadline,
-reusable SDK/template definition, and live recovery contracts
-were reconciled against current sources and APW/PW/TBR owners; no additional source-only change is
-ready until the owner-reviewed duration and definition contracts exist. APW07 source-base validation
-lineage is preserved and projected safely; four
-focused suites pass 39/39. APW08 budget/scope/route/pin tests pass 22/22, current Project access gate
-tests pass 2/2, and delegated approval-resume contract/start-fence suites pass 30/30. Agents typecheck
-and `git diff --check` pass. No real multi-DO publication race, live membership revocation, actual
-Coordinator pin read, actual DO eviction/recovery or interruption runtime ran. The resumed preferred-
-runtime capability suites pass 28/28. Approval continuation recovery, parent start-fence and contract
-suites pass 29/29; Agents typecheck and `git diff --check` pass. **Exact next action:** resume APW07
-after APW/PW owners approve its conflict evidence taxonomy; then implement and test the approved
-classification mechanism. Keep APW08 deadline/definition contracts and all live acceptance gates open.
-
-**APW checkpoint history.** APW06 goal decision-hold remediation adds a status explanation with
-exact decision references and revisions plus a direct link to the Project decision review panel. It
-adds no review write or task-resume path; the existing Project route retains access, exact-revision
-and workspace-pin checks. APW06 conversation stop semantics and Project-control limits are recorded
-above and in the APW ledger.
-
-APW05 source reconciliation confirms that goal tasks have bounded token budgets; ordinary model
-calls reserve against configured Project spend caps or plan token quotas, and System One decisions
-use durable per-call Billing holds. These do not define an aggregate goal credit ceiling. Dynamic
-extension workflows have owner-approved per-run/monthly budgets and durable reservations; default
-AgentTaskWorkflow has no run-credit hold, and its optional session ceiling is a pre-run check plus
-post-run tally increment rather than an atomic reservation. Existing shared-compute capacity limits
-and hierarchical promotion do not include task priority weights. Exact blockers and evidence are in
-the APW ledger. APW05 remains partial and unchecked.
-
-APW05 comparison is source inspection only, with no deployed Billing or provider acceptance. The
-APW04 local test evidence remains in its ledger; no retention schedule was invented.
-
-**APW resume conditions:** return when an approved aggregate cost/priority policy, retention
-schedule, task-control authority/recovery contract, or staging acceptance access becomes available.
-APW07–APW09 implementation remains owned by PW, EP, workflow, platform, SC and TBR plans.
-
-The existing **SC03** synchronous capacity retry was reconciled as implemented in `f9a2a02a`.
-Track detached dispatch separately in the [shared compute ledger](../research/shared-compute-scheduling-and-budget-progress.md).
-It needs durable invocation authority, alarm-safe revalidation and fresh Billing admission.
-Keep disconnected replay disabled while those prerequisites are open.
-
-## Paused plan — Planner investigation and worker reuse
-
-See the [plan](../research/planner-investigation-and-worker-reuse-plan.md) and record implementation
-evidence in the [APW ledger](../research/adaptive-planner-worker-swarm-memory-progress.md). This
-entry supplements existing APW/PW/TBR requirements and uses their IDs.
-
-- [x] **APW01/APW02 — Audit and enforce the planner investigation boundary.** Trace current Project,
-  Space and nested planner callers, then deliver one locally verified host boundary slice around an
-  existing exact decision or goal/evidence lookup. Migrate legitimate discovery callers to workers
-  and close the corresponding planner `Read` and virtual CLI bypasses. Continue with supported
-  exact workspace excerpts and verify invocation as well as tool discovery.
-  - [x] **APW01/APW02 — First exact Project decision read.** Added `project_journal.read_decision`
-    and `naelao project decision <id> --revision <n>` for Project planners. It derives Project scope
-    from the run, returns one exact decision revision with its read-time workspace status, and denies
-    planner `Read`, aliases, and virtual shell file inspection. Four focused suites pass 49/49;
-    Agents typecheck and `git diff --check` pass. Pushed as `fee19873`.
-  - [x] **APW01/APW02 — Direct alias, virtual shell and resume audit.** Confirmed persistent and
-    nested planner scope is host-set in `NaelaoAgentDO`; delegated planner identity is included in
-    the signed delegation contract and revalidated on resume. `ScriptToolSurface.run` gates raw
-    operation names before dispatch, Code Mode authorization maps `storage.read` through the same
-    gate, shell pipelines authorize each command, redirects/listings authorize file access, and
-    saved commands are authorized before their source is loaded. Added regressions for `code.execute_bash`,
-    pipeline and input-redirection reads, saved-command lookup, Code Mode tool caps and signed planner
-    mutation. Five focused suites pass 53/53; Agents typecheck and `git diff --check` pass. Local
-    checkpoint pending. No further broad planner file/domain reader was found on these paths.
-  - [x] **APW01/APW02 — Bounded exact workspace excerpt.** Added Project-only
-    `project_journal.read_workspace_excerpt` for one normalized path, immutable revision and bounded
-    line range. It rejects non-text/binary payloads and caps each response at 8 KiB, with host-owned
-    per-run admission of four calls and 24 KiB total requested response bytes. Stale revisions are
-    marked; absent/deleted, unsafe and unpinned reads fail closed. Three focused suites pass 31/31;
-    Agents typecheck and `git diff --check` pass. Local checkpoint pending push.
-  - [x] **APW01/APW02 — Thread coordination scope.** Project planners now have their list/search
-    selectors clamped to the run's Project; exact thread reads reject foreign Project/Space targets
-    before fetching messages. Broad Space thread listings now filter private Projects using the
-    viewer's membership/owner role. Project coordination and thread hierarchy suites pass 71/71;
-    Agents and Spaces typechecks pass. Local checkpoint pending push.
-  - [x] **APW01/APW02 — Project worker roster scope.** The roster now filters Space agent definitions
-    by a non-empty current Project `allowed_agent_ids` list (including its default agent), preserves
-    the general assistant, and fails closed if Project scope cannot be read. A disallowed consult
-    target is rejected before dispatch. Task blackboard remains worker-only; Goal Activity is actor
-    indexed and rechecks Project access; evidence collection verifies parent, actor scope, branch
-    and declared file paths. Four focused suites pass 70/70; Agents typecheck and `git diff --check`
-    pass. Local checkpoint pending push.
-  - [x] Review the surviving planner operation allowlist against current callers. Project decision
-    and workspace excerpt readers are disclosed/invocable only for Project planners; Space invocation
-    is denied, including Code Mode. Thread and roster reads stay within the current Project; actor,
-    Project and attempt checks remain on Goal Activity, evidence, blackboard and resume routes. Live
-    coordinator/provider acceptance remains separate.
-- [x] **APW02 — Use one scoped investigation worker by default and fan out independent tasks.** Added
-  `naelao agent send --id <worker-id> --task <follow-up>` as the typed path to continue a dependent
-  investigation in its existing session. The host keeps the same ID and revalidates saved actor,
-  Project, attempt, branch, capabilities and remaining budget. Independent DAG work still uses distinct
-  task worker IDs and host-capped concurrency; direct dependencies receive bounded untrusted handoffs,
-  and failed/partial states remain visible while descendants block. Five focused suites pass 105/105;
-  Agents typecheck and `git diff --check` pass. Pushed as `7c17eaad`.
-- [ ] **Blocked · APW08 — Reusable and ephemeral worker definitions and delegated deadlines.** The
-  source/owner review found no safe parser or host-binding slice before the APW/PW/TBR owners approve
-  the versioned definition schema, topology/model/capability/evidence/communication fields,
-  package/grant binding, reuse lifecycle and explicit host-only authority/budget rule. Delegated
-  `long_running` workers also need an owner-approved active-duration, approval-wait, expiry/cleanup
-  and expired-resume contract; do not infer the ordinary AgentDO 10-minute limit. Resume after both
-  contracts are recorded, then implement independently testable parser/binding and deadline slices.
-  Update: the MS-10 parser slice landed locally (versioned parser only, 8/8 tests); host binding,
-  grant intersection and delegated-deadline enforcement remain unbuilt.
-- [x] **APW02/APW09 — Local task-shape comparison and boundary verification.** The paired synthetic
-  scheduler fixture and authorized caller regressions cover planner shell/raw-domain denial, bounded
-  exact Project reads, bounded untrusted dependency handoffs and worker execution access checks.
-  Eight focused suites pass 123/123 with two provider/live tests skipped; Agents typecheck and
-  `git diff --check` pass. See the [comparison protocol](../benchmarks/adaptive-goal-routing-comparative-protocol.md)
-  and [APW ledger](../research/adaptive-planner-worker-swarm-memory-progress.md). This is local
-  fixture evidence only.
-- [ ] **Blocked · APW09 — Real-runtime/provider comparison and rollout decision.** Resume only with
-  authorized staging runtime and provider/quota, frozen representative tasks and analysis, approved
-  quality/latency thresholds and per-goal spend ceiling, and reconcilable provider usage/invoice
-  evidence. Keep progressive routing and cost-aware defaults disabled.
-
-**Latest checkpoint:** NQA08 local matrix is complete: `5def3ea6` adds axe checks and fixes D-036..D-038; `755ae999` adds a run-scoped `qa-*` local fixture; J1.3 and J2.1 pass on all four projects in GitHub Actions run `46409662522` (local stack), and `playwright --list` shows 12 cases. Local desktop/mobile Chromium also pass 4/4. Local WebKit/tablet remain unavailable because the host lacks GTK/WebKit libraries. The staging health-only deployment run `46408500271` passed 11/11; **blocked: staging browser acceptance** because the live app has no authorized API to create and tear down an isolated `qa-*` tenant, while the local fixture is intentionally loopback-only. Resume when a staging QA fixture API or equivalent safe test credential path exists; do not leave test accounts or Spaces. `ad9a16b5` fixed the excluded pnpm patch in the modal-host Docker context; its CI run `46408770769` passes. Outside commits `b7d2631f` and `43ce03c1` were merged in `cb62d383`: redirect handling, product plan model selection, and refreshed route/external inventories. `quality-inventory --check` and the register validator pass. NQA07 remains blocked on a staging-only failure trigger and request-id-filtered Workers Logs. **Next ready substep:** NQA05 D-028 — permit the four confirmed reachable Product-session routes, then classify unused tunnel API wrappers as unknown. NQA05 shared-type adoption follows. NQA08 staging acceptance remains open.
-verified and pushed as `fee19873`; alias/pipeline/Code Mode/stored-command/resume regressions passed
-53/53 and were pushed as `c140822b`. The bounded Project excerpt passed 31/31 and was pushed as
-`5158d3bb`. Project thread scope passed 71/71 and was pushed as `b9a36f40`. The project-agent roster
-and task/evidence scope audit passed 70/70 and was pushed as `3207c0bb`; exact-reader Project/Space
-discovery and invocation checks pass 15/15 with Agents typecheck. APW02's same-session follow-up
-command and DAG handoff checks pass five suites at 105/105 with Agents typecheck and is pushed as
-`7c17eaad`. The APW08 review found the delegated deadline and reusable-definition contracts are
-owner-blocked, with no independent safe parser/host-binding slice. The APW02/APW09 local comparison
-plus boundary suites pass 123/123 (two provider/live tests skipped), Agents typecheck and diff hygiene.
-**Exact next action:** resume APW07 classification after APW/PW owners approve its evidence taxonomy,
-or resume APW08 definition/deadline work after its owners approve the versioned schema and expiry
-contract. Keep APW09 live acceptance blocked until its exact staging/provider prerequisites are met.
-
-## Active plan — AgentPort credential broker
-
-See the [plan](../research/agentport-credential-broker-plan.md) and [CB progress ledger](../research/agentport-credential-broker-progress.md).
-
-- [x] **CB01 — Source and threat-model audit.** The audit traced AgentPort mandate key storage and
-  revocation, account/grant authorization, UserPort MCP mediation, provider manifests, AgentMail
-  credential storage/use/unlink, result exposure, idempotency and uncertain sends. The source audit
-  identifies the internal assistant AgentMail operation gate as the next local slice. AgentPort
-  route/core tests pass 20/20; AgentMail tests pass 17/17; MCP gate/revocation tests pass 10/10; provider
-  SDK tests pass 2/2. Local source/fixture evidence only; no provider action, deployment or live claim.
-- [x] **CB02 — Scoped host execution path for AgentMail operations.** The internal assistant route
-  now admits only `agentmail-operation`; existing current-scope, owner identity/account, AgentPort
-  grant, autonomy, recipient, daily-limit and idempotency checks still run. Internal route tests prove
-  owner account access and foreign-account/grant denials; send tests cover allowed recipient,
-  standing autonomy, daily limit and no duplicate provider call on replay. The daily-limit error now
-  maps to 429. AgentMail tests pass 19/19, Agents typecheck and `git diff --check` pass. See the CB
-  ledger; no provider action or live acceptance was run.
-- [x] **CB03 — Local credential lifecycle and leakage review.** User-connected credential and
-  webhook secrets remain AES-GCM encrypted under the tenant-derived communications key with
-  identity/account AAD; same-owner inbox reconnect replaces the local ciphertext after regional
-  inbox validation. Owner unlink clears local secrets and reconciles AgentPort revoke. Scoped user
-  erasure now confirms AgentPort revoke before scrubbing AgentMail credentials, webhook references
-  and managed-service pointers; failed revoke preserves the identity and credential for retry.
-  Tests verify replacement key use, absence from connect/tool results, scoped erasure, and
-  fail-closed revoke; existing unlink tests verify local secret deletion and blocked reuse. Source
-  review found no AgentMail credential logging and the provider SDK remains metadata-only.
-  `agentmail.test.ts` plus `erasure-product-scope.test.ts` pass 23/23, Agents typecheck and diff
-  check pass. Upstream key invalidation/rotation, inbox/message deletion, and webhook removal are
-  unverified. Evidence: [CB ledger](../research/agentport-credential-broker-progress.md).
-- [ ] **CB04 — Provider-minted temporary credential feasibility.** AgentMail documents an
-  inbox-scoped API key endpoint, permission whitelist intersected with inbox scope, optional key
-  expiry, and a key-delete endpoint. A short-lived key with only the AgentMail permission required
-  for each existing host operation reduces authority, so proceed with a local wrapper and fixtures.
-  The credential remains a transferable bearer with no documented audience/holder binding;
-  refresh means minting a replacement with the owner credential. Live expiry enforcement,
-  revocation latency, EU endpoint support and billing effects remain provider acceptance items.
-  See source links and evidence boundary in the [CB ledger](../research/agentport-credential-broker-progress.md).
-- [x] **CB04 local implementation.** AgentMail operation calls now use a 120-second inbox-scoped
-  key and exactly one permission (`message_read`, `message_send`, or `draft_create`), validate the
-  returned scope/permissions/expiry, and delete the key in `finally`. Bad scope fails closed and
-  still attempts deletion. Parent credentials are not sent on operation requests or returned to
-  callers. The focused AgentMail and erasure suites pass 24/24, Agents typecheck and diff hygiene
-  pass. No provider request was made.
-- [ ] **CB04 provider acceptance.** Confirm a disposable account can create the requested
-  inbox-scoped keys with bounded `expires_at`, that expiry and delete actually invalidate them in
-  US and EU, that the parent grant can manage child keys, and whether key creation changes billing.
-  Resume only with provider sandbox credentials and acceptance evidence; this does not block
-  independent CB05 local contract work.
-- [x] **CB05 — Unified adapter and developer contract (local).** Provider SDK capability schemas
-  are now typed, closed object schemas bound to declared capabilities and round-trip through
-  metadata-only manifest publishing. MCP UserPort dispatch recomputes the deterministic action
-  binding for each selected tool and rejects duplicate, oversized or substituted stored mappings
-  before AgentPort authorization. Extension/template requirements remain host gatekeeper requests;
-  schemas do not create grants. Provider SDK tests pass 2/2; MCP gate tests pass 10/10; provider SDK
-  and MCP Hub typechecks and diff hygiene pass. Commits `f9f4945a` and `79623759`; see the [CB
-  ledger](../research/agentport-credential-broker-progress.md). No live registration or provider
-  action was performed.
-- **CB05 checkpoint:** provider SDK now validates typed, closed capability schemas and requires
-  every schema to match a capability declared in the same manifest. Schema round-trip and
-  undeclared/permissive schema rejection pass; publish remains metadata-only and creates no grant.
-  Provider SDK tests pass 2/2 and typecheck passes. The MCP gate now recomputes each selected
-  tool's deterministic `mcp.tool.<sha256 prefix>` action and rejects substituted, duplicate or
-  oversized stored mappings before authorization; MCP gate tests pass 10/10, MCP Hub typecheck and
-  diff hygiene pass. The extension/template source pass found their requirements remain host
-  gatekeeper requests. **Exact next action:** make AgentMail sends fail closed on an existing
-  indeterminate receipt and test timeout plus replay does not dispatch a duplicate.
-- [ ] **CB06 — Controls, accounting and acceptance.** Integrate existing approval, budget, billing,
-  idempotency and operation-recovery authorities. Verify cross-tenant isolation, revoked/expired
-  grants, malicious recipient/tool input, parameter substitution, stale policy, duplicate/unknown
-  dispatch, provider timeout, callback replay, token leakage, log redaction and revocation race.
-  Local MS-12 AgentMail tests landed for malicious recipients, substitution, log redaction and revocation race (34/34, mock/local evidence only; live provider behavior still gated).
-- [x] **CB06 local control slice — indeterminate send replay.** An existing send receipt now blocks
-  redispatch unless it is already recorded as sent; a request-hash mismatch still reports an
-  idempotency conflict. A simulated provider timeout persists `indeterminate`, and the same-request
-  replay returns 409 without creating another temporary key or calling send. AgentMail plus scoped
-  erasure tests pass 25/25, Agents typecheck and `git diff --check` pass. AgentMail's published
-  contract describes `Idempotency-Key` replay, but live behavior is tracked separately under provider
-  acceptance and no live request was made. See the CB ledger.
-- [x] **CB06 local control slice — current policy before dispatch.** AgentMail rechecks the
-  account/identity state and current standing autonomy/recipient policy after AgentPort action
-  authorization and again after temporary-key creation, immediately before provider dispatch. A
-  fixture changes autonomy to approval-required during key creation; dispatch is denied and the key
-  is deleted. AgentMail plus scoped erasure tests pass 26/26, Agents typecheck and diff hygiene
-  pass. AgentPort does not provide a permit atomic with remote provider dispatch, so this narrows
-  but does not eliminate the cross-system revocation race; see the CB ledger.
-- [x] **CB06 local control slice — AgentPort callback replay.** The signed AgentMail event fixture
-  now replays an already queued delivery and verifies the endpoint acknowledges with 204 without
-  a second session-queue send or AgentPort claim. The focused callback integration test passes; it
-  runs within the AgentMail suite recorded above. This is local fixture evidence only.
-- [x] **CB06 local control slice — tenant and grant expiry boundary tests.** The AgentMail internal
-  route rejects a connection ID belonging to another tenant even when its owner and AgentPort
-  assistant ID match, before any provider call. AgentPort action authorization rejects a grant
-  after its `expires_at` passes; existing coverage also rejects a revoked grant, action mismatch
-  and resource substitution. AgentMail tests pass 25/25; AgentPort route/core tests pass 20/20;
-  both workers typecheck and `git diff --check` passes. These are local fixtures.
-- [x] **CB06 local control slice — send parameter substitution.** Reusing a successful send key
-  with a changed subject now has a regression proving the stored payload hash rejects it as
-  `agentmail_idempotency_conflict`; the route maps that conflict to 409 rather than 502. Existing
-  tests retain recipient, autonomy, daily cap and same-request replay checks. AgentMail plus
-  erasure tests pass 26/26, Agents typecheck and diff hygiene pass.
-- [x] **CB06 local control slice — unknown action and credential leakage.** Unknown AgentMail
-  operations are rejected before AgentPort authorization and mapped to 400. Success and provider
-  timeout responses are asserted to exclude both parent and temporary API keys. Source review of
-  `agentmail.ts` and its route found no credential logging; provider errors expose only a status
-  code. AgentMail plus erasure tests pass 26/26, Agents typecheck and diff hygiene pass.
-- [x] **CB06 local control slice — atomic send receipt claim.** New send receipts use
-  `ON CONFLICT DO NOTHING`; a concurrent loser re-reads the durable receipt and returns the saved
-  sent result or remains fenced for reconciliation. A barrier-driven pair of identical sends proves
-  only one temporary key and one provider dispatch occur. AgentMail plus erasure tests pass 27/27,
-  Agents typecheck and diff hygiene pass.
-- [x] **CB06 local control slice — concurrent daily-cap admission and outcome accuracy.** The same
-  atomic insert admits a send only while today's sent, sending and indeterminate receipts remain
-  below the policy limit, preventing concurrent distinct keys from exceeding the cap. Pre-dispatch
-  failures delete their un-dispatched claim so corrected attempts can retry; failures after the
-  provider call begins remain indeterminate. Concurrent duplicate and distinct-key cap tests pass
-  within the AgentMail 27/27 suite; Agents typecheck and diff hygiene pass.
-- [x] **CB06 local control slice — owner-visible reconciliation state.** The scoped AgentMail
-  connection status now reports an indeterminate-send count and a reconciliation-required flag,
-  without exposing provider inbox IDs, payloads, idempotency hashes or credentials. A local fixture
-  verifies the signal. AgentMail plus erasure suites pass 28/28, Agents typecheck and diff hygiene
-  pass. This surfaces the blocker; it does not resolve the provider outcome.
-- [x] **CB06 local control slice — bounded send result.** Successful send/reply/forward operations
-  return only the provider message ID (or `{sent:true}` if the accepted response omits it), rather
-  than passing through the provider response object. Idempotent replay returns the saved minimal
-  receipt. A fixture includes thread, body, recipient and debug fields and verifies they are not
-  returned. AgentMail plus erasure suites pass 28/28, Agents typecheck and diff hygiene pass.
-- [x] **CB06 local source audit — approvals, caps, action/effect audit and callback recovery.**
-  Standing autonomy and recipient allowlist are revalidated before send; AgentPort checks current
-  account/service/agent/grant and expiry and persists an action receipt; an atomic local effect
-  receipt enforces idempotency and daily count caps; signed callback receipts claim, queue, ack and
-  fence replay. Timeout remains indeterminate and visible in owner status. Focused tests above
-  verify these local controls. No standalone approval, wallet-budget or per-message monetary source
-  was found for AgentMail sends.
-- [ ] **CB06 payer/price/budget contract.** Managed-service credit reservations cover AgentMail
-  provision and renewal only. Existing managed-service cost budgets evaluate alerts and do not gate
-  dispatch. No verified per-message AgentMail cost feed/invoice import, tenant payer allocation,
-  message price, or owner-approved send cap in currency exists. Resume this slice when the provider
-  payer/rate and customer charge contract are authoritative and available to the send admission
-  path; do not create Naelao charges from a count-only ceiling.
-- [ ] **CB06 provider/live acceptance.** With separately authorized disposable AgentMail credentials,
-  verify temporary-key expiry/revocation, provider idempotency, regional support, billing and
-  callback/revocation behavior. Also resolve whether a provider-supported lookup or accepted retry
-  procedure can reconcile indeterminate sends and whether an enforceable cross-system revocation
-  permit exists. Keep deployment separate and gated by its own authorization.
-- [ ] **CB06 deployment acceptance.** Remains separate until the reviewed account, payer, region and
-  recovery contracts pass live acceptance and deployment is explicitly authorized.
-
-**Latest checkpoint:** NQA08 local matrix is complete: `5def3ea6` adds axe checks and fixes D-036..D-038; `755ae999` adds a run-scoped `qa-*` local fixture; J1.3 and J2.1 pass on all four projects in GitHub Actions run `46409662522` (local stack), and `playwright --list` shows 12 cases. Local desktop/mobile Chromium also pass 4/4. Local WebKit/tablet remain unavailable because the host lacks GTK/WebKit libraries. The staging health-only deployment run `46408500271` passed 11/11; **blocked: staging browser acceptance** because the live app has no authorized API to create and tear down an isolated `qa-*` tenant, while the local fixture is intentionally loopback-only. Resume when a staging QA fixture API or equivalent safe test credential path exists; do not leave test accounts or Spaces. `ad9a16b5` fixed the excluded pnpm patch in the modal-host Docker context; its CI run `46408770769` passes. Outside commits `b7d2631f` and `43ce03c1` were merged in `cb62d383`: redirect handling, product plan model selection, and refreshed route/external inventories. `quality-inventory --check` and the register validator pass. NQA07 remains blocked on a staging-only failure trigger and request-id-filtered Workers Logs. **Next ready substep:** NQA05 D-028 — permit the four confirmed reachable Product-session routes, then classify unused tunnel API wrappers as unknown. NQA05 shared-type adoption follows. NQA08 staging acceptance remains open.
-AgentMail plus erasure suites pass **28/28**, Agents typecheck and diff hygiene pass. The pushed
-slices cover indeterminate replay, current policy rechecks, callback replay, cross-tenant and grant
-expiry boundaries, payload substitution, early unknown-action rejection, credential/result
-redaction, atomic duplicate-send and daily-cap admission, outcome accuracy, and owner-visible
-reconciliation state. AgentMail's published idempotency retry documentation is not live acceptance.
-No per-message cost/payer contract, documented send lookup, or atomic AgentPort-to-provider
-revocation permit exists. The queue-wide review found no independent local task ready. **Exact next
-action:** resume the payer/price task when its authoritative contract is available; resume provider
-acceptance only with separately authorized disposable credentials; keep deployment as a distinct
-authorization gate. The queue remains blocked with work open.
-
-## Ordered plan list
-
-Unchecked entries mean work or reconciliation remains, even where the linked ledgers already
-contain substantial implementation. Activate one entry at a time. Copy only the missing tasks
-into the active checklist. Keep finished task checkboxes and evidence in the queue or its linked
-ledgers when moving to another plan.
-
-1. [ ] **Paused; no ready source task after final APW review.** [Planner investigation and worker reuse](../research/planner-investigation-and-worker-reuse-plan.md) · [checklist](#paused-plan--planner-investigation-and-worker-reuse). APW02/APW09 local comparison and boundary verification are complete. APW07 classification, APW08 contracts and APW09 live acceptance remain blocked below and in the APW ledger.
-2. [ ] **Earlier APW work remains open under existing dependencies.** [Adaptive planner, worker coordination and memory](../research/adaptive-planner-worker-swarm-memory-plan.md) · [APW ledger](../research/adaptive-planner-worker-swarm-memory-progress.md). A review-only APW07 shared-decision/distinct-path signal is implemented; full conflict classification and APW08 deadline/reusable-definition work need owner-reviewed contracts. APW04–APW06 and APW09 retain policy/authority/evaluation gates. Cross-DO recovery/publication and economics acceptance need authorized staging. Fixed a Shell durable-task list routing bug (it reached the Spaces AVOS task DAG; now `/durable-tasks` routes to Agents).
-3. [ ] [Resumable workers, durable workflows and branches](../research/resumable-workers-durable-workflows-and-branches-plan.md) · [PW ledger](../research/resumable-workers-durable-workflows-and-branches-progress.md). No ready tasks remain; worker-branch retention landed locally (MS-20, flag off) and awaits live enablement. Use the [planner and worker isolation plan](../research/planner-worker-isolation-and-conflict-resolution-plan.md) and platform section 12 for the existing PW contracts.
-4. [ ] **Paused; Project runtime changes are tracked under SPR.** [Managed services and sidecar runtime](../research/managed-services-and-sidecar-runtime-plan.md) · [S/U ledger](../research/managed-services-and-sidecar-implementation-progress.md). Resume independent work when its recorded dependencies change.
-5. [ ] **Paused; local acceptance complete, live acceptance blocked.** [One Tier 6 container per Project](../research/single-project-tier-6-runtime-plan.md) · [SPR checklist](#paused-plan--single-project-tier-6-runtime). This plan owns the new runtime constraint for S4 and the affected S3/U10 callers.
-6. [ ] **Paused; no ready source task.** [Shared compute scheduling and budget](../research/shared-compute-scheduling-and-budget-plan.md) · [SC ledger](../research/shared-compute-scheduling-and-budget-progress.md). Resume SC03 when durable invocation consent, exact alarm-safe authority revalidation and pre-dispatch reservation are supported; resume SC04 when owner-approved Space/Project caps exist.
-7. [ ] **Reconciled; no standalone task selected.** [Unified platform](../research/naelao-unified-platform-deep-plan.md) · [U ledger](../research/unified-platform-implementation-progress.md). Code gaps remain tracked in their owning plans; remaining checked-workspace/runtime acceptance requires authorized deployed/provider evidence.
-8. [ ] **Paused; no ready source task.** [Mature Knowledge platform](../research/mature-knowledge-platform-plan.md) · [K ledger](../research/mature-knowledge-platform-implementation-progress.md). K21 deployed acceptance and the K20 response-cache identity contract remain blocked; K15 waits on exact provider scope/freshness/cleanup evidence.
-9. [ ] **Paused; remaining EP06 billing-price/cap and provider/live acceptance gates have no current local rate/acceptance contract.** The versioned unit price table (MS-14, `ext-units-2026-11-25`) has landed locally (mock/local only); the owner usage estimate and cap status (MS-15) now show locally as estimate-only with no charge; with the flag off, in-reservation settlement (MS-16) has landed locally: `WorkflowRunDO` accumulates the run's resource units in its journal and, only when `EXTENSION_RESOURCE_PRICING_ENABLED` is `true`, adds their once-rounded price to the existing settle quantity (capped at the hold; mock/local only, flag stays off), and default caps (MS-17) have landed locally (a new project installation seeds 200 run / 1,000 monthly credits at revision 1; existing rows untouched; mock/local only), ; this item still waits on cross-resource caps (the per-goal ceiling is queue item 2, MS-18) and provider/live acceptance. [Extensible platform and managed resources](../research/extensible-platform-and-managed-resources-plan.md) · EP entries in the [platform ledger](../research/platform-completion-and-guided-templates-progress.md)
-10. [ ] **Paused; no current code-ready task.** [Template business roles and member onboarding](../research/template-business-roles-and-member-onboarding-plan.md) · [TBR ledger](../research/template-business-roles-and-member-onboarding-progress.md). TBR08's workflow-resource dispatch slice is locally fixed; broad channel/provider/cache/delegation acceptance remains partial. TBR11's direct-script per-effect ceiling needs an owner-approved admission contract; role-to-resource mapping and private-Project policy remain unresolved.
-11. [ ] **Paused; no local source-only task is ready.** [Platform completion and guided templates](../research/platform-completion-and-guided-templates-plan.md) · [P ledger](../research/platform-completion-and-guided-templates-progress.md). Resume when one of the recorded policy, provider, resource-inventory or deployed-acceptance dependencies changes.
-12. [ ] **Source reconciled; provider work remains gated by terms, API and pricing evidence.** [AgentPort managed messaging providers](../research/agentport-messaging-providers-managed-resale-plan.md) · [progress ledger](../research/agentport-messaging-providers-managed-resale-progress.md)
-13. [ ] **Blocked; CB01–CB05 and CB06 local controls are verified.** [AgentPort credential broker and constrained provider actions](../research/agentport-credential-broker-plan.md) · [CB ledger](../research/agentport-credential-broker-progress.md). MS-19 landed the local slice of the CB06 payer/price/budget contract behind `AGENTMAIL_SEND_BILLING_ENABLED` (default off): a Naelao-managed send reserves, settles, releases or marks uncertain its configured `send` credits (mock/local evidence only; live provider pricing is still gated). CB06 still needs the authoritative managed-send payer/price/budget contract, provider reconciliation and revocation acceptance with separately authorized disposable credentials, and a separate deployment authorization. CB4A remains an expired informational draft.
-14. [ ] **Source reconciled; provider work remains gated by API, commercial and regional evidence.** [AgentPhone and AgentPort adapter evaluation](../research/agentphone-agentport-adapter-evaluation-plan.md) · [AP ledger](../research/agentphone-agentport-adapter-evaluation-progress.md)
-15. [ ] **Paused; source and focused local regression tests verified; migration/live acceptance blocked.** [WhatsApp member routing, extension testing, SDK and starter templates](../../new%20plan/WHATSAPP-MEMBER-ROUTING-AND-EXTENSION-TESTING-PLAN.md). Resume on the separate migration authorization, configured test-account and provider/UI acceptance dependencies recorded above.
-16. [ ] **Paused; fictional static demo source is complete; operator validation is required for further workflow work.** [Commercial cleaning Space template](../research/commercial-cleaning-space-template-plan.md) · [progress ledger](../research/commercial-cleaning-space-template-progress.md)
-17. [ ] **Paused; the private static Blueprint is complete; a functional workflow awaits approved scope and practitioner validation.** [Corporate recovery claims prototype](../research/corporate-recovery-claims-prototype-plan.md) · [progress ledger](../research/corporate-recovery-claims-prototype-progress.md)
-18. [ ] **Evidence seeded; discovery blocked.** [Founder Growth TODO](../research/founder-growth-todo.md) · [evidence worksheet](../research/founder-growth-evidence.md). The first-hand evidence seed and workflow cluster are recorded. The next action is a discovery conversation with a founder who welcomes replies; no outreach is authorized and no paid demand is established. Resume when a permitted, welcomed route and separate outreach authorization are available, or an inbound founder starts the conversation.
-19. [ ] **Paused; local work complete, live acceptance blocked.** [Subspace Blackboard Coordination](../research/subspace-blackboard-coordination-plan.md): SBB01–SBB04.2 done locally, including template role routes (MS-04–06) and flag-gated resource links (MS-01–03). Only SBB04.3 live acceptance/deployment remains, which needs separate authorization.
-
-22. [ ] **Draft for owner review; no implementation yet.** [Planner–Worker Swarm spec v2](../../new%20plan/V2-spec.md) (from [V2.md](../../new%20plan/V2.md)): maps the plan onto the existing goal planner/DAG, adds the competitive planning strategy as tasks SWT-01..SWT-15, owner decisions SD-1..SD-5.
-
-21. [ ] **Active; owner approved the spec and all OD-1..OD-8 recommendations on 2026-11-26. P0 runs as master-spec tasks MS-27..MS-30.** [Managed, Providers and AgentPort spec v2](../../new%20plan/V-spec.md) (from [V.md](../../new%20plan/V.md)): reconciles the plan with existing managed-service, AgentPort, billing and email code; phases P0–P6 with exit criteria; owner decisions OD-1..OD-8 listed in §18. P1 (Naelao Email) follows P0. MS-27 landed the P0 schema locally (migration 0291: offerings, commercial agreements, resource columns and the `managed_resources` view; P0 schema landed locally, not applied remotely; no code reads it yet). MS-28 added the flag-off (`MANAGED_OFFERINGS_ENABLED`) operator offering/agreement admin routes in the agents worker, the shared fail-closed `resolveOfferingAdmission` in `@naelao/billing-core` (called only by tests until MS-29) and migration 0292 (testing-tenant allowlist column plus Telnyx trigger classification); local only, not applied remotely. MS-29 moved the AgentMail and Workers AI quote rules out of the Billing reserve route into offering data (`quote_policy`, admission fail-closed) behind the same flag, with a never-auto-applied operator seed (`docs/operations/managed-offerings-seed.sql`); local/mock only, flag off. MS-30 links standalone AgentPort organizations to a new free `orgs` row behind `AGENTPORT_ORG_LINK_ENABLED` (migration 0293, nullable unique `agentport_organizations.org_id`; no backfill, not applied remotely) and the Billing reserve route now replays an existing reservation before offering admission. P0 (MS-27..MS-30) is complete locally; P1 (Naelao Email) has started: MS-31 landed the flag-off `workers/email` scaffold, migration 0294 (`nemail_*`, not applied remotely), API keys and inbox CRUD locally, MS-32 added the flag-off inbound `email()` handler (raw MIME to R2 before parsing, dedup, in-inbox threading, attachment limits), the cursor-paginated message/thread read API and the `nemail_events` outbox (migration 0295, not applied remotely; local only), MS-33 added outbound send, drafts, suppression from DSN/ARF reports, abuse limits with auto-pause, the local usage ledger and `GET /v1/usage` (migration 0296, not applied remotely; local only), and MS-34 added signed webhooks with retry and dead-letter (flag off, local only; migration 0297 not applied remotely; the destination guard is literal-host only, so DNS-resolved private addresses are not yet checked), and MS-35 moved AgentPort email behind Naelao Email (service binding, sealed per-tenant key, native code and `email()` handler removed, flag-off behaviour identical), added the `naelao-email` Agents provider adapter behind `MANAGED_OFFERINGS_ENABLED` and the never-auto-applied seed for `off_naelao_email_inbox_v1` (migrations 0298-0300, not applied remotely). P1 complete locally (MS-31..MS-35); live use needs the OD-2 domain and DNS, the R2 bucket, the `NEMAIL_WEBHOOK_KEY` secret and operator approval of the offering and agreement (verify the capability version, approve the first-party agreement, admit testing tenants). Pre-enable items: the MS-34 webhook SSRF guard checks literal hosts only (no DNS resolution), so a hostname that resolves to a private address is not yet refused; and Email Routing for the managed domain must point at `naelao-email`, not AgentPort. MS-36 (P2) landed the flag-off (`MANAGED_SUBSCRIPTIONS_ENABLED`) generic subscription renewal sweep with grace, suspension, owner notices and the MR-LIFE-2 release gate, and re-expressed the AgentMail rental sweep as its first subscription type (migration 0301, not applied remotely; local/mock only; actual release of suspended resources, reactivation and live acceptance remain). MS-37 (P2) added the provider-free offering-driven quote creator (`communications/managed-quotes.ts`: every charge component, minimum monthly cost, tenant/offering/region/configuration-hash/price_version binding, expiry at most 15 minutes, `verifyOfferingQuote` with `quote_expired`/`quote_price_changed`/`quote_binding_mismatch`; migration 0302, not applied remotely) that the AgentMail and Workers AI quote paths use behind `MANAGED_OFFERINGS_ENABLED` with the same Billing-visible fields (flag off unchanged; local/mock only; the provision paths still use their own quote checks and the seeded AgentMail/Workers AI offerings carry no priced components yet). MS-38 (P2) added the flag-off (`MANAGED_RECONCILIATION_ENABLED`) daily inventory sweep (Naelao Email adapter only, findings never delete anything), monthly provider-cost versus settled-charge comparison and operator read/acknowledge routes (migration 0303, not applied remotely; local/mock only). MS-39 (P2) added flag-off (`MANAGED_LIMITS_COMPOSED_ENABLED`) composed spending-limit admission in the Billing reserve route (plan, mandate period and caller-supplied per-install, per-goal, Project and grant headroom enforced atomically in the reservation INSERT, `budget_exceeded` with `limit_kind`, chunked reservation helper; migration 0304, not applied remotely; local/mock only; no caller supplies the external headroom yet). MS-40 (P2) bills Managed Naelao Email inboxes behind `MANAGED_SUBSCRIPTIONS_ENABLED` (plus `MANAGED_OFFERINGS_ENABLED` for provisioning): the adapter enrolls a `naelao_email_inbox` subscription at provision from the offering's charge components, each period end reads the inbox's sends from a new HMAC usage-by-period route in the email worker, settles overage once per period (10 credits per extra 1,000 rounded up) and charges the next rental, idempotent per subscription and period (migration 0305, not applied remotely; direct tenants are never enrolled and the route refuses them; local/mock only). P2 complete locally (MS-36..MS-40) with remaining wiring items: no caller supplies `composed_limits` or uses the chunk helper, the provision paths do not yet call `verifyOfferingQuote`, other adapters (AgentMail, Telnyx, Higgsfield) have no inventory listing, and live use needs operator-verified `renew`/`usage` plan entitlements for `naelao/email`, a caller of the adapter passing `spaceId`/`userId`, and the pause of sending on suspension is not wired. MS-41 (P2) wired the callers that exist, all flag-off and local/mock only: the Project daily spend headroom now reaches the Billing reserve as `composed_limits` (`MANAGED_LIMITS_COMPOSED_ENABLED` in Agents), the AgentMail and Workers AI run paths call `verifyOfferingQuote`, and a suspended `naelao_email_inbox` subscription pauses that inbox's sending through a new email-worker route (migration 0306, not applied remotely); per-goal, per-install and grant `maxSpend` limits, incremental reservation, and `spaceId`/`userId` on adapter provision have no caller yet, and nothing resumes a paused inbox until a reactivation path exists. MS-42 (P3) added the flag-off (`MANAGED_RESOURCES_PANEL_ENABLED`) owner/admin-only `managed-resources` read route over the `managed_resources` view (not-found shape for every failure, no strategy names or refs) and a provider-agnostic list in `ManagedServicesPanel`; list only (no owner suspend or export exists yet), local/mock only. MS-43 (P3) added the flag-off add-resource flow on the same route (`resource-options` with hard filters then `preference_rank` then price and a reason, `resource-quote` showing every component, `resource-provision` requiring an unexpired matching quote, a paid plan for recurring offerings and an adapter, which only `naelao/email` has, and now receives `spaceId`/`userId`) plus the Shell add-resource flow; local/mock only. MS-44 (P3) added flag-off (`TEMPLATE_RESOURCE_REQUIREMENTS_ENABLED` in Spaces) template resource requirements: `BlueprintResourceRequirementV1` in the SDK, activation preview options per requirement (reuse first, create Managed with prices, connect BYOK shown as unavailable, skip if optional), pending proposals in a new SpaceDO table (migration 165, no spend or grants at activation) and an owner/admin approval route that provisions once through the MS-43 quote and provision actions and grants reused resources to approver-named agents through a new Agents `resource-grant` action; a newly provisioned resource has no AgentPort account yet, so its named grants are recorded as deferred, and the Shell approval UI and router allowlist entries are not built; local/mock only. P3 complete locally (MS-42..MS-44). MS-45 (P4) added the shared `runManagedExecution` host pipeline (authenticate, AgentPort authorize, policy, approval bound to the payload sha256, claim, reserve, execute, settle/release/uncertain, chained outcome receipt) with AgentMail sends moved onto it behind `MANAGED_EXECUTION_PIPELINE_ENABLED` (migrations 0307 and 0308, not applied remotely; new internal AgentPort `actions/outcome` route; the Naelao Email adapter send runs through `executeAdapterOperation`, but no HTTP caller exists because adapter-provisioned inboxes have no AgentPort account yet; local/mock only). MS-47 (P2/P3 leftovers, flag-off, local/mock only) registers a Managed Naelao Email inbox as a `managed_service_accounts` row with an AgentPort account at provision so MS-44 grants apply, and adds owner suspend/resume, subscription reactivation (charge, then resume sending), the Shell template-proposal approval UI with its router allowlist entry, and offering-driven resource types; MS-48 and MS-46 follow, and live acceptance remains. MS-48 (local, flag-gated) also touched items 2 (worker-branch retire retry, run-log alarm pruning, project-memory legacy backfill), 3 (the same retire retry and alarm sweep) and 13 (send-mandate revoke on stop) and item 21 (webhook DoH guard, AgentPort link retry, `usage_events.metadata_json` migration 0309 not applied remotely); the AgentMail inventory listing stays open. MS-46 (P4) added the flag-off (`PROVIDER_EVENT_MODULE_ENABLED`) provider-event module in the agents worker (per-provider `verifyWebhook`/`normalizeWebhook`, `processed_webhook_events` dedup, dead letter for an unknown resource in new migration 0310, not applied remotely, references-only envelope, delivery-time AgentPort grant re-check before a wake), with the Telnyx, Meta and AgentMail verifiers moved in with identical behavior; the existing routes keep their own journals and responses, and `ingestProviderEvent` has no route caller yet; local/mock only. P4 complete locally (MS-45, MS-46). MS-49 (local, flag-gated) then moved the Telnyx managed, Meta direct and per-channel WhatsApp and AgentMail webhook routes onto `ingestProviderEvent` (dedup claim before the route journals, grant screen before any wake, provider-facing statuses unchanged), leaving the platform-inbound WhatsApp and BYO Telnyx routes on their own paths. MS-50 (local, flag-gated, list-only) added the AgentMail inventory listing to the same sweep: org-level `GET /v0/inboxes` per host in use (limit 100, `next_page_token`, platform key, naelao_managed rows only; registered only when `AGENTMAIL_API_KEY` is set), from public-doc evidence (`docs/research/agentmail-inventory-evidence.md`) and not verified live. MS-51 (local, flag-gated `TEMPLATE_RUNTIME_PROFILE_ENABLED`, off) lets a template name an operator-approved Project image profile and size for the single DynamicSandboxDO container: publish gate, listing requirement (plan floor, credits per hour), activation admission and selection through the existing owner runtime-profile route; see `docs/template-runtime-profiles.md`; no image build or live approval.
-
-20. [ ] **Active; MS-01 to MS-13 verified locally and pushed; MS-14 to MS-25 queued from owner decisions D8 (prices/caps), D9 (retention), D10 (preferences) approved 2026-11-25.** [Master implementation spec](master-implementation-spec.md). Commits 1ace1e7d (MS-01) through the MS-13 commit; each task's result line is in the spec. MS-12 fixed a real AgentMail bug: a malformed recipient in a mixed list was dropped before the allowlist check and could be dispatched. MS-13 fixed task detail so a Space member can no longer read another Project's task by ID, and allowlisted durable tasks and Stop for product end users on the router. Local only; no deployment or live acceptance.
-
-23. [ ] **STT default changed and locally verified; authenticated staging acceptance blocks production.** [OpenRouter model catalog](../research/openrouter-model-catalog-2026-11.md). The plan default is Whisper Large v3 Turbo; Qwen3 ASR 0.6B is selectable on Free+ and 1.7B on Growth+. Billing, Agents, Spaces, Agent SDK, and model-list parity tests pass (9+13+5+4+1); the four package typechecks and diff check pass. The owner approved production, but the documented pre-production gate still requires an authenticated staging transcription and a matching `stt_seconds` usage row. This workspace has no Wrangler login or staging session/Space ID. Exact next action: connect Wrangler credentials and provide access to an existing staging session and Space ID; run the transcription and verify its usage row, then deploy to production under the approved workflow. No production deployment or migration was run.
-
-## Latest plan checkpoint — Subspace Blackboard Coordination
-
-See the [plan](../research/subspace-blackboard-coordination-plan.md).
-
-- [x] **SBB01 — Trace current sibling identity, membership and blackboard callers.** The authoritative route for this first slice is the logical department hierarchy in one parent SpaceDO. The active immediate-sibling predicate, direct member/parent owner-admin authorization path, distinct assistant identities and scoped task-blackboard model are recorded in the [SBB01 source audit](../research/subspace-blackboard-coordination-plan.md#sbb01-source-audit--2026-11-25). Use the existing `root` / `dept-a` (Sales) / `dept-b` (Research) fixture plus `other-root` / `other-dept` as the non-sibling control. D1 `parent_space_id` alone is not sufficient authority.
-- [x] **SBB02 — Implement one directed route.** SpaceDO migration 159 stores parent-owned routes/messages; Spaces routes derive user/parent scope and SpaceDO rechecks active sibling and membership authority. The API supports bounded source handoff, one linked reply, each participant's current board view, stable retry IDs, revocation, 500-message route capacity and 100-message reads. Helper, SpaceDO and route tests pass 8/8; Spaces typecheck and diff hygiene pass. No deployment/live acceptance ran.
-- [x] **SBB03 — Add owner, assistant and template configuration.** Resolve template role bindings to actual logical subspaces, propose routes for explicit approval, expose owner/assistant configure and revoke actions, and connect subspace assistants to board publish/read using their own identity and current grants. Keep sharing disabled by default. Add bounded multi-recipient updates and scoped resource references only where current grant paths support them.
-  - [x] **SBB03.1 — Expose route discovery and owner controls in the department view.** Active routes are listed only after current subspace membership is checked. The department page exposes explicit route creation/revocation for actors who can manage both siblings and source/target board views with question and linked-reply composition. Sharing remains opt-in. Spaces tests pass 9/9, Router product-session path tests pass 92/92, Shell typecheck passes.
-  - [x] **SBB03.2 — Bind assistant board operations to exact subspace identities.** Internal Spaces read/publish calls require a valid tenant HMAC and host-selected assistant actor. SpaceDO compares that actor to the current immutable assistant record for the exact active child, revalidates the active sibling route each time, and keeps grant create/revoke outside the assistant script. Focused SpaceDO/Spaces route tests pass 7/7, assistant operation tests 3/3, Spaces and Agents typechecks and `git diff --check` pass. Local only; no live acceptance ran.
-  - [x] **SBB03.3 — Resolve template roles to proposed routes.** Landed via master spec MS-04–06 (`620dc370`, `541984d6`, `5078f144`): signed `SpaceBlueprint` symbolic subspace roles and route proposals (SDK validation), owner role→department mapping at activation, migration 162 pending `subspace_route_proposals` approved only by an owner with manage on both subspaces, router allowlist and Shell inbox. Mock/local evidence only.
-  - [x] **SBB03.4 — Add bounded multi-recipient updates.** Migration 160 stores the source, sender, canonical recipient routes and payload under a stable broadcast ID. SpaceDO validates 2–10 distinct destination children, every active source route, current sibling pairs, allowed kind, capacity and sender write authority before one transaction writes the broadcast and all per-route message copies. Identical retries return the existing copies; changed recipient/payload reuse conflicts; revocation blocks retries and future reads. Spaces tests pass 19/19, Agents tests 4/4, Router path tests 94/94, Spaces/Agents/Shell typechecks and diff hygiene pass. Local only; no deployment/live acceptance ran.
-  - [x] **SBB04.1 — Verify current directed-route and fan-out privacy/lifecycle behavior locally.** The regression suite covers non-siblings, tenant-HMAC mismatch, wrong assistant IDs and roles, removed memberships, ignored undeclared payload fields, invalid message kinds, conflicting route/message/broadcast IDs, exact duplicate fan-out (one copy per route), rejected incomplete fan-out, recipient-to-recipient isolation, route revocation, and hidden stale-route metadata/counts. Focused Spaces suites pass 21/21 and Spaces typecheck passes.
-  - [x] **SBB04.2 — Audit separately scoped resource links.** Source audit found exact, expiring, revocable `cross_space_grants` and a Knowledge shared-document reader, but no caller binds the authenticated route recipient to a capability check and then reads the resource. SpaceDO accepted-document records have no public Spaces route or Knowledge reader integration. Keep message resource links unavailable until a recipient-side resolver binds recipient subspace and user/assistant identity to the exact target/resource, verifies the current capability and revocation at each fetch, and returns content only after that check. Spaces grant tests pass 6/6; Knowledge shared-reader tests pass 4/4. See the SBB04.2 source audit in the plan. **Resource links landed (MS-01–03, `1ace1e7d`, `232681f0`, `73b64e14`):** messages carry a `resource_ref` that grants nothing; the recipient's own accepted, unexpired, unrevoked capability is checked on every open before the Knowledge shared reader; `SUBSPACE_RESOURCE_LINKS_ENABLED` defaults off. Mock/local evidence only.
-  - [ ] **SBB04.3 — Live acceptance and deployment.** Keep disabled and separately tracked; this local work does not authorize rollout or production data migration.
-
-**Latest checkpoint:** NQA08 local matrix is complete: `5def3ea6` adds axe checks and fixes D-036..D-038; `755ae999` adds a run-scoped `qa-*` local fixture; J1.3 and J2.1 pass on all four projects in GitHub Actions run `46409662522` (local stack), and `playwright --list` shows 12 cases. Local desktop/mobile Chromium also pass 4/4. Local WebKit/tablet remain unavailable because the host lacks GTK/WebKit libraries. The staging health-only deployment run `46408500271` passed 11/11; **blocked: staging browser acceptance** because the live app has no authorized API to create and tear down an isolated `qa-*` tenant, while the local fixture is intentionally loopback-only. Resume when a staging QA fixture API or equivalent safe test credential path exists; do not leave test accounts or Spaces. `ad9a16b5` fixed the excluded pnpm patch in the modal-host Docker context; its CI run `46408770769` passes. Outside commits `b7d2631f` and `43ce03c1` were merged in `cb62d383`: redirect handling, product plan model selection, and refreshed route/external inventories. `quality-inventory --check` and the register validator pass. NQA07 remains blocked on a staging-only failure trigger and request-id-filtered Workers Logs. **Next ready substep:** NQA05 D-028 — permit the four confirmed reachable Product-session routes, then classify unused tunnel API wrappers as unknown. NQA05 shared-type adoption follows. NQA08 staging acceptance remains open.
-
-**Resume action:** SBB04.3 live acceptance and deployment only, after separate authorization.
-
-## Final queue readiness review — 2026-11-25 (after SBB04.2 resource-link audit)
-
-I reviewed all 19 unchecked entries in the ordered plan list against their current queue checklists,
-the latest linked owner ledgers, and the current source. The 2026-11-24 dependency table and the
-2026-11-25 CB06 review remain applicable to the other plans: APW/PW need owner-reviewed evidence,
-retention, deadline and reusable-definition contracts or authorized staging receipts; S/U/SPR need
-supported provider, jurisdiction, runtime and Cloudflare acceptance evidence; SC needs durable
-invocation consent and approved caps; K needs deployed mutation/revocation evidence, cache identity
-rules or provider scope/freshness/cleanup evidence; EP/TBR need approved prices/caps, identity and
-grant contracts; P needs its recorded resource, policy, platform-admin, event, accounting or
-artifact-rights contracts; AgentPort/AgentPhone need verified provider terms, APIs, payer/prices,
-regions and lifecycle evidence; WhatsApp needs migration authorization and a configured test
-account; the two prototypes need operator/practitioner-approved scope; Founder Growth needs an
-inbound founder or an authorized, welcomed discovery route. Their existing local implementation and
-verification notes were rechecked and revealed no new independent source-only slice.
-
-For SBB, focused local evidence is current: route/fan-out privacy tests pass **21/21**, cross-space
-grant tests pass **6/6**, and Knowledge shared-reader tests pass **4/4**. The SBB04.2 audit closes
-the source-audit task but identifies a concrete integration prerequisite: no API gives the recipient
-an accepted exact capability and no reader combines proof of current membership in the grantee
-subspace, current user/assistant identity, resource target and an expiry/revocation check before
-returning content. Define that recipient token acceptance and resolver contract before implementing
-resource links. SBB03.3 remains blocked on signed symbolic subspace roles and owner mapping/review
-inputs in authoring, preview and activation. SBB04.3 live acceptance/deployment remains separately
-unauthorized. No local implementation, integration or verification task is ready across the queue.
-
-The queue remains blocked with work open; keep rollout and deployment disabled. `AGENTS.md` has no
-active pointer until one of the listed dependencies changes. On resume, fetch the branch and select
-the first newly ready task from the ordered plan list; do not treat this checkpoint as completion.
-
-## Queue readiness review — 2026-11-24 (after `4e040d97`)
-
-I rechecked every unchecked plan against the current source and its latest owner ledger after pushing
-`4e040d97`. SPR01's active-branch inventory refresh remains complete; its current routing callers,
-focused local suites and typecheck are recorded in the SPR ledger. APW07 now has both unit and route
-coverage for the bounded review candidate; the route test proves owner projection and other-actor
-filtering. Its focused suites pass 9/9 with Agents and Shell typechecks. Semantic/interface
-classification and APW08 deadline/reusable-definition work still need owner-reviewed contracts. I
-found no independent local implementation, integration or verification slice ready in the remaining
-plans without choosing a missing policy/contract, relying on unsupported provider behavior, or
-obtaining live/practitioner evidence. Keep unchecked plan rows open; do not mark the queue complete.
-
-| Plan | Readiness result and exact resume dependency |
-| --- | --- |
-| APW | Conflict taxonomy/evidence contract (APW/PW owners); bounded worker deadline and expiry contract; versioned reusable task/workflow definition contract (APW/PW/TBR owners); approved retention, task-control and per-goal cost policies; staging DO/provider receipts and frozen evaluation protocol. Implement only after each applicable contract is recorded. |
-| PW | Owner-approved branch retention, deletion and recovery policy; real runtime isolation, cross-DO publication/cancellation and provider-cost acceptance require authorized Cloudflare bindings and reconciled effect/invoice receipts. Other local caller slices are recorded complete in the queue and PW/platform ledgers. |
-| S/U | U05/U06 need a supported authenticated writer/drain/flush/reconnect transport; U09 needs approved key and jurisdiction bindings; U10 needs regional Cloudflare configuration and provider support or an accepted migration path for physical snapshot purge and historic unregistered sidecar discovery; U11 needs authoritative provider/idle-cost feeds; Modal needs pricing and settlement before a caller. |
-| SPR | Local SPR01–SPR05 implementation/fixtures are complete. Resume live allocation, replacement, cleanup and erasure acceptance with approved jurisdiction-specific Sandboxes/D1/R2 configuration and authorized Cloudflare lifecycle receipts; physical snapshot purge and historic sidecar discovery need supported provider APIs or an accepted migration. |
-| SC | SC03 detached replay requires a reviewed durable invocation-consent/job contract, revocable authority revision, alarm-safe revalidation, fresh pre-dispatch Billing reservation and owner status/cancel/retry; SC04 requires owner-approved Space/Project caps. |
-| Unified platform | No standalone local task: code is assigned to S/U, SC, PW, K, EP, TBR and P owners. Remaining checked-workspace/runtime claims require authorized deployed/provider receipts against those owners' exact contracts. |
-| Knowledge | K21 needs authorized migration 0284 and deployed mutation/revocation/delete-race evidence; K20 needs host-owned response-cache identity/effect and exact authority-revision rules; K15 needs provider-approved scope/identifier/freshness/deletion/retention and isolated cost evidence. Keep caches and provider gates off. |
-| EP | EP06 needs owner-approved resource-unit prices and cross-resource caps before quotes/reservations; provider invoices and deployed export/uninstall/cleanup receipts need authorized provider acceptance. Keep resource descriptors unavailable. |
-| TBR | TBR11 needs atomic per-effect ceiling consumption bound to exact job identity/revision; TBR04 needs approved symbolic-resource-to-host-grant bindings; TBR07 needs a decision on same-Space owner/admin access to private Projects and a cross-store deny/exception contract. Provider/channel and multi-user acceptance remain separate. |
-| Platform completion (P) | No standalone local slice after the 2026-11-23 P10 source reconciliation. P01/P02 need distinct Cloudflare resource ownership, 158 read-only receipts and operator-attested D1 baselines; P03/P12 need approved grace/restriction/retry policy; P13 needs a supported platform-admin identity, backlog/DLQ source and redacted idempotent replay contract; P16 needs an accepted Discord attachment signature contract and real event; P17 needs cross-issuer identity handoff; P20 needs payout/refund accounting policy; P24 needs cross-tenant artifact rights and scanning/retention policy. Provider and deployment acceptance remains separate. |
-| AgentPort providers | Candidate-specific executed terms, API/auth/event and account lifecycle contracts, supported territories, exact payer/rates/invoice evidence, and retention/deletion duties are missing. Reopen one adapter only after those records are verified. |
-| AgentPhone | Verified API/auth/signature/event and voice/media behavior, parent/subaccount terms, supported regions, payer/rate/invoice evidence, deletion behavior and disposable live acceptance are missing. Do not infer support from other providers. |
-| WhatsApp member routing | Local route and focused regression work is complete. Resume after authorization for migration 0289, a configured disposable test account, and separately authorized provider, browser/UI and live routing acceptance. |
-| Commercial cleaning template | Practitioner discovery must approve site/scope/visit/correction/inspection records, transitions and evidence; pilot scope/terms must be agreed before operational workflows or validation. No partner contact is authorized. |
-| Corporate recovery claims | Owner-approved functional scope and practitioner-validated status/checklist language, provenance and access contract are required before import/correction/export behavior; real claims data and practitioner outreach are not authorized. |
-| Managed Providers spec (V) | P5 is blocked on OD-1's accountant confirmation; P6 provider work awaits verified terms, APIs, payer/rates and region evidence. Live rollout remains separately gated. |
-| Space error/settings recovery | Local code and tests are complete at `d451c59c`; live acceptance requires Wrangler credentials, deployment authorization for this change and a staging Space/session. |
-| STT default change | Local implementation is complete; live acceptance requires Wrangler credentials plus an existing staging session/Space ID, followed by transcription and matching `stt_seconds` evidence before production deploy. |
-
-## Readiness follow-up — 2026-11-30 (after `d451c59c`)
-
-I rechecked the current ordered-plan summaries and the recorded blockers for every unfinished plan.
-The prior queue-wide review remains applicable: no parked plan's owner policy, provider contract,
-jurisdiction, test-account, practitioner, pricing or deployed-evidence dependency changed. The
-newly reported Space/settings failures did reveal independent local work, now completed and pushed
-at `d451c59c`; its focused local tests and three worker/app typechecks pass. No additional
-source-only implementation task is ready from the other unfinished plans. The Space recovery
-deployment and live acceptance are blocked by unauthenticated Wrangler, missing staging Space/session
-and separate authorization for this change. STT staging acceptance is blocked by unauthenticated
-Wrangler and missing existing staging session/Space ID. The queue remains open with work blocked;
-resume each live check when its exact dependencies are available.
-
-At this review, the queue was blocked with work remaining. APW07 classification, APW08 deadline
-and reusable-definition contracts, and deployed acceptance were gated as recorded above. The
-planner investigation plan was activated after that review and supplied a local comparison task,
-which is now complete. The final queue readiness review below supersedes this earlier decision.
-Keep all rollout gates disabled.
-
-## Final queue readiness review — 2026-11-24 (after local APW comparison)
-
-The APW02/APW09 local comparison and boundary verification are now complete and pushed with this
-checkpoint. I rechecked every remaining unchecked plan against the readiness table above, the current
-queue entries and their linked owner ledgers. The prior table's non-APW dependencies are unchanged.
-APW07 semantic/interface classification still needs the APW/PW evidence taxonomy; APW08 needs the
-owner-reviewed reusable-definition and delegated deadline/expiry contracts; APW09 live comparison
-needs authorized staging/provider access, frozen tasks and thresholds, a spend ceiling and reconciled
-usage/invoice evidence. The other paused plans retain the specific policy, provider, operator or
-deployed-evidence dependencies in the table. I found no independent local implementation,
-integration or verification task ready. The queue remains blocked with work open; deployment and live
-acceptance remain separate, and rollout gates stay disabled. Resume when a listed dependency changes.
-
-## Final queue readiness review — 2026-11-25 (after AgentPort credential broker local controls)
-
-The CB06 local implementation and audit are complete through commit `4db9426c`. The focused
-AgentMail and erasure suites pass **28/28**, Agents typecheck and diff hygiene pass. The source pass
-confirms standing autonomy/recipient checks, current AgentPort account/service/agent/grant/expiry
-authorization, atomic daily admission, durable local send and action receipts, signed callback
-replay fencing, bounded result handling, credential redaction and owner-visible unknown state.
-CB06 remains open for three concrete reasons: there is no verified per-message provider price,
-tenant payer allocation or invoice/cost feed to connect a monetary budget; AgentMail has no
-documented read-only send lookup by idempotency key and its documented retry behavior has not been
-live accepted; and AgentPort exposes no enforceable one-shot revocation permit spanning remote
-provider dispatch. Live expiry, revocation latency, regional support and billing acceptance require
-separately authorized disposable credentials. Deployment remains a separate authorization gate.
-
-I reviewed every other unchecked plan against the current ordered plan list, the 2026-11-24
-readiness table and each linked latest owner ledger. No dependency changed and no independent local
-implementation or verification task became ready: APW/PW need owner-approved contracts or staging
-receipts; S/U and SPR need supported providers, jurisdiction configuration or live Cloudflare
-receipts; SC needs durable consent/cap contracts; K/EP/TBR/P need their recorded identity, price,
-policy, practitioner or deployed-evidence prerequisites; AgentPort messaging and AgentPhone need
-verified terms/API/payer/region contracts; WhatsApp needs migration authorization and test account;
-the two prototypes need practitioner-approved scope. The CB06 status and provider work remain open.
-The queue is blocked with work remaining and rollout/deployment disabled. Resume when one of these
-exact dependencies changes; keep `AGENTS.md` without an active pointer until then.
-
-## Checkpoint archive
-
-The former AGENTS.md is preserved at [checkpoints through 3a8701a6](agents-checkpoints-through-3a8701a6.md).
-Its dated pointers document prior work. Resume through the active queue above. Copies from the
-planning branch are kept under [planning branch snapshots](../research/planning-branch-snapshots/).
-Use the current plans and ledgers for implementation status.
-
-**J2.4 implementation checkpoint (2026-11-30):** fetched `origin/Mcbt5s-Backup-2` and fast-forward integrated outside commits `c8ff5e05` (Agents shell parser sends full-bash scripts to just-bash instead of rejecting them) and merge `0787e7cf`; neither changes the active plan or J2.4 contract. The local-only J2.4 fixture now seeds a signed QA template, drives the normal Shell create/review/approve path, and asserts stored Space/Project STT defaults, the active Free-plan managed-model default, and the activation API's selected runtime, plan-denied runtime downgrade, applied STT, and fallback STT decisions. Browser workflow grep now includes J2.4. Local acceptance uncovered D-046: a successful `INSERT OR IGNORE` in the SpaceDO activation claim returned `rowsWritten=0` under this Workerd build, leaving an `installing` record and false conflict. The claim now reads SQLite `changes()` within the same synchronous transaction; J2.4 passes on desktop Chromium and mobile Chromium. The reference installation claim suite passes 3/3, Spaces and Shell typechecks pass, the quality validator passes (46 defects / 11 groups / 45 cases / 62 capabilities), inventory check passes (9 files), and `git diff --check` passes. The local WebKit and tablet launches are blocked because this machine lacks `libgtk-4`, `libgraphene`, `libharfbuzz-icu`, `libmanette`, `libhyphen`, and `libGLESv2`; GitHub Actions installs these dependencies. Read-only subagent audits confirmed the harness gaps and expected Shell/API response contract; neither changed files. **Outside priority change:** owner-authored commit `d0470977` adds a priority override to complete NPR1–NPR7 before resuming NQA10; the newer owner instruction takes precedence. The J2.4 code and fix remain uncommitted and preserved in the working tree. **Resume action after NPR completes:** finish J2.4 by rerunning its four-project browser matrix (local WebKit/tablet lack system libraries), fetch/integrate the latest remote, commit and push the preserved code, then verify its GitHub Actions browser matrix and staging run before closing J2.4. NPR1–NPR3 are the current priority task per the new plan checkpoint table.
-
-
-## NPR priority override resume checkpoint (2026-11-30)
-
-Owner-authored remote commit `d0470977` adds the NPR1–NPR7 planner/worker/just-bash plan and explicitly prioritizes it ahead of NQA10. This is a priority override, so the queued NQA10 task is paused until NPR completion. At receipt of the override, J2.4 has uncommitted local edits in `.github/workflows/browser-plan.yml`, `docs/quality/defects.jsonl`, `tests/plan/browser/06-space-lifecycle.spec.ts`, `tests/plan/runtime/spaces-worker-test-entry.ts`, `tests/plan/support/assistant-journey-api.mjs`, and `workers/spaces/src/do/SpaceDO.ts`; preserve them unchanged. Focused SpaceDO tests pass 3/3; Spaces/Shell typechecks pass; J2.4 desktop/mobile Chromium pass, while local WebKit/tablet need missing host libraries. The new plan checkpoint table's next action is **NPR1–NPR3**. **Next action:** inventory existing planner shell and coordination code, then implement the NPR1–NPR3 substeps in the new plan and update that plan's checkpoint table after every push.
-
-
-**Benchmark checkpoint (2026-12-03):** T06 passed on staging with GLM 5.3 Flash. Run `d2f3eb1e-4e22-4d85-a13e-a8e61bdc0b32`, session `d3a52ad1-0739-4915-a5f2-d9232b7c69d8`; JSON create plus planner readback succeeded. Completion visible in 54.976 s; daily meter 268,218/1M, weekly 1,216,885/2.5M. The measured amount is token quota, not a verified USD charge. Next case: T07; check quota and health before dispatch, do not bypass plan refusal.
-
-
-**Benchmark checkpoint (2026-12-03):** T07 passed on staging with GLM 5.3 Flash. Run `11b762cb-7963-40f6-8196-02963f06a5a8`, session `a5983c53-6d72-4e5e-8589-6bf691d42849`; coder Delegate plus Read and independent file GET matched exact Markdown. Completion 46.068 s; daily quota 349,479/1M. Reload confirmed NQA-004: answer remains, Last run resets to `—`. Next: T08 after quota and health gate.
-
-
-**Benchmark checkpoint (2026-12-03):** T09 failed. Run `f8fbf32a-5606-41b4-ba6a-24f85f96ec57`, session `c231d3c8-1200-4a1c-975a-6fec04dc42cb`; worker could not resolve `./clamp.js` in the isolated workspace and parent retries exhausted the run. Local replay passed, but the app did not run tests. Findings NQA-014 (Node sibling module resolution) and NQA-015 (retries after worker failure). Daily meter 675,260/1M. Continue at T10 after read-only health/quota check; do not replay T09.
-
-
-**Quota checkpoint (2026-12-03):** Latest same-account context-usage GET: daily 935,520/1,000,000, weekly/monthly 1,884,187. This rose 260,260 from the first post-T09 read (675,260); delayed settlement versus shared-tenant activity is unresolved and does not establish cross-account transcript leakage. T10 is paused before inference because 64,480 daily headroom is below prior multi-step task usage. Continue read-only QA; resume model tasks after natural reset only.
-
-
-**Read-only accessibility checkpoint (2026-12-03):** Keyboard smoke covered `/new`, `/settings`, `/workflows`, and `/extensions`. Message composer is reachable at Tab 38; sampled visible form fields have associated labels; no trap observed. Two more `/settings/data-ops` reads returned 500, reinforcing NQA-007. No form/settings mutation. Evidence is `docs/quality/benchmarks/evidence/keyboard-a11y-2026-12-03.json`. Continue non-inference QA while usage is 935,520/1M.
-
-
-**Workflow validation checkpoint (2026-12-03):** Confirmed NQA-016 in the staging UI: malformed unsaved args hide the preview and disable Save/Offline mock without an explanation. No save/mock action or workflow API write occurred; only idempotent Space Bot ensure POST. Evidence `docs/quality/benchmarks/evidence/workflow-invalid-json.png`, regression RQ-14. No source fix made; continue non-inference QA while model quota remains paused.
-
-Ruling: retire a Space's legacy sharing writers only after its scoped preview reports zero unprocessed candidates and every quarantined source has its legacy visibility/ACL bypass revoked; open quarantine metadata may remain for later admin resolution — preserves access isolation while avoiding indefinite retention of obsolete mutation paths — cost if wrong: members in quarantined legacy shares need a separate owner-approved resolution flow before access can be restored.
+| Plan queued | `98030ed8` | `git diff --check`; P0–P7 heading check; mapped source paths exist | Owner then said “Start now”; priority was promoted ahead of QA and P0 began. |
+| P0 — source inventory | `da2877d6` | `git diff --check`; whole-repository token sweep; source, route, schema, SDK and test map; internal links pass | Done. Continue with P1: additive chat kinds and group membership/invite contract. |
+| P1.1 — compatible chat-kind mapping | `c9c7e568` | Node runtime smoke; `git diff --check`; staging workflow `47162012697` passed, including ordered D1 migration/schema probe, Workers, Pages and health probe | Done. Tier-3 customer visibility is explicit; worker consultations remain internal. Next: add the membership/invite persistence model and focused migration tests in P1.2.1. |
+| P1.2.1 — additive membership schema | `57f757d3` | Python SQLite smoke verifies constraints; `git diff --check`; staging workflow `47164619253` passed migration preflight, Workers, Pages and health probe. Focused Vitest/typecheck remain unverified: local install is disallowed by the earlier owner instruction, and manual full-test workflow dispatch was rejected because workflow `naelao-full-test.yml` is disabled. | Schema deployed; continue P1.2.2 while retaining the test gap in the queue. |
+| P1.2.2 — authenticated invite lifecycle | `db264225` | Node TypeScript syntax checks and `git diff --check`; staging workflow `47168510139` passed ordered schema probe, Workers, Pages and health probe. Focused Vitest/typecheck remain blocked by no-install constraint and disabled full-test workflow. | Deployed. Follow-up found product-session routes were not allowlisted. Next: add exact allowlist entries and path tests. |
+| P1.2.2.1 — product-session routing | `80b2e0b5` | `git diff --check`; Node TS syntax checks; focused Router Vitest unavailable locally. Staging workflow `47170605434` passed ordered schema probe, Workers, Pages and health probe. | Exact allowlist paths plus positive/negative route assertions pushed. Confirm workflow; then add private bot-identity directory and Shell invite UI. |
+| P1.2.2.2 — bot directory and group UI | `e78a60cf` | Node syntax checks for SpaceDO/Spaces/Router TypeScript; `git diff --check`; added Spaces tests not run locally; Shell typecheck not run. Staging workflow `47172493687` passed schema probe, Workers, Pages and health probe. | Deployed. Source audit then found new group memberships were not handled by mention dispatch. Next: implement accepted-member dispatch and thread metadata, preserving old group compatibility. |
+| P1.2.3 — modern group mention dispatch | `161b66ea` | Node TS syntax checks; `git diff --check`; added Agents/Spaces tests not run locally. Staging workflow `47175066203` failed at ordered D1 migration/schema gate with `release migration failed closed: {'text': 'terminated'}`; Workers/Pages did not deploy. | Code is pushed. Retest this and the route follow-up after the next normal staging workflow. |
+| P1.2.3.1 — private host route resolution | `8d78b02b` | `git diff --check`; Node TS syntax checks; Shell component typecheck/tests not run locally. | Route group links through viewer-owned accepted bot IDs; staging deployment is pending the next normal workflow after prior D1-gate failure. |
+| P1.2.3.2 — deploy checkpoint and recovery | `03766871` | Staging workflow `47176428133` passed the ordered D1 migration/schema gate, Workers deploy, Shell/dashboard Pages deploy, and health probe. | P1 dispatch and private thread routing are deployed. Move to P2 execution-time authorization. |
+| P2.1 — internal guest-authority lookup | `1f378fb5` | `git diff --check`; Node 24 TypeScript syntax checks on `SpaceDO.ts`, Spaces `index.ts`, and `group-threads.test.ts`; Python SQLite source-query smoke passed. Vitest and TypeScript typecheck remain unrun locally because dependency installation is disallowed. Staging workflow `47178701368` passed. | Internal endpoint revalidates active group, both bot owners, current Space membership and accepted preset, with tests for owner mismatch, removed membership and public-response privacy. Continue P2.2 execution-time admission and least-privilege clamp. |
+| P2.2 — group mention run admission and read-only ceiling | `fbb186f4` | Node 24 TypeScript syntax checks for touched Agents files; added route test for missing/revoked authority and workspace scope regression test; `git diff --check`. Vitest/typecheck unavailable locally because dependencies are absent and installation is disallowed. Staging workflow `47181428219` passed D1/schema, Workers, Pages and health probe. | Deployed. Accepted presets remain intentionally clamped to read-only: Memory OS, workspace files, attachments and client-declared app tools are disabled; Agent DO revalidates authority; guest-owner project ACL is separate from caller quota attribution. Next: add guest-owner approval routing and revalidation across waits. |
+| P2.3 — owner-only approval routing and revocation checks | `95f3ad53` | Node 24 syntax checks for all changed TypeScript files and `git diff --check` pass. Added tests cover assigned-owner visibility/decision, revoked group membership, stored approval scope and recipient-only notifications; Vitest/typecheck unavailable locally because dependencies are absent and installation is disallowed. Staging workflow `47186281232` passed D1/schema, Workers, Pages and health probe. | Deployed. Guest approvals carry the bot owner and group scope; only that owner can read/decide while active group and Space membership remain current; resumed runs revalidate authority. Approval alerts are in-app and recipient-only, excluded from automatic external escalation. Next: implement preset-specific capabilities; keep current read-only clamp until each has dedicated enforcement. |
+| P2.4.1 — isolated group workspace foundation | `fef8c9a5` | Node 24 syntax checks and `git diff --check`; added R2 workspace, Agent37 and environment-surface regressions. Vitest/typecheck remain locally unavailable because dependencies are absent and installation is disallowed. Staging workflow `47189238215` passed D1/schema, Workers, Pages and health probe. | Deployed. Group guests now resolve file operations beneath `spaces/<space>/groups/<thread>/workspace/`, not the bot's private project prefix; private Memory OS stays disabled; container, Agent37, sidecar artifact transfer and external machine-environment access are blocked for guests. Guest tools remain viewer/read-only. This establishes the isolation boundary but does not yet provide a host-side upload/publication path or writable shared-file preset. Next: connect the group host to this namespace before enabling writes. |
+| P2.4.2 — host group workspace binding | `24717b42` | Node 24 syntax checks and `git diff --check` pass. Added authorization regressions for host, accepted guest, wrong owner, removed guest, missing actor, lost host Space membership and non-group sessions. Focused Vitest/typecheck unavailable locally because dependencies are absent and installation is disallowed. Initial staging attempt failed on Cloudflare queue consumer API error `10013` after Agents upload; rerun of workflow `47192730623` passed D1/schema, Workers, Pages and health probe. | Deployed. Spaces now resolves the current bot membership from the actual linked chat session; revoked/missing ownership fails closed rather than using the bot's private project workspace. Host and guest use the same group R2 namespace, and Memory OS is disabled for both. Guest writes remain clamped; no private-file publication endpoint exists yet. Next: implement an owner-controlled per-file publish flow from the host bot's private workspace into the group namespace, with path validation and compare-and-swap. |
+| P2.4.3 — owner-only per-file publication API | `eec118d7` | Node 24 syntax checks and `git diff --check` pass. Added tests for host-owner-only publication authority, safe relative paths, source digest mismatch, bounded copy, and create compare-and-swap. Focused Vitest/typecheck unavailable locally because dependencies are absent and installation is disallowed. First staging attempt hit Cloudflare queue-consumer API `10013`; retry of workflow `47197210385` passed D1/schema, Workers, Pages and health probe. | Deployed. A host bot owner can publish one selected private workspace file to the same relative group R2 path; the request confirms source digest and optional destination digest, excludes secret/build paths, caps each file at 2 MiB and uses destination ETag CAS. No group-run tool receives the private prefix. Unified-workspace mode fails closed until a coordinator-backed copy exists. Next: add a host-owner-only file picker and confirmation UI that previews the source hash and current destination before calling this API. |
+| P2.4.4 — owner-only publish preview and UI | `a51474a3` + type fix `0cdbb5b0` | Node 24 TypeScript syntax checks and `git diff --check` pass. Added a Space-member and host-owner-checked preview endpoint, exact router allowlist/test, bounded 100-entry scan, path filtering, source/destination SHA-256 previews, oversized destination guard, Shell API and owner/host-only dialog with explicit publish/replace confirmation. Added helper and access visibility regression tests. First workflow `47202075242` deployed Workers but Pages typecheck exposed an exact-optional-property error; `0cdbb5b0` fixed it, and staging workflow `47203543391` passed D1/schema, Workers, Pages and health. Local focused Vitest/typecheck remain unavailable because dependencies are intentionally not installed. | Deployed. The Shell exposes “Share a bot file” only for the host bot owner in its group chat. The owner can preview safe private-file candidates and hashes, then publish or replace one file with destination compare-and-swap. The server rechecks owner authority on both preview and publish. Browser-level authenticated acceptance is still pending; do not create another test account or spend live model calls if the existing account is naturally quota-limited. At this checkpoint guests remained read-only pending preset enforcement; P2.5 below now enables only exact shared_files add-only access. Next: verify P2.5 CI and staging. |
+| P2.5 — `shared_files` guest capability | `27a21ab9` | Added requested/accepted-preset resolution, viewer-surface exposure for `Write` only, explicit model parameter guidance and a central group-prefix R2 CAS guard. Regression coverage asserts unsupported presets stay read-only, group writes cannot enter private bot workspaces, and overwrite/delete are rejected. `git diff --check` and the original 16-case preset matrix pass. Local Vitest/typecheck not run because dependency installation is prohibited; staging run `47208080800` and CI `47208446142` started before the owner-role follow-up and do not verify the latest code. | Pushed. CI trigger `fb3bf173` is in place; P2.5.1 adds the guest owner role ceiling. Verify CI typecheck/test and staging on P2.5.1 before closing P2.5; authenticated browser acceptance remains quota-gated. |
+| P2.5.1 — preserve guest bot owner project role ceiling | `55f99a24` | `resolveGroupGuestFileAccess` requires `owner` or `editor` from the existing project assistant-access gate in addition to exact shared_files request/acceptance. Regression covers viewer and missing roles. `git diff --check` and the expanded 64-case preset/owner-role runtime matrix pass. CI `47209262450` failed with two group-scope TS errors and unrelated stale expectations in entitlement/model catalog unit tests. | Superseded for code by `dbdf41dc`; verify final CI and staging before closing P2.5. |
+| P2.5.2 — fix group-scope callback typing | `dbdf41dc` | Sidecar artifact and container workspace callbacks now read the verified `env.groupWorkspaceId`, which is attached after server-side group authority validation; group runs remove `memoryStore` with `delete` to satisfy exact optional property types. CI advanced and exposed additional earlier group endpoint type errors. | Superseded by `3a59cadc`; callback fix remains. |
+| P2.5.3 — fix guest-authority and publish route typing | `3a59cadc` | Guest-authority ranking is narrowed before comparison. Publication middleware is attached to each exact route; malformed authority JSON has typed empty fallbacks and fails closed. `git diff --check` passes. CI `47211445186`: lint and full monorepo typecheck pass, but root unit tests fail in entitlement/model catalog expectations before group worker suites execute. Staging `47211445156` passed D1/schema, Workers, Pages and health. | Deployed. Correct demonstrably stale unit expectations and rerun CI to reach group worker tests; then conduct authenticated acceptance only if the existing QA account has natural quota. |
+| P2.5.4 — keep CI running independent test suites | `0f80baf2` | Added `if: always()` to contract, package/worker, native Node, conformance and quality-inventory steps. Root unit failures still fail the workflow; later independent suites can report results instead of being skipped. `git diff --check` passes. CI `47214674982` completed with lint/typecheck pass and unit, contracts, package/worker, native Node and inventory failures. Staging `47214674869` passed D1/schema, Workers, Pages and health. | Completed; the group lifecycle test fixture is being corrected to seed the same project-owner ACL as production project creation. |
+
+| P2.5.5 — mirror project owner ACL in group test fixtures | `cde2c53a` | The lifecycle test's private bot owner was missing from `project_members` because its fixture inserts projects directly instead of using project creation. Production project creation inserts the creator as project owner, and the private-project visibility check correctly hid an owner with no ACL. CI `47217282628` confirms `group-threads.test.ts` passes all 8 tests; lint and monorepo typecheck pass. Other unrelated root/cross-layer failures remain, and three Agents tests expose one real approval inbox authorization bug plus two session-scope mock gaps. Staging deploy `47217282500` passed D1/schema, Workers, Pages and health. | Verified; fix assigned guest-owner inbox access and align the two session test fixtures. Live acceptance remains quota-gated. |
+| P2.5.6 — assigned bot-owner approval inbox and group test scopes | `bfa04c21` | `GET /sessions/inbox/approvals` and its read/decision routes had been blocked by middleware that allowed only Space owners/admins. Active members can now reach only approval routes; each handler still verifies assigned owner, active membership and current group authority. The inbox filters unassigned Space approvals from regular members; owner/admin and builder behavior remains. Mention-run and cross-bot-run test mocks now include real `compact-scope` ownership metadata. CI `47220222909`: lint and full monorepo typecheck passed; suite job failed overall on broad root/cross-layer/package failures and two group-related test fixture issues. Staging workflow `47220222666` passed D1/schema, Workers, Pages and health. No live inference or additional account. | Staging is deployed. Correct the two demonstrated test fixtures: preserve RequestInit in the HITL mock so `PUT` decisions reach it, and use the exact modern bot ID for mention parsing. Then rerun CI before continuing P2 access capability review. |
+| P2.5.7 — correct approval and modern mention test fixtures | `d58aee23` | The approval mock now carries `RequestInit` into its `Request`, preserving `PUT`; the modern-group mention test now uses the exact bot ID `@m2` because mention matching is exact. CI `47222288545`: lint and full TypeScript typecheck passed; `agent-approval-routes.test.ts` (3), `agent-run-session-scope.test.ts` (5), `group-mention-run.test.ts` (1), and `group-threads.test.ts` (8) all passed. The whole test job remains red: 16/829 files and 24/5,334 tests failed elsewhere, with one native Node test failure. Staging workflow `47222288417` passed D1/schema, Workers, Pages and health. No live inference, quota changes or extra account. | Verified. P2 audit found that a long-running guest run keeps its accepted write capability after removal; recheck current group authority before each tool step and again at the group workspace write boundary. |
+| P2.5.8 — revoke live group access during a running guest run | `c940e760` | Run-loop authority revalidation guards observe/reason/tool boundaries, tool dispatch checks again immediately before running, and the R2 create-only mutation path requires a fresh SpaceDO authority match. Regressions: `reasoner-depth.test.ts` 14/14 and `r2-cas.test.ts` 13/13. CI `47225200766` lint and full TS typecheck passed; focused group suites also passed (approval 3/3, run scope 5/5, mention 1/1, lifecycle 8/8, group publish 4/4). Broader suites remain red: root tests 372 failures/3,397, contracts 2/178, worker tests 23/5,337, native 1/61, and stale quality inventory. Root workspace failures include test fixtures without the required project mutation barrier; these are tracked separately from the passing group R2 regression. Staging deploy `47225200871` passed. No live inference or extra account. | Verified in focused automation and staging. Continue the owner-routed approval audit; preserve the read-only clamp until a one-time approval is enforced at the exact operation boundary. |
+| P2.6 — owner-routed approval for one out-of-preset connector operation | `0b5910cf` + `efeb81d6` + `d355a16a` + test fix `c86ccfa7` | `mcp.call` is exposed only for verified group guests, always routed through approval to the guest bot owner, one-use and bound to the exact operation/parameters; dispatch remains in the guest bot owner’s business connector scope. Replay is denied. CI `47231418813`: lint and full typecheck pass; focused group and approval suites pass (reasoner-depth 15/15, phase4 security 5/5, approval routes 3/3, run scope 5/5, mention 1/1, group lifecycle 8/8, group publish 4/4). Overall CI remains red on wider unrelated suites and stale quality inventory. Staging `47229507059` and `47231418726` passed. | Implemented for `mcp.call` only. No live approval/resume test yet; unsupported side effects remain denied. Continue with P2.7 capability audit. |
+| P2.7 — audit remaining group preset and side-effect capabilities | `931dc60d` documentation checkpoint | Audited `ScriptToolSurface`, group R2 CAS, current authority payload and guest preset resolution. `shared_files` is create-only and owner/editor gated; only configured business-scope `mcp.call` has a safe exact owner-approval path. `accepted_target` is free text with no canonical host resource resolver; `full` cannot include private chats, memory or files. Existing focused CI and staging passed. | Keep unsupported presets clamped. Follow-up source trace found that another accepted member cannot invoke the host bot because workspace authority requires actor=target owner. Do not relax this alone; add a safe P2.8 group-run boundary that retains group filesystem isolation and suppresses private chats/files/memory before live acceptance. |
+| P3.1 — caller/bot-owner/group usage attribution | `658c3d33` + `be61ed71` | Additive migration and reserve/settle propagation through the existing tenant meter. Follow-up registers checksum/schema version, runner expectations and probes in all deploy workflows; Python SQLite smoke, release-manifest validation and 30 focused Python tests pass. Staging `47236452111` passed. CI `47236452096` lint/typecheck passed; broad unit/integration job failed on existing Knowledge, SDK and generated-inventory expectations. | Deployed. Attribution remains metadata on the existing tenant reservation and usage meter; no user wallet was added. Continue P2.8. |
+| P2.8.1 — cross-owner invocation in read-only group scope | `3efeb2af` | Added current group-member invocation authority; target must be accepted with a live owner, target default agent must match, and caller must remain an accepted live Space member. Runtime uses only group R2, disables memory/apps and clamps tools to group-file/public-web reads; authority is rechecked during execution. `git diff --check`, Node 24 TS syntax checks, CI lint/typecheck, and focused tests pass: `phase4-security` 6/6, `agent-run-session-scope` 5/5, `group-mention-run` 1/1, `group-threads` 8/8. Broad CI remains red (23/5,342 worker tests and unrelated root/contracts/inventory failures); no focused group failure. Staging run `47238688876` passed for this code; duplicate push deploy `47239123361` passed. | Code/deploy verification complete. The staging app loads in headless Chromium and the saved QA session authenticates. Two-owner live acceptance remains blocked because only one authorized test account is saved and account creation to bypass a natural quota is prohibited. No live model call or account creation. Continue with P3 guest-model/fallback admission and group reply caps; revisit live acceptance when a second authorized account is available under the existing quota rules. |
+| P3.2 — cap group fanout at four bot replies | `1f20fdc8` | The existing dispatcher allowed five bot responses per human message, conflicting with the recorded P3 cap of four. Lowered the shared mention dispatch cap to four and added a five-member group regression that expects only the first four group-order replies. `git diff --check` passes and staging deploy `47241149090` succeeded. CI `47243422918` lint/typecheck passed; focused tests passed: `group-mention-run` 1/1, `group-threads` 8/8, `agent-run-session-scope` 5/5, `phase4-security` 6/6. Broad CI remains red on root tests 374/3,397, contracts 2/178 and worker tests 23/5,342; none of the focused group tests failed. | Completed. Continue with P3 guest model/fallback policy and affordability handling; keep depth cap at three and replies at four. |
+| P3.3.1 — persist owner guest-model policy | `e716461a` | Dedicated additive SpaceDO table and owner-only policy read/write route. The owner must be current `projects.created_by` and an active Space member. OpenRouter ids receive syntax validation; runtime still must enforce plan/catalog evidence. Node 24 syntax parsing, SQLite migration smoke and `git diff --check` pass. Focused Vitest is blocked because dependencies are absent and install is disallowed. Staging `47245681606` passed; CI lint/typecheck passed, but broad unit/integration job `47245681684` failed without per-test details accessible through the run-log endpoint. Local Vitest remains blocked by the no-install instruction. | Deployed to staging; broad test failure attribution is open. Continue with P3.3.2 runtime policy wiring while preserving the verification gap. |
+| P3.3.2 — apply owner guest model at group execution | `f1c9ddd7` + correction `ffc4d072` | Internal guest authority returns current owner policy; group execution gives the owner-selected model precedence over caller input while keeping caller plan, Space-policy and live catalog checks. Added selection/format and authority-projection regressions. The initial commit hit an exact-optional assignment error at `workers/agents/src/index.ts:2314`; `ffc4d072` assigns only when the selected model is defined. Node syntax and focused runtime checks pass; model helper Vitest is 3/3. Staging `47247373405` (initial behavior) and `47249134361` (correction) succeeded. CI `47249134464` lint and all-workspace typecheck pass. Broad tests fail on 91/344 files and 374/3,397 tests, including existing model/reasoner, scheduled-job and migration-fixture failures; native `prepare-dynamic-containers` also fails (expected 1, got 0). Dedicated group worker test results are not exposed. Local group lifecycle tests cannot start because `@naelao/db` dist is missing; dependency install was not run. | Guest model selection deployed; broad CI failures remain open/unclassified, and focused group lifecycle verification remains blocked. Continue with P3 affordability/refusal and cheaper fallback for confirmed pre-inference budget denials. Keep the tenant meter; don't release earlier-call holds. |
+| P3.3.3 — cheaper fallback after project spend-cap denial | `308ce1c7` + `8e82a5d5` | Added a server-validated group-only fallback path. The fallback must match owner policy, caller plan and Space policy; fresh evidence must preserve payer, plan and context, support text/tools, and be strictly cheaper by token rates. The reasoner retries only on `project_spend_cap_reached`; plan-quota denials/provider errors never switch models. The caller's existing token reservation is reused, and selected fallback pricing/model flow into reserve and settlement. Focused catalog/group-policy Vitest passes 15/15; CI `47253848847` lint and all-workspace TypeScript typecheck pass; focused CI suites pass (catalog 10/10, reasoner fallback 2/2, guest model 3/3). Broad CI remains red: repository unit/integration 91/344 files, 374/3,397 tests failed; package/worker suite 15/831 files, 23/5,349 tests failed (5,319 pass, 7 skipped); contract suite 2/17 files, 2/178 tests failed; quality-inventory check also fails. These failures remain open/unclassified. Staging `47253849007` passed schema, Workers, Pages and health. No live inference or quota changes. | Complete. Continue P3.3.4: expose useful, accurate affordability/refusal details without adding a wallet or revealing sensitive billing data. |
+| P3.3.4 — explain guest-run budget refusals | `ce73fc83` + `43a27590` | Budget denials include the estimated maximum hold in credits and token estimate when verified pricing exists, identify whether the caller plan allowance or bot owner's project cap blocked the run, and give the appropriate next step. A budget denial returns an assistant answer so the user sees the refusal in the chat; it states that no inference was sent. Exact remaining balances are intentionally omitted from shared group transcripts under the privacy ruling in the implementation queue. Focused formatter Vitest passes 3/3; Node syntax checks and `git diff --check` pass. First implementation `ce73fc83` passes lint/typecheck and the formatter test (3/3) in CI `47255819380`; its broad suites remain red: unit/integration 91/344 files, 374/3,397 tests; package/worker 15/832 files, 23/5,352 tests (5,322 pass, 7 skipped); contracts 2/17 files, 2/178 tests; quality inventory fails. Staging `47255819488` succeeds. These broad failures remain unclassified. Follow-up `43a27590` makes the refusal visible as a normal chat answer; CI `47257158029` passes lint/typecheck and the focused formatter tests 3/3, with staging `47257158028` passing. Broad suites remain red/unclassified with the same totals listed above. No live inference or quota changes. | Verify corrected SHA; then continue P3 affordability and group acceptance without quota bypass or extra accounts. |
+| P3.3.5 — host-funded group pool | In progress; backend routing deployed, UI and focused admission-path proof remain | Existing project spend uses a single-writer `project_spend` tally plus holds; there is no group wallet/pool today. The recorded ruling uses the host bot's existing daily project cap/ledger as the pool; each inference first reserves there, 402 cap exhaustion falls back to the caller's existing tenant plan, and service errors fail closed. The tenant plan reservation remains mandatory and caller-attributed; it is the only plan meter. Pool-enabled group invocations do not also reserve the guest bot cap. There is no wallet, top-up balance, second settlement ledger or per-group cap; this shares the host daily cap with its other runs. Substep 1 (`57f80aa5`) adds additive migration 173, validates a positive host cap, persists the host-membership opt-in and exposes it only through current guest authority. Its group-thread suite passes 10/10 and staging `47259416969` succeeds. Type correction `58295ff7` passes CI lint and workspace typecheck and staging `47260524034`; its group-thread suite passes 10/10. Substep 2 (`32cae34f`) routes each inference through the host cap, settles successful host reservations by inference, releases holds if the caller plan denies admission, and falls back to caller plan admission on host cap exhaustion. Its helper tests pass 3/3 locally and `git diff --check` passes. CI `47262978116` passes lint and workspace typecheck; focused `group-pool-admission` is 3/3 and `group-threads` is 10/10. Broad CI remains red/unclassified: root tests 91/344 files and 374 failures; contracts 2/17 files and 2 failures; package/worker tests 16/833 files and 24 failures; generated quality inventory is stale. Staging `47262978150` succeeds, including additive D1 migration, Workers, Pages and health probe. Local Spaces Vitest and package typechecks remain blocked in this partial checkout by missing built `@naelao/tracing` and `@cloudflare/workers-types`. Substep 3 (`760c05b8`) adds the host-pool checkbox, cap-dependent enablement, and copy distinguishing platform-paid runs from BYOK. CI `47264586006` passes lint and all-workspace typecheck; broad suites fail at the same open/unclassified totals. Staging `47264585972` succeeds through D1, Workers, Pages and health. The CI workflow does not run `apps/shell` Vitest. Substep 4 (`06844556`) extracts the request payload builder into a dependency-light module and uses it in the API client; focused local tests pass 2/2 and CI lint/typecheck pass. Staging attempt 1 (`47266068329`) hit Cloudflare API 10021 while generating the portal-router D1 binding after migrations had passed; retry attempt 2 succeeds through Workers, Pages and health. Substep 5 (`c7d60f84`) keeps pool holds tracked after a failed release, retries all remaining tracked holds during run-final cleanup (including a hold dequeued for a failed settlement), and removes them only after confirmed release or settlement. CI `47268416829` passes lint/typecheck; new caller-plan denial test passes in `reasoner-depth` (16/16) and pool admission/hold tests pass 6/6; broad CI remains open/unclassified at root 91/344 files and 374 failures, contracts 2/17 files and 2 failures, package/worker 16/833 files and 24 failures, plus stale inventory. Local pool tests pass 6/6; local reasoner suite is blocked by missing built `@naelao/billing-core` in this checkout. Staging `47268416832` succeeds through D1, Workers, Pages and health. **Blocked:** the two-owner live caller-pays/host-pool acceptance requires a second authorized staging account and natural quota under the existing limits; no extra account, quota increase or bypass was used. | P3.3.5 implementation is deployed. Keep the live two-owner acceptance blocked with that resume condition; continue with P4 by inventorying ownership transfer, Space oversight, and group-removal paths, then close verified gaps without exposing private owner chats. |
+
+| P4.1 — accepted ownership transfer | Deployed; broad CI remains red | Additive migration 174 and request/inbox/accept/decline/cancel routes are deployed. Acceptance transaction switches project owner, project ACL and guest-model policy; host groups follow the bot, guest memberships are revoked, and host-pool opt-in is cleared. The former owner retains creator-only historical tier-4 chat access, with no current bot execution authority. Transfers reject the Space bot and any bot with unrelated legacy project members until P5 migration. Focused ownership-transfer tests pass 2/2 in CI; typecheck and lint pass. CI `47271813556` fails broader root, contract and package/worker suites, including the stale migration-version assertion (expected 172, current 174) and generated quality-inventory drift; these failures are not evidence against the focused transfer tests. Staging `47271813647` succeeds. Local SQLite migration smoke, TS/TSX syntax checks and `git diff --check` passed before push; focused Vitest could not start locally because built `@naelao/tracing` and Hono are missing. | Complete. Continue with reversible owner/admin pause and run-admission enforcement, then metadata-only admin group removal. |
+| P4.2 — reversible pause and enforcement | Deployed (`1a11c65b`) | Additive migration 175 adds reversible pause fields separate from archive. Owner and Space owner/admin can pause/resume; ordinary members cannot pause or read a private bot. The project UI shows the control only to owner/admin and explains in-flight work may finish. The shared run gate returns 423 before new inference/reservation; paused inbound channel events are held before dispatch and left retryable. Focused Spaces tests pass 13/13 locally (pause authorization and migration replay); Agents admission tests pass 3/3; Router product-path tests pass 151/151. CI `47274725934` passes lint and full workspace typecheck; its focused bot-pause (2/2), migration replay (11/11), Agents admission (3/3) and Router path (151/151) suites pass. Broad CI remains red: 15/835 package/worker test files failed (820 passed), 23/5,366 tests failed (5,336 passed, 7 skipped), and the generated quality inventory is stale; failures are not classified by this substep. Staging `47274725768` succeeds through migration 175, Workers, Pages and health. | Complete; P4.3 is deployed as `49c856ca`. |
+| P4.3 — metadata-only Space-admin group removal | `49c856ca` | Local Spaces group-thread Vitest passes 11/11; local Router product-path Vitest passes 152/152; Spaces typecheck passes. CI `47276916147` lint and full workspace typecheck pass; focused Spaces `group-threads.test.ts` passes 11/11. Broad suites remain red: unit/integration 91/344 files and 374/3,397 tests failed; contract 2/17 files and 2/178 tests failed; package/worker 15/835 files and 23/5,368 tests failed (5,338 pass, 7 skipped); quality-inventory check fails on existing generated drift. Router and Shell local typechecks are blocked by unbuilt workspace exports, but CI workspace typecheck passes. Staging workflow `47276916000` succeeds through schema preflight, Workers, Pages and health probe. `git diff --check` passes. | Deployed. Space admins get metadata-only guest membership oversight and can revoke a guest; no transcript route is exposed and hosts cannot be removed. Next: P5 inventory the concrete migration data and idempotency requirements, then add a reviewed, additive conversion with quarantine for ambiguous owners before retiring legacy sharing reads/writes. |
+| P5.0 — legacy sharing conversion rules | `f0783744` | Read-only inventory of project visibility, creator ownership, `project_members`, legacy `group_project_ids`, bot owner mapping, Space singleton behavior and five-bot cap; `git diff --check` | Done. Unique current same-Space bot owners may become pending read-only guests; unresolved owners and over-cap projects are quarantined; no starter bot or legacy table deletion. |
+| P5.1 — additive ledger and quarantine schema | `0198453c` | SpaceDO migration replay tests pass 11/11; Spaces typecheck passes; CI `47279120333` lint/typecheck and focused migration replay pass; staging `47279120183` passes schema, Workers, Pages and health. Broad suite failures remain at the recorded recurring baseline and unclassified. | Done. Migration 176 adds per-source conversion records and metadata-only issue rows; legacy data is unchanged. Next: admin-only read-only dry-run preview. |
+| P5.2 — read-only migration preview | `a3c5181f` | Local Spaces group/migration-preview/migration-replay suites pass 26/26; Router product-path tests pass 153/153; Spaces typecheck and `git diff --check` pass. CI `47280601236`: lint, full workspace typecheck and conformance (2/2) pass; focused Router and Spaces tests pass (153/153, 12/12, 3/3); broad unit/integration is red at 91/344 files and 374 failures; contracts 2/17 files and 2 failures; package/worker 16/836 files and 24 failures (820 pass, 7 skipped); native Node 60/61 passes with unrelated `publish-registry` failure; generated quality inventory is stale. Prior queue baseline was package/worker 15/835 and 23 failures, so the additional broad failure is not attributed without further comparison. Staging `47280601261` passes schema preflight, Workers, Pages and health. | Deployed. Preview returns only aggregate counts and issue codes to Space admins; it does not mutate data. Broad failures remain open and unclassified. Next: implement P5.3 bounded idempotent conversion and deterministic SQLite tests. |
+| P5.3.1 — bounded legacy sharing conversion code | `21e28577` | Local Spaces group/conversion/preview/migration tests pass 32/32; Spaces typecheck passes; Router product-path tests pass 154/154; `git diff --check` passes. CI `47284843776`: lint and full workspace typecheck pass; all focused changed suites pass, including Router 154/154, Spaces group threads 18/18, migrations 11/11 and preview helper 3/3. Broad suites remain red: unit/integration 91/344 files and 374 failures; contracts 2/17 files and 2 failures; package/worker 15/836 files and 23 failures; native Node 60/61; generated quality inventory is stale. These match the existing broad failure categories; they remain open and unclassified. Staging deployment `47284843749` passes schema preflight, Workers, Pages and health probe. Live staging acceptance on a newly created isolated QA Space: authenticated preview returned 200 with one ready public bot; batch size 1 converted it (200, `processed=1`, `converted=1`, no quarantine); follow-up preview showed zero candidates and one conversion record; a repeat batch returned zero processed; owner project readback showed `visibility=private`; unauthenticated conversion returned 401, incorrect confirmation returned 400, and preview remained unchanged. No agent run or LLM call was made. | Code and isolated staging acceptance are complete. Continue P5 with an audit and safe retirement path for remaining legacy sharing API/UI; do not retire legacy paths while any active Space's preview still reports candidates or open quarantine. |
+| P5.4 — legacy share path audit | `5686bf25` | Source review covers `/projects/:id/members` read/write/delete routes; project create/update `visibility`; thread create/PATCH `group_project_ids`; project and thread visibility predicates; Shell bots/group and member panels; and extension/channel authorization callers. Staging `47284843749` conversion proof confirms the candidate path is usable; broad CI status and live acceptance are recorded above. | Audit found that blanket removal is unsafe: some owner checks still call project-member list routes, and legacy read paths are the fallback until each Space is converted. Next: add a per-Space retirement marker and an explicit confirmation route that refuses retirement while fresh candidate counts are nonzero; then gate legacy writers/readers and hide their UI only after that Space is retired. Preserve legacy schema and quarantine metadata. |
+| P5.4.1 — per-Space retirement gate and reopened-source quarantine | `12ce68d7` (contains `a2f622f4`) | Local Spaces group-thread, preview-helper and migration replay suites pass 35/35; Spaces `tsc --noEmit -p .` and `git diff --check` pass. Staging `47290122450` passes. CI `47290122398` passes lint/typecheck and retains broad failures recorded in the queue. | Done. Migration 178 adds a per-Space retirement marker, zero-candidate transaction guard, idempotent marker, reopened-source quarantine, retired-Space guards and canonical owner lookup. Old schema remains. Follow-up substeps completed through P5.4.6; see rows below and queue.
+
+
+| P5.4.6 — canonical project authority consumers | `129cd4b8` | Local focused suites pass: Agents 5/29 plus 2/21, Spaces 4/13, Browser 2/7; all three worker typechecks pass; full Browser 24/24; `git diff --check` passes. CI `47300567835` passes lint/full typecheck and changed suites; broad unit/contract/package/native/inventory jobs remain red. Staging `47300567803` succeeds. Live isolated Space retirement readback is verified; no model call, account creation or invite. | Done. Runtime project callers use assistant-access; former-member readback is still blocked because a real invite would send email. Next: P5.6.1 remove/replace remaining visible project-member roster surfaces; preserve migration endpoints for unretired Spaces and retain schema. |
+| P5.6.1 — retire user-facing project roster controls | `58c85221` | Workspace-admin 11/11; Agents typecheck and focused WhatsApp/inbox tests 23/23; Shell typecheck; `git diff --check`. CI `47305442997`: lint and full workspace typecheck pass; broad repository tests remain red (93 failed files/376 tests, package and worker suite 18 files/33 tests, two contract failures, native Node 1/61, stale generated inventory). Staging deploy `47305443115` succeeds. Browser on the existing QA account exposed the Space bot's thread-list API returning 404 for an active member; request ID `818eb60d-d436-4183-abe1-2c30a8f71929`. No model call or account mutation. | Pushed/deployed; legacy migration/backend compatibility remains for unretired Spaces. Follow-up P5.6.2 fixes Space bot owner-chat listing/creation authorization and refreshes two stale test fixtures. |
+| P5.6.2 — retain private chats on the Space bot | `eab3fad6` | `space-bot.test.ts` and `worker-preferences.test.ts` pass 22/22; Spaces typecheck and `git diff --check` pass. CI `47308739742`: lint/typecheck pass; affected suites pass in CI (space-bot 8/8, worker-preferences 14/14). Broad suites remain red: unit/integration 93 failed files/376 tests, contracts 2/17, packages/workers 16 files/31 failures, native Node 1/61, and stale generated inventory. Staging workflow `47308739688` succeeds. On staging `/bots`, `GET /v1/spaces/fc54a368-35a6-478e-b439-74176c1cf63f/threads?project_id=53ef2fb3-6541-49b5-a3d1-6ea049cfff20` returns 200 `{data:[],count:0}`; `POST /space-bot` returns 200 for the existing singleton. No chat was created and no model call was made. Screenshot: `/tmp/naelao-spacebot-p562.png`. The browser emitted one generic resource-404 console message without a matching failed API response; it remains unclassified. | Done. Active Space members can create/list only their own Space bot chats; other member/outsider privacy is covered by tests. P5 sharing conversion and retirement paths are complete while legacy compatibility remains for unretired Spaces; schema deletion stays blocked. Next: P6.1 inventory every user/developer-facing project/thread term and define old API aliases before renaming. |
+| P6.1 — public naming audit | `924f581a` | `docs/research/bots-and-groups-rename-audit.md` maps the main Shell routes/copy, Spaces and Agents API route families, client/agent SDK exports, templates, docs, compatibility requirements and internal identifiers to preserve. Search covers Shell, SDK exports, template UI and route registrations. `git diff --check` passes. The docs-only commit is intentionally excluded from CI and staging by workflow path filters. | Done. Canonical public route ruling: `/spaces/:spaceId/bots` and `/spaces/:spaceId/bots/:botId/chats`; old project/thread/session paths remain deprecated adapters. Next: P6.2, update the primary bot list's public labels and descriptions. |
+| P6.2 — primary bot list heading and descriptions | `5925e018` | Shell typecheck and Shell Vitest pass (68 files/215 tests). CI `47311777239`: lint and full TypeScript typecheck pass; the broad test job fails on existing failures (package/worker assertions, one native Node test, and stale generated quality inventory); the changed Shell suite passed in CI. Staging `47311777106` succeeds. Browser `/bots` shows the new “Bots” heading and bot/chat summary; all observed API requests return 200, no failed requests, no model call. Screenshot: `/tmp/naelao-bot-copy-p562.png`. Remaining card and section copy still says “Projects”, “Project Bot”, “threads”, and “New thread”. | Heading and summary are deployed. Next: P6.2.1, complete user-facing card copy, verify and checkpoint; then P6.3 bot collection/detail route aliases. |
+| P6.2.1 — finish primary bot-list copy | `c29946fd` | Shell typecheck and Vitest (68 files/215 tests) pass; `git diff --check` passes. Staging `47314082412` succeeds. Browser `/bots` shows bot/chat wording across card, empty, loading, error and action labels. All 26 observed API requests succeeded; no failed requests, no chat/message and no model call. Screenshot: `/tmp/naelao-bot-copy-p621.png`. CI `47314082354` passes lint/full typecheck; broad tests remain red on existing package/worker assertions and stale generated quality inventory. | Done. Follow-up P6.2.2 updates the Space bot’s stored server-generated description, which still claimed it “sees every project.” |
+| P6.2.2 — correct canonical Space bot description | `5902712f` | Updated the canonical row in place, legacy adoption, and new Space bot creation; `space-bot.test.ts` 8/8 and Spaces typecheck pass. Staging `47316137713` succeeds. The first browser load still rendered the old database description because `/projects` GET preceded `/space-bot` POST; a second load showed the corrected database value. All 26 observed APIs returned 200, no message/model run. | Deployed. The initial list/ensure race is handled by P6.2.3, which will render fixed Space bot copy independent of the stored description. |
+| P6.2.3 — make system-bot card copy race-safe | `11c32a8d` | Shell typecheck and Vitest (68 files/215 tests) pass; `git diff --check` passes. CI `47318581925`: lint and full TypeScript typecheck pass; broad unit/integration fails on existing failures and stale generated quality inventory. Staging `47318582558` succeeds. First-load browser verification on `/bots` shows `Space assistant. Chats are private to you.` independent of stored description. All 26 observed API calls return 200; no failed APIs, chat, or model run. Screenshot: `/tmp/naelao-bot-copy-p623.png`. | Done. P6.3 implements exact bot collection/detail route aliases with authorization and method/query/body-preservation tests; preserve old project routes as adapters and do not expose bot-scoped chat aliases until chat-to-bot ownership is enforced. |
+| P6.3 — public bot collection and detail aliases | `77b33095` | Router typecheck passes; focused Router route and extension path suites pass 157/157; `git diff --check` passes. Staging `47320388365` succeeds. Browser read-only calls using the existing QA session return 200 for `GET /spaces/:spaceId/bots` and `GET /spaces/:spaceId/bots/:botId`; legacy list returns 200. No writes, chats, or model calls. CI `47320388251`: lint and full TypeScript typecheck pass; broad tests remain red (16 package/worker files with 31 failures, one native Node test failure, and stale generated quality inventory; unrelated repository failures continue). | Done. Ruling: expose only the exact collection and detail aliases until each subresource and method has an explicit authorization review — prevents a broad wildcard from making retired or internal project routes public — cost if wrong: API adoption takes more small alias releases. Next P6.4: add narrowly allowlisted, read-only bot workspace file-list and file-read aliases, with traversal, method, and product-session path tests. |
+| P6.4 — read-only bot workspace file aliases | `07f28ce6` | Router typecheck passes; focused Router route and extension path suites pass 159/159; `git diff --check` passes. CI `47322931762`: lint/typecheck pass and `bot-route-aliases.test.ts` passes 4/4; broad failures remain (unit/integration 93/344 files, contracts 2/17, package/workers 16/838 files with 31 failed tests, one native Node test, stale generated inventory). Staging `47322931782` succeeds. Read-only browser checks compare legacy and bot routes: file list returns 200/200 with matching count 0; a unique absent file returns 404/404. No file contents read, writes, chats, or model calls. | Done. Ruling: alias only GET on workspace file listing and single-file reads; preserve the existing Spaces path normalization and workspace policy — supports bot-named clients without granting writes or migration access — cost if wrong: add more explicit aliases after reviewing their owner and group policies. Next P6.5: bot-scoped chat list alias; force the bot ID from the path over any caller query, and defer chat detail until stored bot ownership is checked. |
+| P6.5 — bot-scoped chat collection | `d3f9b3b2` | Router typecheck passes; focused Router route and extension path suites pass 161/161; `git diff --check` passes. CI `47324887715`: lint/typecheck pass; `bot-route-aliases.test.ts` passes 6/6; broad failures persist (unit/integration 93/344 files, contracts 2/17, package/workers 16/838 files, one native Node test, stale generated inventory). Staging `47324887769` succeeds. Existing QA browser read-only check: legacy and bot chat lists both return 200, IDs/count match (0); a deliberately conflicting `project_id` query is overridden by the path bot; returned compatibility rows carry `chat_id` and `bot_id`. No writes, new chats or model calls. | Done. Ruling: list scope comes only from the bot path and response adds `chat_id`/`bot_id` while preserving legacy fields — prevents query-based cross-bot broadening while supporting migration — cost if wrong: group rows need an explicit host/member distinction (the alias uses the accepted group host bot ID). Next P6.6: inspect thread-detail data and add a chat-detail alias only with a stored bot ownership or accepted-group-membership check. |
+| P6.5.1 — enforce canonical bot chat-list privacy | `c1fc13f9` | Spaces and Router typechecks pass; focused Spaces tests pass 30/30 locally; Router alias test passes 6/6. CI `47327683147` passes lint, full typecheck, Router alias 6/6, Space bot 9/9 and group threads 21/21. Broad failures match the recorded baseline: unit/integration 93/344 files and 376 failures; contracts 2/17; package/worker 16/838 files and 31 failures; native Node and generated quality inventory failures. Staging `47327683043` succeeds through schema preflight, Workers, Pages and health probe. | Done. The Router forwards `bot_chat=true`; SpaceDO returns only owner-private non-internal tier-4 chats and accepted groups, with no read-time team-room backfill. Ruling: keep the canonical bot chat collection distinct from permissive legacy thread listing — enforces the approved private owner/group model — cost if wrong: legacy chats outside those categories need explicit conversion or a future supported chat kind. Follow-up P6.5.1.1: make internal-chat exclusion unconditional even when a caller asks to include system rows. |
+| P6.5.1.1 — prevent internal rows expanding bot chat lists | `e87d6bb0` | Spaces and Router typechecks pass; Spaces `space-bot.test.ts` + `group-threads.test.ts` pass 30/30; Router alias tests pass 6/6; `git diff --check` passes. CI `47329081658` passes lint/full typecheck and directly affected suites (Router alias 6/6, group threads 21/21, Space bot 9/9); broad unit/integration, contract, package/worker, native Node and quality-inventory jobs remain red on the recurring repository baseline. Staging `47329081732` succeeds through schema preflight, Workers, Pages and health. Browser `/bots` on the existing staging QA account: legacy thread list reads returned 200; canonical `GET /v1/spaces/:spaceId/bots/:botId/chats?project_id=conflicting&include_system=true` returned 200 with `{count:0,data:[]}`. The path bot remained authoritative; no chats, messages or model calls. Screenshot `/tmp/naelao-p6511-bot-chat-check.png`. The test account session was revoked after verification. | Done. Ruling: canonical bot chat scope must suppress internal rows even when the generic thread-list flag requests system rows — protects the user chat boundary — cost if wrong: a future visible system chat needs an explicit user-facing chat kind. Next P6.6: add a bot-scoped chat detail route only after the stored bot owner or accepted group membership is checked against the path bot and current viewer. |
+| P6.6 — bot-scoped chat detail authorization | Done — `73a7cd49` | Local Router alias suite passes 7/7, Spaces group-thread and Space-bot suites pass 31/31, both worker typechecks and `git diff --check` pass. CI `47332150092`: lint and full TypeScript typecheck pass; changed CI suites pass (Router 7/7, Spaces group threads 22/22 and Space bot 9/9). Broad CI remains red on existing categories: unit/integration 93/344 files and 376 failures, contracts 2/17, package/worker 16/838 files and 31 failures, plus generated quality-inventory drift. Staging `47332150111` succeeds through ordered schema gate, Workers, Pages and health probe. No live model call or app-data mutation. | Exact GET-only `/spaces/:spaceId/bots/:botId/chats/:chatId` alias enforces the path bot's current owner and live Space membership; owner reads are limited to their non-internal tier-4 chats; group reads require that same bot's accepted modern group membership. The legacy route remains unchanged. Next: P6.7, add canonical Shell bot/chat URL aliases through the same existing pages and preserve old bookmarks/query state. |
+| P6.6.1 — bot chat detail alias and authorization | Complete — `73a7cd49` | Router/Spaces local focused tests and typechecks pass; CI typecheck/lint and changed suites pass; staging deploy/health probe succeeds. No model calls or staging chat writes. | Done. Next task P6.7 is canonical Shell bot/chat URL aliases; preserve legacy project/thread URLs. |
+| P6.7 — canonical Shell bot/chat URL aliases | Deployed — `e9506e2f` | `bot-chat-route-aliases.test.ts` passes 2/2; Shell typecheck and `git diff --check` pass. CI `47334530898`: lint and workspace typecheck pass; broad unit/integration, contract, package/worker, native Node and generated quality-inventory steps fail in recurring repository-wide categories, with no changed route failure identified. Staging `47334531122` succeeds through schema gate, Workers, Pages and health probe. No account/data mutation or model call. | Ruling: use Next rewrites into existing authenticated pages, preserving query state and legacy URLs — keeps established auth and data-loading authoritative — cost if wrong: a later visible redirect may be needed for canonical browser URLs. Next: P6.8 audit and update generated Shell links to use the bot/chat URLs while preserving legacy entry points. |
+| P6.8 — generate canonical Shell bot/chat links | Deployed — `103ef4cf` | Shared `botHref`/`botChatHref` helpers use independently encoded path segments and preserve query state. Updated bot list/group navigation, bot detail chat rows and controls, shared sidebar, session redirects, chat switcher, notifications, template/department links and decision-review links. Projectless historical chats and app-resource APIs retain legacy identifiers. Full Shell Vitest passes 70 files/219 tests and Shell typecheck passes. CI `47337739357`: lint/typecheck pass; broad suites fail at their recurring repository baseline (unit 93/344, contracts 2/17, packages/workers 16/838, plus native/inventory failures), with no bot-route failure. Staging `47337739363` passes schema gate, Workers, Pages and health probe. | Ruling: new UI links use bot/chat vocabulary while old route handlers remain available — consistency without breaking bookmarks or projectless history — cost if wrong: external clients may keep emitting old route names until deprecation. Next: P6.8.1, ensure group chat links select the viewer's accepted member bot for the authorization path. |
+| P6.8.1 — select viewer bot for group chat links | Deployed — `c12d9666` | Group cards, recent links, project chat rows and session browse prefer `viewer_group_bot_ids[0]`, falling back to host/project IDs for legacy records. Full Shell Vitest passes 70/219; Shell typecheck and `git diff --check` pass. CI `47339317402`: lint/typecheck pass; broad failures recur in unit 93/344, contracts 2/17, packages/workers 16/838, native Node and generated inventory, with no changed Shell route failure. Staging `47339317418` succeeds through schema gate, Workers, Pages and health. | Ruling: prefer the viewer's accepted member bot for group URLs — the path bot is part of chat-read authorization — cost if wrong: a guest may land on a host-only path. Next: P6.9 audit API bot/chat serialization, conflicting old/new identifiers and authorization parity; then add client SDK aliases. |
+| P6.9.1 — additive bot identity and conflicting-alias rejection | Deployed — `05c907f0` | Router `/bots` list/detail responses add `bot_id` while preserving `id` and `project_id`; path-scoped bot/chat aliases reject conflicting query/body `bot_id`/`project_id` or `chat_id`/`thread_id` with 400 before proxying. Router alias suite passes 9/9; Router typecheck passes. CI `47341689674` passes lint and TypeScript; broad unit/integration, contract, package/worker, native Node and generated quality-inventory steps fail in the recurring repository-wide categories. Staging `47341689903` succeeds through health. | Ruling: reject disagreeing legacy/public identifiers rather than silently choosing one — prevents callers from confusing resource identity during transition — cost if wrong: stale clients with contradictory identifiers need updates. Next: add `Bot`/`Chat` and `bots`/`chats` client SDK methods with compatibility tests while retaining session lifecycle methods. |
+| P6.10 — client SDK bot/chat APIs | Deployed — `ddfede4d` | Adds typed `Bot`/`Chat`, `bots.list/get/update`, and `chats.list/get` over authorized public routes; legacy response IDs and session lifecycle APIs remain. Focused test passes 2/2; client SDK build/typecheck and dependent Agent SDK typecheck pass. CI `47343456561` passes lint/typecheck and the new test; broad unit/integration has 376 baseline failures, with contracts/packages/workers/native/quality inventory also failing in recurring categories. Staging `47343456414` succeeds. | Ruling: expose existing authorized read/list and bot-update capabilities under canonical names — avoids suggesting unsupported chat creation or mutation — cost if wrong: future chat lifecycle needs additive methods. Next: P7.1 map safe group extension operations against live group-membership and Blackboard authorization before adding routes. |
+| P7.1 — group API authorization discovery | Ready — documentation checkpoint | `docs/research/group-sdk-api-contract.md` maps existing canonical group chat, membership, message-session, file-publish and internal Blackboard surfaces. It records the live authorization boundaries, extension data-minimization requirements, and why existing project-scoped Blackboard requests cannot directly implement group claim/submit/review/vote. `git diff --check` passes. | Ruling: resolve actor, bot, owner, chat, accepted membership and guest preset server-side on each extension call; never expose internal Blackboard routes — prevents caller-selected/stale authority from widening access — cost if wrong: valid group flows wait for an explicit capability grant. Ruling: store group board state in additive group-scoped records reusing Blackboard audit patterns — keeps group tasks separate from project requests — cost if wrong: some event logic is duplicated. Next: P7.2 implement and test the minimal extension invocation envelope and group authority resolver. |
+| P7.2.1 — safe group transcript SDK foundation | Deployed — `c80e9efa` | Adds typed `group.read`, `group.post`, and minimized `group.members` helpers. SpaceDO rechecks active host and guest ownership, accepted membership, and live Space membership before allowing a non-owner to read/post only the linked group transcript; session settings, connector configuration, approvals and transcript deletion remain owner-only. Agents middleware permits group transcript access and mention dispatch only; nested `/agent/run` dispatch requires a short-lived HMAC bound to tenant, Space, session and user. Focused local tests pass: client SDK 4/4, Spaces 28/28, Agents 7/7; client SDK, Agent SDK, Spaces and Agents TypeScript checks pass. CI `47349435579` passes lint and full TypeScript; changed SDK, Agents session-scope and Spaces compact-scope tests pass. Aggregate CI fails in recurring broader categories: root 376 failures/93 files, contracts 2 failures/2 files, package/worker 29 failures/15 files, native Node 1 failure, generated quality inventory drift. Staging deploy `47349435507` succeeds through schema probe, Workers, Pages and health probe. | Ruling: an accepted group bot owner may read and post only the shared group transcript; only the signed in-process mention dispatcher may invoke `/agent/run` in that group — enables group collaboration without granting access to session controls or arbitrary unmentioned bot runs — cost if wrong: valid manual group-run workflows must use the mention dispatcher. Next: P7.2.2 define/test the extension invocation envelope and server-side group authority resolver before exposing these capabilities to extension installations. |
+| P7.2.2 — extension invocation contract and live authority resolver | Deployed — `ecc9a671` | Adds a typed `GroupExtensionInvocationContext`, narrow `createGroupExtensionClient` adapter, and an internal-HMAC resolver for one capability at a time. SpaceDO derives bot/owner/preset from the pinned active installation and current accepted group membership, verifies both current Space memberships and the manifest declaration, and returns no owner IDs. Focused SDK test 1/1 and Spaces tests 24/24 pass; Agent SDK and Spaces typechecks pass; `git diff --check` passes. CI `47355085626` passes lint and full TypeScript; both new tests pass in CI. Aggregate tests remain red on broad existing package/worker, native Node and generated inventory failures. Staging `47355085645` succeeds through ordered schema probe, Workers, Pages and health. Runtime workflows do not receive `ctx.group` yet. | Ruling: publish the adapter contract without injecting it into workflows until a trusted group trigger and host-side effect dispatcher exist — prevents extensions from selecting a group or bot through input — cost if wrong: extension authors wait for P7.2.3 before runtime access. **Ruling:** defer P7.2.3 until a trusted group trigger and host-side effect dispatcher can be implemented safely; proceed with independent P7.3 group board storage/API — avoids granting extension-controlled group identity — cost if wrong: extension runtime access is delayed. Next: continue P7.3.2 and return to P7.2.3 before exposing group capabilities to extensions. |
+| P7.3.1 — group task board storage, API and product Client SDK | Pushed — `ba80aa38`; staging pending | Adds tenant/Space/group-bound task, event and vote tables; host task creation/review; accepted bot owner claim/submit/vote; read-only preset enforcement; current Space and membership checks on every request; typed `client.group.board` methods. Focused SpaceDO suites pass 24/24 with Spaces typecheck; Router route allowlist passes 160/160 with Router typecheck; Client SDK group test passes 3/3 with SDK typecheck; `git diff --check` passes. | Ruling: add host-only `create` because claim/submit/review/vote cannot initialize a board; a read-only guest can view shared board state but cannot mutate it — preserves group-wide visibility without exceeding the accepted preset — cost if wrong: the host may become a task-creation bottleneck. Ruling: defer executable extension access until P7.2.3 provides trusted group invocation and host-side effect dispatch — prevents the extension from choosing its own group identity — cost if wrong: extension authors wait while product SDK users can use the board. Next: verify staging deployment for `ba80aa38`, then check deployed board route behavior without live model calls; task-board/leaderboard extensions remain gated. |
+| P7.3.1 — group task board storage, API and product Client SDK | Implemented locally; focused verification passes | Adds tenant/Space/group-bound task, event and vote tables; host task creation/review; accepted bot owner claim/submit/vote; read-only preset enforcement; current Space and membership checks on every request; typed `client.group.board` methods. Focused SpaceDO suites pass 24/24 with Spaces typecheck; Router route allowlist passes 160/160 with Router typecheck; Client SDK group test passes 3/3 with SDK typecheck. `git diff --check` passes. | Ruling: add host-only `create` because claim/submit/review/vote cannot initialize a board; a read-only guest can view shared board state but cannot mutate it — preserves group-wide visibility without exceeding the accepted preset — cost if wrong: the host may become a task-creation bottleneck. Ruling: defer executable extension access until P7.2.3 provides trusted group invocation and host-side effect dispatch — prevents the extension from choosing its own group identity — cost if wrong: extension authors wait while product SDK users can use the board. Next: push this slice, then verify public route forwarding on staging; task-board/leaderboard extensions remain gated. |
+
+
+
+## Completion condition
+
+Record every phase as done or blocked with a resume condition, preserve all rulings, and list
+owner-approval gates (legacy table/column deletion and production deployment). Do not call the plan
+complete while any phase or live acceptance remains unverified.
