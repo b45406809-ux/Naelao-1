@@ -6,7 +6,7 @@ import { Button, Card, CardDesc, CardTitle } from "@naelao/ui";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { useProduct } from "@/lib/product-context";
 import { useSessionCredentials } from "@/lib/auth-provider";
-import { acceptBotGroupInvitation, actOnBotOwnershipTransfer, createBotGroup, createThread, declineBotGroupInvitation, inviteBotToGroup, leaveBotGroup, listAgentDefinitions, listBotGroupCandidates, listBotGroupInvitations, listBotOwnershipTransfers, listMySpaces, listProjectStewardReviews, listProjects, listScheduledJobs, listSpaceManagedBotGroupMemberships, listSpaceMembers, listThreads, removeBotFromGroup, requestBotOwnershipTransfer, recordProjectStewardDecision, type AgentDefinitionSummary, type BotGroupAccessPreset, type BotGroupCandidate, type BotGroupInvitation, type BotOwnershipTransfer, type Project, type ProjectStewardReview, type ScheduledJob, type SpaceManagedBotGroupMembership, type SpaceMember, type ThreadSummary } from "@/lib/api";
+import { acceptBotGroupInvitation, actOnBotOwnershipTransfer, convertLegacyBotSharing, createBotGroup, createThread, declineBotGroupInvitation, inviteBotToGroup, leaveBotGroup, listAgentDefinitions, listBotGroupCandidates, listBotGroupInvitations, listBotOwnershipTransfers, listMySpaces, listProjectStewardReviews, listProjects, listScheduledJobs, listSpaceManagedBotGroupMemberships, listSpaceMembers, listThreads, previewLegacyBotSharing, removeBotFromGroup, requestBotOwnershipTransfer, recordProjectStewardDecision, retireLegacyBotSharing, type AgentDefinitionSummary, type BotGroupAccessPreset, type BotGroupCandidate, type BotGroupInvitation, type BotOwnershipTransfer, type LegacyBotSharingPreview, type Project, type ProjectStewardReview, type ScheduledJob, type SpaceManagedBotGroupMembership, type SpaceMember, type ThreadSummary } from "@/lib/api";
 import { BotAvatar } from "@/lib/botAvatar";
 import { relativeTime } from "@/lib/relativeTime";
 import { canManageSpaceSettings } from "@/lib/roles";
@@ -37,6 +37,10 @@ export default function ProjectBotsPage() {
   const [groupInvitations, setGroupInvitations] = React.useState<BotGroupInvitation[]>([]);
   const [adminGroupMemberships, setAdminGroupMemberships] = React.useState<SpaceManagedBotGroupMembership[]>([]);
   const [adminGroupLoadError, setAdminGroupLoadError] = React.useState(false);
+  const [legacySharingPreview, setLegacySharingPreview] = React.useState<LegacyBotSharingPreview | null>(null);
+  const [legacySharingLoadError, setLegacySharingLoadError] = React.useState(false);
+  const [legacySharingAction, setLegacySharingAction] = React.useState(false);
+  const [legacySharingError, setLegacySharingError] = React.useState<string | null>(null);
   const [ownershipTransfers, setOwnershipTransfers] = React.useState<BotOwnershipTransfer[]>([]);
   const [spaceMembers, setSpaceMembers] = React.useState<SpaceMember[]>([]);
   const [transferRecipientByBot, setTransferRecipientByBot] = React.useState<Record<string, string>>({});
@@ -60,6 +64,9 @@ export default function ProjectBotsPage() {
     setGroupInvitations([]);
     setAdminGroupMemberships([]);
     setAdminGroupLoadError(false);
+    setLegacySharingPreview(null);
+    setLegacySharingLoadError(false);
+    setLegacySharingError(null);
     setOwnershipTransfers([]);
     setSpaceMembers([]);
     setScheduledJobs([]);
@@ -108,6 +115,13 @@ export default function ProjectBotsPage() {
           setAdminGroupMemberships([]);
           setAdminGroupLoadError(true);
         }
+        try {
+          setLegacySharingPreview(await previewLegacyBotSharing(activeSpaceId, session));
+          setLegacySharingLoadError(false);
+        } catch {
+          setLegacySharingPreview(null);
+          setLegacySharingLoadError(true);
+        }
       } else setAdminGroupMemberships([]);
     } catch {
       setLoadError(true);
@@ -140,9 +154,27 @@ export default function ProjectBotsPage() {
   const ownedGroupCandidates = React.useMemo(() => groupCandidates.filter((candidate) => candidate.owned_by_viewer), [groupCandidates]);
   const groupHostHasDailyCap = (projects.find((project) => project.id === groupHostBotId)?.daily_spend_cap_credits ?? 0) > 0;
   const groupThreads = React.useMemo(
-    () => threads.filter((thread) => (thread.bot_group_members?.length ?? 0) >= 1 || (thread.group_project_ids?.length ?? 0) >= 2).sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()),
-    [threads],
+    () => threads.filter((thread) => (thread.bot_group_members?.length ?? 0) >= 1 || (!legacySharingPreview?.legacy_sharing_retired && (thread.group_project_ids?.length ?? 0) >= 2)).sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()),
+    [threads, legacySharingPreview?.legacy_sharing_retired],
   );
+
+  async function runLegacySharingAction(action: "convert" | "retire") {
+    if (!session || legacySharingAction) return;
+    if (action === "retire" && !window.confirm("Retire legacy project sharing for this Space? Bots will remain owner-only, pending quarantine records stay private, and this action cannot be reversed from the app.")) return;
+    setLegacySharingAction(true);
+    setLegacySharingError(null);
+    try {
+      if (action === "convert") await convertLegacyBotSharing(activeSpaceId, session, 20);
+      else await retireLegacyBotSharing(activeSpaceId, session);
+      await refresh();
+    } catch {
+      setLegacySharingError(action === "convert"
+        ? "The conversion batch did not finish. Refresh the preview and retry."
+        : "Retirement was not recorded. Refresh the preview; remaining candidates may need conversion first.");
+    } finally {
+      setLegacySharingAction(false);
+    }
+  }
 
   function openGroupDialog() {
     setGroupName("");
@@ -418,6 +450,30 @@ export default function ProjectBotsPage() {
                 </div>)}
               </div>}
               {groupError && <p role="alert" style={{ color: "#dc2626", fontSize: 12, margin: "8px 0 0" }}>{groupError}</p>}
+            </section>}
+            {canDecideReviews && <section aria-label="Legacy bot sharing migration" className="settings-block" style={{ padding: 14, marginBottom: 12 }}>
+              <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 4 }}>Legacy sharing migration</div>
+              {legacySharingLoadError ? <p role="alert" style={{ fontSize: 11.5, color: "var(--text3)", margin: 0 }}>Migration status is unavailable. Refresh the page and try again.</p>
+                : !legacySharingPreview ? <output aria-live="polite" style={{ display: "block", fontSize: 11.5, color: "var(--text3)", margin: 0 }}>Loading this Space’s migration status…</output>
+                  : legacySharingPreview.legacy_sharing_retired
+                    ? <output aria-live="polite" style={{ display: "block", fontSize: 11.5, color: "var(--text3)", margin: 0 }}>Legacy sharing was retired for this Space. Owner chats stay private; {legacySharingPreview.open_quarantine_records} unresolved quarantine record{legacySharingPreview.open_quarantine_records === 1 ? "" : "s"} remain in private admin metadata.</output>
+                    : <>
+                      <p style={{ fontSize: 11.5, color: "var(--text3)", margin: "0 0 8px" }}>
+                        {legacySharingPreview.candidate_projects} shared/public bot{legacySharingPreview.candidate_projects === 1 ? "" : "s"} and {legacySharingPreview.candidate_legacy_group_chats} legacy group chat{legacySharingPreview.candidate_legacy_group_chats === 1 ? "" : "s"} remain. Conversion creates owner-approved, read-only group invitations; ambiguous records are quarantined without exposing identities here.
+                      </p>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        {(legacySharingPreview.candidate_projects > 0 || legacySharingPreview.candidate_legacy_group_chats > 0) && <Button variant="secondary" disabled={legacySharingAction} onClick={() => void runLegacySharingAction("convert")}>
+                          {legacySharingAction ? "Working…" : "Convert up to 20 records"}
+                        </Button>}
+                        {legacySharingPreview.candidate_projects === 0 && legacySharingPreview.candidate_legacy_group_chats === 0 && <Button variant="secondary" disabled={legacySharingAction} onClick={() => void runLegacySharingAction("retire")}>
+                          {legacySharingAction ? "Retiring…" : "Retire legacy sharing"}
+                        </Button>}
+                      </div>
+                      <p style={{ fontSize: 11, color: "var(--text3)", margin: "8px 0 0" }}>
+                        Ready: {legacySharingPreview.ready_projects} bots, {legacySharingPreview.ready_legacy_group_chats} groups · {legacySharingPreview.open_quarantine_records} unresolved private quarantine record{legacySharingPreview.open_quarantine_records === 1 ? "" : "s"}
+                      </p>
+                      {legacySharingError && <p role="alert" style={{ color: "#dc2626", fontSize: 12, margin: "8px 0 0" }}>{legacySharingError}</p>}
+                    </>}
             </section>}
             {groupOpen && (
               <div role="dialog" aria-label="New bot group" className="settings-block" style={{ padding: 14, marginBottom: 12, display: "grid", gap: 10 }}>

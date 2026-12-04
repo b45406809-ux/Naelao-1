@@ -59,6 +59,18 @@ describe("bounded Space Blackboard project discovery", () => {
     expect(inheritedOwnerPage.status).toBe(200);
     await expect(inheritedOwnerPage.json()).resolves.toMatchObject({ project_ids: ["child-private"], truncated: false });
 
+    storage.sql.exec("UPDATE projects SET created_by='public-bot-owner' WHERE id='p-04'");
+    storage.sql.exec("INSERT INTO bot_legacy_share_retirements(space_id,retired_by,retired_at,candidate_projects,candidate_group_chats) VALUES(?,?,?,?,?)",
+      "root", "space-owner", now, 0, 0);
+    const retiredViewerPage = await space.fetch(new Request(
+      "http://space/projects/blackboard-visible-page?space_id=root&viewer_id=viewer&limit=10"));
+    expect(retiredViewerPage.status).toBe(200);
+    await expect(retiredViewerPage.json()).resolves.toMatchObject({ project_ids: [], truncated: false });
+    const retiredOwnerPage = await space.fetch(new Request(
+      "http://space/projects/blackboard-visible-page?space_id=root&viewer_id=public-bot-owner&limit=10"));
+    expect(retiredOwnerPage.status).toBe(200);
+    await expect(retiredOwnerPage.json()).resolves.toMatchObject({ project_ids: ["p-04"], truncated: false });
+
     const queryPlan = storage.sql.exec<{ detail: string }>(`
       EXPLAIN QUERY PLAN SELECT p.id FROM projects p INDEXED BY idx_projects_space_id
         WHERE p.space_id=? AND p.id>?

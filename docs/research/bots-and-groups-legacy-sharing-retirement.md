@@ -73,8 +73,16 @@ conversion process. It does not authorize a global cutover or production data ch
   not a useful focused gate: the repo's formatter/linter reports existing issues in these large
   files and does not identify new lines; the accidental `pnpm exec` attempt invoked install, was
   interrupted, and did not change tracked files.
-- Still open: thread-listing/blackboard read review for retired and archived records, Shell
-  migration panel and removal of visibility/member controls, complete staging-tenant inventory,
-  and staging deployment/live retirement acceptance. Do not retire any production Space or remove
-  legacy schema. Next: finish the per-Space read-path audit and UI/report wiring, then exercise the
-  retirement endpoint on a fresh isolated staging Space after the staging deploy succeeds.
+- P5.4.2 adds the Shell admin migration panel and API wrappers for aggregate preview, bounded
+  conversion, and explicit retirement. Its controls never expose identities from quarantine data.
+  Blackboard project-card discovery now suppresses legacy public/member ACL predicates after
+  retirement and returns bot-owner rows for ordinary viewers; explicit Space-manager oversight
+  is preserved. Regression checks for a stale member row and former public bot pass.
+- P5.4.2 local checks: Shell legacy-sharing API tests pass 2/2; Spaces Blackboard/group/migration
+  suites pass 38/38; Spaces `tsc --noEmit -p .` and `git diff --check` pass. Browser acceptance is
+  not yet run. The retirement page still needs staging verification against a dedicated QA Space.
+- Still open: archived-thread reads and cross-surface verification, removal/omission of legacy
+  visibility/member controls, complete staging-tenant inventory, and live isolated retirement
+  acceptance. Do not retire any production Space or remove legacy schema. Next: deploy P5.4.2,
+  finish archived-record access checks, then exercise preview → bounded conversion → retirement →
+  owner and former-member readback on a fresh isolated staging Space.

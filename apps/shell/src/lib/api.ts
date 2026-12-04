@@ -2101,6 +2101,39 @@ export async function listSpaceManagedBotGroupMemberships(spaceId: string, sessi
   return response.data;
 }
 
+export interface LegacyBotSharingPreview {
+  space_id: string;
+  candidate_projects: number;
+  ready_projects: number;
+  candidate_legacy_group_chats: number;
+  ready_legacy_group_chats: number;
+  issue_counts: Record<string, number>;
+  conversion_records: number;
+  open_quarantine_records: number;
+  legacy_sharing_retired: boolean;
+  legacy_sharing_retired_at: string | null;
+}
+
+export async function previewLegacyBotSharing(spaceId: string, session: SessionCredentials): Promise<LegacyBotSharingPreview> {
+  return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/bot-sharing-migration/preview`, { session, cache: "no-store" });
+}
+
+export async function convertLegacyBotSharing(spaceId: string, session: SessionCredentials, limit = 20): Promise<{
+  processed: number; converted: number; quarantined: number; groups_converted: number; projects_converted: number;
+}> {
+  return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/bot-sharing-migration/convert`, {
+    method: "POST", session, body: JSON.stringify({ confirmation: "convert_legacy_sharing", limit }),
+  });
+}
+
+export async function retireLegacyBotSharing(spaceId: string, session: SessionCredentials): Promise<{
+  retired: boolean; retired_by: string; retired_at: string; idempotent: boolean;
+}> {
+  return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/bot-sharing-migration/retire`, {
+    method: "POST", session, body: JSON.stringify({ confirmation: "retire_legacy_sharing" }),
+  });
+}
+
 export async function leaveBotGroup(spaceId: string, threadId: string, botId: string, session: SessionCredentials): Promise<void> {
   await apiFetch(`/v1/spaces/${spaceId}/groups/${encodeURIComponent(threadId)}/leave`, {
     method: "POST", session, body: JSON.stringify({ member_bot_id: botId }),
