@@ -30,6 +30,7 @@ export default function ProjectBotsPage() {
   const [groupOpen, setGroupOpen] = React.useState(false);
   const [groupName, setGroupName] = React.useState("");
   const [groupHostBotId, setGroupHostBotId] = React.useState("");
+  const [groupPoolEnabled, setGroupPoolEnabled] = React.useState(false);
   const [groupMembers, setGroupMembers] = React.useState<string[]>([]); // guest bot ids
   const [groupPreset, setGroupPreset] = React.useState<BotGroupAccessPreset>("read_only");
   const [groupTarget, setGroupTarget] = React.useState("");
@@ -109,6 +110,7 @@ export default function ProjectBotsPage() {
   const botProjects = React.useMemo(() => projects.filter((project) => project.default_agent_id), [projects]);
   const botGroupNameById = React.useMemo(() => new Map(groupCandidates.map((candidate) => [candidate.id, candidate.name])), [groupCandidates]);
   const ownedGroupCandidates = React.useMemo(() => groupCandidates.filter((candidate) => candidate.owned_by_viewer), [groupCandidates]);
+  const groupHostHasDailyCap = (projects.find((project) => project.id === groupHostBotId)?.daily_spend_cap_credits ?? 0) > 0;
   const groupThreads = React.useMemo(
     () => threads.filter((thread) => (thread.bot_group_members?.length ?? 0) >= 1 || (thread.group_project_ids?.length ?? 0) >= 2).sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()),
     [threads],
@@ -117,6 +119,7 @@ export default function ProjectBotsPage() {
   function openGroupDialog() {
     setGroupName("");
     setGroupHostBotId(ownedGroupCandidates[0]?.id ?? "");
+    setGroupPoolEnabled(false);
     setGroupMembers([]);
     setGroupPreset("read_only");
     setGroupTarget("");
@@ -133,7 +136,7 @@ export default function ProjectBotsPage() {
     setGroupCreating(true);
     setGroupError(null);
     try {
-      const result = await createBotGroup(activeSpaceId, session, { hostBotId: groupHostBotId, title: groupName.trim() || "Bot group" });
+      const result = await createBotGroup(activeSpaceId, session, { hostBotId: groupHostBotId, title: groupName.trim() || "Bot group", poolEnabled: groupPoolEnabled && groupHostHasDailyCap });
       for (const memberBotId of groupMembers) {
         await inviteBotToGroup(activeSpaceId, result.thread.id, session, {
           memberBotId, requestedPreset: groupPreset,
@@ -335,11 +338,22 @@ export default function ProjectBotsPage() {
                 </label>
                 <label style={{ display: "grid", gap: 4, fontSize: 12, color: "var(--text3)" }}>
                   Host bot
-                  <select value={groupHostBotId} onChange={(event) => { setGroupHostBotId(event.target.value); setGroupMembers((current) => current.filter((id) => id !== event.target.value)); }}
+                  <select value={groupHostBotId} onChange={(event) => { setGroupHostBotId(event.target.value); setGroupPoolEnabled(false); setGroupMembers((current) => current.filter((id) => id !== event.target.value)); }}
                     style={{ background: "var(--surface2)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 6, padding: "8px 10px", font: "inherit", fontSize: 13 }}>
                     {ownedGroupCandidates.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}
                   </select>
                 </label>
+                <div style={{ display: "grid", gap: 4 }}>
+                  <label style={{ display: "flex", alignItems: "flex-start", gap: 8, fontSize: 12, color: groupHostHasDailyCap ? "var(--text2)" : "var(--text3)" }}>
+                    <input type="checkbox" checked={groupPoolEnabled && groupHostHasDailyCap} disabled={!groupHostHasDailyCap} onChange={(event) => setGroupPoolEnabled(event.target.checked)} />
+                    Use the host bot’s daily spend cap for group mentions
+                  </label>
+                  <p style={{ margin: 0, paddingLeft: 22, fontSize: 11.5, color: "var(--text3)" }}>
+                    {groupHostHasDailyCap
+                      ? "The cap is shared with the host bot’s other runs. If it is exhausted, the person who mentions a bot uses their plan; plan usage still applies to every run."
+                      : "Set a positive daily spend cap on the host bot to enable this. Plan usage applies to every run either way."}
+                  </p>
+                </div>
                 <fieldset style={{ border: 0, margin: 0, padding: 0, display: "grid", gap: 6 }}>
                   <legend style={{ fontSize: 12, color: "var(--text3)", marginBottom: 4 }}>Invite guest bots (up to four) · {groupMembers.length} selected</legend>
                   {groupCandidates.filter((candidate) => candidate.id !== groupHostBotId).length === 0 && <span style={{ fontSize: 12, color: "var(--text3)" }}>No other bot in this Space is available to invite.</span>}
