@@ -118,6 +118,7 @@ import { downloadSlackAttachments, hasSlackFiles } from "./launchpad/slack-media
 import { downloadDiscordAttachments, hasDiscordAttachments } from "./launchpad/discord-media.js";
 import { CHANNEL_MEDIA_CAPABILITIES, DISCORD_ATTACHMENT_LIMITS } from "./launchpad/channel-media-capabilities.js";
 import { readBoundedProviderJson } from "./launchpad/bounded-provider-json.js";
+import { isGuestOpenRouterModelId, selectGroupGuestModel } from "./group-guest-model.js";
 import { storeChannelAttachments } from "./channels/channel-attachment-store.js";
 import { indexChatUploads } from "./channels/chat-upload-attachments.js";
 import { resolveChatUploadScope } from "./channels/chat-upload-scope.js";
@@ -2184,6 +2185,8 @@ type GroupGuestExecutionAuthority = {
   guest_bot_id: string;
   guest_owner_user_id: string;
   guest_agent_id: string;
+  guest_model_id?: string;
+  fallback_model_id?: string;
   requested_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
   accepted_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
   accepted_target: string | null;
@@ -2206,6 +2209,9 @@ async function resolveGroupGuestExecutionAuthority(
     const presets = new Set(["read_only", "shared_files", "edit_named_target", "full"]);
     if (!data || data.group_thread_id !== threadId || data.space_id !== spaceId || data.host_bot_id !== hostBotId ||
       data.guest_bot_id !== guestBotId || !data.guest_owner_user_id || !data.guest_agent_id ||
+      (data.guest_model_id !== undefined && !isGuestOpenRouterModelId(data.guest_model_id)) ||
+      (data.fallback_model_id !== undefined && !isGuestOpenRouterModelId(data.fallback_model_id)) ||
+      (data.guest_model_id && data.fallback_model_id === data.guest_model_id) ||
       !presets.has(data.requested_preset) || !presets.has(data.accepted_preset) ||
       (data.accepted_preset === "edit_named_target" && !data.accepted_target?.trim())) return null;
     return data;
@@ -2302,6 +2308,10 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
       if (authority) {
         groupExecution = authority;
         verifiedProjectId = authority.guest_bot_id;
+        // A guest owner controls the model used when their bot answers in a group. The caller's
+        // request body cannot override that choice; the usual plan/model admission still runs
+        // below before the provider is contacted.
+        body.model = selectGroupGuestModel(body.model, authority.guest_model_id);
       }
     }
     if (!groupExecution) return c.json({ error_code: "project_session_scope_mismatch" }, 403);
@@ -2409,11 +2419,11 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   // or the full catalog within the plan's price ceiling): the openrouter/ branch below re-validates
   // the model against the live catalog and evaluatePlanModelAccess on every run, so the shell's
   // model picker works for them. Anything else (built-in ids, custom/, local/) stays owner-selected.
-  if (callerRole === "product_end_user" && rawBody.model && rawBody.model !== configuredModel && !rawBody.model.startsWith("openrouter/")) {
+  if (callerRole === "product_end_user" && body.model && body.model !== configuredModel && !body.model.startsWith("openrouter/")) {
     return c.json({ error_code: "model_override_forbidden", message: "This Space's model is selected by its owner" }, 403);
   }
   const implicitDefaultModel = implicitSpaceDefaultModel(c.env);
-  const policyModel = rawBody.model ?? configuredModel ?? implicitDefaultModel;
+  const policyModel = body.model ?? configuredModel ?? implicitDefaultModel;
   let dynamicModelCandidate: OpenRouterModelCandidate | null = null;
   const policyResult = validateModelForSpacePolicy(policyModel, spacePolicy);
   if (!policyResult.ok) return c.json({ error_code: policyResult.error_code, message: policyResult.message }, 400);
@@ -2510,7 +2520,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   // will actually run, not just what the client happened to send. An invalid pairing is rejected
   // outright rather than silently dropped, same posture as the model check above: a client that
   // thinks it configured reasoning should learn immediately if that request can't be honored.
-  const effectiveModelForReasoning = rawBody.model ?? modelConfig.model ?? implicitDefaultModel;
+  const effectiveModelForReasoning = body.model ?? modelConfig.model ?? implicitDefaultModel;
   if (rawBody.reasoning_effort && !isValidReasoningLevel(effectiveModelForReasoning, rawBody.reasoning_effort)) {
     throw badRequest(`reasoning_effort '${rawBody.reasoning_effort}' is not offered by model '${effectiveModelForReasoning}'`);
   }
@@ -2696,7 +2706,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         // agent's R2 config by agentId — systemPrompt/tools/kbContext are no longer meaningful.
         agentId,
         agentDoKey: doKey,
-        model: rawBody.model ?? modelConfig.model ?? implicitDefaultModel,
+        model: body.model ?? modelConfig.model ?? implicitDefaultModel,
         ...(dynamicModelCandidate ? { openRouterCapabilityEvidence: dynamicModelCandidate } : {}),
         taskDoName,
         ...(voiceExecutionKey ? { controlParentDoId: voiceParentDoId } : {}),
@@ -2783,7 +2793,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         userId,
         projectId: verifiedProjectId,
         apiKey: c.env.ANTHROPIC_API_KEY ?? "",
-        model: rawBody.model ?? modelConfig.model ?? implicitDefaultModel,
+        model: body.model ?? modelConfig.model ?? implicitDefaultModel,
         // The public, non-secret capability snapshot validated above. Rechecked at the actual
         // provider dispatch so media/tool requirements fail closed if evidence is missing/stale.
         ...(dynamicModelCandidate ? { openRouterCapabilityEvidence: dynamicModelCandidate } : {}),

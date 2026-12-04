@@ -154,6 +154,10 @@ describe("group threads", () => {
 
   it("returns a current guest run authority only to an accepted group owner and revokes it on membership loss", async () => {
     const { call, storage } = setup();
+    await call("PUT", "/projects/p2/guest-model-policy", {
+      actor_user_id: "owner-p2", guest_model_id: "openrouter/z-ai/glm-5.3-flash",
+      fallback_model_id: "openrouter/openai/gpt-4.1-mini",
+    });
     const created = await call("POST", "/groups", { space_id: "s1", tenant_id: "tenant-1", host_bot_id: "p1", actor_user_id: "owner-p1" });
     const groupId = ((await created.json()) as { thread: { id: string } }).thread.id;
     const invited = await call("POST", `/groups/${groupId}/invites`, {
@@ -171,6 +175,7 @@ describe("group threads", () => {
     expect(await resolved.json()).toMatchObject({ data: {
       group_thread_id: groupId, host_bot_id: "p1", guest_bot_id: "p2", guest_owner_user_id: "owner-p2",
       guest_agent_id: "bot-p2", requested_preset: "edit_named_target", accepted_preset: "read_only", accepted_target: null,
+      guest_model_id: "openrouter/z-ai/glm-5.3-flash", fallback_model_id: "openrouter/openai/gpt-4.1-mini",
     } });
     const publicThread = await call("GET", `/threads/${groupId}?viewer_id=owner-p1`);
     const publicJson = await publicThread.json() as Record<string, unknown>;

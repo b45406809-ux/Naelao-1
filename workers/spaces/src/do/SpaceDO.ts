@@ -14109,15 +14109,18 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       requested_target: string | null; accepted_preset: string; accepted_target: string | null;
       host_owner_user_id: string; host_created_by: string | null; guest_created_by: string | null;
       guest_status: string; guest_agent_id: string | null;
+      guest_model_id: string | null; fallback_model_id: string | null;
     }>(this.ctx.storage.sql as never,
       `SELECT gm.space_id,gm.member_bot_id,gm.bot_owner_user_id,gm.requested_preset,gm.requested_target,
         gm.accepted_preset,gm.accepted_target,hm.bot_owner_user_id AS host_owner_user_id,
         hp.created_by AS host_created_by,gp.created_by AS guest_created_by,gp.status AS guest_status,
-        gp.default_agent_id AS guest_agent_id
+        gp.default_agent_id AS guest_agent_id,policy.guest_model_id,policy.fallback_model_id
        FROM bot_group_memberships gm
        JOIN bot_group_memberships hm ON hm.group_thread_id=gm.group_thread_id AND hm.role='host' AND hm.status='accepted'
        JOIN projects hp ON hp.id=hm.member_bot_id
        JOIN projects gp ON gp.id=gm.member_bot_id
+       LEFT JOIN bot_guest_model_policies policy ON policy.project_id=gm.member_bot_id
+         AND policy.space_id=gm.space_id AND policy.owner_user_id=gm.bot_owner_user_id
        JOIN threads t ON t.id=gm.group_thread_id
        WHERE gm.group_thread_id=? AND gm.member_bot_id=? AND gm.role='guest' AND gm.status='accepted'
          AND gm.space_id=? AND t.space_id=gm.space_id AND t.project_id=hm.member_bot_id AND t.status='active'
@@ -14144,6 +14147,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         guest_bot_id: membership.member_bot_id,
         guest_owner_user_id: membership.bot_owner_user_id,
         guest_agent_id: membership.guest_agent_id,
+        ...(membership.guest_model_id ? { guest_model_id: membership.guest_model_id } : {}),
+        ...(membership.fallback_model_id ? { fallback_model_id: membership.fallback_model_id } : {}),
         requested_preset: membership.requested_preset,
         accepted_preset: membership.accepted_preset,
         accepted_target: membership.accepted_target,
