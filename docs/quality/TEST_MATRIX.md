@@ -1,10 +1,11 @@
 # Test matrix
 
-Updated 2026-12-03. Staging only. The 26-case task suite is in `benchmarks/suite.jsonl`.
+Updated 2026-12-04. Staging only. The 26-case task suite is in `benchmarks/suite.jsonl`.
 
 | ID | Category | Result | Evidence / notes |
 |---|---|---|---|
 | Setup | Signup, login, create one Space | PASS | Account signup and Space creation returned 201; Space `5ba7f270-001e-4e73-9f8c-d67a6c50bcf4` |
+| G01 | Group chat task board | PASS with staging limitation | Host bot opened scoped chat, created a task and confirmed it on a later board read. Guest bot accepted read-only and saw the task with no mutation controls. Screenshots: `benchmarks/evidence/groups-board-host-2026-12-04.png`, `groups-board-guest-readonly-2026-12-04.png`. No model or agent run. `/bots` intermittently stayed loading during authenticated API 500s (NQA-010); no separate-account isolation was exercised. |
 | T01 | Simple chat | PASS | Run `0df291bb-9b92-4f0c-bf18-218f8cc746e8`; session `0d9d291f-bad2-4eab-815e-1819c5804c4d`; exact `Ready.` answer; 28,161 ms; 11,550 input / 4 output tokens |
 | T02 | Arithmetic reasoning | PASS | Run `b305c590-afef-4356-9cca-cfa1d19b5d49`; session `1aeb0f02-a583-4a26-a6bb-0c272bf60891`; correct $350 with calculation; 22,478 ms; 11,572 input / 39 output tokens; persisted answer confirmed by GET and reload |
 | T03 | Ambiguous request / AskUser | PASS (clarification reached; continuation untested) | On a fresh task, run `04ab33f3-ffe9-4870-9fc9-cd3cbd6f4d3d`, session `5adbe563-0d69-42b9-ad9c-7136b459e9c3`, thread `4d580c67-967d-4211-b52d-db098bbd2a87`. The assistant asked four focused questions about meeting type, report scope, source material and format, then paused in `awaiting_question_answer`; no facts were invented. The harness marked it incomplete because it only looks for an assistant-message substring, not an AskUser card. Earlier independent session-create 500 remains NQA-003. No user answer was submitted. |

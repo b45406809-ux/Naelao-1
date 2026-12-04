@@ -270,3 +270,12 @@ NQA-009 commits `7fb05c96` and `93b446dc` are deployed. Workflow `47009503622` p
 - The plan meter now identifies itself as shared and explains that usage is shared across members and Spaces on the organization account. It also says the displayed value reflects settled tokens while active run reservations may temporarily reduce quota available to a new run.
 - This is a copy-only clarification; quota behavior, limits and accounting were not changed. NQA-001's choice between shared and per-end-user quota remains a product decision; NQA-002's historical T04 reservation contribution remains unverified.
 - **Verification:** Shell suite passed 65 files / 210 tests and the Shell typecheck passed. Source/docs were pushed as `98407ebe`; staging deployment `47075566103` passed its health probe. Browser verification of the Stats-panel copy is pending because the selected Cloud workspace is offline and no authenticated browser session is available. No quota behavior or limits changed. **Next:** restore the workspace/browser connection and inspect the existing QA thread's Stats panel without making a model call.
+
+
+## Checkpoint — P7.3.2 staging board acceptance (2026-12-04)
+
+- `01318ed5` is deployed to staging by workflow `47371189566`; schema gate, Workers, Pages and the health probe pass. Exact scoped host/guest bot-chat paths return HTTP 200.
+- The host created “QA board persistence check”; a later board read showed its title/details. The guest invitation was accepted at read-only; the guest bot saw the task and the read-only explanation, with only Refresh available. Evidence screenshots: `benchmarks/evidence/groups-board-host-2026-12-04.png` and `groups-board-guest-readonly-2026-12-04.png`. No LLM calls, agent runs, or external messages.
+- Middleware tests 4/4, all Shell Vitest 72 files/225 tests, Shell typecheck and `git diff --check` pass. CI lint/typecheck pass; broad existing test, contract, package/worker, native Node and generated inventory failures remain.
+- NQA-010 recurred: authenticated Space GETs intermittently returned generic HTTP 500 `internal_error` while `/bots` displayed “Loading bots…”, then later reads recovered. Request `153ce9e5-1609-499f-8af6-32bac2718f6f`; root cause unresolved pending authorized runtime logs.
+- **Next:** implement P7.2.3 using trusted signed-mention dispatch and server-derived group authority; keep context unavailable to owner/customer workflows. Keep the usage-overuse attribution investigation queued; do not modify quotas or usage rows.
