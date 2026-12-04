@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import worker from "./index.js";
+import worker, { isGroupSessionRouteAllowed } from "./index.js";
 import { mintInternalToken } from "@naelao/http";
 
 async function postRun(options: {
@@ -33,6 +33,17 @@ async function postRun(options: {
 }
 
 describe("agent run session ownership", () => {
+  it("limits shared group-session access to transcript and group-run routes", () => {
+    expect(isGroupSessionRouteAllowed("GET", "/spaces/space-a/sessions/session-a/messages")).toBe(true);
+    expect(isGroupSessionRouteAllowed("POST", "/spaces/space-a/sessions/session-a/messages")).toBe(true);
+    expect(isGroupSessionRouteAllowed("POST", "/spaces/space-a/sessions/session-a/agent/mention-run")).toBe(true);
+    expect(isGroupSessionRouteAllowed("POST", "/spaces/space-a/sessions/session-a/agent/run")).toBe(false);
+    expect(isGroupSessionRouteAllowed("POST", "/spaces/space-a/sessions/session-a/agent/run", true)).toBe(true);
+    expect(isGroupSessionRouteAllowed("DELETE", "/spaces/space-a/sessions/session-a/messages")).toBe(false);
+    expect(isGroupSessionRouteAllowed("GET", "/spaces/space-a/sessions/session-a/connector-mode")).toBe(false);
+    expect(isGroupSessionRouteAllowed("POST", "/spaces/space-a/sessions/session-a/approvals/a/approve")).toBe(false);
+  });
+
   it("does not read or run another product user's conversation", async () => {
     const { response, fetch } = await postRun({
       role: "product_end_user",

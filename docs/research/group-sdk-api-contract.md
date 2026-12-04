@@ -11,6 +11,8 @@ the current Router, Spaces, Agents and Agent SDK paths. It does not grant new ac
 | Read one chat | `GET /v1/spaces/:spaceId/bots/:botId/chats/:chatId` | Router's canonical alias validates bot ownership or current accepted group membership before returning thread details. |
 | Read group roster | `GET /v1/spaces/:spaceId/groups/:threadId/members` | Requires a live Space member who owns an accepted bot in that group. SpaceDO returns membership records; extension-facing SDK should project only group-visible fields. |
 | Post a message | `POST /v1/spaces/:spaceId/sessions/:sessionId/messages` | Message transport is session-scoped. The group thread is linked through `threads.session_id`/`thread_id`; callers need the group's session ID and the current agent/owner boundary. Do not treat a bare thread ID as a session ID. |
+| Client SDK group transcript helpers | `client.group.read/post/members` | Added in P7.2.1. Chat lookup and membership routes remain the authority source; SpaceDO verifies active host, bot owner, accepted membership and live Space membership for transcript access. Guests cannot change connector/session settings, approve actions or delete transcript history. |
+| Group mention execution | `POST /v1/spaces/:spaceId/sessions/:sessionId/agent/mention-run` | The nested `/agent/run` dispatch is accepted for a group session only with a 60-second HMAC bound to tenant, Space, session and initiating user; direct unsigned group runs remain denied. |
 | Existing shared workspace | `/spaces/:spaceId/groups/:threadId/files/publish` and publish candidates | Requires current host/group owner authority and uses the existing CAS publication path; it is not general guest write access. |
 | Existing Blackboard | `/internal/spaces/:spaceId/blackboard/*` | Internal-HMAC routes, project-scoped read/manage policy, and request transitions only. They do not expose a safe extension API or implement claim/submit/review/vote. Never forward an extension request to these routes directly. |
 
@@ -63,7 +65,8 @@ apply to UI, SDK, tool dispatch and scheduled extension work.
 
 ## Next implementation step
 
-P7.2 should define and test the minimal extension invocation envelope and server-side group access
-resolver before exposing `group.read`, `group.post` or `group.members`. P7.3 can then add the
+P7.2.1 provides the public client SDK transcript methods with live session authorization. P7.2.2
+must still define and test the minimal extension invocation envelope and server-side group access
+resolver before exposing these capabilities to extension installations. P7.3 can then add the
 group-scoped board schema and state machine. Only after those boundaries pass focused tests should
 the first-party task-board and leaderboard extensions be packaged.

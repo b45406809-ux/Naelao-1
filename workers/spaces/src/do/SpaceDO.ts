@@ -6540,7 +6540,19 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         sessionOwnerMatch[1]
       );
       if (!ownedSession || ownedSession.end_user_id !== sessionOwnerId) {
-        return Response.json({ error_code: "not_found", message: "Session not found" }, { status: 404 });
+        const actorUserId = request.headers.get("x-naelao-user-id") ?? undefined;
+        const isSharedTranscriptRoute = (method === "GET" || method === "POST") &&
+          /^\/sessions\/[^/]+\/(?:compact-scope|messages)$/.test(url.pathname);
+        const groupThread = isSharedTranscriptRoute
+          ? queryOne<{ id: string }>(this.ctx.storage.sql as never,
+            "SELECT id FROM threads WHERE session_id=? AND status='active' AND thread_kind='primary' LIMIT 1",
+            sessionOwnerMatch[1])
+          : undefined;
+        const groupMemberAccess = Boolean(groupThread && actorUserId &&
+          this.hasActiveAcceptedGroupSessionAccess(groupThread.id, actorUserId));
+        if (!groupMemberAccess) {
+          return Response.json({ error_code: "not_found", message: "Session not found" }, { status: 404 });
+        }
       }
     }
 
@@ -7084,17 +7096,21 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         const session = queryOne<SessionRow>(this.ctx.storage.sql as never,
           "SELECT * FROM sessions WHERE id = ?", compactScopeMatch[1]);
         const endUserId = url.searchParams.get("end_user_id");
-        if (!session || (endUserId && session.end_user_id !== endUserId))
-          return Response.json({ error_code: "not_found" }, { status: 404 });
         const thread = queryOne<{ id: string; project_id: string | null; thread_tier: string; created_by: string | null; client_encrypted: number }>(
           this.ctx.storage.sql as never,
           "SELECT id, project_id, thread_tier, created_by, client_encrypted FROM threads WHERE session_id = ? LIMIT 1",
           compactScopeMatch[1]);
         const actorId = request.headers.get("x-naelao-user-id");
+        const ownedByCaller = Boolean(endUserId && session?.end_user_id === endUserId);
+        const groupMemberAccess = Boolean(endUserId && actorId && thread?.id
+          && this.hasActiveAcceptedGroupSessionAccess(thread.id, actorId));
+        if (!session || (endUserId && !ownedByCaller && !groupMemberAccess))
+          return Response.json({ error_code: "not_found" }, { status: 404 });
         if (thread?.thread_tier === "tier_4_scratchpad" && thread.created_by !== actorId)
           return Response.json({ error_code: "not_found" }, { status: 404 });
         return Response.json({ project_id: thread?.project_id ?? null, thread_id: thread?.id ?? null,
-          owned_by_caller: endUserId ? session.end_user_id === endUserId : undefined,
+          owned_by_caller: endUserId ? ownedByCaller : undefined,
+          ...(groupMemberAccess ? { group_member_access: true } : {}),
           private_scratchpad: thread?.thread_tier === "tier_4_scratchpad" && thread.client_encrypted === 1 });
       }
       // GET /sessions/:id
@@ -7128,11 +7144,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       // POST /sessions/:id/messages
       const msgMatch = url.pathname.match(/^\/sessions\/([^/]+)\/messages$/);
       if (method === "POST" && msgMatch?.[1]) {
-        return this.appendMessage(request, msgMatch[1], url.searchParams.get("end_user_id") ?? undefined);
+        return this.appendMessage(request, msgMatch[1], url.searchParams.get("end_user_id") ?? undefined,
+          request.headers.get("x-naelao-user-id") ?? undefined);
       }
       // GET /sessions/:id/messages
       if (method === "GET" && msgMatch?.[1]) {
-        return this.getMessages(msgMatch[1], url.searchParams);
+        return this.getMessages(msgMatch[1], url.searchParams, request.headers.get("x-naelao-user-id") ?? undefined);
       }
       // DELETE /sessions/:id/messages?from=<messageId> — truncate the transcript from that
       // message onward, so editing-and-resending REPLACES the old exchange instead of leaving
@@ -8941,7 +8958,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   private async appendMessage(
     request: Request,
     sessionId: string,
-    endUserId?: string
+    endUserId?: string,
+    actorUserId?: string
   ): Promise<Response> {
     const body = await request.json<{
       role: MessageRole;
@@ -9040,7 +9058,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       );
     }
     if (endUserId && session.end_user_id !== endUserId) {
+      const groupThread = queryOne<{ id: string }>(this.ctx.storage.sql as never,
+        "SELECT id FROM threads WHERE session_id=? AND status='active' AND thread_kind='primary' LIMIT 1", sessionId);
+      if (!groupThread || !actorUserId || !this.hasActiveAcceptedGroupSessionAccess(groupThread.id, actorUserId)) {
       return Response.json({ error_code: "not_found", message: "Session not found" }, { status: 404 });
+      }
     }
 
     const id = crypto.randomUUID();
@@ -9242,7 +9264,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     return Response.json({ deleted: doomed.length });
   }
 
-  private getMessages(sessionId: string, params: URLSearchParams): Response {
+  private getMessages(sessionId: string, params: URLSearchParams, actorUserId?: string): Response {
     // Agent context reads must identify the complete structural scope. This prevents a valid
     // session id from being used as a global transcript fallback for a sibling project/thread.
     const scopeSpace = params.get("scope_space_id");
@@ -9283,10 +9305,17 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         sessionId
       );
       if (!session || session.end_user_id !== endUserId) {
+        const groupThread = queryOne<{ id: string }>(this.ctx.storage.sql as never,
+          "SELECT id FROM threads WHERE session_id=? AND status='active' AND thread_kind='primary' LIMIT 1", sessionId);
+        if (groupThread && actorUserId && this.hasActiveAcceptedGroupSessionAccess(groupThread.id, actorUserId)) {
+          // Accepted group owners share only the group transcript; session settings and mutation
+          // routes continue to require the session's original owner.
+        } else {
         return Response.json(
           { error_code: "not_found", message: "Session not found" },
           { status: 404 }
         );
+        }
       }
     }
 
@@ -14784,6 +14813,22 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       `SELECT space_id FROM bot_group_memberships WHERE group_thread_id=? AND bot_owner_user_id=? AND status='accepted'`,
       threadId, userId);
     return Boolean(membership && this.hasLiveSpaceMembership(membership.space_id, userId));
+  }
+
+  /** Product users may read/post on a shared group session when they own an accepted, active bot.
+   * This does not grant access to session settings, approvals, private files, or arbitrary runs. */
+  private hasActiveAcceptedGroupSessionAccess(threadId: string, userId: string): boolean {
+    const host = this.currentGroupHost(threadId);
+    if (!host || !userId || !this.hasLiveSpaceMembership(host.space_id, host.owner_user_id)) return false;
+    const member = queryOne<{ space_id: string; bot_owner_user_id: string; project_owner: string | null }>(
+      this.ctx.storage.sql as never,
+      `SELECT gm.space_id,gm.bot_owner_user_id,p.created_by AS project_owner
+       FROM bot_group_memberships gm JOIN projects p ON p.id=gm.member_bot_id
+       WHERE gm.group_thread_id=? AND gm.bot_owner_user_id=? AND gm.status='accepted'
+         AND p.status='active' AND p.space_id=gm.space_id`,
+      threadId, userId);
+    return Boolean(member && member.space_id === host.space_id && member.bot_owner_user_id === userId
+      && member.project_owner === userId && this.hasLiveSpaceMembership(host.space_id, userId));
   }
 
   /** Internal run-admission contract. Re-check both bot owners' current Space membership and

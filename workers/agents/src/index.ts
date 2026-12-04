@@ -52,7 +52,7 @@ import { readBoundedResponseJson, errorResponse, requestId, notFound, badRequest
 import { EntitlementsChecker, getPlanLimits } from "@naelao/entitlements";
 import { contextWindowForModel, normalizeCatalogPlan, evaluatePlanModelAccess, planModelCatalog, defaultModelForPlan, PLAN_CATALOG_SNAPSHOT, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M, isAllowedModel, ALLOWED_MODELS, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, isPlatformPaidModel, planAllowsPlatformExtraModels, platformModelPricing, resolveOpenRouterPayer, isValidReasoningLevel, capabilityForModel, isValidEffortLevel, isSpeedLevel, type EffortLevel } from "@naelao/billing-core";
 import { isValidWorkerUsageSelector } from "./worker-usage-selector.js";
-import { getDOName } from "@naelao/crypto";
+import { getDOName, signHmac, verifyHmac } from "@naelao/crypto";
 import { detectPromptInjection, detectPolicyViolations } from "@naelao/moderation";
 import { expireToolOutputs } from "./script-engine/tool-output-expiry.js";
 import { fetchOpenRouterCatalog, fetchPublicOpenRouterCatalog, isCheaperCompatiblePlannerFallback, isOpenRouterPlannerCandidate, platformCandidateForModel, type OpenRouterModelCandidate } from "./shared/openrouter-model-catalog.js";
@@ -1887,6 +1887,30 @@ app.get("/assistant-phone/telnyx-extension-media/:bindingId/:ticket", c => handl
 // Product sessions authorize a person, not access to every conversation in a product. Apply
 // ownership before every session-scoped Agents route (runs, status/stream, approvals, context,
 // connector preferences, and uploads), including routes added later under this namespace.
+export function isGroupSessionRouteAllowed(method: string, pathname: string, signedMentionDispatch = false): boolean {
+  if (/^\/spaces\/[^/]+\/sessions\/[^/]+\/messages$/.test(pathname)) return method === "GET" || method === "POST";
+  if (/^\/spaces\/[^/]+\/sessions\/[^/]+\/agent\/mention-run$/.test(pathname)) return method === "POST";
+  if (/^\/spaces\/[^/]+\/sessions\/[^/]+\/agent\/run$/.test(pathname)) return method === "POST" && signedMentionDispatch;
+  return false;
+}
+
+const GROUP_MENTION_DISPATCH_TTL_MS = 60_000;
+async function mintGroupMentionDispatchToken(secret: string, tenantId: string, spaceId: string, sessionId: string, userId: string): Promise<string> {
+  const timestamp = Date.now().toString();
+  const payload = `group-mention-dispatch:${tenantId}:${spaceId}:${sessionId}:${userId}:${timestamp}`;
+  return `t=${timestamp},v1=${await signHmac(payload, secret)}`;
+}
+
+async function verifyGroupMentionDispatch(request: Request, secret: string, tenantId: string, spaceId: string, sessionId: string, userId: string): Promise<boolean> {
+  const token = request.headers.get("x-naelao-group-mention-dispatch") ?? "";
+  const match = token.match(/^t=(\d{13}),v1=([0-9a-f]{64})$/);
+  if (!match?.[1] || !match[2]) return false;
+  const timestamp = Number(match[1]);
+  if (!Number.isSafeInteger(timestamp) || Math.abs(Date.now() - timestamp) > GROUP_MENTION_DISPATCH_TTL_MS) return false;
+  const payload = `group-mention-dispatch:${tenantId}:${spaceId}:${sessionId}:${userId}:${match[1]}`;
+  return verifyHmac(payload, match[2], secret);
+}
+
 app.use("/spaces/:spaceId/sessions/:sessionId/*", async (c, next) => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
   const userId = c.req.header("x-naelao-user-id") ?? "";
@@ -1919,9 +1943,14 @@ app.use("/spaces/:spaceId/sessions/:sessionId/*", async (c, next) => {
     } },
   ));
   if (!response.ok) return c.json({ error_code: "session_unavailable" }, 404);
-  const scope = await response.json<{ owned_by_caller?: boolean; private_scratchpad?: boolean }>().catch(() => null);
+  const scope = await response.json<{ owned_by_caller?: boolean; group_member_access?: boolean; private_scratchpad?: boolean }>().catch(() => null);
   if (!scope) return c.json({ error_code: "session_scope_unavailable" }, 503);
-  if (scope.owned_by_caller !== true) return c.json({ error_code: "session_unavailable" }, 404);
+  const groupDispatch = scope.group_member_access === true && c.req.method === "POST" &&
+    new URL(c.req.url).pathname.endsWith("/agent/run") &&
+    await verifyGroupMentionDispatch(c.req.raw, c.env.PLATFORM_SECRET, tenantId, spaceId, sessionId, userId);
+  const groupMessageRoute = scope.group_member_access === true &&
+    isGroupSessionRouteAllowed(c.req.method, new URL(c.req.url).pathname, groupDispatch);
+  if (scope.owned_by_caller !== true && !groupMessageRoute) return c.json({ error_code: "session_unavailable" }, 404);
   if (scope.private_scratchpad) return c.json({ error_code: "private_scratchpad_client_only" }, 403);
   return next();
 });
@@ -3034,6 +3063,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => 
           "x-naelao-user-id": c.req.header("x-naelao-user-id") ?? "",
           "x-naelao-role": c.req.header("x-naelao-role") ?? "",
           "x-naelao-internal-token": dispatchToken,
+          "x-naelao-group-mention-dispatch": await mintGroupMentionDispatchToken(c.env.PLATFORM_SECRET, tenantId, spaceId, sessionId, userId),
           prefer: "respond-sync",
         },
         body: JSON.stringify({ goal: body.text, agent_definition_id: agentId, project_id: projectId }),

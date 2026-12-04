@@ -7,12 +7,13 @@ import type {
   ApiResult,
   Bot,
   Chat,
+  GroupMemberSummary,
   Message,
   NaelaoClient,
   Session,
   Space,
 } from "@naelao/client-sdk";
-export type { Space, Session, Message, ApiResult, Bot, Chat };
+export type { Space, Session, Message, ApiResult, Bot, Chat, GroupMemberSummary };
 export { meaningfulFactTokens, projectFactRelevance } from "./project-fact-relevance.js";
 export { toNormalizedInboundMessage, type InboundEnvelopeInput, type NormalizedInboundMessage } from "./channel-envelope.js";
 export { validateVoiceChannelResponse, type VoiceChannelAction, type VoiceChannelResponse, type VoiceChannelResponseV1, type VoiceChannelEventPayload, type VoiceChannelEventType, type VoiceChannelEventV1 } from "./voice-channel.js";

@@ -81,7 +81,16 @@ export interface Chat {
   bot_id?: string;
   project_id?: string;
   space_id?: string;
+  session_id?: string | null;
   [key: string]: unknown;
+}
+
+export interface GroupMemberSummary {
+  bot_id: string;
+  role: "host" | "guest";
+  status: "pending" | "accepted" | "declined" | "removed";
+  accepted_preset?: "read_only" | "shared_files" | "edit_named_target" | "full" | null;
+  accepted_target?: string | null;
 }
 
 export interface Message {
@@ -126,6 +135,41 @@ export class NaelaoClient {
       this.get<Chat[]>(this.withQuery(`/v1/spaces/${encodeURIComponent(spaceId)}/bots/${encodeURIComponent(botId)}/chats`, query)),
     get: (spaceId: string, botId: string, chatId: string, query?: Record<string, string | number | boolean>) =>
       this.get<Chat>(this.withQuery(`/v1/spaces/${encodeURIComponent(spaceId)}/bots/${encodeURIComponent(botId)}/chats/${encodeURIComponent(chatId)}`, query)),
+  };
+
+  /** Convenience methods for the current group conversation. Space/owner membership is
+   * rechecked by each existing server endpoint; a chat ID alone never grants access. */
+  readonly group = {
+    read: async (spaceId: string, botId: string, chatId: string): Promise<ApiResult<{ chat: Chat; messages: Message[] }>> => {
+      const result = await this.chats.get(spaceId, botId, chatId);
+      if (result.error) return { error: result.error, status: result.status };
+      const sessionId = result.data.session_id;
+      if (!sessionId) return { data: { chat: result.data, messages: [] } };
+      const messages = await this.messages.list(spaceId, sessionId);
+      if (messages.error) return { error: messages.error, status: messages.status };
+      return { data: { chat: result.data, messages: messages.data } };
+    },
+    post: async (spaceId: string, botId: string, chatId: string, content: string): Promise<ApiResult<Message>> => {
+      const result = await this.chats.get(spaceId, botId, chatId);
+      if (result.error) return { error: result.error, status: result.status };
+      if (!result.data.session_id) return { status: 409, error: { error_code: "chat_session_unavailable", message: "This chat has no message session" } };
+      return this.messages.send(spaceId, result.data.session_id, content);
+    },
+    members: async (spaceId: string, chatId: string): Promise<ApiResult<GroupMemberSummary[]>> => {
+      const result = await this.get<Array<Record<string, unknown>>>(
+        `/v1/spaces/${encodeURIComponent(spaceId)}/groups/${encodeURIComponent(chatId)}/members`
+      );
+      if (result.error) return { error: result.error, status: result.status };
+      return { data: result.data.flatMap((row): GroupMemberSummary[] => {
+        if (typeof row.member_bot_id !== "string" || !["host", "guest"].includes(String(row.role))
+          || !["pending", "accepted", "declined", "removed"].includes(String(row.status))) return [];
+        const preset = row.accepted_preset;
+        const accepted_preset: GroupMemberSummary["accepted_preset"] = ["read_only", "shared_files", "edit_named_target", "full"].includes(String(preset))
+          ? preset as NonNullable<GroupMemberSummary["accepted_preset"]> : null;
+        return [{ bot_id: row.member_bot_id, role: row.role as GroupMemberSummary["role"], status: row.status as GroupMemberSummary["status"],
+          accepted_preset, accepted_target: typeof row.accepted_target === "string" ? row.accepted_target : null }];
+      }) };
+    },
   };
 
   // Sessions
