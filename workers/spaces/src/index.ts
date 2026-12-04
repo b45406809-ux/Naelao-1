@@ -576,12 +576,12 @@ async function resolveProjectExtensionOwnerAuthority(c: any, spaceId: string, pr
   if (!identity.tenantId || !identity.userId) return c.json({ error_code: "user_identity_required" }, 401);
   if (await canExportBlueprint(c, spaceId)) return true;
   const stub = await spaceDoStub(c.env, spaceId, identity.tenantId);
-  const response = await stub.fetch(new Request(`http://space-do/projects/${encodeURIComponent(projectId)}/members`, {
+  const response = await stub.fetch(new Request(`http://space-do/projects/${encodeURIComponent(projectId)}?viewer_id=${encodeURIComponent(identity.userId)}`, {
     headers: { "x-naelao-tenant-id": identity.tenantId },
   }));
   if (!response.ok) return c.json({ error_code: "project_owner_lookup_unavailable" }, 503);
-  const members = await response.json<{ data?: Array<{ user_id?: string; role?: string }> }>().catch(() => null);
-  return members?.data?.some(member => member.user_id === identity.userId && member.role === "owner") ?? false;
+  const project = await response.json<{ created_by?: string | null }>().catch(() => null);
+  return project?.created_by === identity.userId;
 }
 async function requireProjectOwnerForExtensionDelegation(c: any, spaceId: string, projectId: string): Promise<Response | null> {
   const authority = await resolveProjectExtensionOwnerAuthority(c, spaceId, projectId);
@@ -8157,9 +8157,9 @@ app.all(workerPreferenceLimitsPath, async c => {
   // Same rule as the other Project owner routes (resolveProjectExtensionOwnerAuthority): a Project
   // `owner` member may manage that one Project's override, never the Space-level limits.
   if (!authorized && projectId) {
-    const members = await stub.fetch(new Request(`http://space-do/projects/${encodeURIComponent(projectId)}/members`, { headers: { "x-naelao-tenant-id": caller.tenantId } }));
-    const list = members.ok ? await members.json<{ data?: Array<{ user_id?: string; role?: string }> }>().catch(() => null) : null;
-    authorized = list?.data?.some(m => m.user_id === caller.userId && m.role === "owner") ?? false;
+    const project = await stub.fetch(new Request(`http://space-do/projects/${encodeURIComponent(projectId)}?viewer_id=${encodeURIComponent(caller.userId)}`, { headers: { "x-naelao-tenant-id": caller.tenantId } }));
+    const row = project.ok ? await project.json<{ created_by?: string | null }>().catch(() => null) : null;
+    authorized = row?.created_by === caller.userId;
   }
   if (!authorized) throw notFound("Space");
   let body: string | undefined;
@@ -10784,6 +10784,22 @@ app.post(botSharingMigrationConvertPath, async (c) => {
   const qs = new URLSearchParams({ space_id: spaceId, viewer_id: identity.userId });
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const res = await forwardToSpaceDO(stub, `/bot-sharing-migration/convert?${qs}`, "POST", await c.req.text());
+  return new Response(res.body, { status: res.status, headers: {
+    "content-type": res.headers.get("content-type") ?? "application/json", "cache-control": "private, no-store",
+  } });
+});
+
+const botSharingMigrationRetirePath = "/spaces/:spaceId/bot-sharing-migration/retire";
+app.use(botSharingMigrationRetirePath, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use(botSharingMigrationRetirePath, requireSpaceMembership({ POST: "admin" }));
+app.post(botSharingMigrationRetirePath, async (c) => {
+  const { spaceId } = c.req.param();
+  const identity = getCallerIdentity(c);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+  if (!tenantId || !identity.userId) return c.json({ error_code: "unauthorized" }, 401);
+  const qs = new URLSearchParams({ space_id: spaceId, viewer_id: identity.userId });
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const res = await forwardToSpaceDO(stub, `/bot-sharing-migration/retire?${qs}`, "POST", await c.req.text());
   return new Response(res.body, { status: res.status, headers: {
     "content-type": res.headers.get("content-type") ?? "application/json", "cache-control": "private, no-store",
   } });

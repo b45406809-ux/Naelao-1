@@ -485,6 +485,7 @@ function hydrateBlackboardMessage(row: StoredBlackboardMessage): SubspaceBlackbo
 const DEFAULT_EXTENSION_INSTALLATION_BUDGET = { maxRunCredits: 200, monthlyCredits: 1000 } as const;
 const DEFAULT_EXTENSION_INSTALLATION_BUDGET_ACTOR = "system:extension_install_default";
 
+// Internal storage keeps the historical project_* names; in the product model, project = bot.
 const MIGRATIONS: Migration[] = [
   {
     version: 1,
@@ -3863,6 +3864,17 @@ const MIGRATIONS: Migration[] = [
       );
       CREATE INDEX IF NOT EXISTS idx_bot_legacy_share_quarantine_source
         ON bot_legacy_share_quarantine_members(space_id,source_type,source_id,issue_code);`,
+  },
+  {
+    version: 178,
+    description: "record explicit per-Space retirement of legacy sharing after a clean candidate preview",
+    up: `CREATE TABLE IF NOT EXISTS bot_legacy_share_retirements (
+        space_id TEXT PRIMARY KEY,
+        retired_by TEXT NOT NULL,
+        retired_at TEXT NOT NULL,
+        candidate_projects INTEGER NOT NULL DEFAULT 0 CHECK (candidate_projects = 0),
+        candidate_group_chats INTEGER NOT NULL DEFAULT 0 CHECK (candidate_group_chats = 0)
+      );`,
   },
 ];
 
@@ -7358,6 +7370,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (method === "POST" && url.pathname === "/bot-sharing-migration/convert") {
         return this.convertBotSharingMigration(request, url.searchParams);
       }
+      if (method === "POST" && url.pathname === "/bot-sharing-migration/retire") {
+        return this.retireBotSharingMigration(request, url.searchParams);
+      }
       if (method === "GET" && url.pathname === "/projects/blackboard-visible-page") {
         return this.listBlackboardVisibleProjectPage(url.searchParams);
       }
@@ -9950,8 +9965,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       spaceId, includeArchived ? 1 : 0, subspaceId, subspaceId, subspaceId
     );
     const manager = params.get("space_manager") === "1";
+    const legacySharingRetired = this.isLegacySharingRetired(spaceId);
     const visible = rows.filter((r) => {
-      if (r.visibility === "public" || manager) return true;
+      if (manager) return true;
+      if (legacySharingRetired) return Boolean(viewerId && (r.created_by === viewerId || this.isSpaceOwnerOrAdmin(viewerId, r.space_id)));
+      if (r.visibility === "public") return true;
       if (!viewerId) return false;
       const scopedSubspaceId = subspaceId ?? r.subspace_id;
       const subspaceRole = scopedSubspaceId
@@ -10076,6 +10094,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         },
         { status: 400 }
       );
+    }
+    const legacySharingRetired = this.isLegacySharingRetired(body.space_id);
+    if (legacySharingRetired && body.visibility === "public") {
+      return Response.json({ error_code: "legacy_sharing_retired", message: "Public bot visibility is retired in this Space" }, { status: 409 });
     }
     const subspaceId = body.subspace_id ?? null;
     if (subspaceId) {
@@ -10271,7 +10293,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         body.default_agent_id ?? null,
         body.max_threads ?? 0,
         allowedAgentIdsJson,
-        body.visibility ?? "public",
+        body.visibility ?? (legacySharingRetired ? "private" : "public"),
         body.created_by ?? null,
         now,
         body.lifecycle ?? "finite",
@@ -10820,8 +10842,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     }
     const legacyGroups = queryAll<{ id: string; project_id: string; group_project_ids: string }>(this.ctx.storage.sql as never,
       `SELECT t.id,t.project_id,t.group_project_ids FROM threads t
-       WHERE t.space_id=? AND t.status='active' AND t.group_project_ids IS NOT NULL
-         AND NOT EXISTS (SELECT 1 FROM bot_group_memberships gm WHERE gm.group_thread_id=t.id AND gm.role='host' AND gm.status='accepted')`, spaceId);
+       WHERE t.space_id=? AND t.status='active' AND t.group_project_ids IS NOT NULL`, spaceId);
     let candidateGroups = 0;
     let readyGroups = 0;
     for (const group of legacyGroups) {
@@ -10837,6 +10858,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
        WHERE space_id=? AND status='open' GROUP BY issue_code`, spaceId)) {
       issueCounts[issue.issue_code] = (issueCounts[issue.issue_code] ?? 0) + issue.count;
     }
+    const retirement = queryOne<{ retired_by: string; retired_at: string }>(this.ctx.storage.sql as never,
+      "SELECT retired_by,retired_at FROM bot_legacy_share_retirements WHERE space_id=?", spaceId);
     return Response.json({
       space_id: spaceId,
       read_only: true,
@@ -10850,7 +10873,51 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         "SELECT COUNT(*) AS count FROM bot_legacy_share_conversions WHERE space_id=?", spaceId)?.count ?? 0,
       open_quarantine_records: queryOne<{ count: number }>(this.ctx.storage.sql as never,
         "SELECT COUNT(*) AS count FROM bot_legacy_share_issues WHERE space_id=? AND status='open'", spaceId)?.count ?? 0,
+      legacy_sharing_retired: Boolean(retirement),
+      legacy_sharing_retired_at: retirement?.retired_at ?? null,
     }, { headers: { "cache-control": "private, no-store" } });
+  }
+
+  private isLegacySharingRetired(spaceId: string): boolean {
+    return Boolean(queryOne(this.ctx.storage.sql as never,
+      "SELECT 1 AS found FROM bot_legacy_share_retirements WHERE space_id=?", spaceId));
+  }
+
+  private async retireBotSharingMigration(request: Request, params: URLSearchParams): Promise<Response> {
+    const spaceId = params.get("space_id") ?? "";
+    const actorId = params.get("viewer_id") ?? "";
+    const headers = { "cache-control": "private, no-store" };
+    if (!spaceId || !actorId || !this.hasLiveSpaceMembership(spaceId, actorId) || !this.isSpaceOwnerOrAdmin(actorId, spaceId)) {
+      return Response.json({ error_code: "forbidden" }, { status: 403, headers });
+    }
+    const body = await request.json<{ confirmation?: string }>().catch(() => ({} as { confirmation?: string }));
+    if (body.confirmation !== "retire_legacy_sharing") {
+      return Response.json({ error_code: "explicit_confirmation_required" }, { status: 400, headers });
+    }
+    const existing = queryOne<{ retired_by: string; retired_at: string }>(this.ctx.storage.sql as never,
+      "SELECT retired_by,retired_at FROM bot_legacy_share_retirements WHERE space_id=?", spaceId);
+    if (existing) return Response.json({ space_id: spaceId, retired: true, ...existing, idempotent: true }, { headers });
+
+    const result = this.ctx.storage.transactionSync(() => {
+      const candidateProjects = queryOne<{ count: number }>(this.ctx.storage.sql as never,
+        `SELECT COUNT(*) AS count FROM projects p
+         WHERE p.space_id=? AND p.status='active' AND (p.role IS NULL OR p.role!='space')
+           AND (p.visibility='public' OR EXISTS(SELECT 1 FROM project_members pm
+             WHERE pm.project_id=p.id AND pm.user_id!=COALESCE(p.created_by,'')))`, spaceId)?.count ?? 0;
+      const candidateGroupChats = queryOne<{ count: number }>(this.ctx.storage.sql as never,
+        "SELECT COUNT(*) AS count FROM threads WHERE space_id=? AND status='active' AND group_project_ids IS NOT NULL", spaceId)?.count ?? 0;
+      if (candidateProjects > 0 || candidateGroupChats > 0) return { candidateProjects, candidateGroupChats };
+      const retiredAt = new Date().toISOString();
+      execute(this.ctx.storage.sql as never,
+        "INSERT INTO bot_legacy_share_retirements(space_id,retired_by,retired_at,candidate_projects,candidate_group_chats) VALUES(?,?,?,0,0)",
+        spaceId, actorId, retiredAt);
+      return { candidateProjects, candidateGroupChats, retiredAt };
+    });
+    if (result.candidateProjects > 0 || result.candidateGroupChats > 0) {
+      return Response.json({ error_code: "legacy_sharing_candidates_remain", space_id: spaceId,
+        candidate_projects: result.candidateProjects, candidate_legacy_group_chats: result.candidateGroupChats }, { status: 409, headers });
+    }
+    return Response.json({ space_id: spaceId, retired: true, retired_by: actorId, retired_at: result.retiredAt, idempotent: false }, { headers });
   }
 
   private async convertBotSharingMigration(request: Request, params: URLSearchParams): Promise<Response> {
@@ -10872,15 +10939,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const groupRows = queryAll<{ id: string; project_id: string; group_project_ids: string }>(this.ctx.storage.sql as never,
       `SELECT t.id,t.project_id,t.group_project_ids FROM threads t
        WHERE t.space_id=? AND t.status='active' AND t.group_project_ids IS NOT NULL
-         AND NOT EXISTS (SELECT 1 FROM bot_group_memberships gm WHERE gm.group_thread_id=t.id AND gm.role='host' AND gm.status='accepted')
-         AND NOT EXISTS (SELECT 1 FROM bot_legacy_share_conversions c WHERE c.space_id=t.space_id AND c.source_type='group_thread' AND c.source_id=t.id)
        ORDER BY t.id LIMIT ?`, spaceId, limit);
     const projectLimit = Math.max(0, limit - groupRows.length);
     const projectRows = projectLimit > 0 ? queryAll<LegacyShareBotCandidate & { visibility: string; name: string }>(this.ctx.storage.sql as never,
       `SELECT p.id,p.created_by,p.default_agent_id,p.status,p.role,p.visibility,p.name FROM projects p
        WHERE p.space_id=? AND p.status='active' AND (p.role IS NULL OR p.role!='space')
          AND (p.visibility='public' OR EXISTS(SELECT 1 FROM project_members pm WHERE pm.project_id=p.id AND pm.user_id!=COALESCE(p.created_by,'')))
-         AND NOT EXISTS (SELECT 1 FROM bot_legacy_share_conversions c WHERE c.space_id=p.space_id AND c.source_type='project' AND c.source_id=p.id)
        ORDER BY p.id LIMIT ?`, spaceId, projectLimit) : [];
 
     const counts = { processed: 0, converted: 0, quarantined: 0, groups_converted: 0, projects_converted: 0 };
@@ -10908,7 +10972,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     };
     const insertHostMembership = (groupThreadId: string, hostBotId: string, ownerId: string) => {
       execute(this.ctx.storage.sql as never,
-        `INSERT INTO bot_group_memberships
+        `INSERT OR IGNORE INTO bot_group_memberships
          (id,group_thread_id,space_id,member_bot_id,bot_owner_user_id,role,status,invited_by,accepted_at,created_at,updated_at)
          VALUES (?,?,?,?,?,'host','accepted',NULL,?,?,?)`,
         crypto.randomUUID(), groupThreadId, spaceId, hostBotId, ownerId, now, now, now);
@@ -10918,6 +10982,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       for (const botId of guestBotIds) {
         const guest = byId.get(botId);
         if (!guest?.created_by) throw new Error("legacy guest changed during conversion");
+        if (queryOne(this.ctx.storage.sql as never,
+          "SELECT 1 AS found FROM bot_group_memberships WHERE group_thread_id=? AND member_bot_id=? AND status IN ('pending','accepted')",
+          groupThreadId, botId)) continue;
         execute(this.ctx.storage.sql as never,
           `INSERT INTO bot_group_memberships
            (id,group_thread_id,space_id,member_bot_id,bot_owner_user_id,role,status,requested_preset,requested_target,invited_by,created_at,updated_at)
@@ -10928,7 +10995,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const recordConversion = (sourceType: "project" | "group_thread", sourceId: string, status: "converted" | "quarantined", hostBotId: string | null, groupThreadId: string | null) => {
       execute(this.ctx.storage.sql as never,
         `INSERT INTO bot_legacy_share_conversions(space_id,source_type,source_id,status,host_bot_id,group_thread_id,created_at,updated_at)
-         VALUES(?,?,?,?,?,?,?,?)`, spaceId, sourceType, sourceId, status, hostBotId, groupThreadId, now, now);
+         VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(space_id,source_type,source_id) DO UPDATE SET
+         status=excluded.status,host_bot_id=COALESCE(excluded.host_bot_id,bot_legacy_share_conversions.host_bot_id),
+         group_thread_id=COALESCE(excluded.group_thread_id,bot_legacy_share_conversions.group_thread_id),updated_at=excluded.updated_at`,
+        spaceId, sourceType, sourceId, status, hostBotId, groupThreadId, now, now);
     };
 
     try {
@@ -10936,16 +11006,34 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       // access list with pending owner-accepted memberships before project ACLs are retired.
       for (const group of groupRows) {
         const outcome = this.ctx.storage.transactionSync(() => {
-          if (queryOne(this.ctx.storage.sql as never,
-            "SELECT 1 AS found FROM bot_legacy_share_conversions WHERE space_id=? AND source_type='group_thread' AND source_id=?", spaceId, group.id)) return "skipped" as const;
+          const priorConversion = queryOne<{ host_bot_id: string | null; group_thread_id: string | null }>(this.ctx.storage.sql as never,
+            "SELECT host_bot_id,group_thread_id FROM bot_legacy_share_conversions WHERE space_id=? AND source_type='group_thread' AND source_id=?", spaceId, group.id);
           const currentThread = queryOne<{ project_id: string | null; group_project_ids: string }>(this.ctx.storage.sql as never,
             "SELECT project_id,group_project_ids FROM threads WHERE id=? AND space_id=? AND status='active'", group.id, spaceId);
           if (!currentThread || !currentThread.group_project_ids) return "skipped" as const;
+          const memberBotIds = safeJsonParseAgentIds(currentThread.group_project_ids) ?? [];
+          if (priorConversion) {
+            const issueCode: LegacyShareIssueCode = "invalid_legacy_group";
+            issueUpsert("group_thread", group.id, issueCode, { legacy_state_reopened: 1, member_count: memberBotIds.length });
+            const botRows = queryAll<LegacyShareBotCandidate>(this.ctx.storage.sql as never,
+              "SELECT id,created_by,default_agent_id,status,role FROM projects WHERE space_id=? AND status='active'", spaceId);
+            for (const memberBotId of memberBotIds) {
+              const memberBot = botRows.find((bot) => bot.id === memberBotId);
+              quarantineMember("group_thread", group.id, issueCode, memberBot?.created_by ?? null, memberBotId, [memberBotId], currentThread.group_project_ids);
+            }
+            if (memberBotIds.length === 0) {
+              const host = currentThread.project_id ? botRows.find((bot) => bot.id === currentThread.project_id) : null;
+              quarantineMember("group_thread", group.id, issueCode, host?.created_by ?? null, currentThread.project_id, [], currentThread.group_project_ids);
+            }
+            execute(this.ctx.storage.sql as never, "UPDATE threads SET group_project_ids=NULL,updated_at=? WHERE id=? AND space_id=?", now, group.id, spaceId);
+            recordConversion("group_thread", group.id, "quarantined", priorConversion.host_bot_id ?? currentThread.project_id,
+              priorConversion.group_thread_id ?? group.id);
+            return "quarantined" as const;
+          }
           const botRows = queryAll<LegacyShareBotCandidate>(this.ctx.storage.sql as never,
             "SELECT id,created_by,default_agent_id,status,role FROM projects WHERE space_id=? AND status='active'", spaceId);
           const currentSpaceMemberUserIds = queryAll<{ user_id: string }>(this.ctx.storage.sql as never,
             "SELECT user_id FROM space_members WHERE space_id=?", spaceId).map((row) => row.user_id);
-          const memberBotIds = safeJsonParseAgentIds(currentThread.group_project_ids) ?? [];
           const issues = previewLegacyGroup({ group: { threadId: group.id, hostBotId: currentThread.project_id, memberBotIds }, bots: botRows, currentSpaceMemberUserIds });
           const host = botRows.find((bot) => bot.id === currentThread.project_id);
           if (issues.length) {
@@ -10981,8 +11069,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
       for (const project of projectRows) {
         const outcome = this.ctx.storage.transactionSync(() => {
-          if (queryOne(this.ctx.storage.sql as never,
-            "SELECT 1 AS found FROM bot_legacy_share_conversions WHERE space_id=? AND source_type='project' AND source_id=?", spaceId, project.id)) return "skipped" as const;
+          const priorConversion = queryOne<{ host_bot_id: string | null; group_thread_id: string | null }>(this.ctx.storage.sql as never,
+            "SELECT host_bot_id,group_thread_id FROM bot_legacy_share_conversions WHERE space_id=? AND source_type='project' AND source_id=?", spaceId, project.id);
           const currentProject = queryOne<LegacyShareBotCandidate & { visibility: string; name: string }>(this.ctx.storage.sql as never,
             "SELECT id,created_by,default_agent_id,status,role,visibility,name FROM projects WHERE id=? AND space_id=? AND status='active'", project.id, spaceId);
           if (!currentProject) return "skipped" as const;
@@ -10994,6 +11082,23 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
             "SELECT user_id FROM project_members WHERE project_id=?", project.id).map((row) => row.user_id);
           const classification = previewLegacySharedProject({ project: currentProject, projectMemberUserIds, currentSpaceMemberUserIds, bots: botRows });
           if (!classification.candidate) return "skipped" as const;
+          if (priorConversion) {
+            const formerUserIds = new Set(projectMemberUserIds.filter((id) => id !== currentProject.created_by));
+            if (currentProject.visibility === "public") {
+              for (const userId of currentSpaceMemberUserIds) if (userId !== currentProject.created_by) formerUserIds.add(userId);
+            }
+            const issueCode: LegacyShareIssueCode = "invalid_legacy_group";
+            quarantineLegacyProjectAccess(project.id, currentProject.created_by);
+            for (const memberUserId of formerUserIds) {
+              const candidateBotIds = botRows.filter((bot) => bot.id !== project.id && bot.created_by === memberUserId && bot.status === "active" &&
+                bot.default_agent_id !== null && bot.role !== "space").map((bot) => bot.id).sort();
+              quarantineMember("project", project.id, issueCode, memberUserId, null, candidateBotIds);
+            }
+            if (formerUserIds.size === 0) quarantineMember("project", project.id, issueCode, currentProject.created_by, project.id, []);
+            issueUpsert("project", project.id, issueCode, { legacy_state_reopened: 1, member_count: formerUserIds.size });
+            recordConversion("project", project.id, "quarantined", priorConversion.host_bot_id ?? project.id, priorConversion.group_thread_id);
+            return "quarantined" as const;
+          }
           if (classification.issues.length) {
             const formerUserIds = new Set(projectMemberUserIds.filter((id) => id !== currentProject.created_by));
             if (currentProject.visibility === "public") {
@@ -11392,6 +11497,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         { error_code: "not_found", message: "Project not found" },
         { status: 404 }
       );
+    if (body.visibility === "public" && this.isLegacySharingRetired(existing.space_id)) {
+      return Response.json({ error_code: "legacy_sharing_retired", message: "Public bot visibility is retired in this Space" }, { status: 409 });
+    }
     if ((existing as { role?: string | null }).role === "space" && (body.status === "archived" || body.visibility === "private")) {
       return Response.json(
         { error_code: "space_bot_protected", message: "The Space bot cannot be archived, deleted or made private" },
@@ -11747,6 +11855,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   // this SAME table one level up, mirroring how `requireSpaceMembership` resolves a role
   // before checking it against a per-route minimum).
   private listProjectMembers(projectId: string): Response {
+    const project = queryOne<{ space_id: string }>(this.ctx.storage.sql as never,
+      "SELECT space_id FROM projects WHERE id=?", projectId);
+    if (project && this.isLegacySharingRetired(project.space_id)) {
+      return Response.json({ error_code: "legacy_sharing_retired", message: "Project member rosters are retired; use bot group membership" }, { status: 410 });
+    }
     const rows = queryAll<{
       project_id: string;
       user_id: string;
@@ -11811,9 +11924,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         { status: 400 }
       );
     }
-    const project = queryOne<{ id: string }>(
+    const project = queryOne<{ id: string; space_id: string; created_by: string | null }>(
       this.ctx.storage.sql as never,
-      "SELECT id FROM projects WHERE id = ?",
+      "SELECT id,space_id,created_by FROM projects WHERE id = ?",
       projectId
     );
     if (!project)
@@ -11821,6 +11934,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         { error_code: "not_found", message: "Project not found" },
         { status: 404 }
       );
+    if (this.isLegacySharingRetired(project.space_id) && body.user_id !== project.created_by) {
+      return Response.json({ error_code: "legacy_sharing_retired", message: "Additional project members are retired; invite their bot to a group instead" }, { status: 409 });
+    }
     const beforeMode = this.getProjectMode(projectId);
     execute(
       this.ctx.storage.sql as never,
@@ -14424,22 +14540,21 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const spaceId = params.get("space_id") ?? "";
     const projectId = params.get("project_id");
     const viewerId = params.get("viewer_id") ?? "";
-    const isSpaceManager = params.get("space_manager") === "1";
+    const legacySharingRetired = this.isLegacySharingRetired(spaceId);
     const includeSystem = params.get("include_system") === "true";
     if (projectId) {
-      const project = queryOne<{ id: string; space_id: string; visibility: string; role: string | null }>(
+      const project = queryOne<{ id: string; space_id: string; visibility: string; role: string | null; created_by: string | null }>(
         this.ctx.storage.sql as never,
-        "SELECT id, space_id, visibility, role FROM projects WHERE id = ? AND space_id = ? AND status != 'archived'",
+        "SELECT id, space_id, visibility, role, created_by FROM projects WHERE id = ? AND space_id = ? AND status != 'archived'",
         projectId,
         spaceId
       );
       if (
         !project ||
-        (project.visibility === "private" &&
-          !isSpaceManager &&
-          (!viewerId ||
-            (this.getProjectMemberRole(projectId, viewerId) === null &&
-              !this.isSpaceOwnerOrAdmin(viewerId, project.space_id))))
+        (legacySharingRetired
+          ? (!viewerId || project.created_by !== viewerId)
+          : (project.visibility === "private" && (!viewerId ||
+              (this.getProjectMemberRole(projectId, viewerId) === null && !this.isSpaceOwnerOrAdmin(viewerId, project.space_id)))))
       ) {
         return Response.json(
           { error_code: "not_found", message: "Project not found" },
@@ -14480,8 +14595,13 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (projectId) {
       // Legacy groups are listed through group_project_ids. New bot groups appear under each
       // accepted member bot, only in that bot owner's chat list.
-      clauses.push("(project_id = ? OR (group_project_ids IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(group_project_ids) WHERE value = ?)) OR EXISTS (SELECT 1 FROM bot_group_memberships gm WHERE gm.group_thread_id=threads.id AND gm.member_bot_id=? AND gm.bot_owner_user_id=? AND gm.status='accepted'))");
-      args.push(projectId, projectId, projectId, viewerId);
+      if (legacySharingRetired) {
+        clauses.push("(project_id = ? OR EXISTS (SELECT 1 FROM bot_group_memberships gm WHERE gm.group_thread_id=threads.id AND gm.member_bot_id=? AND gm.bot_owner_user_id=? AND gm.status='accepted'))");
+        args.push(projectId, projectId, viewerId);
+      } else {
+        clauses.push("(project_id = ? OR (group_project_ids IS NOT NULL AND EXISTS (SELECT 1 FROM json_each(group_project_ids) WHERE value = ?)) OR EXISTS (SELECT 1 FROM bot_group_memberships gm WHERE gm.group_thread_id=threads.id AND gm.member_bot_id=? AND gm.bot_owner_user_id=? AND gm.status='accepted'))");
+        args.push(projectId, projectId, projectId, viewerId);
+      }
     }
     // New groups are private even when their host bot is public. No manager mode without a
     // verified acting user bypasses this owner-membership check.
@@ -14544,16 +14664,17 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (!rowProjectId) return true;
       // Access to the requested member project was already checked above.
       if (projectId && rowProjectId !== projectId && typeof row.group_project_ids === "string") return true;
-      const project = queryOne<{ space_id: string; visibility: string }>(
+      const project = queryOne<{ space_id: string; visibility: string; created_by: string | null }>(
         this.ctx.storage.sql as never,
-        "SELECT space_id, visibility FROM projects WHERE id = ?",
+        "SELECT space_id, visibility, created_by FROM projects WHERE id = ?",
         rowProjectId,
       );
       if (!project || project.space_id !== spaceId) return false;
       // A former bot owner keeps their own historical owner chats after a transfer. This does
       // not grant access to the bot, its files, settings, or new owner's chats.
       if (row.thread_tier === "tier_4_scratchpad" && row.created_by === viewerId) return true;
-      return project.visibility !== "private" || isSpaceManager || Boolean(viewerId &&
+      if (legacySharingRetired) return Boolean(viewerId && project.created_by === viewerId);
+      return project.visibility !== "private" || Boolean(viewerId &&
         (this.getProjectMemberRole(rowProjectId, viewerId) !== null || this.isSpaceOwnerOrAdmin(viewerId, spaceId)));
     });
     const data = visibleRows.map((row) => {
@@ -15051,6 +15172,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       return Response.json({ error_code: "bad_request", message: "invalid thread_tier" }, { status: 400 });
     }
     const createdBy = body.created_by ?? body.user_id ?? null;
+    if (body.group_project_ids !== undefined && body.group_project_ids !== null && this.isLegacySharingRetired(body.space_id)) {
+      return Response.json({ error_code: "legacy_sharing_retired", message: "Legacy group chat membership is retired; use bot group invitations" }, { status: 409 });
+    }
     if (tier === "tier_4_scratchpad" && !createdBy) {
       return Response.json({ error_code: "bad_request", message: "Scratchpads require a creating user" }, { status: 400 });
     }
@@ -15242,7 +15366,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     return Response.json(row ? withGroupProjectIds(row as Record<string, unknown>) : row, { status: 201 });
   }
 
-  private getThread(threadId: string, viewerId = "", spaceManager = false): Response {
+  private getThread(threadId: string, viewerId = "", _spaceManager = false): Response {
     const row = queryOne<{
       thread_tier: string;
       created_by: string | null;
@@ -15263,24 +15387,31 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (isBotGroup && (!viewerId || !this.isAcceptedGroupOwner(threadId, viewerId))) {
       return Response.json({ error_code: "not_found", message: "Thread not found" }, { status: 404 });
     }
+    const legacySharingRetired = this.isLegacySharingRetired(row.space_id);
+    if (legacySharingRetired && typeof row.group_project_ids === "string" && !isBotGroup) {
+      const hostOwner = row.project_id ? queryOne<{ created_by: string | null }>(this.ctx.storage.sql as never,
+        "SELECT created_by FROM projects WHERE id=? AND space_id=?", row.project_id, row.space_id)?.created_by : null;
+      if (!viewerId || hostOwner !== viewerId) {
+        return Response.json({ error_code: "not_found", message: "Thread not found" }, { status: 404 });
+      }
+    }
     // Scratchpads remain private even to space managers; they are personal simulation lanes.
     if (row.thread_tier === "tier_4_scratchpad" && row.created_by !== viewerId) {
       return Response.json({ error_code: "not_found", message: "Thread not found" }, { status: 404 });
     }
-    if (row.project_id && !spaceManager && !isBotGroup &&
+    if (row.project_id && !isBotGroup &&
       !(row.thread_tier === "tier_4_scratchpad" && row.created_by === viewerId)) {
-      const project = queryOne<{ visibility: string; space_id: string }>(
+      const project = queryOne<{ visibility: string; space_id: string; created_by: string | null }>(
         this.ctx.storage.sql as never,
-        "SELECT visibility, space_id FROM projects WHERE id = ?",
+        "SELECT visibility, space_id, created_by FROM projects WHERE id = ?",
         row.project_id,
       );
       if (
         !project ||
         project.space_id !== row.space_id ||
-        (project.visibility === "private" &&
-          (!viewerId ||
-            (this.getProjectMemberRole(row.project_id, viewerId) === null &&
-              !this.isSpaceOwnerOrAdmin(viewerId, row.space_id))))
+        (legacySharingRetired ? (!viewerId || project.created_by !== viewerId) :
+          (project.visibility === "private" && (!viewerId ||
+            (this.getProjectMemberRole(row.project_id, viewerId) === null && !this.isSpaceOwnerOrAdmin(viewerId, row.space_id)))))
       ) {
         return Response.json({ error_code: "not_found", message: "Thread not found" }, { status: 404 });
       }
@@ -15336,6 +15467,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         { error_code: "not_found", message: "Thread not found" },
         { status: 404 }
       );
+    if (body.group_project_ids !== undefined && body.group_project_ids !== null && this.isLegacySharingRetired(existing.space_id)) {
+      return Response.json({ error_code: "legacy_sharing_retired", message: "Legacy group chat membership is retired; use bot group invitations" }, { status: 409 });
+    }
 
     const sets: string[] = [];
     const args: unknown[] = [];
