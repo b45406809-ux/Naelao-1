@@ -11,6 +11,9 @@ on:
       - "**/*.md"
       - "sales/**"
       - "new plan/**"
+  # Allow the active staging branch to run the same checks explicitly when its
+  # GitHub push event is not emitted by the connected automation credential.
+  workflow_dispatch:
   pull_request:
     branches: [main]
 
