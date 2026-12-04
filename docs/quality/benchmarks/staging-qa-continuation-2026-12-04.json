@@ -1,0 +1,71 @@
+{
+  "date": "2026-12-04",
+  "environment": "staging",
+  "app": "https://naelao-shell-staging.pages.dev",
+  "source_commit": "a65dcf507b1356de416439633c0b9ee3524ddaaa",
+  "deploy_run": "47445189825",
+  "browser_run": "47445189595",
+  "browser_matrix": {
+    "desktop-chromium": { "passed": 8, "skipped": 1, "flaky_retries": 0, "job": "success" },
+    "mobile-chromium": { "passed": 9, "skipped": 0, "flaky_retries": 0, "job": "success" },
+    "tablet": { "passed": 6, "skipped": 1, "flaky_retries": 2, "job": "success", "flaky_cases": ["J2.1", "J1.4"] },
+    "mobile-webkit": { "passed": 6, "skipped": 0, "flaky_retries": 3, "job": "success", "flaky_cases": ["J2.1", "J1.4", "J1.5"] }
+  },
+  "usage_meter": {
+    "daily_used": 0,
+    "daily_limit": 1000000,
+    "weekly_used": 1884187,
+    "weekly_limit": 2500000,
+    "monthly_used": 1884187,
+    "monthly_limit": 5000000,
+    "label": "shared organization usage",
+    "source": "read-only context-usage response and UI meter"
+  },
+  "new_test_login": {
+    "address": "fabricated example.com test address; withheld",
+    "password_storage": "outside repository, mode 0600; not recorded"
+  },
+  "agent_chat": {
+    "thread_id": "71e5eca3-f0fd-4b81-aa32-ba9d9e65b86f",
+    "session_id": "659ecf5b-374f-46c7-a096-038d9ba91290",
+    "space_id": "0185adc9-31d4-470a-b533-d377331130d9",
+    "thread_kind": "primary",
+    "owner_chat": true,
+    "runs": [
+      {
+        "run_id": "316a13af-15f9-467c-9129-b628c707637b",
+        "accepted_http": 202,
+        "terminal_status": "failed",
+        "error_code": "group_authority_unavailable",
+        "request_ref": "3edb5729-a6e5-416e-acd3-8a35ccfedd13",
+        "trace_steps": 0,
+        "assistant_message_persisted": false
+      },
+      {
+        "run_id": "64f4a28d-6404-4aa5-a87b-f32b2bd6e7e0",
+        "accepted_http": 202,
+        "terminal_status": "failed",
+        "error_code": "group_authority_unavailable",
+        "request_ref": "f3b15b0f-b2b4-41b2-a2ce-719e64cc9ed7",
+        "trace_steps": 0,
+        "assistant_message_persisted": false
+      }
+    ],
+    "no_run_request_retried_after_failure": true,
+    "daily_usage_after_failed_runs": 0
+  },
+  "space_do_log_capture": {
+    "workflow_run": "47449553717",
+    "window_seconds": 90,
+    "matching_space_do_error_events": 0,
+    "writes_performed": false,
+    "raw_messages_or_identifiers_included": false
+  },
+  "confirmed_findings": [
+    "A fresh login inherits the organization-shared plan meter; this is not evidence of transcript leakage.",
+    "Ordinary owner-chat runs fail before planner steps when the Agents-to-Spaces group-workspace-authority lookup is unavailable.",
+    "J2.1 and Builder reset remain first-attempt flaky in tablet/WebKit CI even though all browser jobs eventually pass."
+  ],
+  "root_cause": "The group-workspace-authority dependency returned non-2xx or threw; its downstream status is not captured yet.",
+  "next_action": "Add sanitized status-only diagnostics and a private owner-chat regression, identify the downstream status, then make a targeted fix and repeat the same staging journey."
+}

@@ -1,6 +1,6 @@
 # Bug tracker
 
-Updated 2026-12-03. QA findings and fix status are tracked below. The owner has now authorized narrow fixes and checkpoint commits; live deployment/verification remains subject to staging health and passing checks.
+Updated 2026-12-04. QA findings and fix status are tracked below. The owner has authorized narrow fixes and checkpoint commits; live deployment/verification remains staging-only and subject to evidence.
 
 ## NQA-001 — Product end-user accounts share tenant-level plan usage
 
@@ -243,3 +243,16 @@ Updated 2026-12-03. QA findings and fix status are tracked below. The owner has 
 - **Change:** Added a React-unique input ID and associated visible “Auto-approved action” label, retaining the example placeholder. No policy value is changed by rendering.
 - **Verification:** Apps Shell typecheck passes. On staging deployment `47066965993`, the QA account's dashboard input was visible with id `:r0:` and associated visible label “Auto-approved action”; the follow-up check made no non-GET requests. No policy change was submitted.
 - **Regression coverage:** RQ-17 verifies the computed name and persistent visible label; do not submit a policy change during accessibility testing.
+
+## NQA-022 — Owner-chat agent run fails at group-workspace authority lookup
+
+- **Severity:** High; a normal chat cannot receive a response.
+- **Status:** Confirmed on staging; exact downstream failure cause remains unresolved.
+- **Expected:** A private owner chat returns `is_group:false` from the internal group-workspace authority check and proceeds to the planner, without requiring a group membership.
+- **Actual:** Two tiny GLM 5.3 Flash test messages were accepted as queued runs, then failed before planner/tool steps with `group_authority_unavailable` (503). No assistant reply was stored. The UI showed the user messages and no completed run. The thread is `primary`, owned by the signed-in end user, and has no legacy `group_project_ids`. Daily usage remained zero.
+- **Evidence:** Staging session `659ecf5b-374f-46c7-a096-038d9ba91290`, thread `71e5eca3-f0fd-4b81-aa32-ba9d9e65b86f`; runs `316a13af-15f9-467c-9129-b628c707637b` and `64f4a28d-6404-4aa5-a87b-f32b2bd6e7e0`; request refs `3edb5729-a6e5-416e-acd3-8a35ccfedd13` and `f3b15b0f-b2b4-41b2-a2ce-719e64cc9ed7`. Both run traces contain no steps. Sanitized SpaceDO capture `47449553717` found no `space_do_error` events in its 90-second window.
+- **Root cause:** The Agents DO maps a non-2xx response or exception from `/internal/spaces/:spaceId/sessions/:sessionId/group-workspace-authority` to `group_authority_unavailable`; the returned internal HTTP status was not captured. This is the confirmed failure boundary, not yet the underlying cause.
+- **Proposed solution:** Add status-only structured request-correlated diagnostics for the Spaces binding response and a regression proving ordinary owner chats receive `is_group:false`. Preserve fail-closed behavior for actual groups. Once the downstream status is known, fix the route/deployment/authorization failure at that boundary and repeat the same owner-chat run on staging.
+- **Affected code:** `workers/agents/src/do/NaelaoAgentDO.ts` around the `group-workspace-authority` fetch; `workers/spaces/src/index.ts` internal route; `workers/spaces/src/do/SpaceDO.ts` `resolveGroupWorkspaceAuthority`.
+- **Impact:** Affected chats are silent failures and may consume a queued task slot; current evidence shows no LLM token usage on these failed attempts.
+- **Regression tests:** Cover a private owner thread with no group membership returning `is_group:false`; cover the non-2xx dependency path with sanitized status and request ID; cover real group host/guest authority remaining fail-closed. Live test must record run ID and verify answer plus nonzero provider usage only after the fix.
