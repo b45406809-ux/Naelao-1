@@ -28,8 +28,8 @@ async function createVerifiedAccount(page: import("@playwright/test").Page, spac
 
 async function signIn(page: import("@playwright/test").Page, productSlug: string, email: string) {
   await page.goto(`/p/${productSlug}/login`, { waitUntil: "domcontentloaded" });
-  await page.getByPlaceholder("Email").fill(email);
-  await page.getByPlaceholder("Password").fill("browser-test-password");
+  await page.getByRole("textbox", { name: "Email" }).fill(email);
+  await page.getByRole("textbox", { name: "Password" }).fill("browser-test-password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/(?:new|spaces)$`));
 }

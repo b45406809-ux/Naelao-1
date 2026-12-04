@@ -22,7 +22,7 @@ test("J1.1: signup sends a verification email and verifying removes the banner",
 
   await page.goto(`/p/${productSlug}/signup`, { waitUntil: "domcontentloaded" });
   await page.getByPlaceholder("Name (optional)").fill("Signup Journey User");
-  await page.getByPlaceholder("Email").fill(email);
+  await page.getByRole("textbox", { name: "Email" }).fill(email);
   await page.getByPlaceholder("Password (min 8 characters)").fill(password);
   const signupResponsePromise = page.waitForResponse(response =>
     response.request().method() === "POST" && response.url().endsWith("/end-users/signup"));
@@ -75,11 +75,11 @@ test("J1.3: signs in, reloads, and retains the Product session", async ({ page }
   await page.goto(`/p/${productSlug}/login`, { waitUntil: "domcontentloaded" });
   await expect(page.getByText("Sign in to continue")).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign in", exact: true })).toBeEnabled({ timeout: 30_000 });
-  await page.getByPlaceholder("Email").fill(email);
-  await page.getByPlaceholder("Password").fill("incorrect-browser-password");
+  await page.getByRole("textbox", { name: "Email" }).fill(email);
+  await page.getByRole("textbox", { name: "Password" }).fill("incorrect-browser-password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByText("Incorrect email or password")).toBeVisible();
-  await page.getByPlaceholder("Password").fill(password);
+  await page.getByRole("textbox", { name: "Password" }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces$`));
   await expect(page.getByRole("button", { name: "New Space" })).toBeVisible();
@@ -96,8 +96,8 @@ test("J1.3: signs in, reloads, and retains the Product session", async ({ page }
   }, spaceId);
   await page.reload();
   await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/login$`));
-  await page.getByPlaceholder("Email").fill(email);
-  await page.getByPlaceholder("Password").fill(password);
+  await page.getByRole("textbox", { name: "Email" }).fill(email);
+  await page.getByRole("textbox", { name: "Password" }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces$`));
   const refreshedToken = await page.evaluate((id) => {
@@ -123,8 +123,8 @@ test("J1.3: signs in, reloads, and retains the Product session", async ({ page }
     contentType: "application/json",
     body: JSON.stringify({ error_code: "rate_limited", message: "Too many requests" }),
   }));
-  await page.getByPlaceholder("Email").fill(`j1-3-rate-limited-${testInfo.project.name}@example.test`);
-  await page.getByPlaceholder("Password").fill("incorrect-browser-password");
+  await page.getByRole("textbox", { name: "Email" }).fill(`j1-3-rate-limited-${testInfo.project.name}@example.test`);
+  await page.getByRole("textbox", { name: "Password" }).fill("incorrect-browser-password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page.getByText("Too many requests")).toBeVisible();
   await expectNoSeriousAccessibilityViolations(page);
@@ -140,8 +140,8 @@ test("J2.1: create the first Space and show provisioning status", async ({ page 
   expect(signup.status()).toBe(201);
 
   await page.goto(`/p/${productSlug}/login`, { waitUntil: "domcontentloaded" });
-  await page.getByPlaceholder("Email").fill(email);
-  await page.getByPlaceholder("Password").fill(password);
+  await page.getByRole("textbox", { name: "Email" }).fill(email);
+  await page.getByRole("textbox", { name: "Password" }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces$`));
   await page.getByRole("button", { name: "New Space" }).click();

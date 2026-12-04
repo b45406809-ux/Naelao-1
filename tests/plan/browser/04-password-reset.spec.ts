@@ -41,7 +41,7 @@ async function requestResetFromShell(page: import("@playwright/test").Page, prod
   await page.getByRole("link", { name: "Forgot password?" }).click();
   await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/forgot-password$`));
   await page.waitForLoadState("networkidle");
-  await page.getByPlaceholder("Email").fill(email);
+  await page.getByRole("textbox", { name: "Email" }).fill(email);
   await page.getByRole("button", { name: "Send reset link" }).click();
   await expect(page.getByText("If an account with that email exists, a reset link has been sent.")).toBeVisible();
 }

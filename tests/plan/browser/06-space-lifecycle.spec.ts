@@ -24,8 +24,8 @@ test("J2.2: a failed Space retries its saved intent and reports when intent is m
     expect(signup.status()).toBe(201);
 
     await page.goto(`/p/${productSlug}/login`, { waitUntil: "domcontentloaded" });
-    await page.getByPlaceholder("Email").fill(email);
-    await page.getByPlaceholder("Password").fill(password);
+    await page.getByRole("textbox", { name: "Email" }).fill(email);
+    await page.getByRole("textbox", { name: "Password" }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces$`));
 
@@ -102,8 +102,8 @@ test("J2.3: switching Spaces ignores stale requests and persists the selection a
   const verified = await page.request.post(`http://127.0.0.1:8788/spaces/${spaceId}/end-users/verify-email`, { data: { token: verification.token } });
   expect(verified.status()).toBe(200);
   await page.goto(`/p/${productSlug}/login`, { waitUntil: "domcontentloaded" });
-  await page.getByPlaceholder("Email").fill(email);
-  await page.getByPlaceholder("Password").fill(password);
+  await page.getByRole("textbox", { name: "Email" }).fill(email);
+  await page.getByRole("textbox", { name: "Password" }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces$`));
 
