@@ -124,6 +124,11 @@ describe("group threads", () => {
       bot_group_members: [{ bot_id: "p1", role: "host", status: "accepted" }, { bot_id: "p2", role: "guest", status: "accepted" }],
       viewer_group_bot_ids: ["p2"],
     });
+    const canonicalGuestThread = await call("GET", `/threads/${groupId}?viewer_id=owner-p2&bot_chat=true&bot_id=p2`);
+    expect(canonicalGuestThread.status).toBe(200);
+    expect(await canonicalGuestThread.json()).toMatchObject({ group_host_bot_id: "p1", viewer_group_bot_ids: ["p2"] });
+    expect((await call("GET", `/threads/${groupId}?viewer_id=owner-p3&bot_chat=true&bot_id=p3`)).status).toBe(404);
+    expect((await call("GET", `/threads/${groupId}?viewer_id=owner-p2&bot_chat=true&bot_id=p3`)).status).toBe(404);
     expect((await call("GET", `/threads/${groupId}?viewer_id=owner-p3`)).status).toBe(404);
     const unrelatedChatList = await call("GET", `/threads?space_id=s1&project_id=p3&viewer_id=owner-p3`);
     expect(((await unrelatedChatList.json()) as { data: Array<{ id: string }> }).data.map((thread) => thread.id)).not.toContain(groupId);
@@ -136,6 +141,7 @@ describe("group threads", () => {
     expect(duplicate.status).toBe(409);
     const removed = await call("DELETE", `/groups/${groupId}/members/p2`, { actor_user_id: "owner-p1" });
     expect(await removed.json()).toMatchObject({ data: { status: "removed", removed_at: expect.any(String) } });
+    expect((await call("GET", `/threads/${groupId}?viewer_id=owner-p2&bot_chat=true&bot_id=p2`)).status).toBe(404);
 
     const declinedInvite = await call("POST", `/groups/${groupId}/invites`, {
       actor_user_id: "owner-p1", member_bot_id: "p3", requested_preset: "shared_files",
@@ -154,6 +160,25 @@ describe("group threads", () => {
     expect(await left.json()).toMatchObject({ data: { status: "left", removed_at: expect.any(String) } });
     const rows = (await (await call("GET", `/groups/${groupId}/members?viewer_id=owner-p1`)).json()) as { data: Array<{ status: string }> };
     expect(rows.data.map((row) => row.status).sort()).toEqual(["accepted", "declined", "left", "removed"]);
+  });
+
+  it("limits canonical bot chat detail to its current owner and owner-private chats", async () => {
+    const { call, storage } = setup();
+    storage.sql.exec(`INSERT INTO threads(id,space_id,project_id,title,status,thread_kind,thread_tier,system_internal,created_by,created_at,updated_at)
+      VALUES('private-p1','s1','p1','Owner chat','active','primary','tier_4_scratchpad',0,'owner-p1','2026-12-03','2026-12-03')`);
+    storage.sql.exec(`INSERT INTO threads(id,space_id,project_id,title,status,thread_kind,thread_tier,system_internal,created_by,created_at,updated_at)
+      VALUES('private-old-owner','s1','p1','Former owner chat','active','primary','tier_4_scratchpad',0,'former-owner','2026-12-03','2026-12-03')`);
+    storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s1','former-owner','member')");
+
+    const own = await call("GET", "/threads/private-p1?viewer_id=owner-p1&bot_chat=true&bot_id=p1");
+    expect(own.status).toBe(200);
+    expect(await own.json()).toMatchObject({ id: "private-p1", project_id: "p1" });
+    for (const url of [
+      "/threads/private-p1?viewer_id=owner-p2&bot_chat=true&bot_id=p1",
+      "/threads/private-p1?viewer_id=owner-p1&bot_chat=true&bot_id=p2",
+      "/threads/private-old-owner?viewer_id=former-owner&bot_chat=true&bot_id=p1",
+    ]) expect((await call("GET", url)).status).toBe(404);
+    expect((await call("GET", "/threads/private-p1?viewer_id=owner-p1&bot_chat=true&bot_id=p1&include_system=true")).status).toBe(200);
   });
 
   it("requires an existing host spend cap for opt-in group pool and exposes the setting only to current guest authority", async () => {

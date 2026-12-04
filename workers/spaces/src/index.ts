@@ -10899,6 +10899,12 @@ app.get("/spaces/:spaceId/threads/:threadId", async (c) => {
   const qs = new URLSearchParams();
   if (identity.userId) qs.set("viewer_id", identity.userId);
   else qs.set("space_manager", "1");
+  // The bot alias supplies both values from its path. SpaceDO rechecks that the authenticated
+  // viewer currently owns this bot before exposing a private chat or accepted group.
+  if (c.req.query("bot_chat") === "true" && c.req.query("bot_id")) {
+    qs.set("bot_chat", "true");
+    qs.set("bot_id", c.req.query("bot_id")!);
+  }
   const res = await forwardToSpaceDO(stub, `/threads/${encodeURIComponent(threadId)}?${qs}`, "GET");
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
 });

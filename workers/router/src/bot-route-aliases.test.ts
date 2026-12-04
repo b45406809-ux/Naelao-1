@@ -102,8 +102,36 @@ describe("public bot collection and detail aliases (P6.3)", () => {
     ]);
   });
 
-  it("allows only the bot chat collection, not chat detail paths", () => {
+  it("allows exact bot chat collection and detail paths without opening nested bot routes", () => {
     expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test("/spaces/space-1/bots/bot-1/chats"))).toBe(true);
-    expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test("/spaces/space-1/bots/bot-1/chats/chat-1"))).toBe(false);
+    expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test("/spaces/space-1/bots/bot-1/chats/chat-1"))).toBe(true);
+    expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test("/spaces/space-1/bots/bot-1/chats/chat-1/messages"))).toBe(false);
+  });
+
+  it("pins bot chat detail aliases to their path, preserves backend 404, and adds chat vocabulary", async () => {
+    const secret = "bot-chat-detail-alias-test-secret";
+    const seen: string[] = [];
+    const spacesFetch = vi.fn(async (request: Request) => {
+      seen.push(`${new URL(request.url).pathname}${new URL(request.url).search}`);
+      return Response.json({ id: "chat-1", project_id: "host-bot", group_host_bot_id: "host-bot" });
+    });
+    const token = await signJwt({ sub: "owner-1", tid: "tenant-1", email: "owner@example.test", role: "owner", scopes: [] }, secret);
+    const PLATFORM_DB = { prepare: () => ({ bind: () => ({ first: async () => ({ status: "active", reseller_status: "active" }) }) }) } as unknown as D1Database;
+    const env = { ENVIRONMENT: "test", JWT_SECRET: secret, PLATFORM_SECRET: secret, PLATFORM_DB,
+      SPACES_WORKER: { fetch: spacesFetch }, AGENTS_WORKER: { fetch: vi.fn() } } as unknown as Env;
+    const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+
+    const response = await app.request("/v1/spaces/space-1/bots/bot-1/chats/chat-1?bot_id=attacker&viewer_id=attacker", { headers }, env);
+    expect(response.status).toBe(200);
+    expect(seen).toHaveLength(1);
+    const forwarded = new URL(`http://router${seen[0]}`);
+    expect(forwarded.pathname).toBe("/spaces/space-1/threads/chat-1");
+    expect(forwarded.searchParams.get("bot_id")).toBe("bot-1");
+    expect(forwarded.searchParams.get("bot_chat")).toBe("true");
+    expect(forwarded.searchParams.has("viewer_id")).toBe(false);
+    expect(await response.json()).toMatchObject({ id: "chat-1", chat_id: "chat-1", bot_id: "host-bot" });
+    const write = await app.request("/v1/spaces/space-1/bots/bot-1/chats/chat-1", { method: "PATCH", headers, body: "{}" }, env);
+    expect(write.status).toBe(405);
+    expect(seen).toHaveLength(1);
   });
 });

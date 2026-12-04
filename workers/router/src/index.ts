@@ -773,6 +773,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/bots\/[^/]+\/workspace\/files$/,
   /^\/spaces\/([^/]+)\/bots\/[^/]+\/workspace\/files\/[^/]+(?:\/[^/]+)*$/,
   /^\/spaces\/([^/]+)\/bots\/[^/]+\/chats$/,
+  /^\/spaces\/([^/]+)\/bots\/[^/]+\/chats\/[^/]+$/,
   /^\/spaces\/([^/]+)\/projects(\/[^/]+)?$/,
   // The Shell ensures the Space bot project on load; Spaces requires current Space membership.
   /^\/spaces\/([^/]+)\/space-bot$/,
@@ -1229,6 +1230,12 @@ api.use("*", async (c, next) => {
   const sessionToken = headerMatch?.[1] ?? (queryToken?.startsWith("nps_") ? queryToken : undefined);
   const endUserId = cookieAuth ? desk.userId : c.req.header("x-naelao-end-user-id") ?? queryEndUserId;
   const productId = matchProductEndUserPath(c.req.path);
+
+  const pathWithoutVersion = c.req.path.replace(/^\/v1(?=\/|$)/, "") || "/";
+  if (sessionToken && endUserId && productId && c.req.method !== "GET" &&
+      /^\/spaces\/[^/]+\/bots\/[^/]+\/chats(?:\/[^/]+)?$/.test(pathWithoutVersion)) {
+    return c.json({ error_code: "method_not_allowed" }, 405);
+  }
 
   if (sessionToken && endUserId && productId) {
     const admitted = await admitProductEndUserSession(c.env, productId, endUserId, sessionToken);
@@ -1822,6 +1829,29 @@ api.get("/spaces/:spaceId/bots/:botId/chats", async c => {
   headers.delete("etag");
   headers.set("content-type", "application/json; charset=utf-8");
   return new Response(JSON.stringify({ ...payload, data }), { status: response.status, headers });
+});
+api.all("/spaces/:spaceId/bots/:botId/chats/:chatId", async c => {
+  if (c.req.method !== "GET") return c.json({ error_code: "method_not_allowed" }, 405);
+  const botId = c.req.param("botId");
+  const chatId = c.req.param("chatId");
+  if (!botId || !chatId) return c.json({ error_code: "not_found" }, 404);
+  const url = new URL(c.req.url);
+  url.pathname = url.pathname.replace(/\/bots\/[^/]+\/chats\/[^/]+$/, `/threads/${encodeURIComponent(chatId)}`);
+  // Keep both authorization coordinates path-authoritative; query parameters are caller input.
+  url.searchParams.set("bot_chat", "true");
+  url.searchParams.set("bot_id", botId);
+  url.searchParams.delete("viewer_id");
+  const response = await proxyTo(c.env.SPACES_WORKER, c.get("claims"), new Request(url, c.req.raw), c.env.PLATFORM_SECRET);
+  if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) return response;
+  const payload = await response.clone().json().catch(() => null) as Record<string, unknown> | null;
+  if (!payload || Array.isArray(payload) || typeof payload !== "object") return response;
+  const resultBotId = typeof payload.group_host_bot_id === "string" ? payload.group_host_bot_id : botId;
+  const headers = new Headers(response.headers);
+  headers.delete("content-length");
+  headers.delete("content-encoding");
+  headers.delete("etag");
+  headers.set("content-type", "application/json; charset=utf-8");
+  return new Response(JSON.stringify({ ...payload, chat_id: chatId, bot_id: resultBotId }), { status: response.status, headers });
 });
 
 // Spaces CRUD → spaces worker

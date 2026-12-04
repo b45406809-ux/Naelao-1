@@ -7893,6 +7893,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           threadIdMatch[1],
           url.searchParams.get("viewer_id") ?? "",
           url.searchParams.get("space_manager") === "1",
+          url.searchParams.get("bot_chat") === "true" ? url.searchParams.get("bot_id") ?? "" : "",
         );
       }
       // PATCH /threads/:id — rename and/or archive (there is no hard delete — see updateThread).
@@ -15413,7 +15414,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     return Response.json(row ? withGroupProjectIds(row as Record<string, unknown>) : row, { status: 201 });
   }
 
-  private getThread(threadId: string, viewerId = "", _spaceManager = false): Response {
+  private getThread(threadId: string, viewerId = "", _spaceManager = false, botChatBotId = ""): Response {
     const row = queryOne<{
       thread_tier: string;
       created_by: string | null;
@@ -15429,6 +15430,31 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         { error_code: "not_found", message: "Thread not found" },
         { status: 404 }
       );
+    }
+    if (botChatBotId) {
+      const bot = queryOne<{ space_id: string; created_by: string | null; status: string }>(
+        this.ctx.storage.sql as never,
+        "SELECT space_id,created_by,status FROM projects WHERE id=?",
+        botChatBotId,
+      );
+      // Canonical bot chats are private to the bot's current owner. Historical owner chats
+      // remain available only through legacy compatibility routes, never through the bot alias.
+      if (!viewerId || !bot || bot.space_id !== row.space_id || bot.created_by !== viewerId ||
+          bot.status !== "active" || !this.hasLiveSpaceMembership(bot.space_id, viewerId)) {
+        return Response.json({ error_code: "not_found", message: "Thread not found" }, { status: 404 });
+      }
+      const isGroup = Boolean(this.currentGroupHost(threadId));
+      if (isGroup) {
+        const acceptedMembership = queryOne<{ id: string }>(this.ctx.storage.sql as never,
+          `SELECT id FROM bot_group_memberships WHERE group_thread_id=? AND member_bot_id=?
+             AND bot_owner_user_id=? AND status='accepted' LIMIT 1`, threadId, botChatBotId, viewerId);
+        if (!acceptedMembership || !this.isAcceptedGroupOwner(threadId, viewerId)) {
+          return Response.json({ error_code: "not_found", message: "Thread not found" }, { status: 404 });
+        }
+      } else if (row.project_id !== botChatBotId || row.thread_tier !== "tier_4_scratchpad" ||
+          row.created_by !== viewerId || row.system_internal !== 0 || row.group_project_ids !== null) {
+        return Response.json({ error_code: "not_found", message: "Thread not found" }, { status: 404 });
+      }
     }
     const isBotGroup = Boolean(this.currentGroupHost(threadId));
     if (isBotGroup && (!viewerId || !this.isAcceptedGroupOwner(threadId, viewerId))) {
