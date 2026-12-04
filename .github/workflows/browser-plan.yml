@@ -22,8 +22,13 @@ permissions:
 
 jobs:
   browser-plan:
+    name: browser-plan (${{ matrix.project }})
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [desktop-chromium, mobile-chromium, mobile-webkit, tablet]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -37,12 +42,12 @@ jobs:
         run: pnpm exec turbo run build --filter=./packages/* --concurrency=2
       - name: Install Chromium and WebKit with system dependencies
         run: pnpm --filter @naelao/tests exec playwright install --with-deps chromium webkit
-      - name: Run J1.2 through J1.6 and J2.1 through J2.4 in all browser projects
-        run: pnpm --filter @naelao/tests exec playwright test --config playwright.plan.config.ts --grep 'J1.2|J1.3|J1.4|J1.5|J1.6|J2.1|J2.2|J2.3|J2.4'
+      - name: Run J1.2 through J1.6 and J2.1 through J2.4
+        run: pnpm --filter @naelao/tests exec playwright test --config playwright.plan.config.ts --project '${{ matrix.project }}' --grep 'J1.2|J1.3|J1.4|J1.5|J1.6|J2.1|J2.2|J2.3|J2.4'
       - name: Upload browser traces on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: browser-plan-traces
+          name: browser-plan-traces-${{ matrix.project }}
           path: tests/test-results/
           if-no-files-found: ignore
