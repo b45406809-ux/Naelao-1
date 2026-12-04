@@ -142,7 +142,7 @@ test("J2.3: switching Spaces ignores stale requests and persists the selection a
   let firstRequestStarted!: () => void;
   const firstGate = new Promise<void>(resolve => { releaseFirst = resolve; });
   const firstStarted = new Promise<void>(resolve => { firstRequestStarted = resolve; });
-  await page.route(`**/v1/spaces/${first.id}/projects`, async route => {
+  await page.route(`**/v1/spaces/${first.id}/projects**`, async route => {
     // apiFetch uses authorization and JSON headers, so cross-origin reads are preflighted.
     // Let OPTIONS complete; only delay the projects GET to reproduce the stale-response race.
     if (route.request().method() !== "GET") return route.continue();
@@ -154,7 +154,7 @@ test("J2.3: switching Spaces ignores stale requests and persists the selection a
       headers: origin ? { "access-control-allow-origin": origin, "access-control-allow-credentials": "true" } : {},
     });
   });
-  await page.route(`**/v1/spaces/${second.id}/projects`, route => {
+  await page.route(`**/v1/spaces/${second.id}/projects**`, route => {
     if (route.request().method() !== "GET") return route.continue();
     const origin = route.request().headers().origin;
     return route.fulfill({
@@ -199,9 +199,12 @@ test("J2.3: switching Spaces ignores stale requests and persists the selection a
     }
   };
   await switchTo(firstName);
+  // The dashboard does not render the bot list. Open the Bots page so the delayed
+  // Space A project request and the post-switch Space B request are both observable.
+  await page.goto(`/p/${productSlug}/bots`, { waitUntil: "domcontentloaded" });
   await firstStarted;
   await switchTo(secondName);
-  await page.goto(`/p/${productSlug}/dashboard`, { waitUntil: "domcontentloaded" });
+  await page.goto(`/p/${productSlug}/bots`, { waitUntil: "domcontentloaded" });
   await expect(page.getByText(secondProject, { exact: true })).toBeVisible();
   releaseFirst();
   await expect(page.getByText(firstProject, { exact: true })).toHaveCount(0);
@@ -212,7 +215,7 @@ test("J2.3: switching Spaces ignores stale requests and persists the selection a
   const remoteContext = await browser.newContext({ storageState: await page.context().storageState() });
   try {
     const remotePage = await remoteContext.newPage();
-    await remotePage.goto(`/p/${productSlug}/dashboard`, { waitUntil: "domcontentloaded" });
+    await remotePage.goto(`/p/${productSlug}/bots`, { waitUntil: "domcontentloaded" });
     await expect(remotePage.locator(".space-name")).toHaveText(secondName);
   } finally {
     await remoteContext.close();
