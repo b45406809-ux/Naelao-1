@@ -197,9 +197,9 @@ describe("group threads", () => {
     await call("POST", `/group-invitations/${inviteId}/accept`, { actor_user_id: "owner-p2", accepted_preset: "read_only" });
 
     const host = await call("POST", `/sessions/${sessionId}/group-workspace-authority`, { actor_user_id: "owner-p1", bot_id: "p1" });
-    expect(await host.json()).toEqual({ data: { is_group: true, authorized: true, group_thread_id: groupId, bot_id: "p1", role: "host" } });
+    expect(await host.json()).toEqual({ data: { is_group: true, authorized: true, group_thread_id: groupId, bot_id: "p1", bot_owner_user_id: "owner-p1", role: "host" } });
     const guest = await call("POST", `/sessions/${sessionId}/group-workspace-authority`, { actor_user_id: "owner-p2", bot_id: "p2" });
-    expect(await guest.json()).toEqual({ data: { is_group: true, authorized: true, group_thread_id: groupId, bot_id: "p2", role: "guest" } });
+    expect(await guest.json()).toEqual({ data: { is_group: true, authorized: true, group_thread_id: groupId, bot_id: "p2", bot_owner_user_id: "owner-p2", role: "guest" } });
     const wrongOwner = await call("POST", `/sessions/${sessionId}/group-workspace-authority`, { actor_user_id: "owner-p3", bot_id: "p2" });
     expect(await wrongOwner.json()).toEqual({ data: { is_group: true, authorized: false } });
     const noActor = await call("POST", `/sessions/${sessionId}/group-workspace-authority`, { bot_id: "p1" });

@@ -14,6 +14,7 @@ const USAGE_EVENTS = `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT 
 function makeDb() {
   const d1 = createFakeD1([USAGE_EVENTS, migration("0098_llm_token_reservations.sql"), migration("0152_decision_call_reservations.sql"),
     "ALTER TABLE llm_token_reservations ADD COLUMN service_identity_id TEXT", "ALTER TABLE llm_token_reservations ADD COLUMN service_authorization_revision TEXT",
+    migration("0315_group_llm_billing_attribution.sql"),
     "CREATE TABLE subscriptions(org_id TEXT PRIMARY KEY, plan_tier TEXT)", "CREATE TABLE orgs(id TEXT PRIMARY KEY, plan_tier TEXT, allow_quota_overage INTEGER NOT NULL DEFAULT 0)"]);
   d1.db.exec("INSERT INTO subscriptions VALUES('org-a','free'); INSERT INTO orgs VALUES('org-a','free',0)");
   return d1;
@@ -42,5 +43,31 @@ describe("llm reservation trim", () => {
     expect(held(db)).toBe(15_000);
     expect((await post(db, "/internal/usage/llm-tokens/reservations/reserve", { reservation_id: "r:2", run_id: "r", space_id: "s", estimated_tokens: 200_000 })).status).toBe(201);
     expect((await post(db, "/internal/usage/llm-tokens/reservations/trim", { reservation_id: "r:1", actual_tokens: -1 })).status).toBe(400);
+  });
+
+  it("persists caller, guest-owner and group attribution through reservation settlement", async () => {
+    const db = makeDb();
+    const attribution = { payer_user_id: "caller-a", bot_owner_id: "owner-b", group_id: "group-1" };
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/reserve", {
+      reservation_id: "group-run:1", run_id: "group-run", space_id: "s", estimated_tokens: 100, ...attribution,
+    })).status).toBe(201);
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/reserve", {
+      reservation_id: "group-run:2", run_id: "group-run", space_id: "s", estimated_tokens: 100,
+      ...attribution, bot_owner_id: "different-owner",
+    })).status).toBe(409);
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/settle", {
+      run_id: "group-run", actual_tokens: 73, model_id: "openrouter/example/model", cost_credits: 4,
+    })).status).toBe(200);
+    expect(db.db.prepare("SELECT payer_user_id,bot_owner_id,group_id,status FROM llm_token_reservations WHERE id='group-run:1'").get())
+      .toEqual({ ...attribution, status: "settled" });
+    expect(db.db.prepare("SELECT payer_user_id,bot_owner_id,group_id,quantity FROM usage_events WHERE run_id='group-run' AND event_type='llm_tokens'").get())
+      .toEqual({ ...attribution, quantity: 73 });
+  });
+
+  it("rejects group attribution without both its payer and bot owner", async () => {
+    const db = makeDb();
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/reserve", {
+      reservation_id: "bad-group:1", run_id: "bad-group", space_id: "s", estimated_tokens: 1, group_id: "group-1",
+    })).status).toBe(400);
   });
 });

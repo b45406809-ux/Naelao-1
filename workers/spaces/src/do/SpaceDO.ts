@@ -14131,6 +14131,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       authorized: true,
       group_thread_id: thread.id,
       bot_id: membership.member_bot_id,
+      bot_owner_user_id: membership.bot_owner_user_id,
       role: membership.role,
     } });
   }

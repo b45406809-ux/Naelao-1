@@ -8404,6 +8404,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       return Response.json({ error_code: "space_bot_unavailable", message: "Every run needs a project; the Space bot could not be resolved." }, { status: 503 });
     }
     let verifiedGroupExecution: typeof body.groupExecution;
+    let groupBillingAttribution: { groupId: string; botOwnerId: string } | undefined;
     if (body.groupExecution) {
       const grant = body.groupExecution;
       if (!userId || grant.space_id !== spaceId || grant.guest_bot_id !== projectId || grant.guest_agent_id !== agentId ||
@@ -8435,6 +8436,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           return Response.json({ error_code: "group_authority_unavailable" }, { status: 403 });
         }
         verifiedGroupExecution = current.data;
+        groupBillingAttribution = { groupId: current.data.group_thread_id, botOwnerId: current.data.guest_owner_user_id };
       } catch {
         return Response.json({ error_code: "group_authority_unavailable" }, { status: 403 });
       }
@@ -8470,15 +8472,16 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         ));
         if (!authorityResponse.ok) return Response.json({ error_code: "group_authority_unavailable" }, { status: 503 });
         const workspaceAuthority = await readBoundedResponseJson<{ data?: {
-          is_group?: boolean; authorized?: boolean; group_thread_id?: string; bot_id?: string; role?: "host" | "guest";
+          is_group?: boolean; authorized?: boolean; group_thread_id?: string; bot_id?: string; bot_owner_user_id?: string; role?: "host" | "guest";
         } }>(authorityResponse, 32 * 1024);
         const group = workspaceAuthority.data;
         if (group?.is_group) {
           if (group.authorized !== true || !group.group_thread_id || group.bot_id !== projectId ||
-            (group.role !== "host" && group.role !== "guest")) {
+            !group.bot_owner_user_id || (group.role !== "host" && group.role !== "guest")) {
             return Response.json({ error_code: "group_authority_unavailable" }, { status: 403 });
           }
           verifiedGroupWorkspaceId = group.group_thread_id;
+          groupBillingAttribution = { groupId: group.group_thread_id, botOwnerId: group.bot_owner_user_id };
         }
       } catch {
         return Response.json({ error_code: "group_authority_unavailable" }, { status: 503 });
@@ -9162,6 +9165,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           const allowed = await this.reserveRunInferenceCost({ spaceId, tenantId, projectId, userId, callerRole, hasSpendCap,
             runId: processingRunId, model, serializedRequestBytes: request.requestBytes, maxOutputTokens: request.maxOutputTokens,
             sequence: 1, modelPricing: pricing,
+            payerUserId: userId,
+            ...(groupBillingAttribution ? { botOwnerId: groupBillingAttribution.botOwnerId, groupId: groupBillingAttribution.groupId } : {}),
             ...(scheduledServiceContext ? { serviceIdentityId: scheduledServiceContext.service_identity_id,
               serviceAuthorizationRevision: scheduledServiceContext.authorization_revision } : {}),
             onReserved: (kind) => { if (kind === "plan") planReserved = true; else reserved = true; } });
@@ -9228,6 +9233,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
             body: JSON.stringify({ reservation_id: `${runId}:${++reservationSequence}`, run_id: runId, space_id: spaceId,
               estimated_tokens: estimate.estimatedInputTokens + estimate.reservedOutputTokens,
+              ...(userId ? { payer_user_id: userId } : {}),
+              ...(groupBillingAttribution ? { bot_owner_id: groupBillingAttribution.botOwnerId, group_id: groupBillingAttribution.groupId } : {}),
               ...(scheduledServiceContext ? { service_identity_id: scheduledServiceContext.service_identity_id,
                 service_authorization_revision: scheduledServiceContext.authorization_revision } : {}) }),
           }));
@@ -12870,6 +12877,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     spaceId: string; tenantId: string; projectId: string | undefined; userId: string | undefined; callerRole: string | undefined; hasSpendCap: boolean;
     runId: string; model: string; serializedRequestBytes: number; maxOutputTokens: number; sequence: number;
     modelPricing: { inputUsdPerToken: number; outputUsdPerToken: number } | undefined;
+    payerUserId?: string | undefined; botOwnerId?: string | undefined; groupId?: string | undefined;
     serviceIdentityId?: string | undefined; serviceAuthorizationRevision?: string | undefined;
     /** Called once per reservation made: the person's monthly plan quota and/or the project's spend cap. */
     onReserved: (kind: "plan" | "project") => void;
@@ -12882,7 +12890,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       const estimate = estimateRequestCostCredits(args.serializedRequestBytes, args.maxOutputTokens, args.model, args.modelPricing);
       const response = await this.env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/reserve", {
         method: "POST", headers: await this.internalHeaders(args.tenantId, { "content-type": "application/json" }),
-        body: JSON.stringify({ reservation_id: `${args.runId}:${args.sequence}`, run_id: args.runId, space_id: args.spaceId, estimated_tokens: estimate.estimatedInputTokens + estimate.reservedOutputTokens }),
+        body: JSON.stringify({ reservation_id: `${args.runId}:${args.sequence}`, run_id: args.runId, space_id: args.spaceId, estimated_tokens: estimate.estimatedInputTokens + estimate.reservedOutputTokens,
+          ...(args.payerUserId ? { payer_user_id: args.payerUserId } : {}),
+          ...(args.botOwnerId && args.groupId ? { bot_owner_id: args.botOwnerId, group_id: args.groupId } : {}) }),
       }));
       if (response.status === 402) return false;
       if (!response.ok) throw new Error("monthly_llm_quota_reservation_unavailable");
@@ -14596,6 +14606,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         (serializedRequestBytes, maxOutputTokens) => this.reserveRunInferenceCost({
           spaceId: body.spaceId, tenantId: body.tenantId, projectId: body.projectId, userId: body.userId,
           callerRole: body.callerRole, hasSpendCap: gate.hasSpendCap, runId, model, serializedRequestBytes, maxOutputTokens, modelPricing: legacyModelPricing,
+          payerUserId: body.userId,
+          ...(body.groupExecution ? { botOwnerId: body.groupExecution.guest_owner_user_id, groupId: body.groupExecution.group_thread_id } : {}),
           sequence: ++legacyReservationSequence,
           onReserved: (kind) => { if (kind === "project") legacyProjectReserved = true; else legacyLlmQuotaReserved = true; },
         })
