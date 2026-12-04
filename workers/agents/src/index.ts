@@ -2335,6 +2335,9 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
     throw badRequest("goal must not exceed 10,000 characters");
   }
   const body = { ...rawBody, goal: resolvedGoal };
+  // Re-verify at the run route so only the in-process mention dispatcher can propagate this
+  // server-derived marker to NaelaoAgentDO. Public request JSON never grants group workflow scope.
+  const signedGroupMentionDispatch = await verifyGroupMentionDispatch(c.req.raw, c.env.PLATFORM_SECRET, tenantId, spaceId, sessionId, userId);
 
   let groupExecution: GroupGuestExecutionAuthority | undefined;
   if (rawBody.project_id !== undefined && rawBody.project_id !== verifiedProjectId) {
@@ -2702,7 +2705,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   // testing locally); absent either preference, or when AGENT_TASK_WORKFLOW/TASK_DO aren't
   // wired at all, this falls through to the synchronous path below unchanged.
   const preferHeader = (c.req.header("prefer") ?? "").toLowerCase();
-  const preferSync = Boolean(groupExecution) || preferHeader.includes("respond-sync");
+  const preferSync = Boolean(groupExecution || signedGroupMentionDispatch) || preferHeader.includes("respond-sync");
   const callbackUrl = (body as Record<string, unknown>)["callback_url"] as string | undefined;
   const doKey = voiceExecutionKey ?? (rawBody.agent_definition_id ? `${sessionId}:${rawBody.agent_definition_id}` : sessionId);
 
@@ -2879,6 +2882,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         progressiveToolDisclosure: effectiveProgressiveToolDisclosure,
         ...appToolFields,
         ...(groupExecution ? { groupExecution } : {}),
+        ...(signedGroupMentionDispatch ? { signedGroupMentionDispatch: true } : {}),
         // The id returned to the client below. Without sending it, the DO minted its own and
         // persisted the run trace under that instead — so GET .../runs/:runId/trace (HX1's
         // builder-facing observability) could never find a trace for any id a caller actually had.

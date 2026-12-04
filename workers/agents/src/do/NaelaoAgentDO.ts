@@ -8361,6 +8361,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       sessionId?: string;
       userId?: string;
       projectId?: string;
+      /** Added only by the Agents mention dispatcher after its HMAC-bound group route check. */
+      signedGroupMentionDispatch?: boolean;
       groupExecution?: {
         group_thread_id: string; space_id: string; host_bot_id: string; guest_bot_id: string;
         guest_owner_user_id: string; guest_agent_id: string;
@@ -8447,6 +8449,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     let verifiedGroupExecution: typeof body.groupExecution;
     let verifiedGroupMemberInvocation: { group_thread_id: string; bot_id: string; bot_owner_user_id: string; agent_id: string } | undefined;
     let groupBillingAttribution: { groupId: string; botOwnerId: string } | undefined;
+    let verifiedGroupBotOwnerId: string | undefined;
     if (body.groupExecution) {
       const grant = body.groupExecution;
       if (!userId || grant.space_id !== spaceId || grant.guest_bot_id !== projectId || grant.guest_agent_id !== agentId ||
@@ -8480,6 +8483,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           return Response.json({ error_code: "group_authority_unavailable" }, { status: 403 });
         }
         verifiedGroupExecution = current.data;
+        verifiedGroupBotOwnerId = current.data.guest_owner_user_id;
         groupBillingAttribution = { groupId: current.data.group_thread_id, botOwnerId: current.data.guest_owner_user_id };
       } catch {
         return Response.json({ error_code: "group_authority_unavailable" }, { status: 403 });
@@ -8538,6 +8542,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             return Response.json({ error_code: "group_authority_unavailable" }, { status: 403 });
           }
           verifiedGroupWorkspaceId = group.group_thread_id;
+          verifiedGroupBotOwnerId = group.bot_owner_user_id;
           groupBillingAttribution = { groupId: group.group_thread_id, botOwnerId: group.bot_owner_user_id };
           if (group.actor_is_bot_owner === false) {
             if (group.agent_id !== agentId) return Response.json({ error_code: "group_authority_unavailable" }, { status: 403 });
@@ -9134,7 +9139,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const consultLog: Array<{ thread_id: string; agent_id: string; title: string }> = [];
     if(typeof body.context?.["steering_parent_do_id"]==="string")engineEnv.steeringParentDoId=body.context["steering_parent_do_id"];
     engineEnv.orchestration = this.buildOrchestrationHooks(spaceId, agentId, tenantId, body.apiKey ?? "", continuation?.goalResume?.parentRunId ?? runId, sessionId, projectId, tools, userId, consultLog, body.model, body.effort, engineEnv,
-      verifiedGroupExecution ? { threadId: verifiedGroupExecution.group_thread_id, sessionId, botId: verifiedGroupExecution.guest_bot_id, ownerId: verifiedGroupExecution.guest_owner_user_id } : undefined);
+      body.signedGroupMentionDispatch === true && verifiedGroupWorkspaceId && projectId && verifiedGroupBotOwnerId
+        ? { threadId: verifiedGroupWorkspaceId, sessionId, botId: projectId, ownerId: verifiedGroupBotOwnerId }
+        : undefined);
     if (delegation && this.env.TASK_BLACKBOARD_ENABLED === "true" && this.env.NAELAO_AGENT_DO && /^[a-f0-9]{64}:/.test(delegation.workerId)) {
       const parent = this.env.NAELAO_AGENT_DO.get(this.env.NAELAO_AGENT_DO.idFromString(delegation.parentDoId));
       engineEnv.orchestration.taskBlackboard = async (action, input) => {

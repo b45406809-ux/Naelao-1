@@ -28,6 +28,7 @@ describe("group extension authority", () => {
     });
     const invitationData = await invitation.json() as { data: { id: string } };
     expect((await call("POST", `/group-invitations/${invitationData.data.id}/accept`, { actor_user_id: "guest-owner" })).status).toBe(200);
+    storage.sql.exec("UPDATE bot_group_memberships SET accepted_preset='edit_named_target',accepted_target='private-customer-resource-path' WHERE group_thread_id=? AND member_bot_id='guest'", threadId);
     const sessionId = "group-session";
     storage.sql.exec(`INSERT INTO sessions(id,space_id,tenant_id,status,created_at,updated_at) VALUES(?,'space-1','tenant-1','active','now','now')`, sessionId);
     storage.sql.exec("UPDATE threads SET session_id=? WHERE id=?", sessionId, threadId);
@@ -48,7 +49,7 @@ describe("group extension authority", () => {
     const allowedBody = await allowed.json();
     expect(allowedBody).toMatchObject({ data: { tenant_id: "tenant-1", space_id: "space-1", group_thread_id: threadId,
       session_id: sessionId, bot_id: "guest", installation_id: "guest-install", extension_id: "ext_group_helper",
-      installation_generation: 1, role: "guest", accepted_preset: "read_only", capability: "group.read" } });
+      installation_generation: 1, role: "guest", accepted_preset: "edit_named_target", capability: "group.read" } });
     expect(JSON.stringify(allowedBody)).not.toContain("guest-owner");
     expect((await resolve("group.post")).status).toBe(200);
     expect((await resolve("group.members")).status).toBe(200);
@@ -67,7 +68,10 @@ describe("group extension authority", () => {
     expect(await transcript.json()).toMatchObject({ data: [{ content: "hello from bot", role: "assistant", author_id: "guest-agent" }] });
     const members = await effect("group.members", "wf-run:members-1");
     expect(members.status).toBe(200);
-    expect(await members.text()).not.toContain("guest-owner");
+    const memberText = await members.text();
+    expect(memberText).not.toContain("guest-owner");
+    expect(memberText).not.toContain("private-customer-resource-path");
+    expect(memberText).not.toContain("accepted_target");
     expect((await effect("group.post", "wf-run:too-large", "x".repeat(131_073))).status).toBe(400);
     expect((await call("POST", `/groups/${threadId}/extension-effect`, { tenant_id: "tenant-1", space_id: "space-1", installation_id: "guest-install",
       capability: "group.read", operation: "group.post", idempotency_key: "wf-run:mismatch", content: "bad" })).status).toBe(400);

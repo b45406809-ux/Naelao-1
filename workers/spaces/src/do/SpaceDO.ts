@@ -15070,7 +15070,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     }
     if (operation === "group.members") {
       const rows = queryAll<Record<string, unknown>>(this.ctx.storage.sql as never,
-        `SELECT member_bot_id AS bot_id,role,status,accepted_preset,accepted_target
+        `SELECT member_bot_id AS bot_id,role,status,accepted_preset
          FROM bot_group_memberships WHERE group_thread_id=? AND status IN ('pending','accepted')
          ORDER BY created_at,member_bot_id`, threadId);
       return Response.json({ data: rows }, { headers: { "cache-control": "private, no-store" } });

@@ -13,22 +13,24 @@ describe("verified extension workflow identity", () => {
     const requests: Request[] = [];
     let spoofSession = false;
     let extraCapability = false;
+    let resolvedBotId = "bot";
+    let resolvedOwnerId = "owner";
     const env = {
       PLATFORM_SECRET: "group-workflow-secret",
       SPACES_WORKER: { fetch: async (request: Request) => {
         requests.push(request);
         const url = new URL(request.url);
-        if (url.pathname === "/spaces/space/members") return Response.json({ data: [{ user_id: "owner", role: "member" }] });
-        if (url.pathname === "/spaces/space/projects/bot/assistant-access") return Response.json({ effective_role: "owner", authorization_revision: 4 });
+        if (url.pathname === "/spaces/space/members") return Response.json({ data: [{ user_id: resolvedOwnerId, role: "member" }] });
+        if (/^\/spaces\/space\/projects\/[^/]+\/assistant-access$/.test(url.pathname)) return Response.json({ effective_role: "owner", authorization_revision: 4 });
         if (url.pathname === "/spaces/space/workflow-installations/install") return Response.json({
-          instance: { tenant_id: "tenant", space_id: "space", project_id: "bot", instance_id: "install", generation: 9, status: "active", scope: "PROJECT_BOUND" },
+          instance: { tenant_id: "tenant", space_id: "space", project_id: resolvedBotId, instance_id: "install", generation: 9, status: "active", scope: "PROJECT_BOUND" },
           manifest: { id: "ext_group", bundle: { id: "ext_group", version: "1.0.0", primitives: [
             { kind: "workflow", id: "reply", entry: "./reply.ts", steps: [], toolNames: ["group.read", "group.post", "group.members", ...(extraCapability ? ["orders.place"] : [])] },
           ] } },
         });
         const capability = (await request.clone().json() as { capability: string }).capability;
         return Response.json({ data: { tenant_id: "tenant", space_id: "space", group_thread_id: "group", session_id: spoofSession ? "spoofed-session" : "session",
-          bot_id: "bot", installation_id: "install", extension_id: "ext_group", installation_generation: 9, capability } });
+          bot_id: resolvedBotId, installation_id: "install", extension_id: "ext_group", installation_generation: 9, capability } });
       } },
       SCRIPTS_R2: { get: async () => ({ size: 0, text: async () => "" }) },
     } as unknown as DurableWorkflowHostEnv;
@@ -53,6 +55,17 @@ describe("verified extension workflow identity", () => {
     await expect(resolveGroupWorkflowBinding(env, { tenantId: "tenant", spaceId: "space", projectId: "bot", actorId: "owner",
       agentId: "agent", name: "reply", installationId: "install", extensionId: "ext_group",
       trigger: { threadId: "group", sessionId: "session", botId: "bot", ownerId: "owner" } })).rejects.toThrow("workflow_group_capabilities_only");
+
+    // The host bot is also a group member and must receive the same bounded runtime when the
+    // signed mention dispatcher targets it; the human mention author is not the bot owner.
+    extraCapability = false;
+    resolvedBotId = "host-bot";
+    resolvedOwnerId = "host-owner";
+    await expect(resolveGroupWorkflowBinding(env, { tenantId: "tenant", spaceId: "space", projectId: "host-bot", actorId: "host-owner",
+      agentId: "agent", name: "reply", installationId: "install", extensionId: "ext_group",
+      trigger: { threadId: "group", sessionId: "session", botId: "host-bot", ownerId: "host-owner" } })).resolves.toEqual({
+        threadId: "group", sessionId: "session", botId: "host-bot", installationGeneration: 9,
+      });
   });
 
   it("rejects an oversized agent config from R2 metadata before materializing its text", async () => {
