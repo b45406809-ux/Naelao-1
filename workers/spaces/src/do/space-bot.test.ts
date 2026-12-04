@@ -12,17 +12,19 @@ function setup() {
   return { call, storage };
 }
 
-type P = { id: string; name: string; role: string | null; visibility: string; default_agent_id: string | null };
+type P = { id: string; name: string; role: string | null; visibility: string; default_agent_id: string | null; description?: string | null };
 
 describe("Space bot project", () => {
   it("creates one undeletable, public Space bot per space and returns the same one again", async () => {
-    const { call } = setup();
+    const { call, storage } = setup();
     const first = await call("POST", "/projects/space-bot", { space_id: "s1" });
     expect(first.status).toBe(200);
     const bot = (await first.json()) as P;
-    expect(bot).toMatchObject({ name: "Space", role: "space", visibility: "public", default_agent_id: "naelao-agent" });
+    expect(bot).toMatchObject({ name: "Space", role: "space", visibility: "public", default_agent_id: "naelao-agent", description: "Your Space assistant. Chats are private to you." });
+    storage.sql.exec("UPDATE projects SET description='legacy Space bot description' WHERE id=?", bot.id);
     const again = (await (await call("POST", "/projects/space-bot", { space_id: "s1" })).json()) as P;
     expect(again.id).toBe(bot.id);
+    expect(again.description).toBe("Your Space assistant. Chats are private to you.");
     const other = (await (await call("POST", "/projects/space-bot", { space_id: "s2" })).json()) as P;
     expect(other.id).not.toBe(bot.id);
 
@@ -40,7 +42,7 @@ describe("Space bot project", () => {
     storage.sql.exec("INSERT INTO projects(id,space_id,name,visibility,status,default_agent_id,created_at) VALUES('gen','s1','General','public','active','naelao-agent','2026-01-01T00:00:00Z')");
     storage.sql.exec("INSERT INTO projects(id,space_id,name,visibility,status,default_agent_id,created_at) VALUES('newer','s1','Newer','public','active','x','2026-06-01T00:00:00Z')");
     const bot = (await (await call("POST", "/projects/space-bot", { space_id: "s1" })).json()) as P;
-    expect(bot).toMatchObject({ id: "gen", name: "Space", role: "space" });
+    expect(bot).toMatchObject({ id: "gen", name: "Space", role: "space", description: "Your Space assistant. Chats are private to you." });
     const list = (await (await call("GET", "/projects?space_id=s1&space_manager=1")).json()) as { data: P[] };
     expect(list.data[0]?.id).toBe("gen");
   });

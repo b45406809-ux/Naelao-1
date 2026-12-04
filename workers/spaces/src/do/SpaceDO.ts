@@ -10045,8 +10045,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const spaceId = body.space_id ?? "";
     if (!spaceId) return Response.json({ error_code: "bad_request", message: "space_id is required" }, { status: 400 });
     const sql = this.ctx.storage.sql as never;
+    const description = "Your Space assistant. Chats are private to you.";
     const find = () => queryOne<{ id: string }>(sql, "SELECT id FROM projects WHERE space_id = ? AND role = 'space'", spaceId);
     let existing = find();
+    if (existing) {
+      this.ctx.storage.transactionSync(() => execute(sql, "UPDATE projects SET description = ? WHERE id = ? AND role = 'space'", description, existing!.id));
+    }
     if (!existing) {
       this.ctx.storage.transactionSync(() => {
         if (find()) return;
@@ -10054,7 +10058,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           "SELECT id FROM projects WHERE space_id = ? AND subspace_id IS NULL AND name IN ('Space','General') AND status = 'active' AND role IS NULL ORDER BY name = 'Space' DESC, created_at LIMIT 1",
           spaceId);
         if (legacy) {
-          execute(sql, "UPDATE projects SET role = 'space', name = 'Space', visibility = 'public' WHERE id = ?", legacy.id);
+          execute(sql, "UPDATE projects SET role = 'space', name = 'Space', description = ?, visibility = 'public' WHERE id = ?", description, legacy.id);
           return;
         }
         const now = new Date().toISOString();
@@ -10062,7 +10066,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           `INSERT INTO projects (id, space_id, subspace_id, name, description, status, kind, is_singleton_kind, default_agent_id, max_threads, allowed_agent_ids, visibility, created_by, created_at, lifecycle, execution_ceiling, template_mode, viewport_config, role)
            VALUES (?, ?, NULL, 'Space', ?, 'active', 'DualPane', 0, 'naelao-agent', 0, NULL, 'public', NULL, ?, 'continuous', 5, 'cowork_studio', ?, 'space')`,
           crypto.randomUUID(), spaceId,
-          "Your Space bot — sees every project and manages the Space. Chats here are private to you.",
+          description,
           now, JSON.stringify({ component: "WorkspaceViewport", copilotPlacement: "side_panel", canvasPrimary: true }));
       });
       existing = find();
