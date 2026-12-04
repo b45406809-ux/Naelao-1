@@ -63,6 +63,27 @@ export interface Session {
   created_at: string;
 }
 
+/** Public bot shape. Internally, project means bot; legacy `id` and `project_id` remain available. */
+export interface Bot {
+  id: string;
+  bot_id?: string;
+  project_id?: string;
+  space_id?: string;
+  name?: string;
+  [key: string]: unknown;
+}
+
+/** Public chat shape. `thread_id` and `project_id` are retained as compatibility aliases. */
+export interface Chat {
+  id: string;
+  chat_id?: string;
+  thread_id?: string;
+  bot_id?: string;
+  project_id?: string;
+  space_id?: string;
+  [key: string]: unknown;
+}
+
 export interface Message {
   id: string;
   session_id: string;
@@ -87,6 +108,24 @@ export class NaelaoClient {
     create: (params: { name: string; space_type_id: string; config?: Record<string, unknown> }) =>
       this.post<Space>("/v1/spaces", params),
     delete: (spaceId: string) => this.delete<{ deleted: boolean }>(`/v1/spaces/${spaceId}`),
+  };
+
+  // Bots and chats are the public names for the existing project/thread resources.
+  // Session methods below intentionally remain: sessions describe run lifecycle, not chat identity.
+  readonly bots = {
+    list: (spaceId: string, query?: Record<string, string | number | boolean>) =>
+      this.get<Bot[]>(this.withQuery(`/v1/spaces/${encodeURIComponent(spaceId)}/bots`, query)),
+    get: (spaceId: string, botId: string, query?: Record<string, string | number | boolean>) =>
+      this.get<Bot>(this.withQuery(`/v1/spaces/${encodeURIComponent(spaceId)}/bots/${encodeURIComponent(botId)}`, query)),
+    update: (spaceId: string, botId: string, patch: Record<string, unknown>) =>
+      this.patch<Bot>(`/v1/spaces/${encodeURIComponent(spaceId)}/bots/${encodeURIComponent(botId)}`, patch),
+  };
+
+  readonly chats = {
+    list: (spaceId: string, botId: string, query?: Record<string, string | number | boolean>) =>
+      this.get<Chat[]>(this.withQuery(`/v1/spaces/${encodeURIComponent(spaceId)}/bots/${encodeURIComponent(botId)}/chats`, query)),
+    get: (spaceId: string, botId: string, chatId: string, query?: Record<string, string | number | boolean>) =>
+      this.get<Chat>(this.withQuery(`/v1/spaces/${encodeURIComponent(spaceId)}/bots/${encodeURIComponent(botId)}/chats/${encodeURIComponent(chatId)}`, query)),
   };
 
   // Sessions
@@ -140,6 +179,10 @@ export class NaelaoClient {
     return this.request<T>("POST", path, body);
   }
 
+  private async patch<T>(path: string, body: unknown): Promise<ApiResult<T>> {
+    return this.request<T>("PATCH", path, body);
+  }
+
   private async delete<T>(path: string): Promise<ApiResult<T>> {
     return this.request<T>("DELETE", path);
   }
@@ -170,6 +213,14 @@ export class NaelaoClient {
     }
 
     return this.parseResponse<T>(resp);
+  }
+
+  private withQuery(path: string, query?: Record<string, string | number | boolean>): string {
+    if (!query) return path;
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) params.set(key, String(value));
+    const suffix = params.toString();
+    return suffix ? `${path}?${suffix}` : path;
   }
 
   private async parseResponse<T>(resp: Response): Promise<ApiResult<T>> {
