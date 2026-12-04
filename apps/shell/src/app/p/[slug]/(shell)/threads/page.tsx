@@ -44,8 +44,8 @@ export default function ThreadsPage() {
       // which never links back to this thread row at all.
       const started = await startSession(activeSpaceId, creds, "New thread", created.id).catch(() => null);
       window.dispatchEvent(new CustomEvent("naelao:session-created", { detail: { spaceId: activeSpaceId, sessionId: started?.id ?? null, threadId: created.id } }));
-      router.push(created.project_id
-        ? botChatHref(product.slug, created.project_id, created.id)
+      router.push(created.viewer_group_bot_ids?.[0] || created.project_id
+        ? botChatHref(product.slug, created.viewer_group_bot_ids?.[0] ?? created.project_id!, created.id)
         : `/p/${product.slug}/threads/${encodeURIComponent(created.id)}`);
     } catch (err) {
       show(err instanceof Error ? err.message : "Failed to create thread");
@@ -71,7 +71,9 @@ export default function ThreadsPage() {
         <p style={{ color: "var(--text3)", fontSize: 13 }}>No threads yet.</p>
       ) : (
         threads.map((t) => (
-          <Link key={t.id} href={t.project_id ? botChatHref(product.slug, t.project_id, t.id) : `/p/${product.slug}/threads/${encodeURIComponent(t.id)}`} style={{ textDecoration: "none" }}>
+          <Link key={t.id} href={t.viewer_group_bot_ids?.[0] || t.group_host_bot_id || t.project_id
+            ? botChatHref(product.slug, t.viewer_group_bot_ids?.[0] ?? t.group_host_bot_id ?? t.project_id!, t.id)
+            : `/p/${product.slug}/threads/${encodeURIComponent(t.id)}`} style={{ textDecoration: "none" }}>
             <div className="workflow-item">
               <div className="workflow-icon">
                 <svg viewBox="0 0 16 16" fill="none" strokeWidth={1.5} stroke="var(--accent)">

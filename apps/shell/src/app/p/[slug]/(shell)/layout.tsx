@@ -351,7 +351,8 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
         projectThreads={recentProjectThreads.slice(0, SIDEBAR_RECENT_PROJECT_THREADS).map((thread) => ({
           id: thread.id,
           label: thread.title ?? "Untitled thread",
-          ...(thread.project_id ? { projectId: thread.project_id } : {}),
+          ...((thread.viewer_group_bot_ids?.[0] ?? thread.group_host_bot_id ?? thread.project_id)
+            ? { projectId: thread.viewer_group_bot_ids?.[0] ?? thread.group_host_bot_id ?? thread.project_id! } : {}),
         }))}
         onOpenProjectThread={(threadId, botId) => router.push(botChatHref(product.slug, botId, threadId))}
         onMoreProjectThreads={() => router.push(`/p/${product.slug}/threads`)}

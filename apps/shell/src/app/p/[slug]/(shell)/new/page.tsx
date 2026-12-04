@@ -283,8 +283,8 @@ export default function HomePage() {
               {sessions.map((s) => (
                 <Link
                   key={s.id}
-                  href={s.project_id || spaceBotId
-                    ? botChatHref(product.slug, String(s.project_id ?? spaceBotId), s.id)
+                  href={s.viewer_group_bot_ids?.[0] || s.project_id || spaceBotId
+                    ? botChatHref(product.slug, String(s.viewer_group_bot_ids?.[0] ?? s.project_id ?? spaceBotId), s.id)
                     : `/p/${product.slug}/threads/${encodeURIComponent(s.id)}`}
                   style={{
                     display: "flex",

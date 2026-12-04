@@ -586,7 +586,7 @@ export default function ProjectBotsPage() {
                   const isHostOwner = ownBotIds.includes(thread.group_host_bot_id ?? "");
                   return (
                     <Card key={thread.id}>
-                      <button type="button" onClick={() => openThread(thread.group_host_bot_id ?? thread.project_id ?? undefined, thread.id)} aria-label={`Open group ${thread.title ?? "Bot group"}`}
+                      <button type="button" onClick={() => openThread(thread.viewer_group_bot_ids?.[0] ?? thread.group_host_bot_id ?? thread.project_id ?? undefined, thread.id)} aria-label={`Open group ${thread.title ?? "Bot group"}`}
                         style={{ all: "unset", cursor: "pointer", display: "grid", gap: 8, width: "100%" }}>
                         <CardTitle>{thread.title ?? "Bot group"}</CardTitle>
                         <span style={{ display: "flex", alignItems: "center" }}>

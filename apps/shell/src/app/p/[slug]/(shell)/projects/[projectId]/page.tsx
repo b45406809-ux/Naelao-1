@@ -1036,7 +1036,7 @@ export default function ProjectDetailPage() {
             const rows = visibleThreads.filter((thread) => chatKind(thread) === tier.id);
             if (rows.length === 0 && tier.id === "group" && project.role === "space") return null;
             return <section key={tier.id} className="settings-block" style={{ padding: 12 }}><div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 6 }}><strong style={{ fontSize: 13 }}>{tier.label}</strong><span style={{ fontSize: 10.5, color: "var(--text3)" }}>{tier.description}</span></div>{rows.length === 0 ? <p style={{ color: "var(--text3)", fontSize: 12, margin: 0 }}>No {tier.label.toLowerCase()}.</p> : rows.map((t) => (
-            <Link key={t.id} href={botChatHref(product.slug, t.project_id ?? params.projectId, t.id)} style={{ textDecoration: "none" }}>
+            <Link key={t.id} href={botChatHref(product.slug, t.viewer_group_bot_ids?.[0] ?? t.group_host_bot_id ?? t.project_id ?? params.projectId, t.id)} style={{ textDecoration: "none" }}>
               <div className="workflow-item">
                 <div className="workflow-icon">
                   <svg viewBox="0 0 16 16" fill="none" strokeWidth={1.5} stroke="var(--accent)" width={14} height={14}>
