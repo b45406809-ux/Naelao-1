@@ -276,7 +276,7 @@ export default function ProjectBotsPage() {
     } catch (error) {
       const message = error instanceof Error ? error.message : "";
       setOwnershipError(message.includes("legacy_project_membership_requires_migration")
-        ? `Resolve existing project sharing for ${project.name} before transferring it.`
+        ? `Resolve legacy bot sharing for ${project.name} before transferring it.`
         : `Couldn’t offer ${project.name} to that Space member. Refresh and try again.`);
     } finally {
       setOwnershipActionId(null);
@@ -344,21 +344,21 @@ export default function ProjectBotsPage() {
     <div className="page-view">
       <div className="page-header" style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
         <div>
-        <div className="page-title">Project Bots</div>
-        <div className="page-subtitle">Internal planners for your projects. Each Bot uses the project’s own threads, knowledge, permissions, and workspace.</div>
+        <div className="page-title">Bots</div>
+        <div className="page-subtitle">Bots handle a job inside this Space. Each bot has its own chats, knowledge, permissions, and workspace.</div>
         </div>
         {/* A new Bot is a new Project (one Bot per Project); creation lives on the projects list. */}
         <Button onClick={() => router.push(`/p/${product.slug}/projects/all`)}>New bot</Button>
       </div>
       <div role="note" style={{ border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", padding: 12, marginBottom: 16, color: "var(--text2)", fontSize: 12.5 }}>
-        Project Bots use the same planner and worker system as the Space Assistant, scoped to one project. Customer-facing channel handlers are separate extensions and never open these internal threads.
+        Bots use the same planner and worker system as the Space bot, with their own tools and workspace. Customer-facing channel handlers are separate extensions and never open owner or group chats.
       </div>
 
       {!loading && !loadError && stewardReviews.length > 0 && (
         <section aria-labelledby="portfolio-review-title" className="settings-block" style={{ padding: 14, marginBottom: 16 }}>
-          <div id="portfolio-review-title" style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Project review signals</div>
+          <div id="portfolio-review-title" style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Bot health signals</div>
           <p style={{ margin: "0 0 10px", color: "var(--text3)", fontSize: 12 }}>
-            Deterministic signals from project activity, routine failures, blocked work, and external extension connection health. They are advisory only. Owner/admin review choices are recorded against the current evidence; no Bot or extension is paused and no project is archived or deleted.
+            Signals from bot activity, routine failures, blocked work, and external extension health. They are advisory only. Owner/admin review choices are recorded against current evidence; no bot or extension is paused or deleted.
           </p>
           {decisionError && <p role="alert" style={{ color: "#dc2626", fontSize: 12 }}>Couldn’t save that review decision. Refresh and try again.</p>}
           <ul style={{ display: "grid", gap: 8, listStyle: "none", padding: 0, margin: 0 }}>
@@ -380,7 +380,7 @@ export default function ProjectBotsPage() {
                     <Button variant="ghost" disabled={savingReviewKey !== null} onClick={() => void decideReview(review, "snooze")}>Snooze 7 days</Button>
                     <Button variant="ghost" disabled={savingReviewKey !== null} onClick={() => void decideReview(review, "dismiss")}>Dismiss</Button>
                   </>}
-                  <Button variant="secondary" onClick={() => router.push(`/p/${product.slug}/projects/${review.project_id}`)}>Review project</Button>
+                  <Button variant="secondary" onClick={() => router.push(`/p/${product.slug}/projects/${review.project_id}`)}>Review bot</Button>
                 </div>
                 {canDecideReviews && <label style={{ display: "grid", gap: 4, flexBasis: "100%", fontSize: 11, color: "var(--text3)" }}>
                   Review note (optional)
@@ -389,7 +389,7 @@ export default function ProjectBotsPage() {
                     maxLength={240}
                     rows={2}
                     aria-label={`Review note for ${review.project_name}`}
-                    placeholder="Record why this project still needs attention or may be obsolete."
+                    placeholder="Record why this bot still needs attention or may be obsolete."
                     onChange={(event) => setReviewNotes((current) => ({ ...current, [review.review_key]: event.target.value }))}
                     style={{ width: "100%", resize: "vertical", background: "var(--surface2)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 6, padding: "8px 10px", font: "inherit", fontSize: 12 }}
                   />
@@ -406,7 +406,7 @@ export default function ProjectBotsPage() {
           <section aria-labelledby="bots-roster-title" style={{ marginBottom: 20 }}>
             <div id="bots-roster-title" style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Bots</div>
             {botProjects.length === 0 ? (
-              <p style={{ color: "var(--text3)", fontSize: 12.5, margin: 0 }}>No project has a bot yet.</p>
+              <p style={{ color: "var(--text3)", fontSize: 12.5, margin: 0 }}>No bots yet.</p>
             ) : (
               <div className="grid-3">
                 {botProjects.map((project) => {
@@ -423,7 +423,7 @@ export default function ProjectBotsPage() {
                           <div style={{ fontSize: 11, color: "var(--text3)" }}>{latest ? `Active ${relativeTime(latest.updated_at)}` : "No activity yet"}</div>
                         </div>
                       </div>
-                      <CardDesc>{description ?? "Project Bot"}</CardDesc>
+                      <CardDesc>{description ?? "Bot"}</CardDesc>
                       <div style={{ fontSize: 11.5, color: "var(--text3)", margin: "8px 0 10px" }}>{project.name}</div>
                       <Button disabled={creatingProjectId !== null} onClick={() => void startBotThread(project)}>Chat</Button>
                     </Card>

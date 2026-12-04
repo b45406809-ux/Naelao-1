@@ -41,4 +41,4 @@ Ruling: use `/spaces/:spaceId/bots` and `/spaces/:spaceId/bots/:botId/chats` as 
 
 | Substep | Commit | Evidence | Next |
 |---|---|---|---|
-| P6.1 — naming and compatibility audit | pending | `rg` sweep across Shell, SDK, templates, API routes and docs; exact path/type families recorded above; `git diff --check` pending. | Commit/push this audit; then implement P6.2 Shell-visible bot/chat labels and route aliases as a separate checkpoint. |
+| P6.1 — naming and compatibility audit | `924f581a` | `rg` sweep across Shell, SDK, templates and routes; key path/type families and compatibility requirements recorded above; `git diff --check` passed. Docs-only CI/deploy are skipped by workflow path filters. | Done. Implement P6.2 Shell-visible labels, then route aliases in their own checkpoint. |
