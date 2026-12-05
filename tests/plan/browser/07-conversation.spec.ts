@@ -260,6 +260,45 @@ test("J3.10: editing the last user message replaces it before the mocked re-ask"
   expect(new URL(truncateUrl!).pathname).toContain(`/v1/spaces/${spaceId}/sessions/`);
 });
 
+test("J3.11: a completed mocked stream finalizes one answer after a duplicate delta", async ({ page }, testInfo) => {
+  const { productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Completed stream", true);
+  let dispatchCalls = 0;
+  await page.route(/\/sessions\/[^/]+\/agent\/run$/, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    dispatchCalls += 1;
+    await route.fulfill({
+      status: 202,
+      contentType: "application/json",
+      body: JSON.stringify({ run_id: "qa-mocked-completed-run" }),
+    });
+  });
+  await page.route(/\/sessions\/stream-ticket$/, async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ticket: "qa-mocked-ticket" }) });
+  });
+  await page.route(/\/agent\/runs\/qa-mocked-completed-run\/stream(?:\?.*)?$/, async (route) => {
+    const frames = [
+      { type: "delta", content: "The ", offset: 0 },
+      { type: "delta", content: "answer", offset: 4 },
+      { type: "delta", content: "answer", offset: 4 },
+      { type: "done", status: "completed", run_id: "qa-mocked-completed-run", final_answer: "The answer" },
+    ];
+    await route.fulfill({
+      status: 200,
+      contentType: "text/event-stream",
+      body: frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join(""),
+    });
+  });
+
+  await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Message", exact: true }).click();
+  await page.locator("textarea:visible").fill("Use only the local mocked response");
+  await page.locator("button.send-btn").click();
+  await expect(page.getByText("The answer", { exact: true })).toBeVisible();
+  await expect(page.getByText("The answer", { exact: true })).toHaveCount(1);
+  await expect(page.locator(".streaming-bubble")).toHaveCount(0);
+  expect(dispatchCalls).toBe(1); // The only dispatch is intercepted above; it cannot reach a provider.
+});
+
 test("J3.8: context meter exposes manual compaction without dispatching a model run", async ({ page }, testInfo) => {
   const { productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Context meter", true);
   const contextUsageCalls: string[] = [];
