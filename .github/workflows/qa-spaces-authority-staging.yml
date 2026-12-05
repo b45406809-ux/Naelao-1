@@ -33,29 +33,18 @@ jobs:
             echo 'The staging Cloudflare token is not configured.' >&2
             exit 1
           fi
-          set +e
-          set -o pipefail
-          timeout --signal=INT 90s npx --yes wrangler@4.149.0 tail \
-            --config workers/spaces/wrangler.toml --env staging --format json \
-            2> "$RUNNER_TEMP/space-authority/tail.stderr" \
-            | grep --line-buffered -F 'space_do_group_workspace_authority_' \
-                > "$RUNNER_TEMP/space-authority/raw.jsonl"
-          pipeline_status=("${PIPESTATUS[@]}")
-          tail_status="${pipeline_status[0]}"
-          set -e
-          export TAIL_STATUS="$tail_status"
-          node - "$RUNNER_TEMP/space-authority/raw.jsonl" "$RUNNER_TEMP/space-authority/summary.json" <<'NODE'
+          cat > "$RUNNER_TEMP/space-authority/parse-events.cjs" <<'PARSER'
           const fs = require('node:fs');
-          const [input, output] = process.argv.slice(2);
-          const tailStatus = Number(process.env.TAIL_STATUS || 0);
+          const readline = require('node:readline');
+          const allowed = new Set(['space_do_group_workspace_authority_started', 'space_do_group_workspace_authority_finished']);
           const events = [];
           function visit(value) {
             if (typeof value === 'string') {
-              try { visit(JSON.parse(value)); } catch { /* Ignore ordinary log text. */ }
+              try { visit(JSON.parse(value)); } catch { /* Ignore ordinary log messages. */ }
               return;
             }
             if (!value || typeof value !== 'object') return;
-            if (!Array.isArray(value) && ['space_do_group_workspace_authority_started', 'space_do_group_workspace_authority_finished'].includes(value.event)) {
+            if (!Array.isArray(value) && allowed.has(value.event)) {
               const requestId = typeof value.request_id === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(value.request_id)
                 ? value.request_id : undefined;
               const responseStatus = Number.isInteger(value.response_status) && value.response_status >= 100 && value.response_status <= 599
@@ -68,11 +57,35 @@ jobs:
             }
             for (const child of Array.isArray(value) ? value : Object.values(value)) visit(child);
           }
+          const input = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+          input.on('line', line => {
+            try { visit(JSON.parse(line)); } catch { /* Ignore non-JSON CLI status lines. */ }
+          });
+          input.on('close', () => fs.writeFileSync(process.argv[2], events.map(JSON.stringify).join('\n') + (events.length ? '\n' : ''), { mode: 0o600 }));
+          PARSER
+          set +e
+          set -o pipefail
+          timeout --signal=INT 90s npx --yes wrangler@4.149.0 tail \
+            --config workers/spaces/wrangler.toml --env staging --format json \
+            2> "$RUNNER_TEMP/space-authority/tail.stderr" \
+            | node "$RUNNER_TEMP/space-authority/parse-events.cjs" "$RUNNER_TEMP/space-authority/events.jsonl"
+          pipeline_status=("${PIPESTATUS[@]}")
+          tail_status="${pipeline_status[0]}"
+          set -e
+          export TAIL_STATUS="$tail_status"
+          node - "$RUNNER_TEMP/space-authority/events.jsonl" "$RUNNER_TEMP/space-authority/summary.json" <<'NODE'
+          const fs = require('node:fs');
+          const [input, output] = process.argv.slice(2);
+          const tailStatus = Number(process.env.TAIL_STATUS || 0);
+          const events = [];
           for (const line of fs.readFileSync(input, 'utf8').split(/\r?\n/)) {
             if (!line.trim()) continue;
-            try { visit(JSON.parse(line)); } catch { /* Ignore non-JSON CLI status lines. */ }
+            try {
+              const value = JSON.parse(line);
+              if (value && ['space_do_group_workspace_authority_started', 'space_do_group_workspace_authority_finished'].includes(value.event)) events.push(value);
+            } catch { /* Ignore invalid parser output. */ }
           }
-          const stderr = fs.readFileSync(input.replace(/raw\.jsonl$/, 'tail.stderr'), 'utf8');
+          const stderr = fs.readFileSync(input.replace(/events\.jsonl$/, 'tail.stderr'), 'utf8');
           const captureErrorCategory = tailStatus === 0 ? 'none'
             : tailStatus === 124 || tailStatus === 130 ? 'capture_window_ended'
             : /unauthorized|forbidden|authentication|api token|not authenticated/i.test(stderr) ? 'cloudflare_auth'
