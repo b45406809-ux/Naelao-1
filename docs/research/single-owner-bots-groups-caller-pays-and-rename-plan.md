@@ -516,6 +516,14 @@ answer cannot invoke a third bot, duplicate/cyclic mentions do not rerun an agen
 reply cap applies across branches, target mention policy is rechecked against the source bot owner,
 and the initiating user remains in billing/attribution context.
 
+**Implementation checkpoint:** `98428e2f` adds the bounded dispatch and regressions; `e6b38a49`
+removes internal chain depth from the public response and refreshes generated route/external
+inventories. CI `47575787726` passed lint but exposed a type error for the unnecessary response
+field. The correction is pushed and CI `47576341599` plus staging deployment `47576341572` are
+pending. Local TypeScript syntax and inventory checks pass; focused Vitest cannot collect in this
+checkout because `postal-mime` and built `@naelao/db` are absent. **Next:** verify the correction in
+CI/staging, then fix any focused failures before proceeding.
+
 ## Completion condition
 
 Record every phase as done or blocked with a resume condition, preserve all rulings, and list
