@@ -670,7 +670,7 @@ test("J2.7: Space creation suppresses a rapid duplicate and rejects owner name c
     && response.url().endsWith(`/v1/spaces/${fixture.spaceId}/spaces`));
   await page.getByRole("button", { name: "Create Space", exact: true }).click();
   expect((await uiDuplicateResponse).status()).toBe(409);
-  await expect(page.getByText("A Space with that name already exists in your account", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Create a Space" }).getByRole("alert")).toHaveText("A Space with that name already exists in your account");
 
   // Two tabs can race with the same new label. The owner lock serializes their creates;
   // a lock-busy response is retried once and must then hit the name-conflict guard.
