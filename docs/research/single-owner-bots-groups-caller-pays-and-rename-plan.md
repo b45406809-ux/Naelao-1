@@ -47,6 +47,34 @@ staging account, quota or runtime data changed.
 route/tests and worker consultation mapping for P1 against the refreshed owner contract; record
 verified gaps or mark the phase delta complete before beginning P2.
 
+### P1 delta review — complete (source and test inspection, 2026-12-05)
+
+- `apps/shell/src/lib/chat-kinds.ts` maps tier 4 to owner, tiers 1/2 to group, and tier 3 to
+  customer only when `system_internal` is false; internal records are hidden. The Shell test covers
+  each tier, both internal flag encodings, legacy unset-tier fallback and mention behavior.
+- `SpaceDO.createThread` forces `sub_agent` records internal and defaults tier-3 records to
+  internal; customer channel callers must explicitly set `system_internal=false`. The migration
+  backfills historical sub-agent threads as internal. `space-bot.test.ts` covers customer-visible
+  channel records, hidden worker consultations, and the fail-closed legacy tier-3 default.
+- Additive membership records and create/invite/accept/decline/remove/leave APIs are present.
+  Invitation acceptance is performed by the current bot owner, cannot exceed the requested
+  preset, and requires current Space membership. Group reads and chat-list projections require
+  accepted membership; pending invites count toward the five-bot cap. Exact product-session route
+  allowlists and negative nested-path coverage were added in the prior P1 checkpoints.
+- Source tests cover owner-only private chats, group visibility under each accepted member bot,
+  wrong-owner and unauthorized reads, current membership loss, the invite lifecycle, and the
+  no-private-chat boundary. Existing prior focused/staging evidence is recorded in the queue and
+  this plan's P1.1–P1.2.3.2 checkpoint rows. These tests were inspected but not rerun in this
+  environment: the checkout has no `node_modules`, and the existing instruction is not to run
+  package installation.
+
+**P1 result:** no refreshed-spec implementation delta found. Customer tier-3 records are
+deliberately visible only with an explicit customer flag, and sub-agent consultations stay
+internal. This is the existing compatibility ruling, not a new behavior change. **Next action:**
+begin P2 by comparing the requested four presets against effective guest capabilities, side-effect
+approval routing, private-data isolation, and immediate authority rechecks; focus first on the
+currently implemented preset effects and fail-closed behavior.
+
 Ruling: Space members may discover active, individually owned bot names/IDs only to invite a bot; the directory returns no owner IDs, chats, settings, files, or workspace data — enables cross-owner group invites while retaining private bot state — cost if wrong: bot existence/name visibility within the Space may be broader than desired.
 Ruling: Space owners/admins may list active and pending group guest membership metadata and remove a guest bot only while they hold current Space admin authority; the response excludes transcripts, owner chats, files, and owner IDs, and the host bot cannot be removed — provides incident oversight without widening private-chat access — cost if wrong: admins may see limited bot and group names within their Space.
 Ruling: the `role=space` singleton remains the Space system assistant and is excluded from personal-bot sharing conversion because it has no individual owner and its Space-wide job is distinct — preserves the required Space assistant while personal bots move to one owner — cost if wrong: a system-managed assistant remains an explicit exception to the one-human-owner rule.
