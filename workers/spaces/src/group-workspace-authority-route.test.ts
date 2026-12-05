@@ -108,7 +108,7 @@ describe("internal group-workspace-authority route forwarding", () => {
     expect(response.headers.get("x-naelao-authority-stage")).toBe("space_do_path_shape_mismatch");
   });
 
-  it("classifies an unmarked authority 404 when the same-method probe is explicitly unmatched", async () => {
+  it("uses the exact failing session path for the read-only same-method probe", async () => {
     const forwarded: Request[] = [];
     const stub = { fetch: vi.fn(async (request: Request) => {
       forwarded.push(request);
@@ -127,8 +127,9 @@ describe("internal group-workspace-authority route forwarding", () => {
     expect(forwarded[0].method).toBe("POST");
     expect(forwarded[1].method).toBe("POST");
     expect(new URL(forwarded[1].url).pathname)
-      .toBe("/sessions/__naelao_authority_runtime_probe__/group-workspace-authority");
+      .toBe(`/sessions/${sessionId}/group-workspace-authority`);
     expect(await forwarded[1].json()).toEqual({ bot_id: "__naelao_authority_runtime_probe__" });
+    expect(forwarded[1].headers.get("x-request-id")).toBe("authority-runtime-probe-request");
   });
 
   it("reports when an unmarked authority 404 is followed by a matching same-method route", async () => {

@@ -10668,14 +10668,14 @@ app.post("/internal/spaces/:spaceId/sessions/:sessionId/group-workspace-authorit
   const doRoute = res.headers.get("x-naelao-authority-do-route");
   let missingDoMarkerStage: string | undefined;
   if (!doRoute && res.status === 404) {
-    // A failed authority lookup must remain fail-closed. This POST uses a sentinel session and
-    // bot ID; the SpaceDO resolver only reads authority rows and returns is_group:false for an
-    // absent session. Matching the original method/path distinguishes the exact dispatcher
-    // branch from a stale or unexpected runtime. Never inspect or forward the probe body; only
-    // the fixed route marker and status are diagnostic.
+    // A failed authority lookup must remain fail-closed. Retry the same read-only session route
+    // with a sentinel bot ID and no actor identity. This distinguishes a session-specific
+    // dispatch/guard response from an unmatched or stale route without exposing the resolver
+    // result. Never inspect or forward the probe body; only the fixed route marker and status
+    // are diagnostic.
     try {
       const probe = await forwardToSpaceDO(stub,
-        "/sessions/__naelao_authority_runtime_probe__/group-workspace-authority", "POST",
+        `/sessions/${encodeURIComponent(sessionId)}/group-workspace-authority`, "POST",
         JSON.stringify({ bot_id: "__naelao_authority_runtime_probe__" }), c.req.header("x-request-id"));
       const probeRoute = probe.headers.get("x-naelao-authority-do-route");
       missingDoMarkerStage = probeRoute === "matched" && probe.status === 200
