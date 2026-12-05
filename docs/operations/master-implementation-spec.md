@@ -779,8 +779,8 @@ safe defaults. The owner can override any of them; until then, implement exactly
 | Checkpoint | Commit | CI | Staging | Result / next action |
 |---|---|---|---|---|
 | Spec and active-task pointer | `89771d69` | docs-only; no run | skipped | Transition committed; implement preview and recovery UI |
-| Shell/API and Spaces result contract | pending | pending | pending | Add tests, run checks, then verify staging deployment |
-| Closeout | pending | pending | pending | Confirm flag remains off; summarize any live image blocker |
+| Shell/API and Spaces result contract | `e42a1e77` | CI `47519789317` failed Shell build on an omitted existing import; Spaces runtime-profile tests 11/11 | Deploy `47519789339` failed Shell Pages build on that import; browser matrix `47519789329` 4/4 | Import correction is local; push, then rerun full CI and staging |
+| Import correction and closeout | pending | pending | pending | Confirm Shell tests/typecheck and Pages deploy; flag stays off; live image approval remains blocked |
 
 ---
 
