@@ -19,6 +19,14 @@ class_name = "RateLimitDO"
 name = "SPACE_TYPE_REGISTRY_DO"
 class_name = "SpaceTypeRegistryDO"
 
+[[durable_objects.bindings]]
+name = "CONCURRENCY_DO"
+class_name = "ConcurrencyDO"
+
+[[durable_objects.bindings]]
+name = "WORKSPACE_COORDINATOR"
+class_name = "WorkspaceCoordinatorDO"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["SpaceDO"]
@@ -34,6 +42,14 @@ new_sqlite_classes = ["RateLimitDO"]
 [[migrations]]
 tag = "v4"
 new_sqlite_classes = ["SpaceTypeRegistryDO"]
+
+[[migrations]]
+tag = "v5"
+new_sqlite_classes = ["ConcurrencyDO"]
+
+[[migrations]]
+tag = "v6"
+new_sqlite_classes = ["WorkspaceCoordinatorDO"]
 
 [[kv_namespaces]]
 binding = "NAELAO_CONFIG_KV"
@@ -60,6 +76,14 @@ binding = "PLATFORM_DB"
 database_name = "naelao-blackboard-test"
 database_id = "00000000-0000-0000-0000-000000000001"
 migrations_dir = "../../../infra/migrations"
+
+[[r2_buckets]]
+binding = "SCRIPTS_R2"
+bucket_name = "naelao-browser-space-workspaces"
+
+[[r2_buckets]]
+binding = "WORKSPACE_ERASURE_BACKUP_R2"
+bucket_name = "naelao-browser-space-erasure-backups"
 
 [vars]
 PLATFORM_SECRET = "blackboard-integration-test-secret"

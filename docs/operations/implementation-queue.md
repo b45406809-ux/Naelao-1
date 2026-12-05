@@ -21,23 +21,27 @@ it as next. NQA10 J2.4 has four-project browser evidence (`47416336886`) and sta
 cleanup, verify a single Tier 6 runtime allocation is reused across branches, and verify cleanup
 status. Use the isolated `qa-*` fixture and local providers; do not use or mutate the staging account.
 
-**J2.5 checkpoint (2026-12-05; cleanup response diagnostic local):** Initial implementation commit
-`0f281be4` failed the first browser run `47523701193` in all four projects before Project creation;
-the local response did not include usable project-list diagnostics. Commit `442e9252` explicitly
-selects the created Space through the visible switcher and captures project-list request/status
-and UI text on failure. In browser run `47525405604`, all four projects progressed through Project
-creation and reached the real local DELETE cleanup route; server logs confirm HTTP 503. The test then
-failed with `TypeError: cleanupResponse.clone is not a function`, masking the actual response body;
-the branch-allocation step was skipped. CI `47525405632` passes lint and TypeScript; its broad unit/
-integration job remains red on established unrelated baseline failures. J2.1 also remains flaky in
-some profiles and is separate from J2.5. Local Playwright/Vitest remain absent. **Ruling:** consume
-the Playwright response body once, include it in the status assertion, and parse that same text on
-success — avoids using a Fetch `Response.clone()` API that Playwright's `APIResponse` does not
-provide and exposes the 503 cause — cost if wrong: the body may still not identify the failing local
-cleanup dependency. The generated-template association fixture remains local; cleanup and status
-still exercise real local Workers. `git diff --check` passes. **Next action:** commit/push the body
-diagnostic, inspect the exact 503 and resolve its local-fixture or product cause, then rerun the full
-four-project matrix and desktop Tier 6 regression.
+**J2.5 checkpoint (2026-12-05; local Agents binding gap identified):** Initial implementation commit
+`0f281be4` failed the first browser run `47523701193` before Project creation. Commit `442e9252`
+explicitly selects the created Space through the visible switcher and captures project-list
+request/status and page text on failure; in browser run `47525405604`, all profiles progressed
+through Project creation and reached cleanup. Its error assertion exposed `APIResponse.clone()` as
+a harness bug; commit `a52dbdde` reads the response body once. Browser run `47526174567` now reports
+the exact response `{"error_code":"project_workspace_cleanup_unavailable","archived":true}` with
+HTTP 503 in all four profiles. Source confirms `workers/spaces` emits this when `AGENTS_WORKER` is
+absent; `tests/plan/runtime/spaces.wrangler.toml` starts only the Spaces Worker and has no Agents
+binding. This is a local fixture wiring gap, not evidence of a staging product failure. `442e9252`
+staging deployment succeeded (`47525405565`); its lint/typecheck passed while broad unit/integration
+remains red on existing baseline failures. J2.1 remains flaky in some profiles and is separate from
+J2.5. Local Playwright/Vitest are absent. **Ruling:** wire the actual Agents Worker into the isolated
+browser runtime and bind only the local WorkspaceCoordinator/Concurrency DOs plus local R2 test
+buckets needed by its cleanup path — exercises the real Spaces→Agents cleanup route without touching
+staging or production — cost if wrong: importing Agents into the local test Worker may expose another
+missing binding that must be explicitly provisioned or documented. Keep the template installation
+association as the only browser-level seeded business record. Wrangler TOML parsing and
+`git diff --check` pass; local Playwright/Vitest are not installed and were not installed. **Next
+action:** run CI and the four browser profiles, inspect cleanup receipts, then verify the desktop Tier 6
+regression.
 
 **Readiness ruling:** D-028 is already fixed and NQA05 is checked complete, so skip the stale
 “Next ready substep: NQA05 D-028” references in the older NQA08 archive. J2.4 is complete from its

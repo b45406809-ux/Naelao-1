@@ -4,6 +4,7 @@ import { decryptProductAuthEmailPayload } from "../../../workers/spaces/src/prod
 import spacesWorker, { ProductUserDO, SpaceTypeRegistryDO, SpaceDO as BaseSpaceDO } from "../../../workers/spaces/src/index.js";
 import routerWorker, { RateLimitDO } from "../../../workers/router/src/index.js";
 import authWorker from "../../../workers/auth/src/index.js";
+import agentsWorker, { ConcurrencyDO, WorkspaceCoordinatorDO } from "../../../workers/agents/src/index.js";
 
 const builderResetMessages = new Map<string, { body: string; subject: string; receiptId: string }>();
 const spaceInvitationMessages = new Map<string, { body: string; subject: string; receiptId: string }>();
@@ -49,7 +50,7 @@ class RuntimeTestSpaceDO extends BaseSpaceDO {
   }
 }
 
-export { RuntimeTestSpaceDO as SpaceDO, ProductUserDO, RateLimitDO, SpaceTypeRegistryDO };
+export { RuntimeTestSpaceDO as SpaceDO, ProductUserDO, RateLimitDO, SpaceTypeRegistryDO, ConcurrencyDO, WorkspaceCoordinatorDO };
 
 export default {
   async fetch(request: Request, env: Record<string, unknown>, ctx: ExecutionContext) {
@@ -80,6 +81,12 @@ export default {
           },
         },
       } : {}),
+      // Run cleanup through the real Agents Worker and its real WorkspaceCoordinatorDO in this
+      // isolated Wrangler runtime. This test-only service adapter shares the local D1/R2/DO
+      // bindings; it does not contact staging providers or create external resources.
+      AGENTS_WORKER: {
+        fetch: (agentRequest: Request) => agentsWorker.fetch(agentRequest, env as never, ctx),
+      },
       // All browser-plan email uses this local fake provider; no test sends email externally.
       NOTIFICATIONS_WORKER: {
         fetch: async (notification: Request) => {
