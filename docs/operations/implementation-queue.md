@@ -1,4 +1,4 @@
-**NQA10 checkpoint — paired sentinel retry; stage labels were dropped by the capture filter (2026-12-05):** On deployed Spaces version `a2855a7e-84ff-41e9-8ea8-4fc9a4639266` (deploy run `47488399247`, updated at `06:23:21 UTC`; >5 minute DO update window elapsed), tiny GLM 5.3 Flash run `99de0216-30c0-41c5-b5cf-116535fbadf5` (session `e3bc58e5-86ee-42fb-b65f-6a5fb882fbb1`, thread `a50c52bb-cfe4-43d2-91b6-d37f00140442`, request `qa-e8da2942-f12d-4922-a15b-f544edc989d7`) again failed with `group_authority_unavailable`, trace 0, assistant reply 0; UI `failed`. The enqueue POST returned 202 only. Agents capture `47489262381` matched the exact request and recorded downstream 404 `not_found`, but its allowlist dropped the new `space_do_authority_post_probe_*` stage. SpaceDO capture `47489259660` completed a 90s tail with zero matching events. The usage snapshot had no numeric usage; do not infer spend. **Next action:** fetch and inspect remote changes, run workflow syntax and diff checks, then commit/push the evidence-filter correction and await CI. After the next deploy's five-minute window, run one paired capture and one tiny GLM retry only if account quota permits. Keep group authority fail-closed; no quota edits, account switching or production activity.
+**NQA10 checkpoint — sentinel stage captured; original request still unmarked (2026-12-05):** Commit `1a296dfa` adds `space_do_authority_post_probe_matched` and `..._unmatched` to the sanitized Agents capture allowlist. Local workflow YAML/staging-gate checks, shell syntax, fixed-enum fixture, JSONL parsing, and `git diff --check` pass. CI `47489653194`: lint and full TypeScript pass; broad unit/contract/worker/native/inventory job remains red in the repository's known baseline categories. Staging deploy `47489653222` succeeded; Spaces version `56208475-a131-49d9-9de0-bb06fc889d92` at `06:37:35 UTC`; `/health/dependencies` reports 11 checked, 0 failed. After >5 minutes, live retry `c8849a8a-d262-4495-be90-77f82b5607d0` (session `eb719821-fe8f-43f0-ab58-02c79730d90a`, thread `2c947d54-92ad-47e2-b9ef-9854f7e82599`, request `qa-184f71a6-99dd-4fa9-bb2a-bbdd598bfb31`) again returned `group_authority_unavailable`, trace 0, no assistant reply; UI failed. GLM 5.3 Flash only; enqueue returned 202. Agent capture `47490887780` exactly matched the request and recorded downstream 404 `not_found` with stage `space_do_authority_post_probe_matched`: the original response had no DO marker, but the same stub's same POST authority route matched for the absent-session sentinel. SpaceDO capture `47490884753` again had 0 log events, so absence of logs is not evidence the handler was skipped. Read-only context-usage from the active test account showed daily 0/1M, weekly 1,884,187/2.5M, monthly 1,884,187/5M; no quota or account change. **Ruling:** probe the same exact session path with a harmless sentinel bot ID instead of an absent sentinel session — separates session-specific pre-dispatch/dispatch behavior while retaining a body-free, fixed-enum summary — cost if wrong: one extra read-only authority lookup after an already-failed 404. **Next action:** add that same-session probe and focused tests; keep body/private IDs out of logs, then push and wait for focused CI/staging before another single paired retry.
 
 # Naelao implementation queue
 
@@ -410,14 +410,29 @@ the work already saved, and a condition for retrying. Preserve unpushed work whe
 survives. After local data loss, fetch the recovery branch and pick up from its latest saved
 handoff. Anything that had yet to reach that branch may need to be redone.
 
-## Proposed plan — Quality, reliability, and competitive parity
+## Active plan — Quality, reliability, and competitive parity
 
 See the [spec v2](../research/naelao-quality-and-competitive-parity-spec.md): seed defect register
 (25 real launch defects as regressions), full surface inventory, 11 journey groups across 4
 viewports/engines and all roles/plans, contract, state-machine, config-preflight, failure-visibility,
 security, billing, email, voice, mobile/a11y, performance and chaos audits, a 22-row competitor matrix
-seed, and tasks NQA01–NQA20. Planning only; nothing implemented. When activated, begin NQA01
-(`docs/quality/` scaffold). Live model cases wait for NQA02 and a separate capped audit key.
+seed, and tasks NQA01–NQA20. NQA10 staging-browser acceptance is currently active; the NQA-022
+owner-chat authority failure is the current open defect. Continue it before selecting another plan.
+Live model cases use GLM 5.3 Flash under the existing spend and account-quota limits.
+
+## Proposed plan — Single-owner bots, groups, caller-pays billing, and bot/chat terminology
+
+See the [implementation plan](../research/bots-groups-caller-pays-plan.md). It records the approved
+owner, chat-kind, group access, billing, and terminology decisions, followed by additive phases P0–P7
+for inventory, group membership, isolation, caller-pays billing, ownership, sharing retirement,
+public renaming, and SDK extensions. It is queued immediately after the active NQA10 quality plan;
+do not start its implementation until NQA10 is complete or its remaining work is recorded blocked
+with an exact resume condition. P0 begins with `docs/research/bots-and-groups-inventory.md`.
+
+**Ruling:** Cap groups at 10 bots including the host, bot-to-bot depth at 2 hops, and replies at 3
+per human message — this bounds fan-out and spend — cost if wrong: large teams or deeper workflows
+must split across groups. These initial limits are specified in the plan and must be enforced in P1
+and P3.
 
 ## Paused plan — Single Project Tier 6 runtime
 

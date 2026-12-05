@@ -1,3 +1,12 @@
+## NQA10 — stage shows same stub route active; target session still unmarked (2026-12-05)
+
+- Commit `1a296dfa` added the two POST sentinel stage enums to the Agents capture allowlist. Local YAML/staging-gate parse, shell syntax, sanitizer fixture (both fixed values accepted; unknown value rejected), JSONL parsing, and `git diff --check` pass.
+- CI `47489653194`: lint and whole-workspace TypeScript passed. The broad unit/contract/package-worker/native/inventory job failed in the already recorded repository baseline categories. Staging deploy `47489653222` succeeded; Spaces version `56208475-a131-49d9-9de0-bb06fc889d92` deployed at `06:37:35 UTC`; health response `ok=true`, 11 checked, 0 failed.
+- After the 5-minute update window, run `c8849a8a-d262-4495-be90-77f82b5607d0` (session `eb719821-fe8f-43f0-ab58-02c79730d90a`, thread `2c947d54-92ad-47e2-b9ef-9854f7e82599`, request `qa-184f71a6-99dd-4fa9-bb2a-bbdd598bfb31`) again failed with `group_authority_unavailable`, no trace/assistant reply, and UI status failed. It used GLM 5.3 Flash; POST 202 only indicates enqueue.
+- Agent tail `47490887780` correlated the exact request with 404 `not_found` and `space_do_authority_post_probe_matched`. The original response lacked a DO marker, but a sentinel POST to the same stub and authority route matched. The sentinel used a different session path, so this does not yet explain the original response. SpaceDO tail `47490884753` saw no DO logs; that is not proof the request missed the DO.
+- Read-only context usage for the current staging account/Space showed daily 0/1M, weekly 1,884,187/2.5M, monthly 1,884,187/5M. No quota adjustment, account creation, or account switch was used for this retry.
+- **Ruling:** change the sentinel probe to use the exact failing session path with a harmless sentinel bot ID; it is read-only and distinguishes session-specific dispatch behavior without revealing the returned data. **Next:** add the probe and focused tests, push, verify CI/deploy, wait the DO update window, then do one paired capture and one tiny live retry if quota permits.
+
 ## NQA10 — paired same-method probe retry; sanitizer dropped stage (2026-12-05)
 
 - Staging run `99de0216-30c0-41c5-b5cf-116535fbadf5` (session `e3bc58e5-86ee-42fb-b65f-6a5fb882fbb1`, thread `a50c52bb-cfe4-43d2-91b6-d37f00140442`, request `qa-e8da2942-f12d-4922-a15b-f544edc989d7`) returned 202 from enqueue, then failed `group_authority_unavailable`; trace count 0, assistant response count 0, UI showed failed. The Stats snapshot did not expose numeric usage.
