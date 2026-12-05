@@ -152,16 +152,32 @@ describe("internal group-workspace-authority route forwarding", () => {
 
   it("integrates the Hono route with the real SpaceDO dispatcher for an owner chat", async () => {
     const setup = integratedHarness();
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
 
-    const response = await postAuthority(setup.env, "authority-real-do-request");
+    try {
+      const response = await postAuthority(setup.env, "authority-real-do-request");
 
-    expect(response.status).toBe(200);
-    expect(response.headers.get("x-naelao-authority-stage")).toBe("space_do_route_matched");
-    expect(await response.json()).toEqual({ data: { is_group: false } });
-    expect(setup.forwarded).toHaveLength(1);
-    expect(setup.forwarded[0].method).toBe("POST");
-    expect(new URL(setup.forwarded[0].url).pathname)
-      .toBe(`/sessions/${sessionId}/group-workspace-authority`);
-    expect(setup.forwarded[0].headers.get("x-request-id")).toBe("authority-real-do-request");
+      expect(response.status).toBe(200);
+      expect(response.headers.get("x-naelao-authority-stage")).toBe("space_do_route_matched");
+      expect(await response.json()).toEqual({ data: { is_group: false } });
+      expect(setup.forwarded).toHaveLength(1);
+      expect(setup.forwarded[0].method).toBe("POST");
+      expect(new URL(setup.forwarded[0].url).pathname)
+        .toBe(`/sessions/${sessionId}/group-workspace-authority`);
+      expect(setup.forwarded[0].headers.get("x-request-id")).toBe("authority-real-do-request");
+      const authorityEvents = info.mock.calls.map(([event]) => event).filter((event): event is Record<string, unknown> =>
+        typeof event === "object" && event !== null && "event" in event && String(event.event).startsWith("space_do_group_workspace_authority_"));
+      expect(authorityEvents).toHaveLength(2);
+      expect(authorityEvents[0]).toEqual({ event: "space_do_group_workspace_authority_started", request_id: "authority-real-do-request" });
+      expect(authorityEvents[1]).toMatchObject({
+        event: "space_do_group_workspace_authority_finished",
+        request_id: "authority-real-do-request",
+        response_status: 200,
+      });
+      expect(Object.keys(authorityEvents[1]).sort()).toEqual(["duration_ms", "event", "request_id", "response_status"]);
+      expect(authorityEvents[1].duration_ms).toEqual(expect.any(Number));
+    } finally {
+      info.mockRestore();
+    }
   });
 });

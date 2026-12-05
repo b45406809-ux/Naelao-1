@@ -1,0 +1,98 @@
+name: QA SpaceDO authority events (staging, read only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type capture-staging-space-authority
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  capture:
+    if: ${{ inputs.confirm == 'capture-staging-space-authority' && github.ref == 'refs/heads/Mcbt5s-Backup-2' }}
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Capture bounded staging-only SpaceDO authority events
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/space-authority"
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ]; then
+            echo 'The staging Cloudflare token is not configured.' >&2
+            exit 1
+          fi
+          set +e
+          timeout --signal=INT 90s npx --yes wrangler@4.149.0 tail \
+            --config workers/spaces/wrangler.toml --env staging --format json --search space_do_group_workspace_authority_ \
+            > "$RUNNER_TEMP/space-authority/raw.jsonl" 2> "$RUNNER_TEMP/space-authority/tail.stderr"
+          tail_status=$?
+          set -e
+          export TAIL_STATUS="$tail_status"
+          node - "$RUNNER_TEMP/space-authority/raw.jsonl" "$RUNNER_TEMP/space-authority/summary.json" <<'NODE'
+          const fs = require('node:fs');
+          const [input, output] = process.argv.slice(2);
+          const tailStatus = Number(process.env.TAIL_STATUS || 0);
+          const events = [];
+          function visit(value) {
+            if (typeof value === 'string') {
+              try { visit(JSON.parse(value)); } catch { /* Ignore ordinary log text. */ }
+              return;
+            }
+            if (!value || typeof value !== 'object') return;
+            if (!Array.isArray(value) && ['space_do_group_workspace_authority_started', 'space_do_group_workspace_authority_finished'].includes(value.event)) {
+              const requestId = typeof value.request_id === 'string' && /^[A-Za-z0-9._:-]{1,128}$/.test(value.request_id)
+                ? value.request_id : undefined;
+              const responseStatus = Number.isInteger(value.response_status) && value.response_status >= 100 && value.response_status <= 599
+                ? value.response_status : undefined;
+              const durationMs = Number.isInteger(value.duration_ms) && value.duration_ms >= 0 && value.duration_ms <= 300000
+                ? value.duration_ms : undefined;
+              events.push({ event: value.event, ...(requestId ? { request_id: requestId } : {}),
+                ...(responseStatus !== undefined ? { response_status: responseStatus } : {}),
+                ...(durationMs !== undefined ? { duration_ms: durationMs } : {}) });
+            }
+            for (const child of Array.isArray(value) ? value : Object.values(value)) visit(child);
+          }
+          for (const line of fs.readFileSync(input, 'utf8').split(/\r?\n/)) {
+            if (!line.trim()) continue;
+            try { visit(JSON.parse(line)); } catch { /* Ignore non-JSON CLI status lines. */ }
+          }
+          const stderr = fs.readFileSync(input.replace(/raw\.jsonl$/, 'tail.stderr'), 'utf8');
+          const captureErrorCategory = tailStatus === 0 ? 'none'
+            : tailStatus === 124 || tailStatus === 130 ? 'capture_window_ended'
+            : /unauthorized|forbidden|authentication|api token|not authenticated/i.test(stderr) ? 'cloudflare_auth'
+            : /timed? ?out|timeout|ECONNRESET|ECONNREFUSED|ENOTFOUND|network/i.test(stderr) ? 'network_error'
+            : /unknown option|unrecognized option|invalid option|usage:/i.test(stderr) ? 'cli_argument_error'
+            : /script.{0,32}(not found|does not exist)|worker.{0,32}(not found|does not exist)/i.test(stderr) ? 'worker_not_found'
+            : 'command_failure';
+          const summary = {
+            environment: 'staging',
+            window_seconds: 90,
+            matching_event_count: events.length,
+            events: events.slice(-50),
+            capture_exit_code: tailStatus,
+            capture_error_category: captureErrorCategory,
+            raw_messages_or_entity_identifiers_included: false,
+            writes_performed: false,
+          };
+          fs.writeFileSync(output, JSON.stringify(summary, null, 2) + '\n');
+          console.log(JSON.stringify(summary));
+          NODE
+      - name: Upload sanitized summary
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-space-authority-summary
+          path: ${{ runner.temp }}/space-authority/summary.json
+          if-no-files-found: error
+          retention-days: 3

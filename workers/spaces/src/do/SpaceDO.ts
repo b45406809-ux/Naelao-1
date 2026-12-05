@@ -7987,7 +7987,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       }
       const groupWorkspaceAuthorityMatch = url.pathname.match(/^\/sessions\/([^/]+)\/group-workspace-authority$/);
       if (method === "POST" && groupWorkspaceAuthorityMatch?.[1]) {
+        const rawRequestId = request.headers.get("x-request-id") ?? "";
+        const requestId = /^[A-Za-z0-9._:-]{1,128}$/.test(rawRequestId) ? rawRequestId : undefined;
+        const startedAt = Date.now();
+        console.info({ event: "space_do_group_workspace_authority_started", ...(requestId ? { request_id: requestId } : {}) });
         const response = await this.resolveGroupWorkspaceAuthority(groupWorkspaceAuthorityMatch[1], request);
+        console.info({ event: "space_do_group_workspace_authority_finished", ...(requestId ? { request_id: requestId } : {}), response_status: response.status, duration_ms: Math.max(0, Date.now() - startedAt) });
         const headers = new Headers(response.headers);
         // Internal-only diagnostic marker; the Spaces Worker forwards this to Agents so a
         // not_found response can be attributed to the SpaceDO dispatcher without body logging.
