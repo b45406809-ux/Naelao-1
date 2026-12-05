@@ -712,11 +712,14 @@ continue; retain the D-033/D-034 production/backlog gate.
 
 See the [implementation plan](../research/single-owner-bots-groups-caller-pays-and-rename-plan.md).
 P0–P7 implementation is complete and deployed. The renewed P3.3.6 nested-mention implementation is
-in verification: CI `47576341599` passes lint/typecheck and exposed a test-fixture mistake in the
-four-reply global-cap regression (the fixture used two bots); the fixture now enables the five-bot
-group. Local diff/inventory checks pass, but local Vitest/typecheck are unavailable because the
-checkout lacks dependencies and the filesystem is full. Push the regression-fixture correction and
-verify focused CI plus staging. P3.3.5 cross-owner billing/host-pool acceptance and
+in verification: CI `47576341599` exposed a two-member fixture for a four-reply assertion. Commit
+`14a599b8` enables the five-bot group; CI `47577060531` passes lint and typecheck but shows the
+other mocked replies also trigger nested-policy lookups. The local follow-up limits the nested
+mention to the first reply and asserts the exact four initial bots. Local diff/inventory checks pass,
+but local Vitest/typecheck are unavailable because the checkout lacks dependencies and the filesystem
+is full. Staging run `47577060532` passed schema and Workers and is still deploying Pages before
+health. After it completes, push the fixture correction and verify focused CI plus staging.
+P3.3.5 cross-owner billing/host-pool acceptance and
 P7.2.3 cross-owner extension acceptance need an already authorized second staging owner plus natural
 quota. P7.3.2 historical `/projects` 500 correlation needs an authenticated builder session or
 request-correlated staging logs. No further code-only task is ready in this plan. Resume the blocked
@@ -726,8 +729,8 @@ acceptance when these prerequisites exist; do not bypass verification or create 
 three-reply proposal is not current. Current ruling: five bots including host and pending invites,
 two bot executions per chain (one nested hop), and four total replies per originating human message.
 The group cap and nested-dispatch implementation are in place; the global-cap regression fixture
-correction is the next checkpoint. Keep cross-owner acceptance blocked on an already-authorized
-second staging owner and natural quota.
+correction is locally ready and will be pushed after staging run `47577060532` completes. Keep
+cross-owner acceptance blocked on an already-authorized second staging owner and natural quota.
 
 ## Paused plan — Single Project Tier 6 runtime
 

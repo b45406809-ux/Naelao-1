@@ -520,12 +520,14 @@ and the initiating user remains in billing/attribution context.
 removes internal chain depth from the public response and refreshes generated route/external
 inventories. CI `47575787726` passed lint but exposed a type error for the unnecessary response
 field. Follow-up CI `47576341599` passes lint and full TypeScript and exposed a test-fixture error:
-the global-cap assertion used a two-bot group while expecting four replies. The fixture now enables
-the five-bot group before that assertion; this correction is pending push and a fresh CI run. The
-staging deployment for `e6b38a49` is still pending. Local `git diff --check` and generated inventory
-checks pass; focused Vitest/typecheck are unavailable because dependencies are absent and the
-filesystem is full. **Next:** push the fixture correction with an updated checkpoint, verify focused
-CI and staging, then investigate any remaining failures.
+the global-cap assertion used a two-bot group while expecting four replies. Commit `14a599b8`
+enables the five-bot fixture; CI `47577060531` passes lint and full TypeScript but shows every mock
+reply triggers a nested-policy lookup. The local follow-up limits the nested mention to the first
+reply and asserts the exact four initial bot and project IDs, proving a fifth nested bot is not run.
+Staging `47577060532` passed schema and Worker deployment and is still deploying Pages before health.
+Local `git diff --check` and generated inventory checks pass; focused Vitest/typecheck are unavailable
+because dependencies are absent and the filesystem is full. **Next:** after staging completes, push
+the corrected fixture with an updated checkpoint, then verify focused CI and staging.
 
 ## Completion condition
 

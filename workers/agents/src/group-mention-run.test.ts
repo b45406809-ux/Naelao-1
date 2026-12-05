@@ -138,11 +138,13 @@ describe("mention-run in a group thread", () => {
       mentionAllowedBotIds = null;
       crowdedGroup = true;
       nestedTargetMention = "@m5 within cap";
+      nestedFollowupMention = "no further handoff";
       nestedSources.length = 0;
       runProjects.length = 0;
       const fanout = await post("hello everyone");
-      expect(((await fanout.json()) as { dispatched: Array<{ agent_id: string }> }).dispatched).toHaveLength(4);
-      expect(runProjects).toHaveLength(4);
+      expect(((await fanout.json()) as { dispatched: Array<{ agent_id: string }> }).dispatched.map((item) => item.agent_id))
+        .toEqual(["m2", "m1", "m3", "m4"]);
+      expect(runProjects).toEqual(["pB", "pA", "pC", "pD"]);
       expect(nestedSources).toEqual(["pB"]);
     } finally {
       (spy as { request: unknown }).request = origRequest;
