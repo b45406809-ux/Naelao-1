@@ -95,10 +95,10 @@ files; `git diff --check` passes. The repository has no `node_modules`; package 
 intentionally skipped, so Vitest and full typechecks have not run locally. CI must verify types and
 focused tests after push. Commit `0a663d3f` was pushed. CI lint passed, and TypeScript identified
 three serialized group-authority types missing `requested_target`; the field is now added in the
-local corrective checkpoint. Push it after staging deploy `47565726800` completes, then inspect
-typecheck and focused test results before continuing P2's owner-approval, private-data isolation and
-immediate-revocation audit. Cross-owner live acceptance remains blocked on the authorized second
-staging owner and natural quota.
+corrective commit `1160e404`, which is pushed after staging deploy `47565726800` succeeded. Its CI
+`47566485767` and staging deployment `47566485897` are running. Inspect both before continuing P2's
+owner-approval, private-data isolation and immediate-revocation audit. Cross-owner live acceptance
+remains blocked on the authorized second staging owner and natural quota.
 
 Ruling: permit a `full` request to be narrowed to any preset; permit a `shared_files` request to be
 accepted as `shared_files` or `read_only`; permit an `edit_named_target` request to be accepted
