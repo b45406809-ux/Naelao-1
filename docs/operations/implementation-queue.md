@@ -445,9 +445,13 @@ The owner-authorized QA repair work remains active. NQA-004 terminal status hydr
 staging-verified in `b0a53c2a` (CI `47503071183`, browser plan `47503071159`, staging deploy
 `47503071121`). D-023 is closed as a false positive after source audit. D-024's source audit is
 complete and blocked on verifiable provider timeout/receipt semantics. D-025's catalog audit is
-complete and blocked on full catalog refresh/policy. Current task: validate and ship the additive
-D-033/D-034 dead-letter routing correction to staging; do not publish a synthetic queue event or
-deploy production.
+complete and blocked on full catalog refresh/policy. D-033/D-034 source corrections are pushed and
+staging-verified for configuration/health; no synthetic queue message was sent. D-035 source audit
+found no in-repo producers for `space_trigger` or `space.provision`; those consumer variants stay as
+compatibility handling. The `threads` worker's `SESSIONS_QUEUE` producer binding is unused in all
+three Wrangler environments and is being removed. Current task: verify the D-035 binding cleanup in
+CI/staging, then continue the next ready QA item. Production rollout of the DLQ corrections remains
+off limits and needs a backlog check.
 D-045 has an existing source fix and local J2.3 regression evidence; staging two-Space
 acceptance is blocked by the one-account/one-Space constraint. NQA-022's read-only `SPACE_DO` binding/namespace audit is
 complete: workflow `47502537355` confirms the staging service and class bindings, and source confirms
@@ -521,6 +525,34 @@ remains unverified. The payload-redaction regression is being moved into the CI-
 suite after discovering the admin package's `queue.test.ts` is not run by CI.
 **Next action:** push the payload-redaction regression in `tests/contract/admin-dlq.contract.test.ts`
 and inspect its focused CI result; then continue the next ready QA defect without a production rollout.
+
+**D-033/D-034 verification checkpoint (2026-12-05):** follow-up `71313296` places the payload-log
+redaction assertion in the CI-executed admin DLQ contract. CI `47506964030` passes lint, full
+TypeScript, `admin-dlq.contract.test.ts` 3/3, `queues-remaining.contract.test.ts` 24/24, and the
+generated inventory check. The broad suite remains red: repository unit/integration 375 failed /
+3,026 passed; cross-layer contracts 2 failed / 177 passed; package/worker 29 failed / 5,419 passed / 7
+skipped; native Node tests also have baseline failures; conformance 4/4. Staging deployment
+`47506964008` completed with health 11/11. No test message was sent to a queue. **Ruling:**
+keep D-033/D-034 open until the authorized production release path is approved and old DLQ backlog
+depth is checked — staging code does not alter production and old queues may contain messages — cost
+if wrong: affected production DLQs remain without their intended consumer until a future release.
+**Next action:** finish source-only D-035 caller tracing; before any production DLQ rollout inspect
+the old per-service queue depths and preserve/drain any backlog safely.
+
+**D-035 ruling:** retain the `space_trigger` and `space.provision` consumer branches as defensive
+compatibility handlers despite no producer in this repository; remove only the `threads` worker's
+unused producer binding — preserves legacy message tolerance while shrinking an unnecessary worker
+capability — cost if wrong: an untracked external producer that depended on the unused binding would
+need a supported binding restored before it could send. No code path in the repository calls it.
+
+**D-035 audit checkpoint (2026-12-05):** source search and history review confirm all current channel
+queue producers use `inbound_channel` or `provider_event_reference`; Space trigger wakes dispatch
+directly through the Agent DO and do not enqueue `space_trigger`. Space provisioning is handled by
+the Spaces outbox → Provisioner queue; no producer emits the Workflows `space.provision` variant.
+`threads` has no `SESSIONS_QUEUE` source reference and no external service depends on its producer
+binding in the repository. Removed its top-level, staging and production bindings and updated the
+contract to prevent reintroduction. Structural validation is pending CI/staging. **Next action:** push
+the D-035 source/config checkpoint, then inspect focused CI and staging health.
 
 ## Paused plan — Single-owner bots, groups, caller-pays billing, and bot/chat terminology
 

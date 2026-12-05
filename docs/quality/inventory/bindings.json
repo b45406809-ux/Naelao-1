@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "workers/*/wrangler.toml",
-    "rows": 617,
+    "rows": 614,
     "note": "KV/D1 ids are not emitted; only presence"
   },
   "service_edges": [
@@ -723,11 +723,8 @@
     {"worker":"synthetics","scope":"staging","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-staging","detail":{"database_id_set":true}},
     {"worker":"synthetics","scope":"top-level","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform","detail":{"database_id_set":true}},
     {"worker":"threads","scope":"production","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-production","detail":{"database_id_set":true}},
-    {"worker":"threads","scope":"production","kind":"queue_producer","binding":"SESSIONS_QUEUE","target":"naelao-channel-sessions-production"},
     {"worker":"threads","scope":"staging","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-staging","detail":{"database_id_set":true}},
-    {"worker":"threads","scope":"staging","kind":"queue_producer","binding":"SESSIONS_QUEUE","target":"naelao-channel-sessions-staging"},
     {"worker":"threads","scope":"top-level","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform","detail":{"database_id_set":true}},
-    {"worker":"threads","scope":"top-level","kind":"queue_producer","binding":"SESSIONS_QUEUE","target":"naelao-channel-sessions"},
     {"worker":"workflows","scope":"production","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-production","detail":{"database_id_set":true}},
     {"worker":"workflows","scope":"production","kind":"kv","binding":"QUOTA_CACHE","target":"<id set>"},
     {"worker":"workflows","scope":"production","kind":"queue_consumer","binding":null,"target":"naelao-events-production","detail":{"dead_letter_queue":"naelao-dlq-production","max_batch_size":100,"max_batch_timeout":10,"max_retries":3,"max_concurrency":50}},

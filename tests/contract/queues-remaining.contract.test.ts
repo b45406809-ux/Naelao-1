@@ -318,9 +318,9 @@ describe("queue topology: every produced queue has a consumer; dead-letter queue
     expect(prod?.dead_letter_queue).toBe("naelao-dlq-production");
   });
 
-  it("SESSIONS_QUEUE is bound by the threads worker but its source never sends to it (pinned)", () => {
+  it("threads has no unused SESSIONS_QUEUE producer binding", () => {
     const sources = read("workers/threads/wrangler.toml");
-    expect(sources).toContain('binding = "SESSIONS_QUEUE"');
+    expect(sources).not.toContain('binding = "SESSIONS_QUEUE"');
     expect(read("workers/threads/src/index.ts")).not.toContain("SESSIONS_QUEUE");
   });
 });

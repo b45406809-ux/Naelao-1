@@ -29,22 +29,33 @@ Updated 2026-12-04. QA findings and fix status are tracked below. The owner has 
 ## D-033 — Producer DLQs have no consumer
 
 - **Severity:** S3; exhausted staging messages can expire without operator persistence/alerting.
-- **Status:** Routing/test fix prepared; CI and staging deployment verification pending.
+- **Status:** Source fix is staging-deployed; real queue-message processing and production rollout remain unverified.
 - **Expected:** Every producer's dead-letter target is consumed by the intended environment's admin worker and persisted before Cloudflare retention expires.
 - **Actual:** Fourteen unique target names across the worker set had no consumer; the notifications worker separately consumes its own three scoped DLQs. The admin worker had top-level, staging and production DLQ consumers, but no other producer routed to them. Its handler stores failure data in `platform_failures` and acknowledges only after persistence.
 - **Change:** Non-notification producer DLQs now point to `naelao-dlq`, `naelao-dlq-staging` or `naelao-dlq-production` for their matching Wrangler scope. The inventory/contract asserts every DLQ has a consumer, that the admin queue family has all three scoped names, and that producers target those admin queues. The admin alert log now includes only message ID/type/time, not the body.
-- **Verification:** TOML parsing, DLQ topology assertion, refreshed generated inventory, quality-register validation and `git diff --check` pass. CI `47506104685` passed `queues-remaining.contract.test.ts` 24/24, `admin-dlq.contract.test.ts` 2/2, lint and full TypeScript; the new payload-redaction assertion is being moved into the contract suite because `workers/admin/src/queue.test.ts` is not executed by CI. Broad repository tests fail in unrelated existing suites (375 root failures and the cross-layer/package/worker/native suites report baseline failures). Staging deploy `47506104717` succeeded with health 11/11. No queue message was published, so message processing itself is not verified.
+- **Verification:** TOML parsing, DLQ topology assertion, refreshed generated inventory, quality-register validation and `git diff --check` pass. CI `47506964030` passed `queues-remaining.contract.test.ts` 24/24, `admin-dlq.contract.test.ts` 3/3, lint, full TypeScript and the inventory check. Broad suites remain red in unrelated existing tests (root 375/3,026; cross-layer 2/177; package/worker 29/5,419; native failures; conformance 4/4). Staging config deploy `47506104717` and documentation/test-only deploy `47506964008` both completed with health 11/11. No queue message was published, so message processing itself is not verified. Old DLQ queue depths are unknown and must be checked before production rollout.
 - **Regression tests:** every dead-letter queue target has a consumer; production channel-session binding points at the production admin target; admin persists and acknowledges a message without logging payload fields; on storage failure, it retries.
 
 ## D-034 — Production channel-session DLQ target uses the default environment name
 
 - **Severity:** S3; exhausted production channel-session messages may bypass the production admin consumer.
-- **Status:** Source configuration corrected to the production admin DLQ; no production deployment or live verification performed.
+- **Status:** Production Wrangler configuration is corrected in source and covered by the topology contract; Cloudflare production has not been deployed or verified.
 - **Expected:** Production channel-session failures route to the production-scoped admin DLQ.
 - **Actual:** The production consumer referenced the top-level channel-session DLQ name, while the admin worker's production consumer listens to the production-scoped queue.
 - **Change:** Production channel-session DLQ target now uses the production admin queue, included in D-033's shared routing correction.
-- **Verification:** Source/inventory assertion passes; CI and staging deployment pending. Production remains off limits.
+- **Verification:** Source/inventory assertion and CI topology contract pass (24/24); staging rollout completed in `47506104717`, but that deployment does not apply the production environment. Production remains off limits.
 - **Resume condition:** Verify only through the reviewed production release workflow after owner authorization; do not use live production queue data for this QA task.
+
+## D-035 — Unused queue paths and threads producer binding
+
+- **Severity:** S4; no user-facing failure found in the audited paths.
+- **Status:** Source audit complete; unused binding removal prepared; CI and staging verification pending.
+- **Expected:** Worker bindings and queue message consumers correspond to reachable producers or intentionally retained compatibility contracts.
+- **Actual:** No in-repo producer sends `space_trigger` to the channel-session queue, and no producer emits Workflows' `space.provision` event. Scheduled/space-trigger wakes dispatch directly to the Agent DO; Space provisioning uses its own Spaces outbox and Provisioner queue. The Threads worker declared `SESSIONS_QUEUE` as a producer in all three environments but its source never reads or sends through it.
+- **Change:** Keep the two consumer variants as defensive compatibility handlers. Remove the unused `SESSIONS_QUEUE` producer binding from top-level, staging and production Threads config; update the queue contract to prevent reintroducing a source-less binding.
+- **Evidence:** Source/caller search of `workers/agents/src`, `workers/spaces/src`, `workers/provisioner/src`, `workers/workflows/src`, `workers/threads/src`, and `workers/threads/wrangler.toml`; history shows the binding was restored with worker bindings and no later source caller exists.
+- **Verification:** TOML parse, inventory refresh/check, queue-contract execution, CI and staging health pending. No test message was sent.
+- **Ruling:** preserve no-producer consumer variants; only remove the unused producer capability — avoids breaking old queue payloads while minimizing the Threads worker's permissions — cost if wrong: a producer outside this repository may need a separately authorized supported binding before sending.
 
 ## D-045 — Late responses from a prior Space can overwrite active Space data
 

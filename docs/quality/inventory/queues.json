@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "workers/*/wrangler.toml queues.producers/consumers",
-    "rows": 60
+    "rows": 57
   },
   "queues": [
     {"queue":"naelao-agent-ticks","role":"consumer","worker":"agents","scope":"top-level","dead_letter_queue":"naelao-dlq","max_batch_size":1,"max_retries":3},
@@ -24,13 +24,10 @@
     {"queue":"naelao-billing-events-staging","role":"producer","worker":"billing","scope":"staging","binding":"BILLING_EVENTS"},
     {"queue":"naelao-channel-sessions","role":"consumer","worker":"agents","scope":"top-level","dead_letter_queue":"naelao-dlq","max_batch_size":1,"max_retries":3},
     {"queue":"naelao-channel-sessions","role":"producer","worker":"agents","scope":"top-level","binding":"CHANNEL_SESSIONS"},
-    {"queue":"naelao-channel-sessions","role":"producer","worker":"threads","scope":"top-level","binding":"SESSIONS_QUEUE"},
     {"queue":"naelao-channel-sessions-production","role":"consumer","worker":"agents","scope":"production","dead_letter_queue":"naelao-dlq-production","max_batch_size":1,"max_retries":3},
     {"queue":"naelao-channel-sessions-production","role":"producer","worker":"agents","scope":"production","binding":"CHANNEL_SESSIONS"},
-    {"queue":"naelao-channel-sessions-production","role":"producer","worker":"threads","scope":"production","binding":"SESSIONS_QUEUE"},
     {"queue":"naelao-channel-sessions-staging","role":"consumer","worker":"agents","scope":"staging","dead_letter_queue":"naelao-dlq-staging","max_batch_size":1,"max_retries":3},
     {"queue":"naelao-channel-sessions-staging","role":"producer","worker":"agents","scope":"staging","binding":"CHANNEL_SESSIONS"},
-    {"queue":"naelao-channel-sessions-staging","role":"producer","worker":"threads","scope":"staging","binding":"SESSIONS_QUEUE"},
     {"queue":"naelao-dlq","role":"consumer","worker":"admin","scope":"top-level","dead_letter_queue":null,"max_batch_size":10,"max_retries":0},
     {"queue":"naelao-dlq-production","role":"consumer","worker":"admin","scope":"production","dead_letter_queue":null,"max_batch_size":10,"max_retries":0},
     {"queue":"naelao-dlq-staging","role":"consumer","worker":"admin","scope":"staging","dead_letter_queue":null,"max_batch_size":10,"max_retries":0},

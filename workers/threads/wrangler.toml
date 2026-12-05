@@ -13,10 +13,6 @@ binding = "PLATFORM_DB"
 database_name = "naelao-platform"
 database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
 
-[[queues.producers]]
-binding = "SESSIONS_QUEUE"
-queue = "naelao-channel-sessions"
-
 [vars]
 ENVIRONMENT = "development"
 LLM_GATEWAY_URL = "http://localhost:8788"
@@ -33,17 +29,7 @@ database_name = "naelao-platform-staging"
 database_id = "739edf99-bbd5-4038-9e75-20f04c6fa9cd"
 
 
-[[env.staging.queues.producers]]
-binding = "SESSIONS_QUEUE"
-queue = "naelao-channel-sessions-staging"
-
-
 [[env.production.d1_databases]]
 binding = "PLATFORM_DB"
 database_name = "naelao-platform-production"
 database_id = "68b9a0a0-98b2-407c-8b67-56e28b20abbb"
-
-
-[[env.production.queues.producers]]
-binding = "SESSIONS_QUEUE"
-queue = "naelao-channel-sessions-production"
