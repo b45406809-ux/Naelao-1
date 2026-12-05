@@ -2,7 +2,7 @@
 
 ## Current task
 
-Quality/QA plan, D-048 provider reasoning metadata follow-up fix. NQA-022's read-only binding/namespace audit is complete and its exact-runtime boundary remains blocked on request-correlated evidence; keep it parked and authorization fail-closed. Bots/groups implementation is complete and deployed; remaining cross-owner acceptance and P7.3.2 500 correlation are blocked on an authorized second staging identity or request-correlated runtime evidence. See the readiness checkpoint in `docs/operations/implementation-queue.md`. Preserve staging-only scope and existing account/quota limits.
+Managed Providers MS-51 closeout: show approved template runtime-profile choices in the activation preview and add safe per-Project recovery for `retry_required`. Keep `TEMPLATE_RUNTIME_PROFILE_ENABLED` off, do not perform live image build/approval, and never replay template activation during retry. See the current-task section in `docs/operations/implementation-queue.md` and MS-52 in `docs/operations/master-implementation-spec.md`. Preserve staging-only scope and existing access/quota limits.
 
 ## Autonomous run mode
 

@@ -768,6 +768,20 @@ safe defaults. The owner can override any of them; until then, implement exactly
 - **Added (flag `TEMPLATE_RUNTIME_PROFILE_ENABLED`, Spaces, `"false"` in all three vars blocks and the resource map):** `BlueprintProject.runtime {imageProfile, sizeProfile?, required?}` (SDK validator rejects packages, setup, image and digest; no first-start install is offered, see `docs/template-runtime-profiles.md`); export option `runtimeProfiles` and publish gate (approved deployed image only, image minimum size filled in); Agents `/container-images` also returns `project_runtime_profiles`; shared pure `admitTemplateRuntimeSize`, `minimumPlanForExecutionProfile`, `executionProfileCreditsPerHour` in `@naelao/entitlements` (Agents `dynamicCreditsPerHour` and disk sizes now delegate to it); activation preview `runtime_profiles`; activation admission before any side effect (required and plan too low: `402 template_runtime_plan_required`; image no longer approved: `422 template_runtime_profile_unavailable`; optional: downgrade to the default runtime with a reason) and selection through the existing owner route at version 0; Marketplace listing `requirements.runtime_profiles` and a Shell template-picker line.
 - **Not done:** live Cloudflare image build/approval, Shell activation-preview display of `runtime_profiles`, and a retry UI for `retry_required`. Local/mock only; flag off.
 
+### - [ ] MS-52 — Template runtime-profile preview and safe retry recovery
+
+- **Queue:** item 21, MS-51 closeout. **Model:** Sonnet. **Depends on:** MS-51.
+- **Do:** render `preview.runtime_profiles` in the Shell activation review, including the approved image profile and size, required/optional status, plan floor, and hourly credit estimate. Preserve the runtime application result per Project after template activation. For `retry_required`, expose a per-Project recovery action that first reads the current main runtime profile; if profile and image already equal the requested values, mark recovery complete without writing; otherwise save with the just-read `expected_version`. A conflict or plan/image rejection stays visible and requires a fresh owner action. Never rerun template activation to recover a profile write.
+- **Tests:** preview formatting and approval flow; applied and `retry_required` outcomes render; an already-applied result makes no PUT; a pending retry uses the latest GET version; version conflict/error stays actionable; no activation replay.
+- **Rulings:** preserve owner selection after ambiguous writes; use exact image/profile comparison to resolve a lost response. Do not broaden access beyond existing owner/admin profile routes.
+- **Checkpoint table:**
+
+| Checkpoint | Commit | CI | Staging | Result / next action |
+|---|---|---|---|---|
+| Spec and active-task pointer | pending | n/a | n/a | Documentation update; implement preview and recovery UI |
+| Shell/API and Spaces result contract | pending | pending | pending | Add tests, run checks, then verify staging deployment |
+| Closeout | pending | pending | pending | Confirm flag remains off; summarize any live image blocker |
+
 ---
 
 ## Not in this spec (still needs you or live access)
