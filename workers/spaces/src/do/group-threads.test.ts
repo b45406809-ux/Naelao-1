@@ -326,6 +326,12 @@ describe("group threads", () => {
     const privateChat = await call("POST", "/sessions/private-session/group-workspace-authority", { actor_user_id: "owner-p1", bot_id: "p1" });
     expect(privateChat.headers.get("x-naelao-authority-do-route")).toBe("matched");
     expect(await privateChat.json()).toEqual({ data: { is_group: false } });
+    const ownerGuard = await call("POST", `/sessions/${sessionId}/group-workspace-authority?end_user_id=qa-wrong-owner`, { actor_user_id: "owner-p1", bot_id: "p1" });
+    expect(ownerGuard.status).toBe(404);
+    expect(ownerGuard.headers.get("x-naelao-authority-do-route")).toBe("session_owner_guard");
+    const unmatchedMethod = await call("GET", `/sessions/${sessionId}/group-workspace-authority`);
+    expect(unmatchedMethod.status).toBe(404);
+    expect(unmatchedMethod.headers.get("x-naelao-authority-do-route")).toBe("unmatched");
   });
 
   it("limits private-file publication authority to the current group host owner", async () => {

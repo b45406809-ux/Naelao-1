@@ -59,8 +59,11 @@ describe("internal group-workspace-authority route forwarding", () => {
     expect(await setup.forwarded[0].json()).toEqual({ actor_user_id: "owner-test", bot_id: "bot-test" });
   });
 
-  it("marks an unmarked downstream 404 as a SpaceDO dispatch miss", async () => {
-    const setup = harness(Response.json({ error_code: "not_found" }, { status: 404 }));
+  it("propagates an explicit SpaceDO dispatch miss marker", async () => {
+    const setup = harness(Response.json({ error_code: "not_found" }, {
+      status: 404,
+      headers: { "x-naelao-authority-do-route": "unmatched" },
+    }));
 
     const response = await postAuthority(setup.env, "authority-miss-request");
 
@@ -69,5 +72,14 @@ describe("internal group-workspace-authority route forwarding", () => {
     expect(setup.forwarded).toHaveLength(1);
     expect(new URL(setup.forwarded[0].url).pathname)
       .toBe(`/sessions/${sessionId}/group-workspace-authority`);
+  });
+
+  it("does not infer a route miss from an unmarked downstream 404", async () => {
+    const setup = harness(Response.json({ error_code: "not_found" }, { status: 404 }));
+
+    const response = await postAuthority(setup.env, "authority-unclassified-request");
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get("x-naelao-authority-stage")).toBe("downstream_error_unclassified");
   });
 });

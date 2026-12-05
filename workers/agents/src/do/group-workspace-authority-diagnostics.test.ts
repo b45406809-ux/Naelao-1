@@ -30,11 +30,12 @@ describe("group workspace authority diagnostics", () => {
     })).toEqual({ event: "group_workspace_authority_failed" });
   });
 
-  it("classifies only a bare 404 not_found as a Spaces Worker route miss", () => {
-    expect(classifyGroupWorkspaceAuthorityStage(404, "not_found", null)).toBe("spaces_worker_route_unmatched");
+  it("keeps unmarked downstream failures unclassified and trusts explicit stage markers", () => {
+    expect(classifyGroupWorkspaceAuthorityStage(404, "not_found", null)).toBe("downstream_error_unclassified");
     expect(classifyGroupWorkspaceAuthorityStage(403, "forbidden", null)).toBe("downstream_error_unclassified");
     expect(classifyGroupWorkspaceAuthorityStage(500, "internal_error", null)).toBe("downstream_error_unclassified");
     expect(classifyGroupWorkspaceAuthorityStage(404, "not_found", "space_do_route_unmatched")).toBe("space_do_route_unmatched");
-    expect(classifyGroupWorkspaceAuthorityStage(404, "not_found", "private-id")).toBe("spaces_worker_route_unmatched");
+    expect(classifyGroupWorkspaceAuthorityStage(404, "not_found", "space_do_pre_dispatch_session_owner_guard")).toBe("space_do_pre_dispatch_session_owner_guard");
+    expect(classifyGroupWorkspaceAuthorityStage(404, "not_found", "private-id")).toBe("downstream_error_unclassified");
   });
 });

@@ -10665,9 +10665,12 @@ app.post("/internal/spaces/:spaceId/sessions/:sessionId/group-workspace-authorit
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const res = await forwardToSpaceDO(stub, `/sessions/${encodeURIComponent(sessionId)}/group-workspace-authority`, "POST", JSON.stringify(body), c.req.header("x-request-id"));
   const headers = new Headers({ "content-type": res.headers.get("content-type") ?? "application/json", "cache-control": "no-store" });
-  const stage = res.headers.get("x-naelao-authority-do-route") === "matched" ? "space_do_route_matched"
-    : res.status === 404 ? "space_do_route_unmatched"
-    : res.status >= 500 ? "downstream_error_unclassified" : "spaces_worker_route_matched";
+  const doRoute = res.headers.get("x-naelao-authority-do-route");
+  const stage = doRoute === "matched" ? "space_do_route_matched"
+    : doRoute === "unmatched" ? "space_do_route_unmatched"
+    : doRoute === "session_owner_guard" ? "space_do_pre_dispatch_session_owner_guard"
+    : doRoute === "pre_dispatch_guard" ? "space_do_pre_dispatch_guard"
+    : res.status === 404 || res.status >= 500 ? "downstream_error_unclassified" : "spaces_worker_route_matched";
   headers.set("x-naelao-authority-stage", stage);
   return new Response(res.body, { status: res.status, headers });
 });

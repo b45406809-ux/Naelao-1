@@ -6597,6 +6597,13 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     this.ensureInit();
     const url = new URL(request.url);
     const method = request.method;
+    const isGroupWorkspaceAuthorityRequest = /^\/sessions\/[^/]+\/group-workspace-authority$/.test(url.pathname);
+    const markGroupWorkspaceAuthorityStage = (response: Response, stage: string): Response => {
+      if (!isGroupWorkspaceAuthorityRequest) return response;
+      const headers = new Headers(response.headers);
+      headers.set("x-naelao-authority-do-route", stage);
+      return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+    };
 
     // Organization erasure is a terminal state for this SpaceDO. Keep only the
     // idempotent erasure receipt route reachable; every old writer and archive
@@ -6604,7 +6611,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     // level D1 status checks or a later database restore replays old rows.
     if (!(method === "DELETE" && url.pathname === "/internal/data-erasure") &&
         queryOne(this.ctx.storage.sql as never, "SELECT 1 AS erased FROM space_erasure_tombstones LIMIT 1")) {
-      return Response.json({ error_code: "space_erased" }, { status: 410 });
+      return markGroupWorkspaceAuthorityStage(Response.json({ error_code: "space_erased" }, { status: 410 }), "pre_dispatch_guard");
     }
 
     // Product sessions authenticate the customer at the router, which forwards their verified
@@ -6632,7 +6639,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         const groupMemberAccess = Boolean(groupThread && actorUserId &&
           this.hasActiveAcceptedGroupSessionAccess(groupThread.id, actorUserId));
         if (!groupMemberAccess) {
-          return Response.json({ error_code: "not_found", message: "Session not found" }, { status: 404 });
+          return markGroupWorkspaceAuthorityStage(Response.json({ error_code: "not_found", message: "Session not found" }, { status: 404 }), "session_owner_guard");
         }
       }
     }
@@ -8126,10 +8133,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         return this.checkCrossSpace(url.searchParams);
       }
 
-      return Response.json(
+      return markGroupWorkspaceAuthorityStage(Response.json(
         { error_code: "not_found", message: "Unknown DO route" },
         { status: 404 }
-      );
+      ), "unmatched");
     } catch (err) {
       console.error({ event: "space_do_error", request_id: request.headers.get("x-request-id"), error: String(err) });
       return Response.json(
