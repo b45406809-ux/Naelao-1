@@ -17,11 +17,20 @@ describe("mention-run in a group thread", () => {
     let modernGroup = false;
     let crowdedGroup = false;
     let mentionAllowedBotIds: string[] | null = null;
+    let nestedMode = false;
+    let nestedTargetMention = "@m1 continue";
+    let nestedFollowupMention = "@m3 third";
+    const nestedSources: string[] = [];
+    const runUsers: string[] = [];
     let running = 0;
     let maxRunning = 0;
     const spaces = fetcherOf(async (req) => {
       const url = new URL(req.url);
-      if (url.pathname.endsWith("/mention-targets")) return Response.json({ allowed_bot_ids: mentionAllowedBotIds ?? ["pA", "pB", "pC", "pD", "pE"] });
+      if (url.pathname.endsWith("/mention-targets")) {
+        const body = await req.clone().json() as { actor_user_id?: string; source_bot_id?: string };
+        if (body.source_bot_id) nestedSources.push(body.source_bot_id);
+        return Response.json({ allowed_bot_ids: mentionAllowedBotIds ?? ["pA", "pB", "pC", "pD", "pE"] });
+      }
       if (url.pathname.endsWith("/sessions/sess-1/compact-scope")) return Response.json({
         owned_by_caller: true, project_id: "pB", thread_id: "t1", private_scratchpad: false,
       });
@@ -53,10 +62,11 @@ describe("mention-run in a group thread", () => {
     (spy as { request: unknown }).request = async (path: string, init: RequestInit, ...rest: unknown[]) => {
       if (String(path).endsWith("/agent/run")) {
         const parsed = JSON.parse(String(init.body)); const id = parsed.agent_definition_id as string; runProjects.push(parsed.project_id);
+        runUsers.push(new Headers(init.headers).get("x-naelao-user-id") ?? "");
         running++; maxRunning = Math.max(maxRunning, running);
         await new Promise((r) => setTimeout(r, 5));
         order.push(id); running--;
-        return Response.json({ finalAnswer: `reply ${id}` });
+        return Response.json({ finalAnswer: nestedMode ? (id === "m2" ? nestedTargetMention : nestedFollowupMention) : `reply ${id}` });
       }
       return (origRequest as (...a: unknown[]) => Promise<Response>)(path, init, ...rest);
     };
@@ -98,6 +108,42 @@ describe("mention-run in a group thread", () => {
       const capped = await post("hello everyone");
       expect(((await capped.json()) as { dispatched: Array<{ agent_id: string }> }).dispatched.map((d) => d.agent_id))
         .toEqual(["m2", "m1", "m3", "m4"]);
+      nestedMode = true;
+      modernGroup = true;
+      crowdedGroup = false;
+      runProjects.length = 0;
+      runUsers.length = 0;
+      nestedSources.length = 0;
+      const chain = await post("@m2 start the handoff");
+      const chainBody = await chain.json() as { dispatched: Array<{ agent_id: string; chain_depth?: number }> };
+      expect(chainBody.dispatched.map((item) => item.agent_id)).toEqual(["m2", "m1"]);
+      expect(chainBody.dispatched.map((item) => item.chain_depth)).toEqual([1, 2]);
+      expect(nestedSources).toEqual(["pB"]);
+      expect(runProjects).toEqual(["pB", "pA"]);
+      expect(runUsers).toEqual(["owner-pB", "owner-pB"]);
+      nestedTargetMention = "@m1 continue";
+      nestedFollowupMention = "@m2 cycle";
+      runProjects.length = 0;
+      const cycle = await post("@m2 start the handoff");
+      expect(((await cycle.json()) as { dispatched: Array<{ agent_id: string }> }).dispatched.map((item) => item.agent_id))
+        .toEqual(["m2", "m1"]);
+      expect(runProjects).toEqual(["pB", "pA"]);
+      mentionAllowedBotIds = ["pB"];
+      runProjects.length = 0;
+      nestedSources.length = 0;
+      const policyDenied = await post("@m2 start the handoff");
+      expect(((await policyDenied.json()) as { dispatched: Array<{ agent_id: string }> }).dispatched.map((item) => item.agent_id))
+        .toEqual(["m2"]);
+      expect(nestedSources).toEqual(["pB"]);
+      expect(runProjects).toEqual(["pB"]);
+      mentionAllowedBotIds = null;
+      nestedTargetMention = "@m5 within cap";
+      nestedSources.length = 0;
+      runProjects.length = 0;
+      const fanout = await post("hello everyone");
+      expect(((await fanout.json()) as { dispatched: Array<{ agent_id: string }> }).dispatched).toHaveLength(4);
+      expect(runProjects).toHaveLength(4);
+      expect(nestedSources).toEqual(["pB"]);
     } finally {
       (spy as { request: unknown }).request = origRequest;
     }

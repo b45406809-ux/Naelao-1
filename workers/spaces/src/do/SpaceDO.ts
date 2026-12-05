@@ -11411,9 +11411,22 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   /** Return only bot ids that this group poster may invoke. The route is internal-only; user-facing
    *  thread projections never include owner IDs or owner policy rows. */
   private async resolveGroupMentionTargets(threadId: string, request: Request): Promise<Response> {
-    const body = await request.json<{ actor_user_id?: string }>().catch(() => ({} as { actor_user_id?: string }));
-    const actorId = body.actor_user_id?.trim() ?? "";
+    const body = await request.json<{ actor_user_id?: string; source_bot_id?: string }>()
+      .catch(() => ({} as { actor_user_id?: string; source_bot_id?: string }));
+    let actorId = body.actor_user_id?.trim() ?? "";
+    const sourceBotId = body.source_bot_id?.trim() ?? "";
+    if ((actorId && sourceBotId) || (!actorId && !sourceBotId)) {
+      return Response.json({ error_code: "bad_request" }, { status: 400 });
+    }
     const host = this.currentGroupHost(threadId);
+    if (sourceBotId && host) {
+      const source = queryOne<{ bot_owner_user_id: string }>(this.ctx.storage.sql as never,
+        `SELECT gm.bot_owner_user_id FROM bot_group_memberships gm JOIN projects p ON p.id=gm.member_bot_id
+         WHERE gm.group_thread_id=? AND gm.space_id=? AND gm.member_bot_id=? AND gm.status='accepted'
+           AND p.created_by=gm.bot_owner_user_id AND p.status='active' AND p.space_id=gm.space_id LIMIT 1`,
+        threadId, host.space_id, sourceBotId);
+      actorId = source?.bot_owner_user_id ?? "";
+    }
     const actorOwnsAcceptedBot = queryOne<{ found: number }>(this.ctx.storage.sql as never,
       `SELECT 1 AS found FROM bot_group_memberships gm JOIN projects p ON p.id=gm.member_bot_id
        WHERE gm.group_thread_id=? AND gm.space_id=? AND gm.bot_owner_user_id=? AND gm.status='accepted'

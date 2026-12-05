@@ -342,10 +342,17 @@ describe("group threads", () => {
     expect(await fromHost.json()).toEqual({ allowed_bot_ids: ["p1"] });
     const fromGuestOwner = await call("POST", `/groups/${groupId}/mention-targets`, { actor_user_id: "owner-p2" });
     expect(((await fromGuestOwner.json()) as { allowed_bot_ids: string[] }).allowed_bot_ids.sort()).toEqual(["p1", "p2"]);
+    const fromHostBot = await call("POST", `/groups/${groupId}/mention-targets`, { source_bot_id: "p1" });
+    expect(await fromHostBot.json()).toEqual({ allowed_bot_ids: ["p1"] });
+    const fromGuestBot = await call("POST", `/groups/${groupId}/mention-targets`, { source_bot_id: "p2" });
+    expect(((await fromGuestBot.json()) as { allowed_bot_ids: string[] }).allowed_bot_ids.sort()).toEqual(["p1", "p2"]);
+    expect((await call("POST", `/groups/${groupId}/mention-targets`, { actor_user_id: "owner-p2", source_bot_id: "p2" })).status).toBe(400);
+    expect((await call("POST", `/groups/${groupId}/mention-targets`, { source_bot_id: "outsider-bot" })).status).toBe(404);
     expect((await call("POST", `/groups/${groupId}/mention-targets`, { actor_user_id: "outsider" })).status).toBe(404);
     storage.sql.exec("DELETE FROM space_members WHERE space_id='s1' AND user_id='owner-p2'");
     expect(await (await call("POST", `/groups/${groupId}/mention-targets`, { actor_user_id: "owner-p1" })).json())
       .toEqual({ allowed_bot_ids: ["p1"] });
+    expect((await call("POST", `/groups/${groupId}/mention-targets`, { source_bot_id: "p2" })).status).toBe(404);
   });
 
   it("binds host and accepted guest owners to the group workspace and fails closed after removal", async () => {

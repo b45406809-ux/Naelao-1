@@ -2914,11 +2914,11 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
 // reply must be persisted into the thread's shared message transcript, attributed to the
 // replying agent, before this endpoint returns — the async Workflow path has no such
 // callback-to-messages wiring today (a separate, real follow-up, not solved here).
-// One human message may fan out to at most four bot replies. The same bound applies to
-// private and group threads so a five-bot group cannot produce five simultaneous responses.
-// Group bot replies are appended to the transcript only; they are never passed back into
-// mention-run. Consequently the supported nested bot-to-bot chain has effective depth one today.
+// One human message may produce at most four bot replies across initial fanout and nested group
+// mentions. Group chains are limited to two bot executions (one nested hop); a five-bot group
+// cannot produce five replies to one human message.
 const MAX_MENTION_DISPATCH = 4;
+const MAX_GROUP_MENTION_DEPTH = 2;
 
 /** Resolves the project's @mentionable agent roster (id+name, filtered to allowed_agent_ids) and
  *  its default_agent_id fallback. Degrades to an empty roster/no default (never throws) when
@@ -3069,7 +3069,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => 
       .map((agentId) => ({ agentId, projectId: body.project_id }));
   }
 
-  const runOne = async ({ agentId, projectId }: { agentId: string; projectId: string | undefined }) => {
+  const runOne = async ({ agentId, projectId }: { agentId: string; projectId: string | undefined }, goalText: string) => {
     // S0.2 follow-up: /agent/run now requires the internal token — mint a fresh one for this
     // in-process dispatch (this handler already verified the OUTER caller above).
     const dispatchToken = await mintInternalToken(c.env.PLATFORM_SECRET, tenantId);
@@ -3087,7 +3087,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => 
           "x-naelao-group-mention-dispatch": await mintGroupMentionDispatchToken(c.env.PLATFORM_SECRET, tenantId, spaceId, sessionId, userId),
           prefer: "respond-sync",
         },
-        body: JSON.stringify({ goal: body.text, agent_definition_id: agentId, project_id: projectId }),
+        body: JSON.stringify({ goal: goalText, agent_definition_id: agentId, project_id: projectId }),
       },
       c.env,
       c.executionCtx
@@ -3115,14 +3115,50 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => 
     return { agent_id: agentId, final_answer: finalAnswer ?? null, error: runBody.message, status: runResp.status };
   };
 
-  // Group threads run sequentially (later bots see earlier replies in the transcript);
-  // normal threads keep the parallel fan-out.
+  const nestedGroupTargets = async (text: string, sourceBotId: string): Promise<Array<{ agentId: string; projectId: string | undefined }>> => {
+    if (!groupMembers?.some((member) => member.modern)) return [];
+    const roster: MentionableAgent[] = groupMembers.flatMap((member) => member.keys
+      .map((name) => ({ id: member.projectId, name })));
+    const mentionedBots = parseMentions(text, roster);
+    if (mentionedBots.length === 0) return [];
+    const policyToken = await mintInternalToken(c.env.PLATFORM_SECRET, tenantId);
+    const policyResponse = await c.env.SPACES_WORKER.fetch(new Request(
+      `http://spaces-worker/internal/spaces/${spaceId}/groups/${encodeURIComponent(body.thread_id!)}/mention-targets`,
+      { method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
+        "x-naelao-internal-token": policyToken }, body: JSON.stringify({ source_bot_id: sourceBotId }) }
+    )).catch(() => new Response(null, { status: 503 }));
+    const policyBody = policyResponse.ok
+      ? await policyResponse.json<{ allowed_bot_ids?: string[] }>().catch(() => ({} as { allowed_bot_ids?: string[] }))
+      : {};
+    const allowed = new Set(Array.isArray(policyBody.allowed_bot_ids) ? policyBody.allowed_bot_ids : []);
+    return groupMembers.filter((member) => mentionedBots.includes(member.projectId) && allowed.has(member.projectId))
+      .map((member) => ({ agentId: member.agentId, projectId: member.projectId }));
+  };
+
+  // Group threads run sequentially (later bots see earlier replies in the transcript). Their
+  // nested calls stay inside this request and keep the verified initiating user in the run
+  // headers, so caller-plan billing and audit attribution never switch to a bot owner.
   let dispatched: Awaited<ReturnType<typeof runOne>>[];
   if (groupMembers) {
     dispatched = [];
-    for (const target of targets) dispatched.push(await runOne(target));
+    const visited = new Set<string>();
+    const pending = targets.map((target) => ({ target, goalText: body.text!, depth: 1 }));
+    while (pending.length > 0 && dispatched.length < MAX_MENTION_DISPATCH) {
+      const current = pending.shift()!;
+      const currentProjectId = current.target.projectId;
+      if (currentProjectId && visited.has(currentProjectId)) continue;
+      if (currentProjectId) visited.add(currentProjectId);
+      const result = await runOne(current.target, current.goalText);
+      dispatched.push({ ...result, chain_depth: current.depth });
+      if (current.depth >= MAX_GROUP_MENTION_DEPTH || !currentProjectId || !result.final_answer) continue;
+      const nestedTargets = await nestedGroupTargets(result.final_answer, currentProjectId);
+      for (const target of nestedTargets) {
+        if (!target.projectId || visited.has(target.projectId)) continue;
+        pending.push({ target, goalText: result.final_answer, depth: current.depth + 1 });
+      }
+    }
   } else {
-    dispatched = await Promise.all(targets.map(runOne));
+    dispatched = await Promise.all(targets.map((target) => runOne(target, body.text!)));
   }
 
   return c.json({ dispatched, mentioned_count: mentioned.length });
