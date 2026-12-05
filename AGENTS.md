@@ -2,7 +2,7 @@
 
 ## Current task
 
-NQA11 J3 Conversation — continue only model-free local/mock browser coverage while NQA-022 is paused. Inspect the conversation UI and existing tests, then cover deterministic state/error/attachment/context interactions that do not require a provider call. Do not send a live message or consume account quota. Record provider-dependent cases as blocked. See the active NQA11 checkpoint in `docs/operations/implementation-queue.md` and J3 in `docs/research/naelao-quality-and-competitive-parity-spec.md`.
+NQA12 — reconcile the owner's refreshed single-owner bots, group chats, caller-pays billing and bot/chat naming spec with current code. Start with P0: verify and update `docs/research/bots-and-groups-inventory.md` against the 2026-12-05 spec and current callers. The full plan is `docs/research/single-owner-bots-groups-caller-pays-and-rename-plan.md`; its earlier P0–P7 implementation record is historical evidence, not acceptance of this refreshed request. Continue one small checkpoint at a time, record `Ruling:` decisions, and move implementation-ready work forward. Keep second-owner/live staging acceptance blocked until an already-authorized second staging owner and natural quota headroom are available. Never bypass verification or change quota. See the NQA12 queued entry in `docs/operations/implementation-queue.md`.
 
 ## Autonomous run mode
 
