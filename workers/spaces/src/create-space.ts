@@ -347,16 +347,15 @@ export async function createSpaceRecord(env: CreateSpaceEnv, params: CreateSpace
         `SELECT s.id FROM spaces s
           WHERE s.tenant_id = ? AND s.product_id = ? AND s.status != 'deleted'
             AND lower(trim(s.name)) = lower(trim(?))
-            AND (s.created_by = ? OR EXISTS (
+            AND EXISTS (
               SELECT 1 FROM space_members m
                WHERE m.space_id = s.id AND m.end_user_id = ? AND m.suspended_at IS NULL
-            ))
+            )
           LIMIT 1`,
       ).bind(
         params.tenantId,
         params.initialMembership.productSpaceId,
         params.name.trim(),
-        params.initialMembership.endUserId,
         params.initialMembership.endUserId,
       ).first<{ id: string }>();
       if (collision) {
