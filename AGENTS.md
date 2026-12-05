@@ -2,7 +2,7 @@
 
 ## Current task
 
-Bots/groups plan, P3.3.5 host-funded group-pool admission-path proof. P0 and most implementation phases are complete; see `docs/research/single-owner-bots-groups-caller-pays-and-rename-plan.md`. Next: inspect and test the current host-pool admission/settlement path, then close the remaining focused proof and UI acceptance items. P7.3.2 staging 500 correlation is blocked because no authenticated builder session or request-correlated logs were available; evidence is `docs/quality/benchmarks/evidence/p732-space-read-correlation-2026-12-05.json`. Cross-owner acceptance remains blocked on verified test email. NQA10 is paused with evidence and resume condition in the queue.
+Quality/QA plan, NQA-022 staging authority-boundary investigation. Bots/groups implementation is complete and deployed; remaining cross-owner acceptance and P7.3.2 500 correlation are blocked on an authorized second staging identity or request-correlated runtime evidence. See the readiness checkpoint in `docs/operations/implementation-queue.md` and the bots/groups plan. For NQA-022, audit `SPACE_DO` binding and namespace routing read-only before any further live inference; preserve fail-closed authorization and account/quota limits.
 
 ## Autonomous run mode
 

@@ -1,3 +1,15 @@
+**Bots/groups readiness checkpoint (2026-12-05):** P3.3.5 substep 6 (`f26d5008`) is verified by CI
+`47500581106` (lint/typecheck and focused suite 10/10) and staging deploy `47500581111` (health
+11/11). Broad CI failures remain in the recurring repository baseline. P3.3.5 implementation is
+complete; two-owner live billing/host-pool acceptance is blocked on an already authorized second
+staging owner and natural quota. P7.2.3 has the same identity blocker. P7.3.2 historical `/projects`
+500 correlation is blocked pending authenticated builder access or request-correlated staging logs;
+evidence is `docs/quality/benchmarks/evidence/p732-space-read-correlation-2026-12-05.json`.
+Readiness review found no independent code-only work remaining in bots/groups. QA is active again:
+NQA-022 next action is a read-only audit of the `SPACE_DO` binding and the exact DO namespace/path;
+do not make another live model call until source inspection identifies a testable route/runtime
+boundary. No account, quota, production or external-message changes.
+
 **NQA-022 checkpoint — staging deployment allocation probe prepared (2026-12-05):** The deployed authority retry and paired capture remain as recorded below: run `1d468bb6-2b20-4b9f-adaa-6cd794a019b8` returned `group_authority_unavailable` with trace 0; exact Agent capture `47497028444` found 404 `not_found` and `space_do_runtime_marker_probe_missing`; SpaceDO capture `47497028629` had zero matching events. Added a staging-only, workflow-dispatch-only Cloudflare deployment-list query for `naelao-spaces-staging`; it reports only sanitized version IDs, percentages and timestamps and performs no writes. Query `47498607540` reports the latest Spaces version at 100%; no split deployment. Workflow-only deploy `47497899089` passed staging health 11/11; Spaces `e841c288-7796-4129-9f29-ed50c2ed5b42` at 08:15:43Z, Agents `bbe29f98-fd54-4ebb-90ce-2c6ab4e1754a` at 08:18:36Z. CI `47497899181` passed lint/typecheck; broader failures match baseline categories. `git diff --check` and structured evidence validation pass. **Ruling:** repeat one tiny owner-chat retry after the redeploy window — tests whether redeploying unchanged code changes the per-object marker behavior — cost if wrong: one additional minimal model call that settles no usage on immediate authority failure. **Next action:** after 08:23:36Z, paired captures and one tiny GLM retry; keep authority fail-closed.
 
 **NQA-022 checkpoint — post-window correlated retry still unmarked (2026-12-05):** After the deployed DO update window, GLM 5.3 Flash run `1d468bb6-2b20-4b9f-adaa-6cd794a019b8` (session `e7db88ec-a538-4bf8-94fc-a91e0fc20f4f`, thread `dd345d01-9de8-438e-9a47-be1334d63ca3`, request `qa-d858f50d-34ee-4ac2-aca3-ecf3a1c3e972`) failed `group_authority_unavailable`, trace 0, assistant reply 0. Agent capture `47497028444` matched exact 404 `not_found`, stage `space_do_runtime_marker_probe_missing`; the same-session sentinel POST also returned no fixed DO marker. SpaceDO capture `47497028629` observed zero events. Read-only quota was daily 0/1M, weekly 1,884,187/2.5M, monthly 1,884,187/5M. No code behavior or authorization changed. `git diff --check` and evidence JSON/JSONL parsing pass. **Next action:** verify the staging `SPACE_DO` binding/runtime class path with a staging-only read-only diagnostic, then make a code change only if the failing boundary is identified. Do not spend another live-model call until then; keep group authority fail-closed.
@@ -424,23 +436,33 @@ the work already saved, and a condition for retrying. Preserve unpushed work whe
 survives. After local data loss, fetch the recovery branch and pick up from its latest saved
 handoff. Anything that had yet to reach that branch may need to be redone.
 
-## Paused plan — Quality, reliability, and competitive parity
+## Active plan — Quality, reliability, and competitive parity
 
-See the [spec v2](../research/naelao-quality-and-competitive-parity-spec.md): seed defect register
-(25 real launch defects as regressions), full surface inventory, 11 journey groups across 4
-viewports/engines and all roles/plans, contract, state-machine, config-preflight, failure-visibility,
-security, billing, email, voice, mobile/a11y, performance and chaos audits, a 22-row competitor matrix
-seed, and tasks NQA01–NQA20. NQA10 staging-browser acceptance is paused by the owner-priority override below; NQA-022 remains open and fail-closed. Resume only after the bots/groups plan is complete or blocked with no independent work.
-Live model cases use GLM 5.3 Flash under the existing spend and account-quota limits.
+See the [spec v2](../research/naelao-quality-and-competitive-parity-spec.md): defect register,
+full surface inventory, journey groups, contract/state-machine/config audits, security, billing,
+email, voice, mobile/a11y, performance and chaos checks, competitor matrix, and tasks NQA01–NQA20.
+The owner-authorized QA repair work remains active. Current task: NQA-022 staging authority-boundary
+investigation; first do a read-only audit of the `SPACE_DO` binding and exact SpaceDO namespace/path.
+Keep authority fail-closed, staging only, and within the existing live-spend and account-quota limits.
+Do not create another account or alter quota. The next live inference remains deferred until source
+inspection identifies a concrete route/runtime boundary to test.
 
-## Active plan — Single-owner bots, groups, caller-pays billing, and bot/chat terminology
+**Ruling:** resume the QA plan after the bots/groups plan has no ready implementation work — the
+remaining group tasks require authorized cross-owner identity or request-correlated staging logs —
+cost if wrong: those acceptance checks wait until their access prerequisites are supplied.
 
-See the [implementation plan](../research/single-owner-bots-groups-caller-pays-and-rename-plan.md). It records the approved
-owner, chat-kind, group access, billing, and terminology decisions, followed by additive phases P0–P7
-for inventory, group membership, isolation, caller-pays billing, ownership, sharing retirement,
-public renaming, and SDK extensions. Owner instruction “Start now” promoted this plan ahead of NQA10. P0 inventory is already complete in `docs/research/bots-and-groups-inventory.md`; P1–P7 implementation checkpoints are recorded in the plan. Current next action: finish P3.3.5 host-funded group-pool admission-path proof. P7.3.2 intermittent staging 500 correlation is blocked pending authenticated builder access or request-correlated logs. Cross-owner P7.2.3 acceptance remains blocked until a verified controlled test inbox or approved staging verification path is available; do not bypass email verification or create another account.
+## Paused plan — Single-owner bots, groups, caller-pays billing, and bot/chat terminology
 
-**Ruling:** the owner’s “Start now” promotes the bots/groups plan ahead of the active NQA10 quality task — follows the explicit priority instruction and lets completed group work resume — cost if wrong: NQA10 investigation is paused until the bots/groups plan is complete or blocked with no independent work.
+See the [implementation plan](../research/single-owner-bots-groups-caller-pays-and-rename-plan.md).
+P0–P7 implementation is complete and deployed. P3.3.5 cross-owner billing/host-pool acceptance and
+P7.2.3 cross-owner extension acceptance need an already authorized second staging owner plus natural
+quota. P7.3.2 historical `/projects` 500 correlation needs an authenticated builder session or
+request-correlated staging logs. No further code-only task is ready in this plan. Resume the blocked
+acceptance when these prerequisites exist; do not bypass verification or create another account.
+
+**Ruling:** cap groups at 10 bots including the host, bot-to-bot depth at 2 hops, and replies at 3
+per human message — this bounds fan-out and spend — cost if wrong: large teams or deeper workflows
+must split across groups.
 
 **Ruling:** Cap groups at 10 bots including the host, bot-to-bot depth at 2 hops, and replies at 3
 per human message — this bounds fan-out and spend — cost if wrong: large teams or deeper workflows
