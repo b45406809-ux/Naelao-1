@@ -779,8 +779,9 @@ safe defaults. The owner can override any of them; until then, implement exactly
 | Checkpoint | Commit | CI | Staging | Result / next action |
 |---|---|---|---|---|
 | Spec and active-task pointer | `89771d69` | docs-only; no run | skipped | Transition committed; implement preview and recovery UI |
-| Shell/API and Spaces result contract | `e42a1e77` | CI `47519789317` failed Shell build on an omitted existing import; Spaces runtime-profile tests 11/11 | Deploy `47519789339` failed Shell Pages build on that import; browser matrix `47519789329` 4/4 | Import correction is local; push, then rerun full CI and staging |
-| Import correction and closeout | pending | pending | pending | Confirm Shell tests/typecheck and Pages deploy; flag stays off; live image approval remains blocked |
+| Shell/API and Spaces result contract | `e42a1e77` | CI `47519789317` initially failed Shell build due omitted imports; Spaces runtime-profile tests 11/11 | Deploy `47519789339` initially failed Pages build on same import; browser matrix `47519789329` 4/4 | Corrected by `75225586` |
+| Import correction | `75225586` | CI `47520558002`: typecheck/lint pass; broad repository failures remain; Spaces runtime-profile 11/11; shell helper test not in existing matrix | Deploy `47520558052` succeeds Workers, Pages and health; browser matrix `47520558143` 4/4 | Add a focused Shell recovery test CI step and verify it |
+| Focused recovery regression | pending | pending | no redeploy expected | Confirm helper test passes; record final closeout; image build/approval remains blocked |
 
 ---
 

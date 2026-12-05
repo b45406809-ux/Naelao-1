@@ -85,6 +85,10 @@ jobs:
         if: always()
         run: pnpm exec vitest run --config vitest.workspace.ts
 
+      - name: Run Shell runtime profile recovery test
+        if: always()
+        run: pnpm --dir apps/shell exec vitest run --config vitest.config.ts src/lib/template-runtime-recovery.test.ts
+
       - name: Run native Node test projects
         if: always()
         run: node --test infra/scripts/*.test.mjs tests/unit/local-agent-client.node.test.mjs packages/bridge/test/*.test.mjs
