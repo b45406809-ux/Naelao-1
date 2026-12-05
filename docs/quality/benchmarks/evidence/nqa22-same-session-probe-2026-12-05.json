@@ -190,6 +190,27 @@
       "monthly_used": 1884187,
       "monthly_limit": 5000000
     },
-    "interpretation": "After the 5-minute DO update window, the exact request still returned an unmarked 404; the same-session sentinel POST also returned no fixed DO marker. The read-only SpaceDO tail had no matching events. This confirms the request is still failing before planner execution but does not yet prove whether the staging SPACE_DO binding reaches the currently deployed SpaceDO class. Keep the failure open and authority fail-closed."
+    "interpretation": "The read-only Workers deployment list shows 100% traffic on the latest naelao-spaces-staging version; no split deployment was observed. This does not prove the existing SpaceDO instance code version. The workflow-only commit caused a full staging redeploy of unchanged application code; after its DO update window, repeat paired capture and one tiny retry to see whether the behavior changes."
+  },
+  "diagnostic_workflow": {
+    "commit": "60df0731b6c3c1a73ab23f78129be7298ccb10332",
+    "workflow_run": "47497907144",
+    "success": true,
+    "read_only": true,
+    "spaces_deployment_query_run_after_redeploy": "47498607540",
+    "deployment_id": "cacf6504-babc-4d74-82ec-9a1101d57b20",
+    "spaces_version": "e841c288-7796-4129-9f29-ed50c2ed5b42",
+    "spaces_version_percentage": 100,
+    "spaces_deployed_at": "2026-12-05T08:15:43Z",
+    "agents_version": "bbe29f98-fd54-4ebb-90ce-2c6ab4e1754a",
+    "agents_deployed_at": "2026-12-05T08:18:36Z",
+    "deployment_run": "47497899089",
+    "health_probe": {
+      "ok": true,
+      "checked": 11,
+      "failed": 0
+    },
+    "ci_run": "47497899181",
+    "ci_summary": "Lint and full TypeScript passed; broad unit/integration/package/worker/native suites failed in previously recorded baseline categories."
   }
 }
