@@ -1,12 +1,12 @@
 # Single-owner bots, group chats, caller-pays billing, and project-to-bot rename
 
 Owner-approved product plan (2026-12-03), refreshed by the owner's full specification on
-2026-12-05. The refreshed spec is queued immediately after active NQA11 J3 QA. Its P0 inventory
-must be checked against current code before relying on the earlier P0–P7 implementation record
-below; the old record is evidence of prior work, not acceptance of this refreshed request. The
-owner decisions below replace conflicting historical collaboration rulings, including the old
-default that the Space plan pays for every group run. Follow the refreshed spec's phase order and
-add one commit/push checkpoint per substep.
+2026-12-05 and reaffirmed on 2026-12-05. The refreshed spec is tracked as NQA12 in the queue; it
+updates this plan rather than creating a duplicate. P0/source recheck found one new implementation
+delta: group bot replies are written to the transcript but are not inspected for nested bot
+mentions. The owner's rules below replace conflicting historical collaboration rulings, including
+the old default that the Space plan pays for every group run. Follow the refreshed spec's phase
+order and add one commit/push checkpoint per substep.
 
 ## Previous implementation checkpoint — live acceptance blocked (2026-12-05)
 
@@ -24,8 +24,9 @@ quota. P7.2.3 cross-owner runtime acceptance has the same identity blocker. P7.3
 500 correlation needs an authenticated builder session or request-correlated staging logs; the
 available product session returned 403 and a bounded read-only capture found no matching event.
 Evidence: `docs/quality/benchmarks/evidence/p732-space-read-correlation-2026-12-05.json`.
-**Readiness:** no remaining implementation-only work is ready in this plan. Resume when one of the
-listed staging prerequisites becomes available; meanwhile the independent QA plan is active.
+**Readiness at that earlier checkpoint:** no implementation-only work was then ready; cross-owner
+acceptance awaited an already-authorized second owner. The renewed specification triggered a fresh
+source comparison and identified P3.3.6 below, which is independent of those live prerequisites.
 
 ## Refreshed owner-spec checkpoint — P0 inventory reconciliation (2026-12-05)
 
@@ -325,9 +326,9 @@ if wrong: extension authors must persist deterministic step names in their workf
   validation until usage/security evidence supports changing it — preserves existing bounded fanout
   and minimizes migration risk — cost if wrong: larger teams need nested groups or a later cap
   increase.
-- **Nested chain:** at most three bot executions from the initiating human mention — bounds
-  latency, recursion and caller spend while permitting a short delegation chain — cost if wrong:
-  legitimate deeper collaborations stop early.
+- **Nested chain:** at most two bot executions from the initiating human mention (one nested
+  bot-to-bot hop) — allows a short delegation while bounding latency, recursion and caller spend —
+  cost if wrong: workflows requiring more than one nested hop stop early.
 - **Reply cap:** at most four bot replies for one originating human message, across the whole chain
   and fanout — bounds noisy groups and spend — cost if wrong: wide groups may not all answer.
 - **Billing account:** caller attribution is the initiating human's `payer_user_id`, but reservation
@@ -490,6 +491,30 @@ production deployment remain owner-approval gates.
 | P7.3.2 — group chat task-board UI | Staging-verified — `01318ed5`; deploy `47371189566` | Scoped host and guest bot-chat URLs return HTTP 200 and render the existing authorized project/thread page. Middleware regression tests cover root/scoped bot and chat aliases (4/4); full Shell Vitest passes 72 files/225 tests; Shell typecheck passes. In the dedicated staging Space, the host board created “QA board persistence check”; a later read showed the same task and details. The guest invitation was accepted at read-only, and the guest bot saw the task plus “Your bot’s accepted group access is read-only”; the guest UI exposed only Refresh, with no mutation controls. Screenshots: `docs/quality/benchmarks/evidence/groups-board-host-2026-12-04.png` and `groups-board-guest-readonly-2026-12-04.png`. No LLM calls, external messages, or agent runs occurred. CI `47371189520` passes lint and full TypeScript; repository unit/integration, cross-layer contract, package/worker, native Node and generated quality-inventory jobs still fail in broad existing categories; no new focused route or board test failure identified. **Live blocker:** during repeated `/bots` visits, authenticated Space read APIs intermittently returned generic HTTP 500 `internal_error` and the page remained on “Loading bots…”; later reads recovered, consistent with NQA-010. Request `153ce9e5-1609-499f-8af6-32bac2718f6f` is one captured failed `/projects` read. Observed board writes and reads eventually succeeded, but repeatable staging health is still needed. | Ruling: route canonical bot/chat paths through exact middleware rewrites into existing authorized pages — preserves their current auth checks while avoiding redirect/data-prefetch failure — cost if wrong: multi-product route behavior may need a separate canonical URL implementation. P7.2.3 signed-mention runtime is now implemented and deployed (see the P7.2.3 checkpoint above); do not repeat it. A bounded read-only capture (`47499771142`) found zero SpaceDO error events because no authenticated failing request was generated during its 90-second window. The hosted browser reached `/login`; the saved product-session credential could read its active-space endpoint (200) but was correctly forbidden from the builder `/projects` route (403), so neither reproduces the prior UI 500. Playwright's browser package is present but Chromium is missing; browser installation was not attempted. Evidence: `docs/quality/benchmarks/evidence/p732-space-read-correlation-2026-12-05.json`. **Blocked P7.3.2 correlation:** resume when an authenticated builder browser session or request-correlated read-only staging logs are available; do not bypass auth or create another account. Proceed with independent P3.3.5 host-funded group-pool admission-path proof/UI verification. Keep `ctx.group` unavailable to ordinary owner/customer workflows. Cross-owner acceptance remains blocked by the email-verification requirement; do not bypass it. |
 
 
+
+## Renewed P3.3.6 implementation task — bounded nested group mentions
+
+The owner reaffirmed the full NQA12 spec on 2026-12-05. The P0 comparison found that the current
+dispatcher runs bots mentioned by a human and appends their replies, but does not inspect bot replies
+for subsequent @mentions. Implement one bot-to-bot hop: no chain may execute more than two bots
+(the human-triggered bot plus one nested target), and the originating human message may produce at
+most four bot replies across initial fanout and nested calls. Keep the initiating human as payer
+through every nested execution. Before a nested call, apply the target bot's mention policy using the
+source bot owner's identity, retain accepted-group and current Space-membership checks, and dedupe
+already-run bot IDs to prevent cycles. No nested invocation may escape the same group transcript,
+workspace or authority scope.
+
+**Source evidence:** `workers/agents/src/index.ts` `POST /spaces/:spaceId/sessions/:sessionId/agent/mention-run`
+currently computes `targets` from only the inbound text; `runOne` appends `finalAnswer` but returns
+without parsing it. `MAX_MENTION_DISPATCH = 4` already enforces the total reply ceiling on the
+initial fanout. `workers/spaces/src/do/SpaceDO.ts` rejects a sixth group bot, including pending
+invites. The two-execution chain cap is a new conservative ruling — bounds latency and spend while
+allowing one useful handoff — cost if wrong: deeper workflows stop early.
+
+**Acceptance:** tests prove an initial bot can invoke one mentioned accepted group bot, a nested
+answer cannot invoke a third bot, duplicate/cyclic mentions do not rerun an agent, the global four
+reply cap applies across branches, target mention policy is rechecked against the source bot owner,
+and the initiating user remains in billing/attribution context.
 
 ## Completion condition
 

@@ -100,6 +100,26 @@ substeps unless this reconciliation or focused evidence identifies a regression 
 P0 source refresh is documentation-only. No application source, test, migration, staging account,
 quota, or runtime data was modified.
 
+### Reaffirmed specification source delta (2026-12-05)
+
+The owner reaffirmed the same NQA12 contract rather than introducing a second product plan. A
+focused recheck of the live mention path found a gap not captured by the earlier P1–P7 completion
+summary: `workers/agents/src/index.ts` resolves targets only from the current inbound text, runs
+them, appends each final answer to the shared transcript, and returns without parsing the bot
+answer for mentions. Nested bot-to-bot calls therefore do not execute today, so the requested
+originator-billed bounded chain is not implemented even though the current human-triggered fanout is
+capped. The single outer request retains the initiating user identity; nested calls need to keep it
+for billing and independently re-evaluate the source bot owner's right to mention the target.
+
+The source also confirms current caps: group membership includes at most five bots, including the
+host and pending invites (`SpaceDO.ts`); one human message dispatches at most four bot replies
+(`MAX_MENTION_DISPATCH` in `workers/agents/src/index.ts`). **Ruling:** cap a chain at two bot
+executions from the human message (one nested bot-to-bot hop) while retaining four total replies —
+permits a small handoff without making arbitrary cycles possible — cost if wrong: deeper agent
+collaboration is stopped early. These values replace historical queue notes of ten bots/two hops/
+three replies and the earlier uncapped-by-implementation three-execution description. No live run,
+model call or new account was used.
+
 ### NQA12 P3.4.1 source delta — group mention preferences
 
 The refreshed spec's bot-owner mention preference was absent from the earlier implementation
