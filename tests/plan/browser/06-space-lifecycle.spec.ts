@@ -511,8 +511,9 @@ test("J2.5: creates a Project, confirms archive/cleanup, and reads the durable c
     && response.url().endsWith(`/v1/spaces/${createdSpace.id}/workspace-cleanup-status`));
   await page.getByRole("button", { name: "Template status" }).nth(projectSpaceIndex).click();
   const statusResponse = await statusResponsePromise;
-  expect(statusResponse.status()).toBe(200);
-  const cleanupStatus = await statusResponse.json() as { items: Array<{ projectId: string; status: string; phase: string }> };
+  const statusBody = await statusResponse.text();
+  expect(statusResponse.status(), `cleanup status response: ${statusBody}`).toBe(200);
+  const cleanupStatus = JSON.parse(statusBody) as { items: Array<{ projectId: string; status: string; phase: string }> };
   expect(cleanupStatus.items).toContainEqual(expect.objectContaining({ projectId: createdProject.id, status: "complete", phase: "complete" }));
   await expect(page.getByText(/Supported workspace cleanup is complete/)).toBeVisible();
 });

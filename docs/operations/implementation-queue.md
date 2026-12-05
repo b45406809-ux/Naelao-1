@@ -21,23 +21,25 @@ it as next. NQA10 J2.4 has four-project browser evidence (`47416336886`) and sta
 cleanup, verify a single Tier 6 runtime allocation is reused across branches, and verify cleanup
 status. Use the isolated `qa-*` fixture and local providers; do not use or mutate the staging account.
 
-**J2.5 checkpoint (2026-12-05; cleanup runs, status re-read not yet verified):** Initial implementation commit
+**J2.5 checkpoint (2026-12-05; status re-read returns 404):** Initial implementation commit
 `0f281be4` failed browser run `47523701193` before Project creation. Commit `442e9252` selected the
 created Space through the visible switcher and captured diagnostics; run `47525405604` reached
-cleanup. Commit `a52dbdde` fixed the Playwright `APIResponse.clone()` diagnostic, revealing HTTP 503
-because the local Spaces fixture lacked `AGENTS_WORKER`. Commit `aa13f86e` wires the real local Agents
-Worker, local WorkspaceCoordinator/Concurrency DOs and isolated R2 buckets; Wrangler TOML parsing,
-`git diff --check`, lint and full TypeScript pass. Browser matrix `47527178320` proves the Project
-cleanup reaches the complete UI state in all four profiles, but J2.5 then fails reopening status:
-`getByRole(button, {name:"Close"})` matches both modal header and footer buttons. The local Agents
-adapter also emitted 500s on a background communications call because `SPACES_WORKER` was missing;
-no external call occurred. J2.1 remains flaky in some profiles and is separate. **Ruling:** target the
-modal footer's last exact-name Close button and wire Agents' project-scope lookup to the real local
-Spaces Worker — fixes the deterministic selector failure and keeps the actual service path entirely
-local — cost if wrong: a UI variant may still need an explicit modal-scoped selector. The template
-installation association remains the only browser-level seeded business record. Local Playwright/
-Vitest are not installed and will not be installed. **Next action:** rerun the four profiles; verify
-all J2.5 cleanup receipts/status rereads and the Tier 6 desktop regression; inspect J2.1 separately.
+cleanup. Commit `a52dbdde` exposed HTTP 503 because the local Spaces fixture lacked `AGENTS_WORKER`.
+Commit `aa13f86e` wired the real local Agents Worker, local WorkspaceCoordinator/Concurrency DOs and
+isolated R2 buckets; Wrangler TOML parsing, `git diff --check`, lint and full TypeScript passed.
+Browser run `47527178320` reached the cleanup response diagnostic and confirmed the missing binding.
+Commit `a26a3a3d` fixed the duplicate modal Close selector and added a local Spaces service adapter
+for Agents' scope lookup. Lint and full TypeScript pass; staging deployment `47527178315` succeeded.
+Browser matrix `47527885655` now completes Project creation and all bounded cleanup pages in four
+profiles, then the persisted cleanup status request consistently returns HTTP 404. No unexpected
+external calls are made; the status body is not yet included in the failure report. J2.1 and J1.4
+remain flaky and are separate from J2.5. **Ruling:** capture the exact status response body and
+request route before changing product behavior — all four profiles show the same 404, but current
+evidence does not distinguish an inactive/mismatched Space lookup from a proxy routing response —
+cost if wrong: one extra local browser matrix. The template-installation association remains the only
+browser-level seeded business record. Local Playwright/Vitest are not installed and will not be
+installed. **Next action:** add bounded status-response diagnostics, rerun all four profiles, then fix
+the evidenced test fixture or product route; verify cleanup receipts and desktop Tier 6 branch reuse.
 
 **Readiness ruling:** D-028 is already fixed and NQA05 is checked complete, so skip the stale
 “Next ready substep: NQA05 D-028” references in the older NQA08 archive. J2.4 is complete from its
