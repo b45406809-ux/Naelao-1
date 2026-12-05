@@ -185,10 +185,10 @@ test("J3.8: context meter exposes manual compaction without dispatching a model 
 
   await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
   await expect(page.getByText("65% context", { exact: true })).toBeVisible();
-  const compactButton = page.getByRole("button", { name: "Compact", exact: true });
+  const compactButton = page.locator(".chat-input-area .context-usage-meter-compact").getByRole("button", { name: "Compact", exact: true });
   await expect(compactButton).toBeVisible();
   await compactButton.click();
-  await expect(page.getByRole("button", { name: "Compacted", exact: true })).toBeVisible();
+  await expect(page.locator(".chat-input-area .context-usage-meter-compact").getByRole("button", { name: "Compacted", exact: true })).toBeVisible();
   expect(compactCalls).toHaveLength(1);
   expect(contextUsageCalls.length).toBeGreaterThanOrEqual(2);
   expect(agentRunCalls).toEqual([]);
