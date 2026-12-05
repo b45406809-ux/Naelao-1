@@ -21,21 +21,23 @@ it as next. NQA10 J2.4 has four-project browser evidence (`47416336886`) and sta
 cleanup, verify a single Tier 6 runtime allocation is reused across branches, and verify cleanup
 status. Use the isolated `qa-*` fixture and local providers; do not use or mutate the staging account.
 
-**J2.5 checkpoint (2026-12-05; first browser run failed, correction local):** Initial commit `0f281be4`
-added the four-project Project create/archive/cleanup/status journey and the desktop-only Tier 6
-branch-allocation regressions. Browser run `47523701193` reproduced J2.5 failure in all four
-projects: Project-list UI never enabled “New Project.” The preceding `.space-name` assertion had
-already observed the created Space name, so active-space misselection is not established; the failed
-run did not retain the Project-list response/error in its console output. The same run also exposed
-a separate J2.1 redirect failure on tablet. Local Playwright/Vitest remain absent, so no dependency
-install was attempted. **Ruling:** reselect the created Space through the visible switcher and capture
-the exact local Project-list request/status plus visible page text if the action remains disabled —
-separates an active-scope race from a Project-list/API failure without changing product behavior —
-cost if wrong: a further CI run is needed to obtain the error detail. The local template association
-fixture remains isolated while archive, cleanup and durable status use the real local Workers. `git
-diff --check` passes. **Next action:** commit/push this diagnostic browser correction, rerun all four
-browser shards plus focused desktop Tier 6 checks, and fix only the failure identified by that
-evidence.
+**J2.5 checkpoint (2026-12-05; cleanup response diagnostic local):** Initial implementation commit
+`0f281be4` failed the first browser run `47523701193` in all four projects before Project creation;
+the local response did not include usable project-list diagnostics. Commit `442e9252` explicitly
+selects the created Space through the visible switcher and captures project-list request/status
+and UI text on failure. In browser run `47525405604`, all four projects progressed through Project
+creation and reached the real local DELETE cleanup route; server logs confirm HTTP 503. The test then
+failed with `TypeError: cleanupResponse.clone is not a function`, masking the actual response body;
+the branch-allocation step was skipped. CI `47525405632` passes lint and TypeScript; its broad unit/
+integration job remains red on established unrelated baseline failures. J2.1 also remains flaky in
+some profiles and is separate from J2.5. Local Playwright/Vitest remain absent. **Ruling:** consume
+the Playwright response body once, include it in the status assertion, and parse that same text on
+success — avoids using a Fetch `Response.clone()` API that Playwright's `APIResponse` does not
+provide and exposes the 503 cause — cost if wrong: the body may still not identify the failing local
+cleanup dependency. The generated-template association fixture remains local; cleanup and status
+still exercise real local Workers. `git diff --check` passes. **Next action:** commit/push the body
+diagnostic, inspect the exact 503 and resolve its local-fixture or product cause, then rerun the full
+four-project matrix and desktop Tier 6 regression.
 
 **Readiness ruling:** D-028 is already fixed and NQA05 is checked complete, so skip the stale
 “Next ready substep: NQA05 D-028” references in the older NQA08 archive. J2.4 is complete from its

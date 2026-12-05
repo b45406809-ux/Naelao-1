@@ -483,8 +483,9 @@ test("J2.5: creates a Project, confirms archive/cleanup, and reads the durable c
     && response.url().endsWith(`/v1/spaces/${createdSpace.id}/projects/${createdProject.id}`));
   await archiveButton.click();
   let cleanupResponse = await cleanupResponsePromise;
-  expect(cleanupResponse.status(), await cleanupResponse.clone().text()).toBe(200);
-  let cleanupResult = await cleanupResponse.json() as { archived: boolean; hasMore: boolean };
+  let cleanupBody = await cleanupResponse.text();
+  expect(cleanupResponse.status(), cleanupBody).toBe(200);
+  let cleanupResult = JSON.parse(cleanupBody) as { archived: boolean; hasMore: boolean };
   expect(cleanupResult.archived).toBe(true);
   let pages = 1;
   while (cleanupResult.hasMore && pages < 10) {
@@ -494,8 +495,9 @@ test("J2.5: creates a Project, confirms archive/cleanup, and reads the durable c
       && response.url().endsWith(`/v1/spaces/${createdSpace.id}/projects/${createdProject.id}`));
     await continueCleanup.click();
     cleanupResponse = await nextCleanupPromise;
-    expect(cleanupResponse.status(), await cleanupResponse.clone().text()).toBe(200);
-    cleanupResult = await cleanupResponse.json() as { archived: boolean; hasMore: boolean };
+    cleanupBody = await cleanupResponse.text();
+    expect(cleanupResponse.status(), cleanupBody).toBe(200);
+    cleanupResult = JSON.parse(cleanupBody) as { archived: boolean; hasMore: boolean };
     expect(cleanupResult.archived).toBe(true);
     pages += 1;
   }
