@@ -46,6 +46,13 @@
 - Staging deploy `47508021618` succeeds; `/health/dependencies` reports 11 checked, 0 failed. No queue messages sent, so message handling is not live-tested. No production deployment.
 - **Next:** identify and take the next source-ready QA defect from the active queue. D-033/D-034 production rollout remains blocked pending backlog review and explicit production authorization.
 
+## D-032 — Knowledge suite fixture failures (2026-12-05)
+
+- CI `47508021580` reproduces ten failures across four Knowledge files: document lifecycle 3/52, external publications 2/10, semantic cache boundaries 2/9, and external-publications SQL 3/7.
+- Initial root-cause evidence points to stale test harnesses: the restored-content SQL matcher is shadowed by a broad document matcher (404), cache fixtures omit the newly required `kb_search_cache_freshness` generation (so Vectorize is never queried), and the SQLite publication table fixture omits selected provenance coordinate columns (`k.byte_start`). External-publication mocks still need focused diagnosis before changing them.
+- Scope is test fixtures only unless reproduction proves a product-code defect. No staging data or live LLM calls are required. Local dependencies remain intentionally uninstalled; use CI for focused verification.
+- **Next:** repair the SQL fixture ordering/schema and the semantic-cache freshness fixture, then reconcile the two external-publication fake responses against current query contracts. Run focused Knowledge tests in CI and preserve fail-closed behavior.
+
 ## NQA-022 — post-window failure remains unmarked (2026-12-05)
 
 - Commit `972cb0f1` is deployed. CI `47495992159` passed lint, full TypeScript, Agents authority diagnostics 5/5 and Spaces authority route tests 9/9; broad repository suites retain unrelated baseline failures. Staging deploy `47495995258` reports health 11/11.

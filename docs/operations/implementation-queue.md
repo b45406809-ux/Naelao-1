@@ -452,8 +452,7 @@ compatibility handling. The `threads` worker's `SESSIONS_QUEUE` producer binding
 all three Wrangler environments in `05dfb604`; CI `47508021580` passes lint, full TypeScript,
 `queues-remaining.contract.test.ts` 24/24 and inventory check. Broad suite failures match known
 baseline categories. Staging deploy `47508021618` succeeds with health 11/11. No queue message was
-sent, so consumption is not live-tested. Current task: identify and take the next source-ready QA
-defect. Production rollout of the DLQ corrections remains off limits and needs a backlog check.
+sent, so consumption is not live-tested. Current task: D-032 — repair and verify the Knowledge test fixtures identified in CI `47508021580`. Production rollout of the DLQ corrections remains off limits and needs a backlog check.
 D-045 has an existing source fix and local J2.3 regression evidence; staging two-Space
 acceptance is blocked by the one-account/one-Space constraint. NQA-022's read-only `SPACE_DO` binding/namespace audit is
 complete: workflow `47502537355` confirms the staging service and class bindings, and source confirms
