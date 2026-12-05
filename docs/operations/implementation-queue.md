@@ -21,22 +21,33 @@ it as next. NQA10 J2.4 has four-project browser evidence (`47416336886`) and sta
 prove deleted-Space data is inaccessible, and verify the erasure outbox drains. Confine destructive
 actions to the isolated disposable `qa-*` fixture; no staging account or production data.
 
-**J2.6 first implementation slice (2026-12-05; browser/fixture checks pending):** added an
+**J2.6 implementation checkpoint (2026-12-05; verification pending):** added an
 isolated browser journey that creates a QA child Space and Project through the product session,
 soft-deletes that Space using a test-only owner helper constrained to the matching `qa-*` tenant,
 then asserts the Space disappears from `my-spaces` and Project reads are denied. It also starts the
 existing owner erasure request with a captured local queue, checks the persisted outbox reaches
 `sent`, and cancels the pending 24-hour erasure before cleanup. The real workflow is never started;
 no external queue or destructive cleanup runs. `node --check` for the bridge, generated inventory
-check, and `git diff --check` pass. Local Playwright/TypeScript dependencies are absent. **Ruling:**
+check, and `git diff --check` pass. Local Playwright/TypeScript dependencies are absent. CI
+`47532825862` passed lint and full typecheck; broad unit/integration, contract, package/worker and
+native Node jobs failed in recurring baseline categories (reasoner expectations, stale schema
+fixtures and other recorded suite failures); conformance and generated inventory passed. Staging
+`47532825847` passed. Browser matrix `47532825894` passed the prior J1.2–J2.5 selection across all
+four profiles, but audit of the workflow log found that J2.6 was excluded by the grep expression.
+The route review also found the erasure endpoint returns 202, not 200; updated the test to preserve
+the returned request id for cancellation and changed the workflow to include J2.6.
+**Ruling:** include J2.6 in the browser workflow grep and assert the existing 202 Accepted status
+while capturing its request id before further assertions — otherwise the new test is silently
+skipped or leaves an uncancelled pending request on the first assertion — cost if wrong: one extra
+test execution across four profiles. **Ruling:**
 J2.6 tests Space deletion as the existing owner/admin soft-delete contract and tests outbox dispatch
 only; it must not claim physical erasure because the real workflow has a 24-hour cooling-off period
 and is destructive — keeps the browser journey reversible while verifying the actual queue handoff
 — cost if wrong: full workflow deletion acceptance remains a separate staging-safe proof. Source
-inventory found no product-user self-leave route or Shell control; that branch is recorded as an
-unsupported journey and will be reported with a proposed safe contract rather than inferred from
-unrelated group-leave APIs. **Next action:** push this test slice, run CI and the four-profile local
-browser workflow, then fix any confirmed fixture or access regression.
+inventory found no product-user self-leave route or Shell control; that branch is recorded as D-049
+with a proposed safe contract rather than inferred from unrelated group-leave APIs. **Next action:**
+push the J2.6 selector/status correction, then run the four-profile matrix with J2.6 included and
+inspect the separate D-049 membership-leave gap.
 
 **NQA10 J2.5 checkpoint (2026-12-05; accepted):** Browser matrix `47530529874` completed
 successfully across mobile Chromium, tablet, mobile WebKit and desktop Chromium. Cleanup status

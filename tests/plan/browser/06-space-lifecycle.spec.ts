@@ -589,9 +589,9 @@ test("J2.6: deleted Space data is inaccessible and the local erasure outbox disp
     const erasureStart = await page.request.post("http://127.0.0.1:8787/__test/browser/qa-erasure-start", {
       data: { tenantId: fixture.tenantId, userId: fixture.userId },
     });
-    expect(erasureStart.status()).toBe(200);
     const erasure = await erasureStart.json() as { request_id: string; status: string; outbox_status: string; queued: number; message_type: string; message_request_id: string };
     requestId = erasure.request_id;
+    expect(erasureStart.status()).toBe(202);
     expect(erasure).toMatchObject({ status: "pending", outbox_status: "sent", queued: 1, message_type: "data.erasure", message_request_id: requestId });
   } finally {
     if (requestId) {
