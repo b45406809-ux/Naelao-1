@@ -7,6 +7,27 @@ export function groupPoolAdmissionDisposition(
   return status >= 200 && status < 300 ? "host_pool" : "unavailable";
 }
 
+/** Reserve the host bot's project cap before inference, falling back only when it is exhausted. */
+export async function reserveGroupPoolForInference(
+  enabled: boolean,
+  reserve: () => Promise<{ status: number }>,
+  onReserved: () => void,
+): Promise<"host_pool" | "caller"> {
+  if (!enabled) return "caller";
+
+  let response: { status: number };
+  try {
+    response = await reserve();
+  } catch {
+    throw new Error("group_pool_reservation_unavailable");
+  }
+
+  const disposition = groupPoolAdmissionDisposition(true, response.status);
+  if (disposition === "unavailable") throw new Error("group_pool_reservation_unavailable");
+  if (disposition === "host_pool") onReserved();
+  return disposition;
+}
+
 export function forgetGroupPoolReservation<T>(
   reservationId: string,
   reservations: Map<string, T>,

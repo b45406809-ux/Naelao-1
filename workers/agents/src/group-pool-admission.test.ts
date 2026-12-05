@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { forgetGroupPoolReservation, groupPoolAdmissionDisposition, releaseTrackedGroupPoolReservation } from "./group-pool-admission.js";
+import { forgetGroupPoolReservation, groupPoolAdmissionDisposition, releaseTrackedGroupPoolReservation, reserveGroupPoolForInference } from "./group-pool-admission.js";
 
 describe("group pool admission", () => {
   it("uses caller billing when the host pool is disabled or its cap is exhausted", () => {
@@ -14,6 +14,44 @@ describe("group pool admission", () => {
 
   it("fails closed when the host spend service is unavailable", () => {
     expect(groupPoolAdmissionDisposition(true, 503)).toBe("unavailable");
+  });
+
+  it("records a host reservation only after the host cap accepts it", async () => {
+    const reserve = vi.fn().mockResolvedValue({ status: 201 });
+    const onReserved = vi.fn();
+
+    await expect(reserveGroupPoolForInference(true, reserve, onReserved)).resolves.toBe("host_pool");
+    expect(reserve).toHaveBeenCalledOnce();
+    expect(onReserved).toHaveBeenCalledOnce();
+  });
+
+  it("falls back to caller billing when the host cap is exhausted", async () => {
+    const reserve = vi.fn().mockResolvedValue({ status: 402 });
+    const onReserved = vi.fn();
+
+    await expect(reserveGroupPoolForInference(true, reserve, onReserved)).resolves.toBe("caller");
+    expect(reserve).toHaveBeenCalledOnce();
+    expect(onReserved).not.toHaveBeenCalled();
+  });
+
+  it("fails closed on reservation errors without recording a host hold", async () => {
+    const reserve = vi.fn().mockResolvedValue({ status: 503 });
+    const onReserved = vi.fn();
+
+    await expect(reserveGroupPoolForInference(true, reserve, onReserved)).rejects.toThrow("group_pool_reservation_unavailable");
+    expect(onReserved).not.toHaveBeenCalled();
+    await expect(reserveGroupPoolForInference(true, async () => { throw new Error("offline"); }, onReserved))
+      .rejects.toThrow("group_pool_reservation_unavailable");
+    expect(onReserved).not.toHaveBeenCalled();
+  });
+
+  it("does not contact or reserve the host pool when disabled", async () => {
+    const reserve = vi.fn();
+    const onReserved = vi.fn();
+
+    await expect(reserveGroupPoolForInference(false, reserve, onReserved)).resolves.toBe("caller");
+    expect(reserve).not.toHaveBeenCalled();
+    expect(onReserved).not.toHaveBeenCalled();
   });
 
   it("keeps a denied-plan host hold tracked when release fails, then clears it after a successful retry", async () => {

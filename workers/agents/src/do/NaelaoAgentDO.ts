@@ -29,7 +29,7 @@ import { DOCUMENT_MODELS, summarizeDocumentInChunks, validateVoiceChannelRespons
   resolveExtensionJobResourceRequest, resolveExtensionKnowledgeResourceRequest, resolveExtensionObjectResourceRequest, resolveExtensionStructuredDataRequest, validateExtensionResourceValue, type DocumentProcessingGateway } from "@naelao/agent-sdk";
 import { opaqueExternalSubject } from "../channel-external-quota.js";
 import { resolveEndUserSpaceRole } from "../../../spaces/src/space-auth.js";
-import { forgetGroupPoolReservation, groupPoolAdmissionDisposition, releaseTrackedGroupPoolReservation } from "../group-pool-admission.js";
+import { forgetGroupPoolReservation, releaseTrackedGroupPoolReservation, reserveGroupPoolForInference } from "../group-pool-admission.js";
 
 type AssistantApprovalPolicySnapshot = {
   approval_mode: "always_ask" | "yolo";
@@ -9428,19 +9428,16 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         if (hostPoolEnabled && verifiedGroupExecution && this.env.SPACES_WORKER) {
           const hostProjectId = verifiedGroupExecution.host_bot_id;
           const reservationId = `${runId}:pool:${++reservationSequence}`;
-          const poolResponse = await this.env.SPACES_WORKER.fetch(new Request(
+          await reserveGroupPoolForInference(true, async () => this.env.SPACES_WORKER!.fetch(new Request(
             `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(hostProjectId)}/spend`,
             { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
               body: JSON.stringify({ action: "reserve", reservation_id: reservationId, run_id: runId, credits: estimate.estimatedCredits }) },
-          ));
-          const disposition = groupPoolAdmissionDisposition(true, poolResponse.status);
-          if (disposition === "unavailable") throw new Error("group_pool_reservation_unavailable");
-          if (disposition === "host_pool") {
+          )), () => {
             hostPoolReservationId = reservationId;
             groupPoolReservations.set(reservationId, { projectId: hostProjectId, model: inference.model,
               ...(inferencePricing ? { pricing: inferencePricing } : {}) });
             pendingGroupPoolReservationIds.push(reservationId);
-          }
+          });
         }
         const releaseCurrentPoolHold = async (): Promise<void> => {
           if (!hostPoolReservationId || !verifiedGroupExecution) return;
