@@ -83,17 +83,30 @@ the user's own plan-paid model usage, but it does not prove that it caused this 
 
 The old business-tier limit assertions were also corrected to current entitlements (100M daily,
 350M weekly, 1B monthly). After that update, the whole billing-usage-summary file passes 6/6 and
-quota-windowed passes 12/12 locally. CI for the source correction passed lint and workspace
-typecheck; its broad root unit, contract and package/worker suites remain red on 376, 2 and 19
-failures respectively, including recurring failures and a generated quality-inventory mismatch.
-The new regression passed in CI. Staging deployment passed schema verification, Workers, Pages and
-health. The corrected stale assertions are a separate follow-up checkpoint; rerun CI after its push.
-Local package typecheck cannot run because this checkout lacks @cloudflare/workers-types; no
-packages were installed.
+quota-windowed passes 12/12 locally. Follow-up CI `47573437059` passes lint and workspace
+typecheck and confirms `billing-usage-summary.test.ts` passes 6/6. The broad root unit suite remains
+red (92 failed files / 375 tests; 254 files and 3,027 tests passed), contracts remain red (2/179),
+and packages/workers remain red (11 files / 19 failures; 5,448 passed, 7 skipped). Root reported a
+generated `externals.json` freshness mismatch although the local quality-inventory check passed;
+classify it as unresolved environment/generated-inventory drift, not as proven product behavior.
+Staging deployment `47573437049` passed schema verification, Workers, Pages and health. Both code
+and test checkpoints are pushed (`a279e3f6`, `97874567`). Local package typecheck could not run
+because this checkout lacks `@cloudflare/workers-types`; no packages were installed.
+
+## Remaining live attribution question
+
+The code mismatch is corrected and the focused tests/deployment pass. The exact 948.7K displayed in
+the owner's screenshot remains un-attributed: no authenticated response identifying that account's
+tenant scope or sanitized, own-tenant usage aggregates grouped by schema version, payer kind, day
+and run ID were available. The screenshot alone does not prove another account's usage leaked into
+this account. Keep this specific diagnosis blocked until the account owner can provide a safe,
+read-only way to correlate the account's own tenant and usage rows. Do not create an account,
+change plan limits, edit usage events, inspect another tenant, or trigger model usage to reproduce
+the number.
 
 ## Limits
 
 During the investigation, no live staging account was logged into, no Cloudflare D1 query was run,
 no other user's data was accessed, and no model call, quota change, database write, or migration
-occurred. The subsequent local code correction changes only the Billing usage-summary query and its
-unit test; it does not alter usage data or plan limits.
+occurred. The code correction changes only the Billing usage-summary query and its unit test; it
+does not alter usage data or plan limits.
