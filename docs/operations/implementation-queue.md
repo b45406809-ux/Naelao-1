@@ -21,27 +21,23 @@ it as next. NQA10 J2.4 has four-project browser evidence (`47416336886`) and sta
 cleanup, verify a single Tier 6 runtime allocation is reused across branches, and verify cleanup
 status. Use the isolated `qa-*` fixture and local providers; do not use or mutate the staging account.
 
-**J2.5 checkpoint (2026-12-05; local Agents binding gap identified):** Initial implementation commit
-`0f281be4` failed the first browser run `47523701193` before Project creation. Commit `442e9252`
-explicitly selects the created Space through the visible switcher and captures project-list
-request/status and page text on failure; in browser run `47525405604`, all profiles progressed
-through Project creation and reached cleanup. Its error assertion exposed `APIResponse.clone()` as
-a harness bug; commit `a52dbdde` reads the response body once. Browser run `47526174567` now reports
-the exact response `{"error_code":"project_workspace_cleanup_unavailable","archived":true}` with
-HTTP 503 in all four profiles. Source confirms `workers/spaces` emits this when `AGENTS_WORKER` is
-absent; `tests/plan/runtime/spaces.wrangler.toml` starts only the Spaces Worker and has no Agents
-binding. This is a local fixture wiring gap, not evidence of a staging product failure. `442e9252`
-staging deployment succeeded (`47525405565`); its lint/typecheck passed while broad unit/integration
-remains red on existing baseline failures. J2.1 remains flaky in some profiles and is separate from
-J2.5. Local Playwright/Vitest are absent. **Ruling:** wire the actual Agents Worker into the isolated
-browser runtime and bind only the local WorkspaceCoordinator/Concurrency DOs plus local R2 test
-buckets needed by its cleanup path — exercises the real Spaces→Agents cleanup route without touching
-staging or production — cost if wrong: importing Agents into the local test Worker may expose another
-missing binding that must be explicitly provisioned or documented. Keep the template installation
-association as the only browser-level seeded business record. Wrangler TOML parsing and
-`git diff --check` pass; local Playwright/Vitest are not installed and were not installed. **Next
-action:** run CI and the four browser profiles, inspect cleanup receipts, then verify the desktop Tier 6
-regression.
+**J2.5 checkpoint (2026-12-05; cleanup runs, status re-read not yet verified):** Initial implementation commit
+`0f281be4` failed browser run `47523701193` before Project creation. Commit `442e9252` selected the
+created Space through the visible switcher and captured diagnostics; run `47525405604` reached
+cleanup. Commit `a52dbdde` fixed the Playwright `APIResponse.clone()` diagnostic, revealing HTTP 503
+because the local Spaces fixture lacked `AGENTS_WORKER`. Commit `aa13f86e` wires the real local Agents
+Worker, local WorkspaceCoordinator/Concurrency DOs and isolated R2 buckets; Wrangler TOML parsing,
+`git diff --check`, lint and full TypeScript pass. Browser matrix `47527178320` proves the Project
+cleanup reaches the complete UI state in all four profiles, but J2.5 then fails reopening status:
+`getByRole(button, {name:"Close"})` matches both modal header and footer buttons. The local Agents
+adapter also emitted 500s on a background communications call because `SPACES_WORKER` was missing;
+no external call occurred. J2.1 remains flaky in some profiles and is separate. **Ruling:** target the
+modal footer's last exact-name Close button and wire Agents' project-scope lookup to the real local
+Spaces Worker — fixes the deterministic selector failure and keeps the actual service path entirely
+local — cost if wrong: a UI variant may still need an explicit modal-scoped selector. The template
+installation association remains the only browser-level seeded business record. Local Playwright/
+Vitest are not installed and will not be installed. **Next action:** rerun the four profiles; verify
+all J2.5 cleanup receipts/status rereads and the Tier 6 desktop regression; inspect J2.1 separately.
 
 **Readiness ruling:** D-028 is already fixed and NQA05 is checked complete, so skip the stale
 “Next ready substep: NQA05 D-028” references in the older NQA08 archive. J2.4 is complete from its

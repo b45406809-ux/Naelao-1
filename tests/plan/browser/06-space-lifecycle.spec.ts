@@ -506,7 +506,7 @@ test("J2.5: creates a Project, confirms archive/cleanup, and reads the durable c
 
   // Reopening the status view asks the authoritative endpoint for its persisted receipt rather
   // than trusting only the just-returned client response.
-  await page.getByRole("button", { name: "Close" }).click();
+  await page.getByRole("button", { name: "Close", exact: true }).last().click();
   const statusResponsePromise = page.waitForResponse(response => response.request().method() === "POST"
     && response.url().endsWith(`/v1/spaces/${createdSpace.id}/workspace-cleanup-status`));
   await page.getByRole("button", { name: "Template status" }).nth(projectSpaceIndex).click();

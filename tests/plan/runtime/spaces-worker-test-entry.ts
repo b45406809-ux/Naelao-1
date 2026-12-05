@@ -85,7 +85,14 @@ export default {
       // isolated Wrangler runtime. This test-only service adapter shares the local D1/R2/DO
       // bindings; it does not contact staging providers or create external resources.
       AGENTS_WORKER: {
-        fetch: (agentRequest: Request) => agentsWorker.fetch(agentRequest, env as never, ctx),
+        fetch: (agentRequest: Request) => agentsWorker.fetch(agentRequest, {
+          ...env,
+          // The real Agents Worker uses this internal service for project scope checks. Route it
+          // back to the real local Spaces Worker; all dependencies remain inside this fixture.
+          SPACES_WORKER: {
+            fetch: (spaceRequest: Request) => spacesWorker.fetch(spaceRequest, testEnv as never, ctx),
+          },
+        } as never, ctx),
       },
       // All browser-plan email uses this local fake provider; no test sends email externally.
       NOTIFICATIONS_WORKER: {
