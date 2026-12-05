@@ -42,8 +42,8 @@ jobs:
         run: pnpm exec turbo run build --filter=./packages/* --concurrency=2
       - name: Install Chromium and WebKit with system dependencies
         run: pnpm --filter @naelao/tests exec playwright install --with-deps chromium webkit
-      - name: Run J1.2 through J1.6 and J2.1 through J2.6
-        run: pnpm --filter @naelao/tests exec playwright test --config playwright.plan.config.ts --project '${{ matrix.project }}' --workers=1 --grep 'J1.2|J1.3|J1.4|J1.5|J1.6|J2.1|J2.2|J2.3|J2.4|J2.5|J2.6'
+      - name: Run J1.2 through J1.6 and J2.1 through J2.7
+        run: pnpm --filter @naelao/tests exec playwright test --config playwright.plan.config.ts --project '${{ matrix.project }}' --workers=1 --grep 'J1.2|J1.3|J1.4|J1.5|J1.6|J2.1|J2.2|J2.3|J2.4|J2.5|J2.6|J2.7'
       - name: Verify Tier 6 branch allocation reuse
         if: matrix.project == 'desktop-chromium'
         run: pnpm --filter @naelao/agents-worker exec vitest run src/do/DynamicSandboxDO.test.ts -t 'keeps one project main runtime across branch handoffs and advances its fence|admits concurrent Bash, FFmpeg and PDF requests from Project branches onto one allocation'

@@ -605,3 +605,96 @@ test("J2.6: deleted Space data is inaccessible and the local erasure outbox disp
     }
   }
 });
+
+test("J2.7: Space creation suppresses a rapid duplicate and rejects owner name collisions", async ({ page }, testInfo) => {
+  const fixture = await getQaFixture(page);
+  const email = `j2-7-${testInfo.project.name}-${crypto.randomUUID()}@example.test`;
+  const password = "browser-test-password";
+  const signup = await page.request.post(`http://127.0.0.1:8788/spaces/${fixture.spaceId}/end-users/signup`, {
+    data: { email, password, display_name: "Space Collision Test User" },
+  });
+  expect(signup.status()).toBe(201);
+  const { end_user_id: endUserId } = await signup.json() as { end_user_id: string };
+  const verificationEmail = await page.request.get(
+    `http://127.0.0.1:8787/__test/browser/verification-email?spaceId=${encodeURIComponent(fixture.spaceId)}&endUserId=${encodeURIComponent(endUserId)}`,
+  );
+  expect(verificationEmail.ok()).toBeTruthy();
+  const verification = await verificationEmail.json() as { token: string };
+  expect((await page.request.post(`http://127.0.0.1:8788/spaces/${fixture.spaceId}/end-users/verify-email`, { data: { token: verification.token } })).status()).toBe(200);
+
+  await page.goto(`/p/${fixture.productSlug}/login`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("textbox", { name: "Email" }).fill(email);
+  await page.getByRole("textbox", { name: "Password" }).fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/p/${fixture.productSlug}/spaces$`));
+
+  const ownerName = `QA J2.7 Collision ${testInfo.project.name} ${crypto.randomUUID().slice(0, 8)}`;
+  let createRequestCount = 0;
+  await page.route(`**/v1/spaces/${fixture.spaceId}/spaces`, async route => {
+    if (route.request().method() !== "POST") return route.continue();
+    createRequestCount++;
+    const response = await route.fetch();
+    // Keep the first request in flight long enough for the second click in the double-click
+    // gesture to encounter the disabled `creating` button.
+    await new Promise(resolve => setTimeout(resolve, 250));
+    return route.fulfill({ response });
+  });
+  await page.getByRole("button", { name: "New Space" }).click();
+  await page.getByPlaceholder("What is this Space for?").fill(ownerName);
+  const createResponsePromise = page.waitForResponse(response => response.request().method() === "POST"
+    && response.url().endsWith(`/v1/spaces/${fixture.spaceId}/spaces`));
+  await page.getByRole("button", { name: "Create Space", exact: true }).dblclick({ delay: 20 });
+  const createdResponse = await createResponsePromise;
+  expect(createdResponse.status()).toBe(201);
+  const created = await createdResponse.json() as { id: string; status: string };
+  expect(created.status).toBe("active");
+  await expect(page).toHaveURL(new RegExp(`/p/${fixture.productSlug}/spaces/${created.id}$`));
+  expect(createRequestCount).toBe(1);
+
+  const session = await page.evaluate((productSpaceId) => {
+    const stored = localStorage.getItem(`naelao_product_session:${productSpaceId}`);
+    return stored ? JSON.parse(stored) as { session_token?: string } : null;
+  }, fixture.spaceId);
+  expect(session?.session_token).toBeTruthy();
+  const headers = { authorization: `Bearer ${session!.session_token}`, "x-naelao-end-user-id": endUserId };
+  const duplicate = await page.request.post(`http://127.0.0.1:8787/v1/spaces/${fixture.spaceId}/spaces`, {
+    headers, data: { name: `  ${ownerName.toLowerCase()}  ` },
+  });
+  expect(duplicate.status()).toBe(409);
+  expect(await duplicate.json()).toMatchObject({ error_code: "space_name_conflict" });
+
+  await page.goto(`/p/${fixture.productSlug}/spaces`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "New Space" }).click();
+  await page.getByPlaceholder("What is this Space for?").fill(` ${ownerName.toLowerCase()} `);
+  const uiDuplicateResponse = page.waitForResponse(response => response.request().method() === "POST"
+    && response.url().endsWith(`/v1/spaces/${fixture.spaceId}/spaces`));
+  await page.getByRole("button", { name: "Create Space", exact: true }).click();
+  expect((await uiDuplicateResponse).status()).toBe(409);
+  await expect(page.getByText("A Space with that name already exists in your account", { exact: true })).toBeVisible();
+
+  // Two tabs can race with the same new label. The owner lock serializes their creates;
+  // a lock-busy response is retried once and must then hit the name-conflict guard.
+  const otherPage = await page.context().newPage();
+  try {
+    await otherPage.goto(`/p/${fixture.productSlug}/spaces`, { waitUntil: "domcontentloaded" });
+    const racingName = `QA J2.7 Concurrent ${testInfo.project.name} ${crypto.randomUUID().slice(0, 8)}`;
+    const createFrom = (request: typeof page.request) => request.post(`http://127.0.0.1:8787/v1/spaces/${fixture.spaceId}/spaces`, {
+      headers, data: { name: racingName },
+    });
+    const racing = await Promise.all([createFrom(page.request), createFrom(otherPage.request)]);
+    const statuses = racing.map(response => response.status()).sort((a, b) => a - b);
+    expect(statuses[0]).toBe(201);
+    expect([409, 429]).toContain(statuses[1]);
+    if (statuses[1] === 429) {
+      const retry = await createFrom(otherPage.request);
+      expect(retry.status()).toBe(409);
+      expect(await retry.json()).toMatchObject({ error_code: "space_name_conflict" });
+    }
+    const listed = await page.request.get(`http://127.0.0.1:8787/v1/spaces/${fixture.spaceId}/my-spaces`, { headers });
+    expect(listed.status()).toBe(200);
+    const body = await listed.json() as { data: Array<{ name: string }> };
+    expect(body.data.filter(space => space.name === racingName)).toHaveLength(1);
+  } finally {
+    await otherPage.close();
+  }
+});

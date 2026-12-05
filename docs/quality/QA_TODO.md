@@ -27,6 +27,7 @@ Ordered for the next lab continuation. Do not bypass limits to clear a task.
 21. **NQA-020 source/test DONE; live persistence blocked:** GET no longer inserts/prunes; SpaceDO regression tests verify repeated GETs preserve row count and old rows. Staging endpoint still returns 500 (NQA-007), preventing live row-count confirmation. RQ-16.
 22. **Subspace coverage:** test a second QA subspace and the sibling-route/message journey only in a separate approved test pass that explicitly permits changing coordination policy and publishing internal QA data. Current pass stops at the first subspace's read-only empty state.
 23. **NQA-021 UX enhancement:** consider a persistent label for the Space Bot auto-approved-action input. Chromium exposes its placeholder as the textbox name. This control changes approval behavior, so no action was added; RQ-17 is optional enhancement coverage.
+24. **NQA10 J2.7:** run the local four-profile rapid-submit/two-tab/name-collision browser test in CI and confirm the Provisioner duplicate-delivery regressions. D-050 remains open until those checks pass; no staging account or model call is needed.
 
 
 ## Checkpoint — owner-authorized QA fixes (2026-12-03)

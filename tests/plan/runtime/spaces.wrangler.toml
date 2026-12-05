@@ -16,6 +16,10 @@ name = "RATE_LIMIT_DO"
 class_name = "RateLimitDO"
 
 [[durable_objects.bindings]]
+name = "LOCK_DO"
+class_name = "LockDO"
+
+[[durable_objects.bindings]]
 name = "SPACE_TYPE_REGISTRY_DO"
 class_name = "SpaceTypeRegistryDO"
 
@@ -50,6 +54,10 @@ new_sqlite_classes = ["ConcurrencyDO"]
 [[migrations]]
 tag = "v6"
 new_sqlite_classes = ["WorkspaceCoordinatorDO"]
+
+[[migrations]]
+tag = "v7"
+new_sqlite_classes = ["LockDO"]
 
 [[kv_namespaces]]
 binding = "NAELAO_CONFIG_KV"

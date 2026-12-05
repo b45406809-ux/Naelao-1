@@ -1,7 +1,8 @@
 # Single-owner bots, group chats, caller-pays billing, and project-to-bot rename
 
-Owner-approved product plan (2026-12-03). The owner later said “Start now,” promoting this plan
-ahead of the paused staging QA checkpoint. Work this plan first, then resume that QA checkpoint.
+Owner-approved product plan (2026-12-03). The latest owner-provided spec says to queue this plan
+after the currently active NQA10 Space-lifecycle QA probes. Its implementation phases were already
+completed on the remote checkpoint; the remaining items are live acceptance blockers listed below.
 The owner decisions below replace conflicting historical collaboration rulings, including the old
 default that the Space plan pays for every group run.
 

@@ -56,6 +56,13 @@ Updated 2026-12-04. Staging only. The 26-case task suite is in `benchmarks/suite
 | T11–T26 | Remaining benchmark suite | NOT RUN | T10 also paused before submission because daily plan headroom is only 64,480 tokens; resume after natural reset. |
 | Existing targeted unit suites | Failure classification, quota windows/atomic reservations, and Space archive migrations | BLOCKED BY TOOLCHAIN | Attempted worker Vitest shim; it failed because its target under root `node_modules/.pnpm` is absent. No install attempted, per instruction and full-disk constraint. |
 
+### Space lifecycle probes
+
+| ID | Category | Result | Evidence / notes |
+|---|---|---|---|
+| J2.6 | Space deletion, product-user access denial, local erasure outbox | PASS — FOUR-PROFILE BROWSER MATRIX | Browser matrix `47534656406`; deletes only an isolated `qa-*` Space and cancels the pending erasure request. Does not prove physical erasure. |
+| J2.7 | Rapid double-submit, two-tab creation, owner name collision | PENDING CI | Local code/test checkpoint: collision rule is trimmed, case-insensitive, scoped to the Product user's active roster; browser case uses the real local LockDO and expects at most one same-name concurrent create. Local static/inventory checks pass; Playwright/Vitest are unavailable in this workspace. |
+
 
 ## Summary
 

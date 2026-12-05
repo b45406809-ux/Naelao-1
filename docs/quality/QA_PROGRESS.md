@@ -102,6 +102,14 @@
 
 # QA progress checkpoint
 
+## J2.7 local implementation (2026-12-05)
+
+- Added an owner-scoped normalized Space-name collision guard to the shared creation path. It includes active Spaces visible to the Product user, treats surrounding whitespace and ASCII case as equivalent, and ignores deleted Spaces and other owners. The check runs inside the existing per-user creation lock.
+- The local browser runtime now binds the real `LockDO`. J2.7 exercises a rapid double-click, API and visible UI collision errors, and two-tab concurrent creates with the same name; it asserts at most one Space is created.
+- Existing Provisioner regressions cover duplicate delivery after activation (active is not retryable) and a competing in-flight lease (retry is delayed until the lease can expire). No additional production or staging data was touched; no model call was made.
+- Local checks passed: `git diff --check`, `quality-validate`, `quality-inventory --check`, TOML parse, and SQLite query smoke for owner scope/normalization/deleted rows. Playwright/Vitest dependencies are absent in this environment and were not installed.
+- **Next:** commit/push, inspect CI's four-profile browser matrix and Provisioner suite, then record whether D-050 is fixed. The bots/groups contract submitted in this turn already exists in its linked plan and remains queued after NQA10; its prior checkpoint has no code-only work ready.
+
 ## NQA10 — correlated owner-chat retries after stage-header fix (2026-12-05)
 
 - Commit `700b4528` deployed successfully to staging (`47474425984`). TypeScript, lint, and Agents diagnostic tests 5/5 passed. Broad CI remains red: root 376 failed/3,024 passed; contracts 2 failed/176 passed; package/worker 30 failed/5,409 passed/7 skipped; quality inventory drift; conformance 4/4 passed.

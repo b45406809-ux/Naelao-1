@@ -50,9 +50,10 @@ J2.6 tests Space deletion as the existing owner/admin soft-delete contract and t
 only; it must not claim physical erasure because the real workflow has a 24-hour cooling-off period
 and is destructive — keeps the browser journey reversible while verifying the actual queue handoff
 — cost if wrong: full workflow deletion acceptance remains a separate staging-safe proof. Source
-inventory found no product-user self-leave route or Shell control; D-049 remains open. **Next action:**
-finish the staging deployment for `14b76848`, then continue the unrun J2 double-submit/two-tab,
-queue-redelivery, and Space-name-collision probes. Resolve D-049 as a separate safe leave-flow task.
+inventory found no product-user self-leave route or Shell control; D-049 remains open. **Ruling:**
+treat trimmed, case-insensitive Space names as unique within one Product user's active Space roster; different owners may use the same label, and deleted Spaces release the name — duplicate labels make the switcher ambiguous while owner-scoping preserves independent accounts — cost if wrong: owners who intentionally reused a label must rename a Space. The submitted single-owner-bots/groups contract is already present as `docs/research/single-owner-bots-groups-caller-pays-and-rename-plan.md` and queued after the active QA work; do not duplicate it or switch while this task remains ready.
+
+**J2.7 local implementation checkpoint (2026-12-05):** added same-owner normalized-name collision rejection in the shared Space creation path, relying on the existing per-product-user `LOCK_DO`; the isolated browser runtime now binds the real LockDO. Added a four-profile browser case for double-click suppression, direct and UI collision feedback, and two concurrent same-label requests from separate tabs. The existing Provisioner tests cover both post-success duplicate deliveries (`active` is not retryable) and an in-flight lease collision (retry after lease expiry); review them with this matrix. Local `git diff --check`, quality-register validation, inventory check, TOML parse, and a SQLite query smoke passed. Vitest/Playwright dependencies are absent in this environment and were not installed. **Next action:** commit/push this substep, then inspect CI, the local browser matrix, and staging health; close J2 probes only when the new browser test and Provisioner regressions pass. D-050 stays open until CI confirms the change. D-049 self-leave remains separately open.
 
 **NQA10 J2.5 checkpoint (2026-12-05; accepted):** Browser matrix `47530529874` completed
 successfully across mobile Chromium, tablet, mobile WebKit and desktop Chromium. Cleanup status

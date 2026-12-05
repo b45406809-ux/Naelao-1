@@ -339,6 +339,30 @@ export async function createSpaceRecord(env: CreateSpaceEnv, params: CreateSpace
     return true;
   };
   const checkQuotaAndInsert = async (): Promise<void> => {
+    if (params.initialMembership) {
+      // Product-user Space names are labels in one owner's Space switcher. Reject a
+      // case/whitespace-only collision before the insert while the per-owner creation
+      // lock is held; otherwise two distinct Spaces become indistinguishable in the UI.
+      const collision = await env.PLATFORM_DB.prepare(
+        `SELECT s.id FROM spaces s
+          WHERE s.tenant_id = ? AND s.product_id = ? AND s.status != 'deleted'
+            AND lower(trim(s.name)) = lower(trim(?))
+            AND (s.created_by = ? OR EXISTS (
+              SELECT 1 FROM space_members m
+               WHERE m.space_id = s.id AND m.end_user_id = ? AND m.suspended_at IS NULL
+            ))
+          LIMIT 1`,
+      ).bind(
+        params.tenantId,
+        params.initialMembership.productSpaceId,
+        params.name.trim(),
+        params.initialMembership.endUserId,
+        params.initialMembership.endUserId,
+      ).first<{ id: string }>();
+      if (collision) {
+        throw new SpaceCreationError(409, "space_name_conflict", "A Space with that name already exists in your account");
+      }
+    }
     const { limit, tier } = await getSpaceLimit(env.PLATFORM_DB, params.tenantId, params.initialMembership);
     try {
       if (!await insertSpace(limit)) {
