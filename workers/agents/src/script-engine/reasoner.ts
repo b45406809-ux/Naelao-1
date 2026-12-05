@@ -138,6 +138,36 @@ export interface ReasonerDeps {
   auditIdempotent?: boolean;
 }
 
+/** OpenAI-compatible tool calls must be followed by a tool result for each call id.
+ * The detailed Naelao execution receipt already appears in the next bounded observation, so this
+ * small protocol result points the model there without duplicating potentially large tool output. */
+function providerToolResultMessages(
+  message: ProviderAssistantMessage | undefined,
+  priorSteps: Parameters<Reasoner["decide"]>[0]["priorSteps"],
+): Array<{ role: "tool"; tool_call_id: string; content: string }> {
+  if (!message || !Array.isArray(message.tool_calls)) return [];
+  return message.tool_calls.flatMap((rawCall) => {
+    if (!rawCall || typeof rawCall !== "object" || Array.isArray(rawCall)) return [];
+    const call = rawCall as Record<string, unknown>;
+    const id = typeof call.id === "string" ? call.id : "";
+    const functionData = call.function && typeof call.function === "object" && !Array.isArray(call.function)
+      ? call.function as Record<string, unknown>
+      : {};
+    const name = typeof functionData.name === "string" ? functionData.name : "";
+    if (!id) return [];
+    const step = name ? [...(priorSteps ?? [])].reverse().find((candidate) => candidate.name === name) : undefined;
+    return [{
+      role: "tool" as const,
+      tool_call_id: id,
+      content: JSON.stringify({
+        status: step ? step.ok ? "completed" : "failed" : "see_observation",
+        ...(step?.error ? { error: step.error.slice(0, 500) } : {}),
+        result_in_following_user_message: true,
+      }),
+    }];
+  });
+}
+
 export function preferredLanguageContext(preferredLanguage?: string): {
   preferred_language: string;
   preferred_language_rule: string;
@@ -1098,6 +1128,7 @@ export class GatewayReasoner implements Reasoner {
     const priorProviderTurn = this.previousProviderAssistant?.model === queryModel
       ? this.previousProviderAssistant.message
       : undefined;
+    const priorProviderToolResults = providerToolResultMessages(priorProviderTurn, input.priorSteps);
     const systemPrompt = this.deps.manifest
       ? composeUniversalPrompt({ manifest: this.deps.manifest, ...(this.deps.spaceContext ? { spaceContext: this.deps.spaceContext } : {}), protocol: DECISION_INSTRUCTIONS, ...(input.activeCatalog ? { activeCatalog: input.activeCatalog } : {}) })
       : composeSystemPrompt(this.deps.agentPrompt, this.deps.spaceContext, this.deps.founderDirectives, input.activeCatalog);
@@ -1108,10 +1139,17 @@ export class GatewayReasoner implements Reasoner {
       { tools, imageChars: perception.imageUrl?.length ?? 0 },
       this.deps.contextWindowTokens ?? contextWindowForModel(queryModel),
       1500,
-      priorProviderTurn ? JSON.stringify(priorProviderTurn).length : 0,
+      priorProviderTurn
+        ? JSON.stringify(priorProviderTurn).length + JSON.stringify(priorProviderToolResults).length
+        : 0,
     );
     const boundedPayload = JSON.parse(boundedContext.user) as Record<string, unknown>;
-    const query: { model: string; max_tokens: number; system: string; messages: Array<{ role: string; content: any }> } = {
+    const query: {
+      model: string;
+      max_tokens: number;
+      system: string;
+      messages: Array<{ role: string; content: any; [key: string]: unknown }>;
+    } = {
       model: queryModel,
       // Thinking shares this cap. At 1500, GLM with reasoning on could spend it all thinking and
       // return no decision — the staging worker then gave up with "unparseable reasoner output".
@@ -1120,6 +1158,7 @@ export class GatewayReasoner implements Reasoner {
       system: boundedContext.system,
       messages: [
         ...(repairBad === undefined && priorProviderTurn ? [priorProviderTurn] : []),
+        ...(repairBad === undefined ? priorProviderToolResults : []),
         { role: "user", content: perception.imageUrl ? [{ type: "text" as const, text: JSON.stringify(boundedPayload) }, { type: "image_url" as const, image_url: { url: perception.imageUrl } }] : boundedContext.user },
       ],
     };
@@ -1128,7 +1167,13 @@ export class GatewayReasoner implements Reasoner {
     let responseFormat: { type: "json_object" } | undefined;
     if (repairBad !== undefined) {
       query.messages = priorProviderTurn
-        ? [priorProviderTurn, ...query.messages, { role: "user", content: REPAIR_INSTRUCTION }]
+        ? [
+            priorProviderTurn,
+            ...priorProviderToolResults,
+            ...query.messages,
+            { role: "assistant", content: repairBad.trim() || "(empty reply)" },
+            { role: "user", content: REPAIR_INSTRUCTION },
+          ]
         : [...query.messages, { role: "assistant", content: repairBad.trim() || "(empty reply)" }, { role: "user", content: REPAIR_INSTRUCTION }];
       const supported = this.deps.openRouterCapabilityEvidence?.supportedParameters;
       if (query.model.startsWith("openrouter/") && supported && (supported.includes("response_format") || supported.includes("structured_outputs"))) {
@@ -1385,9 +1430,8 @@ export class GatewayReasoner implements Reasoner {
 
     // Keep only provider-native reasoning metadata in volatile per-run state. The next decision
     // request replays the assistant turn verbatim; reasoning text never enters traces or chats.
-    this.previousProviderAssistant = assistantMessage
-      ? { model: queryModel, message: assistantMessage }
-      : undefined;
+    if (assistantMessage) this.previousProviderAssistant = { model: queryModel, message: assistantMessage };
+    else delete this.previousProviderAssistant;
 
     // Preferred path: a real, schema-constrained tool call.
     if (toolCall) {

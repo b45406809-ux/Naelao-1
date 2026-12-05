@@ -23,7 +23,7 @@ describe("OpenRouter reasoning metadata continuity", () => {
       { choices: [{ message: firstAssistantMessage }], usage: { prompt_tokens: 3, completion_tokens: 2 } },
       { choices: [{ message: { role: "assistant", content: null, tool_calls: [{ type: "function", function: { name: "answer", arguments: JSON.stringify({ text: "done" }) } }] } }], usage: { prompt_tokens: 3, completion_tokens: 2 } },
     ];
-    const fetcher = vi.fn(async () => Response.json(responses[fetcher.mock.calls.length]));
+    const fetcher = vi.fn(async () => Response.json(responses[fetcher.mock.calls.length - 1]));
     const reasoner = new GatewayReasoner({
       apiKey: "",
       gateway: { openRouterApiKey: "test-key" },
@@ -34,12 +34,17 @@ describe("OpenRouter reasoning metadata continuity", () => {
     } as never);
 
     await expect(reasoner.decide(input)).resolves.toMatchObject({ action: "run", name: "Bash" });
-    await expect(reasoner.decide(input)).resolves.toEqual({ action: "answer", text: "done" });
+    await expect(reasoner.decide({
+      ...input,
+      priorSteps: [{ name: "Bash", params: { command: "true" }, ok: true, output: "command completed" }],
+    })).resolves.toEqual({ action: "answer", text: "done" });
 
     const secondRequest = JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body));
     const messages = secondRequest.messages as Array<Record<string, unknown>>;
     expect(messages[1]).toEqual(firstAssistantMessage);
-    expect(messages[2]?.role).toBe("user");
+    expect(messages[2]).toMatchObject({ role: "tool", tool_call_id: "call-1" });
+    expect(JSON.parse(String(messages[2]?.content))).toMatchObject({ status: "completed", result_in_following_user_message: true });
+    expect(messages[3]?.role).toBe("user");
     expect(JSON.stringify(messages)).toContain("opaque-provider-block");
     expect(reasoner.lastThinking).toBeUndefined();
   });

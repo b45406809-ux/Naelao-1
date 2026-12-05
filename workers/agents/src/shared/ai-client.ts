@@ -404,7 +404,7 @@ export async function parseUniversalStream(
   const otherCalls = new Map<number, { name: string; args: string }>();
   let thinking = "";
   const reasoningFields: { reasoning: string; reasoning_content: string } = { reasoning: "", reasoning_content: "" };
-  const reasoningDetails = new Map<number, Record<string, unknown>>();
+  const reasoningDetails = new Map<string, Record<string, unknown>>();
   const providerToolCalls = new Map<number, { id?: string; type?: string; name: string; arguments: string }>();
   let streamError: string | undefined;
   let usage: ProviderUsage | undefined;
@@ -482,17 +482,24 @@ export async function parseUniversalStream(
     }
     const details = delta["reasoning_details"];
     if (Array.isArray(details)) {
-      for (const rawDetail of details) {
+      for (const [position, rawDetail] of details.entries()) {
         if (!rawDetail || typeof rawDetail !== "object" || Array.isArray(rawDetail)) continue;
         const detail = rawDetail as Record<string, unknown>;
-        const index = typeof detail.index === "number" ? detail.index : reasoningDetails.size;
-        const combined = reasoningDetails.get(index) ?? {};
+        // `index` is optional in OpenRouter's streaming shape. Use the stable detail id where
+        // available, and the within-delta position as a final fallback, so fragments without an
+        // index are accumulated into the same block instead of becoming duplicate blocks.
+        const key = typeof detail.id === "string"
+          ? `id:${detail.id}`
+          : typeof detail.index === "number"
+            ? `index:${detail.index}`
+            : `position:${position}`;
+        const combined = reasoningDetails.get(key) ?? {};
         for (const [key, value] of Object.entries(detail)) {
           if (typeof value === "string" && typeof combined[key] === "string" && key !== "type" && key !== "id") {
             combined[key] = `${combined[key]}${value}`;
           } else combined[key] = value;
         }
-        reasoningDetails.set(index, combined);
+        reasoningDetails.set(key, combined);
       }
     }
     // Each delta names its call by `index`. Parallel calls (two Reads at once) used to be glued
@@ -593,7 +600,8 @@ export async function parseUniversalStream(
     toolCall = { name: progress.toolName, arguments: mergeParallelPaths(progress.toolName, args, [...otherCalls.values()]) };
   }
 
-  const streamedDetails = [...reasoningDetails.entries()].sort(([a], [b]) => a - b).map(([, detail]) => detail);
+  // Map iteration retains the original first-seen order across streamed detail fragments.
+  const streamedDetails = [...reasoningDetails.values()];
   const hasReasoningContext = streamedDetails.length > 0 || Boolean(thinking);
   const assistantMessage = hasReasoningContext
     ? preserveAssistantMessage({

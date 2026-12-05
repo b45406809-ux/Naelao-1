@@ -80,6 +80,16 @@ describe("streamed OpenRouter reasoning context", () => {
     });
     expect(out.text).toBe("");
   });
+
+  it("reassembles reasoning detail fragments when the optional index is absent", async () => {
+    const out = await parseUniversalStream(sse([
+      { choices: [{ delta: { reasoning_details: [{ type: "reasoning.text", text: "First ", id: "reasoning-1" }] } }] },
+      { choices: [{ delta: { reasoning_details: [{ type: "reasoning.text", text: "second.", id: "reasoning-1" }] } }] },
+    ]));
+    expect(out.assistantMessage?.reasoning_details).toEqual([
+      { type: "reasoning.text", text: "First second.", id: "reasoning-1" },
+    ]);
+  });
 });
 
 describe("provider cost accounting", () => {
