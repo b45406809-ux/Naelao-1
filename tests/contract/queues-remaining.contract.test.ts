@@ -303,27 +303,19 @@ describe("queue topology: every produced queue has a consumer; dead-letter queue
     expect([...new Set(rows.filter((r) => r.role === "producer" && !consumed.has(r.queue)).map((r) => r.queue))]).toEqual([]);
   });
 
-  // KNOWN GAP (finding): admin's G-D11 DLQ consumer (workers/admin/src/index.ts `queue`) persists dead letters to
-  // `platform_failures`, but it consumes `naelao-dlq*`, and NO consumer's `dead_letter_queue` points at those. The
-  // dead-letter queues below have no consumer at all, so exhausted messages are never persisted/alerted and expire
-  // with Cloudflare's retention. Pinned as a set; routing a DLQ to `naelao-dlq*` (or consuming it) fails this until updated.
-  it("dead-letter queues nobody consumes (pinned) and the admin DLQ consumer is fed by no queue", () => {
+  it("routes every dead-letter queue to a consumed, environment-scoped admin queue", () => {
     const dlqs = [...new Set(rows.map((r) => r.dead_letter_queue).filter((d): d is string => Boolean(d)))];
-    expect(dlqs.filter((d) => !consumed.has(d)).sort()).toEqual([
-      "naelao-agent-ticks-dlq", "naelao-agent-ticks-dlq-production", "naelao-agent-ticks-dlq-staging",
-      "naelao-billing-events-dlq", "naelao-billing-events-dlq-production", "naelao-billing-events-dlq-staging",
-      "naelao-channel-sessions-dlq", "naelao-channel-sessions-dlq-staging",
-      "naelao-events-dlq", "naelao-events-dlq-production", "naelao-events-dlq-staging",
-      "naelao-provisioning-dlq", "naelao-provisioning-dlq-production", "naelao-provisioning-dlq-staging",
-    ].sort());
+    expect(dlqs.filter((d) => !consumed.has(d))).toEqual([]);
     const adminQueues = rows.filter((r) => r.worker === "admin" && r.role === "consumer").map((r) => r.queue);
     expect(adminQueues.sort()).toEqual(["naelao-dlq", "naelao-dlq-production", "naelao-dlq-staging"]);
-    expect(dlqs.filter((d) => adminQueues.includes(d))).toEqual([]);
+    // Notifications intentionally consumes its own scoped DLQs; every other producer uses the
+    // generic admin consumer for its Wrangler environment.
+    expect(dlqs.filter((d) => d.startsWith("naelao-dlq-") || d === "naelao-dlq").sort()).toEqual(adminQueues.sort());
   });
 
-  it("the production channel-sessions consumer shares the top-level DLQ name (not `-dlq-production`) (pinned)", () => {
+  it("the production channel-sessions consumer routes to the production admin DLQ", () => {
     const prod = rows.find((r) => r.queue === "naelao-channel-sessions-production" && r.role === "consumer");
-    expect(prod?.dead_letter_queue).toBe("naelao-channel-sessions-dlq");
+    expect(prod?.dead_letter_queue).toBe("naelao-dlq-production");
   });
 
   it("SESSIONS_QUEUE is bound by the threads worker but its source never sends to it (pinned)", () => {

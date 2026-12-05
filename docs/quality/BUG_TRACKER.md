@@ -2,6 +2,60 @@
 
 Updated 2026-12-04. QA findings and fix status are tracked below. The owner has authorized narrow fixes and checkpoint commits; live deployment/verification remains staging-only and subject to evidence.
 
+## D-024 — Timed-out primary STT attempt may be omitted from billing evidence
+
+- **Severity:** S2; possible platform cost undercount when a timed-out provider request later completes or charges.
+- **Status:** Confirmed design gap; blocked pending provider request/receipt reconciliation semantics. No code change made.
+- **Expected:** Each provider attempt that can incur cost should have separately attributable usage evidence or remain explicitly unresolved until that evidence can be reconciled.
+- **Actual:** `transcribeDictation` creates one `runId` and one platform STT reservation for the whole attempt chain. A timeout maps to `null`, triggers a Qwen fallback call, and a successful fallback settles that one reservation using the fallback response's usage/cost. There is no generation ID from the timed-out Whisper attempt and no per-attempt reservation/receipt recorded. The first call may or may not have incurred provider cost; current evidence cannot determine that.
+- **Evidence:** `workers/agents/src/voice/dictation-stt.ts` reserves once before `dispatch`, retries the default model on timeout/5xx, and settles only after the successful response. Existing `dictation-stt.test.ts` case “Whisper timeout falls back too” verifies the retry; CI `47503071183` ran this file 17/17. The unit fixture verifies application flow, not OpenRouter's billing outcome after timeout.
+- **Root cause:** The billing record models the entire fallback chain as one reservation while the provider may execute attempts independently; the first attempt lacks a durable lookup key/receipt after the response is lost.
+- **Proposed resolution:** First establish whether OpenRouter can look up or idempotently reconcile an audio generation after a client timeout without a returned generation ID. If supported, persist one attempt record per model/provider request and reconcile each receipt. If not supported, select an explicit owner-approved timeout policy and maintain a conservative unresolved state; do not fabricate provider cost or settle the primary attempt from fallback usage.
+- **Resume condition:** Verified provider documentation or a disposable, separately authorized provider test proving post-timeout idempotency/receipt lookup, plus a per-attempt billing contract. No live call was made for this audit.
+- **Recommended regression tests:** primary timeout + fallback success retains a distinct unresolved primary attempt; eventual primary receipt reconciliation settles only that attempt; duplicate reconcile is idempotent; no receipt leaves the attempt visibly unresolved and not silently released.
+
+## D-025 — Stale OpenRouter snapshot can understate preflight/fallback estimates
+
+- **Severity:** S2; reservation/admission estimates can diverge from current provider pricing when the provider receipt is absent.
+- **Status:** Confirmed for the local fallback catalog; final-settlement impact is conditional. No price data or billing behavior changed.
+- **Expected:** Catalog-derived estimates should carry a verifiable observation time and be refreshed or visibly rejected when stale. Provider-reported generation cost remains the preferred settlement evidence.
+- **Actual:** The generated model catalog is dated 2026-11-30. Platform estimates use that static list price with 1.1 headroom; current `openrouter-payer.ts` comments record a prior live endpoint that exceeded floor pricing. The official public OpenRouter catalog fetched through the web tool on 2026-12-05 shows the included default model's headline prompt/completion rates at $0.15/$0.50 per million tokens, while the checked-in snapshot is $0.105/$0.34; even the 1.1 multiplier is $0.1155/$0.374. These are public list rates, not the charge for a routed generation. AgentDO prefers verified OpenRouter generation cost and uses catalog prices as fallback estimates, so this alone does not prove settled customer usage was wrong.
+- **Evidence:** `packages/billing-core/src/openrouter-plan-catalog.data.ts` records the date and snapshot rates; `packages/billing-core/src/openrouter-payer.ts` uses the snapshot with 1.1 headroom; `workers/agents/src/do/NaelaoAgentDO.ts` prefers provider-reported cost and falls back to model pricing. Public source: `https://openrouter.ai/api/v1/models` (read on 2026-12-05). Direct shell fetch was unavailable, so the full model set and endpoint-level prices were not refreshed.
+- **Root cause:** The committed catalog refresh is manual/build-time, has no freshness guard, and headline catalog prices do not guarantee the routed endpoint's actual cost.
+- **Proposed resolution:** Refresh the full existing plan catalog from the official endpoint and retain per-snapshot provenance; add a non-mutating drift check that reports age and price deltas without logging model identifiers. Define what to do when an included model's price changes materially before changing access or admission behavior.
+- **Resume condition:** Fetch the full provider catalog in a connected build environment and confirm an owner-approved policy for material price drift. Do not alter model access or bill users using a guessed endpoint price.
+- **Recommended regression tests:** fresh snapshot updates version/evidence time; stale snapshot produces a visible alert; provider cost still wins over snapshot estimate; absent provider receipt is marked as estimated/unknown rather than presented as authoritative.
+
+## D-033 — Producer DLQs have no consumer
+
+- **Severity:** S3; exhausted staging messages can expire without operator persistence/alerting.
+- **Status:** Routing/test fix prepared; CI and staging deployment verification pending.
+- **Expected:** Every producer's dead-letter target is consumed by the intended environment's admin worker and persisted before Cloudflare retention expires.
+- **Actual:** Fourteen unique target names across the worker set had no consumer; the notifications worker separately consumes its own three scoped DLQs. The admin worker had top-level, staging and production DLQ consumers, but no other producer routed to them. Its handler stores failure data in `platform_failures` and acknowledges only after persistence.
+- **Change:** Non-notification producer DLQs now point to `naelao-dlq`, `naelao-dlq-staging` or `naelao-dlq-production` for their matching Wrangler scope. The inventory/contract asserts every DLQ has a consumer, that the admin queue family has all three scoped names, and that producers target those admin queues. The admin alert log now includes only message ID/type/time, not the body.
+- **Verification:** TOML parsing, DLQ topology assertion, refreshed generated inventory, quality-register validation and `git diff --check` pass. `workers/admin/src/queue.test.ts` adds payload-redaction coverage. Focused CI and staging health/deploy are pending. No queue message was published to staging.
+- **Regression tests:** every dead-letter queue target has a consumer; production channel-session binding points at the production admin target; admin persists and acknowledges a message without logging payload fields; on storage failure, it retries.
+
+## D-034 — Production channel-session DLQ target uses the default environment name
+
+- **Severity:** S3; exhausted production channel-session messages may bypass the production admin consumer.
+- **Status:** Source configuration corrected to the production admin DLQ; no production deployment or live verification performed.
+- **Expected:** Production channel-session failures route to the production-scoped admin DLQ.
+- **Actual:** The production consumer referenced the top-level channel-session DLQ name, while the admin worker's production consumer listens to the production-scoped queue.
+- **Change:** Production channel-session DLQ target now uses the production admin queue, included in D-033's shared routing correction.
+- **Verification:** Source/inventory assertion passes; CI and staging deployment pending. Production remains off limits.
+- **Resume condition:** Verify only through the reviewed production release workflow after owner authorization; do not use live production queue data for this QA task.
+
+## D-045 — Late responses from a prior Space can overwrite active Space data
+
+- **Severity:** S2; cross-Space UI state confusion.
+- **Status:** Source fix already exists and the local delayed-response regression passes. Live staging verification remains blocked because the authorized QA account has one Space and the scenario needs two.
+- **Expected:** A delayed Space A response cannot overwrite Space B's manifest, projects or sidebar after the user switches to B.
+- **Actual:** Current layout effects clear old Space state and guard manifest/project/sidebar state commits with a per-effect cancellation flag. The J2.3 regression holds A's project response, switches to B, releases A and confirms only B's project remains.
+- **Evidence:** Existing source change `f46653d0`; browser plan `47503071159` exercised J2.3 on desktop Chromium, mobile Chromium, mobile WebKit and tablet. Staging contains the source via deploy `47503071121`, health 11/11, but this is not a live two-Space functional replay.
+- **Root cause/fix:** Late async responses lacked cancellation at the active-Space boundary; guarded effects prevent state updates after the owning Space effect is cleaned up.
+- **Resume condition:** An already authorized second Space in the same QA account or an explicit allowance to create a temporary second test Space. No extra account was created.
+
 ## NQA-001 — Product end-user accounts share tenant-level plan usage
 
 - **Severity:** Medium; potential quota fairness/product-contract issue.

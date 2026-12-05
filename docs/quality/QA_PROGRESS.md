@@ -11,6 +11,29 @@
 - D-045 has an existing source fix in `f46653d0`: manifest/projects and sidebar fetch effects cancel prior-Space responses before state updates. The delayed-response J2.3 Playwright case passed in workflow `47503071159` for all four projects. Tablet had two unrelated flaky retries and one skipped case; the J2.3 case itself completed. Live staging reproduction remains pending because the authorized QA account has only one Space and the test's two-Space scenario would require adding another.
 - **Next:** investigate D-024 (STT fallback uncertainty/reconciliation) from the owning code path and avoid changing billing behavior without an evidence-backed provider state contract.
 
+## D-024 — STT timeout/fallback accounting audit (2026-12-05)
+
+- Confirmed the gap in `workers/agents/src/voice/dictation-stt.ts`: one reservation covers primary Whisper and the Qwen fallback; after a timeout, fallback success settles the reservation from the fallback response only. The primary call's possible provider charge cannot be attributed because no receipt/generation ID arrived. Both failure branches preserve the hold for the unknown timeout rather than releasing it.
+- CI `47503071183` ran `workers/agents/src/voice/dictation-stt.test.ts` 17/17; its timeout case confirms fallback behavior, but it mocks provider calls and cannot establish OpenRouter's post-timeout billing state.
+- **Ruling:** Do not invent a cost for the timed-out attempt, settle it from fallback usage, or release it until OpenRouter's request/receipt lookup or idempotency behavior is verified; preserves ledger truth — cost if wrong: a conservative unresolved reservation persists and the automatic fallback path may still undercount provider spend.
+- **Blocker/resume condition:** obtain verifiable provider semantics for retrieving/settling a generation after timeout without the response's generation ID, then design per-attempt reservation/reconciliation. No provider test/live call was made. D-024 is recorded in `BUG_TRACKER.md` and remains open.
+- **Next:** audit D-025's catalog-snapshot fallback path; keep attribution of returned OpenRouter usage separate from stale local fallback prices.
+
+## D-025 — OpenRouter snapshot freshness audit (2026-12-05)
+
+- Confirmed `openrouter-plan-catalog.data.ts` is a manually generated 2026-11-30 snapshot. Platform preflight/fallback estimates use static list prices × 1.1. AgentDO final settlement prefers verified provider usage/generation cost; the stale snapshot is not proof that ordinary settled calls are billed incorrectly.
+- The official public catalog read on 2026-12-05 reports the included default model's current headline rates at $0.15/$0.50 per 1M tokens vs the committed $0.105/$0.34; the 1.1 fallback rates are $0.1155/$0.374. These headline rates are not routed endpoint receipts. The full catalog could not be fetched from shell networking, so no catalog refresh or price change was made.
+- **Ruling:** preserve verified provider receipt as settlement authority and treat the stale catalog only as preflight/fallback evidence — prevents false claims about actual charged cost — cost if wrong: reservation estimates may remain below current provider rates when an actual receipt is missing.
+- **Blocker/resume condition:** connected build environment to fetch the complete existing catalog, plus a policy for material price drift that doesn't silently change included-model access or user charges. D-025 remains open.
+- **Next:** review D-033 dead-letter queue topology, beginning with source inventory only; do not deploy or modify production queue resources.
+
+## D-033/D-034 — route failed messages to environment-matched admin DLQs (2026-12-05)
+
+- Source audit found 14 unconsumed unique DLQ target names. The notifications worker separately consumes its own three scoped DLQs. The admin worker has top-level, staging and production consumers that persist `platform_failures` and acknowledge only after the database write. Production channel sessions had pointed at the top-level name instead of the production consumer.
+- Prepared a non-destructive topology correction: all other producer targets use the matching admin DLQ for their Wrangler scope. The contract asserts every target is consumed, the admin DLQ family has all three scopes, and production channel sessions target the production admin queue. Admin error logs now exclude message payloads; a regression test checks this.
+- Local structural verification passes: all five changed Wrangler files parse as TOML; a queue-inventory assertion confirms each DLQ target has a consumer and checks the admin family and production channel-session target; `quality-validate` passes (46 defects / 11 groups / 45 cases / 62 capabilities); `git diff --check` passes. Regenerating the nine quality inventories exposed pre-existing drift in several snapshots, so those generated snapshots are refreshed together. Vitest is not installed in this checkout; honor the instruction to skip dependency installation and use CI for focused execution. No queue message was published. No production deployment.
+- **Next:** commit and push this D-033/D-034 source checkpoint, then inspect focused CI and staging deployment health. Do not claim a live queue event was tested; staging remains health-only.
+
 ## NQA-022 — post-window failure remains unmarked (2026-12-05)
 
 - Commit `972cb0f1` is deployed. CI `47495992159` passed lint, full TypeScript, Agents authority diagnostics 5/5 and Spaces authority route tests 9/9; broad repository suites retain unrelated baseline failures. Staging deploy `47495995258` reports health 11/11.

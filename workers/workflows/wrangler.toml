@@ -86,7 +86,7 @@ max_batch_size = 100
 max_batch_timeout = 10
 max_retries = 3
 max_concurrency = 50
-dead_letter_queue = "naelao-events-dlq"
+dead_letter_queue = "naelao-dlq"
 
 [[services]]
 binding = "SPACES_WORKER"
@@ -196,7 +196,7 @@ max_batch_size = 100
 max_batch_timeout = 10
 max_retries = 3
 max_concurrency = 50
-dead_letter_queue = "naelao-events-dlq-staging"
+dead_letter_queue = "naelao-dlq-staging"
 
 
 [[env.staging.services]]
@@ -300,7 +300,7 @@ max_batch_size = 100
 max_batch_timeout = 10
 max_retries = 3
 max_concurrency = 50
-dead_letter_queue = "naelao-events-dlq-production"
+dead_letter_queue = "naelao-dlq-production"
 
 
 [[env.production.services]]

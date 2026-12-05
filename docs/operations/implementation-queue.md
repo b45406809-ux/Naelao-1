@@ -443,9 +443,12 @@ full surface inventory, journey groups, contract/state-machine/config audits, se
 email, voice, mobile/a11y, performance and chaos checks, competitor matrix, and tasks NQA01–NQA20.
 The owner-authorized QA repair work remains active. NQA-004 terminal status hydration is fixed and
 staging-verified in `b0a53c2a` (CI `47503071183`, browser plan `47503071159`, staging deploy
-`47503071121`). D-023 is closed as a false positive after source audit. Current task: investigate
-D-024's STT fallback/reconciliation path, keeping billing fail-closed until the state contract is
-known. D-045 has an existing source fix and local J2.3 regression evidence; staging two-Space
+`47503071121`). D-023 is closed as a false positive after source audit. D-024's source audit is
+complete and blocked on verifiable provider timeout/receipt semantics. D-025's catalog audit is
+complete and blocked on full catalog refresh/policy. Current task: validate and ship the additive
+D-033/D-034 dead-letter routing correction to staging; do not publish a synthetic queue event or
+deploy production.
+D-045 has an existing source fix and local J2.3 regression evidence; staging two-Space
 acceptance is blocked by the one-account/one-Space constraint. NQA-022's read-only `SPACE_DO` binding/namespace audit is
 complete: workflow `47502537355` confirms the staging service and class bindings, and source confirms
 the `(tenant_id, space_id)` namespace path. This does not identify the exact DO instance/handler
@@ -478,8 +481,35 @@ route is registered; the actual `/v1/spaces/:spaceId/voice/transcribe` is behind
 session verification and the Product-session route allowlist. D-045 remains open for live staging
 acceptance: source has cancellation guards (`f46653d0`) and J2.3's held-response race passes in all
 four browser-plan projects (`47503071159`), but the QA account has only one Space. **Next action:**
-inspect D-024's STT fallback/reconciliation control path and provider outcome semantics before any
-billing changes; keep live inference disabled.
+audit D-025's catalog-snapshot fallback pricing and identify a safe monitor/refresh contract; do not
+change price authority based on an unverified snapshot.
+
+**D-024 checkpoint (2026-12-05):** Source audit confirms one STT reservation covers primary Whisper and
+fallback Qwen. A timeout returns no provider generation ID, yet a successful fallback settles the
+single reservation using fallback usage. The primary request may or may not incur a provider charge;
+no receipt/lookup contract is verified. `dictation-stt.test.ts` passes 17/17 in CI but mocks provider
+billing. **Ruling:** keep D-024 open and do not fabricate a primary-attempt cost or release the
+unknown reservation until provider receipt/lookup semantics exist; cost if wrong: conservative
+unresolved reservations persist and fallback may still undercount actual provider spend. Resume when
+post-timeout OpenRouter reconciliation/idempotency semantics are evidenced. **Next action:** inspect
+D-025's static catalog and rate-card fallback path without changing prices.
+
+**D-025 checkpoint (2026-12-05):** The catalog snapshot is dated 2026-11-30; static list × 1.1 is
+used for platform preflight/fallback estimates. Final settlement prefers verified OpenRouter
+generation cost, so the snapshot does not establish an ordinary settled-charge defect. The official
+public catalog read on 2026-12-05 showed the default model's headline rate at $0.15/$0.50 per 1M
+tokens versus the committed $0.105/$0.34; this is not a routed provider receipt. Full model catalog
+fetch failed from shell networking, so no prices or access changed. **Ruling:** preserve verified
+provider cost as settlement authority; treat catalog as estimation evidence — prevents false billing
+claims — cost if wrong: reservation estimates remain low when provider receipts are missing. Resume
+with full public catalog in a connected build environment and an approved price-drift policy.
+**Next action:** run focused CI and staging health after the D-033/D-034 source checkpoint is pushed.
+
+**D-033/D-034 ruling:** route non-notification DLQs to the existing environment-matched admin DLQ
+consumers, while keeping Notifications' own consumed DLQs; remove payload values from admin error
+logs — restores persistence of exhausted messages and reduces sensitive-data exposure in logs —
+cost if wrong: shared admin ingestion may increase queue contention, and queued payloads remain stored
+in the existing operator-review table.
 
 ## Paused plan — Single-owner bots, groups, caller-pays billing, and bot/chat terminology
 

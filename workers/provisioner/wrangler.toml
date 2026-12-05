@@ -16,7 +16,7 @@ max_batch_size = 1
 max_batch_timeout = 30
 max_retries = 3
 max_concurrency = 10
-dead_letter_queue = "naelao-provisioning-dlq"
+dead_letter_queue = "naelao-dlq"
 
 [[d1_databases]]
 binding = "PLATFORM_DB"
@@ -80,7 +80,7 @@ max_batch_size = 1
 max_batch_timeout = 30
 max_retries = 3
 max_concurrency = 10
-dead_letter_queue = "naelao-provisioning-dlq-staging"
+dead_letter_queue = "naelao-dlq-staging"
 
 
 [[env.staging.d1_databases]]
@@ -114,7 +114,7 @@ max_batch_size = 1
 max_batch_timeout = 30
 max_retries = 3
 max_concurrency = 10
-dead_letter_queue = "naelao-provisioning-dlq-production"
+dead_letter_queue = "naelao-dlq-production"
 
 
 [[env.production.d1_databases]]

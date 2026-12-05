@@ -20,4 +20,20 @@ describe("DLQ persistence queue redelivery", () => {
     expect(first.retry).not.toHaveBeenCalled();
     expect(redelivery.retry).not.toHaveBeenCalled();
   });
+
+  it("does not write dead-letter payloads to application logs", async () => {
+    const run = vi.fn(async () => undefined);
+    const bind = vi.fn((..._params: unknown[]) => ({ run }));
+    const prepare = vi.fn(() => ({ bind }));
+    const message = { id: "message-private", body: { type: "webhook.failed", email: "private@example.test", token: "do-not-log" }, ack: vi.fn(), retry: vi.fn() };
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await queue({ messages: [message] } as never, { PLATFORM_DB: { prepare } } as never);
+      const output = error.mock.calls.flat().join(" ");
+      expect(output).toContain("message-private");
+      expect(output).toContain("webhook.failed");
+      expect(output).not.toContain("private@example.test");
+      expect(output).not.toContain("do-not-log");
+    } finally { error.mockRestore(); }
+  });
 });

@@ -27,7 +27,7 @@ max_batch_size = 100
 max_batch_timeout = 10
 max_retries = 3
 max_concurrency = 20
-dead_letter_queue = "naelao-events-dlq"
+dead_letter_queue = "naelao-dlq"
 
 [vars]
 ENVIRONMENT = "development"
@@ -64,7 +64,7 @@ max_batch_size = 100
 max_batch_timeout = 10
 max_retries = 3
 max_concurrency = 20
-dead_letter_queue = "naelao-events-dlq-staging"
+dead_letter_queue = "naelao-dlq-staging"
 
 
 [[env.production.analytics_engine_datasets]]
@@ -88,7 +88,7 @@ max_batch_size = 100
 max_batch_timeout = 10
 max_retries = 3
 max_concurrency = 20
-dead_letter_queue = "naelao-events-dlq-production"
+dead_letter_queue = "naelao-dlq-production"
 
 # NQA07: Workers Logs (structured request_id logs). Non-inheritable, so declared per environment.
 [observability]

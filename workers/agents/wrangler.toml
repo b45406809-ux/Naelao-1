@@ -266,7 +266,7 @@ max_batch_size = 1
 max_batch_timeout = 5
 max_retries = 3
 max_concurrency = 50
-dead_letter_queue = "naelao-agent-ticks-dlq"
+dead_letter_queue = "naelao-dlq"
 
 [[queues.consumers]]
 queue = "naelao-channel-sessions"
@@ -274,7 +274,7 @@ max_batch_size = 1
 max_batch_timeout = 5
 max_retries = 3
 max_concurrency = 10
-dead_letter_queue = "naelao-channel-sessions-dlq"
+dead_letter_queue = "naelao-dlq"
 
 [triggers]
 # Hourly → poll webhook-less connectors (e.g. Gumroad) + drain each space's channel heartbeat
@@ -771,7 +771,7 @@ max_batch_size = 1
 max_batch_timeout = 5
 max_retries = 3
 max_concurrency = 50
-dead_letter_queue = "naelao-agent-ticks-dlq-staging"
+dead_letter_queue = "naelao-dlq-staging"
 
 [[env.staging.queues.consumers]]
 queue = "naelao-channel-sessions-staging"
@@ -779,7 +779,7 @@ max_batch_size = 1
 max_batch_timeout = 5
 max_retries = 3
 max_concurrency = 10
-dead_letter_queue = "naelao-channel-sessions-dlq-staging"
+dead_letter_queue = "naelao-dlq-staging"
 
 
 [env.staging.triggers]
@@ -1042,7 +1042,7 @@ max_batch_size = 1
 max_batch_timeout = 5
 max_retries = 3
 max_concurrency = 50
-dead_letter_queue = "naelao-agent-ticks-dlq-production"
+dead_letter_queue = "naelao-dlq-production"
 
 [[env.production.queues.consumers]]
 queue = "naelao-channel-sessions-production"
@@ -1050,7 +1050,7 @@ max_batch_size = 1
 max_batch_timeout = 5
 max_retries = 3
 max_concurrency = 10
-dead_letter_queue = "naelao-channel-sessions-dlq"
+dead_letter_queue = "naelao-dlq-production"
 
 
 [env.production.triggers]

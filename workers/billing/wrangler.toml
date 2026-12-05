@@ -38,7 +38,7 @@ max_batch_size = 100
 max_batch_timeout = 5
 max_retries = 3
 max_concurrency = 50
-dead_letter_queue = "naelao-billing-events-dlq"
+dead_letter_queue = "naelao-dlq"
 
 # Billing provider: Lemon Squeezy ONLY (Stripe removed in the vendor cutover).
 # Secrets (set via `wrangler secret put`, per environment):
@@ -128,7 +128,7 @@ max_batch_size = 100
 max_batch_timeout = 5
 max_retries = 3
 max_concurrency = 50
-dead_letter_queue = "naelao-billing-events-dlq-staging"
+dead_letter_queue = "naelao-dlq-staging"
 
 # Billing provider: Lemon Squeezy ONLY (Stripe removed in the vendor cutover).
 # Secrets (set via `wrangler secret put`, per environment):
@@ -175,7 +175,7 @@ max_batch_size = 100
 max_batch_timeout = 5
 max_retries = 3
 max_concurrency = 50
-dead_letter_queue = "naelao-billing-events-dlq-production"
+dead_letter_queue = "naelao-dlq-production"
 
 # Billing provider: Lemon Squeezy ONLY (Stripe removed in the vendor cutover).
 # Secrets (set via `wrangler secret put`, per environment):

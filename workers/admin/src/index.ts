@@ -44,7 +44,7 @@ export async function queue(
 
       // Log for operator alert visibility
       console.error(
-        `[admin/dlq] PERMANENT FAILURE type=${messageType} at=${now} body=${JSON.stringify(body).slice(0, 500)}`
+        `[admin/dlq] PERMANENT FAILURE message_id=${message.id} type=${messageType} at=${now}`
       );
 
       message.ack();
