@@ -278,6 +278,14 @@ describe("Space Template activation and shared-extension lifecycle routing", () 
 });
 
 describe("owner-controlled bot group routing", () => {
+  it("allows only the exact bot mention-policy resource", () => {
+    expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test("/spaces/s/projects/bot-1/mention-policy"))).toBe(true);
+    for (const path of [
+      "/spaces/s/projects/bot-1/mention-policy/other",
+      "/spaces/s/projects/bot-1/mention-policy/owner-chat",
+    ]) expect(PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path))).toBe(false);
+  });
+
   it.each([
     "/spaces/s/group-bots",
     "/spaces/s/groups",

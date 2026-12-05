@@ -2217,6 +2217,19 @@ export async function setBotPaused(spaceId: string, projectId: string, paused: b
   });
 }
 
+export type BotMentionPolicy = "nobody" | "group_members" | "anyone";
+export async function getBotMentionPolicy(spaceId: string, botId: string, session: SessionCredentials): Promise<BotMentionPolicy> {
+  const response = await apiFetch<{ data: { project_id: string; policy: BotMentionPolicy } }>(
+    `/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(botId)}/mention-policy`, { session, cache: "no-store" });
+  return response.data.policy;
+}
+export async function setBotMentionPolicy(spaceId: string, botId: string, policy: BotMentionPolicy, session: SessionCredentials): Promise<BotMentionPolicy> {
+  const response = await apiFetch<{ data: { project_id: string; policy: BotMentionPolicy } }>(
+    `/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(botId)}/mention-policy`,
+    { method: "PUT", session, cache: "no-store", body: JSON.stringify({ policy }) });
+  return response.data.policy;
+}
+
 export type GroupPublishCandidate = { path: string; size: number; source_hash: string; destination_hash: string | null; destination_too_large: boolean };
 export async function listGroupPublishCandidates(spaceId: string, threadId: string, session: SessionCredentials): Promise<{ data: GroupPublishCandidate[]; truncated: boolean }> {
   const response = await apiFetch<{ data: GroupPublishCandidate[]; truncated?: boolean }>(`/v1/spaces/${encodeURIComponent(spaceId)}/groups/${encodeURIComponent(threadId)}/files/publish-candidates`, { session, cache: "no-store" });

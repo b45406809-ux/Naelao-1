@@ -57,6 +57,8 @@ import {
   setExternalKnowledgePublicationArchived,
   setSpaceSharedChannelKnowledge,
   setBotPaused,
+  getBotMentionPolicy,
+  setBotMentionPolicy,
   unpublishExternalKnowledge,
   updateProject,
   type AgentDefinitionSummary,
@@ -69,6 +71,7 @@ import {
   type Project,
   type ProjectDepartment,
   type ProjectUsageSummary,
+  type BotMentionPolicy,
   type ThreadSummary,
   type WebsiteConnection,
   type WebsiteKnowledgeCrawlResult,
@@ -181,8 +184,21 @@ export default function ProjectDetailPage() {
   const [draftSpendCap, setDraftSpendCap] = React.useState("0");
   const [draftExternalDailyMessageCap, setDraftExternalDailyMessageCap] = React.useState("0");
   const [draftDefaultAgentId, setDraftDefaultAgentId] = React.useState("");
+  const [botMentionPolicy, setBotMentionPolicyDraft] = React.useState<BotMentionPolicy>("group_members");
+  const [savingMentionPolicy, setSavingMentionPolicy] = React.useState(false);
+  const [mentionPolicyLoadFailed, setMentionPolicyLoadFailed] = React.useState(false);
 
   const creds = session ? { sessionToken: session.session_token, endUserId: session.end_user_id } : null;
+
+  React.useEffect(() => {
+    let current = true;
+    if (!creds || !project || project.created_by !== session?.end_user_id || project.role === "space") return () => { current = false; };
+    setMentionPolicyLoadFailed(false);
+    void getBotMentionPolicy(activeSpaceId, project.id, creds)
+      .then((policy) => { if (current) setBotMentionPolicyDraft(policy); })
+      .catch(() => { if (current) setMentionPolicyLoadFailed(true); });
+    return () => { current = false; };
+  }, [activeSpaceId, project, session]);
 
   React.useEffect(() => {
     let current = true;
@@ -493,6 +509,21 @@ export default function ProjectDetailPage() {
       show(err instanceof Error ? err.message : "Failed to save settings (admin role required)");
     } finally {
       setSavingSettings(false);
+    }
+  }
+
+  async function handleSaveMentionPolicy() {
+    if (!creds || !project || savingMentionPolicy) return;
+    setSavingMentionPolicy(true);
+    try {
+      const saved = await setBotMentionPolicy(activeSpaceId, project.id, botMentionPolicy, creds);
+      setBotMentionPolicyDraft(saved);
+      setMentionPolicyLoadFailed(false);
+      show("Mention policy saved");
+    } catch (err) {
+      show(err instanceof Error ? err.message : "Couldn't save mention policy");
+    } finally {
+      setSavingMentionPolicy(false);
     }
   }
 
@@ -1228,6 +1259,23 @@ export default function ProjectDetailPage() {
             style={{ maxWidth: 100, textAlign: "right" }}
           />
         </div>
+        {creds && project.created_by === session?.end_user_id && project.role !== "space" && <div className="settings-row">
+          <div>
+            <div className="settings-row-label">Who can mention this bot in group chats?</div>
+            <div className="settings-row-sub">Nobody allows owner-only direct use. Group members allows accepted bot owners. Anyone still requires the sender to have access to the group.</div>
+            {mentionPolicyLoadFailed && <div role="status" style={{ color: "var(--warning, #d99b24)", fontSize: 11 }}>Couldn't load the saved policy. Refresh this page before changing it.</div>}
+          </div>
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <FormSelect aria-label="Group mention policy" value={botMentionPolicy} onChange={(event) => setBotMentionPolicyDraft(event.target.value as BotMentionPolicy)} style={{ maxWidth: 200 }}>
+              <option value="nobody">Nobody</option>
+              <option value="group_members">Group members</option>
+              <option value="anyone">Anyone with group access</option>
+            </FormSelect>
+            <Button size="sm" onClick={() => void handleSaveMentionPolicy()} disabled={savingMentionPolicy || mentionPolicyLoadFailed}>
+              {savingMentionPolicy ? "Saving…" : "Save"}
+            </Button>
+          </div>
+        </div>}
         <div className="settings-row">
           <Button size="sm" onClick={handleSaveSettings} disabled={savingSettings}>
             {savingSettings ? "Saving…" : "Save settings"}

@@ -16,10 +16,12 @@ describe("mention-run in a group thread", () => {
     const posted: string[] = [];
     let modernGroup = false;
     let crowdedGroup = false;
+    let mentionAllowedBotIds: string[] | null = null;
     let running = 0;
     let maxRunning = 0;
     const spaces = fetcherOf(async (req) => {
       const url = new URL(req.url);
+      if (url.pathname.endsWith("/mention-targets")) return Response.json({ allowed_bot_ids: mentionAllowedBotIds ?? ["pA", "pB", "pC", "pD", "pE"] });
       if (url.pathname.endsWith("/sessions/sess-1/compact-scope")) return Response.json({
         owned_by_caller: true, project_id: "pB", thread_id: "t1", private_scratchpad: false,
       });
@@ -88,6 +90,10 @@ describe("mention-run in a group thread", () => {
       const modern = await post("@m2 please");
       expect(((await modern.json()) as { dispatched: Array<{ agent_id: string }> }).dispatched.map((d) => d.agent_id)).toEqual(["m2"]);
       expect(runProjects).toEqual(["pB"]);
+      mentionAllowedBotIds = ["pA"];
+      const refusedByOwner = await post("@m2 please");
+      expect(((await refusedByOwner.json()) as { dispatched: unknown[] }).dispatched).toEqual([]);
+      mentionAllowedBotIds = null;
       crowdedGroup = true;
       const capped = await post("hello everyone");
       expect(((await capped.json()) as { dispatched: Array<{ agent_id: string }> }).dispatched.map((d) => d.agent_id))

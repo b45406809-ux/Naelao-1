@@ -5892,6 +5892,32 @@ app.put(botGuestModelPolicyPath, async (c) => {
   return new Response(response.body, { status: response.status,
     headers: { "content-type": response.headers.get("content-type") ?? "application/json", "cache-control": "no-store" } });
 });
+const botMentionPolicyPath = "/spaces/:spaceId/projects/:projectId/mention-policy";
+app.use(botMentionPolicyPath, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use(botMentionPolicyPath, requireSpaceMembership({ GET: "member", PUT: "member" }));
+app.get(botMentionPolicyPath, async (c) => {
+  const { spaceId, projectId } = c.req.param();
+  const identity = getCallerIdentity(c);
+  if (!identity.tenantId || !identity.userId) return c.json({ error_code: "unauthorized" }, 401);
+  const stub = await spaceDoStub(c.env, spaceId, identity.tenantId);
+  const response = await forwardToSpaceDO(stub,
+    `/projects/${encodeURIComponent(projectId)}/mention-policy?viewer_id=${encodeURIComponent(identity.userId)}`, "GET");
+  return new Response(response.body, { status: response.status,
+    headers: { "content-type": response.headers.get("content-type") ?? "application/json", "cache-control": "no-store" } });
+});
+app.put(botMentionPolicyPath, async (c) => {
+  const { spaceId, projectId } = c.req.param();
+  const identity = getCallerIdentity(c);
+  if (!identity.tenantId || !identity.userId) return c.json({ error_code: "unauthorized" }, 401);
+  let body: Record<string, unknown>;
+  try { body = await c.req.json<Record<string, unknown>>(); }
+  catch { return c.json({ error_code: "bad_request" }, 400); }
+  const stub = await spaceDoStub(c.env, spaceId, identity.tenantId);
+  const response = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(projectId)}/mention-policy`, "PUT",
+    JSON.stringify({ ...body, actor_user_id: identity.userId }));
+  return new Response(response.body, { status: response.status,
+    headers: { "content-type": response.headers.get("content-type") ?? "application/json", "cache-control": "no-store" } });
+});
 registerProjectMcpRoutes(app, requireManageableAutomationProject);
 
 // The LSP indexer is an optional, owner-installed project extension. Templates can name
@@ -10612,6 +10638,20 @@ app.post("/internal/spaces/:spaceId/groups/:threadId/guest-authority", async (c)
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const res = await forwardToSpaceDO(stub, `/groups/${encodeURIComponent(threadId)}/guest-authority`, "POST", JSON.stringify(body));
   return new Response(res.body, { status: res.status, headers: { "content-type": res.headers.get("content-type") ?? "application/json", "cache-control": "no-store" } });
+});
+
+// Group mention admission returns only eligible bot IDs; owner identities and settings stay in SpaceDO.
+app.use("/internal/spaces/:spaceId/groups/:threadId/mention-targets", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.post("/internal/spaces/:spaceId/groups/:threadId/mention-targets", async (c) => {
+  const { spaceId, threadId } = c.req.param();
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!tenantId) return c.json({ error_code: "unauthorized" }, 401);
+  const body = await c.req.json<{ actor_user_id?: string }>().catch(() => ({} as Record<string, never>));
+  if (!body.actor_user_id) return c.json({ error_code: "bad_request" }, 400);
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const res = await forwardToSpaceDO(stub, `/groups/${encodeURIComponent(threadId)}/mention-targets`, "POST", JSON.stringify(body));
+  return new Response(res.body, { status: res.status,
+    headers: { "content-type": res.headers.get("content-type") ?? "application/json", "cache-control": "no-store" } });
 });
 
 // Resolve a single group capability from a bot-bound extension installation. The caller may

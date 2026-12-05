@@ -65,6 +65,7 @@ describe("bot ownership transfer", () => {
     const { call, storage } = setup();
     const now = new Date().toISOString();
     storage.sql.exec("INSERT INTO bot_guest_model_policies(project_id,space_id,owner_user_id,guest_model_id,updated_at) VALUES('bot-a','space-a','owner-a','openrouter/provider/model',?)", now);
+    storage.sql.exec("INSERT INTO bot_mention_policies(project_id,space_id,owner_user_id,policy,updated_at) VALUES('bot-a','space-a','owner-a','nobody',?)", now);
     storage.sql.exec("INSERT INTO threads(id,space_id,project_id,title,status,thread_kind,thread_tier,created_by,created_at,updated_at) VALUES('old-chat','space-a','bot-a','Private history','active','primary','tier_4_scratchpad','owner-a',?,?)", now, now);
     storage.sql.exec("INSERT INTO threads(id,space_id,project_id,title,status,thread_kind,thread_tier,created_at,updated_at) VALUES('host-group','space-a','bot-a','Host group','active','primary','tier_2_task',?,?)", now, now);
     storage.sql.exec("INSERT INTO threads(id,space_id,project_id,title,status,thread_kind,thread_tier,created_at,updated_at) VALUES('guest-group','space-a','bot-c','Guest group','active','primary','tier_2_task',?,?)", now, now);
@@ -90,6 +91,7 @@ describe("bot ownership transfer", () => {
     expect(storage.sql.exec("SELECT created_by FROM projects WHERE id='bot-a'").toArray()).toEqual([{ created_by: "owner-b" }]);
     expect(storage.sql.exec("SELECT user_id,role FROM project_members WHERE project_id='bot-a'").toArray()).toEqual([{ user_id: "owner-b", role: "owner" }]);
     expect(storage.sql.exec("SELECT owner_user_id FROM bot_guest_model_policies WHERE project_id='bot-a'").toArray()).toEqual([{ owner_user_id: "owner-b" }]);
+    expect(storage.sql.exec("SELECT owner_user_id,policy FROM bot_mention_policies WHERE project_id='bot-a'").toArray()).toEqual([{ owner_user_id: "owner-b", policy: "nobody" }]);
     expect(storage.sql.exec("SELECT bot_owner_user_id,group_pool_enabled FROM bot_group_memberships WHERE id='host-member'").toArray()).toEqual([{ bot_owner_user_id: "owner-b", group_pool_enabled: 0 }]);
     expect(storage.sql.exec("SELECT status FROM bot_group_memberships WHERE id='bot-a-guest'").toArray()).toEqual([{ status: "removed" }]);
 

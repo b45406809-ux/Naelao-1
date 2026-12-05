@@ -787,6 +787,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
 // thread lock. Additionally gated by the Spaces worker's project membership check; the pattern
 // deliberately excludes admin-only routes and does not match project spend/config operations.
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/members(\/[^/]+)?$/,
+  /^\/spaces\/([^/]+)\/projects\/([^/]+)\/mention-policy$/,
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/sub-spaces(?:\/[^/]+)?$/,
   /^\/spaces\/([^/]+)\/projects\/([^/]+)\/activate-thread$/,
   // F-39: read-only workspace file viewer — a project member browses/views the artifacts their

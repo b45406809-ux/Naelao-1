@@ -100,6 +100,21 @@ substeps unless this reconciliation or focused evidence identifies a regression 
 P0 source refresh is documentation-only. No application source, test, migration, staging account,
 quota, or runtime data was modified.
 
+### NQA12 P3.4.1 source delta — group mention preferences
+
+The refreshed spec's bot-owner mention preference was absent from the earlier implementation
+snapshot. The current follow-up adds additive SpaceDO migration 181 (`bot_mention_policies`), an
+owner-only `GET`/`PUT /spaces/:spaceId/projects/:projectId/mention-policy`, exact Product-session
+route admission, and an owner-visible selector on the bot settings page. Modern group dispatch
+uses an internal SpaceDO decision that returns only allowed bot IDs; a `nobody` setting suppresses
+other owners' mentions while preserving the bot owner's direct control. `group_members` is the
+default. All modes remain bounded by accepted group membership, current Space membership and the
+existing payer gate. Ownership transfer moves the saved preference to the new owner. Agent-authored
+replies are appended to chat but are not redispatched, so the current recursive chain depth is one;
+the four-reply fanout limit remains in force. Focused automated tests were added but not run locally
+because dependencies are absent and package installation is disallowed; the syntax and SQLite
+migration smoke checks passed. CI and staging evidence will be recorded in the NQA12 plan row.
+
 ## Existing contracts and implementation map
 
 | Surface | Files / symbols / endpoints | Current behavior and impact |

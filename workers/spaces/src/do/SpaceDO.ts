@@ -3961,6 +3961,18 @@ const MIGRATIONS: Migration[] = [
       FROM bot_group_memberships gm JOIN threads t ON t.id=gm.group_thread_id AND t.space_id=gm.space_id
       WHERE gm.role='host' AND gm.status='accepted' AND t.status='active';`,
   },
+  {
+    version: 181,
+    description: "store per-bot owner-controlled group mention policy",
+    up: `CREATE TABLE IF NOT EXISTS bot_mention_policies (
+        project_id TEXT PRIMARY KEY,
+        space_id TEXT NOT NULL,
+        owner_user_id TEXT NOT NULL,
+        policy TEXT NOT NULL CHECK (policy IN ('nobody','group_members','anyone')),
+        updated_at TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS idx_bot_mention_policies_owner ON bot_mention_policies(space_id,owner_user_id,project_id);`,
+  },
 ];
 
 interface TemplateResourceProposalRow { id: string; blueprint_id: string; requirement_key: string; resource_type: string; required: number;
@@ -7567,6 +7579,13 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (method === "PUT" && guestModelPolicyMatch?.[1]) {
         return this.putBotGuestModelPolicy(guestModelPolicyMatch[1], request);
       }
+      const botMentionPolicyMatch = url.pathname.match(/^\/projects\/([^/]+)\/mention-policy$/);
+      if (method === "GET" && botMentionPolicyMatch?.[1]) {
+        return this.getBotMentionPolicy(botMentionPolicyMatch[1], url.searchParams.get("viewer_id") ?? "");
+      }
+      if (method === "PUT" && botMentionPolicyMatch?.[1]) {
+        return this.putBotMentionPolicy(botMentionPolicyMatch[1], request);
+      }
       // PATCH /projects/:id — configure kind / execution_ceiling / channel_config / spend cap
       if (method === "PATCH" && projectIdMatch?.[1]) {
         return this.updateProject(projectIdMatch[1], request);
@@ -7985,6 +8004,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       const groupGuestAuthorityMatch = url.pathname.match(/^\/groups\/([^/]+)\/guest-authority$/);
       if (method === "POST" && groupGuestAuthorityMatch?.[1]) {
         return this.resolveGroupGuestAuthority(groupGuestAuthorityMatch[1], request);
+      }
+      const groupMentionTargetsMatch = url.pathname.match(/^\/groups\/([^/]+)\/mention-targets$/);
+      if (method === "POST" && groupMentionTargetsMatch?.[1]) {
+        return this.resolveGroupMentionTargets(groupMentionTargetsMatch[1], request);
       }
       const groupExtensionAuthorityMatch = url.pathname.match(/^\/groups\/([^/]+)\/extension-authority$/);
       if (method === "POST" && groupExtensionAuthorityMatch?.[1]) {
@@ -11352,6 +11375,68 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     return Response.json({ data: policy ?? null });
   }
 
+  private getBotMentionPolicy(projectId: string, viewerId: string): Response {
+    if (!viewerId) return Response.json({ error_code: "not_found" }, { status: 404 });
+    const project = queryOne<{ space_id: string; created_by: string | null }>(this.ctx.storage.sql as never,
+      "SELECT space_id,created_by FROM projects WHERE id=? AND status='active'", projectId);
+    if (!project || project.created_by !== viewerId || !this.hasLiveSpaceMembership(project.space_id, viewerId)) {
+      return Response.json({ error_code: "not_found" }, { status: 404 });
+    }
+    const row = queryOne<{ policy: string; updated_at: string }>(this.ctx.storage.sql as never,
+      "SELECT policy,updated_at FROM bot_mention_policies WHERE project_id=? AND space_id=? AND owner_user_id=?",
+      projectId, project.space_id, viewerId);
+    return Response.json({ data: { project_id: projectId, policy: row?.policy ?? "group_members", updated_at: row?.updated_at ?? null } });
+  }
+
+  private async putBotMentionPolicy(projectId: string, request: Request): Promise<Response> {
+    const body = await request.json<{ actor_user_id?: string; policy?: unknown }>()
+      .catch(() => ({} as { actor_user_id?: string; policy?: unknown }));
+    const actorId = body.actor_user_id?.trim() ?? "";
+    if (!actorId || !["nobody", "group_members", "anyone"].includes(String(body.policy))) {
+      return Response.json({ error_code: "bad_request", message: "policy must be nobody, group_members, or anyone" }, { status: 400 });
+    }
+    const project = queryOne<{ space_id: string; created_by: string | null }>(this.ctx.storage.sql as never,
+      "SELECT space_id,created_by FROM projects WHERE id=? AND status='active'", projectId);
+    if (!project || project.created_by !== actorId || !this.hasLiveSpaceMembership(project.space_id, actorId)) {
+      return Response.json({ error_code: "not_found" }, { status: 404 });
+    }
+    const updatedAt = new Date().toISOString();
+    execute(this.ctx.storage.sql as never,
+      `INSERT INTO bot_mention_policies(project_id,space_id,owner_user_id,policy,updated_at) VALUES(?,?,?,?,?)
+       ON CONFLICT(project_id) DO UPDATE SET space_id=excluded.space_id,owner_user_id=excluded.owner_user_id,
+       policy=excluded.policy,updated_at=excluded.updated_at`, projectId, project.space_id, actorId, body.policy, updatedAt);
+    return Response.json({ data: { project_id: projectId, policy: body.policy, updated_at: updatedAt } });
+  }
+
+  /** Return only bot ids that this group poster may invoke. The route is internal-only; user-facing
+   *  thread projections never include owner IDs or owner policy rows. */
+  private async resolveGroupMentionTargets(threadId: string, request: Request): Promise<Response> {
+    const body = await request.json<{ actor_user_id?: string }>().catch(() => ({} as { actor_user_id?: string }));
+    const actorId = body.actor_user_id?.trim() ?? "";
+    const host = this.currentGroupHost(threadId);
+    const actorOwnsAcceptedBot = queryOne<{ found: number }>(this.ctx.storage.sql as never,
+      `SELECT 1 AS found FROM bot_group_memberships gm JOIN projects p ON p.id=gm.member_bot_id
+       WHERE gm.group_thread_id=? AND gm.space_id=? AND gm.bot_owner_user_id=? AND gm.status='accepted'
+         AND p.created_by=gm.bot_owner_user_id AND p.status='active' AND p.space_id=gm.space_id LIMIT 1`,
+      threadId, host?.space_id ?? "", actorId);
+    if (!actorId || !host || !this.hasLiveSpaceMembership(host.space_id, actorId) ||
+      !actorOwnsAcceptedBot || !this.isAcceptedGroupOwner(threadId, actorId)) {
+      return Response.json({ error_code: "group_authority_unavailable" }, { status: 404 });
+    }
+    const rows = queryAll<{ member_bot_id: string; bot_owner_user_id: string; policy: string | null; project_owner: string | null }>(
+      this.ctx.storage.sql as never,
+      `SELECT gm.member_bot_id,gm.bot_owner_user_id,p.created_by AS project_owner,mp.policy
+       FROM bot_group_memberships gm JOIN projects p ON p.id=gm.member_bot_id
+       LEFT JOIN bot_mention_policies mp ON mp.project_id=gm.member_bot_id AND mp.space_id=gm.space_id
+         AND mp.owner_user_id=gm.bot_owner_user_id
+       WHERE gm.group_thread_id=? AND gm.space_id=? AND gm.status='accepted' AND p.status='active' AND p.space_id=gm.space_id
+       ORDER BY gm.created_at,gm.id`, threadId, host.space_id);
+    const allowedBotIds = rows.filter((row) => row.project_owner === row.bot_owner_user_id &&
+      this.hasLiveSpaceMembership(host.space_id, row.bot_owner_user_id) &&
+      (row.policy !== "nobody" || row.bot_owner_user_id === actorId)).map((row) => row.member_bot_id);
+    return Response.json({ allowed_bot_ids: allowedBotIds });
+  }
+
   private async putBotGuestModelPolicy(projectId: string, request: Request): Promise<Response> {
     const body = await request.json<{ actor_user_id?: string; guest_model_id?: unknown; fallback_model_id?: unknown }>()
       .catch(() => ({} as { actor_user_id?: string; guest_model_id?: unknown; fallback_model_id?: unknown }));
@@ -11487,6 +11572,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
          WHERE member_bot_id=? AND role='guest' AND status IN ('pending','accepted')`, now, now, transfer.project_id);
       execute(this.ctx.storage.sql as never,
         "UPDATE bot_guest_model_policies SET owner_user_id=?,updated_at=? WHERE project_id=? AND owner_user_id=?",
+        transfer.to_user_id, now, transfer.project_id, transfer.from_user_id);
+      execute(this.ctx.storage.sql as never,
+        "UPDATE bot_mention_policies SET owner_user_id=?,updated_at=? WHERE project_id=? AND owner_user_id=?",
         transfer.to_user_id, now, transfer.project_id, transfer.from_user_id);
       execute(this.ctx.storage.sql as never,
         "UPDATE bot_ownership_transfers SET status='accepted',resolved_at=? WHERE id=? AND status='pending'",

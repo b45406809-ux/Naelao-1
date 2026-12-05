@@ -2916,6 +2916,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
 // callback-to-messages wiring today (a separate, real follow-up, not solved here).
 // One human message may fan out to at most four bot replies. The same bound applies to
 // private and group threads so a five-bot group cannot produce five simultaneous responses.
+// Group bot replies are appended to the transcript only; they are never passed back into
+// mention-run. Consequently the supported nested bot-to-bot chain has effective depth one today.
 const MAX_MENTION_DISPATCH = 4;
 
 /** Resolves the project's @mentionable agent roster (id+name, filtered to allowed_agent_ids) and
@@ -2955,7 +2957,7 @@ async function resolveMentionRoster(
   }
 }
 
-interface GroupMember { projectId: string; agentId: string; keys: string[] }
+interface GroupMember { projectId: string; agentId: string; keys: string[]; modern?: boolean }
 
 /** Resolves a group thread's members (each member project's bot = its default_agent_id), in stored
  *  group order. Returns null for a non-group thread, a thread outside this space, a caller project
@@ -2985,7 +2987,7 @@ async function resolveThreadGroup(
       const members = ownerControlledMembers.flatMap((member) => {
         if (!member.agent_id) return [];
         const keys = [member.bot_name, member.agent_id].filter((key): key is string => typeof key === "string" && key.length > 0);
-        return [{ projectId: member.bot_id, agentId: member.agent_id, keys }];
+        return [{ projectId: member.bot_id, agentId: member.agent_id, keys, modern: true }];
       });
       return members.length > 0 ? members : null;
     }
@@ -3008,7 +3010,7 @@ async function resolveThreadGroup(
       if (!proj.default_agent_id) continue;
       const def = defs.find((d) => d.id === proj.default_agent_id);
       const keys = [proj.name, proj.slug, def?.name, proj.default_agent_id].filter((k): k is string => typeof k === "string" && k.length > 0);
-      members.push({ projectId: pid, agentId: proj.default_agent_id, keys });
+      members.push({ projectId: pid, agentId: proj.default_agent_id, keys, modern: false });
     }
     return members;
   } catch {
@@ -3044,7 +3046,21 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => 
     const roster: MentionableAgent[] = groupMembers.flatMap((m) => m.keys.map((name) => ({ id: m.projectId, name })));
     const mentionedProjects = parseMentions(body.text, roster);
     mentioned = mentionedProjects;
-    const chosen = mentionedProjects.length > 0 ? groupMembers.filter((m) => mentionedProjects.includes(m.projectId)) : groupMembers;
+    let allowedBotIds = new Set(groupMembers.map((member) => member.projectId));
+    if (groupMembers.some((member) => member.modern)) {
+      const authorityToken = await mintInternalToken(c.env.PLATFORM_SECRET, tenantId);
+      const policyResponse = await c.env.SPACES_WORKER.fetch(new Request(
+        `http://spaces-worker/internal/spaces/${spaceId}/groups/${encodeURIComponent(body.thread_id!)}/mention-targets`,
+        { method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
+          "x-naelao-internal-token": authorityToken }, body: JSON.stringify({ actor_user_id: userId }) }
+      )).catch(() => new Response(null, { status: 503 }));
+      const policyBody = policyResponse.ok
+        ? await policyResponse.json<{ allowed_bot_ids?: string[] }>().catch(() => ({} as { allowed_bot_ids?: string[] }))
+        : {};
+      allowedBotIds = new Set(Array.isArray(policyBody.allowed_bot_ids) ? policyBody.allowed_bot_ids : []);
+    }
+    const chosen = (mentionedProjects.length > 0 ? groupMembers.filter((m) => mentionedProjects.includes(m.projectId)) : groupMembers)
+      .filter((member) => allowedBotIds.has(member.projectId));
     targets = chosen.slice(0, MAX_MENTION_DISPATCH).map((m) => ({ agentId: m.agentId, projectId: m.projectId }));
   } else {
     const { roster, defaultAgentId } = await resolveMentionRoster(c.env, tenantId, spaceId, body.project_id);
