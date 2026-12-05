@@ -31,7 +31,13 @@
 
 **NQA10 checkpoint — observational probe enum deployed; failure correlated again (2026-12-05):** Commit `025ba52d` is pushed and remote-verified. It renames the stage to `space_do_authority_unmarked_404_probe_unmatched`, updates sanitizer/workflow allowlists and tests, and removes unsupported runtime-version claims. `git diff --check` and workflow YAML parsing pass. CI `47480795461`: lint and full TypeScript pass; focused `group-workspace-authority-route.test.ts` 6/6 and Agents diagnostic suite 5/5 pass. Broad suites remain red: root unit/integration 376 failed/3,024 passed; cross-layer contracts 2 failed/176 passed; package/worker 29 failed/5,411 passed/7 skipped; native Node 1 failed/60 passed; conformance 4/4 passed; quality inventory is stale. Staging deploy `47480795470` succeeded through schema checks, Workers, Pages and health probe. The live GLM 5.3 Flash run `7ff527ba-c66f-4be9-88fa-d101e850bf8b` (session `e851ec27-f9f4-4d23-9889-902a43926784`, thread `01e0c104-1577-448e-8a2f-11a9773d3ba0`, request `qa-5522f246-a00a-488e-8485-4fced841e0fd`) again ended `failed` with `group_authority_unavailable`, zero trace steps and no assistant message. Capture `47481525459` matched that request: downstream 404 `not_found`, stage `space_do_authority_unmarked_404_probe_unmatched`; thus the follow-up GET returned the `unmatched` marker, while the original POST remains unmarked. No root cause is established. **Ruling:** add fixed, request-correlated entry/exit events inside the exact SpaceDO authority handler and capture them via a read-only staging-only workflow — distinguishes handler reachability from a downstream response without logging tenant/user/session/body data; cost if wrong: another staging deploy/capture may still leave the platform boundary ambiguous. **Next action:** add the sanitized DO entry/exit events and tests plus a `workflow_dispatch`-only log capture that emits only event, request ID, status and timing; then run focused CI, push, deploy staging, and make one bounded captured tiny GLM retry. Keep access fail-closed and do not change quota or create accounts.
 
-## Current task — NQA10 staging browser acceptance follow-up
+## Current task — bots/groups plan closeout, P7.3.2 staging 500 correlation
+
+The owner's “Start now” priority override selects the single-owner bots/groups plan. P0 is complete; the latest code work for P7.2.3 signed-mention group runtime, P7.3.2 task-board UI, and P7.4 group extension registry/leaderboard is deployed. Do not repeat those substeps. P7.2.3's cross-owner live acceptance remains blocked by email verification; resume only with a verified controlled test inbox or an explicitly approved staging verification route.
+
+**Next action:** investigate the intermittent authenticated Space read 500s recorded in P7.3.2 using existing sanitized staging logs and the recorded request ID `153ce9e5-1609-499f-8af6-32bac2718f6f`; classify the boundary and update the plan/defect evidence before performing another live workflow. Keep authority fail-closed, use the existing QA account, and make no additional LLM calls unless necessary and within the approved $10 cap. NQA10 remains paused with latest NQA-022 evidence and resume condition preserved below.
+
+## Paused task — NQA10 staging browser acceptance follow-up
 
 **NQA10 checkpoint — correlated probe result and observational enum correction (2026-12-05):** The post-deploy browser run `ccb2f123-26d8-49d2-904a-ae7d8458b8a9` (session `ee57fae3-c0a3-418a-b688-e2bed1876cb1`, thread `f3ddc08c-0c70-4a8c-a4a2-d363f6b97cd9`, request `qa-97728006-6b9b-43bc-8517-103b8600f6b2`) used GLM 5.3 Flash and again failed with `group_authority_unavailable`: HTTP 202 enqueue, terminal run failed, trace 200 with zero steps, no assistant message, UI shows failed; elapsed 19.1s. Daily plan usage remains 0/1M. Sanitized capture run `47480257846` matched the exact request ID; it records the original downstream 404 `not_found` with stage `space_do_response_marker_missing_current_runtime`. The follow-up GET on the same namespace stub returned an explicit `unmatched` route marker. This proves only that the stub emitted that marker for the later GET; it does not prove which code version handled the preceding POST. **Ruling:** rename the enum to `space_do_authority_unmarked_404_probe_unmatched` and describe only the follow-up observation — avoids a claim about runtime version unsupported by evidence; cost if wrong: another targeted diagnostic may be needed. The source comment and focused test now state this limit. **Next action:** run `git diff --check`, YAML parsing and focused CI validation, then commit/push this correction; inspect CI and staging deployment before one bounded capture and at most one tiny GLM 5.3 Flash retry. Keep authority fail-closed and do not alter quota or create accounts.
 
@@ -418,24 +424,23 @@ the work already saved, and a condition for retrying. Preserve unpushed work whe
 survives. After local data loss, fetch the recovery branch and pick up from its latest saved
 handoff. Anything that had yet to reach that branch may need to be redone.
 
-## Active plan — Quality, reliability, and competitive parity
+## Paused plan — Quality, reliability, and competitive parity
 
 See the [spec v2](../research/naelao-quality-and-competitive-parity-spec.md): seed defect register
 (25 real launch defects as regressions), full surface inventory, 11 journey groups across 4
 viewports/engines and all roles/plans, contract, state-machine, config-preflight, failure-visibility,
 security, billing, email, voice, mobile/a11y, performance and chaos audits, a 22-row competitor matrix
-seed, and tasks NQA01–NQA20. NQA10 staging-browser acceptance is currently active; the NQA-022
-owner-chat authority failure is the current open defect. Continue it before selecting another plan.
+seed, and tasks NQA01–NQA20. NQA10 staging-browser acceptance is paused by the owner-priority override below; NQA-022 remains open and fail-closed. Resume only after the bots/groups plan is complete or blocked with no independent work.
 Live model cases use GLM 5.3 Flash under the existing spend and account-quota limits.
 
-## Proposed plan — Single-owner bots, groups, caller-pays billing, and bot/chat terminology
+## Active plan — Single-owner bots, groups, caller-pays billing, and bot/chat terminology
 
-See the [implementation plan](../research/bots-groups-caller-pays-plan.md). It records the approved
+See the [implementation plan](../research/single-owner-bots-groups-caller-pays-and-rename-plan.md). It records the approved
 owner, chat-kind, group access, billing, and terminology decisions, followed by additive phases P0–P7
 for inventory, group membership, isolation, caller-pays billing, ownership, sharing retirement,
-public renaming, and SDK extensions. It is queued immediately after the active NQA10 quality plan;
-do not start its implementation until NQA10 is complete or its remaining work is recorded blocked
-with an exact resume condition. P0 begins with `docs/research/bots-and-groups-inventory.md`.
+public renaming, and SDK extensions. Owner instruction “Start now” promoted this plan ahead of NQA10. P0 inventory is already complete in `docs/research/bots-and-groups-inventory.md`; P1–P7 implementation checkpoints are recorded in the plan. Current next action: correlate the P7.3.2 intermittent staging Space read 500s using authorized, sanitized logs and existing request IDs before any further live group workflow. Cross-owner P7.2.3 acceptance remains blocked until a verified controlled test inbox or approved staging verification path is available; do not bypass email verification or create another account.
+
+**Ruling:** the owner’s “Start now” promotes the bots/groups plan ahead of the active NQA10 quality task — follows the explicit priority instruction and lets completed group work resume — cost if wrong: NQA10 investigation is paused until the bots/groups plan is complete or blocked with no independent work.
 
 **Ruling:** Cap groups at 10 bots including the host, bot-to-bot depth at 2 hops, and replies at 3
 per human message — this bounds fan-out and spend — cost if wrong: large teams or deeper workflows
