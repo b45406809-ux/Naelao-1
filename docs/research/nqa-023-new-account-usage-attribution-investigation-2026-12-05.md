@@ -81,10 +81,15 @@ the user's own plan-paid model usage, but it does not prove that it caused this 
    schema version, payer kind, day and run ID. Do not expose other organizations' rows, edit the
    meter, change limits, create another account, or trigger model calls.
 
-The whole billing-usage-summary file has 5 passing tests and one pre-existing stale business-tier
-limit assertion (expected 2M daily; the current entitlement is 100M). Local billing typecheck could
-not run because this checkout lacks @cloudflare/workers-types; no packages were installed. CI and
-staging verification for the source correction are pending.
+The old business-tier limit assertions were also corrected to current entitlements (100M daily,
+350M weekly, 1B monthly). After that update, the whole billing-usage-summary file passes 6/6 and
+quota-windowed passes 12/12 locally. CI for the source correction passed lint and workspace
+typecheck; its broad root unit, contract and package/worker suites remain red on 376, 2 and 19
+failures respectively, including recurring failures and a generated quality-inventory mismatch.
+The new regression passed in CI. Staging deployment passed schema verification, Workers, Pages and
+health. The corrected stale assertions are a separate follow-up checkpoint; rerun CI after its push.
+Local package typecheck cannot run because this checkout lacks @cloudflare/workers-types; no
+packages were installed.
 
 ## Limits
 
