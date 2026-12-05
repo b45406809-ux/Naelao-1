@@ -148,5 +148,48 @@
       "checked": 11,
       "failed": 0
     }
+  },
+  "latest_checkpoint": {
+    "deployed_commit": "972cb0f1b56bc37aa29c49d4596c8547c4aba2c0",
+    "capture_runs": {
+      "agents": "47497028444",
+      "spaces": "47497028629"
+    },
+    "agents_capture": {
+      "matching_event_count": 1,
+      "request_id": "qa-d858f50d-34ee-4ac2-aca3-ecf3a1c3e972",
+      "downstream_status": 404,
+      "downstream_error_code": "not_found",
+      "downstream_stage": "space_do_runtime_marker_probe_missing",
+      "capture_error_category": "capture_window_ended"
+    },
+    "space_do_capture": {
+      "matching_event_count": 0,
+      "capture_error_category": "capture_window_ended"
+    },
+    "attempt": {
+      "run_id": "1d468bb6-2b20-4b9f-adaa-6cd794a019b8",
+      "session_id": "e7db88ec-a538-4bf8-94fc-a91e0fc20f4f",
+      "thread_id": "dd345d01-9de8-438e-9a47-be1334d63ca3",
+      "request_id": "qa-d858f50d-34ee-4ac2-aca3-ecf3a1c3e972",
+      "model": "GLM 5.3 Flash",
+      "prompt": "Reply with exactly OK.",
+      "http_status": 202,
+      "terminal_status": "failed",
+      "error_code": "group_authority_unavailable",
+      "trace_count": 0,
+      "assistant_message_count": 0,
+      "ui_failed": true,
+      "elapsed_ms": 13914
+    },
+    "quota_before_attempt": {
+      "daily_used": 0,
+      "daily_limit": 1000000,
+      "weekly_used": 1884187,
+      "weekly_limit": 2500000,
+      "monthly_used": 1884187,
+      "monthly_limit": 5000000
+    },
+    "interpretation": "After the 5-minute DO update window, the exact request still returned an unmarked 404; the same-session sentinel POST also returned no fixed DO marker. The read-only SpaceDO tail had no matching events. This confirms the request is still failing before planner execution but does not yet prove whether the staging SPACE_DO binding reaches the currently deployed SpaceDO class. Keep the failure open and authority fail-closed."
   }
 }
