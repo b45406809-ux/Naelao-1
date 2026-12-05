@@ -5,13 +5,13 @@ complete; two-owner live billing/host-pool acceptance is blocked on an already a
 staging owner and natural quota. P7.2.3 has the same identity blocker. P7.3.2 historical `/projects`
 500 correlation is blocked pending authenticated builder access or request-correlated staging logs;
 evidence is `docs/quality/benchmarks/evidence/p732-space-read-correlation-2026-12-05.json`.
-Readiness review found no independent code-only work remaining in bots/groups. QA is active again:
-NQA-022's read-only binding and namespace audit is complete, but the exact DO runtime boundary is
-still blocked on request-correlated evidence; keep it parked and do not make another live model
-call. D-032 is fixed: CI `47511180730` passes all four targeted Knowledge suites, and staging
-deploy `47511180725` passes health 11/11. D-048 is the current provider-reasoning-metadata fix,
-confirmed against OpenRouter's Chat Completions contract. No account, quota, production or
-external-message changes.
+Readiness review found no independent code-only work remaining in bots/groups. QA is paused at
+NQA-022's request-correlated runtime-evidence blocker; do not make another live model call. D-032
+is fixed: CI `47511180730` passes all four targeted Knowledge suites, and staging deploy
+`47511180725` passes health 11/11. D-048 is fixed and staging-verified in commit `d1c9a441`
+(CI `47517357802`, staging `47517357762`). The active code task is Managed Providers MS-52,
+which completes the MS-51 Shell runtime-profile preview and safe retry UI. No account, quota,
+production or external-message changes.
 
 **NQA-022 checkpoint — staging deployment allocation probe prepared (2026-12-05):** The deployed authority retry and paired capture remain as recorded below: run `1d468bb6-2b20-4b9f-adaa-6cd794a019b8` returned `group_authority_unavailable` with trace 0; exact Agent capture `47497028444` found 404 `not_found` and `space_do_runtime_marker_probe_missing`; SpaceDO capture `47497028629` had zero matching events. Added a staging-only, workflow-dispatch-only Cloudflare deployment-list query for `naelao-spaces-staging`; it reports only sanitized version IDs, percentages and timestamps and performs no writes. Query `47498607540` reports the latest Spaces version at 100%; no split deployment. Workflow-only deploy `47497899089` passed staging health 11/11; Spaces `e841c288-7796-4129-9f29-ed50c2ed5b42` at 08:15:43Z, Agents `bbe29f98-fd54-4ebb-90ce-2c6ab4e1754a` at 08:18:36Z. CI `47497899181` passed lint/typecheck; broader failures match baseline categories. `git diff --check` and structured evidence validation pass. **Ruling:** repeat one tiny owner-chat retry after the redeploy window — tests whether redeploying unchanged code changes the per-object marker behavior — cost if wrong: one additional minimal model call that settles no usage on immediate authority failure. **Next action:** after 08:23:36Z, paired captures and one tiny GLM retry; keep authority fail-closed.
 
@@ -60,7 +60,7 @@ The existing Managed, Providers and AgentPort plan's MS-51 runtime-profile work 
 
 **Ruling:** make recovery an explicit per-Project retry against the existing owner profile route, after a fresh GET and exact-match check — handles ambiguous network outcomes without repeating template side effects or overwriting a newer owner choice — cost if wrong: the owner may need to refresh and retry after a version conflict.
 
-**Checkpoint:** documentation transition pending. After each implementation push, record commit, CI focused checks, staging deployment result, and remaining blocker here and in `docs/operations/master-implementation-spec.md` MS-52.
+**Checkpoint:** task transition commit `89771d69` is pushed to `Mcbt5s-Backup-2`; its docs-only path did not trigger CI or staging. Implementation is in progress locally. After each implementation push, record commit, CI focused checks, staging deployment result, and remaining blocker here and in `docs/operations/master-implementation-spec.md` MS-52.
 
 ## Paused task — NQA10 staging browser acceptance follow-up
 

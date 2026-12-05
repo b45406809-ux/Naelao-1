@@ -94,14 +94,22 @@ export function evaluateTemplateRuntimeProfiles(blueprint: SpaceBlueprint, plan:
   return decisions;
 }
 
-export interface TemplateRuntimeApplyResult { project_id: string; status: "applied" | "retry_required"; error_code?: string }
+export interface TemplateRuntimeApplyResult {
+  project_id: string;
+  project_label: string;
+  image_profile: string;
+  size_profile: ExecutionProfileName;
+  status: "applied" | "retry_required";
+  error_code?: string;
+}
 
 /** Select the admitted profile for each created Project through the Agents owner route. A failure leaves the Project on the default runtime. */
 export async function applyTemplateRuntimeProfiles(env: TemplateRuntimeEnv, caller: { tenantId: string; userId: string; role: string }, spaceId: string,
   selections: ReadonlyArray<{ projectId: string; label: string; imageProfile: string; sizeProfile: ExecutionProfileName }>): Promise<TemplateRuntimeApplyResult[]> {
   const results: TemplateRuntimeApplyResult[] = [];
   for (const selection of selections) {
-    if (!env.AGENTS_WORKER) { results.push({ project_id: selection.label, status: "retry_required", error_code: "runtime_profile_unavailable" }); continue; }
+    const result = { project_id: selection.projectId, project_label: selection.label, image_profile: selection.imageProfile, size_profile: selection.sizeProfile };
+    if (!env.AGENTS_WORKER) { results.push({ ...result, status: "retry_required", error_code: "runtime_profile_unavailable" }); continue; }
     try {
       const response = await env.AGENTS_WORKER.fetch(new Request(`http://agents/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(selection.projectId)}/main-runtime-profile`, {
         method: "PUT",
@@ -109,10 +117,10 @@ export async function applyTemplateRuntimeProfiles(env: TemplateRuntimeEnv, call
           "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, caller.tenantId) },
         body: JSON.stringify({ profile: selection.sizeProfile, image_profile_id: selection.imageProfile, expected_version: 0 }),
       }));
-      if (response.ok) { results.push({ project_id: selection.label, status: "applied" }); continue; }
+      if (response.ok) { results.push({ ...result, status: "applied" }); continue; }
       const body = await response.json<{ error_code?: string }>().catch(() => ({} as { error_code?: string }));
-      results.push({ project_id: selection.label, status: "retry_required", error_code: body.error_code ?? `status_${response.status}` });
-    } catch { results.push({ project_id: selection.label, status: "retry_required", error_code: "runtime_profile_unavailable" }); }
+      results.push({ ...result, status: "retry_required", error_code: body.error_code ?? `status_${response.status}` });
+    } catch { results.push({ ...result, status: "retry_required", error_code: "runtime_profile_unavailable" }); }
   }
   return results;
 }

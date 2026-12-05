@@ -2349,6 +2349,7 @@ export function saveSidecarRuntimeExecutionProfile(spaceId: string, projectId: s
 }
 export interface ProjectMainRuntimeProfile {
   profile: "lite" | "standard-1" | "standard-2" | "standard-3" | "standard-4";
+  imageProfileId: string;
   source: "project" | "deployment_default";
   version: number;
   updatedBy: string | null;
@@ -2449,7 +2450,7 @@ export function getProjectMainRuntimeProfile(spaceId: string, projectId: string,
   return apiFetch<ProjectMainRuntimeProfile>(projectMainRuntimeProfilePath(spaceId, projectId), { session, cache: "no-store" });
 }
 export function saveProjectMainRuntimeProfile(spaceId: string, projectId: string, session: SessionCredentials, input: {
-  profile: ProjectMainRuntimeProfile["profile"]; expected_version: number;
+  profile: ProjectMainRuntimeProfile["profile"]; expected_version: number; image_profile_id?: string;
 }) {
   return apiFetch<ProjectMainRuntimeProfile>(projectMainRuntimeProfilePath(spaceId, projectId), {
     method: "PUT", session, body: JSON.stringify(input),
@@ -4409,6 +4410,10 @@ export function applySpaceTemplateSetupUpdate(spaceId: string, blueprintId: stri
 }
 export interface SpaceTemplateActivationResult extends Record<string, unknown> {
   projectIds?: string[];
+  runtimeProfiles?: {
+    decisions: NonNullable<SpaceTemplateActivationPreview["runtime_profiles"]>;
+    applied: Array<{ project_id: string; project_label: string; image_profile: string; size_profile: "lite" | "standard-1" | "standard-2" | "standard-3" | "standard-4"; status: "applied" | "retry_required"; error_code?: string }>;
+  };
   coordinationSingletonPolicyApplication?: {
     status: "not_requested" | "applied" | "existing_policy_preserved" | "active_duplicates" | "retry_in_settings";
     singleton_capability_keys?: string[];
@@ -4561,6 +4566,7 @@ export interface SpaceTemplateActivationPreview {
     actions: Array<{ extension_id: string; primitive_id: string; scope: string; resource: string; action: string; purpose: string; required: boolean; status: "available" | "unavailable" }>;
   };
   runtime_requirements: Array<{ project_id: string; runtime_id: string; required: boolean; status: "installable" | "unavailable" | "deferred"; reason: "runtime_provisioning_unavailable" | "owner_approval_required" | "runtime_not_deployed" | "runtime_capability_mismatch" | "subscription_plan_required" | "subscription_resource_limit" | "subscription_slot_limit" | "project_execution_ceiling_required" | "optional_runtime_omitted"; project_slots_required?: number; project_slots_limit?: number; resources?: { cpu_cores: number; memory_mb: number } }>;
+  runtime_profiles?: Array<{ project_id: string; project_index: number; image_profile: string; size_profile: string | null; required: boolean; status: "selected" | "downgraded" | "blocked"; reason: string | null; minimum_plan: string | null; credits_per_hour: number | null }>;
   setup_credentials: Array<{ name: string; description: string; required: boolean }>;
   blockers: string[]; requires_human_activation: true; installs_or_grants_applied: false;
   subspace_roles?: Array<{ key: string; name: string; description?: string }>;

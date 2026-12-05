@@ -7,7 +7,8 @@ import { useProduct } from "@/lib/product-context";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { botHref } from "@/lib/bot-routes";
-import { listMySpaces, createSpace, getSpaceAnalytics, listSpaceTemplates, forkSpaceTemplate, activateSpaceTemplate, previewSpaceTemplateActivation, getSpaceTemplateSetupDraft, saveSpaceTemplateSetupDraft, listSpaceTemplateInstallations, getProjectWorkspaceCleanupStatus, previewSpaceTemplateSetupUpdate, applySpaceTemplateSetupUpdate, previewSpaceTemplateInstallationLifecycle, applySpaceTemplateInstallationLifecycle, archiveAndCleanupProjectWorkspace, previewSpaceSharedExtensionImport, importSpaceSharedExtension, previewSpaceSharedExtensionInstall, installSpaceSharedExtension, type ProjectWorkspaceCleanupResult, type ProjectWorkspaceCleanupStatusItem, type SpaceTemplateInstallationRecord, type SpaceTemplateInstallationLifecyclePreview, type SpaceTemplateActivationPreview, type SpaceTemplateSetupMigrationPreview, type SpaceTemplateExpectedUsageV1, type SpaceTemplateSetupValue, type SpaceTemplateSetupValues, type SpaceSummary, type SpaceTemplateListing, type SpaceSharedExtensionImportReview, type SpaceSharedExtensionInstallReview } from "@/lib/api";
+import { listMySpaces, createSpace, getSpaceAnalytics, listSpaceTemplates, forkSpaceTemplate, activateSpaceTemplate, previewSpaceTemplateActivation, getSpaceTemplateSetupDraft, saveSpaceTemplateSetupDraft, listSpaceTemplateInstallations, getProjectMainRuntimeProfile, saveProjectMainRuntimeProfile, type SpaceTemplateActivationResult, type ProjectWorkspaceCleanupResult, type ProjectWorkspaceCleanupStatusItem, type SpaceTemplateInstallationRecord, type SpaceTemplateInstallationLifecyclePreview, type SpaceTemplateActivationPreview, type SpaceTemplateSetupMigrationPreview, type SpaceTemplateExpectedUsageV1, type SpaceTemplateSetupValue, type SpaceTemplateSetupValues, type SpaceSummary, type SpaceTemplateListing, type SpaceSharedExtensionImportReview, type SpaceSharedExtensionInstallReview } from "@/lib/api";
+import { recoverTemplateRuntimeProfile } from "@/lib/template-runtime-recovery";
 import { listModelBenchmarks, DEFAULT_WORKING_MODEL, type CostTier } from "@naelao/billing-core";
 import { isBlueprintSetupFieldVisible, resolveBlueprintSetupFieldHelpText, resolveBlueprintSetupFieldLabel, resolveBlueprintSetupOptionLabel, type BlueprintSetupField } from "@naelao/agent-sdk";
 import { createLatestRequestFence, parseTemplateExpectedUsageInput } from "@/lib/template-usage-estimate";
@@ -131,7 +132,8 @@ export default function SpacesPage() {
   const [createError, setCreateError] = React.useState<string | null>(null);
   const [activationNotice, setActivationNotice] = React.useState<string | null>(null);
   const [createdSpaceId, setCreatedSpaceId] = React.useState<string | null>(null);
-  const [activationReview, setActivationReview] = React.useState<{ spaceId: string; blueprintId: string; preview: SpaceTemplateActivationPreview; applyCoordinationDefault?: boolean; applyCoordinationSingletonDefault?: boolean; extensionRequirementsReviewed?: boolean; filesystemGrantSelections?: Record<string, Record<string, "KEEP" | "NONE" | "READ" | "READ_WRITE">>; projectKnowledgeSelections?: Record<string, Record<string, string[]>>; subspaceRoleBindings?: Record<string, string> } | null>(null);
+  const [activationReview, setActivationReview] = React.useState<{ spaceId: string; blueprintId: string; preview: SpaceTemplateActivationPreview; applyCoordinationDefault?: boolean; applyCoordinationSingletonDefault?: boolean; extensionRequirementsReviewed?: boolean; filesystemGrantSelections?: Record<string, Record<string, "KEEP" | "NONE" | "READ" | "READ_WRITE">>; projectKnowledgeSelections?: Record<string, Record<string, string[]>>; subspaceRoleBindings?: Record<string, string>; runtimeProfileOutcome?: SpaceTemplateActivationResult["runtimeProfiles"]; activatedProjectIds?: string[] } | null>(null);
+  const [runtimeProfileRetryBusy, setRuntimeProfileRetryBusy] = React.useState<string | null>(null);
   const [knowledgeSetupProjects, setKnowledgeSetupProjects] = React.useState<{ spaceId: string; projectIds: string[] } | null>(null);
   const [dependencyImports, setDependencyImports] = React.useState<Record<string, TemplateDependencyImportProgress>>({});
   const [dependencyImportBusy, setDependencyImportBusy] = React.useState<string | null>(null);
@@ -503,6 +505,52 @@ export default function SpacesPage() {
     }
   }
 
+  async function continueAfterTemplateActivation(spaceId = activationReview?.spaceId, projectIds = activationReview?.activatedProjectIds ?? []) {
+    if (!activationReview) return;
+    const needsExternalProjectKnowledge = activationReview.preview.extension_requirements.knowledge
+      .some(requirement => requirement.access === "owner_published_external");
+    if (needsExternalProjectKnowledge) {
+      setCreateOpen(false);
+      setActivationReview(null);
+      if (spaceId) setKnowledgeSetupProjects({ spaceId, projectIds });
+      return;
+    }
+    setCreateOpen(false);
+    setActivationReview(null);
+    if (spaceId) window.location.assign(`/p/${product.slug}/spaces/${spaceId}?next=settings`);
+  }
+
+  async function retryTemplateRuntimeProfile(projectId: string) {
+    if (!creds || !activationReview || runtimeProfileRetryBusy) return;
+    const target = activationReview.runtimeProfileOutcome?.applied.find(item => item.project_id === projectId && item.status === "retry_required");
+    if (!target) return;
+    setRuntimeProfileRetryBusy(projectId);
+    try {
+      const recovery = await recoverTemplateRuntimeProfile(target,
+        async id => {
+          const current = await getProjectMainRuntimeProfile(activationReview.spaceId, id, creds);
+          return { profile: current.profile, imageProfileId: current.imageProfileId, version: current.version };
+        },
+        async (id, input) => saveProjectMainRuntimeProfile(activationReview.spaceId, id, creds, input));
+      setActivationReview(current => current?.spaceId === activationReview.spaceId ? {
+        ...current,
+        runtimeProfileOutcome: current.runtimeProfileOutcome ? {
+          ...current.runtimeProfileOutcome,
+          applied: current.runtimeProfileOutcome.applied.map(item => {
+            if (item.project_id !== projectId) return item;
+            if (recovery.status === "retry_required") return { ...item, status: "retry_required", error_code: recovery.errorCode };
+            const resolved = { ...item };
+            delete resolved.error_code;
+            return { ...resolved, status: "applied" };
+          }),
+        } : current.runtimeProfileOutcome,
+      } : current);
+      setActivationNotice(recovery.status === "retry_required"
+        ? `Runtime profile for ${target.project_label} still needs attention (${recovery.errorCode}). Refresh its state before trying again.`
+        : `Runtime profile for ${target.project_label} is ready.`);
+    } finally { setRuntimeProfileRetryBusy(null); }
+  }
+
   async function confirmTemplateActivation() {
     if (!creds || !activationReview || !activationReview.preview.ready || activatingTemplate) return;
     const hasExtensionRequirements = activationReview.preview.extension_requirements.knowledge.length > 0 || activationReview.preview.extension_requirements.actions.length > 0;
@@ -528,6 +576,19 @@ export default function SpacesPage() {
       const result = await activateSpaceTemplate(activationReview.spaceId, activationReview.blueprintId, creds, approvedSharedFilesystem, setupValues,
         activationReview.applyCoordinationDefault === true, hasExtensionRequirements && activationReview.extensionRequirementsReviewed === true,
         activationReview.applyCoordinationSingletonDefault === true, activationReview.projectKnowledgeSelections ?? {}, activationReview.subspaceRoleBindings ?? {});
+      if (result.runtimeProfiles) {
+        setActivationReview(current => current?.spaceId === activationReview.spaceId ? {
+          ...current, runtimeProfileOutcome: result.runtimeProfiles,
+          activatedProjectIds: Array.isArray(result.projectIds)
+            ? result.projectIds.filter(projectId => typeof projectId === "string" && /^[A-Za-z0-9._:-]{1,160}$/.test(projectId)) : [],
+        } : current);
+        setActivationNotice(result.coordinationSingletonPolicyApplication?.status === "active_duplicates"
+          ? "The template is installed, but its singleton suggestion was not applied because duplicate active facts use those keys. Resolve the duplicates in Space Settings; existing owner policy was left unchanged."
+          : result.coordinationSingletonPolicyApplication?.status === "retry_in_settings"
+            ? "The template is installed, but its singleton suggestion could not be saved. Review it in Space Settings; existing owner rules remain unchanged."
+            : "Template installed. Review each Project runtime result below; recovery will not repeat template activation.");
+        return;
+      }
       if (result.coordinationSingletonPolicyApplication?.status === "active_duplicates") {
         setActivationNotice("The Space Template was installed, but its singleton suggestion was not applied because multiple active facts use one of those keys. Resolve the duplicates in Space Settings; the owner policy was left unchanged.");
         setActivationReview(current => current ? { ...current, applyCoordinationSingletonDefault: false } : current);
@@ -538,20 +599,10 @@ export default function SpacesPage() {
         setActivationReview(current => current ? { ...current, applyCoordinationSingletonDefault: false } : current);
         return;
       }
-      const needsExternalProjectKnowledge = activationReview.preview.extension_requirements.knowledge
-        .some(requirement => requirement.access === "owner_published_external");
       const projectIds = Array.isArray(result.projectIds)
-        ? result.projectIds.filter(projectId => typeof projectId === "string" && /^[A-Za-z0-9._:-]{1,160}$/.test(projectId))
-        : [];
-      if (needsExternalProjectKnowledge) {
-        setCreateOpen(false);
-        setActivationReview(null);
-        setActivationNotice(null);
-        setKnowledgeSetupProjects({ spaceId: activationReview.spaceId, projectIds });
-        return;
-      }
-      setCreateOpen(false);
-      window.location.assign(`/p/${product.slug}/spaces/${activationReview.spaceId}?next=settings`);
+        ? result.projectIds.filter(projectId => typeof projectId === "string" && /^[A-Za-z0-9._:-]{1,160}$/.test(projectId)) : [];
+      setActivationReview(current => current?.spaceId === activationReview.spaceId ? { ...current, activatedProjectIds: projectIds } : current);
+      await continueAfterTemplateActivation(activationReview.spaceId, projectIds);
     } catch (error) { setCreateError(`Template was not activated: ${error instanceof Error ? error.message : "activation failed"}`); }
     finally { setActivatingTemplate(false); }
   }
@@ -906,11 +957,14 @@ export default function SpacesPage() {
 
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title={activationReview ? "Review Space Template" : "Create a Space"} footer={activationReview ? <>
         <Button variant="secondary" onClick={() => { setCreateOpen(false); setActivationReview(null); }}>Later</Button>
-        {activationReview.preview.setup_fields.length > 0 && <Button variant="secondary" onClick={() => void saveCurrentTemplateDraft()} disabled={savingSetupDraft}>
+        {!activationReview.runtimeProfileOutcome && activationReview.preview.setup_fields.length > 0 && <Button variant="secondary" onClick={() => void saveCurrentTemplateDraft()} disabled={savingSetupDraft}>
           {savingSetupDraft ? "Saving draft…" : setupDraftNeedsReplacement ? "Replace saved draft" : "Save setup for later"}
         </Button>}
-        <Button onClick={() => void confirmTemplateActivation()} disabled={!activationReview.preview.ready || activatingTemplate
-          || (activationReview.preview.extension_requirements.knowledge.length + activationReview.preview.extension_requirements.actions.length > 0 && activationReview.extensionRequirementsReviewed !== true)}>{activatingTemplate ? "Installing…" : "Approve and install"}</Button>
+        {!activationReview.runtimeProfileOutcome && <Button onClick={() => void confirmTemplateActivation()} disabled={!activationReview.preview.ready || activatingTemplate
+          || (activationReview.preview.extension_requirements.knowledge.length + activationReview.preview.extension_requirements.actions.length > 0 && activationReview.extensionRequirementsReviewed !== true)}>{activatingTemplate ? "Installing…" : "Approve and install"}</Button>}
+        {activationReview.runtimeProfileOutcome && activationReview.runtimeProfileOutcome.applied.every(item => item.status === "applied") && <Button onClick={() => void continueAfterTemplateActivation()}>
+          {activationReview.preview.extension_requirements.knowledge.some(requirement => requirement.access === "owner_published_external") ? "Continue setup" : "Open Space"}
+        </Button>}
       </> : createdSpaceId ? <Button onClick={() => window.location.assign(`/p/${product.slug}/spaces/${createdSpaceId}`)}>Open Space</Button> : <><Button variant="secondary" type="button" onClick={() => setCreateOpen(false)}>Cancel</Button><Button onClick={() => void handleCreate()} disabled={creating || !newSpaceName.trim()}>{creating ? "Creating…" : "Create Space"}</Button></>}>
         <form onSubmit={handleCreate} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <label style={{ fontSize: 12 }}>Name<FormInput autoFocus maxLength={100} placeholder="What is this Space for?" value={newSpaceName} onChange={(event) => setNewSpaceName(event.target.value)} required /></label>
@@ -942,8 +996,8 @@ export default function SpacesPage() {
             {activationNotice} <a href={`/p/${product.slug}/spaces/${activationReview.spaceId}?next=settings`}>Open Space Settings</a>.
           </p>}
           {activationReview && <div style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 12, fontSize: 12 }}>
-            <strong>{activationReview.preview.ready ? "Ready for your approval" : "Cannot install yet"}</strong>
-            <p>This preview made no changes and granted no access.</p>
+            <strong>{activationReview.runtimeProfileOutcome ? "Template installed" : activationReview.preview.ready ? "Ready for your approval" : "Cannot install yet"}</strong>
+            <p>{activationReview.runtimeProfileOutcome ? "The template is installed. Runtime profile outcomes are shown below; recovery will not repeat activation." : "This preview made no changes and granted no access."}</p>
             <strong>Extensions</strong>
             {activationReview.preview.dependencies.length ? <ul>{activationReview.preview.dependencies.map(item => <li key={item.extension_id}>
               <strong>{item.extension_id}: {item.status}</strong>{item.required_version ? ` (requires ${item.required_version}${item.available_version ? `; available ${item.available_version}` : ""})` : item.status === "version_unpinned" ? " (pin an exact release before installing this template)" : ""}{item.required_digest ? ` · SHA-256 ${item.required_digest.slice(0, 12)}${item.available_digest && item.available_digest !== item.required_digest ? ` (available ${item.available_digest.slice(0, 12)})` : ""}` : ""}
@@ -1174,6 +1228,29 @@ export default function SpacesPage() {
                   {(activationReview.preview.subspace_mapping_options ?? []).map(option => <option key={option.id} value={option.id}>{option.name}</option>)}
                 </select>
               </label>)}
+            </section>}
+            {activationReview.preview.runtime_profiles?.length ? <section aria-label="Project runtime profile preview" style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 10, margin: "8px 0" }}>
+              <strong>Project runtime profiles</strong>
+              <p style={{ margin: "4px 0", color: "var(--text3)" }}>The approved image and size are applied only after you approve installation. Runtime allocation and usage are subject to the Space plan and current runtime controls.</p>
+              <ul>{activationReview.preview.runtime_profiles.map(item => <li key={`${item.project_index}:${item.project_id}`}>
+                <strong>{item.project_id}</strong> · {item.status === "selected" ? "selected" : item.status === "downgraded" ? "default runtime will be kept" : "blocked"}
+                {item.status === "selected" && item.size_profile ? ` · ${item.image_profile} / ${item.size_profile}` : item.status === "blocked" ? ` · ${item.reason ?? "unavailable"}` : ""}
+                {item.required ? " · required" : " · optional"}{item.minimum_plan && item.minimum_plan !== "free" ? ` · plan floor ${item.minimum_plan}` : ""}
+                {item.credits_per_hour !== null && item.credits_per_hour !== undefined ? ` · ${item.credits_per_hour.toLocaleString()} credits/hour while allocated` : ""}
+                {item.reason && item.status === "downgraded" ? ` · ${item.reason}` : ""}
+              </li>)}</ul>
+            </section> : null}
+            {activationReview.runtimeProfileOutcome && <section aria-label="Project runtime profile results" style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 10, margin: "8px 0" }}>
+              <strong>Runtime profile results</strong>
+              <ul>{activationReview.runtimeProfileOutcome.applied.map(item => <li key={item.project_id}>
+                <strong>{item.project_label}</strong> · {item.image_profile} / {item.size_profile} · {item.status === "applied" ? "applied" : "needs retry"}
+                {item.error_code && <span role="status"> · {item.error_code}</span>}
+                {item.status === "retry_required" && <Button type="button" variant="secondary" disabled={runtimeProfileRetryBusy !== null}
+                  onClick={() => void retryTemplateRuntimeProfile(item.project_id)}>{runtimeProfileRetryBusy === item.project_id ? "Checking current profile…" : "Retry profile safely"}</Button>}
+              </li>)}</ul>
+              {activationReview.runtimeProfileOutcome.decisions.filter(item => item.status === "downgraded").map(item => <p key={`downgraded:${item.project_index}`} role="status">
+                {item.project_id}: the default runtime was kept ({item.reason ?? "optional profile unavailable"}).
+              </p>)}
             </section>}
             <strong>Template evaluation</strong>
             <p>{activationReview.preview.evaluation.passed}/{activationReview.preview.evaluation.total} checks passed · {activationReview.preview.evaluation.evidence} · issued {new Date(activationReview.preview.evaluation.issued_at).toLocaleDateString()}</p>

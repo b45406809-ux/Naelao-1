@@ -107,7 +107,7 @@ describe("template runtime profile routes (MS-51)", () => {
     expect(put).toHaveLength(1);
     expect(put[0]).toMatchObject({ path: "/spaces/space-rt/projects/proj-new/main-runtime-profile", body: { profile: "standard-2", image_profile_id: "video-editing", expected_version: 0 } });
     expect(put[0]!.headers.get("x-naelao-role")).toBe("owner");
-    expect(await response.json()).toMatchObject({ runtimeProfiles: { applied: [{ project_id: "edit", status: "applied" }] } });
+    expect(await response.json()).toMatchObject({ runtimeProfiles: { applied: [{ project_id: "proj-new", project_label: "edit", image_profile: "video-editing", size_profile: "standard-2", status: "applied" }] } });
   });
   it("refuses activation before any Project is created when the plan cannot run the requested size", async () => {
     const h = await harness({ plan: "free", runtime: { imageProfile: "video-editing", sizeProfile: "standard-3" } });
@@ -135,7 +135,7 @@ describe("template runtime profile routes (MS-51)", () => {
     const h = await harness({ putStatus: 403 });
     const response = await h.activate();
     expect(response.status).toBe(201);
-    expect(await response.json()).toMatchObject({ runtimeProfiles: { applied: [{ status: "retry_required" }] } });
+    expect(await response.json()).toMatchObject({ runtimeProfiles: { applied: [{ project_id: "proj-new", project_label: "edit", image_profile: "video-editing", size_profile: "standard-2", status: "retry_required", error_code: "status_403" }] } });
   });
   it("flag off: no preview field, no admission, no selection", async () => {
     const h = await harness({ flag: false, plan: "free", runtime: { imageProfile: "video-editing", sizeProfile: "standard-4" } });

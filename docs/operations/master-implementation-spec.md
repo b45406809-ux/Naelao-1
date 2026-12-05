@@ -766,7 +766,7 @@ safe defaults. The owner can override any of them; until then, implement exactly
 ### - [x] MS-51 — Template-declared Project runtime (image profile and size)
 - **Found, reused:** the approved-image registry (`CONTAINER_IMAGE_REGISTRY`, `parseApprovedContainerImages`, pinned Cloudflare digest, `DYNAMIC_SANDBOX`, `durable_object`, `projectRuntime` profile), `eligibleProjectRuntimeImageProfiles`, the per-Project `project_main_runtime_profiles` row and its owner `PUT main-runtime-profile` route (plan and size checks, audit), `assertDynamicPlan`/`dynamicCreditsPerHour` and the allocation meter, and the Marketplace `requirements` listing shown in the Shell template picker. Existing template `runtimeRequirements` install extension sidecars and were not touched.
 - **Added (flag `TEMPLATE_RUNTIME_PROFILE_ENABLED`, Spaces, `"false"` in all three vars blocks and the resource map):** `BlueprintProject.runtime {imageProfile, sizeProfile?, required?}` (SDK validator rejects packages, setup, image and digest; no first-start install is offered, see `docs/template-runtime-profiles.md`); export option `runtimeProfiles` and publish gate (approved deployed image only, image minimum size filled in); Agents `/container-images` also returns `project_runtime_profiles`; shared pure `admitTemplateRuntimeSize`, `minimumPlanForExecutionProfile`, `executionProfileCreditsPerHour` in `@naelao/entitlements` (Agents `dynamicCreditsPerHour` and disk sizes now delegate to it); activation preview `runtime_profiles`; activation admission before any side effect (required and plan too low: `402 template_runtime_plan_required`; image no longer approved: `422 template_runtime_profile_unavailable`; optional: downgrade to the default runtime with a reason) and selection through the existing owner route at version 0; Marketplace listing `requirements.runtime_profiles` and a Shell template-picker line.
-- **Not done:** live Cloudflare image build/approval, Shell activation-preview display of `runtime_profiles`, and a retry UI for `retry_required`. Local/mock only; flag off.
+- **Not done:** live Cloudflare image build/approval remains blocked on the approved image pipeline. Shell activation-preview display and safe `retry_required` recovery are tracked in MS-52. Local/mock only; flag off.
 
 ### - [ ] MS-52 — Template runtime-profile preview and safe retry recovery
 
@@ -778,7 +778,7 @@ safe defaults. The owner can override any of them; until then, implement exactly
 
 | Checkpoint | Commit | CI | Staging | Result / next action |
 |---|---|---|---|---|
-| Spec and active-task pointer | pending | n/a | n/a | Documentation update; implement preview and recovery UI |
+| Spec and active-task pointer | `89771d69` | docs-only; no run | skipped | Transition committed; implement preview and recovery UI |
 | Shell/API and Spaces result contract | pending | pending | pending | Add tests, run checks, then verify staging deployment |
 | Closeout | pending | pending | pending | Confirm flag remains off; summarize any live image blocker |
 
