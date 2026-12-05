@@ -21,7 +21,7 @@ it as next. NQA10 J2.4 has four-project browser evidence (`47416336886`) and sta
 cleanup, verify a single Tier 6 runtime allocation is reused across branches, and verify cleanup
 status. Use the isolated `qa-*` fixture and local providers; do not use or mutate the staging account.
 
-**J2.5 checkpoint (2026-12-05; status re-read returns 404):** Initial implementation commit
+**J2.5 checkpoint (2026-12-05; browser bridge route corrected):** Initial implementation commit
 `0f281be4` failed browser run `47523701193` before Project creation. Commit `442e9252` selected the
 created Space through the visible switcher and captured diagnostics; run `47525405604` reached
 cleanup. Commit `a52dbdde` exposed HTTP 503 because the local Spaces fixture lacked `AGENTS_WORKER`.
@@ -30,16 +30,8 @@ isolated R2 buckets; Wrangler TOML parsing, `git diff --check`, lint and full Ty
 Browser run `47527178320` reached the cleanup response diagnostic and confirmed the missing binding.
 Commit `a26a3a3d` fixed the duplicate modal Close selector and added a local Spaces service adapter
 for Agents' scope lookup. Lint and full TypeScript pass; staging deployment `47527178315` succeeded.
-Browser matrix `47527885655` now completes Project creation and all bounded cleanup pages in four
-profiles, then the persisted cleanup status request consistently returns HTTP 404. No unexpected
-external calls are made; the status body is not yet included in the failure report. J2.1 and J1.4
-remain flaky and are separate from J2.5. **Ruling:** capture the exact status response body and
-request route before changing product behavior — all four profiles show the same 404, but current
-evidence does not distinguish an inactive/mismatched Space lookup from a proxy routing response —
-cost if wrong: one extra local browser matrix. The template-installation association remains the only
-browser-level seeded business record. Local Playwright/Vitest are not installed and will not be
-installed. **Next action:** add bounded status-response diagnostics, rerun all four profiles, then fix
-the evidenced test fixture or product route; verify cleanup receipts and desktop Tier 6 branch reuse.
+Commit `969dd77d` added status-response diagnostics. Browser matrix `47528809462` completed the
+cleanup UI in all four profiles, then returned `{error_code:"fixture_route_not_found",path:"/v1/spaces/:id/workspace-cleanup-status"}`. The local browser API bridge's product-route allowlist omitted this endpoint, so the persisted read never reached the local Router or Spaces Worker; product status behavior was not implicated. The same matrix also had independent J2.1 and J1.4 flakes; they are outside J2.5. **Ruling:** add only the documented cleanup-status route to the isolated bridge allowlist and keep the browser test pointed at the real local Router/Spaces implementation — avoids masking status behavior with a stub — cost if wrong: a local browser rerun. No external calls or model usage. The template-installation association remains the only browser-level seeded business record. Local Playwright/Vitest are not installed and will not be installed. **Next action:** push the bridge allowlist correction, then confirm persisted cleanup receipts and desktop Tier 6 branch reuse in the four-profile browser matrix.
 
 **Readiness ruling:** D-028 is already fixed and NQA05 is checked complete, so skip the stale
 “Next ready substep: NQA05 D-028” references in the older NQA08 archive. J2.4 is complete from its
