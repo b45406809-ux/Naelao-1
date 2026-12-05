@@ -1,5 +1,12 @@
 # QA progress checkpoint
 
+## NQA-022 — authority diagnostics slice (2026-12-05)
+
+- The Agents → Spaces group-workspace authority failure is still not attributed to an underlying status. The existing SpaceDO test already asserts that a private session returns `is_group:false`; no authorization behavior was changed.
+- Local diagnostic slice now logs only a validated request ID and downstream status, or a sanitized exception class. Spaces forwards the same request ID into the SpaceDO. A new bounded `workflow_dispatch` workflow captures only the whitelisted diagnostic fields for staging and never uploads raw tail output.
+- Added unit cases for the diagnostic-field allowlist. Workflow YAML parsing and `git diff --check` pass. Vitest/typecheck cannot run from this clone without dependencies; pnpm install remains intentionally skipped.
+- **Next:** verify static/CI checks, commit and push this slice, wait for staging deployment, then capture the internal status during one tiny test-account staging prompt after checking the natural quota meter. Keep the daily cap intact and do not call a model before deployment.
+
 ## NQA10 — staging acceptance and agent-run failure (2026-12-04)
 
 - Commit `a65dcf50` is deployed to staging (workflow `47445189825`, success; health workflow passed). Browser run `47445189595` completed successfully in all four projects after the Builder reset hydration wait: desktop Chromium 8 passed/1 skipped, mobile Chromium 9 passed, tablet 6 passed/1 skipped with 2 flaky retries, and mobile WebKit 6 passed with 3 flaky retries. J2.1 still failed on first attempt in tablet and mobile WebKit despite the created Space appearing in four `my-spaces` responses; the UI remained at `/spaces`. J1.4 Builder reset still had first-attempt route timeouts on tablet and WebKit after the API returned its neutral 200 response. J1.5 also remains intermittently flaky on mobile WebKit. No authorization guard was changed.

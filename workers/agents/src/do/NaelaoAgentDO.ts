@@ -51,6 +51,25 @@ type WorkerMergeOutcome = {
   validationReceipts: import("../workspace/worker-integration-validation.js").WorkerIntegrationValidationReceipt[];
   published: boolean;
 };
+
+/** Sanitized diagnostics for the internal group-workspace lookup. Never include request bodies,
+ *  response bodies, tenant/user/workspace identifiers, or exception messages in this log. */
+export function groupWorkspaceAuthorityFailureLog(input: {
+  requestId?: string;
+  status?: number;
+  exceptionName?: string;
+}): Record<string, string | number> {
+  const requestId = input.requestId && /^[A-Za-z0-9._:-]{1,128}$/.test(input.requestId) ? input.requestId : undefined;
+  const status = Number.isInteger(input.status) && input.status! >= 100 && input.status! <= 599 ? input.status : undefined;
+  const exceptionName = input.exceptionName && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(input.exceptionName)
+    ? input.exceptionName : undefined;
+  return {
+    event: "group_workspace_authority_failed",
+    ...(requestId ? { request_id: requestId } : {}),
+    ...(status !== undefined ? { downstream_status: status } : {}),
+    ...(exceptionName ? { exception_name: exceptionName } : {}),
+  };
+}
 // ── NaelaoAgentDO — ReAct Agent Durable Object ───────────────────────────────
 // Fulfills G-D01 through G-D20: Agent runtime with ReAct loop, tool dispatch,
 // timeout watchdog, and SQLite-persisted run state.
@@ -8526,12 +8545,19 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     let verifiedGroupWorkspaceId = verifiedGroupExecution?.group_thread_id;
     if (!verifiedGroupWorkspaceId && this.env.SPACES_WORKER) {
       try {
+        const incomingAuthorityRequestId = request.headers.get("x-request-id") ?? undefined;
+        const authorityRequestId = incomingAuthorityRequestId && /^[A-Za-z0-9._:-]{1,128}$/.test(incomingAuthorityRequestId)
+          ? incomingAuthorityRequestId : undefined;
         const authorityResponse = await this.env.SPACES_WORKER.fetch(new Request(
           `http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/group-workspace-authority`,
-          { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
+          { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json",
+            ...(authorityRequestId ? { "x-request-id": authorityRequestId } : {}) }),
             body: JSON.stringify({ ...(userId ? { actor_user_id: userId } : {}), bot_id: projectId }) },
         ));
-        if (!authorityResponse.ok) return Response.json({ error_code: "group_authority_unavailable" }, { status: 503 });
+        if (!authorityResponse.ok) {
+          console.warn(JSON.stringify(groupWorkspaceAuthorityFailureLog({ requestId: authorityRequestId, status: authorityResponse.status })));
+          return Response.json({ error_code: "group_authority_unavailable" }, { status: 503 });
+        }
         const workspaceAuthority = await readBoundedResponseJson<{ data?: {
           is_group?: boolean; authorized?: boolean; group_thread_id?: string; bot_id?: string; bot_owner_user_id?: string; agent_id?: string; role?: "host" | "guest"; actor_is_bot_owner?: boolean;
         } }>(authorityResponse, 32 * 1024);
@@ -8550,7 +8576,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               bot_owner_user_id: group.bot_owner_user_id, agent_id: group.agent_id };
           }
         }
-      } catch {
+      } catch (error) {
+        console.warn(JSON.stringify(groupWorkspaceAuthorityFailureLog({ requestId: request.headers.get("x-request-id") ?? undefined,
+          exceptionName: error instanceof Error ? error.name : "NonError" })));
         return Response.json({ error_code: "group_authority_unavailable" }, { status: 503 });
       }
     }

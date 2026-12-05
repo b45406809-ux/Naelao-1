@@ -10660,7 +10660,7 @@ app.post("/internal/spaces/:spaceId/sessions/:sessionId/group-workspace-authorit
   const body = await c.req.json<{ actor_user_id?: string; bot_id?: string }>().catch(() => ({} as Record<string, never>));
   if (!body.bot_id) return c.json({ error_code: "bad_request" }, 400);
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
-  const res = await forwardToSpaceDO(stub, `/sessions/${encodeURIComponent(sessionId)}/group-workspace-authority`, "POST", JSON.stringify(body));
+  const res = await forwardToSpaceDO(stub, `/sessions/${encodeURIComponent(sessionId)}/group-workspace-authority`, "POST", JSON.stringify(body), c.req.header("x-request-id"));
   return new Response(res.body, { status: res.status, headers: { "content-type": res.headers.get("content-type") ?? "application/json", "cache-control": "no-store" } });
 });
 
