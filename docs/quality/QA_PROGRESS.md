@@ -1,5 +1,13 @@
 # QA progress checkpoint
 
+## NQA10 — live authority route attribution (2026-12-05)
+
+- Staging deployment for `00ad524f` completed (`47458358352`); Workers, Pages and health probe all passed. CI lint and full-workspace TypeScript passed. The broad unit/integration, cross-layer and package/worker suites remain red in their existing baseline categories; the focused route-diagnostic tests passed.
+- A browser timing mistake in capture `47459882012` was identified from timestamps: its 90-second tail ended at 01:15:06 UTC, while the message was created at 01:15:27 UTC. Capture `47460426427` likewise ended at 01:19:50 UTC and the message arrived at 01:19:50.946 UTC. These zero-event windows do not indicate a logging defect. The first aborted browser attempt did not complete its `/agent/run` request and is not a valid run.
+- With capture active, staging UI run `785848d5-3e2c-41fd-970f-88fa894f164a` (session `5b2f734b-200d-4d93-8669-8703c4a66fc7`, thread `d958b3f5-1b54-4bc1-8b70-5856aa2bac6c`) again failed with `group_authority_unavailable`; the run trace has zero steps. Sanitized capture `47460794664` recorded request `f32aae9f-caab-4fa3-a535-66d2c0e3e339`, HTTP 404 `not_found`, stage `space_do_route_unmatched`. No message text or user/entity data was captured. The plan meter still showed 0 tokens today; no planner/provider call occurred.
+- Read-only source review confirms the Hono Spaces route and the exact `SpaceDO.fetch` POST matcher both exist; no earlier broad session route consumes this path, and staging config binds `SPACE_DO` to `SpaceDO`. The deployment log confirms `naelao-spaces-staging` deployed at version `e58a2aec-a677-4333-b8f6-4440b75e2fa8`. The live 404 therefore narrows the defect to a SpaceDO dispatch/binding/version discrepancy at runtime, but does not yet prove which. The current unit coverage exercises the DO matcher directly, not the full Hono → service binding → DO path.
+- **Next:** add a worker-level integration test that asserts the internal route forwards the exact method/path and preserves the DO match marker. Then add or run a staging-only, content-free route-shape diagnostic if that test passes; preserve fail-closed behavior and do not bypass group authority. Push each tested substep and rerun one tiny GLM 5.3 Flash owner-chat attempt only after the diagnosis/fix is deployed. Keep the account's shared quota untouched; do not create accounts to evade limits.
+
 ## NQA-022 — authority diagnostics slice (2026-12-05)
 
 - The Agents → Spaces group-workspace authority failure is still not attributed to an underlying status. The existing SpaceDO test already asserts that a private session returns `is_group:false`; no authorization behavior was changed.
