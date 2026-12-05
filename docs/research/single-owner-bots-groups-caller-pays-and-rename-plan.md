@@ -516,18 +516,18 @@ answer cannot invoke a third bot, duplicate/cyclic mentions do not rerun an agen
 reply cap applies across branches, target mention policy is rechecked against the source bot owner,
 and the initiating user remains in billing/attribution context.
 
-**Implementation checkpoint:** `98428e2f` adds the bounded dispatch and regressions; `e6b38a49`
-removes internal chain depth from the public response and refreshes generated route/external
-inventories. CI `47575787726` passed lint but exposed a type error for the unnecessary response
-field. Follow-up CI `47576341599` passes lint and full TypeScript and exposed a test-fixture error:
-the global-cap assertion used a two-bot group while expecting four replies. Commit `14a599b8`
-enables the five-bot fixture; CI `47577060531` passes lint and full TypeScript but shows every mock
-reply triggers a nested-policy lookup. The local follow-up limits the nested mention to the first
-reply and asserts the exact four initial bot and project IDs, proving a fifth nested bot is not run.
-Staging `47577060532` passed schema and Worker deployment and is still deploying Pages before health.
-Local `git diff --check` and generated inventory checks pass; focused Vitest/typecheck are unavailable
-because dependencies are absent and the filesystem is full. **Next:** after staging completes, push
-the corrected fixture with an updated checkpoint, then verify focused CI and staging.
+**Implementation checkpoint:** `98428e2f` adds bounded dispatch; `e6b38a49` removes internal chain
+depth from the public response and refreshes generated route/external inventories. Follow-up fixture
+commits `14a599b8` and `bde23bec` establish a five-bot group, make only the first initial bot emit a
+nested mention, and assert exact initial bot/project order (`m2,m1,m3,m4` / `pB,pA,pC,pD`) so the
+queued fifth bot is not executed. CI `47578437854` passes lint, full TypeScript and the focused group
+dispatch test (1/1). Broad CI remains red: 11 package/worker files and 19 tests failed, 5,448 passed
+and 7 skipped, alongside root/cross-layer/native failures. Staging `47578437827` passes ordered
+schema verification, Workers, Pages and health. Local `git diff --check` and generated inventory
+checks pass; local Vitest/typecheck could not run because dependencies are absent and disk space is
+full. **Blocked:** two-owner acceptance needs an already-authorized second staging owner and natural
+quota. No account, quota, usage row or model call was used. Resume live acceptance when those
+prerequisites are available.
 
 ## Completion condition
 

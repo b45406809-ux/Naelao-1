@@ -1,9 +1,5 @@
 # Naelao implementation instructions
 
-## Current task
-
-NQA12 P3.3.6 — verify bounded nested group mentions. Code checkpoints `98428e2f` and `e6b38a49` add the one-hop nested dispatcher, source-bot-owner mention-policy recheck, original-human payer preservation, dedupe and four-reply bound. CI `47576341599` identified the two-member/four-reply fixture error; `14a599b8` enabled the five-bot fixture and is pushed. Its CI `47577060531` passes lint and full TypeScript but the focused test then showed four extra policy lookups because all four mock replies contained mentions. The local regression now gives only the first reply a nested mention and asserts the exact four initial bot IDs / project IDs, demonstrating the fifth nested bot is not run after the global cap. `git diff --check` and generated inventory check pass. Staging `47577060532` passed schema and Workers and is still deploying Pages before health. Local Vitest/typecheck remain unavailable because this checkout has no installed dependencies and the overlay is full; do not install packages. After the staging run completes, push this correction with the updated checkpoint and verify focused CI plus staging. Keep cross-owner live acceptance blocked pending an already-authorized second owner and natural quota. NQA-023 screenshot attribution remains blocked pending authenticated own-tenant evidence. No account creation, quota changes, usage-row edits, other-tenant access or model calls.
-
 ## Autonomous run mode
 
 **Branch authority.** The source of truth is the fetched remote ref `origin/Mcbt5s-Backup-2`, never a
