@@ -12,7 +12,20 @@ is fixed: CI `47511180730` passes all four targeted Knowledge suites, and stagin
 (CI `47517357802`, staging `47517357762`). Managed Providers MS-52 completes the MS-51 Shell
 runtime-profile preview and safe retry UI. Its focused tests and staging deployment passed; the
 feature flag remains off and live image build/approval is still blocked. No account, quota,
-production or external-message changes.
+production or external-message changes. The queue review found NQA05/D-028 is already complete
+(`37d3d2fc`, `22dfdb6a`, and 170/170 contract tests), despite an older NQA08 paragraph still naming
+it as next. NQA10 J2.4 has four-project browser evidence (`47416336886`) and staging health
+(`47410497221`); the next local, model-free ready task is J2.5 Project lifecycle acceptance.
+
+**Active task — NQA10 J2.5 (2026-12-05):** add a local browser journey for Project create/archive/
+cleanup, verify a single Tier 6 runtime allocation is reused across branches, and verify cleanup
+status. Use the isolated `qa-*` fixture and local providers; do not use or mutate the staging account.
+
+**Readiness ruling:** D-028 is already fixed and NQA05 is checked complete, so skip the stale
+“Next ready substep: NQA05 D-028” references in the older NQA08 archive. J2.4 is complete from its
+four-project browser pass; J2.5 is the first remaining ordered, local-verifiable QA journey —
+preserves the quality plan order while avoiding duplicate route-triage work — cost if wrong: a
+covered lifecycle surface may be tested again before later NQA tasks.
 
 **NQA-022 checkpoint — staging deployment allocation probe prepared (2026-12-05):** The deployed authority retry and paired capture remain as recorded below: run `1d468bb6-2b20-4b9f-adaa-6cd794a019b8` returned `group_authority_unavailable` with trace 0; exact Agent capture `47497028444` found 404 `not_found` and `space_do_runtime_marker_probe_missing`; SpaceDO capture `47497028629` had zero matching events. Added a staging-only, workflow-dispatch-only Cloudflare deployment-list query for `naelao-spaces-staging`; it reports only sanitized version IDs, percentages and timestamps and performs no writes. Query `47498607540` reports the latest Spaces version at 100%; no split deployment. Workflow-only deploy `47497899089` passed staging health 11/11; Spaces `e841c288-7796-4129-9f29-ed50c2ed5b42` at 08:15:43Z, Agents `bbe29f98-fd54-4ebb-90ce-2c6ab4e1754a` at 08:18:36Z. CI `47497899181` passed lint/typecheck; broader failures match baseline categories. `git diff --check` and structured evidence validation pass. **Ruling:** repeat one tiny owner-chat retry after the redeploy window — tests whether redeploying unchanged code changes the per-object marker behavior — cost if wrong: one additional minimal model call that settles no usage on immediate authority failure. **Next action:** after 08:23:36Z, paired captures and one tiny GLM retry; keep authority fail-closed.
 
@@ -314,13 +327,13 @@ Browser run `46466123888` passed 22 runnable J1.2–J1.6/J2.1 cases across all f
 
 ## Quality plan resume checkpoint — NQA10 (2026-11-30)
 
-**NQA10 is active; J2.1–J2.3 are accepted and J2.4 is next.**
+**NQA10 is active; J2.1–J2.4 are accepted and J2.5 is next.**
 
 - [x] **J2.1** First Space creation, visible provisioning state, and accessible active view.
 - [x] **J2.2** Injected provisioning failure, saved-intent retry, and missing-intent recovery message.
 - [x] **J2.3** In-flight Space switch plus active-Space persistence across reload and fresh browser context.
-- [ ] **J2.4 (active)** Template activation applies runtime/STT/model defaults and reports plan-denied fallback decisions.
-- [ ] **J2.5** Project create/archive/cleanup, Tier 6 branch allocation reuse, and cleanup status.
+- [x] **J2.4** Template activation applies runtime/STT/model defaults and reports plan-denied fallback decisions. Four-project browser result `47416336886`; staging health `47410497221`.
+- [ ] **J2.5 (active)** Project create/archive/cleanup, Tier 6 branch allocation reuse, and cleanup status.
 - [ ] **J2.6** Delete/leave Space and prove data is inaccessible and the erasure outbox drains.
 - [ ] **J2 probes** Double-submit/two-tab creation, provisioning queue redelivery, and Space name collisions.
 

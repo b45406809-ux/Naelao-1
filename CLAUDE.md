@@ -2,7 +2,7 @@
 
 ## Current task
 
-Managed Providers MS-51 closeout: show approved template runtime-profile choices in the activation preview and add safe per-Project recovery for `retry_required`. Keep `TEMPLATE_RUNTIME_PROFILE_ENABLED` off, do not perform live image build/approval, and never replay template activation during retry. See the current-task section in `docs/operations/implementation-queue.md` and MS-52 in `docs/operations/master-implementation-spec.md`. Preserve staging-only scope and existing access/quota limits.
+NQA10 J2.5 — add browser acceptance for Project create/archive/cleanup, single Tier 6 allocation reuse across branches, and cleanup status. Start from the local run-scoped QA fixture; do not mutate production or use a live customer Space. See the active NQA10 checkpoint in `docs/operations/implementation-queue.md` and J2.5 in `docs/research/naelao-quality-and-competitive-parity-spec.md`. Preserve the staging-only scope, existing account limits, and the $10 live-LLM ceiling; J2.5 should use no model calls.
 
 ## Autonomous run mode
 
