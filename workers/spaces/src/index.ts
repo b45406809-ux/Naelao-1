@@ -10668,15 +10668,15 @@ app.post("/internal/spaces/:spaceId/sessions/:sessionId/group-workspace-authorit
   const doRoute = res.headers.get("x-naelao-authority-do-route");
   let missingDoMarkerStage: string | undefined;
   if (!doRoute && res.status === 404) {
-    // A failed authority lookup must remain fail-closed. This GET is a no-write probe against
-    // the same namespace object: the current SpaceDO marks its unmatched method, while a DO
-    // runtime that predates route markers will return the old unmarked catchall. Never inspect
-    // or forward the probe body; only the fixed route marker and status are diagnostic.
+    // A failed authority lookup must remain fail-closed. This GET is a no-write follow-up
+    // against the same namespace stub. An unmatched marker describes only this probe response;
+    // it does not prove which code version handled the preceding POST. Never inspect or forward
+    // the probe body; only the fixed route marker and status are diagnostic.
     try {
       const probe = await forwardToSpaceDO(stub,
         "/sessions/__naelao_authority_runtime_probe__/group-workspace-authority", "GET", undefined, c.req.header("x-request-id"));
       missingDoMarkerStage = probe.status === 404 && probe.headers.get("x-naelao-authority-do-route") === "unmatched"
-        ? "space_do_response_marker_missing_current_runtime"
+        ? "space_do_authority_unmarked_404_probe_unmatched"
         : "space_do_runtime_marker_probe_missing";
     } catch {
       missingDoMarkerStage = "space_do_runtime_marker_probe_failed";
