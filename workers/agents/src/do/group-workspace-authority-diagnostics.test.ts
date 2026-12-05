@@ -20,6 +20,21 @@ describe("group workspace authority diagnostics", () => {
     });
   });
 
+  it("preserves the fixed missing-stage-header enum without forwarding arbitrary headers", () => {
+    expect(groupWorkspaceAuthorityFailureLog({
+      requestId: "qa-request-3",
+      status: 404,
+      errorCode: "not_found",
+      downstreamStage: classifyGroupWorkspaceAuthorityStage(404, "not_found", null),
+    })).toEqual({
+      event: "group_workspace_authority_failed",
+      request_id: "qa-request-3",
+      downstream_status: 404,
+      downstream_error_code: "not_found",
+      downstream_stage: "spaces_worker_stage_header_missing",
+    });
+  });
+
   it("drops unsafe identifiers, status values, and exception text", () => {
     expect(groupWorkspaceAuthorityFailureLog({
       requestId: "private user id",
@@ -31,12 +46,13 @@ describe("group workspace authority diagnostics", () => {
   });
 
   it("keeps unmarked downstream failures unclassified and trusts explicit stage markers", () => {
-    expect(classifyGroupWorkspaceAuthorityStage(404, "not_found", null)).toBe("downstream_error_unclassified");
-    expect(classifyGroupWorkspaceAuthorityStage(403, "forbidden", null)).toBe("downstream_error_unclassified");
-    expect(classifyGroupWorkspaceAuthorityStage(500, "internal_error", null)).toBe("downstream_error_unclassified");
+    expect(classifyGroupWorkspaceAuthorityStage(404, "not_found", null)).toBe("spaces_worker_stage_header_missing");
+    expect(classifyGroupWorkspaceAuthorityStage(403, "forbidden", null)).toBe("spaces_worker_stage_header_missing");
+    expect(classifyGroupWorkspaceAuthorityStage(500, "internal_error", null)).toBe("spaces_worker_stage_header_missing");
     expect(classifyGroupWorkspaceAuthorityStage(404, "not_found", "space_do_route_unmatched")).toBe("space_do_route_unmatched");
     expect(classifyGroupWorkspaceAuthorityStage(404, "not_found", "space_do_path_shape_mismatch")).toBe("space_do_path_shape_mismatch");
     expect(classifyGroupWorkspaceAuthorityStage(404, "not_found", "space_do_pre_dispatch_session_owner_guard")).toBe("space_do_pre_dispatch_session_owner_guard");
-    expect(classifyGroupWorkspaceAuthorityStage(404, "not_found", "private-id")).toBe("downstream_error_unclassified");
+    expect(classifyGroupWorkspaceAuthorityStage(404, "not_found", "private-id")).toBe("spaces_worker_stage_header_unrecognized");
+    expect(classifyGroupWorkspaceAuthorityStage(404, "not_found", "downstream_error_unclassified")).toBe("downstream_error_unclassified");
   });
 });
