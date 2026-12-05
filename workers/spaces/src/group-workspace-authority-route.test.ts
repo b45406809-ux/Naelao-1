@@ -127,7 +127,7 @@ describe("internal group-workspace-authority route forwarding", () => {
     expect(forwarded[0].method).toBe("POST");
     expect(forwarded[1].method).toBe("GET");
     expect(new URL(forwarded[1].url).pathname)
-      .toBe("/sessions/__authority_runtime_marker_probe__/group-workspace-authority");
+      .toBe("/sessions/__naelao_authority_runtime_probe__/group-workspace-authority");
     expect(forwarded[1].body).toBeNull();
   });
 
