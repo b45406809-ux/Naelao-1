@@ -22,6 +22,8 @@ import { readBoundedResponseText } from "../shared/bounded-response-text.js";
 
 export interface AgentTaskParams {
   taskId: string;
+  /** Correlation ID from the originating /agent/run request, retained across async dispatch. */
+  requestId?: string;
   spaceId: string;
   sessionId: string;
   tenantId: string;
@@ -80,6 +82,15 @@ export interface AgentTaskParams {
   /** App tools the person's app declared (validated by /agent/run), and which app declared them. */
   appTools?: Array<{ name: string; description: string; parameters?: Record<string, unknown> }>;
   appToolSource?: string;
+}
+
+export function agentTaskDispatchHeaders(input: Pick<AgentTaskParams, "tenantId" | "requestId">, internalToken: string): Record<string, string> {
+  return {
+    "Content-Type": "application/json",
+    "x-naelao-tenant-id": input.tenantId,
+    "x-naelao-internal-token": internalToken,
+    ...(input.requestId && /^[A-Za-z0-9._:-]{1,128}$/.test(input.requestId) ? { "x-request-id": input.requestId } : {}),
+  };
 }
 
 export class AgentTaskWorkflow extends WorkflowEntrypoint<Env, AgentTaskParams> {
@@ -209,11 +220,7 @@ export class AgentTaskWorkflow extends WorkflowEntrypoint<Env, AgentTaskParams> 
           `https://agents-worker/internal/tasks/${p.taskId}/run`,
           {
             method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              "x-naelao-tenant-id": p.tenantId,
-              "x-naelao-internal-token": internalToken,
-            },
+            headers: agentTaskDispatchHeaders(p, internalToken),
             body: JSON.stringify({
               taskId: p.taskId,
               agentDoKey:p.agentDoKey,

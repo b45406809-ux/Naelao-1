@@ -1,5 +1,12 @@
 # QA progress checkpoint
 
+## NQA10 — async correlation propagation (2026-12-05)
+
+- Source review found three missing links: `/agent/run` omitted the request ID from workflow params; `AgentTaskWorkflow` omitted `x-request-id` from `/internal/tasks/:taskId/run`; the internal route did not pass its middleware ID through `getAgentDO`.
+- Added validated request-ID carry-through at those links. Added worker tests for workflow-header allowlisting and a root route test asserting the incoming ID reaches the Agent DO.
+- `git diff --check` passes. A local test attempt with `pnpm exec` began dependency resolution because this clone has no dependencies; it was stopped immediately before installation completed. No dependency directories were created. Do not run install; rely on CI after push.
+- Next: push the code checkpoint, inspect CI and staging, then perform one tiny correlated UI retry after deployment.
+
 ## NQA10 — owner-chat correlation follow-up (2026-12-05)
 
 - Staging deploy `47465694273` for `3b24f99a` succeeded. CI lint/workspace TypeScript passed; focused Agents diagnostics 4/4, Spaces authority route 3/3, and SpaceDO group-thread tests 22/22 passed. Broad CI is still red on recorded repository-wide baseline failures.

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { mintInternalToken } from "@naelao/http";
 import { createDOStorage } from "../../../tests/unit/helpers/sqlite-do-shim.js";
 import { TaskDO } from "./do/TaskDO.js";
-import { AgentTaskWorkflow } from "./workflows/AgentTaskWorkflow.js";
+import { AgentTaskWorkflow, agentTaskDispatchHeaders } from "./workflows/AgentTaskWorkflow.js";
 import { app } from "./index.js";
 
 const secret = "run-route-agent-do-key-secret";
@@ -41,6 +41,18 @@ async function request(path: string, env: never, method: "GET" | "POST" = "GET")
 
 const base = `/spaces/${spaceId}/sessions/${sessionId}/agent`;
 const runningRun: AgentReply = (_n, r) => new URL(r.url).pathname === "/runs/task-1" ? Response.json({ id: "task-1", status: "running", partial_answer: "hi" }) : Response.json({ active: false });
+
+describe("AgentTaskWorkflow request correlation", () => {
+  it("retains a valid caller request ID on the internal task dispatch", () => {
+    expect(agentTaskDispatchHeaders({ tenantId, requestId: "qa-owner-chat-correlation-1" }, "signed-token"))
+      .toEqual({ "Content-Type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": "signed-token", "x-request-id": "qa-owner-chat-correlation-1" });
+  });
+
+  it("does not forward malformed request IDs", () => {
+    expect(agentTaskDispatchHeaders({ tenantId, requestId: "bad\nheader" }, "signed-token"))
+      .toEqual({ "Content-Type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": "signed-token" });
+  });
+});
 
 describe("durable run routes use the task's recorded Agent DO key (R12)", () => {
   it("status polls the composite Agent DO for a task that recorded one, and the bare session DO otherwise", async () => {

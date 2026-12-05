@@ -2762,6 +2762,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
       id: taskId,
       params: {
         taskId,
+        requestId: c.get("requestId"),
         spaceId,
         sessionId,
         tenantId,
@@ -5241,7 +5242,7 @@ app.post("/internal/tasks/:taskId/run", async (c) => {
   }
 
   try {
-    const stub = await getAgentDO(c.env, body.tenantId, body.agentDoKey ?? body.sessionId);
+    const stub = await getAgentDO(c.env, body.tenantId, body.agentDoKey ?? body.sessionId, c.get("requestId"));
     const doResponse = await stub.fetch(
       new Request("http://agent-do/script/run", {
         method: "POST",
