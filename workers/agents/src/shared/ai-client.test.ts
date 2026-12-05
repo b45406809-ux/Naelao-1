@@ -10,6 +10,7 @@ import {
   openRouterChatHeaders,
   openRouterChatUrl,
   openRouterModelId,
+  normalizeUniversalResponse,
   type GatewayOpts,
 } from "./ai-client";
 
@@ -43,6 +44,18 @@ describe("OpenRouter cheapest-provider routing in the request body", () => {
       query: { model: "z-ai/glm-5.3-flash", max_tokens: 10, system: "s", messages: [{ role: "user", content: "hi" }] } }));
     expect(body.provider).toEqual({ sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } });
     expect(body.model).toBe("z-ai/glm-5.3-flash");
+  });
+});
+
+describe("OpenRouter assistant reasoning context", () => {
+  it("preserves opaque reasoning_details and the assistant tool turn for an in-memory follow-up", () => {
+    const detail = { type: "reasoning.encrypted", data: "opaque-provider-payload", id: "r1", index: 0 };
+    const toolCall = { id: "call-1", type: "function", function: { name: "Bash", arguments: JSON.stringify({ command: "true" }) } };
+    const parsed = normalizeUniversalResponse({ choices: [{ message: {
+      role: "assistant", content: null, reasoning_details: [detail], tool_calls: [toolCall],
+    } }] });
+    expect(parsed.assistantMessage).toEqual({ role: "assistant", content: null, reasoning_details: [detail], tool_calls: [toolCall] });
+    expect(parsed.text).toBe("");
   });
 });
 

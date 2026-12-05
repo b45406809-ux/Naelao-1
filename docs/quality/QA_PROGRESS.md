@@ -46,16 +46,20 @@
 - Staging deploy `47508021618` succeeds; `/health/dependencies` reports 11 checked, 0 failed. No queue messages sent, so message handling is not live-tested. No production deployment.
 - **Next:** identify and take the next source-ready QA defect from the active queue. D-033/D-034 production rollout remains blocked pending backlog review and explicit production authorization.
 
-## D-032 — Knowledge suite fixture failures (2026-12-05)
+## D-032 — Knowledge suite fixture failures (closed 2026-12-05)
 
-- CI `47508021580` reproduces ten failures across four Knowledge files: document lifecycle 3/52, external publications 2/10, semantic cache boundaries 2/9, and external-publications SQL 3/7.
-- Initial root-cause evidence points to stale test harnesses: the restored-content SQL matcher is shadowed by a broad document matcher (404), cache fixtures omit the newly required `kb_search_cache_freshness` generation (so Vectorize is never queried), and the SQLite publication table fixture omits selected provenance coordinate columns (`k.byte_start`). External-publication mocks still need focused diagnosis before changing them.
-- Scope is test fixtures only unless reproduction proves a product-code defect. No staging data or live LLM calls are required. Local dependencies remain intentionally uninstalled; use CI for focused verification.
-- **Next:** repair the SQL fixture ordering/schema and the semantic-cache freshness fixture, then reconcile the two external-publication fake responses against current query contracts. Run focused Knowledge tests in CI and preserve fail-closed behavior.
+- CI `47508021580` reproduced ten failures across four Knowledge files. Root causes were stale test harnesses: restored-content SQL matcher ordering, missing semantic-cache freshness generation, missing provenance coordinates/deletion ledger schema, and a whitespace-sensitive fake revision matcher.
+- Test-only fixture corrections are in `94fc81f4`, `4c82bc50` and `15684229`; production Knowledge behavior was not changed. CI `47511180730` passes all four targeted suites: document lifecycle 52/52, semantic cache boundaries 9/9, external publications 10/10 and external-publications SQL 7/7. Lint and full TypeScript pass.
+- Staging deploy `47511180725` completed D1 schema verification, Workers, Pages and health probe; `/health/dependencies` reports 11 checked, 0 failed. No live model calls or staging data changes.
+- Aggregate CI remains red on unrelated baseline failures: root 93 failed/253 passed across 346 files; contracts 2 failed/15 passed; packages/workers 12 failed/832 passed across 844 files; native Node failures. Conformance 4/4 and quality inventory pass.
+- D-032 is closed after the targeted Knowledge suites and staging health pass; see the queue checkpoint for aggregate baseline failures.
 
-- CI `47510193167` after commits `94fc81f4` and `4c82bc50`: Knowledge document lifecycle 52/52, semantic cache 9/9, and external-publications SQL 7/7 pass. Two external-publications tests still return a false 409 because the fake D1 matcher expects `SELECT revision ... WHERE` contiguously while the implementation query contains a newline. The test fixture now normalizes SQL whitespace for that matcher; no worker runtime code is changed.
-- Full CI remains red from recorded unrelated repository failures (root, contracts, package/worker and native suites); package/worker total is 22 failed, 5,426 passed, 7 skipped. Lint, full TypeScript, conformance and inventory checks pass. Staging deploy `47510193187` succeeds, health 11/11.
-- **Next:** commit/push the whitespace-tolerant fixture matcher with this checkpoint. Use CI to verify the two previously failing external-publications cases and the full D-032 Knowledge slice; do not close D-032 until all four targeted files pass.
+## D-048 — provider reasoning metadata round-trip (confirmed, fix in progress)
+
+- OpenRouter's [Reasoning Tokens guide](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens) explicitly requires Chat Completions tool loops to replay `message.reasoning_details` unchanged with the assistant turn after tool results. It accepts plaintext `reasoning` for models that return only that field.
+- Source confirmed the gap: `normalizeUniversalResponse` and `parseUniversalStream` dropped `reasoning_details`; `GatewayReasoner` rebuilt the next request with only a new user message plus rendered state, omitting the previous provider assistant turn.
+- Fix in progress: retain only the immediately previous same-model provider assistant turn in memory, replay it on the next decision, and account for its bytes in the context preflight. The metadata is not added to traces, chats, or persistent memory. Regression cases now cover non-stream responses, streamed deltas, reasoner replay and budget accounting.
+- **Next:** run the Agents focused suites and typecheck in CI, fix any failures, then push and verify staging deployment. No live model call is required for the contract test.
 
 ## NQA-022 — post-window failure remains unmarked (2026-12-05)
 

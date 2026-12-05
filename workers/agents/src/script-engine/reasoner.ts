@@ -62,6 +62,7 @@ import {
   type ToolSpec,
   type ToolCall,
   type ReasoningRequest,
+  type ProviderAssistantMessage,
 } from "../shared/ai-client.js";
 
 export interface ReasonerDeps {
@@ -808,6 +809,9 @@ export class GatewayReasoner implements Reasoner {
    *  model/provider returned one (see ReasoningRequest's doc) — undefined for every model that
    *  doesn't report one. Mirrors lastUsage's "read immediately after each awaited decide()" contract. */
   lastThinking: string | undefined;
+  /** Opaque provider reasoning context is held only between turns of this run. It is never copied
+   * into traces, persisted conversation messages, or UI output. */
+  private previousProviderAssistant?: { model: string; message: ProviderAssistantMessage };
   /** The live STATUS for the action this turn chose — the declared `doing` parameter
    *  (DOING_PARAM), e.g. "Checking what's already in your store". Shown beside that action while
    *  it runs and replaced by the next action's own, so it is never scrolled back to.
@@ -1091,6 +1095,9 @@ export class GatewayReasoner implements Reasoner {
     });
 
     const queryModel = this.deps.model ?? this.deps.ctx.model ?? "claude-haiku-4-5-20251001";
+    const priorProviderTurn = this.previousProviderAssistant?.model === queryModel
+      ? this.previousProviderAssistant.message
+      : undefined;
     const systemPrompt = this.deps.manifest
       ? composeUniversalPrompt({ manifest: this.deps.manifest, ...(this.deps.spaceContext ? { spaceContext: this.deps.spaceContext } : {}), protocol: DECISION_INSTRUCTIONS, ...(input.activeCatalog ? { activeCatalog: input.activeCatalog } : {}) })
       : composeSystemPrompt(this.deps.agentPrompt, this.deps.spaceContext, this.deps.founderDirectives, input.activeCatalog);
@@ -1100,6 +1107,8 @@ export class GatewayReasoner implements Reasoner {
       userContent,
       { tools, imageChars: perception.imageUrl?.length ?? 0 },
       this.deps.contextWindowTokens ?? contextWindowForModel(queryModel),
+      1500,
+      priorProviderTurn ? JSON.stringify(priorProviderTurn).length : 0,
     );
     const boundedPayload = JSON.parse(boundedContext.user) as Record<string, unknown>;
     const query: { model: string; max_tokens: number; system: string; messages: Array<{ role: string; content: any }> } = {
@@ -1109,17 +1118,18 @@ export class GatewayReasoner implements Reasoner {
       // Only generated tokens are billed, so the larger cap costs nothing when unused.
       max_tokens: this.deps.reasoning ? 8000 : 1500,
       system: boundedContext.system,
-      messages: [{ role: "user", content: perception.imageUrl ? [{ type: "text" as const, text: JSON.stringify(boundedPayload) }, { type: "image_url" as const, image_url: { url: perception.imageUrl } }] : boundedContext.user }],
+      messages: [
+        ...(repairBad === undefined && priorProviderTurn ? [priorProviderTurn] : []),
+        { role: "user", content: perception.imageUrl ? [{ type: "text" as const, text: JSON.stringify(boundedPayload) }, { type: "image_url" as const, image_url: { url: perception.imageUrl } }] : boundedContext.user },
+      ],
     };
 
     // Repair retry: show the model its own unusable reply and ask for only the decision object.
     let responseFormat: { type: "json_object" } | undefined;
     if (repairBad !== undefined) {
-      query.messages = [
-        ...query.messages,
-        { role: "assistant", content: repairBad.trim() || "(empty reply)" },
-        { role: "user", content: REPAIR_INSTRUCTION },
-      ];
+      query.messages = priorProviderTurn
+        ? [priorProviderTurn, ...query.messages, { role: "user", content: REPAIR_INSTRUCTION }]
+        : [...query.messages, { role: "assistant", content: repairBad.trim() || "(empty reply)" }, { role: "user", content: REPAIR_INSTRUCTION }];
       const supported = this.deps.openRouterCapabilityEvidence?.supportedParameters;
       if (query.model.startsWith("openrouter/") && supported && (supported.includes("response_format") || supported.includes("structured_outputs"))) {
         responseFormat = { type: "json_object" };
@@ -1334,6 +1344,7 @@ export class GatewayReasoner implements Reasoner {
       usage: { input_tokens: number; output_tokens: number } | undefined;
       toolCall?: ToolCall | undefined;
       thinking?: string | undefined;
+      assistantMessage?: ProviderAssistantMessage | undefined;
       error?: string | undefined;
     } = streaming
       ? await parseUniversalStream(resp, (progress) => {
@@ -1354,7 +1365,7 @@ export class GatewayReasoner implements Reasoner {
           if (partial.doing || partial.say || partial.answer) input.onDelta?.(partial);
         })
       : normalizeUniversalResponse(await resp.json());
-    const { text, usage, toolCall, thinking, error: streamError } = parsed;
+    const { text, usage, toolCall, thinking, assistantMessage, error: streamError } = parsed;
     if (usage) this.lastUsage = usage;
     if (usage) await this.deps.inferenceCompleted?.(usage).catch(() => undefined);
     if (thinking) this.lastThinking = thinking;
@@ -1371,6 +1382,12 @@ export class GatewayReasoner implements Reasoner {
       if (retried) return retried;
       return { action: "give_up", reason: `reasoner stream failed part way through: ${streamError}` };
     }
+
+    // Keep only provider-native reasoning metadata in volatile per-run state. The next decision
+    // request replays the assistant turn verbatim; reasoning text never enters traces or chats.
+    this.previousProviderAssistant = assistantMessage
+      ? { model: queryModel, message: assistantMessage }
+      : undefined;
 
     // Preferred path: a real, schema-constrained tool call.
     if (toolCall) {

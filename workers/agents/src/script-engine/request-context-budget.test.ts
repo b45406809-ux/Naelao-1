@@ -16,6 +16,13 @@ describe("complete reasoner request budget", () => {
       .toThrow("reasoner_fixed_prompt_exceeds_context_budget");
   });
 
+  it("includes opaque provider reasoning metadata in the preflight budget", () => {
+    const context = boundReasonerRequestContext("system", JSON.stringify({ goal: "continue" }), [], 2_048, 1_500, 500);
+    expect(context.inputChars).toBe("system".length + context.user.length + 2 + 500);
+    expect(() => boundReasonerRequestContext("system", JSON.stringify({ goal: "continue" }), [], 2_048, 1_500, 7_000))
+      .toThrow("provider_context_chars=7000");
+  });
+
   it("terminates while trimming an oversized two-item operations catalog", () => {
     const payload = JSON.stringify({
       goal: "keep this",

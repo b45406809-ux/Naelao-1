@@ -9,11 +9,18 @@ export interface BoundedRequestContext {
   trimmedFields: string[];
 }
 
-export function boundReasonerRequestContext(system: string, user: string, toolSchema: unknown, windowTokens: number, outputTokens = 1500): BoundedRequestContext {
+export function boundReasonerRequestContext(
+  system: string,
+  user: string,
+  toolSchema: unknown,
+  windowTokens: number,
+  outputTokens = 1500,
+  preservedProviderContextChars = 0,
+): BoundedRequestContext {
   const limitChars = Math.max(1024, Math.floor(Math.max(2048, windowTokens - outputTokens - 1000) * 3.2));
   const payload = JSON.parse(user) as Record<string, unknown>;
   const trimmedFields: string[] = [];
-  const size = () => system.length + JSON.stringify(payload).length + JSON.stringify(toolSchema).length;
+  const size = () => system.length + JSON.stringify(payload).length + JSON.stringify(toolSchema).length + preservedProviderContextChars;
 
   // Preserve the goal, identity, and system protocol. Trim optional/context-heavy fields in
   // descending safety order, retaining valid JSON and a useful prefix for each field.
@@ -49,10 +56,10 @@ export function boundReasonerRequestContext(system: string, user: string, toolSc
   }
 
   const boundedUser = JSON.stringify(payload);
-  const inputChars = system.length + boundedUser.length + JSON.stringify(toolSchema).length;
+  const inputChars = system.length + boundedUser.length + JSON.stringify(toolSchema).length + preservedProviderContextChars;
   if (inputChars > limitChars) {
     throw new Error(
-      `reasoner_fixed_prompt_exceeds_context_budget:input_chars=${inputChars}:limit_chars=${limitChars}:system_chars=${system.length}:user_chars=${boundedUser.length}:schema_chars=${JSON.stringify(toolSchema).length}`
+      `reasoner_fixed_prompt_exceeds_context_budget:input_chars=${inputChars}:limit_chars=${limitChars}:system_chars=${system.length}:user_chars=${boundedUser.length}:schema_chars=${JSON.stringify(toolSchema).length}:provider_context_chars=${preservedProviderContextChars}`
     );
   }
   return { system, user: boundedUser, inputChars, trimmedFields };

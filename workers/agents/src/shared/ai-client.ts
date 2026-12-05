@@ -165,6 +165,21 @@ export interface ToolCall {
   arguments: Record<string, unknown>;
 }
 
+/** Provider assistant turn kept only in the in-memory reasoner while a tool loop is active.
+ * Includes opaque OpenRouter reasoning blocks verbatim so the next Chat Completions request can
+ * continue the provider's reasoning context. It must never be written to traces or user messages. */
+export type ProviderAssistantMessage = Record<string, unknown> & { role: "assistant"; content: unknown };
+
+function preserveAssistantMessage(message: Record<string, unknown> | undefined): ProviderAssistantMessage | undefined {
+  if (!message || (!Array.isArray(message.reasoning_details)
+    && typeof message.reasoning !== "string" && typeof message.reasoning_content !== "string")) return undefined;
+  const preserved: Record<string, unknown> = { role: "assistant", content: null };
+  for (const key of ["content", "tool_calls", "reasoning", "reasoning_content", "reasoning_details"] as const) {
+    if (Object.prototype.hasOwnProperty.call(message, key)) preserved[key] = message[key];
+  }
+  return preserved as ProviderAssistantMessage;
+}
+
 /** Translate a ToolSpec list into the AI REST API's tool wire shape (OpenAI-compatible — the
  *  single schema the new endpoint accepts for every model, Workers AI and third-party alike). */
 function toolsWire(tools: ToolSpec[]): unknown[] {
@@ -371,6 +386,7 @@ export async function parseUniversalStream(
   usage: ProviderUsage | undefined;
   toolCall?: ToolCall;
   thinking?: string;
+  assistantMessage?: ProviderAssistantMessage;
   /**
    * A provider error delivered PART WAY THROUGH an otherwise-200 stream.
    *
@@ -387,6 +403,9 @@ export async function parseUniversalStream(
   let firstCallIndex: number | undefined;
   const otherCalls = new Map<number, { name: string; args: string }>();
   let thinking = "";
+  const reasoningFields: { reasoning: string; reasoning_content: string } = { reasoning: "", reasoning_content: "" };
+  const reasoningDetails = new Map<number, Record<string, unknown>>();
+  const providerToolCalls = new Map<number, { id?: string; type?: string; name: string; arguments: string }>();
   let streamError: string | undefined;
   let usage: ProviderUsage | undefined;
   if (!body) return { text: "", usage: undefined };
@@ -456,7 +475,25 @@ export async function parseUniversalStream(
     // are `reasoning` and `reasoning_content` (see normalizeUniversalResponse's own note — a real
     // captured payload carried BOTH, with `reasoning` the fuller of the two).
     for (const key of ["reasoning", "reasoning_content"]) {
-      if (typeof delta[key] === "string" && delta[key]) thinking += delta[key] as string;
+      if (typeof delta[key] === "string" && delta[key]) {
+        reasoningFields[key] += delta[key] as string;
+        thinking += delta[key] as string;
+      }
+    }
+    const details = delta["reasoning_details"];
+    if (Array.isArray(details)) {
+      for (const rawDetail of details) {
+        if (!rawDetail || typeof rawDetail !== "object" || Array.isArray(rawDetail)) continue;
+        const detail = rawDetail as Record<string, unknown>;
+        const index = typeof detail.index === "number" ? detail.index : reasoningDetails.size;
+        const combined = reasoningDetails.get(index) ?? {};
+        for (const [key, value] of Object.entries(detail)) {
+          if (typeof value === "string" && typeof combined[key] === "string" && key !== "type" && key !== "id") {
+            combined[key] = `${combined[key]}${value}`;
+          } else combined[key] = value;
+        }
+        reasoningDetails.set(index, combined);
+      }
     }
     // Each delta names its call by `index`. Parallel calls (two Reads at once) used to be glued
     // into one argument string — `{"path":"a"}{"path":"b"}` — which failed to parse, so the call
@@ -465,6 +502,12 @@ export async function parseUniversalStream(
       const fn = call?.["function"] as Record<string, unknown> | undefined;
       if (!fn) continue;
       const index = typeof call["index"] === "number" ? call["index"] as number : firstCallIndex ?? 0;
+      const providerCall = providerToolCalls.get(index) ?? { name: "", arguments: "" };
+      if (typeof call.id === "string" && call.id) providerCall.id = call.id;
+      if (typeof call.type === "string" && call.type) providerCall.type = call.type;
+      if (typeof fn["name"] === "string" && fn["name"]) providerCall.name = fn["name"] as string;
+      if (typeof fn["arguments"] === "string") providerCall.arguments += fn["arguments"] as string;
+      providerToolCalls.set(index, providerCall);
       firstCallIndex ??= index;
       if (index !== firstCallIndex) {
         const other = otherCalls.get(index) ?? { name: "", args: "" };
@@ -550,11 +593,31 @@ export async function parseUniversalStream(
     toolCall = { name: progress.toolName, arguments: mergeParallelPaths(progress.toolName, args, [...otherCalls.values()]) };
   }
 
+  const streamedDetails = [...reasoningDetails.entries()].sort(([a], [b]) => a - b).map(([, detail]) => detail);
+  const hasReasoningContext = streamedDetails.length > 0 || Boolean(thinking);
+  const assistantMessage = hasReasoningContext
+    ? preserveAssistantMessage({
+        role: "assistant",
+        content: progress.text || null,
+        ...(providerToolCalls.size ? {
+          tool_calls: [...providerToolCalls.entries()].sort(([a], [b]) => a - b).map(([, call]) => ({
+            ...(call.id ? { id: call.id } : {}),
+            type: call.type ?? "function",
+            function: { ...(call.name ? { name: call.name } : {}), arguments: call.arguments },
+          })),
+        } : {}),
+        ...(streamedDetails.length ? { reasoning_details: streamedDetails } : {}),
+        ...(reasoningFields.reasoning ? { reasoning: reasoningFields.reasoning } : {}),
+        ...(reasoningFields.reasoning_content ? { reasoning_content: reasoningFields.reasoning_content } : {}),
+      })
+    : undefined;
+
   return {
     text: progress.text,
     usage,
     ...(toolCall ? { toolCall } : {}),
     ...(thinking ? { thinking } : {}),
+    ...(assistantMessage ? { assistantMessage } : {}),
     ...(streamError ? { error: streamError } : {}),
   };
 }
@@ -575,6 +638,7 @@ export function normalizeUniversalResponse(data: unknown): {
    *  own doc header for which models this applies to and the field-name caveat for Kimi). Absent
    *  for every model that doesn't report one — never fabricated from `text`. */
   thinking?: string;
+  assistantMessage?: ProviderAssistantMessage;
 } {
   if (data && typeof data === "object") {
     const d = data as Record<string, unknown>;
@@ -624,13 +688,16 @@ export function normalizeUniversalResponse(data: unknown): {
         content?: string;
         reasoning_content?: string;
         reasoning?: string;
+        reasoning_details?: unknown[];
         tool_calls?: Array<{ function?: { name?: string; arguments?: unknown } }>;
+        [key: string]: unknown;
       };
     }> | undefined;
     if (Array.isArray(choices) && choices.length > 0) {
       const message = choices[0]?.message;
       const u = d["usage"] as { prompt_tokens?: number; completion_tokens?: number } | undefined;
       const fn = message?.tool_calls?.[0]?.function;
+      const assistantMessage = preserveAssistantMessage(message as Record<string, unknown> | undefined);
       // Same field-preference order as the Workers AI branch above — see that comment.
       const thinking = firstNonEmptyString(message?.reasoning, message?.reasoning_content);
       return {
@@ -641,6 +708,7 @@ export function normalizeUniversalResponse(data: unknown): {
         ...(fn?.name ? { toolCall: { name: fn.name, arguments: mergeParallelPaths(fn.name, coerceArgs(fn.arguments),
           (message?.tool_calls ?? []).slice(1).map((c) => ({ name: c.function?.name ?? "", args: typeof c.function?.arguments === "string" ? c.function.arguments : JSON.stringify(c.function?.arguments ?? {}) }))) } } : {}),
         ...(thinking ? { thinking } : {}),
+        ...(assistantMessage ? { assistantMessage } : {}),
       };
     }
   }

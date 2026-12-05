@@ -64,6 +64,24 @@ describe("parseUniversalStream with parallel tool calls", () => {
   });
 });
 
+describe("streamed OpenRouter reasoning context", () => {
+  it("reassembles reasoning_details deltas without exposing them as answer text", async () => {
+    const argumentsJson = JSON.stringify({ command: "true" });
+    const out = await parseUniversalStream(sse([
+      { choices: [{ delta: { reasoning_details: [{ type: "reasoning.text", text: "Plan the ", id: "r1", index: 0 }] } }] },
+      { choices: [{ delta: { reasoning_details: [{ type: "reasoning.text", text: "next action.", id: "r1", index: 0 }] } }] },
+      { choices: [{ delta: { tool_calls: [{ index: 0, id: "call-1", type: "function", function: { name: "Bash", arguments: argumentsJson } }] } }] },
+    ]));
+    expect(out.assistantMessage).toEqual({
+      role: "assistant",
+      content: null,
+      tool_calls: [{ id: "call-1", type: "function", function: { name: "Bash", arguments: argumentsJson } }],
+      reasoning_details: [{ type: "reasoning.text", text: "Plan the next action.", id: "r1", index: 0 }],
+    });
+    expect(out.text).toBe("");
+  });
+});
+
 describe("provider cost accounting", () => {
   it("keeps OpenRouter's reported usage.cost beside the tokens", async () => {
     const out = await parseUniversalStream(sse([tc('{"text":"hi"}', "answer"), { choices: [], usage: { prompt_tokens: 1000, completion_tokens: 10, cost: 0.000116 } }]));

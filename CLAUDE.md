@@ -2,7 +2,7 @@
 
 ## Current task
 
-Quality/QA plan, NQA-022 staging authority-boundary investigation. Bots/groups implementation is complete and deployed; remaining cross-owner acceptance and P7.3.2 500 correlation are blocked on an authorized second staging identity or request-correlated runtime evidence. See the readiness checkpoint in `docs/operations/implementation-queue.md` and the bots/groups plan. For NQA-022, audit `SPACE_DO` binding and namespace routing read-only before any further live inference; preserve fail-closed authorization and account/quota limits.
+Quality/QA plan, D-048 provider reasoning metadata follow-up fix. NQA-022's read-only binding/namespace audit is complete and its exact-runtime boundary remains blocked on request-correlated evidence; keep it parked and authorization fail-closed. Bots/groups implementation is complete and deployed; remaining cross-owner acceptance and P7.3.2 500 correlation are blocked on an authorized second staging identity or request-correlated runtime evidence. See the readiness checkpoint in `docs/operations/implementation-queue.md`. Preserve staging-only scope and existing account/quota limits.
 
 ## Autonomous run mode
 
