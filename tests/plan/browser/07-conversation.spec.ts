@@ -199,12 +199,13 @@ test("J3.9: a mocked running chat request exposes Stop and sends one cancellatio
   await page.getByRole("button", { name: "Message", exact: true }).click();
   await page.locator("textarea:visible").fill("Keep this request local and mocked");
   await page.locator("button.send-btn").click();
-  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  const stopButton = page.getByTestId("project-workspace").getByRole("button", { name: "Stop", exact: true });
+  await expect(stopButton).toBeVisible();
   await expect(page.getByText("Still working…", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Stop" }).click();
+  await stopButton.click();
   await expect.poll(() => cancelRequests).toBe(1);
-  await expect(page.getByRole("button", { name: "Stop" })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0, { timeout: 5_000 });
+  await expect(stopButton).toBeDisabled();
+  await expect(stopButton).toHaveCount(0, { timeout: 5_000 });
   expect(runDispatches).toBe(1);
   expect(runRequests).toHaveLength(1); // The only dispatch is intercepted above; it cannot reach a provider.
 });
