@@ -142,7 +142,8 @@ test("J3.7: a rejected chat dispatch clears the pending turn and shows a recover
   expect(runResponse.status()).toBe(400);
   await expect(page.getByText("QA fixture rejected the run", { exact: true })).toBeVisible();
   await expect(page.locator(".bubble.user")).toHaveCount(0);
-  await expect(page.locator("textarea:visible")).toHaveCount(0);
+  await expect(page.locator("textarea:visible")).toHaveCount(1);
+  await expect(page.locator("textarea:visible")).toHaveValue("");
   expect(dispatchCalls).toBe(1);
   expect(pageErrors).toEqual([]);
 });
