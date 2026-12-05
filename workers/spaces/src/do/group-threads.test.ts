@@ -332,6 +332,9 @@ describe("group threads", () => {
     const unmatchedMethod = await call("GET", `/sessions/${sessionId}/group-workspace-authority`);
     expect(unmatchedMethod.status).toBe(404);
     expect(unmatchedMethod.headers.get("x-naelao-authority-do-route")).toBe("unmatched");
+    const malformedAuthorityPath = await call("POST", `/unexpected/sessions/${sessionId}/group-workspace-authority`, { actor_user_id: "owner-p1", bot_id: "p1" });
+    expect(malformedAuthorityPath.status).toBe(404);
+    expect(malformedAuthorityPath.headers.get("x-naelao-authority-do-route")).toBe("path_shape_mismatch");
   });
 
   it("limits private-file publication authority to the current group host owner", async () => {

@@ -10668,6 +10668,7 @@ app.post("/internal/spaces/:spaceId/sessions/:sessionId/group-workspace-authorit
   const doRoute = res.headers.get("x-naelao-authority-do-route");
   const stage = doRoute === "matched" ? "space_do_route_matched"
     : doRoute === "unmatched" ? "space_do_route_unmatched"
+    : doRoute === "path_shape_mismatch" ? "space_do_path_shape_mismatch"
     : doRoute === "session_owner_guard" ? "space_do_pre_dispatch_session_owner_guard"
     : doRoute === "pre_dispatch_guard" ? "space_do_pre_dispatch_guard"
     : res.status === 404 || res.status >= 500 ? "downstream_error_unclassified" : "spaces_worker_route_matched";

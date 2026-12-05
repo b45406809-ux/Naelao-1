@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { mintInternalToken } from "@naelao/http";
+import { applyMigrations, type SqlStorage } from "@naelao/db";
+import { createDOStorage } from "../../../tests/unit/helpers/sqlite-do-shim.js";
+import { SpaceDO, SPACE_DO_MIGRATIONS } from "./do/SpaceDO.js";
 import worker from "./index.js";
 
 const secret = "group-workspace-authority-route-test";
@@ -15,6 +18,25 @@ function harness(response: Response) {
   }) };
   const namespace = {
     idFromName: vi.fn(() => "space-do-test"),
+    get: vi.fn(() => stub),
+  };
+  return { forwarded, stub, namespace, env: {
+    PLATFORM_SECRET: secret,
+    SPACE_DO: namespace,
+  } as never };
+}
+
+function integratedHarness() {
+  const storage = createDOStorage();
+  applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);
+  const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: secret } as never);
+  const forwarded: Request[] = [];
+  const stub = { fetch: vi.fn(async (request: Request) => {
+    forwarded.push(request);
+    return space.fetch(request);
+  }) };
+  const namespace = {
+    idFromName: vi.fn(() => "space-do-integration-test"),
     get: vi.fn(() => stub),
   };
   return { forwarded, stub, namespace, env: {
@@ -74,6 +96,18 @@ describe("internal group-workspace-authority route forwarding", () => {
       .toBe(`/sessions/${sessionId}/group-workspace-authority`);
   });
 
+  it("propagates a sanitized SpaceDO authority path-shape marker", async () => {
+    const setup = harness(Response.json({ error_code: "not_found" }, {
+      status: 404,
+      headers: { "x-naelao-authority-do-route": "path_shape_mismatch" },
+    }));
+
+    const response = await postAuthority(setup.env, "authority-shape-mismatch-request");
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get("x-naelao-authority-stage")).toBe("space_do_path_shape_mismatch");
+  });
+
   it("does not infer a route miss from an unmarked downstream 404", async () => {
     const setup = harness(Response.json({ error_code: "not_found" }, { status: 404 }));
 
@@ -81,5 +115,20 @@ describe("internal group-workspace-authority route forwarding", () => {
 
     expect(response.status).toBe(404);
     expect(response.headers.get("x-naelao-authority-stage")).toBe("downstream_error_unclassified");
+  });
+
+  it("integrates the Hono route with the real SpaceDO dispatcher for an owner chat", async () => {
+    const setup = integratedHarness();
+
+    const response = await postAuthority(setup.env, "authority-real-do-request");
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-naelao-authority-stage")).toBe("space_do_route_matched");
+    expect(await response.json()).toEqual({ data: { is_group: false } });
+    expect(setup.forwarded).toHaveLength(1);
+    expect(setup.forwarded[0].method).toBe("POST");
+    expect(new URL(setup.forwarded[0].url).pathname)
+      .toBe(`/sessions/${sessionId}/group-workspace-authority`);
+    expect(setup.forwarded[0].headers.get("x-request-id")).toBe("authority-real-do-request");
   });
 });

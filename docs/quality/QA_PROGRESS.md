@@ -1,5 +1,12 @@
 # QA progress checkpoint
 
+## NQA10 — SpaceDO path-shape diagnostic (2026-12-05)
+
+- Correlated staging run `57e59452-9d23-4234-bf46-22b4852c08f3` failed before planner work. Capture `47470896957` exactly matched request ID `qa-b4cbe4e6-c830-496f-b335-ead6ca51fcf3`; the internal Spaces lookup returned 404 `not_found`, `downstream_error_unclassified`, with no SpaceDO route marker.
+- Source review: body parsing only emits 400/413; owner guard, exact resolver, and catchall mark their responses. The Hono route deterministically forwards the exact `/sessions/:sessionId/group-workspace-authority` path and maps a missing marker to unclassified. Deployment logged Spaces Worker version `d7aaa754-e120-405f-98b0-564c29900552` at `02:54:54Z`; screenshot time `03:02:32Z` is 458 seconds later. Current Cloudflare documentation says the default deferred DO code update is capped at 300 seconds; no mode override appears in config or deploy command. That ordinary delay alone does not explain the marker gap; class-level runtime evidence remains unavailable.
+- Added a local integration regression joining the real Spaces Hono handler to a real `SpaceDO` instance for the owner-chat `is_group:false` response. Added an internal, enum-only `path_shape_mismatch` marker for DO paths containing the authority route name but failing the exact matcher; updated the Spaces/Agents allowlists and tests. This does not change authorization, response bodies, or public API behavior.
+- No local dependency install or test was attempted. Next: validate `git diff --check`, JSON/YAML and patch; commit/push this diagnostic slice; inspect CI/staging; then use the bounded capture and one tiny GLM 5.3 Flash staging run to identify whether the DO receives a malformed path or fails to return current route markers. Keep fail-closed behavior and natural quota caps.
+
 ## NQA10 — exact staging correlation verified (2026-12-05)
 
 - Commit `c28cc3da` deployed to staging via `47469991228`. CI lint and full workspace typecheck passed. Root `/internal/tasks/:taskId/run` correlation test passed 2/2; Agents workflow correlation test file passed 14/14; conformance passed. Broad jobs remain red: repository tests 376 failed/3,023 passed, contracts 2 failed/15 passed, package/worker 29 failed/829 passed, quality inventory failed. These match the recorded repository baseline categories; this change's focused tests passed.

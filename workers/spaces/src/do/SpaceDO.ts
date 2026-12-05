@@ -6598,8 +6598,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const url = new URL(request.url);
     const method = request.method;
     const isGroupWorkspaceAuthorityRequest = /^\/sessions\/[^/]+\/group-workspace-authority$/.test(url.pathname);
+    const isGroupWorkspaceAuthorityPath = url.pathname.includes("group-workspace-authority");
     const markGroupWorkspaceAuthorityStage = (response: Response, stage: string): Response => {
-      if (!isGroupWorkspaceAuthorityRequest) return response;
+      if (!isGroupWorkspaceAuthorityPath) return response;
       const headers = new Headers(response.headers);
       headers.set("x-naelao-authority-do-route", stage);
       return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
@@ -8136,7 +8137,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       return markGroupWorkspaceAuthorityStage(Response.json(
         { error_code: "not_found", message: "Unknown DO route" },
         { status: 404 }
-      ), "unmatched");
+      ), isGroupWorkspaceAuthorityRequest ? "unmatched" : isGroupWorkspaceAuthorityPath ? "path_shape_mismatch" : "unmatched");
     } catch (err) {
       console.error({ event: "space_do_error", request_id: request.headers.get("x-request-id"), error: String(err) });
       return Response.json(

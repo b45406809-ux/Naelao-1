@@ -64,7 +64,7 @@ export function groupWorkspaceAuthorityFailureLog(input: {
   const requestId = input.requestId && /^[A-Za-z0-9._:-]{1,128}$/.test(input.requestId) ? input.requestId : undefined;
   const status = Number.isInteger(input.status) && input.status! >= 100 && input.status! <= 599 ? input.status : undefined;
   const errorCode = input.errorCode && /^[a-z][a-z0-9_]{0,63}$/.test(input.errorCode) ? input.errorCode : undefined;
-  const downstreamStage = input.downstreamStage && ["space_do_route_matched", "space_do_route_unmatched", "space_do_pre_dispatch_session_owner_guard", "space_do_pre_dispatch_guard", "spaces_worker_route_matched", "spaces_worker_route_unmatched", "downstream_error_unclassified"].includes(input.downstreamStage)
+  const downstreamStage = input.downstreamStage && ["space_do_route_matched", "space_do_route_unmatched", "space_do_path_shape_mismatch", "space_do_pre_dispatch_session_owner_guard", "space_do_pre_dispatch_guard", "spaces_worker_route_matched", "spaces_worker_route_unmatched", "downstream_error_unclassified"].includes(input.downstreamStage)
     ? input.downstreamStage : undefined;
   const exceptionName = input.exceptionName && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(input.exceptionName)
     ? input.exceptionName : undefined;
@@ -79,7 +79,7 @@ export function groupWorkspaceAuthorityFailureLog(input: {
 }
 
 export function classifyGroupWorkspaceAuthorityStage(_status: number, _errorCode: unknown, stageHeader: string | null): string {
-  if (stageHeader && ["space_do_route_matched", "space_do_route_unmatched", "space_do_pre_dispatch_session_owner_guard", "space_do_pre_dispatch_guard", "spaces_worker_route_matched", "spaces_worker_route_unmatched", "downstream_error_unclassified"].includes(stageHeader)) {
+  if (stageHeader && ["space_do_route_matched", "space_do_route_unmatched", "space_do_path_shape_mismatch", "space_do_pre_dispatch_session_owner_guard", "space_do_pre_dispatch_guard", "spaces_worker_route_matched", "spaces_worker_route_unmatched", "downstream_error_unclassified"].includes(stageHeader)) {
     return stageHeader;
   }
   // A bare downstream 404 may come from a pre-dispatch guard or an unmatched DO route. Without an
