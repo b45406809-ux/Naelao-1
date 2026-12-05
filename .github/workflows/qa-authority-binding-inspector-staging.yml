@@ -1,0 +1,78 @@
+name: QA authority binding inspector (staging, read only)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type inspect-staging-authority-bindings
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    if: ${{ inputs.confirm == 'inspect-staging-authority-bindings' && github.ref == 'refs/heads/Mcbt5s-Backup-2' }}
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 3
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read and sanitize the two staging authority bindings
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const account = process.env.CLOUDFLARE_ACCOUNT_ID;
+          const token = process.env.CLOUDFLARE_API_TOKEN;
+          if (!account || !token) {
+            console.log(JSON.stringify({ environment: 'staging', success: false, error_category: 'missing_credentials' }));
+            process.exit(1);
+          }
+          const targets = [
+            { service: 'naelao-agents-staging', environment: 'staging', name: 'SPACES_WORKER', expectedType: 'service', expectedTarget: 'naelao-spaces-staging' },
+            { service: 'naelao-spaces-staging', environment: 'staging', name: 'SPACE_DO', expectedType: 'durable_object_namespace', expectedTarget: 'SpaceDO' },
+          ];
+          const output = [];
+          for (const item of targets) {
+            const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/workers/services/${encodeURIComponent(item.service)}/environments/${encodeURIComponent(item.environment)}/bindings`;
+            let response;
+            try {
+              response = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
+            } catch {
+              output.push({ service: item.service, binding: item.name, success: false, error_category: 'network_error' });
+              continue;
+            }
+            if (!response.ok) {
+              output.push({ service: item.service, binding: item.name, success: false, http_status: response.status });
+              continue;
+            }
+            let parsed;
+            try { parsed = await response.json(); }
+            catch {
+              output.push({ service: item.service, binding: item.name, success: false, error_category: 'invalid_json' });
+              continue;
+            }
+            if (parsed?.success !== true || !Array.isArray(parsed.result)) {
+              output.push({ service: item.service, binding: item.name, success: false, error_category: 'api_response_invalid' });
+              continue;
+            }
+            const found = parsed.result.find(binding => binding?.name === item.name);
+            const type = typeof found?.type === 'string' ? found.type : null;
+            const target = type === 'service' && typeof found.service === 'string' ? found.service
+              : type === 'durable_object_namespace' && typeof found.class_name === 'string' ? found.class_name
+              : null;
+            output.push({ service: item.service, binding: item.name, success: Boolean(found),
+              ...(type ? { type } : {}), ...(target ? { target } : {}),
+              matches_expected: Boolean(found && type === item.expectedType && target === item.expectedTarget) });
+          }
+          const success = output.length === targets.length && output.every(item => item.success && item.matches_expected);
+          console.log(JSON.stringify({ environment: 'staging', read_only: true, success, bindings: output,
+            secrets_or_response_bodies_included: false }));
+          if (!success) process.exitCode = 1;
+          NODE
