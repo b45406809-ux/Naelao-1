@@ -108,13 +108,46 @@ describe("internal group-workspace-authority route forwarding", () => {
     expect(response.headers.get("x-naelao-authority-stage")).toBe("space_do_path_shape_mismatch");
   });
 
-  it("does not infer a route miss from an unmarked downstream 404", async () => {
-    const setup = harness(Response.json({ error_code: "not_found" }, { status: 404 }));
+  it("uses a read-only same-instance probe to classify an unmarked authority 404", async () => {
+    const forwarded: Request[] = [];
+    const stub = { fetch: vi.fn(async (request: Request) => {
+      forwarded.push(request);
+      return forwarded.length === 1
+        ? Response.json({ error_code: "not_found" }, { status: 404 })
+        : Response.json({ error_code: "not_found" }, { status: 404, headers: { "x-naelao-authority-do-route": "unmatched" } });
+    }) };
+    const namespace = { idFromName: vi.fn(() => "space-do-probe-test"), get: vi.fn(() => stub) };
+    const env = { PLATFORM_SECRET: secret, SPACE_DO: namespace } as never;
 
-    const response = await postAuthority(setup.env, "authority-unclassified-request");
+    const response = await postAuthority(env, "authority-runtime-probe-request");
 
     expect(response.status).toBe(404);
-    expect(response.headers.get("x-naelao-authority-stage")).toBe("downstream_error_unclassified");
+    expect(response.headers.get("x-naelao-authority-stage")).toBe("space_do_response_marker_missing_current_runtime");
+    expect(forwarded).toHaveLength(2);
+    expect(forwarded[0].method).toBe("POST");
+    expect(forwarded[1].method).toBe("GET");
+    expect(new URL(forwarded[1].url).pathname)
+      .toBe("/sessions/__authority_runtime_marker_probe__/group-workspace-authority");
+    expect(forwarded[1].body).toBeNull();
+  });
+
+  it("classifies a missing same-instance marker probe without exposing arbitrary response data", async () => {
+    const forwarded: Request[] = [];
+    const stub = { fetch: vi.fn(async (request: Request) => {
+      forwarded.push(request);
+      return forwarded.length === 1
+        ? Response.json({ error_code: "not_found" }, { status: 404 })
+        : Response.json({ error_code: "not_found", message: "probe-only detail" }, { status: 404 });
+    }) };
+    const namespace = { idFromName: vi.fn(() => "space-do-old-runtime-test"), get: vi.fn(() => stub) };
+    const env = { PLATFORM_SECRET: secret, SPACE_DO: namespace } as never;
+
+    const response = await postAuthority(env, "authority-old-runtime-probe-request");
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get("x-naelao-authority-stage")).toBe("space_do_runtime_marker_probe_missing");
+    expect(forwarded).toHaveLength(2);
+    expect(await response.text()).not.toContain("probe-only detail");
   });
 
   it("integrates the Hono route with the real SpaceDO dispatcher for an owner chat", async () => {

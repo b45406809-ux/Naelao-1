@@ -10666,11 +10666,28 @@ app.post("/internal/spaces/:spaceId/sessions/:sessionId/group-workspace-authorit
   const res = await forwardToSpaceDO(stub, `/sessions/${encodeURIComponent(sessionId)}/group-workspace-authority`, "POST", JSON.stringify(body), c.req.header("x-request-id"));
   const headers = new Headers({ "content-type": res.headers.get("content-type") ?? "application/json", "cache-control": "no-store" });
   const doRoute = res.headers.get("x-naelao-authority-do-route");
+  let missingDoMarkerStage: string | undefined;
+  if (!doRoute && res.status === 404) {
+    // A failed authority lookup must remain fail-closed. This GET is a no-write probe against
+    // the same namespace object: the current SpaceDO marks its unmatched method, while a DO
+    // runtime that predates route markers will return the old unmarked catchall. Never inspect
+    // or forward the probe body; only the fixed route marker and status are diagnostic.
+    try {
+      const probe = await forwardToSpaceDO(stub,
+        "/sessions/__naelao_authority_runtime_probe__/group-workspace-authority", "GET", undefined, c.req.header("x-request-id"));
+      missingDoMarkerStage = probe.status === 404 && probe.headers.get("x-naelao-authority-do-route") === "unmatched"
+        ? "space_do_response_marker_missing_current_runtime"
+        : "space_do_runtime_marker_probe_missing";
+    } catch {
+      missingDoMarkerStage = "space_do_runtime_marker_probe_failed";
+    }
+  }
   const stage = doRoute === "matched" ? "space_do_route_matched"
     : doRoute === "unmatched" ? "space_do_route_unmatched"
     : doRoute === "path_shape_mismatch" ? "space_do_path_shape_mismatch"
     : doRoute === "session_owner_guard" ? "space_do_pre_dispatch_session_owner_guard"
     : doRoute === "pre_dispatch_guard" ? "space_do_pre_dispatch_guard"
+    : missingDoMarkerStage ? missingDoMarkerStage
     : res.status === 404 || res.status >= 500 ? "downstream_error_unclassified" : "spaces_worker_route_matched";
   headers.set("x-naelao-authority-stage", stage);
   return new Response(res.body, { status: res.status, headers });
