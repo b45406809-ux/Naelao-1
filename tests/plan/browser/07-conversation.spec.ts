@@ -341,9 +341,8 @@ test("J3.12: a dropped mocked stream falls back to polling and finalizes one ans
   });
   await page.route(/\/agent\/runs\/qa-mocked-dropped-stream-run\/stream(?:\?.*)?$/, async (route) => {
     streamCalls += 1;
-    if (streamCalls > 1) return route.abort("connectionreset");
-    // Deliver one partial delta and close the first response; EventSource reconnects, then the
-    // second connection fails and Chat switches to durable run polling.
+    // Deliver one partial delta, then close the mocked response. Chat handles the resulting
+    // EventSource error by closing the stream and switching to durable run polling.
     await route.fulfill({
       status: 200,
       contentType: "text/event-stream",
@@ -374,7 +373,7 @@ test("J3.12: a dropped mocked stream falls back to polling and finalizes one ans
   await expect(page.getByText("The recovered answer", { exact: true })).toHaveCount(1);
   await expect(page.locator(".streaming-bubble")).toHaveCount(0);
   expect(dispatchCalls).toBe(1); // The POST is intercepted; this case never reaches a provider.
-  expect(streamCalls).toBeGreaterThanOrEqual(2);
+  expect(streamCalls).toBe(1); // The UI closes SSE on error and resumes through polling.
   expect(pollCalls).toBeGreaterThanOrEqual(1);
 });
 
