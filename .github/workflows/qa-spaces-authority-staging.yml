@@ -34,10 +34,14 @@ jobs:
             exit 1
           fi
           set +e
+          set -o pipefail
           timeout --signal=INT 90s npx --yes wrangler@4.149.0 tail \
-            --config workers/spaces/wrangler.toml --env staging --format json --search space_do_group_workspace_authority_ \
-            > "$RUNNER_TEMP/space-authority/raw.jsonl" 2> "$RUNNER_TEMP/space-authority/tail.stderr"
-          tail_status=$?
+            --config workers/spaces/wrangler.toml --env staging --format json \
+            2> "$RUNNER_TEMP/space-authority/tail.stderr" \
+            | grep --line-buffered -F 'space_do_group_workspace_authority_' \
+                > "$RUNNER_TEMP/space-authority/raw.jsonl"
+          pipeline_status=("${PIPESTATUS[@]}")
+          tail_status="${pipeline_status[0]}"
           set -e
           export TAIL_STATUS="$tail_status"
           node - "$RUNNER_TEMP/space-authority/raw.jsonl" "$RUNNER_TEMP/space-authority/summary.json" <<'NODE'
