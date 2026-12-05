@@ -169,6 +169,23 @@ describe("internal group-workspace-authority route forwarding", () => {
     expect(stub.fetch).toHaveBeenCalledTimes(2);
   });
 
+  it("reports an unrecognized probe marker without forwarding its value", async () => {
+    const stub = { fetch: vi.fn()
+      .mockResolvedValueOnce(Response.json({ error_code: "not_found" }, { status: 404 }))
+      .mockResolvedValueOnce(Response.json({ error_code: "not_found" }, {
+        status: 404,
+        headers: { "x-naelao-authority-do-route": "tenant-private-marker" },
+      })) };
+    const namespace = { idFromName: vi.fn(() => "space-do-unknown-marker-test"), get: vi.fn(() => stub) };
+    const env = { PLATFORM_SECRET: secret, SPACE_DO: namespace } as never;
+
+    const response = await postAuthority(env, "authority-unknown-marker-request");
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get("x-naelao-authority-stage")).toBe("space_do_authority_post_probe_marker_unrecognized");
+    expect(await response.text()).not.toContain("tenant-private-marker");
+  });
+
   it("classifies a missing same-instance marker probe without exposing arbitrary response data", async () => {
     const forwarded: Request[] = [];
     const stub = { fetch: vi.fn(async (request: Request) => {

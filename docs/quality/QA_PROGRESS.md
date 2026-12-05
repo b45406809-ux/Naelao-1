@@ -1,10 +1,10 @@
-## NQA10 — fixed guard-stage mapping pushed (2026-12-05)
+## NQA10 — separate missing and unknown probe markers (2026-12-05)
 
 - Latest deployment and health evidence plus paired retries are recorded in `docs/quality/benchmarks/evidence/nqa22-same-session-probe-2026-12-05.json`.
 - The retry after both Agents and Spaces worker update windows still failed `group_authority_unavailable`, trace 0, assistant count 0. Agents capture correlated the exact request but stage `space_do_runtime_marker_probe_missing`; SpaceDO had no event. Marker-only classification is live; source review found that known `session_owner_guard`, `pre_dispatch_guard`, and `path_shape_mismatch` markers were also collapsed into missing.
 - Commit `593b451f` is deployed: focused route suite 7/7, lint and full TypeScript pass; broad CI fails in baseline categories. Staging `47493322471` health 11/11. New local source/tests map the fixed guard-stage markers; `git diff --check` and evidence JSON/JSONL validation pass.
 - `a1d959a0` staging deploy `47491563111` passed health 11/11; Spaces deploy `07:00:49Z`, Agents deploy `07:04:06Z`. CI lint/TypeScript passed, broad repository tests failed in unrelated baseline categories.
-- **Next:** inspect CI and deployment, then wait five minutes from both deployed DO versions and run paired capture plus one tiny retry if quota permits. Continue fail-closed, staging only.
+- **Next:** fetch/inspect and push the missing-vs-unrecognized marker diagnostic/test, inspect CI and deploy, wait five minutes after both deployments, then paired capture + one tiny retry if quota permits. Continue fail-closed, staging only.
 
 ## NQA10 — stage shows same stub route active; target session still unmarked (2026-12-05)
 

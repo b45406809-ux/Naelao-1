@@ -85,6 +85,32 @@
         "downstream_error_code": "not_found",
         "downstream_stage": "space_do_runtime_marker_probe_missing"
       }
+    },
+    {
+      "run_id": "413bae20-369f-434a-83b1-03a231d56d88",
+      "session_id": "5901925b-4576-46dc-8de0-ee382ae479f6",
+      "thread_id": "c7560dea-5055-409f-b695-850609ad0344",
+      "request_id": "qa-36f71778-5dba-42bd-9bc4-6f72c52d5ce9",
+      "model": "GLM 5.3 Flash",
+      "prompt": "Reply with exactly OK.",
+      "http_status": 202,
+      "terminal_status": "failed",
+      "error_code": "group_authority_unavailable",
+      "trace_count": 0,
+      "assistant_message_count": 0,
+      "ui_failed": true,
+      "capture_runs": {
+        "spaces": "47495635680",
+        "agents": "47495635651"
+      },
+      "capture_summary": {
+        "spaces_events": 0,
+        "agents_events": 0,
+        "agents_matched_request": true,
+        "downstream_status": 404,
+        "downstream_error_code": "not_found",
+        "downstream_stage": "space_do_runtime_marker_probe_missing"
+      }
     }
   ],
   "quota_before_second_attempt": {
@@ -99,8 +125,11 @@
     "The first paired capture occurred before five minutes had elapsed from the Agents Durable Object deployment; it is not used to judge the worker update window.",
     "The second pair was captured after five minutes from both worker deployments. SpaceDO emitted no captured events. Agents correlated the exact request and recorded the original unmarked 404; the same-session probe stage is ambiguous because the prior implementation required a 200 for a matched route.",
     "No quota, account, or plan changes were made. The failed attempts settled zero daily tokens at the captured read.",
-    "After commit 593b451f deployed and the five-minute update window elapsed for Spaces (07:20:29Z) and Agents (07:23:18Z), the retry still failed. The marker-only classifier was live, but the probe-stage map did not yet preserve known session_owner_guard, pre_dispatch_guard, or path_shape_mismatch marker values; those fixed labels are added in the next unpushed diagnostic change."
+    "After commit 593b451f deployed and the five-minute update window elapsed for Spaces (07:20:29Z) and Agents (07:23:18Z), the retry still failed. The marker-only classifier was live, but the probe-stage map did not yet preserve known session_owner_guard, pre_dispatch_guard, or path_shape_mismatch marker values; those fixed labels are added in the next unpushed diagnostic change.",
+    "Commit c5500813 was deployed after five minutes both Workers update window; retry remained marker_missing even with known guard labels mapped. That value can mean no route marker or an unexpected marker not in the allowlist. Next change gives unknown non-null markers a separate fixed label without recording marker content."
   ],
   "deployed_commit_with_marker_classifier": "593b451f738b84858b9c19b01655f368a5233e1b",
-  "deployment_run_with_marker_classifier": "47493322471"
+  "deployment_run_with_marker_classifier": "47493322471",
+  "deployed_commit_with_guard_stages": "c5500813e8033d205d11da5936ccdfbba290f061",
+  "deployment_run_with_guard_stages": "47494657120"
 }

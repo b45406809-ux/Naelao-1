@@ -10685,7 +10685,9 @@ app.post("/internal/spaces/:spaceId/sessions/:sessionId/group-workspace-authorit
         pre_dispatch_guard: "space_do_authority_post_probe_pre_dispatch_guard",
         path_shape_mismatch: "space_do_authority_post_probe_path_shape_mismatch",
       };
-      postProbeStage = probeRoute ? probeStages[probeRoute] ?? "space_do_runtime_marker_probe_missing" : "space_do_runtime_marker_probe_missing";
+      postProbeStage = probeRoute === null
+        ? "space_do_runtime_marker_probe_missing"
+        : probeStages[probeRoute] ?? "space_do_authority_post_probe_marker_unrecognized";
     } catch {
       postProbeStage = "space_do_runtime_marker_probe_failed";
     }
