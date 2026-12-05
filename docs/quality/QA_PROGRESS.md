@@ -1,10 +1,10 @@
-## NQA10 — missing vs unknown probe marker pushed (2026-12-05)
+## NQA-022 — same-session authority probe follow-up (2026-12-05)
 
-- Latest deployment and health evidence plus paired retries are recorded in `docs/quality/benchmarks/evidence/nqa22-same-session-probe-2026-12-05.json`.
-- The retry after both Agents and Spaces worker update windows still failed `group_authority_unavailable`, trace 0, assistant count 0. Agents capture correlated the exact request but stage `space_do_runtime_marker_probe_missing`; SpaceDO had no event. Marker-only classification is live; source review found that known `session_owner_guard`, `pre_dispatch_guard`, and `path_shape_mismatch` markers were also collapsed into missing.
-- Commit `593b451f` is deployed: focused route suite 7/7, lint and full TypeScript pass; broad CI fails in baseline categories. Staging `47493322471` health 11/11. New local source/tests map the fixed guard-stage markers; `git diff --check` and evidence JSON/JSONL validation pass.
-- `a1d959a0` staging deploy `47491563111` passed health 11/11; Spaces deploy `07:00:49Z`, Agents deploy `07:04:06Z`. CI lint/TypeScript passed, broad repository tests failed in unrelated baseline categories.
-- **Next:** fetch/inspect and push the missing-vs-unrecognized marker diagnostic/test, inspect CI and deploy, wait five minutes after both deployments, then paired capture + one tiny retry if quota permits. Continue fail-closed, staging only.
+- Commit `972cb0f1` is deployed. CI `47495992159`: lint and full TypeScript pass; Agents diagnostics 5/5 and Spaces authority route tests 9/9 pass. Broad repository tests remain red in unrelated baseline categories.
+- Staging deploy `47495995258` reports health 11/11. Spaces Durable Object version `96ecfe3e-e58e-4ee6-a378-5fbc1b951a79` deployed at 07:52:17Z; Agents version `776a3a8c-b6aa-41e2-845e-84322c158b1a` at 07:55:12Z.
+- Latest prior retry `413bae20-369f-434a-83b1-03a231d56d88`, session `5901925b-4575-46dc-8de0-ee382ae479f6`, thread `c7560dea-5055-409f-b695-850609ad0344`, request `qa-36f71778-5dba-42bd-9bc4-6f72c52d5ce9`, failed before planner, trace 0. Agents capture `47495635651` correlated an unmarked downstream 404 at `space_do_runtime_marker_probe_missing`; SpaceDO capture `47495635680` had zero events.
+- Existing evidence and the preceding five retries are in `docs/quality/benchmarks/evidence/nqa22-same-session-probe-2026-12-05.json`. Current source distinguishes absent markers from unexpected non-null values without logging raw headers.
+- **Next:** after the five-minute Durable Object update window ends at 08:00:12Z, run paired staging captures and one tiny GLM 5.3 Flash retry if read-only quota evidence permits. Classify the fixed stage and trace before considering any behavior change. Keep group authority fail-closed and staging-only.
 
 ## NQA10 — stage shows same stub route active; target session still unmarked (2026-12-05)
 
