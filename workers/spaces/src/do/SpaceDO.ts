@@ -15009,16 +15009,27 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
          AND hp.space_id=gm.space_id AND hp.status='active'
          AND gp.space_id=gm.space_id`,
       threadId, guestBotId, host.space_id);
-    const presetRank: Record<string, number> = { read_only: 0, shared_files: 1, edit_named_target: 2, full: 3 };
-    const requestedRank = membership ? presetRank[membership.requested_preset] : undefined;
-    const acceptedRank = membership ? presetRank[membership.accepted_preset] : undefined;
+    const ownerAcceptedWithinRequest = membership && (
+      membership.accepted_preset === "read_only" || membership.requested_preset === "full" ||
+      (membership.requested_preset === "shared_files" && membership.accepted_preset === "shared_files") ||
+      (membership.requested_preset === "edit_named_target" && membership.accepted_preset === "edit_named_target" &&
+        membership.requested_target === membership.accepted_target)
+    );
+    const supportedPresets = ["read_only", "shared_files", "edit_named_target", "full"];
+    const validPresets = membership && supportedPresets.includes(membership.requested_preset) &&
+      supportedPresets.includes(membership.accepted_preset);
+    const validRequestedTarget = membership && (membership.requested_preset === "edit_named_target"
+      ? isValidGroupTargetPath(membership.requested_target)
+      : membership.requested_target === null);
+    const validAcceptedTarget = membership && (membership.accepted_preset === "edit_named_target"
+      ? isValidGroupTargetPath(membership.accepted_target)
+      : membership.accepted_target === null);
     if (!membership || membership.guest_status !== "active" || !membership.guest_agent_id ||
-      requestedRank === undefined || acceptedRank === undefined || acceptedRank > requestedRank ||
+      !validPresets || !ownerAcceptedWithinRequest || !validRequestedTarget || !validAcceptedTarget ||
       membership.host_owner_user_id !== host.owner_user_id || membership.host_created_by !== host.owner_user_id ||
       membership.guest_created_by !== membership.bot_owner_user_id ||
       !this.hasLiveSpaceMembership(membership.space_id, membership.host_owner_user_id) ||
-      !this.hasLiveSpaceMembership(membership.space_id, membership.bot_owner_user_id) ||
-      (membership.accepted_preset === "edit_named_target" && !membership.accepted_target?.trim())) {
+      !this.hasLiveSpaceMembership(membership.space_id, membership.bot_owner_user_id)) {
       return Response.json({ error_code: "group_authority_unavailable" }, { status: 404 });
     }
     return Response.json({
@@ -15033,6 +15044,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         ...(membership.fallback_model_id ? { fallback_model_id: membership.fallback_model_id } : {}),
         ...(membership.host_pool_enabled === 1 && membership.host_spend_cap_credits > 0 ? { host_pool_enabled: true } : {}),
         requested_preset: membership.requested_preset,
+        requested_target: membership.requested_target,
         accepted_preset: membership.accepted_preset,
         accepted_target: membership.accepted_target,
       },

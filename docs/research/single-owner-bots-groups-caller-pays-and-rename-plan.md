@@ -100,6 +100,12 @@ corrective commit `1160e404`, which is pushed after staging deploy `47565726800`
 owner-approval, private-data isolation and immediate-revocation audit. Cross-owner live acceptance
 remains blocked on the authorized second staging owner and natural quota.
 
+The follow-up source audit found the live guest-authority resolver still using numeric preset ranks
+and omitting the requested target from its response. Local code now applies the explicit preset
+compatibility rules, validates request/accepted targets and compares the request target during run
+admission, mutation revalidation and approval resume. Regression coverage rejects an incomparable
+`shared_files` acceptance for a named-target request and malformed persisted paths. The previous checkpoint deploy `47566485897` succeeded; its CI `47566485767` passed lint and typecheck but failed the full test job (24 assertions across 13 files). Two P2-specific failures were traced to a missing board-test owner grant and grouped tool descriptions hiding the target scope. The follow-up adds the fixture grant and exposes the named-target scope. `git diff --check` and TypeScript syntax transpilation pass. Local Vitest is blocked by missing package dependencies; do not install them in this constrained checkout. Push the follow-up and inspect fresh CI/staging, including the full test report.
+
 Ruling: permit a `full` request to be narrowed to any preset; permit a `shared_files` request to be
 accepted as `shared_files` or `read_only`; permit an `edit_named_target` request to be accepted
 only at the same target or as `read_only`; require `full` acceptance for a `full` request's full

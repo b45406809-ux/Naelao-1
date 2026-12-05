@@ -8515,7 +8515,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           current.data.guest_owner_user_id !== grant.guest_owner_user_id || current.data.guest_agent_id !== grant.guest_agent_id ||
           current.data.guest_model_id !== grant.guest_model_id || current.data.fallback_model_id !== grant.fallback_model_id ||
           current.data.host_pool_enabled !== grant.host_pool_enabled ||
-          current.data.requested_preset !== grant.requested_preset || current.data.accepted_preset !== grant.accepted_preset ||
+          current.data.requested_preset !== grant.requested_preset || current.data.requested_target !== grant.requested_target ||
+          current.data.accepted_preset !== grant.accepted_preset ||
           current.data.accepted_target !== grant.accepted_target) {
           return Response.json({ error_code: "group_authority_unavailable" }, { status: 403 });
         }
@@ -8554,7 +8555,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           data.host_bot_id === expected.host_bot_id && data.guest_bot_id === expected.guest_bot_id &&
           data.guest_owner_user_id === expected.guest_owner_user_id && data.guest_agent_id === expected.guest_agent_id &&
           data.guest_model_id === expected.guest_model_id && data.fallback_model_id === expected.fallback_model_id &&
-          data.requested_preset === expected.requested_preset && data.accepted_preset === expected.accepted_preset &&
+          data.requested_preset === expected.requested_preset && data.requested_target === expected.requested_target &&
+          data.accepted_preset === expected.accepted_preset &&
           data.accepted_target === expected.accepted_target;
       } catch {
         return false;
@@ -11561,7 +11563,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         if (!data || data.group_thread_id !== groupExecution.group_thread_id || data.space_id !== groupExecution.space_id ||
             data.host_bot_id !== groupExecution.host_bot_id || data.guest_bot_id !== groupExecution.guest_bot_id ||
             data.guest_owner_user_id !== groupExecution.guest_owner_user_id || data.guest_agent_id !== groupExecution.guest_agent_id ||
-            data.requested_preset !== groupExecution.requested_preset || data.accepted_preset !== groupExecution.accepted_preset ||
+            data.requested_preset !== groupExecution.requested_preset || data.requested_target !== groupExecution.requested_target ||
+            data.accepted_preset !== groupExecution.accepted_preset ||
             data.accepted_target !== groupExecution.accepted_target) throw new Error("guest authority changed while approval was pending");
         groupExecution = data;
       } catch {

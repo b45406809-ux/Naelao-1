@@ -272,8 +272,15 @@ describe("group threads", () => {
     expect(await resolved.json()).toMatchObject({ data: {
       group_thread_id: groupId, host_bot_id: "p1", guest_bot_id: "p2", guest_owner_user_id: "owner-p2",
       guest_agent_id: "bot-p2", requested_preset: "edit_named_target", accepted_preset: "read_only", accepted_target: null,
+      requested_target: "website/homepage",
       guest_model_id: "openrouter/z-ai/glm-5.3-flash", fallback_model_id: "openrouter/openai/gpt-4.1-mini",
     } });
+    storage.sql.exec("UPDATE bot_group_memberships SET accepted_preset='shared_files' WHERE group_thread_id=? AND member_bot_id='p2'", groupId);
+    expect((await call("POST", `/groups/${groupId}/guest-authority`, { actor_user_id: "owner-p1", guest_bot_id: "p2" })).status).toBe(404);
+    storage.sql.exec("UPDATE bot_group_memberships SET accepted_preset='read_only' WHERE group_thread_id=? AND member_bot_id='p2'", groupId);
+    storage.sql.exec("UPDATE bot_group_memberships SET requested_target='../private' WHERE group_thread_id=? AND member_bot_id='p2'", groupId);
+    expect((await call("POST", `/groups/${groupId}/guest-authority`, { actor_user_id: "owner-p1", guest_bot_id: "p2" })).status).toBe(404);
+    storage.sql.exec("UPDATE bot_group_memberships SET requested_target='website/homepage' WHERE group_thread_id=? AND member_bot_id='p2'", groupId);
     const publicThread = await call("GET", `/threads/${groupId}?viewer_id=owner-p1`);
     const publicJson = await publicThread.json() as Record<string, unknown>;
     expect(publicJson).not.toHaveProperty("guest_owner_user_id");

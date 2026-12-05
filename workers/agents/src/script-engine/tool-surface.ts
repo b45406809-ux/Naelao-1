@@ -760,6 +760,8 @@ export class ScriptToolSurface {
         existing.operations.push(opName);
         const operationHint = this.operationHint(opName, hint);
         if (operationHint) existing.paramHints[opName] = operationHint;
+        const scopedDescription = this.operationDescription(opName, prebuilt.description);
+        if (scopedDescription !== prebuilt.description) existing.description = scopedDescription;
       } else {
         byScript.set(prebuilt.name, {
           description: this.operationDescription(opName, prebuilt.description),

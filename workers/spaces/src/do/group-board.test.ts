@@ -9,6 +9,7 @@ function setup() {
   const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "group-board-test" } as never);
   for (const [id, owner] of [["host", "host-owner"], ["guest", "guest-owner"], ["outsider", "outsider-owner"]]) {
     storage.sql.exec("INSERT INTO projects(id,space_id,name,status,default_agent_id,created_by) VALUES(?,'s1',?,'active',?,?)", id, id, `${id}-agent`, owner);
+    storage.sql.exec("INSERT INTO project_members(project_id,user_id,role,assistant_mode,added_at) VALUES(?,?,'owner','inherit','2026-01-01T00:00:00.000Z')", id, owner);
     storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s1',?,'member')", owner);
   }
   const call = (method: string, path: string, body?: unknown) => space.fetch(new Request(`http://space${path}`, {
