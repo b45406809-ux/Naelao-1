@@ -17,11 +17,12 @@ production or external-message changes. The queue review found NQA05/D-028 is al
 it as next. NQA10 J2.4 has four-project browser evidence (`47416336886`) and staging health
 (`47410497221`); J2.5 Project lifecycle acceptance is now complete; the next local, model-free ready task is J2.6 Space delete/leave acceptance.
 
-**Active task — NQA10 J2.6 (2026-12-05):** add a local browser journey for Space deletion/leave,
-prove deleted-Space data is inaccessible, and verify the erasure outbox drains. Confine destructive
-actions to the isolated disposable `qa-*` fixture; no staging account or production data.
+**Active task — NQA10 J2.6 follow-up (2026-12-05):** deletion/access and local erasure-outbox
+dispatch are accepted; self-service Space leave remains the separately tracked missing feature
+D-049. Continue the remaining J2 probes while preserving that scope gap. Destructive actions stay
+confined to the isolated disposable `qa-*` fixture; no staging account or production data.
 
-**J2.6 implementation checkpoint (2026-12-05; verification pending):** added an
+**J2.6 implementation checkpoint (2026-12-05; deletion/outbox case accepted):** added an
 isolated browser journey that creates a QA child Space and Project through the product session,
 soft-deletes that Space using a test-only owner helper constrained to the matching `qa-*` tenant,
 then asserts the Space disappears from `my-spaces` and Project reads are denied. It also starts the
@@ -29,15 +30,18 @@ existing owner erasure request with a captured local queue, checks the persisted
 `sent`, and cancels the pending 24-hour erasure before cleanup. The real workflow is never started;
 no external queue or destructive cleanup runs. `node --check` for the bridge, generated inventory
 check, and `git diff --check` pass. Local Playwright/TypeScript dependencies are absent. CI
-`47532825862` passed lint and full typecheck; broad unit/integration, contract, package/worker and
-native Node jobs failed in recurring baseline categories (reasoner expectations, stale schema
-fixtures and other recorded suite failures); conformance and generated inventory passed. Staging
-`47532825847` passed. Browser matrix `47532825894` passed the prior J1.2–J2.5 selection across all
-four profiles, but audit of the workflow log found that J2.6 was excluded by the grep expression.
-The expanded matrix `47533868495` then ran J2.6 on all four profiles but failed each on a test
-expectation (`expected 202, received 200`). The underlying `/builder/erasure` responds 202; the QA
-fixture wraps successful JSON in a new `Response.json()` and therefore returns 200. Corrected the
-test to assert the wrapper's 200 while preserving the request id for cancellation. **Ruling:**
+`47532825862` and `47534656409` passed lint and full typecheck; broad unit/integration, contract,
+package/worker and native Node jobs failed in recurring baseline categories (reasoner expectations,
+stale schema fixtures and other recorded suite failures); conformance and generated inventory
+passed. Staging `47532825847` and `47534656351` both passed their health probes (11 checked, 0
+failed); both deployments were staging-only.
+Browser matrix `47532825894` passed the prior J1.2–J2.5 selection across all four profiles, but
+audit found that J2.6 was excluded by its grep. Matrix `47533868495` then executed J2.6 on all four
+profiles but failed on a harness expectation (`expected 202, received 200`). `/builder/erasure`
+returns 202, but the QA fixture wraps successful JSON in a new `Response.json()` and returns 200.
+Commit `14b76848` corrected the expected wrapper status; matrix `47534656406` then passed all four
+profiles, and J2.6 passed on each without retries. Mobile WebKit had four unrelated flaky retries
+(J2.1, J1.4, J1.5, J2.5); tablet had three (J2.1, J1.4, J2.5); all passed on retry. **Ruling:**
 assert the status at the browser-test-helper boundary, not the underlying worker route, and assign
 the request ID before assertions — keeps test evidence aligned with the actual transport wrapper
 and cleanup still runs if an expectation fails — cost if wrong: wrapper behavior changes will
@@ -46,10 +50,9 @@ J2.6 tests Space deletion as the existing owner/admin soft-delete contract and t
 only; it must not claim physical erasure because the real workflow has a 24-hour cooling-off period
 and is destructive — keeps the browser journey reversible while verifying the actual queue handoff
 — cost if wrong: full workflow deletion acceptance remains a separate staging-safe proof. Source
-inventory found no product-user self-leave route or Shell control; that branch is recorded as D-049
-with a proposed safe contract rather than inferred from unrelated group-leave APIs. **Next action:**
-push the J2.6 selector/status correction, then run the four-profile matrix with J2.6 included and
-inspect the separate D-049 membership-leave gap.
+inventory found no product-user self-leave route or Shell control; D-049 remains open. **Next action:**
+finish the staging deployment for `14b76848`, then continue the unrun J2 double-submit/two-tab,
+queue-redelivery, and Space-name-collision probes. Resolve D-049 as a separate safe leave-flow task.
 
 **NQA10 J2.5 checkpoint (2026-12-05; accepted):** Browser matrix `47530529874` completed
 successfully across mobile Chromium, tablet, mobile WebKit and desktop Chromium. Cleanup status
@@ -388,14 +391,15 @@ Browser run `46466123888` passed 22 runnable J1.2–J1.6/J2.1 cases across all f
 
 ## Quality plan resume checkpoint — NQA10 (2026-11-30)
 
-**NQA10 is active; J2.1–J2.5 are accepted and J2.6 is next.**
+**NQA10 is active; J2.1–J2.5 are accepted; J2.6 deletion/access/outbox is accepted and D-049 tracks missing self-leave; J2 probes remain.**
 
 - [x] **J2.1** First Space creation, visible provisioning state, and accessible active view.
 - [x] **J2.2** Injected provisioning failure, saved-intent retry, and missing-intent recovery message.
 - [x] **J2.3** In-flight Space switch plus active-Space persistence across reload and fresh browser context.
 - [x] **J2.4** Template activation applies runtime/STT/model defaults and reports plan-denied fallback decisions. Four-project browser result `47416336886`; staging health `47410497221`.
 - [x] **J2.5** Project create/archive/cleanup, Tier 6 branch allocation reuse, and cleanup status.
-- [ ] **J2.6 (active)** Delete/leave Space and prove data is inaccessible and the erasure outbox drains.
+- [x] **J2.6 deletion/access/outbox** Delete a disposable Space, prove product-user Project reads are denied and capture/cancel the local outbox dispatch; four-profile browser matrix `47534656406` passed.
+- [ ] **D-049 self-leave** Product-user Space self-leave UI/route is absent; tracked separately and not inferred from account deletion or bot-group leave.
 - [ ] **J2 probes** Double-submit/two-tab creation, provisioning queue redelivery, and Space name collisions.
 
 **J2.4 resume checkpoint (2026-12-04, after `b4452d79`):** The prior queue entry described local-only J2.4 source edits, but those edits were not present in the clean fetched checkout. Recreated the documented D-046 correction in `SpaceDO`, using SQLite `changes()` inside the same synchronous transaction instead of Workerd's unreliable `rowsWritten`; committed and pushed as `8a30169c`. Spaces typecheck and focused reference-install tests pass (3/3). The same Vitest command without the Spaces config failed to load `cloudflare:workers`; rerunning through the package's configured command passed. The J2.4 four-project browser scenario and workflow grep are still outstanding; exact next action is to seed a signed QA template in the isolated local browser fixture and exercise the normal Shell create/review/approve flow, then validate `runtimeProfiles.decisions` and `stt.decisions` for denied plan fallbacks. No live model call or staging mutation has occurred.
