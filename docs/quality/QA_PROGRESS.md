@@ -1,4 +1,10 @@
-# QA progress checkpoint
+## NQA10 — paired same-method probe retry; sanitizer dropped stage (2026-12-05)
+
+- Staging run `99de0216-30c0-41c5-b5cf-116535fbadf5` (session `e3bc58e5-86ee-42fb-b65f-6a5fb882fbb1`, thread `a50c52bb-cfe4-43d2-91b6-d37f00140442`, request `qa-e8da2942-f12d-4922-a15b-f544edc989d7`) returned 202 from enqueue, then failed `group_authority_unavailable`; trace count 0, assistant response count 0, UI showed failed. The Stats snapshot did not expose numeric usage.
+- Capture runs `47489262381` (Agents) and `47489259660` (SpaceDO) each ran a 90-second staging tail. Agents matched the exact request and recorded downstream HTTP 404 `not_found`, but the summary omitted `downstream_stage` because the workflow sanitizer allowlist lacks the two new POST sentinel enum values. SpaceDO reported 0 events again. This does not establish that the DO route was not invoked.
+- Current staged code supports `space_do_authority_post_probe_matched` and `space_do_authority_post_probe_unmatched`; this checkpoint adds only those fixed labels to the workflow allowlist. A local fixture recognizes both and rejects unknown values.
+- **Next:** fetch/inspect remote changes, rerun workflow YAML and `git diff --check`, then commit/push and await CI/deploy. After the 5-minute DO update window, repeat paired capture and one tiny live retry if quota allows. Do not infer account leakage from this run and do not alter caps or switch accounts.
+
 
 ## NQA10 — same-method sentinel probe deployed; one stale expectation corrected (2026-12-05)
 
