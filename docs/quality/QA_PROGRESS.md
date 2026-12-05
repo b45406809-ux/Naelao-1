@@ -8,6 +8,14 @@
 - Commit `94af522e` is pushed. CI `47451558942` reports lint success but found two exact-optional-property type errors where optional request IDs were passed as explicit `undefined`; corrected locally using conditional properties. The focused test is running with the package/worker suite. Staging deployment `47451558872` has passed Workers and is publishing Pages. No inference has been sent.
 - **Next:** wait for that deployment, then push the exact-optional correction; wait for typecheck and deployment before dispatching the sanitized tail workflow and sending one tiny test-account prompt after a natural quota check. Keep the daily cap intact.
 
+## NQA10 — authority 404 follow-up (2026-12-05)
+
+- Staging diagnostic run `47453959168` captured one `group_workspace_authority_failed` event with `downstream_status: 404`; request correlation was missing. The returned body was intentionally not logged, so the exact source is still unconfirmed.
+- Source review confirms SpaceDO's private-chat branch returns HTTP 200 `{data:{is_group:false}}`; its fallback for an unmatched DO path returns `error_code: not_found`. The Spaces Worker route and DO route are both registered in the current source.
+- Local follow-up adds a generated correlation ID when absent and logs only a bounded, allowlisted downstream `error_code` along with status. The 4 KiB response read occurs only on non-2xx and no response body or entity identifiers are logged. The user-facing failure remains generic and fail-closed.
+- No model call was made for this diagnostic change. Do not send another prompt until the change is deployed and the next sanitized capture window is active. Preserve the daily/weekly/monthly usage caps; do not create another account to bypass them.
+- **Next:** run `git diff --check` and syntax validation, commit/push after fetch+ancestor check, await focused test/typecheck and staging deployment, capture one 90-second summary, then make one tiny GLM 5.3 Flash owner-chat attempt if quota permits. Record its session/run IDs and provider usage.
+
 ## NQA10 — staging acceptance and agent-run failure (2026-12-04)
 
 - Commit `a65dcf50` is deployed to staging (workflow `47445189825`, success; health workflow passed). Browser run `47445189595` completed successfully in all four projects after the Builder reset hydration wait: desktop Chromium 8 passed/1 skipped, mobile Chromium 9 passed, tablet 6 passed/1 skipped with 2 flaky retries, and mobile WebKit 6 passed with 3 flaky retries. J2.1 still failed on first attempt in tablet and mobile WebKit despite the created Space appearing in four `my-spaces` responses; the UI remained at `/spaces`. J1.4 Builder reset still had first-attempt route timeouts on tablet and WebKit after the API returned its neutral 200 response. J1.5 also remains intermittently flaky on mobile WebKit. No authorization guard was changed.

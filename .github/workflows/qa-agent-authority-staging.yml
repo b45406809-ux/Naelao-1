@@ -56,10 +56,13 @@ jobs:
                 ? value.request_id : undefined;
               const status = Number.isInteger(value.downstream_status) && value.downstream_status >= 100 && value.downstream_status <= 599
                 ? value.downstream_status : undefined;
+              const errorCode = typeof value.downstream_error_code === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(value.downstream_error_code)
+                ? value.downstream_error_code : undefined;
               const exceptionName = typeof value.exception_name === 'string' && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(value.exception_name)
                 ? value.exception_name : undefined;
               events.push({ ...(requestId ? { request_id: requestId } : {}),
                 ...(status !== undefined ? { downstream_status: status } : {}),
+                ...(errorCode ? { downstream_error_code: errorCode } : {}),
                 ...(exceptionName ? { exception_name: exceptionName } : {}) });
             }
             for (const child of Array.isArray(value) ? value : Object.values(value)) visit(child);

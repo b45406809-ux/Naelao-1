@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 import { groupWorkspaceAuthorityFailureLog } from "./NaelaoAgentDO.js";
 
 describe("group workspace authority diagnostics", () => {
-  it("logs only the correlation id and downstream status", () => {
-    expect(groupWorkspaceAuthorityFailureLog({ requestId: "qa-request-1", status: 401 })).toEqual({
+  it("logs only the correlation id, downstream status, and allowlisted error code", () => {
+    expect(groupWorkspaceAuthorityFailureLog({ requestId: "qa-request-1", status: 404, errorCode: "not_found" })).toEqual({
       event: "group_workspace_authority_failed",
       request_id: "qa-request-1",
-      downstream_status: 401,
+      downstream_status: 404,
+      downstream_error_code: "not_found",
     });
   });
 
@@ -22,6 +23,7 @@ describe("group workspace authority diagnostics", () => {
     expect(groupWorkspaceAuthorityFailureLog({
       requestId: "private user id",
       status: 700,
+      errorCode: "private user text",
       exceptionName: "token=secret",
     })).toEqual({ event: "group_workspace_authority_failed" });
   });

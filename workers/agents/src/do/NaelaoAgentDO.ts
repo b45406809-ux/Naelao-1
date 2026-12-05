@@ -57,16 +57,19 @@ type WorkerMergeOutcome = {
 export function groupWorkspaceAuthorityFailureLog(input: {
   requestId?: string;
   status?: number;
+  errorCode?: string;
   exceptionName?: string;
 }): Record<string, string | number> {
   const requestId = input.requestId && /^[A-Za-z0-9._:-]{1,128}$/.test(input.requestId) ? input.requestId : undefined;
   const status = Number.isInteger(input.status) && input.status! >= 100 && input.status! <= 599 ? input.status : undefined;
+  const errorCode = input.errorCode && /^[a-z][a-z0-9_]{0,63}$/.test(input.errorCode) ? input.errorCode : undefined;
   const exceptionName = input.exceptionName && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(input.exceptionName)
     ? input.exceptionName : undefined;
   return {
     event: "group_workspace_authority_failed",
     ...(requestId ? { request_id: requestId } : {}),
     ...(status !== undefined ? { downstream_status: status } : {}),
+    ...(errorCode ? { downstream_error_code: errorCode } : {}),
     ...(exceptionName ? { exception_name: exceptionName } : {}),
   };
 }
@@ -8546,8 +8549,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (!verifiedGroupWorkspaceId && this.env.SPACES_WORKER) {
       try {
         const incomingAuthorityRequestId = request.headers.get("x-request-id") ?? undefined;
+        // A Durable Object can be reached through internal paths that do not run the HTTP
+        // request-id middleware. Mint a correlation id here so failures are still traceable.
         const authorityRequestId = incomingAuthorityRequestId && /^[A-Za-z0-9._:-]{1,128}$/.test(incomingAuthorityRequestId)
-          ? incomingAuthorityRequestId : undefined;
+          ? incomingAuthorityRequestId : crypto.randomUUID();
         const authorityResponse = await this.env.SPACES_WORKER.fetch(new Request(
           `http://spaces-worker/internal/spaces/${encodeURIComponent(spaceId)}/sessions/${encodeURIComponent(sessionId)}/group-workspace-authority`,
           { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json",
@@ -8555,8 +8560,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             body: JSON.stringify({ ...(userId ? { actor_user_id: userId } : {}), bot_id: projectId }) },
         ));
         if (!authorityResponse.ok) {
+          const downstreamError = await readBoundedResponseJson<{ error_code?: unknown }>(authorityResponse, 4096)
+            .catch(() => ({} as { error_code?: unknown }));
           console.warn(JSON.stringify(groupWorkspaceAuthorityFailureLog({
-            ...(authorityRequestId ? { requestId: authorityRequestId } : {}), status: authorityResponse.status,
+            requestId: authorityRequestId,
+            status: authorityResponse.status,
+            ...(typeof downstreamError.error_code === "string" ? { errorCode: downstreamError.error_code } : {}),
           })));
           return Response.json({ error_code: "group_authority_unavailable" }, { status: 503 });
         }
