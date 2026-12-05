@@ -1,10 +1,10 @@
 import { expect, test } from "@playwright/test";
 
-test("J3.5: reject more than six pending chat attachments without uploading or starting a run", async ({ page }, testInfo) => {
+async function createConversationFixture(page: import("@playwright/test").Page, testInfo: import("@playwright/test").TestInfo, title: string) {
   const fixtureResponse = await page.request.get("http://127.0.0.1:8787/__test/browser/qa-fixture");
   expect(fixtureResponse.ok()).toBeTruthy();
   const { spaceId, productSlug } = await fixtureResponse.json() as { spaceId: string; productSlug: string };
-  const email = `j3-5-${testInfo.project.name}-${crypto.randomUUID()}@example.test`;
+  const email = `j3-${testInfo.project.name}-${crypto.randomUUID()}@example.test`;
   const password = "browser-test-password";
   const signupResponse = await page.request.post(`http://127.0.0.1:8788/spaces/${spaceId}/end-users/signup`, {
     data: { email, password, display_name: "Conversation QA" },
@@ -26,7 +26,7 @@ test("J3.5: reject more than six pending chat attachments without uploading or s
   };
   const spaceResponse = await page.request.post(`http://127.0.0.1:8787/v1/spaces/${spaceId}/spaces`, {
     headers: sessionHeaders,
-    data: { name: `J3 Conversation ${testInfo.project.name}` },
+    data: { name: `J3 ${title} ${testInfo.project.name}` },
   });
   expect(spaceResponse.status()).toBe(201);
   const userSpace = await spaceResponse.json() as { id: string };
@@ -44,15 +44,20 @@ test("J3.5: reject more than six pending chat attachments without uploading or s
   const project = await projectResponse.json() as { id: string };
   const threadResponse = await page.request.post(`http://127.0.0.1:8787/v1/spaces/${userSpace.id}/threads`, {
     headers: sessionHeaders,
-    data: { project_id: project.id, title: "Attachment validation" },
+    data: { project_id: project.id, title },
   });
   expect(threadResponse.status()).toBe(201);
   const thread = await threadResponse.json() as { id: string };
   await page.addInitScript(({ id, credentials, activeSpaceId }) => {
     localStorage.setItem(`naelao_product_session:${id}`, JSON.stringify(credentials));
+    localStorage.setItem(`naelao_preferred_model:${activeSpaceId}`, "openrouter/z-ai/glm-5.3-flash");
     sessionStorage.setItem(`naelao:active-space:${id}`, JSON.stringify({ id: activeSpaceId, name: null }));
   }, { id: spaceId, credentials: session, activeSpaceId: userSpace.id });
+  return { spaceId: userSpace.id, productSlug, projectId: project.id, threadId: thread.id };
+}
 
+test("J3.5: reject more than six pending chat attachments without uploading or starting a run", async ({ page }, testInfo) => {
+  const { spaceId, productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Attachment validation");
   const modelRequests: string[] = [];
   const uploadRequests: string[] = [];
   page.on("request", (request) => {
@@ -60,7 +65,7 @@ test("J3.5: reject more than six pending chat attachments without uploading or s
     if (/\/sessions\/[^/]+\/agent\/(run|mention-run)$/.test(pathname)) modelRequests.push(request.url());
     if (/\/sessions\/[^/]+\/uploads(?:\/|$)/.test(pathname)) uploadRequests.push(request.url());
   });
-  await page.goto(`/p/${productSlug}/projects/${project.id}/threads/${thread.id}`, { waitUntil: "domcontentloaded" });
+  await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
   await expect(page.getByRole("button", { name: "Message", exact: true })).toBeVisible();
   await page.getByTitle("Uploads").click();
   await page.getByRole("button", { name: "Choose files" }).waitFor();
@@ -74,4 +79,27 @@ test("J3.5: reject more than six pending chat attachments without uploading or s
   await expect(page.locator(".pending-upload-chip")).toHaveCount(0);
   expect(uploadRequests).toEqual([]);
   expect(modelRequests).toEqual([]);
+});
+
+test("J3.6: model and effort preferences persist in the chat without making a provider request", async ({ page }, testInfo) => {
+  const { spaceId, productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Model preference");
+  const providerRequests: string[] = [];
+  page.on("request", (request) => {
+    const pathname = new URL(request.url()).pathname;
+    if (/\/sessions\/[^/]+\/agent\/(run|mention-run)$/.test(pathname)) providerRequests.push(request.url());
+  });
+
+  await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
+  const openModelSettings = page.getByRole("button", { name: "Open model settings" });
+  await expect(openModelSettings).toBeVisible();
+  await openModelSettings.click();
+  await expect(page.getByText("Planner model", { exact: true })).toBeVisible();
+  const highEffort = page.locator(".workspace-model-settings button.tp-thread-link").filter({ hasText: /^HIGH/ });
+  await expect(highEffort).toBeVisible();
+  await highEffort.click();
+  await expect.poll(() => page.evaluate((id) => localStorage.getItem(`naelao_preferred_effort:${id}:openrouter/z-ai/glm-5.3-flash`), spaceId)).toBe("high");
+  await page.reload();
+  await page.getByRole("button", { name: "Open model settings" }).click();
+  await expect(page.locator(".workspace-model-settings button.tp-thread-link.active")).toContainText("HIGH");
+  expect(providerRequests).toEqual([]);
 });
