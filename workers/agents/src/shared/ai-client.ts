@@ -474,7 +474,7 @@ export async function parseUniversalStream(
     // Reasoning models stream chain-of-thought on a separate field, and the two names in the wild
     // are `reasoning` and `reasoning_content` (see normalizeUniversalResponse's own note — a real
     // captured payload carried BOTH, with `reasoning` the fuller of the two).
-    for (const key of ["reasoning", "reasoning_content"]) {
+    for (const key of ["reasoning", "reasoning_content"] as const) {
       if (typeof delta[key] === "string" && delta[key]) {
         reasoningFields[key] += delta[key] as string;
         thinking += delta[key] as string;

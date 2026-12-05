@@ -59,7 +59,8 @@
 - OpenRouter's [Reasoning Tokens guide](https://openrouter.ai/docs/guides/best-practices/reasoning-tokens) explicitly requires Chat Completions tool loops to replay `message.reasoning_details` unchanged with the assistant turn after tool results. It accepts plaintext `reasoning` for models that return only that field.
 - Source confirmed the gap: `normalizeUniversalResponse` and `parseUniversalStream` dropped `reasoning_details`; `GatewayReasoner` rebuilt the next request with only a new user message plus rendered state, omitting the previous provider assistant turn.
 - Fix in progress: retain only the immediately previous same-model provider assistant turn in memory, replay it on the next decision, and account for its bytes in the context preflight. The metadata is not added to traces, chats, or persistent memory. Regression cases now cover non-stream responses, streamed deltas, reasoner replay and budget accounting.
-- **Next:** run the Agents focused suites and typecheck in CI, fix any failures, then push and verify staging deployment. No live model call is required for the contract test.
+- The first CI run `47513477495` passed lint but caught a TypeScript index-narrowing error in the stream field loop. The keys are now constrained to the two known reasoning fields; rerun CI on the follow-up commit. The first staging deploy `47513477517` is still in progress.
+- **Next:** verify the follow-up Agents typecheck and focused suites, then verify its staging deployment. No live model call is required for the contract test.
 
 ## NQA-022 — post-window failure remains unmarked (2026-12-05)
 
