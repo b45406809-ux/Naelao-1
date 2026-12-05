@@ -48,6 +48,27 @@ describe("public tool surface", () => {
       .some(hint => hint.includes("expectedHash: null"))).toBe(true);
   });
 
+  it("exposes named-target edits and full group-file operations without shell or private workspace access", () => {
+    const namedTarget = new ScriptToolSurface({ scriptsBucket: bucket, spaceId: "s", agentId: "a", tenantId: "t",
+      effectiveRole: "viewer", groupWorkspaceId: "g", groupGuestFileAccess: "edit_named_target", groupGuestTargetPath: "website/homepage" },
+    ["r2-workspace", "code-exec", "agent37", "mcp-connector"]);
+    expect(namedTarget.availableOperations()).toContain("Edit");
+    expect(namedTarget.availableOperations()).toContain("Write");
+    expect(namedTarget.availableOperations()).not.toContain("delete_file");
+    expect(namedTarget.availableOperations()).not.toContain("Bash");
+    expect(namedTarget.availableOperations()).not.toContain("code.run_js");
+    expect(namedTarget.availableOperationsGrouped().some(group => group.description.includes("website/homepage"))).toBe(true);
+
+    const full = new ScriptToolSurface({ scriptsBucket: bucket, spaceId: "s", agentId: "a", tenantId: "t",
+      effectiveRole: "viewer", groupWorkspaceId: "g", groupGuestFileAccess: "full" },
+    ["r2-workspace", "code-exec", "agent37"]);
+    for (const operation of ["Edit", "Write", "write_file", "delete_file", "copy_file", "move_file"]) {
+      expect(full.availableOperations()).toContain(operation);
+    }
+    expect(full.availableOperations()).not.toContain("Bash");
+    expect(full.availableOperations()).not.toContain("code.run_js");
+  });
+
   it("limits cross-owner bot mentions to the group workspace and public web reads", async () => {
     const tools = new ScriptToolSurface({ scriptsBucket: bucket, spaceId: "s", agentId: "host", tenantId: "t",
       projectId: "host", effectiveRole: "viewer", groupWorkspaceId: "group-1", groupMemberInvocationReadOnly: true },

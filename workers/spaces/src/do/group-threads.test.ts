@@ -83,6 +83,13 @@ describe("group threads", () => {
     expect(createdBody.thread).toMatchObject({ project_id: "p1", thread_tier: "tier_2_task" });
     const groupId = createdBody.thread.id;
 
+    for (const invalidTarget of ["../private", "/etc/passwd", "website\\..\\secret", ".avos/tmp"]) {
+      const invalidInvite = await call("POST", `/groups/${groupId}/invites`, {
+        actor_user_id: "owner-p1", member_bot_id: "p2", requested_preset: "edit_named_target", requested_target: invalidTarget,
+      });
+      expect(invalidInvite.status).toBe(400);
+    }
+
     const nonOwnerInvite = await call("POST", `/groups/${groupId}/invites`, {
       actor_user_id: "owner-p2", member_bot_id: "p3", requested_preset: "read_only",
     });
@@ -164,6 +171,30 @@ describe("group threads", () => {
     expect(await left.json()).toMatchObject({ data: { status: "left", removed_at: expect.any(String) } });
     const rows = (await (await call("GET", `/groups/${groupId}/members?viewer_id=owner-p1`)).json()) as { data: Array<{ status: string }> };
     expect(rows.data.map((row) => row.status).sort()).toEqual(["accepted", "declined", "left", "removed"]);
+  });
+
+  it("lets a guest owner accept a narrower preset than the host requested", async () => {
+    const { call } = setup();
+    const cases = [
+      { accepted_preset: "read_only" },
+      { accepted_preset: "shared_files" },
+      { accepted_preset: "edit_named_target", accepted_target: "website/homepage" },
+    ];
+    for (const accepted of cases) {
+      const created = await call("POST", "/groups", {
+        space_id: "s1", tenant_id: "tenant-1", host_bot_id: "p1", actor_user_id: "owner-p1",
+      });
+      const groupId = ((await created.json()) as { thread: { id: string } }).thread.id;
+      const invited = await call("POST", `/groups/${groupId}/invites`, {
+        actor_user_id: "owner-p1", member_bot_id: "p2", requested_preset: "full",
+      });
+      const inviteId = ((await invited.json()) as { data: { id: string } }).data.id;
+      const response = await call("POST", `/group-invitations/${inviteId}/accept`, {
+        actor_user_id: "owner-p2", ...accepted,
+      });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({ data: { status: "accepted", accepted_preset: accepted.accepted_preset } });
+    }
   });
 
   it("limits canonical bot chat detail to its current owner and owner-private chats", async () => {

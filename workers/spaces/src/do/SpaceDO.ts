@@ -71,6 +71,15 @@ import { createSubspaceBlackboardMessage, isImmediateActiveSiblingPair, parseSub
 type BlueprintProjectKnowledgeSelections = Record<string, Record<string, string[]>>;
 type ExtensionRequirementsReviewReceipt = { reviewed_by: string; reviewed_at: string; requirements_sha256: string; project_knowledge_selections: BlueprintProjectKnowledgeSelections };
 
+function isValidGroupTargetPath(value: unknown): value is string {
+  if (typeof value !== "string" || value.length < 1 || value.length > 200 || value.trim() !== value || value.includes("\\")) return false;
+  try {
+    const normalized = normalizeWorkspacePath(value);
+    return normalized === value && normalized.split("/").every((part) =>
+      /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(part) && ![".avos", ".git", "branches", "node_modules"].includes(part.toLowerCase()));
+  } catch { return false; }
+}
+
 function normalizeBlueprintProjectKnowledgeSelections(blueprint: SpaceBlueprint, raw: unknown): BlueprintProjectKnowledgeSelections | null {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
   const projectIds = new Set(blueprint.projects.map(project => project.id ?? project.name));
@@ -15189,8 +15198,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (member.role === "guest" && !["read_only", "shared_files", "edit_named_target", "full"].includes(String(member.accepted_preset))) {
       return Response.json({ error_code: "group_board_forbidden" }, { status: 403 });
     }
-    if (write && member.role === "guest" && member.accepted_preset === "read_only") {
-      return Response.json({ error_code: "group_board_read_only" }, { status: 403 });
+    const botProjectRole = this.getProjectMemberRole(botId, actorId);
+    if (write && botProjectRole !== "owner" && botProjectRole !== "editor") {
+      return Response.json({ error_code: "group_board_bot_grant_insufficient" }, { status: 403 });
+    }
+    if (write && member.role === "guest" && member.accepted_preset !== "full") {
+      return Response.json({ error_code: "group_board_preset_insufficient" }, { status: 403 });
     }
     return { tenantId, spaceId, actorId, botId, role: member.role };
   }
@@ -15558,7 +15571,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     }
     const requestedPreset = body.requested_preset!;
     const requestedTarget = typeof body.requested_target === "string" ? body.requested_target.trim() : "";
-    if ((requestedPreset === "edit_named_target" && (!requestedTarget || requestedTarget.length > 200)) ||
+    if ((requestedPreset === "edit_named_target" && !isValidGroupTargetPath(requestedTarget)) ||
       (requestedPreset !== "edit_named_target" && body.requested_target !== undefined)) {
       return Response.json({ error_code: "bad_request", message: "requested_target is required only for edit_named_target and must be 1–200 characters" }, { status: 400 });
     }
@@ -15621,11 +15634,14 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (!["read_only", "shared_files", "edit_named_target", "full"].includes(acceptedPreset)) {
       return Response.json({ error_code: "bad_request", message: "accepted_preset is not supported" }, { status: 400 });
     }
+    // The accepted preset is an owner-selected ceiling within the host's request. `full` can be
+    // narrowed to any preset; `edit_named_target` is accepted only for the exact named target,
+    // because it is not interchangeable with shared_files access elsewhere in the group.
     const withinCeiling = acceptedPreset === "read_only" || invite.requested_preset === "full" ||
       (acceptedPreset === "shared_files" && invite.requested_preset === "shared_files") ||
       (acceptedPreset === "edit_named_target" && invite.requested_preset === "edit_named_target" && acceptedTarget === invite.requested_target);
     if (!withinCeiling) return Response.json({ error_code: "access_exceeds_request", message: "Accepted access cannot exceed the access requested for this group" }, { status: 403 });
-    if ((acceptedPreset === "edit_named_target" && (!acceptedTarget || acceptedTarget.length > 200)) ||
+    if ((acceptedPreset === "edit_named_target" && !isValidGroupTargetPath(acceptedTarget)) ||
       (acceptedPreset !== "edit_named_target" && body.accepted_target !== undefined)) {
       return Response.json({ error_code: "bad_request", message: "accepted_target is required only for edit_named_target and must be 1–200 characters" }, { status: 400 });
     }

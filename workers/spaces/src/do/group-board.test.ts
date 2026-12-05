@@ -63,4 +63,35 @@ describe("group shared task board", () => {
     expect(removed.status).toBe(200);
     expect((await call("GET", `/groups/${thread.id}/board?tenant_id=tenant-1&space_id=s1&viewer_id=guest-owner&bot_id=guest`)).status).toBe(403);
   });
+
+  it("does not treat shared-file or named-target access as task-board write access", async () => {
+    const { call } = setup();
+    for (const [requestedPreset, requestedTarget] of [["shared_files", undefined], ["edit_named_target", "website/homepage"]] as const) {
+      const createdGroup = await call("POST", "/groups", { space_id: "s1", tenant_id: "tenant-1", host_bot_id: "host", actor_user_id: "host-owner" });
+      const { thread } = await createdGroup.json() as { thread: { id: string } };
+      const invite = await call("POST", `/groups/${thread.id}/invites`, { actor_user_id: "host-owner", member_bot_id: "guest",
+        requested_preset: requestedPreset, ...(requestedTarget ? { requested_target: requestedTarget } : {}) });
+      const { data: invitation } = await invite.json() as { data: { id: string } };
+      expect((await call("POST", `/group-invitations/${invitation.id}/accept`, { actor_user_id: "guest-owner" })).status).toBe(200);
+      const taskResponse = await call("POST", `/groups/${thread.id}/board`, input("host-owner", "host", { title: "Host task" }));
+      const { data: task } = await taskResponse.json() as { data: { task_id: string } };
+      expect((await call("POST", `/groups/${thread.id}/board/${task.task_id}/claim`, input("guest-owner", "guest"))).status).toBe(403);
+    }
+  });
+
+  it("clamps group-board writes to the guest bot owner's current project grant", async () => {
+    const { call, storage } = setup();
+    const createdGroup = await call("POST", "/groups", { space_id: "s1", tenant_id: "tenant-1", host_bot_id: "host", actor_user_id: "host-owner" });
+    const { thread } = await createdGroup.json() as { thread: { id: string } };
+    const invite = await call("POST", `/groups/${thread.id}/invites`, { actor_user_id: "host-owner", member_bot_id: "guest", requested_preset: "full" });
+    const { data: invitation } = await invite.json() as { data: { id: string } };
+    expect((await call("POST", `/group-invitations/${invitation.id}/accept`, { actor_user_id: "guest-owner" })).status).toBe(200);
+    const taskResponse = await call("POST", `/groups/${thread.id}/board`, input("host-owner", "host", { title: "Host task" }));
+    const { data: task } = await taskResponse.json() as { data: { task_id: string } };
+
+    storage.sql.exec("UPDATE project_members SET role='viewer' WHERE project_id='guest' AND user_id='guest-owner'");
+    const claim = await call("POST", `/groups/${thread.id}/board/${task.task_id}/claim`, input("guest-owner", "guest"));
+    expect(claim.status).toBe(403);
+    expect(await claim.json()).toMatchObject({ error_code: "group_board_bot_grant_insufficient" });
+  });
 });

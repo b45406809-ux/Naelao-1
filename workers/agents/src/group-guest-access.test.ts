@@ -1,15 +1,31 @@
 import { describe, expect, it } from "vitest";
-import { resolveGroupGuestFileAccess } from "./group-guest-access.js";
+import { isValidGroupTargetPath, resolveGroupGuestFileAccess } from "./group-guest-access.js";
 
-describe("group guest shared-file capability", () => {
-  it("grants add-only access only when the requested and owner-accepted presets match", () => {
-    expect(resolveGroupGuestFileAccess("shared_files", "shared_files", "editor")).toBe("shared_files_add_only");
-    for (const preset of ["read_only", "edit_named_target", "full"] as const) {
-      expect(resolveGroupGuestFileAccess(preset, "shared_files", "owner")).toBe("read_only");
-      expect(resolveGroupGuestFileAccess("shared_files", preset, "editor")).toBe("read_only");
-      expect(resolveGroupGuestFileAccess(preset, preset, "owner")).toBe("read_only");
+describe("group guest preset intersection", () => {
+  it("uses the accepted lower ceiling when it is within the requested preset", () => {
+    expect(resolveGroupGuestFileAccess("shared_files", "shared_files", "editor")).toEqual({ access: "shared_files_add_only" });
+    expect(resolveGroupGuestFileAccess("full", "shared_files", "owner")).toEqual({ access: "shared_files_add_only" });
+    expect(resolveGroupGuestFileAccess("full", "edit_named_target", "owner", null, "website/homepage"))
+      .toEqual({ access: "edit_named_target", targetPath: "website/homepage" });
+    expect(resolveGroupGuestFileAccess("edit_named_target", "edit_named_target", "editor", "website/homepage", "website/homepage"))
+      .toEqual({ access: "edit_named_target", targetPath: "website/homepage" });
+    expect(resolveGroupGuestFileAccess("full", "full", "owner")).toEqual({ access: "full" });
+  });
+
+  it("fails closed for broader, mismatched-target, invalid-target, or ungranted access", () => {
+    expect(resolveGroupGuestFileAccess("shared_files", "full", "owner")).toEqual({ access: "read_only" });
+    expect(resolveGroupGuestFileAccess("edit_named_target", "edit_named_target", "owner", "website/homepage", "website/other"))
+      .toEqual({ access: "read_only" });
+    expect(resolveGroupGuestFileAccess("full", "edit_named_target", "owner", null, "../private"))
+      .toEqual({ access: "read_only" });
+    expect(resolveGroupGuestFileAccess("full", "full", "viewer")).toEqual({ access: "read_only" });
+    expect(resolveGroupGuestFileAccess("full", "full", undefined)).toEqual({ access: "read_only" });
+  });
+
+  it("accepts only normalized, bounded group-relative target paths", () => {
+    expect(isValidGroupTargetPath("website/homepage")).toBe(true);
+    for (const value of ["../private", "/etc/passwd", "website\\..\\secret", "website//page", ".avos/tmp", "node_modules/pkg", " "]) {
+      expect(isValidGroupTargetPath(value)).toBe(false);
     }
-    expect(resolveGroupGuestFileAccess("shared_files", "shared_files", "viewer")).toBe("read_only");
-    expect(resolveGroupGuestFileAccess("shared_files", "shared_files", undefined)).toBe("read_only");
   });
 });

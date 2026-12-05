@@ -1285,9 +1285,10 @@ export interface ScriptEngineEnv {
   groupWorkspaceId?: string;
   /** Cross-owner invocations are limited to the shared transcript/group workspace and public web reads. */
   groupMemberInvocationReadOnly?: boolean;
-  /** Guest-only capability derived from the current Spaces group-authority response. `shared_files_add_only`
-   * permits creating new files under that group's workspace; all updates and deletes remain denied. */
-  groupGuestFileAccess?: "read_only" | "shared_files_add_only";
+  /** Guest-only capability derived from current Spaces group authority. Every mutation stays in
+   * the isolated group workspace; named-target mode is further restricted to its accepted path. */
+  groupGuestFileAccess?: "read_only" | "shared_files_add_only" | "edit_named_target" | "full";
+  groupGuestTargetPath?: string;
   /** Fresh server-side membership check required immediately before guest group R2 mutation. */
   assertGroupGuestAuthorityCurrent?: () => Promise<void>;
   /** Group guests may discover connected-app calls, but dispatch requires a one-use owner approval. */

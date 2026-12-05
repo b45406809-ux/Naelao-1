@@ -151,6 +151,38 @@ describe("shared R2 compare-and-swap", () => {
     expect(bucket.entries.size).toBe(1);
   });
 
+  it("allows edit_named_target guests to update only their accepted target and rechecks before each mutation", async () => {
+    const bucket = fakeBucket({
+      "spaces/s/groups/g/workspace/website/homepage/index.html": { text: "old", etag: "e0" },
+      "spaces/s/groups/g/workspace/website/other.html": { text: "other", etag: "e1" },
+    });
+    const assertGroupGuestAuthorityCurrent = vi.fn(async () => undefined);
+    const env = { spaceId: "s", groupWorkspaceId: "g", groupGuestTargetPath: "website/homepage",
+      groupGuestFileAccess: "edit_named_target" as const, assertGroupGuestAuthorityCurrent };
+    const key = "spaces/s/groups/g/workspace/website/homepage/index.html";
+    const updated = await publishWorkspaceBytesCas(env, bucket, key, new TextEncoder().encode("new"), await sha256Text("old"));
+    expect(updated.hash).toBe(await sha256Text("new"));
+    expect(assertGroupGuestAuthorityCurrent).toHaveBeenCalledOnce();
+    await expect(publishWorkspaceBytesCas(env, bucket, "spaces/s/groups/g/workspace/website/other.html", new TextEncoder().encode("no"), await sha256Text("other")))
+      .rejects.toThrow("group_guest_named_target_scope_mismatch");
+    await expect(deleteWorkspaceBytesCas(env, bucket, key, updated.hash)).rejects.toThrow("group_guest_named_target_operation_denied");
+    expect(assertGroupGuestAuthorityCurrent).toHaveBeenCalledOnce();
+    await expect(readTextWithHash(bucket, "spaces/s/groups/g/workspace/website/other.html")).resolves.toMatchObject({ text: "other" });
+  });
+
+  it("allows full guests to mutate and delete only inside the isolated group workspace", async () => {
+    const bucket = fakeBucket();
+    const assertGroupGuestAuthorityCurrent = vi.fn(async () => undefined);
+    const env = { spaceId: "s", groupWorkspaceId: "g", groupGuestFileAccess: "full" as const, assertGroupGuestAuthorityCurrent };
+    const key = "spaces/s/groups/g/workspace/website/index.html";
+    const first = await publishWorkspaceBytesCas(env, bucket, key, new TextEncoder().encode("first"), null);
+    const second = await publishWorkspaceBytesCas(env, bucket, key, new TextEncoder().encode("second"), first.hash);
+    await expect(deleteWorkspaceBytesCas(env, bucket, key, second.hash)).resolves.toMatchObject({ deleted: true });
+    await expect(publishWorkspaceBytesCas(env, bucket, "spaces/s/projects/private-bot/workspace/secret.txt", new TextEncoder().encode("no"), null))
+      .rejects.toThrow("group_guest_workspace_scope_mismatch");
+    expect(assertGroupGuestAuthorityCurrent).toHaveBeenCalledTimes(3);
+  });
+
   it("keeps read_only guests and non-group keys denied at the CAS boundary", async () => {
     const bucket = fakeBucket();
     const env = { spaceId: "s", projectId: "guest-bot", groupWorkspaceId: "g", groupGuestFileAccess: "read_only" as const };

@@ -547,8 +547,13 @@ export class ScriptToolSurface {
     if (this.env.groupMemberInvocationReadOnly === true) {
       return GROUP_MEMBER_READ_ONLY_OPERATIONS.has(name);
     }
-    return isReadSafeOperation(name)
-      || (this.env.groupGuestFileAccess === "shared_files_add_only" && name === "Write");
+    if (isReadSafeOperation(name)) return true;
+    if (this.env.groupGuestFileAccess === "shared_files_add_only") return name === "Write";
+    if (this.env.groupGuestFileAccess === "edit_named_target") return ["Edit", "Write"].includes(name);
+    if (this.env.groupGuestFileAccess === "full") {
+      return ["Edit", "Write", "write_file", "delete_file", "copy_file", "move_file"].includes(name);
+    }
+    return false;
   }
 
   /** A group guest can see connected-app calls as approval-gated opportunities. Visibility does
@@ -560,6 +565,12 @@ export class ScriptToolSurface {
   private operationDescription(name: string, fallback: string): string {
     if (this.env.groupGuestFileAccess === "shared_files_add_only" && name === "Write") {
       return "Create a new file in this group's shared workspace. Existing files cannot be overwritten or deleted.";
+    }
+    if (this.env.groupGuestFileAccess === "edit_named_target" && ["Edit", "Write"].includes(name)) {
+      return `Create or edit files only inside the owner-accepted shared target '${this.env.groupGuestTargetPath ?? "(unavailable)"}'. Other group files remain read-only.`;
+    }
+    if (this.env.groupGuestFileAccess === "full" && ["Edit", "Write", "write_file", "delete_file", "copy_file", "move_file"].includes(name)) {
+      return "Manage files only in this isolated group workspace. Private bot files, memory, connected accounts, and native shell access remain unavailable.";
     }
     if (this.env.groupGuestOwnerApprovalRequired === true && name === "mcp.call") {
       return "Call a connected app using this bot owner's business account. Every group call requires this bot owner's approval.";

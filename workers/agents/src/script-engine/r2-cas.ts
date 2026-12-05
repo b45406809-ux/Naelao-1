@@ -6,7 +6,8 @@ interface WorkspaceCasEnv {
   spaceId?: string;
   projectId?: string;
   groupWorkspaceId?: string;
-  groupGuestFileAccess?: "read_only" | "shared_files_add_only";
+  groupGuestFileAccess?: "read_only" | "shared_files_add_only" | "edit_named_target" | "full";
+  groupGuestTargetPath?: string;
   assertGroupGuestAuthorityCurrent?: () => Promise<void>;
   withProjectWorkspaceMutation?<T>(operation: () => Promise<T>): Promise<T>;
   workspaceManifestRead?: () => Promise<unknown>;
@@ -43,15 +44,27 @@ function requireProjectWorkspaceMutationBarrier(env: WorkspaceCasEnv, key: strin
 }
 
 /** Group guest authority is server-derived and applies only to the isolated group prefix.
- *  `shared_files` means append to the shared surface by creating a new path, never replacing or
- *  deleting a file another participant may rely on. This check sits below every workspace writer. */
-function requireGroupGuestCreateOnly(env: WorkspaceCasEnv, key: string, expectedHash: string | null, operation: "write" | "delete"): boolean {
+ *  This check sits below every workspace writer, including copy/move and file-manager paths. */
+function requireGroupGuestMutation(env: WorkspaceCasEnv, key: string, expectedHash: string | null, operation: "write" | "delete"): boolean {
   if (!env.groupGuestFileAccess) return false;
   if (!env.spaceId || !env.groupWorkspaceId) throw new Error("group_workspace_write_authority_missing");
   const prefix = `spaces/${env.spaceId}/groups/${env.groupWorkspaceId}/workspace/`;
   if (!key.startsWith(prefix)) throw new Error("group_guest_workspace_scope_mismatch");
-  if (env.groupGuestFileAccess !== "shared_files_add_only") throw new Error("group_guest_workspace_read_only");
-  if (operation !== "write" || expectedHash !== null) throw new Error("group_guest_shared_files_create_only");
+  const relativePath = key.slice(prefix.length);
+  if (!relativePath || relativePath.split("/").some((part) => !part || part === "." || part === "..")) {
+    throw new Error("group_guest_workspace_path_invalid");
+  }
+  if (env.groupGuestFileAccess === "read_only") throw new Error("group_guest_workspace_read_only");
+  if (env.groupGuestFileAccess === "shared_files_add_only" && (operation !== "write" || expectedHash !== null)) {
+    throw new Error("group_guest_shared_files_create_only");
+  }
+  if (env.groupGuestFileAccess === "edit_named_target") {
+    const target = env.groupGuestTargetPath;
+    if (!target || (relativePath !== target && !relativePath.startsWith(`${target}/`))) {
+      throw new Error("group_guest_named_target_scope_mismatch");
+    }
+    if (operation !== "write") throw new Error("group_guest_named_target_operation_denied");
+  }
   return true;
 }
 
@@ -79,16 +92,16 @@ export async function publishWorkspaceBytesCas(
   httpMetadata?: R2HTTPMetadata,
 ): Promise<CasWriteResult> {
   const publish = async (): Promise<CasWriteResult> => {
-    const groupGuestCreate = requireGroupGuestCreateOnly(env, key, expectedHash, "write");
+    const groupGuestMutation = requireGroupGuestMutation(env, key, expectedHash, "write");
     requireProjectWorkspaceMutationBarrier(env, key);
     if(env.validateWorkspaceMutation) await env.validateWorkspaceMutation({key,bytes,...(env.runId?{runId:env.runId}:{})});
-    if (groupGuestCreate) {
+    if (groupGuestMutation) {
       if (!env.assertGroupGuestAuthorityCurrent) throw new Error("group_guest_authority_revalidation_unavailable");
       await env.assertGroupGuestAuthorityCurrent();
     }
     // Group workspaces are R2 projections, not branches in a bot owner's private project
     // coordinator. Bypass a project-scoped checked publisher if one is present on the run.
-    if (groupGuestCreate) return putBytesCas(bucket, key, bytes, expectedHash, metadata, httpMetadata);
+    if (groupGuestMutation) return putBytesCas(bucket, key, bytes, expectedHash, metadata, httpMetadata);
     if (env.publishWorkspaceChecked) {
       const result = await env.publishWorkspaceChecked({ key, bytes, expectedHash, ...(httpMetadata?.contentType ? { contentType: httpMetadata.contentType } : {}) });
       if (!result.hash || !Number.isSafeInteger(result.revision)) throw new Error("workspace_checked_publication_unconfirmed");
@@ -121,8 +134,12 @@ export async function deleteWorkspaceBytesCas(
   expectedHash: string | null,
 ): Promise<{ deleted: boolean; etag?: string }> {
   const remove = async (): Promise<{ deleted: boolean; etag?: string }> => {
-    requireGroupGuestCreateOnly(env, key, expectedHash, "delete");
+    const groupGuestMutation = requireGroupGuestMutation(env, key, expectedHash, "delete");
     requireProjectWorkspaceMutationBarrier(env, key);
+    if (groupGuestMutation) {
+      if (!env.assertGroupGuestAuthorityCurrent) throw new Error("group_guest_authority_revalidation_unavailable");
+      await env.assertGroupGuestAuthorityCurrent();
+    }
     if (env.publishWorkspaceChecked) {
       const result = await env.publishWorkspaceChecked({ key, bytes: null, expectedHash });
       if (!Number.isSafeInteger(result.revision)) throw new Error("workspace_checked_deletion_unconfirmed");

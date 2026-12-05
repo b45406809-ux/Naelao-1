@@ -8969,8 +8969,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     engineEnv.executionSignal = executionController.signal;
     // Every server-verified group member uses the group R2 namespace, never the bot's private
     // project workspace. Group memory has no separate scope yet, so disable it for host and guest
-    // runs alike. Guests are viewer-clamped below, with only the exact shared_files add-only
-    // capability; the host can create group files without exposing private workspace paths.
+    // runs alike.
     if (verifiedGroupWorkspaceId) {
       engineEnv.groupWorkspaceId = verifiedGroupWorkspaceId;
       delete engineEnv.memoryStore;
@@ -9008,19 +9007,22 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (!gate.ok) return this.finishScriptFailureResponse(runId, gate.response);
     const { hasSpendCap } = gate;
     if (verifiedGroupExecution) {
-      // Only the exact accepted shared_files preset grants add-only publication into this
-      // isolated group workspace. Unsupported broader presets remain read-only until their own
-      // path and side-effect boundaries are enforced. The Spaces authority was rechecked above.
+      // Preset-derived workspace capabilities remain confined to the isolated group prefix.
+      // Private workspace, memory and native execution are still excluded for every preset.
       engineEnv.effectiveRole = "viewer";
       // Connected-app operations are visible to the guest planner only so it can request a
       // one-use approval from its owner. ScriptToolSurface still refuses dispatch until the
       // loop installs exact approval evidence; shell/private workspace tools remain hidden.
       engineEnv.groupGuestOwnerApprovalRequired = true;
-      engineEnv.groupGuestFileAccess = resolveGroupGuestFileAccess(
+      const groupFileAccess = resolveGroupGuestFileAccess(
         verifiedGroupExecution.requested_preset,
         verifiedGroupExecution.accepted_preset,
         gate.effectiveRole,
+        verifiedGroupExecution.requested_target,
+        verifiedGroupExecution.accepted_target,
       );
+      engineEnv.groupGuestFileAccess = groupFileAccess.access;
+      if (groupFileAccess.targetPath) engineEnv.groupGuestTargetPath = groupFileAccess.targetPath;
     } else if (verifiedGroupMemberInvocation) {
       // Cross-owner invocations can use the shared transcript and group namespace only. They
       // never inherit the target bot owner's private workspace, memory, apps or side-effect tools.

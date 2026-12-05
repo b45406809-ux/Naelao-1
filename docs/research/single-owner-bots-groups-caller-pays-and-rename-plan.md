@@ -75,6 +75,35 @@ begin P2 by comparing the requested four presets against effective guest capabil
 approval routing, private-data isolation, and immediate authority rechecks; focus first on the
 currently implemented preset effects and fail-closed behavior.
 
+### P2.1 — preset capability enforcement (in progress, local)
+
+Expanded the guest execution capability from the former `shared_files`-only implementation to
+the four owner-approved presets. Mutations remain within the isolated group workspace: shared-files
+is create-only; edit-named-target permits create/update only under the exact normalized accepted
+path; full permits group workspace file lifecycle actions. Group task-board mutations require both
+an accepted `full` preset and an owner/editor grant on that bot. All mutations revalidate current
+group membership; connected-app effects continue to require the guest bot owner's one-use approval.
+No private workspace, memory, shell or cross-bot owner-chat access is added.
+
+The acceptance endpoint now allows the invited owner to choose a lower preset when the host asked
+for `full`, while `edit_named_target` remains bound to the path explicitly accepted by that owner.
+Regression coverage was added for capability resolution, path validation, R2 compare-and-swap
+boundaries, tool visibility, board write ceilings and lower-preset acceptance.
+
+**Local checks:** TypeScript 5.9.3 `transpileModule` syntax check passes for all 11 changed TypeScript
+files; `git diff --check` passes. The repository has no `node_modules`; package installation is
+intentionally skipped, so Vitest and full typechecks have not run locally. CI must verify types and
+focused tests after push. **Next:** push this substep, inspect its CI/staging result, then continue
+P2's owner-approval, private-data isolation and immediate-revocation audit. Cross-owner live
+acceptance remains blocked on the authorized second staging owner and natural quota.
+
+Ruling: permit a `full` request to be narrowed to any preset; permit a `shared_files` request to be
+accepted as `shared_files` or `read_only`; permit an `edit_named_target` request to be accepted
+only at the same target or as `read_only`; require `full` acceptance for a `full` request's full
+capability — lets the bot owner reduce an invitation without treating distinct file scopes as
+interchangeable — cost if wrong: a product may want additional capability-incomparable preset
+conversions explicitly.
+
 Ruling: Space members may discover active, individually owned bot names/IDs only to invite a bot; the directory returns no owner IDs, chats, settings, files, or workspace data — enables cross-owner group invites while retaining private bot state — cost if wrong: bot existence/name visibility within the Space may be broader than desired.
 Ruling: Space owners/admins may list active and pending group guest membership metadata and remove a guest bot only while they hold current Space admin authority; the response excludes transcripts, owner chats, files, and owner IDs, and the host bot cannot be removed — provides incident oversight without widening private-chat access — cost if wrong: admins may see limited bot and group names within their Space.
 Ruling: the `role=space` singleton remains the Space system assistant and is excluded from personal-bot sharing conversion because it has no individual owner and its Space-wide job is distinct — preserves the required Space assistant while personal bots move to one owner — cost if wrong: a system-managed assistant remains an explicit exception to the one-human-owner rule.
@@ -342,15 +371,17 @@ if wrong: extension authors must persist deterministic step names in their workf
 - **Owner-approved replacement:** caller-pays and the three chat kinds in this plan supersede
   historical Space-plan-pays and four-tier UX rulings — matches the owner's current product model —
   cost if wrong: previously assumed tenant billing behavior changes.
-- **Shared-file guest access:** implement `shared_files` as add-only creation in the isolated group
-  R2 workspace, and grant it only when the current group request and owner acceptance are both
-  exactly `shared_files`; all overwrites, deletes, private-workspace paths, and the unsupported
-  `edit_named_target`/`full` presets remain denied. The owner-approved preset authorizes these
-  in-scope additions only when the bot owner's effective project role is editor or owner; a viewer
-  or unknown role remains read-only. The existing owner-routed approval path still handles effects
-  outside the preset — protects existing group artifacts and preserves the identity of the approver —
-  cost if wrong: guests cannot revise or remove a file they created, and accepted shared_files guests
-  with viewer mode remain read-only until their owner changes that grant.
+- **Group guest presets (refreshed by the 2026-12-05 owner spec):** `read_only` allows the bot to
+  participate in group chat and read group resources; `shared_files` adds create-only file
+  publication anywhere in the isolated group workspace; `edit_named_target` adds create/update only
+  within the exact normalized target path accepted by the guest owner; `full` allows the group
+  workspace file lifecycle and group task-board mutations. The host request and guest-owner
+  acceptance are intersected by capabilities, then intersected with the guest bot owner's current
+  project grant. No preset grants another bot's private files, private memory or native shell. Any
+  connected-app or other external side effect still requires the guest bot owner's exact one-use
+  approval; authority is rechecked before workspace mutations and on approval resume. This honors
+  the new explicit presets while containing full access to shared group resources — cost if wrong:
+  a future group capability may need a more granular named grant before it can be offered.
 
 ## Verification and safety
 
