@@ -441,15 +441,45 @@ handoff. Anything that had yet to reach that branch may need to be redone.
 See the [spec v2](../research/naelao-quality-and-competitive-parity-spec.md): defect register,
 full surface inventory, journey groups, contract/state-machine/config audits, security, billing,
 email, voice, mobile/a11y, performance and chaos checks, competitor matrix, and tasks NQA01–NQA20.
-The owner-authorized QA repair work remains active. Current task: NQA-022 staging authority-boundary
-investigation; first do a read-only audit of the `SPACE_DO` binding and exact SpaceDO namespace/path.
-Keep authority fail-closed, staging only, and within the existing live-spend and account-quota limits.
-Do not create another account or alter quota. The next live inference remains deferred until source
-inspection identifies a concrete route/runtime boundary to test.
+The owner-authorized QA repair work remains active. NQA-004 terminal status hydration is fixed and
+staging-verified in `b0a53c2a` (CI `47503071183`, browser plan `47503071159`, staging deploy
+`47503071121`). D-023 is closed as a false positive after source audit. Current task: investigate
+D-024's STT fallback/reconciliation path, keeping billing fail-closed until the state contract is
+known. D-045 has an existing source fix and local J2.3 regression evidence; staging two-Space
+acceptance is blocked by the one-account/one-Space constraint. NQA-022's read-only `SPACE_DO` binding/namespace audit is
+complete: workflow `47502537355` confirms the staging service and class bindings, and source confirms
+the `(tenant_id, space_id)` namespace path. This does not identify the exact DO instance/handler
+behind the unmarked 404. Keep authority fail-closed and NQA-022 parked until request-correlated
+runtime-boundary evidence is available. Staging only; existing live-spend and account-quota limits;
+no new accounts or quota changes.
 
 **Ruling:** resume the QA plan after the bots/groups plan has no ready implementation work — the
 remaining group tasks require authorized cross-owner identity or request-correlated staging logs —
 cost if wrong: those acceptance checks wait until their access prerequisites are supplied.
+
+**NQA-022 ruling:** park the authority-boundary investigation after confirming configured bindings
+and source namespace/path, because repeated correlated captures still show an unmarked 404 and no
+supported evidence identifies the DO instance/handler. Resume only when a request-correlated runtime
+diagnostic can distinguish the namespace lookup from DO dispatch; cost if wrong: the owner-chat
+failure remains unresolved until the diagnostic surface or Cloudflare evidence is available.
+
+**NQA-004 checkpoint (2026-12-05):** `b0a53c2a` makes `/agent/active-run` return the latest terminal
+task ID for the same session/tenant when available and hydrates it in Shell, covering failed runs
+without an assistant message. Completed and failed TaskDO endpoint cases are added. CI `47503071183`
+passes lint/typecheck and the focused test 15/15; broad test suites remain red at the recorded
+repository level (root 93/253, contracts 2/15, package/worker 30/5,418; conformance 4/4). Browser
+plan `47503071159` passes all four projects. Staging `47503071121` passes health 11/11. Read-only
+reload of the existing QA thread/session shows `Last run: failed`; the run status endpoint returned
+200/failed and no model call was sent. Evidence: `docs/quality/benchmarks/evidence/nqa004-failed-reload-2026-12-05.json`.
+**Next action:** select the next ready QA repair and checkpoint it in small commits.
+
+**QA register checkpoint (2026-12-05):** D-023 is closed as a false positive: no `/api/voice/transcribe`
+route is registered; the actual `/v1/spaces/:spaceId/voice/transcribe` is behind Router JWT/Product
+session verification and the Product-session route allowlist. D-045 remains open for live staging
+acceptance: source has cancellation guards (`f46653d0`) and J2.3's held-response race passes in all
+four browser-plan projects (`47503071159`), but the QA account has only one Space. **Next action:**
+inspect D-024's STT fallback/reconciliation control path and provider outcome semantics before any
+billing changes; keep live inference disabled.
 
 ## Paused plan — Single-owner bots, groups, caller-pays billing, and bot/chat terminology
 
