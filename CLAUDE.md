@@ -2,7 +2,7 @@
 
 ## Current task
 
-Bots/groups plan closeout. P0 is complete; P7.2.3 signed-mention runtime, P7.3.2 group task-board UI, and P7.4 group extension work are deployed. Next: correlate the P7.3.2 intermittent staging Space read 500s using authorized sanitized logs and request `153ce9e5-1609-499f-8af6-32bac2718f6f`. Cross-owner live acceptance is blocked pending a verified controlled test inbox or approved staging verification route. NQA10 is paused with evidence and resume condition preserved in `docs/operations/implementation-queue.md`. Keep authority fail-closed, staging only, and use GLM 5.3 Flash only for any necessary live calls within the approved $10 cap.
+Bots/groups plan, P3.3.5 host-funded group-pool admission-path proof. P0 and most implementation phases are complete; see `docs/research/single-owner-bots-groups-caller-pays-and-rename-plan.md`. Next: inspect and test the current host-pool admission/settlement path, then close the remaining focused proof and UI acceptance items. P7.3.2 staging 500 correlation is blocked because no authenticated builder session or request-correlated logs were available; evidence is `docs/quality/benchmarks/evidence/p732-space-read-correlation-2026-12-05.json`. Cross-owner acceptance remains blocked on verified test email. NQA10 is paused with evidence and resume condition in the queue.
 
 ## Autonomous run mode
 

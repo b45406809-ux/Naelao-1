@@ -1,0 +1,54 @@
+{
+  "date": "2026-12-05",
+  "environment": "staging",
+  "task": "P7.3.2 intermittent authenticated Space read 500 correlation",
+  "prior_request_id": "153ce9e5-1609-499f-8af6-32bac2718f6f",
+  "capture": {
+    "workflow_run_id": 47499771142,
+    "workflow": "QA SpaceDO error summary (staging, read only)",
+    "window_seconds": 90,
+    "capture_exit_code": 124,
+    "capture_error_category": "capture_window_ended",
+    "matching_event_count": 0,
+    "error_categories": [],
+    "writes_performed": false,
+    "interpretation": "No authenticated failing request was generated during the capture window, so this does not identify the prior 500's runtime boundary."
+  },
+  "access_checks": [
+    {
+      "method": "GET",
+      "route": "/bots",
+      "browser": "isolated hosted browser without credentials",
+      "result": "redirected to /login",
+      "interpretation": "No authenticated UI reproduction was possible; no sign-in was attempted."
+    },
+    {
+      "method": "GET",
+      "route": "/v1/spaces/:spaceId/product-users/me/active-space",
+      "credential_scope": "saved QA product session",
+      "status": 200,
+      "request_id": "7bc36203-0c18-4060-a144-35fab698f457",
+      "writes_performed": false
+    },
+    {
+      "method": "GET",
+      "route": "/v1/spaces/:spaceId/projects",
+      "credential_scope": "saved QA product session",
+      "status": 403,
+      "error_code": "forbidden",
+      "request_ids": [
+        "81261ab3-8acd-43fb-807c-c2aa53cf2963",
+        "12cb16b3-1287-4926-8c66-f2537204cb8f",
+        "394d78db-a0e4-4e73-8726-170a2450e59e"
+      ],
+      "interpretation": "This product-session credential is not authorized for the builder project-list route; these responses are not a reproduction of the prior UI 500.",
+      "writes_performed": false
+    }
+  ],
+  "tooling": {
+    "playwright_package": "available",
+    "chromium_binary": "missing",
+    "browser_install": "not attempted"
+  },
+  "result": "blocked_pending_authenticated_builder_session_or_request_correlated_read_only_logs"
+}
