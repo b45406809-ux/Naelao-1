@@ -6,7 +6,7 @@ No application behavior was changed for P0. The three chat kinds, single-owner b
 group presets, caller-pays rule and caps in the plan are the target contract; this document records
 current implementation and migration dependencies, not a reopening of those decisions.
 
-## Findings at a glance
+## Findings at the original P0 snapshot (2026-12-03)
 
 - The app already calls some project-backed assistants “bots”, but the durable unit, routes, SDK
   and most user-facing pages still call them projects.
@@ -28,6 +28,77 @@ current implementation and migration dependencies, not a reopening of those deci
   attribution fields; no personal wallet exists.
 - Blackboard, memory suggestions and coordination APIs exist, but their scopes are Space/project
   oriented. Existing coordination proposals are advisory and do not grant access.
+
+## Refreshed source reconciliation (2026-12-05)
+
+The preceding sections preserve the original P0 snapshot from `9a13bfbd`; statements there about
+missing group or owner functionality are historical, not a description of the current branch. The
+owner's 2026-12-05 specification was checked against the current implementation, route dispatch,
+tests and prior phase checkpoints. This section records material changes and remaining acceptance
+gaps so later phases resume from verified code instead of replaying completed work.
+
+### Current implementation deltas
+
+| Contract area | Current paths and evidence | Current scope / remaining boundary |
+|---|---|---|
+| Additive chat-kind and group invitation model | `workers/spaces/src/do/SpaceDO.ts` migrations for `bot_group_memberships`; group create/invite/accept/decline/remove/leave and membership-projected chat reads; `workers/spaces/src/do/group-threads.test.ts`; Shell bot and chat surfaces | Owner-accepted requested/accepted presets, host/guest roles and pending membership are implemented. Existing four `thread_tier` fields and `group_project_ids` remain for compatibility and migration. Verify the refreshed mapping and callers before changing them. |
+| Guest authority, privacy and workspace | `workers/agents/src/group-guest-access.ts`, `group-guest-access.test.ts`, `NaelaoAgentDO.ts`, `workers/spaces/src/do/SpaceDO.ts`, `group-workspace-authority-route.test.ts`, `group-workspace-publish.ts` | Group authority and a separate group workspace exist; the agent rechecks membership and clamps group execution. The actual presets, current-Space-membership revocation, owner-routed side effects and channel/chat isolation must be checked against the owner spec, not inferred from the presence of helpers. |
+| Ownership transfer and administrative oversight | `workers/spaces/src/do/bot-ownership-transfers.test.ts`, `bot-pause.test.ts`, `bot-ownership-oversight-inventory.md`; SpaceDO transfer, pause and group-admin-membership handlers; routes in `workers/spaces/src/index.ts` | Transfer requires recipient acceptance; pause and metadata-only group removal/oversight have dedicated implementation and tests. Space admins must still be denied owner-chat reads. Review the focused tests and existing staging evidence before treating P4 as complete. |
+| Guest model, originator attribution and host pool | `workers/spaces/src/do/SpaceDO.ts` guest model policy and `group_pool_enabled`; `workers/agents/src/group-guest-model.ts`, `reasoner-group-fallback.test.ts`, `group-pool-admission.ts`, `group-pool-admission.test.ts`; `workers/billing/src/index.ts` reservation/settlement attribution and `llm-reservation-trim.test.ts` | Guest model/fallback selection, caller attribution (`payer_user_id`), bot owner/group attribution, and host-pool admission through the host bot's existing project spend cap are implemented. There is no separate group wallet: only HTTP 402 cap exhaustion falls back to caller-plan billing; infrastructure errors fail closed. Cross-owner live acceptance remains blocked. Check all caller affordability/refusal, nested-run and cap behavior against the exact refreshed contract. |
+| Legacy project sharing conversion and retirement | `workers/spaces/src/bot-sharing-migration-preview.ts`, `bot-sharing-migration-preview.test.ts`, `docs/research/bots-and-groups-legacy-sharing-retirement.md`, SpaceDO conversion/retirement handlers and tests | Additive, per-Space preview/conversion/quarantine/retirement controls exist; legacy tables and fields remain. Conversion is admin-confirmed and bounded. Existing staging evidence covers one isolated QA Space only, not every tenant. Never treat global legacy sharing as retired or remove schema based on this evidence. |
+| Group extension runtime and first-party surfaces | `packages/agent-sdk/src/group-extension-client.ts` and test; `workers/spaces/src/do/group-extension-authority.test.ts`, `group-extension-installations.test.ts`, `group-board.test.ts`; `workers/agents/src/workflows/workflow-host.ts`, `workflow-extension-scope.test.ts`; Shell group chat page/components | Durable group-bound extension scope, task board and leaderboard have implementation and staging evidence. Cross-owner runtime acceptance is still identity-gated. Confirm the extension group identity is server-derived and revalidated per operation; do not widen capabilities from UI presence alone. |
+| Customer chat and internal worker consultation | `packages/agent-sdk/src/customer-bot-context.ts` and test; `workers/agents/src/communications/conversations.ts`, `script-engine/prebuilt/voice-desk.ts`, channel routes and session scope tests | Customer-channel contexts are modeled separately from ordinary owner/group chats; legacy tiers still carry internal lifecycle semantics. Verify the exact tier-3/customer mapping, worker consultation treatment and cross-customer isolation before any renaming or migration. |
+| Public naming and compatibility | `docs/research/bots-and-groups-rename-audit.md`; `apps/shell/src/lib/api.ts`; Shell route middleware and SDK packages | A P6 naming audit and compatibility decisions exist. Some canonical bot/chat aliases and Shell labels are implemented, while internal project/thread/session identifiers and old routes remain. Continue the audit from current call sites and preserve same-handler authorization. |
+
+### Refreshed source sweep and additions to the original map
+
+The repeat repository scan on the refreshed checkout found 64 repository text files containing one or
+more of `project_members`, `group_project_ids`, `thread_tier`, or legacy tier constants (excluding
+dependencies, generated `dist`, snapshots and lockfiles). The original P0 recorded 58; the net
+increase includes new owner-transfer, bot-pause, guest-access, group-pool, board, extension, and
+customer-context tests/modules. A literal `project` token sweep found matches in 128 Shell
+route/component and SDK source files; this is a search inventory, not a claim that every match is
+user-visible. P6 must classify those call sites rather than only updating the Bots page.
+
+New concrete sources to carry forward in addition to the original tables:
+
+- Ownership transfer, pause and admin oversight: `workers/spaces/src/do/bot-ownership-transfers.test.ts`,
+  `bot-pause.test.ts`, `workers/spaces/src/do/SpaceDO.ts`, `workers/spaces/src/index.ts`, and
+  `docs/research/bot-ownership-oversight-inventory.md`.
+- Current group policy and execution: `workers/agents/src/group-guest-access.ts`,
+  `group-guest-model.ts`, `group-pool-admission.ts`, `group-guest-access.test.ts`,
+  `group-guest-model.test.ts`, `group-pool-admission.test.ts`,
+  `workers/agents/src/script-engine/reasoner-group-fallback.test.ts`, and
+  `workers/billing/src/llm-reservation-trim.test.ts`.
+- Conversion and retirement: `workers/spaces/src/bot-sharing-migration-preview.ts`,
+  `bot-sharing-migration-preview.test.ts`, `workers/spaces/src/do/project-subspace-migration-preflight.test.ts`,
+  and `docs/research/bots-and-groups-legacy-sharing-retirement.md`.
+- Group extensions and output: `packages/agent-sdk/src/group-extension-client.ts`,
+  `workers/spaces/src/do/group-extension-authority.test.ts`,
+  `group-extension-installations.test.ts`, `group-board.test.ts`,
+  `workers/spaces/src/group-workspace-publish.ts`, `workers/agents/src/workflows/workflow-host.ts`,
+  and `workers/agents/src/workflows/workflow-extension-scope.test.ts`.
+- Channel chat isolation: `packages/agent-sdk/src/customer-bot-context.ts`,
+  `workers/agents/src/communications/conversations.ts`, `workers/agents/src/script-engine/prebuilt/voice-desk.ts`,
+  and `workers/agents/src/channels/chat-upload-scope.ts` plus its tests.
+- Naming audit and aliases: `docs/research/bots-and-groups-rename-audit.md`,
+  `apps/shell/src/lib/api.ts`, `packages/client-sdk/src/index.ts`, and Shell route middleware/tests.
+
+### P0 handoff against the refreshed spec
+
+The inventory is sufficient to begin P1–P7 delta review, but does not certify the plan complete.
+The implementation history and newer audits are evidence to verify against actual source and tests;
+the cross-owner staging blockers remain as recorded in the plan. Specifically, P1 must verify the
+chat-kind mapping still distinguishes customer chats from worker consultations; P2 must verify each
+group effect against the owner's least-privilege and immediate-revocation rules; P3 must verify
+caller affordability, host-cap fallback, originator attribution and chain/reply caps; P4 must verify
+transfer/pause/admin privacy; P5 must retain the additive quarantine and per-Space retirement
+boundary; P6 must inventory all 128 visible/source surfaces and alias callers; P7 must verify
+server-derived group extension identity and per-effect authorization. Do not repeat completed
+substeps unless this reconciliation or focused evidence identifies a regression or a spec mismatch.
+
+P0 source refresh is documentation-only. No application source, test, migration, staging account,
+quota, or runtime data was modified.
 
 ## Existing contracts and implementation map
 

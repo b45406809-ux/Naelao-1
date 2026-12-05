@@ -8,7 +8,7 @@ owner decisions below replace conflicting historical collaboration rulings, incl
 default that the Space plan pays for every group run. Follow the refreshed spec's phase order and
 add one commit/push checkpoint per substep.
 
-## Latest checkpoint — implementation complete; live acceptance blocked (2026-12-05)
+## Previous implementation checkpoint — live acceptance blocked (2026-12-05)
 
 P3.3.5 admission routing is deployed. CI `47500581106` passes lint and full TypeScript; the new
 `workers/agents/src/group-pool-admission.test.ts` passes 10/10. Broader CI remains red at the
@@ -26,6 +26,26 @@ available product session returned 403 and a bounded read-only capture found no 
 Evidence: `docs/quality/benchmarks/evidence/p732-space-read-correlation-2026-12-05.json`.
 **Readiness:** no remaining implementation-only work is ready in this plan. Resume when one of the
 listed staging prerequisites becomes available; meanwhile the independent QA plan is active.
+
+## Refreshed owner-spec checkpoint — P0 inventory reconciliation (2026-12-05)
+
+The owner supplied a refreshed full specification on 2026-12-05. It retains the core product
+decisions already implemented in P1–P7, and explicitly directs a fresh codebase review rather than
+assuming prior phase completion. The P0 inventory now distinguishes its 2026-12-03 historical
+snapshot from current implementation deltas and adds the newer transfer, pause, group pool,
+conversion/retirement, group-extension, customer-context, and public naming paths. This updates
+the plan's active task from “no code-only work ready” to a serial P1–P7 delta review; completed
+substeps are not repeated unless source review or focused acceptance identifies a gap. Cross-owner
+live acceptance remains blocked on an already-authorized second staging owner and natural quota.
+
+**P0 evidence:** repository search found 64 files for the legacy project/group/tier token set and
+128 Shell route/component or SDK source files containing `project`; these are candidate inventories,
+not counts of user-visible strings. `git diff --check` passed. No application code, tests, migration,
+staging account, quota or runtime data changed.
+
+**Next action:** review the current chat-kind mapping, membership access calculation, group invitation
+route/tests and worker consultation mapping for P1 against the refreshed owner contract; record
+verified gaps or mark the phase delta complete before beginning P2.
 
 Ruling: Space members may discover active, individually owned bot names/IDs only to invite a bot; the directory returns no owner IDs, chats, settings, files, or workspace data — enables cross-owner group invites while retaining private bot state — cost if wrong: bot existence/name visibility within the Space may be broader than desired.
 Ruling: Space owners/admins may list active and pending group guest membership metadata and remove a guest bot only while they hold current Space admin authority; the response excludes transcripts, owner chats, files, and owner IDs, and the host bot cannot be removed — provides incident oversight without widening private-chat access — cost if wrong: admins may see limited bot and group names within their Space.
