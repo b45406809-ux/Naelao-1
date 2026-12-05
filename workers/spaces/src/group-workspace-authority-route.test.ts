@@ -108,7 +108,7 @@ describe("internal group-workspace-authority route forwarding", () => {
     expect(response.headers.get("x-naelao-authority-stage")).toBe("space_do_path_shape_mismatch");
   });
 
-  it("classifies an unmarked authority 404 when the follow-up probe is explicitly unmatched", async () => {
+  it("classifies an unmarked authority 404 when the same-method probe is explicitly unmatched", async () => {
     const forwarded: Request[] = [];
     const stub = { fetch: vi.fn(async (request: Request) => {
       forwarded.push(request);
@@ -125,10 +125,30 @@ describe("internal group-workspace-authority route forwarding", () => {
     expect(response.headers.get("x-naelao-authority-stage")).toBe("space_do_authority_unmarked_404_probe_unmatched");
     expect(forwarded).toHaveLength(2);
     expect(forwarded[0].method).toBe("POST");
-    expect(forwarded[1].method).toBe("GET");
+    expect(forwarded[1].method).toBe("POST");
     expect(new URL(forwarded[1].url).pathname)
       .toBe("/sessions/__naelao_authority_runtime_probe__/group-workspace-authority");
-    expect(forwarded[1].body).toBeNull();
+    expect(await forwarded[1].json()).toEqual({ bot_id: "__naelao_authority_runtime_probe__" });
+  });
+
+  it("reports when an unmarked authority 404 is followed by a matching same-method route", async () => {
+    const forwarded: Request[] = [];
+    const stub = { fetch: vi.fn(async (request: Request) => {
+      forwarded.push(request);
+      return forwarded.length === 1
+        ? Response.json({ error_code: "not_found" }, { status: 404 })
+        : Response.json({ data: { is_group: false } }, { status: 200, headers: { "x-naelao-authority-do-route": "matched" } });
+    }) };
+    const namespace = { idFromName: vi.fn(() => "space-do-post-probe-test"), get: vi.fn(() => stub) };
+    const env = { PLATFORM_SECRET: secret, SPACE_DO: namespace } as never;
+
+    const response = await postAuthority(env, "authority-post-probe-request");
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get("x-naelao-authority-stage")).toBe("space_do_authority_post_probe_matched");
+    expect(forwarded).toHaveLength(2);
+    expect(forwarded[1].method).toBe("POST");
+    expect(await forwarded[1].json()).toEqual({ bot_id: "__naelao_authority_runtime_probe__" });
   });
 
   it("classifies a missing same-instance marker probe without exposing arbitrary response data", async () => {

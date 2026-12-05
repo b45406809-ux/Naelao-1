@@ -10668,16 +10668,21 @@ app.post("/internal/spaces/:spaceId/sessions/:sessionId/group-workspace-authorit
   const doRoute = res.headers.get("x-naelao-authority-do-route");
   let missingDoMarkerStage: string | undefined;
   if (!doRoute && res.status === 404) {
-    // A failed authority lookup must remain fail-closed. This GET is a no-write follow-up
-    // against the same namespace stub. An unmatched marker describes only this probe response;
-    // it does not prove which code version handled the preceding POST. Never inspect or forward
-    // the probe body; only the fixed route marker and status are diagnostic.
+    // A failed authority lookup must remain fail-closed. This POST uses a sentinel session and
+    // bot ID; the SpaceDO resolver only reads authority rows and returns is_group:false for an
+    // absent session. Matching the original method/path distinguishes the exact dispatcher
+    // branch from a stale or unexpected runtime. Never inspect or forward the probe body; only
+    // the fixed route marker and status are diagnostic.
     try {
       const probe = await forwardToSpaceDO(stub,
-        "/sessions/__naelao_authority_runtime_probe__/group-workspace-authority", "GET", undefined, c.req.header("x-request-id"));
-      missingDoMarkerStage = probe.status === 404 && probe.headers.get("x-naelao-authority-do-route") === "unmatched"
-        ? "space_do_authority_unmarked_404_probe_unmatched"
-        : "space_do_runtime_marker_probe_missing";
+        "/sessions/__naelao_authority_runtime_probe__/group-workspace-authority", "POST",
+        JSON.stringify({ bot_id: "__naelao_authority_runtime_probe__" }), c.req.header("x-request-id"));
+      const probeRoute = probe.headers.get("x-naelao-authority-do-route");
+      missingDoMarkerStage = probeRoute === "matched" && probe.status === 200
+        ? "space_do_authority_post_probe_matched"
+        : probeRoute === "unmatched" && probe.status === 404
+          ? "space_do_authority_post_probe_unmatched"
+          : "space_do_runtime_marker_probe_missing";
     } catch {
       missingDoMarkerStage = "space_do_runtime_marker_probe_failed";
     }
