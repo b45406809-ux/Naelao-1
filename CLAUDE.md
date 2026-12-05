@@ -2,7 +2,7 @@
 
 ## Current task
 
-NQA10 J2.5 — add browser acceptance for Project create/archive/cleanup, single Tier 6 allocation reuse across branches, and cleanup status. Start from the local run-scoped QA fixture; do not mutate production or use a live customer Space. See the active NQA10 checkpoint in `docs/operations/implementation-queue.md` and J2.5 in `docs/research/naelao-quality-and-competitive-parity-spec.md`. Preserve the staging-only scope, existing account limits, and the $10 live-LLM ceiling; J2.5 should use no model calls.
+NQA10 J2.6 — add local browser acceptance for Space deletion/leave, data inaccessibility, and erasure-outbox drain. Use only the isolated disposable `qa-*` fixture for destructive actions; do not mutate production or a staging account. See the active NQA10 checkpoint in `docs/operations/implementation-queue.md` and J2.6 in `docs/research/naelao-quality-and-competitive-parity-spec.md`. Preserve account limits; this local journey should make no live model calls.
 
 ## Autonomous run mode
 

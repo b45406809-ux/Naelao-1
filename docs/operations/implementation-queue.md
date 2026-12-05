@@ -15,28 +15,48 @@ feature flag remains off and live image build/approval is still blocked. No acco
 production or external-message changes. The queue review found NQA05/D-028 is already complete
 (`37d3d2fc`, `22dfdb6a`, and 170/170 contract tests), despite an older NQA08 paragraph still naming
 it as next. NQA10 J2.4 has four-project browser evidence (`47416336886`) and staging health
-(`47410497221`); the next local, model-free ready task is J2.5 Project lifecycle acceptance.
+(`47410497221`); J2.5 Project lifecycle acceptance is now complete; the next local, model-free ready task is J2.6 Space delete/leave acceptance.
 
-**Active task — NQA10 J2.5 (2026-12-05):** add a local browser journey for Project create/archive/
-cleanup, verify a single Tier 6 runtime allocation is reused across branches, and verify cleanup
-status. Use the isolated `qa-*` fixture and local providers; do not use or mutate the staging account.
+**Active task — NQA10 J2.6 (2026-12-05):** add a local browser journey for Space deletion/leave,
+prove deleted-Space data is inaccessible, and verify the erasure outbox drains. Confine destructive
+actions to the isolated disposable `qa-*` fixture; no staging account or production data.
 
-**J2.5 checkpoint (2026-12-05; product-session auth path corrected):** Initial implementation commit
-`0f281be4` failed browser run `47523701193` before Project creation. Commit `442e9252` selected the
-created Space through the visible switcher and captured diagnostics; run `47525405604` reached
-cleanup. Commit `a52dbdde` exposed HTTP 503 because the local Spaces fixture lacked `AGENTS_WORKER`.
-Commit `aa13f86e` wired the real local Agents Worker, local WorkspaceCoordinator/Concurrency DOs and
-isolated R2 buckets; Wrangler TOML parsing, `git diff --check`, lint and full TypeScript passed.
-Browser run `47527178320` reached the cleanup response diagnostic and confirmed the missing binding.
-Commit `a26a3a3d` fixed the duplicate modal Close selector and added a local Spaces service adapter
-for Agents' scope lookup. Lint and full TypeScript pass; staging deployment `47527178315` succeeded.
-Commit `969dd77d` added status-response diagnostics. Browser matrix `47528809462` returned `fixture_route_not_found`: the isolated local API bridge did not allowlist the status route. Commit `0e75f00a` adds that route to the bridge, but browser matrix `47529680968` now receives HTTP 401 `Malformed JWT` in the status read. Inspection proved Router's `PRODUCT_END_USER_PATH_PATTERNS` allowlisted `/projects/:projectId` but omitted the exact Space cleanup status path, so the product `nps_` session fell through to platform JWT validation. The Spaces endpoint independently enforces current owner/admin membership. Matrix `47529680968` also contains separate J2.1, J1.4 and J1.5 browser flakes; no model or external calls were made. **Ruling:** add only the exact cleanup-status route to product-session resolution and regression-test the allowlist — preserves downstream Space-admin authorization and avoids broad path access — cost if wrong: one local browser rerun. `node --check`, diff checks and full lint/typecheck passed for the bridge correction; CI broad unit/integration failures are baseline and remain separate. The template-installation association remains the only browser-level seeded business record. Local Playwright/Vitest are not installed and will not be installed. **Next action:** push the exact Router allowlist regression fix, then confirm the durable cleanup receipt and desktop Tier 6 branch reuse in the four-profile matrix.
+**NQA10 J2.5 checkpoint (2026-12-05; accepted):** Browser matrix `47530529874` completed
+successfully across mobile Chromium, tablet, mobile WebKit and desktop Chromium. Cleanup status
+passed in all four profiles after retry where needed. The desktop-only Tier 6 branch-allocation
+reuse check passed its targeted DynamicSandboxDO tests (2 passed, 53 skipped). Tablet and mobile
+WebKit each had one first-attempt navigation interruption entering `/projects/all`; retry passed.
+This remains browser-harness timing flakiness, not a confirmed product defect. The exact Router
+product-session allowlist regression test passed 2/2 in CI. CI `47530470412` passes lint and full
+workspace TypeScript; its broad test job remains red on known baseline categories (reasoner
+expectations, stale D1 fixtures, Router preferred-language, package/worker, native Node and
+inventory). Regenerated route/external inventory now passes `node infra/scripts/quality-inventory.mjs
+--check`. Staging deployment `47530470436` completed successfully through migrations, Workers,
+Pages and health probe; staging only. No live model calls or customer/staging account mutations
+were made. **Next action:** inspect local Space deletion, authorization, and erasure-outbox
+contracts, then implement J2.6 using the isolated fixture.
+
+**J2.5 implementation history:** Initial implementation commit `0f281be4` failed browser run
+`47523701193` before Project creation. Commit `442e9252` selected the created Space through the
+visible switcher and captured diagnostics; run `47525405604` reached cleanup. Commit `a52dbdde`
+exposed HTTP 503 because the local Spaces fixture lacked `AGENTS_WORKER`. Commit `aa13f86e` wired
+the real local Agents Worker, local WorkspaceCoordinator/Concurrency DOs and isolated R2 buckets;
+Wrangler TOML parsing, `git diff --check`, lint and full TypeScript passed. Browser run `47527178320`
+reached cleanup and confirmed the missing binding. Commit `a26a3a3d` fixed the duplicate modal Close
+selector and added a local Spaces service adapter for Agents' scope lookup. Commit `969dd77d` added
+status-response diagnostics. Browser matrix `47528809462` returned `fixture_route_not_found` because
+the local API bridge lacked the status route. Commit `0e75f00a` added the bridge route; matrix
+`47529680968` then received HTTP 401 `Malformed JWT`. Router's `PRODUCT_END_USER_PATH_PATTERNS`
+allowed `/projects/:projectId` but omitted the exact Space cleanup status path, so product `nps_`
+sessions fell through to platform JWT validation; the Spaces endpoint independently enforces
+current owner/admin membership. **Ruling:** add only the exact cleanup-status route to product-session
+resolution and regression-test the allowlist — preserves downstream Space-admin authorization and
+avoids broad path access — cost if wrong: one browser rerun. Commit `a7c3988e` contains the fix;
+focused test 2/2, full lint/typecheck, inventory check and staging deployment pass. Broad CI failures
+remain baseline and are not attributed to this change. Local browser dependencies were not installed.
 
 **Readiness ruling:** D-028 is already fixed and NQA05 is checked complete, so skip the stale
-“Next ready substep: NQA05 D-028” references in the older NQA08 archive. J2.4 is complete from its
-four-project browser pass; J2.5 is the first remaining ordered, local-verifiable QA journey —
-preserves the quality plan order while avoiding duplicate route-triage work — cost if wrong: a
-covered lifecycle surface may be tested again before later NQA tasks.
+“Next ready substep: NQA05 D-028” references in the older NQA08 archive. J2.4 and J2.5 are complete from four-project browser evidence; J2.6 is the next ordered, local-verifiable QA journey — preserves the quality plan order while avoiding duplicate route-triage work — cost if wrong: a covered lifecycle surface may be tested again before later NQA tasks.
 
 **NQA-022 checkpoint — staging deployment allocation probe prepared (2026-12-05):** The deployed authority retry and paired capture remain as recorded below: run `1d468bb6-2b20-4b9f-adaa-6cd794a019b8` returned `group_authority_unavailable` with trace 0; exact Agent capture `47497028444` found 404 `not_found` and `space_do_runtime_marker_probe_missing`; SpaceDO capture `47497028629` had zero matching events. Added a staging-only, workflow-dispatch-only Cloudflare deployment-list query for `naelao-spaces-staging`; it reports only sanitized version IDs, percentages and timestamps and performs no writes. Query `47498607540` reports the latest Spaces version at 100%; no split deployment. Workflow-only deploy `47497899089` passed staging health 11/11; Spaces `e841c288-7796-4129-9f29-ed50c2ed5b42` at 08:15:43Z, Agents `bbe29f98-fd54-4ebb-90ce-2c6ab4e1754a` at 08:18:36Z. CI `47497899181` passed lint/typecheck; broader failures match baseline categories. `git diff --check` and structured evidence validation pass. **Ruling:** repeat one tiny owner-chat retry after the redeploy window — tests whether redeploying unchanged code changes the per-object marker behavior — cost if wrong: one additional minimal model call that settles no usage on immediate authority failure. **Next action:** after 08:23:36Z, paired captures and one tiny GLM retry; keep authority fail-closed.
 
@@ -338,14 +358,14 @@ Browser run `46466123888` passed 22 runnable J1.2–J1.6/J2.1 cases across all f
 
 ## Quality plan resume checkpoint — NQA10 (2026-11-30)
 
-**NQA10 is active; J2.1–J2.4 are accepted and J2.5 is next.**
+**NQA10 is active; J2.1–J2.5 are accepted and J2.6 is next.**
 
 - [x] **J2.1** First Space creation, visible provisioning state, and accessible active view.
 - [x] **J2.2** Injected provisioning failure, saved-intent retry, and missing-intent recovery message.
 - [x] **J2.3** In-flight Space switch plus active-Space persistence across reload and fresh browser context.
 - [x] **J2.4** Template activation applies runtime/STT/model defaults and reports plan-denied fallback decisions. Four-project browser result `47416336886`; staging health `47410497221`.
-- [ ] **J2.5 (active)** Project create/archive/cleanup, Tier 6 branch allocation reuse, and cleanup status.
-- [ ] **J2.6** Delete/leave Space and prove data is inaccessible and the erasure outbox drains.
+- [x] **J2.5** Project create/archive/cleanup, Tier 6 branch allocation reuse, and cleanup status.
+- [ ] **J2.6 (active)** Delete/leave Space and prove data is inaccessible and the erasure outbox drains.
 - [ ] **J2 probes** Double-submit/two-tab creation, provisioning queue redelivery, and Space name collisions.
 
 **J2.4 resume checkpoint (2026-12-04, after `b4452d79`):** The prior queue entry described local-only J2.4 source edits, but those edits were not present in the clean fetched checkout. Recreated the documented D-046 correction in `SpaceDO`, using SQLite `changes()` inside the same synchronous transaction instead of Workerd's unreliable `rowsWritten`; committed and pushed as `8a30169c`. Spaces typecheck and focused reference-install tests pass (3/3). The same Vitest command without the Spaces config failed to load `cloudflare:workers`; rerunning through the package's configured command passed. The J2.4 four-project browser scenario and workflow grep are still outstanding; exact next action is to seed a signed QA template in the isolated local browser fixture and exercise the normal Shell create/review/approve flow, then validate `runtimeProfiles.decisions` and `stt.decisions` for denied plan fallbacks. No live model call or staging mutation has occurred.
