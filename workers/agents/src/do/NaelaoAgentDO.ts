@@ -64,7 +64,7 @@ export function groupWorkspaceAuthorityFailureLog(input: {
   const requestId = input.requestId && /^[A-Za-z0-9._:-]{1,128}$/.test(input.requestId) ? input.requestId : undefined;
   const status = Number.isInteger(input.status) && input.status! >= 100 && input.status! <= 599 ? input.status : undefined;
   const errorCode = input.errorCode && /^[a-z][a-z0-9_]{0,63}$/.test(input.errorCode) ? input.errorCode : undefined;
-  const downstreamStage = input.downstreamStage && ["space_do_route_matched", "space_do_route_unmatched", "spaces_worker_route_unmatched"].includes(input.downstreamStage)
+  const downstreamStage = input.downstreamStage && ["space_do_route_matched", "space_do_route_unmatched", "spaces_worker_route_matched", "spaces_worker_route_unmatched", "downstream_error_unclassified"].includes(input.downstreamStage)
     ? input.downstreamStage : undefined;
   const exceptionName = input.exceptionName && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(input.exceptionName)
     ? input.exceptionName : undefined;
@@ -76,6 +76,17 @@ export function groupWorkspaceAuthorityFailureLog(input: {
     ...(downstreamStage ? { downstream_stage: downstreamStage } : {}),
     ...(exceptionName ? { exception_name: exceptionName } : {}),
   };
+}
+
+export function classifyGroupWorkspaceAuthorityStage(status: number, errorCode: unknown, stageHeader: string | null): string {
+  if (stageHeader && ["space_do_route_matched", "space_do_route_unmatched", "spaces_worker_route_matched", "spaces_worker_route_unmatched", "downstream_error_unclassified"].includes(stageHeader)) {
+    return stageHeader;
+  }
+  // Only an unmarked not_found response can safely imply that the Spaces Worker itself did not
+  // match the endpoint. Authentication and other failures stay unclassified rather than being
+  // mislabeled as a missing route.
+  if (status === 404 && errorCode === "not_found") return "spaces_worker_route_unmatched";
+  return "downstream_error_unclassified";
 }
 // ── NaelaoAgentDO — ReAct Agent Durable Object ───────────────────────────────
 // Fulfills G-D01 through G-D20: Agent runtime with ReAct loop, tool dispatch,
@@ -8570,7 +8581,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             requestId: authorityRequestId,
             status: authorityResponse.status,
             ...(typeof downstreamError.error_code === "string" ? { errorCode: downstreamError.error_code } : {}),
-            downstreamStage: authorityResponse.headers.get("x-naelao-authority-stage") ?? "spaces_worker_route_unmatched",
+            downstreamStage: classifyGroupWorkspaceAuthorityStage(authorityResponse.status, downstreamError.error_code,
+              authorityResponse.headers.get("x-naelao-authority-stage")),
           })));
           return Response.json({ error_code: "group_authority_unavailable" }, { status: 503 });
         }

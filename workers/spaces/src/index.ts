@@ -10654,16 +10654,21 @@ app.post("/internal/spaces/:spaceId/groups/:threadId/extension-effect", async (c
 // for revoked guests so Agents can fail closed rather than expose the private bot workspace.
 app.use("/internal/spaces/:spaceId/sessions/:sessionId/group-workspace-authority", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
 app.post("/internal/spaces/:spaceId/sessions/:sessionId/group-workspace-authority", async (c) => {
+  const routeError = (errorCode: string, status: 400 | 401) => c.json({ error_code: errorCode }, status, {
+    "x-naelao-authority-stage": "spaces_worker_route_matched",
+  });
   const { spaceId, sessionId } = c.req.param();
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
-  if (!tenantId) return c.json({ error_code: "unauthorized" }, 401);
+  if (!tenantId) return routeError("unauthorized", 401);
   const body = await c.req.json<{ actor_user_id?: string; bot_id?: string }>().catch(() => ({} as Record<string, never>));
-  if (!body.bot_id) return c.json({ error_code: "bad_request" }, 400);
+  if (!body.bot_id) return routeError("bad_request", 400);
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const res = await forwardToSpaceDO(stub, `/sessions/${encodeURIComponent(sessionId)}/group-workspace-authority`, "POST", JSON.stringify(body), c.req.header("x-request-id"));
   const headers = new Headers({ "content-type": res.headers.get("content-type") ?? "application/json", "cache-control": "no-store" });
-  headers.set("x-naelao-authority-stage", res.headers.get("x-naelao-authority-do-route") === "matched"
-    ? "space_do_route_matched" : "space_do_route_unmatched");
+  const stage = res.headers.get("x-naelao-authority-do-route") === "matched" ? "space_do_route_matched"
+    : res.status === 404 ? "space_do_route_unmatched"
+    : res.status >= 500 ? "downstream_error_unclassified" : "spaces_worker_route_matched";
+  headers.set("x-naelao-authority-stage", stage);
   return new Response(res.body, { status: res.status, headers });
 });
 
