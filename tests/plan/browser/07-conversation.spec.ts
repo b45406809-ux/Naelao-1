@@ -369,6 +369,7 @@ test("J3.12: a dropped mocked stream falls back to polling and finalizes one ans
   await page.getByRole("button", { name: "Message", exact: true }).click();
   await page.locator("textarea:visible").fill("Recover after a local stream drop");
   await page.locator("button.send-btn").click();
+  await expect(page.locator(".streaming-bubble")).toContainText("The recovered", { timeout: 10_000 });
   await expect(page.getByText("The recovered answer", { exact: true })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("The recovered answer", { exact: true })).toHaveCount(1);
   await expect(page.locator(".streaming-bubble")).toHaveCount(0);
