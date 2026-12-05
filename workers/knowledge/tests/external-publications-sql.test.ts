@@ -19,7 +19,10 @@ function harness(options: { duringVectorQuery?: (db: ReturnType<typeof createFak
     "ALTER TABLE kb_documents ADD COLUMN source_state TEXT NOT NULL DEFAULT 'current'",
     "ALTER TABLE kb_documents ADD COLUMN source_connection_ref TEXT",
     "CREATE TABLE website_connections(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,space_id TEXT NOT NULL,project_id TEXT,status TEXT NOT NULL)",
-    "CREATE TABLE kb_chunks(id TEXT PRIMARY KEY,document_id TEXT NOT NULL,tenant_id TEXT NOT NULL,space_id TEXT NOT NULL,project_id TEXT NOT NULL,content TEXT NOT NULL,content_hash TEXT NOT NULL,deleted_at TEXT)",
+    "CREATE TABLE kb_chunks(id TEXT PRIMARY KEY,document_id TEXT NOT NULL,tenant_id TEXT NOT NULL,space_id TEXT NOT NULL,project_id TEXT NOT NULL,content TEXT NOT NULL,content_hash TEXT NOT NULL,byte_start INTEGER NOT NULL DEFAULT 0,byte_end INTEGER NOT NULL DEFAULT 0,line_start INTEGER NOT NULL DEFAULT 1,line_end INTEGER NOT NULL DEFAULT 1,heading_path TEXT NOT NULL DEFAULT '[]',deleted_at TEXT)",
+    "ALTER TABLE kb_documents ADD COLUMN source_revision INTEGER NOT NULL DEFAULT 1",
+    "ALTER TABLE kb_documents ADD COLUMN source_content_sha256 TEXT",
+    "ALTER TABLE kb_documents ADD COLUMN source_grant_revision INTEGER",
     migration("0104_kb_external_publications.sql"),
     migration("0265_knowledge_publication_revisions.sql"),
     migration("0268_knowledge_publication_archive.sql"),
@@ -32,7 +35,8 @@ function harness(options: { duringVectorQuery?: (db: ReturnType<typeof createFak
     INSERT INTO kb_documents(id,tenant_id,space_id,project_id,status,title) VALUES('doc-a','tenant-a','space-a','project-a','indexed','Document A');
     INSERT INTO kb_documents(id,tenant_id,space_id,project_id,status,title) VALUES('doc-b','tenant-a','space-a','project-a','indexed','Document B');
     INSERT INTO kb_documents(id,tenant_id,space_id,project_id,status,title) VALUES('foreign-doc','tenant-a','space-a','project-b','indexed','Foreign document');
-    INSERT INTO kb_chunks VALUES('chunk-a','doc-a','tenant-a','space-a','project-a','approved fact','content-hash',NULL);`);
+    INSERT INTO kb_chunks (id,document_id,tenant_id,space_id,project_id,content,content_hash,deleted_at)
+      VALUES('chunk-a','doc-a','tenant-a','space-a','project-a','approved fact','content-hash',NULL);`);
   const vectorQuery = vi.fn(async () => {
     options.duringVectorQuery?.(db.db);
     return { matches: [{ id: "chunk-a", score: 0.9 }] };

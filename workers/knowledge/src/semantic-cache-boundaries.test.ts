@@ -13,6 +13,7 @@ function fixture(owned: boolean, options: { matches?: VectorizeMatch[]; cachedRe
   const prepare = vi.fn((sql: string) => ({
     bind: vi.fn(() => ({ first: vi.fn(async () => {
       if (sql.includes("kb_document_deletion_operations")) return options.pendingDeletion ? { document_id: "doc-1" } : null;
+      if (sql.includes("kb_search_cache_freshness")) return { generation: 1 };
       if (sql.includes("status = 'active'")) return owned && !options.spaceSuspended ? { id: "space-a" } : null;
       if (sql.includes("SELECT config_json FROM spaces")) return { config_json: options.airGapped ? '{"compliance":{"airGappedOnly":true}}' : "{}" };
       if (sql.includes("tenant_id = ?")) return owned ? { owned: 1 } : null;
@@ -113,7 +114,7 @@ describe("semantic response cache tenant and request bounds", () => {
     const lookupResponse = await worker.fetch(await signedRequest("/internal/semantic-cache/lookup", { query: "question", spaceId: "space-a" }), lookedUp.env, {} as ExecutionContext);
     expect(lookupResponse.status).toBe(200);
     expect(lookedUp.query).toHaveBeenCalledWith([0.1, 0.2], expect.objectContaining({
-      filter: { tenant_id: { $eq: "tenant-a" }, space_id: { $eq: "space-a" }, generation: { $eq: "0" } },
+      filter: { tenant_id: { $eq: "tenant-a" }, space_id: { $eq: "space-a" }, generation: { $eq: "0" }, source_generation: { $eq: 1 } },
     }));
 
   });

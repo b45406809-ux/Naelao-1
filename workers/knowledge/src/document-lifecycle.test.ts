@@ -34,6 +34,11 @@ function fixture(options: { existing?: boolean; projectId?: string; workflowDoc?
             const key = JSON.stringify(args.slice(0, 4));
             return idempotencyClaims.get(key) ?? null;
           }
+          // This exact query must precede the broader document-by-id matcher below.
+          // The restored document is a fixture-only row and is not in `documents`.
+          if (sql.includes("SELECT id,title,project_id,status,chunk_count")) return options.reindexDoc
+            ? { id: "doc-1", title: "Restored guide", project_id: null, status: "reindex_required", chunk_count: options.reindexChunks?.length ?? 0 }
+            : null;
           if (sql.includes("FROM kb_documents WHERE id=? AND tenant_id=? AND space_id=?")) {
             const document = documents.get(String(args[0]));
             if (!document || document.tenant_id !== args[1] || document.space_id !== args[2] || document.project_id !== args[3]) return null;
@@ -49,9 +54,6 @@ function fixture(options: { existing?: boolean; projectId?: string; workflowDoc?
             if (sql.includes("FROM kb_chunks k JOIN kb_documents d")) return options.citationRow ?? null;
             if (sql.includes("SELECT id, status FROM kb_documents")) return options.workflowDoc
               ? { id: "doc-1", status: options.workflowStatus ?? "processing" }
-              : null;
-            if (sql.includes("SELECT id,title,project_id,status,chunk_count")) return options.reindexDoc
-              ? { id: "doc-1", title: "Restored guide", project_id: null, status: "reindex_required", chunk_count: options.reindexChunks?.length ?? 0 }
               : null;
             if (sql.includes("SELECT id, title, chunk_count, project_id,")) return options.existing
               ? { id: "doc-1", title: "Old title", chunk_count: 1, project_id: options.projectId ?? null,
