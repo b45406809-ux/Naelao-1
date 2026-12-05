@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "kind": "staging_owner_chat_authority_diagnostic",
+  "environment": "staging",
+  "model": "GLM 5.3 Flash",
+  "deployCommit": "3b24f99a6c957e75f71528065769ab555ccd53f7",
+  "deployRunId": "47465694273",
+  "liveRuns": [
+    {
+      "runId": "a752dcda-4af3-4fa0-a0c5-ee3e58ab7375",
+      "sessionId": "416b3ba6-200d-4d93-8669-8703c4a66fc7",
+      "threadId": "c5f53a62-c4ff-4045-9c5d-5ba6bd1f9f0b",
+      "status": "failed",
+      "errorCode": "group_authority_unavailable",
+      "traceSteps": 0,
+      "captureRunId": "47467978902",
+      "runErrorCorrelationId": "87e2c62b-3a01-41ec-9646-f849c42154d0",
+      "capturedRequestId": "9ccf9b90-38d2-4303-a5cd-9276942c5947",
+      "capturedStatus": 404,
+      "capturedErrorCode": "not_found",
+      "capturedStage": "downstream_error_unclassified",
+      "correlationMatch": false,
+      "captureWindowOverlap": true
+    },
+    {
+      "runId": "4dfd50c6-da7b-4563-a766-555295d32465",
+      "sessionId": "35cc333f-4379-4d56-8dbe-12aa8f467c65",
+      "threadId": "e8a538b5-ee6d-4fb5-a4cc-ba08df742702",
+      "status": "failed",
+      "errorCode": "group_authority_unavailable",
+      "traceSteps": 0,
+      "browserSuppliedRequestId": "d87ab843-07a6-4683-8f4f-0054a05e06fb",
+      "routerResponseRequestId": "d87ab843-07a6-4683-8f4f-0054a05e06fb",
+      "runErrorUuid": "c159f239-5d16-4d13-89ca-f3c60b384ce3",
+      "captureRunId": "47468717791",
+      "capturedRequestId": "8aacfe4f-b1da-4887-afc8-9e824be3230e",
+      "capturedStatus": 404,
+      "capturedErrorCode": "not_found",
+      "capturedStage": "downstream_error_unclassified",
+      "correlationMatch": false,
+      "captureWindowOverlap": true
+    }
+  ],
+  "usage": {
+    "dailyUsed": 0,
+    "dailyLimit": 1000000,
+    "weeklyUsed": 1884187,
+    "weeklyLimit": 2500000,
+    "monthlyUsed": 1884187,
+    "monthlyLimit": 5000000
+  },
+  "notes": [
+    "Neither captured 404 can be attributed to its nearby failed run because request IDs differ.",
+    "The UI calls returned HTTP 202 before the asynchronous task failed; both traces were empty.",
+    "No raw logs, prompt contents, credentials, account identifiers, database writes, or quota changes are included.",
+    "No source change is justified by these captured 404s; next inspect correlation propagation through AgentTaskWorkflow and internal task dispatch."
+  ]
+}

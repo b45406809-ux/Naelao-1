@@ -1,5 +1,13 @@
 # QA progress checkpoint
 
+## NQA10 — owner-chat correlation follow-up (2026-12-05)
+
+- Staging deploy `47465694273` for `3b24f99a` succeeded. CI lint/workspace TypeScript passed; focused Agents diagnostics 4/4, Spaces authority route 3/3, and SpaceDO group-thread tests 22/22 passed. Broad CI is still red on recorded repository-wide baseline failures.
+- UI reproduction 1: GLM 5.3 Flash run `a752dcda-4af3-4fa0-a0c5-ee3e58ab7375`, session `416b3ba6-200d-4d93-8669-8703c4a66fc7`, thread `c5f53a62-c4ff-4045-9c5d-5ba6bd1f9f0b`; terminal `group_authority_unavailable`, trace length 0. Capture `47467978902` overlapped the run but logged request `9ccf9b90-38d2-4303-a5cd-9276942c5947`, not this run's reported correlation ID `87e2c62b-3a01-41ec-9646-f849c42154d0`; do not attribute its 404 to the run.
+- UI reproduction 2: run `4dfd50c6-da7b-4563-a766-555295d32465`, session `35cc333f-4379-4d56-8dbe-12aa8f467c65`, thread `e8a538b5-ee6d-4fb5-a4cc-ba08df742702`; terminal `group_authority_unavailable`, trace length 0. The UI supplied/received router request ID `d87ab843-07a6-4683-8f4f-0054a05e06fb`; the run error contained UUID `c159f239-5d16-4d13-89ca-f3c60b384ce3`. Capture `47468717791` logged a different request `8aacfe4f-b1da-4887-afc8-9e824be3230e`, HTTP 404 `not_found`, stage `downstream_error_unclassified`; it is also not attributable to this run. Raw tail output was not retained.
+- Both failed runs had zero daily LLM usage. Weekly/monthly context usage remained 1,884,187/2.5M and 1,884,187/5M. No account or quota changes occurred. System Chromium via the preinstalled Playwright package was used; no browser install or package install was attempted.
+- **Next:** inspect the request-ID path from the router through the scheduled AgentTaskWorkflow and internal task dispatch into the Agent DO; add focused tests for correlation propagation; deploy only to staging and make one tiny UI retry after proving that capture ID matches the run. Keep the unresolved authorization path fail-closed.
+
 ## NQA10 — authority-stage diagnostic correction (2026-12-05)
 
 - Commit `02a8c074` is deployed to staging (`47461879241` succeeded, including Pages and health probe). Spaces version `8baab89f-367a-47c7-b05a-7aae2a060ed7`; Agents version `c5e35045-d2c2-4688-8f14-e679cb0bb2d3`. CI `47461879248` passes lint and workspace TypeScript. Focused route forwarding passes 2/2 and the SpaceDO group-thread suite passes 22/22. Broad CI is still red: unit/integration 376 failed/3,023 passed; contracts 2 failed/176 passed; package/worker 29 failed/5,404 passed/7 skipped; conformance 4/4 passed.
