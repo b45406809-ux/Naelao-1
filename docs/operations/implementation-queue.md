@@ -34,12 +34,14 @@ native Node jobs failed in recurring baseline categories (reasoner expectations,
 fixtures and other recorded suite failures); conformance and generated inventory passed. Staging
 `47532825847` passed. Browser matrix `47532825894` passed the prior J1.2–J2.5 selection across all
 four profiles, but audit of the workflow log found that J2.6 was excluded by the grep expression.
-The route review also found the erasure endpoint returns 202, not 200; updated the test to preserve
-the returned request id for cancellation and changed the workflow to include J2.6.
-**Ruling:** include J2.6 in the browser workflow grep and assert the existing 202 Accepted status
-while capturing its request id before further assertions — otherwise the new test is silently
-skipped or leaves an uncancelled pending request on the first assertion — cost if wrong: one extra
-test execution across four profiles. **Ruling:**
+The expanded matrix `47533868495` then ran J2.6 on all four profiles but failed each on a test
+expectation (`expected 202, received 200`). The underlying `/builder/erasure` responds 202; the QA
+fixture wraps successful JSON in a new `Response.json()` and therefore returns 200. Corrected the
+test to assert the wrapper's 200 while preserving the request id for cancellation. **Ruling:**
+assert the status at the browser-test-helper boundary, not the underlying worker route, and assign
+the request ID before assertions — keeps test evidence aligned with the actual transport wrapper
+and cleanup still runs if an expectation fails — cost if wrong: wrapper behavior changes will
+require updating this expectation. **Ruling:**
 J2.6 tests Space deletion as the existing owner/admin soft-delete contract and tests outbox dispatch
 only; it must not claim physical erasure because the real workflow has a 24-hour cooling-off period
 and is destructive — keeps the browser journey reversible while verifying the actual queue handoff

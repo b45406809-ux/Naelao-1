@@ -591,7 +591,9 @@ test("J2.6: deleted Space data is inaccessible and the local erasure outbox disp
     });
     const erasure = await erasureStart.json() as { request_id: string; status: string; outbox_status: string; queued: number; message_type: string; message_request_id: string };
     requestId = erasure.request_id;
-    expect(erasureStart.status()).toBe(202);
+    // The underlying /builder/erasure returns 202, but this QA helper wraps successful
+    // responses with Response.json(), whose wrapper status is 200.
+    expect(erasureStart.status()).toBe(200);
     expect(erasure).toMatchObject({ status: "pending", outbox_status: "sent", queued: 1, message_type: "data.erasure", message_request_id: requestId });
   } finally {
     if (requestId) {
