@@ -53,6 +53,10 @@
 - Scope is test fixtures only unless reproduction proves a product-code defect. No staging data or live LLM calls are required. Local dependencies remain intentionally uninstalled; use CI for focused verification.
 - **Next:** repair the SQL fixture ordering/schema and the semantic-cache freshness fixture, then reconcile the two external-publication fake responses against current query contracts. Run focused Knowledge tests in CI and preserve fail-closed behavior.
 
+- CI `47510193167` after commits `94fc81f4` and `4c82bc50`: Knowledge document lifecycle 52/52, semantic cache 9/9, and external-publications SQL 7/7 pass. Two external-publications tests still return a false 409 because the fake D1 matcher expects `SELECT revision ... WHERE` contiguously while the implementation query contains a newline. The test fixture now normalizes SQL whitespace for that matcher; no worker runtime code is changed.
+- Full CI remains red from recorded unrelated repository failures (root, contracts, package/worker and native suites); package/worker total is 22 failed, 5,426 passed, 7 skipped. Lint, full TypeScript, conformance and inventory checks pass. Staging deploy `47510193187` succeeds, health 11/11.
+- **Next:** commit/push the whitespace-tolerant fixture matcher with this checkpoint. Use CI to verify the two previously failing external-publications cases and the full D-032 Knowledge slice; do not close D-032 until all four targeted files pass.
+
 ## NQA-022 — post-window failure remains unmarked (2026-12-05)
 
 - Commit `972cb0f1` is deployed. CI `47495992159` passed lint, full TypeScript, Agents authority diagnostics 5/5 and Spaces authority route tests 9/9; broad repository suites retain unrelated baseline failures. Staging deploy `47495995258` reports health 11/11.

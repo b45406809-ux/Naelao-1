@@ -18,7 +18,8 @@ function env(options: { roleRank?: number; indexedDocumentIds?: string[]; collec
           if (sql.includes("mutation_token=?")) return { revision: (options.collectionRevision ?? 1) + 1 };
           if (sql.includes("SELECT id,revision,archived_at FROM kb_external_publications WHERE id=? AND"))
             return { id: "course_material", revision: options.collectionRevision ?? 1, archived_at: null };
-          if (sql.includes("SELECT revision FROM kb_external_publications WHERE id=? AND")) return { revision: options.collectionRevision ?? 1 };
+          if (sql.replace(/\s+/g, " ").includes("SELECT revision FROM kb_external_publications WHERE id=? AND"))
+            return { revision: options.collectionRevision ?? 1 };
           if (sql.includes("SELECT id FROM kb_external_publications WHERE id=? AND") && sql.includes("revision=?"))
             return (options.collectionRevision ?? 1) === Number(args.at(-1)) ? { id: "course_material" } : null;
           if (sql.includes("SELECT id FROM kb_external_publications WHERE id=? AND")) return { id: "course_material" };
