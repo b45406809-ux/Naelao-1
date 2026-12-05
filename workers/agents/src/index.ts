@@ -4304,15 +4304,21 @@ app.get("/spaces/:spaceId/sessions/:sessionId/agent/active-run", async (c) => {
   //
   // R12/R4: a durable run executes on the Agent DO recorded on its task (a Project-bound agent
   // uses a composite key) and, while it is queued or dispatching, has no Agent DO row yet. Ask
-  // TaskDO for this conversation's newest active task, check its Agent DO and then the bare
-  // session DO, and only if neither has a run report the durable task itself as active.
+  // TaskDO for this conversation's newest tasks, check the active task's Agent DO and then the
+  // bare session DO, and retain the newest task ID for terminal status hydration after a reload.
   let activeTask: RoutedTask | null = null;
+  let latestTask: RoutedTask | null = null;
   if (c.env.TASK_DO) {
     try {
-      const listed = await getTaskDO(c.env, spaceId).fetch(`http://task-do/tasks?${new URLSearchParams({ space_id: spaceId, session_id: sessionId, active: "1", include: "route" })}`);
+      // The transcript may have no assistant row after a failed run, so the run ID cannot be
+      // recovered from message metadata. Keep the newest durable task ID available to read-only
+      // status hydration even after it becomes terminal.
+      const listed = await getTaskDO(c.env, spaceId).fetch(`http://task-do/tasks?${new URLSearchParams({ space_id: spaceId, session_id: sessionId, include: "route" })}`);
       if (listed.ok) {
         const { tasks } = await listed.json<{ tasks?: RoutedTask[] }>();
-        activeTask = tasks?.find(task => task.session_id === sessionId && (task.tenant_id === undefined || task.tenant_id === tenantId) && !isTerminalTask(task)) ?? null;
+        const sameTenantTasks = tasks?.filter(task => task.session_id === sessionId && (task.tenant_id === undefined || task.tenant_id === tenantId)) ?? [];
+        latestTask = sameTenantTasks[0] ?? null;
+        activeTask = sameTenantTasks.find(task => !isTerminalTask(task)) ?? null;
       }
     } catch { /* fall back to the Agent DO alone */ }
   }
@@ -4325,7 +4331,7 @@ app.get("/spaces/:spaceId/sessions/:sessionId/agent/active-run", async (c) => {
     if (body?.active) return c.json(body);
   }
   if (activeTask) return c.json({ active: true, run_id: activeTask.task_id, status: activeTask.status === "queued" ? "queued" : "dispatching", source: "task" });
-  return c.json({ active: false });
+  return c.json({ active: false, ...(latestTask ? { latest_run_id: latestTask.task_id } : {}) });
 });
 
 /** The single AgentDO stop handler call. The conversation stop route and the Project task stop

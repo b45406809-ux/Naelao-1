@@ -143,7 +143,14 @@ describe("run status and active-run include TaskDO state (R4)", () => {
     await f.call("/tasks/task-1/status", "PUT", { status: "processing" });
     expect(await (await request(`${base}/active-run`, f.env)).json()).toMatchObject({ active: true, run_id: "task-1", status: "dispatching" });
     await f.call("/tasks/task-1/status", "PUT", { status: "complete", result: "{}" });
-    expect(await (await request(`${base}/active-run`, f.env)).json()).toEqual({ active: false });
+    expect(await (await request(`${base}/active-run`, f.env)).json()).toEqual({ active: false, latest_run_id: "task-1" });
+  });
+
+  it("returns the newest failed task ID for read-only status hydration", async () => {
+    const f = await harness();
+    await f.call("/tasks/task-1/status", "PUT", { status: "processing" });
+    await f.call("/tasks/task-1/status", "PUT", { status: "failed", result: JSON.stringify({ error: "group authority unavailable" }) });
+    expect(await (await request(`${base}/active-run`, f.env)).json()).toEqual({ active: false, latest_run_id: "task-1" });
   });
 
   it("prefers the Agent DO's live run, found through the recorded key", async () => {

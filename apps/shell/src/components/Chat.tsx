@@ -1412,9 +1412,9 @@ export function Chat({
           if (active.live_steps?.length) setLiveActivity(active.live_steps);
           if (active.partial_answer) setStreamingContent(active.partial_answer);
         } else {
-          // Terminal run status is not part of the persisted message payload, but its run id is.
-          // Hydrate the Stats panel from that id so a reload does not erase “Last run”.
-          activeRunId = latestPersistedRunId ?? null;
+          // A failed run may have no assistant message to carry metadata.run_id. Prefer the
+          // server's latest durable task ID, then fall back to a persisted assistant message.
+          activeRunId = active.latest_run_id ?? latestPersistedRunId ?? null;
         }
       } catch {
         // Fall back to this tab's own memory of what it started.

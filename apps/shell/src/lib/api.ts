@@ -1080,7 +1080,7 @@ export async function getActiveRun(
   spaceId: string,
   sessionId: string,
   session: SessionCredentials
-): Promise<{ active: boolean; run_id?: string; live_steps?: LiveRunStep[]; partial_answer?: string }> {
+): Promise<{ active: boolean; run_id?: string; latest_run_id?: string; live_steps?: LiveRunStep[]; partial_answer?: string }> {
   return apiFetch(`/v1/spaces/${spaceId}/sessions/${sessionId}/agent/active-run`, { session });
 }
 
