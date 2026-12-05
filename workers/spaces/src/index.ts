@@ -10661,7 +10661,10 @@ app.post("/internal/spaces/:spaceId/sessions/:sessionId/group-workspace-authorit
   if (!body.bot_id) return c.json({ error_code: "bad_request" }, 400);
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const res = await forwardToSpaceDO(stub, `/sessions/${encodeURIComponent(sessionId)}/group-workspace-authority`, "POST", JSON.stringify(body), c.req.header("x-request-id"));
-  return new Response(res.body, { status: res.status, headers: { "content-type": res.headers.get("content-type") ?? "application/json", "cache-control": "no-store" } });
+  const headers = new Headers({ "content-type": res.headers.get("content-type") ?? "application/json", "cache-control": "no-store" });
+  headers.set("x-naelao-authority-stage", res.headers.get("x-naelao-authority-do-route") === "matched"
+    ? "space_do_route_matched" : "space_do_route_unmatched");
+  return new Response(res.body, { status: res.status, headers });
 });
 
 // The bot owner explicitly selects one private file and confirms its digest before publishing it

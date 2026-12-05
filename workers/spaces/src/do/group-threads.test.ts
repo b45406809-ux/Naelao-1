@@ -292,6 +292,7 @@ describe("group threads", () => {
     await call("POST", `/group-invitations/${inviteId}/accept`, { actor_user_id: "owner-p2", accepted_preset: "read_only" });
 
     const host = await call("POST", `/sessions/${sessionId}/group-workspace-authority`, { actor_user_id: "owner-p1", bot_id: "p1" });
+    expect(host.headers.get("x-naelao-authority-do-route")).toBe("matched");
     expect(await host.json()).toEqual({ data: { is_group: true, authorized: true, group_thread_id: groupId, bot_id: "p1", bot_owner_user_id: "owner-p1", agent_id: "bot-p1", role: "host" } });
     const guest = await call("POST", `/sessions/${sessionId}/group-workspace-authority`, { actor_user_id: "owner-p2", bot_id: "p2" });
     expect(await guest.json()).toEqual({ data: { is_group: true, authorized: true, group_thread_id: groupId, bot_id: "p2", bot_owner_user_id: "owner-p2", agent_id: "bot-p2", role: "guest" } });
@@ -323,6 +324,7 @@ describe("group threads", () => {
     const hostMembershipLost = await call("POST", `/sessions/${sessionId}/group-workspace-authority`, { actor_user_id: "owner-p1", bot_id: "p1" });
     expect(await hostMembershipLost.json()).toEqual({ data: { is_group: true, authorized: false } });
     const privateChat = await call("POST", "/sessions/private-session/group-workspace-authority", { actor_user_id: "owner-p1", bot_id: "p1" });
+    expect(privateChat.headers.get("x-naelao-authority-do-route")).toBe("matched");
     expect(await privateChat.json()).toEqual({ data: { is_group: false } });
   });
 

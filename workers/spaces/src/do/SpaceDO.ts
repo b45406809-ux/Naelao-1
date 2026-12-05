@@ -7979,7 +7979,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       }
       const groupWorkspaceAuthorityMatch = url.pathname.match(/^\/sessions\/([^/]+)\/group-workspace-authority$/);
       if (method === "POST" && groupWorkspaceAuthorityMatch?.[1]) {
-        return this.resolveGroupWorkspaceAuthority(groupWorkspaceAuthorityMatch[1], request);
+        const response = await this.resolveGroupWorkspaceAuthority(groupWorkspaceAuthorityMatch[1], request);
+        const headers = new Headers(response.headers);
+        // Internal-only diagnostic marker; the Spaces Worker forwards this to Agents so a
+        // not_found response can be attributed to the SpaceDO dispatcher without body logging.
+        headers.set("x-naelao-authority-do-route", "matched");
+        return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
       }
       const groupPublishAuthorityMatch = url.pathname.match(/^\/groups\/([^/]+)\/publish-authority$/);
       if (method === "POST" && groupPublishAuthorityMatch?.[1]) {

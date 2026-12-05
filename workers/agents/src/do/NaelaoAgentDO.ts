@@ -58,11 +58,14 @@ export function groupWorkspaceAuthorityFailureLog(input: {
   requestId?: string;
   status?: number;
   errorCode?: string;
+  downstreamStage?: string;
   exceptionName?: string;
 }): Record<string, string | number> {
   const requestId = input.requestId && /^[A-Za-z0-9._:-]{1,128}$/.test(input.requestId) ? input.requestId : undefined;
   const status = Number.isInteger(input.status) && input.status! >= 100 && input.status! <= 599 ? input.status : undefined;
   const errorCode = input.errorCode && /^[a-z][a-z0-9_]{0,63}$/.test(input.errorCode) ? input.errorCode : undefined;
+  const downstreamStage = input.downstreamStage && ["space_do_route_matched", "space_do_route_unmatched", "spaces_worker_route_unmatched"].includes(input.downstreamStage)
+    ? input.downstreamStage : undefined;
   const exceptionName = input.exceptionName && /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(input.exceptionName)
     ? input.exceptionName : undefined;
   return {
@@ -70,6 +73,7 @@ export function groupWorkspaceAuthorityFailureLog(input: {
     ...(requestId ? { request_id: requestId } : {}),
     ...(status !== undefined ? { downstream_status: status } : {}),
     ...(errorCode ? { downstream_error_code: errorCode } : {}),
+    ...(downstreamStage ? { downstream_stage: downstreamStage } : {}),
     ...(exceptionName ? { exception_name: exceptionName } : {}),
   };
 }
@@ -8566,6 +8570,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             requestId: authorityRequestId,
             status: authorityResponse.status,
             ...(typeof downstreamError.error_code === "string" ? { errorCode: downstreamError.error_code } : {}),
+            downstreamStage: authorityResponse.headers.get("x-naelao-authority-stage") ?? "spaces_worker_route_unmatched",
           })));
           return Response.json({ error_code: "group_authority_unavailable" }, { status: 503 });
         }
