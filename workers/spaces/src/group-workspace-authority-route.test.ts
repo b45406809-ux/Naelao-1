@@ -165,8 +165,13 @@ describe("internal group-workspace-authority route forwarding", () => {
       expect(new URL(setup.forwarded[0].url).pathname)
         .toBe(`/sessions/${sessionId}/group-workspace-authority`);
       expect(setup.forwarded[0].headers.get("x-request-id")).toBe("authority-real-do-request");
-      const authorityEvents = info.mock.calls.map(([event]) => event).filter((event): event is Record<string, unknown> =>
-        typeof event === "object" && event !== null && "event" in event && String(event.event).startsWith("space_do_group_workspace_authority_"));
+      const authorityEvents = info.mock.calls.flatMap(([message]) => {
+        if (typeof message !== "string") return [];
+        try {
+          const event = JSON.parse(message) as Record<string, unknown>;
+          return typeof event.event === "string" && event.event.startsWith("space_do_group_workspace_authority_") ? [event] : [];
+        } catch { return []; }
+      });
       expect(authorityEvents).toHaveLength(2);
       expect(authorityEvents[0]).toEqual({ event: "space_do_group_workspace_authority_started", request_id: "authority-real-do-request" });
       expect(authorityEvents[1]).toMatchObject({
