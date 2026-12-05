@@ -54,8 +54,9 @@ async function createConversationFixture(page: import("@playwright/test").Page, 
       headers: sessionHeaders,
       data: { thread_id: thread.id },
     });
-    expect(chatSessionResponse.status()).toBe(201);
-    chatSessionId = (await chatSessionResponse.json() as { id: string }).id;
+    const chatSessionBody = await chatSessionResponse.text();
+    expect(chatSessionResponse.status(), `chat session setup returned ${chatSessionResponse.status()}: ${chatSessionBody}`).toBe(201);
+    chatSessionId = (JSON.parse(chatSessionBody) as { id: string }).id;
   }
   await page.addInitScript(({ id, credentials, activeSpaceId, threadId, chatSessionId }) => {
     localStorage.setItem(`naelao_product_session:${id}`, JSON.stringify(credentials));
