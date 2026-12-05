@@ -34,6 +34,7 @@ test("J3.5: reject more than six pending chat attachments without uploading or s
   const createSpaceResponse = await createSpaceResponsePromise;
   expect(createSpaceResponse.status()).toBe(201);
   const userSpace = await createSpaceResponse.json() as { id: string };
+  await page.waitForURL(new RegExp(`/p/${productSlug}/new$`));
 
   const sessionHeaders = {
     authorization: `Bearer ${session.session_token}`,

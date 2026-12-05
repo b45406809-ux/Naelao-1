@@ -1,4 +1,4 @@
-name: Browser plan (J1/J2)
+name: Browser plan (J1/J2/J3.5)
 
 on:
   push:
