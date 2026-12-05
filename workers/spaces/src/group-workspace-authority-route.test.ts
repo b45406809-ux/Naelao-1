@@ -1,0 +1,73 @@
+import { describe, expect, it, vi } from "vitest";
+import { mintInternalToken } from "@naelao/http";
+import worker from "./index.js";
+
+const secret = "group-workspace-authority-route-test";
+const tenantId = "tenant-authority-test";
+const spaceId = "space-authority-test";
+const sessionId = "session-authority-test";
+
+function harness(response: Response) {
+  const forwarded: Request[] = [];
+  const stub = { fetch: vi.fn(async (request: Request) => {
+    forwarded.push(request);
+    return response;
+  }) };
+  const namespace = {
+    idFromName: vi.fn(() => "space-do-test"),
+    get: vi.fn(() => stub),
+  };
+  return { forwarded, stub, namespace, env: {
+    PLATFORM_SECRET: secret,
+    SPACE_DO: namespace,
+  } as never };
+}
+
+async function postAuthority(env: unknown, requestId = "authority-test-request") {
+  const token = await mintInternalToken(secret, tenantId);
+  return worker.fetch(new Request(
+    `https://spaces.test/internal/spaces/${spaceId}/sessions/${sessionId}/group-workspace-authority`,
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-naelao-tenant-id": tenantId,
+        "x-naelao-internal-token": token,
+        "x-request-id": requestId,
+      },
+      body: JSON.stringify({ actor_user_id: "owner-test", bot_id: "bot-test" }),
+    }
+  ), env as never, {} as ExecutionContext);
+}
+
+describe("internal group-workspace-authority route forwarding", () => {
+  it("forwards the exact POST path and propagates the SpaceDO match marker", async () => {
+    const downstream = Response.json({ data: { is_group: false } }, {
+      headers: { "x-naelao-authority-do-route": "matched" },
+    });
+    const setup = harness(downstream);
+
+    const response = await postAuthority(setup.env);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-naelao-authority-stage")).toBe("space_do_route_matched");
+    expect(await response.json()).toEqual({ data: { is_group: false } });
+    expect(setup.forwarded).toHaveLength(1);
+    expect(setup.forwarded[0].method).toBe("POST");
+    expect(new URL(setup.forwarded[0].url).pathname)
+      .toBe(`/sessions/${sessionId}/group-workspace-authority`);
+    expect(setup.forwarded[0].headers.get("x-request-id")).toBe("authority-test-request");
+    expect(await setup.forwarded[0].json()).toEqual({ actor_user_id: "owner-test", bot_id: "bot-test" });
+  });
+
+  it("marks an unmarked downstream 404 as a SpaceDO dispatch miss", async () => {
+    const setup = harness(Response.json({ error_code: "not_found" }, { status: 404 }));
+
+    const response = await postAuthority(setup.env, "authority-miss-request");
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get("x-naelao-authority-stage")).toBe("space_do_route_unmatched");
+    expect(setup.forwarded).toHaveLength(1);
+    expect(new URL(setup.forwarded[0].url).pathname)
+      .toBe(`/sessions/${sessionId}/group-workspace-authority`);
+  });
+});
