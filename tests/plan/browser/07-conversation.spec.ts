@@ -148,6 +148,67 @@ test("J3.7: a rejected chat dispatch clears the pending turn and shows a recover
   expect(pageErrors).toEqual([]);
 });
 
+test("J3.9: a mocked running chat request exposes Stop and sends one cancellation", async ({ page }, testInfo) => {
+  const { productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Stop running mock", true);
+  let runDispatches = 0;
+  let cancelRequests = 0;
+  const runRequests: string[] = [];
+  page.on("request", (request) => {
+    const pathname = new URL(request.url()).pathname;
+    if (/\/sessions\/[^/]+\/agent\/run$/.test(pathname)) runRequests.push(request.url());
+  });
+  await page.route(/\/sessions\/[^/]+\/agent\/run$/, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    runDispatches += 1;
+    await route.fulfill({
+      status: 202,
+      contentType: "application/json",
+      body: JSON.stringify({ run_id: "qa-mocked-running-run" }),
+    });
+  });
+  await page.route(/\/sessions\/stream-ticket$/, async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ticket: "qa-mocked-ticket" }) });
+  });
+  await page.route(/\/agent\/runs\/qa-mocked-running-run\/stream(?:\?.*)?$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "text/event-stream",
+      body: `data: ${JSON.stringify({ type: "delta", content: "Still working…", offset: 0 })}\n\n`,
+    });
+  });
+  await page.route(/\/agent\/runs\/qa-mocked-running-run$/, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        id: "qa-mocked-running-run",
+        status: cancelRequests ? "cancelled" : "running",
+        partial_answer: "Still working…",
+        ...(cancelRequests ? { error: "Stopped by you" } : {}),
+      }),
+    });
+  });
+  await page.route(/\/agent\/runs\/qa-mocked-running-run\/cancel$/, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    cancelRequests += 1;
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) });
+  });
+
+  await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Message", exact: true }).click();
+  await page.locator("textarea:visible").fill("Keep this request local and mocked");
+  await page.locator("button.send-btn").click();
+  await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
+  await expect(page.getByText("Still working…", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expect.poll(() => cancelRequests).toBe(1);
+  await expect(page.getByRole("button", { name: "Stop" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Stop" })).toHaveCount(0, { timeout: 5_000 });
+  expect(runDispatches).toBe(1);
+  expect(runRequests).toHaveLength(1); // The only dispatch is intercepted above; it cannot reach a provider.
+});
+
 test("J3.8: context meter exposes manual compaction without dispatching a model run", async ({ page }, testInfo) => {
   const { productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Context meter", true);
   const contextUsageCalls: string[] = [];
