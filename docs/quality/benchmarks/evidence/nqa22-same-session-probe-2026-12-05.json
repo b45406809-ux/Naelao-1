@@ -131,5 +131,22 @@
   "deployed_commit_with_marker_classifier": "593b451f738b84858b9c19b01655f368a5233e1b",
   "deployment_run_with_marker_classifier": "47493322471",
   "deployed_commit_with_guard_stages": "c5500813e8033d205d11da5936ccdfbba290f061",
-  "deployment_run_with_guard_stages": "47494657120"
+  "deployment_run_with_guard_stages": "47494657120",
+  "deployed_commit_with_unrecognized_marker": "972cb0f1b56bc37aa29c49d4596c8547c4aba2c0",
+  "deployment_run_with_unrecognized_marker": "47495995258",
+  "deployment_versions_with_unrecognized_marker": {
+    "spaces": {
+      "version": "96ecfe3e-e58e-4ee6-a378-5fbc1b951a79",
+      "deployed_at": "2026-12-05T07:52:17Z"
+    },
+    "agents": {
+      "version": "776a3a8c-b6aa-41e2-845e-84322c158b1a",
+      "deployed_at": "2026-12-05T07:55:12Z"
+    },
+    "health": {
+      "ok": true,
+      "checked": 11,
+      "failed": 0
+    }
+  }
 }
