@@ -108,7 +108,7 @@
 - The local browser runtime now binds the real `LockDO`. J2.7 exercises a rapid double-click, API and visible UI collision errors, and two-tab concurrent creates with the same name; it asserts at most one Space is created.
 - Existing Provisioner regressions cover duplicate delivery after activation (active is not retryable) and a competing in-flight lease (retry is delayed until the lease can expire). No additional production or staging data was touched; no model call was made.
 - Local checks passed: `git diff --check`, `quality-validate`, `quality-inventory --check`, TOML parse, and SQLite query smoke for owner scope/normalization/deleted rows. Playwright/Vitest dependencies are absent in this environment and were not installed.
-- **Next:** commit/push, inspect CI's four-profile browser matrix and Provisioner suite, then record whether D-050 is fixed. The bots/groups contract submitted in this turn already exists in its linked plan and remains queued after NQA10; its prior checkpoint has no code-only work ready.
+- Commit `4f2a9957` is pushed to the remote branch. CI `47537398694`, browser matrix `47537398673`, and staging deploy `47537398662` are queued for it. **Next:** inspect all three and record the browser and focused Provisioner results before closing D-050/J2.7. The bots/groups contract submitted in this turn already exists in its linked plan and remains queued after NQA10; its prior checkpoint has no code-only work ready.
 
 ## NQA10 — correlated owner-chat retries after stage-header fix (2026-12-05)
 

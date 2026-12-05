@@ -3,12 +3,12 @@
 ## D-050 — Product Space names collide within one owner's roster
 
 - **Severity:** Low (duplicate labels make a person's Space switcher ambiguous).
-- **Status:** Fix in progress; CI/browser verification pending.
+- **Status:** Fix pushed in `4f2a9957`; CI/browser verification pending.
 - **Expected:** A Product user can have at most one active visible Space for a trimmed, case-insensitive name. Other owners may use the same name; deleted Spaces do not reserve it.
 - **Original behavior:** The shared `createSpaceRecord` path enforced input validation and quotas but did not check the owner's existing Space roster, so unique IDs could produce duplicate visible names.
 - **Change:** Added the collision check inside the existing product-user creation lock and bound that real `LockDO` in the isolated browser runtime.
 - **Regression:** J2.7 covers rapid double-click, API/UI collision reporting, and two-tab same-name concurrency. Provisioner unit tests already cover duplicate delivery after success and concurrent delivery while a lease is held.
-- **Local verification:** `git diff --check`, quality validation/inventory, Wrangler TOML parsing, and a SQLite query smoke passed. Browser/Vitest unavailable locally because dependencies are absent; no install attempted. CI is pending.
+- **Verification:** Commit `4f2a9957` is pushed. CI `47537398694`, browser matrix `47537398673`, and staging deploy `47537398662` are queued. Local `git diff --check`, quality validation/inventory, Wrangler TOML parsing, and SQLite query smoke passed. Browser/Vitest unavailable locally because dependencies are absent; no install attempted.
 
 Updated 2026-12-04. QA findings and fix status are tracked below. The owner has authorized narrow fixes and checkpoint commits; live deployment/verification remains staging-only and subject to evidence.
 
