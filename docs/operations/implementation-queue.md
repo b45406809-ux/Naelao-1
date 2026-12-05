@@ -511,6 +511,17 @@ logs — restores persistence of exhausted messages and reduces sensitive-data e
 cost if wrong: shared admin ingestion may increase queue contention, and queued payloads remain stored
 in the existing operator-review table.
 
+**D-033/D-034 source checkpoint (2026-12-05):** `f72ecee0` routes producer DLQs to the scoped admin
+consumers and corrects production channel sessions. Staging deploy `47506104717` succeeds; health is
+11/11. CI `47506104685` passes lint, full TypeScript, queue topology contract 24/24 and existing admin
+DLQ contract 2/2. Broad repository test stages fail in unrelated existing cases. Independent review
+found no production redirection and flagged that old per-service queue backlog is unknown; check
+queue depth before any production release. No test message was published, so live message consumption
+remains unverified. The payload-redaction regression is being moved into the CI-executed contract
+suite after discovering the admin package's `queue.test.ts` is not run by CI.
+**Next action:** push the payload-redaction regression in `tests/contract/admin-dlq.contract.test.ts`
+and inspect its focused CI result; then continue the next ready QA defect without a production rollout.
+
 ## Paused plan — Single-owner bots, groups, caller-pays billing, and bot/chat terminology
 
 See the [implementation plan](../research/single-owner-bots-groups-caller-pays-and-rename-plan.md).

@@ -54,4 +54,31 @@ describe("naelao-dlq consumer contract", () => {
     expect(ack).not.toHaveBeenCalled();
     expect(retry).toHaveBeenCalledOnce();
   });
+
+  it("keeps message payload values out of application logs", async () => {
+    const run = vi.fn(async () => undefined);
+    const prepare = vi.fn(() => ({ bind: vi.fn(() => ({ run })) }));
+    const ack = vi.fn();
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    try {
+      await queue({
+        messages: [{
+          id: "dead-letter-private",
+          body: { type: "webhook.failed", email: "private@example.test", token: "do-not-log" },
+          ack,
+          retry: vi.fn(),
+        }],
+      } as never, { PLATFORM_DB: { prepare } } as never);
+
+      const logged = error.mock.calls.flat().join(" ");
+      expect(logged).toContain("dead-letter-private");
+      expect(logged).toContain("webhook.failed");
+      expect(logged).not.toContain("private@example.test");
+      expect(logged).not.toContain("do-not-log");
+      expect(ack).toHaveBeenCalledOnce();
+    } finally {
+      error.mockRestore();
+    }
+  });
 });
