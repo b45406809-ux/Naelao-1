@@ -241,6 +241,9 @@ test("J3.10: editing the last user message replaces it before the mocked re-ask"
 
   await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
   await expect(page.locator(".bubble.user")).toHaveText(original);
+  // Touch browsers keep per-message actions hidden until the message row is tapped.
+  await page.locator(".msg-row.user").click();
+  await expect(page.getByRole("button", { name: "Edit and ask again", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Edit and ask again", exact: true }).click();
   const editInput = page.locator(".bubble.user textarea");
   await expect(editInput).toHaveValue(original);
