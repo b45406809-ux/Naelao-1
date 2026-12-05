@@ -1,4 +1,4 @@
-## NQA10 — separate missing and unknown probe markers (2026-12-05)
+## NQA10 — missing vs unknown probe marker pushed (2026-12-05)
 
 - Latest deployment and health evidence plus paired retries are recorded in `docs/quality/benchmarks/evidence/nqa22-same-session-probe-2026-12-05.json`.
 - The retry after both Agents and Spaces worker update windows still failed `group_authority_unavailable`, trace 0, assistant count 0. Agents capture correlated the exact request but stage `space_do_runtime_marker_probe_missing`; SpaceDO had no event. Marker-only classification is live; source review found that known `session_owner_guard`, `pre_dispatch_guard`, and `path_shape_mismatch` markers were also collapsed into missing.
