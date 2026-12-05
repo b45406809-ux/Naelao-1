@@ -448,10 +448,12 @@ complete and blocked on verifiable provider timeout/receipt semantics. D-025's c
 complete and blocked on full catalog refresh/policy. D-033/D-034 source corrections are pushed and
 staging-verified for configuration/health; no synthetic queue message was sent. D-035 source audit
 found no in-repo producers for `space_trigger` or `space.provision`; those consumer variants stay as
-compatibility handling. The `threads` worker's `SESSIONS_QUEUE` producer binding is unused in all
-three Wrangler environments and is being removed. Current task: verify the D-035 binding cleanup in
-CI/staging, then continue the next ready QA item. Production rollout of the DLQ corrections remains
-off limits and needs a backlog check.
+compatibility handling. The `threads` worker's `SESSIONS_QUEUE` producer binding was removed from
+all three Wrangler environments in `05dfb604`; CI `47508021580` passes lint, full TypeScript,
+`queues-remaining.contract.test.ts` 24/24 and inventory check. Broad suite failures match known
+baseline categories. Staging deploy `47508021618` succeeds with health 11/11. No queue message was
+sent, so consumption is not live-tested. Current task: identify and take the next source-ready QA
+defect. Production rollout of the DLQ corrections remains off limits and needs a backlog check.
 D-045 has an existing source fix and local J2.3 regression evidence; staging two-Space
 acceptance is blocked by the one-account/one-Space constraint. NQA-022's read-only `SPACE_DO` binding/namespace audit is
 complete: workflow `47502537355` confirms the staging service and class bindings, and source confirms
@@ -551,8 +553,11 @@ directly through the Agent DO and do not enqueue `space_trigger`. Space provisio
 the Spaces outbox → Provisioner queue; no producer emits the Workflows `space.provision` variant.
 `threads` has no `SESSIONS_QUEUE` source reference and no external service depends on its producer
 binding in the repository. Removed its top-level, staging and production bindings and updated the
-contract to prevent reintroduction. Structural validation is pending CI/staging. **Next action:** push
-the D-035 source/config checkpoint, then inspect focused CI and staging health.
+contract to prevent reintroduction. Commit `05dfb604` is pushed. CI `47508021580` passes lint, full
+TypeScript, queue topology contract 24/24 and inventory check; broad tests remain red on the recorded
+baseline. Staging deploy `47508021618` succeeds with health 11/11. No queue messages were sent, so
+message handling is not live-tested. **Next action:** identify the next source-ready QA defect and
+continue; retain the D-033/D-034 production/backlog gate.
 
 ## Paused plan — Single-owner bots, groups, caller-pays billing, and bot/chat terminology
 

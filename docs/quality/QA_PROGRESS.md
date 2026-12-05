@@ -41,8 +41,10 @@
 
 - Source and history audit confirms `space_trigger` is accepted by the channel-session consumer but has no in-repository queue producer; existing scheduled/space trigger dispatch uses the Agent DO directly. The Workflows consumer accepts `space.provision`, but current Space provisioning uses a separate Spaces outbox and the Provisioner queue. Retained both consumer variants as compatibility handlers.
 - The Threads worker had `SESSIONS_QUEUE` producer bindings at top-level, staging and production, but no source reference in `workers/threads/src/index.ts` or the workspace. Removed those unused bindings and replaced the pinned contract with an assertion that the worker declares none.
-- Local checks: all nine generated inventory files refresh and validate; queue topology contract remains current; the Threads TOML parses with no queue producer in any Wrangler scope; `git diff --check` passes. CI/staging verification pending.
-- **Next:** push this D-035 substep and inspect CI plus staging health. No queue messages sent; production remains off limits.
+- Local checks: all nine generated inventory files refresh and validate; queue topology contract remains current; the Threads TOML parses with no queue producer in any Wrangler scope; `git diff --check` passes. Source checkpoint `05dfb604` is pushed and verified on the remote branch.
+- CI `47508021580`: lint and full TypeScript pass; `queues-remaining.contract.test.ts` passes 24/24; quality inventory check passes. Broad suite failures match recorded baseline categories (root 375 failed / 3,026 passed; contracts 2 failed / 177 passed; package and worker suites 29 failed / 5,419 passed / 7 skipped; native Node failures). No D-035-focused failure.
+- Staging deploy `47508021618` succeeds; `/health/dependencies` reports 11 checked, 0 failed. No queue messages sent, so message handling is not live-tested. No production deployment.
+- **Next:** identify and take the next source-ready QA defect from the active queue. D-033/D-034 production rollout remains blocked pending backlog review and explicit production authorization.
 
 ## NQA-022 — post-window failure remains unmarked (2026-12-05)
 
