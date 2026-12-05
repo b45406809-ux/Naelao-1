@@ -75,7 +75,7 @@ begin P2 by comparing the requested four presets against effective guest capabil
 approval routing, private-data isolation, and immediate authority rechecks; focus first on the
 currently implemented preset effects and fail-closed behavior.
 
-### P2.1 — preset capability enforcement (in progress, local)
+### P2.1 — preset capability enforcement (implemented and deployed; live cross-owner acceptance blocked)
 
 Expanded the guest execution capability from the former `shared_files`-only implementation to
 the four owner-approved presets. Mutations remain within the isolated group workspace: shared-files
@@ -104,7 +104,7 @@ The follow-up source audit found the live guest-authority resolver still using n
 and omitting the requested target from its response. Local code now applies the explicit preset
 compatibility rules, validates request/accepted targets and compares the request target during run
 admission, mutation revalidation and approval resume. Regression coverage rejects an incomparable
-`shared_files` acceptance for a named-target request and malformed persisted paths. The previous checkpoint deploy `47566485897` succeeded; its CI `47566485767` passed lint and typecheck but failed the full test job (24 assertions across 13 files). Two P2-specific failures were traced to a missing board-test owner grant and grouped tool descriptions hiding the target scope. The follow-up adds the fixture grant and exposes the named-target scope. `git diff --check` and TypeScript syntax transpilation pass. Local Vitest is blocked by missing package dependencies; do not install them in this constrained checkout. Push the follow-up and inspect fresh CI/staging, including the full test report.
+`shared_files` acceptance for a named-target request and malformed persisted paths. Commit `71464986` is pushed after staging deploy `47566485897` succeeded. It hardens semantic preset compatibility and requested-target revalidation, shows named target scope in grouped tools, and fixes board-test owner fixtures. Fresh CI `47567676341` passes lint, full typecheck, and the focused P2 suites (23 group-thread, 4 group-board, 7 tool-surface tests). Its full job still fails: 19 package/worker tests across 11 files, repository and cross-layer checks, and the quality-inventory freshness check. Do not classify those remaining failures as baseline until investigated. Staging deploy `47567676399` succeeded. Inventory regeneration updated only route/source-line references in `routes.json` and `externals.json`; `node infra/scripts/quality-inventory.mjs --check` and `git diff --check` now pass. This inventory checkpoint is pending push. P2 source/code review and focused CI suites pass; two-owner live acceptance remains blocked on an authorized second owner and natural quota.
 
 Ruling: permit a `full` request to be narrowed to any preset; permit a `shared_files` request to be
 accepted as `shared_files` or `read_only`; permit an `edit_named_target` request to be accepted
