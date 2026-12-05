@@ -122,7 +122,7 @@ describe("internal group-workspace-authority route forwarding", () => {
     const response = await postAuthority(env, "authority-runtime-probe-request");
 
     expect(response.status).toBe(404);
-    expect(response.headers.get("x-naelao-authority-stage")).toBe("space_do_authority_unmarked_404_probe_unmatched");
+    expect(response.headers.get("x-naelao-authority-stage")).toBe("space_do_authority_post_probe_unmatched");
     expect(forwarded).toHaveLength(2);
     expect(forwarded[0].method).toBe("POST");
     expect(forwarded[1].method).toBe("POST");

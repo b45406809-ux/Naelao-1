@@ -1,5 +1,10 @@
 # QA progress checkpoint
 
+## NQA10 — same-method sentinel probe deployed; one stale expectation corrected (2026-12-05)
+
+- Commit `14f8b9b5` deployed successfully to staging. Spaces version `94a6c190-c92a-4456-a7d9-8ad71591b87e` deployed at `06:12:45 UTC`. CI `47487469878` passes lint and full TypeScript, Agents authority diagnostics 5/5 and six of seven Spaces authority route tests. One test expected the old GET-probe enum; implementation correctly returned `space_do_authority_post_probe_unmatched`. This is a stale assertion only; the positive sentinel-match test is among the passing cases. Broad suite retains the recorded failures and inventory drift.
+- **Exact next action:** update the expected enum, `git diff --check`, commit/push the test correction plus checkpoint, verify CI focused tests and staging deploy. After the corrected deploy's five-minute DO window, run both sanitized captures, wait 10 seconds after activation, then one tiny GLM retry and compare the `space_do_authority_post_probe_*` stage. Do not repeat if CI's focused test fails; fix forward. No quota/account changes; staging only.
+
 ## NQA10 — JSON-string logs still absent; same-method runtime probe added (2026-12-05)
 
 - Diagnostic commit `43c3c403` deployed successfully as staging Spaces version `53d43e83-138b-4b73-bc35-4a25dff6a18e` at `05:57:56 UTC`; health 11/11. CI `47486261945` passes lint, full TypeScript and the changed SpaceDO integration test (6/6). Broad suites remain red: root 376 failed/3,024 passed, contracts 2/178, package/worker 29 failed/5,411 passed/7 skipped, stale quality inventory.
