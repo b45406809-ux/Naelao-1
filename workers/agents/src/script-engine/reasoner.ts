@@ -1453,7 +1453,7 @@ export class GatewayReasoner implements Reasoner {
     // Keep only provider-native reasoning metadata in volatile per-run state. The next decision
     // request replays the assistant turn verbatim; reasoning text never enters traces or chats.
     const parsedDecision = toolCall
-      ? decisionFromToolCall(toolCall) ?? coerceOperationToolCall(toolCall)
+      ? decisionFromToolCall(toolCall) ?? coerceOperationToolCall(toolCall) ?? undefined
       : undefined;
     const executedCall = executedProviderToolCall(assistantMessage, toolCall, parsedDecision);
     if (assistantMessage && (!Array.isArray(assistantMessage.tool_calls) || assistantMessage.tool_calls.length === 0)) {
