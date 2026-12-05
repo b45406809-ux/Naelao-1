@@ -308,15 +308,22 @@ async function getUsageForWindow(
   metric: WindowedMetric,
   window: UsageWindow
 ): Promise<number> {
+  // The displayed LLM plan meter must describe the same events as llmReservationAdmission:
+  // legacy rows count, while schema-v2 plan usage counts only plan_quota events. Include decision
+  // tokens too, since admission reserves and charges those against the same plan allowance.
+  const eventFilter = metric === "llm_tokens"
+    ? "event_type IN ('llm_tokens','decision_tokens') AND (schema_version < 2 OR payer_kind='plan_quota')"
+    : "event_type = ?";
+  const bindings = metric === "llm_tokens" ? [orgId] : [orgId, metric];
   const row = await db
     .prepare(
       `SELECT COALESCE(SUM(quantity), 0) as cnt
        FROM usage_events
        WHERE org_id = ?
-         AND event_type = ?
+         AND ${eventFilter}
          AND recorded_at >= ${WINDOW_SQL[window]}`
     )
-    .bind(orgId, metric)
+    .bind(...bindings)
     .first<{ cnt: number }>();
   return row?.cnt ?? 0;
 }

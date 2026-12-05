@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { getUsageSummary } from "../../workers/billing/src/quota.js";
+import { createFakeD1 } from "../stubs/d1-sqlite";
 
 // §A1.27: getUsageSummary is the day/week/month rollup the context-usage UI's daily/weekly/
 // monthly numbers come from — a genuinely new capability (only a monthly window existed before).
@@ -34,6 +35,30 @@ describe("getUsageSummary", () => {
     expect(summary.daily.used).toBe(10);
     expect(summary.weekly.used).toBe(50);
     expect(summary.monthly.used).toBe(200);
+  });
+
+  it("counts only plan-paid LLM events, while retaining legacy schema-v1 events", async () => {
+    const db = createFakeD1([[
+      "CREATE TABLE usage_events (",
+      "  id TEXT PRIMARY KEY, org_id TEXT NOT NULL, event_type TEXT NOT NULL,",
+      "  quantity INTEGER NOT NULL, recorded_at TEXT NOT NULL,",
+      "  schema_version INTEGER NOT NULL DEFAULT 1, payer_kind TEXT",
+      ")",
+    ].join("\n")]);
+    db.db.exec([
+      "INSERT INTO usage_events(id,org_id,event_type,quantity,recorded_at,schema_version,payer_kind) VALUES",
+      "  ('legacy','org-1','llm_tokens',10,datetime('now'),1,NULL),",
+      "  ('plan','org-1','llm_tokens',20,datetime('now'),2,'plan_quota'),",
+      "  ('decision','org-1','decision_tokens',5,datetime('now'),2,'plan_quota'),",
+      "  ('platform','org-1','llm_tokens',30,datetime('now'),2,'platform'),",
+      "  ('unknown','org-1','llm_tokens',40,datetime('now'),2,'unknown'),",
+      "  ('other-org','org-2','llm_tokens',500,datetime('now'),2,'plan_quota')",
+    ].join("\n"));
+
+    const summary = await getUsageSummary(db as unknown as D1Database, "org-1", "llm_tokens", "free");
+    expect(summary.daily.used).toBe(35);
+    expect(summary.weekly.used).toBe(35);
+    expect(summary.monthly.used).toBe(35);
   });
 
   // Phase 4 (money) added real per-window ceilings (QuotaLimits.maxDailyTokens/maxWeeklyTokens) —
