@@ -40,7 +40,7 @@ jobs:
           ];
           const output = [];
           for (const item of targets) {
-            const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/workers/services/${encodeURIComponent(item.service)}/environments/${encodeURIComponent(item.environment)}/bindings`;
+            const url = `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(account)}/workers/scripts/${encodeURIComponent(item.service)}/bindings`;
             let response;
             try {
               response = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
