@@ -322,6 +322,61 @@ test("J3.11: a completed mocked stream finalizes one answer after a duplicate de
   expect(dispatchCalls).toBe(1); // The only dispatch is intercepted above; it cannot reach a provider.
 });
 
+test("J3.12: a dropped mocked stream falls back to polling and finalizes one answer", async ({ page }, testInfo) => {
+  const { productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Stream reconnect", true);
+  let dispatchCalls = 0;
+  let pollCalls = 0;
+  let streamCalls = 0;
+  await page.route(/\/sessions\/[^/]+\/agent\/run$/, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    dispatchCalls += 1;
+    await route.fulfill({
+      status: 202,
+      contentType: "application/json",
+      body: JSON.stringify({ run_id: "qa-mocked-dropped-stream-run" }),
+    });
+  });
+  await page.route(/\/sessions\/stream-ticket$/, async (route) => {
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ticket: "qa-mocked-ticket" }) });
+  });
+  await page.route(/\/agent\/runs\/qa-mocked-dropped-stream-run\/stream(?:\?.*)?$/, async (route) => {
+    streamCalls += 1;
+    if (streamCalls > 1) return route.abort("connectionreset");
+    // Deliver one partial delta and close the first response; EventSource reconnects, then the
+    // second connection fails and Chat switches to durable run polling.
+    await route.fulfill({
+      status: 200,
+      contentType: "text/event-stream",
+      body: `data: ${JSON.stringify({ type: "delta", content: "The recovered ", offset: 0 })}\n\n`,
+    });
+  });
+  await page.route(/\/agent\/runs\/qa-mocked-dropped-stream-run$/, async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    pollCalls += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        id: "qa-mocked-dropped-stream-run",
+        status: "completed",
+        partial_answer: "The recovered ",
+        final_answer: "The recovered answer",
+      }),
+    });
+  });
+
+  await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Message", exact: true }).click();
+  await page.locator("textarea:visible").fill("Recover after a local stream drop");
+  await page.locator("button.send-btn").click();
+  await expect(page.getByText("The recovered answer", { exact: true })).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("The recovered answer", { exact: true })).toHaveCount(1);
+  await expect(page.locator(".streaming-bubble")).toHaveCount(0);
+  expect(dispatchCalls).toBe(1); // The POST is intercepted; this case never reaches a provider.
+  expect(streamCalls).toBeGreaterThanOrEqual(2);
+  expect(pollCalls).toBeGreaterThanOrEqual(1);
+});
+
 test("J3.8: context meter exposes manual compaction without dispatching a model run", async ({ page }, testInfo) => {
   const { productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Context meter", true);
   const contextUsageCalls: string[] = [];
