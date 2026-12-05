@@ -2,7 +2,7 @@
 
 ## Current task
 
-NQA10 J2.6 follow-up — finish the local, model-free Space lifecycle probes (rapid/double-submit, two-tab creation, queue redelivery, and owner-scoped name collisions). Use only isolated disposable QA fixtures; do not mutate production or a staging account. See the active NQA10 checkpoint in `docs/operations/implementation-queue.md` and J2.6 in `docs/research/naelao-quality-and-competitive-parity-spec.md`. Preserve account limits; this task makes no live model calls.
+NQA11 J3 Conversation — continue only model-free local/mock browser coverage while NQA-022 is paused. Inspect the conversation UI and existing tests, then cover deterministic state/error/attachment/context interactions that do not require a provider call. Do not send a live message or consume account quota. Record provider-dependent cases as blocked. See the active NQA11 checkpoint in `docs/operations/implementation-queue.md` and J3 in `docs/research/naelao-quality-and-competitive-parity-spec.md`.
 
 ## Autonomous run mode
 
