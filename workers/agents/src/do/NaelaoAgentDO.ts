@@ -8405,6 +8405,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         guest_model_id?: string; fallback_model_id?: string;
         host_pool_enabled?: boolean;
         requested_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
+        requested_target: string | null;
         accepted_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
         accepted_target: string | null;
       };
@@ -11241,6 +11242,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         guest_owner_user_id: string; guest_agent_id: string;
         host_pool_enabled?: boolean;
         requested_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
+        requested_target: string | null;
         accepted_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
         accepted_target: string | null;
       };
@@ -11537,6 +11539,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       guest_owner_user_id: string; guest_agent_id: string;
       host_pool_enabled?: boolean;
       requested_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
+      requested_target: string | null;
       accepted_preset: "read_only" | "shared_files" | "edit_named_target" | "full";
       accepted_target: string | null;
     } | undefined;

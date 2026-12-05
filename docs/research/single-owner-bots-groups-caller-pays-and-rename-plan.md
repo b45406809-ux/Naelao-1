@@ -93,9 +93,12 @@ boundaries, tool visibility, board write ceilings and lower-preset acceptance.
 **Local checks:** TypeScript 5.9.3 `transpileModule` syntax check passes for all 11 changed TypeScript
 files; `git diff --check` passes. The repository has no `node_modules`; package installation is
 intentionally skipped, so Vitest and full typechecks have not run locally. CI must verify types and
-focused tests after push. **Next:** push this substep, inspect its CI/staging result, then continue
-P2's owner-approval, private-data isolation and immediate-revocation audit. Cross-owner live
-acceptance remains blocked on the authorized second staging owner and natural quota.
+focused tests after push. Commit `0a663d3f` was pushed. CI lint passed, and TypeScript identified
+three serialized group-authority types missing `requested_target`; the field is now added in the
+local corrective checkpoint. Push it after staging deploy `47565726800` completes, then inspect
+typecheck and focused test results before continuing P2's owner-approval, private-data isolation and
+immediate-revocation audit. Cross-owner live acceptance remains blocked on the authorized second
+staging owner and natural quota.
 
 Ruling: permit a `full` request to be narrowed to any preset; permit a `shared_files` request to be
 accepted as `shared_files` or `read_only`; permit an `edit_named_target` request to be accepted
