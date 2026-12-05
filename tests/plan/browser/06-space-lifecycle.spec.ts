@@ -354,12 +354,81 @@ test("J2.5: creates a Project, confirms archive/cleanup, and reads the durable c
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces$`));
 
+  // Projects belong to a user Space, not the product root. Create one with the normal UI and
+  // wait for its active workspace route before opening the Project list.
+  await expect(page.getByRole("button", { name: "New Space" })).toBeVisible();
+  const spaceName = `QA J2.5 ${testInfo.project.name} ${crypto.randomUUID().slice(0, 8)}`;
+  await page.getByRole("button", { name: "New Space" }).click();
+  await page.getByPlaceholder("What is this Space for?").fill(spaceName);
+  const createSpaceResponsePromise = page.waitForResponse(response => response.request().method() === "POST"
+    && response.url().endsWith(`/v1/spaces/${spaceId}/spaces`));
+  await page.getByRole("button", { name: "Create Space", exact: true }).click();
+  const createSpaceResponse = await createSpaceResponsePromise;
+  expect(createSpaceResponse.status()).toBe(201);
+  const createdSpace = await createSpaceResponse.json() as { id: string; status: "active" | "provisioning" };
+  expect(createdSpace.status, "the local browser fixture must provide an active Space for Project acceptance").toBe("active");
+  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/new$`));
+  await expect(page.locator(".space-name")).toContainText(spaceName);
+
+  // Creating a Space does not necessarily select it when a product-root Space is already active.
+  // Use the same visible switcher a person would use before opening that Space's Projects.
+  if ((page.viewportSize()?.width ?? 1280) <= 900) {
+    const sidebar = page.locator("#sidebar");
+    if (!(await sidebar.evaluate(element => element.classList.contains("mobile-open")))) {
+      const homeMenu = page.locator(".home-mobile-menu-btn");
+      if (await homeMenu.isVisible()) await homeMenu.click();
+      else await page.locator(".shell-mobile-topbar button").click();
+      await expect(sidebar).toHaveClass(/mobile-open/);
+    }
+  } else {
+    const openSidebar = page.getByRole("button", { name: "Open sidebar" });
+    if (await openSidebar.isVisible()) await openSidebar.click();
+  }
+  const spaceRow = page.locator(".space-row");
+  await spaceRow.click();
+  if (await spaceRow.getAttribute("aria-expanded") !== "true") await spaceRow.click();
+  await expect(spaceRow).toHaveAttribute("aria-expanded", "true");
+  const createdSpaceOption = page.locator(".space-item").filter({ hasText: spaceName });
+  await createdSpaceOption.scrollIntoViewIfNeeded();
+  await createdSpaceOption.click();
+  await expect(page.locator(".space-name")).toHaveText(spaceName);
+  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/new$`));
+
   const projectName = `QA J2.5 ${testInfo.project.name} ${crypto.randomUUID().slice(0, 8)}`;
+  const projectListEvidence: Array<{ method: string; status: number | null; url: string; failure?: string }> = [];
+  page.on("request", request => {
+    const url = new URL(request.url());
+    if (url.pathname === `/v1/spaces/${createdSpace.id}/projects`) {
+      projectListEvidence.push({ method: request.method(), status: null, url: url.pathname });
+    }
+  });
+  page.on("response", response => {
+    const url = new URL(response.url());
+    if (url.pathname === `/v1/spaces/${createdSpace.id}/projects`) {
+      const item = [...projectListEvidence].reverse().find(entry => entry.status === null && entry.method === response.request().method());
+      if (item) item.status = response.status();
+    }
+  });
+  page.on("requestfailed", request => {
+    const url = new URL(request.url());
+    if (url.pathname === `/v1/spaces/${createdSpace.id}/projects`) {
+      const item = [...projectListEvidence].reverse().find(entry => entry.status === null && entry.method === request.method());
+      if (item) item.failure = request.failure()?.errorText ?? "request failed";
+    }
+  });
   await page.goto(`/p/${productSlug}/projects/all`, { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "New Project" }).click();
+  await expect(page.getByText("All Projects", { exact: true })).toBeVisible();
+  const newProject = page.getByRole("button", { name: "New Project" });
+  try {
+    await expect(newProject).toBeEnabled({ timeout: 15_000 });
+  } catch (error) {
+    const pageText = await page.locator("body").innerText().catch(() => "<unavailable>");
+    throw new Error(`${error instanceof Error ? error.message : String(error)}\nJ2.5 project-list evidence: ${JSON.stringify({ projectListEvidence, pageText: pageText.slice(0, 1200) })}`);
+  }
+  await newProject.click();
   await page.getByRole("textbox", { name: "Project name" }).fill(projectName);
   const createResponsePromise = page.waitForResponse(response => response.request().method() === "POST"
-    && /\/v1\/spaces\/[^/]+\/projects$/.test(new URL(response.url()).pathname));
+    && response.url().endsWith(`/v1/spaces/${createdSpace.id}/projects`));
   await page.getByRole("button", { name: "Create", exact: true }).click();
   const createResponse = await createResponsePromise;
   expect(createResponse.status()).toBe(201);
@@ -371,7 +440,7 @@ test("J2.5: creates a Project, confirms archive/cleanup, and reads the durable c
   // can exercise the same guarded cleanup UI that is available to owners in the product.
   // The DELETE and cleanup-status requests below still go to the real local Workers and D1.
   const blueprintId = `qa-j2-5-${crypto.randomUUID()}`;
-  await page.route(`**/v1/spaces/${spaceId}/blueprints/installations`, route => route.fulfill({ json: { installations: [{
+  await page.route(`**/v1/spaces/${createdSpace.id}/blueprints/installations`, route => route.fulfill({ json: { installations: [{
     blueprint_id: blueprintId,
     artifact_sha256: "a".repeat(64),
     listing_id: null,
@@ -396,9 +465,9 @@ test("J2.5: creates a Project, confirms archive/cleanup, and reads the durable c
   expect(spacesResponse.ok()).toBeTruthy();
   const spacesBody = await spacesResponse.json() as { data: Array<{ id: string; role: string }> };
   const adminSpaces = spacesBody.data.filter(space => ["owner", "admin"].includes(space.role));
-  const rootSpaceIndex = adminSpaces.findIndex(space => space.id === spaceId);
-  expect(rootSpaceIndex).toBeGreaterThanOrEqual(0);
-  await page.getByRole("button", { name: "Template status" }).nth(rootSpaceIndex).click();
+  const projectSpaceIndex = adminSpaces.findIndex(space => space.id === createdSpace.id);
+  expect(projectSpaceIndex).toBeGreaterThanOrEqual(0);
+  await page.getByRole("button", { name: "Template status" }).nth(projectSpaceIndex).click();
   await expect(page.getByRole("link", { name: "Open generated Project 1" })).toBeVisible();
   await expect(page.getByText(createdProject.id, { exact: true })).toBeVisible();
 
@@ -411,7 +480,7 @@ test("J2.5: creates a Project, confirms archive/cleanup, and reads the durable c
   await expect(archiveButton).toBeEnabled();
 
   const cleanupResponsePromise = page.waitForResponse(response => response.request().method() === "DELETE"
-    && response.url().endsWith(`/v1/spaces/${spaceId}/projects/${createdProject.id}`));
+    && response.url().endsWith(`/v1/spaces/${createdSpace.id}/projects/${createdProject.id}`));
   await archiveButton.click();
   let cleanupResponse = await cleanupResponsePromise;
   expect(cleanupResponse.status(), await cleanupResponse.clone().text()).toBe(200);
@@ -422,7 +491,7 @@ test("J2.5: creates a Project, confirms archive/cleanup, and reads the durable c
     const continueCleanup = page.getByRole("button", { name: "Continue cleanup" });
     await expect(continueCleanup).toBeVisible();
     const nextCleanupPromise = page.waitForResponse(response => response.request().method() === "DELETE"
-      && response.url().endsWith(`/v1/spaces/${spaceId}/projects/${createdProject.id}`));
+      && response.url().endsWith(`/v1/spaces/${createdSpace.id}/projects/${createdProject.id}`));
     await continueCleanup.click();
     cleanupResponse = await nextCleanupPromise;
     expect(cleanupResponse.status(), await cleanupResponse.clone().text()).toBe(200);
@@ -437,8 +506,8 @@ test("J2.5: creates a Project, confirms archive/cleanup, and reads the durable c
   // than trusting only the just-returned client response.
   await page.getByRole("button", { name: "Close" }).click();
   const statusResponsePromise = page.waitForResponse(response => response.request().method() === "POST"
-    && response.url().endsWith(`/v1/spaces/${spaceId}/workspace-cleanup-status`));
-  await page.getByRole("button", { name: "Template status" }).nth(rootSpaceIndex).click();
+    && response.url().endsWith(`/v1/spaces/${createdSpace.id}/workspace-cleanup-status`));
+  await page.getByRole("button", { name: "Template status" }).nth(projectSpaceIndex).click();
   const statusResponse = await statusResponsePromise;
   expect(statusResponse.status()).toBe(200);
   const cleanupStatus = await statusResponse.json() as { items: Array<{ projectId: string; status: string; phase: string }> };

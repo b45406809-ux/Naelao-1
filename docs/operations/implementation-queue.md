@@ -21,19 +21,21 @@ it as next. NQA10 J2.4 has four-project browser evidence (`47416336886`) and sta
 cleanup, verify a single Tier 6 runtime allocation is reused across branches, and verify cleanup
 status. Use the isolated `qa-*` fixture and local providers; do not use or mutate the staging account.
 
-**J2.5 implementation checkpoint (2026-12-05, pending CI):** Added a four-project browser journey
-that creates a disposable Project through the Shell UI, uses only a local template-installation
-association fixture to expose the generated-Project cleanup controls, verifies the explicit
-confirmation gate, sends archive/cleanup to the real local Workers and reads its durable status
-receipt. The browser workflow now includes J2.5 and runs the existing Tier 6 branch-handoff and
-concurrent-branch allocation regressions once on desktop Chromium. `git diff --check` passes;
-local Playwright/Vitest packages are absent, so no dependency install or local runtime test was
-attempted. **Ruling:** seed only the template-to-Project association in the local browser fixture
-while exercising actual local archive, cleanup and status routes — covers the owner-visible
-lifecycle without requiring signed-template publishing — cost if wrong: template activation and
-generated-project linking remain a separate integration surface. **Next action:** commit/push this
-checkpoint and inspect all four browser shards plus the focused Tier 6 test in CI; fix any reproduced
-test or product failure before marking J2.5 complete.
+**J2.5 checkpoint (2026-12-05; first browser run failed, correction local):** Initial commit `0f281be4`
+added the four-project Project create/archive/cleanup/status journey and the desktop-only Tier 6
+branch-allocation regressions. Browser run `47523701193` reproduced J2.5 failure in all four
+projects: Project-list UI never enabled “New Project.” The preceding `.space-name` assertion had
+already observed the created Space name, so active-space misselection is not established; the failed
+run did not retain the Project-list response/error in its console output. The same run also exposed
+a separate J2.1 redirect failure on tablet. Local Playwright/Vitest remain absent, so no dependency
+install was attempted. **Ruling:** reselect the created Space through the visible switcher and capture
+the exact local Project-list request/status plus visible page text if the action remains disabled —
+separates an active-scope race from a Project-list/API failure without changing product behavior —
+cost if wrong: a further CI run is needed to obtain the error detail. The local template association
+fixture remains isolated while archive, cleanup and durable status use the real local Workers. `git
+diff --check` passes. **Next action:** commit/push this diagnostic browser correction, rerun all four
+browser shards plus focused desktop Tier 6 checks, and fix only the failure identified by that
+evidence.
 
 **Readiness ruling:** D-028 is already fixed and NQA05 is checked complete, so skip the stale
 “Next ready substep: NQA05 D-028” references in the older NQA08 archive. J2.4 is complete from its
