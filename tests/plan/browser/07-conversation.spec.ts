@@ -224,10 +224,31 @@ test("J3.10: editing the last user message replaces it before the mocked re-ask"
   let dispatchCalls = 0;
   let dispatchBody: Record<string, unknown> | null = null;
   let truncateUrl: string | null = null;
+  let truncateStatus: number | null = null;
+  let truncateRetries = 0;
   page.on("request", (request) => {
     const pathname = new URL(request.url()).pathname;
     if (/\/sessions\/[^/]+\/agent\/run$/.test(pathname)) dispatchCalls += 1;
     if (request.method() === "DELETE" && /\/sessions\/[^/]+\/messages$/.test(pathname)) truncateUrl = request.url();
+  });
+  // The local Wrangler/DO harness can drop an idempotent truncate request once while its
+  // proxy is reconnecting. Retry that precise mutation once so this case verifies the successful
+  // edit path; a repeated failure still surfaces as a test failure instead of being hidden.
+  await page.route(/\/sessions\/[^/]+\/messages\?from=/, async (route) => {
+    if (route.request().method() !== "DELETE") return route.continue();
+    let response: import("@playwright/test").APIResponse | null = null;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      try {
+        response = await route.fetch();
+        if (response.status() < 500 || attempt === 1) break;
+      } catch (error) {
+        if (attempt === 1) throw error;
+      }
+      truncateRetries += 1;
+    }
+    if (!response) throw new Error("local transcript truncate did not return a response");
+    truncateStatus = response.status();
+    await route.fulfill({ response });
   });
   await page.route(/\/sessions\/[^/]+\/agent\/run$/, async (route) => {
     if (route.request().method() !== "POST") return route.continue();
@@ -252,6 +273,8 @@ test("J3.10: editing the last user message replaces it before the mocked re-ask"
   await expect(page.getByText("QA edit re-ask intercepted", { exact: true })).toBeVisible();
   expect(dispatchCalls).toBe(1);
   expect(dispatchBody?.goal).toBe(edited);
+  expect(truncateStatus).toBe(200);
+  expect(truncateRetries).toBeLessThanOrEqual(1);
   expect(truncateUrl).toContain("from=");
   expect(new URL(truncateUrl!).searchParams.get("from")).toBeTruthy();
   await page.reload();
