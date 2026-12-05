@@ -90,6 +90,28 @@ describe("streamed OpenRouter reasoning context", () => {
       { type: "reasoning.text", text: "First second.", id: "reasoning-1" },
     ]);
   });
+
+  it("orders out-of-order indexed reasoning details by their provider index", async () => {
+    const out = await parseUniversalStream(sse([
+      { choices: [{ delta: { reasoning_details: [{ type: "reasoning.text", text: "second", id: "r1", index: 1 }] } }] },
+      { choices: [{ delta: { reasoning_details: [{ type: "reasoning.text", text: "first", id: "r0", index: 0 }] } }] },
+    ]));
+    expect(out.assistantMessage?.reasoning_details).toEqual([
+      { type: "reasoning.text", text: "first", id: "r0", index: 0 },
+      { type: "reasoning.text", text: "second", id: "r1", index: 1 },
+    ]);
+  });
+
+  it("does not merge distinct unindexed blocks at the same within-delta position", async () => {
+    const out = await parseUniversalStream(sse([
+      { choices: [{ delta: { reasoning_details: [{ type: "reasoning.text", text: "block A" }] } }] },
+      { choices: [{ delta: { reasoning_details: [{ type: "reasoning.text", text: "block B" }] } }] },
+    ]));
+    expect(out.assistantMessage?.reasoning_details).toEqual([
+      { type: "reasoning.text", text: "block A" },
+      { type: "reasoning.text", text: "block B" },
+    ]);
+  });
 });
 
 describe("provider cost accounting", () => {

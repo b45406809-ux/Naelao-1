@@ -141,31 +141,54 @@ export interface ReasonerDeps {
 /** OpenAI-compatible tool calls must be followed by a tool result for each call id.
  * The detailed Naelao execution receipt already appears in the next bounded observation, so this
  * small protocol result points the model there without duplicating potentially large tool output. */
-function providerToolResultMessages(
-  message: ProviderAssistantMessage | undefined,
+type PreviousProviderAssistant = {
+  model: string;
+  message: ProviderAssistantMessage;
+  execution?: { toolCallId: string; actionName: string; priorStepCount: number };
+};
+
+function providerReplayForRequest(
+  previous: PreviousProviderAssistant | undefined,
+  model: string,
   priorSteps: Parameters<Reasoner["decide"]>[0]["priorSteps"],
-): Array<{ role: "tool"; tool_call_id: string; content: string }> {
-  if (!message || !Array.isArray(message.tool_calls)) return [];
-  return message.tool_calls.flatMap((rawCall) => {
-    if (!rawCall || typeof rawCall !== "object" || Array.isArray(rawCall)) return [];
-    const call = rawCall as Record<string, unknown>;
-    const id = typeof call.id === "string" ? call.id : "";
-    const functionData = call.function && typeof call.function === "object" && !Array.isArray(call.function)
-      ? call.function as Record<string, unknown>
-      : {};
-    const name = typeof functionData.name === "string" ? functionData.name : "";
-    if (!id) return [];
-    const step = name ? [...(priorSteps ?? [])].reverse().find((candidate) => candidate.name === name) : undefined;
-    return [{
-      role: "tool" as const,
-      tool_call_id: id,
+): { message: ProviderAssistantMessage; toolResults: Array<{ role: "tool"; tool_call_id: string; content: string }> } | undefined {
+  if (!previous || previous.model !== model) return undefined;
+  if (!previous.execution) {
+    // Never replay an assistant tool-call turn unless it has a corresponding execution record.
+    if (Array.isArray(previous.message.tool_calls) && previous.message.tool_calls.length > 0) return undefined;
+    return { message: previous.message, toolResults: [] };
+  }
+  const step = (priorSteps ?? []).slice(previous.execution.priorStepCount)
+    .reverse().find((candidate) => candidate.name === previous.execution!.actionName);
+  if (!step) return undefined;
+  return {
+    message: previous.message,
+    toolResults: [{
+      role: "tool",
+      tool_call_id: previous.execution.toolCallId,
       content: JSON.stringify({
-        status: step ? step.ok ? "completed" : "failed" : "see_observation",
-        ...(step?.error ? { error: step.error.slice(0, 500) } : {}),
+        status: step.ok ? "completed" : "failed",
+        ...(step.error ? { error: step.error.slice(0, 500) } : {}),
         result_in_following_user_message: true,
       }),
-    }];
-  });
+    }],
+  };
+}
+
+function executedProviderToolCall(
+  message: ProviderAssistantMessage | undefined,
+  toolCall: ToolCall | undefined,
+  action: ReasonDecision | undefined,
+): { toolCallId: string; actionName: string } | undefined {
+  if (!message || !Array.isArray(message.tool_calls) || message.tool_calls.length !== 1 || !toolCall || action?.action !== "run") return undefined;
+  const rawCall = message.tool_calls[0];
+  if (!rawCall || typeof rawCall !== "object" || Array.isArray(rawCall)) return undefined;
+  const call = rawCall as Record<string, unknown>;
+  const functionData = call.function && typeof call.function === "object" && !Array.isArray(call.function)
+    ? call.function as Record<string, unknown>
+    : {};
+  if (functionData.name !== toolCall.name || typeof call.id !== "string" || !call.id) return undefined;
+  return { toolCallId: call.id, actionName: action.name };
 }
 
 export function preferredLanguageContext(preferredLanguage?: string): {
@@ -841,7 +864,7 @@ export class GatewayReasoner implements Reasoner {
   lastThinking: string | undefined;
   /** Opaque provider reasoning context is held only between turns of this run. It is never copied
    * into traces, persisted conversation messages, or UI output. */
-  private previousProviderAssistant?: { model: string; message: ProviderAssistantMessage };
+  private previousProviderAssistant?: PreviousProviderAssistant;
   /** The live STATUS for the action this turn chose — the declared `doing` parameter
    *  (DOING_PARAM), e.g. "Checking what's already in your store". Shown beside that action while
    *  it runs and replaced by the next action's own, so it is never scrolled back to.
@@ -1125,10 +1148,9 @@ export class GatewayReasoner implements Reasoner {
     });
 
     const queryModel = this.deps.model ?? this.deps.ctx.model ?? "claude-haiku-4-5-20251001";
-    const priorProviderTurn = this.previousProviderAssistant?.model === queryModel
-      ? this.previousProviderAssistant.message
-      : undefined;
-    const priorProviderToolResults = providerToolResultMessages(priorProviderTurn, input.priorSteps);
+    const priorProviderReplay = providerReplayForRequest(this.previousProviderAssistant, queryModel, input.priorSteps);
+    const priorProviderTurn = priorProviderReplay?.message;
+    const priorProviderToolResults = priorProviderReplay?.toolResults ?? [];
     const systemPrompt = this.deps.manifest
       ? composeUniversalPrompt({ manifest: this.deps.manifest, ...(this.deps.spaceContext ? { spaceContext: this.deps.spaceContext } : {}), protocol: DECISION_INSTRUCTIONS, ...(input.activeCatalog ? { activeCatalog: input.activeCatalog } : {}) })
       : composeSystemPrompt(this.deps.agentPrompt, this.deps.spaceContext, this.deps.founderDirectives, input.activeCatalog);
@@ -1430,8 +1452,19 @@ export class GatewayReasoner implements Reasoner {
 
     // Keep only provider-native reasoning metadata in volatile per-run state. The next decision
     // request replays the assistant turn verbatim; reasoning text never enters traces or chats.
-    if (assistantMessage) this.previousProviderAssistant = { model: queryModel, message: assistantMessage };
-    else delete this.previousProviderAssistant;
+    const parsedDecision = toolCall
+      ? decisionFromToolCall(toolCall) ?? coerceOperationToolCall(toolCall)
+      : undefined;
+    const executedCall = executedProviderToolCall(assistantMessage, toolCall, parsedDecision);
+    if (assistantMessage && (!Array.isArray(assistantMessage.tool_calls) || assistantMessage.tool_calls.length === 0)) {
+      this.previousProviderAssistant = { model: queryModel, message: assistantMessage };
+    } else if (assistantMessage && executedCall) {
+      this.previousProviderAssistant = {
+        model: queryModel,
+        message: assistantMessage,
+        execution: { ...executedCall, priorStepCount: input.priorSteps?.length ?? 0 },
+      };
+    } else delete this.previousProviderAssistant;
 
     // Preferred path: a real, schema-constrained tool call.
     if (toolCall) {

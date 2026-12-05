@@ -405,6 +405,7 @@ export async function parseUniversalStream(
   let thinking = "";
   const reasoningFields: { reasoning: string; reasoning_content: string } = { reasoning: "", reasoning_content: "" };
   const reasoningDetails = new Map<string, Record<string, unknown>>();
+  let unkeyedReasoningDetailCounter = 0;
   const providerToolCalls = new Map<number, { id?: string; type?: string; name: string; arguments: string }>();
   let streamError: string | undefined;
   let usage: ProviderUsage | undefined;
@@ -492,7 +493,10 @@ export async function parseUniversalStream(
           ? `id:${detail.id}`
           : typeof detail.index === "number"
             ? `index:${detail.index}`
-            : `position:${position}`;
+            // Without either stable identifier, it is not safe to merge on a per-delta array
+            // position: a sparse later delta's position 0 can be a different reasoning block.
+            // Keep each such fragment as a distinct ordered block instead.
+            : `unkeyed:${unkeyedReasoningDetailCounter++}:${position}`;
         const combined = reasoningDetails.get(key) ?? {};
         for (const [key, value] of Object.entries(detail)) {
           if (typeof value === "string" && typeof combined[key] === "string" && key !== "type" && key !== "id") {
@@ -600,8 +604,12 @@ export async function parseUniversalStream(
     toolCall = { name: progress.toolName, arguments: mergeParallelPaths(progress.toolName, args, [...otherCalls.values()]) };
   }
 
-  // Map iteration retains the original first-seen order across streamed detail fragments.
-  const streamedDetails = [...reasoningDetails.values()];
+  // Map iteration retains first-seen order. When all blocks carry the protocol's optional index,
+  // sort by it so out-of-order SSE arrival cannot reorder the provider's canonical block sequence.
+  const collectedDetails = [...reasoningDetails.values()];
+  const streamedDetails = collectedDetails.every((detail) => typeof detail.index === "number")
+    ? collectedDetails.sort((a, b) => Number(a.index) - Number(b.index))
+    : collectedDetails;
   const hasReasoningContext = streamedDetails.length > 0 || Boolean(thinking);
   const assistantMessage = hasReasoningContext
     ? preserveAssistantMessage({
