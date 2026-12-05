@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-async function createConversationFixture(page: import("@playwright/test").Page, testInfo: import("@playwright/test").TestInfo, title: string, withSession = false) {
+async function createConversationFixture(page: import("@playwright/test").Page, testInfo: import("@playwright/test").TestInfo, title: string, withSession = false, seededUserMessage?: string) {
   const fixtureResponse = await page.request.get("http://127.0.0.1:8787/__test/browser/qa-fixture");
   expect(fixtureResponse.ok()).toBeTruthy();
   const { spaceId, productSlug } = await fixtureResponse.json() as { spaceId: string; productSlug: string };
@@ -57,6 +57,13 @@ async function createConversationFixture(page: import("@playwright/test").Page, 
     const chatSessionBody = await chatSessionResponse.text();
     expect(chatSessionResponse.status(), `chat session setup returned ${chatSessionResponse.status()}: ${chatSessionBody}`).toBe(201);
     chatSessionId = (JSON.parse(chatSessionBody) as { id: string }).id;
+    if (seededUserMessage) {
+      const seededMessage = await page.request.post(`http://127.0.0.1:8787/v1/spaces/${userSpace.id}/sessions/${chatSessionId}/messages`, {
+        headers: sessionHeaders,
+        data: { role: "user", content: seededUserMessage },
+      });
+      expect(seededMessage.status()).toBe(201);
+    }
   }
   await page.addInitScript(({ id, credentials, activeSpaceId, threadId, chatSessionId }) => {
     localStorage.setItem(`naelao_product_session:${id}`, JSON.stringify(credentials));
@@ -208,6 +215,46 @@ test("J3.9: a mocked running chat request exposes Stop and sends one cancellatio
   await expect(stopButton).toHaveCount(0, { timeout: 5_000 });
   expect(runDispatches).toBe(1);
   expect(runRequests).toHaveLength(1); // The only dispatch is intercepted above; it cannot reach a provider.
+});
+
+test("J3.10: editing the last user message replaces it before the mocked re-ask", async ({ page }, testInfo) => {
+  const original = "The original local question";
+  const edited = "The corrected local question";
+  const { spaceId, productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Edit last message", true, original);
+  let dispatchCalls = 0;
+  let dispatchBody: Record<string, unknown> | null = null;
+  let truncateUrl: string | null = null;
+  page.on("request", (request) => {
+    const pathname = new URL(request.url()).pathname;
+    if (/\/sessions\/[^/]+\/agent\/run$/.test(pathname)) dispatchCalls += 1;
+    if (request.method() === "DELETE" && /\/sessions\/[^/]+\/messages$/.test(pathname)) truncateUrl = request.url();
+  });
+  await page.route(/\/sessions\/[^/]+\/agent\/run$/, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    dispatchBody = route.request().postDataJSON() as Record<string, unknown>;
+    await route.fulfill({
+      status: 400,
+      contentType: "application/json",
+      body: JSON.stringify({ error_code: "qa_fixture_rejected", message: "QA edit re-ask intercepted" }),
+    });
+  });
+
+  await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
+  await expect(page.locator(".bubble.user")).toHaveText(original);
+  await page.getByRole("button", { name: "Edit and ask again", exact: true }).click();
+  const editInput = page.locator(".bubble.user textarea");
+  await expect(editInput).toHaveValue(original);
+  await editInput.fill(edited);
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(page.getByText("QA edit re-ask intercepted", { exact: true })).toBeVisible();
+  expect(dispatchCalls).toBe(1);
+  expect(dispatchBody?.goal).toBe(edited);
+  expect(truncateUrl).toContain("from=");
+  expect(new URL(truncateUrl!).searchParams.get("from")).toBeTruthy();
+  await page.reload();
+  await expect(page.locator(".bubble.user")).toHaveCount(1);
+  await expect(page.locator(".bubble.user")).toHaveText(edited);
+  expect(new URL(truncateUrl!).pathname).toContain(`/v1/spaces/${spaceId}/sessions/`);
 });
 
 test("J3.8: context meter exposes manual compaction without dispatching a model run", async ({ page }, testInfo) => {
