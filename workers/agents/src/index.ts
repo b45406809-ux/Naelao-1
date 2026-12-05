@@ -3149,7 +3149,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => 
       if (currentProjectId && visited.has(currentProjectId)) continue;
       if (currentProjectId) visited.add(currentProjectId);
       const result = await runOne(current.target, current.goalText);
-      dispatched.push({ ...result, chain_depth: current.depth });
+      dispatched.push(result);
       if (current.depth >= MAX_GROUP_MENTION_DEPTH || !currentProjectId || !result.final_answer) continue;
       const nestedTargets = await nestedGroupTargets(result.final_answer, currentProjectId);
       for (const target of nestedTargets) {

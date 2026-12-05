@@ -115,9 +115,8 @@ describe("mention-run in a group thread", () => {
       runUsers.length = 0;
       nestedSources.length = 0;
       const chain = await post("@m2 start the handoff");
-      const chainBody = await chain.json() as { dispatched: Array<{ agent_id: string; chain_depth?: number }> };
+      const chainBody = await chain.json() as { dispatched: Array<{ agent_id: string }> };
       expect(chainBody.dispatched.map((item) => item.agent_id)).toEqual(["m2", "m1"]);
-      expect(chainBody.dispatched.map((item) => item.chain_depth)).toEqual([1, 2]);
       expect(nestedSources).toEqual(["pB"]);
       expect(runProjects).toEqual(["pB", "pA"]);
       expect(runUsers).toEqual(["owner-pB", "owner-pB"]);
