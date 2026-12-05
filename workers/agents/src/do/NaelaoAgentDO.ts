@@ -8555,7 +8555,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             body: JSON.stringify({ ...(userId ? { actor_user_id: userId } : {}), bot_id: projectId }) },
         ));
         if (!authorityResponse.ok) {
-          console.warn(JSON.stringify(groupWorkspaceAuthorityFailureLog({ requestId: authorityRequestId, status: authorityResponse.status })));
+          console.warn(JSON.stringify(groupWorkspaceAuthorityFailureLog({
+            ...(authorityRequestId ? { requestId: authorityRequestId } : {}), status: authorityResponse.status,
+          })));
           return Response.json({ error_code: "group_authority_unavailable" }, { status: 503 });
         }
         const workspaceAuthority = await readBoundedResponseJson<{ data?: {
@@ -8577,8 +8579,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           }
         }
       } catch (error) {
-        console.warn(JSON.stringify(groupWorkspaceAuthorityFailureLog({ requestId: request.headers.get("x-request-id") ?? undefined,
-          exceptionName: error instanceof Error ? error.name : "NonError" })));
+        const requestId = request.headers.get("x-request-id");
+        console.warn(JSON.stringify(groupWorkspaceAuthorityFailureLog({
+          ...(requestId ? { requestId } : {}), exceptionName: error instanceof Error ? error.name : "NonError",
+        })));
         return Response.json({ error_code: "group_authority_unavailable" }, { status: 503 });
       }
     }

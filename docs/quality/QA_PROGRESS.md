@@ -5,7 +5,8 @@
 - The Agents → Spaces group-workspace authority failure is still not attributed to an underlying status. The existing SpaceDO test already asserts that a private session returns `is_group:false`; no authorization behavior was changed.
 - Local diagnostic slice now logs only a validated request ID and downstream status, or a sanitized exception class. Spaces forwards the same request ID into the SpaceDO. A new bounded `workflow_dispatch` workflow captures only the whitelisted diagnostic fields for staging and never uploads raw tail output.
 - Added unit cases for the diagnostic-field allowlist. Workflow YAML parsing and `git diff --check` pass. Vitest/typecheck cannot run from this clone without dependencies; pnpm install remains intentionally skipped.
-- **Next:** verify static/CI checks, commit and push this slice, wait for staging deployment, then capture the internal status during one tiny test-account staging prompt after checking the natural quota meter. Keep the daily cap intact and do not call a model before deployment.
+- Commit `94af522e` is pushed. CI `47451558942` reports lint success but found two exact-optional-property type errors where optional request IDs were passed as explicit `undefined`; corrected locally using conditional properties. The focused test is running with the package/worker suite. Staging deployment `47451558872` has passed Workers and is publishing Pages. No inference has been sent.
+- **Next:** wait for that deployment, then push the exact-optional correction; wait for typecheck and deployment before dispatching the sanitized tail workflow and sending one tiny test-account prompt after a natural quota check. Keep the daily cap intact.
 
 ## NQA10 — staging acceptance and agent-run failure (2026-12-04)
 
