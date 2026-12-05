@@ -103,3 +103,33 @@ test("J3.6: model and effort preferences persist in the chat without making a pr
   await expect(page.locator(".workspace-model-settings button.tp-thread-link.active")).toContainText("HIGH");
   expect(providerRequests).toEqual([]);
 });
+
+test("J3.7: a rejected chat dispatch clears the pending turn and shows a recoverable error", async ({ page }, testInfo) => {
+  const { productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Dispatch error");
+  let dispatchCalls = 0;
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+  await page.route(/\/sessions\/[^/]+\/agent\/run$/, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    dispatchCalls += 1;
+    await route.fulfill({
+      status: 400,
+      contentType: "application/json",
+      body: JSON.stringify({ error_code: "qa_fixture_rejected", message: "QA fixture rejected the run" }),
+    });
+  });
+  await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Message", exact: true }).click();
+  await page.locator("textarea:visible").fill("A locally mocked conversation request");
+  const runResponsePromise = page.waitForResponse((response) =>
+    response.request().method() === "POST" && /\/sessions\/[^/]+\/agent\/run$/.test(new URL(response.url()).pathname),
+  );
+  await page.locator("button.send-btn").click();
+  const runResponse = await runResponsePromise;
+  expect(runResponse.status()).toBe(400);
+  await expect(page.getByText("QA fixture rejected the run", { exact: true })).toBeVisible();
+  await expect(page.locator(".bubble.user")).toHaveCount(0);
+  await expect(page.locator("textarea:visible")).toHaveCount(0);
+  expect(dispatchCalls).toBe(1);
+  expect(pageErrors).toEqual([]);
+});
