@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-async function createConversationFixture(page: import("@playwright/test").Page, testInfo: import("@playwright/test").TestInfo, title: string) {
+async function createConversationFixture(page: import("@playwright/test").Page, testInfo: import("@playwright/test").TestInfo, title: string, withSession = false) {
   const fixtureResponse = await page.request.get("http://127.0.0.1:8787/__test/browser/qa-fixture");
   expect(fixtureResponse.ok()).toBeTruthy();
   const { spaceId, productSlug } = await fixtureResponse.json() as { spaceId: string; productSlug: string };
@@ -48,11 +48,21 @@ async function createConversationFixture(page: import("@playwright/test").Page, 
   });
   expect(threadResponse.status()).toBe(201);
   const thread = await threadResponse.json() as { id: string };
-  await page.addInitScript(({ id, credentials, activeSpaceId }) => {
+  let chatSessionId: string | null = null;
+  if (withSession) {
+    const chatSessionResponse = await page.request.post(`http://127.0.0.1:8787/v1/spaces/${userSpace.id}/sessions`, {
+      headers: sessionHeaders,
+      data: { thread_id: thread.id },
+    });
+    expect(chatSessionResponse.status()).toBe(201);
+    chatSessionId = (await chatSessionResponse.json() as { id: string }).id;
+  }
+  await page.addInitScript(({ id, credentials, activeSpaceId, threadId, chatSessionId }) => {
     localStorage.setItem(`naelao_product_session:${id}`, JSON.stringify(credentials));
     localStorage.setItem(`naelao_preferred_model:${activeSpaceId}`, "openrouter/z-ai/glm-5.3-flash");
     sessionStorage.setItem(`naelao:active-space:${id}`, JSON.stringify({ id: activeSpaceId, name: null }));
-  }, { id: spaceId, credentials: session, activeSpaceId: userSpace.id });
+    if (chatSessionId) sessionStorage.setItem(`naelao_chat_session:${activeSpaceId}:${threadId}`, chatSessionId);
+  }, { id: spaceId, credentials: session, activeSpaceId: userSpace.id, threadId: thread.id, chatSessionId });
   return { spaceId: userSpace.id, productSlug, projectId: project.id, threadId: thread.id };
 }
 
@@ -105,7 +115,8 @@ test("J3.6: model and effort preferences persist in the chat without making a pr
 });
 
 test("J3.7: a rejected chat dispatch clears the pending turn and shows a recoverable error", async ({ page }, testInfo) => {
-  const { productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Dispatch error");
+  test.setTimeout(30_000);
+  const { productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Dispatch error", true);
   let dispatchCalls = 0;
   const pageErrors: string[] = [];
   page.on("pageerror", (error) => pageErrors.push(error.message));
@@ -121,8 +132,9 @@ test("J3.7: a rejected chat dispatch clears the pending turn and shows a recover
   await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: "Message", exact: true }).click();
   await page.locator("textarea:visible").fill("A locally mocked conversation request");
-  const runResponsePromise = page.waitForResponse((response) =>
-    response.request().method() === "POST" && /\/sessions\/[^/]+\/agent\/run$/.test(new URL(response.url()).pathname),
+  const runResponsePromise = page.waitForResponse(
+    (response) => response.request().method() === "POST" && /\/sessions\/[^/]+\/agent\/run$/.test(new URL(response.url()).pathname),
+    { timeout: 15_000 },
   );
   await page.locator("button.send-btn").click();
   const runResponse = await runResponsePromise;
