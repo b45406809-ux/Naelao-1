@@ -1,3 +1,11 @@
+## NQA10 — marker-only probe classification correction queued (2026-12-05)
+
+- Latest deployment and health evidence plus paired retries are recorded in `docs/quality/benchmarks/evidence/nqa22-same-session-probe-2026-12-05.json`.
+- The retry after both Agents and Spaces worker update windows still failed `group_authority_unavailable`, trace 0, assistant count 0. Agents capture correlated the exact request but stage `space_do_runtime_marker_probe_missing`; SpaceDO had no event. The current probe logic can mislabel a matched handler returning 404 from the deliberately fake bot ID.
+- Local source/test changes now classify the exact route marker independent of response status and test matched+404. `git diff --check` passes; no local package dependencies, so rely on CI for the focused test. Prior focused suite passed 7/7 before the altered fixture.
+- `a1d959a0` staging deploy `47491563111` passed health 11/11; Spaces deploy `07:00:49Z`, Agents deploy `07:04:06Z`. CI lint/TypeScript passed, broad repository tests failed in unrelated baseline categories.
+- **Next:** fetch and inspect, commit/push marker-only classification and this checkpoint, inspect focused CI and deployment, then after five minutes from both DO deployments run paired capture and one tiny retry if quota permits. Continue fail-closed, staging only.
+
 ## NQA10 — stage shows same stub route active; target session still unmarked (2026-12-05)
 
 - Commit `1a296dfa` added the two POST sentinel stage enums to the Agents capture allowlist. Local YAML/staging-gate parse, shell syntax, sanitizer fixture (both fixed values accepted; unknown value rejected), JSONL parsing, and `git diff --check` pass.

@@ -138,7 +138,7 @@ describe("internal group-workspace-authority route forwarding", () => {
       forwarded.push(request);
       return forwarded.length === 1
         ? Response.json({ error_code: "not_found" }, { status: 404 })
-        : Response.json({ data: { is_group: false } }, { status: 200, headers: { "x-naelao-authority-do-route": "matched" } });
+        : Response.json({ error_code: "not_found" }, { status: 404, headers: { "x-naelao-authority-do-route": "matched" } });
     }) };
     const namespace = { idFromName: vi.fn(() => "space-do-post-probe-test"), get: vi.fn(() => stub) };
     const env = { PLATFORM_SECRET: secret, SPACE_DO: namespace } as never;

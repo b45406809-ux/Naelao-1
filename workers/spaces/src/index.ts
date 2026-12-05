@@ -10666,25 +10666,25 @@ app.post("/internal/spaces/:spaceId/sessions/:sessionId/group-workspace-authorit
   const res = await forwardToSpaceDO(stub, `/sessions/${encodeURIComponent(sessionId)}/group-workspace-authority`, "POST", JSON.stringify(body), c.req.header("x-request-id"));
   const headers = new Headers({ "content-type": res.headers.get("content-type") ?? "application/json", "cache-control": "no-store" });
   const doRoute = res.headers.get("x-naelao-authority-do-route");
-  let missingDoMarkerStage: string | undefined;
+  let postProbeStage: string | undefined;
   if (!doRoute && res.status === 404) {
     // A failed authority lookup must remain fail-closed. Retry the same read-only session route
     // with a sentinel bot ID and no actor identity. This distinguishes a session-specific
     // dispatch/guard response from an unmatched or stale route without exposing the resolver
-    // result. Never inspect or forward the probe body; only the fixed route marker and status
-    // are diagnostic.
+    // result. The sentinel may legitimately receive a 404 from a matched handler, so classify
+    // only the fixed route marker. Never inspect or forward the probe body.
     try {
       const probe = await forwardToSpaceDO(stub,
         `/sessions/${encodeURIComponent(sessionId)}/group-workspace-authority`, "POST",
         JSON.stringify({ bot_id: "__naelao_authority_runtime_probe__" }), c.req.header("x-request-id"));
       const probeRoute = probe.headers.get("x-naelao-authority-do-route");
-      missingDoMarkerStage = probeRoute === "matched" && probe.status === 200
+      postProbeStage = probeRoute === "matched"
         ? "space_do_authority_post_probe_matched"
-        : probeRoute === "unmatched" && probe.status === 404
+        : probeRoute === "unmatched"
           ? "space_do_authority_post_probe_unmatched"
           : "space_do_runtime_marker_probe_missing";
     } catch {
-      missingDoMarkerStage = "space_do_runtime_marker_probe_failed";
+      postProbeStage = "space_do_runtime_marker_probe_failed";
     }
   }
   const stage = doRoute === "matched" ? "space_do_route_matched"
@@ -10692,7 +10692,7 @@ app.post("/internal/spaces/:spaceId/sessions/:sessionId/group-workspace-authorit
     : doRoute === "path_shape_mismatch" ? "space_do_path_shape_mismatch"
     : doRoute === "session_owner_guard" ? "space_do_pre_dispatch_session_owner_guard"
     : doRoute === "pre_dispatch_guard" ? "space_do_pre_dispatch_guard"
-    : missingDoMarkerStage ? missingDoMarkerStage
+    : postProbeStage ? postProbeStage
     : res.status === 404 || res.status >= 500 ? "downstream_error_unclassified" : "spaces_worker_route_matched";
   headers.set("x-naelao-authority-stage", stage);
   return new Response(res.body, { status: res.status, headers });

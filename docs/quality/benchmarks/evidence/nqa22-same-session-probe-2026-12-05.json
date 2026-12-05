@@ -1,0 +1,77 @@
+{
+  "environment": "staging",
+  "deployed_commit": "a1d959a0184c1f06dc9af9e9b23270e1561e4229",
+  "deployment_run": "47491563111",
+  "spaces_worker_version": "da587630-4a1c-4e7f-a095-897682c8c731",
+  "spaces_worker_deployed_at": "2026-12-05T07:00:49Z",
+  "agents_worker_version": "c552a732-1356-402f-8b68-02ead472922a",
+  "agents_worker_deployed_at": "2026-12-05T07:04:06Z",
+  "health_probe": {
+    "ok": true,
+    "checked": 11,
+    "failed": 0
+  },
+  "attempts": [
+    {
+      "run_id": "6c557fac-79c7-4f6f-94d4-b5729d6a257c",
+      "session_id": "4e724762-e304-4667-89de-f10ead942acc",
+      "thread_id": "876d3d9f-d834-4043-96a8-5e02fdb65265",
+      "request_id": "qa-4767a746-0ccd-48c1-8124-44821ecd4849",
+      "model": "GLM 5.3 Flash",
+      "prompt": "Reply with exactly OK.",
+      "http_status": 202,
+      "terminal_status": "failed",
+      "error_code": "group_authority_unavailable",
+      "trace_count": 0,
+      "assistant_message_count": 0,
+      "ui_failed": true,
+      "capture_runs": {
+        "spaces": "47492404425",
+        "agents": "47492404465"
+      },
+      "capture_summary": {
+        "spaces_events": 0,
+        "agents_events": 0
+      }
+    },
+    {
+      "run_id": "0fd5a831-87ab-4975-ab1b-1c856ca43820",
+      "session_id": "b32f3ab8-9907-4129-92f5-7364e2b5986d",
+      "thread_id": "ae2c6323-a0a7-41a6-a199-68b47ff5bf16",
+      "request_id": "qa-770744e8-54db-4174-b0ed-799b8a1f1b63",
+      "model": "GLM 5.3 Flash",
+      "prompt": "Reply with exactly OK.",
+      "http_status": 202,
+      "terminal_status": "failed",
+      "error_code": "group_authority_unavailable",
+      "trace_count": 0,
+      "assistant_message_count": 0,
+      "ui_failed": true,
+      "capture_runs": {
+        "spaces": "47492814250",
+        "agents": "47492813903"
+      },
+      "capture_summary": {
+        "spaces_events": 0,
+        "agents_events": 0,
+        "agents_matched_request": true,
+        "downstream_status": 404,
+        "downstream_error_code": "not_found",
+        "downstream_stage": "space_do_runtime_marker_probe_missing"
+      }
+    }
+  ],
+  "quota_before_second_attempt": {
+    "daily_used": 0,
+    "daily_limit": 1000000,
+    "weekly_used": 1884187,
+    "weekly_limit": 2500000,
+    "monthly_used": 1884187,
+    "monthly_limit": 5000000
+  },
+  "notes": [
+    "The first paired capture occurred before five minutes had elapsed from the Agents Durable Object deployment; it is not used to judge the worker update window.",
+    "The second pair was captured after five minutes from both worker deployments. SpaceDO emitted no captured events. Agents correlated the exact request and recorded the original unmarked 404; the same-session probe stage is ambiguous because the prior implementation required a 200 for a matched route.",
+    "No quota, account, or plan changes were made. The failed attempts settled zero daily tokens at the captured read."
+  ]
+}
