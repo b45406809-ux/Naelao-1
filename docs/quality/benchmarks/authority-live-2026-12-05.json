@@ -50,9 +50,32 @@
     "monthlyLimit": 5000000
   },
   "notes": [
-    "Neither captured 404 can be attributed to its nearby failed run because request IDs differ.",
-    "The UI calls returned HTTP 202 before the asynchronous task failed; both traces were empty.",
-    "No raw logs, prompt contents, credentials, account identifiers, database writes, or quota changes are included.",
-    "No source change is justified by these captured 404s; next inspect correlation propagation through AgentTaskWorkflow and internal task dispatch."
-  ]
+    "The newly propagated request ID matches the exact failed run in the staging Agents capture.",
+    "The correlated Spaces authority lookup returned HTTP 404 not_found with downstream_error_unclassified and no DO route marker; the run failed before planner work and has no trace steps.",
+    "The runtime source of the unmarked 404 remains unresolved; do not infer a SpaceDO route miss from status alone.",
+    "No raw logs, prompt contents, credentials, account identifiers, database writes, or quota changes are included."
+  ],
+  "latestCorrelatedRun": {
+    "runId": "57e59452-9d23-4234-bf46-22b4852c08f3",
+    "sessionId": "606fe803-4f4e-42de-8dd4-d30a70d30542",
+    "threadId": "3e14f6b3-b106-409a-aea0-3fc28a56e6f9",
+    "status": "failed",
+    "errorCode": "group_authority_unavailable",
+    "traceSteps": 0,
+    "requestId": "qa-b4cbe4e6-c830-496f-b335-ead6ca51fcf3",
+    "routerAcceptedStatus": 202,
+    "routerResponseRequestId": "qa-b4cbe4e6-c830-496f-b335-ead6ca51fcf3",
+    "model": "GLM 5.3 Flash",
+    "captureRunId": "47470896957",
+    "capturedRequestId": "qa-b4cbe4e6-c830-496f-b335-ead6ca51fcf3",
+    "capturedStatus": 404,
+    "capturedErrorCode": "not_found",
+    "capturedStage": "downstream_error_unclassified",
+    "correlationMatch": true,
+    "captureWindowOverlap": true,
+    "screenshots": [
+      "/tmp/naelao-qa-private/correlated-run-start.png",
+      "/tmp/naelao-qa-private/correlated-run-terminal.png"
+    ]
+  }
 }

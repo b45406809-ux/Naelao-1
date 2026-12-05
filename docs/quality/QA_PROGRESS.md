@@ -1,5 +1,12 @@
 # QA progress checkpoint
 
+## NQA10 — exact staging correlation verified (2026-12-05)
+
+- Commit `c28cc3da` deployed to staging via `47469991228`. CI lint and full workspace typecheck passed. Root `/internal/tasks/:taskId/run` correlation test passed 2/2; Agents workflow correlation test file passed 14/14; conformance passed. Broad jobs remain red: repository tests 376 failed/3,023 passed, contracts 2 failed/15 passed, package/worker 29 failed/829 passed, quality inventory failed. These match the recorded repository baseline categories; this change's focused tests passed.
+- One tiny GLM 5.3 Flash UI request was sent after deploy. Run `57e59452-9d23-4234-bf46-22b4852c08f3`, session `606fe803-4f4e-42de-8dd4-d30a70d30542`, thread `3e14f6b3-b106-409a-aea0-3fc28a56e6f9`; status `failed`, `group_authority_unavailable`, trace steps 0. Daily usage remained 0/1M. UI showed model selector `Model: GLM 5.3 Flash` and returned 202 for the request.
+- Bounded staging capture `47470896957` logged exactly the browser/router request ID `qa-b4cbe4e6-c830-496f-b335-ead6ca51fcf3`, HTTP 404 `not_found`, stage `downstream_error_unclassified`. Correlation is now proven. The specific route/runtime source remains unknown because no DO route marker was present. Screenshots are local at `/tmp/naelao-qa-private/correlated-run-start.png` and `correlated-run-terminal.png`.
+- Next: inspect `SPACE_DO` binding/version and unmarked-return paths; only add instrumentation/fix when the evidence identifies a concrete path. Keep authority fail-closed and do not send another model prompt until then.
+
 ## NQA10 — async correlation propagation (2026-12-05)
 
 - Source review found three missing links: `/agent/run` omitted the request ID from workflow params; `AgentTaskWorkflow` omitted `x-request-id` from `/internal/tasks/:taskId/run`; the internal route did not pass its middleware ID through `getAgentDO`.
