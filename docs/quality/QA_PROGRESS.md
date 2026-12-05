@@ -1,10 +1,10 @@
-## NQA10 — marker-only probe classification pushed (2026-12-05)
+## NQA10 — guard-stage marker mapping in progress (2026-12-05)
 
 - Latest deployment and health evidence plus paired retries are recorded in `docs/quality/benchmarks/evidence/nqa22-same-session-probe-2026-12-05.json`.
-- The retry after both Agents and Spaces worker update windows still failed `group_authority_unavailable`, trace 0, assistant count 0. Agents capture correlated the exact request but stage `space_do_runtime_marker_probe_missing`; SpaceDO had no event. The current probe logic can mislabel a matched handler returning 404 from the deliberately fake bot ID.
-- Commit `593b451f` pushes source/test changes that classify the exact route marker independent of response status and test matched+404. `git diff --check` and evidence JSON/JSONL validation pass; prior focused suite passed 7/7 before the altered fixture. CI `47493322470` is queued; staging deploy `47493322471` is in progress.
+- The retry after both Agents and Spaces worker update windows still failed `group_authority_unavailable`, trace 0, assistant count 0. Agents capture correlated the exact request but stage `space_do_runtime_marker_probe_missing`; SpaceDO had no event. Marker-only classification is live; source review found that known `session_owner_guard`, `pre_dispatch_guard`, and `path_shape_mismatch` markers were also collapsed into missing.
+- Commit `593b451f` is deployed: focused route suite 7/7, lint and full TypeScript pass; broad CI fails in baseline categories. Staging `47493322471` health 11/11. New local source/tests map the fixed guard-stage markers; `git diff --check` and evidence JSON/JSONL validation pass.
 - `a1d959a0` staging deploy `47491563111` passed health 11/11; Spaces deploy `07:00:49Z`, Agents deploy `07:04:06Z`. CI lint/TypeScript passed, broad repository tests failed in unrelated baseline categories.
-- **Next:** inspect focused CI and deployment, then after five minutes from both deployed DO versions run paired capture and one tiny retry if quota permits. Continue fail-closed, staging only.
+- **Next:** fetch/inspect and push guard-stage mapping/tests, inspect CI and deployment, then wait five minutes from both deployed DO versions and run paired capture plus one tiny retry if quota permits. Continue fail-closed, staging only.
 
 ## NQA10 — stage shows same stub route active; target session still unmarked (2026-12-05)
 

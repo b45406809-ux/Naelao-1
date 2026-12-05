@@ -152,6 +152,23 @@ describe("internal group-workspace-authority route forwarding", () => {
     expect(await forwarded[1].json()).toEqual({ bot_id: "__naelao_authority_runtime_probe__" });
   });
 
+  it("preserves the same-session probe's session-owner guard marker", async () => {
+    const stub = { fetch: vi.fn()
+      .mockResolvedValueOnce(Response.json({ error_code: "not_found" }, { status: 404 }))
+      .mockResolvedValueOnce(Response.json({ error_code: "not_found" }, {
+        status: 404,
+        headers: { "x-naelao-authority-do-route": "session_owner_guard" },
+      })) };
+    const namespace = { idFromName: vi.fn(() => "space-do-owner-guard-probe-test"), get: vi.fn(() => stub) };
+    const env = { PLATFORM_SECRET: secret, SPACE_DO: namespace } as never;
+
+    const response = await postAuthority(env, "authority-owner-guard-probe-request");
+
+    expect(response.status).toBe(404);
+    expect(response.headers.get("x-naelao-authority-stage")).toBe("space_do_authority_post_probe_session_owner_guard");
+    expect(stub.fetch).toHaveBeenCalledTimes(2);
+  });
+
   it("classifies a missing same-instance marker probe without exposing arbitrary response data", async () => {
     const forwarded: Request[] = [];
     const stub = { fetch: vi.fn(async (request: Request) => {

@@ -10678,11 +10678,14 @@ app.post("/internal/spaces/:spaceId/sessions/:sessionId/group-workspace-authorit
         `/sessions/${encodeURIComponent(sessionId)}/group-workspace-authority`, "POST",
         JSON.stringify({ bot_id: "__naelao_authority_runtime_probe__" }), c.req.header("x-request-id"));
       const probeRoute = probe.headers.get("x-naelao-authority-do-route");
-      postProbeStage = probeRoute === "matched"
-        ? "space_do_authority_post_probe_matched"
-        : probeRoute === "unmatched"
-          ? "space_do_authority_post_probe_unmatched"
-          : "space_do_runtime_marker_probe_missing";
+      const probeStages: Record<string, string> = {
+        matched: "space_do_authority_post_probe_matched",
+        unmatched: "space_do_authority_post_probe_unmatched",
+        session_owner_guard: "space_do_authority_post_probe_session_owner_guard",
+        pre_dispatch_guard: "space_do_authority_post_probe_pre_dispatch_guard",
+        path_shape_mismatch: "space_do_authority_post_probe_path_shape_mismatch",
+      };
+      postProbeStage = probeRoute ? probeStages[probeRoute] ?? "space_do_runtime_marker_probe_missing" : "space_do_runtime_marker_probe_missing";
     } catch {
       postProbeStage = "space_do_runtime_marker_probe_failed";
     }

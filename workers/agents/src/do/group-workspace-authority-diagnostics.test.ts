@@ -53,6 +53,8 @@ describe("group workspace authority diagnostics", () => {
     expect(classifyGroupWorkspaceAuthorityStage(404, "not_found", "space_do_path_shape_mismatch")).toBe("space_do_path_shape_mismatch");
     expect(classifyGroupWorkspaceAuthorityStage(404, "not_found", "space_do_runtime_marker_probe_missing")).toBe("space_do_runtime_marker_probe_missing");
     expect(classifyGroupWorkspaceAuthorityStage(404, "not_found", "space_do_authority_post_probe_matched")).toBe("space_do_authority_post_probe_matched");
+    expect(classifyGroupWorkspaceAuthorityStage(404, "not_found", "space_do_authority_post_probe_session_owner_guard")).toBe("space_do_authority_post_probe_session_owner_guard");
+    expect(groupWorkspaceAuthorityFailureLog({ downstreamStage: "space_do_authority_post_probe_session_owner_guard" }).downstream_stage).toBe("space_do_authority_post_probe_session_owner_guard");
     expect(classifyGroupWorkspaceAuthorityStage(404, "not_found", "space_do_pre_dispatch_session_owner_guard")).toBe("space_do_pre_dispatch_session_owner_guard");
     expect(classifyGroupWorkspaceAuthorityStage(404, "not_found", "private-id")).toBe("spaces_worker_stage_header_unrecognized");
     expect(classifyGroupWorkspaceAuthorityStage(404, "not_found", "downstream_error_unclassified")).toBe("downstream_error_unclassified");
