@@ -147,3 +147,49 @@ test("J3.7: a rejected chat dispatch clears the pending turn and shows a recover
   expect(dispatchCalls).toBe(1);
   expect(pageErrors).toEqual([]);
 });
+
+test("J3.8: context meter exposes manual compaction without dispatching a model run", async ({ page }, testInfo) => {
+  const { productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Context meter", true);
+  const contextUsageCalls: string[] = [];
+  const compactCalls: string[] = [];
+  const agentRunCalls: string[] = [];
+  page.on("request", (request) => {
+    const pathname = new URL(request.url()).pathname;
+    if (/\/sessions\/[^/]+\/agent\/run$/.test(pathname)) agentRunCalls.push(request.url());
+  });
+  await page.route(/\/sessions\/[^/]+\/context-usage(?:\?.*)?$/, async (route) => {
+    contextUsageCalls.push(route.request().url());
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        current_tokens: 65_000,
+        model: "openrouter/z-ai/glm-5.3-flash",
+        model_window: 100_000,
+        percent_full: 65,
+        transcript_complete: true,
+        daily_used: 0,
+        daily_limit: 1_000_000,
+        weekly_used: 0,
+        weekly_limit: 2_500_000,
+        monthly_used: 0,
+        monthly_limit: 5_000_000,
+      }),
+    });
+  });
+  await page.route(/\/sessions\/[^/]+\/compact$/, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    compactCalls.push(route.request().url());
+    await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ ok: true }) });
+  });
+
+  await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
+  await expect(page.getByText("65% context", { exact: true })).toBeVisible();
+  const compactButton = page.getByRole("button", { name: "Compact", exact: true });
+  await expect(compactButton).toBeVisible();
+  await compactButton.click();
+  await expect(page.getByRole("button", { name: "Compacted", exact: true })).toBeVisible();
+  expect(compactCalls).toHaveLength(1);
+  expect(contextUsageCalls.length).toBeGreaterThanOrEqual(2);
+  expect(agentRunCalls).toEqual([]);
+});
