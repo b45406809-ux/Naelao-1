@@ -4,7 +4,8 @@
 - After the 5-minute DO update window, run `1d468bb6-2b20-4b9f-adaa-6cd794a019b8`, session `e7db88ec-a538-4bf8-94fc-a91e0fc20f4f`, thread `dd345d01-9de8-438e-9a47-be1334d63ca3`, request `qa-d858f50d-34ee-4ac2-aca3-ecf3a1c3e972`, failed before planner with `group_authority_unavailable`; trace 0, assistant response 0. It used GLM 5.3 Flash and returned HTTP 202 only for enqueue.
 - Agent capture `47497028444` matched the exact request: downstream 404 `not_found`, stage `space_do_runtime_marker_probe_missing`. The same-session read-only sentinel POST also returned no fixed SpaceDO marker. Paired SpaceDO capture `47497028629` observed zero events. Read-only quota before the attempt: daily 0/1M, weekly 1,884,187/2.5M, monthly 1,884,187/5M.
 - This confirms the user-visible failure persists but does not identify whether staging `SPACE_DO` resolves to the currently deployed SpaceDO class. Do not weaken authorization or repeat a model call yet.
-- **Next:** verify staging deployment/binding/runtime evidence through a read-only path; update the diagnosis only when the boundary is established. Evidence: `docs/quality/benchmarks/evidence/nqa22-same-session-probe-2026-12-05.json`.
+- Added `.github/workflows/qa-worker-deployments-staging.yml`, a staging-only workflow-dispatch query that reports sanitized Worker deployment version allocations and does not mutate Cloudflare state. YAML parse, Node syntax and `git diff --check` pass.
+- **Next:** commit/push the workflow and dispatch it on `Mcbt5s-Backup-2`; review the sanitized deployment list before deciding whether a functional code change is justified. Evidence: `docs/quality/benchmarks/evidence/nqa22-same-session-probe-2026-12-05.json`.
 
 ## NQA10 — paired same-method probe retry; sanitizer dropped stage (2026-12-05)
 
