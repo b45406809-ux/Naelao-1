@@ -135,7 +135,7 @@ describe("owner-published external Knowledge collections", () => {
     const response = await worker.fetch(await request("/internal/spaces/space-1/kb/projects/project-1/external-search", {
       publication_id: "course_material", query: "How do I manage risk?", top_k: 5,
     }, "owner", "POST"), h.env, {} as ExecutionContext);
-    expect(response.status).toBe(200);
+    expect(response.status, await response.clone().text()).toBe(200);
     const result = await response.json() as { data: Array<{ document_id: string; content: string; provenance: Record<string, unknown> }>; context_instruction: string };
     expect(result.data).toHaveLength(1);
     expect(result.data[0]).toMatchObject({ document_id: "doc-1" });
@@ -164,7 +164,7 @@ describe("owner-published external Knowledge collections", () => {
     const response = await worker.fetch(await request("/internal/spaces/space-1/kb/projects/project-1/external-search", {
       publication_id: "course_material", publication_revision: 1, query: "How do I manage risk?", top_k: 5,
     }, "owner", "POST"), h.env, {} as ExecutionContext);
-    expect(response.status).toBe(200);
+    expect(response.status, await response.clone().text()).toBe(200);
     await expect(response.json()).resolves.toMatchObject({ data: [] });
     expect(h.vectorQuery).not.toHaveBeenCalled();
   });

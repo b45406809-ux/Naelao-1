@@ -24,6 +24,7 @@ function harness(options: { duringVectorQuery?: (db: ReturnType<typeof createFak
     "ALTER TABLE kb_documents ADD COLUMN source_content_sha256 TEXT",
     "ALTER TABLE kb_documents ADD COLUMN source_grant_revision INTEGER",
     migration("0104_kb_external_publications.sql"),
+    migration("0228_kb_document_deletion_tombstones.sql"),
     migration("0265_knowledge_publication_revisions.sql"),
     migration("0268_knowledge_publication_archive.sql"),
     ...(options.applyAuditMigration === false ? [] : [migration("0269_knowledge_publication_audit_and_tombstones.sql")]),
@@ -138,8 +139,8 @@ describe("revisioned external Knowledge publication SQL", () => {
     expect(create.status).toBe(200);
     const response = await worker.fetch(await call("/internal/spaces/space-a/kb/projects/project-a/external-search",
       { publication_id: "course_material", publication_revision: 1, query: "approved fact" }, "POST"), h.env, {} as ExecutionContext);
-    expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({ data: [] });
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({ error_code: "knowledge_publication_revision_conflict" });
     expect(h.vectorQuery).toHaveBeenCalledTimes(1);
   });
 
