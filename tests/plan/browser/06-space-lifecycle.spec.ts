@@ -330,3 +330,118 @@ test("J2.4: template review keeps the plan model default and reports runtime/STT
   expect(requestBodies[0]).not.toHaveProperty("managed_model_id");
   // The template's model id is a planning estimate. It must not become the active plan model.
 });
+
+test("J2.5: creates a Project, confirms archive/cleanup, and reads the durable cleanup status", async ({ page }, testInfo) => {
+  const { spaceId, productSlug } = await getQaFixture(page);
+  const email = `j2-5-${testInfo.project.name}-${crypto.randomUUID()}@example.test`;
+  const password = "browser-test-password";
+  const signup = await page.request.post(`http://127.0.0.1:8788/spaces/${spaceId}/end-users/signup`, {
+    data: { email, password, display_name: "Project Lifecycle Test User" },
+  });
+  expect(signup.status()).toBe(201);
+  const { end_user_id: userId } = await signup.json() as { end_user_id: string };
+  const verificationEmail = await page.request.get(
+    `http://127.0.0.1:8787/__test/browser/verification-email?spaceId=${encodeURIComponent(spaceId)}&endUserId=${encodeURIComponent(userId)}`,
+  );
+  expect(verificationEmail.ok()).toBeTruthy();
+  const verification = await verificationEmail.json() as { token: string };
+  const verified = await page.request.post(`http://127.0.0.1:8788/spaces/${spaceId}/end-users/verify-email`, { data: { token: verification.token } });
+  expect(verified.status()).toBe(200);
+
+  await page.goto(`/p/${productSlug}/login`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("textbox", { name: "Email" }).fill(email);
+  await page.getByRole("textbox", { name: "Password" }).fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces$`));
+
+  const projectName = `QA J2.5 ${testInfo.project.name} ${crypto.randomUUID().slice(0, 8)}`;
+  await page.goto(`/p/${productSlug}/projects/all`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "New Project" }).click();
+  await page.getByRole("textbox", { name: "Project name" }).fill(projectName);
+  const createResponsePromise = page.waitForResponse(response => response.request().method() === "POST"
+    && /\/v1\/spaces\/[^/]+\/projects$/.test(new URL(response.url()).pathname));
+  await page.getByRole("button", { name: "Create", exact: true }).click();
+  const createResponse = await createResponsePromise;
+  expect(createResponse.status()).toBe(201);
+  const createdProject = await createResponse.json() as { id: string };
+  expect(createdProject.id).toMatch(/^[A-Za-z0-9_-]{1,128}$/);
+  await expect(page.getByText(projectName, { exact: true })).toBeVisible();
+
+  // The local fixture presents the newly created Project as template-generated so the browser
+  // can exercise the same guarded cleanup UI that is available to owners in the product.
+  // The DELETE and cleanup-status requests below still go to the real local Workers and D1.
+  const blueprintId = `qa-j2-5-${crypto.randomUUID()}`;
+  await page.route(`**/v1/spaces/${spaceId}/blueprints/installations`, route => route.fulfill({ json: { installations: [{
+    blueprint_id: blueprintId,
+    artifact_sha256: "a".repeat(64),
+    listing_id: null,
+    setup_schema_version: null,
+    setup_revision: 0,
+    required_extension_ids: [],
+    project_ids: [createdProject.id],
+    status: "installed",
+    lifecycle_state: "active",
+    detached_by: null,
+    detached_at: null,
+    lifecycle_events: [],
+    error_code: null,
+    created_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
+  }] } }));
+
+  const spacesResponsePromise = page.waitForResponse(response => response.request().method() === "GET"
+    && response.url().endsWith(`/v1/spaces/${spaceId}/my-spaces`));
+  await page.goto(`/p/${productSlug}/spaces`, { waitUntil: "domcontentloaded" });
+  const spacesResponse = await spacesResponsePromise;
+  expect(spacesResponse.ok()).toBeTruthy();
+  const spacesBody = await spacesResponse.json() as { data: Array<{ id: string; role: string }> };
+  const adminSpaces = spacesBody.data.filter(space => ["owner", "admin"].includes(space.role));
+  const rootSpaceIndex = adminSpaces.findIndex(space => space.id === spaceId);
+  expect(rootSpaceIndex).toBeGreaterThanOrEqual(0);
+  await page.getByRole("button", { name: "Template status" }).nth(rootSpaceIndex).click();
+  await expect(page.getByRole("link", { name: "Open generated Project 1" })).toBeVisible();
+  await expect(page.getByText(createdProject.id, { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "Review archive and workspace cleanup" }).click();
+  const confirmation = page.getByRole("checkbox", { name: /I understand that this will archive this Project/ });
+  await expect(confirmation).not.toBeChecked();
+  const archiveButton = page.getByRole("button", { name: "Archive and clean workspace" });
+  await expect(archiveButton).toBeDisabled();
+  await confirmation.check();
+  await expect(archiveButton).toBeEnabled();
+
+  const cleanupResponsePromise = page.waitForResponse(response => response.request().method() === "DELETE"
+    && response.url().endsWith(`/v1/spaces/${spaceId}/projects/${createdProject.id}`));
+  await archiveButton.click();
+  let cleanupResponse = await cleanupResponsePromise;
+  expect(cleanupResponse.status(), await cleanupResponse.clone().text()).toBe(200);
+  let cleanupResult = await cleanupResponse.json() as { archived: boolean; hasMore: boolean };
+  expect(cleanupResult.archived).toBe(true);
+  let pages = 1;
+  while (cleanupResult.hasMore && pages < 10) {
+    const continueCleanup = page.getByRole("button", { name: "Continue cleanup" });
+    await expect(continueCleanup).toBeVisible();
+    const nextCleanupPromise = page.waitForResponse(response => response.request().method() === "DELETE"
+      && response.url().endsWith(`/v1/spaces/${spaceId}/projects/${createdProject.id}`));
+    await continueCleanup.click();
+    cleanupResponse = await nextCleanupPromise;
+    expect(cleanupResponse.status(), await cleanupResponse.clone().text()).toBe(200);
+    cleanupResult = await cleanupResponse.json() as { archived: boolean; hasMore: boolean };
+    expect(cleanupResult.archived).toBe(true);
+    pages += 1;
+  }
+  expect(cleanupResult.hasMore, "cleanup should finish within the bounded browser journey").toBe(false);
+  await expect(page.getByText(/Supported workspace cleanup is complete/)).toBeVisible();
+
+  // Reopening the status view asks the authoritative endpoint for its persisted receipt rather
+  // than trusting only the just-returned client response.
+  await page.getByRole("button", { name: "Close" }).click();
+  const statusResponsePromise = page.waitForResponse(response => response.request().method() === "POST"
+    && response.url().endsWith(`/v1/spaces/${spaceId}/workspace-cleanup-status`));
+  await page.getByRole("button", { name: "Template status" }).nth(rootSpaceIndex).click();
+  const statusResponse = await statusResponsePromise;
+  expect(statusResponse.status()).toBe(200);
+  const cleanupStatus = await statusResponse.json() as { items: Array<{ projectId: string; status: string; phase: string }> };
+  expect(cleanupStatus.items).toContainEqual(expect.objectContaining({ projectId: createdProject.id, status: "complete", phase: "complete" }));
+  await expect(page.getByText(/Supported workspace cleanup is complete/)).toBeVisible();
+});

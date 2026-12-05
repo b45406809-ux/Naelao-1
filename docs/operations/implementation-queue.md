@@ -21,6 +21,20 @@ it as next. NQA10 J2.4 has four-project browser evidence (`47416336886`) and sta
 cleanup, verify a single Tier 6 runtime allocation is reused across branches, and verify cleanup
 status. Use the isolated `qa-*` fixture and local providers; do not use or mutate the staging account.
 
+**J2.5 implementation checkpoint (2026-12-05, pending CI):** Added a four-project browser journey
+that creates a disposable Project through the Shell UI, uses only a local template-installation
+association fixture to expose the generated-Project cleanup controls, verifies the explicit
+confirmation gate, sends archive/cleanup to the real local Workers and reads its durable status
+receipt. The browser workflow now includes J2.5 and runs the existing Tier 6 branch-handoff and
+concurrent-branch allocation regressions once on desktop Chromium. `git diff --check` passes;
+local Playwright/Vitest packages are absent, so no dependency install or local runtime test was
+attempted. **Ruling:** seed only the template-to-Project association in the local browser fixture
+while exercising actual local archive, cleanup and status routes — covers the owner-visible
+lifecycle without requiring signed-template publishing — cost if wrong: template activation and
+generated-project linking remain a separate integration surface. **Next action:** commit/push this
+checkpoint and inspect all four browser shards plus the focused Tier 6 test in CI; fix any reproduced
+test or product failure before marking J2.5 complete.
+
 **Readiness ruling:** D-028 is already fixed and NQA05 is checked complete, so skip the stale
 “Next ready substep: NQA05 D-028” references in the older NQA08 archive. J2.4 is complete from its
 four-project browser pass; J2.5 is the first remaining ordered, local-verifiable QA journey —
