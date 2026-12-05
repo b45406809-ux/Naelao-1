@@ -136,6 +136,7 @@ describe("mention-run in a group thread", () => {
       expect(nestedSources).toEqual(["pB"]);
       expect(runProjects).toEqual(["pB"]);
       mentionAllowedBotIds = null;
+      crowdedGroup = true;
       nestedTargetMention = "@m5 within cap";
       nestedSources.length = 0;
       runProjects.length = 0;

@@ -519,10 +519,13 @@ and the initiating user remains in billing/attribution context.
 **Implementation checkpoint:** `98428e2f` adds the bounded dispatch and regressions; `e6b38a49`
 removes internal chain depth from the public response and refreshes generated route/external
 inventories. CI `47575787726` passed lint but exposed a type error for the unnecessary response
-field. The correction is pushed and CI `47576341599` plus staging deployment `47576341572` are
-pending. Local TypeScript syntax and inventory checks pass; focused Vitest cannot collect in this
-checkout because `postal-mime` and built `@naelao/db` are absent. **Next:** verify the correction in
-CI/staging, then fix any focused failures before proceeding.
+field. Follow-up CI `47576341599` passes lint and full TypeScript and exposed a test-fixture error:
+the global-cap assertion used a two-bot group while expecting four replies. The fixture now enables
+the five-bot group before that assertion; this correction is pending push and a fresh CI run. The
+staging deployment for `e6b38a49` is still pending. Local `git diff --check` and generated inventory
+checks pass; focused Vitest/typecheck are unavailable because dependencies are absent and the
+filesystem is full. **Next:** push the fixture correction with an updated checkpoint, verify focused
+CI and staging, then investigate any remaining failures.
 
 ## Completion condition
 
