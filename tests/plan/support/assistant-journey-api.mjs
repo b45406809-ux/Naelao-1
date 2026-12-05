@@ -59,6 +59,13 @@ const server = createServer(async (request, response) => {
     });
     return json(response, upstream.status, await upstream.json().catch(() => ({ error_code: "fixture_invalid_json" })));
   }
+  if (["/__test/browser/qa-delete-space", "/__test/browser/qa-erasure-start", "/__test/browser/qa-erasure-cancel"].includes(path) && request.method === "POST") {
+    const body = await readJson(request);
+    const upstream = await fetch(`${realSpaceBackend}${path}`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    });
+    return json(response, upstream.status, await upstream.json().catch(() => ({ error_code: "fixture_invalid_json" })));
+  }
   if (["/__test/browser/qa-provisioning-mode", "/__test/browser/qa-remove-provisioning-intent"].includes(path) && request.method === "POST") {
     const body = await readJson(request);
     const upstream = await fetch(`${realSpaceBackend}${path}`, {

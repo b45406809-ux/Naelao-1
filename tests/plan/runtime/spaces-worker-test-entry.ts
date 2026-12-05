@@ -241,6 +241,65 @@ export default {
       if (!member.ok) return Response.json({ error_code: "qa_space_member_seed_failed", status: member.status }, { status: 500 });
       return Response.json({ tenantId, spaceId, memberSpaceId, userId, productSlug });
     }
+    if (url.pathname === "/__test/browser/qa-delete-space" && request.method === "POST") {
+      const body = await request.json<{ spaceId?: string; tenantId?: string; userId?: string }>().catch(() => ({}));
+      const tenantId = body.tenantId ?? "";
+      const spaceId = body.spaceId ?? "";
+      const userId = body.userId ?? "";
+      if (!/^qa-[0-9a-f-]{36}$/i.test(tenantId) || !/^[0-9a-f-]{36}$/i.test(spaceId) || !/^qa-owner-[0-9a-f-]{36}$/i.test(userId))
+        return Response.json({ error_code: "invalid_qa_space_delete" }, { status: 400 });
+      const owned = await (env.PLATFORM_DB as D1Database).prepare(
+        `SELECT s.id FROM spaces s JOIN orgs o ON o.id=s.tenant_id
+          WHERE s.id=? AND s.tenant_id=? AND o.owner_id=? AND s.status!='deleted' AND s.name LIKE 'QA J2.6 Delete %'`
+      ).bind(spaceId, tenantId, userId).first();
+      if (!owned) return Response.json({ error_code: "qa_space_not_found" }, { status: 404 });
+      const token = await mintInternalToken(String(env.PLATFORM_SECRET ?? ""), tenantId);
+      const result = await spacesWorker.fetch(new Request(`http://spaces/spaces/${encodeURIComponent(spaceId)}`, {
+        method: "DELETE",
+        headers: { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId, "x-naelao-role": "owner", "x-naelao-internal-token": token },
+      }), testEnv as never, ctx);
+      return Response.json(await result.json().catch(() => ({ error_code: "qa_delete_invalid_json" })), { status: result.status });
+    }
+    if (url.pathname === "/__test/browser/qa-erasure-start" && request.method === "POST") {
+      const body = await request.json<{ tenantId?: string; userId?: string }>().catch(() => ({}));
+      const tenantId = body.tenantId ?? "";
+      const userId = body.userId ?? "";
+      if (!/^qa-[0-9a-f-]{36}$/i.test(tenantId) || !/^qa-owner-[0-9a-f-]{36}$/i.test(userId))
+        return Response.json({ error_code: "invalid_qa_erasure_scope" }, { status: 400 });
+      const owner = await (env.PLATFORM_DB as D1Database).prepare(
+        "SELECT id FROM orgs WHERE id=? AND owner_id=? AND status='active' AND suspension_reason IS NULL"
+      ).bind(tenantId, userId).first();
+      if (!owner) return Response.json({ error_code: "qa_erasure_owner_not_found" }, { status: 404 });
+      const messages: Array<Record<string, unknown>> = [];
+      const erasureEnv = { ...testEnv, EVENTS_QUEUE: { send: async (message: Record<string, unknown>) => { messages.push(structuredClone(message)); } } };
+      const token = await mintInternalToken(String(env.PLATFORM_SECRET ?? ""), tenantId);
+      const started = await spacesWorker.fetch(new Request("http://spaces/builder/erasure", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId, "x-naelao-role": "owner", "x-naelao-internal-token": token },
+        body: JSON.stringify({ reason: "J2.6 local browser fixture" }),
+      }), erasureEnv as never, ctx);
+      const result = await started.json().catch(() => ({} as Record<string, unknown>)) as Record<string, unknown>;
+      if (!started.ok || typeof result.request_id !== "string") return Response.json(result, { status: started.status });
+      const outbox = await (env.PLATFORM_DB as D1Database).prepare(
+        "SELECT status FROM gdpr_erasure_outbox WHERE request_id=? AND tenant_id=?"
+      ).bind(result.request_id, tenantId).first<{ status: string }>();
+      return Response.json({ ...result, outbox_status: outbox?.status ?? null, queued: messages.length,
+        message_type: messages[0]?.type ?? null, message_request_id: messages[0]?.requestId ?? null });
+    }
+    if (url.pathname === "/__test/browser/qa-erasure-cancel" && request.method === "POST") {
+      const body = await request.json<{ tenantId?: string; userId?: string; requestId?: string }>().catch(() => ({}));
+      const tenantId = body.tenantId ?? "";
+      const userId = body.userId ?? "";
+      const requestId = body.requestId ?? "";
+      if (!/^qa-[0-9a-f-]{36}$/i.test(tenantId) || !/^qa-owner-[0-9a-f-]{36}$/i.test(userId) || !/^[0-9a-f-]{36}$/i.test(requestId))
+        return Response.json({ error_code: "invalid_qa_erasure_cancel" }, { status: 400 });
+      const token = await mintInternalToken(String(env.PLATFORM_SECRET ?? ""), tenantId);
+      const cancelled = await spacesWorker.fetch(new Request(`http://spaces/builder/erasure/${encodeURIComponent(requestId)}`, {
+        method: "DELETE",
+        headers: { "x-naelao-tenant-id": tenantId, "x-naelao-user-id": userId, "x-naelao-role": "owner", "x-naelao-internal-token": token },
+      }), testEnv as never, ctx);
+      return Response.json(await cancelled.json().catch(() => ({ error_code: "qa_cancel_invalid_json" })), { status: cancelled.status });
+    }
     if (url.pathname === "/__test/browser/qa-product-membership" && request.method === "POST") {
       const body = await request.json<{ spaceId?: string; endUserId?: string }>().catch(() => ({}));
       const memberSpaceId = body.spaceId ?? "";

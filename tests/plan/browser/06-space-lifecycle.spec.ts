@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 async function getQaFixture(page: import("@playwright/test").Page) {
   const response = await page.request.get("http://127.0.0.1:8787/__test/browser/qa-fixture");
   expect(response.ok()).toBeTruthy();
-  return response.json() as Promise<{ spaceId: string; productSlug: string }>;
+  return response.json() as Promise<{ spaceId: string; productSlug: string; tenantId: string; userId: string }>;
 }
 
 test("J2.2: a failed Space retries its saved intent and reports when intent is missing", async ({ page }, testInfo) => {
@@ -516,4 +516,90 @@ test("J2.5: creates a Project, confirms archive/cleanup, and reads the durable c
   const cleanupStatus = JSON.parse(statusBody) as { items: Array<{ projectId: string; status: string; phase: string }> };
   expect(cleanupStatus.items).toContainEqual(expect.objectContaining({ projectId: createdProject.id, status: "complete", phase: "complete" }));
   await expect(page.getByText(/Supported workspace cleanup is complete/)).toBeVisible();
+});
+
+test("J2.6: deleted Space data is inaccessible and the local erasure outbox dispatches", async ({ page }, testInfo) => {
+  const fixture = await getQaFixture(page);
+  const email = `j2-6-${testInfo.project.name}-${crypto.randomUUID()}@example.test`;
+  const password = "browser-test-password";
+  const signup = await page.request.post(`http://127.0.0.1:8788/spaces/${fixture.spaceId}/end-users/signup`, {
+    data: { email, password, display_name: "Space Deletion Test User" },
+  });
+  expect(signup.status()).toBe(201);
+  const { end_user_id: endUserId } = await signup.json() as { end_user_id: string };
+  const verificationEmail = await page.request.get(
+    `http://127.0.0.1:8787/__test/browser/verification-email?spaceId=${encodeURIComponent(fixture.spaceId)}&endUserId=${encodeURIComponent(endUserId)}`,
+  );
+  expect(verificationEmail.ok()).toBeTruthy();
+  const verification = await verificationEmail.json() as { token: string };
+  expect((await page.request.post(`http://127.0.0.1:8788/spaces/${fixture.spaceId}/end-users/verify-email`, { data: { token: verification.token } })).status()).toBe(200);
+
+  await page.goto(`/p/${fixture.productSlug}/login`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("textbox", { name: "Email" }).fill(email);
+  await page.getByRole("textbox", { name: "Password" }).fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/p/${fixture.productSlug}/spaces$`));
+
+  const deletedSpaceName = `QA J2.6 Delete ${testInfo.project.name} ${crypto.randomUUID().slice(0, 8)}`;
+  await page.getByRole("button", { name: "New Space" }).click();
+  await page.getByPlaceholder("What is this Space for?").fill(deletedSpaceName);
+  const createSpaceResponsePromise = page.waitForResponse(response => response.request().method() === "POST"
+    && response.url().endsWith(`/v1/spaces/${fixture.spaceId}/spaces`));
+  await page.getByRole("button", { name: "Create Space", exact: true }).click();
+  const createSpaceResponse = await createSpaceResponsePromise;
+  expect(createSpaceResponse.status()).toBe(201);
+  const createdSpace = await createSpaceResponse.json() as { id: string; status: string };
+  expect(createdSpace.status).toBe("active");
+
+  const productSession = await page.evaluate((productSpaceId) => {
+    const stored = localStorage.getItem(`naelao_product_session:${productSpaceId}`);
+    return stored ? JSON.parse(stored) as { session_token?: string } : null;
+  }, fixture.spaceId);
+  expect(productSession?.session_token).toBeTruthy();
+  const browserHeaders = { authorization: `Bearer ${productSession!.session_token}`, "x-naelao-end-user-id": endUserId };
+  const projectName = `QA J2.6 private ${testInfo.project.name}`;
+  const projectResponse = await page.request.post(`http://127.0.0.1:8787/v1/spaces/${createdSpace.id}/projects`, {
+    headers: browserHeaders,
+    data: { name: projectName },
+  });
+  expect(projectResponse.status()).toBe(201);
+  const createdProject = await projectResponse.json() as { id: string };
+  const beforeDeletion = await page.request.get(`http://127.0.0.1:8787/v1/spaces/${createdSpace.id}/projects`, { headers: browserHeaders });
+  expect(beforeDeletion.status()).toBe(200);
+  expect(JSON.stringify(await beforeDeletion.json())).toContain(createdProject.id);
+
+  const deleted = await page.request.post("http://127.0.0.1:8787/__test/browser/qa-delete-space", {
+    data: { tenantId: fixture.tenantId, spaceId: createdSpace.id, userId: fixture.userId },
+  });
+  expect(deleted.status()).toBe(200);
+  expect(await deleted.json()).toEqual({ deleted: true });
+
+  const mySpaces = await page.request.get(`http://127.0.0.1:8787/v1/spaces/${fixture.spaceId}/my-spaces`, { headers: browserHeaders });
+  expect(mySpaces.status()).toBe(200);
+  expect(JSON.stringify(await mySpaces.json())).not.toContain(createdSpace.id);
+  const afterDeletion = await page.request.get(`http://127.0.0.1:8787/v1/spaces/${createdSpace.id}/projects`, { headers: browserHeaders });
+  expect(afterDeletion.status()).toBe(403);
+
+  const spacesPage = await page.goto(`/p/${fixture.productSlug}/spaces`, { waitUntil: "domcontentloaded" });
+  expect(spacesPage?.ok()).toBeTruthy();
+  await expect(page.getByText(deletedSpaceName, { exact: true })).toHaveCount(0);
+
+  let requestId: string | null = null;
+  try {
+    const erasureStart = await page.request.post("http://127.0.0.1:8787/__test/browser/qa-erasure-start", {
+      data: { tenantId: fixture.tenantId, userId: fixture.userId },
+    });
+    expect(erasureStart.status()).toBe(200);
+    const erasure = await erasureStart.json() as { request_id: string; status: string; outbox_status: string; queued: number; message_type: string; message_request_id: string };
+    requestId = erasure.request_id;
+    expect(erasure).toMatchObject({ status: "pending", outbox_status: "sent", queued: 1, message_type: "data.erasure", message_request_id: requestId });
+  } finally {
+    if (requestId) {
+      const cancelled = await page.request.post("http://127.0.0.1:8787/__test/browser/qa-erasure-cancel", {
+        data: { tenantId: fixture.tenantId, userId: fixture.userId, requestId },
+      });
+      expect(cancelled.status()).toBe(200);
+      expect(await cancelled.json()).toMatchObject({ request_id: requestId, status: "cancelled" });
+    }
+  }
 });
