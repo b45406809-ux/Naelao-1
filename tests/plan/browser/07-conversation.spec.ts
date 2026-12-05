@@ -20,26 +20,22 @@ test("J3.5: reject more than six pending chat attachments without uploading or s
     data: { token: verification.token },
   });
   expect(verified.status()).toBe(200);
-  await page.addInitScript(({ id, credentials }) => {
-    localStorage.setItem(`naelao_product_session:${id}`, JSON.stringify(credentials));
-  }, { id: spaceId, credentials: session });
-
-  await page.goto(`/p/${productSlug}/spaces`, { waitUntil: "domcontentloaded" });
-  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces$`));
-  await page.getByRole("button", { name: "New Space" }).click();
-  await page.getByPlaceholder("What is this Space for?").fill(`J3 Conversation ${testInfo.project.name}`);
-  const createSpaceResponsePromise = page.waitForResponse((response) =>
-    response.request().method() === "POST" && response.url().endsWith(`/v1/spaces/${spaceId}/spaces`));
-  await page.getByRole("button", { name: "Create Space" }).click();
-  const createSpaceResponse = await createSpaceResponsePromise;
-  expect(createSpaceResponse.status()).toBe(201);
-  const userSpace = await createSpaceResponse.json() as { id: string };
-  await page.waitForURL(new RegExp(`/p/${productSlug}/new$`));
-
   const sessionHeaders = {
     authorization: `Bearer ${session.session_token}`,
     "x-naelao-end-user-id": session.end_user_id,
   };
+  const spaceResponse = await page.request.post(`http://127.0.0.1:8787/v1/spaces/${spaceId}/spaces`, {
+    headers: sessionHeaders,
+    data: { name: `J3 Conversation ${testInfo.project.name}` },
+  });
+  expect(spaceResponse.status()).toBe(201);
+  const userSpace = await spaceResponse.json() as { id: string };
+  const activeSpaceResponse = await page.request.put(`http://127.0.0.1:8787/v1/spaces/${spaceId}/product-users/me/active-space`, {
+    headers: sessionHeaders,
+    data: { active_space_id: userSpace.id },
+  });
+  expect(activeSpaceResponse.status()).toBe(200);
+
   const projectResponse = await page.request.post(`http://127.0.0.1:8787/v1/spaces/${userSpace.id}/projects`, {
     headers: sessionHeaders,
     data: { name: `J3 Project ${testInfo.project.name}`, kind: "DualPane" },
@@ -52,6 +48,10 @@ test("J3.5: reject more than six pending chat attachments without uploading or s
   });
   expect(threadResponse.status()).toBe(201);
   const thread = await threadResponse.json() as { id: string };
+  await page.addInitScript(({ id, credentials, activeSpaceId }) => {
+    localStorage.setItem(`naelao_product_session:${id}`, JSON.stringify(credentials));
+    sessionStorage.setItem(`naelao:active-space:${id}`, JSON.stringify({ id: activeSpaceId, name: null }));
+  }, { id: spaceId, credentials: session, activeSpaceId: userSpace.id });
 
   const modelRequests: string[] = [];
   const uploadRequests: string[] = [];
