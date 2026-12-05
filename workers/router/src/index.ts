@@ -713,6 +713,9 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/product-users\/me\/active-space$/,
   /^\/spaces\/([^/]+)\/customer-checkout$/,
   /^\/spaces\/([^/]+)\/customer-billing-status$/,
+  // The template cleanup receipt view uses a Product session; Spaces still requires the
+  // authenticated user to be a current Space owner/admin before returning any receipts.
+  /^\/spaces\/([^/]+)\/workspace-cleanup-status$/,
   // B3: read-only Space usage summary; admin/owner only, enforced by requireSpaceMembership on Spaces.
   /^\/spaces\/([^/]+)\/usage$/,
   /^\/spaces\/([^/]+)\/provisioning\/retry$/,

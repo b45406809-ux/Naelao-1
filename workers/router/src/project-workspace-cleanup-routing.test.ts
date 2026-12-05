@@ -1,8 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import { signJwt } from "@naelao/auth";
-import { app, type Env } from "./index";
+import { app, PRODUCT_END_USER_PATH_PATTERNS, type Env } from "./index";
 
 describe("project workspace cleanup status routing", () => {
+  it("resolves cleanup status through Product sessions without widening the route", () => {
+    const allowed = (path: string) => PRODUCT_END_USER_PATH_PATTERNS.some(pattern => pattern.test(path));
+    expect(allowed("/spaces/space-1/workspace-cleanup-status")).toBe(true);
+    expect(allowed("/spaces/space-1/workspace-cleanup-status/other")).toBe(false);
+  });
+
   it("forwards the authenticated owner status request to Spaces with identity headers", async () => {
     const secret = "router-cleanup-status-test-secret";
     const spacesFetch = vi.fn(async (request: Request) => {
