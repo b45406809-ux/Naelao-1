@@ -1,0 +1,152 @@
+/* One-bot chat main card (LPChat "Brief"). Prefix: lpb-. */
+.lpb {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 24px;
+  box-sizing: border-box;
+  font-size: 14px;
+  line-height: 1.55;
+  color: #17181c;
+}
+.lpb-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  flex: none;
+  min-width: 0;
+}
+.lpb-head svg {
+  flex: none;
+}
+.lpb-title,
+.lpb-pick {
+  font-size: 12px;
+  color: #5f636b;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lpb-pick {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  padding: 2px 0;
+  max-width: 60%;
+  cursor: pointer;
+}
+.lpb-actions {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+.lpb-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: #f5f5f2;
+  color: #17181c;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.lpb-chip:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.lpb-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.lpb-doc h1,
+.lpb-doc h2 {
+  margin: 0 0 12px;
+  font-family: "Space Grotesk", var(--lp-font, sans-serif);
+  font-size: 24px;
+  line-height: 1.25;
+}
+.lpb-doc h3 {
+  margin: 16px 0 8px;
+  font-size: 16px;
+}
+.lpb-doc p,
+.lpb-doc ul,
+.lpb-doc ol {
+  margin: 0 0 10px;
+}
+.lpb-doc table {
+  border-collapse: separate;
+  border-spacing: 0 6px;
+  font-size: 12px;
+  width: 100%;
+}
+.lpb-doc th {
+  text-align: left;
+  font-size: 11px;
+  font-weight: 500;
+  color: #5f636b;
+  padding: 0 12px;
+}
+.lpb-doc td {
+  background: #f5f5f2;
+  padding: 8px 12px;
+}
+.lpb-doc td:first-child {
+  border-radius: 10px 0 0 10px;
+}
+.lpb-doc td:last-child {
+  border-radius: 0 10px 10px 0;
+}
+.lpb-doc blockquote {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(var(--cv-rgb, 23, 24, 28), 0.1);
+  border-left: 3px solid var(--cv-hex, #17181c);
+}
+.lpb-code {
+  margin: 0;
+  padding: 14px;
+  border-radius: 14px;
+  background: #f5f5f2;
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.lpb-image {
+  max-width: 100%;
+  border-radius: 14px;
+}
+.lpb-note {
+  margin: 0;
+  font-size: 13px;
+  color: #5f636b;
+}
+.lpb-empty {
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  text-align: center;
+  color: #5f636b;
+}
+.lpb-empty strong {
+  font-size: 15px;
+  color: #17181c;
+}
+.lpb-empty span {
+  max-width: 320px;
+  font-size: 13px;
+}

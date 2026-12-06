@@ -10,6 +10,7 @@ import { GroupMembersCard } from "./live/GroupMembersCard";
 import { GroupTaskBoard } from "./GroupTaskBoard";
 import { AssistantSidePanelBody, type SidePanelTab } from "./AssistantSidePanels";
 import { CanvasContainer, type CanvasView } from "./CanvasContainer";
+import { LiveBriefCard } from "./live/LiveBriefCard";
 import { useActiveSpace } from "@/lib/active-space-context";
 import type { CanvasTabKey } from "@/lib/canvas-layout";
 
@@ -129,6 +130,9 @@ export function ProjectCanvas({ project, threads, thread, spaceId, slug, session
     </div>;
   }
 
+  // A bot with its own app canvas (extension mount or app id) keeps it as the main card; every
+  // other bot shows its newest file as the Brief.
+  const hasAppCanvas = Boolean(project.channel_config?.app_id) || project.viewport_config?.component === "CanvasMount";
   return <div className="project-workspace project-workspace-flat" data-testid="project-workspace">
     <ChatCanvas
       kind="bot"
@@ -137,7 +141,9 @@ export function ProjectCanvas({ project, threads, thread, spaceId, slug, session
       title={project.name}
       subtitle={thread.title ?? undefined}
       cards={{
-        main: { title: "Brief", bare: true, body: <CanvasContainer project={project} spaceId={spaceId} creds={session} standalone canvasView="deliverable" /> },
+        main: { title: "Brief", bare: true, body: hasAppCanvas
+          ? <CanvasContainer project={project} spaceId={spaceId} creds={session} standalone canvasView="deliverable" />
+          : <LiveBriefCard spaceId={spaceId} projectId={project.id} botName={project.name} creds={session} /> },
         chat: { title: "Chat", bare: true, body: chat },
       }}
       renderTab={renderTab}
