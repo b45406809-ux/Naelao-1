@@ -3,8 +3,10 @@
 import * as React from "react";
 import { useSearchParams } from "next/navigation";
 import { Button, Card, CardDesc, CardTitle } from "@naelao/ui";
-import { LivePage, LivePageHeader } from "@/components/live/LivePage";
+import { LiveChips, LivePage, LivePageHeader } from "@/components/live/LivePage";
+import { botColor } from "@/lib/bot-color";
 import "@/app/live-pages-ws-content.css";
+import "@/app/live-content.css";
 import { MicroAppCanvas } from "@/components/viewports/MicroAppCanvas";
 import { ExtensionSettingsForm } from "@/components/ExtensionSettingsForm";
 import { BusinessActionsPanel } from "@/components/BusinessActionsPanel";
@@ -21,7 +23,19 @@ import { applySpaceSharedExtensionUpdate, callSpaceExtensionSettingsAudit, impor
   type ExtensionRelease, type SpaceSharedExtensionImportReview, type SpaceSharedExtensionInstallReviewPackage, type SpaceSharedExtensionUpdateReceipt,
   type SpaceSharedExtensionUpdateReview } from "@/lib/api";
 
-/** Generic mount point for every installed Space-shared extension canvas. Product-specific
+type DiscoverFilter = "all" | "installed" | "available";
+
+function runtimeLabel(primitive: SpaceSharedExtensionApp["runtime_primitive"]): string {
+  return primitive === "gadget" ? "Gadget" : primitive === "canvas" ? "Canvas" : "Extension";
+}
+
+/** Sidebar → Discover, rebuilt from the Live plan board. The hero features a real catalog entry
+ * (or, with nothing new to install, an installed one); tiles are the space's real installed and
+ * available extensions. Signed-package review, grants, updates, import and removal keep their
+ * exact flows under "More". Neither API carries a description or adoption count, so tiles show
+ * only what the package declares.
+ *
+ * Generic mount point for every installed Space-shared extension canvas. Product-specific
  * features belong in extension artifacts; the shell only discovers and mounts them. */
 export default function ExtensionsPage() {
   const { activeSpaceId } = useActiveSpace();
@@ -43,6 +57,9 @@ export default function ExtensionsPage() {
   const [reviewingImport, setReviewingImport] = React.useState(false);
   const [importingPackage, setImportingPackage] = React.useState(false);
   const [importCompleted, setImportCompleted] = React.useState<string[] | null>(null);
+  const [filter, setFilter] = React.useState<DiscoverFilter>("all");
+  const [search, setSearch] = React.useState("");
+  const [manageOpen, setManageOpen] = React.useState(false);
   const refresh = React.useCallback(async () => {
     if (!credentials) return;
     setLoading(true); setError(null);
@@ -247,12 +264,40 @@ export default function ExtensionsPage() {
     </div>;
   }
 
-  return <LivePage>
-    <LivePageHeader title="Extensions" sub="Space-shared tools and canvases installed from templates or the extension catalog." />
+
+  const q = search.trim().toLowerCase();
+  const matches = (name: string, id: string) => !q || name.toLowerCase().includes(q) || id.toLowerCase().includes(q);
+  const available = catalog.filter(entry => !installedIds.has(entry.id));
+  const shownApps = filter === "available" ? [] : apps.filter(app => matches(app.name, app.extension_id));
+  const shownCatalog = filter === "installed" ? [] : available.filter(entry => matches(entry.name, entry.id));
+  const featuredEntry = available[0] ?? null;
+  const featuredApp = featuredEntry ? null : apps.find(app => app.status === "active" && app.publisher_trusted !== false) ?? null;
+
+  function openManage(sectionId: string) {
+    setManageOpen(true);
+    requestAnimationFrame(() => document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }
+
+  function startInstall(entry: SpaceSharedExtensionCatalogEntry) {
+    // A signed release must pass the read-only package review first; the review (and the final
+    // install button) render in the Available section under More, which this opens.
+    if (entry.version) { void reviewInstall(entry); openManage("lc-ext-available"); }
+    else void install(entry);
+  }
+
+  return <LivePage className="lc-page">
+    <LivePageHeader
+      title="Discover"
+      sub="Tools and canvases your bots can use · shared across this space"
+      actions={active ? null : <label className="lc-search" style={{ width: 300 }}>
+        <span className="lc-sr">Search</span>
+        <input id="lc-discover-search" type="text" placeholder="Search extensions" value={search} onChange={event => setSearch(event.target.value)} />
+      </label>}
+    />
     {active && credentials ? <>
-      <div className="lp-toolbar">
-        <Button variant="secondary" onClick={() => setActive(null)}>All extensions</Button><strong>{active.name}</strong>
-        <span className="lp-note">{active.extension_id} · Space shared</span>
+      <div className="lc-toolbar">
+        <button type="button" className="lc-pill-btn lc-sm" onClick={() => setActive(null)}>All extensions</button><strong>{active.name}</strong>
+        <span className="lc-muted">{active.extension_id} · Space shared</span>
       </div>
       {active.settings_schema && active.capabilities.includes("extension.settings.read") && <ExtensionSettingsForm spaceId={activeSpaceId} appId={active.app_id} schema={active.settings_schema} session={credentials} canConfigure={active.capabilities.includes("extension.settings.configure")}
         loadAudit={() => callSpaceExtensionSettingsAudit(activeSpaceId, active.installation_id, credentials)} />}
@@ -261,9 +306,87 @@ export default function ExtensionsPage() {
       {active.business_action_apps?.length ? <BusinessActionsPanel spaceId={activeSpaceId} appIds={active.business_action_apps} session={credentials} /> : null}
       <MicroAppCanvas spaceId={activeSpaceId} appId={active.app_id} projectId={active.app_id} projectScoped={false} session={credentials}
         capabilities={active.capabilities} {...(active.business_action_apps ? { businessActionApps: active.business_action_apps } : {})} onAction={() => {}} />
-    </> : loading ? <p role="status" className="lp-empty">Loading installed extensions…</p> : error ? <div role="alert" className="lp-alert">{error} <Button variant="secondary" onClick={() => void refresh()}>Retry</Button></div> : apps.length ? <>
-      {lifecycleNotice && <p role="status" style={{ color: "var(--text3)", fontSize: 13 }}>{lifecycleNotice}</p>}
-      <div className="lp-label lp-ext-label">Installed in this space</div>
+    </> : loading ? <p role="status" className="lc-empty">Loading installed extensions…</p> : <>
+      {error ? <div role="alert" className="lc-alert">{error} <button type="button" className="lc-pill-btn lc-sm" onClick={() => void refresh()}>Retry</button></div> : null}
+      {lifecycleNotice && <p role="status" className="lc-card-note">{lifecycleNotice}</p>}
+
+      {featuredEntry ? <section className="lc-hero" aria-label="Featured extension">
+        <span className="lc-hero-text">
+          <span className="lc-label">New in your catalog</span>
+          <strong>{featuredEntry.name}</strong>
+          <span>{featuredEntry.version ? `Signed release ${featuredEntry.version} from ${featuredEntry.publisher_id ?? "a trusted publisher"}. Its app and storage stay isolated to this space.` : "A first-party extension for this space. Its app and storage stay isolated to this space."}</span>
+          <span className="lc-hero-actions">
+            <button type="button" className="lc-pill-btn lc-dark" disabled={installing !== null || reviewingInstall !== null} onClick={() => startInstall(featuredEntry)}>
+              {featuredEntry.version ? (reviewingInstall === featuredEntry.id ? "Verifying package…" : "Review and install") : installing === featuredEntry.id ? "Installing…" : "Install"}
+            </button>
+            <button type="button" className="lc-pill-btn" onClick={() => openManage("lc-ext-available")}>See details</button>
+          </span>
+        </span>
+        <span className="lc-hero-preview" aria-label="What it asks for">
+          <span><strong>What it asks for</strong></span>
+          <span>{featuredEntry.requested_shared_filesystem.length ? `Shared folders: ${featuredEntry.requested_shared_filesystem.map(grant => `${grant.path} (${grant.access === "READ" ? "read" : "read and write"})`).join(", ")}` : "No shared-folder access"}</span>
+          <span className="lc-accent">{featuredEntry.dependencies?.length ? `Needs ${featuredEntry.dependencies.map(dep => `${dep.extensionId}@${dep.version}`).join(", ")} first` : "No other extensions needed"}</span>
+        </span>
+      </section> : featuredApp ? <section className="lc-hero" aria-label="Featured extension">
+        <span className="lc-hero-text">
+          <span className="lc-label">Installed in this space</span>
+          <strong>{featuredApp.name}</strong>
+          <span>{runtimeLabel(featuredApp.runtime_primitive)} shared by every bot in this space, installed {new Date(featuredApp.installed_at).toLocaleDateString()}.</span>
+          <span className="lc-hero-actions">
+            <button type="button" className="lc-pill-btn lc-dark" onClick={() => setActive(featuredApp)}>Open</button>
+            <button type="button" className="lc-pill-btn" onClick={() => openManage("lc-ext-installed")}>Manage</button>
+          </span>
+        </span>
+        <span className="lc-hero-preview" aria-label="What it can use">
+          <span><strong>What it can use</strong></span>
+          <span>{featuredApp.capabilities.length ? `${featuredApp.capabilities.length} host capabilit${featuredApp.capabilities.length === 1 ? "y" : "ies"}` : "No host capabilities"}</span>
+          <span className="lc-accent">{featuredApp.approved_shared_filesystem.length ? `Folders: ${featuredApp.approved_shared_filesystem.map(item => item.path).join(", ")}` : "No shared-folder access"}</span>
+        </span>
+      </section> : null}
+
+      {apps.length || catalog.length ? <>
+        <LiveChips label="Show" value={filter} onChange={setFilter} options={[
+          { key: "all", label: "For you" },
+          { key: "installed", label: `Installed${apps.length ? ` · ${apps.length}` : ""}` },
+          { key: "available", label: `Available${available.length ? ` · ${available.length}` : ""}` },
+        ]} />
+        {shownApps.length || shownCatalog.length ? <div className="lc-tile-grid">
+          {shownApps.map(app => {
+            const blocked = app.publisher_trusted === false;
+            return <div key={`${app.installation_id}:${app.app_id}`} className="lc-tile">
+              <span className="lc-tile-icon" aria-hidden="true" style={{ background: botColor(app.extension_id).hex }}>{app.name.slice(0, 1).toUpperCase()}</span>
+              <strong>{app.name}</strong>
+              <span className="lc-tile-desc">{runtimeLabel(app.runtime_primitive)} · {blocked ? "Blocked by publisher trust" : app.status === "active" ? "On" : "Paused"}{app.release_version ? ` · v${app.release_version}` : ""}</span>
+              <span className="lc-tile-foot">
+                <span>Installed</span>
+                <span>{app.status === "active" && !blocked
+                  ? <button type="button" className="lc-pill-btn lc-dark lc-sm" onClick={() => setActive(app)} aria-label={`Open ${app.name}`}>Open</button>
+                  : <button type="button" className="lc-pill-btn lc-sm" onClick={() => openManage("lc-ext-installed")} aria-label={`Manage ${app.name}`}>Manage</button>}</span>
+              </span>
+            </div>;
+          })}
+          {shownCatalog.map(entry => <div key={entry.id} className="lc-tile">
+            <span className="lc-tile-icon" aria-hidden="true" style={{ background: botColor(entry.id).hex }}>{entry.name.slice(0, 1).toUpperCase()}</span>
+            <strong>{entry.name}</strong>
+            <span className="lc-tile-desc">{entry.version ? `Signed release ${entry.version}` : "First-party"}{entry.publisher_id ? ` · ${entry.publisher_id}` : ""}{entry.dependencies?.length ? ` · needs ${entry.dependencies.length} other` : ""}</span>
+            <span className="lc-tile-foot">
+              <span>Available</span>
+              <span><button type="button" className="lc-pill-btn lc-sm" disabled={installing !== null || reviewingInstall !== null} onClick={() => startInstall(entry)} aria-label={`${entry.version ? "Review" : "Install"} ${entry.name}`}>
+                {entry.version ? (reviewingInstall === entry.id ? "Verifying…" : "Review") : installing === entry.id ? "Installing…" : "Install"}
+              </button></span>
+            </span>
+          </div>)}
+        </div> : <p className="lc-empty">{q ? `Nothing matches "${search.trim()}".` : filter === "installed" ? "Nothing installed yet." : "Everything in the catalog is already installed."}</p>}
+      </> : !error ? <section className="lc-card">
+        <div className="lc-card-head"><strong>No Space extensions available</strong></div>
+        <p className="lc-card-note">Extensions included by an installed Space Template appear here. Each extension runs in its own scoped storage and receives only the host APIs it declares.</p>
+      </section> : null}
+
+      <details className="lp-more lc-ext-manage" open={manageOpen} onToggle={event => setManageOpen(event.currentTarget.open)}>
+        <summary>More <span>Package reviews, access, updates, import and removal</span></summary>
+        <div className="lc-more-body">
+          {apps.length ? <section id="lc-ext-installed" aria-label="Installed in this space">
+            <div className="lc-label">Installed in this space</div>
       <div className="grid-3 lp-ext-grid">{apps.map(app => <Card key={`${app.installation_id}:${app.app_id}`}>
       <CardTitle>{app.name}</CardTitle><CardDesc>{app.extension_id}</CardDesc>
       <p style={{ color: "var(--text3)", fontSize: 12 }}>Shared across this Space · {app.publisher_trusted === false ? "Blocked by publisher trust" : app.status === "active" ? "Enabled" : "Paused"} · installed {new Date(app.installed_at).toLocaleDateString()}</p>
@@ -360,7 +483,8 @@ export default function ExtensionsPage() {
       <Button variant="secondary" disabled={removing !== null} onClick={() => void remove(app)}>{removing === app.installation_id ? "Removing…" : "Remove extension"}</Button>
       <Button disabled={app.status !== "active" || app.publisher_trusted === false} onClick={() => setActive(app)}>Open extension</Button>
       </Card>)}</div>
-    </> : null}
+          </section> : null}
+          <div id="lc-ext-available">
     {!active && !loading && catalog.some(entry => !installedIds.has(entry.id)) ? <section className="lp-ext-section"><h2 className="lp-card-title lp-ext-heading">Available Space extensions</h2><div className="grid-3 lp-ext-grid">{catalog.filter(entry => !installedIds.has(entry.id)).map(entry => {
       const review = installReviews[entry.id];
       const reviewedPackages = review ? [review.requested_package, ...review.dependency_packages] : [];
@@ -414,6 +538,7 @@ export default function ExtensionsPage() {
         </div>}
       </Card>;
     })}</div></section> : null}
+          </div>
     {!active && !loading && <section className="lp-card lp-ext-import">
       <h2 className="lp-card-title">Import a signed package from another Space</h2>
       <p style={{ color: "var(--text3)", fontSize: 12 }}>An owner or admin in both Spaces can copy a verified release and its exact dependency closure. The destination must already trust each active publisher key. Import does not install or grant access.</p>
@@ -435,6 +560,8 @@ export default function ExtensionsPage() {
       </div>}
       {importCompleted && <p role="status">Imported package releases: {importCompleted.join(", ")}. Review and install them from Available Space extensions.</p>}
     </section>}
-    {!active && !loading && !error && !apps.length && !catalog.length ? <Card><CardTitle>No Space extensions available</CardTitle><CardDesc>Extensions included by an installed Space Template appear here. Each extension runs in its own scoped storage and receives only the host APIs it declares.</CardDesc></Card> : null}
+        </div>
+      </details>
+    </>}
   </LivePage>;
 }

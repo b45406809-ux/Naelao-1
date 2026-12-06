@@ -10,9 +10,9 @@
 // use the server's 1 MiB synchronous limit; larger entries belong to a project-scoped KB.
 
 import * as React from "react";
-import { Button, FormInput, useToast, Toast } from "@naelao/ui";
-import { LiveCard, LiveChips, LivePage, LivePageHeader, LivePill, type LiveTone } from "@/components/live/LivePage";
-import "@/app/live-pages-ws-content.css";
+import { useToast, Toast } from "@naelao/ui";
+import { LiveBotAvatar, LiveChips, LivePage, LivePageHeader, liveTime } from "@/components/live/LivePage";
+import "@/app/live-content.css";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
 import {
@@ -23,6 +23,11 @@ import {
   reindexRestoredKbDocument,
   deleteKbDocument,
   searchKb,
+  listProjects,
+  listLearnings,
+  decideLearning,
+  type LearningSuggestion,
+  type Project,
   type KbDocument,
   type KbSearchResult,
 } from "@/lib/api";
@@ -30,15 +35,20 @@ import { knowledgeContentByteLength, SPACE_KNOWLEDGE_MAX_CONTENT_BYTES } from "@
 import { readKnowledgePdfFile } from "@/lib/knowledge-pdf-preview";
 import { KnowledgeCsvPreview } from "@/components/KnowledgeCsvPreview";
 
-const STATUS_TONE: Record<KbDocument["status"], LiveTone> = {
-  indexed: "good",
-  pending: "warn",
-  processing: "warn",
-  deleting: "warn",
-  reindex_required: "warn",
-  flagged: "warn",
-  failed: "bad",
+const STATUS_LABEL: Record<KbDocument["status"], string> = {
+  indexed: "Ready",
+  pending: "Queued",
+  processing: "Reading",
+  deleting: "Deleting",
+  reindex_required: "Needs reindex",
+  flagged: "Flagged",
+  failed: "Failed",
 };
+
+/** A learning a collaborator taught a bot, waiting for the owner's OK (LearningsReview's API). */
+interface PendingLearning extends LearningSuggestion {
+  project: Project;
+}
 
 type KnowledgeFilter = "all" | "facts" | "files" | "sites";
 const KNOWLEDGE_FILTERS: ReadonlyArray<{ key: KnowledgeFilter; label: string }> = [
@@ -74,6 +84,10 @@ export default function KnowledgePage() {
   const [searching, setSearching] = React.useState(false);
   const [results, setResults] = React.useState<KbSearchResult[] | null>(null);
   const [filter, setFilter] = React.useState<KnowledgeFilter>("all");
+  const [projects, setProjects] = React.useState<Project[]>([]);
+  const [learnings, setLearnings] = React.useState<PendingLearning[] | null>(null);
+  const [learningBusy, setLearningBusy] = React.useState<string | null>(null);
+  const [learningError, setLearningError] = React.useState<string | null>(null);
 
   const refresh = React.useCallback(async (showLoading = true) => {
     if (!creds) return;
@@ -92,6 +106,43 @@ export default function KnowledgePage() {
   React.useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // "Waiting for your OK": pending learnings across every bot this person may review. Bots the
+  // person can't manage answer 403 and are skipped, so a plain member just sees an empty card.
+  const loadLearnings = React.useCallback(async () => {
+    if (!creds) return;
+    try {
+      const all = (await listProjects(activeSpaceId, creds)).filter((p) => p.status !== "archived");
+      setProjects(all);
+      const results = await Promise.allSettled(all.map((project) => listLearnings(activeSpaceId, project.id, creds)));
+      const rows: PendingLearning[] = [];
+      results.forEach((result, index) => {
+        const project = all[index];
+        if (result.status === "fulfilled" && project) for (const row of result.value) rows.push({ ...row, project });
+      });
+      rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
+      setLearnings(rows);
+    } catch {
+      setLearnings([]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSpaceId, session]);
+  React.useEffect(() => { void loadLearnings(); }, [loadLearnings]);
+
+  async function decide(row: PendingLearning, decision: "approve" | "reject") {
+    if (!creds) return;
+    setLearningBusy(row.id);
+    setLearningError(null);
+    try {
+      await decideLearning(activeSpaceId, row.project.id, row.id, decision, creds);
+      setLearnings((prev) => (prev ?? []).filter((item) => item.id !== row.id));
+    } catch {
+      setLearningError("That learning was already reviewed or couldn't be saved.");
+      void loadLearnings();
+    } finally {
+      setLearningBusy(null);
+    }
+  }
 
   React.useEffect(() => {
     if (!docs.some((doc) => doc.status === "deleting")) return;
@@ -233,137 +284,207 @@ export default function KnowledgePage() {
   const kindOf = (d: KbDocument): KnowledgeFilter =>
     d.source_adapter === "website" || d.content_type === "url" ? "sites" : d.content_type === "text" ? "facts" : "files";
   const shownDocs = filter === "all" ? docs : docs.filter((d) => kindOf(d) === filter);
-  const KIND_LABEL: Record<KnowledgeFilter, string> = { all: "Source", facts: "Text", files: "File", sites: "Website" };
+  const KIND_LABEL: Record<KnowledgeFilter, string> = { all: "Source", facts: "Fact", files: "File", sites: "Website" };
+  const projectName = (id: string | null) => (id ? projects.find((p) => p.id === id)?.name ?? "One bot" : "Whole space");
+  const contentTooLarge = knowledgeContentByteLength(content.trim()) > SPACE_KNOWLEDGE_MAX_CONTENT_BYTES;
 
   return (
-    <LivePage>
+    <LivePage className="lc-page">
       <LivePageHeader
         title="Knowledge"
-        sub="What the assistant can look up while it works — curated documents, not a chat attachment."
+        sub="What your bots know, and where it came from"
         actions={
-          <button type="button" className={showAdd ? "lp-btn" : "lp-btn lp-btn-primary"} onClick={() => setShowAdd((v) => !v)} aria-expanded={showAdd}>
-            {showAdd ? "Cancel" : "Add document"}
+          <button type="button" className={showAdd ? "lc-pill-btn" : "lc-pill-btn lc-dark"} onClick={() => setShowAdd((v) => !v)} aria-expanded={showAdd}>
+            {showAdd ? "Cancel" : <><PlusIcon />Add a source</>}
           </button>
         }
       />
 
       {showAdd && (
-        <LiveCard title="Add a document" sub="It becomes searchable across every conversation in this space.">
-          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-            <FormInput placeholder="Title" value={title} onChange={(e) => { createIdempotencyKeyRef.current = null; setTitle(e.target.value); }} />
+        <section className="lc-card" aria-label="Add a source">
+          <div className="lc-card-head"><strong>Add a source</strong></div>
+          <p className="lc-card-note">It becomes searchable across every conversation in this space, not just one.</p>
+          <div className="lc-add">
+            <label className="lc-sr" htmlFor="lc-kb-title">Title</label>
+            <input id="lc-kb-title" type="text" placeholder="Title" value={title} onChange={(e) => { createIdempotencyKeyRef.current = null; setTitle(e.target.value); }} />
+            <label className="lc-sr" htmlFor="lc-kb-content">Content</label>
             <textarea
-              className="msg-input form-input"
+              id="lc-kb-content"
               placeholder="Paste the content — a policy, a price list, product notes…"
               value={content}
               onChange={(e) => { createIdempotencyKeyRef.current = null; setContent(e.target.value); }}
               rows={8}
-              style={{ resize: "vertical" }}
             />
             {csvPreviewActive && <KnowledgeCsvPreview content={content} />}
             {xlsxPreviewActive && <KnowledgeCsvPreview content={content} delimiter="\t" kind="XLSX worksheet" />}
-            <p className="lp-note">
+            <p className="lc-muted" style={{ margin: 0 }}>
               Space-wide text limit: 1 MiB ({knowledgeContentByteLength(content.trim()).toLocaleString()} bytes entered). Project Knowledge supports up to 5 MiB.
             </p>
-            {pdfPreview && <div role="status" className="lp-kb-preview">
+            {pdfPreview && <div role="status" className="lc-preview-receipt">
               <strong>{/\.docx$/i.test(pdfPreview.receipt.source_file_name) ? "DOCX" : /\.xlsx$/i.test(pdfPreview.receipt.source_file_name) ? "XLSX" : /\.pptx$/i.test(pdfPreview.receipt.source_file_name) ? "PPTX" : /\.(?:png|jpe?g)$/i.test(pdfPreview.receipt.source_file_name) ? "IMAGE OCR" : "PDF"} extraction preview · {pdfPreview.receipt.parser_version}</strong>
               <div>Source SHA-256: <code>{pdfPreview.receipt.source_sha256}</code></div>
               <div>{pdfPreview.receipt.source_bytes.toLocaleString()} source bytes · {pdfPreview.receipt.extracted_bytes.toLocaleString()} extracted bytes (1 MiB Space-wide limit)</div>
               <p>Review and edit the extracted text below before saving. This selected file is bound to the preview for 15 minutes.</p>
               <ul>{pdfPreview.receipt.extraction_warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
             </div>}
-            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-              <Button onClick={() => void handleAdd()} disabled={saving || previewingPdf || !title.trim() || !content.trim() || knowledgeContentByteLength(content.trim()) > SPACE_KNOWLEDGE_MAX_CONTENT_BYTES}>
+            <div className="lc-add-row">
+              <button type="button" className="lc-pill-btn lc-dark" onClick={() => void handleAdd()} disabled={saving || previewingPdf || !title.trim() || !content.trim() || contentTooLarge}>
                 {saving ? "Adding…" : "Add"}
-              </Button>
+              </button>
               <input ref={fileInputRef} type="file" accept=".pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg,.txt,.md,.csv,.json,.ts,.tsx,.js,.jsx,.py,.yaml,.yml,.log,text/*" style={{ display: "none" }} onChange={(event) => void handleFilePick(event)} />
-              <Button variant="ghost" onClick={() => fileInputRef.current?.click()} disabled={previewingPdf}>{previewingPdf ? "Preparing document preview…" : "Upload text, PDF, DOCX, XLSX, PPTX, PNG or JPEG"}</Button>
+              <button type="button" className="lc-pill-btn" onClick={() => fileInputRef.current?.click()} disabled={previewingPdf}>
+                {previewingPdf ? "Preparing document preview…" : "Upload text, PDF, DOCX, XLSX, PPTX, PNG or JPEG"}
+              </button>
               {fileError && <span className="lp-tone-bad" style={{ fontSize: 12 }}>{fileError}</span>}
             </div>
           </div>
-        </LiveCard>
+        </section>
       )}
 
-      <div className="lp-grid lp-grid-main">
-        <LiveCard
-          title="Facts and sources"
-          action={<LiveChips label="Filter sources" options={KNOWLEDGE_FILTERS} value={filter} onChange={setFilter} />}
-          className="lp-kb-sources"
-        >
+      <div className="lc-kb-grid">
+        <section className="lc-card lc-kb-facts" aria-label="Facts and sources">
+          <div className="lc-card-head">
+            <strong>Facts and sources</strong>
+            <span className="lc-end"><LiveChips label="Filter sources" options={KNOWLEDGE_FILTERS} value={filter} onChange={setFilter} /></span>
+          </div>
           {loading ? (
-            <p className="lp-empty" role="status">Loading…</p>
+            <p className="lc-empty" role="status">Loading…</p>
           ) : failed ? (
-            <div className="lp-alert">
+            <div className="lc-alert">
               <span role="alert">Couldn&rsquo;t load the knowledge base.</span>
-              <Button variant="secondary" onClick={() => void refresh()}>Retry</Button>
+              <button type="button" className="lc-pill-btn lc-sm" onClick={() => void refresh()}>Retry</button>
             </div>
           ) : docs.length === 0 ? (
-            <p className="lp-empty">
-              Nothing here yet. Add a document the assistant should know about — it becomes searchable
+            <p className="lc-empty">
+              Nothing here yet. Add a source your bots should know about — it becomes searchable
               across every conversation, not just one.
             </p>
           ) : shownDocs.length === 0 ? (
-            <p className="lp-empty">Nothing in this filter yet.</p>
+            <p className="lc-empty">Nothing in this filter yet.</p>
           ) : (
-            <div className="lp-list">
-              {shownDocs.map((d) => (
-                <div key={d.id} className="lp-row lp-kb-row">
-                  <div className="lp-row-text">
-                    <strong>{d.title}</strong>
-                    <span>{KIND_LABEL[kindOf(d)]} · {d.chunk_count} chunk{d.chunk_count === 1 ? "" : "s"} · added {new Date(d.created_at).toLocaleDateString()}</span>
+            <div>
+              {shownDocs.map((d) => {
+                const kind = kindOf(d);
+                const busy = busyId === d.id || d.status === "deleting";
+                return (
+                  <div key={d.id} className="lc-fact">
+                    <KindIcon kind={kind} />
+                    <span className="lc-fact-text">
+                      <span>{d.title}</span>
+                      <span>
+                        {KIND_LABEL[kind]} · {d.chunk_count} chunk{d.chunk_count === 1 ? "" : "s"} · added {new Date(d.created_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}
+                        {d.status !== "indexed" ? ` · ${STATUS_LABEL[d.status]}` : ""}
+                      </span>
+                    </span>
+                    <span className="lc-fact-end">
+                      <span className="lc-chip">{projectName(d.project_id)}</span>
+                      {d.status === "reindex_required" && (
+                        <button type="button" className="lc-link-btn" onClick={() => void handleReindexRestoredDocument(d)} disabled={busyId === d.id}>
+                          {busyId === d.id ? "Reindexing…" : "Rebuild search index"}
+                        </button>
+                      )}
+                      <button type="button" className="lc-link-btn" aria-label={`Delete ${d.title}`} onClick={() => void handleDelete(d)} disabled={busy}>
+                        {busy ? "Deleting…" : "Delete"}
+                      </button>
+                    </span>
                   </div>
-                  <div className="lp-row-end">
-                    <LivePill tone={STATUS_TONE[d.status]}>{d.status}</LivePill>
-                    {d.status === "reindex_required" && <Button variant="secondary" size="sm" onClick={() => void handleReindexRestoredDocument(d)} disabled={busyId === d.id}>
-                      {busyId === d.id ? "Reindexing…" : "Rebuild search index"}
-                    </Button>}
-                    <Button variant="secondary" size="sm" onClick={() => void handleDelete(d)} disabled={busyId === d.id || d.status === "deleting"}>
-                      {busyId === d.id || d.status === "deleting" ? "Deleting…" : "Delete"}
-                    </Button>
-                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        <section className="lc-card lc-kb-ok" aria-label="Waiting for your OK">
+          <strong className="lc-card-title" style={{ display: "block" }}>
+            Waiting for your OK{learnings && learnings.length > 0 ? ` · ${learnings.length}` : ""}
+          </strong>
+          <p className="lc-card-note">Things others taught your bots in chats. Nothing joins a bot&rsquo;s team memory until you say so.</p>
+          {learningError && <p className="lc-alert" role="alert">{learningError}</p>}
+          {learnings === null ? (
+            <p className="lc-empty" role="status">Loading…</p>
+          ) : learnings.length === 0 ? (
+            <p className="lc-empty">Nothing waiting. When a collaborator teaches one of your bots something, it shows up here first.</p>
+          ) : (
+            <div className="lc-ok-list">
+              {learnings.map((row) => (
+                <div key={row.id} className="lc-ok">
+                  <span className="lc-ok-who">
+                    <LiveBotAvatar id={row.project.id} name={row.project.name} size={22} />
+                    <strong>{row.project.name}</strong>
+                    <span>suggested {liveTime(row.created_at)}</span>
+                  </span>
+                  <span className="lc-ok-text">&ldquo;{row.entity} {row.relation} {row.attribute}&rdquo;</span>
+                  <span className="lc-ok-actions">
+                    <button type="button" className="lc-pill-btn lc-dark lc-sm" disabled={learningBusy === row.id} onClick={() => void decide(row, "approve")}>Keep</button>
+                    <button type="button" className="lc-pill-btn lc-sm" disabled={learningBusy === row.id} onClick={() => void decide(row, "reject")}>Forget</button>
+                  </span>
                 </div>
               ))}
             </div>
           )}
-        </LiveCard>
-
-        <LiveCard title="Ask your knowledge" sub="Search what your bots can look up">
-          <div className="lp-kb-ask">
-            <label htmlFor="lp-kb-query" style={{ position: "absolute", left: -9999 }}>Search the knowledge base</label>
-            <input
-              id="lp-kb-query"
-              type="text"
-              placeholder="Search the knowledge base…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") void handleSearch(); }}
-            />
-            <button type="button" className="lp-kb-send" aria-label="Search" onClick={() => void handleSearch()} disabled={searching || !query.trim()}>
-              {searching ? "…" : "↑"}
-            </button>
-          </div>
-          {searching && <p className="lp-note" role="status" style={{ marginTop: 12 }}>Searching…</p>}
-          {results !== null && (
-            <div style={{ marginTop: 14 }}>
-              <div className="section-label">Search results</div>
-              {results.length === 0 ? (
-                <p className="lp-note">No matches — try different words, or the document may not have finished indexing yet.</p>
-              ) : (
-                <div className="lp-list">
-                  {results.map((r) => (
-                    <div key={r.chunk_id} className="lp-row" style={{ alignItems: "flex-start" }}>
-                      <div className="lp-row-text">
-                        <strong>{docTitle(r.doc_id)}</strong>
-                        <span style={{ whiteSpace: "normal", lineHeight: 1.5 }}>{r.content.replace(/<\/?kb_content>/g, "").slice(0, 240)}{r.content.length > 240 ? "…" : ""}</span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </LiveCard>
+        </section>
       </div>
+
+      <section className="lc-card" aria-label="Ask your knowledge">
+        <div className="lc-card-head">
+          <strong>Ask your knowledge</strong>
+          <span className="lc-muted">Answers show where each part came from</span>
+        </div>
+        <div className="lc-ask" style={{ marginTop: 12 }}>
+          <label htmlFor="lp-kb-query" className="lc-sr">Search the knowledge base</label>
+          <input
+            id="lp-kb-query"
+            type="text"
+            placeholder="Ask anything your bots should know…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") void handleSearch(); }}
+          />
+          <button type="button" className="lc-round-send" aria-label="Search" onClick={() => void handleSearch()} disabled={searching || !query.trim()}>
+            {searching ? "…" : "↑"}
+          </button>
+        </div>
+        {searching && <p className="lc-muted" role="status" style={{ marginTop: 12 }}>Searching…</p>}
+        {results !== null && !searching && (
+          <div className="lc-answer">
+            {results.length === 0 ? (
+              <p className="lc-muted">No matches — try different words, or the source may not have finished reading yet.</p>
+            ) : (
+              results.map((r) => (
+                <div key={r.chunk_id} className="lc-answer-item">
+                  <p>{r.content.replace(/<\/?kb_content>/g, "").slice(0, 280)}{r.content.length > 280 ? "…" : ""}</p>
+                  <span className="lc-chip lc-chip-cite">{docTitle(r.doc_id)} · part {r.chunk_index + 1}</span>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </section>
       <Toast toast={toast} />
     </LivePage>
+  );
+}
+
+function PlusIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true" style={{ flex: "none" }}>
+      <path d="M9 4v10M4 9h10" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function KindIcon({ kind }: { kind: KnowledgeFilter }) {
+  return (
+    <svg className="lc-fact-icon" viewBox="0 0 18 18" aria-hidden="true">
+      <g fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round">
+        {kind === "sites" ? (
+          <><circle cx="9" cy="9" r="6" /><path d="M3 9h12M9 3c2 2 2 10 0 12M9 3c-2 2-2 10 0 12" /></>
+        ) : kind === "files" ? (
+          <><path d="M5 2.5h5l3 3v10H5z" /><path d="M10 2.5v3h3" /></>
+        ) : (
+          <><path d="M9 3a4 4 0 0 0-2 7.5V12h4v-1.5A4 4 0 0 0 9 3z" /><path d="M7.5 14.5h3" /></>
+        )}
+      </g>
+    </svg>
   );
 }

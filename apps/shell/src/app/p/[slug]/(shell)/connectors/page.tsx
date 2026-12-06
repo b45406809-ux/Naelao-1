@@ -1,19 +1,16 @@
 "use client";
 
-
-// Sidebar → More → Connectors: the app store for the active space.
+// Sidebar → Connected apps, rebuilt from the Live plan board.
 //
-// This page used to lead with a hand-written list of about a dozen connectors (X/Twitter through
-// Meta Ads) with the real directory — several thousand apps across Composio and Pipedream — hidden
-// behind a "Browse all apps" button. That inverted the truth: the small list is our RECOMMENDATION,
-// the directory is what the platform can actually reach. So there is now one grid, ordered by what
-// people genuinely use most (Composio's own `sort_by=usage`, not a ranking we invented), with the
-// curated entries merged in and marked rather than given their own section.
-//
-// Both sources render through the same AppCard, with the provider's real logo when it sends one.
+// Connected apps lead as cards, followed by recommended apps you can connect in one tap. The full
+// directory (several thousand apps across Composio and Pipedream, ordered by real usage) opens
+// from "Browse all apps". "Who can do what" is derived from each connection's real scope: a
+// business (space) connection is shared by every bot, a personal one only acts for you. There is
+// no per-bot permission API yet, so the matrix never invents finer grants than that.
+// Mailbox, website, managed services, aliases and custom OAuth stay reachable under "More".
 
 import * as React from "react";
-import { Button, FormInput, useToast, Toast } from "@naelao/ui";
+import { useToast, Toast } from "@naelao/ui";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
 import {
@@ -22,8 +19,10 @@ import {
   getTenantCustomOAuthRedirectUri,
   startTenantCustomOAuth,
   connectorProvider,
+  listProjects,
   type ConnectorInfo,
   type DirectoryApp,
+  type Project,
 } from "@/lib/api";
 import {
   startConnectorConnect,
@@ -31,14 +30,14 @@ import {
   submitManualConnectorKey,
   consumeConnectorReturnMarker,
 } from "@/lib/connectorActions";
-import { AppCard, type AppCardModel } from "@/components/AppCard";
+import type { AppCardModel } from "@/components/AppCard";
 import { AssistantMailboxPanel } from "@/components/AssistantMailboxPanel";
 import { ManagedServicesPanel } from "@/components/ManagedServicesPanel";
 import { UnifiedInboxSearchPanel } from "@/components/UnifiedInboxSearchPanel";
 import { WebsiteConnections } from "@/components/WebsiteConnections";
 import { ConnectorAliases } from "@/components/ConnectorAliases";
-import { LiveCard, LivePage, LivePageHeader } from "@/components/live/LivePage";
-import "@/app/live-pages-ws-content.css";
+import { LiveBotAvatar, LiveChips, LivePage, LivePageHeader } from "@/components/live/LivePage";
+import "@/app/live-content.css";
 
 type Tab = "popular" | "connected" | "az";
 type ProviderOverride = "auto" | "composio" | "pipedream";
@@ -72,6 +71,18 @@ export default function ConnectorsPage() {
   const [directoryNote, setDirectoryNote] = React.useState<string | null>(null);
   const [directoryLoading, setDirectoryLoading] = React.useState(false);
   const [directoryCursor, setDirectoryCursor] = React.useState<string | null>(null);
+  const [browsing, setBrowsing] = React.useState(false);
+  const [bots, setBots] = React.useState<Project[]>([]);
+
+  // The "Who can do what" columns are the space's real bots. A failure here only hides the matrix.
+  React.useEffect(() => {
+    if (!creds) return;
+    let cancelled = false;
+    listProjects(activeSpaceId, creds)
+      .then((all) => { if (!cancelled) setBots(all.filter((p) => p.status !== "archived")); })
+      .catch(() => { if (!cancelled) setBots([]); });
+    return () => { cancelled = true; };
+  }, [activeSpaceId, creds]);
 
   const refresh = React.useCallback(async () => {
     if (!creds) return;
@@ -286,189 +297,240 @@ export default function ConnectorsPage() {
   const connectedCards = [...curatedCards.filter((c) => c.connected), ...directoryCards.filter((c) => c.connected)];
 
   function browseAll() {
+    setBrowsing(true);
     if (tab === "connected") setTab("popular");
-    const input = document.getElementById("lp-apps-search");
-    input?.scrollIntoView({ behavior: "smooth", block: "center" });
-    (input as HTMLInputElement | null)?.focus({ preventScroll: true });
+    window.setTimeout(() => {
+      const input = document.getElementById("lp-apps-search");
+      input?.scrollIntoView({ behavior: "smooth", block: "center" });
+      (input as HTMLInputElement | null)?.focus({ preventScroll: true });
+    }, 0);
   }
 
-  if (loading) return <LivePage><p className="lp-empty" role="status">Loading…</p></LivePage>;
+  const suggested = curatedCards.filter((c) => !c.connected).slice(0, 6);
+  const matrixColumns = bots.slice(0, 6);
+  const matrixTemplate = `minmax(160px, 1fr) repeat(${matrixColumns.length}, 70px)`;
+
+  if (loading) return <LivePage className="lc-page"><p className="lc-empty" role="status">Loading…</p></LivePage>;
 
   return (
-    <LivePage>
+    <LivePage className="lc-page">
       <LivePageHeader
         title="Connected apps"
-        sub="Everything your bots can reach. Most connect by signing in on the app’s own page — there is no API key to hunt down."
-        actions={<button type="button" className="lp-btn" onClick={browseAll}>Browse all apps</button>}
+        sub={`${connectedCount} connected · business accounts are shared by every bot`}
+        actions={<button type="button" className="lc-pill-btn" onClick={browseAll}>Browse all apps</button>}
       />
 
-      <LiveCard
-        title="Connected"
-        sub={connectedCount > 0 ? `${connectedCount} app${connectedCount === 1 ? "" : "s"} your bots can use` : "Nothing connected yet"}
-        className="lp-apps-card"
-      >
-        {connectedCards.length === 0 ? (
-          <p className="lp-note">Nothing connected yet. Pick an app below to get started.</p>
+      {connectedCards.length === 0 && suggested.length === 0 ? (
+        <p className="lc-empty">Nothing connected yet. Browse all apps to get started.</p>
+      ) : (
+        <section className="lc-apps-grid" aria-label="Your apps">
+          {connectedCards.map((c) => (
+            <AppTile key={c.id} app={c} busy={busyId === c.id} onConnect={() => void handleConnect(c)} />
+          ))}
+          {suggested.map((c) => (
+            <AppTile key={c.id} app={c} busy={busyId === c.id} onConnect={() => void handleConnect(c)} />
+          ))}
+        </section>
+      )}
+
+      {manualKeyFor && (
+        <section className="lc-card" aria-label={`Connect ${manualKeyFor.name}`}>
+          <div className="lc-card-head">
+            <strong>Connect {manualKeyFor.name}</strong>
+            <span className="lc-end lc-muted">This one needs a key from your own {manualKeyFor.name} account.</span>
+          </div>
+          <div className="lc-key-form">
+            <input
+              type="password"
+              aria-label={`${manualKeyFor.name} API key`}
+              placeholder={`${manualKeyFor.name} API key`}
+              value={manualKeyValue}
+              onChange={(e) => setManualKeyValue(e.target.value)}
+            />
+            <button type="button" className="lc-pill-btn lc-dark" onClick={() => void handleManualSubmit()} disabled={busyId === manualKeyFor.id || !manualKeyValue.trim()}>
+              {busyId === manualKeyFor.id ? "Connecting…" : "Connect"}
+            </button>
+            <button type="button" className="lc-pill-btn" onClick={() => { setManualKeyFor(null); setManualKeyValue(""); }}>
+              Cancel
+            </button>
+          </div>
+        </section>
+      )}
+
+      <section className="lc-card" aria-label="Who can do what">
+        <div className="lc-card-head">
+          <strong>Who can do what</strong>
+          <span className="lc-end lc-muted">✓ = every bot can use it · yours = acts only for you</span>
+        </div>
+        {connectedCards.length === 0 || matrixColumns.length === 0 ? (
+          <p className="lc-empty">
+            {connectedCards.length === 0
+              ? "Connect an app and it shows up here with the bots that can use it."
+              : "Add a bot to see which apps it can use."}
+          </p>
         ) : (
-          <div className="app-grid">
+          <div className="lc-matrix" role="table" aria-label="App access by bot">
+            <div className="lc-matrix-row lc-matrix-head" role="row" style={{ gridTemplateColumns: matrixTemplate }}>
+              <span role="columnheader">App</span>
+              {matrixColumns.map((b) => (
+                <span key={b.id} role="columnheader" title={b.name}><LiveBotAvatar id={b.id} name={b.name} size={22} /></span>
+              ))}
+            </div>
             {connectedCards.map((c) => (
-              <AppCard key={c.id} app={c} busy={busyId === c.id} onConnect={() => void handleConnect(c)} />
+              <div key={c.id} className="lc-matrix-row" role="row" style={{ gridTemplateColumns: matrixTemplate }}>
+                <span role="cell">{c.name}</span>
+                {matrixColumns.map((b) => (
+                  <span key={b.id} role="cell" className={c.personal ? "lc-ask-cell" : "lc-yes"}>
+                    {c.personal ? "yours" : "✓"}
+                  </span>
+                ))}
+              </div>
             ))}
           </div>
         )}
-      </LiveCard>
+        {bots.length > matrixColumns.length && (
+          <p className="lc-card-note">Showing {matrixColumns.length} of {bots.length} bots. Business connections apply to all of them.</p>
+        )}
+      </section>
 
-      {manualKeyFor && (
-        <div className="settings-block">
-          <div className="settings-row" style={{ flexWrap: "wrap", gap: 8 }}>
-            <div>
-              <div className="settings-row-label">Connect {manualKeyFor.name}</div>
-              <div className="settings-row-sub">This one needs a key from your own {manualKeyFor.name} account.</div>
-            </div>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-              <FormInput
-                type="password"
-                placeholder={`${manualKeyFor.name} API key`}
-                value={manualKeyValue}
-                onChange={(e) => setManualKeyValue(e.target.value)}
-                style={{ minWidth: 240 }}
+      {browsing && (
+        <section className="lc-card" aria-label="All apps">
+          <div className="lc-card-head">
+            <strong>All apps</strong>
+            <span className="lc-end lc-muted">Ordered by what people use most</span>
+          </div>
+          <div className="lc-toolbar">
+            <label className="lc-search">
+              <span className="lc-sr">Search apps</span>
+              <input
+                id="lp-apps-search"
+                type="text"
+                aria-label="Search apps"
+                placeholder="Search thousands of apps — Gmail, Airtable, Shopify, Jira…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
               />
-              <Button size="sm" onClick={handleManualSubmit} disabled={busyId === manualKeyFor.id || !manualKeyValue.trim()}>
-                {busyId === manualKeyFor.id ? "Connecting…" : "Connect"}
-              </Button>
-              <button
-                type="button"
-                className="btn btn-secondary btn-sm"
-                onClick={() => { setManualKeyFor(null); setManualKeyValue(""); }}
-              >
-                Cancel
-              </button>
-            </div>
+            </label>
           </div>
-        </div>
-      )}
-
-      <LiveCard title="Add an app" sub="Ordered by what people use most" className="lp-apps-card">
-        <div className="lp-toolbar" style={{ marginBottom: 12 }}>
-          <div className="lp-search">
-            <svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true" style={{ flex: "none" }}>
-              <g fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round"><circle cx="8" cy="8" r="4.5" /><path d="M11.5 11.5L15 15" /></g>
-            </svg>
-            <input
-              id="lp-apps-search"
-              type="text"
-              aria-label="Search apps"
-              placeholder="Search thousands of apps — Gmail, Airtable, Shopify, Jira…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
+          <div className="lc-toolbar">
+            <LiveChips
+              label="Sort apps"
+              value={tab}
+              onChange={setTab}
+              options={TABS.map((t) => ({ key: t.key, label: `${t.label}${t.key === "connected" && connectedCount > 0 ? ` · ${connectedCount}` : ""}` }))}
             />
-          </div>
-        </div>
-        <div className="lp-toolbar" style={{ marginBottom: 14 }}>
-          <div className="lp-chips" role="group" aria-label="Sort apps">
-            {TABS.map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                className="lp-chip"
-                aria-pressed={tab === t.key}
-                onClick={() => setTab(t.key)}
-              >
-                {t.label}
-                {t.key === "connected" && connectedCount > 0 ? ` · ${connectedCount}` : ""}
-              </button>
-            ))}
-          </div>
-          <label className="lp-apps-provider">
-            Hosted apps connect through
-            <select aria-label="Connector provider" value={providerOverride} onChange={(event) => setProviderOverride(event.target.value as ProviderOverride)}>
-              <option value="auto">Recommended</option>
+            <select className="lc-select" aria-label="Connector provider" value={providerOverride} onChange={(event) => setProviderOverride(event.target.value as ProviderOverride)}>
+              <option value="auto">Connect through: recommended</option>
               <option value="composio">Composio</option>
               <option value="pipedream">Pipedream</option>
             </select>
-          </label>
-          {directoryLoading && <span className="lp-note" role="status">Loading…</span>}
-        </div>
-
-        {directoryNote && tab !== "connected" && <p className="lp-note" style={{ marginBottom: 12 }}>{directoryNote}</p>}
-
-        {cards.length === 0 ? (
-          <p className="lp-empty">
-            {tab === "connected"
-              ? "Nothing connected yet. Pick an app from Most used to get started."
-              : directoryLoading
-                ? "Searching…"
-                : `No apps match "${query.trim()}".`}
-          </p>
-        ) : (
-          <div className="app-grid">
-            {cards.map((c) => (
-              <AppCard key={c.id} app={c} busy={busyId === c.id} onConnect={() => void handleConnect(c)} />
-            ))}
+            {directoryLoading && <span className="lc-muted" role="status">Loading…</span>}
           </div>
-        )}
 
-        {tab !== "connected" && directoryCursor && (
-          <div style={{ marginTop: 16, textAlign: "center" }}>
-            <Button size="sm" onClick={() => void loadDirectory(true)} disabled={directoryLoading}>
-              {directoryLoading ? "Loading…" : "Show more apps"}
-            </Button>
-          </div>
-        )}
+          {directoryNote && tab !== "connected" && <p className="lc-card-note">{directoryNote}</p>}
 
-        {tab !== "connected" && comingSoon.length > 0 && (
-          <>
-            <div className="section-label" style={{ marginTop: 24 }}>Not ready yet</div>
-            <div className="app-grid">
-              {comingSoon.map((c) => (
-                <div key={c.id} className="app-card" style={{ cursor: "default", opacity: 0.55 }}>
-                  <div className="app-card-header">
-                    <div className="app-card-initial">{c.name.slice(0, 1)}</div>
-                    <div style={{ minWidth: 0 }}>
-                      <div className="app-card-name">{c.name}</div>
-                      <div className="app-card-publisher">Coming soon</div>
-                    </div>
-                  </div>
-                  <div className="app-card-desc">{c.summary}</div>
-                </div>
+          {cards.length === 0 ? (
+            <p className="lc-empty">
+              {tab === "connected"
+                ? "Nothing connected yet. Pick an app from Most used to get started."
+                : directoryLoading
+                  ? "Searching…"
+                  : `No apps match "${query.trim()}".`}
+            </p>
+          ) : (
+            <div className="lc-apps-grid">
+              {cards.map((c) => (
+                <AppTile key={c.id} app={c} busy={busyId === c.id} onConnect={() => void handleConnect(c)} />
               ))}
             </div>
-          </>
-        )}
-      </LiveCard>
+          )}
 
-      <section className="lp-apps-panels" aria-label="Mail, website and services">
-        <div className="lp-label">Mail, website and services</div>
-        {creds && <ManagedServicesPanel spaceId={activeSpaceId} session={creds} />}
-        {creds && <AssistantMailboxPanel spaceId={activeSpaceId} session={creds} />}
-        {creds && <UnifiedInboxSearchPanel spaceId={activeSpaceId} session={creds} />}
-        {creds && <WebsiteConnections spaceId={activeSpaceId} session={creds} />}
-        {creds && <ConnectorAliases spaceId={activeSpaceId} session={creds} connectors={connectors} onError={show} />}
-      </section>
+          {tab !== "connected" && directoryCursor && (
+            <div className="lc-toolbar" style={{ justifyContent: "center" }}>
+              <button type="button" className="lc-pill-btn" onClick={() => void loadDirectory(true)} disabled={directoryLoading}>
+                {directoryLoading ? "Loading…" : "Show more apps"}
+              </button>
+            </div>
+          )}
 
-      <details className="settings-block lp-apps-custom">
-        <summary style={{ cursor: "pointer", fontWeight: 600 }}>Connect a custom OAuth app</summary>
-        <p className="settings-row-sub" style={{ margin: "8px 0 12px" }}>Use an OAuth app owned by your organization. Add this callback URL to that app, and approve the OAuth and MCP hosts in this space&apos;s egress settings. The client secret and resulting tokens are stored in the encrypted space vault.</p>
-        {customOAuthRedirectUri && <p className="settings-row-sub" style={{ marginBottom: 12 }}>OAuth redirect URI: <code>{customOAuthRedirectUri}</code></p>}
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 8 }}>
-          <FormInput placeholder="Connector id (e.g. port_edi)" value={customOAuth.connector_id} onChange={(e) => setCustomOAuth({ ...customOAuth, connector_id: e.target.value })} />
-          <FormInput placeholder="Display name" value={customOAuth.display_name} onChange={(e) => setCustomOAuth({ ...customOAuth, display_name: e.target.value })} />
-          <FormInput placeholder="OAuth client ID" value={customOAuth.client_id} onChange={(e) => setCustomOAuth({ ...customOAuth, client_id: e.target.value })} />
-          <FormInput type="password" placeholder="OAuth client secret" value={customOAuth.client_secret} onChange={(e) => setCustomOAuth({ ...customOAuth, client_secret: e.target.value })} />
-          <FormInput placeholder="Authorization URL (HTTPS)" value={customOAuth.authorization_url} onChange={(e) => setCustomOAuth({ ...customOAuth, authorization_url: e.target.value })} />
-          <FormInput placeholder="Token URL (HTTPS)" value={customOAuth.token_url} onChange={(e) => setCustomOAuth({ ...customOAuth, token_url: e.target.value })} />
-          <FormInput placeholder="MCP endpoint (HTTPS)" value={customOAuth.mcp_url} onChange={(e) => setCustomOAuth({ ...customOAuth, mcp_url: e.target.value })} />
-          <FormInput placeholder="Scopes separated by spaces or commas" value={customOAuth.scopes} onChange={(e) => setCustomOAuth({ ...customOAuth, scopes: e.target.value })} />
-        </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12, flexWrap: "wrap" }}>
-          <Button size="sm" onClick={() => void handleCustomOAuthSubmit()} disabled={busyId === "custom-oauth" || !Object.entries(customOAuth).filter(([key]) => key !== "scopes").every(([, value]) => value.trim())}>
-            {busyId === "custom-oauth" ? "Starting…" : "Seal credentials & authorize"}
-          </Button>
-          <span className="settings-row-sub">Owner/admin access and explicit space egress grants are required.</span>
+          {tab !== "connected" && comingSoon.length > 0 && (
+            <>
+              <div className="lc-label">Not ready yet</div>
+              <div className="lc-apps-grid">
+                {comingSoon.map((c) => (
+                  <div key={c.id} className="lc-app" style={{ opacity: 0.55 }}>
+                    <span className="lc-app-icon" aria-hidden="true">{c.name.slice(0, 1)}</span>
+                    <span className="lc-app-text">
+                      <strong>{c.name}</strong>
+                      <span>{c.summary}</span>
+                    </span>
+                    <span className="lc-chip">Coming soon</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </section>
+      )}
+
+      <details className="lp-more">
+        <summary>More <span>Mail, website, services and custom apps</span></summary>
+        <div className="lc-more-body">
+          {creds && <ManagedServicesPanel spaceId={activeSpaceId} session={creds} />}
+          {creds && <AssistantMailboxPanel spaceId={activeSpaceId} session={creds} />}
+          {creds && <UnifiedInboxSearchPanel spaceId={activeSpaceId} session={creds} />}
+          {creds && <WebsiteConnections spaceId={activeSpaceId} session={creds} />}
+          {creds && <ConnectorAliases spaceId={activeSpaceId} session={creds} connectors={connectors} onError={show} />}
+
+          <section className="lc-card" aria-label="Connect a custom OAuth app">
+            <div className="lc-card-head"><strong>Connect a custom OAuth app</strong></div>
+            <p className="lc-card-note">Use an OAuth app owned by your organization. Add this callback URL to that app, and approve the OAuth and MCP hosts in this space&apos;s egress settings. The client secret and resulting tokens are stored in the encrypted space vault.</p>
+            {customOAuthRedirectUri && <p className="lc-card-note">OAuth redirect URI: <code>{customOAuthRedirectUri}</code></p>}
+            <div className="lc-oauth-grid">
+              <input aria-label="Connector id" placeholder="Connector id (e.g. port_edi)" value={customOAuth.connector_id} onChange={(e) => setCustomOAuth({ ...customOAuth, connector_id: e.target.value })} />
+              <input aria-label="Display name" placeholder="Display name" value={customOAuth.display_name} onChange={(e) => setCustomOAuth({ ...customOAuth, display_name: e.target.value })} />
+              <input aria-label="OAuth client ID" placeholder="OAuth client ID" value={customOAuth.client_id} onChange={(e) => setCustomOAuth({ ...customOAuth, client_id: e.target.value })} />
+              <input aria-label="OAuth client secret" type="password" placeholder="OAuth client secret" value={customOAuth.client_secret} onChange={(e) => setCustomOAuth({ ...customOAuth, client_secret: e.target.value })} />
+              <input aria-label="Authorization URL" placeholder="Authorization URL (HTTPS)" value={customOAuth.authorization_url} onChange={(e) => setCustomOAuth({ ...customOAuth, authorization_url: e.target.value })} />
+              <input aria-label="Token URL" placeholder="Token URL (HTTPS)" value={customOAuth.token_url} onChange={(e) => setCustomOAuth({ ...customOAuth, token_url: e.target.value })} />
+              <input aria-label="MCP endpoint" placeholder="MCP endpoint (HTTPS)" value={customOAuth.mcp_url} onChange={(e) => setCustomOAuth({ ...customOAuth, mcp_url: e.target.value })} />
+              <input aria-label="Scopes" placeholder="Scopes separated by spaces or commas" value={customOAuth.scopes} onChange={(e) => setCustomOAuth({ ...customOAuth, scopes: e.target.value })} />
+            </div>
+            <div className="lc-toolbar">
+              <button type="button" className="lc-pill-btn lc-dark lc-sm" onClick={() => void handleCustomOAuthSubmit()} disabled={busyId === "custom-oauth" || !Object.entries(customOAuth).filter(([key]) => key !== "scopes").every(([, value]) => value.trim())}>
+                {busyId === "custom-oauth" ? "Starting…" : "Seal credentials & authorize"}
+              </button>
+              <span className="lc-muted">Owner/admin access and explicit space egress grants are required.</span>
+            </div>
+          </section>
         </div>
       </details>
 
       <Toast toast={toast} />
     </LivePage>
+  );
+}
+
+function AppTile({ app, busy, onConnect }: { app: AppCardModel; busy: boolean; onConnect: () => void }) {
+  return (
+    <div className="lc-app">
+      <span className="lc-app-icon" aria-hidden="true">
+        {app.logo ? <img src={app.logo} alt="" loading="lazy" /> : app.name.slice(0, 1).toUpperCase()}
+      </span>
+      <span className="lc-app-text">
+        <strong>{app.name}</strong>
+        <span>{app.connected ? app.description || app.provider : app.description || "Not connected"}</span>
+      </span>
+      {app.connected ? (
+        <>
+          <span className="lc-chip lc-chip-good">● Connected</span>
+          <span className="lc-app-used">{app.personal ? "Only you" : "Used by All bots"}</span>
+        </>
+      ) : (
+        <button type="button" className="lc-pill-btn lc-dark lc-sm" onClick={onConnect} disabled={busy} aria-label={`Connect ${app.name}`}>
+          {busy ? "Connecting…" : "Connect"}
+        </button>
+      )}
+    </div>
   );
 }
