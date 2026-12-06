@@ -137,8 +137,29 @@
 .lpc-bubble > :last-child {
   margin-bottom: 0;
 }
-.lpc-bubble p {
+.lpc-bubble p,
+.lpc-bubble ul,
+.lpc-bubble ol,
+.lpc-bubble pre,
+.lpc-bubble table,
+.lpc-bubble blockquote,
+.lpc-bubble h1,
+.lpc-bubble h2,
+.lpc-bubble h3,
+.lpc-bubble h4 {
   margin: 0 0 8px;
+}
+.lpc-bubble ul,
+.lpc-bubble ol {
+  padding-left: 20px;
+}
+.lpc-bubble li + li {
+  margin-top: 2px;
+}
+.lpc-bubble * + p,
+.lpc-bubble * + ul,
+.lpc-bubble * + ol {
+  margin-top: 8px;
 }
 .lpc-bubble pre {
   background: #fff;
@@ -710,7 +731,6 @@
   .lpc .lpc-list {
     padding: 4px 16px 16px;
     gap: 14px;
-    background: var(--lp-bg, #fafaf7);
   }
   .lpc-row {
     gap: 8px;

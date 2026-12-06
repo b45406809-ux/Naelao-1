@@ -1915,7 +1915,9 @@ export function Chat({
         return { name: member.botName, color: color.hex, rgb: color.rgb, role: member.projectId === group.rootProjectId ? "host bot" : "guest bot" };
       }
     }
-    const name = (m ? authorLabel(m, group?.names) : null) ?? project?.name ?? "Assistant";
+    // A one-bot chat always speaks as its bot; authorLabel's id-derived fallback ("Agent P Iva")
+    // is only useful when several agents share a thread.
+    const name = (!group && project?.name) || (m ? authorLabel(m, group?.names) : null) || project?.name || "Assistant";
     return { name, color: canvasColor.hex, rgb: canvasColor.rgb, role: "bot" };
   };
   const livePersonFor = (m: Message): LiveAuthor => {
