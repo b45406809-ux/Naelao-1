@@ -30,6 +30,8 @@ export interface LiveComposerProps {
   sendDisabled?: boolean | undefined;
   /** Alias kept for the chat slot: false disables sending. */
   canSend?: boolean | undefined;
+  /** Let people send (queue) a message while a reply is running. Defaults to true when onStop is given. */
+  allowSendWhileBusy?: boolean | undefined;
   disabled?: boolean | undefined;
   autoFocus?: boolean | undefined;
   onAttach?: (() => void) | undefined;
@@ -86,6 +88,7 @@ export function LiveComposer(props: LiveComposerProps) {
     onStop,
     sendDisabled,
     canSend,
+    allowSendWhileBusy,
     disabled,
     autoFocus,
     onAttach,
@@ -103,7 +106,9 @@ export function LiveComposer(props: LiveComposerProps) {
   const fallbackId = React.useId();
   const id = inputId ?? `lcz-${fallbackId.replace(/[:]/g, "")}`;
   const mode = composerButtonMode({ busy, value, onStop });
-  const blocked = Boolean(disabled || sendDisabled || canSend === false || !value.trim());
+  // canSend, when given, replaces the "has text" rule (e.g. files alone can be sent).
+  const blocked = Boolean(disabled || sendDisabled || (canSend === undefined ? !value.trim() : !canSend));
+  const busyBlocks = Boolean(busy) && !(allowSendWhileBusy ?? Boolean(onStop));
 
   // Auto-grow up to maxRows lines.
   useIsoLayoutEffect(() => {
@@ -119,7 +124,7 @@ export function LiveComposer(props: LiveComposerProps) {
 
   const submit = () => {
     if (mode === "stop") return;
-    if (blocked || busy) return;
+    if (blocked || busyBlocks) return;
     onSubmit();
   };
 
@@ -129,7 +134,7 @@ export function LiveComposer(props: LiveComposerProps) {
         <span aria-hidden="true" className="lcz-stop-square" />
       </button>
     ) : (
-      <button type="button" className="lcz-send send-btn" aria-label="Send" disabled={blocked || Boolean(busy)} onClick={submit}>
+      <button type="button" className="lcz-send send-btn" aria-label="Send" disabled={blocked || busyBlocks} onClick={submit}>
         <svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true">
           <g fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
             <path d="M9 14.5V3.5M4.5 8L9 3.5 13.5 8" />

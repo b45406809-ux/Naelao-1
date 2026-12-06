@@ -45,4 +45,13 @@ describe("LiveComposer", () => {
     expect(markup).toContain("mic");
     expect(markup).toContain("@Iva");
   });
+  it("queues a typed message while busy when a stop handler exists, and lets canSend override empty text", () => {
+    const sendable = (markup: string) => /<button[^>]*aria-label="Send"[^>]*>/.exec(markup)?.[0] ?? "";
+    const queued = renderToStaticMarkup(<LiveComposer value="next" onChange={vi.fn()} onSubmit={vi.fn()} busy onStop={vi.fn()} />);
+    expect(sendable(queued)).not.toContain("disabled");
+    const noQueue = renderToStaticMarkup(<LiveComposer value="next" onChange={vi.fn()} onSubmit={vi.fn()} busy />);
+    expect(sendable(noQueue)).toContain("disabled");
+    const filesOnly = renderToStaticMarkup(<LiveComposer value="" onChange={vi.fn()} onSubmit={vi.fn()} canSend />);
+    expect(sendable(filesOnly)).not.toContain("disabled");
+  });
 });
