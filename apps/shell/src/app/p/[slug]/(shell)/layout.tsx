@@ -113,7 +113,7 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
   const searchParams = useSearchParams();
   // Without a usable Space the person can still browse and create Spaces on Discover.
   const discoverTab = searchParams?.get("tab") ?? "";
-  const onSpacePicker = route === "/discover" && (discoverTab === "spaces" || discoverTab === "space-templates");
+  const onSpacePicker = route === "/discover" && (discoverTab === "spaces" || discoverTab === "space-templates" || discoverTab === "templates");
   const { toast, show } = useToast();
   useTheme();
 
