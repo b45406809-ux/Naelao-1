@@ -5,6 +5,20 @@ import { listAgentDefinitions, listProjects, type Project, type ThreadSummary } 
 import type { SessionCredentials } from "@/lib/api";
 import { Chat } from "./Chat";
 import { chatKind, mentionNamesFor } from "@/lib/chat-kinds";
+import { ChatCanvas } from "./live/ChatCanvas";
+import { GroupMembersCard } from "./live/GroupMembersCard";
+import { GroupTaskBoard } from "./GroupTaskBoard";
+import { AssistantSidePanelBody, type SidePanelTab } from "./AssistantSidePanels";
+import { CanvasContainer, type CanvasView } from "./CanvasContainer";
+import { useActiveSpace } from "@/lib/active-space-context";
+import type { CanvasTabKey } from "@/lib/canvas-layout";
+
+/** + Tabs picker entries backed by the existing assistant side panels or canvas views. */
+const TAB_PANELS: Partial<Record<CanvasTabKey, SidePanelTab>> = {
+  files: "files", tasks: "tasks", memory: "memory", inbox: "notifications", sched: "crons",
+  helpers: "sub-agents", skills: "skills", channels: "channels", local: "local-machine", model: "config",
+};
+const TAB_VIEWS: Partial<Record<CanvasTabKey, CanvasView>> = { terminal: "terminal", code: "code", computer: "gui", web: "micro-app" };
 
 export function ProjectCanvas({ project, threads, thread, spaceId, slug, session, supportContact, initialMessage }: { project: Project; threads: ThreadSummary[]; thread: ThreadSummary; spaceId: string; slug: string; session: SessionCredentials; supportContact?: string | null; initialMessage?: string }) {
   const [group, setGroup] = React.useState<{ members: Array<{ agentId: string; botName: string; projectId: string; projectName: string }>; names: Record<string, string>; rootProjectId: string } | null>(null);
@@ -46,7 +60,14 @@ export function ProjectCanvas({ project, threads, thread, spaceId, slug, session
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spaceId, thread.id]);
-  return <div className="project-workspace project-workspace-flat" data-testid="project-workspace">
+  const { activeSpaceId, isChildSpace } = useActiveSpace();
+  // Decided from the thread itself (not the async member lookup) so the canvas kind, and with it
+  // the mounted Chat, never flips while the group's names load.
+  const isGroup = (thread.bot_group_members?.some((member) => member.status === "accepted") ?? false) || Boolean(groupProjectIds);
+  const hostBotId = group?.rootProjectId ?? thread.group_host_bot_id ?? thread.project_id ?? project.id;
+  const viewerBotId = project.id;
+
+  const chat = (
     <Chat
       spaceId={spaceId}
       session={session}
@@ -58,9 +79,68 @@ export function ProjectCanvas({ project, threads, thread, spaceId, slug, session
       project={project}
       projectThreads={threads}
       slug={slug}
+      canvasMode
       {...(thread.session_id ? { sessionId: thread.session_id } : {})}
       {...(group ? { group: { ...group, viewerBotId: project.id, viewerAccessPreset: thread.viewer_group_access_presets?.[project.id] ?? null } } : { chatKind: chatKind(thread), mentionNames: mentionNamesFor(project, project.role === "space" ? "Space bot" : null) })}
       {...(initialMessage ? { initialMessage } : {})}
+    />
+  );
+
+  const renderTab = (key: CanvasTabKey) => {
+    const view = TAB_VIEWS[key];
+    if (view) return <CanvasContainer project={project} spaceId={spaceId} creds={session} standalone canvasView={view} />;
+    const panel = TAB_PANELS[key];
+    if (!panel) return null;
+    return (
+      <AssistantSidePanelBody
+        spaceId={spaceId}
+        session={session}
+        tab={panel}
+        agentId={project.role !== "space" ? project.default_agent_id : undefined}
+        projectId={project.id}
+        projectAgentIds={project.allowed_agent_ids}
+        sessionId={thread.session_id}
+        isChildSpace={isChildSpace && activeSpaceId === spaceId}
+      />
+    );
+  };
+
+  if (isGroup) {
+    const names = (group?.members ?? []).map((member) => member.botName);
+    return <div className="project-workspace project-workspace-flat" data-testid="project-workspace">
+      <ChatCanvas
+        kind="group"
+        ownerId={thread.id}
+        colorSeedId={hostBotId}
+        title={thread.title ?? "Group chat"}
+        subtitle={names.length ? `Group · ${names.join(", ")}` : "Group"}
+        headerActions={<a className="lp-cv-pill" href={`/p/${encodeURIComponent(slug)}/bots`}>Invite bot</a>}
+        cards={{
+          chat: { title: "Chat", bare: true, body: chat },
+          board: {
+            title: "Task board",
+            aside: "Shared by everyone here",
+            body: <GroupTaskBoard spaceId={spaceId} threadId={thread.id} botId={viewerBotId} hostBotId={hostBotId} acceptedPreset={thread.viewer_group_access_presets?.[viewerBotId] ?? null} session={session} />,
+          },
+          members: { title: "In this group", body: <GroupMembersCard thread={thread} members={group?.members ?? []} hostBotId={hostBotId} viewerBotId={viewerBotId} /> },
+        }}
+        renderTab={renderTab}
+      />
+    </div>;
+  }
+
+  return <div className="project-workspace project-workspace-flat" data-testid="project-workspace">
+    <ChatCanvas
+      kind="bot"
+      ownerId={project.id}
+      colorSeedId={project.id}
+      title={project.name}
+      subtitle={thread.title ?? undefined}
+      cards={{
+        main: { title: "Brief", bare: true, body: <CanvasContainer project={project} spaceId={spaceId} creds={session} standalone canvasView="deliverable" /> },
+        chat: { title: "Chat", bare: true, body: chat },
+      }}
+      renderTab={renderTab}
     />
   </div>;
 }

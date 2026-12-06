@@ -1,0 +1,682 @@
+/* Live plan UI chat canvas (LP4 one-bot chat, LP5 group chat). Scoped under `lp-cv-`.
+   --cv-hex / --cv-rgb are the canvas colour, --cv-split the left column width; set inline by
+   ChatCanvas. Tokens (--lp-*) come from live.css. */
+
+.lp-cv {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px 20px;
+  background: var(--lp-bg, #fafaf7);
+  color: var(--lp-ink, #17181c);
+  font-family: var(--lp-font, Inter, system-ui, sans-serif);
+  font-size: 13px;
+}
+
+/* Header: avatar, name, status, colour dots, Reset, + Tabs, lock. */
+.lp-cv-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  position: relative;
+  z-index: 10;
+}
+.lp-cv-avatar {
+  width: 28px;
+  height: 28px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--cv-hex);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.lp-cv-titles {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+.lp-cv-titles strong {
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lp-cv-titles span {
+  color: var(--lp-muted, #5f636b);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lp-cv-actions {
+  margin-left: auto;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.lp-cv-colors,
+.lp-cv-mobilecolors {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  min-height: 36px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(20, 20, 30, 0.08);
+}
+.lp-cv-colors button,
+.lp-cv-mobilecolors button {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.lp-cv-colors button[aria-pressed="true"],
+.lp-cv-mobilecolors button[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--cv-hex);
+}
+.lp-cv-mobilecolors {
+  justify-content: center;
+  background: var(--lp-surf, #f5f5f2);
+  box-shadow: none;
+  gap: 18px;
+  min-height: 48px;
+}
+.lp-cv-mobilecolors button {
+  width: 28px;
+  height: 28px;
+}
+.lp-cv-pill {
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 0;
+  background: #fff;
+  color: var(--lp-ink, #17181c);
+  box-shadow: 0 1px 3px rgba(20, 20, 30, 0.08);
+  font: inherit;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.lp-cv-pill.soft {
+  background: var(--lp-surf, #f5f5f2);
+  box-shadow: none;
+  font-size: 12px;
+}
+.lp-cv-pill.dark {
+  background: var(--lp-ink, #17181c);
+  color: #fff;
+}
+.lp-cv-pill.tint {
+  background: var(--cv-hex);
+  color: #fff;
+}
+
+/* + Tabs picker: 2-column bento in three groups. */
+.lp-cv-picker {
+  position: absolute;
+  right: 0;
+  top: 46px;
+  width: 452px;
+  max-height: min(680px, calc(100vh - 120px));
+  padding: 16px;
+  box-sizing: border-box;
+  border-radius: 22px;
+  background: #fff;
+  box-shadow: var(--lp-pop-shadow, 0 2px 6px rgba(20, 20, 30, 0.1), 0 24px 60px rgba(20, 20, 30, 0.22));
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  z-index: 40;
+  text-align: left;
+}
+.lp-cv-pickhead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lp-cv-pickhead strong {
+  font-size: 14px;
+}
+.lp-cv-pickhead span {
+  color: var(--lp-muted, #5f636b);
+  font-size: 12px;
+}
+.lp-cv-pickhead button {
+  margin-left: auto;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--lp-surf, #f5f5f2);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.lp-cv-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: var(--lp-surf, #f5f5f2);
+  color: var(--lp-muted, #5f636b);
+}
+.lp-cv-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  font: inherit;
+  background: transparent;
+  color: var(--lp-ink, #17181c);
+}
+.lp-cv-sr {
+  position: absolute;
+  left: -9999px;
+}
+.lp-cv-pickscroll {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  min-height: 0;
+}
+.lp-cv-pickgroup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lp-cv-eyebrow {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--lp-muted, #5f636b);
+}
+.lp-cv-bento {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.lp-cv-pick {
+  position: relative;
+  min-height: 64px;
+  padding: 10px 12px;
+  box-sizing: border-box;
+  border-radius: 14px;
+  border: 1px solid var(--lp-line, #ececE8);
+  background: #fff;
+  color: var(--lp-ink, #17181c);
+  font: inherit;
+  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+}
+.lp-cv-pick.compact {
+  min-height: 44px;
+}
+.lp-cv-pick.on {
+  border-color: var(--cv-hex);
+  background: rgba(var(--cv-rgb), 0.06);
+}
+.lp-cv-pick:focus-visible,
+.lp-cv-pill:focus-visible,
+.lp-cv-drag:focus-visible {
+  outline: 2px solid var(--cv-hex);
+  outline-offset: 2px;
+}
+.lp-cv-tabicon {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: 9px;
+  background: rgba(var(--cv-rgb), 0.12);
+  color: var(--cv-hex);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.lp-cv-picktext {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.lp-cv-picktext span {
+  font-size: 11px;
+  color: var(--lp-muted, #5f636b);
+  line-height: 1.3;
+}
+.lp-cv-tick {
+  position: absolute;
+  right: 8px;
+  top: 8px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--cv-hex);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.lp-cv-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--lp-muted, #5f636b);
+}
+
+/* Canvas: tinted rounded area with two columns of cards. */
+.lp-cv-canvas {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  gap: 24px;
+  padding: 24px;
+  box-sizing: border-box;
+  border-radius: 34px;
+  background-color: rgba(var(--cv-rgb), 0.07);
+  border: 1.5px solid rgba(var(--cv-rgb), 0.28);
+  position: relative;
+}
+.lp-cv.unlocked .lp-cv-canvas {
+  background-image: radial-gradient(rgba(var(--cv-rgb), 0.28) 1.2px, transparent 1.3px);
+  background-size: 20px 20px;
+}
+.lp-cv-col {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.lp-cv-col.left {
+  flex: 0 0 calc(var(--cv-split) - 12px);
+}
+.lp-cv-col.right {
+  flex: 1 1 0;
+}
+.lp-cv:not(.mobile) .lp-cv-col:empty {
+  display: none;
+}
+.lp-cv-split {
+  position: absolute;
+  top: 24px;
+  bottom: 24px;
+  left: calc(24px + (100% - 48px) * var(--cv-split-n));
+  width: 8px;
+  margin-left: -4px;
+  border-radius: 4px;
+  cursor: col-resize;
+  background: rgba(var(--cv-rgb), 0.18);
+  z-index: 5;
+  touch-action: none;
+}
+.lp-cv-split:hover {
+  background: rgba(var(--cv-rgb), 0.45);
+}
+
+.lp-cv-card {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 140px;
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border-radius: 26px;
+  box-shadow: var(--lp-card-shadow, 0 1px 2px rgba(20, 20, 30, 0.04), 0 12px 32px rgba(20, 20, 30, 0.07));
+  outline: 2px solid transparent;
+  outline-offset: 4px;
+}
+.lp-cv.unlocked .lp-cv-card {
+  outline: 2px dashed rgba(var(--cv-rgb), 0.6);
+}
+.lp-cv-card.drop,
+.lp-cv-tabsrow.drop {
+  outline: 2px solid var(--cv-hex) !important;
+  outline-offset: 6px;
+}
+.lp-cv-cardhead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 18px 20px 10px;
+  flex: none;
+}
+.lp-cv-cardhead strong {
+  font-size: 13px;
+}
+.lp-cv-aside {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--lp-muted, #5f636b);
+}
+.lp-cv-cardbody {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 20px 18px;
+  border-radius: 0 0 26px 26px;
+}
+.lp-cv-host {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.lp-cv-card.bare .lp-cv-host {
+  height: 100%;
+}
+.lp-cv-card.bare .lp-cv-cardbody {
+  padding: 0;
+  overflow: hidden;
+  border-radius: 26px;
+  display: flex;
+  flex-direction: column;
+}
+.lp-cv-cardx {
+  margin-left: auto;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: var(--lp-muted, #5f636b);
+  font: inherit;
+  font-size: 15px;
+  cursor: pointer;
+}
+.lp-cv-cardx:hover {
+  background: var(--lp-surf, #f5f5f2);
+}
+
+/* Picked tabs: a row of up to three cards under the main card. */
+.lp-cv-tabsrow {
+  position: relative;
+  flex: 1 1 0;
+  min-height: 180px;
+  display: flex;
+  gap: 16px;
+  border-radius: 26px;
+  outline: 2px solid transparent;
+  outline-offset: 4px;
+}
+.lp-cv-tabcard {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+}
+.lp-cv-tabcard .lp-cv-cardhead {
+  padding: 14px 16px 8px;
+}
+.lp-cv-tabcard .lp-cv-cardbody {
+  padding: 0 16px 14px;
+  font-size: 12.5px;
+}
+.lp-cv-tabcard .lp-cv-tabicon {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+}
+
+/* Unlocked controls: drag pill, hide ×, resize corner. */
+.lp-cv-drag {
+  position: absolute;
+  left: 50%;
+  top: -14px;
+  transform: translateX(-50%);
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--cv-hex);
+  color: #fff;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: grab;
+  white-space: nowrap;
+  z-index: 6;
+}
+.lp-cv-tabsrow > .lp-cv-drag {
+  top: -24px;
+}
+.lp-cv-hide {
+  position: absolute;
+  right: -10px;
+  top: -10px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 0;
+  background: #fff;
+  color: var(--lp-ink, #17181c);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.2);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  z-index: 6;
+}
+.lp-cv-resize {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: #fff;
+  border: 2px solid var(--cv-hex);
+  box-sizing: border-box;
+  cursor: ns-resize;
+  touch-action: none;
+  z-index: 6;
+}
+
+/* The existing Chat inside the chat card: its own workspace panel becomes an "All tools"
+   overlay over the card, opened from the chat header, instead of a side column. */
+.lp-cv-chat .chat-layout {
+  flex: 1;
+  min-height: 0;
+  height: 100%;
+}
+.lp-cv:not(.mobile) .lp-cv-chat .thread-topbar {
+  border-radius: 26px 26px 0 0;
+}
+.lp-cv-chat .chat-area {
+  padding-top: 12px;
+}
+.lp-cv:not(.mobile) .lp-cv-chat .workspace-tab-rail {
+  display: none;
+}
+.lp-cv:not(.mobile) .lp-cv-chat .workspace-panel-shell {
+  width: 0 !important;
+  min-width: 0;
+  position: static;
+}
+.lp-cv:not(.mobile) .lp-cv-chat .workspace-panel-shell.open .thread-panel {
+  position: absolute;
+  inset: 0;
+  width: auto !important;
+  z-index: 20;
+  border-radius: 26px;
+  margin: 0;
+}
+.lp-cv:not(.mobile) .lp-cv-chat .thread-panel-resizer,
+.lp-cv:not(.mobile) .lp-cv-chat .thread-panel-backdrop {
+  display: none;
+}
+.lp-cv:not(.mobile) .lp-cv-chat .thread-workspace-control {
+  display: flex;
+}
+.lp-cv:not(.mobile) .lp-cv-chat .thread-mobile-menu {
+  display: none;
+}
+
+/* Group members card. */
+.lp-cv-members {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lp-cv-member {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+}
+.lp-cv-member > span:first-child {
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.lp-cv-member div {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.lp-cv-member small {
+  color: var(--lp-muted, #5f636b);
+  font-size: 11.5px;
+}
+
+/* Phone: no tint or columns. A one-bot chat shows only its Chat card; a group shows the
+   switcher's active view. */
+.lp-cv.mobile {
+  padding: 0;
+  gap: 0;
+  background: transparent;
+}
+.lp-cv.mobile .lp-cv-canvas {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  gap: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+.lp-cv.mobile .lp-cv-col {
+  display: contents;
+}
+.lp-cv.mobile .lp-cv-card,
+.lp-cv.mobile .lp-cv-tabsrow {
+  display: none;
+}
+.lp-cv.mobile .lp-cv-card[data-mobile-active],
+.lp-cv.mobile .lp-cv-tabsrow[data-mobile-active] {
+  display: flex;
+  flex: 1 1 auto;
+  border-radius: 0;
+  box-shadow: none;
+  min-height: 0;
+}
+.lp-cv.mobile .lp-cv-tabsrow[data-mobile-active] {
+  flex-direction: column;
+  overflow-y: auto;
+  padding: 12px;
+  gap: 12px;
+}
+.lp-cv.mobile .lp-cv-tabsrow[data-mobile-active] .lp-cv-tabcard {
+  flex: none;
+  min-height: 220px;
+  border-radius: 20px;
+  border: 1px solid var(--lp-line, #ececE8);
+}
+.lp-cv.mobile .lp-cv-card.bare .lp-cv-cardbody,
+.lp-cv.mobile .lp-cv-cardbody {
+  border-radius: 0;
+}
+.lp-cv-mtabs {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--lp-line, #ececE8);
+  background: #fff;
+  flex: none;
+}
+.lp-cv-mtabs > button:not(.lp-cv-mplus) {
+  min-height: 44px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--lp-surf, #f5f5f2);
+  color: var(--lp-ink, #17181c);
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.lp-cv-mtabs > button[aria-pressed="true"] {
+  background: var(--cv-hex);
+  color: #fff;
+}
+.lp-cv-mplus {
+  margin-left: auto;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 50%;
+  border: 0;
+  background: var(--lp-ink, #17181c);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.lp-cv.mobile .lp-cv-picker {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  top: auto;
+  width: auto;
+  max-height: 82vh;
+  border-radius: 24px 24px 0 0;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom));
+  z-index: 300;
+}
+.lp-cv.mobile .lp-cv-pick {
+  min-height: 56px;
+}
+.lp-cv-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 20, 30, 0.35);
+  z-index: 299;
+}

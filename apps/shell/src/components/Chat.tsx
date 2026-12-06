@@ -274,6 +274,7 @@ export function Chat({
   projectThreads = [],
   slug,
   group,
+  canvasMode = false,
 }: {
   spaceId: string;
   session: SessionCredentials;
@@ -308,6 +309,9 @@ export function Chat({
   chatKind?: ChatKind | null;
   /** Lower-case handles that call this bot in a group chat (see mentionNamesFor). */
   mentionNames?: string[];
+  /** Mounted inside the Live plan chat canvas card: the workspace panel starts closed and opens
+   *  as an "All tools" overlay over the card (styles in app/live-canvas.css). */
+  canvasMode?: boolean;
 }) {
   // Only used to label/scope the composer dock. Compared against the space this Chat was actually
   // given: the dock's member stack must never describe a DIFFERENT space than the conversation
@@ -380,7 +384,7 @@ export function Chat({
   // runs once, right after mount, and closes it on a narrow viewport — a real bug caught by
   // screenshotting a real phone-width load: the composer/messages were completely invisible
   // behind the panel on first render.
-  const [panelOpen, setPanelOpen] = React.useState(true);
+  const [panelOpen, setPanelOpen] = React.useState(!canvasMode);
   const [panelWidth, setPanelWidth] = React.useState(250);
   const [panelResizeStart, setPanelResizeStart] = React.useState<{ x: number; width: number } | null>(null);
   const startPanelResize = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -1832,7 +1836,7 @@ export function Chat({
 
   return (
     <div
-      className={["chat-layout", phoneTabs ? "lp-mchat" : "", phoneTabs && panelOpen ? "lp-mchat-panel" : ""].filter(Boolean).join(" ")}
+      className={["chat-layout", canvasMode ? "chat-layout--canvas" : "", phoneTabs ? "lp-mchat" : "", phoneTabs && panelOpen ? "lp-mchat-panel" : ""].filter(Boolean).join(" ")}
       style={phoneTabs ? ({ "--lp-bot": canvasColor.hex, "--lp-bot-rgb": canvasColor.rgb } as React.CSSProperties) : undefined}
     >
       <div className="lp-mchat-column" style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
