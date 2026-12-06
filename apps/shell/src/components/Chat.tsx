@@ -113,6 +113,7 @@ import { useBotCanvasPrefs } from "@/lib/bot-canvas-prefs";
 import { botColor, initialOf } from "@/lib/bot-color";
 import { LiveAttachment, LiveAvatar, LiveChatHeader, LiveHandoff, LiveMessageRow, LiveStatusLine, LiveSteps, formatClock, type LiveAuthor } from "./live/chat/LiveMessage";
 import { LiveApprovalCard, LiveFileCard, LiveQuestionCard } from "./live/chat/LiveCards";
+import { findMentions, highlightMentions, type MentionTarget } from "./live/chat/mention-highlight";
 import { LiveComposerSlot } from "./live/chat/LiveComposerSlot";
 
 const POLL_INTERVAL_MS = 1500;
@@ -715,6 +716,32 @@ export function Chat({
   const [resolvedApprovalIds, setResolvedApprovalIds] = React.useState<Set<string>>(() => new Set());
 
   const endRef = React.useRef<HTMLDivElement>(null);
+  // Group chats colour "@Bot" in every message with that bot's colour (LPGroup / MGroup).
+  const liveListRef = React.useRef<HTMLDivElement>(null);
+  const mentionTargets = React.useMemo<MentionTarget[]>(
+    () => (group?.members ?? []).map((member) => ({ name: member.botName, color: botColor(member.projectId) })),
+    [group],
+  );
+  React.useEffect(() => {
+    const list = liveListRef.current;
+    if (!canvasMode || !list || mentionTargets.length === 0) return;
+    let frame = 0;
+    let clear = highlightMentions(list, mentionTargets);
+    // Streaming, reveal animation and new rows change the text: rescan once per frame.
+    const observer = new MutationObserver(() => {
+      if (frame) return;
+      frame = window.requestAnimationFrame(() => {
+        frame = 0;
+        clear = highlightMentions(list, mentionTargets);
+      });
+    });
+    observer.observe(list, { childList: true, subtree: true, characterData: true });
+    return () => {
+      observer.disconnect();
+      if (frame) window.cancelAnimationFrame(frame);
+      clear();
+    };
+  }, [canvasMode, mentionTargets]);
   const sseRef = React.useRef<EventSource | null>(null);
   const pollTimerRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
   const pollDeadlineRef = React.useRef(0);
@@ -2136,7 +2163,7 @@ export function Chat({
   );
   const liveView = (
     <>
-      <div className="chat-area lpc-list" aria-live="polite">
+      <div ref={liveListRef} className="chat-area lpc-list" aria-live="polite">
         {projectId && <ProjectPullRequestPanel spaceId={spaceId} projectId={projectId} session={session} />}
         {liveRows}
         {isLoading && streamingContent && (
@@ -2215,11 +2242,25 @@ export function Chat({
         )}
         {group && (
           <div className="lpc-mentions" aria-label="Mention a bot">
-            {group.members.map((member) => (
-              <button key={member.projectId} type="button" onClick={() => { setInput((current) => `${current}${current && !current.endsWith(" ") ? " " : ""}@${member.botName} `); inputRef.current?.focus(); }}>
-                <LiveAvatar author={{ name: member.botName, color: botColor(member.projectId).hex }} size={20} />@{member.botName}
-              </button>
-            ))}
+            {group.members.map((member) => {
+              const color = botColor(member.projectId);
+              const picked = findMentions(input, [{ name: member.botName, color }]).length > 0;
+              return (
+                <button
+                  key={member.projectId}
+                  type="button"
+                  aria-pressed={picked}
+                  className={picked ? "picked" : undefined}
+                  style={{ "--at-rgb": color.rgb, "--at-hex": color.hex } as React.CSSProperties}
+                  onClick={() => {
+                    if (!picked) setInput((current) => `${current}${current && !current.endsWith(" ") ? " " : ""}@${member.botName} `);
+                    inputRef.current?.focus();
+                  }}
+                >
+                  <LiveAvatar author={{ name: member.botName, color: color.hex }} size={20} />@{member.botName}
+                </button>
+              );
+            })}
           </div>
         )}
         {(pendingUploads.length > 0 || inspectedElement || liveUploading) && (

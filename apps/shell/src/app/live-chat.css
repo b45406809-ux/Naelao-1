@@ -836,3 +836,16 @@
     margin-left: -8px;
   }
 }
+
+/* Group mention chips (LPGroup): tinted with the bot's colour; filled once the draft names it. */
+.lpc .lpc-mentions button {
+  background: rgba(var(--at-rgb, 23, 24, 28), 0.1);
+  color: var(--at-hex, inherit);
+}
+.lpc .lpc-mentions button.picked {
+  background: var(--at-hex, #17181c);
+  color: #fff;
+}
+.lpc .lpc-mentions button.picked .lpc-avatar {
+  box-shadow: 0 0 0 1.5px #fff;
+}
