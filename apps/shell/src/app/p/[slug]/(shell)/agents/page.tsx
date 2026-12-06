@@ -15,7 +15,11 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Card, CardTitle, CardDesc, Button, Modal } from "@naelao/ui";
+import { Button, Modal } from "@naelao/ui";
+import { botColor } from "@/lib/bot-color";
+import "@/app/live-pages-core-lists.css";
+import { LiveBotAvatar, LiveCard, LivePage, LivePageHeader } from "@/components/live/LivePage";
+import { LiveIcon } from "@/components/live/icons";
 import { useProduct } from "@/lib/product-context";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
@@ -159,45 +163,55 @@ export default function AgentsPage() {
   }
 
   return (
-    <div className="page-view">
-      <div className="page-header" style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
-        <div>
-          <div className="page-title">Workers</div>
-          <div className="page-subtitle">
-            The specialist workers in {isChildSpace && activeSpaceName ? activeSpaceName : product.product_name},
-            alongside your assistant. Open one to set what it may do on its own.
-          </div>
-        </div>
-        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-          <Button variant="secondary" onClick={() => void openCustomBuilder(true)}>Create domain worker</Button>
-          <Button variant="secondary" onClick={() => void openCustomBuilder()}>+ Create custom worker</Button>
-        </div>
-      </div>
+    <LivePage className="lp-workers">
+      <LivePageHeader
+        title="Workers"
+        sub={<>
+          The specialist workers in {isChildSpace && activeSpaceName ? activeSpaceName : product.product_name},
+          alongside your assistant. Open one to set what it may do on its own.
+        </>}
+        actions={<>
+          <button type="button" className="lp-btn" onClick={() => void openCustomBuilder(true)}>Create domain worker</button>
+          <button type="button" className="lp-btn lp-btn-primary" onClick={() => void openCustomBuilder()}>
+            <LiveIcon name="plus" size={16} />
+            Create custom worker
+          </button>
+        </>}
+      />
 
       {loading ? (
-        <p style={{ color: "var(--text3)", fontSize: 13 }}>Loading…</p>
+        <LiveCard><output className="lp-empty">Loading…</output></LiveCard>
       ) : failed ? (
-        <p style={{ color: "var(--text3)", fontSize: 13 }}>
-          Couldn&apos;t load the agent list just now.{" "}
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => window.location.reload()}>
+        <div className="lp-alert">
+          <span>Couldn&apos;t load the agent list just now.</span>
+          <button type="button" className="lp-btn lp-btn-sm" onClick={() => window.location.reload()}>
             Try again
           </button>
-        </p>
+        </div>
       ) : agents.length === 0 ? (
-        <p style={{ color: "var(--text3)", fontSize: 13 }}>
-          No workers here yet. Your Space Assistant can delegate work; create a reusable worker here when you need one.
-        </p>
+        <LiveCard>
+          <p className="lp-empty">
+            No workers here yet. Your Space Assistant can delegate work; create a reusable worker here when you need one.
+          </p>
+        </LiveCard>
       ) : (
-        <div className="grid-3">
-          {agents.map((a) => (
-            <Link key={a.id} href={`/p/${product.slug}/agents/${encodeURIComponent(a.id)}`} style={{ textDecoration: "none" }}>
-              <Card>
-                <CardTitle>{a.name ?? a.id}</CardTitle>
-                {a.description && <CardDesc>{a.description}</CardDesc>}
-                <div style={{ marginTop: 10, fontSize: 12, color: "var(--accent)" }}>Configure →</div>
-              </Card>
-            </Link>
-          ))}
+        <div className="lp-grid lp-grid-3">
+          {agents.map((a) => {
+            const color = botColor(a.id);
+            return (
+              <Link key={a.id} href={`/p/${product.slug}/agents/${encodeURIComponent(a.id)}`} className="lp-card lp-cl-bot-card lp-cl-link-card" style={{ ["--lp-bot" as string]: color.hex, ["--lp-bot-rgb" as string]: color.rgb }}>
+                <div className="lp-cl-bot-head">
+                  <LiveBotAvatar id={a.id} name={a.name ?? a.id} size={40} />
+                  <div className="lp-row-text">
+                    <strong>{a.name ?? a.id}</strong>
+                    <span>Worker</span>
+                  </div>
+                </div>
+                {a.description && <p className="lp-cl-bot-desc">{a.description}</p>}
+                <div className="lp-cl-bot-meta lp-cl-configure">Configure →</div>
+              </Link>
+            );
+          })}
         </div>
       )}
 
@@ -306,11 +320,11 @@ export default function AgentsPage() {
         </div>
       </Modal>
       <Toast toast={toast} />
-    </div>
+    </LivePage>
   );
 }
 
 const inputStyle: React.CSSProperties = {
   width: "100%", padding: "8px 10px", fontSize: 13, borderRadius: 8,
-  border: "1px solid var(--border)", background: "var(--surface1, var(--bg))", color: "var(--text1)",
+  border: "1px solid var(--border)", background: "var(--surface, var(--bg))", color: "var(--text)",
 };

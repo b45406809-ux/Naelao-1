@@ -1,0 +1,218 @@
+/* Live plan UI — Bots, Sessions, Approvals, Projects and Workers pages (LP6).
+   Builds on app/live-pages.css; everything here is scoped under .lp-page. */
+
+/* ── Sessions table ── */
+.lp-page .lp-cl-table-card {
+  padding: 16px 8px;
+}
+.lp-page .lp-cl-session-cols {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 170px 70px;
+  align-items: center;
+  gap: 12px;
+}
+.lp-page .lp-table-head.lp-cl-session-cols {
+  padding: 0 12px 6px;
+}
+.lp-page .lp-cl-right {
+  text-align: right;
+}
+.lp-page .lp-cl-status {
+  min-width: 0;
+}
+.lp-page .lp-cl-status .lp-chip {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lp-page .lp-cl-icon {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--lp-surf);
+  color: var(--lp-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.lp-page .lp-cl-session-cols .lp-group-avatar {
+  width: 28px;
+  height: 28px;
+}
+
+/* ── Approvals ── */
+.lp-page .lp-cl-approvals {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: start;
+}
+.lp-page .lp-cl-approval-list .lp-row-time {
+  text-align: right;
+}
+.lp-page .lp-cl-space-link {
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--lp-muted);
+}
+.lp-page .lp-cl-space-link:hover {
+  color: var(--lp-ink);
+  text-decoration: underline;
+}
+.lp-page .lp-cl-reason {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--lp-surf);
+  line-height: 1.55;
+}
+.lp-page .lp-cl-params {
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--lp-line);
+  background: #fff;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 260px;
+  overflow-y: auto;
+}
+.lp-page .lp-cl-decide > div {
+  flex-wrap: wrap;
+}
+
+/* ── Bot cards (Bots, Projects, Workers) ── */
+.lp-page .lp-cl-section-title {
+  margin: 4px 4px 10px;
+}
+.lp-page .lp-cl-bot-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  color: var(--lp-ink);
+  text-decoration: none;
+  background: linear-gradient(rgba(var(--lp-bot-rgb, 23, 24, 28), 0.05), rgba(var(--lp-bot-rgb, 23, 24, 28), 0.05)), #fff;
+}
+.lp-page .lp-cl-link-card {
+  transition: box-shadow 0.15s;
+}
+.lp-page .lp-cl-link-card:hover {
+  box-shadow: var(--lp-pop-shadow);
+}
+.lp-page .lp-cl-link-card:focus-visible {
+  outline: 2px solid var(--lp-ink);
+  outline-offset: 2px;
+}
+.lp-page .lp-cl-bot-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.lp-page .lp-cl-bot-head .lp-row-text strong {
+  font-size: 15px;
+}
+.lp-page .lp-cl-bot-head > .lp-chip {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lp-page .lp-cl-bot-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--lp-ink);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.lp-page .lp-cl-bot-meta {
+  font-size: 12px;
+  color: var(--lp-muted);
+  margin-top: auto;
+}
+.lp-page .lp-cl-configure {
+  font-weight: 600;
+  color: var(--lp-ink);
+}
+.lp-page .lp-cl-bot-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.lp-page .lp-cl-hire {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 6px;
+  min-height: 180px;
+  padding: 20px;
+  border-radius: 22px;
+  border: 1.5px dashed var(--lp-btn-line);
+  background: transparent;
+  color: var(--lp-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lp-page .lp-cl-hire:hover {
+  background: #fff;
+}
+.lp-page .lp-cl-hire span:not(.lp-cl-hire-icon) {
+  font-size: 12px;
+  color: var(--lp-muted);
+}
+.lp-page .lp-cl-hire-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--lp-ink);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.lp-page .lp-cl-inline-avatar {
+  display: inline-flex;
+  vertical-align: middle;
+  margin-right: 8px;
+}
+.lp-page .lp-cl-groups .grid-3 .card {
+  background: var(--lp-surf);
+  box-shadow: none;
+}
+
+@media (max-width: 900px) {
+  .lp-page .lp-cl-session-cols {
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+  }
+  .lp-page .lp-cl-session-cols .lp-cl-status {
+    display: none;
+  }
+  .lp-page .lp-table-head.lp-cl-session-cols {
+    display: none;
+  }
+  .lp-page a.lp-row,
+  .lp-page button.lp-row {
+    min-height: 56px;
+  }
+  .lp-page .lp-cl-approvals {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lp-page .lp-cl-hire {
+    min-height: 120px;
+  }
+}
+
+.lp-page output.lp-empty {
+  display: block;
+}

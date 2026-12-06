@@ -5,7 +5,11 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Button, Card, CardTitle, CardDesc, CardMeta, Modal, FormInput, FormTextarea, useToast, Toast } from "@naelao/ui";
+import { Button, Modal, FormInput, FormTextarea, useToast, Toast } from "@naelao/ui";
+import { botColor } from "@/lib/bot-color";
+import "@/app/live-pages-core-lists.css";
+import { LiveBotAvatar, LiveCard, LivePage, LivePageHeader, LivePill } from "@/components/live/LivePage";
+import { LiveIcon } from "@/components/live/icons";
 import { useProduct } from "@/lib/product-context";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
@@ -76,32 +80,43 @@ export default function ProjectsAllPage() {
   }
 
   return (
-    <div className="page-view">
-      <div className="page-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-        <div>
-          <div className="page-title">All Projects</div>
-          <div className="page-subtitle">Workspaces your agents access through threads.</div>
-        </div>
-        <Button onClick={openModal} disabled={loading || !!loadError}>New Project</Button>
-      </div>
+    <LivePage className="lp-projects">
+      <LivePageHeader
+        title="All Projects"
+        sub="Workspaces your agents access through threads."
+        actions={
+          <button type="button" className="lp-btn lp-btn-primary" onClick={openModal} disabled={loading || !!loadError}>
+            <LiveIcon name="plus" size={16} />
+            New Project
+          </button>
+        }
+      />
 
       {loading ? (
-        <p style={{ color: "var(--text3)", fontSize: 13 }}>Loading…</p>
+        <LiveCard><output className="lp-empty">Loading…</output></LiveCard>
       ) : loadError ? (
-        <div role="alert"><p>{loadError}</p><Button variant="secondary" onClick={() => void refresh()}>Retry</Button></div>
+        <div className="lp-alert" role="alert"><span>{loadError}</span><button type="button" className="lp-btn lp-btn-sm" onClick={() => void refresh()}>Retry</button></div>
       ) : projects.length === 0 ? (
-        <p style={{ color: "var(--text3)", fontSize: 13 }}>No projects yet.</p>
+        <LiveCard><p className="lp-empty">No projects yet.</p></LiveCard>
       ) : (
-        <div className="grid-3">
-          {projects.map((p) => (
-            <Link key={p.id} href={botHref(product.slug, p.id)} style={{ textDecoration: "none" }}>
-              <Card>
-                <CardTitle>{p.name}</CardTitle>
-                {p.description && <CardDesc>{p.description}</CardDesc>}
-                <CardMeta>{p.max_threads > 0 ? `Up to ${p.max_threads} threads` : "Unlimited threads"}</CardMeta>
-              </Card>
-            </Link>
-          ))}
+        <div className="lp-grid lp-grid-3">
+          {projects.map((p) => {
+            const color = botColor(p.id);
+            return (
+              <Link key={p.id} href={botHref(product.slug, p.id)} className="lp-card lp-cl-bot-card lp-cl-link-card" style={{ ["--lp-bot" as string]: color.hex, ["--lp-bot-rgb" as string]: color.rgb }}>
+                <div className="lp-cl-bot-head">
+                  <LiveBotAvatar id={p.id} name={p.name} size={40} />
+                  <div className="lp-row-text">
+                    <strong>{p.name}</strong>
+                    <span>{p.role === "space" ? "Space bot" : p.kind ?? "Project"}</span>
+                  </div>
+                  {p.bot_paused ? <LivePill tone="muted">Paused</LivePill> : null}
+                </div>
+                {p.description && <p className="lp-cl-bot-desc">{p.description}</p>}
+                <div className="lp-cl-bot-meta">{p.max_threads > 0 ? `Up to ${p.max_threads} threads` : "Unlimited threads"}</div>
+              </Link>
+            );
+          })}
         </div>
       )}
 
@@ -129,6 +144,6 @@ export default function ProjectsAllPage() {
         </form>
       </Modal>
       <Toast toast={toast} />
-    </div>
+    </LivePage>
   );
 }

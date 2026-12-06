@@ -11,6 +11,12 @@ import { BotAvatar } from "@/lib/botAvatar";
 import { relativeTime } from "@/lib/relativeTime";
 import { canManageSpaceSettings } from "@/lib/roles";
 import { botChatHref, botHref } from "@/lib/bot-routes";
+import { botColor } from "@/lib/bot-color";
+import "@/app/live-pages-core-lists.css";
+import { LiveBotAvatar, LiveCard, LiveChips, LivePage, LivePageHeader, LivePill } from "@/components/live/LivePage";
+import { LiveIcon } from "@/components/live/icons";
+
+type BotsFilter = "all" | "mine" | "groups" | "paused";
 
 export default function ProjectBotsPage() {
   const product = useProduct();
@@ -53,6 +59,7 @@ export default function ProjectBotsPage() {
   const [groupCreating, setGroupCreating] = React.useState(false);
   const [groupError, setGroupError] = React.useState<string | null>(null);
   const [reviewNotes, setReviewNotes] = React.useState<Record<string, string>>({});
+  const [filter, setFilter] = React.useState<BotsFilter>("all");
 
   const refresh = React.useCallback(async () => {
     if (!session) return;
@@ -151,6 +158,13 @@ export default function ProjectBotsPage() {
     return (id && (agentById.get(id)?.name ?? agentById.get(id.replace(/^[^:]*:/, ""))?.name)) || `${project.name} Bot`;
   }, [agentById]);
   const botProjects = React.useMemo(() => projects.filter((project) => project.default_agent_id), [projects]);
+  const ownedBotIds = React.useMemo(() => new Set(groupCandidates.filter((candidate) => candidate.owned_by_viewer).map((candidate) => candidate.id)), [groupCandidates]);
+  const matchesFilter = React.useCallback((project: Project) => {
+    if (filter === "mine") return ownedBotIds.has(project.id) || (!!session && project.created_by === session.endUserId);
+    if (filter === "paused") return !!project.bot_paused;
+    return filter === "all";
+  }, [filter, ownedBotIds, session]);
+  const pausedCount = React.useMemo(() => projects.filter((project) => project.bot_paused).length, [projects]);
   const botGroupNameById = React.useMemo(() => new Map(groupCandidates.map((candidate) => [candidate.id, candidate.name])), [groupCandidates]);
   const ownedGroupCandidates = React.useMemo(() => groupCandidates.filter((candidate) => candidate.owned_by_viewer), [groupCandidates]);
   const groupHostHasDailyCap = (projects.find((project) => project.id === groupHostBotId)?.daily_spend_cap_credits ?? 0) > 0;
@@ -346,20 +360,36 @@ export default function ProjectBotsPage() {
   }
 
   return (
-    <div className="page-view">
-      <div className="page-header" style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-        <div>
-        <div className="page-title">Bots</div>
-        <div className="page-subtitle">Bots handle a job inside this Space. Each bot has its own chats, knowledge, permissions, and workspace.</div>
-        </div>
-        {/* A new Bot is a new Project (one Bot per Project); creation lives on the projects list. */}
-        <Button onClick={() => router.push(`/p/${product.slug}/projects/all`)}>New bot</Button>
-      </div>
-      <div role="note" style={{ border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", padding: 12, marginBottom: 16, color: "var(--text2)", fontSize: 12.5 }}>
-        Bots use the same planner and worker system as the Space bot, with their own tools and workspace. Customer-facing channel handlers are separate extensions and never open owner or group chats.
-      </div>
+    <LivePage className="lp-bots">
+      <LivePageHeader
+        title="Bots"
+        sub={!loading && !loadError && projects.length > 0
+          ? `${botProjects.filter((project) => project.role !== "space").length} bot${botProjects.filter((project) => project.role !== "space").length === 1 ? "" : "s"}${projects.some((project) => project.role === "space") ? ", 1 space bot" : ""}, ${groupThreads.length} group${groupThreads.length === 1 ? "" : "s"}`
+          : "Bots handle a job inside this Space. Each bot has its own chats, knowledge, permissions, and workspace."}
+        actions={<>
+          <LiveChips<BotsFilter>
+            label="Filter bots"
+            value={filter}
+            onChange={setFilter}
+            options={[
+              { key: "all", label: "All" },
+              { key: "mine", label: "Mine" },
+              { key: "groups", label: "Groups" },
+              { key: "paused", label: pausedCount ? `Paused · ${pausedCount}` : "Paused" },
+            ]}
+          />
+          {/* A new Bot is a new Project (one Bot per Project); creation lives on the projects list. */}
+          <button type="button" className="lp-btn lp-btn-primary" onClick={() => router.push(`/p/${product.slug}/projects/all`)}>
+            <LiveIcon name="plus" size={16} />
+            New bot
+          </button>
+        </>}
+      />
+      <p role="note" className="lp-note">
+        Bots handle a job inside this Space. Each bot has its own chats, knowledge, permissions, and workspace. Bots use the same planner and worker system as the Space bot, with their own tools and workspace. Customer-facing channel handlers are separate extensions and never open owner or group chats.
+      </p>
 
-      {!loading && !loadError && stewardReviews.length > 0 && (
+      {!loading && !loadError && filter === "all" && stewardReviews.length > 0 && (
         <section aria-labelledby="portfolio-review-title" className="settings-block" style={{ padding: 14, marginBottom: 16 }}>
           <div id="portfolio-review-title" style={{ fontSize: 13, fontWeight: 600, marginBottom: 4 }}>Bot health signals</div>
           <p style={{ margin: "0 0 10px", color: "var(--text3)", fontSize: 12 }}>
@@ -408,40 +438,67 @@ export default function ProjectBotsPage() {
 
       {!loading && !loadError && projects.length > 0 && (
         <>
-          <section aria-labelledby="bots-roster-title" style={{ marginBottom: 20 }}>
-            <div id="bots-roster-title" style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Bots</div>
-            {botProjects.length === 0 ? (
-              <p style={{ color: "var(--text3)", fontSize: 12.5, margin: 0 }}>No bots yet.</p>
+          {filter !== "groups" && <section aria-labelledby="bots-roster-title">
+            <h2 id="bots-roster-title" className="lp-label lp-cl-section-title">Bots</h2>
+            {botProjects.filter(matchesFilter).length === 0 && botProjects.length === 0 ? (
+              <p className="lp-note">No bots yet.</p>
             ) : (
-              <div className="grid-3">
-                {botProjects.map((project) => {
+              <div className="lp-grid lp-grid-3">
+                {botProjects.filter(matchesFilter).map((project) => {
                   const name = projectBotName(project);
                   const id = project.default_agent_id!;
                   const description = agentById.get(id)?.description ?? agentById.get(id.replace(/^[^:]*:/, ""))?.description;
                   const latest = latestThreadByProject.get(project.id);
+                  const color = botColor(project.id);
+                  const nextJob = scheduledJobs
+                    .filter((job) => job.project_id === project.id && job.enabled && job.next_run_at != null)
+                    .sort((a, b) => a.next_run_at! - b.next_run_at!)[0];
                   return (
-                    <Card key={project.id}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                        <BotAvatar id={project.id} name={name} size={40} />
-                        <div style={{ minWidth: 0 }}>
-                          <CardTitle>{name}</CardTitle>
-                          <div style={{ fontSize: 11, color: "var(--text3)" }}>{latest ? `Active ${relativeTime(latest.updated_at)}` : "No activity yet"}</div>
+                    <article key={project.id} className="lp-card lp-cl-bot-card" style={{ ["--lp-bot" as string]: color.hex, ["--lp-bot-rgb" as string]: color.rgb }}>
+                      <div className="lp-cl-bot-head">
+                        <LiveBotAvatar id={project.id} name={name} size={40} />
+                        <div className="lp-row-text">
+                          <strong>{name}</strong>
+                          <span>{project.role === "space" ? "Space bot" : project.name}</span>
                         </div>
+                        {project.bot_paused
+                          ? <LivePill tone="muted">Paused</LivePill>
+                          : latest
+                            ? <LivePill tone="good">Active {relativeTime(latest.updated_at)}</LivePill>
+                            : <LivePill tone="muted">Idle</LivePill>}
                       </div>
-                      <CardDesc>{description ?? "Bot"}</CardDesc>
-                      <div style={{ fontSize: 11.5, color: "var(--text3)", margin: "8px 0 10px" }}>{project.name}</div>
-                      <Button disabled={creatingProjectId !== null} onClick={() => void startBotThread(project)}>Chat</Button>
-                    </Card>
+                      <p className="lp-cl-bot-desc">{description ?? "Bot"}</p>
+                      <div className="lp-cl-bot-meta">
+                        {nextJob ? `Next: ${nextJob.name} · ${relativeTime(new Date(nextJob.next_run_at!).toISOString())}` : latest ? `Last chat ${relativeTime(latest.updated_at)}` : "No activity yet"}
+                      </div>
+                      <div className="lp-cl-bot-actions">
+                        <button type="button" className="lp-btn lp-btn-primary lp-btn-sm" disabled={creatingProjectId !== null} onClick={() => void startBotThread(project)}>Chat</button>
+                        <button type="button" className="lp-btn lp-btn-sm" onClick={() => router.push(project.role === "space" ? `/p/${product.slug}/dashboard/assistant` : botHref(product.slug, project.id))}>Settings</button>
+                      </div>
+                    </article>
                   );
                 })}
+                {filter === "all" && (
+                  <button type="button" className="lp-cl-hire" onClick={() => router.push(`/p/${product.slug}/projects/all`)}>
+                    <span className="lp-cl-hire-icon" aria-hidden="true"><LiveIcon name="plus" size={18} /></span>
+                    <strong>Hire a new bot</strong>
+                    <span>Give it one job, a private workspace, tools and chats.</span>
+                  </button>
+                )}
+                {filter !== "all" && botProjects.filter(matchesFilter).length === 0 && (
+                  <p className="lp-note">{filter === "paused" ? "No paused bots." : "No bots owned by you."}</p>
+                )}
               </div>
             )}
-          </section>
+          </section>}
 
-          <section aria-labelledby="bots-groups-title" style={{ marginBottom: 20 }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
-              <div id="bots-groups-title" style={{ fontSize: 13, fontWeight: 600 }}>Groups</div>
-              <Button variant="secondary" onClick={openGroupDialog}>New group</Button>
+          {(filter === "all" || filter === "groups") && <section aria-labelledby="bots-groups-title" className="lp-card lp-cl-groups">
+            <div className="lp-card-head">
+              <div style={{ minWidth: 0 }}>
+                <h2 id="bots-groups-title" className="lp-card-title">Group chats</h2>
+                <div className="lp-card-sub">Bots from different owners working together</div>
+              </div>
+              <div className="lp-card-actions"><Button variant="secondary" onClick={openGroupDialog}>New group</Button></div>
             </div>
             {canDecideReviews && <section aria-label="Space-admin group membership oversight" className="settings-block" style={{ padding: 14, marginBottom: 12 }}>
               <div style={{ fontSize: 12.5, fontWeight: 600, marginBottom: 4 }}>Space-admin membership controls</div>
@@ -604,13 +661,13 @@ export default function ProjectBotsPage() {
                 })}
               </div>
             )}
-          </section>
-          <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Your bots</div>
+          </section>}
+          {filter !== "groups" && <h2 className="lp-label lp-cl-section-title">Your bots</h2>}
         </>
       )}
 
       {loading ? (
-        <p style={{ color: "var(--text3)", fontSize: 13 }}>Loading bots…</p>
+        <LiveCard><output className="lp-empty">Loading bots…</output></LiveCard>
       ) : loadError ? (
         <div role="alert" style={{ display: "flex", alignItems: "center", gap: 12, color: "#dc2626", fontSize: 13 }}>
           <span>Couldn’t load bots or open a chat.</span>
@@ -622,9 +679,9 @@ export default function ProjectBotsPage() {
           <CardDesc>Create a bot to give it one job, a private workspace, tools, settings, and chats.</CardDesc>
           <Button style={{ marginTop: 12 }} onClick={() => router.push(`/p/${product.slug}/projects/all`)}>Create a bot</Button>
         </div>
-      ) : (
+      ) : filter === "groups" ? null : (
         <div className="grid-3">
-          {projects.map((project) => {
+          {projects.filter(matchesFilter).map((project) => {
             const planner = project.default_agent_id ? agentById.get(project.default_agent_id) : undefined;
             const latestThread = latestThreadByProject.get(project.id);
             const projectJobs = scheduledJobs.filter((job) => job.project_id === project.id);
@@ -636,7 +693,7 @@ export default function ProjectBotsPage() {
               <Card key={project.id}>
                 <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 8 }}>
                   <div>
-                    <CardTitle>{project.name}</CardTitle>
+                    <CardTitle><span className="lp-cl-inline-avatar"><LiveBotAvatar id={project.id} name={project.name} size={22} /></span>{project.name}</CardTitle>
                     <div style={{ fontSize: 11, color: "var(--text3)", marginTop: 3 }}>{project.role === "space" ? "Space bot · Shared Space assistant · Chats are private to you" : "Bot · Private to you"}</div>
                   </div>
                   <span className="badge badge-blue">{project.role === "space" ? "Space" : "Planner"}</span>
@@ -675,6 +732,6 @@ export default function ProjectBotsPage() {
           })}
         </div>
       )}
-    </div>
+    </LivePage>
   );
 }

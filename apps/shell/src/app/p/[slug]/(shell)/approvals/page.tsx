@@ -9,7 +9,9 @@
 // it expired — the whole feature was real end to end except the one step that needs a person.
 
 import * as React from "react";
-import { Button, Badge, Card, CardTitle, CardDesc, useToast, Toast } from "@naelao/ui";
+import { useToast, Toast } from "@naelao/ui";
+import "@/app/live-pages-core-lists.css";
+import { LiveBotAvatar, LiveCard, LivePage, LivePageHeader, LivePill, liveTime } from "@/components/live/LivePage";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useProduct } from "@/lib/product-context";
 import { useActiveSpace } from "@/lib/active-space-context";
@@ -123,97 +125,108 @@ export default function ApprovalsPage() {
     }
   }
 
+  const [selectedId, setSelectedId] = React.useState<string | null>(null);
+  const selected = items.find((a) => a.id === selectedId) ?? items[0] ?? null;
+
   return (
-    <div className="page-view">
-      <div className="page-header">
-        <div className="page-title">Approvals</div>
-        <div className="page-subtitle">
-          Actions your agents have paused on until you say yes. Nothing here has run.
-        </div>
-      </div>
+    <LivePage className="lp-approvals">
+      <LivePageHeader
+        title="Approvals"
+        sub="Actions your agents have paused on until you say yes. Nothing here has run."
+        actions={!loading && !failed ? <LivePill tone={items.length ? "warn" : "muted"}>Waiting · {items.length}</LivePill> : null}
+      />
 
       {loading ? (
-        <p style={{ color: "var(--text3)", fontSize: 13 }}>Loading…</p>
+        <LiveCard><output className="lp-empty">Loading…</output></LiveCard>
       ) : failed ? (
-        <div style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 13 }}>
-          <span style={{ color: "#dc2626" }} role="alert">
+        <div className="lp-alert">
+          <span role="alert">
             Couldn&rsquo;t load your approvals — this is a loading problem, not an empty list.
           </span>
-          <Button variant="secondary" onClick={() => void refresh()}>
+          <button type="button" className="lp-btn lp-btn-sm" onClick={() => void refresh()}>
             Retry
-          </Button>
+          </button>
         </div>
       ) : items.length === 0 ? (
-        <p style={{ color: "var(--text3)", fontSize: 13 }}>
-          Nothing waiting on you. Your agents will ask here before doing anything that spends money
-          or touches the outside world.
-        </p>
+        <LiveCard>
+          <p className="lp-empty">
+            Nothing waiting on you. Your agents will ask here before doing anything that spends money
+            or touches the outside world.
+          </p>
+        </LiveCard>
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {items.map((a) => {
+        <div className="lp-grid lp-cl-approvals">
+          <LiveCard className="lp-cl-approval-list" title="Waiting on you" sub="Oldest requests expire first">
+            <div className="lp-list">
+              {items.map((a) => (
+                <button
+                  key={a.id}
+                  type="button"
+                  className={`lp-row${selected?.id === a.id ? " is-active" : ""}`}
+                  aria-current={selected?.id === a.id ? "true" : undefined}
+                  onClick={() => setSelectedId(a.id)}
+                >
+                  <LiveBotAvatar id={a.space_id} name={a.space_name} />
+                  <span className="lp-row-text">
+                    <strong>{a.action_description || a.tool_name}</strong>
+                    <span>{a.space_name} · {a.kind === "question" ? "Question" : a.tool_name}</span>
+                  </span>
+                  <span className="lp-row-time">{timeLeft(a.expires_at)}</span>
+                </button>
+              ))}
+            </div>
+          </LiveCard>
+
+          {selected ? (() => {
+            const a = selected;
             const params = readableParams(a.tool_input);
             return (
-              <Card key={a.id}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
+              <LiveCard key={a.id} className="lp-cl-approval-detail">
+                <div className="lp-card-head">
+                  <LiveBotAvatar id={a.space_id} name={a.space_name} size={36} />
                   <div style={{ minWidth: 0 }}>
                     <button
                       type="button"
+                      className="lp-cl-space-link"
                       onClick={() => setActiveSpace(a.space_id, a.space_name)}
-                      style={{
-                        border: "none", background: "none", padding: 0, cursor: "pointer",
-                        fontSize: 11, letterSpacing: "0.03em", textTransform: "uppercase",
-                        color: "var(--accent)", marginBottom: 4, display: "block",
-                      }}
                       title="Switch to this space"
                     >
                       {a.space_name}
                     </button>
-                    <CardTitle>{a.tool_name}</CardTitle>
-                    <CardDesc>{a.action_description}</CardDesc>
+                    <h2 className="lp-card-title">{a.tool_name}</h2>
+                    <div className="lp-card-sub">Asked {liveTime(a.created_at)} · {timeLeft(a.expires_at)}</div>
                   </div>
-                  <Badge color="amber">{timeLeft(a.expires_at)}</Badge>
                 </div>
+                {a.action_description ? <p className="lp-cl-reason">{a.action_description}</p> : null}
 
                 {params && a.kind !== "question" && (
-                  <pre
-                    style={{
-                      marginTop: 10,
-                      padding: "10px 12px",
-                      borderRadius: 8,
-                      background: "var(--surface2, #f6f7f9)",
-                      fontSize: 12,
-                      whiteSpace: "pre-wrap",
-                      wordBreak: "break-word",
-                      maxHeight: 180,
-                      overflowY: "auto",
-                    }}
-                  >
-                    {params}
-                  </pre>
+                  <pre className="lp-cl-params">{params}</pre>
                 )}
 
-                {a.kind === "question" && creds ? (
-                  <InlineQuestionCard
-                    spaceId={a.space_id}
-                    question={toRunPendingQuestion(a)}
-                    session={creds}
-                    onAnswered={() => { show("Answers sent — the agent will continue."); void refresh(); }}
-                  />
-                ) : (
-                  <ApprovalDecisionControls
-                    approval={a}
-                    busy={busyId === a.id}
-                    onApprove={() => void decide(a, true)}
-                    onAlwaysApprove={() => void alwaysApprove(a)}
-                    onDecline={() => void decide(a, false)}
-                  />
-                )}
-              </Card>
+                <div className="lp-cl-decide">
+                  {a.kind === "question" && creds ? (
+                    <InlineQuestionCard
+                      spaceId={a.space_id}
+                      question={toRunPendingQuestion(a)}
+                      session={creds}
+                      onAnswered={() => { show("Answers sent — the agent will continue."); void refresh(); }}
+                    />
+                  ) : (
+                    <ApprovalDecisionControls
+                      approval={a}
+                      busy={busyId === a.id}
+                      onApprove={() => void decide(a, true)}
+                      onAlwaysApprove={() => void alwaysApprove(a)}
+                      onDecline={() => void decide(a, false)}
+                    />
+                  )}
+                </div>
+              </LiveCard>
             );
-          })}
+          })() : null}
         </div>
       )}
       <Toast toast={toast} />
-    </div>
+    </LivePage>
   );
 }

@@ -5,7 +5,20 @@ import * as React from "react";
 import { GroupThreadMark } from "@/lib/botAvatar";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Button, Badge, useToast, Toast } from "@naelao/ui";
+import { useToast, Toast } from "@naelao/ui";
+import "@/app/live-pages-core-lists.css";
+import {
+  LiveBotAvatar,
+  LiveCard,
+  LiveChips,
+  LivePage,
+  LivePageHeader,
+  LivePill,
+  LiveSearch,
+  liveDayBucket,
+  liveTime,
+} from "@/components/live/LivePage";
+import { LiveIcon } from "@/components/live/icons";
 import { useProduct } from "@/lib/product-context";
 import { botChatHref } from "@/lib/bot-routes";
 import { useProductAuth } from "@/lib/auth-provider";
@@ -53,43 +66,103 @@ export default function ThreadsPage() {
     }
   }
 
+  const [query, setQuery] = React.useState("");
+  const [filter, setFilter] = React.useState<"all" | "groups">("all");
+  const needle = query.trim().toLowerCase();
+  const visible = threads.filter((t) => {
+    if (filter === "groups" && !isGroupThread(t)) return false;
+    return !needle || (t.title ?? "Untitled thread").toLowerCase().includes(needle);
+  });
+  const groups = (["Today", "Yesterday", "Earlier"] as const)
+    .map((label) => ({ label, items: visible.filter((t) => liveDayBucket(t.updated_at || t.created_at) === label) }))
+    .filter((group) => group.items.length > 0);
+
   return (
-    <div className="page-view">
-      <div className="page-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-        <div>
-          <div className="page-title">Sessions</div>
-          <div className="page-subtitle">Every conversation across this space.</div>
-        </div>
-        <Button onClick={handleNewThread} disabled={creating}>
-          {creating ? "Creating…" : "New Session"}
-        </Button>
+    <LivePage className="lp-threads">
+      <LivePageHeader
+        title="Sessions"
+        sub="Every conversation across this space."
+        actions={
+          <button type="button" className="lp-btn lp-btn-primary" onClick={handleNewThread} disabled={creating}>
+            <LiveIcon name="plus" size={16} />
+            {creating ? "Creating…" : "New Session"}
+          </button>
+        }
+      />
+
+      <div className="lp-toolbar">
+        <LiveSearch label="Search sessions" placeholder="Search sessions by title" value={query} onChange={setQuery} />
+        <LiveChips
+          label="Filter sessions"
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { key: "all", label: "All" },
+            { key: "groups", label: "Groups" },
+          ]}
+        />
       </div>
 
-      {loading ? (
-        <p style={{ color: "var(--text3)", fontSize: 13 }}>Loading…</p>
-      ) : threads.length === 0 ? (
-        <p style={{ color: "var(--text3)", fontSize: 13 }}>No threads yet.</p>
-      ) : (
-        threads.map((t) => (
-          <Link key={t.id} href={t.viewer_group_bot_ids?.[0] || t.group_host_bot_id || t.project_id
-            ? botChatHref(product.slug, t.viewer_group_bot_ids?.[0] ?? t.group_host_bot_id ?? t.project_id!, t.id)
-            : `/p/${product.slug}/threads/${encodeURIComponent(t.id)}`} style={{ textDecoration: "none" }}>
-            <div className="workflow-item">
-              <div className="workflow-icon">
-                <svg viewBox="0 0 16 16" fill="none" strokeWidth={1.5} stroke="var(--accent)">
-                  <path d="M4 2H10L13 5V14H4V2Z" />
-                </svg>
-              </div>
-              <div style={{ flex: 1 }}>
-                <div className="workflow-name">{t.title ?? "Untitled thread"}<GroupThreadMark projectIds={t.group_project_ids} /></div>
-                <div className="workflow-meta">{new Date(t.created_at).toLocaleString()}</div>
-              </div>
-              <Badge color={t.status === "active" ? "green" : "blue"}>{t.status}</Badge>
+      <LiveCard className="lp-cl-table-card">
+        {loading ? (
+          <output className="lp-empty">Loading…</output>
+        ) : threads.length === 0 ? (
+          <p className="lp-empty">No threads yet.</p>
+        ) : visible.length === 0 ? (
+          <p className="lp-empty">No sessions match that search.</p>
+        ) : (
+          <>
+            <div className="lp-table-head lp-cl-session-cols" aria-hidden="true">
+              <span />
+              <span>SESSION</span>
+              <span>STATUS</span>
+              <span className="lp-cl-right">TIME</span>
             </div>
-          </Link>
-        ))
-      )}
+            {groups.map((group) => (
+              <div key={group.label} className="lp-list">
+                <div className="lp-label lp-group-label">{group.label}</div>
+                {group.items.map((t) => {
+                  const botId = t.viewer_group_bot_ids?.[0] ?? t.group_host_bot_id ?? t.project_id ?? null;
+                  const members = t.bot_group_members ?? [];
+                  return (
+                    <Link
+                      key={t.id}
+                      href={t.viewer_group_bot_ids?.[0] || t.group_host_bot_id || t.project_id
+                        ? botChatHref(product.slug, t.viewer_group_bot_ids?.[0] ?? t.group_host_bot_id ?? t.project_id!, t.id)
+                        : `/p/${product.slug}/threads/${encodeURIComponent(t.id)}`}
+                      className="lp-row lp-cl-session-cols"
+                    >
+                      {members[0] && members[1] ? (
+                        <span className="lp-group-avatar" aria-hidden="true">
+                          <LiveBotAvatar id={members[0].bot_id} name={members[0].bot_name ?? "Bot"} size={18} />
+                          <LiveBotAvatar id={members[1].bot_id} name={members[1].bot_name ?? "Bot"} size={18} />
+                        </span>
+                      ) : botId ? (
+                        <LiveBotAvatar id={botId} name={members[0]?.bot_name ?? t.title ?? "Session"} />
+                      ) : (
+                        <span className="lp-cl-icon" aria-hidden="true"><LiveIcon name="chat" size={16} /></span>
+                      )}
+                      <span className="lp-row-text">
+                        <strong>{t.title ?? "Untitled thread"}<GroupThreadMark projectIds={t.group_project_ids} /></strong>
+                        <span>{isGroupThread(t) ? `Group chat · ${members.length || t.group_project_ids?.length || 2} bots` : new Date(t.created_at).toLocaleString()}</span>
+                      </span>
+                      <span className="lp-cl-status">
+                        <LivePill tone={t.status === "active" ? "good" : "muted"}>{t.status}</LivePill>
+                      </span>
+                      <span className="lp-row-time lp-cl-right">{liveTime(t.updated_at || t.created_at)}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            ))}
+          </>
+        )}
+      </LiveCard>
       <Toast toast={toast} />
-    </div>
+    </LivePage>
   );
+}
+
+function isGroupThread(t: ThreadSummary): boolean {
+  return (t.group_project_ids?.length ?? 0) > 1 || (t.bot_group_members?.length ?? 0) > 1;
 }

@@ -6,12 +6,24 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Button } from "@naelao/ui";
 import { useProduct } from "@/lib/product-context";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { listSessions, type SessionSummary } from "@/lib/api";
 import { relativeTime } from "@/lib/relativeTime";
+import "@/app/live-pages-core-lists.css";
+import {
+  LiveCard,
+  LiveChips,
+  LivePage,
+  LivePageHeader,
+  LivePill,
+  LiveSearch,
+  liveDayBucket,
+  liveTime,
+  type LiveTone,
+} from "@/components/live/LivePage";
+import { LiveIcon } from "@/components/live/icons";
 
 export default function SessionsPage() {
   const product = useProduct();
@@ -53,84 +65,89 @@ export default function SessionsPage() {
     ? sessions.filter((s) => (s.title ?? "Untitled conversation").toLowerCase().includes(query.trim().toLowerCase()))
     : sessions;
 
-  return (
-    <div className="page-view">
-      <div className="page-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-        <div>
-          <div className="page-title">Sessions</div>
-          <div className="page-subtitle">Your conversations with the assistant.</div>
-        </div>
-        <Button onClick={() => router.push(`/p/${product.slug}`)}>New session</Button>
-      </div>
+  const groups = (["Today", "Yesterday", "Earlier"] as const)
+    .map((label) => ({ label, items: filtered.filter((s) => liveDayBucket(s.updated_at) === label) }))
+    .filter((group) => group.items.length > 0);
 
-      <div style={{ display: "flex", gap: 8, marginBottom: 12, alignItems: "center", flexWrap: "wrap" }}>
-        <div style={{ display: "flex", gap: 4 }}>
-          <button
-            type="button"
-            onClick={() => setTab("sessions")}
-            className={tab === "sessions" ? "btn-primary" : "btn-ghost"}
-            style={{ fontSize: 12.5, padding: "5px 10px" }}
-          >
-            Sessions
+  return (
+    <LivePage className="lp-sessions">
+      <LivePageHeader
+        title="Sessions"
+        sub="Your conversations with the assistant."
+        actions={
+          <button type="button" className="lp-btn lp-btn-primary" onClick={() => router.push(`/p/${product.slug}`)}>
+            <LiveIcon name="plus" size={16} />
+            New session
           </button>
-          <button
-            type="button"
-            onClick={() => setTab("heartbeats")}
-            className={tab === "heartbeats" ? "btn-primary" : "btn-ghost"}
-            style={{ fontSize: 12.5, padding: "5px 10px" }}
-          >
-            Heartbeat sessions
-          </button>
-        </div>
-        <input
-          type="text"
-          placeholder="Search by title…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          style={{
-            flex: "1 1 200px", minWidth: 160, fontSize: 13, padding: "6px 10px",
-            border: "1px solid var(--border)", borderRadius: 8, background: "var(--surface1)", color: "var(--text1)",
-          }}
+        }
+      />
+
+      <div className="lp-toolbar">
+        <LiveSearch label="Search sessions" placeholder="Search by title…" value={query} onChange={setQuery} />
+        <LiveChips
+          label="Session kind"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { key: "sessions", label: "Sessions" },
+            { key: "heartbeats", label: "Heartbeat sessions" },
+          ]}
         />
       </div>
 
-      {loading ? (
-        <p style={{ color: "var(--text3)", fontSize: 13 }}>Loading…</p>
-      ) : filtered.length === 0 ? (
-        <p style={{ color: "var(--text3)", fontSize: 13 }}>
-          {query.trim()
-            ? "No sessions match that search."
-            : tab === "heartbeats"
-              ? "No heartbeat sessions yet — these appear once the assistant's own scheduled/cron wake-ups start running."
-              : "No conversations yet — start one from Home."}
-        </p>
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-          {filtered.map((s) => (
-            <Link
-              key={s.id}
-              href={`/p/${product.slug}/sessions/${s.id}`}
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                gap: 12,
-                padding: "11px 12px",
-                borderRadius: 8,
-                textDecoration: "none",
-                color: "var(--text1)",
-                fontSize: 13.5,
-                borderBottom: "1px solid var(--border)",
-              }}
-            >
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {s.title ?? "Untitled conversation"}
-              </span>
-              <span style={{ color: "var(--text3)", fontSize: 12, whiteSpace: "nowrap" }}>{relativeTime(s.updated_at)}</span>
-            </Link>
-          ))}
-        </div>
-      )}
-    </div>
+      <LiveCard className="lp-cl-table-card">
+        {loading ? (
+          <output className="lp-empty">Loading…</output>
+        ) : filtered.length === 0 ? (
+          <p className="lp-empty">
+            {query.trim()
+              ? "No sessions match that search."
+              : tab === "heartbeats"
+                ? "No heartbeat sessions yet — these appear once the assistant's own scheduled/cron wake-ups start running."
+                : "No conversations yet — start one from Home."}
+          </p>
+        ) : (
+          <>
+            <div className="lp-table-head lp-cl-session-cols" aria-hidden="true">
+              <span />
+              <span>SESSION</span>
+              <span>STATUS</span>
+              <span className="lp-cl-right">TIME</span>
+            </div>
+            {groups.map((group) => (
+              <div key={group.label} className="lp-list">
+                <div className="lp-label lp-group-label">{group.label}</div>
+                {group.items.map((s) => (
+                  <Link key={s.id} href={`/p/${product.slug}/sessions/${s.id}`} className="lp-row lp-cl-session-cols">
+                    <span className="lp-cl-icon" aria-hidden="true"><LiveIcon name="chat" size={16} /></span>
+                    <span className="lp-row-text">
+                      <strong>{s.title ?? "Untitled conversation"}</strong>
+                      <span>{relativeTime(s.updated_at)}</span>
+                    </span>
+                    <span className="lp-cl-status">
+                      <LivePill tone={sessionTone(s.status)}>{statusLabel(s.status)}</LivePill>
+                    </span>
+                    <span className="lp-row-time lp-cl-right">{liveTime(s.updated_at)}</span>
+                  </Link>
+                ))}
+              </div>
+            ))}
+          </>
+        )}
+      </LiveCard>
+    </LivePage>
   );
+}
+
+function statusLabel(status: string | null | undefined): string {
+  const value = (status ?? "").replace(/[_-]+/g, " ").trim();
+  return value ? value.charAt(0).toUpperCase() + value.slice(1) : "Open";
+}
+
+function sessionTone(status: string | null | undefined): LiveTone {
+  const value = (status ?? "").toLowerCase();
+  if (value === "active" || value === "open" || value === "running") return "good";
+  if (value.includes("wait") || value.includes("pending") || value.includes("approval")) return "warn";
+  if (value.includes("fail") || value.includes("error")) return "bad";
+  return "muted";
 }
