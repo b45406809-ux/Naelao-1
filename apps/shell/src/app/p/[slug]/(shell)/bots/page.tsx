@@ -225,8 +225,15 @@ export default function ProjectBotsPage() {
     if (!session || groupCreating || !groupHostBotId || groupMembers.length < 1 || groupMembers.length > 4 || (groupPreset === "edit_named_target" && !groupTarget.trim())) return;
     setGroupCreating(true);
     setGroupError(null);
+    let result: Awaited<ReturnType<typeof createBotGroup>>;
     try {
-      const result = await createBotGroup(activeSpaceId, session, { hostBotId: groupHostBotId, title: groupName.trim() || "Bot group", poolEnabled: groupPoolEnabled && groupHostHasDailyCap });
+      result = await createBotGroup(activeSpaceId, session, { hostBotId: groupHostBotId, title: groupName.trim() || "Bot group", poolEnabled: groupPoolEnabled && groupHostHasDailyCap });
+    } catch (error) {
+      setGroupError(error instanceof Error && error.message ? `Couldn’t create the group: ${error.message}` : "Couldn’t create the group. Try again.");
+      setGroupCreating(false);
+      return;
+    }
+    try {
       for (const memberBotId of groupMembers) {
         await inviteBotToGroup(activeSpaceId, result.thread.id, session, {
           memberBotId, requestedPreset: groupPreset,
@@ -564,6 +571,7 @@ export default function ProjectBotsPage() {
                       <select value={groupHostBotId} onChange={(event) => { setGroupHostBotId(event.target.value); setGroupPoolEnabled(false); setGroupMembers((current) => current.filter((id) => id !== event.target.value)); }}>
                         {ownedGroupCandidates.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.name}</option>)}
                       </select>
+                      {ownedGroupCandidates.length === 0 && <span className="lp-bx-muted">You need a bot of your own to host a group. Hire one first.</span>}
                     </label>
                     <label className="lp-bx-check">
                       <input type="checkbox" checked={groupPoolEnabled && groupHostHasDailyCap} disabled={!groupHostHasDailyCap} onChange={(event) => setGroupPoolEnabled(event.target.checked)} />

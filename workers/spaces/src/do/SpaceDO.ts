@@ -113,6 +113,9 @@ function normalizeBlueprintProjectKnowledgeSelections(blueprint: SpaceBlueprint,
   return Object.fromEntries(Object.entries(normalized).sort(([a], [b]) => a.localeCompare(b)));
 }
 
+/** Agent binding for member-created bots; the same default planner the Space bot uses. */
+const DEFAULT_MEMBER_BOT_AGENT_ID = "naelao-agent";
+
 // Owner-managed access grants require fresh approval after archive recovery. Additive restore may
 // insert missing rows from old archives, so it must never replay a grant that was revoked later.
 const SPACE_ARCHIVE_PERMISSION_TABLES = [
@@ -3972,6 +3975,19 @@ const MIGRATIONS: Migration[] = [
         updated_at TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS idx_bot_mention_policies_owner ON bot_mention_policies(space_id,owner_user_id,project_id);`,
+  },
+  {
+    version: 182,
+    // Bots hired from the shell were created without an agent binding, so the Bots page, group
+    // candidates and group invites treated them as non-bots (only the Space bot showed, and a
+    // group could not be created). Bind those member-created bots to the default planner, which
+    // is what their chats already ran. Template/system projects (created_by NULL), the Space bot,
+    // restricted allowlists and business feature kinds are left untouched.
+    description: "bind member-created bots without an agent to the default planner",
+    up: `UPDATE projects SET default_agent_id='naelao-agent'
+      WHERE default_agent_id IS NULL AND created_by IS NOT NULL AND role IS NULL
+        AND (allowed_agent_ids IS NULL OR allowed_agent_ids='' OR allowed_agent_ids='[]')
+        AND kind IN ('DualPane','CanvasFirst','HeadlessPipeline','TerminalFirst');`,
   },
 ];
 
@@ -10483,6 +10499,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       body.allowed_agent_ids && body.allowed_agent_ids.length > 0
         ? JSON.stringify(body.allowed_agent_ids)
         : null;
+    // A member-created project is a bot ("Hire a bot"). Bind it to the default planner, as the
+    // Space bot is, so the Bots page, group candidates and group authority all recognize it.
+    // System/template creates and feature kinds keep a null binding (reference/data projects).
+    const defaultAgentId = body.default_agent_id ??
+      (body.created_by && !featureKind && !allowedAgentIdsJson ? DEFAULT_MEMBER_BOT_AGENT_ID : null);
     try {
       execute(
         this.ctx.storage.sql as never,
@@ -10496,7 +10517,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         body.description ?? "",
         kind,
         isSingletonKind,
-        body.default_agent_id ?? null,
+        defaultAgentId,
         body.max_threads ?? 0,
         allowedAgentIdsJson,
         body.visibility ?? (legacySharingRetired ? "private" : "public"),
@@ -10624,7 +10645,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           id,
           name: body.name,
           status: "active",
-          default_agent_id: body.default_agent_id ?? null,
+          default_agent_id: defaultAgentId,
           max_threads: body.max_threads ?? 0,
           allowed_agent_ids: body.allowed_agent_ids ?? null,
           created_at: now,

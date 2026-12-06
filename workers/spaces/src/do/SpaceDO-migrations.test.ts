@@ -223,9 +223,27 @@ describe("SpaceDO migration replay", () => {
     expect(storage.sql.exec("SELECT reservation_id FROM project_decision_uncertainties WHERE project_id='p-1'").toArray()).toEqual([{ reservation_id: "r-1" }]);
   });
 
+  it("binds member-created bots without an agent to the default planner and leaves other projects alone", async () => {
+    const space = await import("./SpaceDO");
+    const storage = createDOStorage();
+    const runner = storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T };
+    applyMigrations(runner, space.SPACE_DO_MIGRATIONS.filter((migration) => migration.version < 182));
+    const insert = (id: string, createdBy: string | null, agent: string | null, kind: string, role: string | null, allowed: string | null) =>
+      storage.sql.exec(`INSERT INTO projects (id,space_id,name,description,status,kind,default_agent_id,created_by,role,allowed_agent_ids,created_at)
+        VALUES (?,?,?,?,'active',?,?,?,?,?,'2026-12-01')`, id, "s1", id, "", kind, agent, createdBy, role, allowed);
+    insert("hired", "u1", null, "DualPane", null, null);
+    insert("custom", "u1", "agent-x", "DualPane", null, null);
+    insert("template-data", null, null, "DualPane", null, null);
+    insert("restricted", "u1", null, "DualPane", null, JSON.stringify(["agent-y"]));
+    insert("space-bot", null, "naelao-agent", "DualPane", "space", null);
+    applyMigrations(runner, space.SPACE_DO_MIGRATIONS);
+    const agents = Object.fromEntries(storage.sql.exec<{ id: string; default_agent_id: string | null }>("SELECT id,default_agent_id FROM projects ORDER BY id").toArray().map((row) => [row.id, row.default_agent_id]));
+    expect(agents).toEqual({ custom: "agent-x", hired: "naelao-agent", restricted: null, "space-bot": "naelao-agent", "template-data": null });
+  });
+
   it("loads the SpaceDO migration runner without generated package aliases", async () => {
     const space = await import("./SpaceDO");
-    expect(space.SPACE_DO_MIGRATIONS.at(-1)?.version).toBe(181);
+    expect(space.SPACE_DO_MIGRATIONS.at(-1)?.version).toBe(182);
     const storage = createDOStorage();
     applyMigrations(storage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, space.SPACE_DO_MIGRATIONS);
     expect(storage.sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('event_triggers')").toArray().map(column => column.name)).toContain("updated_by");

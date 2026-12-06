@@ -96,6 +96,9 @@ import { botColor } from "@/lib/bot-color";
 import "@/app/live-pages.css";
 import "@/app/live-bots.css";
 
+/** The built-in planner every bot uses unless its owner picks another agent. */
+const DEFAULT_PLANNER_ID = "naelao-agent";
+
 const STATUS_BADGE: Record<string, "green" | "amber" | "blue" | undefined> = {
   active: "green",
   archived: undefined,
@@ -340,7 +343,7 @@ export default function ProjectDetailPage() {
       setDraftExecutionCeiling(String(p.execution_ceiling ?? 5));
       setDraftSpendCap(String(p.daily_spend_cap_credits ?? 0));
       setDraftExternalDailyMessageCap(String(p.external_daily_message_cap ?? 0));
-      setDraftDefaultAgentId(p.default_agent_id ?? "");
+      setDraftDefaultAgentId(p.default_agent_id === DEFAULT_PLANNER_ID ? "" : p.default_agent_id ?? "");
       setDraftName(p.name ?? "");
       setDraftDescription(p.description ?? "");
     } catch {
@@ -518,7 +521,9 @@ export default function ProjectDetailPage() {
         execution_ceiling: Number(draftExecutionCeiling) || 1,
         daily_spend_cap_credits: Number(draftSpendCap) || 0,
         external_daily_message_cap: Number(draftExternalDailyMessageCap) || 0,
-        default_agent_id: draftDefaultAgentId || null,
+        // "Project Bot default" keeps the bot bound to the default planner; a null binding would
+        // drop it from the Bots page and from group chats.
+        default_agent_id: draftDefaultAgentId || (project?.default_agent_id ? DEFAULT_PLANNER_ID : null),
         ...(draftName.trim() && draftName.trim() !== project?.name ? { name: draftName.trim() } : {}),
         ...(draftDescription.trim() !== (project?.description ?? "").trim() ? { description: draftDescription.trim() } : {}),
       });

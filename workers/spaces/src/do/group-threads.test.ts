@@ -38,6 +38,29 @@ describe("group threads", () => {
     expect(payload.data.every((bot) => !("created_by" in bot) && !("visibility" in bot) && !("files" in bot))).toBe(true);
   });
 
+  it("treats bots hired by a member as group candidates so the owner can create a group and invite them", async () => {
+    const { call, storage } = setup();
+    storage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('s1','hirer','member')");
+    const hire = async (name: string) => {
+      const response = await call("POST", "/projects", { space_id: "s1", name, created_by: "hirer" });
+      expect(response.status).toBe(201);
+      const project = await response.json() as { id: string; default_agent_id: string | null };
+      expect(project.default_agent_id).toBe("naelao-agent");
+      return project.id;
+    };
+    const host = await hire("Writer");
+    const guest = await hire("Researcher");
+    const system = await call("POST", "/projects", { space_id: "s1", name: "Products", system_caller: true });
+    expect((await system.json() as { default_agent_id: string | null }).default_agent_id).toBeNull();
+    const candidates = await (await call("GET", "/group-bots?space_id=s1&viewer_id=hirer")).json() as { data: Array<{ id: string; owned_by_viewer: boolean }> };
+    expect(candidates.data.filter((bot) => bot.owned_by_viewer).map((bot) => bot.id).sort()).toEqual([host, guest].sort());
+    const group = await call("POST", "/groups", { space_id: "s1", tenant_id: "t", host_bot_id: host, actor_user_id: "hirer", title: "Team" });
+    expect(group.status).toBe(201);
+    const { thread } = await group.json() as { thread: { id: string } };
+    const invite = await call("POST", `/groups/${thread.id}/invites`, { actor_user_id: "hirer", member_bot_id: guest, requested_preset: "read_only" });
+    expect(invite.status).toBe(201);
+  });
+
   it("creates a group owned by the first project and lists it under every member without duplicates", async () => {
     const { call } = setup();
     const created = await call("POST", "/threads", { id: "t1", space_id: "s1", group_project_ids: ["p2", "p1"] });
