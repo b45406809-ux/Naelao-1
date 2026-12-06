@@ -125,8 +125,15 @@ export function CommandPalette({
             aria-label="Search or jump to"
             aria-describedby="lp-palette-hint"
           />
-          <button type="button" className="lp-esc" onClick={onClose}>
-            esc
+          <button
+            type="button"
+            className="lp-esc"
+            aria-label="Close search"
+            onClick={onClose}
+          >
+            <span className="lp-esc-key">esc</span>
+            {/* Phone sheet (MCommand board): a plain "Cancel" beside the field. */}
+            <span className="lp-esc-cancel">Cancel</span>
           </button>
         </div>
         <p id="lp-palette-hint" className="lp-visually-hidden">

@@ -3,7 +3,8 @@
    live-pages.css and live-canvas.css stay untouched. Desktop never renders the lp-mchat pieces. */
 
 .lp-mchat-head,
-.lp-msheet-layer {
+.lp-msheet-layer,
+.lp-esc-cancel {
   display: none;
 }
 
@@ -429,5 +430,48 @@
   .lp-msheet-order button:disabled {
     color: #c4c5c0;
     cursor: default;
+  }
+
+  /* ── Search sheet (MCommand): field in a grey pill, "Cancel" beside it ── */
+  .lp-palette .lp-palette-input {
+    position: relative;
+    background: transparent;
+    border: 0;
+    padding: 0;
+    gap: 10px;
+    min-height: 46px;
+  }
+  .lp-palette .lp-palette-input > svg {
+    position: absolute;
+    left: 14px;
+    top: 50%;
+    transform: translateY(-50%);
+    pointer-events: none;
+  }
+  .lp-palette .lp-palette-input input {
+    min-height: 46px;
+    padding: 0 14px 0 40px;
+    border-radius: 14px;
+    background: var(--lp-surf);
+  }
+  .lp-palette .lp-esc {
+    border: 0;
+    padding: 0 2px;
+    min-height: 44px;
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--lp-ink);
+  }
+  .lp-esc-key {
+    display: none;
+  }
+  .lp-esc-cancel {
+    display: inline;
+  }
+  .lp-palette .lp-palette-row {
+    min-height: 52px;
+  }
+  .lp-palette .lp-palette-tile {
+    font-size: 11px;
   }
 }
