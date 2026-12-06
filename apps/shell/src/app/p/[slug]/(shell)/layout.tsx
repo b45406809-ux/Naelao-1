@@ -559,8 +559,10 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
               const space = spaces.find((item) => item.id === id);
               setActiveSpace(id, space?.name ?? null);
             }
-            // Re-scoping happens via context — land on Home, now scoped to the switched space.
-            router.push(`/p/${product.slug}`);
+            // Re-scoping happens via context — land on Home (/new), now scoped to the switched
+            // space. Go there directly: pushing the root made its redirect fire a second, late
+            // navigation that could cut off the next one (Browser plan J2.5 on tablet).
+            router.push(`/p/${product.slug}/new`);
           },
           onManage: () => {
             setSwitcherOpen(false);
