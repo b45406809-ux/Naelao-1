@@ -20,6 +20,8 @@ import Link from "next/link";
 import { Badge, Button, FormInput, FormSelect, Toggle } from "@naelao/ui";
 import { ALLOWED_MODELS, effortOptionsForModel } from "@naelao/billing-core";
 import { MediaModelsPanel } from "@/components/MediaModelsPanel";
+import { LivePage, LivePageHeader } from "@/components/live/LivePage";
+import "@/app/live-pages-ws-admin.css";
 import { useProduct } from "@/lib/product-context";
 import { useSessionCredentials } from "@/lib/auth-provider";
 import { useProductAuth } from "@/lib/auth-provider";
@@ -159,12 +161,16 @@ export default function SettingsPage() {
     : ["general", "ai", "personal"];
 
   return (
-    <div className="settings-layout" style={{ minHeight: "calc(100vh - 52px)" }}>
-      <div className="settings-nav">
+    <LivePage className="lp-settings-page">
+      <LivePageHeader title="Settings" sub={activeSpaceName ?? product.product_name} />
+    <div className="settings-layout">
+      <nav className="settings-nav" aria-label="Settings sections">
         {tabs.map((t) => (
-          <div
+          <button
+            type="button"
             key={t}
             className={`settings-nav-item${tab === t ? " active" : ""}`}
+            aria-current={tab === t ? "page" : undefined}
             onClick={() => setTab(t)}
           >
             {TAB_ICONS[t]}
@@ -173,9 +179,9 @@ export default function SettingsPage() {
             {t === "apps" && "Connected Apps"}
             {t === "ai" && "AI & Models"}
             {t === "personal" && "Personal"}
-          </div>
+          </button>
         ))}
-      </div>
+      </nav>
 
       <div className="settings-content">
         {tab === "general" && creds && <AssistantChannelsPanel spaceId={activeSpaceId} session={creds} canManage={canManage} />}
@@ -247,6 +253,7 @@ export default function SettingsPage() {
         {loadError && <div style={{ color: "#dc2626", fontSize: 12.5, marginTop: 8 }}>Some settings couldn't be loaded. <button className="btn btn-ghost btn-sm" onClick={load}>Retry</button></div>}
       </div>
     </div>
+    </LivePage>
   );
 }
 

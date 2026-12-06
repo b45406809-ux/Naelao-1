@@ -8,17 +8,17 @@
 import * as React from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
-import { Badge, Card, CardTitle, CardDesc, Button } from "@naelao/ui";
+import { LiveCard, LiveChips, LivePage, LivePageHeader } from "@/components/live/LivePage";
+import "@/app/live-pages-ws-admin.css";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { getBrowserPushConfig, listNotifications, markNotificationRead, removeBrowserPushSubscription, saveBrowserPushSubscription, type AppNotification } from "@/lib/api";
 import { botHref } from "@/lib/bot-routes";
 
-function severityColor(severity: AppNotification["severity"]): "green" | "amber" | "red" {
-  if (severity === "critical") return "red";
-  if (severity === "warning") return "amber";
-  return "green";
-}
+const FILTERS: ReadonlyArray<{ key: "unread" | "all"; label: string }> = [
+  { key: "unread", label: "Unread" },
+  { key: "all", label: "All" },
+];
 
 function timeAgo(iso: string): string {
   const ms = Date.now() - Date.parse(iso.endsWith("Z") ? iso : `${iso}Z`);
@@ -131,80 +131,74 @@ export default function NotificationsPage() {
     }
   }
 
+  const pushButton = pushState === "on" || pushState === "off" ? (
+    <button type="button" className="lp-chip" aria-pressed={pushState === "on"} onClick={() => void togglePush()} disabled={pushBusy}>
+      {pushBusy ? "Updating…" : pushState === "on" ? "Turn off browser push" : "Enable browser push"}
+    </button>
+  ) : null;
+
   return (
-    <div className="page-view">
-      <div className="page-header">
-        <div className="page-title">Notifications</div>
-        <div className="page-subtitle">
-          What your assistant and its agents want you to know about. An approval waiting on you
-          shows here too — click through to Approvals to actually decide it.
-        </div>
-      </div>
+    <LivePage>
+      <LivePageHeader
+        title="Activity"
+        sub="What your assistant and its agents want you to know about. An approval waiting on you shows here too — open Approvals to decide it."
+        actions={
+          <>
+            <LiveChips
+              label="Show"
+              options={FILTERS}
+              value={showRead ? "all" : "unread"}
+              onChange={(key) => setShowRead(key === "all")}
+            />
+            {pushButton}
+          </>
+        }
+      />
+      {pushError ? <div className="lp-alert" role="alert">{pushError}</div> : null}
+      {pushState === "unsupported" ? <p className="lp-note">This browser does not support push notifications.</p> : null}
 
-      <div style={{ marginBottom: 12 }}>
-        <Button variant="secondary" onClick={() => setShowRead((v) => !v)}>
-          {showRead ? "Show unread only" : "Show read too"}
-        </Button>
-        {pushState === "on" || pushState === "off" ? (
-          <Button variant="secondary" onClick={() => void togglePush()} disabled={pushBusy} style={{ marginLeft: 8 }}>
-            {pushBusy ? "Updating…" : pushState === "on" ? "Turn off browser push" : "Enable browser push"}
-          </Button>
-        ) : null}
-        {pushError ? <span role="alert" style={{ marginLeft: 8, color: "#dc2626", fontSize: 12 }}>{pushError}</span> : null}
-        {pushState === "unsupported" ? <span style={{ marginLeft: 8, color: "var(--text3)", fontSize: 12 }}>This browser does not support push notifications.</span> : null}
-      </div>
-
-      {loading ? (
-        <p style={{ color: "var(--text3)", fontSize: 13 }}>Loading…</p>
-      ) : failed ? (
-        <div style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 13 }}>
-          <span style={{ color: "#dc2626" }} role="alert">
-            Couldn&rsquo;t load notifications — this is a loading problem, not an empty list.
-          </span>
-          <Button variant="secondary" onClick={() => void refresh()}>
-            Retry
-          </Button>
-        </div>
-      ) : items.length === 0 ? (
-        <p style={{ color: "var(--text3)", fontSize: 13 }}>
-          {showRead ? "Nothing yet." : "Nothing unread. You're caught up."}
-        </p>
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          {items.map((n) => (
-            <Card key={n.id}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
-                <div style={{ minWidth: 0 }}>
-                  <CardTitle>{n.title}</CardTitle>
-                  {n.body && <CardDesc>{n.body}</CardDesc>}
-                  {n.source_agent_id && (
-                    <div data-technical-detail="identifiers" style={{ fontSize: 12, color: "var(--text3)", marginTop: 4 }}>from {n.source_agent_id}</div>
+      <LiveCard>
+        {loading ? (
+          <p className="lp-note" role="status">Loading…</p>
+        ) : failed ? (
+          <div className="lp-alert">
+            <span role="alert">Couldn&rsquo;t load notifications — this is a loading problem, not an empty list.</span>
+            <button type="button" className="lp-btn lp-btn-sm" onClick={() => void refresh()}>Retry</button>
+          </div>
+        ) : items.length === 0 ? (
+          <div className="lp-empty">{showRead ? "Nothing yet." : "Nothing unread. You're caught up."}</div>
+        ) : (
+          <div className="lp-list">
+            {items.map((n) => (
+              <div key={n.id} className={`lp-activity-row${n.status === "unread" ? "" : " is-read"}`}>
+                <span className="lp-activity-time" title={n.created_at}>{timeAgo(n.created_at)}</span>
+                <span className={`lp-activity-sev sev-${n.severity === "critical" ? "critical" : n.severity === "warning" ? "warning" : "info"}`} aria-hidden="true">
+                  {n.severity === "critical" ? "!" : n.severity === "warning" ? "!" : "•"}
+                </span>
+                <div className="lp-activity-text">
+                  <strong>{n.title}</strong>
+                  {n.body && <span>{n.body}</span>}
+                  {n.source_agent_id && <span data-technical-detail="identifiers">from {n.source_agent_id}</span>}
+                  {(n.project_id || n.related_id || n.kind === "approval_requested") && (
+                    <div className="lp-activity-links">
+                      {n.related_id && <Link className="lp-btn lp-btn-sm" href={`/p/${params.slug}/sessions/${encodeURIComponent(n.related_id)}`}>Open task conversation</Link>}
+                      {n.project_id && <Link className="lp-btn lp-btn-sm" href={botHref(params.slug, n.project_id)}>Open bot</Link>}
+                      {n.kind === "approval_requested" && <Link className="lp-btn lp-btn-sm lp-btn-primary" href={`/p/${params.slug}/approvals`}>Review in Approvals →</Link>}
+                    </div>
                   )}
-                  {(n.project_id || n.related_id) && <div style={{ display: "flex", gap: 8, marginTop: 10 }}>
-                    {n.related_id && <Link className="btn btn-secondary btn-sm" href={`/p/${params.slug}/sessions/${encodeURIComponent(n.related_id)}`}>Open task conversation</Link>}
-                    {n.project_id && <Link className="btn btn-ghost btn-sm" href={botHref(params.slug, n.project_id)}>Open bot</Link>}
-                  </div>}
                 </div>
-                <div style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 6 }}>
-                  <Badge color={severityColor(n.severity)}>{timeAgo(n.created_at)}</Badge>
+                <div className="lp-activity-actions">
                   {n.status === "unread" && (
-                    <Button variant="secondary" onClick={() => void markRead(n)} disabled={busyId === n.id}>
+                    <button type="button" className="lp-btn lp-btn-sm" onClick={() => void markRead(n)} disabled={busyId === n.id}>
                       {busyId === n.id ? "…" : "Mark read"}
-                    </Button>
+                    </button>
                   )}
                 </div>
               </div>
-              {n.kind === "approval_requested" && (
-                <div style={{ marginTop: 10 }}>
-                  <Link href={`/p/${params.slug}/approvals`} style={{ fontSize: 12, color: "var(--accent)" }}>
-                    Review in Approvals →
-                  </Link>
-                </div>
-              )}
-            </Card>
-          ))}
-        </div>
-      )}
-    </div>
+            ))}
+          </div>
+        )}
+      </LiveCard>
+    </LivePage>
   );
 }

@@ -3,6 +3,8 @@
 import * as React from "react";
 import Link from "next/link";
 import { Button, Badge, Card, CardTitle, CardDesc, FormInput, FormSelect, Modal, useToast, Toast } from "@naelao/ui";
+import { LivePage, LivePageHeader, LiveSearch, LiveStat } from "@/components/live/LivePage";
+import "@/app/live-pages-ws-admin.css";
 import { useProduct } from "@/lib/product-context";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
@@ -792,7 +794,7 @@ export default function SpacesPage() {
   const totalRuns = activities?.reduce((total, row) => total + row.runs, 0) ?? 0;
 
   return (
-    <div className="page-view">
+    <LivePage className="lp-spaces-page">
       <Modal
         open={Boolean(needsSpaceFor) && !loading && !listFailed && spaces.length === 0}
         onClose={() => setNeedsSpaceFor(null)}
@@ -807,28 +809,24 @@ export default function SpacesPage() {
           A Space is your workspace: its agents, projects, chats and files live there. Create one to continue.
         </p>
       </Modal>
-      <div className="page-header">
-        <div>
-          <div className="page-title">Spaces</div>
-          <div className="page-subtitle">Your Naelao workspaces.</div>
-        </div>
-        <Button onClick={() => { setCreateError(null); setActivationNotice(null); setCreatedSpaceId(null); setActivationReview(null); setCreateOpen(true); }}>New Space</Button>
-      </div>
+      <LivePageHeader
+        title="Spaces"
+        sub="Your Naelao workspaces."
+        actions={<Button onClick={() => { setCreateError(null); setActivationNotice(null); setCreatedSpaceId(null); setActivationReview(null); setCreateOpen(true); }}>New Space</Button>}
+      />
 
       {!loading && !listFailed && spaces.length > 0 && (
-        <div className="grid-3" style={{ marginBottom: 18 }}>
-          <div className="card"><div className="card-label">Spaces</div><div className="card-value">{spaces.length}</div></div>
-          <div className="card"><div className="card-label">Agent runs (30d)</div><div className="card-value">{activityLoading && activities === null ? "…" : totalRuns.toLocaleString()}</div></div>
+        <div className="lp-stats">
+          <LiveStat label="Spaces" value={spaces.length} />
+          <LiveStat label="Agent runs (30d)" value={activityLoading && activities === null ? "…" : totalRuns.toLocaleString()} />
         </div>
       )}
 
       {!loading && !listFailed && spaces.length > 0 && (
-        <div className="search-bar" style={{ marginBottom: 16 }}>
-          <FormInput placeholder="Search spaces…" value={query} onChange={(event) => setQuery(event.target.value)} />
-        </div>
+        <LiveSearch label="Search spaces" placeholder="Search spaces…" value={query} onChange={setQuery} />
       )}
 
-      <div className="section-label">Your spaces{!loading && !listFailed && spaces.length > 0 ? ` (${visibleSpaces.length}${query.trim() ? ` of ${spaces.length}` : ""})` : ""}</div>
+      <div className="section-label" style={{ marginTop: 8 }}>Your spaces{!loading && !listFailed && spaces.length > 0 ? ` (${visibleSpaces.length}${query.trim() ? ` of ${spaces.length}` : ""})` : ""}</div>
       {loading ? <p style={{ color: "var(--text3)", fontSize: 13 }}>Loading…</p>
         : listFailed ? (
           <div style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 13 }}>
@@ -1551,6 +1549,6 @@ export default function SpacesPage() {
           </div>}
       </Modal>
       <Toast toast={toast} />
-    </div>
+    </LivePage>
   );
 }

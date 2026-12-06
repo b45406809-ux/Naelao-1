@@ -15,8 +15,17 @@ import { useActiveSpace } from "@/lib/active-space-context";
 import { getSpaceAnalytics, type SpaceAnalytics } from "@/lib/api";
 import { normalizeSpaceAnalytics } from "@/lib/analytics-normalize";
 import { usePresentationProfile } from "@/lib/presentation-profile";
+import { botColor } from "@/lib/bot-color";
+import { LiveBotAvatar, LiveCard, LiveChips, LivePage, LivePageHeader, LivePill, LiveProgress, LiveStat } from "@/components/live/LivePage";
+import "@/app/live-pages-ws-admin.css";
 
 type Window = "7d" | "30d" | "90d";
+
+const WINDOWS: ReadonlyArray<{ key: Window; label: string }> = [
+  { key: "7d", label: "7 days" },
+  { key: "30d", label: "30 days" },
+  { key: "90d", label: "90 days" },
+];
 
 function pct(n: number | null): string {
   if (n === null) return "";
@@ -47,203 +56,165 @@ export default function AnalyticsPage() {
 
   const maxCredits = data ? Math.max(1, ...data.daily.map((d) => d.credits)) : 1;
 
-  return (
-    <div className="page-view">
-      <div className="page-header" style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
-        <div>
-          <div className="page-title">Analytics</div>
-          <div className="page-subtitle">Credit usage, agent runs, and background activity.</div>
-        </div>
-        <div style={{ display: "flex", gap: 4 }}>
-          {(["7d", "30d", "90d"] as Window[]).map((w) => (
-            <button
-              key={w}
-              className="btn btn-ghost btn-sm"
-              style={win === w ? { background: "var(--accent-dim)", color: "var(--accent)", borderColor: "var(--accent)" } : undefined}
-              onClick={() => setWin(w)}
-            >
-              {w}
-            </button>
-          ))}
-        </div>
-      </div>
+  const totalAgentCredits = data ? Math.max(1, data.by_agent.reduce((sum, a) => sum + a.credits, 0)) : 1;
+  const pctOf = (rate: number | null) => (rate === null ? "—" : `${Math.round(rate * 100)}%`);
 
-      {loading && !data && <div style={{ color: "var(--text3)", fontSize: 12.5 }}>Loading…</div>}
+  return (
+    <LivePage className="lp-analytics">
+      <LivePageHeader
+        title="Analytics"
+        sub="Credit usage, agent runs, and background activity."
+        actions={<LiveChips label="Time window" options={WINDOWS} value={win} onChange={setWin} />}
+      />
+
+      {loading && !data && <div className="lp-note" role="status">Loading…</div>}
       {error && (
-        <div style={{ color: "#dc2626", fontSize: 12.5, marginBottom: 12 }}>
-          Couldn't load analytics. <button className="btn btn-ghost btn-sm" onClick={load}>Retry</button>
+        <div className="lp-alert" role="alert">
+          Couldn't load analytics. <button type="button" className="lp-btn lp-btn-sm" onClick={load}>Retry</button>
         </div>
       )}
 
       {data && (
         <>
-          <div className="grid-4">
-            <div className="card" style={{ cursor: "default" }}>
-              <div className="card-label">Credits used</div>
-              <div className="card-value">{data.credits.used.toLocaleString()}</div>
-              {data.credits.vs_prior_period !== null && (
-                <div className="card-sub" style={{ color: data.credits.vs_prior_period > 0 ? "#16a34a" : "#dc2626" }}>
-                  {pct(data.credits.vs_prior_period)}
-                </div>
+          <div className="lp-stats">
+            <LiveStat
+              label="Credits used"
+              value={data.credits.used.toLocaleString()}
+              note={data.credits.vs_prior_period !== null ? pct(data.credits.vs_prior_period) : `Last ${data.window_days} days`}
+            />
+            <LiveStat label="Agent runs" value={data.runs.total.toLocaleString()} note={`Across ${data.by_agent.length} agent${data.by_agent.length === 1 ? "" : "s"}`} />
+            <LiveStat
+              label="Success rate"
+              value={pctOf(data.runs.success_rate)}
+              note={`${data.runs.failed} failed of ${data.runs.total}`}
+              tone={data.runs.failed > 0 ? "warn" : "good"}
+            />
+            <LiveStat label="Tokens used" value={data.tokens_used >= 1000 ? `${(data.tokens_used / 1000).toFixed(1)}k` : data.tokens_used} note="This period" />
+          </div>
+
+          <div className="lp-grid lp-grid-main">
+            <LiveCard title="Credit usage per day" sub={`Last ${data.window_days} days`}>
+              {data.daily.every((d) => d.credits === 0) ? (
+                <div className="lp-empty">No activity yet in this window.</div>
+              ) : (
+                <>
+                  <div className="lp-bars" style={{ height: 160 }}>
+                    {data.daily.map((d) => (
+                      <span
+                        key={d.day}
+                        title={`${d.day}: ${d.credits} credits, ${d.runs} runs`}
+                        style={{ height: `${Math.max(2, (d.credits / maxCredits) * 100)}%`, opacity: d.credits > 0 ? 1 : 0.15 }}
+                      />
+                    ))}
+                  </div>
+                  <div className="lp-legend" style={{ justifyContent: "space-between", marginTop: 8 }}>
+                    <span>{data.daily[0]?.day}</span>
+                    <span>{data.daily[data.daily.length - 1]?.day}</span>
+                  </div>
+                </>
               )}
-            </div>
-            <div className="card" style={{ cursor: "default" }}>
-              <div className="card-label">Agent runs</div>
-              <div className="card-value">{data.runs.total.toLocaleString()}</div>
-              <div className="card-sub">Across {data.by_agent.length} agent{data.by_agent.length === 1 ? "" : "s"}</div>
-            </div>
-            <div className="card" style={{ cursor: "default" }}>
-              <div className="card-label">Success rate</div>
-              <div className="card-value">{data.runs.success_rate !== null ? `${Math.round(data.runs.success_rate * 100)}%` : "—"}</div>
-              <div className="card-sub">{data.runs.failed} failed of {data.runs.total}</div>
-            </div>
-            <div className="card" style={{ cursor: "default" }}>
-              <div className="card-label">Tokens used</div>
-              <div className="card-value">{data.tokens_used >= 1000 ? `${(data.tokens_used / 1000).toFixed(1)}k` : data.tokens_used}</div>
-              <div className="card-sub">This period</div>
-            </div>
+            </LiveCard>
+
+            <LiveCard title="Delegated work" sub="Recorded approval events are the human-intervention signal">
+              <div className="lp-list">
+                <AnalyticsRow
+                  label="Completed without approval"
+                  sub={`${data.autonomy.completed_without_approval} of ${data.autonomy.completed_without_approval + data.autonomy.completed_with_approval} tracked completions`}
+                  value={pctOf(data.autonomy.completion_without_approval_rate)}
+                />
+                <AnalyticsRow label="Approval-interrupted runs" sub="Completed or failed runs that requested an approval" value={data.autonomy.approval_interrupted_runs.toLocaleString()} />
+                <AnalyticsRow label="Approval requests" sub="Human decisions requested in this period" value={data.autonomy.approval_requests.toLocaleString()} />
+                <AnalyticsRow label="Runs with durable IDs" sub="Used for reliable approval-to-run attribution" value={data.autonomy.tracked_runs.toLocaleString()} technical />
+              </div>
+              <p className="lp-note" style={{ marginTop: 10 }}>Browser challenges and ordinary clarification questions are not counted as approvals.</p>
+            </LiveCard>
           </div>
 
-          <div className="section-label" style={{ marginTop: 24 }}>Delegated work</div>
-          <div className="grid-4">
-            <div className="card" style={{ cursor: "default" }}>
-              <div className="card-label">Completed without approval</div>
-              <div className="card-value">{data.autonomy.completion_without_approval_rate === null ? "—" : `${Math.round(data.autonomy.completion_without_approval_rate * 100)}%`}</div>
-              <div className="card-sub">{data.autonomy.completed_without_approval} of {data.autonomy.completed_without_approval + data.autonomy.completed_with_approval} tracked completions</div>
-            </div>
-            <div className="card" style={{ cursor: "default" }}>
-              <div className="card-label">Approval-interrupted runs</div>
-              <div className="card-value">{data.autonomy.approval_interrupted_runs.toLocaleString()}</div>
-              <div className="card-sub">Completed or failed runs that requested an approval</div>
-            </div>
-            <div className="card" style={{ cursor: "default" }}>
-              <div className="card-label">Approval requests</div>
-              <div className="card-value">{data.autonomy.approval_requests.toLocaleString()}</div>
-              <div className="card-sub">Human decisions requested in this period</div>
-            </div>
-            <div className="card" style={{ cursor: "default" }} data-technical-detail="identifiers">
-              <div className="card-label">Runs with durable IDs</div>
-              <div className="card-value">{data.autonomy.tracked_runs.toLocaleString()}</div>
-              <div className="card-sub">Used for reliable approval-to-run attribution</div>
-            </div>
-          </div>
-          <p className="settings-row-sub">These figures use recorded approval events as the human-intervention signal. Browser challenges and ordinary clarification questions are not counted as approvals.</p>
-          <div className="section-label" style={{ marginTop: 20 }}>Recovery and safety</div>
-          <div className="grid-4">
-            <div className="card" style={{ cursor: "default" }}>
-              <div className="card-label">Average completion time</div>
-              <div className="card-value">{data.reliability.avg_completion_duration_ms === null ? "—" : data.reliability.avg_completion_duration_ms < 60_000 ? `${Math.max(1, Math.round(data.reliability.avg_completion_duration_ms / 1000))}s` : `${(data.reliability.avg_completion_duration_ms / 60_000).toFixed(1)}m`}</div>
-              <div className="card-sub">Elapsed time for completed runs with timing data</div>
-            </div>
-            <div className="card" style={{ cursor: "default" }}>
-              <div className="card-label">Recovered runs</div>
-              <div className="card-value">{data.reliability.recovered_runs.toLocaleString()}</div>
-              <div className="card-sub">Browser page changes recovered by re-observing</div>
-            </div>
-            <div className="card" style={{ cursor: "default" }}>
-              <div className="card-label">Recovery rate</div>
-              <div className="card-value">{data.reliability.recovery_rate === null ? "—" : `${Math.round(data.reliability.recovery_rate * 100)}%`}</div>
-              <div className="card-sub">Recovered runs among completed runs with timing data</div>
-            </div>
-            <div className="card" style={{ cursor: "default" }}>
-              <div className="card-label">Repeated mutating calls</div>
-              <div className="card-value">{data.reliability.repeated_mutation_calls.toLocaleString()}</div>
-              <div className="card-sub">Same tool and parameters repeated within a run</div>
-            </div>
-          </div>
-          <p className="settings-row-sub">Repeated calls are a safety signal, not proof that an external duplicate occurred. Provider receipts and idempotency keys determine whether an effect was actually applied twice.</p>
-
-          <div className="section-label">Credit Usage — Last {data.window_days} Days</div>
-          <div className="card" style={{ cursor: "default", padding: "20px 20px 12px" }}>
-            {data.daily.every((d) => d.credits === 0) ? (
-              <div style={{ color: "var(--text3)", fontSize: 12.5, padding: "20px 0", textAlign: "center" }}>No activity yet in this window.</div>
+          <LiveCard title="Bot share of work" sub="Runs, credits and success rate for each agent in this window">
+            {data.by_agent.length === 0 ? (
+              <div className="lp-empty">No agent runs in this window.</div>
             ) : (
-              <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 90 }}>
-                {data.daily.map((d) => (
-                  <div key={d.day} title={`${d.day}: ${d.credits} credits, ${d.runs} runs`} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}>
-                    <div
-                      style={{
-                        width: "100%",
-                        borderRadius: 3,
-                        background: "var(--accent)",
-                        opacity: d.credits > 0 ? 1 : 0.15,
-                        height: Math.max(2, (d.credits / maxCredits) * 76),
-                      }}
-                    />
-                  </div>
-                ))}
+              <div className="lp-analytics-table" role="table" aria-label="Usage by agent">
+                <div className="lp-table-head lp-analytics-cols" role="row">
+                  <span role="columnheader">AGENT</span>
+                  <span role="columnheader">SHARE OF CREDITS</span>
+                  <span role="columnheader" className="lp-num">RUNS</span>
+                  <span role="columnheader" className="lp-num">CREDITS</span>
+                  <span role="columnheader" className="lp-num">SUCCESS</span>
+                </div>
+                {data.by_agent.map((a, index) => {
+                  const name = presentation.isDetailVisible("identifiers") ? a.agent_id : `Assistant ${index + 1}`;
+                  const color = botColor(a.agent_id);
+                  return (
+                    <div key={a.agent_id} className="lp-row lp-analytics-cols" role="row">
+                      <span role="cell" className="lp-analytics-agent">
+                        <LiveBotAvatar id={a.agent_id} name={name} size={28} />
+                        <strong data-technical-detail="identifiers">{name}</strong>
+                      </span>
+                      <span role="cell"><LiveProgress value={a.credits / totalAgentCredits} color={color.hex} /></span>
+                      <span role="cell" className="lp-num">{a.runs}</span>
+                      <span role="cell" className="lp-num">{a.credits}</span>
+                      <span role="cell" className="lp-num">
+                        {a.success_rate !== null ? (
+                          <LivePill tone={a.success_rate >= 0.95 ? "good" : a.success_rate >= 0.8 ? "warn" : "bad"}>{Math.round(a.success_rate * 100)}%</LivePill>
+                        ) : "—"}
+                      </span>
+                    </div>
+                  );
+                })}
               </div>
             )}
-          </div>
+          </LiveCard>
 
-          <div className="section-label" style={{ marginTop: 24 }}>Usage by Agent</div>
-          {data.by_agent.length === 0 ? (
-            <div className="card" style={{ cursor: "default", padding: 16, fontSize: 12.5, color: "var(--text3)" }}>No agent runs in this window.</div>
-          ) : (
-            <table className="data-table">
-              <thead>
-                <tr><th>Agent</th><th>Runs</th><th>Credits</th><th>Success Rate</th></tr>
-              </thead>
-              <tbody>
-                {data.by_agent.map((a) => (
-                  <tr key={a.agent_id}>
-                    <td className="cell-primary" data-technical-detail="identifiers">{presentation.isDetailVisible("identifiers") ? a.agent_id : `Assistant ${data.by_agent.indexOf(a) + 1}`}</td>
-                    <td>{a.runs}</td>
-                    <td>{a.credits}</td>
-                    <td>
-                      {a.success_rate !== null ? (
-                        <span className={`badge ${a.success_rate >= 0.95 ? "badge-green" : a.success_rate >= 0.8 ? "badge-amber" : "badge-red"}`}>
-                          {Math.round(a.success_rate * 100)}%
-                        </span>
-                      ) : "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
+          <div className="lp-grid lp-grid-2">
+            <LiveCard title="Recovery and safety">
+              <div className="lp-list">
+                <AnalyticsRow
+                  label="Average completion time"
+                  sub="Elapsed time for completed runs with timing data"
+                  value={data.reliability.avg_completion_duration_ms === null ? "—" : data.reliability.avg_completion_duration_ms < 60_000 ? `${Math.max(1, Math.round(data.reliability.avg_completion_duration_ms / 1000))}s` : `${(data.reliability.avg_completion_duration_ms / 60_000).toFixed(1)}m`}
+                />
+                <AnalyticsRow label="Recovered runs" sub="Browser page changes recovered by re-observing" value={data.reliability.recovered_runs.toLocaleString()} />
+                <AnalyticsRow label="Recovery rate" sub="Recovered runs among completed runs with timing data" value={pctOf(data.reliability.recovery_rate)} />
+                <AnalyticsRow label="Repeated mutating calls" sub="Same tool and parameters repeated within a run" value={data.reliability.repeated_mutation_calls.toLocaleString()} />
+              </div>
+              <p className="lp-note" style={{ marginTop: 10 }}>Repeated calls are a safety signal, not proof that an external duplicate occurred. Provider receipts and idempotency keys determine whether an effect was actually applied twice.</p>
+            </LiveCard>
 
-          <div className="section-label" style={{ marginTop: 24 }}>Background Activity</div>
-          <div className="settings-block">
-            <div className="settings-row">
-              <div>
-                <div className="settings-row-label">Heartbeat &amp; scheduled wake-ups that completed real work</div>
-                <div className="settings-row-sub">A silent, work-free tick isn't logged — this only counts wake-ups that actually did something.</div>
-              </div>
-              <span className="badge badge-green">{data.heartbeats.completed_with_work}</span>
-            </div>
-            <div className="settings-row">
-              <div>
-                <div className="settings-row-label">Failed wake-ups</div>
-                <div className="settings-row-sub">A background run that hit an error before finishing.</div>
-              </div>
-              <span className={`badge ${data.heartbeats.failed > 0 ? "badge-amber" : "badge-green"}`}>{data.heartbeats.failed}</span>
-            </div>
-            {data.heartbeats.by_trigger.length > 0 && (
-              <div style={{ padding: "10px 16px 14px" }}>
+            <LiveCard title="Background activity" sub="Heartbeats and scheduled wake-ups">
+              <div className="lp-list">
+                <AnalyticsRow
+                  label="Wake-ups that completed real work"
+                  sub="A silent, work-free tick isn't logged — this only counts wake-ups that actually did something."
+                  value={<LivePill tone="good">{data.heartbeats.completed_with_work}</LivePill>}
+                />
+                <AnalyticsRow
+                  label="Failed wake-ups"
+                  sub="A background run that hit an error before finishing."
+                  value={<LivePill tone={data.heartbeats.failed > 0 ? "warn" : "good"}>{data.heartbeats.failed}</LivePill>}
+                />
                 {data.heartbeats.by_trigger.map((t) => (
-                  <div key={t.trigger} style={{ display: "flex", justifyContent: "space-between", fontSize: 12, color: "var(--text2)", padding: "3px 0" }}>
-                    <span>{t.trigger}</span>
-                    <span>{t.failed} failed</span>
-                  </div>
+                  <AnalyticsRow key={t.trigger} label={t.trigger} value={`${t.failed} failed`} />
                 ))}
+                <AnalyticsRow label="Projects" value={data.structure.projects.toLocaleString()} />
+                <AnalyticsRow label="Threads" value={data.structure.threads.toLocaleString()} />
               </div>
-            )}
-          </div>
-
-          <div className="section-label" style={{ marginTop: 24 }}>Structure</div>
-          <div className="grid-4">
-            <div className="card" style={{ cursor: "default" }}>
-              <div className="card-label">Projects</div>
-              <div className="card-value">{data.structure.projects}</div>
-            </div>
-            <div className="card" style={{ cursor: "default" }}>
-              <div className="card-label">Threads</div>
-              <div className="card-value">{data.structure.threads}</div>
-            </div>
+            </LiveCard>
           </div>
         </>
       )}
+    </LivePage>
+  );
+}
+
+function AnalyticsRow({ label, sub, value, technical }: { label: React.ReactNode; sub?: React.ReactNode; value: React.ReactNode; technical?: boolean }) {
+  return (
+    <div className="lp-row" data-technical-detail={technical ? "identifiers" : undefined}>
+      <span className="lp-row-text">
+        <strong style={{ whiteSpace: "normal" }}>{label}</strong>
+        {sub ? <span>{sub}</span> : null}
+      </span>
+      <span className="lp-row-end lp-analytics-value">{value}</span>
     </div>
   );
 }

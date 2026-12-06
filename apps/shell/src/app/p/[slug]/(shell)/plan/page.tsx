@@ -7,6 +7,8 @@
 import * as React from "react";
 import { CREDIT_TOPUP_PACKS } from "@naelao/billing-core";
 import { useSessionCredentials } from "@/lib/auth-provider";
+import { LivePage, LivePageHeader } from "@/components/live/LivePage";
+import "@/app/live-pages-ws-admin.css";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { ApiError } from "@/lib/api";
 import { changePlan, getSpacePlan, quotePlanChangeRequest, type SpacePlanResponse } from "@/lib/plan-api";
@@ -21,7 +23,7 @@ type Pending =
 
 const CSS = `.plan-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;align-items:stretch}
 .plan-card{cursor:default;display:flex;flex-direction:column;gap:8px;min-width:0}.plan-card:hover{transform:none;box-shadow:none}
-.plan-card.current{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.plan-card.current{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
 .plan-card dl{display:grid;grid-template-columns:1fr auto;gap:3px 10px;margin:0;font-size:12.5px}.plan-card dt{color:var(--text3)}.plan-card dd{margin:0;text-align:right;color:var(--text)}
 .plan-card ul{margin:0;padding-left:16px;font-size:12px;color:var(--text2)}
 .plan-panel{margin-top:14px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);font-size:13px;display:flex;flex-direction:column;gap:8px;overflow-wrap:anywhere}
@@ -82,12 +84,9 @@ export default function PlanPage() {
   }
 
   return (
-    <div className="page-view plan-page">
+    <LivePage className="plan-page">
       <style>{CSS}</style>
-      <div className="page-header">
-        <div className="page-title">Plan</div>
-        <div className="page-subtitle">Choose the plan that fits how you use this Space. Your plan sets capacity, models and monthly credits.</div>
-      </div>
+      <LivePageHeader title="Plan" sub="Choose the plan that fits how you use this Space. Your plan sets capacity, models and monthly credits." />
 
       {loading && !data && <div style={{ color: "var(--text3)", fontSize: 12.5 }}>Loading…</div>}
       {error === "forbidden" && <div className="plan-panel">Only a Space owner or admin can view and change the plan.</div>}
@@ -114,7 +113,7 @@ export default function PlanPage() {
 
           {pending && <ChangePanel pending={pending} offers={offers} onConfirm={confirm} onCancel={() => setPending(null)} />}
 
-          <div className="section-label" style={{ marginTop: 22 }}>Buy credits</div>
+          <div className="section-label" style={{ marginTop: 8 }}>Buy credits</div>
           <div style={{ fontSize: 12.5, color: "var(--text2)", marginBottom: 8 }}>Extra credits are used after your plan credits and roll over for 12 months.</div>
           <div className="plan-packs">
             {CREDIT_TOPUP_PACKS.map((pack) => (
@@ -127,7 +126,7 @@ export default function PlanPage() {
           </div>
         </>
       )}
-    </div>
+    </LivePage>
   );
 }
 
