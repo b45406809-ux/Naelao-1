@@ -385,8 +385,8 @@ export default function ProjectBotsPage() {
           </button>
         </>}
       />
-      <p role="note" className="lp-note">
-        Bots handle a job inside this Space. Each bot has its own chats, knowledge, permissions, and workspace. Bots use the same planner and worker system as the Space bot, with their own tools and workspace. Customer-facing channel handlers are separate extensions and never open owner or group chats.
+      <p role="note" className="lp-note lp-bots-note">
+        Each bot handles one job, with its own chats, knowledge, permissions and workspace.
       </p>
 
       {!loading && !loadError && filter === "all" && stewardReviews.length > 0 && (

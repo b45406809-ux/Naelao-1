@@ -12,6 +12,7 @@ import { WorkflowPlanComposer } from "@/components/WorkflowPlanComposer";
 import { describeWorkflowError } from "@/lib/workflow-error-message";
 import { LiveCard, LivePage, LivePageHeader } from "@/components/live/LivePage";
 import "@/app/live-pages-ws-content.css";
+import { useIsMobile } from "@/components/live/MobileChrome";
 
 export default function WorkflowsPage() {
   const product = useProduct();
@@ -35,10 +36,16 @@ export default function WorkflowsPage() {
     return () => { live = false; };
   }, [activeSpaceId, session, retry]);
   const selected = projects.find(p => p.id === projectId);
+  // Phone (MWorkflows): the list comes first and the step builder folds away until asked for.
+  const isMobile = useIsMobile();
+  const [builderOpen, setBuilderOpen] = React.useState(false);
   function describeWorkflow() {
-    const input = document.getElementById("workflow-plan-name");
-    input?.scrollIntoView({ behavior: "smooth", block: "center" });
-    (input as HTMLInputElement | null)?.focus({ preventScroll: true });
+    setBuilderOpen(true);
+    requestAnimationFrame(() => {
+      const input = document.getElementById("workflow-plan-name");
+      input?.scrollIntoView({ behavior: "smooth", block: "center" });
+      (input as HTMLInputElement | null)?.focus({ preventScroll: true });
+    });
   }
   return <LivePage>
     <LivePageHeader
@@ -54,12 +61,16 @@ export default function WorkflowsPage() {
         </select>
       </div>
       {selected && session && <div key={`${activeSpaceId}:${selected.id}`} className="lp-grid lp-wf-grid">
-        <LiveCard title="Build a workflow" sub={`Steps run in order inside ${selected.name}`}>
+        {isMobile ? null : <LiveCard title="Build a workflow" sub={`Steps run in order inside ${selected.name}`}>
           <WorkflowPlanComposer spaceId={activeSpaceId} projectId={selected.id} session={session} />
-        </LiveCard>
+        </LiveCard>}
         <LiveCard title="All workflows" sub="Scheduled and recurring work">
           <AssistantSidePanelBody tab="crons" spaceId={activeSpaceId} projectId={selected.id} session={session} isChildSpace={activeSpaceId !== product.space_id} />
         </LiveCard>
+        {isMobile ? <details className="lp-card lp-wf-builder" open={builderOpen} onToggle={event => setBuilderOpen(event.currentTarget.open)}>
+          <summary className="lp-card-title">Build a workflow step by step</summary>
+          <WorkflowPlanComposer spaceId={activeSpaceId} projectId={selected.id} session={session} />
+        </details> : null}
       </div>}
     </>}
   </LivePage>;

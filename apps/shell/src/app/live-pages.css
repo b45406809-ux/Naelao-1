@@ -750,3 +750,24 @@ button.lp-row:hover,
   background: var(--lp-surf);
   padding: 12px;
 }
+
+/* Phone: card headers wrap so filter chips sit under the title, scrolling sideways. */
+@media (max-width: 900px) {
+  .lp-card-head {
+    flex-wrap: wrap;
+  }
+  .lp-card-head .lp-card-actions {
+    margin-left: 0;
+    width: 100%;
+    min-width: 0;
+  }
+  .lp-bots-note {
+    display: none;
+  }
+  .lp-wf-builder > summary {
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+  }
+}
