@@ -680,3 +680,48 @@
   background: rgba(20, 20, 30, 0.35);
   z-index: 299;
 }
+
+/* Phone group: Tasks / Members get the MChat-style header with a way back to Chat and the ⋯ sheet. */
+.lp-cv-mhead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 60px;
+  padding: 8px 16px;
+  flex: none;
+  background: rgba(var(--cv-rgb), 0.07);
+}
+.lp-cv-mhead strong {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--lp-head-font, inherit);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--lp-ink, #17181c);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lp-cv-mback,
+.lp-cv-mmore {
+  flex: none;
+  min-height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--lp-ink, #17181c);
+  box-shadow: 0 1px 3px rgba(20, 20, 30, 0.08);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.lp-cv-mback {
+  padding: 0 14px;
+}
+.lp-cv-mmore {
+  width: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}

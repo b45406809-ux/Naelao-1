@@ -38,6 +38,7 @@ import {
 } from "@/lib/canvas-layout";
 import { readBotCanvasPrefs, useBotCanvasPrefs } from "@/lib/bot-canvas-prefs";
 import { useIsMobile } from "./MobileChrome";
+import { MobileChatTabs, MobileTabsSheet } from "./MobileChatTabs";
 
 /** Colour and layout live in the shared per-bot canvas prefs record (the phone tabs read the same
  *  one, so a colour picked on one screen size shows on the other). A group uses its thread id. */
@@ -116,6 +117,17 @@ const CANVAS_COLORS = COLOR_ORDER.flatMap((name) => BOT_COLORS.filter((color) =>
 
 const SLOT_LABEL: Record<CanvasSlot, string> = { main: "Brief", chat: "Chat", board: "Task board", members: "Members", tabs: "Tabs" };
 const MOBILE_LABEL: Record<CanvasSlot, string> = { main: "Brief", chat: "Chat", board: "Tasks", members: "Members", tabs: "Tabs" };
+/** Canvas tab keys ↔ the phone sheet's catalogue keys (the sheet has no builder tabs). */
+const SHEET_KEY: Partial<Record<CanvasTabKey, string>> = {
+  files: "files", tasks: "tasks", memory: "memory", inbox: "notifications", sched: "crons",
+  helpers: "sub-agents", skills: "skills", channels: "channels", local: "local-machine", model: "model",
+};
+const CANVAS_KEY: Record<string, CanvasTabKey> = Object.fromEntries(
+  Object.entries(SHEET_KEY).map(([canvas, sheet]) => [sheet, canvas as CanvasTabKey]),
+);
+const SHEET_AVAILABLE: ReadonlySet<string> = new Set(Object.values(SHEET_KEY));
+/** Chat's phone header ⋯ in a group dispatches this to open the canvas sheet. */
+export const CANVAS_MENU_EVENT = "naelao:canvas-menu";
 type DragItem = { type: "slot"; slot: CanvasSlot } | { type: "tab"; key: CanvasTabKey };
 
 export function ChatCanvas({ kind, ownerId, colorSeedId, title, subtitle, headerActions, cards, renderTab }: ChatCanvasProps) {
@@ -124,6 +136,16 @@ export function ChatCanvas({ kind, ownerId, colorSeedId, title, subtitle, header
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
   const [mobileTab, setMobileTab] = React.useState<CanvasSlot>("chat");
+  // Phone group: the chat header's ⋯ (and this canvas's own ⋯ on Tasks/Members) opens the
+  // "This chat" sheet with the Chat / Tasks / Members pills, colours and the tab picker (MGroup).
+  const [sheetOpen, setSheetOpen] = React.useState(false);
+  const closeSheet = React.useCallback(() => setSheetOpen(false), []);
+  React.useEffect(() => {
+    if (kind !== "group") return;
+    const open = () => setSheetOpen(true);
+    window.addEventListener(CANVAS_MENU_EVENT, open);
+    return () => window.removeEventListener(CANVAS_MENU_EVENT, open);
+  }, [kind]);
   const [drag, setDrag] = React.useState<DragItem | null>(null);
   const [dropTarget, setDropTarget] = React.useState<string | null>(null);
   const canvasRef = React.useRef<HTMLDivElement | null>(null);
@@ -474,26 +496,53 @@ export function ChatCanvas({ kind, ownerId, colorSeedId, title, subtitle, header
           {!isMobile && picker}
         </div>
       </header>}
-      {isMobile && mobileTabs.length > 0 && (
-        <nav className="lp-cv-mtabs" aria-label={`${title} views`}>
-          {mobileTabs.map((slot) => (
-            <button key={slot} type="button" aria-pressed={mobileTab === slot} onClick={() => setMobileTab(slot)}>
-              {MOBILE_LABEL[slot]}
-            </button>
-          ))}
-          <button
-            type="button"
-            data-canvas-picker-toggle
-            className="lp-cv-mplus"
-            aria-expanded={pickerOpen}
-            aria-label="Add a tab"
-            onClick={() => setPickerOpen((open) => !open)}
-          >
-            <Icon name="plus" size={15} />
+      {isMobile && kind === "group" && mobileTab !== "chat" && (
+        <div className="lp-cv-mhead">
+          <button type="button" className="lp-cv-mback" onClick={() => setMobileTab("chat")}>
+            <span aria-hidden="true">‹</span> Chat
           </button>
-          {pickerOpen && <div className="lp-cv-backdrop" aria-hidden="true" />}
-          {picker}
-        </nav>
+          <strong>{MOBILE_LABEL[mobileTab]}</strong>
+          <button type="button" className="lp-cv-mmore" aria-label="Group options" aria-haspopup="dialog" onClick={() => setSheetOpen(true)}>
+            <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" width="16" height="16">
+              <circle cx="3.5" cy="8" r="1.4" />
+              <circle cx="8" cy="8" r="1.4" />
+              <circle cx="12.5" cy="8" r="1.4" />
+            </svg>
+          </button>
+        </div>
+      )}
+      {isMobile && kind === "group" && (
+        <MobileTabsSheet
+          open={sheetOpen}
+          onClose={closeSheet}
+          color={color}
+          onColor={setColor}
+          locked={layout.locked}
+          onLocked={(locked) => setLayout((current) => ({ ...current, locked }))}
+          openTabs={layout.added.flatMap((key) => (SHEET_KEY[key] ? [{ key: SHEET_KEY[key], label: tabMeta(key).label }] : []))}
+          available={SHEET_AVAILABLE}
+          onToggle={(key) => {
+            const tab = CANVAS_KEY[key];
+            if (tab) setLayout((current) => toggleTab(current, tab));
+          }}
+          onMove={(key, direction) => setLayout((current) => {
+            const tab = CANVAS_KEY[key];
+            const index = tab ? current.added.indexOf(tab) : -1;
+            const target = current.added[index + direction];
+            if (!tab || index < 0 || !target) return current;
+            return direction < 0 ? moveTab(current, tab, target) : moveTab(current, target, tab);
+          })}
+        >
+          <MobileChatTabs
+            tabs={mobileTabs.map((slot) => ({ key: slot, label: MOBILE_LABEL[slot] }))}
+            active={mobileTab}
+            color={color}
+            onSelect={(key) => {
+              setMobileTab(key as CanvasSlot);
+              closeSheet();
+            }}
+          />
+        </MobileTabsSheet>
       )}
       {hostsReady && (Object.entries(cards) as Array<[CanvasSlot, CanvasCard]>).map(([slot, card]) => (
         <React.Fragment key={slot}>{createPortal(card.body, hostFor(slot))}</React.Fragment>

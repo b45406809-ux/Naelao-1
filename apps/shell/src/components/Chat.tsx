@@ -107,6 +107,7 @@ import { applyAnswerDelta, resolveFinalAnswer, THINKING_LABEL } from "./stream-r
 import { canShowGroupFilePublisher } from "@/lib/group-publish-access";
 import { GroupExtensions } from "./GroupExtensions";
 import { useIsMobile } from "./live/MobileChrome";
+import { CANVAS_MENU_EVENT } from "./live/ChatCanvas";
 import { MobileChatTabs, MobilePlanStrip, MobileTabsSheet, mobileTabLabel, type MobilePlanStep } from "./live/MobileChatTabs";
 import { useBotCanvasPrefs } from "@/lib/bot-canvas-prefs";
 import { botColor, initialOf } from "@/lib/bot-color";
@@ -684,6 +685,9 @@ export function Chat({
   // chats keep their own Chat / Tasks / Members switcher from the canvas.
   const isPhone = useIsMobile();
   const phoneTabs = isPhone && !group;
+  // A Live group chat on a phone uses the same MChat header; its ⋯ opens the canvas's group sheet.
+  const phoneGroupChrome = isPhone && canvasMode && !!group;
+  const phoneChrome = phoneTabs || phoneGroupChrome;
   const [tabsSheetOpen, setTabsSheetOpen] = React.useState(false);
   const canvasBotId = projectId ?? `assistant:${spaceId}`;
   const { prefs: canvasPrefs, color: canvasColor, update: updateCanvasPrefs } = useBotCanvasPrefs(canvasBotId);
@@ -2263,7 +2267,7 @@ export function Chat({
 
   return (
     <div
-      className={["chat-layout", canvasMode ? "chat-layout--canvas lpc" : "", phoneTabs ? "lp-mchat" : "", phoneTabs && panelOpen ? "lp-mchat-panel" : ""].filter(Boolean).join(" ")}
+      className={["chat-layout", canvasMode ? "chat-layout--canvas lpc" : "", phoneChrome ? "lp-mchat" : "", phoneTabs && panelOpen ? "lp-mchat-panel" : ""].filter(Boolean).join(" ")}
       style={phoneTabs || liveUi ? ({ "--lp-bot": canvasColor.hex, "--lp-bot-rgb": canvasColor.rgb, "--lpc-bot-rgb": canvasColor.rgb } as React.CSSProperties) : undefined}
     >
       <div className="lp-mchat-column" style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
@@ -2286,6 +2290,8 @@ export function Chat({
             <div className="thread-title">
               {phoneTabs && project ? (
                 <span className="lp-mchat-avatar" aria-hidden="true">{initialOf(project.name)}</span>
+              ) : phoneGroupChrome ? (
+                <span className="lp-mchat-avatar" aria-hidden="true">{initialOf(title || "Group")}</span>
               ) : null}
               {title}
             </div>
@@ -2297,15 +2303,18 @@ export function Chat({
               </div>
             )}
           </div>
-          {phoneTabs ? (
+          {phoneChrome ? (
           <button
             type="button"
             className="thread-mobile-control thread-workspace-control lp-mchat-more"
-            aria-label="Chat options"
+            aria-label={phoneGroupChrome ? "Group options" : "Chat options"}
             aria-haspopup="dialog"
-            aria-expanded={tabsSheetOpen}
-            title="Chat options"
-            onClick={() => setTabsSheetOpen(true)}
+            aria-expanded={phoneGroupChrome ? undefined : tabsSheetOpen}
+            title={phoneGroupChrome ? "Group options" : "Chat options"}
+            onClick={() => {
+              if (phoneGroupChrome) window.dispatchEvent(new CustomEvent(CANVAS_MENU_EVENT));
+              else setTabsSheetOpen(true);
+            }}
           >
             <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
               <circle cx="3.5" cy="8" r="1.4" />
