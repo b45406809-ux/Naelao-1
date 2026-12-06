@@ -380,7 +380,7 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
   const groupThreads = recentProjectThreads.filter(
     (thread) =>
       thread.thread_kind === "group" ||
-      (thread.bot_group_members?.length ?? 0) > 1 ||
+      (thread.bot_group_members?.length ?? 0) >= 1 ||
       (thread.group_project_ids?.length ?? 0) > 1
   );
 

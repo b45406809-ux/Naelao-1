@@ -542,6 +542,10 @@ export function ChatCanvas({ kind, ownerId, colorSeedId, title, subtitle, header
               closeSheet();
             }}
           />
+          {headerActions && (
+            // biome-ignore lint/a11y/useKeyWithClickEvents: closes the sheet after a header action (Invite bot) is used.
+            <div className="lp-cv-sheetactions" onClick={closeSheet}>{headerActions}</div>
+          )}
         </MobileTabsSheet>
       )}
       {hostsReady && (Object.entries(cards) as Array<[CanvasSlot, CanvasCard]>).map(([slot, card]) => (

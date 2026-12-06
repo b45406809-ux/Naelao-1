@@ -11,6 +11,7 @@ import { GroupTaskBoard } from "./GroupTaskBoard";
 import { AssistantSidePanelBody, type SidePanelTab } from "./AssistantSidePanels";
 import { CanvasContainer, type CanvasView } from "./CanvasContainer";
 import { LiveBriefCard } from "./live/LiveBriefCard";
+import { GroupCreatedDialog, GroupInviteDialog } from "./live/GroupInviteDialog";
 import { useActiveSpace } from "@/lib/active-space-context";
 import type { CanvasTabKey } from "@/lib/canvas-layout";
 
@@ -106,27 +107,53 @@ export function ProjectCanvas({ project, threads, thread, spaceId, slug, session
     );
   };
 
+  const [inviteOpen, setInviteOpen] = React.useState(false);
+  const [created, setCreated] = React.useState<{ invited: number } | null>(null);
+  React.useEffect(() => {
+    // The create-group flow lands here with ?group_created=<invites>; show the welcome once.
+    const params = new URLSearchParams(window.location.search);
+    const value = params.get("group_created");
+    if (value === null) return;
+    setCreated({ invited: Number(value) || 0 });
+    params.delete("group_created");
+    const query = params.toString();
+    window.history.replaceState({}, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
+  }, []);
+
   if (isGroup) {
     const names = (group?.members ?? []).map((member) => member.botName);
+    const memberIds = (thread.bot_group_members ?? []).map((member) => member.bot_id);
+    const memberNames = Object.fromEntries((thread.bot_group_members ?? []).map((member) => [member.bot_id, member.bot_name ?? "Bot"]));
+    const viewerOwnsHost = (thread.viewer_group_bot_ids ?? [viewerBotId]).includes(hostBotId);
+    const groupTitle = thread.title ?? "Group chat";
     return <div className="project-workspace project-workspace-flat" data-testid="project-workspace">
       <ChatCanvas
         kind="group"
         ownerId={thread.id}
         colorSeedId={hostBotId}
-        title={thread.title ?? "Group chat"}
+        title={groupTitle}
         subtitle={names.length ? `Group · ${names.join(", ")}` : "Group"}
-        headerActions={<a className="lp-cv-pill" href={`/p/${encodeURIComponent(slug)}/bots`}>Invite bot</a>}
+        headerActions={viewerOwnsHost ? <button type="button" className="lp-cv-pill" onClick={() => setInviteOpen(true)}>Invite bot</button> : undefined}
         cards={{
           chat: { title: "Chat", bare: true, body: chat },
           board: {
             title: "Task board",
             aside: "Shared by everyone here",
-            body: <GroupTaskBoard spaceId={spaceId} threadId={thread.id} botId={viewerBotId} hostBotId={hostBotId} acceptedPreset={thread.viewer_group_access_presets?.[viewerBotId] ?? null} session={session} />,
+            body: <GroupTaskBoard spaceId={spaceId} threadId={thread.id} botId={viewerBotId} hostBotId={hostBotId} acceptedPreset={thread.viewer_group_access_presets?.[viewerBotId] ?? null} session={session} memberNames={memberNames} />,
           },
           members: { title: "In this group", body: <GroupMembersCard thread={thread} members={group?.members ?? []} hostBotId={hostBotId} viewerBotId={viewerBotId} /> },
         }}
         renderTab={renderTab}
       />
+      {inviteOpen && <GroupInviteDialog spaceId={spaceId} threadId={thread.id} session={session} memberIds={memberIds} onClose={() => setInviteOpen(false)} />}
+      {created && !inviteOpen && (
+        <GroupCreatedDialog
+          title={groupTitle}
+          invited={created.invited}
+          onInvite={viewerOwnsHost ? () => { setCreated(null); setInviteOpen(true); } : undefined}
+          onClose={() => setCreated(null)}
+        />
+      )}
     </div>;
   }
 

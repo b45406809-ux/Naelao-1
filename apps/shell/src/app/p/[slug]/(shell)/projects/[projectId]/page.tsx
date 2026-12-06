@@ -92,6 +92,7 @@ import { botChatHref, botHref } from "@/lib/bot-routes";
 import { LiveBotAvatar } from "@/components/live/LivePage";
 import { BotSettingsPhoneTabs } from "@/components/live/BotSettingsPhoneTabs";
 import { LiveIcon } from "@/components/live/icons";
+import { BotGroupsList } from "@/components/live/BotGroupsList";
 import { botColor } from "@/lib/bot-color";
 import "@/app/live-pages.css";
 import "@/app/live-bots.css";
@@ -1057,7 +1058,7 @@ export default function ProjectDetailPage() {
               {savingPause ? "Saving…" : project.bot_paused ? "Resume bot" : "Pause bot"}
             </button>}
             {project.role !== "space" && (
-              <button type="button" className="lp-bx-btn" onClick={() => void handleNewThread("group")} disabled={creating}>
+              <button type="button" className="lp-bx-btn" onClick={() => router.push(`/p/${encodeURIComponent(product.slug)}/bots?new_group=${encodeURIComponent(params.projectId)}`)} disabled={creating}>
                 New group chat
               </button>
             )}
@@ -1120,6 +1121,16 @@ export default function ProjectDetailPage() {
 
           <div className="lp-bs-col">
             <div data-bot-tab="groups" className="lp-bot-tab lp-bs-stack">
+              {creds && project.role !== "space" && (
+                <BotGroupsList
+                  spaceId={activeSpaceId}
+                  slug={product.slug}
+                  botId={project.id}
+                  botName={project.name}
+                  session={creds}
+                  onNewGroup={() => router.push(`/p/${encodeURIComponent(product.slug)}/bots?new_group=${encodeURIComponent(params.projectId)}`)}
+                />
+              )}
               <section className="lp-bx-card" aria-labelledby="bs-groups">
                 <h2 id="bs-groups" className="lp-bs-title">In group chats</h2>
                 <div className="lp-bs-question">

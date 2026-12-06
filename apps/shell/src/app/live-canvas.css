@@ -725,3 +725,19 @@
   align-items: center;
   justify-content: center;
 }
+.lp-cv-mhead {
+  background: linear-gradient(rgba(var(--cv-rgb), 0.07), rgba(var(--cv-rgb), 0.07)), #fff;
+}
+.lp-cv.mobile .lp-cv-card[data-mobile-active] {
+  background: #fff;
+  color: #17181c;
+}
+.lp-cv-sheetactions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.lp-cv-sheetactions .lp-cv-pill {
+  min-height: 44px;
+  padding: 0 18px;
+}

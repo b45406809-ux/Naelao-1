@@ -206,9 +206,32 @@ export default function ProjectBotsPage() {
     }
   }
 
-  function openGroupDialog() {
+  // A bot's page sends "New group chat" here as ?new_group=<bot id>: open the dialog with that
+  // bot as host once the candidates have loaded.
+  const pendingNewGroup = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const requested = params.get("new_group");
+    if (requested === null) return;
+    pendingNewGroup.current = requested;
+    params.delete("new_group");
+    const query = params.toString();
+    window.history.replaceState({}, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+  }, []);
+  React.useEffect(() => {
+    const requested = pendingNewGroup.current;
+    if (requested === null || loading) return;
+    pendingNewGroup.current = null;
+    setFilter("all");
+    openGroupDialog(requested);
+    window.requestAnimationFrame(() => document.getElementById("bots-groups-title")?.scrollIntoView({ block: "start", behavior: "smooth" }));
+    // openGroupDialog reads the loaded candidates; it runs once, after the first load finishes.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: see above
+  }, [loading]);
+
+  function openGroupDialog(hostId?: string) {
     setGroupName("");
-    setGroupHostBotId(ownedGroupCandidates[0]?.id ?? "");
+    setGroupHostBotId((hostId && ownedGroupCandidates.some((candidate) => candidate.id === hostId) ? hostId : null) ?? ownedGroupCandidates[0]?.id ?? "");
     setGroupPoolEnabled(false);
     setGroupMembers([]);
     setGroupPreset("read_only");
@@ -240,7 +263,7 @@ export default function ProjectBotsPage() {
           ...(groupPreset === "edit_named_target" ? { requestedTarget: groupTarget.trim() } : {}),
         });
       }
-      router.push(botChatHref(product.slug, groupHostBotId, result.thread.id));
+      router.push(botChatHref(product.slug, groupHostBotId, result.thread.id, { group_created: groupMembers.length }));
     } catch {
       setGroupError("The group may have been created, but an invitation failed. Refresh to review it and invite any remaining bots.");
       await refresh();
@@ -558,7 +581,7 @@ export default function ProjectBotsPage() {
                 <div className="lp-bx-groups-head">
                   <strong id="bots-groups-title">Group chats</strong>
                   <span>Bots from different owners working together</span>
-                  <button type="button" className="lp-bx-link" onClick={openGroupDialog}>New group →</button>
+                  <button type="button" className="lp-bx-link" onClick={() => openGroupDialog()}>New group →</button>
                 </div>
                 {groupOpen && (
                   <div role="dialog" aria-label="New bot group" className="lp-bx-dialog">
