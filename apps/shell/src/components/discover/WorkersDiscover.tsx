@@ -14,6 +14,7 @@
 // picker and can be added to a project's own switcher from that project's own page.
 
 import * as React from "react";
+import { DiscoverNav } from "@/components/discover/DiscoverNav";
 import Link from "next/link";
 import { botColor } from "@/lib/bot-color";
 import "@/app/live-pages.css";
@@ -183,6 +184,7 @@ export function WorkersDiscover() {
             </button>
           </div>
         </header>
+        <DiscoverNav />
 
         {customOpen && (
           <section role="dialog" aria-label={guidedDomainMode ? "Create a domain worker" : "Create a worker"} className="lp-bx-card lp-wk-builder">

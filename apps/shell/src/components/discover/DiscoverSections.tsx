@@ -6,6 +6,7 @@
 // start a bot.
 
 import * as React from "react";
+import { DiscoverNav } from "@/components/discover/DiscoverNav";
 import Link from "next/link";
 import "@/app/live-content.css";
 import { LivePage, LivePageHeader, LiveBotAvatar } from "@/components/live/LivePage";
@@ -53,6 +54,7 @@ export function BotsDiscover() {
         sub="Every bot in this space"
         actions={<Link className="lc-pill-btn lc-dark" href={`/p/${product.slug}/projects/all`}>Hire a bot</Link>}
       />
+      <DiscoverNav />
       <LoadState error={error} retry={retry} loading={!data && !error} />
       {data && (bots.length === 0 ? <p className="lp-empty">No bots yet. Hire one to give it a job.</p> : (
         <div className="lc-tile-grid">
@@ -81,6 +83,7 @@ export function BotTemplatesDiscover({ onShowSpaceTemplates }: { onShowSpaceTemp
   return (
     <LivePage className="lc-page">
       <LivePageHeader title="Bot templates" sub="Ready-made bots for common jobs" />
+      <DiscoverNav />
       <div className="lc-tile-grid">
         <div className="lc-tile">
           <strong>Describe the job</strong>
@@ -115,6 +118,7 @@ export function WorkerTemplatesDiscover({ onShowWorkers }: { onShowWorkers: () =
         sub="Starting roles for the helpers your bots hand work to"
         actions={<button type="button" className="lc-pill-btn lc-dark" onClick={onShowWorkers}>Create a worker</button>}
       />
+      <DiscoverNav />
       <LoadState error={error} retry={retry} loading={!data && !error} />
       {data && (data.length === 0 ? <p className="lp-empty">No worker templates in this space yet.</p> : (
         <div className="lc-tile-grid">

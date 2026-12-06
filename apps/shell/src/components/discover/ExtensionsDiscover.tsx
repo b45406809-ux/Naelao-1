@@ -4,6 +4,7 @@ import * as React from "react";
 import { useSearchParams } from "next/navigation";
 import { Button, Card, CardDesc, CardTitle } from "@naelao/ui";
 import { LiveChips, LivePage, LivePageHeader } from "@/components/live/LivePage";
+import { DiscoverNav } from "@/components/discover/DiscoverNav";
 import { botColor } from "@/lib/bot-color";
 import "@/app/live-pages-ws-content.css";
 import "@/app/live-content.css";
@@ -289,7 +290,7 @@ export function ExtensionsDiscover({ microApps = false }: { microApps?: boolean 
 
   return <LivePage className="lc-page">
     <LivePageHeader
-      title={microApps ? "Micro-apps" : "Extensions"}
+      title={microApps ? "Micro-apps" : "Discover"}
       sub={microApps ? "Small apps your extensions add to this space · open them right here" : "Tools and canvases your bots can use · shared across this space"}
       actions={active ? null : <label className="lc-search" style={{ width: 300 }}>
         <span className="lc-sr">Search</span>
@@ -346,6 +347,7 @@ export function ExtensionsDiscover({ microApps = false }: { microApps?: boolean 
         </span>
       </section> : null}
 
+      <DiscoverNav />
       {apps.length || catalog.length ? <>
         <LiveChips label="Show" value={filter} onChange={setFilter} options={[
           { key: "all", label: "For you" },

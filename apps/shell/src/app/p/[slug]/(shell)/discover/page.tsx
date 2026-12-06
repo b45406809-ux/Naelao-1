@@ -11,10 +11,11 @@ import "@/app/live-discover.css";
 import { ExtensionsDiscover } from "@/components/discover/ExtensionsDiscover";
 import { SpacesDiscover } from "@/components/discover/SpacesDiscover";
 import { WorkersDiscover } from "@/components/discover/WorkersDiscover";
+import { DiscoverNavProvider } from "@/components/discover/DiscoverNav";
 import { BotsDiscover, BotTemplatesDiscover, WorkerTemplatesDiscover } from "@/components/discover/DiscoverSections";
 
 const DISCOVER_TABS = [
-  { key: "extensions", label: "Extensions" },
+  { key: "extensions", label: "Discover" },
   { key: "spaces", label: "Spaces" },
   { key: "space-templates", label: "Space templates" },
   { key: "micro-apps", label: "Micro-apps" },
@@ -46,30 +47,28 @@ export default function DiscoverPage() {
     router.push(`${pathname}${qs ? `?${qs}` : ""}`);
   }, [pathname, router]);
 
+  // The section list sits where each section's own filter row is (no second header on top:
+  // the top bar already says Discover).
+  const nav = (
+    <div className="ldv-tabs" role="tablist" aria-label="Discover sections">
+      {DISCOVER_TABS.map((item) => (
+        <button
+          key={item.key}
+          type="button"
+          role="tab"
+          className="ldv-tab"
+          aria-selected={tab === item.key}
+          onClick={() => select(item.key)}
+        >
+          {item.label}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
+    <DiscoverNavProvider nav={nav}>
     <div className="ldv-root">
-      <div className="ldv-bar">
-        <div className="ldv-bar-inner">
-          <div>
-            <h1 className="ldv-title">Discover</h1>
-            <p className="ldv-sub">Extensions, Spaces, templates, micro-apps, benchmarks, bots and workers in one place.</p>
-          </div>
-          <div className="ldv-tabs" role="tablist" aria-label="Discover sections">
-            {DISCOVER_TABS.map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                role="tab"
-                className="ldv-tab"
-                aria-selected={tab === item.key}
-                onClick={() => select(item.key)}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
       <div className="ldv-body" role="tabpanel" aria-label={DISCOVER_TABS.find((item) => item.key === tab)?.label}>
         {tab === "extensions" && <ExtensionsDiscover />}
         {tab === "spaces" && <SpacesDiscover view="spaces" />}
@@ -82,5 +81,6 @@ export default function DiscoverPage() {
         {tab === "workers" && <WorkersDiscover />}
       </div>
     </div>
+    </DiscoverNavProvider>
   );
 }

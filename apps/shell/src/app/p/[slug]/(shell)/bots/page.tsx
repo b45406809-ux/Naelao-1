@@ -14,6 +14,7 @@ import "@/app/live-pages.css";
 import "@/app/live-bots.css";
 import { LiveBotAvatar } from "@/components/live/LivePage";
 import { LiveIcon } from "@/components/live/icons";
+import { subscribeLiveRun } from "@/lib/live-run-bus";
 
 type BotsFilter = "all" | "mine" | "groups" | "paused";
 
@@ -154,11 +155,24 @@ export default function ProjectBotsPage() {
   }, [threads]);
 
 
+  // Steps of a bot's open run, published by its chat while it runs (same source as the sidebar).
+  const [liveRuns, setLiveRuns] = React.useState<Record<string, string[]>>({});
+  React.useEffect(() => subscribeLiveRun((snapshot) => setLiveRuns((current) => {
+    const steps = snapshot.running ? snapshot.steps : [];
+    if ((current[snapshot.botId] ?? []).join("\n") === steps.join("\n")) return current;
+    const next = { ...current };
+    if (steps.length) next[snapshot.botId] = steps;
+    else delete next[snapshot.botId];
+    return next;
+  })), []);
+
   const projectBotName = React.useCallback((project: Project) => {
     const id = project.default_agent_id;
     return (id && (agentById.get(id)?.name ?? agentById.get(id.replace(/^[^:]*:/, ""))?.name)) || `${project.name} Bot`;
   }, [agentById]);
-  const botProjects = React.useMemo(() => projects.filter((project) => project.default_agent_id), [projects]);
+  // Every active Project is a bot (the sidebar lists them all); a bot without a default agent still
+  // chats through its Project, so it must not be hidden here.
+  const botProjects = projects;
   const ownedBotIds = React.useMemo(() => new Set(groupCandidates.filter((candidate) => candidate.owned_by_viewer).map((candidate) => candidate.id)), [groupCandidates]);
   const matchesFilter = React.useCallback((project: Project) => {
     if (filter === "mine") return ownedBotIds.has(project.id) || (!!session && project.created_by === session.endUserId);
@@ -427,61 +441,89 @@ export default function ProjectBotsPage() {
           <>
             {filter !== "groups" && (
               <section className="lp-bx-grid" aria-label="Bots">
+                {filter === "all" && spaceBot && (() => {
+                  const name = projectBotName(spaceBot);
+                  const latest = latestThreadByProject.get(spaceBot.id);
+                  return (
+                    <article
+                      key={spaceBot.id}
+                      className="lp-bx-card lp-bx-bot"
+                      style={{ ["--lp-bot" as string]: botColor(spaceBot.id).hex, ["--lp-bot-rgb" as string]: botColor(spaceBot.id).rgb }}
+                    >
+                      <div className="lp-bx-bot-head">
+                        <LiveBotAvatar id={spaceBot.id} name={name} size={48} />
+                        <span className="lp-bx-bot-name">
+                          <strong>{name}</strong>
+                          <span>Space bot · private chats for everyone</span>
+                        </span>
+                        <div className="lp-bx-bot-actions">
+                          <button type="button" className="lp-bx-btn lp-bx-btn-dark" aria-label={`Chat with ${name}`} title="Chat" disabled={creatingProjectId !== null} onClick={() => void startBotThread(spaceBot)}>
+                            <LiveIcon name="chat" size={18} />
+                          </button>
+                          <button type="button" className="lp-bx-btn" aria-label={`${name} settings`} title="Settings" onClick={() => router.push(`/p/${product.slug}/dashboard/assistant`)}>
+                            <LiveIcon name="gear" size={18} />
+                          </button>
+                        </div>
+                      </div>
+                      <div className="lp-bx-work">
+                        <span className="lp-bx-work-label">{latest ? `${latest.title?.trim() || "Untitled chat"} · ${relativeTime(latest.updated_at)}` : "Knows the whole business"}</span>
+                      </div>
+                    </article>
+                  );
+                })()}
                 {visibleBots.map((project) => {
                   const name = projectBotName(project);
                   const color = botColor(project.id);
                   const latest = latestThreadByProject.get(project.id);
                   const pending = pendingByProject.get(project.id) ?? 0;
                   const nextJob = nextJobFor(project.id);
+                  const steps = liveRuns[project.id] ?? [];
                   const recent = latest ? Date.now() - new Date(latest.updated_at).getTime() < 15 * 60_000 : false;
                   const status = project.bot_paused
-                    ? { label: "Paused", tone: "muted" }
+                    ? "Paused"
                     : pending > 0
-                      ? { label: `${pending} to decide`, tone: "warn" }
-                      : recent
-                        ? { label: "Working", tone: "good" }
-                        : { label: "Idle", tone: "muted" };
-                  const weekChats = chatsThisWeek(project.id);
+                      ? `${pending} to decide`
+                      : steps.length > 0 || recent
+                        ? "Working"
+                        : "Idle";
+                  const role = project.description?.trim() || project.name;
                   const owner = ownerLabel(project);
+                  const workLabel = steps.length > 0
+                    ? `${steps[steps.length - 1]} · step ${steps.length}`
+                    : latest
+                      ? `${latest.title?.trim() || "Untitled chat"} · ${relativeTime(latest.updated_at)}`
+                      : nextJob
+                        ? `Next: ${nextJob.name} · ${relativeTime(new Date(nextJob.next_run_at!).toISOString())}`
+                        : "No work yet · start a chat to give it a job";
                   return (
                     <article
                       key={project.id}
                       className="lp-bx-card lp-bx-bot"
                       style={{ ["--lp-bot" as string]: color.hex, ["--lp-bot-rgb" as string]: color.rgb }}
+                      title={owner ?? undefined}
                     >
                       <div className="lp-bx-bot-head">
-                        <LiveBotAvatar id={project.id} name={name} size={44} />
+                        <LiveBotAvatar id={project.id} name={name} size={48} />
                         <span className="lp-bx-bot-name">
                           <strong>{name}</strong>
-                          <span>{project.description?.trim() || project.name}</span>
+                          <span>{role} · {status}</span>
                         </span>
-                        <span className={`lp-bx-status lp-bx-tone-${status.tone}`}>{status.label}</span>
+                        <div className="lp-bx-bot-actions">
+                          <button type="button" className="lp-bx-btn lp-bx-btn-dark" aria-label={`Chat with ${name}`} title="Chat" disabled={creatingProjectId !== null} onClick={() => void startBotThread(project)}>
+                            <LiveIcon name="chat" size={18} />
+                          </button>
+                          <button type="button" className="lp-bx-btn" aria-label={`${name} settings`} title="Settings" onClick={() => router.push(botHref(product.slug, project.id))}>
+                            <LiveIcon name="gear" size={18} />
+                          </button>
+                        </div>
                       </div>
-                      <div className="lp-bx-plan">
-                        {latest ? (
-                          <>
-                            <span className="lp-bx-plan-title">{latest.title?.trim() || "Untitled chat"} · {relativeTime(latest.updated_at)}</span>
-                            <span className="lp-bx-plan-next">{nextJob ? `Next: ${nextJob.name} · ${relativeTime(new Date(nextJob.next_run_at!).toISOString())}` : "No routine scheduled"}</span>
-                          </>
-                        ) : (
-                          <>
-                            <span className="lp-bx-plan-title">No work yet</span>
-                            <span className="lp-bx-plan-next">{nextJob ? `Next: ${nextJob.name} · ${relativeTime(new Date(nextJob.next_run_at!).toISOString())}` : "Start a chat to give it its first job"}</span>
-                          </>
+                      <div className="lp-bx-work">
+                        <span className="lp-bx-work-label">{workLabel}</span>
+                        {steps.length > 0 && (
+                          <span className="lp-bx-work-bar" aria-hidden="true">
+                            <span style={{ width: `${Math.min(100, Math.round((steps.length / (steps.length + 1)) * 100))}%` }} />
+                          </span>
                         )}
-                      </div>
-                      <div className="lp-bx-meta">
-                        {weekChats} chat{weekChats === 1 ? "" : "s"} this week{owner ? ` · ${owner}` : ""}
-                      </div>
-                      <div className="lp-bx-bot-actions">
-                        <button type="button" className="lp-bx-btn lp-bx-btn-dark" aria-label={`Chat with ${name}`} disabled={creatingProjectId !== null} onClick={() => void startBotThread(project)}>
-                          <LiveIcon name="chat" size={16} />
-                          <span className="lp-bx-btn-text">{creatingProjectId === project.id ? "Opening…" : "Chat"}</span>
-                        </button>
-                        <button type="button" className="lp-bx-btn" aria-label={`${name} settings`} onClick={() => router.push(botHref(product.slug, project.id))}>
-                          <LiveIcon name="gear" size={16} />
-                          <span className="lp-bx-btn-text">Settings</span>
-                        </button>
                       </div>
                     </article>
                   );
@@ -489,31 +531,11 @@ export default function ProjectBotsPage() {
                 {filter === "all" && (
                   <button type="button" className="lp-bx-hire" onClick={() => router.push(hireHref)}>
                     <span className="lp-bx-hire-icon" aria-hidden="true"><LiveIcon name="plus" size={20} /></span>
-                    <strong>Hire a new bot</strong>
-                    <span>Describe the job. It gets its own chats, workspace and tools.</span>
+                    <span className="lp-bx-hire-text">
+                      <strong>Hire a new bot</strong>
+                      <span>Describe the job. It gets its own chats, workspace and tools.</span>
+                    </span>
                   </button>
-                )}
-                {filter === "all" && spaceBot && (
-                  <article className="lp-bx-card lp-bx-space">
-                    <div className="lp-bx-bot-head">
-                      <span className="lp-bx-space-mark" aria-hidden="true">{(spaceBot.name.trim()[0] ?? "S").toUpperCase()}</span>
-                      <span className="lp-bx-bot-name">
-                        <strong>{projectBotName(spaceBot)}</strong>
-                        <span>Space bot · knows the whole business</span>
-                      </span>
-                    </div>
-                    <p className="lp-bx-space-text">Everyone in the space can chat with it privately. Chats with it stay private to each person.</p>
-                    <div className="lp-bx-bot-actions">
-                      <button type="button" className="lp-bx-btn lp-bx-btn-dark" disabled={creatingProjectId !== null} onClick={() => void startBotThread(spaceBot)}>
-                        <LiveIcon name="chat" size={16} />
-                        {creatingProjectId === spaceBot.id ? "Opening…" : "Chat"}
-                      </button>
-                      <button type="button" className="lp-bx-btn" onClick={() => router.push(`/p/${product.slug}/dashboard/assistant`)}>
-                        <LiveIcon name="gear" size={16} />
-                        Settings
-                      </button>
-                    </div>
-                  </article>
                 )}
                 {filter !== "all" && visibleBots.length === 0 && (
                   <div className="lp-bx-card lp-bx-empty">{filter === "paused" ? "No paused bots." : "No bots owned by you."}</div>

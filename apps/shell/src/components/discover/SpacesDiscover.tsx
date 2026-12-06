@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { DiscoverNav } from "@/components/discover/DiscoverNav";
 import Link from "next/link";
 import { Modal, useToast, Toast } from "@naelao/ui";
 import "@/app/live-admin.css";
@@ -848,6 +849,7 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
           </button>
         </div>
       </header>
+      <DiscoverNav />
 
       {!loading && !listFailed && spaces.length > 0 && (
         <label className="lpa-search">
@@ -956,6 +958,7 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
             </button>
           </div>
         </header>
+        <DiscoverNav />
         <section className="lpa-card" aria-labelledby="space-templates-title">
           <h2 className="lpa-card-title" id="space-templates-title">Templates</h2>
           {loading ? <p className="lpa-empty" role="status">Loading templates…</p> : templates.length === 0 ? <p className="lpa-empty">No Space templates are published yet.</p> : <div className="lpa-mini-cards">
@@ -1006,6 +1009,7 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
           <p className="lpa-head-sub">What each model is good at and what it costs.</p>
         </div>
       </header>}
+      {view === "benchmarks" && <DiscoverNav />}
       {view === "benchmarks" && <section className="lpa-card">
       <h2 className="lpa-card-title">Model benchmarks</h2>
       <p className="lpa-card-sub">

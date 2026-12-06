@@ -1319,40 +1319,106 @@
   }
 }
 
-/* MBots: compact bot cards on phones — no filter chips, round Chat / Settings buttons beside the
-   name, one line of current work. */
+/* MBots board, used at every width (owner request): one clean card per bot — avatar, name,
+   "role · status", round Chat and Settings buttons, then the current work with its step bar. */
 @media (max-width: 900px) {
   .lp-bx-chips {
     display: none;
   }
-  .lp-bx-bot {
-    position: relative;
-    gap: 10px;
+}
+.lp-bx-grid {
+  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+  gap: 14px;
+}
+.lp-bx-bot {
+  gap: 14px;
+  padding: 18px 18px 20px;
+}
+.lp-bx-bot .lp-bx-bot-head {
+  gap: 14px;
+}
+.lp-bx-bot .lp-bx-bot-name {
+  flex: 1;
+  gap: 2px;
+}
+.lp-bx-bot .lp-bx-bot-name strong {
+  font-size: 18px;
+}
+.lp-bx-bot .lp-bx-bot-name span {
+  font-size: 15px;
+}
+.lp-bx-bot .lp-bx-bot-actions {
+  margin: 0 0 0 auto;
+  padding: 0;
+  flex: none;
+  display: flex;
+  gap: 10px;
+}
+.lp-bx-bot .lp-bx-bot-actions .lp-bx-btn {
+  flex: none;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  justify-content: center;
+}
+.lp-bx-bot .lp-bx-bot-actions .lp-bx-btn:not(.lp-bx-btn-dark) {
+  background: var(--lp-surf, #f3f3ef);
+  border-color: transparent;
+}
+.lp-bx-work {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.lp-bx-work-label {
+  font-size: 15px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lp-bx-work-bar {
+  display: block;
+  height: 6px;
+  border-radius: 999px;
+  background: #ececE6;
+  overflow: hidden;
+}
+.lp-bx-work-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--lp-bot, var(--lp-ink));
+}
+.lp-bx-hire {
+  min-height: 0;
+  flex-direction: row;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 14px;
+  padding: 18px;
+}
+.lp-bx-hire-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.lp-bx-hire-text > span {
+  color: var(--lp-muted, #5f636b);
+}
+@media (max-width: 520px) {
+  .lp-bx-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
-  .lp-bx-bot .lp-bx-bot-head {
-    padding-right: 110px; /* two 44 px buttons + gap, plus a 14 px clear gap */
-    flex-wrap: wrap;
-    row-gap: 4px;
+  .lp-bx-bot .lp-bx-bot-name strong {
+    font-size: 17px;
   }
-  .lp-bx-bot .lp-bx-bot-actions {
-    position: absolute;
-    top: 14px;
-    right: 14px;
-    display: flex;
-    gap: 8px;
-    margin: 0;
-  }
-  .lp-bx-bot .lp-bx-bot-actions .lp-bx-btn {
-    width: 44px;
-    min-width: 44px;
-    height: 44px;
-    min-height: 44px;
-    padding: 0;
-    border-radius: 50%;
-  }
-  .lp-bx-bot .lp-bx-btn-text,
-  .lp-bx-bot .lp-bx-meta,
-  .lp-bx-bot .lp-bx-plan-next {
-    display: none;
+  .lp-bx-bot .lp-bx-bot-name span,
+  .lp-bx-work-label {
+    font-size: 14px;
   }
 }
