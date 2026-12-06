@@ -211,8 +211,10 @@ test("J3.9: a mocked running chat request exposes Stop and sends one cancellatio
   await expect(page.getByText("Still working…", { exact: true })).toBeVisible();
   await stopButton.click();
   await expect.poll(() => cancelRequests).toBe(1);
-  await expect(stopButton).toBeDisabled();
-  await expect(stopButton).toHaveCount(0, { timeout: 5_000 });
+  // While the cancellation is in flight the Live composer relabels the button "Stopping".
+  const stoppingButton = page.getByTestId("project-workspace").getByRole("button", { name: /^Stop(ping)?$/ });
+  await expect(stoppingButton).toBeDisabled();
+  await expect(stoppingButton).toHaveCount(0, { timeout: 5_000 });
   expect(runDispatches).toBe(1);
   expect(runRequests).toHaveLength(1); // The only dispatch is intercepted above; it cannot reach a provider.
 });
