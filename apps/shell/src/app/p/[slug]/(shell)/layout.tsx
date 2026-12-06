@@ -308,15 +308,8 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
     router.push(`/p/${product.slug}/new`);
   }
 
-  if (!isHydrated || !isAuthenticated || !activeSpaceHydrated || !spacesLoaded) {
-    return (
-      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <span style={{ color: "var(--text3)", fontSize: 13 }}>Loading…</span>
-      </div>
-    );
-  }
-
   // Live plan UI (LP3): steps of each bot's open run, published by the chat.
+  // Hooks stay above the loading return below (Rules of Hooks).
   const [liveRuns, setLiveRuns] = React.useState<Record<string, string[]>>({});
   React.useEffect(
     () =>
@@ -333,6 +326,15 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
       ),
     [],
   );
+
+  if (!isHydrated || !isAuthenticated || !activeSpaceHydrated || !spacesLoaded) {
+    return (
+      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
+        <span style={{ color: "var(--text3)", fontSize: 13 }}>Loading…</span>
+      </div>
+    );
+  }
+
   if (spacesError) return <div role="alert" style={{ padding: 24 }}>Could not load your Spaces. <button onClick={() => window.location.reload()}>Try again</button></div>;
   const selectedSpaceAvailable = spaces.some((space) => space.id === activeSpaceId);
   if (!selectedSpaceAvailable && route !== "/spaces") {
