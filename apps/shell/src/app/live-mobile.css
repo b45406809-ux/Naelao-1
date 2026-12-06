@@ -550,84 +550,48 @@
     font-size: 11px;
   }
 
-  /* ── Page header (every M* page board): title and one-line subtitle sit in the top bar row,
-     between the menu and search buttons, instead of a second, larger title below the bar. ── */
-  #main:has(.lp-page-inner > .lp-head:first-child):not(:has(> .lp-verify-banner)) > .lp-mtop {
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 0;
-    background: transparent;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
-    pointer-events: none;
-  }
-  #main:has(.lp-page-inner > .lp-head:first-child):not(:has(> .lp-verify-banner)) > .lp-mtop button {
-    pointer-events: auto;
-  }
-  #main:has(.lp-page-inner > .lp-head:first-child):not(:has(> .lp-verify-banner)) > .lp-mtop .mt-logo {
+  /* ── Page header (every M* page board): the page's own title and one-line subtitle sit in the
+     top bar between the menu and search buttons and stay there while the page scrolls. Every
+     rebuilt page is page > inner > header:first-child > h1:first-child; the h1 and the line after
+     it are positioned against #main (ancestors made static) over the bar, whose own title hides. ── */
+  #main:has(> .lp-mtop + * > * > header:first-child > h1:first-child):not(:has(> .lp-verify-banner)) > .lp-mtop .mt-logo {
     visibility: hidden;
   }
-  #main:not(:has(> .lp-verify-banner)) > .lp-mtop ~ .lp-page .lp-page-inner > .lp-head:first-child {
-    /* The bar floats over the page: line the header up with its 44 px buttons
-       (bar padding 8 px + safe area; page padding 14 px). */
-    margin-top: calc(-6px + env(safe-area-inset-top));
-    min-height: 44px;
-    flex-direction: column;
-    align-items: stretch;
-    justify-content: center;
-    gap: 0;
+  #main:not(:has(> .lp-verify-banner)) > .lp-mtop + *:has(> * > header:first-child > h1:first-child),
+  #main:not(:has(> .lp-verify-banner)) > .lp-mtop + * > *:has(> header:first-child > h1:first-child),
+  #main:not(:has(> .lp-verify-banner)) > .lp-mtop + * > * > header:first-child:has(> h1:first-child) {
+    position: static !important;
   }
-  #main:not(:has(> .lp-verify-banner)) > .lp-mtop ~ .lp-page .lp-page-inner > .lp-head:first-child > h1,
-  #main:not(:has(> .lp-verify-banner)) > .lp-mtop ~ .lp-page .lp-page-inner > .lp-head:first-child > .lp-head-sub {
-    /* margin, not padding: overflow clips at the padding edge */
-    margin: 0 54px;
+  #main:not(:has(> .lp-verify-banner)) > .lp-mtop + * > * > header:first-child > h1:first-child,
+  #main:not(:has(> .lp-verify-banner)) > .lp-mtop + * > * > header:first-child > h1:first-child + :is(p, span, div) {
+    position: absolute;
+    z-index: 21;
+    left: 70px;
+    right: 70px;
+    margin: 0;
     padding: 0;
-    min-width: 0;
-    /* 14 px page padding + 54 px button lane on each side */
-    max-width: calc(100vw - 136px);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+    pointer-events: none;
   }
-  #main:not(:has(> .lp-verify-banner)) > .lp-mtop ~ .lp-page .lp-page-inner > .lp-head:first-child > h1 {
+  #main:not(:has(> .lp-verify-banner)) > .lp-mtop + * > * > header:first-child > h1:first-child {
+    top: calc(10px + env(safe-area-inset-top));
+    font-family: var(--lp-head-font);
     font-size: 20px;
     line-height: 1.25;
   }
-  #main:not(:has(> .lp-verify-banner)) > .lp-mtop ~ .lp-page .lp-page-inner > .lp-head:first-child > .lp-head-sub {
+  #main:not(:has(> .lp-verify-banner)) > .lp-mtop + * > * > header:first-child > h1:first-child + :is(p, span, div) {
+    top: calc(35px + env(safe-area-inset-top));
     font-size: 12px;
     line-height: 1.35;
+    color: var(--lp-muted);
   }
-  #main:not(:has(> .lp-verify-banner)) > .lp-mtop ~ .lp-page .lp-page-inner > .lp-head:first-child > .lp-head-actions {
-    margin-top: 14px;
-  }
-
-  /* New session: clear the floating menu button. */
-  .home-view.lp-new .lp-new-hero {
-    padding-top: 44px;
+  /* One-line titles (no subtitle) centre on the buttons. */
+  #main:not(:has(> .lp-verify-banner)) > .lp-mtop + * > * > header:first-child > h1:first-child:last-child {
+    top: calc(20px + env(safe-area-inset-top));
   }
 
-  /* ── Approvals (MApprovals): the tapped request opens inline in the list; decisions stack as
-     full-width buttons. ── */
-  .lp-page .lp-cl-approval-inline {
-    margin: 2px 0 8px;
-    padding: 14px;
-    border-radius: 16px;
-    box-shadow: none;
-    border: 1.5px solid rgba(194, 85, 26, 0.35);
-  }
-  .lp-page .lp-cl-approval-inline .lp-card-head {
-    display: none;
-  }
-  .lp-page .lp-cl-approval-detail .lp-cl-decide > div {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .lp-page .lp-cl-approval-detail .lp-cl-decide button {
-    width: 100%;
-    min-height: 44px;
-    justify-content: center;
-  }
 
   /* ── Bot settings (MBot): Overview / Groups / Pay as a segmented control; one group shows. ── */
   .lp-bot-phone-tabs {
@@ -666,4 +630,5 @@
   .lp-bot-page[data-phone-tab="pay"] .lp-bot-tab:not([data-bot-tab="pay"]) {
     display: none;
   }
+
 }
