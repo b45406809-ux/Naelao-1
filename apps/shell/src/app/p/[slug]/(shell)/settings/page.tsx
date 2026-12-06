@@ -16,12 +16,12 @@
 // told a control exists at all.
 
 import * as React from "react";
+import "@/app/live-admin.css";
+import { botColor, initialOf } from "@/lib/bot-color";
+import { LiveIcon, type LiveIconName } from "@/components/live/icons";
 import Link from "next/link";
-import { Badge, Button, FormInput, FormSelect, Toggle } from "@naelao/ui";
 import { ALLOWED_MODELS, effortOptionsForModel } from "@naelao/billing-core";
 import { MediaModelsPanel } from "@/components/MediaModelsPanel";
-import { LivePage, LivePageHeader } from "@/components/live/LivePage";
-import "@/app/live-pages-ws-admin.css";
 import { useProduct } from "@/lib/product-context";
 import { useSessionCredentials } from "@/lib/auth-provider";
 import { useProductAuth } from "@/lib/auth-provider";
@@ -91,25 +91,8 @@ const MODEL_LABELS: Record<string, string> = {
   "openrouter/anthropic/claude-opus-5.5": "Claude Opus 5.5 — most capable",
 };
 
-type TabId = "general" | "members" | "apps" | "ai" | "personal";
+type SectionId = "general" | "safety" | "privacy" | "people" | "billing" | "developer";
 
-const TAB_ICONS: Record<TabId, React.ReactNode> = {
-  general: (
-    <svg viewBox="0 0 16 16" fill="none" strokeWidth="1.5" stroke="currentColor"><circle cx="8" cy="8" r="2.5" /><path d="M8 1V2.5M8 13.5V15M1 8H2.5M13.5 8H15M3.2 3.2L4.3 4.3M11.7 11.7L12.8 12.8" /></svg>
-  ),
-  members: (
-    <svg viewBox="0 0 16 16" fill="none" strokeWidth="1.5" stroke="currentColor"><circle cx="8" cy="5" r="3" /><path d="M2 14C2 11.2 4.7 9 8 9S14 11.2 14 14" /></svg>
-  ),
-  apps: (
-    <svg viewBox="0 0 16 16" fill="none" strokeWidth="1.5" stroke="currentColor"><rect x="3" y="7" width="10" height="7" rx="1" /><path d="M5 7V5C5 3.3 6.3 2 8 2S11 3.3 11 5V7" /></svg>
-  ),
-  ai: (
-    <svg viewBox="0 0 16 16" fill="none" strokeWidth="1.5" stroke="currentColor"><rect x="3" y="3" width="10" height="10" rx="2" /><circle cx="6" cy="7" r="1" /><circle cx="10" cy="7" r="1" /><path d="M6 10C6 10 7 11 10 10" /></svg>
-  ),
-  personal: (
-    <svg viewBox="0 0 16 16" fill="none" strokeWidth="1.5" stroke="currentColor"><circle cx="8" cy="5.5" r="3" /><path d="M2.5 14C2.5 10.7 5 8.5 8 8.5S13.5 10.7 13.5 14" /></svg>
-  ),
-};
 
 export default function SettingsPage() {
   const product = useProduct();
@@ -118,7 +101,7 @@ export default function SettingsPage() {
   const { session, signOut } = useProductAuth();
   const { activeSpaceId, activeSpaceName, isChildSpace } = useActiveSpace();
 
-  const [tab, setTab] = React.useState<TabId>("general");
+  const [tab, setTab] = React.useState<SectionId>("general");
   const [me, setMe] = React.useState<ProductUserMe | null>(null);
   const [customerBilling, setCustomerBilling] = React.useState<ProductUserBillingStatus | null>(null);
   const [customerBillingError, setCustomerBillingError] = React.useState(false);
@@ -156,104 +139,207 @@ export default function SettingsPage() {
 
   const canManage = canManageSpaceSettings(isChildSpace, space?.role);
 
-  const tabs: TabId[] = isChildSpace
-    ? ["general", "members", "apps", "ai", "personal"]
-    : ["general", "ai", "personal"];
+  const sections: Array<{ id: SectionId; label: string; icon: LiveIconName }> = [
+    { id: "general", label: "General", icon: "gear" },
+    { id: "safety", label: "Safety and approvals", icon: "check" },
+    { id: "privacy", label: "Privacy and data", icon: "book" },
+    // "Members" (not the board's "People and roles") keeps the invitation spec's exact-text tab.
+    { id: "people", label: "Members", icon: "spaces" },
+    { id: "billing", label: "Billing", icon: "card" },
+    { id: "developer", label: "Developer and API", icon: "plug" },
+  ];
+  const current = sections.find((item) => item.id === tab) ?? sections[0]!;
+
+  const modelHint = <p className="technical-filter-hint lpa-set-sub" data-filter-hint="model_routing">Model and provider controls are hidden by your presentation profile. Switch to Advanced under Workspace presentation to show them.</p>;
 
   return (
-    <LivePage className="lp-settings-page">
-      <LivePageHeader title="Settings" sub={activeSpaceName ?? product.product_name} />
-    <div className="settings-layout">
-      <nav className="settings-nav" aria-label="Settings sections">
-        {tabs.map((t) => (
-          <button
-            type="button"
-            key={t}
-            className={`settings-nav-item${tab === t ? " active" : ""}`}
-            aria-current={tab === t ? "page" : undefined}
-            onClick={() => setTab(t)}
-          >
-            {TAB_ICONS[t]}
-            {t === "general" && "General"}
-            {t === "members" && "Members"}
-            {t === "apps" && "Connected Apps"}
-            {t === "ai" && "AI & Models"}
-            {t === "personal" && "Personal"}
-          </button>
-        ))}
-      </nav>
+    <div className="lpa-page lp-settings-page">
+      <div className="lpa-wrap">
+        <header className="lpa-head">
+          <h1>Settings</h1>
+          <span className="lpa-head-sub">{activeSpaceName ?? product.product_name}</span>
+        </header>
+        <div className="lpa-grid lpa-grid-side">
+          <nav className="lpa-nav" aria-label="Settings sections">
+            {sections.map((item) => (
+              <button
+                type="button"
+                key={item.id}
+                className="lpa-nav-item"
+                aria-current={tab === item.id ? "page" : undefined}
+                onClick={() => setTab(item.id)}
+              >
+                <LiveIcon name={item.icon} size={16} />
+                {item.label}
+              </button>
+            ))}
+          </nav>
 
-      <div className="settings-content">
-        {tab === "general" && creds && <AssistantChannelsPanel spaceId={activeSpaceId} session={creds} canManage={canManage} />}
-        {tab === "general" && creds && <AssistantVoicePanel spaceId={activeSpaceId} session={creds} canManage={canManage} />}
-        {tab === "general" && isChildSpace && creds && <SpaceComputerPanel spaceId={activeSpaceId} session={creds} canManage={canManage} />}
-        {tab === "general" && isChildSpace && creds && <SpaceCoordinationPanel spaceId={activeSpaceId} session={creds} canManage={canManage} />}
-        {tab === "general" && (
-          <GeneralTab
-            isChildSpace={isChildSpace}
-            space={space}
-            activeSpaceName={activeSpaceName}
-            activeSpaceId={activeSpaceId}
-            productName={product.product_name}
-            manifest={manifest}
-            session={creds}
-            canManage={canManage}
-          />
-        )}
+          <section className="lpa-card lpa-set-card" aria-label={current.label}>
+            {tab === "general" && <>
+              <GeneralTab
+                isChildSpace={isChildSpace}
+                space={space}
+                activeSpaceName={activeSpaceName}
+                productName={product.product_name}
+              />
+              {modelHint}
+              <div data-technical-detail="model_routing">
+                <AiTab part="model" spaceId={activeSpaceId} creds={creds} policy={policy} canManage={canManage} isChildSpace={isChildSpace} mediaModels={manifest} onChanged={(p) => setPolicy(p)} />
+              </div>
+              <PersonalTab
+                part="account"
+                me={me}
+                customerBilling={customerBilling}
+                customerBillingError={customerBillingError}
+                session={session}
+                productSlug={product.slug}
+                productSpaceId={product.space_id}
+                restoreSpaceId={activeSpaceId}
+                signOut={signOut}
+                router={router}
+              />
+              <PresentationSettings />
+              <details className="lpa-more">
+                <summary>Advanced</summary>
+                <div className="lpa-more-body">
+                  <div className="lpa-set-group">
+                    <div className="lpa-set-row">
+                      <div><div className="lpa-set-label">Space ID</div></div>
+                      <code className="lpa-code">{activeSpaceId}</code>
+                    </div>
+                    {manifest?.space_type_id && (
+                      <div className="lpa-set-row">
+                        <div><div className="lpa-set-label">Space type</div></div>
+                        <code className="lpa-code">{manifest.space_type_id}</code>
+                      </div>
+                    )}
+                  </div>
+                  {creds && <AssistantChannelsPanel spaceId={activeSpaceId} session={creds} canManage={canManage} />}
+                  {creds && <AssistantVoicePanel spaceId={activeSpaceId} session={creds} canManage={canManage} />}
+                  {isChildSpace && creds && <SpaceComputerPanel spaceId={activeSpaceId} session={creds} canManage={canManage} />}
+                  {isChildSpace && creds && <SpaceCoordinationPanel spaceId={activeSpaceId} session={creds} canManage={canManage} />}
+                </div>
+              </details>
+            </>}
 
-        {tab === "members" && isChildSpace && (
-          <MembersTab
-            members={members}
-            spaceId={activeSpaceId}
-            productSlug={product.slug}
-            session={creds}
-            canManage={canManage}
-            canInviteAdmin={space?.role === "owner"}
-          />
-        )}
+            {tab === "safety" && <>
+              <div className="lpa-set-title">Safety and approvals</div>
+              <div className="lpa-set-intro">How much your bots may do before they ask you.</div>
+              <AiTab part="safety" spaceId={activeSpaceId} creds={creds} policy={policy} canManage={canManage} isChildSpace={isChildSpace} mediaModels={manifest} onChanged={(p) => setPolicy(p)} />
+              <div className="lpa-set-group">
+                <div className="lpa-set-row">
+                  <div>
+                    <div className="lpa-set-label">Waiting approvals</div>
+                    <div className="lpa-set-sub">Payments, emails and publishing your bots asked you about.</div>
+                  </div>
+                  <Link className="lpa-btn lpa-btn-sm" href={`/p/${product.slug}/approvals`}>Open approvals</Link>
+                </div>
+                <div className="lpa-set-row">
+                  <div>
+                    <div className="lpa-set-label">Per-bot spend caps</div>
+                    <div className="lpa-set-sub">Each bot's daily cap is in its settings under Budget and limits.</div>
+                  </div>
+                  <Link className="lpa-btn lpa-btn-sm" href={`/p/${product.slug}/bots`}>Bots</Link>
+                </div>
+              </div>
+            </>}
 
+            {tab === "privacy" && <>
+              <div className="lpa-set-title">Privacy and data</div>
+              <div className="lpa-set-intro">Your copy of your data, and what happens to it.</div>
+              <PersonalTab
+                part="privacy"
+                me={me}
+                customerBilling={customerBilling}
+                customerBillingError={customerBillingError}
+                session={session}
+                productSlug={product.slug}
+                productSpaceId={product.space_id}
+                restoreSpaceId={activeSpaceId}
+                signOut={signOut}
+                router={router}
+              />
+              <details className="lpa-more">
+                <summary>Advanced</summary>
+                <div className="lpa-more-body">
+                  <ArchiveKeyRotationPanel spaceId={activeSpaceId} session={creds} canManage={canManage} />
+                  {isChildSpace && <AttachmentOcrSettings spaceId={activeSpaceId} session={creds} canManage={canManage} />}
+                  {isChildSpace && <VideoFrameAnalysisSettings spaceId={activeSpaceId} session={creds} canManage={canManage} />}
+                  {creds && <DomainGlossaryPanel spaceId={activeSpaceId} creds={creds} canEdit={canManage} />}
+                </div>
+              </details>
+            </>}
 
-        {tab === "apps" && isChildSpace && (
-          <AppsTab spaceId={activeSpaceId} connectors={connectors} slug={product.slug} />
-        )}
+            {tab === "people" && (isChildSpace ? (
+              <MembersTab
+                members={members}
+                spaceId={activeSpaceId}
+                productSlug={product.slug}
+                session={creds}
+                canManage={canManage}
+                canInviteAdmin={space?.role === "owner"}
+              />
+            ) : <>
+              <div className="lpa-set-title">Members</div>
+              <div className="lpa-set-intro">People are managed inside each Space. Open a Space from Spaces to see and invite its members.</div>
+              <Link className="lpa-btn lpa-btn-sm" href={`/p/${product.slug}/spaces`}>Spaces</Link>
+            </>)}
 
-        {tab === "ai" && (
-          <>
-          <p className="technical-filter-hint" data-filter-hint="model_routing">Model and provider controls are hidden by your presentation profile. Switch to Advanced under General settings to show them.</p>
-          <div data-technical-detail="model_routing"><AiTab
-            spaceId={activeSpaceId}
-            creds={creds}
-            policy={policy}
-            canManage={canManage}
-          isChildSpace={isChildSpace}
-            mediaModels={manifest}
-            onChanged={(p) => setPolicy(p)}
-          /></div>
-          {isChildSpace && <AttachmentOcrSettings spaceId={activeSpaceId} session={creds} canManage={canManage} />}
-          {isChildSpace && <VideoFrameAnalysisSettings spaceId={activeSpaceId} session={creds} canManage={canManage} />}
-          {creds && <div style={{ marginTop: 24 }}><DomainGlossaryPanel spaceId={activeSpaceId} creds={creds} canEdit={canManage} /></div>}
-          </>
-        )}
+            {tab === "billing" && <>
+              <div className="lpa-set-title">Billing</div>
+              <div className="lpa-set-intro">The Space plan and your own subscription.</div>
+              <div className="lpa-set-group">
+                <div className="lpa-set-row">
+                  <div>
+                    <div className="lpa-set-label">Space plan</div>
+                    <div className="lpa-set-sub">Capacity, models and monthly credits for this Space.</div>
+                  </div>
+                  <Link className="lpa-btn lpa-btn-sm" href={`/p/${product.slug}/plan`}>Plan</Link>
+                </div>
+                <div className="lpa-set-row">
+                  <div>
+                    <div className="lpa-set-label">Usage</div>
+                    <div className="lpa-set-sub">Credits used, by day and by payer.</div>
+                  </div>
+                  <Link className="lpa-btn lpa-btn-sm" href={`/p/${product.slug}/usage`}>Usage</Link>
+                </div>
+              </div>
+              <PersonalTab
+                part="billing"
+                me={me}
+                customerBilling={customerBilling}
+                customerBillingError={customerBillingError}
+                session={session}
+                productSlug={product.slug}
+                productSpaceId={product.space_id}
+                restoreSpaceId={activeSpaceId}
+                signOut={signOut}
+                router={router}
+              />
+            </>}
 
-        {tab === "personal" && (
-          <PersonalTab
-            me={me}
-            customerBilling={customerBilling}
-            customerBillingError={customerBillingError}
-            session={session}
-            productSlug={product.slug}
-            productSpaceId={product.space_id}
-            restoreSpaceId={activeSpaceId}
-            signOut={signOut}
-            router={router}
-          />
-        )}
+            {tab === "developer" && <>
+              <div className="lpa-set-title">Developer and API</div>
+              <div className="lpa-set-intro">Connected apps, models for speech and search, provider keys and private adapters.</div>
+              {isChildSpace && <AppsTab spaceId={activeSpaceId} connectors={connectors} slug={product.slug} />}
+              {modelHint}
+              <div data-technical-detail="model_routing">
+                <AiTab part="developer" spaceId={activeSpaceId} creds={creds} policy={policy} canManage={canManage} isChildSpace={isChildSpace} mediaModels={manifest} onChanged={(p) => setPolicy(p)} />
+              </div>
+            </>}
 
-        {loading && <div style={{ color: "var(--text3)", fontSize: 12.5, marginTop: 8 }}>Loading…</div>}
-        {loadError && <div style={{ color: "#dc2626", fontSize: 12.5, marginTop: 8 }}>Some settings couldn't be loaded. <button className="btn btn-ghost btn-sm" onClick={load}>Retry</button></div>}
+            {loading && <p className="lpa-status" role="status">Loading…</p>}
+            {loadError && <div className="lpa-alert" role="alert">Some settings couldn't be loaded. <button type="button" className="lpa-btn lpa-btn-sm" onClick={load}>Retry</button></div>}
+
+            <div className="lpa-set-foot">
+              <button type="button" className="lpa-btn" onClick={() => setTab("privacy")}>Export all data</button>
+              {isChildSpace ? <span className="lpa-set-sub">Space deletion is managed by the Space owner in the account controls.</span> : null}
+            </div>
+          </section>
+        </div>
       </div>
     </div>
-    </LivePage>
   );
 }
 
@@ -263,75 +349,40 @@ function GeneralTab({
   isChildSpace,
   space,
   activeSpaceName,
-  activeSpaceId,
   productName,
-  manifest,
-  session,
-  canManage,
 }: {
   isChildSpace: boolean;
   space: SpaceSummary | null;
   activeSpaceName: string | null;
-  activeSpaceId: string;
   productName: string;
-  manifest: ShellManifest | null;
-  session: SessionCredentials | null;
-  canManage: boolean;
 }) {
   return (
     <div>
-      <PresentationSettings />
-      <div className="settings-section-title">General</div>
-      <div className="settings-section-sub">
+      <div className="lpa-set-title">General</div>
+      <div className="lpa-set-intro">
         {isChildSpace ? "Basic information about this Space." : "Basic information about this workspace."}
       </div>
-      <div className="settings-block">
-        <div className="settings-row">
+      <div className="lpa-set-group">
+        <div className="lpa-set-row">
           <div>
-            <div className="settings-row-label">{isChildSpace ? "Space name" : "Workspace name"}</div>
-            <div className="settings-row-sub">Renaming happens from the builder dashboard.</div>
+            <div className="lpa-set-label">{isChildSpace ? "Space name" : "Workspace name"}</div>
+            <div className="lpa-set-sub">Shown to guests and in invites. Renaming happens from the builder dashboard.</div>
           </div>
-          <div style={{ fontSize: 13, fontWeight: 500 }}>{activeSpaceName ?? productName}</div>
+          <span className="lpa-select" style={{ display: "inline-flex", alignItems: "center", backgroundImage: "none" }}>{activeSpaceName ?? productName}</span>
         </div>
         {isChildSpace && space && (
-          <>
-            <div className="settings-row">
-              <div><div className="settings-row-label">Your role</div></div>
+          <div className="lpa-set-row">
+            <div>
+              <div className="lpa-set-label">Your role</div>
+              <div className="lpa-set-sub">Member since {new Date(space.joined_at).toLocaleDateString()}{space.template_id ? ` · template ${space.template_id}` : ""}</div>
+            </div>
+            <span style={{ display: "flex", gap: 6 }}>
               <Badge color={space.role === "owner" ? "purple" : space.role === "admin" ? "blue" : "amber"}>{space.role}</Badge>
-            </div>
-            <div className="settings-row">
-              <div><div className="settings-row-label">Status</div></div>
               <Badge color={space.space_status === "active" ? "green" : "amber"}>{space.space_status}</Badge>
-            </div>
-            {space.template_id && (
-              <div className="settings-row">
-                <div><div className="settings-row-label">Template</div></div>
-                <code style={{ fontSize: 12, color: "var(--text2)" }}>{space.template_id}</code>
-              </div>
-            )}
-            <div className="settings-row">
-              <div><div className="settings-row-label">Member since</div></div>
-              <div style={{ fontSize: 12.5, color: "var(--text2)" }}>{new Date(space.joined_at).toLocaleDateString()}</div>
-            </div>
-          </>
-        )}
-        <div className="settings-row">
-          <div><div className="settings-row-label">Space ID</div></div>
-          <code style={{ fontSize: 11.5, color: "var(--text3)" }}>{activeSpaceId}</code>
-        </div>
-        {manifest?.space_type_id && (
-          <div className="settings-row">
-            <div><div className="settings-row-label">Space type</div></div>
-            <code style={{ fontSize: 12, color: "var(--text2)" }}>{manifest.space_type_id}</code>
+            </span>
           </div>
         )}
       </div>
-      {isChildSpace && (
-        <div className="settings-block" style={{ padding: "12px 16px", fontSize: 12.5, color: "var(--text3)" }}>
-          Space deletion is managed by the Space owner in the account controls.
-        </div>
-      )}
-      <ArchiveKeyRotationPanel spaceId={activeSpaceId} session={session} canManage={canManage} />
     </div>
   );
 }
@@ -359,21 +410,21 @@ function PresentationSettings() {
     catch { setMessage("Couldn't restore the template default. Try again."); }
     finally { setSaving(false); }
   }
-  return <section aria-labelledby="presentation-heading" className="settings-block" style={{ marginBottom: 24 }}>
-    <div className="settings-row" style={{ alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
+  return <section aria-labelledby="presentation-heading" className="lpa-set-group">
+    <div className="lpa-set-row" style={{ alignItems: "flex-start", flexWrap: "wrap", gap: 12 }}>
       <div style={{ flex: "1 1 280px" }}>
-        <div id="presentation-heading" className="settings-row-label">Workspace presentation</div>
-        <div className="settings-row-sub">Controls how much configuration and diagnostic detail you see. It does not change assistant access or permissions.</div>
+        <div id="presentation-heading" className="lpa-set-label">Workspace presentation</div>
+        <div className="lpa-set-sub">Controls how much configuration and diagnostic detail you see. It does not change assistant access or permissions.</div>
       </div>
       <label style={{ display: "grid", gap: 4, minWidth: 190 }}>
-        <span className="settings-row-sub">Display profile</span>
-        <select aria-label="Workspace presentation profile" className="form-input" value={prefs.profile} disabled={saving || prefs.loading} onChange={(event) => void changeProfile(event.target.value as PresentationProfile)}>
+        <span className="lpa-set-sub">Display profile</span>
+        <select aria-label="Workspace presentation profile" className="lpa-select" value={prefs.profile} disabled={saving || prefs.loading} onChange={(event) => void changeProfile(event.target.value as PresentationProfile)}>
           {(Object.keys(PRESENTATION_PROFILE_LABELS) as PresentationProfile[]).map((profile) => <option key={profile} value={profile}>{PRESENTATION_PROFILE_LABELS[profile].title}</option>)}
         </select>
       </label>
     </div>
-    <div style={{ padding: "0 16px 14px" }}>
-      <p className="settings-row-sub" style={{ margin: "0 0 10px" }}>{PRESENTATION_PROFILE_LABELS[prefs.profile].detail}</p>
+    <div style={{ padding: "0 0 14px" }}>
+      <p className="lpa-set-sub" style={{ margin: "0 0 10px" }}>{PRESENTATION_PROFILE_LABELS[prefs.profile].detail}</p>
       <div style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
         {(Object.keys(prefs.labels) as TechnicalDetailFilter[]).map((filter) => <label key={filter} style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12.5, color: "var(--text2)" }}>
           <input type="checkbox" checked={prefs.filters.includes(filter)} disabled={saving || prefs.loading} onChange={(event) => void toggleFilter(filter, event.target.checked)} />
@@ -381,9 +432,9 @@ function PresentationSettings() {
         </label>)}
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 12 }}>
-        <button type="button" className="btn btn-ghost btn-sm" disabled={saving || prefs.loading || prefs.profile === prefs.templateDefault} onClick={() => void reset()}>Use template default ({PRESENTATION_PROFILE_LABELS[prefs.templateDefault].title})</button>
-        {message && <span role="status" className="settings-row-sub">{message}</span>}
-        {prefs.error && <span role="alert" className="settings-row-sub">{prefs.error}</span>}
+        <button type="button" className="lpa-btn lpa-btn-sm" disabled={saving || prefs.loading || prefs.profile === prefs.templateDefault} onClick={() => void reset()}>Use template default ({PRESENTATION_PROFILE_LABELS[prefs.templateDefault].title})</button>
+        {message && <span role="status" className="lpa-set-sub">{message}</span>}
+        {prefs.error && <span role="alert" className="lpa-set-sub">{prefs.error}</span>}
       </div>
     </div>
   </section>;
@@ -401,26 +452,30 @@ function MembersTab({ members, spaceId, productSlug, session, canManage, canInvi
 }) {
   return (
     <div>
-      <div className="settings-section-title">Members</div>
-      <div className="settings-section-sub">People who have access to this Space.</div>
+      <div className="lpa-set-title">Members</div>
+      <div className="lpa-set-intro">People who have access to this Space, and invitations.</div>
 
-      <div className="settings-block">
+      <div className="lpa-set-group" aria-label="Space members">
         {members.length === 0 ? (
-          <div style={{ padding: "14px 16px", fontSize: 12.5, color: "var(--text3)" }}>No members yet.</div>
+          <div className="lpa-empty">No members yet.</div>
         ) : (
-          members.map((m) => (
-            <div key={m.end_user_id} className="settings-row">
-              <div>
-                <div className="settings-row-label" style={{ fontFamily: "monospace", fontSize: 12 }}>{m.end_user_id.slice(0, 8)}…</div>
-                <div className="settings-row-sub">Joined {new Date(m.joined_at).toLocaleDateString()}</div>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          members.map((m) => {
+            const name = m.display_name?.trim() || `${m.end_user_id.slice(0, 8)}…`;
+            return (
+              <div key={m.end_user_id} className="lpa-person-row">
+                <span className="lpa-av" aria-hidden="true" style={{ width: 32, height: 32, fontSize: 13, background: botColor(m.end_user_id).hex }}>{initialOf(name)}</span>
+                <span className="lpa-rowtext">
+                  <strong>{name}</strong>
+                  <span>Joined {new Date(m.joined_at).toLocaleDateString()}{m.status && m.status !== "active" ? ` · ${m.status}` : ""}</span>
+                </span>
                 <Badge color={m.role === "owner" ? "purple" : m.role === "admin" ? "blue" : "amber"}>{m.role}</Badge>
+                <span className="lpa-set-sub">{m.role === "owner" || m.role === "admin" ? "Can pause bots and manage the Space" : "Uses their own bots"}</span>
               </div>
-            </div>
-          ))
+            );
+          })
         )}
       </div>
+      <p className="lpa-note" style={{ margin: "10px 0 16px" }}>Admins can pause any bot or remove it from a group. They can never read someone's private chats with their own bots.</p>
 
       <SpaceMemberOnboardingPanel spaceId={spaceId} session={session} canManage={canManage} canInviteAdmin={canInviteAdmin} members={members} />
 
@@ -436,34 +491,18 @@ function AppsTab({ spaceId, connectors, slug }: { spaceId: string; connectors: C
 
   return (
     <div>
-      <div className="settings-section-title">Connected Apps</div>
-      <div className="settings-section-sub">Third-party accounts this Space assistant can use.</div>
-
-      <div className="settings-block">
-        <div className="settings-row" style={{ borderBottom: "1px solid var(--border)" }}>
-          <div className="settings-row-label">Connected ({connected.length})</div>
-        </div>
-        {connected.length === 0 ? (
-          <div style={{ padding: "12px 16px", fontSize: 12.5, color: "var(--text3)" }}>Nothing connected yet.</div>
-        ) : (
-          connected.map((c) => (
-            <div key={c.id} className="settings-row">
-              <div className="settings-row-label">{c.name}</div>
-              <Badge color="green">Connected</Badge>
+      <div className="lpa-set-group">
+        <div className="lpa-set-row">
+          <div>
+            <div className="lpa-set-label">Connected apps</div>
+            <div className="lpa-set-sub">
+              {connected.length === 0 ? "Nothing connected yet." : connected.map((c) => c.name).join(", ")}
+              {available.length > 0 ? ` · ${available.length} more app${available.length === 1 ? "" : "s"} available to connect` : ""}
             </div>
-          ))
-        )}
-      </div>
-
-      {available.length > 0 && (
-        <div className="settings-block" style={{ padding: "12px 16px" }}>
-          <span style={{ fontSize: 12.5, color: "var(--text2)" }}>{available.length} more app{available.length === 1 ? "" : "s"} available to connect.</span>
+          </div>
+          <Link href={`/p/${slug}/connectors`} className="lpa-btn lpa-btn-sm">Manage connections</Link>
         </div>
-      )}
-
-      <Link href={`/p/${slug}/connectors`} className="btn btn-primary btn-sm" style={{ display: "inline-block", marginTop: 4, textDecoration: "none" }}>
-        Manage connections
-      </Link>
+      </div>
     </div>
   );
 }
@@ -471,6 +510,7 @@ function AppsTab({ spaceId, connectors, slug }: { spaceId: string; connectors: C
 // ── AI & Models ──────────────────────────────────────────────────────────────
 
 function AiTab({
+  part,
   spaceId,
   creds,
   policy,
@@ -479,6 +519,7 @@ function AiTab({
   onChanged,
   mediaModels,
 }: {
+  part: "model" | "safety" | "developer";
   mediaModels?: { stt_model?: string | null; tts_model?: string | null; vision_model?: string | null; embedding_model?: string | null } | null;
   spaceId: string;
   creds: { sessionToken: string; endUserId: string } | null;
@@ -639,15 +680,13 @@ function AiTab({
 
   return (
     <div>
-      <div className="settings-section-title">AI & Models</div>
-      <div className="settings-section-sub">Default model behavior for this space.</div>
       {planNotice && <PlanLimitNotice {...planNotice} planHref={planHref} />}
 
-      <div className="settings-block">
-        <div className="settings-row">
+      {part === "safety" && <div className="lpa-set-group">
+        <div className="lpa-set-row">
           <div>
-            <div className="settings-row-label">Autonomy</div>
-            <div className="settings-row-sub">
+            <div className="lpa-set-label">Autonomy</div>
+            <div className="lpa-set-sub">
               {policy?.approval_mode === "yolo"
                 ? "Runs within granted tools and configured limits; separate approval gates still apply."
                 : "Asks before actions unless they are explicitly approved."}
@@ -659,10 +698,12 @@ function AiTab({
             <Badge color={policy?.approval_mode === "yolo" ? "green" : "blue"}>{policy?.approval_mode ?? "…"}</Badge>
           )}
         </div>
-        <div className="settings-row">
+      </div>}
+      {part === "model" && <div className="lpa-set-group">
+        <div className="lpa-set-row">
           <div>
-            <div className="settings-row-label">Default model</div>
-            <div className="settings-row-sub">Used for chat and agent runs unless a session overrides it.</div>
+            <div className="lpa-set-label">Default model</div>
+            <div className="lpa-set-sub">Used for chat and agent runs unless a session overrides it.</div>
           </div>
           {canManage ? (
             <div style={{ display: "flex", gap: 8 }}>
@@ -678,10 +719,10 @@ function AiTab({
             <span style={{ fontSize: 12, color: "var(--text2)" }}>Set by an admin</span>
           )}
         </div>
-        <div className="settings-row">
+        <div className="lpa-set-row">
           <div>
-            <div className="settings-row-label">Effort</div>
-            <div className="settings-row-sub">
+            <div className="lpa-set-label">Effort</div>
+            <div className="lpa-set-sub">
               How far the model above is allowed to reach for help — {effortOptionsForModel(model).find((o) => o.level === effort)?.description ?? "pick a model first"}
             </div>
           </div>
@@ -698,10 +739,11 @@ function AiTab({
             <span style={{ fontSize: 12, color: "var(--text2)" }}>Set by an admin</span>
           )}
         </div>
-      </div>
+      </div>}
 
-      <div className="settings-section-title" style={{ marginTop: 28 }}>Speech, voice, images and search</div>
-      <div className="settings-section-sub">
+      {part === "developer" && <>
+      <div className="lpa-set-title" style={{ marginTop: 28 }}>Speech, voice, images and search</div>
+      <div className="lpa-set-intro">
         Every model runs on OpenRouter and defaults to the cheapest choice. An embedding switch only offers models with the same vector size, so existing memory and search indexes stay valid.
       </div>
       <MediaModelsPanel
@@ -711,26 +753,26 @@ function AiTab({
         current={{ sttModel: mediaModels?.stt_model, ttsModel: mediaModels?.tts_model, visionModel: mediaModels?.vision_model, embeddingModel: mediaModels?.embedding_model }}
       />
 
-      <div className="settings-section-title" style={{ marginTop: 28 }}>Space-wide provider keys</div>
-      <div className="settings-section-sub">
+      <div className="lpa-set-title" style={{ marginTop: 28 }}>Space-wide provider keys</div>
+      <div className="lpa-set-intro">
         Add OpenRouter keys for customer BYOK. The selected key is tried first; eligible failures can rotate to another saved key. Keys are encrypted in the Space vault and never shown again.
       </div>
 
-      <div className="settings-block">
+      <div className="lpa-set-group">
         {canManage && (
-          <div className="settings-row" style={{ alignItems: "flex-end", flexWrap: "wrap", gap: 10 }}>
+          <div className="lpa-set-row" style={{ alignItems: "flex-end", flexWrap: "wrap", gap: 10 }}>
             <div style={{ minWidth: 190 }}>
-              <label className="settings-row-sub" htmlFor="byok-provider">Provider</label>
+              <label className="lpa-set-sub" htmlFor="byok-provider">Provider</label>
               <FormSelect id="byok-provider" value={byokProvider} disabled>
                 <option value="openrouter">OpenRouter</option>
               </FormSelect>
             </div>
             <div style={{ minWidth: 150, flex: "1 1 150px" }}>
-              <label className="settings-row-sub" htmlFor="byok-label">Label (optional)</label>
+              <label className="lpa-set-sub" htmlFor="byok-label">Label (optional)</label>
               <FormInput id="byok-label" value={byokLabel} onChange={(e) => setByokLabel(e.target.value)} placeholder="e.g. Production" autoComplete="off" />
             </div>
             <div style={{ minWidth: 220, flex: "2 1 220px" }}>
-              <label className="settings-row-sub" htmlFor="byok-key">OpenRouter API key</label>
+              <label className="lpa-set-sub" htmlFor="byok-key">OpenRouter API key</label>
               <FormInput id="byok-key" type="password" value={byokKey} onChange={(e) => setByokKeyInput(e.target.value)} placeholder="Paste an OpenRouter key" autoComplete="off" />
             </div>
             <Button onClick={() => void addByokKey()} disabled={byokBusy || !byokKey.trim()}>{byokBusy ? "Saving…" : "Add key"}</Button>
@@ -738,11 +780,11 @@ function AiTab({
         )}
 
         {byok.map((entry) => (
-          <div key={entry.provider} className="settings-row" style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>
+          <div key={entry.provider} className="lpa-set-row" style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
               <div>
-                <div className="settings-row-label">{providerLabel(entry.provider)}</div>
-                <div className="settings-row-sub">
+                <div className="lpa-set-label">{providerLabel(entry.provider)}</div>
+                <div className="lpa-set-sub">
                   {entry.keys.length === 0 ? "No key configured" : `${entry.keys.length} key${entry.keys.length === 1 ? "" : "s"} configured · automatic failover enabled`}
                 </div>
               </div>
@@ -764,16 +806,16 @@ function AiTab({
       {byokError && <div style={{ color: "#dc2626", fontSize: 12.5, marginTop: 8 }}>{byokError}</div>}
       {byokNotice && <div style={{ color: "var(--text2)", fontSize: 12.5, marginTop: 8 }}>{byokNotice}</div>}
       {isChildSpace && <>
-        <div className="settings-section-title" style={{ marginTop: 28 }}>Private adapter lifecycle</div>
-        <div className="settings-section-sub">Import an existing Space-owned adapter after documenting data rights. Training submission is unavailable. Evaluation records owner-provided results; this screen does not run or verify a benchmark.</div>
-        <div className="settings-block" style={{ padding: 16, display: "grid", gap: 12 }}>
+        <div className="lpa-set-title" style={{ marginTop: 28 }}>Private adapter lifecycle</div>
+        <div className="lpa-set-intro">Import an existing Space-owned adapter after documenting data rights. Training submission is unavailable. Evaluation records owner-provided results; this screen does not run or verify a benchmark.</div>
+        <div className="lpa-set-group" style={{ padding: 16, display: "grid", gap: 12 }}>
           <div style={{ display: "flex", gap: 8, alignItems: "end", flexWrap: "wrap" }}>
             <label style={{ flex: "1 1 260px", fontSize: 12 }}>Model ID
               <FormInput value={adapterModelId} onChange={e => setAdapterModelId(e.target.value)} placeholder="custom/my-adapter" autoComplete="off" />
             </label>
             <Button onClick={() => void loadAdapter()} disabled={adapterBusy || !canManage}>{adapterBusy ? "Loading…" : "Load lifecycle"}</Button>
           </div>
-          {adapter && <div className="settings-row-sub" role="status">Status: <strong>{adapter.status}</strong>{adapter.base_model ? ` · base ${adapter.base_model}` : ""}{adapter.evaluation_passed !== undefined ? ` · recorded evaluation ${adapter.evaluation_passed ? "passed" : "failed"}` : ""}</div>}
+          {adapter && <div className="lpa-set-sub" role="status">Status: <strong>{adapter.status}</strong>{adapter.base_model ? ` · base ${adapter.base_model}` : ""}{adapter.evaluation_passed !== undefined ? ` · recorded evaluation ${adapter.evaluation_passed ? "passed" : "failed"}` : ""}</div>}
           {canManage && adapter?.status === "active" && <Button disabled={adapterBusy} onClick={async () => {
             if (!creds) return;
             setAdapterBusy(true); setAdapterError(null); setAdapterMessage(null);
@@ -809,7 +851,7 @@ function AiTab({
               } catch (err) { setAdapterError(err instanceof Error ? err.message : "Invalid test set JSON"); }
               finally { setAdapterBusy(false); }
             }}>Save encrypted test set</Button>
-            {savedTestSets.map(set => <div key={set.id} className="settings-row"><span>{set.id} · {set.version} · {set.case_count} cases</span><Button disabled={adapterBusy || !creds} onClick={async () => {
+            {savedTestSets.map(set => <div key={set.id} className="lpa-set-row"><span>{set.id} · {set.version} · {set.case_count} cases</span><Button disabled={adapterBusy || !creds} onClick={async () => {
               if (!creds) return;
               setAdapterBusy(true);
               try { await deleteCustomModelTestSet(spaceId, adapterModelId.trim(), creds, set.id); setSavedTestSets((await listCustomModelTestSets(spaceId, adapterModelId.trim(), creds)).testSets); }
@@ -830,11 +872,12 @@ function AiTab({
           }}>Delete adapter record</Button>}
           {adapterError && <div role="alert" style={{ color: "#dc2626", fontSize: 12.5 }}>{adapterError}</div>}
           {adapterMessage && <div role="status" style={{ color: "var(--text2)", fontSize: 12.5 }}>{adapterMessage}</div>}
-          {!canManage && <div className="settings-row-sub">Only Space owners and admins can manage private adapters.</div>}
+          {!canManage && <div className="lpa-set-sub">Only Space owners and admins can manage private adapters.</div>}
         </div>
       </>}
+      </>}
       {!canManage && (
-        <div style={{ fontSize: 12, color: "var(--text3)", marginTop: 12 }}>Only Space owners and admins can change these.</div>
+        <div className="lpa-set-sub" style={{ padding: "8px 0" }}>Only Space owners and admins can change these.</div>
       )}
     </div>
   );
@@ -843,6 +886,7 @@ function AiTab({
 // ── Personal ─────────────────────────────────────────────────────────────────
 
 function PersonalTab({
+  part,
   me,
   customerBilling,
   customerBillingError,
@@ -853,6 +897,7 @@ function PersonalTab({
   signOut,
   router,
 }: {
+  part: "account" | "billing" | "privacy";
   me: ProductUserMe | null;
   customerBilling: ProductUserBillingStatus | null;
   customerBillingError: boolean;
@@ -1079,49 +1124,53 @@ function PersonalTab({
 
   return (
     <div>
-      <div className="settings-section-title">Personal</div>
-      <div className="settings-section-sub">Your own account on this product.</div>
-
-      <div className="settings-block">
-        <div className="settings-row" style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>
+      {part === "account" && <div className="lpa-set-group">
+        <div className="lpa-set-row" style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>
           <div>
-            <div className="settings-row-label">Preferred response language</div>
-            <div className="settings-row-sub">Use a language tag such as en, fr, or sw-KE. Leave blank to follow each message.</div>
+            <div className="lpa-set-label">Preferred response language</div>
+            <div className="lpa-set-sub">Use a language tag such as en, fr, or sw-KE. Leave blank to follow each message.</div>
           </div>
           <div style={{ display: "flex", gap: 8 }}>
             <FormInput aria-label="Preferred response language" value={language} onChange={(e) => setLanguage(e.target.value)} placeholder="en" />
-            <button className="btn btn-secondary btn-sm" type="button" disabled={savingLanguage} onClick={() => void saveLanguage()}>{savingLanguage ? "Saving…" : "Save"}</button>
+            <button className="lpa-btn lpa-btn-sm" type="button" disabled={savingLanguage} onClick={() => void saveLanguage()}>{savingLanguage ? "Saving…" : "Save"}</button>
           </div>
-          {languageMessage && <div className="settings-row-sub" role="status">{languageMessage}</div>}
+          {languageMessage && <div className="lpa-set-sub" role="status">{languageMessage}</div>}
         </div>
-        <div className="settings-row">
+        <div className="lpa-set-row">
           <div>
-            <div className="settings-row-label">Signed in as</div>
-            <div className="settings-row-sub">{me?.email ?? session?.end_user_id}</div>
+            <div className="lpa-set-label">Signed in as</div>
+            <div className="lpa-set-sub">{me?.email ?? session?.end_user_id}</div>
           </div>
           <Badge color={me?.email_verified ? "green" : "amber"}>{me?.email_verified ? "Verified" : "Unverified"}</Badge>
         </div>
-        <div className="settings-row" style={{ alignItems: "flex-start" }}>
+        <div className="lpa-set-row">
+          <div><div className="lpa-set-label">Session</div></div>
+          <button className="lpa-btn lpa-btn-sm" type="button" disabled={signingOut} onClick={() => void handleSignOut()}>{signingOut ? "Signing out…" : "Sign out"}</button>
+        </div>
+        {signOutError && <div role="alert" style={{ color: "#dc2626", fontSize: 12.5 }}>{signOutError}</div>}
+      </div>}
+      {part === "billing" && <div className="lpa-set-group">
+        <div className="lpa-set-row" style={{ alignItems: "flex-start" }}>
           <div style={{ flex: 1 }}>
-            <div className="settings-row-label">Product subscription</div>
+            <div className="lpa-set-label">Product subscription</div>
             {customerBillingError ? (
-              <div className="settings-row-sub" role="status">Subscription status is temporarily unavailable.</div>
+              <div className="lpa-set-sub" role="status">Subscription status is temporarily unavailable.</div>
             ) : customerBilling?.subscription ? (
               <>
-                <div className="settings-row-sub">Plan: {customerBilling.subscription.plan_tier ?? "unknown"} · Status: {customerBilling.subscription.status}</div>
-                {customerBilling.subscription.current_period_end && <div className="settings-row-sub">Current period ends {new Date(customerBilling.subscription.current_period_end).toLocaleDateString()}</div>}
+                <div className="lpa-set-sub">Plan: {customerBilling.subscription.plan_tier ?? "unknown"} · Status: {customerBilling.subscription.status}</div>
+                {customerBilling.subscription.current_period_end && <div className="lpa-set-sub">Current period ends {new Date(customerBilling.subscription.current_period_end).toLocaleDateString()}</div>}
                 {(customerBilling.dispatches.length > 0 || customerBilling.notifications.length > 0) && (
                   <div style={{ display: "grid", gap: 5, marginTop: 8 }}>
-                    <div className="settings-row-sub">Payment notice progress. Queue handoff, provider acceptance, and inbox delivery are separate steps:</div>
+                    <div className="lpa-set-sub">Payment notice progress. Queue handoff, provider acceptance, and inbox delivery are separate steps:</div>
                     {customerBilling.dispatches.map((item, index) => (
-                      <div className="settings-row-sub" key={`dispatch:${item.updated_at}:${index}`}>
+                      <div className="lpa-set-sub" key={`dispatch:${item.updated_at}:${index}`}>
                         {item.status === "pending" ? "Payment notice is waiting in the dispatch queue" : item.status === "leased" ? "Payment notice dispatch is in progress" : "Payment notice was handed to the delivery queue"}
                         {item.attempt_count > 1 ? ` · ${item.attempt_count} dispatch attempts` : ""}
                         {` · ${new Date(item.updated_at).toLocaleString()}`}
                       </div>
                     ))}
                     {customerBilling.notifications.map((item, index) => (
-                      <div className="settings-row-sub" key={`${item.last_attempt_at}:${index}`}>
+                      <div className="lpa-set-sub" key={`${item.last_attempt_at}:${index}`}>
                         {item.provider_outcome === "provider_accepted" ? "Email provider accepted" : item.provider_outcome === "provider_rejected" ? "Email provider rejected" : "Email request outcome is unclear"}
                         {item.attempt_count > 1 ? ` · ${item.attempt_count} attempts` : ""}
                         {` · ${new Date(item.last_attempt_at).toLocaleString()}`}
@@ -1131,81 +1180,78 @@ function PersonalTab({
                 )}
               </>
             ) : (
-              <div className="settings-row-sub">No paid product subscription is recorded.</div>
+              <div className="lpa-set-sub">No paid product subscription is recorded.</div>
             )}
           </div>
         </div>
-        <div className="settings-row" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
-          <div className="settings-row-label">Payment notices</div>
-          <div className="settings-row-sub">Private notices about payment failures for your account. Email provider acceptance is shown separately below and does not confirm inbox delivery.</div>
-          {productInboxLoading ? <div className="settings-row-sub">Loading payment notices…</div>
-            : productInboxError ? <div className="settings-row-sub" role="alert">Could not load payment notices: {productInboxError}</div>
-              : productInbox.length === 0 ? <div className="settings-row-sub">No payment notices.</div>
+        <div className="lpa-set-row" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
+          <div className="lpa-set-label">Payment notices</div>
+          <div className="lpa-set-sub">Private notices about payment failures for your account. Email provider acceptance is shown separately below and does not confirm inbox delivery.</div>
+          {productInboxLoading ? <div className="lpa-set-sub">Loading payment notices…</div>
+            : productInboxError ? <div className="lpa-set-sub" role="alert">Could not load payment notices: {productInboxError}</div>
+              : productInbox.length === 0 ? <div className="lpa-set-sub">No payment notices.</div>
                 : productInbox.map((item) => (
                   <div key={item.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12, width: "100%" }}>
                     <div>
-                      <div className="settings-row-label">{item.title}</div>
-                      <div className="settings-row-sub">{item.body}</div>
-                      <div className="settings-row-sub">{new Date(item.created_at).toLocaleString()}</div>
+                      <div className="lpa-set-label">{item.title}</div>
+                      <div className="lpa-set-sub">{item.body}</div>
+                      <div className="lpa-set-sub">{new Date(item.created_at).toLocaleString()}</div>
                     </div>
-                    {item.status === "unread" && <button className="btn btn-secondary btn-sm" type="button" disabled={markingInboxId === item.id} onClick={() => void markProductInboxRead(item.id)}>
+                    {item.status === "unread" && <button className="lpa-btn lpa-btn-sm" type="button" disabled={markingInboxId === item.id} onClick={() => void markProductInboxRead(item.id)}>
                       {markingInboxId === item.id ? "Saving…" : "Mark read"}
                     </button>}
                   </div>
                 ))}
-          {productInboxNextCursor && <button className="btn btn-secondary btn-sm" type="button" disabled={productInboxLoadingMore} onClick={() => void loadOlderProductInbox()}>
+          {productInboxNextCursor && <button className="lpa-btn lpa-btn-sm" type="button" disabled={productInboxLoadingMore} onClick={() => void loadOlderProductInbox()}>
             {productInboxLoadingMore ? "Loading…" : "Load older notices"}
           </button>}
-          {productInboxError && !productInboxLoading && productInbox.length > 0 && <div className="settings-row-sub" role="alert">{productInboxError}</div>}
+          {productInboxError && !productInboxLoading && productInbox.length > 0 && <div className="lpa-set-sub" role="alert">{productInboxError}</div>}
         </div>
-        <div className="settings-row" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
+      </div>}
+      {part === "privacy" && <>
+      <div className="lpa-set-group">
+        <div className="lpa-set-row" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
           <div>
-            <div className="settings-row-label">Download my data</div>
-            <div className="settings-row-sub">Download a private JSON copy of your available profile, conversations, preferences, billing summaries, and supported app data.</div>
+            <div className="lpa-set-label">Download my data</div>
+            <div className="lpa-set-sub">Download a private JSON copy of your available profile, conversations, preferences, billing summaries, and supported app data.</div>
           </div>
-          <button className="btn btn-secondary btn-sm" type="button" disabled={!creds || exportingData} onClick={() => void downloadMyData()}>
+          <button className="lpa-btn lpa-btn-sm" type="button" disabled={!creds || exportingData} onClick={() => void downloadMyData()}>
             {exportingData ? "Preparing export…" : "Download my data"}
           </button>
-          {exportMessage && <div className="settings-row-sub" role="status" aria-live="polite">{exportMessage}</div>}
+          {exportMessage && <div className="lpa-set-sub" role="status" aria-live="polite">{exportMessage}</div>}
         </div>
-        <div className="settings-row" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
+        <div className="lpa-set-row" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
           <div>
-            <div className="settings-row-label">Restore personal app data</div>
-            <div className="settings-row-sub">Choose a version 3 export for this signed-in account. Preview checks the same Space, user and currently active installation. Restore adds missing rows and preserves existing data; it does not reinstall apps or restore code, grants or access.</div>
+            <div className="lpa-set-label">Restore personal app data</div>
+            <div className="lpa-set-sub">Choose a version 3 export for this signed-in account. Preview checks the same Space, user and currently active installation. Restore adds missing rows and preserves existing data; it does not reinstall apps or restore code, grants or access.</div>
           </div>
           <input type="file" accept="application/json,.json" disabled={!creds || restoreBusy}
             onChange={event => void readMyDataArchive(event.currentTarget.files?.[0])} aria-label="Choose a personal data export" />
-          {restoreFileName && <div className="settings-row-sub">Selected: {restoreFileName}{restoreIgnoredCount > 0 ? ` · ${restoreIgnoredCount} snapshot(s) for other Spaces or identities will be ignored` : ""}</div>}
-          {restoreSnapshots.length > 0 && <button className="btn btn-secondary btn-sm" type="button" disabled={!creds || restoreBusy}
+          {restoreFileName && <div className="lpa-set-sub">Selected: {restoreFileName}{restoreIgnoredCount > 0 ? ` · ${restoreIgnoredCount} snapshot(s) for other Spaces or identities will be ignored` : ""}</div>}
+          {restoreSnapshots.length > 0 && <button className="lpa-btn lpa-btn-sm" type="button" disabled={!creds || restoreBusy}
             onClick={() => void previewMyDataRestore()}>{restoreBusy ? "Working…" : "Preview restore"}</button>}
           {restorePreview && <div style={{ display: "grid", gap: 6, width: "100%" }}>
-            <div className="settings-row-sub">Preview expires {new Date(restorePreview.expires_at).toLocaleString()}. Existing rows are preserved.</div>
-            {restorePreview.results.map(item => <div className="settings-row-sub" key={`${item.installation_id}:${item.app_id}`}>
+            <div className="lpa-set-sub">Preview expires {new Date(restorePreview.expires_at).toLocaleString()}. Existing rows are preserved.</div>
+            {restorePreview.results.map(item => <div className="lpa-set-sub" key={`${item.installation_id}:${item.app_id}`}>
               {item.app_id} · installation {item.installation_id}: {item.would_insert_rows} rows to add, {item.would_preserve_rows} rows already present
             </div>)}
-            <button className="btn btn-secondary btn-sm" type="button" disabled={!creds || restoreBusy}
+            <button className="lpa-btn lpa-btn-sm" type="button" disabled={!creds || restoreBusy}
               onClick={() => void applyMyDataRestore()}>{restoreBusy ? "Restoring…" : "Restore these rows"}</button>
           </div>}
-          {restoreMessage && <div className="settings-row-sub" role="status" aria-live="polite">{restoreMessage}</div>}
+          {restoreMessage && <div className="lpa-set-sub" role="status" aria-live="polite">{restoreMessage}</div>}
         </div>
-        <div className="settings-row">
-          <div><div className="settings-row-label">Session</div></div>
-          <button className="btn btn-secondary btn-sm" type="button" disabled={signingOut} onClick={() => void handleSignOut()}>{signingOut ? "Signing out…" : "Sign out"}</button>
-        </div>
-        {signOutError && <div role="alert" style={{ color: "#dc2626", fontSize: 12.5 }}>{signOutError}</div>}
       </div>
-
-      <div className="settings-block danger-zone">
-        <div className="settings-row" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
+      <div className="lpa-set-group lpa-danger">
+        <div className="lpa-set-row" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
           <div>
-            <div className="settings-row-label">Delete account</div>
-            <div className="settings-row-sub">
+            <div className="lpa-set-label">Delete account</div>
+            <div className="lpa-set-sub">
               Permanently erases your sessions, saved conversations, and preferences. This cannot be undone.
             </div>
           </div>
           {!confirming ? (
             <button
-              className="btn btn-secondary btn-sm"
+              className="lpa-btn lpa-btn-sm"
               type="button"
               style={{ color: "#dc2626", borderColor: "#dc2626" }}
               onClick={() => setConfirming(true)}
@@ -1219,7 +1265,7 @@ function PersonalTab({
               {error && <div style={{ color: "#dc2626", fontSize: 12.5 }}>{error}</div>}
               <div style={{ display: "flex", gap: 8 }}>
                 <button
-                  className="btn btn-secondary btn-sm"
+                  className="lpa-btn lpa-btn-sm"
                   type="button"
                   disabled={confirmText !== "DELETE" || deleting}
                   style={{ color: "#dc2626", borderColor: "#dc2626" }}
@@ -1227,7 +1273,7 @@ function PersonalTab({
                 >
                   {deleting ? "Deleting…" : "Confirm delete"}
                 </button>
-                <button className="btn btn-secondary btn-sm" type="button" onClick={() => { setConfirming(false); setConfirmText(""); setError(null); }}>
+                <button className="lpa-btn lpa-btn-sm" type="button" onClick={() => { setConfirming(false); setConfirmText(""); setError(null); }}>
                   Cancel
                 </button>
               </div>
@@ -1235,6 +1281,40 @@ function PersonalTab({
           )}
         </div>
       </div>
+      </>}
     </div>
+  );
+}
+
+// ── Live plan controls (replace the legacy @naelao/ui Badge/Button/FormInput/FormSelect/Toggle) ──
+
+const BADGE_TONE: Record<string, string> = { green: "lpa-tag-good", amber: "lpa-tag-warn", red: "lpa-tag-bad", purple: "lpa-tag-ink", blue: "" };
+
+function Badge({ color, children }: { color?: string; children: React.ReactNode }) {
+  return <span className={`lpa-tag ${color ? BADGE_TONE[color] ?? "" : ""}`}>{children}</span>;
+}
+
+function Button({ children, size: _size, variant, className, type, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & { size?: "sm" | "md"; variant?: "primary" | "secondary" | "ghost" | "danger" }) {
+  return (
+    <button type={type ?? "button"} className={`lpa-btn lpa-btn-sm${!variant || variant === "primary" ? " lpa-btn-dark" : ""}${variant === "danger" ? " lpa-btn-danger" : ""}${className ? ` ${className}` : ""}`} {...rest}>
+      {children}
+    </button>
+  );
+}
+
+function FormInput({ className, ...rest }: React.InputHTMLAttributes<HTMLInputElement>) {
+  return <input className={`lpa-input${className ? ` ${className}` : ""}`} {...rest} />;
+}
+
+function FormSelect({ className, children, ...rest }: React.SelectHTMLAttributes<HTMLSelectElement>) {
+  return <select className={`lpa-select${className ? ` ${className}` : ""}`} {...rest}>{children}</select>;
+}
+
+function Toggle({ on, onChange, disabled, label }: { on: boolean; onChange: (next: boolean) => void; disabled?: boolean; label?: string }) {
+  return (
+    <label className="lpa-switch">
+      <input type="checkbox" role="switch" aria-label={label} checked={on} disabled={disabled} onChange={(event) => onChange(event.target.checked)} />
+      <span aria-hidden="true" />
+    </label>
   );
 }

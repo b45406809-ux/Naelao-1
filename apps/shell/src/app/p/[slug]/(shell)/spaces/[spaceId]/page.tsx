@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
+import "@/app/live-admin.css";
 import { useProduct } from "@/lib/product-context";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { useProductAuth } from "@/lib/auth-provider";
@@ -42,5 +43,5 @@ export default function SpaceCompatibilityPage() {
     return () => { cancelled = true; };
   }, [installationId, openExtensions, openSettings, params.spaceId, params.slug, product.space_id, router, session, setActiveSpace]);
 
-  return <main className="page-shell"><p className="muted">Opening Space…</p></main>;
+  return <main className="lpa-page"><div className="lpa-wrap"><p className="lpa-empty" role="status">Opening Space…</p></div></main>;
 }

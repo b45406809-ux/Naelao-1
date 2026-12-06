@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import "@/app/live-admin.css";
 import { useParams } from "next/navigation";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { useProduct } from "@/lib/product-context";
@@ -235,74 +236,77 @@ export default function DepartmentProjectsPage() {
 
   const relevantProposals = department ? proposals.filter(item => item.source_subspace_id === department.id || item.target_subspace_id === department.id) : [];
 
-  if (loading) return <div className="page-view">Loading subspace…</div>;
-  if (error || !department) return <main className="page-view"><h1>Subspace unavailable</h1><output>{error ?? "This subspace is unavailable."}</output></main>;
+  if (loading) return <div className="lpa-page"><div className="lpa-wrap"><p className="lpa-empty">Loading subspace…</p></div></div>;
+  if (error || !department) return <main className="lpa-page"><div className="lpa-wrap"><header className="lpa-head"><div><h1>Subspace unavailable</h1><output className="lpa-head-sub">{error ?? "This subspace is unavailable."}</output></div></header></div></main>;
 
   return (
-    <main className="page-view">
-      <nav aria-label="Breadcrumb" style={{ display: "flex", gap: 8, alignItems: "center", color: "var(--text3)", fontSize: 12, marginBottom: 16 }}>
-        <Link href={`/p/${product.slug}/spaces/${params.spaceId}`} style={{ color: "var(--text2)" }}>Space</Link>
+    <main className="lpa-page">
+      <div className="lpa-wrap">
+      <nav aria-label="Breadcrumb" className="lpa-crumbs">
+        <Link href={`/p/${product.slug}/spaces/${params.spaceId}`}>Space</Link>
         <span aria-hidden="true">›</span>
         <span aria-current="page">{department.name}</span>
       </nav>
-      <header className="page-header">
-        <h1 className="page-title">{department.name}</h1>
-        <p className="page-subtitle">Projects associated with this subspace</p>
+      <header className="lpa-head">
+        <div>
+          <h1>{department.name}</h1>
+          <p className="lpa-head-sub">Projects associated with this subspace</p>
+        </div>
       </header>
       {projects.length === 0 ? (
-        <p style={{ color: "var(--text3)" }}>No projects are linked to this subspace yet.</p>
+        <p className="lpa-card lpa-empty">No projects are linked to this subspace yet.</p>
       ) : (
-        <div className="grid-2">
+        <div className="lpa-mini-cards">
           {projects.map((project) => (
-            <Link key={project.id} href={botHref(product.slug, project.id, { departmentId: department.id })} className="card" style={{ textDecoration: "none" }}>
-              <div className="card-title">{project.name}</div>
-              {project.description && <div className="card-desc">{project.description}</div>}
+            <Link key={project.id} href={botHref(product.slug, project.id, { departmentId: department.id })} className="lpa-mini lpa-mini-link">
+              <div className="lpa-set-label">{project.name}</div>
+              {project.description && <div className="lpa-set-sub">{project.description}</div>}
             </Link>
           ))}
         </div>
       )}
 
-      {!proposalsUnavailable && (relevantProposals.length > 0 || proposalError) && <section aria-labelledby="suggested-links-title" style={{ marginTop: 32 }}>
-        <header className="page-header">
-          <h2 id="suggested-links-title" className="page-title">Suggested department links</h2>
-          <p className="page-subtitle">Approving lets these two departments send each other the listed message types.</p>
+      {!proposalsUnavailable && (relevantProposals.length > 0 || proposalError) && <section aria-labelledby="suggested-links-title" className="lpa-sec">
+        <header className="lpa-sec-head">
+          <h2 id="suggested-links-title" className="lpa-card-title">Suggested department links</h2>
+          <p className="lpa-card-sub">Approving lets these two departments send each other the listed message types.</p>
         </header>
         {proposalError && <p role="alert" style={{ color: "#dc2626" }}>{proposalError}</p>}
         <div style={{ display: "grid", gap: 10 }}>
-          {relevantProposals.map(proposal => <article key={proposal.id} className="card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          {relevantProposals.map(proposal => <article key={proposal.id} className="lpa-card" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
             <span>{proposal.source_subspace_name} → {proposal.target_subspace_name}: {proposal.allowed_kinds.join(", ")}</span>
             <span style={{ display: "flex", gap: 8 }}>
-              <button type="button" onClick={() => void decideProposal(proposal, "approve")}>Approve</button>
-              <button type="button" onClick={() => void decideProposal(proposal, "dismiss")}>Dismiss</button>
+              <button type="button" className="lpa-btn lpa-btn-sm" onClick={() => void decideProposal(proposal, "approve")}>Approve</button>
+              <button type="button" className="lpa-btn lpa-btn-sm" onClick={() => void decideProposal(proposal, "dismiss")}>Dismiss</button>
             </span>
           </article>)}
         </div>
       </section>}
 
-      <section aria-labelledby="subspace-blackboard-title" style={{ marginTop: 32 }}>
-        <header className="page-header">
-          <h2 id="subspace-blackboard-title" className="page-title">Sibling coordination</h2>
-          <p className="page-subtitle">Share a bounded update with a sibling subspace after an authorized route is active.</p>
+      <section aria-labelledby="subspace-blackboard-title" className="lpa-sec">
+        <header className="lpa-sec-head">
+          <h2 id="subspace-blackboard-title" className="lpa-card-title">Sibling coordination</h2>
+          <p className="lpa-card-sub">Share a bounded update with a sibling subspace after an authorized route is active.</p>
         </header>
 
         {departments.some((item) => item.id !== department.id && item.parent_id === params.spaceId && item.status === "active") && (
-          <form onSubmit={addBlackboardRoute} className="card" style={{ marginBottom: 16, display: "flex", gap: 12, alignItems: "end", flexWrap: "wrap" }}>
+          <form onSubmit={addBlackboardRoute} className="lpa-card" style={{ marginBottom: 16, display: "flex", gap: 12, alignItems: "end", flexWrap: "wrap" }}>
             <label style={{ display: "grid", gap: 6 }}>
               Send from {department.name} to
-              <select value={selectedPeer} onChange={(event) => setSelectedPeer(event.target.value)}>
+              <select className="lpa-select" value={selectedPeer} onChange={(event) => setSelectedPeer(event.target.value)}>
                 {departments.filter((item) => item.id !== department.id && item.parent_id === params.spaceId && item.status === "active").map((item) => (
                   <option key={item.id} value={item.id}>{item.name}</option>
                 ))}
               </select>
             </label>
-            <button type="submit" disabled={boardBusy || !selectedPeer}>Enable route</button>
+            <button type="submit" className="lpa-btn lpa-btn-sm lpa-btn-dark" disabled={boardBusy || !selectedPeer}>Enable route</button>
             <span style={{ color: "var(--text3)", fontSize: 12 }}>Requires management access to both subspaces.</span>
           </form>
         )}
 
         {boardNotice && <p role="status" style={{ color: "var(--text2)" }}>{boardNotice}</p>}
         {routes.filter((route) => route.source_subspace_id === department.id).length >= 2 && (
-          <form onSubmit={(event) => void submitBroadcast(event)} className="card" style={{ display: "grid", gap: 10, marginBottom: 16 }}>
+          <form onSubmit={(event) => void submitBroadcast(event)} className="lpa-card" style={{ display: "grid", gap: 10, marginBottom: 16 }}>
             <strong>Send one update to several siblings</strong>
             <fieldset style={{ display: "flex", gap: 12, flexWrap: "wrap", border: 0, padding: 0, margin: 0 }}>
               <legend style={{ marginBottom: 6 }}>Choose 2–10 active routes</legend>
@@ -315,16 +319,16 @@ export default function DepartmentProjectsPage() {
                 </label>
               ))}
             </fieldset>
-            <textarea maxLength={4000} rows={3} value={broadcastDraft} onChange={(event) => setBroadcastDraft(event.target.value)}
+            <textarea className="lpa-input" maxLength={4000} rows={3} value={broadcastDraft} onChange={(event) => setBroadcastDraft(event.target.value)}
               aria-label="Multi-recipient finding" placeholder="Share a bounded finding with each selected sibling" />
-            <button type="submit" disabled={boardBusy || broadcastRouteIds.length < 2 || broadcastRouteIds.length > 10 || !broadcastDraft.trim()}>
+            <button type="submit" className="lpa-btn lpa-btn-sm lpa-btn-dark" disabled={boardBusy || broadcastRouteIds.length < 2 || broadcastRouteIds.length > 10 || !broadcastDraft.trim()}>
               Send to {broadcastRouteIds.length} siblings
             </button>
             <span style={{ color: "var(--text3)", fontSize: 12 }}>All routes are checked before delivery. Each sibling sees only its own copy.</span>
           </form>
         )}
         {routes.length === 0 ? (
-          <p style={{ color: "var(--text3)" }}>No active sibling routes are visible to this subspace.</p>
+          <p className="lpa-empty">No active sibling routes are visible to this subspace.</p>
         ) : (
           <div style={{ display: "grid", gap: 16 }}>
             {routes.map((route) => {
@@ -334,12 +338,12 @@ export default function DepartmentProjectsPage() {
               const messages = messagesByRoute[route.route_id] ?? [];
               const repliedTo = new Set(messages.flatMap((message) => message.replyTo ? [message.replyTo] : []));
               return (
-                <article key={route.route_id} className="card">
+                <article key={route.route_id} className="lpa-card">
                   <header style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
                     <strong>{source} → {target}</strong>
-                    {route.can_manage && <button type="button" disabled={boardBusy} onClick={() => void removeBlackboardRoute(route.route_id)}>Revoke route</button>}
+                    {route.can_manage && <button type="button" className="lpa-btn lpa-btn-sm" disabled={boardBusy} onClick={() => void removeBlackboardRoute(route.route_id)}>Revoke route</button>}
                   </header>
-                  {messages.length === 0 ? <p style={{ color: "var(--text3)" }}>No updates on this route.</p> : (
+                  {messages.length === 0 ? <p className="lpa-empty">No updates on this route.</p> : (
                     <ol style={{ display: "grid", gap: 10, paddingLeft: 20 }}>
                       {messages.map((message) => (
                         <li key={message.id}>
@@ -349,10 +353,10 @@ export default function DepartmentProjectsPage() {
                             <div style={{ color: "var(--text3)", fontSize: 12, marginTop: 6 }}>Linked document</div>
                           ) : (
                             <div style={{ marginTop: 6 }}>
-                              <button type="button" disabled={resourceByMessage[message.id]?.loading} onClick={() => void openBoardResource(route, message)}>Open document</button>
+                              <button type="button" className="lpa-btn lpa-btn-sm" disabled={resourceByMessage[message.id]?.loading} onClick={() => void openBoardResource(route, message)}>Open document</button>
                               {resourceByMessage[message.id]?.error && <p style={{ color: "var(--text2)", margin: "6px 0 0" }}>{resourceByMessage[message.id]?.error}</p>}
                               {resourceByMessage[message.id]?.document && (
-                                <section aria-label="Linked document" className="card" style={{ marginTop: 8 }}>
+                                <section aria-label="Linked document" className="lpa-card" style={{ marginTop: 8 }}>
                                   <strong>{resourceByMessage[message.id]?.document?.title}</strong>
                                   <pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere", margin: "8px 0 0" }}>{resourceByMessage[message.id]?.document?.content}</pre>
                                 </section>
@@ -360,7 +364,7 @@ export default function DepartmentProjectsPage() {
                             </div>
                           ))}
                           {route.allow_reply && !isSource && ["question", "blocker"].includes(message.kind) && !repliedTo.has(message.id) && (
-                            <button type="button" style={{ marginTop: 6 }} onClick={() => setReplyToByRoute((current) => ({ ...current, [route.route_id]: message.id }))}>Reply</button>
+                            <button type="button" className="lpa-btn lpa-btn-sm" style={{ marginTop: 6 }} onClick={() => setReplyToByRoute((current) => ({ ...current, [route.route_id]: message.id }))}>Reply</button>
                           )}
                         </li>
                       ))}
@@ -369,13 +373,13 @@ export default function DepartmentProjectsPage() {
                   {(isSource || replyToByRoute[route.route_id]) && (
                     <form onSubmit={(event) => void submitBoardMessage(event, route)} style={{ display: "grid", gap: 8, marginTop: 12 }}>
                       {replyToByRoute[route.route_id] && <p style={{ color: "var(--text2)", margin: 0 }}>Replying to {replyToByRoute[route.route_id]}</p>}
-                      <textarea maxLength={4000} rows={3} value={draftByRoute[route.route_id] ?? ""}
+                      <textarea className="lpa-input" maxLength={4000} rows={3} value={draftByRoute[route.route_id] ?? ""}
                         onChange={(event) => setDraftByRoute((current) => ({ ...current, [route.route_id]: event.target.value }))}
                         aria-label={replyToByRoute[route.route_id] ? "Reply text" : "Question for sibling subspace"}
                         placeholder={replyToByRoute[route.route_id] ? "Write a bounded reply" : "Ask a question or share a finding"} />
                       <div style={{ display: "flex", gap: 8 }}>
-                        <button type="submit" disabled={boardBusy || !(draftByRoute[route.route_id] ?? "").trim()}>{replyToByRoute[route.route_id] ? "Send reply" : "Send update"}</button>
-                        {replyToByRoute[route.route_id] && <button type="button" onClick={() => setReplyToByRoute((current) => ({ ...current, [route.route_id]: "" }))}>Cancel reply</button>}
+                        <button type="submit" className="lpa-btn lpa-btn-sm lpa-btn-dark" disabled={boardBusy || !(draftByRoute[route.route_id] ?? "").trim()}>{replyToByRoute[route.route_id] ? "Send reply" : "Send update"}</button>
+                        {replyToByRoute[route.route_id] && <button type="button" className="lpa-btn lpa-btn-sm" onClick={() => setReplyToByRoute((current) => ({ ...current, [route.route_id]: "" }))}>Cancel reply</button>}
                       </div>
                     </form>
                   )}
@@ -385,6 +389,7 @@ export default function DepartmentProjectsPage() {
           </div>
         )}
       </section>
+      </div>
     </main>
   );
 }

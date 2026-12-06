@@ -2,14 +2,15 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Button, Badge, Card, CardTitle, CardDesc, FormInput, FormSelect, Modal, useToast, Toast } from "@naelao/ui";
-import { LivePage, LivePageHeader, LiveSearch, LiveStat } from "@/components/live/LivePage";
-import "@/app/live-pages-ws-admin.css";
+import { Modal, useToast, Toast } from "@naelao/ui";
+import "@/app/live-admin.css";
+import { LiveIcon } from "@/components/live/icons";
+import { botColor, initialOf } from "@/lib/bot-color";
 import { useProduct } from "@/lib/product-context";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { botHref } from "@/lib/bot-routes";
-import { listMySpaces, createSpace, getSpaceAnalytics, listSpaceTemplates, forkSpaceTemplate, activateSpaceTemplate, previewSpaceTemplateActivation, getSpaceTemplateSetupDraft, saveSpaceTemplateSetupDraft, listSpaceTemplateInstallations, getProjectWorkspaceCleanupStatus, previewSpaceTemplateSetupUpdate, applySpaceTemplateSetupUpdate, previewSpaceTemplateInstallationLifecycle, applySpaceTemplateInstallationLifecycle, archiveAndCleanupProjectWorkspace, previewSpaceSharedExtensionImport, importSpaceSharedExtension, previewSpaceSharedExtensionInstall, installSpaceSharedExtension, getProjectMainRuntimeProfile, saveProjectMainRuntimeProfile, type SpaceTemplateActivationResult, type ProjectWorkspaceCleanupResult, type ProjectWorkspaceCleanupStatusItem, type SpaceTemplateInstallationRecord, type SpaceTemplateInstallationLifecyclePreview, type SpaceTemplateActivationPreview, type SpaceTemplateSetupMigrationPreview, type SpaceTemplateExpectedUsageV1, type SpaceTemplateSetupValue, type SpaceTemplateSetupValues, type SpaceSummary, type SpaceTemplateListing, type SpaceSharedExtensionImportReview, type SpaceSharedExtensionInstallReview } from "@/lib/api";
+import { listMySpaces, listSpaceMembers, type SpaceMember, createSpace, getSpaceAnalytics, listSpaceTemplates, forkSpaceTemplate, activateSpaceTemplate, previewSpaceTemplateActivation, getSpaceTemplateSetupDraft, saveSpaceTemplateSetupDraft, listSpaceTemplateInstallations, getProjectWorkspaceCleanupStatus, previewSpaceTemplateSetupUpdate, applySpaceTemplateSetupUpdate, previewSpaceTemplateInstallationLifecycle, applySpaceTemplateInstallationLifecycle, archiveAndCleanupProjectWorkspace, previewSpaceSharedExtensionImport, importSpaceSharedExtension, previewSpaceSharedExtensionInstall, installSpaceSharedExtension, getProjectMainRuntimeProfile, saveProjectMainRuntimeProfile, type SpaceTemplateActivationResult, type ProjectWorkspaceCleanupResult, type ProjectWorkspaceCleanupStatusItem, type SpaceTemplateInstallationRecord, type SpaceTemplateInstallationLifecyclePreview, type SpaceTemplateActivationPreview, type SpaceTemplateSetupMigrationPreview, type SpaceTemplateExpectedUsageV1, type SpaceTemplateSetupValue, type SpaceTemplateSetupValues, type SpaceSummary, type SpaceTemplateListing, type SpaceSharedExtensionImportReview, type SpaceSharedExtensionInstallReview } from "@/lib/api";
 import { recoverTemplateRuntimeProfile } from "@/lib/template-runtime-recovery";
 import { listModelBenchmarks, DEFAULT_WORKING_MODEL, type CostTier } from "@naelao/billing-core";
 import { isBlueprintSetupFieldVisible, resolveBlueprintSetupFieldHelpText, resolveBlueprintSetupFieldLabel, resolveBlueprintSetupOptionLabel, type BlueprintSetupField } from "@naelao/agent-sdk";
@@ -104,7 +105,7 @@ function TemplateSetupInput({ projectId, field, value, onChange }: {
 export default function SpacesPage() {
   const product = useProduct();
   const { session } = useProductAuth();
-  const { setActiveSpace } = useActiveSpace();
+  const { setActiveSpace, activeSpaceId, activeSpaceName, isChildSpace } = useActiveSpace();
   const { toast, show } = useToast();
   const [spaces, setSpaces] = React.useState<SpaceSummary[]>([]);
   const [templates, setTemplates] = React.useState<SpaceTemplateListing[]>([]);
@@ -171,6 +172,17 @@ export default function SpacesPage() {
   const expectedUsageSpaceId = activationReview?.spaceId ?? null;
   const expectedUsageBlueprintId = activationReview?.blueprintId ?? null;
   const creds = React.useMemo(() => session ? { sessionToken: session.session_token, endUserId: session.end_user_id } : null, [session]);
+  const [members, setMembers] = React.useState<SpaceMember[] | null>(null);
+  const [membersFailed, setMembersFailed] = React.useState(false);
+  React.useEffect(() => {
+    if (!creds || !isChildSpace) { setMembers(null); return; }
+    let cancelled = false;
+    setMembers(null); setMembersFailed(false);
+    listSpaceMembers(activeSpaceId, creds)
+      .then((rows) => { if (!cancelled) setMembers(rows); })
+      .catch(() => { if (!cancelled) setMembersFailed(true); });
+    return () => { cancelled = true; };
+  }, [creds, activeSpaceId, isChildSpace]);
   const { catalog: planCatalog } = useModelCatalog(creds, product.space_id);
   const selectedTemplate = templates.find(template => template.id === templateId);
 
@@ -794,7 +806,8 @@ export default function SpacesPage() {
   const totalRuns = activities?.reduce((total, row) => total + row.runs, 0) ?? 0;
 
   return (
-    <LivePage className="lp-spaces-page">
+    <div className="lpa-page lp-spaces-page">
+      <div className="lpa-wrap">
       <Modal
         open={Boolean(needsSpaceFor) && !loading && !listFailed && spaces.length === 0}
         onClose={() => setNeedsSpaceFor(null)}
@@ -809,149 +822,193 @@ export default function SpacesPage() {
           A Space is your workspace: its agents, projects, chats and files live there. Create one to continue.
         </p>
       </Modal>
-      <LivePageHeader
-        title="Spaces"
-        sub="Your Naelao workspaces."
-        actions={<Button onClick={() => { setCreateError(null); setActivationNotice(null); setCreatedSpaceId(null); setActivationReview(null); setCreateOpen(true); }}>New Space</Button>}
-      />
 
-      {!loading && !listFailed && spaces.length > 0 && (
-        <div className="lp-stats">
-          <LiveStat label="Spaces" value={spaces.length} />
-          <LiveStat label="Agent runs (30d)" value={activityLoading && activities === null ? "…" : totalRuns.toLocaleString()} />
+      <header className="lpa-head">
+        <div>
+          <h1>Spaces</h1>
+          <p className="lpa-head-sub">
+            {!loading && !listFailed && spaces.length > 0
+              ? `${spaces.length} ${spaces.length === 1 ? "space" : "spaces"} · ${activityLoading && activities === null ? "…" : totalRuns.toLocaleString()} runs in the last 30 days`
+              : "Each Space has its own bots, files and people."}
+          </p>
         </div>
-      )}
+        <div className="lpa-head-end">
+          <button type="button" className="lpa-btn lpa-btn-dark" onClick={() => { setCreateError(null); setActivationNotice(null); setCreatedSpaceId(null); setActivationReview(null); setCreateOpen(true); }}>
+            <LiveIcon name="plus" size={15} /> New Space
+          </button>
+        </div>
+      </header>
 
       {!loading && !listFailed && spaces.length > 0 && (
-        <LiveSearch label="Search spaces" placeholder="Search spaces…" value={query} onChange={setQuery} />
+        <label className="lpa-search">
+          <LiveIcon name="search" size={15} />
+          <span className="lpa-sr">Search spaces</span>
+          <input type="search" aria-label="Search spaces" placeholder="Search spaces…" value={query} onChange={(event) => setQuery(event.target.value)} />
+        </label>
       )}
 
-      <div className="section-label" style={{ marginTop: 8 }}>Your spaces{!loading && !listFailed && spaces.length > 0 ? ` (${visibleSpaces.length}${query.trim() ? ` of ${spaces.length}` : ""})` : ""}</div>
-      {loading ? <p style={{ color: "var(--text3)", fontSize: 13 }}>Loading…</p>
-        : listFailed ? (
-          <div style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 13 }}>
-            <span style={{ color: "#dc2626" }} role="alert">Couldn&rsquo;t load your spaces. Your work is still there; this is a loading problem.</span>
-            <Button variant="secondary" onClick={() => void refresh()}>Retry</Button>
+      <div className="lpa-grid-12">
+        <section className="lpa-card" aria-labelledby="your-spaces-title">
+          <div className="lpa-card-head">
+            <h2 className="lpa-card-title" id="your-spaces-title">Your spaces</h2>
+            {!loading && !listFailed && spaces.length > 0 && <span className="lpa-muted">{visibleSpaces.length}{query.trim() ? ` of ${spaces.length}` : ""}</span>}
           </div>
-        ) : spaces.length === 0 ? (
-          <p style={{ color: "var(--text3)", fontSize: 13 }}>No additional spaces are connected to this account.</p>
-        ) : visibleSpaces.length === 0 ? (
-          <p style={{ color: "var(--text3)", fontSize: 13 }}>No space matches &ldquo;{query}&rdquo;.</p>
-        ) : (
-          <div className="grid-3">
-            {visibleSpaces.map((space) => {
+          {loading ? <p className="lpa-empty">Loading…</p>
+            : listFailed ? (
+              <div className="lpa-alert" role="alert">
+                <span>Couldn&rsquo;t load your spaces. Your work is still there; this is a loading problem.</span>
+                <button type="button" className="lpa-btn lpa-btn-sm" onClick={() => void refresh()}>Retry</button>
+              </div>
+            ) : spaces.length === 0 ? (
+              <p className="lpa-empty">No additional spaces are connected to this account.</p>
+            ) : visibleSpaces.length === 0 ? (
+              <p className="lpa-empty">No space matches &ldquo;{query}&rdquo;.</p>
+            ) : visibleSpaces.map((space) => {
               const templatePending = Boolean(space.pending_blueprint_id);
-              const active = space.space_status === "active";
+              const isActive = space.space_status === "active";
+              const here = space.id === activeSpaceId;
+              const activity = activities?.find((row) => row.space.id === space.id);
               return (
-                <Link key={space.id} href={`/p/${product.slug}/spaces/${space.id}`} style={{ textDecoration: "none" }}>
-                  <Card interactive>
-                    <CardTitle>{space.name}</CardTitle>
-                    <CardDesc>Your role: {space.role}</CardDesc>
-                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                      {templatePending && <Badge color="amber">Template review</Badge>}
-                      <Badge color={active ? "green" : "amber"}>{active ? "active" : space.space_status}</Badge>
+                <div key={space.id} className="lpa-space-row">
+                  <span className="lpa-space-mark" style={{ background: botColor(space.id).hex }} aria-hidden="true">{initialOf(space.name)}</span>
+                  <div className="lpa-rowtext">
+                    <Link href={`/p/${product.slug}/spaces/${space.id}`} className="lpa-set-label">{space.name}</Link>
+                    <div className="lpa-set-sub">
+                      {space.role} · {isActive ? "active" : space.space_status}
+                      {activity ? ` · ${activity.runs} runs this month` : ""}
+                      {activity?.failed ? " · partial data" : ""}
                     </div>
-                  </Card>
-                </Link>
-              );
-            })}
-          </div>
-        )}
-
-      {activities && activities.length > 0 && (
-        <>
-          <div className="section-label" style={{ marginTop: 26 }}>Space activity · last 30 days</div>
-          <div className="settings-block">
-            {activities.map((row, index) => (
-              <Link key={row.space.id} href={`/p/${product.slug}/spaces/${row.space.id}`} className="settings-row" style={{ textDecoration: "none", color: "inherit", cursor: "pointer" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 12, minWidth: 0 }}>
-                  <span style={{ width: 24, height: 24, borderRadius: "50%", flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, background: index === 0 ? "var(--accent)" : "var(--surface2)", color: index === 0 ? "#fff" : "var(--text3)" }}>{index + 1}</span>
-                  <div style={{ minWidth: 0 }}>
-                    <div className="settings-row-label" style={{ marginBottom: 2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{row.space.name}</div>
-                    <div className="settings-row-sub">{row.runs} runs · {row.credits.toLocaleString()} credits{row.successRate !== null ? ` · ${Math.round(row.successRate * 100)}% success` : ""}{row.failed ? " · partial data" : ""}</div>
+                  </div>
+                  <div className="lpa-tags">
+                    {templatePending && <span className="lpa-tag lpa-tag-warn">Template review</span>}
+                    {here
+                      ? <span className="lpa-tag lpa-tag-good">You are here</span>
+                      : <Link href={`/p/${product.slug}/spaces/${space.id}`} className="lpa-btn lpa-btn-sm">Switch</Link>}
                   </div>
                 </div>
-                <div style={{ textAlign: "right", flexShrink: 0 }}><div style={{ fontSize: 13.5, fontWeight: 600, color: "var(--text3)" }}>{row.runs} runs</div><div style={{ fontSize: 10.5, color: "var(--text3)" }}>last 30 days</div></div>
+              );
+            })}
+        </section>
+
+        <section className="lpa-card" aria-labelledby="space-people-title">
+          <div className="lpa-card-head">
+            <h2 className="lpa-card-title" id="space-people-title">People in {activeSpaceName || "this Space"}</h2>
+            <Link href={`/p/${product.slug}/settings`} className="lpa-btn lpa-btn-sm">Invite</Link>
+          </div>
+          {!isChildSpace ? (
+            <p className="lpa-empty">This is your personal Space. Open a shared Space to see who else works in it.</p>
+          ) : members === null ? (
+            <p className="lpa-empty">{membersFailed ? "Couldn’t load the people in this Space." : "Loading…"}</p>
+          ) : members.length === 0 ? (
+            <p className="lpa-empty">Nobody else has joined this Space yet.</p>
+          ) : members.map((member) => {
+            const name = member.display_name?.trim() || "Member";
+            return (
+              <div key={member.end_user_id} className="lpa-person-row">
+                <span className="lpa-av" style={{ background: botColor(member.end_user_id).hex }} aria-hidden="true">{initialOf(name)}</span>
+                <div className="lpa-rowtext">
+                  <div className="lpa-set-label">{name}</div>
+                  <div className="lpa-set-sub">Joined {new Date(member.joined_at).toLocaleDateString()}{member.status !== "active" ? ` · ${member.status}` : ""}</div>
+                </div>
+                <span className={`lpa-tag${member.role === "owner" ? " lpa-tag-ink" : ""}`}>{member.role}</span>
+              </div>
+            );
+          })}
+        </section>
+      </div>
+
+      <details className="lpa-more">
+        <summary>More about your spaces</summary>
+        <div className="lpa-more-body">
+      {activities && activities.length > 0 && (
+        <section className="lpa-card">
+          <h2 className="lpa-card-title">Space activity · last 30 days</h2>
+            {activities.map((row, index) => (
+              <Link key={row.space.id} href={`/p/${product.slug}/spaces/${row.space.id}`} className="lpa-space-row">
+                <span className="lpa-space-mark" style={{ background: index === 0 ? "#17181c" : "#f5f5f2", color: index === 0 ? "#fff" : "#5f636b" }}>{index + 1}</span>
+                <div className="lpa-rowtext">
+                  <div className="lpa-set-label">{row.space.name}</div>
+                  <div className="lpa-set-sub">{row.runs} runs · {row.credits.toLocaleString()} credits{row.successRate !== null ? ` · ${Math.round(row.successRate * 100)}% success` : ""}{row.failed ? " · partial data" : ""}</div>
+                </div>
               </Link>
             ))}
-          </div>
-        </>
+        </section>
       )}
 
-      {visibleSpaces.some(space => space.pending_blueprint_id && (space.role === "owner" || space.role === "admin")) && <div style={{ marginTop: 20 }}>
-        <div className="section-label">Template setup to finish</div>
-        <div className="settings-block">
-          {visibleSpaces.filter(space => space.pending_blueprint_id && (space.role === "owner" || space.role === "admin")).map(space => <div key={`${space.id}:${space.pending_blueprint_id}`} className="settings-row">
-            <div style={{ minWidth: 0 }}>
-              <div className="settings-row-label">{space.name}</div>
-              <div className="settings-row-sub">Space created; template activation is waiting for your review.</div>
+      {visibleSpaces.some(space => space.pending_blueprint_id && (space.role === "owner" || space.role === "admin")) && <section className="lpa-card">
+        <h2 className="lpa-card-title">Template setup to finish</h2>
+          {visibleSpaces.filter(space => space.pending_blueprint_id && (space.role === "owner" || space.role === "admin")).map(space => <div key={`${space.id}:${space.pending_blueprint_id}`} className="lpa-set-row">
+            <div className="lpa-rowtext">
+              <div className="lpa-set-label">{space.name}</div>
+              <div className="lpa-set-sub">Space created; template activation is waiting for your review.</div>
             </div>
             <Button variant="secondary" disabled={openingPendingTemplate !== null} onClick={() => void reviewPendingTemplate(space)}>
               {openingPendingTemplate === space.id ? "Loading…" : "Review setup"}
             </Button>
           </div>)}
-        </div>
-      </div>}
+      </section>}
 
-      {visibleSpaces.some(space => space.role === "owner" || space.role === "admin") && <div style={{ marginTop: 20 }}>
-        <div className="section-label">Installed Space Templates</div>
-        <div className="settings-block">
-          {visibleSpaces.filter(space => space.role === "owner" || space.role === "admin").map(space => <div key={`template-status:${space.id}`} className="settings-row">
-            <div style={{ minWidth: 0 }}>
-              <div className="settings-row-label">{space.name}</div>
-              <div className="settings-row-sub">Review the pinned installed artifact and setup record.</div>
+      {visibleSpaces.some(space => space.role === "owner" || space.role === "admin") && <section className="lpa-card">
+        <h2 className="lpa-card-title">Installed Space Templates</h2>
+          {visibleSpaces.filter(space => space.role === "owner" || space.role === "admin").map(space => <div key={`template-status:${space.id}`} className="lpa-set-row">
+            <div className="lpa-rowtext">
+              <div className="lpa-set-label">{space.name}</div>
+              <div className="lpa-set-sub">Review the pinned installed artifact and setup record.</div>
             </div>
             <Button variant="secondary" disabled={!creds || templateStatusLoading} onClick={() => void openTemplateStatus(space)}>
               {templateStatusLoading && templateStatusSpace?.id === space.id ? "Loading…" : "Template status"}
             </Button>
           </div>)}
-        </div>
-      </div>}
+      </section>}
 
-      <div className="section-label" style={{ marginTop: 26 }}>Model benchmarks</div>
-      <p style={{ fontSize: 12, color: "var(--text3)", margin: "-6px 0 12px" }}>
+      <section className="lpa-card">
+      <h2 className="lpa-card-title">Model benchmarks</h2>
+      <p className="lpa-card-sub">
         Model strengths and costs based on measured Naelao runs where available, otherwise published estimates.
       </p>
       {planCatalog && <>
-        <p style={{ fontSize: 12, color: "var(--text3)", margin: "-6px 0 12px" }}>
+        <p className="lpa-card-sub">
           Your {planCatalog.plan_tier} plan's 10 recommended models. Prices are USD per 1M input / output tokens at the cheapest provider (snapshot {planCatalog.plan_snapshot_date}).
         </p>
-        <div className="grid-3" data-testid="plan-model-benchmarks">
+        <div className="lpa-mini-cards" data-testid="plan-model-benchmarks">
           {planCatalog.plan_models.map((entry) => (
-            <Card key={entry.model} interactive={false}>
-              <CardTitle>{entry.label}{entry.model === planCatalog.default_model && <span style={{ marginLeft: 6, fontSize: 10.5, color: "var(--accent)", fontWeight: 600 }}>DEFAULT</span>}</CardTitle>
-              <CardDesc>Best for: {entry.bestFor}</CardDesc>
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+            <div key={entry.model} className="lpa-mini">
+              <div className="lpa-set-label">{entry.label}{entry.model === planCatalog.default_model && <span className="lpa-tag lpa-tag-ink" style={{ marginLeft: 6 }}>Default</span>}</div>
+              <div className="lpa-set-sub">Best for: {entry.bestFor}</div>
+              <div className="lpa-tags">
                 <Badge color="blue">{formatUsdPer1M(entry.listInUsdPer1M)} in / {formatUsdPer1M(entry.listOutUsdPer1M)} out</Badge>
                 <Badge color="green">{Math.round(entry.contextLength / 1000)}k context</Badge>
               </div>
-            </Card>
+            </div>
           ))}
         </div>
-        <button type="button" onClick={() => setShowCatalogDialog(true)} style={{ marginTop: 10, background: "none", border: "none", padding: 0, color: "var(--accent)", cursor: "pointer", fontSize: 12.5, textDecoration: "underline" }}>Show more models</button>
+        <button type="button" className="lpa-linkbtn" onClick={() => setShowCatalogDialog(true)}>Show more models</button>
         {showCatalogDialog && <ShowMoreModelsDialog catalog={planCatalog} selectedModel={planCatalog.default_model} browseOnly onSelect={() => undefined} onClose={() => setShowCatalogDialog(false)} />}
       </>}
-      {!planCatalog && <><div className="grid-3">
+      {!planCatalog && <><div className="lpa-mini-cards">
         {(showAllModels ? listModelBenchmarks() : listModelBenchmarks().slice(0, 6)).map((benchmark) => (
-          <Card key={benchmark.id} interactive={false}>
-            <CardTitle>{modelLabel(benchmark.id)}{benchmark.id === DEFAULT_WORKING_MODEL && <span style={{ marginLeft: 6, fontSize: 10.5, color: "var(--accent)", fontWeight: 600 }}>DEFAULT</span>}</CardTitle>
-            <CardDesc>{benchmark.strengths[0]}</CardDesc>
-            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 6 }}>
+          <div key={benchmark.id} className="lpa-mini">
+            <div className="lpa-set-label">{modelLabel(benchmark.id)}{benchmark.id === DEFAULT_WORKING_MODEL && <span className="lpa-tag lpa-tag-ink" style={{ marginLeft: 6 }}>Default</span>}</div>
+            <div className="lpa-set-sub">{benchmark.strengths[0]}</div>
+            <div className="lpa-tags">
               <Badge color={COST_TIER_BADGE[benchmark.costTier]}>{COST_TIER_LABEL[benchmark.costTier]}</Badge>
               {benchmark.costBasis === "estimated" && <Badge color="blue">Estimated cost</Badge>}
               {benchmark.eval && <Badge color={benchmark.eval.usable.startsWith("0") ? "amber" : "green"}>{benchmark.eval.usable} usable · {benchmark.eval.avgScore.toFixed(2)}/10</Badge>}
               {benchmark.neuronsPerRun !== undefined && <Badge color="blue">~{benchmark.neuronsPerRun} neurons/run</Badge>}
             </div>
             {benchmark.axes && Object.keys(benchmark.axes).length > 0 && (
-              <div style={{ display: "flex", gap: 5, flexWrap: "wrap", margin: "2px 0 6px" }}>
-                {Object.entries(benchmark.axes).map(([axis, result]) => <span key={axis} title={result.note ?? `${result.passed} of ${result.total} checks passed`} style={{ fontSize: 10, padding: "1px 6px", borderRadius: 4, border: "1px solid var(--border)", color: result.passed === result.total ? "var(--text2)" : "var(--text3)", background: result.passed === result.total ? "var(--bg3)" : "transparent" }}>{AXIS_LABEL[axis] ?? axis} {result.passed}/{result.total}</span>)}
+              <div className="lpa-tags">
+                {Object.entries(benchmark.axes).map(([axis, result]) => <span key={axis} className="lpa-tag" title={result.note ?? `${result.passed} of ${result.total} checks passed`}>{AXIS_LABEL[axis] ?? axis} {result.passed}/{result.total}</span>)}
               </div>
             )}
-            <p style={{ fontSize: 11.5, color: "var(--text3)", margin: "4px 0 0" }}>{benchmark.eval ? benchmark.eval.note : `Best for: ${benchmark.bestFor[0]}`}</p>
-          </Card>
+            <p className="lpa-set-sub">{benchmark.eval ? benchmark.eval.note : `Best for: ${benchmark.bestFor[0]}`}</p>
+          </div>
         ))}
       </div>
-      {!showAllModels && listModelBenchmarks().length > 6 && <Button variant="secondary" onClick={() => setShowAllModels(true)} style={{ marginTop: 10 }}>Show all {listModelBenchmarks().length} models</Button>}</>}
+      {!showAllModels && listModelBenchmarks().length > 6 && <Button variant="secondary" onClick={() => setShowAllModels(true)}>Show all {listModelBenchmarks().length} models</Button>}</>}
+      </section>
+        </div>
+      </details>
 
       <Modal open={createOpen} onClose={() => setCreateOpen(false)} title={activationReview ? "Review Space Template" : "Create a Space"} footer={activationReview ? <>
         <Button variant="secondary" onClick={() => { setCreateOpen(false); setActivationReview(null); }}>Later</Button>
@@ -1549,6 +1606,29 @@ export default function SpacesPage() {
           </div>}
       </Modal>
       <Toast toast={toast} />
-    </LivePage>
+      </div>
+    </div>
   );
+}
+
+const BADGE_TONE: Record<string, string> = { green: "lpa-tag-good", amber: "lpa-tag-warn", red: "lpa-tag-bad", purple: "lpa-tag-ink", blue: "" };
+
+function Badge({ color, children }: { color?: string; children: React.ReactNode }) {
+  return <span className={`lpa-tag ${color ? BADGE_TONE[color] ?? "" : ""}`}>{children}</span>;
+}
+
+function Button({ children, size: _size, variant, className, type, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement> & { size?: "sm" | "md"; variant?: "primary" | "secondary" | "ghost" | "danger" }) {
+  return (
+    <button type={type ?? "button"} className={`lpa-btn lpa-btn-sm${!variant || variant === "primary" ? " lpa-btn-dark" : ""}${variant === "danger" ? " lpa-btn-danger" : ""}${className ? ` ${className}` : ""}`} {...rest}>
+      {children}
+    </button>
+  );
+}
+
+function FormInput({ className, ...rest }: React.InputHTMLAttributes<HTMLInputElement>) {
+  return <input className={`lpa-input${className ? ` ${className}` : ""}`} {...rest} />;
+}
+
+function FormSelect({ className, children, ...rest }: React.SelectHTMLAttributes<HTMLSelectElement>) {
+  return <select className={`lpa-select${className ? ` ${className}` : ""}`} {...rest}>{children}</select>;
 }

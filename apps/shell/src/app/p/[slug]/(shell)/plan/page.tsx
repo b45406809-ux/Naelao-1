@@ -7,8 +7,7 @@
 import * as React from "react";
 import { CREDIT_TOPUP_PACKS } from "@naelao/billing-core";
 import { useSessionCredentials } from "@/lib/auth-provider";
-import { LivePage, LivePageHeader } from "@/components/live/LivePage";
-import "@/app/live-pages-ws-admin.css";
+import "@/app/live-admin.css";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { ApiError } from "@/lib/api";
 import { changePlan, getSpacePlan, quotePlanChangeRequest, type SpacePlanResponse } from "@/lib/plan-api";
@@ -21,14 +20,6 @@ type Pending =
   | { level: string; phase: "checkout"; quote: PlanQuoteDto | null }
   | { level: string; phase: "error"; message: string };
 
-const CSS = `.plan-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px;align-items:stretch}
-.plan-card{cursor:default;display:flex;flex-direction:column;gap:8px;min-width:0}.plan-card:hover{transform:none;box-shadow:none}
-.plan-card.current{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
-.plan-card dl{display:grid;grid-template-columns:1fr auto;gap:3px 10px;margin:0;font-size:12.5px}.plan-card dt{color:var(--text3)}.plan-card dd{margin:0;text-align:right;color:var(--text)}
-.plan-card ul{margin:0;padding-left:16px;font-size:12px;color:var(--text2)}
-.plan-panel{margin-top:14px;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);font-size:13px;display:flex;flex-direction:column;gap:8px;overflow-wrap:anywhere}
-.plan-packs{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
-@media (max-width:900px){.plan-grid{grid-template-columns:1fr}}`;
 
 export default function PlanPage() {
   const creds = useSessionCredentials();
@@ -84,68 +75,95 @@ export default function PlanPage() {
   }
 
   return (
-    <LivePage className="plan-page">
-      <style>{CSS}</style>
-      <LivePageHeader title="Plan" sub="Choose the plan that fits how you use this Space. Your plan sets capacity, models and monthly credits." />
+    <div className="lpa-page plan-page">
+      <div className="lpa-wrap">
+        <header className="lpa-head">
+          <h1>Plan</h1>
+          <span className="lpa-head-sub">Your plan sets capacity, models and monthly credits.</span>
+        </header>
 
-      {loading && !data && <div style={{ color: "var(--text3)", fontSize: 12.5 }}>Loading…</div>}
-      {error === "forbidden" && <div className="plan-panel">Only a Space owner or admin can view and change the plan.</div>}
-      {error === "failed" && <div className="plan-panel" role="alert">Couldn't load plan details. <button className="btn btn-ghost btn-sm" onClick={load}>Retry</button></div>}
-
-      {data && (
-        <>
-          <div className="plan-panel" style={{ marginTop: 0, marginBottom: 14 }} data-testid="current-plan">
-            {sub ? (
-              <>
-                <div><strong>{sub.name}</strong> — {formatUsd(sub.retail_monthly_usd)}/month{sub.status === "trial" ? " (trial)" : ""}</div>
-                <div style={{ color: "var(--text2)" }}>Renews {formatDate(sub.cycle_end)}.{sub.pending_downgrade_to ? ` Moves to ${offers.find((o) => o.level === sub.pending_downgrade_to)?.name ?? planLetter(sub.pending_downgrade_to)} on that date.` : ""}</div>
-              </>
-            ) : <div><strong>No plan yet.</strong> <span style={{ color: "var(--text2)" }}>Pick one below to get monthly credits and capacity.</span></div>}
+        {loading && !data ? <p className="lpa-status" role="status">Loading…</p> : null}
+        {error === "forbidden" ? <div className="lpa-card lpa-note">Only a Space owner or admin can view and change the plan.</div> : null}
+        {error === "failed" ? (
+          <div className="lpa-alert" role="alert">
+            Couldn't load plan details.
+            <button type="button" className="lpa-btn lpa-btn-sm" onClick={load}>Retry</button>
           </div>
+        ) : null}
 
-          {offers.length === 0 ? (
-            <div style={{ color: "var(--text3)", fontSize: 12.5 }}>This template doesn't offer plans.</div>
-          ) : (
-            <div className="plan-grid">
-              {offers.map((offer) => <PlanCard key={offer.level} offer={offer} isCurrent={offer.level === current} busy={!!pending && (pending.phase === "quoting" || pending.phase === "confirming")} onChoose={() => choose(offer.level)} />)}
-            </div>
-          )}
+        {data ? (
+          <>
+            <section className="lpa-card" data-testid="current-plan" aria-label="Current plan">
+              {sub ? (
+                <div className="lpa-meter-head">
+                  <span className="lpa-rowtext">
+                    <span className="lpa-label">Current plan</span>
+                    <strong style={{ fontSize: 22, fontFamily: "var(--lp-head-font)" }}>{sub.name}</strong>
+                  </span>
+                  <span className="lpa-muted">
+                    {formatUsd(sub.retail_monthly_usd)}/month{sub.status === "trial" ? " · trial" : ""} · {formatCount(sub.included_credits)} credits each month
+                  </span>
+                  <span className="lpa-muted" style={{ marginLeft: "auto" }}>
+                    Renews {formatDate(sub.cycle_end)}.{sub.pending_downgrade_to ? ` Moves to ${offers.find((o) => o.level === sub.pending_downgrade_to)?.name ?? planLetter(sub.pending_downgrade_to)} on that date.` : ""}
+                  </span>
+                </div>
+              ) : (
+                <div className="lpa-rowtext">
+                  <strong>No plan yet.</strong>
+                  <span>Pick one below to get monthly credits and capacity.</span>
+                </div>
+              )}
+              {data.usage?.seats ? (
+                <p className="lpa-note" style={{ marginTop: 10 }}>{data.usage.seats.used} of {data.usage.seats.allowed} seats in use.</p>
+              ) : null}
+            </section>
 
-          {pending && <ChangePanel pending={pending} offers={offers} onConfirm={confirm} onCancel={() => setPending(null)} />}
+            {pending ? <ChangePanel pending={pending} offers={offers} onConfirm={confirm} onCancel={() => setPending(null)} /> : null}
 
-          <div className="section-label" style={{ marginTop: 8 }}>Buy credits</div>
-          <div style={{ fontSize: 12.5, color: "var(--text2)", marginBottom: 8 }}>Extra credits are used after your plan credits and roll over for 12 months.</div>
-          <div className="plan-packs">
-            {CREDIT_TOPUP_PACKS.map((pack) => (
-              <div key={pack.credits} className="card" style={{ cursor: "default" }}>
-                <div className="card-value">{formatCount(pack.credits)}</div>
-                <div className="card-sub">credits for {formatUsd(pack.usd)}</div>
-                <button className="btn btn-ghost btn-sm" disabled style={{ marginTop: 8 }}>Coming soon</button>
+            {offers.length === 0 ? (
+              <div className="lpa-empty">This template doesn't offer plans.</div>
+            ) : (
+              <div className="lpa-plans">
+                {offers.map((offer) => <PlanCard key={offer.level} offer={offer} isCurrent={offer.level === current} busy={!!pending && (pending.phase === "quoting" || pending.phase === "confirming")} onChoose={() => choose(offer.level)} />)}
               </div>
-            ))}
-          </div>
-        </>
-      )}
-    </LivePage>
+            )}
+
+            <section className="lpa-card" id="credits" aria-labelledby="lpa-credits-title">
+              <strong id="lpa-credits-title" className="lpa-card-title">Buy credits</strong>
+              <p className="lpa-card-sub" style={{ marginBottom: 14 }}>Extra credits are used after your plan credits and roll over for 12 months.</p>
+              <div className="lpa-packs">
+                {CREDIT_TOPUP_PACKS.map((pack) => (
+                  <div key={pack.credits} className="lpa-pack">
+                    <strong>{formatCount(pack.credits)}</strong>
+                    <span className="lpa-muted">credits for {formatUsd(pack.usd)}</span>
+                    <button type="button" className="lpa-btn lpa-btn-sm" disabled>Coming soon</button>
+                  </div>
+                ))}
+              </div>
+            </section>
+          </>
+        ) : null}
+      </div>
+    </div>
   );
 }
 
 function PlanCard({ offer, isCurrent, busy, onChoose }: { offer: PlanOffer; isCurrent: boolean; busy: boolean; onChoose: () => void }) {
   return (
-    <div className={`card plan-card${isCurrent ? " current" : ""}`} data-level={offer.level}>
-      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}>
-        <div className="card-title" style={{ marginBottom: 0 }}>{offer.name}</div>
-        {isCurrent && <span style={{ fontSize: 11, color: "var(--accent)" }}>Current plan</span>}
+    <div className={`lpa-card lpa-plan${isCurrent ? " is-current" : ""}`} data-level={offer.level}>
+      <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+        <strong className="lpa-card-title">{offer.name}</strong>
+        {isCurrent ? <span className="lpa-tag lpa-tag-ink">Current plan</span> : null}
       </div>
-      <div className="card-value">{formatUsd(offer.retailMonthlyUsd)}<span style={{ fontSize: 12, color: "var(--text3)" }}> /month</span></div>
-      <div className="card-sub">{formatCount(offer.includedCredits)} credits included each month</div>
+      <div className="lpa-plan-price">{formatUsd(offer.retailMonthlyUsd)}<small> /month</small></div>
+      <span className="lpa-muted">{formatCount(offer.includedCredits)} credits included each month</span>
       <dl>
         {capacityRows(offer).map(([label, value]) => (<React.Fragment key={label}><dt>{label}</dt><dd>{value}</dd></React.Fragment>))}
         <dt>Models</dt><dd>{modelTierLabel(offer.modelCatalog)}</dd>
       </dl>
       <ul>{windowText(offer.windowCredits).map((t) => <li key={t}>{t}</li>)}</ul>
-      <div style={{ marginTop: "auto", paddingTop: 6 }}>
-        {isCurrent ? <button className="btn btn-ghost btn-sm" disabled>Current plan</button> : <button className="btn btn-primary btn-sm" disabled={busy} onClick={onChoose}>Choose</button>}
+      <div className="lpa-plan-foot">
+        {isCurrent ? <button type="button" className="lpa-btn lpa-btn-sm" disabled>Current plan</button> : <button type="button" className="lpa-btn lpa-btn-sm lpa-btn-dark" disabled={busy} onClick={onChoose}>Choose</button>}
       </div>
     </div>
   );
@@ -154,28 +172,28 @@ function PlanCard({ offer, isCurrent, busy, onChoose }: { offer: PlanOffer; isCu
 function ChangePanel({ pending, offers, onConfirm, onCancel }: { pending: Pending; offers: PlanOffer[]; onConfirm: () => void; onCancel: () => void }) {
   const name = offers.find((o) => o.level === pending.level)?.name ?? `Plan ${pending.level}`;
   return (
-    <div className="plan-panel" role="status" data-testid="plan-change">
-      <div><strong>Switch to {name}</strong></div>
-      {pending.phase === "quoting" && <div style={{ color: "var(--text3)" }}>Getting your quote…</div>}
+    <div className="lpa-card" role="status" data-testid="plan-change" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <strong className="lpa-card-title">Switch to {name}</strong>
+      {pending.phase === "quoting" && <div className="lpa-muted">Getting your quote…</div>}
       {(pending.phase === "ready" || pending.phase === "confirming") && (
         <>
           <div>{quoteText(pending.quote)}</div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button className="btn btn-primary btn-sm" onClick={onConfirm} disabled={pending.phase === "confirming"}>{pending.phase === "confirming" ? "Confirming…" : "Confirm"}</button>
-            <button className="btn btn-ghost btn-sm" onClick={onCancel} disabled={pending.phase === "confirming"}>Cancel</button>
+            <button className="lpa-btn lpa-btn-sm lpa-btn-dark" onClick={onConfirm} disabled={pending.phase === "confirming"}>{pending.phase === "confirming" ? "Confirming…" : "Confirm"}</button>
+            <button className="lpa-btn lpa-btn-sm" onClick={onCancel} disabled={pending.phase === "confirming"}>Cancel</button>
           </div>
         </>
       )}
       {pending.phase === "checkout" && (
         <>
           <div>Checkout is coming soon — your plan will change once payment is available.</div>
-          <div><button className="btn btn-ghost btn-sm" onClick={onCancel}>Close</button></div>
+          <div><button className="lpa-btn lpa-btn-sm" onClick={onCancel}>Close</button></div>
         </>
       )}
       {pending.phase === "error" && (
         <>
-          <div role="alert" style={{ color: "var(--text2)" }}>{pending.message}</div>
-          <div><button className="btn btn-ghost btn-sm" onClick={onCancel}>Close</button></div>
+          <div role="alert" className="lpa-muted">{pending.message}</div>
+          <div><button className="lpa-btn lpa-btn-sm" onClick={onCancel}>Close</button></div>
         </>
       )}
     </div>

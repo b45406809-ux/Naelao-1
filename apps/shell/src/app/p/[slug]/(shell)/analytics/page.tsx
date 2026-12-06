@@ -1,13 +1,13 @@
 "use client";
 
-// Analytics — mirrors apps/launchpad/src/index.html's #analytics-view (KPI cards, a bar chart,
-// a per-agent usage table) with real data instead of the mockup's hardcoded numbers, plus the
-// piece the mockup doesn't have at all: heartbeat/scheduled wake-up activity, since the assistant
-// can do real work while nobody's looking and that was previously invisible anywhere in the shell.
+// Analytics — rebuilt from the Live plan boards LPAnalytics (desktop) and MAnalytics (phone):
+// period chips, a weekly column chart, a funnel card and the "bot share of work" table.
 //
-// Every number here comes from GET /agent-analytics, a pure-aggregate rollup safe for any
-// business member to read (see that route's own header on the spaces worker) — never a raw run,
-// session id, or summary text, unlike the builder-only agent-activity/agent-diagnostics views.
+// Every number comes from GET /agent-analytics, a pure-aggregate rollup safe for any Space
+// member to read (never a raw run, session id or summary text). Naelao does not track "hours
+// saved" or sales leads, so the column chart counts finished runs and the funnel follows a
+// request from start to done without help. The older detail cards (delegated work, recovery
+// and safety, background activity) stay available under "More detail".
 
 import * as React from "react";
 import { useSessionCredentials } from "@/lib/auth-provider";
@@ -15,29 +15,72 @@ import { useActiveSpace } from "@/lib/active-space-context";
 import { getSpaceAnalytics, type SpaceAnalytics } from "@/lib/api";
 import { normalizeSpaceAnalytics } from "@/lib/analytics-normalize";
 import { usePresentationProfile } from "@/lib/presentation-profile";
-import { botColor } from "@/lib/bot-color";
-import { LiveBotAvatar, LiveCard, LiveChips, LivePage, LivePageHeader, LivePill, LiveProgress, LiveStat } from "@/components/live/LivePage";
-import "@/app/live-pages-ws-admin.css";
+import { botColor, initialOf } from "@/lib/bot-color";
+import "@/app/live-admin.css";
 
 type Window = "7d" | "30d" | "90d";
 
 const WINDOWS: ReadonlyArray<{ key: Window; label: string }> = [
-  { key: "7d", label: "7 days" },
-  { key: "30d", label: "30 days" },
-  { key: "90d", label: "90 days" },
+  { key: "7d", label: "This week" },
+  { key: "30d", label: "Last 30 days" },
+  { key: "90d", label: "Quarter" },
 ];
 
-function pct(n: number | null): string {
-  if (n === null) return "";
-  const sign = n > 0 ? "↑" : n < 0 ? "↓" : "→";
-  return `${sign} ${Math.abs(n)}% vs prior period`;
+interface Column {
+  key: string;
+  label: string;
+  value: number;
+  title: string;
+}
+
+/** Days for a short window, ISO-ish weeks (Monday start) for longer ones. */
+function columns(data: SpaceAnalytics): Column[] {
+  if (data.window_days <= 7) {
+    return data.daily.map((d) => {
+      const date = new Date(`${d.day}T00:00:00`);
+      return {
+        key: d.day,
+        label: Number.isNaN(date.getTime()) ? d.day.slice(5) : date.toLocaleDateString([], { weekday: "short" }),
+        value: d.runs,
+        title: `${d.day}: ${d.runs} runs, ${d.credits} credits`,
+      };
+    });
+  }
+  const weeks = new Map<string, { runs: number; credits: number; start: Date }>();
+  for (const d of data.daily) {
+    const date = new Date(`${d.day}T00:00:00`);
+    if (Number.isNaN(date.getTime())) continue;
+    const monday = new Date(date);
+    monday.setDate(date.getDate() - ((date.getDay() + 6) % 7));
+    const key = monday.toISOString().slice(0, 10);
+    const week = weeks.get(key) ?? { runs: 0, credits: 0, start: monday };
+    week.runs += d.runs;
+    week.credits += d.credits;
+    weeks.set(key, week);
+  }
+  return [...weeks.entries()].map(([key, week]) => ({
+    key,
+    label: week.start.toLocaleDateString([], { day: "numeric", month: "short" }),
+    value: week.runs,
+    title: `Week of ${key}: ${week.runs} runs, ${week.credits} credits`,
+  }));
+}
+
+function pctOf(rate: number | null): string {
+  return rate === null ? "—" : `${Math.round(rate * 100)}%`;
+}
+
+function trend(n: number | null): string | null {
+  if (n === null) return null;
+  if (n === 0) return "Same as the period before";
+  return `${n > 0 ? "Up" : "Down"} ${Math.abs(n)}% on the period before`;
 }
 
 export default function AnalyticsPage() {
   const creds = useSessionCredentials();
   const { activeSpaceId } = useActiveSpace();
   const presentation = usePresentationProfile();
-  const [win, setWin] = React.useState<Window>("7d");
+  const [win, setWin] = React.useState<Window>("30d");
   const [data, setData] = React.useState<SpaceAnalytics | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState(false);
@@ -52,169 +95,243 @@ export default function AnalyticsPage() {
       .finally(() => setLoading(false));
   }, [creds, activeSpaceId, win]);
 
-  React.useEffect(() => { load(); }, [load]);
+  React.useEffect(() => {
+    load();
+  }, [load]);
 
-  const maxCredits = data ? Math.max(1, ...data.daily.map((d) => d.credits)) : 1;
+  const cols = data ? columns(data) : [];
+  const maxCol = Math.max(1, ...cols.map((c) => c.value));
+  const totalRuns = data ? Math.max(1, data.by_agent.reduce((sum, a) => sum + a.runs, 0)) : 1;
 
-  const totalAgentCredits = data ? Math.max(1, data.by_agent.reduce((sum, a) => sum + a.credits, 0)) : 1;
-  const pctOf = (rate: number | null) => (rate === null ? "—" : `${Math.round(rate * 100)}%`);
+  const funnel = data
+    ? [
+        { label: "Asked to work", value: data.runs.total },
+        { label: "Finished", value: data.runs.completed },
+        { label: "Done without you", value: data.autonomy.completed_without_approval },
+      ]
+    : [];
+  const funnelMax = Math.max(1, ...funnel.map((f) => f.value));
+  const funnelAlpha = [0.85, 0.6, 0.35];
 
   return (
-    <LivePage className="lp-analytics">
-      <LivePageHeader
-        title="Analytics"
-        sub="Credit usage, agent runs, and background activity."
-        actions={<LiveChips label="Time window" options={WINDOWS} value={win} onChange={setWin} />}
-      />
-
-      {loading && !data && <div className="lp-note" role="status">Loading…</div>}
-      {error && (
-        <div className="lp-alert" role="alert">
-          Couldn't load analytics. <button type="button" className="lp-btn lp-btn-sm" onClick={load}>Retry</button>
-        </div>
-      )}
-
-      {data && (
-        <>
-          <div className="lp-stats">
-            <LiveStat
-              label="Credits used"
-              value={data.credits.used.toLocaleString()}
-              note={data.credits.vs_prior_period !== null ? pct(data.credits.vs_prior_period) : `Last ${data.window_days} days`}
-            />
-            <LiveStat label="Agent runs" value={data.runs.total.toLocaleString()} note={`Across ${data.by_agent.length} agent${data.by_agent.length === 1 ? "" : "s"}`} />
-            <LiveStat
-              label="Success rate"
-              value={pctOf(data.runs.success_rate)}
-              note={`${data.runs.failed} failed of ${data.runs.total}`}
-              tone={data.runs.failed > 0 ? "warn" : "good"}
-            />
-            <LiveStat label="Tokens used" value={data.tokens_used >= 1000 ? `${(data.tokens_used / 1000).toFixed(1)}k` : data.tokens_used} note="This period" />
+    <div className="lpa-page lpa-analytics">
+      <div className="lpa-wrap">
+        <header className="lpa-head">
+          <h1>Analytics</h1>
+          <span className="lpa-head-sub">What the crew did for the business</span>
+          <div className="lpa-head-end">
+            <div className="lpa-chips" role="group" aria-label="Time window">
+              {WINDOWS.map((w) => (
+                <button key={w.key} type="button" className="lpa-chip" aria-pressed={win === w.key} onClick={() => setWin(w.key)}>
+                  {w.label}
+                </button>
+              ))}
+            </div>
           </div>
+        </header>
 
-          <div className="lp-grid lp-grid-main">
-            <LiveCard title="Credit usage per day" sub={`Last ${data.window_days} days`}>
-              {data.daily.every((d) => d.credits === 0) ? (
-                <div className="lp-empty">No activity yet in this window.</div>
-              ) : (
-                <>
-                  <div className="lp-bars" style={{ height: 160 }}>
-                    {data.daily.map((d) => (
-                      <span
-                        key={d.day}
-                        title={`${d.day}: ${d.credits} credits, ${d.runs} runs`}
-                        style={{ height: `${Math.max(2, (d.credits / maxCredits) * 100)}%`, opacity: d.credits > 0 ? 1 : 0.15 }}
-                      />
+        {loading && !data ? (
+          <p className="lpa-status" role="status">
+            Loading…
+          </p>
+        ) : null}
+        {error ? (
+          <div className="lpa-alert" role="alert">
+            Couldn't load analytics.
+            <button type="button" className="lpa-btn lpa-btn-sm" onClick={load}>
+              Retry
+            </button>
+          </div>
+        ) : null}
+
+        {data ? (
+          <>
+            <div className="lpa-grid lpa-grid-12">
+              <section className="lpa-card" aria-labelledby="lpa-runs-title">
+                <strong id="lpa-runs-title" className="lpa-card-title">
+                  {data.window_days <= 7 ? "Work finished per day" : "Work finished per week"}
+                </strong>
+                <p className="lpa-card-sub">
+                  {trend(data.runs.vs_prior_period) ?? `${data.runs.total.toLocaleString()} runs in the last ${data.window_days} days`}
+                </p>
+                {cols.every((c) => c.value === 0) ? (
+                  <div className="lpa-empty" style={{ marginTop: 14, minHeight: 200 }}>
+                    No runs in this window yet. Bars appear as your bots finish work.
+                  </div>
+                ) : (
+                  <div className="lpa-cols" role="img" aria-label={`Runs per ${data.window_days <= 7 ? "day" : "week"}`}>
+                    {cols.map((c, index) => (
+                      <span key={c.key} className={`lpa-col${index === cols.length - 1 ? " is-last" : ""}`} title={c.title}>
+                        <span className="lpa-col-val">{c.value}</span>
+                        <span className="lpa-col-bar" style={{ height: `${Math.max(2, (c.value / maxCol) * 160)}px` }} />
+                        <span className="lpa-col-lbl">{c.label}</span>
+                      </span>
                     ))}
                   </div>
-                  <div className="lp-legend" style={{ justifyContent: "space-between", marginTop: 8 }}>
-                    <span>{data.daily[0]?.day}</span>
-                    <span>{data.daily[data.daily.length - 1]?.day}</span>
+                )}
+              </section>
+
+              <section className="lpa-card" aria-labelledby="lpa-funnel-title">
+                <strong id="lpa-funnel-title" className="lpa-card-title">
+                  From ask to done
+                </strong>
+                <p className="lpa-card-sub" style={{ marginBottom: 14 }}>
+                  {data.autonomy.completion_without_approval_rate === null
+                    ? "How far each request got in this window"
+                    : `${pctOf(data.autonomy.completion_without_approval_rate)} of finished work needed no approval from you`}
+                </p>
+                {data.runs.total === 0 ? (
+                  <div className="lpa-empty">Nothing was asked in this window yet.</div>
+                ) : (
+                  <div className="lpa-funnel">
+                    {funnel.map((f, index) => (
+                      <div key={f.label} className="lpa-funnel-row">
+                        <span>{f.label}</span>
+                        <span
+                          className="lpa-funnel-bar"
+                          style={{
+                            width: `${Math.max(8, (f.value / funnelMax) * 90)}%`,
+                            background: `rgba(33,71,201,${funnelAlpha[index] ?? 0.2})`,
+                            color: index < 2 ? "#fff" : "#17181c",
+                          }}
+                        >
+                          {f.value.toLocaleString()}
+                        </span>
+                      </div>
+                    ))}
                   </div>
-                </>
-              )}
-            </LiveCard>
+                )}
+                <p style={{ margin: "16px 0 0", fontSize: 13 }}>
+                  <strong>{data.credits.used.toLocaleString()} credits</strong> used for this work
+                  {data.runs.failed > 0 ? `, ${data.runs.failed} run${data.runs.failed === 1 ? "" : "s"} failed` : ""}.
+                </p>
+              </section>
+            </div>
 
-            <LiveCard title="Delegated work" sub="Recorded approval events are the human-intervention signal">
-              <div className="lp-list">
-                <AnalyticsRow
-                  label="Completed without approval"
-                  sub={`${data.autonomy.completed_without_approval} of ${data.autonomy.completed_without_approval + data.autonomy.completed_with_approval} tracked completions`}
-                  value={pctOf(data.autonomy.completion_without_approval_rate)}
-                />
-                <AnalyticsRow label="Approval-interrupted runs" sub="Completed or failed runs that requested an approval" value={data.autonomy.approval_interrupted_runs.toLocaleString()} />
-                <AnalyticsRow label="Approval requests" sub="Human decisions requested in this period" value={data.autonomy.approval_requests.toLocaleString()} />
-                <AnalyticsRow label="Runs with durable IDs" sub="Used for reliable approval-to-run attribution" value={data.autonomy.tracked_runs.toLocaleString()} technical />
+            <section className="lpa-card" aria-label="Bot share of work">
+              <div className="lpa-table-head lpa-share-cols" role="row">
+                <span role="columnheader">BOT</span>
+                <span role="columnheader">SHARE OF WORK</span>
+                <span role="columnheader" className="lpa-r">
+                  RUNS
+                </span>
+                <span role="columnheader" className="lpa-r">
+                  CREDITS
+                </span>
+                <span role="columnheader" className="lpa-r">
+                  SUCCESS
+                </span>
               </div>
-              <p className="lp-note" style={{ marginTop: 10 }}>Browser challenges and ordinary clarification questions are not counted as approvals.</p>
-            </LiveCard>
-          </div>
-
-          <LiveCard title="Bot share of work" sub="Runs, credits and success rate for each agent in this window">
-            {data.by_agent.length === 0 ? (
-              <div className="lp-empty">No agent runs in this window.</div>
-            ) : (
-              <div className="lp-analytics-table" role="table" aria-label="Usage by agent">
-                <div className="lp-table-head lp-analytics-cols" role="row">
-                  <span role="columnheader">AGENT</span>
-                  <span role="columnheader">SHARE OF CREDITS</span>
-                  <span role="columnheader" className="lp-num">RUNS</span>
-                  <span role="columnheader" className="lp-num">CREDITS</span>
-                  <span role="columnheader" className="lp-num">SUCCESS</span>
-                </div>
-                {data.by_agent.map((a, index) => {
+              {data.by_agent.length === 0 ? (
+                <div className="lpa-empty">No bot ran in this window.</div>
+              ) : (
+                data.by_agent.map((a, index) => {
                   const name = presentation.isDetailVisible("identifiers") ? a.agent_id : `Assistant ${index + 1}`;
                   const color = botColor(a.agent_id);
                   return (
-                    <div key={a.agent_id} className="lp-row lp-analytics-cols" role="row">
-                      <span role="cell" className="lp-analytics-agent">
-                        <LiveBotAvatar id={a.agent_id} name={name} size={28} />
+                    <div key={a.agent_id} className="lpa-table-row lpa-share-cols" role="row">
+                      <span role="cell" className="lpa-who">
+                        <span className="lpa-av" aria-hidden="true" style={{ width: 22, height: 22, fontSize: 10, background: color.hex }}>
+                          {initialOf(name)}
+                        </span>
                         <strong data-technical-detail="identifiers">{name}</strong>
                       </span>
-                      <span role="cell"><LiveProgress value={a.credits / totalAgentCredits} color={color.hex} /></span>
-                      <span role="cell" className="lp-num">{a.runs}</span>
-                      <span role="cell" className="lp-num">{a.credits}</span>
-                      <span role="cell" className="lp-num">
-                        {a.success_rate !== null ? (
-                          <LivePill tone={a.success_rate >= 0.95 ? "good" : a.success_rate >= 0.8 ? "warn" : "bad"}>{Math.round(a.success_rate * 100)}%</LivePill>
-                        ) : "—"}
+                      <span role="cell" className="lpa-track">
+                        <span style={{ width: `${Math.round((a.runs / totalRuns) * 100)}%`, background: color.hex }} />
+                      </span>
+                      <span role="cell" className="lpa-r">
+                        {a.runs}
+                      </span>
+                      <span role="cell" className="lpa-r">
+                        {a.credits}
+                      </span>
+                      <span role="cell" className="lpa-r lpa-muted">
+                        {pctOf(a.success_rate)}
                       </span>
                     </div>
                   );
-                })}
-              </div>
-            )}
-          </LiveCard>
+                })
+              )}
+              <p className="lpa-note" style={{ marginTop: 12 }}>
+                Success = finished without failing. Credits are what each bot spent in this window.
+              </p>
+            </section>
 
-          <div className="lp-grid lp-grid-2">
-            <LiveCard title="Recovery and safety">
-              <div className="lp-list">
-                <AnalyticsRow
-                  label="Average completion time"
-                  sub="Elapsed time for completed runs with timing data"
-                  value={data.reliability.avg_completion_duration_ms === null ? "—" : data.reliability.avg_completion_duration_ms < 60_000 ? `${Math.max(1, Math.round(data.reliability.avg_completion_duration_ms / 1000))}s` : `${(data.reliability.avg_completion_duration_ms / 60_000).toFixed(1)}m`}
-                />
-                <AnalyticsRow label="Recovered runs" sub="Browser page changes recovered by re-observing" value={data.reliability.recovered_runs.toLocaleString()} />
-                <AnalyticsRow label="Recovery rate" sub="Recovered runs among completed runs with timing data" value={pctOf(data.reliability.recovery_rate)} />
-                <AnalyticsRow label="Repeated mutating calls" sub="Same tool and parameters repeated within a run" value={data.reliability.repeated_mutation_calls.toLocaleString()} />
+            <details className="lpa-more">
+              <summary>More detail</summary>
+              <div className="lpa-more-body">
+                <div className="lpa-grid lpa-grid-12">
+                  <section className="lpa-card" aria-label="Delegated work">
+                    <strong className="lpa-card-title">Delegated work</strong>
+                    <p className="lpa-card-sub">Recorded approval events are the human-intervention signal.</p>
+                    <Rows
+                      rows={[
+                        ["Completed without approval", `${data.autonomy.completed_without_approval} of ${data.autonomy.completed_without_approval + data.autonomy.completed_with_approval} tracked completions`, pctOf(data.autonomy.completion_without_approval_rate)],
+                        ["Approval-interrupted runs", "Completed or failed runs that requested an approval", data.autonomy.approval_interrupted_runs.toLocaleString()],
+                        ["Approval requests", "Human decisions requested in this period", data.autonomy.approval_requests.toLocaleString()],
+                        ["Runs with durable IDs", "Used for reliable approval-to-run attribution", data.autonomy.tracked_runs.toLocaleString()],
+                        ["Tokens used", "This period", data.tokens_used.toLocaleString()],
+                      ]}
+                    />
+                    <p className="lpa-note">Browser challenges and ordinary clarification questions are not counted as approvals.</p>
+                  </section>
+                  <section className="lpa-card" aria-label="Recovery and safety">
+                    <strong className="lpa-card-title">Recovery and safety</strong>
+                    <Rows
+                      rows={[
+                        [
+                          "Average completion time",
+                          "Elapsed time for completed runs with timing data",
+                          data.reliability.avg_completion_duration_ms === null
+                            ? "—"
+                            : data.reliability.avg_completion_duration_ms < 60_000
+                              ? `${Math.max(1, Math.round(data.reliability.avg_completion_duration_ms / 1000))}s`
+                              : `${(data.reliability.avg_completion_duration_ms / 60_000).toFixed(1)}m`,
+                        ],
+                        ["Recovered runs", "Browser page changes recovered by re-observing", data.reliability.recovered_runs.toLocaleString()],
+                        ["Recovery rate", "Recovered runs among completed runs with timing data", pctOf(data.reliability.recovery_rate)],
+                        ["Repeated mutating calls", "Same tool and parameters repeated within a run", data.reliability.repeated_mutation_calls.toLocaleString()],
+                      ]}
+                    />
+                    <p className="lpa-note">
+                      Repeated calls are a safety signal, not proof that an external duplicate occurred. Provider receipts and idempotency keys determine whether an effect was actually applied twice.
+                    </p>
+                  </section>
+                </div>
+                <section className="lpa-card" aria-label="Background activity">
+                  <strong className="lpa-card-title">Background activity</strong>
+                  <p className="lpa-card-sub">Heartbeats and scheduled wake-ups. A silent, work-free tick isn't logged.</p>
+                  <Rows
+                    rows={[
+                      ["Wake-ups that completed real work", null, String(data.heartbeats.completed_with_work)],
+                      ["Failed wake-ups", "A background run that hit an error before finishing.", String(data.heartbeats.failed)],
+                      ...data.heartbeats.by_trigger.map((t): [string, string | null, string] => [t.trigger, null, `${t.failed} failed`]),
+                      ["Projects", null, data.structure.projects.toLocaleString()],
+                      ["Threads", null, data.structure.threads.toLocaleString()],
+                    ]}
+                  />
+                </section>
               </div>
-              <p className="lp-note" style={{ marginTop: 10 }}>Repeated calls are a safety signal, not proof that an external duplicate occurred. Provider receipts and idempotency keys determine whether an effect was actually applied twice.</p>
-            </LiveCard>
-
-            <LiveCard title="Background activity" sub="Heartbeats and scheduled wake-ups">
-              <div className="lp-list">
-                <AnalyticsRow
-                  label="Wake-ups that completed real work"
-                  sub="A silent, work-free tick isn't logged — this only counts wake-ups that actually did something."
-                  value={<LivePill tone="good">{data.heartbeats.completed_with_work}</LivePill>}
-                />
-                <AnalyticsRow
-                  label="Failed wake-ups"
-                  sub="A background run that hit an error before finishing."
-                  value={<LivePill tone={data.heartbeats.failed > 0 ? "warn" : "good"}>{data.heartbeats.failed}</LivePill>}
-                />
-                {data.heartbeats.by_trigger.map((t) => (
-                  <AnalyticsRow key={t.trigger} label={t.trigger} value={`${t.failed} failed`} />
-                ))}
-                <AnalyticsRow label="Projects" value={data.structure.projects.toLocaleString()} />
-                <AnalyticsRow label="Threads" value={data.structure.threads.toLocaleString()} />
-              </div>
-            </LiveCard>
-          </div>
-        </>
-      )}
-    </LivePage>
+            </details>
+          </>
+        ) : null}
+      </div>
+    </div>
   );
 }
 
-function AnalyticsRow({ label, sub, value, technical }: { label: React.ReactNode; sub?: React.ReactNode; value: React.ReactNode; technical?: boolean }) {
+function Rows({ rows }: { rows: Array<[string, string | null, string]> }) {
   return (
-    <div className="lp-row" data-technical-detail={technical ? "identifiers" : undefined}>
-      <span className="lp-row-text">
-        <strong style={{ whiteSpace: "normal" }}>{label}</strong>
-        {sub ? <span>{sub}</span> : null}
-      </span>
-      <span className="lp-row-end lp-analytics-value">{value}</span>
+    <div style={{ margin: "8px 0" }}>
+      {rows.map(([label, sub, value]) => (
+        <div key={label} className="lpa-pay-row">
+          <span className="lpa-rowtext">
+            <strong>{label}</strong>
+            {sub ? <span>{sub}</span> : null}
+          </span>
+          <strong>{value}</strong>
+        </div>
+      ))}
     </div>
   );
 }
