@@ -41,12 +41,20 @@ function runtimeLabel(primitive: SpaceSharedExtensionApp["runtime_primitive"]): 
  * features belong in extension artifacts; the shell only discovers and mounts them. */
 /** Discover → Extensions (formerly the /extensions page). */
 /** `microApps` narrows the view to installed micro-apps (Gadget runtime extension apps). */
-export function ExtensionsDiscover({ microApps = false }: { microApps?: boolean } = {}) {
+export function ExtensionsDiscover({ microApps = false, embedded = false, query }: {
+  microApps?: boolean;
+  /** Inside the Discover page shell: no own heading, hero or search (the shell has them). */
+  embedded?: boolean;
+  /** The Discover hero search, when embedded. */
+  query?: string;
+} = {}) {
   // Phones already show "Discover" in the top bar, so this view drops its own heading there.
   const isPhone = useIsMobile();
   const { activeSpaceId } = useActiveSpace();
   const { session } = useProductAuth();
-  const requestedInstallationId = useSearchParams().get("installationId");
+  const searchParams = useSearchParams();
+  const requestedInstallationId = searchParams.get("installationId");
+  const requestedImport = searchParams.get("import") === "1";
   const [apps, setApps] = React.useState<SpaceSharedExtensionApp[]>([]);
   const [catalog, setCatalog] = React.useState<SpaceSharedExtensionCatalogEntry[]>([]);
   const [active, setActive] = React.useState<SpaceSharedExtensionApp | null>(null);
@@ -271,7 +279,7 @@ export function ExtensionsDiscover({ microApps = false }: { microApps?: boolean 
   }
 
 
-  const q = search.trim().toLowerCase();
+  const q = (embedded ? query ?? "" : search).trim().toLowerCase();
   const matches = (name: string, id: string) => !q || name.toLowerCase().includes(q) || id.toLowerCase().includes(q);
   const available = catalog.filter(entry => !installedIds.has(entry.id));
   const shownApps = filter === "available" ? [] : apps.filter(app => matches(app.name, app.extension_id) && (!microApps || app.runtime_primitive === "gadget"));
@@ -284,6 +292,14 @@ export function ExtensionsDiscover({ microApps = false }: { microApps?: boolean 
     requestAnimationFrame(() => document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }
 
+  // "Import signed package" in the Discover header lands here with ?import=1.
+  const openedImport = React.useRef(false);
+  React.useEffect(() => {
+    if (!requestedImport || loading || openedImport.current) return;
+    openedImport.current = true;
+    openManage("lc-ext-import");
+  }, [requestedImport, loading]);
+
   function startInstall(entry: SpaceSharedExtensionCatalogEntry) {
     // A signed release must pass the read-only package review first; the review (and the final
     // install button) render in the Available section under More, which this opens.
@@ -292,14 +308,14 @@ export function ExtensionsDiscover({ microApps = false }: { microApps?: boolean 
   }
 
   return <LivePage className="lc-page">
-    <LivePageHeader
+    {!embedded && <LivePageHeader
       title={microApps ? "Micro-apps" : isPhone ? null : "Discover"}
       sub={microApps ? "Small apps your extensions add to this space · open them right here" : "Tools and canvases your bots can use · shared across this space"}
       actions={active ? null : <label className="lc-search" style={{ width: 300 }}>
         <span className="lc-sr">Search</span>
         <input id="lc-discover-search" type="text" placeholder="Search extensions" value={search} onChange={event => setSearch(event.target.value)} />
       </label>}
-    />
+    />}
     {active && credentials ? <>
       <div className="lc-toolbar">
         <button type="button" className="lc-pill-btn lc-sm" onClick={() => setActive(null)}>All extensions</button><strong>{active.name}</strong>
@@ -316,7 +332,7 @@ export function ExtensionsDiscover({ microApps = false }: { microApps?: boolean 
       {error ? <div role="alert" className="lc-alert">{error} <button type="button" className="lc-pill-btn lc-sm" onClick={() => void refresh()}>Retry</button></div> : null}
       {lifecycleNotice && <p role="status" className="lc-card-note">{lifecycleNotice}</p>}
 
-      {featuredEntry ? <section className="lc-hero" aria-label="Featured extension">
+      {embedded ? null : featuredEntry ? <section className="lc-hero" aria-label="Featured extension">
         <span className="lc-hero-text">
           <span className="lc-label">New in your catalog</span>
           <strong>{featuredEntry.name}</strong>
@@ -353,7 +369,7 @@ export function ExtensionsDiscover({ microApps = false }: { microApps?: boolean 
       {/* One row: the Discover sections, then this view's own For you / Installed / Available. */}
       <DiscoverNav>
         {apps.length || catalog.length ? <LiveChips label="Show" value={filter} onChange={setFilter} options={[
-          { key: "all", label: "For you" },
+          { key: "all", label: "All" },
           { key: "installed", label: `Installed${apps.length ? ` · ${apps.length}` : ""}` },
           { key: "available", label: `Available${available.length ? ` · ${available.length}` : ""}` },
         ]} /> : null}
@@ -548,7 +564,7 @@ export function ExtensionsDiscover({ microApps = false }: { microApps?: boolean 
       </Card>;
     })}</div></section> : null}
           </div>
-    {!active && !loading && <section className="lp-card lp-ext-import">
+    {!active && !loading && <section id="lc-ext-import" className="lp-card lp-ext-import">
       <h2 className="lp-card-title">Import a signed package from another Space</h2>
       <p style={{ color: "var(--text3)", fontSize: 12 }}>An owner or admin in both Spaces can copy a verified release and its exact dependency closure. The destination must already trust each active publisher key. Import does not install or grant access.</p>
       <div className="lp-ext-import-form">

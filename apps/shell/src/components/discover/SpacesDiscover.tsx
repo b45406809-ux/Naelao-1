@@ -125,6 +125,16 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
   const [needsSpaceFor, setNeedsSpaceFor] = React.useState<string | null>(null);
   React.useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    // Discover's "Use template" lands on the Space templates list with ?template=<listing id>:
+    // open the create dialog with that template chosen.
+    const requestedTemplate = params.get("template");
+    if (requestedTemplate && view === "templates") {
+      setTemplateId(requestedTemplate);
+      setCreateOpen(true);
+      params.delete("template");
+      const rest = params.toString();
+      window.history.replaceState(null, "", window.location.pathname + (rest ? `?${rest}` : ""));
+    }
     const section = params.get("needs_space");
     if (!section) return;
     setNeedsSpaceFor(section);

@@ -1,14 +1,318 @@
-/* Live plan UI — Discover (one page for extensions, spaces, templates, micro-apps, benchmarks,
-   bots and workers). The tab bar stays put; the selected section is its own scroll container. */
+/* Live plan UI — Discover (V1 board, 1440 × 900): eyebrow + title + import button, a gradient
+   "Picked for …" hero with a search pill, one segmented tab row, then 3-column item cards.
+   The page is one scroll container; the sections rendered inside it drop their own scroll,
+   padding and width so they read as part of this page. */
 .ldv-root {
   flex: 1;
   min-height: 0;
+  overflow-y: auto;
+  background: var(--lp-bg, #fafaf7);
+  color: var(--lp-ink, #17181c);
+  font-family: var(--lp-font);
+  font-size: 13px;
+}
+.ldv-inner {
+  max-width: 1136px;
+  margin: 0 auto;
+  padding: 20px 24px 48px;
   display: flex;
   flex-direction: column;
-  background: var(--lp-bg);
-  color: var(--lp-ink);
-  font-family: var(--lp-font);
+  gap: 18px;
 }
+.ldv-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* Header */
+.ldv-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+.ldv-head-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.ldv-eyebrow {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8a8e96;
+}
+.ldv-title {
+  margin: 0;
+  font-family: var(--lp-head-font);
+  font-size: 26px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.1;
+}
+
+/* Buttons */
+.ldv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 14px;
+  border: 1px solid #dcdcd6;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--lp-ink, #17181c);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ldv-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.ldv-btn-dark {
+  background: var(--lp-ink, #17181c);
+  border-color: var(--lp-ink, #17181c);
+  color: #fff;
+}
+.ldv-btn-lg {
+  min-height: 38px;
+  padding: 0 18px;
+  font-size: 12.5px;
+}
+
+/* Hero */
+.ldv-hero {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 28px 24px;
+  border-radius: 24px;
+  background: linear-gradient(100deg, #e4e7ef 0%, #e9eaea 45%, #eee5df 100%);
+}
+.ldv-hero-text {
+  flex: 1;
+  min-width: 0;
+}
+.ldv-hero-text h2 {
+  margin: 0 0 6px;
+  font-family: var(--lp-head-font);
+  font-size: 21px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+.ldv-hero-text p {
+  margin: 0;
+  font-size: 12.5px;
+  color: #4a4e56;
+}
+.ldv-search {
+  flex: 0 1 390px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 6px 0 16px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(20, 20, 30, 0.05), 0 6px 18px rgba(20, 20, 30, 0.06);
+  color: #8a8e96;
+}
+.ldv-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--lp-ink, #17181c);
+}
+.ldv-search-go {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--lp-ink, #17181c);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+}
+
+/* Tab row: one segmented pill, note on the right */
+.ldv-tabbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.ldv-seg {
+  display: flex;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 999px;
+  background: #ebebe6;
+  overflow-x: auto;
+  scrollbar-width: none;
+  min-width: 0;
+  max-width: 100%;
+}
+.ldv-seg::-webkit-scrollbar {
+  display: none;
+}
+.ldv-seg-tab {
+  flex: none;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #3b3e45;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.ldv-seg-tab[aria-selected="true"] {
+  background: #fff;
+  color: var(--lp-ink, #17181c);
+  box-shadow: 0 1px 2px rgba(20, 20, 30, 0.08);
+}
+.ldv-note {
+  margin-left: auto;
+  flex: none;
+  font-size: 11.5px;
+  color: #6b6f77;
+}
+
+/* Cards */
+.ldv-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+.ldv-card {
+  display: flex;
+  flex-direction: column;
+  min-height: 286px;
+  padding: 20px 18px 18px;
+  border-radius: 22px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(20, 20, 30, 0.04), 0 12px 32px rgba(20, 20, 30, 0.06);
+  min-width: 0;
+}
+.ldv-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+.ldv-kind {
+  display: inline-flex;
+  align-items: center;
+  min-height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: #f1f1ed;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #3b3e45;
+}
+.ldv-card-title {
+  margin: 0 0 10px;
+  font-family: var(--lp-head-font);
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: -0.005em;
+  overflow-wrap: anywhere;
+}
+.ldv-card-desc {
+  margin: 0 0 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #4a4e56;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.ldv-card-check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: #1f6b3a;
+}
+.ldv-card-note {
+  margin: 0 0 6px;
+  font-size: 11px;
+  color: #6b6f77;
+  overflow-wrap: anywhere;
+}
+.ldv-card-foot {
+  margin-top: auto;
+  padding-top: 14px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ldv-card-cost {
+  flex: 1;
+  min-width: 0;
+  font-size: 11px;
+  color: #6b6f77;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ldv-card-actions {
+  display: flex;
+  gap: 6px;
+  flex: none;
+}
+.ldv-empty {
+  margin: 0;
+  padding: 28px 20px;
+  border-radius: 22px;
+  background: #fff;
+  color: var(--lp-muted, #5f636b);
+  font-size: 13px;
+}
+.ldv-empty-inline {
+  grid-column: span 2;
+  align-self: start;
+}
+.ldv-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
+}
+.ldv-section-title {
+  margin: 0;
+  font-family: var(--lp-head-font);
+  font-size: 18px;
+  font-weight: 500;
+}
+
+/* A section's own filter chips (e.g. Extensions: All / Installed / Available). */
 .ldv-row {
   display: flex;
   align-items: center;
@@ -30,40 +334,91 @@
   margin: 0 6px;
   background: var(--lp-line);
 }
-.ldv-tabs {
-  display: flex;
-  flex: none;
-  gap: 6px;
-}
-.ldv-tab {
-  flex: none;
-  min-height: 34px;
-  padding: 0 14px;
-  border: 1px solid var(--lp-line);
-  border-radius: 999px;
-  background: #fff;
-  color: var(--lp-ink);
-  font: inherit;
-  font-size: 14px;
-  cursor: pointer;
-}
-.ldv-tab[aria-selected="true"] {
-  background: var(--lp-ink);
-  border-color: var(--lp-ink);
-  color: #fff;
-}
+
+/* Sections rendered inside the page: no own scroll, padding, width cap or page background. */
 .ldv-body {
-  flex: 1;
-  min-height: 0;
   display: flex;
   flex-direction: column;
+  gap: 16px;
+  min-width: 0;
 }
-.ldv-body > * {
-  flex: 1;
+.ldv-body > .page-view,
+.ldv-body > .lpa-page,
+.ldv-body > .lc-page {
+  flex: none;
+  overflow: visible;
+  padding: 0;
+  background: transparent;
   min-height: 0;
-  overflow-y: auto;
+  height: auto;
 }
-@media (min-width: 901px) {
-  .ldv-row { flex-wrap: wrap; overflow: visible; row-gap: 8px; }
-  .ldv-tabs { flex-wrap: wrap; }
+.ldv-body .lp-page-inner,
+.ldv-body .lpa-wrap,
+.ldv-body .lp-bx-inner {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+.ldv-body .lp-head h1,
+.ldv-body .lpa-head h1,
+.ldv-body .lp-bx-head h1 {
+  font-size: 18px;
+  font-weight: 500;
+}
+.ldv-body .lp-head,
+.ldv-body .lpa-head,
+.ldv-body .lp-bx-head {
+  min-height: 0;
+}
+
+@media (max-width: 1100px) {
+  .ldv-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ldv-note {
+    display: none;
+  }
+}
+
+/* Phones: the top bar already says Discover, so the page title goes; the hero stacks; the tab
+   row scrolls sideways; cards are one column. */
+@media (max-width: 900px) {
+  .ldv-inner {
+    padding: 12px 14px 96px;
+    gap: 14px;
+  }
+  .ldv-head {
+    align-items: center;
+  }
+  .ldv-title,
+  .ldv-eyebrow {
+    display: none;
+  }
+  .ldv-head-text {
+    display: none;
+  }
+  .ldv-head {
+    justify-content: flex-end;
+  }
+  .ldv-hero {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 14px;
+    padding: 20px 16px;
+  }
+  .ldv-search {
+    flex: none;
+  }
+  .ldv-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ldv-card {
+    min-height: 0;
+  }
+  .ldv-empty-inline {
+    grid-column: auto;
+  }
+  .ldv-seg-tab {
+    min-height: 34px;
+  }
 }
