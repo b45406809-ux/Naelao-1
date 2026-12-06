@@ -2099,6 +2099,12 @@ export function Chat({
   const liveAttach = async (files: FileList | null) => {
     const chosen = files ? Array.from(files) : [];
     if (chosen.length === 0) return;
+    // Same cap as the server (MAX_UPLOAD_FILES) and the classic dock: refuse before uploading.
+    if (pendingUploads.length + chosen.length > 6) {
+      setUploadNotice("Attach at most 6 files to one message.");
+      if (liveFileRef.current) liveFileRef.current.value = "";
+      return;
+    }
     setLiveUploading(true);
     try {
       const sid = await ensureSessionId();
@@ -2114,7 +2120,7 @@ export function Chat({
   const liveHeader = (
     <LiveChatHeader title={group ? "Group chat" : "Chat"} aside={visibleMessages.length && new Date(visibleMessages[0]!.created_at).toDateString() === new Date().toDateString() ? "Today" : undefined}>
       {conversationMode && (
-        <button type="button" className="lpc-iconbtn" onClick={() => openWorkspaceTab("model")} aria-label="Model and effort">
+        <button type="button" className="lpc-iconbtn" onClick={() => openWorkspaceTab("model")} aria-label="Open model settings" title="Model and effort">
           {modelLabel(selectedModel)}
         </button>
       )}
@@ -2198,6 +2204,11 @@ export function Chat({
       </div>
       <div className="chat-input-area lpc-compose">
         {groupPublishDialog}
+        {chatSessionId && (
+          <div className="lpc-meter">
+            <ContextUsageMeter spaceId={spaceId} sessionId={chatSessionId} session={session} model={selectedModel} refreshKey={messages.length} compact />
+          </div>
+        )}
         {group && (
           <div className="lpc-mentions" aria-label="Mention a bot">
             {group.members.map((member) => (

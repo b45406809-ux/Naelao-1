@@ -84,17 +84,17 @@ test("J3.5: reject more than six pending chat attachments without uploading or s
     if (/\/sessions\/[^/]+\/uploads(?:\/|$)/.test(pathname)) uploadRequests.push(request.url());
   });
   await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
-  await expect(page.getByRole("button", { name: "Message", exact: true })).toBeVisible();
-  await page.getByTitle("Uploads").click();
-  await page.getByRole("button", { name: "Choose files" }).waitFor();
-  await page.locator('input[type="file"]').setInputFiles(Array.from({ length: 7 }, (_, index) => ({
+  // Live plan chat: the pill input is always visible; Attach opens the file picker directly.
+  await expect(page.locator("textarea:visible")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Attach files", exact: true })).toBeVisible();
+  await page.locator('.lpc-compose input[type="file"]').setInputFiles(Array.from({ length: 7 }, (_, index) => ({
     name: `attachment-${index + 1}.txt`,
     mimeType: "text/plain",
     buffer: Buffer.from(`fixture ${index + 1}`),
   })));
 
   await expect(page.getByText("Attach at most 6 files to one message.", { exact: true })).toBeVisible();
-  await expect(page.locator(".pending-upload-chip")).toHaveCount(0);
+  await expect(page.locator(".lpc-uploads span")).toHaveCount(0);
   expect(uploadRequests).toEqual([]);
   expect(modelRequests).toEqual([]);
 });
@@ -138,7 +138,7 @@ test("J3.7: a rejected chat dispatch clears the pending turn and shows a recover
     });
   });
   await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "Message", exact: true }).click();
+  await expect(page.locator("textarea:visible")).toHaveCount(1);
   await page.locator("textarea:visible").fill("A locally mocked conversation request");
   const runResponsePromise = page.waitForResponse(
     (response) => response.request().method() === "POST" && /\/sessions\/[^/]+\/agent\/run$/.test(new URL(response.url()).pathname),
@@ -148,7 +148,7 @@ test("J3.7: a rejected chat dispatch clears the pending turn and shows a recover
   const runResponse = await runResponsePromise;
   expect(runResponse.status()).toBe(400);
   await expect(page.getByText("QA fixture rejected the run", { exact: true })).toBeVisible();
-  await expect(page.locator(".bubble.user")).toHaveCount(0);
+  await expect(page.locator(".lpc-row.person")).toHaveCount(0);
   await expect(page.locator("textarea:visible")).toHaveCount(1);
   await expect(page.locator("textarea:visible")).toHaveValue("");
   expect(dispatchCalls).toBe(1);
@@ -203,7 +203,7 @@ test("J3.9: a mocked running chat request exposes Stop and sends one cancellatio
   });
 
   await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "Message", exact: true }).click();
+  await expect(page.locator("textarea:visible")).toHaveCount(1);
   await page.locator("textarea:visible").fill("Keep this request local and mocked");
   await page.locator("button.send-btn").click();
   const stopButton = page.getByTestId("project-workspace").getByRole("button", { name: "Stop", exact: true });
@@ -261,15 +261,15 @@ test("J3.10: editing the last user message replaces it before the mocked re-ask"
   });
 
   await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
-  await expect(page.locator(".bubble.user")).toHaveText(original);
+  await expect(page.locator(".lpc-row.person .lpc-bubble")).toHaveText(original);
   // Touch browsers keep per-message actions hidden until the message row is tapped.
-  await page.locator(".msg-row.user").click();
+  await page.locator(".lpc-row.person").click();
   await expect(page.getByRole("button", { name: "Edit and ask again", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Edit and ask again", exact: true }).click();
-  const editInput = page.locator(".bubble.user textarea");
+  const editInput = page.locator(".lpc-row.person .lpc-edit textarea");
   await expect(editInput).toHaveValue(original);
   await editInput.fill(edited);
-  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await page.locator(".lpc-edit").getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByText("QA edit re-ask intercepted", { exact: true })).toBeVisible();
   expect(dispatchCalls).toBe(1);
   expect(dispatchBody?.goal).toBe(edited);
@@ -278,8 +278,8 @@ test("J3.10: editing the last user message replaces it before the mocked re-ask"
   expect(truncateUrl).toContain("from=");
   expect(new URL(truncateUrl!).searchParams.get("from")).toBeTruthy();
   await page.reload();
-  await expect(page.locator(".bubble.user")).toHaveCount(1);
-  await expect(page.locator(".bubble.user")).toHaveText(edited);
+  await expect(page.locator(".lpc-row.person .lpc-bubble")).toHaveCount(1);
+  await expect(page.locator(".lpc-row.person .lpc-bubble")).toHaveText(edited);
   expect(new URL(truncateUrl!).pathname).toContain(`/v1/spaces/${spaceId}/sessions/`);
 });
 
@@ -313,12 +313,12 @@ test("J3.11: a completed mocked stream finalizes one answer after a duplicate de
   });
 
   await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "Message", exact: true }).click();
+  await expect(page.locator("textarea:visible")).toHaveCount(1);
   await page.locator("textarea:visible").fill("Use only the local mocked response");
   await page.locator("button.send-btn").click();
   await expect(page.getByText("The answer", { exact: true })).toBeVisible();
   await expect(page.getByText("The answer", { exact: true })).toHaveCount(1);
-  await expect(page.locator(".streaming-bubble")).toHaveCount(0);
+  await expect(page.locator(".lpc-streaming")).toHaveCount(0);
   expect(dispatchCalls).toBe(1); // The only dispatch is intercepted above; it cannot reach a provider.
 });
 
@@ -365,13 +365,13 @@ test("J3.12: a dropped mocked stream falls back to polling and finalizes one ans
   });
 
   await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "Message", exact: true }).click();
+  await expect(page.locator("textarea:visible")).toHaveCount(1);
   await page.locator("textarea:visible").fill("Recover after a local stream drop");
   await page.locator("button.send-btn").click();
-  await expect(page.locator(".streaming-bubble")).toContainText("The recovered", { timeout: 10_000 });
+  await expect(page.locator(".lpc-streaming")).toContainText("The recovered", { timeout: 10_000 });
   await expect(page.getByText("The recovered answer", { exact: true })).toBeVisible({ timeout: 20_000 });
   await expect(page.getByText("The recovered answer", { exact: true })).toHaveCount(1);
-  await expect(page.locator(".streaming-bubble")).toHaveCount(0);
+  await expect(page.locator(".lpc-streaming")).toHaveCount(0);
   expect(dispatchCalls).toBe(1); // The POST is intercepted; this case never reaches a provider.
   expect(streamCalls).toBe(1); // The UI closes SSE on error and resumes through polling.
   expect(pollCalls).toBeGreaterThanOrEqual(1);

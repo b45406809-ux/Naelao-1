@@ -537,6 +537,15 @@
   flex-direction: column;
   gap: 6px;
 }
+.lpc-meter {
+  display: flex;
+  justify-content: flex-end;
+  font-size: 11.5px;
+  color: var(--lpc-muted);
+}
+.lpc-meter:empty {
+  display: none;
+}
 .lpc-compose-note {
   margin: 0 4px;
   font-size: 11.5px;
