@@ -33,7 +33,7 @@ async function signIn(page: import("@playwright/test").Page, productSlug: string
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   // The login may first route through the Space picker before restoring an active Space.
   // Wait for the expected settled destination, not network idle during that redirect.
-  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/${expectedRoute}$`));
+  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/${expectedRoute === "new" ? "new" : "discover\\?tab=spaces"}$`));
   if (expectedRoute === "new") await expect(page.locator(".home-view h1")).toBeVisible();
   else await expect(page.getByRole("button", { name: "New Space" })).toBeVisible();
 }

@@ -510,13 +510,14 @@ export function SpacesDiscover({ view = "spaces" }: { view?: SpacesDiscoverView 
       setCreateOpen(false);
       setTemplateId("");
       setCreatedSpaceId(null);
-      // Leave for the new Space before refreshing this list: a slow or failing refresh must not
-      // strand an active Space's owner on /spaces (browser plan J2.1 expects /new).
+      // Refresh first so the page settles before leaving (navigating while the create response
+      // is still being read cut it off, browser plan J2.x). A failed refresh must still not strand
+      // an active Space's owner here: /spaces/<id> selects it and lands on /new (J2.1).
+      try { await refresh(); } catch { /* the list reloads on the next visit */ }
       if (created.status === "active") {
         window.location.assign(`/p/${product.slug}/spaces/${created.id}`);
         return;
       }
-      await refresh();
       show("Space created and provisioning in the background.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not create Space.";
