@@ -26,6 +26,7 @@ import {
   mergeActivitySteps,
   sendMessage,
   postUserMessage,
+  uploadChatFiles,
   mentionRun,
   startSession,
   truncateMessagesFrom,
@@ -108,7 +109,10 @@ import { GroupExtensions } from "./GroupExtensions";
 import { useIsMobile } from "./live/MobileChrome";
 import { MobileChatTabs, MobilePlanStrip, MobileTabsSheet, mobileTabLabel, type MobilePlanStep } from "./live/MobileChatTabs";
 import { useBotCanvasPrefs } from "@/lib/bot-canvas-prefs";
-import { initialOf } from "@/lib/bot-color";
+import { botColor, initialOf } from "@/lib/bot-color";
+import { LiveAttachment, LiveAvatar, LiveChatHeader, LiveHandoff, LiveMessageRow, LiveStatusLine, LiveSteps, formatClock, type LiveAuthor } from "./live/chat/LiveMessage";
+import { LiveApprovalCard, LiveFileCard, LiveQuestionCard } from "./live/chat/LiveCards";
+import { LiveComposerSlot } from "./live/chat/LiveComposerSlot";
 
 const POLL_INTERVAL_MS = 1500;
 // A STALL deadline, not a total cap. It used to be a flat 60s ceiling on the whole run, which
@@ -719,6 +723,10 @@ export function Chat({
   // a given runId first wins, and every other attempt for that same runId is a no-op.
   const attachedRunIdRef = React.useRef<string | null>(null);
   const inputRef = React.useRef<HTMLTextAreaElement>(null);
+  // Live plan UI chat (canvas): new rows and composer; see the "Live plan UI chat" block below.
+  const liveUi = canvasMode;
+  const liveFileRef = React.useRef<HTMLInputElement>(null);
+  const [liveUploading, setLiveUploading] = React.useState(false);
   // Grow the composer with its content up to the ceiling .dock-compose sets, then let it scroll.
   // Driven off `input` rather than onChange so a value put there by something else — a tip card,
   // an upload — resizes too, and so clearing it after a send snaps back to one line.
@@ -1835,12 +1843,418 @@ export function Chat({
     delegationItems.flatMap((i) => (i.kind === "delegation" && i.reply ? [i.reply.id] : []))
   );
 
+  // Shared by the classic chat and the Live plan chat below.
+  const interruptedCard = interrupted && chatSessionId ? (
+    <InterruptedRunCard
+                interrupted={interrupted}
+                spaceId={spaceId}
+                sessionId={chatSessionId}
+                session={session}
+                onContinued={(newRunId) => {
+                  setInterrupted(null);
+                  resetSelfHealBudget();
+                  setError(null);
+                  setBillingWall(null);
+                  setIsLoading(true);
+                  // Same merge as the self-heal path (continueInterruptedRun) — a manual Continue
+                  // click is just this same continuation, dispatched by the person instead of
+                  // automatically. Without this, clicking Continue a second time on the same
+                  // exchange (a retry that itself hit a different failure) would fork the
+                  // conversation into two separate bubbles instead of one that kept going.
+                  const originId = originMessageIdForRetry();
+                  if (originId) resumeOriginRef.current.set(newRunId, originId);
+                  storeActiveRunId(spaceId, sessionKey, newRunId);
+                  attachToRun(chatSessionId, newRunId);
+                }}
+                onDismissed={() => { setInterrupted(null); resetSelfHealBudget(); }}
+              />
+  ) : null;
+  const groupPublishDialog = publishDialogOpen && canPublishGroupFile ? (
+    <div role="presentation" onClick={(event) => { if (event.target === event.currentTarget) setPublishDialogOpen(false); }}
+              style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,.55)", display: "grid", placeItems: "center", padding: 16 }}>
+              <section role="dialog" aria-modal="true" aria-labelledby="group-publish-title" style={{ width: "min(520px, 100%)", maxHeight: "80vh", overflow: "auto", background: "var(--surface)", color: "var(--text1)", border: "1px solid var(--border)", borderRadius: 16, padding: 20, boxShadow: "0 20px 70px rgba(0,0,0,.35)" }}>
+                <h2 id="group-publish-title" style={{ margin: "0 0 8px", fontSize: 18 }}>Share one file with this group</h2>
+                <p style={{ color: "var(--text2)", fontSize: 13, lineHeight: 1.5, marginTop: 0 }}>The selected file is copied from your bot’s private workspace into the group workspace. Group members cannot browse your private files.</p>
+                {publishLoading && <p role="status">Loading file preview…</p>}
+                {!publishLoading && publishCandidates.length === 0 && !publishError && <p>No eligible files found. Files over 2 MiB and private or build-system paths are excluded.</p>}
+                {publishCandidatesTruncated && <p role="status" style={{ fontSize: 12, color: "var(--text3)" }}>More workspace entries exist; this preview is limited to the first 100.</p>}
+                {publishCandidates.length > 0 && (
+                  <label style={{ display: "grid", gap: 6, fontSize: 13 }}>
+                    Private bot file
+                    <select value={selectedPublishPath} onChange={(event) => setSelectedPublishPath(event.target.value)} style={{ width: "100%", padding: 10, borderRadius: 8, background: "var(--surface2)", color: "var(--text1)", border: "1px solid var(--border)" }}>
+                      {publishCandidates.map((candidate) => <option key={candidate.path} value={candidate.path}>{candidate.path} · {candidate.size.toLocaleString()} bytes{candidate.destination_too_large ? " · existing group copy is too large to replace" : candidate.destination_hash ? " · replaces current group copy" : " · new group file"}</option>)}
+                    </select>
+                  </label>
+                )}
+                {selectedPublishPath && (() => {
+                  const candidate = publishCandidates.find((item) => item.path === selectedPublishPath);
+                  return candidate ? <p style={{ fontSize: 11, color: "var(--text3)", overflowWrap: "anywhere" }}>Source SHA-256: {candidate.source_hash}<br />Group destination: {candidate.destination_hash ? `existing copy (${candidate.destination_hash.slice(0, 12)}…)` : "new file"}</p> : null;
+                })()}
+                {publishError && <p role="alert" style={{ color: "var(--danger, #d44)" }}>{publishError}</p>}
+                {publishSuccess && <p role="status">{publishSuccess}</p>}
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 }}>
+                  <button type="button" onClick={() => setPublishDialogOpen(false)} disabled={publishLoading}>Close</button>
+                  <button type="button" onClick={() => void publishSelectedGroupFile()} disabled={publishLoading || !selectedPublishPath || publishCandidates.find((item) => item.path === selectedPublishPath)?.destination_too_large}>
+                    {publishLoading ? "Working…" : publishCandidates.find((item) => item.path === selectedPublishPath)?.destination_too_large ? "Cannot replace oversized group file" : publishCandidates.find((item) => item.path === selectedPublishPath)?.destination_hash ? "Confirm replace in group" : "Publish file to group"}
+                  </button>
+                </div>
+              </section>
+            </div>
+  ) : null;
+
+  // ── Live plan UI chat (LPChat / LPGroup / MChat / MGroup) ─────────────────────────────────────
+  // New rows, cards, status line and composer for chats opened in the canvas. Every handler and
+  // piece of state above is shared with the classic chat; only the markup differs.
+  const liveBotFor = (m?: Message): LiveAuthor & { rgb: string } => {
+    const agentId = m?.agent_id ?? null;
+    if (group && agentId) {
+      const bare = agentId.replace(/^[^:]*:/, "");
+      const member = group.members.find((item) => item.agentId === agentId || item.agentId.replace(/^[^:]*:/, "") === bare);
+      if (member) {
+        const color = botColor(member.projectId);
+        return { name: member.botName, color: color.hex, rgb: color.rgb, role: member.projectId === group.rootProjectId ? "host bot" : "guest bot" };
+      }
+    }
+    const name = (m ? authorLabel(m, group?.names) : null) ?? project?.name ?? "Assistant";
+    return { name, color: canvasColor.hex, rgb: canvasColor.rgb, role: "bot" };
+  };
+  const livePersonFor = (m: Message): LiveAuthor => {
+    const mine = !m.author_id || m.author_id === session.endUserId;
+    return { name: mine ? "You" : "Member", color: "#17181C" };
+  };
+  const liveLeadBot = liveBotFor();
+  const liveStepText = (() => {
+    const steps = phonePlanSteps;
+    if (steps.length === 0) return "is thinking";
+    const current = steps[steps.length - 1]!.label;
+    return `is ${current.charAt(0).toLowerCase()}${current.slice(1)} · step ${steps.length}`;
+  })();
+  const liveCardFor = (m: Message, bot: LiveAuthor) => (
+    <>
+      {m.role !== "user" && m.pendingApproval && !resolvedApprovalIds.has(m.pendingApproval.approval_id) && (
+        <LiveApprovalCard
+          spaceId={spaceId}
+          approval={m.pendingApproval}
+          session={session}
+          bot={bot}
+          onResolved={(decision) => {
+            if (decision === "approved") watchForResume(m.pendingApproval!.approval_id, m.id);
+            void refreshSessionApprovals();
+          }}
+        />
+      )}
+      {m.role !== "user" && m.pendingQuestion && !m.pendingQuestion.app_tool && (
+        <LiveQuestionCard
+          spaceId={spaceId}
+          question={m.pendingQuestion}
+          session={session}
+          bot={bot}
+          onAnswered={() => {
+            const id = m.pendingQuestion!.question_id ?? m.pendingQuestion!.approval_id;
+            if (id) watchForResume(id, m.id);
+            void refreshSessionApprovals();
+          }}
+        />
+      )}
+      {m.role !== "user" && m.deferredApprovals?.filter((a) => !resolvedApprovalIds.has(a.approval_id)).map((a) => (
+        <LiveApprovalCard
+          key={a.approval_id}
+          spaceId={spaceId}
+          approval={a}
+          session={session}
+          bot={bot}
+          onResolved={(decision) => {
+            if (decision === "approved") watchForResume(a.approval_id, m.id);
+            void refreshSessionApprovals();
+          }}
+        />
+      ))}
+      {m.role !== "user" && m.metadata?.needs_connector && m.metadata.connector_id && (
+        <LiveAttachment>
+          <InlineConnectorCard spaceId={spaceId} connectorId={m.metadata.connector_id} connectorName={m.metadata.connector_name ?? m.metadata.connector_id} session={session} />
+        </LiveAttachment>
+      )}
+      {m.metadata?.consulted_threads?.map((c) => (
+        <LiveHandoff key={c.thread_id} from={bot} text={`${bot.name} asked another bot for help`} note="Private to this chat. Open it to read the exchange.">
+          <SubthreadEntry spaceId={spaceId} thread={consultThreadSummary(spaceId, c)} session={session} inline />
+        </LiveHandoff>
+      ))}
+      {m.role !== "user" && projectId && m.metadata?.workspace_publication?.review?.card && (
+        <LiveAttachment>
+          <InlinePullRequestCard spaceId={spaceId} projectId={projectId} review={m.metadata.workspace_publication.review} session={session} />
+        </LiveAttachment>
+      )}
+      {m.role !== "user" && m.metadata?.widget_deliveries?.map((delivery, index) => (
+        <LiveAttachment key={`${delivery.event_id}:${delivery.installation_id}:${index}`}>
+          <ExtensionWidgetCard view={delivery.view} />
+        </LiveAttachment>
+      ))}
+      {m.role !== "user" && m.metadata?.widget_events?.filter((event) => event.version === 1 && event.type === "artifact.created" && typeof event.data.artifact_id === "string" && typeof event.data.filename === "string").map((event) => (
+        <LiveFileCard
+          key={event.id}
+          spaceId={spaceId}
+          artifactId={event.data.artifact_id as string}
+          filename={event.data.filename as string}
+          {...(typeof event.data.content_type === "string" ? { contentType: event.data.content_type } : {})}
+          session={session}
+        />
+      ))}
+      {m.role !== "user" && m.metadata?.created_artifacts?.filter((art) => !m.metadata?.widget_events?.some((event) => event.version === 1 && event.type === "artifact.created" && event.data.artifact_id === art.artifact_id)).map((art) => (
+        <LiveFileCard key={art.artifact_id} spaceId={spaceId} artifactId={art.artifact_id} filename={art.filename} {...(art.content_type ? { contentType: art.content_type } : {})} session={session} />
+      ))}
+      {m.role !== "user" && projectId && m.metadata?.citations?.length ? (
+        <CitationBadges citations={m.metadata.citations} spaceId={spaceId} projectId={projectId} session={session} />
+      ) : null}
+    </>
+  );
+  const liveRows: React.ReactNode[] = [];
+  let liveLastDay = "";
+  for (const m of visibleMessages) {
+    if (delegationReplyIds.has(m.id)) continue;
+    const day = m.created_at ? new Date(m.created_at).toDateString() : "";
+    if (day && day !== liveLastDay) {
+      const first = liveLastDay === "";
+      liveLastDay = day;
+      const today = new Date().toDateString() === day;
+      // The header already says "Today"; a divider only marks a change of day.
+      if (!(first && today)) liveRows.push(<div key={`day:${day}`} className="lpc-day">{today ? "Today" : new Date(m.created_at).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}</div>);
+    }
+    if (delegationByRequestId.has(m.id)) {
+      const bot = liveBotFor(m);
+      liveRows.push(
+        <div key={m.id} id={`message-point-${m.id}`}>
+          <LiveHandoff from={bot} text={`Your assistant asked ${bot.name} on your behalf`}>
+            <AssistantDelegationCard request={m} reply={delegationByRequestId.get(m.id)!.reply} />
+          </LiveHandoff>
+        </div>
+      );
+      continue;
+    }
+    if (m.role === "user") {
+      const editing = editingId === m.id;
+      liveRows.push(
+        <LiveMessageRow
+          key={m.id}
+          id={`message-point-${m.id}`}
+          side="person"
+          author={livePersonFor(m)}
+          time={formatClock(m.created_at)}
+          revealed={revealedActionsId === m.id}
+          onReveal={() => setRevealedActionsId(m.id)}
+          actions={!editing ? (
+            <MessageActions content={m.content} align="left" {...(m.id === lastUserMessageId && !isLoading ? { onEdit: () => { setEditingId(m.id); setEditDraft(m.content); } } : {})} />
+          ) : undefined}
+        >
+          {editing ? (
+            <span className="lpc-edit">
+              <textarea
+                value={editDraft}
+                onChange={(event) => setEditDraft(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void submitEdit(m.id); }
+                  if (event.key === "Escape") setEditingId(null);
+                }}
+                rows={2}
+                aria-label="Edit your message"
+              />
+              <span className="lpc-decision-buttons">
+                <button type="button" className="lpc-btn" onClick={() => setEditingId(null)}>Cancel</button>
+                <button type="button" className="lpc-btn dark" disabled={!editDraft.trim()} onClick={() => void submitEdit(m.id)}>Send</button>
+              </span>
+            </span>
+          ) : m.content}
+        </LiveMessageRow>
+      );
+      continue;
+    }
+    const bot = liveBotFor(m);
+    liveRows.push(
+      <LiveMessageRow
+        key={m.id}
+        id={`message-point-${m.id}`}
+        side="bot"
+        author={bot}
+        time={formatClock(m.created_at)}
+        tint={bot.rgb}
+        revealed={revealedActionsId === m.id}
+        onReveal={() => setRevealedActionsId(m.id)}
+        actions={<MessageActions content={m.content} align="left" />}
+        below={
+          <>
+            {m.activity && m.activity.length > 0 && <LiveSteps label="How it got there"><ActivitySequence steps={m.activity} animate={false} /></LiveSteps>}
+            {!m.activity && m.metadata?.run_id && chatSessionId && (
+              <LiveSteps label="How it got there"><PersistedActivitySequence spaceId={spaceId} sessionId={chatSessionId} runId={m.metadata.run_id} session={session} /></LiveSteps>
+            )}
+            {liveCardFor(m, bot)}
+          </>
+        }
+      >
+        {m.content ? <RevealText text={m.content} animate={m.justArrived} revealFrom={m.revealedPrefix} markdown onAction={handleWidgetAction} /> : null}
+      </LiveMessageRow>
+    );
+  }
+  const liveSend = () => void handleSubmit();
+  const liveAttach = async (files: FileList | null) => {
+    const chosen = files ? Array.from(files) : [];
+    if (chosen.length === 0) return;
+    setLiveUploading(true);
+    try {
+      const sid = await ensureSessionId();
+      const uploaded = await uploadChatFiles(spaceId, sid, chosen, session, projectId ?? undefined);
+      setPendingUploads((current) => [...current, ...uploaded]);
+    } catch {
+      setUploadNotice("That file didn't upload. Try again.");
+    } finally {
+      setLiveUploading(false);
+      if (liveFileRef.current) liveFileRef.current.value = "";
+    }
+  };
+  const liveHeader = (
+    <LiveChatHeader title={group ? "Group chat" : "Chat"} aside={visibleMessages.length && new Date(visibleMessages[0]!.created_at).toDateString() === new Date().toDateString() ? "Today" : undefined}>
+      {conversationMode && (
+        <button type="button" className="lpc-iconbtn" onClick={() => openWorkspaceTab("model")} aria-label="Model and effort">
+          {modelLabel(selectedModel)}
+        </button>
+      )}
+      {canPublishGroupFile && (
+        <button type="button" className="lpc-iconbtn" onClick={() => void openGroupPublishDialog()} disabled={publishLoading}>Share a bot file</button>
+      )}
+      <button type="button" className="lpc-iconbtn" onClick={() => setPanelOpen((open) => !open)} aria-expanded={panelOpen}>All tools</button>
+    </LiveChatHeader>
+  );
+  const liveView = (
+    <>
+      <div className="chat-area lpc-list" aria-live="polite">
+        {projectId && <ProjectPullRequestPanel spaceId={spaceId} projectId={projectId} session={session} />}
+        {liveRows}
+        {isLoading && streamingContent && (
+          <LiveMessageRow side="bot" author={liveLeadBot} tint={liveLeadBot.rgb} below={liveActivity.length > 0 ? <LiveSteps label="Steps so far"><ActivitySequence steps={liveActivity} animate live /></LiveSteps> : undefined}>
+            <span className="lpc-streaming"><RevealText text={streamingContent} animate markdown onAction={handleWidgetAction} /></span>
+          </LiveMessageRow>
+        )}
+        {isLoading && !retryStatus && <LiveStatusLine>{liveLeadBot.name} {liveStepText}</LiveStatusLine>}
+        {isLoading && retryStatus && <LiveStatusLine tone="waiting">Connection dropped. Retrying ({retryStatus.attempt} of {retryStatus.max})…</LiveStatusLine>}
+        {selfHealStatus && (
+          <LiveStatusLine tone="waiting">
+            {selfHealStatus.mode === "fixing"
+              ? `${liveLeadBot.name} hit a snag and is trying another way (${selfHealStatus.attempt} of ${selfHealStatus.max})`
+              : `Waiting for capacity, then ${liveLeadBot.name} retries (${selfHealStatus.attempt} of ${selfHealStatus.max})`}
+          </LiveStatusLine>
+        )}
+        {interruptedCard && <LiveAttachment>{interruptedCard}</LiveAttachment>}
+        {error && (
+          error === "destructive_mutation_denied" || error === "egress_dlp_blocked" ? (
+            <LiveAttachment><SecurityBoundaryCard code={error} /></LiveAttachment>
+          ) : (
+            <LiveMessageRow side="bot" author={liveLeadBot} tint={liveLeadBot.rgb}>
+              <span className="lpc-error-text">
+                {splitErrorRef(error).text}
+                {splitErrorRef(error).ref && <small data-testid="error-ref" title="Support reference (select to copy)">Ref: {splitErrorRef(error).ref}</small>}
+                {supportContact && (error.includes("credit") || error.includes("subscri") || error.includes("quota") || error.includes("402")) && (
+                  <small>Need help? <a href={supportContact}>Contact support</a></small>
+                )}
+              </span>
+            </LiveMessageRow>
+          )
+        )}
+        {billingWall && <UpgradeDialog errorCode={billingWall.code} message={billingWall.message} supportContact={supportContact} onClose={() => setBillingWall(null)} />}
+        {unattachedApprovals.length > 0 && (
+          <>
+            <LiveStatusLine tone="waiting">Waiting on you</LiveStatusLine>
+            {unattachedApprovals.map((a) => a.kind === "question" ? (
+              <LiveQuestionCard
+                key={a.id}
+                spaceId={spaceId}
+                bot={liveLeadBot}
+                question={{ approval_id: a.id, question_id: a.id, action_name: "AskUser", question: a.question ?? "Please provide the missing information.", options: (() => { try { return a.options_json ? JSON.parse(a.options_json) as string[] : []; } catch { return []; } })() }}
+                session={session}
+                onAnswered={() => { setSessionApprovals((prev) => prev.filter((x) => x.id !== a.id)); watchForResume(a.id); }}
+              />
+            ) : (
+              <LiveApprovalCard
+                key={a.id}
+                spaceId={spaceId}
+                bot={liveLeadBot}
+                approval={{ approval_id: a.id, action_name: a.tool_name, ...(() => { try { return { params: JSON.parse(a.tool_input) as Record<string, unknown> }; } catch { return {}; } })(), expires_at: a.expires_at }}
+                session={session}
+                onResolved={(decision) => {
+                  setSessionApprovals((prev) => prev.filter((x) => x.id !== a.id));
+                  if (decision === "approved") watchForResume(a.id);
+                }}
+              />
+            ))}
+          </>
+        )}
+        {visibleMessages.length === 0 && !isLoading && (
+          <div className="lpc-empty">
+            <LiveAvatar author={liveLeadBot} size={40} />
+            <strong>{group ? "Start the group off" : `Ask ${liveLeadBot.name} anything`}</strong>
+            <span>{group ? "Mention a bot with @ to ask it directly." : "It works through the job step by step and checks with you before anything risky."}</span>
+          </div>
+        )}
+        <div ref={endRef} />
+      </div>
+      <div className="chat-input-area lpc-compose">
+        {groupPublishDialog}
+        {group && (
+          <div className="lpc-mentions" aria-label="Mention a bot">
+            {group.members.map((member) => (
+              <button key={member.projectId} type="button" onClick={() => { setInput((current) => `${current}${current && !current.endsWith(" ") ? " " : ""}@${member.botName} `); inputRef.current?.focus(); }}>
+                <LiveAvatar author={{ name: member.botName, color: botColor(member.projectId).hex }} size={20} />@{member.botName}
+              </button>
+            ))}
+          </div>
+        )}
+        {(pendingUploads.length > 0 || inspectedElement || liveUploading) && (
+          <div className="lpc-uploads">
+            {pendingUploads.map((upload) => (
+              <span key={upload.key} title={upload.name}>
+                <em>{upload.name}</em>
+                <button type="button" aria-label={`Remove ${upload.name}`} onClick={() => setPendingUploads((current) => current.filter((item) => item.key !== upload.key))}>×</button>
+              </span>
+            ))}
+            {liveUploading && <span><em>Uploading…</em></span>}
+            {inspectedElement && (
+              <span title={inspectedElement.text || inspectedElement.selector}>
+                <em>Pointing at {inspectedElement.tag} · {inspectedElement.selector}</em>
+                <button type="button" aria-label="Clear inspected element" onClick={() => setInspectedElement(null)}>×</button>
+              </span>
+            )}
+          </div>
+        )}
+        <input ref={liveFileRef} type="file" multiple hidden onChange={(event) => void liveAttach(event.target.files)} />
+        <LiveComposerSlot
+          value={input}
+          onChange={setInput}
+          onSubmit={liveSend}
+          placeholder={group ? "Message the group" : `Message ${liveLeadBot.name}`}
+          inputRef={inputRef}
+          busy={isLoading || selfHealStatus?.mode === "waiting"}
+          stopping={stopping}
+          onStop={() => void handleStop()}
+          onAttach={() => liveFileRef.current?.click()}
+          canSend={Boolean(input.trim()) || pendingUploads.length > 0 || Boolean(inspectedElement)}
+          trailing={chatSessionId ? <OwnerVoiceCall spaceId={spaceId} sessionId={chatSessionId} session={session} {...(projectId ? { projectId } : {})} /> : null}
+        />
+        {queued.length > 0 && (
+          <p className="lpc-compose-note">
+            {queued.length === 1 ? "1 message waiting" : `${queued.length} messages waiting`}. It sends when {liveLeadBot.name} finishes.{" "}
+            <button type="button" className="lpc-link" onClick={() => setQueued([])}>Clear</button>
+          </p>
+        )}
+        {uploadNotice && <p className="lpc-compose-note">{uploadNotice}</p>}
+        {backgroundNotice && <p className="lpc-compose-note">{backgroundNotice}</p>}
+      </div>
+    </>
+  );
+
   return (
     <div
-      className={["chat-layout", canvasMode ? "chat-layout--canvas" : "", phoneTabs ? "lp-mchat" : "", phoneTabs && panelOpen ? "lp-mchat-panel" : ""].filter(Boolean).join(" ")}
-      style={phoneTabs ? ({ "--lp-bot": canvasColor.hex, "--lp-bot-rgb": canvasColor.rgb } as React.CSSProperties) : undefined}
+      className={["chat-layout", canvasMode ? "chat-layout--canvas lpc" : "", phoneTabs ? "lp-mchat" : "", phoneTabs && panelOpen ? "lp-mchat-panel" : ""].filter(Boolean).join(" ")}
+      style={phoneTabs || liveUi ? ({ "--lp-bot": canvasColor.hex, "--lp-bot-rgb": canvasColor.rgb, "--lpc-bot-rgb": canvasColor.rgb } as React.CSSProperties) : undefined}
     >
       <div className="lp-mchat-column" style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
+        {(!liveUi || isPhone) && (
         <div className="topbar thread-topbar">
           <button
             type="button"
@@ -1880,6 +2294,8 @@ export function Chat({
             {workspaceTabIcon(panelTab)}
           </button>
         </div>
+        )}
+        {liveUi && !isPhone && liveHeader}
 
         {phoneTabs && (
           <div className="lp-mchat-head">
@@ -1922,6 +2338,7 @@ export function Chat({
           />
         )}
 
+        {liveUi ? liveView : (<>
         <div className="chat-area">
           {projectId && <ProjectPullRequestPanel spaceId={spaceId} projectId={projectId} session={session} />}
           {visibleMessages
@@ -2213,33 +2630,7 @@ export function Chat({
           {/* The durable offer to continue. Rendered independently of `error`, which is
               in-page state and disappears on reload — this is the part that has to still be
               here tomorrow. */}
-          {interrupted && chatSessionId && (
-            <div className="msg-row">
-              <InterruptedRunCard
-                interrupted={interrupted}
-                spaceId={spaceId}
-                sessionId={chatSessionId}
-                session={session}
-                onContinued={(newRunId) => {
-                  setInterrupted(null);
-                  resetSelfHealBudget();
-                  setError(null);
-                  setBillingWall(null);
-                  setIsLoading(true);
-                  // Same merge as the self-heal path (continueInterruptedRun) — a manual Continue
-                  // click is just this same continuation, dispatched by the person instead of
-                  // automatically. Without this, clicking Continue a second time on the same
-                  // exchange (a retry that itself hit a different failure) would fork the
-                  // conversation into two separate bubbles instead of one that kept going.
-                  const originId = originMessageIdForRetry();
-                  if (originId) resumeOriginRef.current.set(newRunId, originId);
-                  storeActiveRunId(spaceId, sessionKey, newRunId);
-                  attachToRun(chatSessionId, newRunId);
-                }}
-                onDismissed={() => { setInterrupted(null); resetSelfHealBudget(); }}
-              />
-            </div>
-          )}
+          {interrupted && chatSessionId && <div className="msg-row">{interruptedCard}</div>}
           {error && (
             <div className="msg-row">
               {error === "destructive_mutation_denied" || error === "egress_dlp_blocked" ? (
@@ -2348,38 +2739,7 @@ export function Chat({
           )}
           {group && threadId && group.rootProjectId && group.viewerBotId && <GroupExtensions spaceId={spaceId} threadId={threadId}
             botId={group.viewerBotId} hostBotId={group.rootProjectId} acceptedPreset={group.viewerAccessPreset ?? null} session={session} />}
-          {publishDialogOpen && canPublishGroupFile && (
-            <div role="presentation" onClick={(event) => { if (event.target === event.currentTarget) setPublishDialogOpen(false); }}
-              style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(0,0,0,.55)", display: "grid", placeItems: "center", padding: 16 }}>
-              <section role="dialog" aria-modal="true" aria-labelledby="group-publish-title" style={{ width: "min(520px, 100%)", maxHeight: "80vh", overflow: "auto", background: "var(--surface)", color: "var(--text1)", border: "1px solid var(--border)", borderRadius: 16, padding: 20, boxShadow: "0 20px 70px rgba(0,0,0,.35)" }}>
-                <h2 id="group-publish-title" style={{ margin: "0 0 8px", fontSize: 18 }}>Share one file with this group</h2>
-                <p style={{ color: "var(--text2)", fontSize: 13, lineHeight: 1.5, marginTop: 0 }}>The selected file is copied from your bot’s private workspace into the group workspace. Group members cannot browse your private files.</p>
-                {publishLoading && <p role="status">Loading file preview…</p>}
-                {!publishLoading && publishCandidates.length === 0 && !publishError && <p>No eligible files found. Files over 2 MiB and private or build-system paths are excluded.</p>}
-                {publishCandidatesTruncated && <p role="status" style={{ fontSize: 12, color: "var(--text3)" }}>More workspace entries exist; this preview is limited to the first 100.</p>}
-                {publishCandidates.length > 0 && (
-                  <label style={{ display: "grid", gap: 6, fontSize: 13 }}>
-                    Private bot file
-                    <select value={selectedPublishPath} onChange={(event) => setSelectedPublishPath(event.target.value)} style={{ width: "100%", padding: 10, borderRadius: 8, background: "var(--surface2)", color: "var(--text1)", border: "1px solid var(--border)" }}>
-                      {publishCandidates.map((candidate) => <option key={candidate.path} value={candidate.path}>{candidate.path} · {candidate.size.toLocaleString()} bytes{candidate.destination_too_large ? " · existing group copy is too large to replace" : candidate.destination_hash ? " · replaces current group copy" : " · new group file"}</option>)}
-                    </select>
-                  </label>
-                )}
-                {selectedPublishPath && (() => {
-                  const candidate = publishCandidates.find((item) => item.path === selectedPublishPath);
-                  return candidate ? <p style={{ fontSize: 11, color: "var(--text3)", overflowWrap: "anywhere" }}>Source SHA-256: {candidate.source_hash}<br />Group destination: {candidate.destination_hash ? `existing copy (${candidate.destination_hash.slice(0, 12)}…)` : "new file"}</p> : null;
-                })()}
-                {publishError && <p role="alert" style={{ color: "var(--danger, #d44)" }}>{publishError}</p>}
-                {publishSuccess && <p role="status">{publishSuccess}</p>}
-                <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 16 }}>
-                  <button type="button" onClick={() => setPublishDialogOpen(false)} disabled={publishLoading}>Close</button>
-                  <button type="button" onClick={() => void publishSelectedGroupFile()} disabled={publishLoading || !selectedPublishPath || publishCandidates.find((item) => item.path === selectedPublishPath)?.destination_too_large}>
-                    {publishLoading ? "Working…" : publishCandidates.find((item) => item.path === selectedPublishPath)?.destination_too_large ? "Cannot replace oversized group file" : publishCandidates.find((item) => item.path === selectedPublishPath)?.destination_hash ? "Confirm replace in group" : "Publish file to group"}
-                  </button>
-                </div>
-              </section>
-            </div>
-          )}
+          {groupPublishDialog}
           <ComposerDock
             spaceId={spaceId}
             {...(projectId ? { projectId } : {})}
@@ -2514,6 +2874,7 @@ export function Chat({
           {backgroundNotice && <p style={{ fontSize: 11.5, color: "var(--text3)", marginTop: 4 }}>⏳ {backgroundNotice}</p>}
           <p className="disclaimer">AI-generated responses may be inaccurate.</p>
         </div>
+        </>)}
       </div>
 
       <div className={`workspace-panel-shell ${panelOpen ? "open" : "collapsed"}`} style={{ width: panelOpen ? panelWidth + 12 : 56 }}>

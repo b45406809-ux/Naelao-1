@@ -1,0 +1,809 @@
+/* Live plan UI chat (LPChat / LPGroup desktop, MChat / MGroup phone). Prefix `lpc-`.
+   --lpc-bot / --lpc-bot-rgb: the chat's bot colour, set on .lpc by Chat.tsx.
+   --lpc-tint (per row): the speaking bot's "r,g,b" for its bubble tint. */
+
+.lpc {
+  --lpc-ink: var(--lp-ink, #17181c);
+  --lpc-muted: var(--lp-muted, #5f636b);
+  --lpc-line: var(--lp-line, #ecece8);
+  --lpc-surf: var(--lp-surf, #f5f5f2);
+  font-family: var(--lp-font, Inter, system-ui, sans-serif);
+  color: var(--lpc-ink);
+}
+
+/* Header */
+.lpc-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 18px 20px 6px;
+  flex: none;
+  font-size: 13px;
+}
+.lpc-head > strong {
+  font-size: 14px;
+}
+.lpc-head-aside {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--lpc-muted);
+}
+.lpc-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.lpc-head-aside + .lpc-head-actions {
+  margin-left: 4px;
+}
+.lpc-head > strong + .lpc-head-actions {
+  margin-left: auto;
+}
+.lpc-iconbtn {
+  min-width: 30px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--lpc-surf);
+  color: var(--lpc-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.lpc-iconbtn:hover {
+  background: #ebebe6;
+}
+
+/* Message list (.lpc .lpc-list outranks the classic .chat-area rules) */
+.lpc .lpc-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 10px 20px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  scrollbar-width: thin;
+}
+.lpc-day {
+  align-self: center;
+  font-size: 11px;
+  color: var(--lpc-muted);
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: var(--lpc-surf);
+}
+.lpc-row {
+  display: flex;
+  gap: 10px;
+  min-width: 0;
+}
+.lpc-avatar {
+  flex: none;
+  border-radius: 50%;
+  color: #fff;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.lpc-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  max-width: min(560px, 100%);
+  flex: 1;
+}
+.lpc-meta {
+  font-size: 12px;
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+.lpc-meta span {
+  color: var(--lpc-muted);
+}
+.lpc-meta .lpc-role + .lpc-time::before {
+  content: "· ";
+}
+.lpc-bubble {
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.lpc-row.person .lpc-bubble {
+  white-space: pre-wrap;
+}
+.lpc-row.bot .lpc-bubble {
+  align-self: flex-start;
+  max-width: 100%;
+  background: rgba(var(--lpc-tint, var(--lpc-bot-rgb, 33, 71, 201)), 0.06);
+  padding: 10px 14px;
+  border-radius: 4px 16px 16px 16px;
+}
+.lpc-bubble > :first-child {
+  margin-top: 0;
+}
+.lpc-bubble > :last-child {
+  margin-bottom: 0;
+}
+.lpc-bubble p {
+  margin: 0 0 8px;
+}
+.lpc-bubble pre {
+  background: #fff;
+  border: 1px solid var(--lpc-line);
+  border-radius: 10px;
+  padding: 10px;
+  overflow: auto;
+  font-size: 12.5px;
+}
+.lpc-bubble code {
+  font-size: 12.5px;
+}
+.lpc-bubble table {
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.lpc-bubble th,
+.lpc-bubble td {
+  border-bottom: 1px solid var(--lpc-line);
+  padding: 6px 8px;
+  text-align: left;
+}
+.lpc-bubble.streaming::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 14px;
+  margin-left: 2px;
+  vertical-align: -2px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.45;
+  animation: lpc-blink 1s steps(2) infinite;
+}
+@keyframes lpc-blink {
+  50% {
+    opacity: 0;
+  }
+}
+.lpc-bubble.error {
+  background: #fdf0ee !important;
+  color: #a1281a;
+}
+.lpc-bubble.quiet {
+  color: var(--lpc-muted);
+  font-style: italic;
+}
+
+/* Hover actions (copy / edit): quiet until the row is hovered or tapped. */
+.lpc-actions {
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.lpc-row:hover .lpc-actions,
+.lpc-row.revealed .lpc-actions,
+.lpc-actions:focus-within {
+  opacity: 1;
+}
+.lpc-actions .msg-actions {
+  margin: 0;
+}
+
+/* Status line */
+.lpc-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--lpc-muted);
+}
+.lpc-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--lp-working, #3dae6a);
+}
+.lpc-status.working .lpc-dot {
+  animation: lpc-pulse 1.6s ease-in-out infinite;
+}
+.lpc-status.waiting .lpc-dot {
+  background: var(--lp-needs, #c2551a);
+}
+.lpc-status.error .lpc-dot {
+  background: #c0392b;
+}
+@keyframes lpc-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* Steps disclosure */
+.lpc-steps {
+  font-size: 12px;
+  color: var(--lpc-muted);
+}
+.lpc-steps summary {
+  cursor: pointer;
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.lpc-steps summary::-webkit-details-marker {
+  display: none;
+}
+.lpc-steps summary::before {
+  content: "›";
+  display: inline-block;
+  transition: transform 0.15s;
+}
+.lpc-steps[open] summary::before {
+  transform: rotate(90deg);
+}
+.lpc-steps-body {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--lpc-surf);
+}
+
+/* Handoff between bots */
+.lpc-handoff {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--lpc-surf);
+  font-size: 13px;
+}
+.lpc-handoff-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.lpc-handoff-avatars {
+  display: inline-flex;
+}
+.lpc-handoff-avatars .lpc-avatar + .lpc-avatar {
+  margin-left: -6px;
+  box-shadow: 0 0 0 2px var(--lpc-surf);
+}
+.lpc-handoff small {
+  display: block;
+  color: var(--lpc-muted);
+  font-size: 11.5px;
+}
+
+/* Decision / question card */
+.lpc-decision {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 16px;
+  background: #fff;
+  border: 1.5px solid rgba(var(--lpc-tint, var(--lpc-bot-rgb, 33, 71, 201)), 0.35);
+  font-size: 13px;
+  max-width: 560px;
+}
+.lpc-decision-top {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+.lpc-decision-text {
+  flex: 1;
+  min-width: 0;
+  line-height: 1.45;
+  padding-top: 4px;
+}
+.lpc-params {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+.lpc-params dt {
+  color: var(--lpc-muted);
+  text-transform: capitalize;
+}
+.lpc-params dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.lpc-decision-buttons {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.lpc-btn {
+  min-height: 36px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid #dcdcd6;
+  background: #fff;
+  color: var(--lpc-ink);
+  font: inherit;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.lpc-btn.dark {
+  border: 0;
+  background: var(--lpc-ink);
+  color: #fff;
+}
+.lpc-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.lpc-link {
+  align-self: flex-end;
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  font-size: 12px;
+  color: var(--lpc-muted);
+  text-decoration: underline;
+  cursor: pointer;
+}
+.lpc-decision-done {
+  margin: 0;
+  color: var(--lpc-muted);
+}
+.lpc-decision-why,
+.lpc-question {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lpc-question p {
+  margin: 0;
+  line-height: 1.45;
+}
+.lpc-decision input {
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 0;
+  background: var(--lpc-surf);
+  font: inherit;
+  color: var(--lpc-ink);
+  outline: none;
+}
+.lpc-decision input:focus-visible {
+  box-shadow: 0 0 0 2px rgba(var(--lpc-tint, var(--lpc-bot-rgb, 33, 71, 201)), 0.5);
+}
+.lpc-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lpc-options button {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid #dcdcd6;
+  background: #fff;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.lpc-options button[aria-pressed="true"] {
+  border-color: var(--lpc-ink);
+  background: var(--lpc-ink);
+  color: #fff;
+}
+.lpc-error {
+  margin: 0;
+  color: #a1281a;
+  font-size: 12px;
+}
+
+/* File card */
+.lpc-file {
+  border-radius: 14px;
+  background: #fff;
+  border: 1px solid var(--lpc-line);
+  overflow: hidden;
+  max-width: 560px;
+}
+.lpc-file-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px;
+}
+.lpc-file-icon {
+  width: 40px;
+  height: 48px;
+  flex: none;
+  border-radius: 8px;
+  background: rgba(var(--lpc-tint, var(--lpc-bot-rgb, 33, 71, 201)), 0.1);
+  color: rgb(var(--lpc-tint, var(--lpc-bot-rgb, 33, 71, 201)));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.lpc-file-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lpc-file-text strong {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lpc-file-text small {
+  font-size: 11px;
+  color: var(--lpc-muted);
+}
+.lpc-chip {
+  min-height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--lpc-surf);
+  color: var(--lpc-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.lpc-chip:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.lpc-file-preview {
+  border-top: 1px solid var(--lpc-line);
+}
+.lpc-file-preview p {
+  margin: 0;
+  padding: 14px;
+  font-size: 12.5px;
+  color: var(--lpc-muted);
+}
+.lpc-file-preview pre {
+  margin: 0;
+  padding: 12px;
+  max-height: 360px;
+  overflow: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+/* Any other existing inline card (connector, PR, widget…) */
+.lpc-attach {
+  max-width: 560px;
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+/* Composer area under the list */
+.lpc .lpc-compose {
+  align-items: stretch;
+  border-top: 0;
+  flex: none;
+  padding: 8px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.lpc-compose-note {
+  margin: 0 4px;
+  font-size: 11.5px;
+  color: var(--lpc-muted);
+}
+.lpc-mentions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lpc-mentions button {
+  min-height: 28px;
+  padding: 0 10px 0 4px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--lpc-surf);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.lpc-uploads {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.lpc-uploads span {
+  min-height: 28px;
+  padding: 0 4px 0 10px;
+  border-radius: 999px;
+  background: var(--lpc-surf);
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 240px;
+}
+.lpc-uploads span > em {
+  font-style: normal;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lpc-uploads button {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+}
+
+/* Pill input (LPChat / MChat) */
+.lpc-pill {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 6px 6px 6px 8px;
+  border-radius: 26px;
+  border: 1px solid #dcdcd6;
+  background: #fff;
+}
+.lpc-pill:focus-within {
+  border-color: rgba(var(--lpc-bot-rgb, 33, 71, 201), 0.55);
+}
+.lpc-pill textarea {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  max-height: 130px;
+  padding: 10px 4px;
+  border: 0;
+  outline: none;
+  resize: none;
+  background: transparent;
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--lpc-ink);
+  box-sizing: border-box;
+}
+.lpc-pill-icon {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 50%;
+  border: 0;
+  background: transparent;
+  color: var(--lpc-muted);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.lpc-pill-icon:hover {
+  background: var(--lpc-surf);
+  color: var(--lpc-ink);
+}
+.lpc-pill-trailing {
+  display: flex;
+  align-items: center;
+  height: 40px;
+}
+.lpc-send {
+  width: 40px;
+  height: 40px;
+  flex: none;
+  border-radius: 50%;
+  border: 0;
+  background: var(--lpc-ink);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.lpc-send:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.lpc-stop {
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: #fff;
+}
+.lpc-sr {
+  position: absolute;
+  left: -9999px;
+}
+
+/* Empty chat, edit-in-place, errors */
+.lpc-empty {
+  margin: auto 0;
+  align-self: center;
+  max-width: 320px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  color: var(--lpc-muted);
+  font-size: 13px;
+}
+.lpc-empty strong {
+  color: var(--lpc-ink);
+  font-size: 15px;
+}
+.lpc-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 260px;
+}
+.lpc-edit textarea {
+  border: 1px solid #dcdcd6;
+  border-radius: 12px;
+  padding: 8px 10px;
+  font: inherit;
+  resize: vertical;
+}
+.lpc-error-text {
+  color: #a1281a;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.lpc-error-text small {
+  font-size: 11.5px;
+  opacity: 0.85;
+  user-select: all;
+}
+.lpc-streaming > :last-child::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 14px;
+  margin-left: 2px;
+  vertical-align: -2px;
+  border-radius: 1px;
+  background: currentColor;
+  opacity: 0.45;
+  animation: lpc-blink 1s steps(2) infinite;
+}
+
+/* Phone (MChat / MGroup): person bubbles right and dark, bot bubbles white. */
+@media (max-width: 900px) {
+  .lpc .lpc-list {
+    padding: 4px 16px 16px;
+    gap: 14px;
+    background: var(--lp-bg, #fafaf7);
+  }
+  .lpc-row {
+    gap: 8px;
+  }
+  .lpc-row .lpc-avatar {
+    width: 28px !important;
+    height: 28px !important;
+    font-size: 12px !important;
+  }
+  .lpc-row.person {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+  }
+  .lpc-row.person > .lpc-avatar {
+    display: none;
+  }
+  .lpc-row.person .lpc-col {
+    align-items: flex-end;
+    gap: 4px;
+  }
+  .lpc-row.person .lpc-meta {
+    font-size: 11px;
+    gap: 4px;
+  }
+  .lpc-row.person .lpc-meta strong {
+    font-weight: 400;
+    color: var(--lpc-muted);
+  }
+  .lpc-row.person .lpc-meta .lpc-time::before {
+    content: "· ";
+  }
+  .lpc-row.person .lpc-bubble {
+    max-width: 270px;
+    background: var(--lpc-ink);
+    color: #fff;
+    padding: 10px 12px;
+    border-radius: 16px 4px 16px 16px;
+    line-height: 1.45;
+  }
+  .lpc-row.bot .lpc-col {
+    max-width: 290px;
+    gap: 4px;
+  }
+  .lpc-row.bot .lpc-meta {
+    font-size: 11px;
+    gap: 4px;
+  }
+  .lpc-row .lpc-meta .lpc-role {
+    display: none;
+  }
+  .lpc-row.bot .lpc-meta .lpc-time::before {
+    content: "· ";
+  }
+  .lpc-file-row {
+    flex-wrap: wrap;
+  }
+  .lpc-file-text {
+    flex: 1 1 140px;
+  }
+  .lpc-row.bot .lpc-bubble {
+    background: #fff;
+    padding: 10px 12px;
+    border-radius: 4px 16px 16px 16px;
+    box-shadow: 0 1px 2px rgba(20, 20, 30, 0.05);
+    line-height: 1.45;
+  }
+  .lpc-decision {
+    padding: 12px;
+  }
+  .lpc-decision-buttons .lpc-btn {
+    flex: 1;
+    min-height: 40px;
+  }
+  .lpc-actions {
+    display: none;
+  }
+  .lpc-row.revealed .lpc-actions {
+    display: block;
+  }
+  .lpc-head {
+    display: none;
+  }
+  .lpc .lpc-compose {
+    padding: 8px 12px calc(14px + env(safe-area-inset-bottom));
+  }
+  .lpc-pill {
+    border: 0;
+    border-radius: 999px;
+    box-shadow: 0 4px 16px rgba(20, 20, 30, 0.1);
+    padding: 6px 6px 6px 14px;
+  }
+  .lpc-pill-icon {
+    margin-left: -8px;
+  }
+}
