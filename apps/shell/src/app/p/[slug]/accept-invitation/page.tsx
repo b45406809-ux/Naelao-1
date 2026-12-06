@@ -6,6 +6,7 @@ import { useProduct } from "@/lib/product-context";
 import { useProductAuth, useSessionCredentials } from "@/lib/auth-provider";
 import { redeemSpaceMemberInvitation } from "@/lib/api";
 import { parseSpaceInvitationFragment } from "@/lib/space-invitation-link";
+import { AuthFrame } from "@/components/live/AuthFrame";
 
 export default function AcceptSpaceInvitationPage() {
   const product = useProduct();
@@ -42,32 +43,49 @@ export default function AcceptSpaceInvitationPage() {
   }
 
   return (
-    <main style={{ maxWidth: 620, margin: "8vh auto", padding: 24 }}>
-      <div className="settings-block" style={{ padding: 24 }}>
-        <h1 style={{ fontSize: 22 }}>Join {product.product_name} Space</h1>
-        <p className="settings-section-sub">Accepting adds your verified Product account to the invited Space. Any selected template role remains a review proposal; it does not grant additional Project, app, Knowledge, channel, assistant, or spending access.</p>
-        {!accepted && !isHydrated && <p role="status">Checking your sign-in…</p>}
-        {!accepted && isHydrated && !isAuthenticated && <div>
-          <p>You must sign in first, then reopen the invitation link. The invitation token is held in this link's fragment, not sent to the website server.</p>
-          <Link className="btn btn-primary btn-sm" href={"/p/" + encodeURIComponent(product.slug) + "/login"} target="_blank" rel="noreferrer">Sign in to this Product</Link>
-          <button className="btn btn-ghost btn-sm" type="button" onClick={() => window.location.reload()} style={{ marginLeft: 8 }}>I signed in; reload</button>
-        </div>}
-        {!accepted && isHydrated && isAuthenticated && <div>
-          <p>Continue with the signed-in Product account. The server verifies the matching email and the inviter's current authority.</p>
-          <button className="btn btn-primary btn-sm" type="button" onClick={() => void accept()} disabled={!invite || submitting}>
+    <AuthFrame
+      wide
+      title={`Join ${product.product_name} Space`}
+      sub="Accepting adds your verified Product account to the invited Space. Any selected template role remains a review proposal; it does not grant additional Project, app, Knowledge, channel, assistant, or spending access."
+    >
+      {!accepted && !isHydrated && <p role="status" className="lau-note">Checking your sign-in…</p>}
+      {!accepted && isHydrated && !isAuthenticated && (
+        <>
+          <p className="lau-note">You must sign in first, then reopen the invitation link. The invitation token is held in this link&apos;s fragment, not sent to the website server.</p>
+          <div className="lau-row">
+            <Link className="lau-btn" href={"/p/" + encodeURIComponent(product.slug) + "/login"} target="_blank" rel="noreferrer">
+              Sign in to this Product
+            </Link>
+            <button className="lau-btn lau-btn-ghost" type="button" onClick={() => window.location.reload()}>
+              I signed in; reload
+            </button>
+          </div>
+        </>
+      )}
+      {!accepted && isHydrated && isAuthenticated && (
+        <>
+          <p className="lau-note">Continue with the signed-in Product account. The server verifies the matching email and the inviter&apos;s current authority.</p>
+          <button className="lau-btn" type="button" onClick={() => void accept()} disabled={!invite || submitting}>
             {submitting ? "Accepting…" : "Accept Space invitation"}
           </button>
-        </div>}
-        {accepted && <div role="status" style={{ marginTop: 16 }}>
-          <h2 style={{ fontSize: 17 }}>Invitation accepted</h2>
-          <p>Your Space membership role is <strong>{accepted.role}</strong>. {accepted.businessRoleId
-            ? "The " + accepted.businessRoleId + " template role is recorded as a proposal for the Space owner to review."
-            : "No template business role was selected."}</p>
-          <p>Additional resource grants applied: no.</p>
-          <Link className="btn btn-primary btn-sm" href={"/p/" + encodeURIComponent(product.slug)}>Continue to {product.product_name}</Link>
-        </div>}
-        {error && <p role="alert" style={{ color: "#dc2626", marginTop: 14 }}>{error}</p>}
-      </div>
-    </main>
+        </>
+      )}
+      {accepted && (
+        <div role="status" className="lau-accepted">
+          <h2>Invitation accepted</h2>
+          <p className="lau-note">
+            Your Space membership role is <strong>{accepted.role}</strong>.{" "}
+            {accepted.businessRoleId
+              ? "The " + accepted.businessRoleId + " template role is recorded as a proposal for the Space owner to review."
+              : "No template business role was selected."}
+          </p>
+          <p className="lau-note">Additional resource grants applied: no.</p>
+          <Link className="lau-btn" href={"/p/" + encodeURIComponent(product.slug)}>
+            Continue to {product.product_name}
+          </Link>
+        </div>
+      )}
+      {error && <p role="alert" className="lau-error">{error}</p>}
+    </AuthFrame>
   );
 }

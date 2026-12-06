@@ -12,7 +12,7 @@
 import * as React from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { Button, FormInput } from "@naelao/ui";
+import { AuthField, AuthFrame } from "@/components/live/AuthFrame";
 import { useProduct } from "@/lib/product-context";
 import { useProductAuth, useSessionCredentials } from "@/lib/auth-provider";
 import { verifyEmail, resendVerification } from "@/lib/productAccount";
@@ -113,103 +113,65 @@ export default function VerifyEmailPage() {
     }
   }
 
+  const formProps = {
+    manualToken,
+    setManualToken,
+    onManualSubmit: handleManualSubmit,
+    knownEmail,
+    resendEmail,
+    setResendEmail,
+    onResend: handleResend,
+    resendSent,
+  };
+
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 24,
-        background: "var(--bg)",
-      }}
+    <AuthFrame
+      title="Verify your email"
+      sub={
+        status === "idle"
+          ? knownEmail
+            ? `We sent a verification link to ${knownEmail}. Click it, or paste the token below.`
+            : "Check your email for a verification link, or paste the token below."
+          : undefined
+      }
+      foot={
+        isHydrated && isAuthenticated && status !== "verified" ? (
+          <Link href={`/p/${product.slug}`} className="lau-link">
+            Skip for now
+          </Link>
+        ) : undefined
+      }
     >
-      <div
-        style={{
-          width: "100%",
-          maxWidth: 400,
-          background: "var(--surface)",
-          border: "1px solid var(--border)",
-          borderRadius: "var(--radius)",
-          padding: 28,
-          boxShadow: "var(--shadow-md)",
-        }}
-      >
-        <h1
-          style={{
-            fontFamily: "'DM Sans',sans-serif", fontWeight: 600,
-            fontSize: 22,
-            marginBottom: 4,
-            color: product.brand_color ?? "var(--text)",
-          }}
-        >
-          Verify your email
-        </h1>
+      {(status === "checking-token" || status === "verifying") && (
+        <p role="status" className="lau-note">Verifying…</p>
+      )}
 
-        {(status === "checking-token" || status === "verifying") && (
-          <p style={{ color: "var(--text2)", fontSize: 13, marginTop: 12 }}>Verifying…</p>
-        )}
-
-        {status === "verified" && (
-          <div>
-            <p style={{ color: "var(--text2)", fontSize: 13, marginTop: 12, marginBottom: 20 }}>
-              Your email is verified. Your free starting credits are now available.
-            </p>
-            {isHydrated && isAuthenticated ? (
-              <Button onClick={() => router.replace(`/p/${product.slug}`)}>Continue to {product.product_name}</Button>
-            ) : (
-              <Link href={`/p/${product.slug}/login`} style={{ color: "var(--accent)", fontSize: 13 }}>
-                Sign in to continue →
-              </Link>
-            )}
-          </div>
-        )}
-
-        {status === "error" && (
-          <div>
-            <p style={{ color: "#dc2626", fontSize: 12.5, marginTop: 12, marginBottom: 16 }}>{message}</p>
-            <ManualAndResendForms
-              manualToken={manualToken}
-              setManualToken={setManualToken}
-              onManualSubmit={handleManualSubmit}
-              knownEmail={knownEmail}
-              resendEmail={resendEmail}
-              setResendEmail={setResendEmail}
-              onResend={handleResend}
-              resendSent={resendSent}
-            />
-          </div>
-        )}
-
-        {status === "idle" && (
-          <div>
-            <p style={{ color: "var(--text2)", fontSize: 13, marginTop: 12, marginBottom: 16 }}>
-              {knownEmail
-                ? `We sent a verification link to ${knownEmail}. Click it, or paste the token below.`
-                : "Check your email for a verification link, or paste the token below."}
-            </p>
-            <ManualAndResendForms
-              manualToken={manualToken}
-              setManualToken={setManualToken}
-              onManualSubmit={handleManualSubmit}
-              knownEmail={knownEmail}
-              resendEmail={resendEmail}
-              setResendEmail={setResendEmail}
-              onResend={handleResend}
-              resendSent={resendSent}
-            />
-          </div>
-        )}
-
-        {isHydrated && isAuthenticated && status !== "verified" && (
-          <p style={{ marginTop: 20, fontSize: 12.5, color: "var(--text3)", textAlign: "center" }}>
-            <Link href={`/p/${product.slug}`} style={{ color: "var(--accent)" }}>
-              Skip for now
-            </Link>
+      {status === "verified" && (
+        <div className="lau-accepted">
+          <p role="status" className="lau-ok">
+            Your email is verified. Your free starting credits are now available.
           </p>
-        )}
-      </div>
-    </div>
+          {isHydrated && isAuthenticated ? (
+            <button type="button" className="lau-btn" onClick={() => router.replace(`/p/${product.slug}`)}>
+              Continue to {product.product_name}
+            </button>
+          ) : (
+            <Link href={`/p/${product.slug}/login`} className="lau-link">
+              Sign in to continue →
+            </Link>
+          )}
+        </div>
+      )}
+
+      {status === "error" && (
+        <>
+          <p role="alert" className="lau-error">{message}</p>
+          <ManualAndResendForms {...formProps} />
+        </>
+      )}
+
+      {status === "idle" && <ManualAndResendForms {...formProps} />}
+    </AuthFrame>
   );
 }
 
@@ -224,45 +186,43 @@ function ManualAndResendForms(props: {
   resendSent: boolean;
 }) {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-      <form onSubmit={props.onManualSubmit} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-        <label htmlFor="verify-email-token" style={{ display: "grid", gap: 5, color: "var(--text2)", fontSize: 12 }}>
-          Verification token
-        <FormInput
+    <>
+      <form onSubmit={props.onManualSubmit}>
+        <AuthField
           id="verify-email-token"
+          label="Verification token"
           type="text"
           placeholder="Paste verification token"
           value={props.manualToken}
           onChange={(e) => props.setManualToken(e.target.value)}
         />
-        </label>
-        <Button type="submit" disabled={!props.manualToken.trim()}>
+        <button type="submit" className="lau-btn" disabled={!props.manualToken.trim()}>
           Verify
-        </Button>
+        </button>
       </form>
 
-      <form onSubmit={props.onResend} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+      <div className="lau-or">or</div>
+
+      <form onSubmit={props.onResend}>
         {!props.knownEmail && (
-          <label htmlFor="verify-email-address" style={{ display: "grid", gap: 5, color: "var(--text2)", fontSize: 12 }}>
-            Email
-          <FormInput
+          <AuthField
             id="verify-email-address"
+            label="Email"
             type="email"
             placeholder="Your email"
             value={props.resendEmail}
             onChange={(e) => props.setResendEmail(e.target.value)}
           />
-          </label>
         )}
-        <Button type="submit" variant="secondary" disabled={!props.knownEmail && !props.resendEmail}>
+        <button type="submit" className="lau-btn lau-btn-ghost" disabled={!props.knownEmail && !props.resendEmail}>
           Resend verification email
-        </Button>
+        </button>
         {props.resendSent && (
-          <p style={{ color: "var(--text2)", fontSize: 12, textAlign: "center" }}>
+          <p role="status" className="lau-note">
             If that account exists and isn&apos;t yet verified, a new link is on its way.
           </p>
         )}
       </form>
-    </div>
+    </>
   );
 }

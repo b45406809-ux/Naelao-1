@@ -1,0 +1,431 @@
+/* Sign-in family (LPLogin desktop, MLogin phone). components/live/AuthFrame.tsx. */
+.lau {
+  --lau-ink: #17181c;
+  --lau-muted: #5f636b;
+  --lau-line: #dcdcd6;
+  --lau-shadow: 0 1px 2px rgba(20, 20, 30, 0.04), 0 12px 32px rgba(20, 20, 30, 0.07);
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+  padding: 24px;
+  box-sizing: border-box;
+  background: #fafaf7;
+  color: var(--lau-ink);
+  font-family: "Inter", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 13px;
+}
+.lau *,
+.lau *::before,
+.lau *::after {
+  box-sizing: border-box;
+}
+.lau-main {
+  padding: 40px 72px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.lau-brand {
+  font-family: "Space Grotesk", "Inter", sans-serif;
+  font-weight: 700;
+  font-size: 22px;
+}
+.lau-logo {
+  height: 32px;
+  align-self: flex-start;
+}
+.lau-crew {
+  display: none;
+}
+.lau-form {
+  margin: auto 0;
+  padding: 48px 0;
+  width: 100%;
+  max-width: 400px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.lau-form-wide {
+  max-width: 520px;
+}
+.lau-form h1 {
+  margin: 0;
+  font-family: "Space Grotesk", "Inter", sans-serif;
+  font-size: 36px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+}
+.lau-sub {
+  margin: 0 0 12px;
+  color: var(--lau-muted);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.lau-form form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.lau-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lau-field label {
+  font-size: 12px;
+  font-weight: 600;
+}
+.lau-field input {
+  min-height: 48px;
+  border-radius: 14px;
+  border: 1px solid var(--lau-line);
+  padding: 0 14px;
+  font: inherit;
+  font-size: 15px;
+  background: #fff;
+  color: var(--lau-ink);
+  outline: none;
+  width: 100%;
+}
+.lau-field input:focus {
+  border-color: var(--lau-ink);
+  box-shadow: 0 0 0 3px rgba(23, 24, 28, 0.08);
+}
+.lau-field input:disabled {
+  background: #f5f5f2;
+}
+.lau-btn {
+  min-height: 48px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--lau-ink);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 0 20px;
+  text-decoration: none;
+  cursor: pointer;
+  width: 100%;
+}
+.lau-btn:hover:not(:disabled) {
+  background: #000;
+}
+.lau-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.lau-btn-ghost {
+  background: #fff;
+  color: var(--lau-ink);
+  border: 1px solid var(--lau-line);
+}
+.lau-btn-ghost:hover:not(:disabled) {
+  background: #f5f5f2;
+}
+.lau-btn-quiet {
+  background: transparent;
+  color: var(--lau-muted);
+  min-height: 40px;
+}
+.lau-btn-quiet:hover:not(:disabled) {
+  background: transparent;
+  color: var(--lau-ink);
+}
+.lau-btn:focus-visible,
+.lau-tabs button:focus-visible,
+.lau a:focus-visible {
+  outline: 2px solid var(--lau-ink);
+  outline-offset: 2px;
+}
+.lau-or {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--lau-muted);
+  font-size: 12px;
+}
+.lau-or::before,
+.lau-or::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: #e4e4df;
+}
+.lau-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: #f0f0ec;
+  align-self: flex-start;
+}
+.lau-tabs button {
+  min-height: 36px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lau-muted);
+  cursor: pointer;
+}
+.lau-tabs button[aria-pressed="true"] {
+  background: #fff;
+  color: var(--lau-ink);
+  box-shadow: 0 1px 3px rgba(20, 20, 30, 0.1);
+}
+.lau-error {
+  margin: 0;
+  border-radius: 14px;
+  padding: 10px 14px;
+  background: rgba(180, 35, 24, 0.06);
+  color: #b42318;
+  font-size: 13px;
+}
+.lau-ok {
+  margin: 0;
+  border-radius: 14px;
+  padding: 10px 14px;
+  background: rgba(31, 107, 58, 0.08);
+  color: #1f6b3a;
+  font-size: 13px;
+}
+.lau-note {
+  margin: 0;
+  color: var(--lau-muted);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+.lau-link {
+  color: var(--lau-ink);
+  font-weight: 600;
+  font-size: 12px;
+  align-self: flex-start;
+}
+.lau-foot {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--lau-muted);
+}
+.lau-foot a {
+  color: var(--lau-ink);
+  font-weight: 600;
+}
+.lau-row {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.lau-row .lau-btn {
+  width: auto;
+}
+
+/* ── Illustration panel ── */
+.lau-art {
+  position: relative;
+  border-radius: 32px;
+  background: #f3ede6;
+  overflow: hidden;
+  min-height: 600px;
+}
+.lau-card {
+  position: absolute;
+  padding: 16px;
+  border-radius: 22px;
+  background: #fff;
+  box-shadow: var(--lau-shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lau-card-a {
+  left: 9%;
+  top: 10%;
+  width: min(300px, 70%);
+}
+.lau-card-b {
+  left: 40%;
+  top: 35%;
+  width: min(330px, 55%);
+  gap: 10px;
+}
+.lau-card-c {
+  left: 17%;
+  top: 62%;
+  width: min(360px, 70%);
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+}
+.lau-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--lau-muted);
+}
+.lau-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.lau-av {
+  position: relative;
+  flex: none;
+  border-radius: 50%;
+  color: #fff;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.lau-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 12px;
+  border-left: 2px solid #c2551a;
+  font-size: 12px;
+}
+.lau-muted {
+  color: var(--lau-muted);
+}
+.lau-ask {
+  flex: 1;
+}
+.lau-fake-btn {
+  min-height: 34px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--lau-ink);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+}
+.lau-tagline {
+  position: absolute;
+  left: 9%;
+  right: 9%;
+  bottom: 56px;
+  margin: 0;
+  font-family: "Space Grotesk", "Inter", sans-serif;
+  font-size: 22px;
+  line-height: 1.35;
+}
+
+@media (max-width: 1100px) {
+  .lau-main {
+    padding: 32px 40px;
+  }
+}
+
+/* ── Phone (MLogin) ── */
+@media (max-width: 900px) {
+  .lau {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0;
+  }
+  .lau-art {
+    display: none;
+  }
+  .lau-main {
+    padding: 24px 20px 32px;
+    min-height: 100vh;
+  }
+  .lau-crew {
+    display: flex;
+    justify-content: center;
+    margin: 48px 0 8px;
+  }
+  .lau-crew .lau-av + .lau-av {
+    margin-left: -8px;
+    box-shadow: 0 0 0 3px #fafaf7;
+  }
+  .lau-form {
+    margin: 0;
+    padding: 16px 0 0;
+    max-width: none;
+  }
+  .lau-form h1 {
+    font-size: 30px;
+    text-align: center;
+  }
+  .lau-sub {
+    text-align: center;
+  }
+  .lau-tabs {
+    align-self: center;
+  }
+  .lau-tabs button {
+    min-height: 44px;
+  }
+  .lau-foot {
+    text-align: center;
+  }
+  .lau-link {
+    align-self: center;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+}
+
+/* DeskDropLogin (shared component, unstyled markup) dressed as the board's secondary sign-in button. */
+.lau-deskdrop > div {
+  margin-top: 0 !important;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.lau-deskdrop button {
+  min-height: 48px;
+  width: 100%;
+  border-radius: 999px;
+  border: 1px solid var(--lau-line);
+  background: #fff;
+  color: var(--lau-ink);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.lau-deskdrop button:hover {
+  background: #f5f5f2;
+}
+.lau-deskdrop p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--lau-muted);
+  line-height: 1.5;
+}
+.lau-deskdrop code {
+  font-size: 12px;
+  background: #f5f5f2;
+  border-radius: 6px;
+  padding: 1px 6px;
+}
+.lau-deskdrop a {
+  color: var(--lau-ink);
+  font-weight: 600;
+}
+.lau-accepted {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.lau-accepted h2 {
+  margin: 0;
+  font-family: "Space Grotesk", "Inter", sans-serif;
+  font-size: 20px;
+  font-weight: 600;
+}

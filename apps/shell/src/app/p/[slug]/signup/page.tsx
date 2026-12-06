@@ -3,10 +3,10 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Button, FormInput } from "@naelao/ui";
 import { useProduct } from "@/lib/product-context";
 import { useProductAuth } from "@/lib/auth-provider";
 import { signUp } from "@/lib/productAccount";
+import { AuthField, AuthFrame } from "@/components/live/AuthFrame";
 
 export default function SignupPage() {
   const product = useProduct();
@@ -38,91 +38,34 @@ export default function SignupPage() {
   }
 
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 24,
-        background: "var(--bg)",
-      }}
+    <AuthFrame
+      title="Start your crew"
+      sub="Create your account, then hire your first bot."
+      foot={
+        <>
+          Already have an account? <Link href={`/p/${product.slug}/login`}>Sign in</Link>
+        </>
+      }
     >
-      <div
-        style={{
-          width: "100%",
-          maxWidth: 380,
-          background: "var(--surface)",
-          border: "1px solid var(--border)",
-          borderRadius: "var(--radius)",
-          padding: 28,
-          boxShadow: "var(--shadow-md)",
-        }}
-      >
-        {product.logo_url ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img src={product.logo_url} alt={product.product_name} style={{ height: 32, marginBottom: 16 }} />
-        ) : (
-          <h1
-            style={{
-              fontFamily: "'DM Sans',sans-serif", fontWeight: 600,
-              fontSize: 24,
-              marginBottom: 4,
-              color: product.brand_color ?? "var(--text)",
-            }}
-          >
-            {product.product_name}
-          </h1>
-        )}
-        <p style={{ color: "var(--text2)", fontSize: 13, marginBottom: 20 }}>Create your account</p>
-
-        <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <label htmlFor="signup-name" style={{ display: "grid", gap: 5, color: "var(--text2)", fontSize: 12 }}>
-            Name (optional)
-          <FormInput
-            id="signup-name"
-            type="text"
-            placeholder="Your name"
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-          />
-          </label>
-          <label htmlFor="signup-email" style={{ display: "grid", gap: 5, color: "var(--text2)", fontSize: 12 }}>
-            Email
-          <FormInput
-            id="signup-email"
-            type="email"
-            placeholder="name@example.com"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-          />
-          </label>
-          <label htmlFor="signup-password" style={{ display: "grid", gap: 5, color: "var(--text2)", fontSize: 12 }}>
-            Password
-          <FormInput
-            id="signup-password"
-            type="password"
-            placeholder="At least 8 characters"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            minLength={8}
-            required
-          />
-          </label>
-          {error && <div style={{ color: "#dc2626", fontSize: 12.5 }}>{error}</div>}
-          <Button type="submit" disabled={!isHydrated || submitting}>
-            {submitting ? "Creating account…" : "Create account"}
-          </Button>
-        </form>
-
-        <p style={{ marginTop: 16, fontSize: 12.5, color: "var(--text3)", textAlign: "center" }}>
-          Already have an account?{" "}
-          <Link href={`/p/${product.slug}/login`} style={{ color: "var(--accent)" }}>
-            Sign in
-          </Link>
-        </p>
-      </div>
-    </div>
+      <form onSubmit={handleSubmit}>
+        <AuthField id="signup-name" label="Name (optional)" type="text" autoComplete="name" placeholder="Your name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} />
+        <AuthField id="signup-email" label="Email" type="email" autoComplete="email" placeholder="you@business.com" value={email} onChange={(e) => setEmail(e.target.value)} required />
+        <AuthField
+          id="signup-password"
+          label="Password"
+          type="password"
+          autoComplete="new-password"
+          placeholder="At least 8 characters"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          minLength={8}
+          required
+        />
+        {error && <p className="lau-error" role="alert">{error}</p>}
+        <button type="submit" className="lau-btn" disabled={!isHydrated || submitting}>
+          {submitting ? "Creating account…" : "Create account"}
+        </button>
+      </form>
+    </AuthFrame>
   );
 }
