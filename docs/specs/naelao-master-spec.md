@@ -9262,3 +9262,217 @@ and [Lauren Tan's Grok Bot template](https://x.ai/bot/marketplace/bots/dr-eggbot
    agent needs a Naelao-native skill or template, write the smallest version that
    fits its current controls and test the intended caller path. Feed remaining
    hypotheses into the next Part 16 research wave.
+
+
+---
+
+## Part 20 — Low-cost modular voice and tools during a call
+
+Extend Parts 15 and 16. Compare a modular voice gateway with the existing
+cascade, OpenRouter audio turns, and a qualified native realtime candidate.
+The goal is usable in-app and phone conversations while real work runs through
+Naelao's existing planner, workers and approvals. The initial cost targets are
+$0.0025–$0.005 per connected in-app minute and $0.012–$0.018 per connected US
+outbound minute for a single call leg. Treat both as hypotheses. The shared $2
+inference cap and paid-provider restriction still apply. Keep Telnyx and other
+unfunded provider tests simulated unless exact free coverage and an authorized
+test endpoint are available.
+
+### 20.1 Transport and audio processing
+
+1. **Browser/mobile:** compare built-in acoustic echo cancellation and noise
+   suppression to client-side Alkove Focus and VAD. Only load the features used.
+   The 6.8 MB figure covers the full Alkove suite. Record shipped and compressed
+   asset sizes by device and version. Keep bounded pre-roll and trailing audio
+   to avoid clipping syllables, and use endpoint detection with a maximum turn
+   duration. Check double-talk, background noise, accents, low-end devices,
+   microphone permission, Bluetooth, battery and reconnect. Compare browser
+   Opus and silence suppression before crediting bandwidth savings. Client VAD
+   can reduce uploaded speech payload or STT billable input depending on adapter
+   billing. It does not reduce connected room or carrier minutes.
+2. **WebRTC into Naelao:** compare the existing authenticated browser voice path
+   with Cloudflare Realtime SFU and its WebSocket media adapters. The documented
+   SFU adapter uses separate ingest and egress directions and 48 kHz stereo
+   PCM between service and SFU. Normalize audio once at the gateway. Meter
+   decoded PCM egress as well as joins, TURN, conversions and gateway compute.
+   Compare RealtimeKit only if the chosen deployment supports a compatible
+   bot/media integration. Count all billable participants, including a bot
+   when it joins as an audio participant. Cloudflare documents 10,000 included
+   audio-only participant minutes per month and $0.0005 per minute thereafter.
+   At two billable participants the overage rate is $0.001 per connected call
+   minute. Verify actual project terms. Measure the cost of exports separately.
+3. **PSTN and SIP:** reuse the authenticated Telnyx Call Control and 8 kHz
+   PCMU WebSocket bridge as the current control. Evaluate a direct SIP/media
+   gateway only if it preserves signaling, identity, consent, DTMF, call receipts
+   and interruption. A normal phone caller has no Naelao client preprocessing,
+   so perform bounded VAD and cleanup on gateway ingress after decode. Use
+   public or synthetic audio and simulated carriers for the bulk of the work.
+   Separate real dial capability from inbound answer and playback.
+4. **Orchestration:** first measure the existing Agents/DO voice pipeline with
+   independent audio, tool and playback handling. Compare against a minimal
+   LiveKit Agents async-tools arm and Pipecat pipeline arm on authorized local
+   or Cloudflare compute. Adopt a framework or additional container only if
+   the measured turn and recovery gains justify its CPU, idle capacity,
+   networking, and operations. The transport orchestrator may propose host
+   operations. Durable jobs and authority continue through Naelao.
+
+Sources: [Alkove models](https://alkove.ai/docs/models/),
+[Cloudflare WebSocket adapter](https://developers.cloudflare.com/realtime/sfu/features/media-transport-adapters/websocket-adapter/),
+[RealtimeKit pricing](https://developers.cloudflare.com/realtime/realtimekit/platform/pricing/),
+[LiveKit async tools](https://docs.livekit.io/agents/logic/tools/async/),
+[Pipecat source](https://github.com/pipecat-ai/pipecat),
+and [Telnyx Voice API pricing](https://telnyx.com/pricing/voice-api).
+
+### 20.2 Speak and work at the same time
+
+Use separate lifecycles for microphone input, playback generation, and durable
+work. At utterance acceptance, bind the voice session, stable turn and resolved
+proposal to the host. Route simple bounded reads to an authorized fast path
+with a short deadline. Route slower reads, effects and calls to existing durable
+admission. Return a compact accepted/queued, needs-confirmation or rejected
+response as soon as it is known. Leave microphone capture active. Allow an
+unrelated voice turn to proceed while the job is running. Retain the approved
+tool arguments and host receipt outside the conversational context and expose
+status by job ID.
+
+Example: “Call the supplier and confirm Thursday. While you do that, explain
+our return policy.” Resolve the supplier to an authorized contact and apply
+Part 16's outbound, approval and budget rules. Persist the job and acknowledge
+its real status. Continue on the return policy without waiting for the outbound
+leg. An executor must verify an actual dial path before claiming the candidate
+supports it. With no eligible live endpoint, dispatch to a fixture carrier.
+Link the separate outbound leg to the initiating conversation. Update the chat
+card when evidence arrives and speak a brief update only when the caller
+requests it or the conversation is idle and the update is useful.
+
+Interruption cancels queued speech and any disposable reply computation, and
+clears unplayed audio by generation ID. It does not cancel an admitted action.
+A separate authorized `cancel_task` updates job state. Lost acknowledgments,
+duplicate tool calls, call drop, provider retry, and reconnect reuse the durable
+operation key. Acknowledge success only with the relevant receipt. Route a
+clarification from a running job back as a scoped question or card while
+keeping unrelated dialogue available. Distinguish proposed, approved, attempted,
+confirmed, failed and outcome-unknown effects in the recap. Use the same
+authority checks at final dispatch for calendar, CRM, search, calls and other MCP
+tools. A model's output does not grant permissions.
+
+LiveKit's async-tool updates and Pipecat's interruption behavior are comparison
+inputs. A framework task that survives interruption may still end when the
+session/process ends. Verify that the host job survives that boundary, can be
+resumed and settles exactly once. Use the existing scheduled-job limits where
+the invocation originates from that path.
+
+### 20.3 Select cheaper speech and reasoning by measured result
+
+| Stage | Candidates and selection |
+|---|---|
+| STT | Whisper Turbo via the lowest eligible OpenRouter endpoint as the cheap control. Compare MAI-Transcribe 2.5 at $0.10/hour ($0.00167/min) and, under verified eligibility, Telnyx Parakeet at $0.0015/min. Run the same 8 kHz and browser fixtures. Distinguish batch endpointing from real incremental transcription. Verify pricing units, billed minimum duration and speech-only vs connected-minute charging. |
+| Dialogue and tools | Keep pinned GLM 5.3 Flash for the comparable reference and planner work. Use deterministic routing or the Decisions API where a bounded choice suffices. Compare a qualified cheap text candidate on concise spoken replies and correct tool handoffs. GPT Audio Mini is the direct audio-turn comparator from Part 15. Avoid counting it as cloud text reasoning while also attributing its generated audio to an external TTS path. |
+| TTS | Compare approved current cloud voice, OpenRouter Kokoro ($0.99/M characters at the listed low endpoint), and eligible Telnyx Inworld Mini ($5.50/M characters). Test real streaming, PCM/format conversion and interruption. Compare on-device Phonon 31M as a browser/mobile option. Verify the exact model/voice licenses and commercial rights, supported languages, CPU and asset delivery cost. Measure a small native/browser voice fallback and check any tiny-voca candidate's source, license and supported runtime before inclusion. A client-only voice does not serve a PSTN caller. |
+| Playback and context | Stream complete, safe phrase units where the provider supports it. Avoid speaking tool results before grant and receipt checks. Reuse call recap state and recent turns to reduce repeated context. Meter tokens, time and cache costs. Verify first audible chunk and check that stale playback never resumes after barge-in. |
+
+Sources: [MAI-Transcribe 2.5](https://openrouter.ai/microsoft/mai-transcribe-2.5-20261203),
+[Kokoro](https://openrouter.ai/hexgrad/kokoro-82m),
+[Telnyx STT](https://telnyx.com/pricing/speech-to-text),
+[Telnyx TTS](https://telnyx.com/pricing/text-to-speech),
+and [Phonon source and licensing](https://github.com/gradium-ai/xn-ptts/).
+
+### 20.4 Cost and acceptance
+
+Illustrative usage per connected conversation minute: 0.45 billable audio
+minutes at $0.00167/min for STT ($0.00075), 12,000 input and 1,000 billable output
+tokens at Part 15's $0.15/M and $0.50/M ceilings ($0.00230), and 500 synthesized
+characters at $0.99/M ($0.000495). The model subtotal is about $0.00355. With
+eligible two-participant RealtimeKit overage this is about $0.00455/min before
+gateway compute, storage and tool costs. With Telnyx's illustrative US outbound
+$0.002 call control + $0.005 SIP + $0.0035 media streaming it is about
+$0.01405/min before those costs. If STT bills the full minute, the latter
+becomes about $0.01497/min before those costs. Price the actual country,
+codec/transport, account and rounding before any paid call. Compare with the
+same workload and a verified Grok Voice model and invoice definition. The
+user's $0.08/min reference is a benchmark assumption until matched. Standalone
+speech, AI Assistants, Voice API and SIP pricing are distinct.
+
+Count both legs of overlapping supervisor/customer or background supplier calls.
+Include ringing, silence, failed attempts, STT minimums, context growth, transfer,
+recording/export, compute, egress, tool fees, and any fixed number or platform
+charges. Track BYOK usage payer separately. Naelao still incurs platform costs
+for transport, orchestration, queues, storage and monitoring. Report per connected
+minute and per successfully completed call at representative volume.
+
+Start with model-free contract and timing replay. Compare a silent control, clean
+speech, noisy capture, brief pauses inside an utterance, an interrupted response,
+and overlapping short reads and long-running jobs. Include a delayed fixture
+outbound call while discussing a second topic, follow-up clarification, hangup,
+duplicate start and a denied action. Time utterance end to audio at the receiver,
+audio stop after interruption, first durable acknowledgment and completed job.
+Measure p50/p95/p99, device CPU and memory, clipping/error rates, correct
+once-only actions, and total cost. Treat under 800 ms first audio as a stretch
+target for ordinary fast turns, separate from the existing 2-second p95 target.
+Report the workload and warm/cold status. Then run small approved live samples
+and label PSTN, browser and device results separately. A simulated call can
+establish host behavior and leaves real carrier audio delivery open.
+
+The first checkpoint extends the existing cascade with a fixture tool that
+returns a durable job acknowledgment and proves a second audio turn completes
+before the job finishes. Then compare on-device preprocessing and WebRTC
+transport with the same scripts, followed by the lowest-cost speech candidates
+and the simulated PSTN leg. Move to real outbound acceptance only when the
+actual dial route, authority, eligible endpoint and cost coverage are verified.
+
+
+
+### 20.5 Voice latency budgets and regression checks
+
+Measure from the last audible syllable at the caller fixture to the first
+meaningful assistant audio at the receiver. Measure connected call setup,
+provider time to first byte, playback buffering and delivery separately. A filler
+or acknowledgment has its own metric. It does not count as the first answer
+about the requested topic. Use the same timing definition across the cascade,
+OpenRouter audio turns and native realtime where each supports the scenario.
+
+| Stage | Warm web planning budget |
+|---|---:|
+| End-of-turn detection after the last syllable | 250 ms |
+| Transport and audio conversion across both directions | 100 ms |
+| Final transcript after turn detection | 150 ms |
+| Model response to first complete speakable phrase | 250 ms |
+| Synthesis to first playable chunk | 150 ms |
+| Receiver buffering and playback | 100 ms |
+| **Total planning budget** | **1,000 ms** |
+
+These are engineering allocations for the ordinary text cascade. Some stages
+overlap. Use traces to measure the critical path and measure end-to-end
+percentiles directly. Never add stage percentiles or compare a provider's
+first-byte time to audible latency. Retain the under-800 ms warm web stretch
+target for short turns without tools when overlap and prewarming permit it.
+
+| Experience | Initial target and measurement |
+|---|---|
+| Warm browser, short turn without a tool | p50 ≤ 1.0 s and p95 ≤ 2.0 s from end of speech to meaningful audio. |
+| PSTN, short turn without a tool | p50 ≤ 1.3 s and existing p95 ≤ 2.0 s after the call connects. Track dial-to-answer, answer-to-greeting and the caller's turn separately by route. |
+| Barge-in | Speech onset to last stale audible sample on the receiver p95 ≤ 200 ms on web and ≤ 300 ms on simulated PSTN. Verify the real handset path separately. |
+| Background job acknowledgment | p95 ≤ 350 ms from host receipt of valid arguments to a durable queued, confirmation-required or rejected receipt, under the normal test load. Track audible acknowledgment separately. |
+| Second voice turn during background work | Hold the job open for at least 5 s after receipt. At p95, meaningful audio about the second topic starts within 2.0 s of that turn's last syllable. It starts before the job finishes. Verify exactly one authorized job and no false completion. |
+| Read or action result | Time the external effect separately. Check that status reads and unrelated conversation still meet their own targets while a dependency is slow. |
+| Cold join or reconnect | Report tap-to-mic-ready, media connected, and first audible answer separately. Show cold asset download and carrier setup in the report. Confirm old audio never resumes and admitted jobs keep their state. |
+
+Collect monotonic timestamps at capture and playback plus correlated server
+events for turn end, STT final, first speakable phrase, synthesis, durable
+admission, external dispatch and receipt. On the web, measure actual played
+audio. On PSTN use an approved audio capture endpoint or label carrier event
+timings as a proxy. Keep clock error visible when correlating across hosts.
+Warm and cold sessions, device and codec, noise conditions, network RTT and
+loss, region, and concurrency all need separate counts and p50/p95/p99. Track
+discarded speech, false endpointing, retries, dropouts, task correctness and
+cost beside latency. A system cannot pass by clipping a customer's last words
+or omitting slow, failed, or timed-out attempts.
+
+Use model-free audio and tool replay for broad coverage, degraded network
+conditions and the multi-tenant ramps in Part 16. Use the existing shared $2
+inference budget for a small set of matched live samples only. Report live
+sample counts and avoid claiming a stable tail percentile from a small sample.
+Profile the latency budget before optimizing. Try overlapping streaming STT
+with input, warming the chosen path, shortening the first meaningful phrase,
+and canceling stale playback promptly. Preserve approval, recognition and
+receipt correctness when reducing latency.
