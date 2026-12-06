@@ -1,0 +1,340 @@
+/* Live plan UI — Dashboard, New session and Sign in (LP6). Shared tokens and primitives live in
+   live.css and live-pages.css; only page-specific layout is here. */
+
+/* ── Dashboard ── */
+.lp-crew-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.lp-crew-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 18px;
+  text-decoration: none;
+  color: var(--lp-ink);
+  min-width: 0;
+  min-height: 44px;
+  transition: box-shadow 0.15s;
+}
+.lp-crew-tile:hover {
+  box-shadow: 0 0 0 1px rgba(23, 24, 28, 0.08);
+}
+.lp-crew-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.lp-crew-status {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex: none;
+}
+.lp-crew-desc {
+  font-size: 12px;
+  color: var(--lp-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lp-upcoming {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  min-width: 0;
+}
+.lp-upcoming-time {
+  width: 52px;
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+}
+.lp-upcoming-text {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.lp-daybars {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 140px;
+}
+.lp-daybars > span {
+  flex: 1;
+  min-width: 0;
+  border-radius: 6px 6px 2px 2px;
+  background: var(--lp-ink);
+}
+.lp-daybars-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 10px;
+  font-size: 11px;
+  color: var(--lp-muted);
+}
+.lp-dash-more {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 16px;
+}
+.lp-mini-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0;
+  font-size: 12.5px;
+  color: var(--lp-muted);
+  min-width: 0;
+}
+.lp-mini-row > :first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--lp-ink);
+}
+.lp-mini-row > :last-child:not(:first-child) {
+  flex: none;
+  font-size: 11px;
+}
+.lp-scroll {
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+/* ── New session ── */
+.home-view.lp-new {
+  align-items: stretch;
+  padding: 24px 24px 40px;
+  background: var(--lp-bg);
+}
+.home-view.lp-new::before,
+.home-view.lp-new::after {
+  display: none;
+}
+.lp-new-inner {
+  width: 100%;
+  max-width: 1040px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.lp-new-hero {
+  padding-top: 24px;
+}
+.lp-new-hero h1 {
+  margin: 6px 0 4px;
+  font-family: var(--lp-head-font);
+  font-size: 34px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.lp-new-hero p {
+  margin: 0;
+  color: var(--lp-muted);
+  font-size: 15px;
+}
+.lp-new-composer {
+  padding: 18px 20px;
+}
+.lp-new-composer .input-container {
+  max-width: none;
+  border-radius: 18px;
+}
+.lp-new-composer > div > * {
+  max-width: none;
+}
+
+/* ── Sign in ── */
+.lp-login {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 24px;
+  padding: 24px;
+  box-sizing: border-box;
+}
+.lp-login-main {
+  display: flex;
+  flex-direction: column;
+  padding: 40px clamp(16px, 6vw, 96px);
+}
+.lp-login-brand {
+  font-family: var(--lp-head-font);
+  font-weight: 700;
+  font-size: 22px;
+}
+.lp-login-form {
+  margin: auto 0;
+  padding: 40px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  max-width: 400px;
+}
+.lp-login-form h1 {
+  margin: 0;
+  font-family: var(--lp-head-font);
+  font-size: 36px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.lp-login-lede {
+  margin: 0 0 8px;
+  color: var(--lp-muted);
+  font-size: 15px;
+}
+.lp-login-form form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.lp-login-field {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+}
+.lp-page .lp-login-field input {
+  border: 1px solid #dcdcd6;
+  background: #fff;
+  color: var(--lp-ink);
+  font-family: inherit;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  border-radius: 14px;
+  padding: 0 14px;
+  font-size: 15px;
+  font-weight: 400;
+}
+.lp-login-submit {
+  min-height: 48px;
+  font-size: 14px;
+}
+.lp-login-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  padding: 4px;
+  background: var(--lp-surf);
+  border-radius: 999px;
+}
+.lp-login-tabs button {
+  min-height: 40px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  font: inherit;
+  font-weight: 600;
+  color: var(--lp-muted);
+  cursor: pointer;
+}
+.lp-login-tabs button[aria-pressed="true"] {
+  background: #fff;
+  color: var(--lp-ink);
+  box-shadow: 0 1px 2px rgba(20, 20, 30, 0.08);
+}
+.lp-login-error {
+  color: var(--lp-bad);
+  font-size: 12.5px;
+}
+.lp-login-foot {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--lp-muted);
+}
+.lp-login-foot a,
+.lp-login-forgot {
+  color: var(--lp-ink);
+  font-weight: 600;
+}
+.lp-login-forgot {
+  font-size: 12.5px;
+  text-align: right;
+}
+.lp-login-art {
+  position: relative;
+  border-radius: 32px;
+  background: #f3ede6;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 24px;
+  padding: 48px clamp(24px, 5vw, 64px);
+}
+.lp-login-art .lp-card {
+  max-width: 340px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lp-login-art .lp-card:nth-child(2) {
+  align-self: flex-end;
+}
+.lp-login-art-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+.lp-login-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-left: 12px;
+  border-left: 2px solid #c2551a;
+  font-size: 12px;
+}
+.lp-login-tagline {
+  margin: 0;
+  max-width: 420px;
+  font-family: var(--lp-head-font);
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+@media (max-width: 900px) {
+  .lp-crew-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .home-view.lp-new {
+    padding: 14px 14px 96px;
+  }
+  .lp-new-hero {
+    padding-top: 8px;
+  }
+  .lp-new-hero h1 {
+    font-size: 26px;
+  }
+  .lp-login {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0;
+  }
+  .lp-login-main {
+    padding: 28px 20px;
+  }
+  .lp-login-form {
+    padding: 32px 0;
+  }
+  .lp-login-form h1 {
+    font-size: 28px;
+  }
+  .lp-login-art {
+    display: none;
+  }
+}

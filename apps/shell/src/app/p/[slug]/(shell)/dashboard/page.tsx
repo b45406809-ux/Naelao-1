@@ -22,7 +22,11 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Card, CardLabel, CardValue, CardSub, Badge, type BadgeColor } from "@naelao/ui";
+import { Badge } from "@naelao/ui";
+import { LiveBotAvatar, LiveCard, LiveChips, LivePage, LivePageHeader, LiveStat, type LiveTone } from "@/components/live/LivePage";
+import { botColor } from "@/lib/bot-color";
+import { botHref } from "@/lib/bot-routes";
+import "@/app/live-pages-core-dash.css";
 import { ALLOWED_MODELS, GLM_5_3_FLASH_MODEL, effortOptionsForModel, isValidEffortLevel } from "@naelao/billing-core";
 import { useProduct } from "@/lib/product-context";
 import { useSessionCredentials } from "@/lib/auth-provider";
@@ -47,6 +51,8 @@ import {
   getConnectorStatus,
   listApprovals,
   getSpaceAnalytics,
+  listProjects,
+  type Project,
   type AssistantPolicy,
   type MemoryFact,
   type AssistantCapabilities,
@@ -89,51 +95,35 @@ function pctChange(n: number | null): string {
 
 type AnalyticsWindow = "7d" | "30d" | "90d";
 
-// A KPI tile — the real @naelao/ui Card, non-interactive (no hover/click affordance; these are
-// numbers to read, not buttons).
+// A KPI tile in the Live plan style. When `href` is set the whole tile is a real link (e.g.
+// "Waiting on you" -> /approvals) — only for a number that has somewhere useful to go.
 function Stat({
   label,
   value,
   sub,
-  badge,
+  tone,
   href,
 }: {
   label: string;
   value: string;
   sub?: string | undefined;
-  badge?: { color: BadgeColor; text: string } | undefined;
-  /** When set, the whole tile becomes a real link (e.g. "Waiting on you" -> /approvals) — only
-   *  worth doing for a number that has somewhere useful to go, never every tile. */
+  tone?: LiveTone | undefined;
   href?: string | undefined;
 }) {
-  const body = (
-    <Card interactive={Boolean(href)}>
-      <CardLabel>{label}</CardLabel>
-      <CardValue>{value}</CardValue>
-      {badge ? (
-        <div style={{ marginTop: 4 }}>
-          <Badge color={badge.color}>{badge.text}</Badge>
-        </div>
-      ) : sub ? (
-        <CardSub>{sub}</CardSub>
-      ) : null}
-    </Card>
-  );
-  return href ? <Link href={href} style={{ textDecoration: "none", color: "inherit" }}>{body}</Link> : body;
+  const body = <LiveStat label={label} value={value} {...(sub !== undefined ? { note: sub } : {})} {...(tone ? { tone } : {})} />;
+  return href ? <Link href={href} style={{ textDecoration: "none", color: "inherit", display: "flex", flexDirection: "column" }}>{body}</Link> : body;
 }
 
 function SectionHeading({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", margin: "26px 0 12px" }}>
-      <div className="section-label" style={{ margin: 0 }}>{children}</div>
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", margin: "12px 0 0" }}>
+      <div className="lp-label">{children}</div>
       {action}
     </div>
   );
 }
 
-// A boxed list panel — the .settings-block/.settings-row pattern used everywhere else in the
-// shell (space detail, settings), with a small header row added so it can carry a title +
-// count the way the rest of this dashboard's tiles do.
+// A titled list card with a count — the boxed panels below the overview.
 function Panel({
   title,
   count,
@@ -144,36 +134,56 @@ function Panel({
   children: React.ReactNode;
 }) {
   return (
-    <div className="settings-block" style={{ marginBottom: 0 }}>
-      <div className="settings-row" style={{ borderBottom: "1px solid var(--border)" }}>
-        <div className="settings-row-label" style={{ marginBottom: 0 }}>
+    <LiveCard
+      title={
+        <>
           {title}
-          {count !== undefined && <span style={{ color: "var(--text3)", fontWeight: 400, marginLeft: 6 }}>{count}</span>}
-        </div>
-      </div>
-      <div style={{ padding: "8px 16px 12px", fontSize: 12.5, color: "var(--text2)" }}>{children}</div>
-    </div>
+          {count !== undefined && <span style={{ color: "var(--lp-muted)", fontWeight: 400, marginLeft: 6 }}>{count}</span>}
+        </>
+      }
+    >
+      <div style={{ fontSize: 12.5, color: "var(--lp-muted)" }}>{children}</div>
+    </LiveCard>
   );
 }
 
 function Empty({ children }: { children: React.ReactNode }) {
-  return <div style={{ color: "var(--text3)", fontSize: 12, padding: "4px 0" }}>{children}</div>;
+  return <div className="lp-note" style={{ padding: "4px 0" }}>{children}</div>;
 }
 
 function Row({ left, right }: { left: React.ReactNode; right?: React.ReactNode | undefined }) {
   return (
-    <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "4px 0" }}>
-      <div style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{left}</div>
-      {right !== undefined && <div style={{ color: "var(--text3)", fontSize: 11, flexShrink: 0 }}>{right}</div>}
+    <div className="lp-mini-row">
+      <div>{left}</div>
+      {right !== undefined && <div>{right}</div>}
     </div>
   );
 }
 
-const panelGrid: React.CSSProperties = {
-  display: "grid",
-  gridTemplateColumns: "repeat(auto-fill, minmax(320px, 1fr))",
-  gap: 14,
-};
+/** A bot is "working" when it was active in the last 15 minutes. Coarse on purpose: the
+ *  project list carries last_activity_at, not a live run state (the sidebar's live plan has that). */
+const WORKING_WINDOW_MS = 15 * 60_000;
+
+function crewStatus(bot: Project, now: number): { label: string; tone: LiveTone } {
+  if (bot.bot_paused) return { label: "Paused", tone: "muted" };
+  const last = bot.last_activity_at ? new Date(bot.last_activity_at).getTime() : Number.NaN;
+  if (!Number.isNaN(last) && now - last < WORKING_WINDOW_MS) return { label: "Working", tone: "good" };
+  return { label: "Idle", tone: "muted" };
+}
+
+function upcomingLabel(ms: number, now: Date): string {
+  const date = new Date(ms);
+  const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
+  if (ms < endOfToday) return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  if (ms < endOfToday + 86_400_000) return "Tmrw";
+  return date.toLocaleDateString([], { weekday: "short" });
+}
+
+const WINDOW_OPTIONS: ReadonlyArray<{ key: AnalyticsWindow; label: string }> = [
+  { key: "7d", label: "This week" },
+  { key: "30d", label: "30 days" },
+  { key: "90d", label: "90 days" },
+];
 
 export default function DashboardPage() {
   const product = useProduct();
@@ -198,6 +208,8 @@ export default function DashboardPage() {
   const [approvals, setApprovals] = React.useState<PendingApproval[]>([]);
   const [currentModel, setCurrentModel] = React.useState<string | null>(null);
   const [currentEffort, setCurrentEffort] = React.useState<string | null>(null);
+  // The space's bots, for the "Crew right now" card (same list the sidebar reads).
+  const [bots, setBots] = React.useState<Project[]>([]);
 
   // Analytics — the same real GET /agent-analytics rollup the dedicated /analytics page reads,
   // embedded here so the headline numbers don't need a navigation away from the overview. Fetched
@@ -253,6 +265,7 @@ export default function DashboardPage() {
       // (productId × endUserId), so asking for "me" scoped to a space 404s — which is exactly
       settle(getMe(product.space_id, creds), setMe),
       settle(listApprovals(activeSpaceId, creds), setApprovals),
+      settle(listProjects(activeSpaceId, creds), setBots),
       // Always fetched (not just for a space): this is where the configured model lives for
       // any space, and it's what previously silently defaulted to an unreachable Claude id with
       // no visible control anywhere (item 79).
@@ -421,252 +434,281 @@ export default function DashboardPage() {
   const connectedApps = connectors.filter((c) => c.connected).length;
   const availableApps = connectors.filter((c) => c.status === "available").length;
 
+  const nowMs = Date.now();
+  const nowDate = new Date(nowMs);
+  const windowLabel = WINDOW_OPTIONS.find((w) => w.key === analyticsWindow)?.label ?? analyticsWindow;
+  const crew = [...bots]
+    .filter((b) => b.status !== "archived")
+    .sort((x, y) => (y.last_activity_at ?? y.created_at).localeCompare(x.last_activity_at ?? x.created_at));
+  const botById = new Map(bots.map((b) => [b.id, b]));
+  const comingUp = crons
+    .filter((j) => j.enabled && j.next_run_at !== null)
+    .sort((x, y) => (x.next_run_at ?? 0) - (y.next_run_at ?? 0))
+    .slice(0, 5);
+  const oldestApproval = approvals.reduce<string | null>((oldest, a) => (oldest === null || a.created_at < oldest ? a.created_at : oldest), null);
+  const recentSessions = [...sessions].sort((x, y) => (y.updated_at || y.created_at).localeCompare(x.updated_at || x.created_at)).slice(0, 6);
+  const maxDailyRuns = analytics ? Math.max(1, ...analytics.daily.map((d) => d.runs)) : 1;
+
   return (
-    <div className="page-view">
-      <div className="page-header" style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-        <div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <div className="page-title" style={{ marginBottom: 0 }}>{heading}</div>
+    <LivePage>
+      <LivePageHeader
+        title="Dashboard"
+        sub={
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+            {heading} · {windowLabel.toLowerCase()}
             {isChildSpace && space && (
               <Badge color={space.space_status === "active" ? "green" : "amber"}>{space.space_status}</Badge>
             )}
-          </div>
-          <div className="page-subtitle">
-            {isChildSpace
-              ? `Your role: ${space?.role ?? "…"} — the assistant is always on and works across every project here.`
-              : "Always on. Works across every project in this space, and can be reached over your connected channels."}
-          </div>
-        </div>
-        <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
-          {space?.space_status === "error" && (space.role === "owner" || space.role === "admin") && (
-            <button type="button" className="btn btn-secondary" onClick={() => void retryFailedSpace()} disabled={retryingProvisioning}>
-              {retryingProvisioning ? "Retrying setup…" : "Retry setup"}
-            </button>
-          )}
-          {isChildSpace && (
-            <Link href={`/p/${product.slug}/spaces/${activeSpaceId}`} className="btn btn-secondary" style={{ textDecoration: "none" }}>
-              Manage space
+          </span>
+        }
+        actions={
+          <>
+            <LiveChips label="Period" options={WINDOW_OPTIONS} value={analyticsWindow} onChange={setAnalyticsWindow} />
+            {space?.space_status === "error" && (space.role === "owner" || space.role === "admin") && (
+              <button type="button" className="lp-btn" onClick={() => void retryFailedSpace()} disabled={retryingProvisioning}>
+                {retryingProvisioning ? "Retrying setup…" : "Retry setup"}
+              </button>
+            )}
+            {isChildSpace && (
+              <Link href={`/p/${product.slug}/spaces/${activeSpaceId}`} className="lp-btn">
+                Manage space
+              </Link>
+            )}
+            <Link href={`/p/${product.slug}/new`} className="lp-btn lp-btn-primary">
+              <svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true" style={{ flex: "none" }}><path d="M9 4v10M4 9h10" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" /></svg>
+              New session
             </Link>
-          )}
-          <Link href={`/p/${product.slug}/new`} className="btn btn-primary" style={{ textDecoration: "none" }}>
-            Talk to the assistant
-          </Link>
-        </div>
-      </div>
+          </>
+        }
+      />
+      <p className="lp-note" style={{ marginTop: -8 }}>
+        {isChildSpace
+          ? `Your role: ${space?.role ?? "…"} — the assistant is always on and works across every project here.`
+          : "Always on. Works across every project in this space, and can be reached over your connected channels."}
+      </p>
 
       {space?.space_status === "error" && (
-        <div role="status" style={{ marginBottom: 14, padding: 12, borderRadius: 8, background: "var(--surface2)", color: "var(--text2)", fontSize: 13 }}>
+        <div role="status" className="lp-card" style={{ padding: 14, color: "var(--lp-muted)" }}>
           Space setup failed, so its settings are temporarily unavailable. An owner or admin can retry setup.
           {provisioningNotice && <div style={{ marginTop: 6 }}>{provisioningNotice}</div>}
         </div>
       )}
       {space?.space_status === "provisioning" && provisioningNotice && (
-        <div role="status" style={{ marginBottom: 14, color: "var(--text2)", fontSize: 13 }}>{provisioningNotice}</div>
+        <div role="status" className="lp-note">{provisioningNotice}</div>
       )}
 
-      {loading && <div style={{ fontSize: 12.5, color: "var(--text3)", marginBottom: 14 }}>Loading…</div>}
-
-      {/* KPI row — the numbers worth seeing at a glance. */}
-      <div style={{ ...panelGrid, gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", marginBottom: 8 }}>
-
-        {isChildSpace && (
-          <Stat label="Members" value={String(members.length)} href={`/p/${product.slug}/spaces/${activeSpaceId}`} />
-        )}
-        {isChildSpace && (
-          <Stat
-            label="Connected apps"
-            value={String(connectedApps)}
-            sub={availableApps > 0 ? `of ${availableApps} available` : undefined}
-            href={`/p/${product.slug}/connectors`}
-          />
-        )}
-        <Stat
-          label="Waiting on you"
-          value={String(approvals.length)}
-          badge={approvals.length > 0 ? { color: "amber", text: "Needs a decision" } : undefined}
-          href={approvals.length > 0 ? `/p/${product.slug}/approvals` : undefined}
-        />
-      </div>
-
-      {/* Analytics — the same real GET /agent-analytics rollup the dedicated /analytics page
-          renders, embedded here so credit usage, run success, and background activity are visible
-          without leaving the overview. */}
-      <SectionHeading
-        action={
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <div style={{ display: "flex", gap: 4 }}>
-              {(["7d", "30d", "90d"] as AnalyticsWindow[]).map((w) => (
-                <button
-                  key={w}
-                  type="button"
-                  className="btn btn-ghost btn-sm"
-                  style={analyticsWindow === w ? { background: "var(--accent-dim)", color: "var(--accent)", borderColor: "var(--accent)" } : undefined}
-                  onClick={() => setAnalyticsWindow(w)}
-                >
-                  {w}
-                </button>
-              ))}
-            </div>
-            <Link href={`/p/${product.slug}/analytics`} style={{ fontSize: 12, color: "var(--accent)", textDecoration: "none" }}>
-              Full page →
-            </Link>
-          </div>
-        }
-      >
-        Analytics
-      </SectionHeading>
-
-      {analyticsLoading && !analytics && <div style={{ fontSize: 12.5, color: "var(--text3)", marginBottom: 10 }}>Loading…</div>}
+      {loading && <div className="lp-note">Loading…</div>}
       {analyticsError && (
-        <div style={{ fontSize: 12.5, color: "#dc2626", marginBottom: 10 }}>
-          Couldn&apos;t load analytics.{" "}
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAnalyticsRetryTick((t) => t + 1)}>
+        <div className="lp-alert">
+          Couldn&apos;t load analytics.
+          <button type="button" className="lp-btn lp-btn-sm" onClick={() => setAnalyticsRetryTick((t) => t + 1)}>
             Retry
           </button>
         </div>
       )}
 
-      {analytics && (
-        <>
-          <div className="grid-4" style={{ marginBottom: 20 }}>
-            <div className="card" style={{ cursor: "default" }}>
-              <div className="card-label">Credits used</div>
-              <div className="card-value">{analytics.credits.used.toLocaleString()}</div>
-              {analytics.credits.vs_prior_period !== null && (
-                <div className="card-sub" style={{ color: analytics.credits.vs_prior_period > 0 ? "#16a34a" : "#dc2626" }}>
-                  {pctChange(analytics.credits.vs_prior_period)}
-                </div>
-              )}
-            </div>
-            <div className="card" style={{ cursor: "default" }}>
-              <div className="card-label">Agent runs</div>
-              <div className="card-value">{analytics.runs.total.toLocaleString()}</div>
-              <div className="card-sub">Across {analytics.by_agent.length} agent{analytics.by_agent.length === 1 ? "" : "s"}</div>
-            </div>
-            <div className="card" style={{ cursor: "default" }}>
-              <div className="card-label">Success rate</div>
-              <div className="card-value">{analytics.runs.success_rate !== null ? `${Math.round(analytics.runs.success_rate * 100)}%` : "—"}</div>
-              <div className="card-sub">{analytics.runs.failed} failed of {analytics.runs.total}</div>
-            </div>
-            <div className="card" style={{ cursor: "default" }}>
-              <div className="card-label">Tokens used</div>
-              <div className="card-value">{analytics.tokens_used >= 1000 ? `${(analytics.tokens_used / 1000).toFixed(1)}k` : analytics.tokens_used}</div>
-              <div className="card-sub">This period</div>
-            </div>
-          </div>
+      {/* KPI row — the numbers worth seeing at a glance, all from real endpoints. */}
+      <div className="lp-stats">
+        {analytics ? (
+          <Stat
+            label="Runs finished"
+            value={analytics.runs.completed.toLocaleString()}
+            sub={analytics.runs.failed > 0 ? `${analytics.runs.failed} failed of ${analytics.runs.total}` : `${analytics.runs.total} runs, none failed`}
+            tone={analytics.runs.failed > 0 ? "warn" : undefined}
+          />
+        ) : analyticsLoading ? (
+          <Stat label="Runs finished" value="…" />
+        ) : null}
+        <Stat
+          label="Waiting on you"
+          value={String(approvals.length)}
+          sub={approvals.length > 0 && oldestApproval ? `Oldest: ${relativeTime(oldestApproval)}` : "Nothing to decide"}
+          tone={approvals.length > 0 ? "warn" : undefined}
+          href={approvals.length > 0 ? `/p/${product.slug}/approvals` : undefined}
+        />
+        {analytics && (
+          <Stat
+            label="Credits used"
+            value={analytics.credits.used.toLocaleString()}
+            sub={analytics.credits.vs_prior_period !== null ? pctChange(analytics.credits.vs_prior_period) : `Last ${analytics.window_days} days`}
+          />
+        )}
+        {analytics && (
+          <Stat
+            label="Success rate"
+            value={analytics.runs.success_rate !== null ? `${Math.round(analytics.runs.success_rate * 100)}%` : "—"}
+            sub={`Across ${analytics.by_agent.length} agent${analytics.by_agent.length === 1 ? "" : "s"} · ${analytics.tokens_used >= 1000 ? `${(analytics.tokens_used / 1000).toFixed(1)}k` : analytics.tokens_used} tokens`}
+          />
+        )}
+      </div>
 
-          <div className="card" style={{ cursor: "default", padding: "16px 18px 12px", marginBottom: 14 }}>
-            <div style={{ fontSize: 12, fontWeight: 600, color: "var(--text2)", marginBottom: 10 }}>
-              Credit usage — last {analytics.window_days} days
-            </div>
-            {analytics.daily.every((d) => d.credits === 0) ? (
-              <div style={{ color: "var(--text3)", fontSize: 12, padding: "16px 0", textAlign: "center" }}>No activity yet in this window.</div>
-            ) : (
-              <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 76 }}>
-                {analytics.daily.map((d) => {
-                  const maxCredits = Math.max(1, ...analytics.daily.map((x) => x.credits));
-                  return (
-                    <div key={d.day} title={`${d.day}: ${d.credits} credits, ${d.runs} runs`} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center" }}>
-                      <div
-                        style={{
-                          width: "100%",
-                          borderRadius: 3,
-                          background: "var(--accent)",
-                          opacity: d.credits > 0 ? 1 : 0.15,
-                          height: Math.max(2, (d.credits / maxCredits) * 68),
-                        }}
-                      />
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          {/* Structure + heartbeats — pulled out of a buried settings-block into real stat tiles.
-              The assistant wakes on its own via heartbeats/crons whether or not anyone is watching;
-              this is what makes that background work (and when it's failing) actually visible,
-              alongside how much workspace (projects/threads) it's operating across. */}
-          <div style={{ fontSize: 11.5, fontWeight: 600, color: "var(--text3)", letterSpacing: "0.04em", textTransform: "uppercase", margin: "0 0 8px" }}>
-            Background activity — heartbeats &amp; workspace
-          </div>
-          <div className="grid-4" style={{ marginBottom: 10 }}>
-            <div className="card" style={{ cursor: "default" }}>
-              <div className="card-label">Projects</div>
-              <div className="card-value">{analytics.structure.projects}</div>
-              <div className="card-sub">Workspaces in this space</div>
-            </div>
-            <div className="card" style={{ cursor: "default" }}>
-              <div className="card-label">Threads</div>
-              <div className="card-value">{analytics.structure.threads}</div>
-              <div className="card-sub">Across all projects</div>
-            </div>
-            <div className="card" style={{ cursor: "default" }}>
-              <div className="card-label">Heartbeats — did work</div>
-              <div className="card-value" style={{ color: analytics.heartbeats.completed_with_work > 0 ? "#16a34a" : undefined }}>
-                {analytics.heartbeats.completed_with_work}
-              </div>
-              <div className="card-sub">Wake-ups that took real action</div>
-            </div>
-            <div className="card" style={{ cursor: "default" }}>
-              <div className="card-label">Heartbeats — failed</div>
-              <div className="card-value" style={{ color: analytics.heartbeats.failed > 0 ? "#dc2626" : undefined }}>
-                {analytics.heartbeats.failed}
-              </div>
-              <div className="card-sub">
-                {analytics.heartbeats.failed + analytics.heartbeats.completed_with_work > 0
-                  ? `${Math.round((analytics.heartbeats.failed / Math.max(1, analytics.heartbeats.failed + analytics.heartbeats.completed_with_work)) * 100)}% of wake-ups`
-                  : "No wake-ups yet"}
-              </div>
-            </div>
-          </div>
-
-          {/* Per-trigger failure breakdown — which KIND of wake-up (channel heartbeat, scheduled
-              job, connector poll, digest) is actually failing, not just an aggregate count. Only
-              rendered when something has actually failed — an all-green row for every trigger
-              would just be noise on top of the tile above. */}
-          {analytics.heartbeats.by_trigger.some((t) => t.failed > 0) && (
-            <div className="settings-block" style={{ marginBottom: 20 }}>
-              <div className="settings-row" style={{ borderBottom: "1px solid var(--border)" }}>
-                <div className="settings-row-label" style={{ marginBottom: 0 }}>Failures by trigger</div>
-              </div>
-              {analytics.heartbeats.by_trigger
-                .filter((t) => t.failed > 0)
-                .sort((a, b) => b.failed - a.failed)
-                .map((t) => (
-                  <div className="settings-row" key={t.trigger}>
-                    <div className="settings-row-label" style={{ fontSize: 12.5, marginBottom: 0, textTransform: "capitalize" }}>
-                      {t.trigger.replace(/_/g, " ")}
-                    </div>
-                    <span className="badge badge-amber">{t.failed} failed</span>
-                  </div>
-                ))}
+      <div className="lp-grid lp-grid-main">
+        <LiveCard title="Crew right now" action={<Link className="lp-link" href={`/p/${product.slug}/bots`}>All bots →</Link>}>
+          {crew.length === 0 ? (
+            <Empty>No bots yet. Hire one from the Bots page.</Empty>
+          ) : (
+            <div className="lp-crew-grid">
+              {crew.slice(0, 6).map((bot) => {
+                const color = botColor(bot.id);
+                const status = crewStatus(bot, nowMs);
+                return (
+                  <Link key={bot.id} href={botHref(product.slug, bot.id)} className="lp-crew-tile" style={{ background: `rgba(${color.rgb},0.06)` }}>
+                    <span className="lp-crew-top">
+                      <LiveBotAvatar id={bot.id} name={bot.name} size={28} />
+                      <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
+                        <strong style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{bot.name}</strong>
+                        <span className="lp-crew-desc">{bot.role === "space" ? "Space bot" : bot.description || "Bot"}</span>
+                      </span>
+                      <span className={`lp-crew-status${status.tone === "good" ? " lp-tone-good" : ""}`} style={status.tone === "muted" ? { color: "var(--lp-muted)" } : undefined}>
+                        {status.label}
+                      </span>
+                    </span>
+                    <span className="lp-crew-desc">
+                      {bot.last_activity_at ? `Last active ${relativeTime(bot.last_activity_at)}` : "No activity yet"}
+                    </span>
+                  </Link>
+                );
+              })}
             </div>
           )}
+        </LiveCard>
 
-          {analytics.by_agent.length > 0 && (
-            <div style={{ marginBottom: 8, overflowX: "auto" }}>
-              <table className="data-table">
-                <thead>
-                  <tr><th>Agent</th><th>Runs</th><th>Credits</th><th>Success rate</th></tr>
-                </thead>
-                <tbody>
-                  {analytics.by_agent.slice(0, 5).map((a) => (
-                    <tr key={a.agent_id}>
-                      <td className="cell-primary">{a.agent_id}</td>
-                      <td>{a.runs}</td>
-                      <td>{a.credits}</td>
-                      <td>
-                        {a.success_rate !== null ? (
-                          <span className={`badge ${a.success_rate >= 0.95 ? "badge-green" : a.success_rate >= 0.8 ? "badge-amber" : "badge-red"}`}>
-                            {Math.round(a.success_rate * 100)}%
-                          </span>
-                        ) : "—"}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+        <LiveCard title="Coming up" action={<Link className="lp-link" href={`/p/${product.slug}/workflows`}>Schedules →</Link>}>
+          {comingUp.length === 0 ? (
+            <Empty>Nothing scheduled. Ask a bot to do something on a recurring basis and it will appear here.</Empty>
+          ) : (
+            comingUp.map((j) => {
+              const owner = (j.project_id && botById.get(j.project_id)) || null;
+              return (
+                <div key={j.id} className="lp-upcoming">
+                  <span className="lp-upcoming-time">{upcomingLabel(j.next_run_at ?? 0, nowDate)}</span>
+                  <LiveBotAvatar id={owner?.id ?? j.agent_id ?? j.id} name={owner?.name ?? j.name} size={20} />
+                  <span className="lp-upcoming-text" title={j.goal ?? j.name}>{owner ? `${owner.name}: ` : ""}{j.name || j.id}</span>
+                </div>
+              );
+            })
+          )}
+        </LiveCard>
+      </div>
+
+      <div className="lp-grid lp-grid-main">
+        <LiveCard
+          title="Work by day"
+          sub={analytics ? `Runs per day · last ${analytics.window_days} days` : undefined}
+          action={<Link className="lp-link" href={`/p/${product.slug}/analytics`}>Full page →</Link>}
+        >
+          {analyticsLoading && !analytics ? (
+            <Empty>Loading…</Empty>
+          ) : !analytics || analytics.daily.every((d) => d.runs === 0 && d.credits === 0) ? (
+            <Empty>No activity yet in this window.</Empty>
+          ) : (
+            <>
+              <div className="lp-daybars">
+                {analytics.daily.map((d) => (
+                  <span
+                    key={d.day}
+                    title={`${d.day}: ${d.runs} runs, ${d.credits} credits`}
+                    style={{ height: `${Math.max(2, (d.runs / maxDailyRuns) * 100)}%`, opacity: d.runs > 0 ? 1 : 0.15 }}
+                  />
+                ))}
+              </div>
+              <div className="lp-daybars-axis">
+                <span>{analytics.daily[0]?.day}</span>
+                <span>{analytics.daily[analytics.daily.length - 1]?.day}</span>
+              </div>
+            </>
+          )}
+        </LiveCard>
+
+        <LiveCard title="Recent conversations" action={<Link className="lp-link" href={`/p/${product.slug}/sessions`}>All →</Link>}>
+          {recentSessions.length === 0 ? (
+            <Empty>No conversations yet.</Empty>
+          ) : (
+            <div className="lp-list">
+              {recentSessions.map((s) => (
+                <Link key={s.id} className="lp-row" href={`/p/${product.slug}/sessions/${s.id}`} style={{ minHeight: 44 }}>
+                  <span className="lp-row-text">
+                    <strong>{s.title || "Untitled conversation"}</strong>
+                    <span>{s.status.replace(/_/g, " ")} · {relativeTime(s.updated_at || s.created_at)}</span>
+                  </span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </LiveCard>
+      </div>
+
+      {analytics && (
+        <>
+          {/* Background activity — heartbeats/crons wake the assistant whether or not anyone is
+              watching; this is what makes that work (and when it's failing) visible. */}
+          <SectionHeading>Background activity — heartbeats &amp; workspace</SectionHeading>
+          <div className="lp-stats">
+            <Stat label="Projects" value={String(analytics.structure.projects)} sub="Workspaces in this space" />
+            <Stat label="Threads" value={String(analytics.structure.threads)} sub="Across all projects" />
+            <Stat
+              label="Heartbeats — did work"
+              value={String(analytics.heartbeats.completed_with_work)}
+              sub="Wake-ups that took real action"
+              tone={analytics.heartbeats.completed_with_work > 0 ? "good" : undefined}
+            />
+            <Stat
+              label="Heartbeats — failed"
+              value={String(analytics.heartbeats.failed)}
+              tone={analytics.heartbeats.failed > 0 ? "bad" : undefined}
+              sub={
+                analytics.heartbeats.failed + analytics.heartbeats.completed_with_work > 0
+                  ? `${Math.round((analytics.heartbeats.failed / Math.max(1, analytics.heartbeats.failed + analytics.heartbeats.completed_with_work)) * 100)}% of wake-ups`
+                  : "No wake-ups yet"
+              }
+            />
+          </div>
+
+          {(analytics.heartbeats.by_trigger.some((t) => t.failed > 0) || analytics.by_agent.length > 0) && (
+            <div className="lp-grid lp-grid-2">
+              {/* Which KIND of wake-up is failing — only when something actually failed. */}
+              {analytics.heartbeats.by_trigger.some((t) => t.failed > 0) && (
+                <LiveCard title="Failures by trigger">
+                  <div className="lp-list">
+                    {analytics.heartbeats.by_trigger
+                      .filter((t) => t.failed > 0)
+                      .sort((a, b) => b.failed - a.failed)
+                      .map((t) => (
+                        <div className="lp-row" key={t.trigger} style={{ minHeight: 44 }}>
+                          <span className="lp-row-text"><strong style={{ textTransform: "capitalize" }}>{t.trigger.replace(/_/g, " ")}</strong></span>
+                          <span className="lp-row-end"><span className="lp-chip lp-pill-warn">{t.failed} failed</span></span>
+                        </div>
+                      ))}
+                  </div>
+                </LiveCard>
+              )}
+              {analytics.by_agent.length > 0 && (
+                <LiveCard title="Agents" sub="Runs, credits and success">
+                  <div style={{ overflowX: "auto" }}>
+                    <table className="data-table">
+                      <thead>
+                        <tr><th>Agent</th><th>Runs</th><th>Credits</th><th>Success rate</th></tr>
+                      </thead>
+                      <tbody>
+                        {analytics.by_agent.slice(0, 5).map((a) => (
+                          <tr key={a.agent_id}>
+                            <td className="cell-primary">{a.agent_id}</td>
+                            <td>{a.runs}</td>
+                            <td>{a.credits}</td>
+                            <td>
+                              {a.success_rate !== null ? (
+                                <span className={`lp-chip ${a.success_rate >= 0.95 ? "lp-pill-good" : a.success_rate >= 0.8 ? "lp-pill-warn" : "lp-pill-bad"}`}>
+                                  {Math.round(a.success_rate * 100)}%
+                                </span>
+                              ) : "—"}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </LiveCard>
+              )}
             </div>
           )}
         </>
@@ -674,21 +716,28 @@ export default function DashboardPage() {
 
       {isChildSpace && (
         <>
-          <SectionHeading action={<Link href={`/p/${product.slug}/spaces/${activeSpaceId}`} style={{ fontSize: 12, color: "var(--accent)" }}>Manage →</Link>}>
+          <SectionHeading action={<Link className="lp-link" href={`/p/${product.slug}/spaces/${activeSpaceId}`}>Manage →</Link>}>
             Space
           </SectionHeading>
-          <div style={panelGrid}>
-            {/* Count the apps actually CONNECTED, which is what the title claims. This used to be
-                connectors.length — the whole catalogue, coming-soon entries included — so a space
-                with nothing connected read "Connected apps 33", and it disagreed with the KPI tile
-                above it AND with its own body, which only lists the available ones. */}
+          <div className="lp-stats">
+            <Stat label="Members" value={String(members.length)} href={`/p/${product.slug}/spaces/${activeSpaceId}`} />
+            <Stat
+              label="Connected apps"
+              value={String(connectedApps)}
+              sub={availableApps > 0 ? `of ${availableApps} available` : undefined}
+              href={`/p/${product.slug}/connectors`}
+            />
+          </div>
+          <div className="lp-dash-more">
+            {/* Counts the apps actually CONNECTED, which is what the title claims (not the whole
+                catalogue, which used to read "Connected apps 33" with nothing connected). */}
             <Panel title="Connected apps" count={connectedApps}>
               {connectors.length === 0 ? (
                 <Empty>Couldn&apos;t read the connector list.</Empty>
               ) : (
                 connectors
                   .filter((c) => c.status === "available")
-                  .map((c) => <Row key={c.id} left={c.name} right={c.connected ? <Badge color="green">Connected</Badge> : "Not connected"} />)
+                  .map((c) => <Row key={c.id} left={c.name} right={c.connected ? <span className="lp-chip lp-pill-good">Connected</span> : "Not connected"} />)
               )}
             </Panel>
 
@@ -705,14 +754,14 @@ export default function DashboardPage() {
 
       <SectionHeading
         action={
-          <Link href={`/p/${product.slug}/dashboard/assistant`} style={{ fontSize: 12, color: "var(--accent)", textDecoration: "none" }}>
+          <Link className="lp-link" href={`/p/${product.slug}/dashboard/assistant`}>
             Assistant settings →
           </Link>
         }
       >
         Assistant
       </SectionHeading>
-      <div style={panelGrid}>
+      <div className="lp-dash-more">
         <Panel title="Configuration">
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
             <div>
@@ -847,24 +896,6 @@ export default function DashboardPage() {
           )}
         </Panel>
 
-        <Panel title="Recent conversations" count={sessions.length}>
-          {sessions.length === 0 ? (
-            <Empty>No conversations yet.</Empty>
-          ) : (
-            sessions.slice(0, 8).map((s) => (
-              <Row
-                key={s.id}
-                left={
-                  <Link href={`/p/${product.slug}/sessions/${s.id}`} style={{ color: "var(--text2)", textDecoration: "none" }}>
-                    {s.title || "Untitled conversation"}
-                  </Link>
-                }
-                right={relativeTime(s.updated_at || s.created_at)}
-              />
-            ))
-          )}
-        </Panel>
-
         <Panel title="What it remembers" count={memory.length}>
           {memory.length === 0 ? (
             <Empty>Nothing learned yet.</Empty>
@@ -940,6 +971,6 @@ export default function DashboardPage() {
           )}
         </Panel>
       </div>
-    </div>
+    </LivePage>
   );
 }

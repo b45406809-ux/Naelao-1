@@ -7,6 +7,9 @@ import { useProduct } from "@/lib/product-context";
 import { useProductAuth } from "@/lib/auth-provider";
 import { logIn, requestWhatsAppLogin, verifyWhatsAppLogin } from "@/lib/productAccount";
 import { DeskDropLogin } from "@/components/DeskDropLogin";
+import { BOT_COLORS } from "@/lib/bot-color";
+import "@/app/live-pages.css";
+import "@/app/live-pages-core-dash.css";
 
 export default function LoginPage() {
   const product = useProduct();
@@ -75,131 +78,126 @@ export default function LoginPage() {
   }
 
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 24,
-        background: "var(--bg)",
-      }}
-    >
-      <div
-        style={{
-          width: "100%",
-          maxWidth: 380,
-          background: "var(--surface)",
-          border: "1px solid var(--border)",
-          borderRadius: "var(--radius)",
-          padding: 28,
-          boxShadow: "var(--shadow-md)",
-        }}
-      >
+    <div className="lp-page lp-login">
+      <div className="lp-login-main">
         {product.logo_url ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={product.logo_url} alt={product.product_name} style={{ height: 32, marginBottom: 16 }} />
+          <img src={product.logo_url} alt={product.product_name} style={{ height: 32, alignSelf: "flex-start" }} />
         ) : (
-          <h1
-            style={{
-              fontFamily: "'DM Sans',sans-serif", fontWeight: 600,
-              fontSize: 24,
-              marginBottom: 4,
-              color: product.brand_color ?? "var(--text)",
-            }}
-          >
+          <span className="lp-login-brand" style={product.brand_color ? { color: product.brand_color } : undefined}>
             {product.product_name}
-          </h1>
+          </span>
         )}
-        <p style={{ color: "var(--text2)", fontSize: 13, marginBottom: 20 }}>Sign in to continue</p>
-        <DeskDropLogin productId={product.space_id} />
+        <div className="lp-login-form">
+          <h1>Your crew is waiting</h1>
+          <p className="lp-login-lede">Sign in to continue and see what your bots did while you were away.</p>
+          <DeskDropLogin productId={product.space_id} />
 
-        {product.whatsapp_login_available && <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6, marginBottom: 14, padding: 4, background: "var(--bg)", borderRadius: 10 }}>
-          <button type="button" disabled={!isHydrated} onClick={() => { setMode("password"); setError(null); }} style={{ padding: 8, border: 0, borderRadius: 7, background: mode === "password" ? "var(--surface)" : "transparent", color: "var(--text)", cursor: "pointer" }}>Password</button>
-          <button type="button" disabled={!isHydrated} onClick={() => { setMode("whatsapp"); setError(null); }} style={{ padding: 8, border: 0, borderRadius: 7, background: mode === "whatsapp" ? "var(--surface)" : "transparent", color: "var(--text)", cursor: "pointer" }}>WhatsApp</button>
-        </div>}
+          {product.whatsapp_login_available && <div className="lp-login-tabs">
+            <button type="button" aria-pressed={mode === "password"} disabled={!isHydrated} onClick={() => { setMode("password"); setError(null); }}>Password</button>
+            <button type="button" aria-pressed={mode === "whatsapp"} disabled={!isHydrated} onClick={() => { setMode("whatsapp"); setError(null); }}>WhatsApp</button>
+          </div>}
 
-        {mode === "password" ? <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <label htmlFor="login-email" style={{ display: "grid", gap: 5, color: "var(--text2)", fontSize: 12 }}>
-            Email
-          <input
-            id="login-email"
-            type="email"
-            placeholder="name@example.com"
-            disabled={!isHydrated}
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            required
-            style={{ padding: "10px 12px", border: "1px solid var(--border)", borderRadius: 8, background: "var(--surface)", color: "var(--text)" }}
-          />
-          </label>
-          <label htmlFor="login-password" style={{ display: "grid", gap: 5, color: "var(--text2)", fontSize: 12 }}>
-            Password
-          <input
-            id="login-password"
-            type="password"
-            placeholder="Enter your password"
-            disabled={!isHydrated}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-            style={{ padding: "10px 12px", border: "1px solid var(--border)", borderRadius: 8, background: "var(--surface)", color: "var(--text)" }}
-          />
-          </label>
-          {error && <div style={{ color: "#dc2626", fontSize: 12.5 }}>{error}</div>}
-          <button type="submit" disabled={submitting || !isHydrated} style={{ padding: "10px 12px", border: 0, borderRadius: 8, background: "var(--accent)", color: "white", fontWeight: 600, cursor: submitting || !isHydrated ? "default" : "pointer" }}>
-            {submitting ? "Signing in…" : "Sign in"}
-          </button>
-          <Link href={`/p/${product.slug}/forgot-password`} style={{ color: "var(--accent)", fontSize: 12.5, textAlign: "right" }}>
-            Forgot password?
-          </Link>
-        </form> : <form onSubmit={handleWhatsApp} style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <label htmlFor="login-whatsapp-phone" style={{ display: "grid", gap: 5, color: "var(--text2)", fontSize: 12 }}>
-            WhatsApp phone number
-          <input
-            id="login-whatsapp-phone"
-            type="tel"
-            inputMode="tel"
-            autoComplete="tel"
-            placeholder="+27 82 123 4567"
-            value={phone}
-            onChange={(e) => setPhone(e.target.value)}
-            disabled={challengeSent || !isHydrated}
-            required
-            style={{ padding: "10px 12px", border: "1px solid var(--border)", borderRadius: 8, background: "var(--surface)", color: "var(--text)" }}
-          />
-          </label>
-          {challengeSent && <>
-            <p style={{ margin: 0, color: "var(--text2)", fontSize: 12.5 }}>Enter the 6-digit code sent on WhatsApp. You can also use the sign-in link in that message.</p>
-            <label htmlFor="login-whatsapp-code" style={{ display: "grid", gap: 5, color: "var(--text2)", fontSize: 12 }}>
-              6-digit code
-            <input
-              id="login-whatsapp-code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              pattern="[0-9]{6}"
-              maxLength={6}
-              placeholder="6-digit code"
-              value={code}
-              onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-              required
-              style={{ padding: "10px 12px", border: "1px solid var(--border)", borderRadius: 8, background: "var(--surface)", color: "var(--text)", letterSpacing: 4 }}
-            />
+          {mode === "password" ? <form onSubmit={handleSubmit}>
+            <label htmlFor="login-email" className="lp-login-field">
+              Email
+              <input
+                id="login-email"
+                type="email"
+                placeholder="name@example.com"
+                disabled={!isHydrated}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+              />
             </label>
-          </>}
-          {error && <div style={{ color: "#dc2626", fontSize: 12.5 }}>{error}</div>}
-          <button type="submit" disabled={submitting || !isHydrated || (challengeSent && code.length !== 6)} style={{ padding: "10px 12px", border: 0, borderRadius: 8, background: "var(--accent)", color: "white", fontWeight: 600, cursor: submitting || !isHydrated ? "default" : "pointer" }}>
-            {submitting ? "Please wait…" : challengeSent ? "Verify and sign in" : "Send WhatsApp code"}
-          </button>
-          {challengeSent && <button type="button" onClick={() => { setChallengeSent(false); setCode(""); }} style={{ border: 0, background: "transparent", color: "var(--text2)", cursor: "pointer" }}>Use another number</button>}
-        </form>}
+            <label htmlFor="login-password" className="lp-login-field">
+              Password
+              <input
+                id="login-password"
+                type="password"
+                placeholder="Enter your password"
+                disabled={!isHydrated}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+              />
+            </label>
+            {error && <div className="lp-login-error" role="alert">{error}</div>}
+            <button type="submit" className="lp-btn lp-btn-primary lp-login-submit" disabled={submitting || !isHydrated}>
+              {submitting ? "Signing in…" : "Sign in"}
+            </button>
+            <Link href={`/p/${product.slug}/forgot-password`} className="lp-login-forgot">
+              Forgot password?
+            </Link>
+          </form> : <form onSubmit={handleWhatsApp}>
+            <label htmlFor="login-whatsapp-phone" className="lp-login-field">
+              WhatsApp phone number
+              <input
+                id="login-whatsapp-phone"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                placeholder="+27 82 123 4567"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+                disabled={challengeSent || !isHydrated}
+                required
+              />
+            </label>
+            {challengeSent && <>
+              <p className="lp-note" style={{ fontSize: 12.5 }}>Enter the 6-digit code sent on WhatsApp. You can also use the sign-in link in that message.</p>
+              <label htmlFor="login-whatsapp-code" className="lp-login-field">
+                6-digit code
+                <input
+                  id="login-whatsapp-code"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  placeholder="6-digit code"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  required
+                  style={{ letterSpacing: 4 }}
+                />
+              </label>
+            </>}
+            {error && <div className="lp-login-error" role="alert">{error}</div>}
+            <button type="submit" className="lp-btn lp-btn-primary lp-login-submit" disabled={submitting || !isHydrated || (challengeSent && code.length !== 6)}>
+              {submitting ? "Please wait…" : challengeSent ? "Verify and sign in" : "Send WhatsApp code"}
+            </button>
+            {challengeSent && <button type="button" className="lp-btn" style={{ border: 0, background: "transparent", color: "var(--lp-muted)" }} onClick={() => { setChallengeSent(false); setCode(""); }}>Use another number</button>}
+          </form>}
 
-        <p style={{ marginTop: 16, fontSize: 12.5, color: "var(--text3)", textAlign: "center" }}>
-          Don&apos;t have an account?{" "}
-          <Link href={`/p/${product.slug}/signup`} style={{ color: "var(--accent)" }}>
-            Sign up
-          </Link>
-        </p>
+          <p className="lp-login-foot">
+            Don&apos;t have an account?{" "}
+            <Link href={`/p/${product.slug}/signup`}>
+              Sign up
+            </Link>
+          </p>
+        </div>
+      </div>
+
+      {/* Illustration of how the product works — no account data is shown before sign-in. */}
+      <div className="lp-login-art" aria-hidden="true">
+        <div className="lp-card">
+          <span className="lp-label">While you were away</span>
+          <span className="lp-login-art-line"><span className="lp-avatar" style={{ width: 22, height: 22, fontSize: 10, background: BOT_COLORS[2].hex }}>W</span>Finished work waits for you</span>
+          <span className="lp-login-art-line"><span className="lp-avatar" style={{ width: 22, height: 22, fontSize: 10, background: BOT_COLORS[3].hex }}>R</span>Research lands as a brief</span>
+          <span className="lp-login-art-line"><span className="lp-avatar" style={{ width: 22, height: 22, fontSize: 10, background: BOT_COLORS[1].hex }}>O</span>Orders wait for your OK</span>
+        </div>
+        <div className="lp-card">
+          <span className="lp-login-art-line"><span className="lp-avatar" style={{ width: 26, height: 26, fontSize: 11, background: BOT_COLORS[3].hex }}>R</span><strong>Every bot shows its plan</strong></span>
+          <span className="lp-login-steps">
+            <span>✓ Read the brief</span>
+            <span>✓ Gather what it needs</span>
+            <strong>○ Ask you before spending</strong>
+            <span style={{ color: "var(--lp-muted)" }}>○ Hand off to the next bot</span>
+          </span>
+        </div>
+        <p className="lp-login-tagline">Bots that show their plan, ask before they spend, and work together like a real crew.</p>
       </div>
     </div>
   );

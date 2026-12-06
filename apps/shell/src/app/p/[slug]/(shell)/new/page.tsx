@@ -15,10 +15,12 @@ import { useProduct } from "@/lib/product-context";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { botChatHref, botHref } from "@/lib/bot-routes";
-import { ensureSpaceBot, listThreads, startSpaceBotThread, type ThreadSummary } from "@/lib/api";
+import { ensureSpaceBot, listApprovals, listThreads, startSpaceBotThread, type PendingApproval, type ThreadSummary } from "@/lib/api";
 import { relativeTime } from "@/lib/relativeTime";
 import { ComposerDock } from "@/components/ComposerDock";
 import { getPreferredModel, storePreferredModel, getPreferredEffort, storePreferredEffort } from "@/lib/modelPreference";
+import { LiveBotAvatar, LiveCard } from "@/components/live/LivePage";
+import "@/app/live-pages-core-dash.css";
 import { DEFAULT_WORKING_MODEL, nativeReasoningForEffort, isValidEffortLevel, type EffortLevel } from "@naelao/billing-core";
 
 /** Openers for the active Space's work and projects, grounded in what the assistant can access. */
@@ -78,6 +80,9 @@ export default function HomePage() {
   // shared ones). The Space bot replaced the projectless Space Assistant sessions.
   const [sessions, setSessions] = React.useState<ThreadSummary[]>([]);
   const [spaceBotId, setSpaceBotId] = React.useState<string | null>(null);
+  const [spaceBotName, setSpaceBotName] = React.useState<string | null>(null);
+  // Open approvals in this space — the "Needs you" column. Read-only; deciding happens on /approvals.
+  const [approvals, setApprovals] = React.useState<PendingApproval[]>([]);
   const [starting, setStarting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
   // The model choice made here is the same per-space preference the chat itself reads, so picking
@@ -106,10 +111,14 @@ export default function HomePage() {
       .then(async (bot) => {
         if (cancelled) return;
         setSpaceBotId(bot.id);
+        setSpaceBotName(bot.name);
         const threads = await listThreads(activeSpaceId, creds, { projectId: bot.id });
         if (!cancelled) setSessions([...threads].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, HOME_RECENT_SESSIONS));
       })
       .catch(() => { if (!cancelled) setSessions([]); });
+    listApprovals(activeSpaceId, creds)
+      .then((items) => { if (!cancelled) setApprovals(items); })
+      .catch(() => { if (!cancelled) setApprovals([]); });
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSpaceId, session]);
@@ -134,16 +143,15 @@ export default function HomePage() {
   if (!session) return null;
 
   const greeting = isChildSpace && activeSpaceName ? activeSpaceName : product.product_name;
+  const now = new Date();
+  const hour = now.getHours();
+  const partOfDay = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const dateLine = now.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
 
-  // Layout comes from `.home-view` (packages/ui/src/styles.css), which centres via auto-margin
-  // pseudo-elements so the content starts at the TOP once it is taller than the viewport rather
-  // than overflowing past the start edge where it cannot be scrolled to. These properties used to
-  // be repeated inline — and an inline `justifyContent: "center"` beats any stylesheet rule, which
-  // is why the heading was cut off on a phone (measured live: computed justify-content stayed
-  // `center` even after the stylesheet said otherwise). The inline padding likewise overrode the
-  // mobile padding in the media query.
+  // `.home-view` stays the root: browser tests and the mobile chrome key off `.home-view h1` and
+  // `.home-mobile-menu-btn`. `lp-new` swaps its centred layout for the Live plan page layout.
   return (
-    <div className="home-view" style={{ gap: 0 }}>
+    <div className="home-view lp-page lp-new">
       <button
         type="button"
         className="home-mobile-menu-btn"
@@ -157,162 +165,150 @@ export default function HomePage() {
           <line x1="2" y1="12" x2="14" y2="12" />
         </svg>
       </button>
-      <div style={{ width: "100%", maxWidth: 680 }}>
-        <h1 style={{ fontSize: 27, fontWeight: 650, margin: 0, textAlign: "center" }}>{greeting}</h1>
-        <p style={{ fontSize: 14, color: "var(--text3)", marginTop: 8, textAlign: "center" }}>
-          What do you want to get done?
-        </p>
+      <div className="lp-new-inner">
+        <div className="lp-new-hero">
+          <span className="lp-label">{dateLine}{approvals.length > 0 ? ` · ${approvals.length} waiting on you` : ""}</span>
+          <h1>{partOfDay}</h1>
+          <p>{greeting} · What do you want to get done?</p>
+        </div>
 
-        {creds && (
-          <div style={{ marginTop: 26, width: "100%", display: "flex", justifyContent: "center" }}>
-            <ComposerDock
-              spaceId={activeSpaceId}
-              session={creds}
-              model={dockModel}
-              reasoningLevel={dockReasoning}
-              onModelChange={(m) => {
-                setDockModel(m);
-                storePreferredModel(activeSpaceId, m);
-                const stored = getPreferredEffort(activeSpaceId, m);
-                setDockEffort(stored && isValidEffortLevel(m, stored) ? (stored as EffortLevel) : "low");
-              }}
-              effort={dockEffort}
-              onEffortChange={(effort) => {
-                setDockEffort(effort);
-                storePreferredEffort(activeSpaceId, dockModel, effort);
-              }}
-              spaceName={activeSpaceName ?? undefined}
-              isChildSpace={isChildSpace}
-              onNotice={(msg) => {
-                setDockNotice(msg);
-                window.setTimeout(() => setDockNotice((cur) => (cur === msg ? null : cur)), 4000);
-              }}
-              onUseTip={(text) => insertPrompt(text)}
-              onDictation={(text) => setInput((current) => `${current}${current && !/\s$/.test(current) ? " " : ""}${text}`)}
-            >
-              <div className="input-container">
-                <div className="input-top">
-                  <textarea
-                    ref={inputRef}
-                    className="msg-input"
-                    placeholder="Ask your assistant anything…"
-                    value={input}
-                    disabled={starting}
-                    autoFocus
-                    rows={1}
-                    onChange={(e) => setInput(e.target.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && !e.shiftKey) {
-                        e.preventDefault();
-                        void start(input);
-                      }
-                    }}
-                  />
-                  <button className="send-btn" type="button" disabled={starting || !input.trim()} onClick={() => void start(input)}>
-                    <svg viewBox="0 0 24 24" fill="none" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
-                      <path d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
-                    </svg>
-                  </button>
+        <LiveCard className="lp-new-composer" aria-label="Ask the crew">
+          <span className="lp-label" style={{ display: "block", marginBottom: 10 }}>Ask the crew</span>
+          {creds && (
+            <div style={{ width: "100%", display: "flex", justifyContent: "center" }}>
+              <ComposerDock
+                spaceId={activeSpaceId}
+                session={creds}
+                model={dockModel}
+                reasoningLevel={dockReasoning}
+                onModelChange={(m) => {
+                  setDockModel(m);
+                  storePreferredModel(activeSpaceId, m);
+                  const stored = getPreferredEffort(activeSpaceId, m);
+                  setDockEffort(stored && isValidEffortLevel(m, stored) ? (stored as EffortLevel) : "low");
+                }}
+                effort={dockEffort}
+                onEffortChange={(effort) => {
+                  setDockEffort(effort);
+                  storePreferredEffort(activeSpaceId, dockModel, effort);
+                }}
+                spaceName={activeSpaceName ?? undefined}
+                isChildSpace={isChildSpace}
+                onNotice={(msg) => {
+                  setDockNotice(msg);
+                  window.setTimeout(() => setDockNotice((cur) => (cur === msg ? null : cur)), 4000);
+                }}
+                onUseTip={(text) => insertPrompt(text)}
+                onDictation={(text) => setInput((current) => `${current}${current && !/\s$/.test(current) ? " " : ""}${text}`)}
+              >
+                <div className="input-container">
+                  <div className="input-top">
+                    <textarea
+                      ref={inputRef}
+                      className="msg-input"
+                      placeholder="Ask your assistant anything…"
+                      value={input}
+                      disabled={starting}
+                      autoFocus
+                      rows={1}
+                      onChange={(e) => setInput(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey) {
+                          e.preventDefault();
+                          void start(input);
+                        }
+                      }}
+                    />
+                    <button className="send-btn" type="button" aria-label="Send" disabled={starting || !input.trim()} onClick={() => void start(input)}>
+                      <svg viewBox="0 0 24 24" fill="none" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M12 19l9 2-9-18-9 18 9-2zm0 0v-8" />
+                      </svg>
+                    </button>
+                  </div>
                 </div>
-              </div>
-            </ComposerDock>
-          </div>
-        )}
-        {dockNotice && (
-          <p style={{ fontSize: 11.5, color: "var(--text3)", marginTop: 8, textAlign: "center" }}>{dockNotice}</p>
-        )}
-
-        {error && (
-          <p role="alert" style={{ fontSize: 12.5, color: "#dc2626", marginTop: 12, textAlign: "center" }}>
-            {error}
-          </p>
-        )}
-
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 14, justifyContent: "center" }}>
-          {QUICK_PROMPTS.map((q) => (
-            <button
-              key={q.label}
-              type="button"
-              disabled={starting}
-              onClick={() => insertPrompt(q.prompt)}
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: 6,
-                padding: "6px 12px",
-                borderRadius: 999,
-                border: "1px solid var(--border)",
-                background: "var(--surface2)",
-                color: "var(--text2)",
-                fontSize: 12,
-                cursor: starting ? "default" : "pointer",
-              }}
-            >
-              <span style={{ width: 13, height: 13, display: "flex" }}>{q.icon}</span>
-              {q.label}
-            </button>
-          ))}
-        </div>
-
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10, justifyContent: "center" }}>
-          {STARTERS.map((s) => (
-            <button
-              key={s}
-              type="button"
-              disabled={starting}
-              onClick={() => void start(s)}
-              style={{
-                padding: "7px 13px",
-                borderRadius: 999,
-                border: "1px solid var(--border)",
-                background: "transparent",
-                color: "var(--text2)",
-                fontSize: 12.5,
-                cursor: starting ? "default" : "pointer",
-              }}
-            >
-              {s}
-            </button>
-          ))}
-        </div>
-
-        {sessions.length > 0 && (
-          <div style={{ marginTop: 40 }}>
-            <div className="section-label">Recent</div>
-            <div style={{ display: "flex", flexDirection: "column" }}>
-              {sessions.map((s) => (
-                <Link
-                  key={s.id}
-                  href={s.viewer_group_bot_ids?.[0] || s.project_id || spaceBotId
-                    ? botChatHref(product.slug, String(s.viewer_group_bot_ids?.[0] ?? s.project_id ?? spaceBotId), s.id)
-                    : `/p/${product.slug}/threads/${encodeURIComponent(s.id)}`}
-                  style={{
-                    display: "flex",
-                    justifyContent: "space-between",
-                    alignItems: "center",
-                    gap: 12,
-                    padding: "10px 2px",
-                    textDecoration: "none",
-                    color: "var(--text1)",
-                    fontSize: 13.5,
-                    borderBottom: "1px solid var(--border)",
-                  }}
-                >
-                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {s.title ?? "Untitled conversation"}
-                  </span>
-                  <span style={{ color: "var(--text3)", fontSize: 12, whiteSpace: "nowrap" }}>{relativeTime(s.updated_at)}</span>
-                </Link>
-              ))}
+              </ComposerDock>
             </div>
-            <Link
-              href={spaceBotId ? botHref(product.slug, spaceBotId) : `/p/${product.slug}/projects/all`}
-              style={{ display: "inline-block", marginTop: 12, fontSize: 12.5, color: "var(--text3)", textDecoration: "none" }}
-            >
-              All sessions →
-            </Link>
+          )}
+          {dockNotice && <p className="lp-note" style={{ marginTop: 8 }}>{dockNotice}</p>}
+          {error && (
+            <p role="alert" className="lp-tone-bad" style={{ fontSize: 12.5, margin: "10px 0 0" }}>
+              {error}
+            </p>
+          )}
+
+          <div className="lp-chips" style={{ marginTop: 14 }}>
+            {QUICK_PROMPTS.map((q) => (
+              <button key={q.label} type="button" className="lp-chip" disabled={starting} onClick={() => insertPrompt(q.prompt)}>
+                <span style={{ width: 13, height: 13, display: "flex" }}>{q.icon}</span>
+                {q.label}
+              </button>
+            ))}
           </div>
-        )}
+          <div className="lp-chips" style={{ marginTop: 8 }}>
+            {STARTERS.map((s) => (
+              <button key={s} type="button" className="lp-chip" style={{ background: "transparent", boxShadow: "inset 0 0 0 1px var(--lp-line)" }} disabled={starting} onClick={() => void start(s)}>
+                {s}
+              </button>
+            ))}
+          </div>
+        </LiveCard>
+
+        <div className="lp-grid lp-grid-2">
+          <LiveCard
+            title={`Needs you${approvals.length ? ` · ${approvals.length}` : ""}`}
+            action={<Link className="lp-link" href={`/p/${product.slug}/approvals`}>All approvals →</Link>}
+          >
+            {approvals.length === 0 ? (
+              <div className="lp-empty">Nothing is waiting on you.</div>
+            ) : (
+              <div className="lp-list">
+                {approvals.slice(0, 5).map((a) => (
+                  <Link key={a.id} className="lp-row" href={`/p/${product.slug}/approvals`}>
+                    <span className="lp-row-text">
+                      <span className="lp-label">{a.kind === "question" ? "Question" : a.tool_name.replace(/_/g, " ")}</span>
+                      <strong>{a.kind === "question" && a.question ? a.question : a.action_description || a.tool_name}</strong>
+                    </span>
+                    <span className="lp-row-end lp-row-sub">{relativeTime(a.created_at)}</span>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </LiveCard>
+
+          <LiveCard
+            title="Pick up where you left off"
+            action={
+              <Link className="lp-link" href={spaceBotId ? botHref(product.slug, spaceBotId) : `/p/${product.slug}/projects/all`}>
+                All sessions →
+              </Link>
+            }
+          >
+            {sessions.length === 0 ? (
+              <div className="lp-empty">No conversations yet. Ask the crew above to start one.</div>
+            ) : (
+              <div className="lp-list">
+                {sessions.map((s) => {
+                  const botId = s.viewer_group_bot_ids?.[0] ?? s.project_id ?? spaceBotId;
+                  const isSpaceBot = botId !== null && botId === spaceBotId;
+                  return (
+                    <Link
+                      key={s.id}
+                      className="lp-row"
+                      href={botId ? botChatHref(product.slug, String(botId), s.id) : `/p/${product.slug}/threads/${encodeURIComponent(s.id)}`}
+                    >
+                      <LiveBotAvatar id={botId} name={isSpaceBot ? spaceBotName ?? greeting : s.title} size={28} />
+                      <span className="lp-row-text">
+                        <strong>{s.title ?? "Untitled conversation"}</strong>
+                        {isSpaceBot && spaceBotName ? <span>{spaceBotName}</span> : null}
+                      </span>
+                      <span className="lp-row-end lp-row-sub">{relativeTime(s.updated_at)}</span>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </LiveCard>
+        </div>
       </div>
     </div>
   );
