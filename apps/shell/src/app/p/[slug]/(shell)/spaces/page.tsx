@@ -1,8 +1,9 @@
 "use client";
 
-import { DiscoverRedirect } from "@/components/discover/DiscoverRedirect";
+import { SpacesMap } from "@/components/spaces/SpacesMap";
 
-/** /spaces moved into Discover; this keeps old links and bookmarks working. */
-export default function SpacesRedirectPage() {
-  return <DiscoverRedirect from="spaces" tab="spaces" />;
+/** Spaces (V1Spaces board): the current Space with its subspaces, your Spaces, and a new Space.
+ *  Reached from the ⌘K search dialog and the Space switcher; Discover keeps its own Spaces tab. */
+export default function SpacesPage() {
+  return <SpacesMap />;
 }

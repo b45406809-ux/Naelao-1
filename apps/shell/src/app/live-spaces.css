@@ -1,0 +1,357 @@
+/* Live plan UI — Spaces (V1Spaces board). Prefix: lsp-. */
+.lsp-page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 24px 24px 40px;
+  background: var(--lp-bg);
+  color: var(--lp-ink);
+  font-family: var(--lp-font);
+  font-size: 13px;
+}
+.lsp-inner {
+  max-width: 1136px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.lsp-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+}
+.lsp-eyebrow {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8a8e96;
+}
+.lsp-head h1 {
+  margin: 2px 0 0;
+  font-family: var(--lp-head-font, "Space Grotesk", sans-serif);
+  font-size: 26px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.lsp-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 380px;
+  gap: 16px;
+  align-items: stretch;
+}
+.lsp-side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.lsp-card {
+  background: #fff;
+  border-radius: 22px;
+  box-shadow: var(--lp-card-shadow);
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.lsp-card h2 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.lsp-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.lsp-sub,
+.lsp-muted {
+  margin: 0;
+  color: var(--lp-muted, #5f636b);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.lsp-center {
+  text-align: center;
+  padding: 24px 12px 0;
+  max-width: 360px;
+  margin: 0 auto;
+}
+.lsp-error {
+  margin: 0;
+  color: #b42318;
+  font-size: 12px;
+}
+.lsp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid #dcdcd6;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--lp-ink);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.lsp-btn-sm {
+  min-height: 30px;
+  padding: 0 12px;
+  font-size: 11px;
+}
+.lsp-btn-dark {
+  background: var(--lp-ink);
+  border-color: var(--lp-ink);
+  color: #fff;
+}
+.lsp-btn-wide {
+  width: 100%;
+  min-height: 40px;
+  font-size: 12px;
+}
+.lsp-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.lsp-link {
+  border: 0;
+  background: none;
+  padding: 0;
+  color: var(--lp-ink);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.lsp-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.lsp-inline-form input,
+.lsp-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--lp-line, #e6e6e1);
+  border-radius: 12px;
+  font: inherit;
+  font-size: 13px;
+  background: #fff;
+}
+.lsp-inline-form .lsp-error {
+  flex-basis: 100%;
+}
+
+/* Map */
+.lsp-map-card {
+  min-height: 560px;
+}
+.lsp-canvas {
+  flex: 1;
+  border-radius: 16px;
+  background-color: #fff;
+  background-image: radial-gradient(#dcdcd6 1px, transparent 1px);
+  background-size: 16px 16px;
+  padding: 36px 18px;
+  overflow-x: auto;
+}
+.lsp-tree {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  min-width: min-content;
+}
+.lsp-node {
+  background: #fff;
+  border-radius: 16px;
+  color: inherit;
+  text-decoration: none;
+}
+.lsp-node-root {
+  align-self: center;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  min-width: 190px;
+  border: 2px solid var(--lp-ink);
+  box-shadow: var(--lp-card-shadow);
+}
+.lsp-node-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.lsp-node-text strong {
+  font-size: 13px;
+}
+.lsp-node-text span {
+  font-size: 11px;
+  color: var(--lp-muted, #5f636b);
+}
+.lsp-links {
+  display: block;
+  width: 100%;
+  height: 90px;
+  overflow: visible;
+}
+.lsp-links path {
+  fill: none;
+  stroke: #cfcfc8;
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+.lsp-children {
+  display: grid;
+  gap: 24px;
+}
+.lsp-node-sub {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 128px;
+  padding: 14px;
+  background: #f4f4f1;
+  border: 1px solid #ecece8;
+}
+.lsp-node-sub:hover {
+  border-color: #cfcfc8;
+}
+.lsp-node-sub strong {
+  font-size: 12px;
+}
+.lsp-node-meta {
+  font-size: 11px;
+  color: var(--lp-muted, #5f636b);
+}
+.lsp-avatars {
+  display: flex;
+  gap: 2px;
+  margin-top: 2px;
+}
+.lsp-node-foot {
+  margin-top: auto;
+  font-size: 11px;
+  color: var(--lp-muted, #5f636b);
+}
+
+/* Your Spaces + new Space */
+.lsp-rows,
+.lsp-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.lsp-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #f4f4f1;
+  color: inherit;
+  text-decoration: none;
+}
+.lsp-row:hover {
+  background: #efefeb;
+}
+.lsp-tile {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--lp-ink);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+}
+.lsp-row-text {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.lsp-row-text strong {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lsp-row-text span {
+  font-size: 11px;
+  color: var(--lp-muted, #5f636b);
+}
+.lsp-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid var(--lp-line, #e6e6e1);
+  border-radius: 14px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lsp-option[aria-checked="true"] {
+  border-color: var(--lp-ink);
+  box-shadow: inset 0 0 0 1px var(--lp-ink);
+}
+.lsp-option strong {
+  font-size: 12px;
+}
+.lsp-option span {
+  font-size: 11px;
+  color: var(--lp-muted, #5f636b);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.lsp-option em {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+@media (max-width: 1100px) {
+  .lsp-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lsp-map-card {
+    min-height: 0;
+  }
+}
+@media (max-width: 900px) {
+  .lsp-page {
+    padding: 14px 14px 96px;
+  }
+  .lsp-head {
+    min-height: 0;
+    align-items: center;
+  }
+  .lsp-canvas {
+    padding: 24px 12px;
+  }
+}

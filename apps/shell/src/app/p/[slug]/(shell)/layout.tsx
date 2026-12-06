@@ -77,6 +77,7 @@ const LIVE_WORKSPACE: Array<{
   { key: "connectors", label: "Apps", icon: "plug" },
   { key: "workflows", label: "Workflows", icon: "flow" },
   { key: "files", label: "Files", icon: "folder" },
+  { key: "spaces", label: "Spaces", icon: "spaces" },
   { key: "analytics", label: "Analytics", icon: "chart" },
   { key: "usage", label: "Usage", icon: "gauge" },
   { key: "notifications", label: "Activity", icon: "bell" },
@@ -91,7 +92,6 @@ const LIVE_TITLES: Record<string, string> = {
   approvals: "Approvals",
   sessions: "Sessions",
   discover: "Discover",
-  spaces: "Discover",
   threads: "Sessions",
   projects: "Bots",
   new: "New session",
@@ -121,7 +121,7 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
   const searchParams = useSearchParams();
   // Without a usable Space the person can still browse and create Spaces on Discover.
   const discoverTab = searchParams?.get("tab") ?? "";
-  const onSpacePicker = route === "/discover" && (discoverTab === "spaces" || discoverTab === "space-templates" || discoverTab === "templates");
+  const onSpacePicker = route === "/spaces" || (route === "/discover" && (discoverTab === "spaces" || discoverTab === "space-templates" || discoverTab === "templates"));
   const { toast, show } = useToast();
   useTheme();
 
@@ -486,7 +486,7 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
       id: "a-spaces",
       label: "Switch or create a Space",
       icon: "spaces" as const,
-      run: () => router.push(`/p/${product.slug}/discover?tab=spaces`),
+      run: () => router.push(`/p/${product.slug}/spaces`),
     },
   ];
 
@@ -586,7 +586,7 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
           },
           onManage: () => {
             setSwitcherOpen(false);
-            router.push(`/p/${product.slug}/discover?tab=spaces`);
+            router.push(`/p/${product.slug}/spaces`);
           },
         }}
       />
