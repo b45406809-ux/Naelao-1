@@ -86,6 +86,7 @@ import { useParams, useRouter, useSearchParams } from "next/navigation";
 import * as React from "react";
 import { GroupThreadMark } from "@/lib/botAvatar";
 import { botChatHref, botHref } from "@/lib/bot-routes";
+import { LiveBotAvatar } from "@/components/live/LivePage";
 
 const STATUS_BADGE: Record<string, "green" | "amber" | "blue" | undefined> = {
   active: "green",
@@ -954,7 +955,7 @@ export default function ProjectDetailPage() {
     : threads;
 
   return (
-    <div className="spaces-layout">
+    <div className="spaces-layout lp-page lp-bot-page">
       {/* Left: project tree nav — the mockup's #projects-view left rail (quick-switch between
           this space's projects without leaving the detail view), plus space-wide shortcuts to
           Worker Library / Knowledge Base. Thread counts are shown ONLY for the currently open
@@ -998,25 +999,19 @@ export default function ProjectDetailPage() {
       {/* Right: project content (unchanged from the prior single-pane layout, just re-parented
           under spaces-content instead of page-view — same padding/scroll behavior). */}
       <div className="spaces-content">
-      {/* Breadcrumb: Space > Project (mockup's #projects-back-label). */}
-      <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 16, fontSize: 12, color: "var(--text3)" }}>
-        <Link href={`/p/${product.slug}/spaces/${activeSpaceId}`} style={{ color: "var(--text2)", textDecoration: "none" }}>
-          {activeSpaceName ?? "Space"}
-        </Link>
-        <span>›</span>
-        <span style={{ color: "var(--text)", fontWeight: 500 }}>{project.name}</span>
-      </div>
-
-      <div className="page-header" style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between" }}>
-        <div>
-          <div className="page-title">{project.name}</div>
-          <div className="page-subtitle">
+      <header className="lp-head lp-bot-head">
+        <LiveBotAvatar id={project.id} name={project.name} size={40} />
+        <div className="lp-bot-title">
+          <h1>{project.name}</h1>
+          <span className="lp-head-sub">
+            <Link href={`/p/${product.slug}/spaces/${activeSpaceId}`}>{activeSpaceName ?? "Space"}</Link>
+            {" · "}
             {project.description ? `${project.description} · ` : ""}
             {threads.length} thread{threads.length === 1 ? "" : "s"}
             {lastActivityAt ? ` · Last active ${relativeTime(lastActivityAt)}` : ""}
-          </div>
+          </span>
         </div>
-        <div style={{ display: "flex", gap: 8, flexShrink: 0 }}>
+        <div className="lp-head-actions">
           {project.viewer_can_pause && <button type="button" className="btn btn-ghost btn-sm" onClick={() => void handleBotPauseToggle()} disabled={savingPause}>
             {savingPause ? "Saving…" : project.bot_paused ? "Resume bot" : "Pause bot"}
           </button>}
@@ -1042,12 +1037,14 @@ export default function ProjectDetailPage() {
             {creating ? "Creating…" : "New chat"}
           </button>
         </div>
-      </div>
+      </header>
 
       {Boolean(project.bot_paused) && <div role="status" className="settings-block" style={{ padding: 12, margin: "0 0 14px", borderColor: "var(--warning, #d99b24)" }}>
         <strong>This bot is paused.</strong> New chats and automatic customer replies are held until an owner or Space admin resumes it. Work already in progress may finish.
       </div>}
 
+      {/* Live plan LPBot / MBot: three groups the phone shows as Overview / Groups / Pay tabs. */}
+      <div data-bot-tab="overview" className="lp-bot-tab">
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
         <div className="section-label" style={{ margin: 0 }}>Chats</div>
         {threads.length > 0 && (
@@ -1181,7 +1178,6 @@ export default function ProjectDetailPage() {
 
       <div className="section-label" ref={settingsRef} style={{ marginTop: 24, scrollMarginTop: 16 }}>Settings</div>
       {creds && <LearningsReview spaceId={activeSpaceId} projectId={project.id} session={creds} />}
-      {creds && project && <ProjectCoordinationProposalPanel spaceId={activeSpaceId} projectId={project.id} session={creds} />}
       {creds && project && <ProjectDecisionReviewPanel spaceId={activeSpaceId} projectId={project.id} session={creds} />}
       <div className="settings-block">
         <div className="settings-row">
@@ -1233,50 +1229,6 @@ export default function ProjectDetailPage() {
           />
         </div>
         <div className="settings-row">
-          <div>
-            <div className="settings-row-label">Daily spend cap</div>
-            <div className="settings-row-sub">Credits; 0 = no cap</div>
-          </div>
-          <FormInput
-            type="number"
-            min={0}
-            value={draftSpendCap}
-            onChange={(e) => setDraftSpendCap(e.target.value)}
-            style={{ maxWidth: 100, textAlign: "right" }}
-          />
-        </div>
-        <div className="settings-row">
-          <div>
-            <div className="settings-row-label">Daily external messages per person and provider</div>
-            <div className="settings-row-sub">Shared across every extension instance in this project; 0 = unlimited</div>
-          </div>
-          <FormInput
-            type="number"
-            min={0}
-            max={10000}
-            value={draftExternalDailyMessageCap}
-            onChange={(e) => setDraftExternalDailyMessageCap(e.target.value)}
-            style={{ maxWidth: 100, textAlign: "right" }}
-          />
-        </div>
-        {creds && project.created_by === session?.end_user_id && project.role !== "space" && <div className="settings-row">
-          <div>
-            <div className="settings-row-label">Who can mention this bot in group chats?</div>
-            <div className="settings-row-sub">Nobody allows owner-only direct use. Group members allows accepted bot owners. Anyone still requires the sender to have access to the group.</div>
-            {mentionPolicyLoadFailed && <div role="status" style={{ color: "var(--warning, #d99b24)", fontSize: 11 }}>Couldn't load the saved policy. Refresh this page before changing it.</div>}
-          </div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <FormSelect aria-label="Group mention policy" value={botMentionPolicy} onChange={(event) => setBotMentionPolicyDraft(event.target.value as BotMentionPolicy)} style={{ maxWidth: 200 }}>
-              <option value="nobody">Nobody</option>
-              <option value="group_members">Group members</option>
-              <option value="anyone">Anyone with group access</option>
-            </FormSelect>
-            <Button size="sm" onClick={() => void handleSaveMentionPolicy()} disabled={savingMentionPolicy || mentionPolicyLoadFailed}>
-              {savingMentionPolicy ? "Saving…" : "Save"}
-            </Button>
-          </div>
-        </div>}
-        <div className="settings-row">
           <Button size="sm" onClick={handleSaveSettings} disabled={savingSettings}>
             {savingSettings ? "Saving…" : "Save settings"}
           </Button>
@@ -1325,52 +1277,6 @@ export default function ProjectDetailPage() {
         )}
       </section>
       </details>
-
-      <div className="page-header" style={{ marginTop: 24 }}>
-        <div className="section-label" style={{ marginBottom: 0 }}>Project usage</div>
-        <label style={{ fontSize: 12, color: "var(--text2)" }}>
-          Period{" "}
-          <select aria-label="Project usage period" value={usageDays} onChange={(event) => setUsageDays(Number(event.target.value))}>
-            <option value={1}>Last 24 hours</option>
-            <option value={7}>Last 7 days</option>
-            <option value={30}>Last 30 days</option>
-            <option value={90}>Last 90 days</option>
-          </select>
-        </label>
-      </div>
-      <section aria-label="Project usage summary" className="settings-block" style={{ padding: 16 }}>
-        {usageLoading ? <p role="status" style={{ color: "var(--text3)", margin: 0 }}>Loading project usage…</p> : usageError ? (
-          <p role="status" style={{ color: "var(--text3)", margin: 0 }}>Usage details are available to project admins. If you are an admin, refresh to try again.</p>
-        ) : !usageSummary || usageSummary.event_count === 0 ? (
-          <p style={{ color: "var(--text3)", margin: 0 }}>No measured project usage in this period.</p>
-        ) : (
-          <>
-            <div style={{ display: "flex", gap: 20, flexWrap: "wrap", marginBottom: 14 }}>
-              <div><div className="settings-row-label">Priced usage</div><strong>{usageSummary.cost_credits.toLocaleString()} credits</strong></div>
-              <div><div className="settings-row-label">Recorded events</div><strong>{usageSummary.event_count.toLocaleString()}</strong></div>
-              {usageSummary.unpriced_event_count > 0 && <div><div className="settings-row-label">Unpriced events</div><strong>{usageSummary.unpriced_event_count.toLocaleString()}</strong></div>}
-            </div>
-            <div style={{ display: "grid", gap: 8 }}>
-              {usageSummary.breakdown.map((item, index) => (
-                <div key={`${item.event_type}:${item.payer_kind}:${item.installation_id ?? ""}:${item.provider ?? item.connector_provider ?? ""}:${index}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", borderTop: "1px solid var(--border)", paddingTop: 8 }}>
-                  <div>
-                    <div style={{ fontSize: 12, fontWeight: 500 }}>{item.event_type.replaceAll("_", " ")} · {usagePayerLabel(item.payer_kind)}</div>
-                    <div style={{ fontSize: 11, color: "var(--text3)" }}>
-                      {item.quantity.toLocaleString()} {item.unit} · {item.event_count} event{item.event_count === 1 ? "" : "s"}
-                      {item.provider ? ` · ${item.provider}` : ""}{item.connector_provider ? ` · ${item.connector_provider}` : ""}
-                      {item.installation_id ? ` · installation ${item.installation_id}` : ""}
-                    </div>
-                  </div>
-                  <span style={{ fontSize: 12, color: item.cost_credits === null ? "var(--text3)" : "var(--text)" }}>
-                    {item.cost_credits === null ? `Unpriced (${item.unpriced_event_count} events)` : `${item.cost_credits.toLocaleString()} credits`}
-                  </span>
-                </div>
-              ))}
-            </div>
-            {usageSummary.breakdown.length === 200 && <p style={{ fontSize: 11, color: "var(--text3)", margin: "10px 0 0" }}>Showing the 200 largest usage groups; the totals above include all recorded events.</p>}
-          </>
-        )}
-      </section>
 
       <div className="page-header" style={{ marginTop: 24 }}>
         <div className="section-label" style={{ marginBottom: 0 }}>
@@ -1829,6 +1735,117 @@ export default function ProjectDetailPage() {
           <span style={{ color: "var(--text3)", fontSize: 12 }}>Owner or admin permission required. An empty selection revokes all documents in this collection.</span>
         </div>
       </form>
+
+      </div>
+
+      <div data-bot-tab="groups" className="lp-bot-tab">
+      <div className="section-label">In group chats</div>
+      {creds && project && <ProjectCoordinationProposalPanel spaceId={activeSpaceId} projectId={project.id} session={creds} />}
+      {creds && project.created_by === session?.end_user_id && project.role !== "space" ? <div className="settings-block">
+        <div className="settings-row">
+          <div>
+            <div className="settings-row-label">Who can mention this bot in group chats?</div>
+            <div className="settings-row-sub">Nobody allows owner-only direct use. Group members allows accepted bot owners. Anyone still requires the sender to have access to the group.</div>
+            {mentionPolicyLoadFailed && <div role="status" style={{ color: "var(--warning, #d99b24)", fontSize: 11 }}>Couldn't load the saved policy. Refresh this page before changing it.</div>}
+          </div>
+          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+            <FormSelect aria-label="Group mention policy" value={botMentionPolicy} onChange={(event) => setBotMentionPolicyDraft(event.target.value as BotMentionPolicy)} style={{ maxWidth: 200 }}>
+              <option value="nobody">Nobody</option>
+              <option value="group_members">Group members</option>
+              <option value="anyone">Anyone with group access</option>
+            </FormSelect>
+            <Button size="sm" onClick={() => void handleSaveMentionPolicy()} disabled={savingMentionPolicy || mentionPolicyLoadFailed}>
+              {savingMentionPolicy ? "Saving…" : "Save"}
+            </Button>
+          </div>
+        </div>
+      </div> : <p className="lp-note">Only the bot's owner can change who mentions it in group chats.</p>}
+      </div>
+
+      <div data-bot-tab="pay" className="lp-bot-tab">
+      <div className="section-label">Budget and limits</div>
+      <div className="settings-block">
+        <div className="settings-row">
+          <div>
+            <div className="settings-row-label">Daily spend cap</div>
+            <div className="settings-row-sub">Credits; 0 = no cap</div>
+          </div>
+          <FormInput
+            type="number"
+            min={0}
+            value={draftSpendCap}
+            onChange={(e) => setDraftSpendCap(e.target.value)}
+            style={{ maxWidth: 100, textAlign: "right" }}
+          />
+        </div>
+        <div className="settings-row">
+          <div>
+            <div className="settings-row-label">Daily external messages per person and provider</div>
+            <div className="settings-row-sub">Shared across every extension instance in this project; 0 = unlimited</div>
+          </div>
+          <FormInput
+            type="number"
+            min={0}
+            max={10000}
+            value={draftExternalDailyMessageCap}
+            onChange={(e) => setDraftExternalDailyMessageCap(e.target.value)}
+            style={{ maxWidth: 100, textAlign: "right" }}
+          />
+        </div>
+        <div className="settings-row">
+          <Button size="sm" onClick={handleSaveSettings} disabled={savingSettings}>
+            {savingSettings ? "Saving…" : "Save settings"}
+          </Button>
+        </div>
+      </div>
+
+      <div className="page-header" style={{ marginTop: 24 }}>
+        <div className="section-label" style={{ marginBottom: 0 }}>Project usage</div>
+        <label style={{ fontSize: 12, color: "var(--text2)" }}>
+          Period{" "}
+          <select aria-label="Project usage period" value={usageDays} onChange={(event) => setUsageDays(Number(event.target.value))}>
+            <option value={1}>Last 24 hours</option>
+            <option value={7}>Last 7 days</option>
+            <option value={30}>Last 30 days</option>
+            <option value={90}>Last 90 days</option>
+          </select>
+        </label>
+      </div>
+      <section aria-label="Project usage summary" className="settings-block" style={{ padding: 16 }}>
+        {usageLoading ? <p role="status" style={{ color: "var(--text3)", margin: 0 }}>Loading project usage…</p> : usageError ? (
+          <p role="status" style={{ color: "var(--text3)", margin: 0 }}>Usage details are available to project admins. If you are an admin, refresh to try again.</p>
+        ) : !usageSummary || usageSummary.event_count === 0 ? (
+          <p style={{ color: "var(--text3)", margin: 0 }}>No measured project usage in this period.</p>
+        ) : (
+          <>
+            <div style={{ display: "flex", gap: 20, flexWrap: "wrap", marginBottom: 14 }}>
+              <div><div className="settings-row-label">Priced usage</div><strong>{usageSummary.cost_credits.toLocaleString()} credits</strong></div>
+              <div><div className="settings-row-label">Recorded events</div><strong>{usageSummary.event_count.toLocaleString()}</strong></div>
+              {usageSummary.unpriced_event_count > 0 && <div><div className="settings-row-label">Unpriced events</div><strong>{usageSummary.unpriced_event_count.toLocaleString()}</strong></div>}
+            </div>
+            <div style={{ display: "grid", gap: 8 }}>
+              {usageSummary.breakdown.map((item, index) => (
+                <div key={`${item.event_type}:${item.payer_kind}:${item.installation_id ?? ""}:${item.provider ?? item.connector_provider ?? ""}:${index}`} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", borderTop: "1px solid var(--border)", paddingTop: 8 }}>
+                  <div>
+                    <div style={{ fontSize: 12, fontWeight: 500 }}>{item.event_type.replaceAll("_", " ")} · {usagePayerLabel(item.payer_kind)}</div>
+                    <div style={{ fontSize: 11, color: "var(--text3)" }}>
+                      {item.quantity.toLocaleString()} {item.unit} · {item.event_count} event{item.event_count === 1 ? "" : "s"}
+                      {item.provider ? ` · ${item.provider}` : ""}{item.connector_provider ? ` · ${item.connector_provider}` : ""}
+                      {item.installation_id ? ` · installation ${item.installation_id}` : ""}
+                    </div>
+                  </div>
+                  <span style={{ fontSize: 12, color: item.cost_credits === null ? "var(--text3)" : "var(--text)" }}>
+                    {item.cost_credits === null ? `Unpriced (${item.unpriced_event_count} events)` : `${item.cost_credits.toLocaleString()} credits`}
+                  </span>
+                </div>
+              ))}
+            </div>
+            {usageSummary.breakdown.length === 200 && <p style={{ fontSize: 11, color: "var(--text3)", margin: "10px 0 0" }}>Showing the 200 largest usage groups; the totals above include all recorded events.</p>}
+          </>
+        )}
+      </section>
+
+      </div>
 
       <Toast toast={toast} />
       </div>
