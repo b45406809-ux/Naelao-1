@@ -76,7 +76,8 @@ import { ContextUsageMeter } from "./ContextUsageMeter";
 import { AssistantSidePanelBody, sidePanelTabs, type SidePanelTab } from "./AssistantSidePanels";
 import { SubthreadPanel, SubthreadEntry } from "./SubthreadPanel";
 import { AssistantDelegationCard, groupDelegations } from "./AssistantDelegationCard";
-import { ActivitySequence, RevealText } from "./ActivityFeed";
+import { ActivitySequence, RevealText, stepLabel } from "./ActivityFeed";
+import { compactSteps, publishLiveRun } from "@/lib/live-run-bus";
 import { InterruptedRunCard } from "./InterruptedRunCard";
 import { MessageActions } from "./MessageActions";
 import { InlineApprovalCard } from "./InlineApprovalCard";
@@ -657,6 +658,14 @@ export function Chat({
   // NaelaoAgentDO's in-memory progress map) — reset per send, attached to the completed message
   // once the run resolves so the tool-call/thinking summary stays visible under that turn.
   const [liveActivity, setLiveActivity] = React.useState<LiveRunStep[]>([]);
+  // Live plan UI (LP3): mirror this run's steps into the shell sidebar under the bot's row.
+  React.useEffect(() => {
+    if (!projectId) return;
+    const lastIndex = liveActivity.length - 1;
+    const steps = compactSteps(liveActivity.filter(step => !step.partial).map((step, index) => stepLabel(step, isLoading && index === lastIndex)));
+    publishLiveRun({ botId: projectId, threadId, running: isLoading, steps: isLoading ? steps : [] });
+  }, [projectId, threadId, isLoading, liveActivity]);
+  React.useEffect(() => () => { if (projectId) publishLiveRun({ botId: projectId, threadId, running: false, steps: [] }); }, [projectId, threadId]);
   // Real, previously-reported bug: a message's own pendingApproval/deferredApprovals are CLIENT-
   // ONLY (never persisted — see Message's own doc), attached only during the exact live poll/SSE
   // session that watched a run reach a gate. Navigate away, reload, or approve from the separate

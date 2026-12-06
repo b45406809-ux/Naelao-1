@@ -766,3 +766,76 @@
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+/* LP3 — live plan steps under the working bot */
+.lp-live-count {
+  flex: none;
+  min-width: 18px;
+  height: 18px;
+  border-radius: 9px;
+  background: var(--lp-ink);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.icon-only .lp-live-count {
+  position: absolute;
+  margin: -22px 0 0 26px;
+}
+.icon-only .lp-bot-row {
+  position: relative;
+}
+.lp-live-steps {
+  list-style: none;
+  margin: 2px 0 6px 22px;
+  padding: 0 0 0 14px;
+  border-left: 1px solid var(--lp-line);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.lp-live-steps li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--lp-muted);
+  min-width: 0;
+}
+.lp-live-steps li.is-current {
+  font-weight: 600;
+}
+.lp-live-mark {
+  flex: none;
+  width: 12px;
+  text-align: center;
+  font-size: 10px;
+}
+.lp-live-steps li.is-current .lp-live-mark::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: lp-live-pulse 1.2s ease-in-out infinite;
+}
+.lp-live-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@keyframes lp-live-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lp-live-steps li.is-current .lp-live-mark::before {
+    animation: none;
+  }
+}

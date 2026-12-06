@@ -20,6 +20,7 @@ import { useProductAuth } from "@/lib/auth-provider";
 import { ActiveSpaceProvider, useActiveSpace } from "@/lib/active-space-context";
 import { PresentationProfileProvider } from "@/lib/presentation-profile";
 import { botChatHref, botHref } from "@/lib/bot-routes";
+import { subscribeLiveRun } from "@/lib/live-run-bus";
 import {
   getShellManifest,
   getMe,
@@ -314,6 +315,23 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
     );
   }
 
+  // Live plan UI (LP3): steps of each bot's open run, published by the chat.
+  const [liveRuns, setLiveRuns] = React.useState<Record<string, string[]>>({});
+  React.useEffect(
+    () =>
+      subscribeLiveRun((snapshot) =>
+        setLiveRuns((current) => {
+          const steps = snapshot.running ? snapshot.steps : [];
+          const previous = current[snapshot.botId] ?? [];
+          if (previous.join("\n") === steps.join("\n")) return current;
+          const next = { ...current };
+          if (steps.length) next[snapshot.botId] = steps;
+          else delete next[snapshot.botId];
+          return next;
+        }),
+      ),
+    [],
+  );
   if (spacesError) return <div role="alert" style={{ padding: 24 }}>Could not load your Spaces. <button onClick={() => window.location.reload()}>Try again</button></div>;
   const selectedSpaceAvailable = spaces.some((space) => space.id === activeSpaceId);
   if (!selectedSpaceAvailable && route !== "/spaces") {
@@ -485,8 +503,9 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
             : bot.role === "space"
               ? "Space bot"
               : bot.description || "Bot",
-          tone: bot.bot_paused ? "idle" : "working",
+          tone: liveRuns[bot.id]?.length ? "working" : bot.bot_paused ? "idle" : "working",
           active: bot.id === activeBotId,
+          ...(liveRuns[bot.id]?.length ? { liveSteps: liveRuns[bot.id] } : {}),
         }))}
         onOpenBot={(id) => router.push(botHref(product.slug, id))}
         onAllBots={() => go("bots")}

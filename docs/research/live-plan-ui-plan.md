@@ -71,16 +71,16 @@ Model & context (Config, model picker, context meter, agent policy), Web preview
 
 ## Slices
 
-- [ ] **LP1 — App chrome.** `LiveSidebar` (New Session, ⌘K row, Dashboard, Bots, Approvals with
+- [x] **LP1 — App chrome.** `LiveSidebar` (New Session, ⌘K row, Dashboard, Bots, Approvals with
   badge, Sessions, Discover, Bots & groups with status, Space card at the bottom), collapse to an
   icon rail (persisted per product, existing `naelao-sidebar-collapsed:*` key), and below 900 px a
   top bar with menu + search, a drawer and a bottom tab bar (Home, Bots, +, Approvals, Chats).
   Acceptance: every shell route renders inside the new chrome on desktop, collapsed and mobile;
   existing layout data flow unchanged; Shell typecheck and tests pass.
-- [ ] **LP2 — ⌘K command palette.** Global overlay (⌘K / Ctrl K, sidebar row, mobile search) with
+- [x] **LP2 — ⌘K command palette.** Global overlay (⌘K / Ctrl K, sidebar row, mobile search) with
   the workspace grid (Knowledge, Apps, Workflows, Files, Analytics, Usage, Activity, Settings),
   ask-a-bot rows, recent sessions and actions. Workspace pages leave the sidebar.
-- [ ] **LP3 — Live plan in the sidebar.** Show the working bot's current plan steps under its row,
+- [x] **LP3 — Live plan in the sidebar.** Show the working bot's current plan steps under its row,
   from the run/plan state the chat already receives; no new backend contract unless P0 finds the
   data missing (then record a blocker and show status only).
 - [ ] **LP4 — One-bot chat canvas.** Bot-colour canvas around the deliverable and chat; colour
@@ -115,4 +115,5 @@ Model & context (Config, model picker, context meter, agent policy), Web preview
 
 | Slice | Commit | Checks | Status / next action |
 |---|---|---|---|
-| Plan + LP1/LP2 chrome | this commit | Shell typecheck, Vitest 231/231, `next build`, Biome security lint, `git diff --check` | Sidebar, rail, phone chrome and ⌘K landed. Next: verify staging, then LP3. |
+| Plan + LP1/LP2 chrome | 9cecc2d | Shell typecheck, Vitest 231/231, `next build`, Biome security lint, `git diff --check` | Sidebar, rail, phone chrome and ⌘K landed. Next: verify staging, then LP3. |
+| LP3 live plan in sidebar | this commit | Shell typecheck, Vitest 233/233, `next build`, Biome security lint | Chat publishes `naelao:live-run` (lib/live-run-bus.ts); shell layout shows up to 4 steps under the bot row, count badge in the rail. Next: LP9 staging acceptance after slices LP4–LP8 land. |

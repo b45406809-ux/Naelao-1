@@ -18,6 +18,8 @@ export interface LiveBotEntry {
   /** Status dot: "working" (green), "needs" (orange) or idle (grey). */
   tone?: "working" | "needs" | "idle";
   active?: boolean;
+  /** Live plan steps of this bot's open run, oldest first; the last is current while running. */
+  liveSteps?: string[];
 }
 
 export interface LiveGroupEntry {
@@ -194,8 +196,8 @@ export function LiveSidebar(props: LiveSidebarProps) {
             </button>
           </div>
           {bots.map((bot) => (
+            <React.Fragment key={bot.id}>
             <button
-              key={bot.id}
               type="button"
               className={["lp-bot-row", bot.active ? "is-active" : ""]
                 .filter(Boolean)
@@ -212,9 +214,40 @@ export function LiveSidebar(props: LiveSidebarProps) {
               <Avatar id={bot.id} name={bot.name} tone={bot.tone} />
               <span className="lp-bot-text lp-text">
                 <strong>{bot.name}</strong>
-                {bot.status ? <span>{bot.status}</span> : null}
+                {bot.liveSteps?.length ? (
+                  <span>Working now</span>
+                ) : bot.status ? (
+                  <span>{bot.status}</span>
+                ) : null}
               </span>
+              {bot.liveSteps?.length ? (
+                <span className="lp-live-count" aria-hidden="true">
+                  {bot.liveSteps.length}
+                </span>
+              ) : null}
             </button>
+            {bot.liveSteps?.length ? (
+              <ol className="lp-live-steps lp-text" aria-label={`${bot.name} live plan`}>
+                {bot.liveSteps.map((label, index) => {
+                  const current = index === (bot.liveSteps?.length ?? 0) - 1;
+                  return (
+                    <li
+                      // biome-ignore lint/suspicious/noArrayIndexKey: steps are an ordered, append-only trail
+                      key={`${index}-${label}`}
+                      className={current ? "is-current" : "is-done"}
+                      aria-current={current ? "step" : undefined}
+                      style={current ? { color: botColor(bot.id).hex } : undefined}
+                    >
+                      <span className="lp-live-mark" aria-hidden="true">
+                        {current ? "" : "✓"}
+                      </span>
+                      <span className="lp-live-label">{label}</span>
+                    </li>
+                  );
+                })}
+              </ol>
+            ) : null}
+            </React.Fragment>
           ))}
           {props.groups.map((group) => (
             <button

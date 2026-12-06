@@ -26,7 +26,7 @@ import * as React from "react";
 import type { LiveRunStep } from "@/lib/api";
 import { Markdown } from "./Markdown";
 
-function stepLabel(step: LiveRunStep, active: boolean): string {
+export function stepLabel(step: LiveRunStep, active: boolean): string {
   switch (step.phase) {
     case "run":
       return step.name ? `${active ? "Running" : "Ran"} ${step.name}` : active ? "Running a tool" : "Ran a tool";
