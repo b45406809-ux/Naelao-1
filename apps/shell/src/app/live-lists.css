@@ -766,3 +766,29 @@
 .lpl-feed-meta {
   display: none;
 }
+
+/* Sessions: bot filter and stacked group avatars. */
+.lpl-select select {
+  min-height: 34px;
+  padding: 0 30px 0 14px;
+  border: 1px solid var(--lp-line, #e6e6e1);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--lp-ink, #17181c);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.lpl-av-stack {
+  position: relative;
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+}
+.lpl-av-stack > :nth-child(2) {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  box-shadow: 0 0 0 2px #fff;
+  border-radius: 50%;
+}
