@@ -460,7 +460,7 @@ test("J2.5: creates a Project, confirms archive/cleanup, and reads the durable c
 
   const spacesResponsePromise = page.waitForResponse(response => response.request().method() === "GET"
     && response.url().endsWith(`/v1/spaces/${spaceId}/my-spaces`));
-  await page.goto(`/p/${productSlug}/discover?tab=spaces`, { waitUntil: "domcontentloaded" });
+  await page.goto(`/p/${productSlug}/discover?tab=space-templates`, { waitUntil: "domcontentloaded" });
   const spacesResponse = await spacesResponsePromise;
   expect(spacesResponse.ok()).toBeTruthy();
   const spacesBody = await spacesResponse.json() as { data: Array<{ id: string; role: string }> };
