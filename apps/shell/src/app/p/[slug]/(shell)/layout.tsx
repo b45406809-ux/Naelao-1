@@ -489,7 +489,7 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
         onClick={() => setMobileNavOpen(false)}
       />
       <LiveSidebar
-        brandName={manifest?.space_name ?? product.product_name}
+        brandName="Naelao"
         activeKey={activeKey}
         nav={liveNav}
         onNavigate={go}
