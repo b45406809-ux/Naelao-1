@@ -120,7 +120,7 @@ export default function AgentDetailPage() {
     >
       <div className="lp-bs-inner">
         <nav className="lp-wk-crumb" aria-label="Breadcrumb">
-          <Link href={`/p/${product.slug}/agents`}>Workers</Link>
+          <Link href={`/p/${product.slug}/discover?tab=workers`}>Workers</Link>
           <span aria-hidden="true"> / </span>
           <span>{name}</span>
         </nav>

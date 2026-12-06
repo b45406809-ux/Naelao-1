@@ -1000,7 +1000,7 @@ export default function DashboardPage() {
                     ))}
                   </div>
                 )}
-                <p className="ld-empty" style={{ paddingBottom: 0 }}><Link className="ld-link" href={`/p/${product.slug}/agents`}>All agents →</Link></p>
+                <p className="ld-empty" style={{ paddingBottom: 0 }}><Link className="ld-link" href={`/p/${product.slug}/discover?tab=workers`}>All agents →</Link></p>
               </MoreSection>
               <MoreSection title="Recent conversations" count={recentSessions.length}>
                 {recentSessions.length === 0 ? (

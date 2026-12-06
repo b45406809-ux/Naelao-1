@@ -1,13 +1,8 @@
 "use client";
 
-import * as React from "react";
-import { LivePage } from "@/components/live/LivePage";
-import "@/app/live-content.css";
+import { DiscoverRedirect } from "@/components/discover/DiscoverRedirect";
 
-/** Backward-compatible redirect for bookmarks to the retired native business-plugin catalogue. */
+/** /plugins moved into Discover; this keeps old links and bookmarks working. */
 export default function PluginsRedirectPage() {
-  React.useEffect(() => {
-    window.location.replace(window.location.pathname.replace(/\/plugins\/?$/, "/extensions"));
-  }, []);
-  return <LivePage className="lc-page"><p className="lc-empty" role="status">Opening Discover…</p></LivePage>;
+  return <DiscoverRedirect from="plugins" />;
 }

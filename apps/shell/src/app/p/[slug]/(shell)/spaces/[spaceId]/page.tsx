@@ -31,7 +31,7 @@ export default function SpaceCompatibilityPage() {
       if (cancelled) return;
       const space = findMemberSpace(spaces, params.spaceId);
       if (!space) {
-        router.replace(`/p/${encodeURIComponent(params.slug)}/spaces`);
+        router.replace(`/p/${encodeURIComponent(params.slug)}/discover?tab=spaces`);
         return;
       }
       setActiveSpace(space.id, space.name);
@@ -39,7 +39,7 @@ export default function SpaceCompatibilityPage() {
         ? extensionDashboardPath(params.slug, installationId)
         : `/p/${encodeURIComponent(params.slug)}${openSettings ? "/settings" : ""}`;
       router.replace(continuation);
-    }).catch(() => router.replace(`/p/${encodeURIComponent(params.slug)}/spaces`));
+    }).catch(() => router.replace(`/p/${encodeURIComponent(params.slug)}/discover?tab=spaces`));
     return () => { cancelled = true; };
   }, [installationId, openExtensions, openSettings, params.spaceId, params.slug, product.space_id, router, session, setActiveSpace]);
 

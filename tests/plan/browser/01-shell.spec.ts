@@ -81,10 +81,10 @@ test("J1.3: signs in, reloads, and retains the Product session", async ({ page }
   await expect(page.getByText("Incorrect email or password")).toBeVisible();
   await page.getByRole("textbox", { name: "Password" }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces$`));
+  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/discover\\?tab=spaces$`));
   await expect(page.getByRole("button", { name: "New Space" })).toBeVisible();
   await page.reload();
-  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces$`));
+  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/discover\\?tab=spaces$`));
   await expect(page.getByRole("button", { name: "New Space" })).toBeVisible();
 
   const originalToken = await page.evaluate((id) => {
@@ -99,7 +99,7 @@ test("J1.3: signs in, reloads, and retains the Product session", async ({ page }
   await page.getByRole("textbox", { name: "Email" }).fill(email);
   await page.getByRole("textbox", { name: "Password" }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces$`));
+  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/discover\\?tab=spaces$`));
   const refreshedToken = await page.evaluate((id) => {
     const session = JSON.parse(localStorage.getItem(`naelao_product_session:${id}`) ?? "null") as { session_token: string } | null;
     return session?.session_token;
@@ -151,7 +151,7 @@ test("J2.1: create the first Space and show provisioning status", async ({ page 
   await page.getByRole("textbox", { name: "Email" }).fill(email);
   await page.getByRole("textbox", { name: "Password" }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces$`));
+  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/discover\\?tab=spaces$`));
   await page.getByRole("button", { name: "New Space" }).click();
   const name = `QA First Space ${testInfo.project.name}`;
   await page.getByPlaceholder("What is this Space for?").fill(name);
@@ -223,7 +223,7 @@ test("J2.1: create the first Space and show provisioning status", async ({ page 
     await expectNoSeriousAccessibilityViolations(page);
   } else {
     expect(created.status).toBe("provisioning");
-    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces$`));
+    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/discover\\?tab=spaces$`));
     const createdSpaceLink = page.locator(`a[href="/p/${productSlug}/spaces/${created.id}"]`);
     await expect(createdSpaceLink).toContainText(name);
     await expect(createdSpaceLink).toContainText("provisioning");

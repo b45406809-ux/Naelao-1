@@ -10,7 +10,7 @@
 // CLAUDE.md item #30, Phase 6 scope correction).
 
 import * as React from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Toast, useToast, useTheme } from "@naelao/ui";
 import { LiveSidebar, type LiveNavEntry } from "@/components/live/LiveSidebar";
 import { CommandPalette, type PaletteItem } from "@/components/live/CommandPalette";
@@ -50,13 +50,14 @@ const SIDEBAR_RECENT_PROJECT_THREADS = 15;
 
 // Live plan UI (docs/research/live-plan-ui-plan.md): the sidebar holds the everyday places and the
 // bots; every other workspace page moved into the ⌘K palette so the sidebar stays short.
-// "spaces" keeps its historical route but is labelled Discover in this product.
+// Discover (/discover) holds extensions, Spaces, templates, micro-apps, benchmarks, bots and workers;
+// the old /extensions, /spaces and /agents routes forward to its tabs.
 const LIVE_PRIMARY_NAV: LiveNavEntry[] = [
   { key: "dashboard", icon: "grid", label: "Dashboard" },
   { key: "bots", icon: "bot", label: "Bots" },
   { key: "approvals", icon: "check", label: "Approvals" },
   { key: "sessions", icon: "chat", label: "Sessions" },
-  { key: "spaces", icon: "compass", label: "Discover" },
+  { key: "discover", icon: "compass", label: "Discover" },
 ];
 
 const LIVE_WORKSPACE: Array<{
@@ -68,8 +69,6 @@ const LIVE_WORKSPACE: Array<{
   { key: "connectors", label: "Apps", icon: "plug" },
   { key: "workflows", label: "Workflows", icon: "flow" },
   { key: "files", label: "Files", icon: "folder" },
-  { key: "agents", label: "Workers", icon: "bot" },
-  { key: "extensions", label: "Extensions", icon: "compass" },
   { key: "analytics", label: "Analytics", icon: "chart" },
   { key: "usage", label: "Usage", icon: "gauge" },
   { key: "notifications", label: "Activity", icon: "bell" },
@@ -83,6 +82,7 @@ const LIVE_TITLES: Record<string, string> = {
   bots: "Bots",
   approvals: "Approvals",
   sessions: "Sessions",
+  discover: "Discover",
   spaces: "Discover",
   threads: "Sessions",
   projects: "Bots",
@@ -110,6 +110,10 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
   // Single-product mode (NEXT_PUBLIC_DEFAULT_PRODUCT_SLUG) serves the product at "/", so the browser
   // pathname has no /p/<slug> prefix. Compare on the route below the prefix so both forms match.
   const route = (pathname ?? "/").replace(`/p/${product.slug}`, "") || "/";
+  const searchParams = useSearchParams();
+  // Without a usable Space the person can still browse and create Spaces on Discover.
+  const discoverTab = searchParams?.get("tab") ?? "";
+  const onSpacePicker = route === "/discover" && (discoverTab === "spaces" || discoverTab === "space-templates");
   const { toast, show } = useToast();
   useTheme();
 
@@ -220,11 +224,11 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
     const first = spaces.find((space) => space.space_status === "active")
       ?? spaces.find((space) => space.space_status === "error");
     if (first) setActiveSpace(first.id, first.name);
-    else if (route !== "/spaces") {
+    else if (!onSpacePicker) {
       const section = route.split("/").filter(Boolean)[0] ?? "";
-      router.replace(`/p/${product.slug}/spaces${section ? `?needs_space=${encodeURIComponent(section)}` : ""}`);
+      router.replace(`/p/${product.slug}/discover?tab=spaces${section ? `&needs_space=${encodeURIComponent(section)}` : ""}`);
     }
-  }, [activeSpaceHydrated, spacesLoaded, spacesError, spaces, activeSpaceId, setActiveSpace, route, product.slug, router]);
+  }, [activeSpaceHydrated, spacesLoaded, spacesError, spaces, activeSpaceId, setActiveSpace, route, onSpacePicker, product.slug, router]);
 
   // Every data call below reads `activeSpaceId` (the selected Space,
   // or the product root by default) — NOT `product.space_id` directly. Previously these were all
@@ -337,7 +341,7 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
 
   if (spacesError) return <div role="alert" style={{ padding: 24 }}>Could not load your Spaces. <button onClick={() => window.location.reload()}>Try again</button></div>;
   const selectedSpaceAvailable = spaces.some((space) => space.id === activeSpaceId);
-  if (!selectedSpaceAvailable && route !== "/spaces") {
+  if (!selectedSpaceAvailable && !onSpacePicker) {
     return <div style={{ padding: 24 }}>Opening your Spaces…</div>;
   }
 
@@ -471,7 +475,7 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
       id: "a-spaces",
       label: "Switch or create a Space",
       icon: "spaces" as const,
-      run: () => go("spaces"),
+      run: () => router.push(`/p/${product.slug}/discover?tab=spaces`),
     },
   ];
 
@@ -566,7 +570,7 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
           },
           onManage: () => {
             setSwitcherOpen(false);
-            go("spaces");
+            router.push(`/p/${product.slug}/discover?tab=spaces`);
           },
         }}
       />

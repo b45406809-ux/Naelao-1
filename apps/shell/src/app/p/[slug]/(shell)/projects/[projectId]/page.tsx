@@ -1327,7 +1327,7 @@ export default function ProjectDetailPage() {
               )}
             </div>
           ))}
-          <Link href={`/p/${product.slug}/agents`} className="card" style={{ borderStyle: "dashed", display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", gap: 6, minHeight: 90, textDecoration: "none" }}>
+          <Link href={`/p/${product.slug}/discover?tab=workers`} className="card" style={{ borderStyle: "dashed", display: "flex", alignItems: "center", justifyContent: "center", flexDirection: "column", gap: 6, minHeight: 90, textDecoration: "none" }}>
             <svg viewBox="0 0 16 16" fill="none" strokeWidth={1.5} stroke="var(--text3)" width={16} height={16}><circle cx="8" cy="8" r="6" /></svg>
             <div style={{ fontSize: 12, color: "var(--text3)" }}>Create or manage workers</div>
           </Link>

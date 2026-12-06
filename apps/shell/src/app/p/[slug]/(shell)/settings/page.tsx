@@ -283,7 +283,7 @@ export default function SettingsPage() {
             ) : <>
               <div className="lpa-set-title">Members</div>
               <div className="lpa-set-intro">People are managed inside each Space. Open a Space from Spaces to see and invite its members.</div>
-              <Link className="lpa-btn lpa-btn-sm" href={`/p/${product.slug}/spaces`}>Spaces</Link>
+              <Link className="lpa-btn lpa-btn-sm" href={`/p/${product.slug}/discover?tab=spaces`}>Spaces</Link>
             </>)}
 
             {tab === "billing" && <>

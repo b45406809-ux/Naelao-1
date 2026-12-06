@@ -1,0 +1,72 @@
+/* Live plan UI — Discover (one page for extensions, spaces, templates, micro-apps, benchmarks,
+   bots and workers). The tab bar stays put; the selected section is its own scroll container. */
+.ldv-root {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--lp-bg);
+  color: var(--lp-ink);
+  font-family: var(--lp-font);
+}
+.ldv-bar {
+  flex: none;
+  padding: 22px 24px 12px;
+  border-bottom: 1px solid var(--lp-line);
+}
+.ldv-bar-inner {
+  max-width: 1136px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.ldv-title {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.ldv-sub {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--lp-muted);
+}
+.ldv-tabs {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.ldv-tab {
+  flex: none;
+  min-height: 30px;
+  padding: 0 12px;
+  border: 1px solid var(--lp-line);
+  border-radius: 999px;
+  background: #fff;
+  color: var(--lp-ink);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.ldv-tab[aria-selected="true"] {
+  background: var(--lp-ink);
+  border-color: var(--lp-ink);
+  color: #fff;
+}
+.ldv-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ldv-body > * {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+@media (max-width: 720px) {
+  .ldv-bar { padding: 14px 14px 10px; }
+  .ldv-title { font-size: 19px; }
+}

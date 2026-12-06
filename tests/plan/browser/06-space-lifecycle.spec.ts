@@ -27,10 +27,10 @@ test("J2.2: a failed Space retries its saved intent and reports when intent is m
     await page.getByRole("textbox", { name: "Email" }).fill(email);
     await page.getByRole("textbox", { name: "Password" }).fill(password);
     await page.getByRole("button", { name: "Sign in", exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces$`));
+    await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/discover\\?tab=spaces$`));
 
     const createFailedSpace = async (name: string) => {
-      await page.goto(`/p/${productSlug}/spaces`, { waitUntil: "domcontentloaded" });
+      await page.goto(`/p/${productSlug}/discover?tab=spaces`, { waitUntil: "domcontentloaded" });
       await page.getByRole("button", { name: "New Space" }).click();
       await page.getByPlaceholder("What is this Space for?").fill(name);
       const responsePromise = page.waitForResponse(response =>
@@ -117,7 +117,7 @@ test("J2.3: switching Spaces ignores stale requests and persists the selection a
   await page.getByRole("textbox", { name: "Email" }).fill(email);
   await page.getByRole("textbox", { name: "Password" }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces$`));
+  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/discover\\?tab=spaces$`));
 
   const createSpace = async (name: string) => {
     const session = await page.evaluate((id) => {
@@ -267,7 +267,7 @@ test("J2.4: template review keeps the plan model default and reports runtime/STT
   await page.getByRole("textbox", { name: "Email" }).fill(email);
   await page.getByRole("textbox", { name: "Password" }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces$`));
+  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/discover\\?tab=spaces$`));
 
   await page.route(`**/v1/spaces/${spaceId}/template-listings/${listingId}/fork`, route => route.fulfill({ status: 201, json: { space_type_id: templateId } }));
   await page.route(`**/v1/spaces/${spaceId}/spaces`, async route => {
@@ -352,7 +352,7 @@ test("J2.5: creates a Project, confirms archive/cleanup, and reads the durable c
   await page.getByRole("textbox", { name: "Email" }).fill(email);
   await page.getByRole("textbox", { name: "Password" }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/spaces$`));
+  await expect(page).toHaveURL(new RegExp(`/p/${productSlug}/discover\\?tab=spaces$`));
 
   // Projects belong to a user Space, not the product root. Create one with the normal UI and
   // wait for its active workspace route before opening the Project list.
@@ -460,7 +460,7 @@ test("J2.5: creates a Project, confirms archive/cleanup, and reads the durable c
 
   const spacesResponsePromise = page.waitForResponse(response => response.request().method() === "GET"
     && response.url().endsWith(`/v1/spaces/${spaceId}/my-spaces`));
-  await page.goto(`/p/${productSlug}/spaces`, { waitUntil: "domcontentloaded" });
+  await page.goto(`/p/${productSlug}/discover?tab=spaces`, { waitUntil: "domcontentloaded" });
   const spacesResponse = await spacesResponsePromise;
   expect(spacesResponse.ok()).toBeTruthy();
   const spacesBody = await spacesResponse.json() as { data: Array<{ id: string; role: string }> };
@@ -538,7 +538,7 @@ test("J2.6: deleted Space data is inaccessible and the local erasure outbox disp
   await page.getByRole("textbox", { name: "Email" }).fill(email);
   await page.getByRole("textbox", { name: "Password" }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/p/${fixture.productSlug}/spaces$`));
+  await expect(page).toHaveURL(new RegExp(`/p/${fixture.productSlug}/discover\\?tab=spaces$`));
 
   const deletedSpaceName = `QA J2.6 Delete ${testInfo.project.name} ${crypto.randomUUID().slice(0, 8)}`;
   await page.getByRole("button", { name: "New Space" }).click();
@@ -580,7 +580,7 @@ test("J2.6: deleted Space data is inaccessible and the local erasure outbox disp
   const afterDeletion = await page.request.get(`http://127.0.0.1:8787/v1/spaces/${createdSpace.id}/projects`, { headers: browserHeaders });
   expect(afterDeletion.status()).toBe(403);
 
-  const spacesPage = await page.goto(`/p/${fixture.productSlug}/spaces`, { waitUntil: "domcontentloaded" });
+  const spacesPage = await page.goto(`/p/${fixture.productSlug}/discover?tab=spaces`, { waitUntil: "domcontentloaded" });
   expect(spacesPage?.ok()).toBeTruthy();
   await expect(page.getByText(deletedSpaceName, { exact: true })).toHaveCount(0);
 
@@ -626,7 +626,7 @@ test("J2.7: Space creation suppresses a rapid duplicate and rejects owner name c
   await page.getByRole("textbox", { name: "Email" }).fill(email);
   await page.getByRole("textbox", { name: "Password" }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await expect(page).toHaveURL(new RegExp(`/p/${fixture.productSlug}/spaces$`));
+  await expect(page).toHaveURL(new RegExp(`/p/${fixture.productSlug}/discover\\?tab=spaces$`));
 
   const ownerName = `QA J2.7 Collision ${testInfo.project.name} ${crypto.randomUUID().slice(0, 8)}`;
   let createRequestCount = 0;
@@ -663,7 +663,7 @@ test("J2.7: Space creation suppresses a rapid duplicate and rejects owner name c
   expect(duplicate.status()).toBe(409);
   expect(await duplicate.json()).toMatchObject({ error_code: "space_name_conflict" });
 
-  await page.goto(`/p/${fixture.productSlug}/spaces`, { waitUntil: "domcontentloaded" });
+  await page.goto(`/p/${fixture.productSlug}/discover?tab=spaces`, { waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: "New Space" }).click();
   await page.getByPlaceholder("What is this Space for?").fill(` ${ownerName.toLowerCase()} `);
   const uiDuplicateResponse = page.waitForResponse(response => response.request().method() === "POST"
@@ -676,7 +676,7 @@ test("J2.7: Space creation suppresses a rapid duplicate and rejects owner name c
   // a lock-busy response is retried once and must then hit the name-conflict guard.
   const otherPage = await page.context().newPage();
   try {
-    await otherPage.goto(`/p/${fixture.productSlug}/spaces`, { waitUntil: "domcontentloaded" });
+    await otherPage.goto(`/p/${fixture.productSlug}/discover?tab=spaces`, { waitUntil: "domcontentloaded" });
     const racingName = `QA J2.7 Concurrent ${testInfo.project.name} ${crypto.randomUUID().slice(0, 8)}`;
     const createFrom = (request: typeof page.request) => request.post(`http://127.0.0.1:8787/v1/spaces/${fixture.spaceId}/spaces`, {
       headers, data: { name: racingName },

@@ -250,7 +250,7 @@ export default function ProjectsAllPage() {
               ) : (
                 <div className="lp-hire-list">
                   {templates.slice(0, 4).map((t) => (
-                    <Link key={t.id} className="lp-hire-template" href={`/p/${product.slug}/spaces`}>
+                    <Link key={t.id} className="lp-hire-template" href={`/p/${product.slug}/discover?tab=space-templates`}>
                       <LiveIcon name="compass" size={16} />
                       <span>{t.name}</span>
                     </Link>

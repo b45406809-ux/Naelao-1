@@ -385,7 +385,7 @@ export default function AssistantSettingsPage() {
             <section id="sb-abilities" className="ld-card" aria-labelledby="sb-abilities-title">
               <div className="ld-card-head">
                 <strong id="sb-abilities-title">What it can do</strong>
-                <Link className="ld-link" href={`/p/${product.slug}/agents`}>Configure individual agents →</Link>
+                <Link className="ld-link" href={`/p/${product.slug}/discover?tab=workers`}>Configure individual agents →</Link>
               </div>
               <div className="ld-setting">
                 <span className="ld-setting-text">

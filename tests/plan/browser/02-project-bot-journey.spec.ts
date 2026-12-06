@@ -30,7 +30,7 @@ test("opens an internal Project Bot and creates a project-scoped thread", async 
   );
 
   await page.goto("/p/launchpad-e2e/bots", { waitUntil: "domcontentloaded" });
-  await expect(page).toHaveURL(/\/p\/launchpad-e2e\/spaces$/);
+  await expect(page).toHaveURL(/\/p\/launchpad-e2e\/discover\?tab=spaces$/);
   await page.getByRole("button", { name: "New Space" }).click();
   await page.getByPlaceholder("What is this Space for?").fill("Browser Project Bot Workspace");
   const createSpaceResponsePromise = page.waitForResponse(response =>
