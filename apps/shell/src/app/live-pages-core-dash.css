@@ -155,6 +155,11 @@
 .lp-new-composer > div > * {
   max-width: none;
 }
+/* The effort label is live text: keep it at body contrast on the card (axe color-contrast, J2.1). */
+.lp-app .dock-btn-labeled,
+.lp-app .dock-btn-labeled span {
+  color: var(--lp-ink);
+}
 
 /* ── Sign in ── */
 .lp-login {
