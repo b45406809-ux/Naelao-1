@@ -288,7 +288,7 @@ export function LiveSidebar(props: LiveSidebarProps) {
       <div className="lp-side-foot">
         {props.space.open && !collapsed ? (
           <div
-            className="lp-space-menu space-switcher-dropdown"
+            className="lp-space-menu space-switcher-dropdown open"
             aria-label="Switch Space"
           >
             {props.space.entries.map((entry) => (
