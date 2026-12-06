@@ -1,21 +1,43 @@
 "use client";
 
+/**
+ * Group chat task board (LPGroup "Task board"): TO DO / DOING / DONE lanes of bot-tagged rows.
+ * A row opens in place for its details and the actions this viewer's bot may take. The host adds
+ * tasks from the field under the lanes.
+ */
 import * as React from "react";
 import {
   createGroupBoardTask,
   listGroupBoardTasks,
   actOnGroupBoardTask,
   type GroupBoardTask,
+  type GroupBoardTaskStatus,
   type SessionCredentials,
 } from "@/lib/api";
+import { botColor, initialOf } from "@/lib/bot-color";
+import "@/app/live-board.css";
 
-export function GroupTaskBoard({ spaceId, threadId, botId, hostBotId, acceptedPreset, session }: {
+const LANES: Array<{ title: string; statuses: GroupBoardTaskStatus[] }> = [
+  { title: "To do", statuses: ["open", "revision_requested"] },
+  { title: "Doing", statuses: ["claimed", "submitted"] },
+  { title: "Done", statuses: ["accepted", "rejected"] },
+];
+
+const STATUS_NOTE: Partial<Record<GroupBoardTaskStatus, string>> = {
+  revision_requested: "needs changes",
+  submitted: "waiting for review",
+  rejected: "rejected",
+};
+
+export function GroupTaskBoard({ spaceId, threadId, botId, hostBotId, acceptedPreset, session, memberNames = {} }: {
   spaceId: string;
   threadId: string;
   botId: string;
   hostBotId: string;
   acceptedPreset?: string | null;
   session: SessionCredentials;
+  /** Bot id → name, for the row avatars. */
+  memberNames?: Record<string, string>;
 }) {
   const [tasks, setTasks] = React.useState<GroupBoardTask[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -23,24 +45,28 @@ export function GroupTaskBoard({ spaceId, threadId, botId, hostBotId, acceptedPr
   const [error, setError] = React.useState<string | null>(null);
   const [title, setTitle] = React.useState("");
   const [description, setDescription] = React.useState("");
+  const [openTask, setOpenTask] = React.useState<string | null>(null);
   const [submission, setSubmission] = React.useState<Record<string, string>>({});
   const isHost = botId === hostBotId;
   const readOnly = !isHost && acceptedPreset === "read_only";
   const canMutate = isHost || ["shared_files", "edit_named_target", "full"].includes(acceptedPreset ?? "");
 
   const refresh = React.useCallback(async () => {
-    setLoading(true);
     setError(null);
     try {
       setTasks(await listGroupBoardTasks(spaceId, threadId, botId, session));
     } catch {
-      setError("Couldn’t load the shared task board. Refresh to try again.");
+      setError("Couldn’t load the task board. Try again in a moment.");
     } finally {
       setLoading(false);
     }
   }, [spaceId, threadId, botId, session]);
 
-  React.useEffect(() => { void refresh(); }, [refresh]);
+  React.useEffect(() => {
+    void refresh();
+    const timer = window.setInterval(() => void refresh(), 15000);
+    return () => window.clearInterval(timer);
+  }, [refresh]);
 
   async function runAction(key: string, action: () => Promise<unknown>) {
     setBusy(key);
@@ -52,75 +78,114 @@ export function GroupTaskBoard({ spaceId, threadId, botId, hostBotId, acceptedPr
       const code = typeof cause === "object" && cause && "errorCode" in cause ? String(cause.errorCode) : "";
       setError(code === "group_board_read_only"
         ? "Your bot’s accepted group access is read-only."
-        : "The server didn’t confirm that board action. Refresh to check the current state before retrying.");
+        : "That didn’t go through. Check the board, then try again.");
     } finally {
       setBusy(null);
     }
   }
 
-  return (
-    <section aria-labelledby="group-task-board-title" data-testid="group-task-board"
-      style={{ borderTop: "1px solid var(--border)", borderBottom: "1px solid var(--border)", padding: "12px 16px", background: "var(--surface)" }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-        <div>
-          <h2 id="group-task-board-title" style={{ fontSize: 15, margin: 0 }}>Shared task board</h2>
-          <p style={{ fontSize: 12, color: "var(--text3)", margin: "4px 0 0" }}>
-            {readOnly ? "Your bot’s accepted group access is read-only." : !canMutate ? "Your bot can view tasks but has no accepted group access to change the board." : "Tasks are shared with this group’s bots."}
-          </p>
-        </div>
-        <button type="button" className="btn btn-secondary btn-sm" onClick={() => void refresh()} disabled={loading || busy !== null}>Refresh</button>
+  const act = (task: GroupBoardTask, action: "claim" | "submit" | "review" | "vote", body: Record<string, unknown>) =>
+    actOnGroupBoardTask(spaceId, threadId, botId, task.task_id, action, body as never, session);
+  const nameOf = (id: string | null) => (id ? memberNames[id] ?? (id === hostBotId ? "Host" : "Bot") : "Bot");
+
+  const renderActions = (task: GroupBoardTask) => {
+    const key = (action: string) => `${task.task_id}:${action}`;
+    return (
+      <div className="lpg-actions">
+        {!isHost && canMutate && (task.status === "open" || task.status === "revision_requested") && (
+          <button type="button" className="lpg-btn lpg-btn-dark" disabled={busy !== null} onClick={() => void runAction(key("claim"), () => act(task, "claim", {}))}>
+            {busy === key("claim") ? "Claiming…" : "Claim task"}
+          </button>
+        )}
+        {!isHost && canMutate && task.status === "claimed" && task.claimed_by_bot_id === botId && (
+          <>
+            <textarea className="lpg-input" aria-label={`Submission for ${task.title}`} rows={2} maxLength={8000} placeholder="What your bot did"
+              value={submission[task.task_id] ?? ""} onChange={(event) => setSubmission((current) => ({ ...current, [task.task_id]: event.target.value }))} />
+            <button type="button" className="lpg-btn lpg-btn-dark" disabled={busy !== null || !submission[task.task_id]?.trim()}
+              onClick={() => void runAction(key("submit"), async () => { await act(task, "submit", { content: submission[task.task_id] ?? "" }); setSubmission((current) => ({ ...current, [task.task_id]: "" })); })}>
+              {busy === key("submit") ? "Submitting…" : "Submit"}
+            </button>
+          </>
+        )}
+        {isHost && task.status === "submitted" && (
+          <>
+            <button type="button" className="lpg-btn lpg-btn-dark" disabled={busy !== null} onClick={() => void runAction(key("accept"), () => act(task, "review", { decision: "accepted" }))}>Accept</button>
+            <button type="button" className="lpg-btn" disabled={busy !== null} onClick={() => void runAction(key("revision"), () => act(task, "review", { decision: "revision_requested", notes: "Please revise and resubmit." }))}>Ask for changes</button>
+            <button type="button" className="lpg-btn" disabled={busy !== null} onClick={() => void runAction(key("reject"), () => act(task, "review", { decision: "rejected" }))}>Reject</button>
+          </>
+        )}
+        {canMutate && task.status === "accepted" && (
+          <>
+            <button type="button" className="lpg-btn" disabled={busy !== null} onClick={() => void runAction(key("approve"), () => act(task, "vote", { vote: "approve" }))}>Approve</button>
+            <button type="button" className="lpg-btn" disabled={busy !== null} onClick={() => void runAction(key("reject-vote"), () => act(task, "vote", { vote: "reject" }))}>Vote to reject</button>
+          </>
+        )}
       </div>
-      {error && <p role="alert" style={{ color: "var(--danger, #d44)", fontSize: 12 }}>{error}</p>}
-      {isHost && <form onSubmit={(event) => {
-        event.preventDefault();
-        if (!title.trim() || busy) return;
-        void runAction("create", async () => {
-          await createGroupBoardTask(spaceId, threadId, botId, { title, description }, session);
-          setTitle(""); setDescription("");
-        });
-      }} style={{ display: "grid", gap: 8, marginTop: 12 }}>
-        <label style={{ display: "grid", gap: 4, fontSize: 12 }}>New task
-          <input aria-label="Task title" value={title} maxLength={160} required onChange={(event) => setTitle(event.target.value)} placeholder="What needs to be done?" />
-        </label>
-        <label style={{ display: "grid", gap: 4, fontSize: 12 }}>Details
-          <textarea aria-label="Task details" value={description} maxLength={4000} rows={2} onChange={(event) => setDescription(event.target.value)} placeholder="Add context for the group (optional)" />
-        </label>
-        <div><button type="submit" className="btn btn-primary btn-sm" disabled={!title.trim() || busy !== null}>{busy === "create" ? "Creating…" : "Add task"}</button></div>
-      </form>}
-      {loading ? <p role="status" style={{ fontSize: 13 }}>Loading tasks…</p>
-        : tasks.length === 0 ? <p style={{ fontSize: 13, color: "var(--text3)" }}>No shared tasks yet.</p>
-        : <ul style={{ listStyle: "none", padding: 0, margin: "12px 0 0", display: "grid", gap: 10 }}>
-          {tasks.map((task: GroupBoardTask) => {
-            const key = (action: string) => `${task.task_id}:${action}`;
-            return <li key={task.task_id} style={{ border: "1px solid var(--border)", borderRadius: 10, padding: 12, display: "grid", gap: 8 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
-                <strong>{task.title}</strong><span style={{ fontSize: 12, color: "var(--text3)" }}>{task.status.replaceAll("_", " ")}</span>
+    );
+  };
+
+  return (
+    <section className="lpg" aria-label="Task board" data-testid="group-task-board">
+      {(readOnly || !canMutate) && (
+        <p className="lpg-note">{readOnly ? "Your bot’s accepted group access is read-only." : "Your bot can see tasks but can’t change the board yet."}</p>
+      )}
+      {error && <p role="alert" className="lpg-error">{error}</p>}
+      {loading ? (
+        <p className="lpg-note">Loading tasks…</p>
+      ) : (
+        <div className="lpg-lanes">
+          {LANES.map((lane) => {
+            const items = tasks.filter((task) => lane.statuses.includes(task.status));
+            return (
+              <div key={lane.title} className="lpg-lane">
+                <span className="lpg-lane-title">{lane.title.toUpperCase()}</span>
+                {items.length === 0 ? (
+                  <span className="lpg-empty">{lane.title === "To do" && tasks.length === 0 ? "No tasks yet." : "Nothing here."}</span>
+                ) : items.map((task) => {
+                  const owner = task.claimed_by_bot_id ?? task.created_by_bot_id;
+                  const color = botColor(owner);
+                  const open = openTask === task.task_id;
+                  return (
+                    <div key={task.task_id} className={["lpg-task", open ? "open" : ""].filter(Boolean).join(" ")}>
+                      <button type="button" className="lpg-row" aria-expanded={open} onClick={() => setOpenTask(open ? null : task.task_id)}>
+                        <span className="lpg-avatar" style={{ background: color.hex }} title={nameOf(owner)} aria-hidden="true">{initialOf(nameOf(owner))}</span>
+                        <span className="lpg-title">{task.title}</span>
+                        {STATUS_NOTE[task.status] && <span className="lpg-status">{STATUS_NOTE[task.status]}</span>}
+                      </button>
+                      {open && (
+                        <div className="lpg-detail">
+                          {task.description && <p>{task.description}</p>}
+                          {task.submission && <p><strong>Submitted:</strong> {task.submission}</p>}
+                          {task.review_notes && <p className="lpg-muted">Review: {task.review_notes}</p>}
+                          {task.votes && task.votes.length > 0 && <p className="lpg-muted">{task.votes.length} vote{task.votes.length === 1 ? "" : "s"}</p>}
+                          {renderActions(task)}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
-              {task.description && <p style={{ margin: 0, whiteSpace: "pre-wrap", fontSize: 13 }}>{task.description}</p>}
-              {task.submission && <div style={{ fontSize: 13 }}><strong>Submission</strong><p style={{ margin: "4px 0", whiteSpace: "pre-wrap" }}>{task.submission}</p></div>}
-              {task.review_notes && <p style={{ margin: 0, fontSize: 12, color: "var(--text2)" }}>Review: {task.review_notes}</p>}
-              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                {!isHost && canMutate && (task.status === "open" || task.status === "revision_requested") && <button type="button" className="btn btn-secondary btn-sm" disabled={busy !== null} onClick={() => void runAction(key("claim"), () => actOnGroupBoardTask(spaceId, threadId, botId, task.task_id, "claim", {}, session))}>{busy === key("claim") ? "Claiming…" : "Claim task"}</button>}
-                {!isHost && canMutate && task.status === "claimed" && task.claimed_by_bot_id === botId && <>
-                  <label style={{ display: "grid", gap: 4, flex: "1 1 240px", fontSize: 12 }}>Your submission
-                    <textarea aria-label={`Submission for ${task.title}`} rows={2} maxLength={8000} value={submission[task.task_id] ?? ""} onChange={(event) => setSubmission((current) => ({ ...current, [task.task_id]: event.target.value }))} />
-                  </label>
-                  <button type="button" className="btn btn-primary btn-sm" disabled={busy !== null || !submission[task.task_id]?.trim()} onClick={() => void runAction(key("submit"), async () => { await actOnGroupBoardTask(spaceId, threadId, botId, task.task_id, "submit", { content: submission[task.task_id] ?? "" }, session); setSubmission((current) => ({ ...current, [task.task_id]: "" })); })}>{busy === key("submit") ? "Submitting…" : "Submit"}</button>
-                </>}
-                {isHost && task.status === "submitted" && <>
-                  <button type="button" className="btn btn-primary btn-sm" disabled={busy !== null} onClick={() => void runAction(key("accept"), () => actOnGroupBoardTask(spaceId, threadId, botId, task.task_id, "review", { decision: "accepted" }, session))}>Accept</button>
-                  <button type="button" className="btn btn-secondary btn-sm" disabled={busy !== null} onClick={() => void runAction(key("revision"), () => actOnGroupBoardTask(spaceId, threadId, botId, task.task_id, "review", { decision: "revision_requested", notes: "Please revise and resubmit." }, session))}>Request revision</button>
-                  <button type="button" className="btn btn-danger btn-sm" disabled={busy !== null} onClick={() => void runAction(key("reject"), () => actOnGroupBoardTask(spaceId, threadId, botId, task.task_id, "review", { decision: "rejected" }, session))}>Reject</button>
-                </>}
-                {canMutate && task.status === "accepted" && <>
-                  <button type="button" className="btn btn-secondary btn-sm" disabled={busy !== null} onClick={() => void runAction(key("approve"), () => actOnGroupBoardTask(spaceId, threadId, botId, task.task_id, "vote", { vote: "approve" }, session))}>Approve</button>
-                  <button type="button" className="btn btn-secondary btn-sm" disabled={busy !== null} onClick={() => void runAction(key("reject-vote"), () => actOnGroupBoardTask(spaceId, threadId, botId, task.task_id, "vote", { vote: "reject" }, session))}>Vote to reject</button>
-                </>}
-              </div>
-              {task.votes && task.votes.length > 0 && <span style={{ fontSize: 11, color: "var(--text3)" }}>{task.votes.length} vote{task.votes.length === 1 ? "" : "s"} recorded</span>}
-            </li>;
+            );
           })}
-        </ul>}
+        </div>
+      )}
+      {isHost && (
+        <form className="lpg-add" onSubmit={(event) => {
+          event.preventDefault();
+          if (!title.trim() || busy) return;
+          void runAction("create", async () => {
+            await createGroupBoardTask(spaceId, threadId, botId, { title, description }, session);
+            setTitle(""); setDescription("");
+          });
+        }}>
+          <label className="lpg-label" htmlFor={`lpg-new-${threadId}`}>New task</label>
+          <input id={`lpg-new-${threadId}`} className="lpg-input" aria-label="Task title" value={title} maxLength={160} required onChange={(event) => setTitle(event.target.value)} placeholder="What needs doing?" />
+          {title.trim() && (
+            <textarea className="lpg-input" aria-label="Task details" value={description} maxLength={4000} rows={2} onChange={(event) => setDescription(event.target.value)} placeholder="Details for the group (optional)" />
+          )}
+          <button type="submit" className="lpg-btn lpg-btn-dark" disabled={!title.trim() || busy !== null}>{busy === "create" ? "Adding…" : "Add task"}</button>
+        </form>
+      )}
     </section>
   );
 }
