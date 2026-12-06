@@ -114,7 +114,7 @@ export default function NewSessionPage() {
   // Steps of each bot's open run, published by its chat while it runs (same source as the sidebar).
   const [liveRuns, setLiveRuns] = React.useState<Record<string, string[]>>({});
   React.useEffect(() => subscribeLiveRun((snapshot) => setLiveRuns((current) => {
-    const steps = snapshot.running ? snapshot.steps : [];
+    const steps = snapshot.running ? snapshot.steps ?? [] : [];
     if ((current[snapshot.botId] ?? []).join("\n") === steps.join("\n")) return current;
     const next = { ...current };
     if (steps.length) next[snapshot.botId] = steps;
