@@ -1,0 +1,722 @@
+/* Live plan UI — page layer (LP6/LP7, docs/research/live-plan-ui-plan.md).
+   Opt-in: a page root carries `lp-page` (see components/live/LivePage.tsx). Inside it the legacy
+   @naelao/ui tokens and classes (.page-header, .card, .btn, .settings-row, …) take the Live plan
+   look, so existing panels restyle without being rewritten. Chat and canvas routes never carry
+   `lp-page`, so they keep whatever their own slice gives them. */
+
+.lp-page {
+  --text: var(--lp-ink);
+  --text2: var(--lp-muted);
+  --text3: #8a8e96;
+  --surface: #ffffff;
+  --surface2: var(--lp-surf);
+  --surface3: #efefeb;
+  --border: var(--lp-line);
+  --border2: #dcdcd6;
+  --accent: var(--lp-ink);
+  --accent-dim: rgba(23, 24, 28, 0.07);
+  --radius: 22px;
+  --radius-sm: 12px;
+  --shadow: var(--lp-card-shadow);
+  --lp-btn-line: #dcdcd6;
+  --lp-good: #1f6b3a;
+  --lp-warn: #a8470f;
+  --lp-bad: #b42318;
+  background: var(--lp-bg);
+  color: var(--lp-ink);
+  font-family: var(--lp-font);
+  font-size: 13px;
+}
+.page-view.lp-page {
+  padding: 24px 24px 40px;
+}
+.lp-page-inner {
+  max-width: 1136px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.lp-page-inner.lp-narrow {
+  max-width: 760px;
+}
+
+/* ── Header ── */
+.lp-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 56px;
+  flex-wrap: wrap;
+}
+.lp-head h1,
+.lp-page .page-title {
+  margin: 0;
+  font-family: var(--lp-head-font);
+  font-size: 26px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--lp-ink);
+}
+.lp-head-sub,
+.lp-page .page-subtitle {
+  color: var(--lp-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.lp-head-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.lp-page .page-header {
+  margin-bottom: 16px;
+}
+
+/* ── Cards ── */
+.lp-card,
+.lp-page .card,
+.lp-page .settings-block {
+  background: var(--lp-card);
+  border: 0;
+  border-radius: 22px;
+  box-shadow: var(--lp-card-shadow);
+  padding: 20px;
+  box-sizing: border-box;
+  min-width: 0;
+}
+.lp-page .card {
+  cursor: default;
+}
+.lp-page .card:hover {
+  transform: none;
+  box-shadow: var(--lp-card-shadow);
+}
+.lp-page a.card:hover,
+.lp-page .card[role="button"]:hover {
+  box-shadow: var(--lp-pop-shadow);
+}
+.lp-page .settings-block {
+  padding: 4px 20px;
+}
+.lp-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+  min-width: 0;
+}
+.lp-card-title {
+  font-size: 15px;
+  font-weight: 600;
+  margin: 0;
+}
+.lp-card-sub {
+  font-size: 12px;
+  color: var(--lp-muted);
+}
+.lp-card-head .lp-link,
+.lp-card-head .lp-card-actions {
+  margin-left: auto;
+}
+.lp-link {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lp-ink);
+  text-decoration: none;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  font-family: inherit;
+}
+.lp-link:hover {
+  text-decoration: underline;
+}
+
+/* ── Grids ── */
+.lp-grid {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.lp-grid-main {
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+}
+.lp-grid-side {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+}
+.lp-grid-2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.lp-grid-3,
+.lp-page .grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.lp-grid-4,
+.lp-page .grid-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.lp-page .grid-3,
+.lp-page .grid-4 {
+  gap: 16px;
+}
+.lp-stats {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.lp-stats > * {
+  flex: 1 1 200px;
+}
+
+/* ── Stat tile ── */
+.lp-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 18px;
+}
+.lp-label,
+.lp-page .section-label,
+.lp-page .card-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--lp-muted);
+}
+.lp-stat strong,
+.lp-page .card-value {
+  font-family: var(--lp-head-font);
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--lp-ink);
+  line-height: 1.15;
+}
+.lp-stat-note {
+  font-size: 12px;
+  color: var(--lp-muted);
+}
+.lp-tone-good {
+  color: var(--lp-good) !important;
+}
+.lp-tone-warn {
+  color: var(--lp-warn) !important;
+}
+.lp-tone-bad {
+  color: var(--lp-bad) !important;
+}
+.lp-page .card-sub,
+.lp-page .card-meta,
+.lp-page .card-desc {
+  color: var(--lp-muted);
+}
+.lp-page .card-title {
+  font-weight: 600;
+  font-size: 14px;
+}
+
+/* ── Buttons ── */
+.lp-btn,
+.lp-page .btn {
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: 1px solid var(--lp-btn-line);
+  background: #fff;
+  color: var(--lp-ink);
+  font: inherit;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  cursor: pointer;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.15s, box-shadow 0.15s, opacity 0.15s;
+}
+.lp-btn:hover,
+.lp-page .btn:hover {
+  background: var(--lp-surf);
+  transform: none;
+}
+.lp-btn-primary,
+.lp-page .btn-primary {
+  background: var(--lp-ink);
+  border-color: var(--lp-ink);
+  color: #fff;
+}
+.lp-btn-primary:hover,
+.lp-page .btn-primary:hover {
+  background: #000;
+  opacity: 1;
+}
+.lp-page .btn-secondary {
+  background: var(--lp-surf);
+  border-color: transparent;
+}
+.lp-page .btn-ghost {
+  background: transparent;
+}
+.lp-btn-danger,
+.lp-page .btn-danger {
+  color: var(--lp-bad);
+  border-color: rgba(180, 35, 24, 0.25);
+  background: #fff;
+}
+.lp-btn-sm,
+.lp-page .btn-sm {
+  min-height: 34px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+.lp-btn:disabled,
+.lp-page .btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.lp-btn:focus-visible,
+.lp-chip:focus-visible,
+.lp-row:focus-visible,
+.lp-page .btn:focus-visible {
+  outline: 2px solid var(--lp-ink);
+  outline-offset: 2px;
+}
+
+/* ── Chips (filters, status pills) ── */
+.lp-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.lp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--lp-surf);
+  color: var(--lp-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  border: 0;
+  text-decoration: none;
+}
+button.lp-chip {
+  cursor: pointer;
+  min-height: 30px;
+}
+.lp-chip[aria-pressed="true"],
+.lp-chip.is-active {
+  background: var(--lp-ink);
+  color: #fff;
+}
+.lp-pill-good {
+  background: rgba(31, 107, 58, 0.1);
+  color: var(--lp-good);
+}
+.lp-pill-warn {
+  background: rgba(194, 85, 26, 0.1);
+  color: var(--lp-warn);
+}
+.lp-pill-bad {
+  background: rgba(180, 35, 24, 0.08);
+  color: var(--lp-bad);
+}
+.lp-pill-muted {
+  background: var(--lp-surf);
+  color: var(--lp-muted);
+}
+.lp-page .badge {
+  border-radius: 999px;
+  padding: 2px 10px;
+  min-height: 22px;
+}
+
+/* ── Rows and lists ── */
+.lp-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.lp-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 56px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--lp-line);
+  color: var(--lp-ink);
+  text-decoration: none;
+  min-width: 0;
+}
+.lp-list > .lp-row:last-child {
+  border-bottom: 0;
+}
+a.lp-row,
+button.lp-row {
+  border-radius: 14px;
+  padding: 8px 12px;
+  border-bottom: 0;
+  background: none;
+  font: inherit;
+  text-align: left;
+  width: 100%;
+  cursor: pointer;
+}
+a.lp-row:hover,
+button.lp-row:hover,
+.lp-row.is-active {
+  background: #f1f1ee;
+}
+.lp-row-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.lp-row-text strong {
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lp-row-text span,
+.lp-row-sub {
+  font-size: 12px;
+  color: var(--lp-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lp-row-time {
+  font-size: 12px;
+  color: var(--lp-muted);
+  font-weight: 600;
+  flex: none;
+  min-width: 52px;
+}
+.lp-row-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+.lp-group-label {
+  margin: 14px 12px 4px;
+}
+.lp-empty {
+  padding: 28px 8px;
+  color: var(--lp-muted);
+  text-align: center;
+  font-size: 13px;
+}
+
+/* ── Progress ── */
+.lp-progress {
+  display: block;
+  height: 6px;
+  border-radius: 6px;
+  background: #efefeb;
+  overflow: hidden;
+}
+.lp-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: 6px;
+  background: var(--lp-ink);
+}
+
+/* ── Search ── */
+.lp-search {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: var(--lp-card-shadow);
+  color: var(--lp-muted);
+  min-width: 200px;
+}
+.lp-search input {
+  flex: 1;
+  border: 0;
+  outline: none;
+  font: inherit;
+  background: transparent;
+  color: var(--lp-ink);
+  min-width: 0;
+}
+.lp-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* ── Forms ── */
+.lp-page .form-input,
+.lp-page select,
+.lp-page textarea,
+.lp-page input[type="text"],
+.lp-page input[type="email"],
+.lp-page input[type="search"],
+.lp-page input[type="url"],
+.lp-page input[type="number"],
+.lp-page input[type="password"] {
+  border-radius: 12px;
+  border: 1px solid var(--lp-btn-line);
+  background: #fff;
+  font-family: inherit;
+  color: var(--lp-ink);
+}
+.lp-page .form-input,
+.lp-page select {
+  min-height: 38px;
+  padding: 0 12px;
+}
+.lp-page textarea.form-input {
+  padding: 10px 12px;
+}
+.lp-page .lp-search input {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  min-height: 0;
+}
+.lp-page .form-input:focus,
+.lp-page select:focus,
+.lp-page textarea:focus {
+  border-color: var(--lp-ink);
+  box-shadow: 0 0 0 3px rgba(23, 24, 28, 0.08);
+  outline: none;
+}
+.lp-page .toggle {
+  background: #dcdcd6;
+  border: 0;
+}
+.lp-page .toggle.on {
+  background: var(--lp-good);
+}
+
+/* ── Settings-style rows (legacy settings-*) ── */
+.lp-page .settings-row,
+.lp-setting {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  min-height: 64px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--lp-line);
+}
+.lp-page .settings-row:last-child,
+.lp-setting:last-child {
+  border-bottom: 0;
+}
+.lp-page .settings-row-label {
+  font-weight: 600;
+  font-size: 13px;
+}
+.lp-page .settings-row-sub {
+  color: var(--lp-muted);
+}
+.lp-page .settings-section-title {
+  font-family: var(--lp-head-font);
+  font-weight: 700;
+  font-size: 18px;
+}
+.lp-page .settings-section-sub {
+  color: var(--lp-muted);
+}
+.lp-page .settings-nav {
+  border-right: 0;
+  width: 240px;
+  padding: 0 0 0 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.lp-page .settings-nav-item {
+  min-height: 38px;
+  padding: 0 12px;
+  border-radius: 12px;
+  font-weight: 500;
+  color: var(--lp-ink);
+}
+.lp-page .settings-nav-item:hover {
+  background: rgba(23, 24, 28, 0.04);
+}
+.lp-page .settings-nav-item.active {
+  background: #fff;
+  color: var(--lp-ink);
+  box-shadow: var(--lp-card-shadow);
+  font-weight: 600;
+}
+.lp-page.settings-layout,
+.lp-page.spaces-layout {
+  padding: 24px;
+  gap: 16px;
+}
+.lp-page .settings-content,
+.lp-page .spaces-content {
+  padding: 0 4px 40px;
+}
+.lp-page .spaces-sidebar {
+  border-right: 0;
+  background: transparent;
+}
+
+/* ── Tables ── */
+.lp-page .data-table th {
+  background: transparent;
+  color: var(--lp-muted);
+  font-weight: 600;
+  font-size: 11px;
+}
+.lp-page .data-table td {
+  color: var(--lp-ink);
+  border-bottom-color: var(--lp-line);
+}
+.lp-table-head {
+  display: grid;
+  gap: 12px;
+  padding: 0 12px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--lp-muted);
+}
+
+/* ── Bars (simple charts) ── */
+.lp-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  height: 120px;
+}
+.lp-bars > span {
+  flex: 1;
+  min-width: 0;
+  border-radius: 6px 6px 2px 2px;
+  background: var(--lp-ink);
+}
+.lp-meter {
+  display: flex;
+  height: 12px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: #efefeb;
+}
+.lp-meter > span {
+  height: 100%;
+}
+.lp-legend {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--lp-muted);
+}
+.lp-legend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  margin-right: 6px;
+  vertical-align: middle;
+}
+
+/* ── Status messages ── */
+.lp-note {
+  font-size: 12px;
+  color: var(--lp-muted);
+  line-height: 1.5;
+  margin: 0;
+}
+.lp-alert {
+  border-radius: 14px;
+  padding: 12px 14px;
+  background: rgba(180, 35, 24, 0.06);
+  color: var(--lp-bad);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* ── Responsive ── */
+@media (max-width: 1100px) {
+  .lp-grid-4,
+  .lp-page .grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .lp-grid-3,
+  .lp-page .grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 900px) {
+  .page-view.lp-page {
+    padding: 14px 14px 96px;
+  }
+  .lp-head {
+    min-height: 0;
+    gap: 8px 12px;
+  }
+  .lp-head h1,
+  .lp-page .page-title {
+    font-size: 22px;
+  }
+  .lp-head-actions {
+    margin-left: 0;
+    width: 100%;
+  }
+  .lp-grid-main,
+  .lp-grid-side,
+  .lp-grid-2,
+  .lp-grid-3,
+  .lp-grid-4,
+  .lp-page .grid-3,
+  .lp-page .grid-4 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lp-card,
+  .lp-page .card {
+    padding: 16px;
+    border-radius: 20px;
+  }
+  .lp-stat strong {
+    font-size: 24px;
+  }
+  .lp-btn,
+  .lp-page .btn,
+  button.lp-chip {
+    min-height: 44px;
+  }
+  .lp-page.settings-layout,
+  .lp-page.spaces-layout {
+    padding: 14px;
+  }
+  .lp-page .settings-nav {
+    width: 100%;
+    flex-direction: row;
+  }
+  .lp-chips {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+}
