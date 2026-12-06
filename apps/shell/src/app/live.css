@@ -105,7 +105,7 @@
 .lp-mobile-only {
   display: none !important;
 }
-.lp-new {
+button.lp-new {
   min-height: 42px;
   margin: 6px 0;
   border: 0;
@@ -120,7 +120,7 @@
   cursor: pointer;
   width: 100%;
 }
-.icon-only .lp-new {
+.icon-only button.lp-new {
   width: 44px;
   height: 44px;
   min-height: 44px;

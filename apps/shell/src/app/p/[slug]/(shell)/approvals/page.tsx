@@ -18,6 +18,7 @@ import { useActiveSpace } from "@/lib/active-space-context";
 import { InlineQuestionCard } from "@/components/InlineQuestionCard";
 import { ApprovalDecisionControls } from "@/components/ApprovalDecisionControls";
 import { toRunPendingQuestion } from "@/lib/approval-question";
+import { useIsMobile } from "@/components/live/MobileChrome";
 import {
   listAllApprovals,
   listMySpaces,
@@ -127,61 +128,14 @@ export default function ApprovalsPage() {
 
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
   const selected = items.find((a) => a.id === selectedId) ?? items[0] ?? null;
+  const isPhone = useIsMobile();
 
-  return (
-    <LivePage className="lp-approvals">
-      <LivePageHeader
-        title="Approvals"
-        sub="Actions your agents have paused on until you say yes. Nothing here has run."
-        actions={!loading && !failed ? <LivePill tone={items.length ? "warn" : "muted"}>Waiting · {items.length}</LivePill> : null}
-      />
-
-      {loading ? (
-        <LiveCard><output className="lp-empty">Loading…</output></LiveCard>
-      ) : failed ? (
-        <div className="lp-alert">
-          <span role="alert">
-            Couldn&rsquo;t load your approvals — this is a loading problem, not an empty list.
-          </span>
-          <button type="button" className="lp-btn lp-btn-sm" onClick={() => void refresh()}>
-            Retry
-          </button>
-        </div>
-      ) : items.length === 0 ? (
-        <LiveCard>
-          <p className="lp-empty">
-            Nothing waiting on you. Your agents will ask here before doing anything that spends money
-            or touches the outside world.
-          </p>
-        </LiveCard>
-      ) : (
-        <div className="lp-grid lp-cl-approvals">
-          <LiveCard className="lp-cl-approval-list" title="Waiting on you" sub="Oldest requests expire first">
-            <div className="lp-list">
-              {items.map((a) => (
-                <button
-                  key={a.id}
-                  type="button"
-                  className={`lp-row${selected?.id === a.id ? " is-active" : ""}`}
-                  aria-current={selected?.id === a.id ? "true" : undefined}
-                  onClick={() => setSelectedId(a.id)}
-                >
-                  <LiveBotAvatar id={a.space_id} name={a.space_name} />
-                  <span className="lp-row-text">
-                    <strong>{a.action_description || a.tool_name}</strong>
-                    <span>{a.space_name} · {a.kind === "question" ? "Question" : a.tool_name}</span>
-                  </span>
-                  <span className="lp-row-time">{timeLeft(a.expires_at)}</span>
-                </button>
-              ))}
-            </div>
-          </LiveCard>
-
-          {selected ? (() => {
-            const a = selected;
+  // The decision panel for one request. Desktop shows it beside the list; on a phone (MApprovals
+  // board) it opens inline under the tapped request.
+  const renderDetail = (a: (typeof items)[number], inline: boolean) => {
             const params = readableParams(a.tool_input);
             return (
-              <LiveCard key={a.id} className="lp-cl-approval-detail">
+              <LiveCard key={a.id} className={inline ? "lp-cl-approval-detail lp-cl-approval-inline" : "lp-cl-approval-detail"}>
                 <div className="lp-card-head">
                   <LiveBotAvatar id={a.space_id} name={a.space_name} size={36} />
                   <div style={{ minWidth: 0 }}>
@@ -223,7 +177,60 @@ export default function ApprovalsPage() {
                 </div>
               </LiveCard>
             );
-          })() : null}
+  };
+
+  return (
+    <LivePage className="lp-approvals">
+      <LivePageHeader
+        title="Approvals"
+        sub="Actions your agents have paused on until you say yes. Nothing here has run."
+        actions={!loading && !failed ? <LivePill tone={items.length ? "warn" : "muted"}>Waiting · {items.length}</LivePill> : null}
+      />
+
+      {loading ? (
+        <LiveCard><output className="lp-empty">Loading…</output></LiveCard>
+      ) : failed ? (
+        <div className="lp-alert">
+          <span role="alert">
+            Couldn&rsquo;t load your approvals — this is a loading problem, not an empty list.
+          </span>
+          <button type="button" className="lp-btn lp-btn-sm" onClick={() => void refresh()}>
+            Retry
+          </button>
+        </div>
+      ) : items.length === 0 ? (
+        <LiveCard>
+          <p className="lp-empty">
+            Nothing waiting on you. Your agents will ask here before doing anything that spends money
+            or touches the outside world.
+          </p>
+        </LiveCard>
+      ) : (
+        <div className="lp-grid lp-cl-approvals">
+          <LiveCard className="lp-cl-approval-list" title="Waiting on you" sub="Oldest requests expire first">
+            <div className="lp-list">
+              {items.map((a) => (
+                <React.Fragment key={a.id}>
+                <button
+                  type="button"
+                  className={`lp-row${selected?.id === a.id ? " is-active" : ""}`}
+                  aria-current={selected?.id === a.id ? "true" : undefined}
+                  onClick={() => setSelectedId(a.id)}
+                >
+                  <LiveBotAvatar id={a.space_id} name={a.space_name} />
+                  <span className="lp-row-text">
+                    <strong>{a.action_description || a.tool_name}</strong>
+                    <span>{a.space_name} · {a.kind === "question" ? "Question" : a.tool_name}</span>
+                  </span>
+                  <span className="lp-row-time">{timeLeft(a.expires_at)}</span>
+                </button>
+                {isPhone && selected?.id === a.id ? renderDetail(a, true) : null}
+                </React.Fragment>
+              ))}
+            </div>
+          </LiveCard>
+
+          {selected && !isPhone ? renderDetail(selected, false) : null}
         </div>
       )}
       <Toast toast={toast} />

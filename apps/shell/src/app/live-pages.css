@@ -366,7 +366,7 @@ a.lp-row,
 button.lp-row {
   border-radius: 14px;
   padding: 8px 12px;
-  border-bottom: 0;
+  border: 0;
   background: none;
   font: inherit;
   text-align: left;
