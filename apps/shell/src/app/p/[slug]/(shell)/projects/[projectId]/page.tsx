@@ -87,6 +87,7 @@ import * as React from "react";
 import { GroupThreadMark } from "@/lib/botAvatar";
 import { botChatHref, botHref } from "@/lib/bot-routes";
 import { LiveBotAvatar } from "@/components/live/LivePage";
+import { BotSettingsPhoneTabs } from "@/components/live/BotSettingsPhoneTabs";
 
 const STATUS_BADGE: Record<string, "green" | "amber" | "blue" | undefined> = {
   active: "green",
@@ -1044,6 +1045,7 @@ export default function ProjectDetailPage() {
       </div>}
 
       {/* Live plan LPBot / MBot: three groups the phone shows as Overview / Groups / Pay tabs. */}
+      <BotSettingsPhoneTabs />
       <div data-bot-tab="overview" className="lp-bot-tab">
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
         <div className="section-label" style={{ margin: 0 }}>Chats</div>

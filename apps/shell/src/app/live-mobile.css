@@ -4,7 +4,8 @@
 
 .lp-mchat-head,
 .lp-msheet-layer,
-.lp-esc-cancel {
+.lp-esc-cancel,
+.lp-bot-phone-tabs {
   display: none;
 }
 
@@ -617,5 +618,43 @@
     width: 100%;
     min-height: 44px;
     justify-content: center;
+  }
+
+  /* ── Bot settings (MBot): Overview / Groups / Pay as a segmented control; one group shows. ── */
+  .lp-bot-phone-tabs {
+    display: flex;
+    gap: 4px;
+    padding: 4px;
+    margin: 0 0 14px;
+    border-radius: 999px;
+    background: #efefeb;
+  }
+  .lp-bot-phone-tabs button {
+    flex: 1;
+    min-height: 40px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--lp-muted);
+    cursor: pointer;
+  }
+  .lp-bot-phone-tabs button.is-active {
+    background: #fff;
+    color: var(--lp-ink);
+    box-shadow: 0 1px 3px rgba(20, 20, 30, 0.1);
+  }
+  .lp-bot-page .lp-bot-tab + .lp-bot-tab {
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+  .lp-bot-page:not([data-phone-tab]) .lp-bot-tab:not([data-bot-tab="overview"]),
+  .lp-bot-page[data-phone-tab="overview"] .lp-bot-tab:not([data-bot-tab="overview"]),
+  .lp-bot-page[data-phone-tab="groups"] .lp-bot-tab:not([data-bot-tab="groups"]),
+  .lp-bot-page[data-phone-tab="pay"] .lp-bot-tab:not([data-bot-tab="pay"]) {
+    display: none;
   }
 }
