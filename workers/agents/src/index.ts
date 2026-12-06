@@ -606,7 +606,7 @@ export interface AgentsEnv extends Cloudflare.Env {
 // runChannelHeartbeats + runScheduledJobs) that broke the Workers 1000-subrequest limit at a
 // few hundred active spaces. jobId/connectorName are only meaningful for their own kind.
 interface AgentTickMessage {
-  kind: "heartbeat" | "scheduled_job" | "connector_poll" | "daily_digest" | "project_steward_review" | "extension_job";
+  kind: "heartbeat" | "scheduled_job" | "connector_poll" | "daily_digest" | "user_daily_digest" | "project_steward_review" | "extension_job";
   spaceId: string;
   tenantId: string;
   jobId?: string;
@@ -616,6 +616,9 @@ interface AgentTickMessage {
   connectorId?: string;
   connectorAuthorizationRevision?: string;
   runDay?: string;
+  /** user_daily_digest only: the recipient and the local date being claimed. */
+  userId?: string;
+  localDate?: string;
   /** Correlates this queued invocation with worker and Durable Object logs across retries. */
   request_id?: string;
 }
@@ -12978,6 +12981,15 @@ async function enqueueAgentTicks(env: AgentsEnv): Promise<void> {
     }
   }
 
+  // Per-user in-app daily digest (Activity page opt-in, notification_preferences). A missing table
+  // (migration 0317 not yet applied) must not stop the other rosters.
+  try {
+    const { enqueueUserDailyDigests } = await import("./user-daily-digest.js");
+    for (const body of await enqueueUserDailyDigests(env)) messages.push({ body: { ...body, request_id: crypto.randomUUID() } });
+  } catch (err) {
+    console.warn("[agent-ticks] user daily digest roster deferred:", (err as Error).message);
+  }
+
   // Daily, deterministic Space Project Steward portfolio review. It runs as a platform service
   // with a narrowly scoped read-summary grant; it does not wake a project planner or mutate
   // project/extension lifecycle. A D1 claim in the consumer deduplicates hourly queue redelivery.
@@ -13109,6 +13121,13 @@ async function handleAgentTick(env: AgentsEnv, msg: AgentTickMessage): Promise<v
     if (!msg.jobId) return;
     await handleExtensionJobTick(env as unknown as ExtensionJobEnvironment, { kind: "extension_job", jobId: msg.jobId,
       tenantId: msg.tenantId, spaceId: msg.spaceId, ...(msg.request_id ? { request_id: msg.request_id } : {}) });
+    return;
+  }
+  if (msg.kind === "user_daily_digest") {
+    if (!msg.userId || !msg.localDate) return;
+    const { handleUserDailyDigest } = await import("./user-daily-digest.js");
+    await handleUserDailyDigest(env, { kind: "user_daily_digest", spaceId: msg.spaceId, tenantId: msg.tenantId, userId: msg.userId,
+      localDate: msg.localDate, ...(msg.request_id ? { request_id: msg.request_id } : {}) });
     return;
   }
   if (msg.kind === "connector_poll") {
