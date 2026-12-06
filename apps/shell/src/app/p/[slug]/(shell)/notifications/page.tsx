@@ -1,17 +1,16 @@
 "use client";
 
-// Activity (Live plan LPActivity / MActivity) — what your assistant and its bots want you to
-// know about: an approval that opened, a run that couldn't finish, a connector that needs setup.
-// Distinct from Approvals: reading this page answers nothing (an approval links to Approvals).
+// Activity (V1 "Activity" board, Live plan full flow): everything that happened, as a feed with
+// All / Needs you / Done / Problems filters and Mark all read, beside a Daily digest card with the
+// "Tell me right away when" alerts and quiet hours.
 //
-// From the board: filter chips (All / Needs you / Bots / People / Notify me), one timeline card
-// with rows of time · avatar · text + sub · action, and a "How to reach you" card. Push is the
-// real browser-push subscription; email and text delivery have no backend yet, so their cards
-// say so instead of showing switches that do nothing.
+// Data is the space's real notification feed (GET /notifications, mark read). Alerts reach you by
+// browser push, which carries approvals and failures; that is the one real switch. Per-alert
+// choices, the daily digest and quiet hours have no backend yet, so their rows say so and their
+// switches are shown disabled instead of pretending to save.
 
 import * as React from "react";
-import { useParams } from "next/navigation";
-import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
 import {
@@ -25,27 +24,28 @@ import {
   type Project,
 } from "@/lib/api";
 import { botHref } from "@/lib/bot-routes";
-import { botColor, initialOf } from "@/lib/bot-color";
-import { liveDayBucket, liveTime } from "@/components/live/LivePage";
+import { LiveBotAvatar, liveDayBucket, liveTime } from "@/components/live/LivePage";
 import { LiveIcon } from "@/components/live/icons";
-import "@/app/live-lists.css";
+import "@/app/live-activity.css";
 
-type Filter = "all" | "needs" | "bots" | "people" | "unread";
+type Filter = "all" | "needs" | "done" | "problems";
+type Tone = "needs" | "done" | "problem" | "info";
 
 function parseTime(iso: string): string {
   return iso.endsWith("Z") || iso.includes("+") ? iso : `${iso}Z`;
 }
 
-function needsYou(n: AppNotification): boolean {
-  return n.kind === "approval_requested" || n.severity !== "info";
-}
-
-function fromBot(n: AppNotification): boolean {
-  return Boolean(n.project_id || n.source_agent_id);
+function toneOf(n: AppNotification): Tone {
+  if (n.kind === "approval_requested") return "needs";
+  if (n.severity === "critical" || /fail|error|expired|revoked/i.test(n.kind)) return "problem";
+  if (n.severity === "warning") return "needs";
+  if (/complet|finish|done|succeed|passed|ready/i.test(n.kind)) return "done";
+  return "info";
 }
 
 export default function NotificationsPage() {
   const params = useParams<{ slug: string }>();
+  const router = useRouter();
   const { session } = useProductAuth();
   const { activeSpaceId } = useActiveSpace();
   const [items, setItems] = React.useState<AppNotification[]>([]);
@@ -53,11 +53,12 @@ export default function NotificationsPage() {
   const [loading, setLoading] = React.useState(true);
   const [failed, setFailed] = React.useState(false);
   const [filter, setFilter] = React.useState<Filter>("all");
-  const [busyId, setBusyId] = React.useState<string | null>(null);
+  const [query, setQuery] = React.useState("");
+  const [markingAll, setMarkingAll] = React.useState(false);
+  const [markError, setMarkError] = React.useState("");
   const [pushState, setPushState] = React.useState<"loading" | "unsupported" | "disabled" | "off" | "on">("loading");
   const [pushBusy, setPushBusy] = React.useState(false);
   const [pushError, setPushError] = React.useState("");
-  const reachRef = React.useRef<HTMLElement>(null);
 
   const creds = session ? { sessionToken: session.session_token, endUserId: session.end_user_id } : null;
 
@@ -107,10 +108,7 @@ export default function NotificationsPage() {
         const subscription = await registration.pushManager.getSubscription();
         if (!cancelled) setPushState(subscription ? "on" : "off");
       } catch {
-        if (!cancelled) {
-          setPushState("disabled");
-          setPushError("Push notifications are unavailable for this account.");
-        }
+        if (!cancelled) setPushState("disabled");
       }
     })();
     return () => {
@@ -134,7 +132,7 @@ export default function NotificationsPage() {
         setPushState("off");
       } else {
         const permission = await Notification.requestPermission();
-        if (permission !== "granted") throw new Error("Allow notifications in your browser to enable push.");
+        if (permission !== "granted") throw new Error("Allow notifications in your browser to turn alerts on.");
         const encoded = config.publicKey.replace(/-/g, "+").replace(/_/g, "/");
         const rawKey = Uint8Array.from(atob(encoded + "=".repeat((4 - (encoded.length % 4)) % 4)), (char) => char.charCodeAt(0));
         const created = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: rawKey as BufferSource });
@@ -147,196 +145,237 @@ export default function NotificationsPage() {
         setPushState("on");
       }
     } catch (err) {
-      setPushError(err instanceof Error ? err.message : "Could not update push notifications.");
+      setPushError(err instanceof Error ? err.message : "Could not update alerts.");
     } finally {
       setPushBusy(false);
     }
   }
 
-  async function markRead(n: AppNotification) {
+  async function markAllRead() {
     if (!creds || !activeSpaceId) return;
-    setBusyId(n.id);
-    try {
-      await markNotificationRead(activeSpaceId, n.id, creds);
-      await refresh();
-    } catch {
-      /* leave it unread — the button stays visible to retry */
-    } finally {
-      setBusyId(null);
+    const unread = items.filter((n) => n.status === "unread");
+    if (unread.length === 0) return;
+    setMarkingAll(true);
+    setMarkError("");
+    const results = await Promise.allSettled(unread.map((n) => markNotificationRead(activeSpaceId, n.id, creds)));
+    if (results.some((result) => result.status === "rejected")) setMarkError("Some items couldn't be marked read. Try again.");
+    await refresh();
+    setMarkingAll(false);
+  }
+
+  function hrefFor(n: AppNotification): string | null {
+    if (n.kind === "approval_requested") return `/p/${params.slug}/approvals`;
+    if (n.related_id) return `/p/${params.slug}/sessions/${encodeURIComponent(n.related_id)}`;
+    if (n.project_id) return botHref(params.slug, n.project_id);
+    return null;
+  }
+
+  function open(n: AppNotification, href: string) {
+    if (n.status === "unread" && creds && activeSpaceId) {
+      void markNotificationRead(activeSpaceId, n.id, creds).catch(() => {});
     }
+    router.push(href);
   }
 
   const botById = new Map(bots.map((b) => [b.id, b]));
+  const needsCount = items.filter((n) => toneOf(n) === "needs" && n.status === "unread").length;
+  const problemCount = items.filter((n) => toneOf(n) === "problem" && n.status === "unread").length;
   const unreadCount = items.filter((n) => n.status === "unread").length;
-  const visible = items.filter((n) =>
-    filter === "needs" ? needsYou(n) : filter === "bots" ? fromBot(n) : filter === "people" ? !fromBot(n) : filter === "unread" ? n.status === "unread" : true
-  );
+  const needle = query.trim().toLowerCase();
+  const visible = items.filter((n) => {
+    const tone = toneOf(n);
+    if (filter === "needs" && tone !== "needs") return false;
+    if (filter === "done" && tone !== "done") return false;
+    if (filter === "problems" && tone !== "problem") return false;
+    if (!needle) return true;
+    const bot = n.project_id ? botById.get(n.project_id)?.name ?? "" : "";
+    return `${n.title} ${n.body} ${bot}`.toLowerCase().includes(needle);
+  });
   const groups = (["Today", "Yesterday", "Earlier"] as const)
     .map((label) => ({ label, items: visible.filter((n) => liveDayBucket(parseTime(n.created_at)) === label) }))
     .filter((group) => group.items.length > 0);
 
-  const chips: Array<[Filter, string]> = [
+  const tabs: Array<[Filter, string]> = [
     ["all", "All"],
-    ["needs", "Needs you"],
-    ["bots", "Bots"],
-    ["people", "People"],
-    ["unread", `Unread${unreadCount ? ` · ${unreadCount}` : ""}`],
+    ["needs", needsCount ? `Needs you ${needsCount}` : "Needs you"],
+    ["done", "Done"],
+    ["problems", problemCount ? `Problems ${problemCount}` : "Problems"],
+  ];
+
+  const pushOn = pushState === "on";
+  const pushAvailable = pushState === "on" || pushState === "off";
+  const alerts: Array<{ label: string; viaPush: boolean }> = [
+    { label: "A bot needs a decision", viaPush: true },
+    { label: "Something fails for good", viaPush: true },
+    { label: "A sign-in expires", viaPush: false },
+    { label: "Credits pass 80%", viaPush: false },
+    { label: "A routine finishes", viaPush: false },
   ];
 
   return (
-    <div className="lpl-page">
-      <div className="lpl-inner">
-        <header className="lpl-head">
+    <div className="lact-page">
+      <div className="lact-inner">
+        <header className="lact-head">
           <h1>Activity</h1>
-          <span className="lpl-head-sub">What your crew did and what needs you</span>
-          <div className="lpl-head-right">
-            <div className="lpl-chips" role="group" aria-label="Show">
-              {chips.map(([key, label]) => (
-                <button key={key} type="button" className="lpl-chip" aria-pressed={filter === key} onClick={() => setFilter(key)}>
-                  {label}
-                </button>
-              ))}
-              <button
-                type="button"
-                className="lpl-chip"
-                onClick={() => reachRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
-              >
-                <LiveIcon name="bell" size={14} />
-                Notify me
-              </button>
-            </div>
-          </div>
+          <span className="lact-eyebrow">Everything that happened</span>
+          <form className="lact-ask" role="search" onSubmit={(event) => event.preventDefault()}>
+            <LiveIcon name="search" size={14} />
+            <label htmlFor="lact-search" className="lact-sr">
+              Search activity
+            </label>
+            <input
+              id="lact-search"
+              type="search"
+              placeholder="Search what happened…"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+            <button type="submit" className="lact-ask-go" aria-label="Search">
+              <LiveIcon name="arrow" size={13} />
+            </button>
+          </form>
         </header>
 
-        {pushError ? (
-          <div className="lpl-alert" role="alert">
-            {pushError}
-          </div>
-        ) : null}
-
-        <section className="lpl-card" aria-label="Activity">
-          {loading ? (
-            <output className="lpl-empty">Loading…</output>
-          ) : failed ? (
-            <div className="lpl-alert">
-              <span role="alert">Couldn&rsquo;t load activity — this is a loading problem, not an empty list.</span>
-              <button type="button" className="lpl-btn lpl-btn-sm" onClick={() => void refresh()}>
-                Retry
+        <div className="lact-grid">
+          <section className="lact-card lact-feed" aria-label="Activity">
+            <div className="lact-toolbar">
+              <div className="lact-seg" role="group" aria-label="Show">
+                {tabs.map(([key, label]) => (
+                  <button key={key} type="button" aria-pressed={filter === key} onClick={() => setFilter(key)}>
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                className="lact-pill"
+                onClick={() => void markAllRead()}
+                disabled={markingAll || unreadCount === 0}
+              >
+                {markingAll ? "Marking…" : "Mark all read"}
               </button>
             </div>
-          ) : visible.length === 0 ? (
-            <p className="lpl-empty">
-              {filter === "all" ? "Nothing yet. What your bots do will show up here." : filter === "unread" ? "Nothing unread. You're caught up." : "Nothing here."}
-            </p>
-          ) : (
-            groups.map((group) => (
-              <div key={group.label}>
-                {groups.length > 1 || group.label !== "Today" ? <div className="lpl-label" style={{ margin: "8px 0 2px" }}>{group.label}</div> : null}
-                {group.items.map((n) => {
-                  const bot = n.project_id ? botById.get(n.project_id) : undefined;
-                  const time = liveTime(parseTime(n.created_at));
-                  return (
-                    <div key={n.id} className={`lpl-feed-row${n.status === "unread" ? " is-unread" : ""}`}>
-                      <span className="lpl-feed-time" title={n.created_at}>
-                        {time}
-                      </span>
-                      {n.project_id ? (
-                        <span
-                          className="lpl-av"
-                          aria-hidden="true"
-                          style={{ width: 32, height: 32, fontSize: 14, background: botColor(n.project_id).hex }}
-                        >
-                          {initialOf(bot?.name ?? n.title)}
-                        </span>
-                      ) : (
-                        <span
-                          className={`lpl-av lpl-sev-${n.severity === "critical" ? "critical" : n.severity === "warning" ? "warning" : "info"}`}
-                          aria-hidden="true"
-                          style={{ width: 32, height: 32, fontSize: 14 }}
-                        >
-                          {n.severity === "info" ? <LiveIcon name="bell" size={14} /> : "!"}
-                        </span>
-                      )}
-                      <span className="lpl-feed-text">
-                        <strong>{n.title}</strong>
-                        <span>
-                          {[bot?.name, n.body].filter(Boolean).join(" · ")}
-                          <span className="lpl-feed-meta">{n.body || bot ? " · " : ""}{time}</span>
-                        </span>
-                        {n.source_agent_id ? <span data-technical-detail="identifiers">from {n.source_agent_id}</span> : null}
-                      </span>
-                      <span className="lpl-feed-actions">
-                        {n.kind === "approval_requested" ? (
-                          <Link className="lpl-btn lpl-btn-sm lpl-btn-dark" href={`/p/${params.slug}/approvals`}>
-                            Review
-                          </Link>
-                        ) : null}
-                        {n.related_id ? (
-                          <Link className="lpl-btn lpl-btn-sm" href={`/p/${params.slug}/sessions/${encodeURIComponent(n.related_id)}`}>
-                            Open chat
-                          </Link>
-                        ) : null}
-                        {n.project_id && !n.related_id ? (
-                          <Link className="lpl-btn lpl-btn-sm" href={botHref(params.slug, n.project_id)}>
-                            Open bot
-                          </Link>
-                        ) : null}
-                        {n.status === "unread" ? (
-                          <button type="button" className="lpl-btn lpl-btn-sm" onClick={() => void markRead(n)} disabled={busyId === n.id}>
-                            {busyId === n.id ? "…" : "Mark read"}
-                          </button>
-                        ) : null}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            ))
-          )}
-        </section>
+            {markError ? (
+              <p className="lact-alert" role="alert">
+                {markError}
+              </p>
+            ) : null}
 
-        <section className="lpl-card" ref={reachRef} aria-labelledby="lpl-reach-title" style={{ scrollMarginTop: 16 }}>
-          <h2 className="lpl-card-title" id="lpl-reach-title">
-            How to reach you
-          </h2>
-          <div className="lpl-reach">
-            <div>
-              <strong>
-                <LiveIcon name="bell" size={16} />
-                Push
-              </strong>
-              {pushState === "on" || pushState === "off" ? (
-                <label className="lpl-switch">
-                  <input type="checkbox" checked={pushState === "on"} disabled={pushBusy} onChange={() => void togglePush()} />
-                  <span className="lpl-switch-track" aria-hidden="true" />
-                  <span>{pushBusy ? "Updating…" : "Approvals and failures in this browser"}</span>
-                </label>
-              ) : (
-                <span className="lpl-muted">
-                  {pushState === "loading"
-                    ? "Checking this browser…"
-                    : pushState === "unsupported"
-                      ? "This browser does not support push notifications."
-                      : "Push isn't set up for this account yet."}
-                </span>
-              )}
+            {loading ? (
+              <output className="lact-empty">Loading…</output>
+            ) : failed ? (
+              <div className="lact-alert">
+                <span role="alert">Couldn&rsquo;t load activity. This is a loading problem, not an empty list.</span>
+                <button type="button" className="lact-pill" onClick={() => void refresh()}>
+                  Retry
+                </button>
+              </div>
+            ) : visible.length === 0 ? (
+              <p className="lact-empty">
+                {needle
+                  ? "Nothing matches that search."
+                  : filter === "all"
+                    ? "Nothing yet. What your bots do will show up here."
+                    : filter === "needs"
+                      ? "Nothing needs you right now."
+                      : filter === "problems"
+                        ? "No problems. Everything is running."
+                        : "Nothing finished yet."}
+              </p>
+            ) : (
+              groups.map((group) => (
+                <div key={group.label} className="lact-group">
+                  <div className="lact-label">{group.label}</div>
+                  {group.items.map((n) => {
+                    const bot = n.project_id ? botById.get(n.project_id) : undefined;
+                    const tone = toneOf(n);
+                    const href = hrefFor(n);
+                    const unread = n.status === "unread";
+                    return (
+                      <div
+                        key={n.id}
+                        className={`lact-row${unread && tone === "needs" ? " is-needs" : ""}${unread ? " is-unread" : ""}`}
+                      >
+                        {n.project_id ? (
+                          <LiveBotAvatar id={n.project_id} name={bot?.name ?? n.title} size={30} />
+                        ) : (
+                          <span className="lact-sys" aria-hidden="true">
+                            <LiveIcon name={tone === "problem" ? "close" : "bell"} size={14} />
+                          </span>
+                        )}
+                        <span className="lact-text">
+                          <strong>{n.title}</strong>
+                          <span>{[bot?.name, n.body].filter(Boolean).join(" · ") || "Space"}</span>
+                        </span>
+                        <span
+                          className={`lact-dot lact-dot-${unread ? tone : "read"}`}
+                          role="img"
+                          aria-label={unread ? (tone === "needs" ? "Needs you" : tone === "problem" ? "Problem" : "New") : "Read"}
+                        />
+                        <span className="lact-time" title={n.created_at}>
+                          {liveTime(parseTime(n.created_at))}
+                        </span>
+                        {href ? (
+                          <button type="button" className="lact-pill" onClick={() => open(n, href)}>
+                            Open
+                          </button>
+                        ) : (
+                          <span className="lact-pill-spacer" aria-hidden="true" />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              ))
+            )}
+          </section>
+
+          <aside className="lact-card lact-side" aria-labelledby="lact-digest-title">
+            <h2 id="lact-digest-title">Daily digest</h2>
+            <div className="lact-digest">
+              <strong>Not available yet</strong>
+              <span>
+                A once-a-day summary of what got done and what waits on you isn&rsquo;t offered yet. Until then, everything
+                lands in this feed.
+              </span>
             </div>
-            <div>
-              <strong>
-                <LiveIcon name="chat" size={16} />
-                Email
-              </strong>
-              <span className="lpl-muted">Email summaries aren&rsquo;t available yet.</span>
-            </div>
-            <div>
-              <strong>
-                <LiveIcon name="chat" size={16} />
-                Text
-              </strong>
-              <span className="lpl-muted">Text alerts aren&rsquo;t available yet.</span>
-            </div>
-          </div>
-        </section>
+
+            <div className="lact-label">Tell me right away when</div>
+            {pushAvailable ? (
+              <label className="lact-toggle-row">
+                <span>Alerts in this browser</span>
+                <input type="checkbox" checked={pushOn} disabled={pushBusy} onChange={() => void togglePush()} />
+                <span className="lact-switch" aria-hidden="true" />
+              </label>
+            ) : (
+              <p className="lact-note">
+                {pushState === "loading"
+                  ? "Checking this browser…"
+                  : pushState === "unsupported"
+                    ? "This browser can't show alerts."
+                    : "Alerts aren't set up for this account yet."}
+              </p>
+            )}
+            {alerts.map((alert) => (
+              <label key={alert.label} className="lact-toggle-row is-fixed">
+                <span>{alert.label}</span>
+                <input type="checkbox" checked={alert.viaPush && pushOn} disabled readOnly />
+                <span className="lact-switch" aria-hidden="true" />
+              </label>
+            ))}
+            <p className="lact-note">
+              Browser alerts carry decisions and failures. Choosing other alerts one by one isn&rsquo;t available yet.
+            </p>
+            {pushError ? (
+              <p className="lact-alert" role="alert">
+                {pushError}
+              </p>
+            ) : null}
+
+            <div className="lact-label">Quiet hours</div>
+            <p className="lact-note">Quiet hours aren&rsquo;t available yet; alerts arrive whenever they happen.</p>
+          </aside>
+        </div>
       </div>
     </div>
   );
