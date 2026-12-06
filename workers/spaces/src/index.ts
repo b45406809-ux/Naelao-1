@@ -59,6 +59,7 @@ import { registerRecipeRoutes } from "./routes/recipes.js";
 import { registerMarketplaceRoutes } from "./routes/marketplace.js";
 import { loadPlanCatalog } from "./plan-catalog.js";
 import { registerPlanClassRoutes } from "./routes/plan-classes.js";
+import { registerNotificationPreferenceRoutes } from "./routes/notification-preferences.js";
 import { registerSpacePlanRoutes, readPlanSubscription, initialPlanSubscription, parseConfig, enforcePlanGate, gateSettingsChange, shellPlanProjection, computerSettingsError } from "./routes/space-plan.js";
 import { registerDeskDropRoutes } from "./routes/desk-drop.js";
 import { conformanceDigest, type BlueprintConformanceParams } from "./BlueprintConformanceWorkflow.js";
@@ -376,6 +377,7 @@ registerRecipeRoutes(app);
 registerMarketplaceRoutes(app);
 registerSpacePlanRoutes(app);
 registerPlanClassRoutes(app);
+registerNotificationPreferenceRoutes(app);
 registerDeskDropRoutes(app, {
   async verifyContact(rawEnv, spaceId, tenantId, channel, contact) {
     const env = rawEnv as Env;

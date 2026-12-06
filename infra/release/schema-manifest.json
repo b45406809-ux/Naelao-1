@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0316_space_chat_retention",
+  "requiredSchemaVersion": "0317_notification_preferences",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1267,6 +1267,10 @@
     {
       "filename": "0316_space_chat_retention.sql",
       "sha256": "1296a12bcc71fe928ed6ffa8290a9c72fa09bdf67134fd763c0dbb6cad8a87e8"
+    },
+    {
+      "filename": "0317_notification_preferences.sql",
+      "sha256": "5d4abd7bd45495580bd7fe524a76d4ac615577ef497e04aadc998f4ce909b6ca"
     }
   ]
 }

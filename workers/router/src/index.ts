@@ -973,6 +973,8 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // like the routes above (identity here, authorization there).
   /^\/spaces\/([^/]+)\/notifications$/,
   /^\/spaces\/([^/]+)\/push-notifications$/,
+  // The caller's own notification preferences (alerts, quiet hours, digest); membership-gated on spaces.
+  /^\/spaces\/([^/]+)\/notification-preferences$/,
   // A single project agent's own approval-policy override — same identity-here-authorization-
   // there split as assistant-policy above (requireSpaceMembership: member GET / admin PATCH
   // on the spaces worker). Previously builder-JWT-only; a business admin had no reachable way to

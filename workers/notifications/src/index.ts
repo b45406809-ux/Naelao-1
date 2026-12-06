@@ -4,6 +4,7 @@ import { badRequest, errorResponse, mintInternalToken, requestId, requireInterna
 import { Hono, type Context } from "hono";
 import { checkSsrf, isSpaceNetworkEgressDenied } from "@naelao/security";
 import { buildCloudflareEmail, selectEmailProvider, sendViaCloudflareEmail, type CloudflareEmailBinding } from "./email-provider.js";
+import { checkPushPreferences } from "./push-preferences.js";
 import { decryptSubscription, deliverWebPush, encryptSubscription, hashEndpoint, validatePushSubscription, type BrowserPushSubscription } from "./web-push.js";
 
 // ── Env ───────────────────────────────────────────────────────────────────────
@@ -354,6 +355,8 @@ interface NotificationMessage {
   title?: string;
   body?: string;
   deviceToken?: string; // explicit token (optional — can also look up via SpaceDO)
+  /** web_push alert kind for the user's notification preferences (optional). */
+  alertKind?: string;
 }
 
 type NotificationDeliveryOutcome = "provider_accepted" | "provider_rejected" | "attempt_ambiguous" | "not_sent" | "dead_lettered" | "persisted";
@@ -1186,6 +1189,14 @@ export async function queue(
         }
 
         case "web_push": {
+          const pushGate = msg.userId
+            ? await checkPushPreferences(env.PLATFORM_DB, { spaceId: msg.spaceId!, userId: msg.userId, alertKind: msg.alertKind, notificationId })
+            : { deliver: true as const };
+          if (!pushGate.deliver) {
+            await recordNotificationDeliveryAttempt(env, msg, notificationId, "web_push", "not_sent", message.attempts, { failureCode: pushGate.reason });
+            message.ack();
+            break;
+          }
           try {
             const delivered = await sendBrowserPush(env, msg);
             await recordNotificationDeliveryAttempt(env, msg, notificationId, "web_push", delivered > 0 ? "provider_accepted" : "not_sent", message.attempts, {
@@ -1364,6 +1375,8 @@ app.post("/internal/notify", async (c) => {
     provider_connection_id?: string;
     thread_ts?: string;
     message_thread_id?: string;
+    /** Optional web_push alert kind (decision, failure, sign_in, credits, routine). */
+    alert_kind?: string;
   };
   try {
     const raw = await readBoundedRequestText(c.req.raw, MAX_NOTIFY_REQUEST_BYTES);
@@ -1458,6 +1471,11 @@ app.post("/internal/notify", async (c) => {
     if (await isSpaceNetworkEgressDenied(c.env.PLATFORM_DB, body.space_id)) {
       return notSent("space_egress_blocked");
     }
+    // The user's Activity-page switches and quiet hours; the in-app item is unaffected.
+    const pushGate = await checkPushPreferences(c.env.PLATFORM_DB, {
+      spaceId: body.space_id, userId: body.user_id, alertKind: body.alert_kind, notificationId,
+    });
+    if (!pushGate.deliver) return notSent(pushGate.reason);
     let delivered: number;
     try {
       delivered = await sendBrowserPush(c.env, {
