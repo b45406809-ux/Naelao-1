@@ -1,5 +1,61 @@
 # Naelao implementation instructions
 
+## Current goal — Naelao master optimization programme
+
+The active goal is [Naelao Master Spec](docs/specs/naelao-master-spec.md), Parts 0–19.
+When the owner says **start**, **continue** or **run autonomously**, fetch the remote, read this
+file and the spec, then execute this goal until its acceptance criteria are met or every remaining
+item is explicitly blocked. The spec is the source for programme scope, ordering, budgets and
+acceptance; verify each finding against current code and existing evidence before acting. The older
+NQA11 current-task pointer in `CLAUDE.md` is historical: follow this goal while preserving its
+applicable git, staging, authorization and safety rules. Reconcile overlapping work with existing
+plans and records; do not duplicate completed implementation or treat historical mock evidence as
+live acceptance.
+
+**First action in the next session:** read Parts 0–9, 12 and 13–19 of the spec, inspect the latest
+queue checkpoint and current source, then establish W0's ordered substeps in
+`docs/operations/implementation-queue.md`. Start W0 with the first independently ready substep in
+§12.1 and §4.4; use §10.0's severity ordering when confirming and fixing findings. The spec is
+already present; do not recopy or edit it merely to activate the goal. Review the relevant Part 10
+leaf and its dependencies before every task, and re-read this goal and the applicable spec sections
+at each task boundary and after recovery.
+
+**Outstanding programme** (track detailed leaf status and exact next actions in the existing queue
+and component records; these unchecked rows are scope, not claims that prior work is absent):
+
+- [ ] W0: staging lab, safe seed tooling, fixture generators, spend ledger, component record and
+  scoreboard, journey runner and production seed-flag guard.
+- [ ] W1: agent loop, tools, browser/web and billing admission.
+- [ ] W2: security and approvals, identity, Space isolation and checked publication.
+- [ ] W3: single-owner bots, chat kinds and groups, caller-pays and bot/chat naming.
+- [ ] W4: memory, planning and delegation, templates, skills and extensions.
+- [ ] W5: scheduling, notifications and events; execute Part 18's S0–S7 alongside D09.
+- [ ] W6: connectors, customer channels, email, voice and AgentPort.
+- [ ] W7: user interfaces, public sites and SDKs.
+- [ ] W8: observability, platform, soak, chaos, security and full benchmarks.
+- [ ] W9: remaining Part 11 product gaps, in the specified order.
+- [ ] Parts 13–19: research and reproducible comparisons; free-model evaluation and paid inference
+  campaign; realtime voice and background work; Decisions API and customer voice capacity; repeated
+  research waves; mcpfs evaluation; scheduled jobs; and pstack evaluation. Integrate these into
+  their relevant waves and record evidence and unresolved gates.
+- [ ] Apply Part 12.3's programme-wide completion gates; retain unfinished and blocked items with
+  precise resume conditions rather than declaring completion from a checkpoint alone.
+
+Follow Parts 2–8 for each leaf: locate, understand, decompose, research, define metrics, test,
+record evidence, fix confirmed defects, benchmark and close. Label evidence mock, local,
+staging-live or production-live; use existing registers and the queue, and checkpoint each verified
+substep with its exact next action before committing and pushing. If interrupted, resume from the
+latest verified remote checkpoint. A blocked live task does not stop independent work.
+
+**Spend:** enforce the spec's applicable ceilings and allocations, including Part 15.5's shared
+$2 paid-inference campaign for Parts 14–16 and Part 18; earlier or larger ceilings do not add to it.
+Include existing charges and outstanding reservations across sessions and subagents, use free or
+fixture tests first, record actual spend and stop paid admissions at the applicable cap. Outside that
+campaign the spec's default session ceiling is $10 unless the owner sets a lower applicable limit.
+Use the approved model routing and the spec's explicit model-under-test exceptions. Keep staging,
+account, quota, credential, deployment and other authorization boundaries in the spec and repository
+instructions. A new session must not interpret this goal as permission to bypass a quota or a gate.
+
 ## Autonomous run mode
 
 **Branch authority.** The source of truth is the fetched remote ref `origin/Mcbt5s-Backup-2`, never a
