@@ -385,8 +385,13 @@ flow and the mobile screens to go to staging. Plan, screen map, slices LP1–LP9
   holds the workspace pages. Browser-test contracts kept: `#sidebar` + `mobile-open`,
   `.shell-mobile-topbar button`, `Open sidebar`, `.space-row`/`.space-item`/`.space-name`.
   Checks: Shell `tsc --noEmit`, Shell Vitest 74 files / 231 tests, `next build`, Biome security lint.
-- **Next action:** inspect the staging deploy for this push, then LP3 (live plan steps in the
-  sidebar from the chat's run/plan state).
+- **LP3 (d28a8d1):** Chat publishes its in-flight steps on `naelao:live-run`
+  (`lib/live-run-bus.ts`); the sidebar shows up to four steps under the working bot, with a count
+  badge in the rail. Shell Vitest 75 files / 233 tests, `next build`, Biome security lint.
+- **Staging evidence (9cecc2d):** Deploy (launch stack) 47642504778 success; CI 47642504633
+  typecheck + lint pass, unit tests red in pre-existing backend suites; Browser plan 47642504664
+  pending. LP4–LP8 run in parallel threads on this branch.
+- **Next action:** LP9 staging acceptance once LP4–LP8 land (Browser plan on the newest deploy).
 
 ## Current plan reference — Single-owner bots, group chats, caller-pays billing and project-to-bot rename (owner request, 2026-12-03)
 
