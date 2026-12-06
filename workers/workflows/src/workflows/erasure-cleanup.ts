@@ -10,6 +10,7 @@ export const SPACE_ERASURE_TABLES = [
   "agent_email_addresses", "agi_runs", "artifacts", "attachment_copy_claims", "blueprint_export_jobs",
   "space_domains", "capability_nonces", "channel_attachments", "channel_links", "channel_pairings",
   "product_link_migration_issues",
+  "bot_app_grant_audit", "bot_app_grants",
   "connector_alias_audit", "connector_aliases", "customer_voice_call_admissions",
   "customer_voice_purchase_quotes", "customer_voice_number_bindings", "customer_voice_space_policies",
   "desk_drop_tickets", "email_attachment_ocr_usage", "email_inbound_attachments", "email_reply_routes",

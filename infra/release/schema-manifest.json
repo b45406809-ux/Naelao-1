@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0317_notification_preferences",
+  "requiredSchemaVersion": "0318_bot_app_grants",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1271,6 +1271,10 @@
     {
       "filename": "0317_notification_preferences.sql",
       "sha256": "5d4abd7bd45495580bd7fe524a76d4ac615577ef497e04aadc998f4ce909b6ca"
+    },
+    {
+      "filename": "0318_bot_app_grants.sql",
+      "sha256": "a0a38b5c971ee5955c782064e13a14d9bb23618d14d410c0981cfba0eeea8a10"
     }
   ]
 }

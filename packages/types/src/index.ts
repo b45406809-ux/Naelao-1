@@ -2,6 +2,7 @@
 export * from "./managed-billing-events.js";
 export * from "./three-way-text-merge.js";
 export * from "./notification-preferences.js";
+export * from "./bot-app-grants.js";
 
 export type TenantId = string & { readonly _brand: "TenantId" };
 export type SpaceId = string & { readonly _brand: "SpaceId" };
