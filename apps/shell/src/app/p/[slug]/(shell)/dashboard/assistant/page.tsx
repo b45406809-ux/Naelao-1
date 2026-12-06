@@ -12,10 +12,14 @@
 //
 // Everything writes through the same already-built, membership-gated routes the dashboard tile
 // used (assistant-policy, model-config) — no new backend surface.
+//
+// Live plan rebuild (2026-12-06): laid out like the LPSettings board — a section list on the left
+// and white cards of setting rows on the right (one column with scrolling section chips on phones).
 
 import * as React from "react";
 import Link from "next/link";
-import { Badge } from "@naelao/ui";
+import "@/app/live-pages.css";
+import "@/app/live-dash.css";
 import { ALLOWED_MODELS, DEFAULT_WORKING_MODEL, capabilityForModel, effortOptionsForModel, isValidEffortLevel } from "@naelao/billing-core";
 import { useProduct } from "@/lib/product-context";
 import { useSessionCredentials } from "@/lib/auth-provider";
@@ -40,7 +44,6 @@ import { ApprovedActionsEditor } from "@/components/ApprovedActionsEditor";
 import { AskBeforeBashToggle } from "@/components/AskBeforeBashToggle";
 import { ByokKeysPanel } from "@/components/ByokKeysPanel";
 import { DictationSettingsPanel } from "@/components/DictationSettingsPanel";
-import { SettingsSection, SettingsRow } from "@/components/SettingsSection";
 import { ChannelConnect } from "@/components/ChannelConnect";
 import { canManageSpaceSettings } from "@/lib/roles";
 import { presentAutonomyPolicy } from "@naelao/agent-sdk";
@@ -163,232 +166,248 @@ export default function AssistantSettingsPage() {
     policy?.approval_mode === "gate_listed"
       ? "Actions that always need your approval"
       : "Actions it never needs to ask about";
+  const effortOptions = effortOptionsForModel(activeModel);
+
+  const sections: Array<{ id: string; label: string }> = [
+    { id: "autonomy", label: "Autonomy" },
+    { id: "actions", label: "Approved actions" },
+    { id: "shell", label: "Shell commands" },
+    { id: "model", label: "Model and effort" },
+    { id: "keys", label: "Your own AI keys" },
+    { id: "voice", label: "Voice dictation" },
+    { id: "channels", label: "Where it can be reached" },
+    { id: "schedule", label: "Recurring work" },
+    { id: "abilities", label: "What it can do" },
+  ];
 
   return (
-    <div className="page-view">
-      <div className="page-header">
-        <div style={{ fontSize: 12, marginBottom: 6 }}>
-          <Link href={`/p/${product.slug}/dashboard`} style={{ color: "var(--text3)", textDecoration: "none" }}>
-            Dashboard
-          </Link>
-          <span style={{ color: "var(--text3)" }}> / Space bot</span>
+    <div className="ld-page">
+      <div className="ld-inner">
+        <div className="ld-crumb">
+          <Link href={`/p/${product.slug}/dashboard`}>Dashboard</Link> / Space bot
         </div>
-        <div className="page-title">Space bot settings</div>
-        <div className="page-subtitle">
-          How the assistant for {activeSpaceName ?? product.product_name} behaves — what it may do on its own, and which
-          model it thinks with.
-        </div>
-      </div>
+        <header className="ld-head">
+          <h1>Space bot settings</h1>
+          <span className="ld-head-sub">{activeSpaceName ?? product.product_name}</span>
+        </header>
 
-      {loading && <p style={{ fontSize: 12.5, color: "var(--text3)" }}>Loading…</p>}
+        {loading && <p className="ld-empty" role="status">Loading…</p>}
+        {!canEdit && !loading && (
+          <div className="ld-notice" role="status">
+            {isChildSpace
+              ? "You can see these settings but not change them — that needs the owner or an admin of this space."
+              : "This space's assistant is configured by its owner in the builder dashboard."}
+          </div>
+        )}
 
-      {!canEdit && !loading && (
-        <div
-          style={{
-            padding: "10px 14px", borderRadius: "var(--radius-sm)", border: "1px solid var(--border)",
-            background: "var(--surface2)", fontSize: 12.5, color: "var(--text2)", marginBottom: 18,
-          }}
-        >
-          {isChildSpace
-            ? "You can see these settings but not change them — that needs the owner or an admin of this space."
-            : "This space's assistant is configured by its owner in the builder dashboard."}
-        </div>
-      )}
+        <div className="ld-settings-grid">
+          <nav className="ld-settings-nav" aria-label="Space bot settings sections">
+            {sections.map((section) => (
+              <a key={section.id} href={`#sb-${section.id}`}>{section.label}</a>
+            ))}
+          </nav>
 
-      <SettingsSection
-        title="Autonomy"
-        desc="Choose the default approval behavior. This setting does not add capabilities or bypass role, scope, budget, or separate approval checks."
-      >
-        <div style={{ display: "grid", gap: 8 }}>
-          {policy && (
-            <div style={{ fontSize: 12, color: "var(--text3)", marginBottom: 4 }}>
-              {presentAutonomyPolicy(policy).explanation}
-            </div>
-          )}
-          {MODES.map((mode) => {
-            const active = policy?.approval_mode === mode.id;
-            return (
-              <button
-                key={mode.id}
-                type="button"
-                className={`dock-row${active ? " active" : ""}`}
-                style={{ width: "100%", textAlign: "left", cursor: canEdit ? "pointer" : "default", background: active ? "var(--surface2)" : "transparent", fontFamily: "inherit" }}
-                disabled={!canEdit || saving || active}
-                onClick={() => void savePolicy({ approval_mode: mode.id }, `Switched to "${mode.title}"`)}
-              >
-                <div className="dock-row-main">
-                  <div className="dock-row-title">{mode.title}</div>
-                  <div className="dock-row-desc" style={{ whiteSpace: "normal", lineHeight: 1.5 }}>{mode.desc}</div>
-                </div>
-                <div className="dock-row-action">
-                  {active ? <Badge color="green">Current</Badge> : canEdit ? <span className="dock-pill">Use this</span> : null}
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </SettingsSection>
+          <div className="ld-settings-cards">
+            <section id="sb-autonomy" className="ld-card" aria-labelledby="sb-autonomy-title">
+              <div className="ld-card-head"><strong id="sb-autonomy-title">Autonomy</strong></div>
+              <p className="ld-empty" style={{ paddingTop: 0 }}>
+                {policy
+                  ? presentAutonomyPolicy(policy).explanation
+                  : "Choose the default approval behavior. This setting does not add capabilities or bypass role, scope, budget, or separate approval checks."}
+              </p>
+              {MODES.map((mode) => {
+                const active = policy?.approval_mode === mode.id;
+                return (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    className="ld-choice"
+                    aria-pressed={active}
+                    disabled={!canEdit || saving || active}
+                    onClick={() => void savePolicy({ approval_mode: mode.id }, `Switched to "${mode.title}"`)}
+                  >
+                    <span className="ld-radio" aria-hidden="true" />
+                    <span className="ld-setting-text">
+                      <strong>{mode.title}</strong>
+                      <span>{mode.desc}</span>
+                    </span>
+                    {active ? <span className="ld-pill ld-pill-good">Current</span> : null}
+                  </button>
+                );
+              })}
+            </section>
 
-      <SettingsSection
-        title={listLabel}
-        desc={
-          policy?.approval_mode === "gate_listed"
-            ? "Everything else runs without interrupting you. Add an action name exactly as it appears on an approval request."
-            : "Add an action here and the assistant stops asking about it. The name is shown on every approval request — copy it from there."
-        }
-      >
-        <ApprovedActionsEditor
-          actions={policy?.auto_approved_actions ?? []}
-          canEdit={canEdit}
-          busy={saving}
-          catalogue={capabilities?.prebuilts.map((p) => ({ script: p.name, description: p.description, operations: p.operations }))}
-          onAdd={(a) => void savePolicy({ auto_approved_actions: [...(policy?.auto_approved_actions ?? []), a] }, `Added ${a}`)}
-          onRemove={(a) => void savePolicy({ auto_approved_actions: (policy?.auto_approved_actions ?? []).filter((x) => x !== a) }, `Removed ${a}`)}
-        />
-      </SettingsSection>
-
-      <SettingsSection title="Shell commands" desc="Bash runs without asking by default. Turn this on to review each command first.">
-        <AskBeforeBashToggle
-          askBefore={policy?.ask_before_actions ?? []}
-          canEdit={canEdit}
-          busy={saving}
-          onChange={(next) =>
-            void savePolicy(
-              { ask_before_actions: next },
-              next.includes("Bash") ? "Bash now asks before running" : "Bash runs without asking",
-            )
-          }
-        />
-      </SettingsSection>
-
-      <SettingsSection title="Model" desc="What the assistant thinks with. A bigger model reasons better and costs more per message.">
-        <div style={{ display: "grid", gap: 6 }}>
-          {ALLOWED_MODELS.map((m) => {
-            const cap = capabilityForModel(m);
-            const active = m === activeModel;
-            return (
-              <div key={m} className={`dock-row${active ? " active" : ""}`}>
-                <div className="dock-row-main">
-                  <div className="dock-row-title">{modelLabel(m)}</div>
-                  <div className="dock-row-desc">
-                    {cap.reasoningLevels.length > 0
-                      ? `Adjustable reasoning effort — ${cap.reasoningLevels.join(", ")}`
-                      : "No configurable reasoning mode"}
-                  </div>
-                </div>
-                <div className="dock-row-action">
-                  {active ? (
-                    <Badge color="green">In use</Badge>
-                  ) : canEdit ? (
-                    <button type="button" className="dock-pill" disabled={saving} onClick={() => void saveModel(m)}>
-                      Use this
-                    </button>
-                  ) : null}
-                </div>
+            <section id="sb-actions" className="ld-card" aria-labelledby="sb-actions-title">
+              <div className="ld-card-head"><strong id="sb-actions-title">{listLabel}</strong></div>
+              <p className="ld-empty" style={{ paddingTop: 0 }}>
+                {policy?.approval_mode === "gate_listed"
+                  ? "Everything else runs without interrupting you. Add an action name exactly as it appears on an approval request."
+                  : "Add an action here and the assistant stops asking about it. The name is shown on every approval request — copy it from there."}
+              </p>
+              <div className="ld-legacy lp-page">
+                <ApprovedActionsEditor
+                  actions={policy?.auto_approved_actions ?? []}
+                  canEdit={canEdit}
+                  busy={saving}
+                  catalogue={capabilities?.prebuilts.map((p) => ({ script: p.name, description: p.description, operations: p.operations }))}
+                  onAdd={(a) => void savePolicy({ auto_approved_actions: [...(policy?.auto_approved_actions ?? []), a] }, `Added ${a}`)}
+                  onRemove={(a) => void savePolicy({ auto_approved_actions: (policy?.auto_approved_actions ?? []).filter((x) => x !== a) }, `Removed ${a}`)}
+                />
               </div>
-            );
-          })}
+            </section>
+
+            <section id="sb-shell" className="ld-card" aria-labelledby="sb-shell-title">
+              <div className="ld-card-head"><strong id="sb-shell-title">Shell commands</strong></div>
+              <p className="ld-empty" style={{ paddingTop: 0 }}>Bash runs without asking by default. Turn this on to review each command first.</p>
+              <div className="ld-legacy lp-page">
+                <AskBeforeBashToggle
+                  askBefore={policy?.ask_before_actions ?? []}
+                  canEdit={canEdit}
+                  busy={saving}
+                  onChange={(next) =>
+                    void savePolicy(
+                      { ask_before_actions: next },
+                      next.includes("Bash") ? "Bash now asks before running" : "Bash runs without asking",
+                    )
+                  }
+                />
+              </div>
+            </section>
+
+            <section id="sb-model" className="ld-card" aria-labelledby="sb-model-title">
+              <div className="ld-card-head"><strong id="sb-model-title">Model and effort</strong></div>
+              <p className="ld-empty" style={{ paddingTop: 0 }}>What the assistant thinks with. A bigger model reasons better and costs more per message.</p>
+              {ALLOWED_MODELS.map((m) => {
+                const cap = capabilityForModel(m);
+                const active = m === activeModel;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    className="ld-choice"
+                    aria-pressed={active}
+                    disabled={!canEdit || saving || active}
+                    onClick={() => void saveModel(m)}
+                  >
+                    <span className="ld-radio" aria-hidden="true" />
+                    <span className="ld-setting-text">
+                      <strong>{modelLabel(m)}</strong>
+                      <span>
+                        {cap.reasoningLevels.length > 0
+                          ? `Adjustable reasoning effort — ${cap.reasoningLevels.join(", ")}`
+                          : "No configurable reasoning mode"}
+                      </span>
+                    </span>
+                    {active ? <span className="ld-pill ld-pill-good">In use</span> : null}
+                  </button>
+                );
+              })}
+              <p className="ld-empty">
+                This is the space-wide default. You can also pick a different model for one conversation from the bar
+                under the message box — that choice only affects that chat.
+              </p>
+              <div className="ld-setting">
+                <span className="ld-setting-text">
+                  <strong>Effort</strong>
+                  <span>{effortOptions.find((o) => o.level === (effort ?? "low"))?.description ?? "How far the default model may reach for help when it delegates work."}</span>
+                </span>
+                <span className="ld-seg" role="group" aria-label="Effort">
+                  {effortOptions.map((opt) => {
+                    const active = (effort ?? "low") === opt.level;
+                    return (
+                      <button key={opt.level} type="button" aria-pressed={active} disabled={!canEdit || saving || active} onClick={() => void saveEffort(opt.level)}>
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </span>
+              </div>
+            </section>
+
+            <section id="sb-keys" className="ld-card" aria-labelledby="sb-keys-title">
+              <div className="ld-card-head"><strong id="sb-keys-title">Your own AI keys</strong></div>
+              <p className="ld-empty" style={{ paddingTop: 0 }}>
+                Your plan&apos;s included models work out of the box on Naelao&apos;s connection. Add your own OpenRouter key to use any other
+                model, or switch on &ldquo;Use my own OpenRouter key&rdquo; to run everything on your own account.
+              </p>
+              <div className="ld-legacy lp-page">
+                {creds && activeSpaceId ? <ByokKeysPanel spaceId={activeSpaceId} creds={creds} canEdit={canEdit} /> : null}
+              </div>
+            </section>
+
+            <section id="sb-voice" className="ld-card" aria-labelledby="sb-voice-title">
+              <div className="ld-card-head"><strong id="sb-voice-title">Voice dictation</strong></div>
+              <p className="ld-empty" style={{ paddingTop: 0 }}>Which speech-to-text model the microphone button uses, from the models your plan includes.</p>
+              <div className="ld-legacy lp-page">
+                {creds && activeSpaceId ? <DictationSettingsPanel spaceId={activeSpaceId} creds={creds} canEdit={canEdit} /> : null}
+              </div>
+            </section>
+
+            <section id="sb-channels" className="ld-card" aria-labelledby="sb-channels-title">
+              <div className="ld-card-head"><strong id="sb-channels-title">Where it can be reached</strong></div>
+              <p className="ld-empty" style={{ paddingTop: 0 }}>Channels customers can message the assistant on, besides this app.</p>
+              <div className="ld-legacy lp-page">
+                {creds && activeSpaceId ? (
+                  <ChannelConnect
+                    spaceId={activeSpaceId}
+                    session={creds}
+                    channels={channels}
+                    canManage={canEdit}
+                    onChanged={() => {
+                      void listAssistantChannels(activeSpaceId, creds).then(setChannels).catch(() => undefined);
+                    }}
+                  />
+                ) : (
+                  <p className="ld-empty">Loading…</p>
+                )}
+              </div>
+            </section>
+
+            <section id="sb-schedule" className="ld-card" aria-labelledby="sb-schedule-title">
+              <div className="ld-card-head"><strong id="sb-schedule-title">Recurring work</strong></div>
+              {crons.length === 0 ? (
+                <p className="ld-empty">
+                  Nothing scheduled. Ask the assistant to do something regularly — &ldquo;review revenue every Monday&rdquo; — and it will appear here.
+                </p>
+              ) : (
+                crons.map((j) => (
+                  <div key={j.id} className="ld-setting">
+                    <span className="ld-setting-text">
+                      <strong>{j.name || j.id}</strong>
+                      <span>{j.last_run_at ? `Last ran ${new Date(j.last_run_at).toLocaleString()}` : "Hasn't run yet"}</span>
+                    </span>
+                    <span className={`ld-pill ${j.enabled ? "ld-pill-good" : "ld-pill-warn"}`}>{j.enabled ? j.cron_expression : "Paused"}</span>
+                  </div>
+                ))
+              )}
+            </section>
+
+            <section id="sb-abilities" className="ld-card" aria-labelledby="sb-abilities-title">
+              <div className="ld-card-head">
+                <strong id="sb-abilities-title">What it can do</strong>
+                <Link className="ld-link" href={`/p/${product.slug}/agents`}>Configure individual agents →</Link>
+              </div>
+              <div className="ld-setting">
+                <span className="ld-setting-text">
+                  <strong>Built-in scripts</strong>
+                  <span>Shipped with the platform — web search and other general assistant capabilities.</span>
+                </span>
+                <span className="ld-pill">{capabilities?.prebuilt_count ?? "…"}</span>
+              </div>
+              <div className="ld-setting">
+                <span className="ld-setting-text">
+                  <strong>Learned skills</strong>
+                  <span>Written by the assistant itself as it solves things. These build up with use.</span>
+                </span>
+                <span className="ld-pill">{capabilities?.skill_count ?? "…"}</span>
+              </div>
+            </section>
+
+            {error && <p className="ld-error" role="alert">{error}</p>}
+          </div>
         </div>
-        <p style={{ fontSize: 11.5, color: "var(--text3)", marginTop: 10, lineHeight: 1.6 }}>
-          This is the space-wide default. You can also pick a different model for one conversation from the bar
-          under the message box — that choice only affects that chat.
-        </p>
-      </SettingsSection>
-
-      <SettingsSection
-        title="Effort"
-        desc="How far this space's default model is allowed to reach for help. If it delegates work to another agent, this caps how expensive that can get — see each option below."
-      >
-        <div style={{ display: "flex", gap: 6, marginBottom: 8 }}>
-          {effortOptionsForModel(activeModel).map((opt) => {
-            const active = (effort ?? "low") === opt.level;
-            return (
-              <button
-                key={opt.level}
-                type="button"
-                className={`dock-pill${active ? " on" : ""}`}
-                style={{ flex: 1, justifyContent: "center", padding: "8px 0" }}
-                disabled={!canEdit || saving || active}
-                onClick={() => void saveEffort(opt.level)}
-              >
-                {opt.label}
-              </button>
-            );
-          })}
-        </div>
-        <p style={{ fontSize: 11.5, color: "var(--text3)", lineHeight: 1.6 }}>
-          {effortOptionsForModel(activeModel).find((o) => o.level === (effort ?? "low"))?.description}
-        </p>
-      </SettingsSection>
-
-      <SettingsSection
-        title="Your own AI keys"
-        desc={"Your plan's included models work out of the box on Naelao's connection. Add your own OpenRouter key to use any other model, or switch on \"Use my own OpenRouter key\" to run everything on your own account."}
-      >
-        {creds && activeSpaceId ? (
-          <ByokKeysPanel spaceId={activeSpaceId} creds={creds} canEdit={canEdit} />
-        ) : null}
-      </SettingsSection>
-
-      <SettingsSection
-        title="Voice dictation"
-        desc="Which speech-to-text model the microphone button uses, from the models your plan includes."
-      >
-        {creds && activeSpaceId ? (
-          <DictationSettingsPanel spaceId={activeSpaceId} creds={creds} canEdit={canEdit} />
-        ) : null}
-      </SettingsSection>
-
-      <SettingsSection
-        title="Where it can be reached"
-        desc="Channels customers can message the assistant on, besides this app."
-      >
-        {creds && activeSpaceId ? (
-          <ChannelConnect
-            spaceId={activeSpaceId}
-            session={creds}
-            channels={channels}
-            canManage={canEdit}
-            onChanged={() => {
-              void listAssistantChannels(activeSpaceId, creds).then(setChannels).catch(() => undefined);
-            }}
-          />
-        ) : (
-          <p style={{ fontSize: 12.5, color: "var(--text3)" }}>Loading…</p>
-        )}
-      </SettingsSection>
-
-      <SettingsSection title="Recurring work" desc="Things it does on a schedule without being asked.">
-        {crons.length === 0 ? (
-          <p style={{ fontSize: 12.5, color: "var(--text3)" }}>
-            Nothing scheduled. Ask the assistant to do something regularly — &ldquo;review revenue every Monday&rdquo; — and it
-            will appear here.
-          </p>
-        ) : (
-          crons.map((j) => (
-            <SettingsRow key={j.id} label={j.name || j.id} sub={j.last_run_at ? `Last ran ${new Date(j.last_run_at).toLocaleString()}` : "Hasn't run yet"}>
-              <Badge color={j.enabled ? "green" : "amber"}>{j.enabled ? j.cron_expression : "Paused"}</Badge>
-            </SettingsRow>
-          ))
-        )}
-      </SettingsSection>
-
-      <SettingsSection title="What it can do" desc="Built-in abilities, plus skills it has written for itself while working.">
-        <SettingsRow label="Built-in scripts" sub="Shipped with the platform — web search and other general assistant capabilities.">
-          <span style={{ fontSize: 13, color: "var(--text2)" }}>{capabilities?.prebuilt_count ?? "…"}</span>
-        </SettingsRow>
-        <SettingsRow label="Learned skills" sub="Written by the assistant itself as it solves things. These build up with use.">
-          <span style={{ fontSize: 13, color: "var(--text2)" }}>{capabilities?.skill_count ?? "…"}</span>
-        </SettingsRow>
-        <div style={{ marginTop: 10 }}>
-          <Link href={`/p/${product.slug}/agents`} style={{ fontSize: 12.5, color: "var(--accent)", textDecoration: "none" }}>
-            Configure individual agents →
-          </Link>
-        </div>
-      </SettingsSection>
-
-      {error && <p style={{ fontSize: 12.5, color: "#dc2626", marginTop: 12 }}>{error}</p>}
-      {saved && <p style={{ fontSize: 12.5, color: "var(--text3)", marginTop: 12 }}>{saved}</p>}
+        {saved && <div className="ld-toast" role="status">{saved}</div>}
+      </div>
     </div>
   );
 }

@@ -1,32 +1,24 @@
 "use client";
 
-
-// The Dashboard — a merged BUSINESS dashboard + ASSISTANT dashboard for whichever space is
-// currently active (formerly two separate surfaces: this page used to be assistant-only, and a
-// space's key numbers only lived buried in its own /spaces/:id management page). Renamed from
-// "Assistant" and moved to the top of the sidebar, above Discover, since it's the first thing
-// worth seeing when you open a space.
-//
-// Built on the real design system (Card/CardLabel/CardValue, .section-label, .settings-block/
-// .settings-row) rather than one-off inline styling, so it reads consistently with the rest of
-// the shell instead of as a bolted-on panel.
-//
-// Every panel is a read-only consumer of an already-built endpoint; nothing here fabricates a
-// number it cannot actually read. Deep management (invites, payout destinations, connecting
-// apps, adding products) stays on the space's own /spaces/:id page — this is an overview with
-// a link there, not a re-implementation of it.
-//
-// Authoring — writing a skill, editing the system prompt — is deliberately NOT here. Those are
-// builder operations against the operator's own accumulated work, and the end-user shell is a
-// structurally different population; the builder dashboard is where that belongs.
+// Dashboard — rebuilt from the Live plan boards LPDash (desktop) and MDash (phone). Owner ruling
+// 2026-12-06: pages are rebuilt to the boards, not reskinned. The board's five blocks map to real
+// data only:
+//   stat tiles      → agent analytics (runs, credits, success) + pending approvals
+//   Crew right now  → the space's bots (projects) with status from approvals, live-run steps and
+//                     each bot's latest chat
+//   Coming up today → enabled scheduled jobs by next run
+//   Who worked when → each bot's chat activity spans today (thread created → last update)
+//   Finished recently → completed chats, newest first
+// Everything the old page showed (analytics extras, space members and apps, assistant autonomy,
+// model, effort, scripts, skills, memory, schedules, channels, agents, files) lives in the
+// collapsed "More for this space" card at the bottom so nothing is lost.
 
 import * as React from "react";
 import Link from "next/link";
-import { Badge } from "@naelao/ui";
-import { LiveBotAvatar, LiveCard, LiveChips, LivePage, LivePageHeader, LiveStat, type LiveTone } from "@/components/live/LivePage";
-import { botColor } from "@/lib/bot-color";
-import { botHref } from "@/lib/bot-routes";
-import "@/app/live-pages-core-dash.css";
+import "@/app/live-dash.css";
+import { botColor, initialOf } from "@/lib/bot-color";
+import { botChatHref, botHref } from "@/lib/bot-routes";
+import { subscribeLiveRun, type LiveRunSnapshot } from "@/lib/live-run-bus";
 import { ALLOWED_MODELS, GLM_5_3_FLASH_MODEL, effortOptionsForModel, isValidEffortLevel } from "@naelao/billing-core";
 import { useProduct } from "@/lib/product-context";
 import { useSessionCredentials } from "@/lib/auth-provider";
@@ -52,7 +44,9 @@ import {
   listApprovals,
   getSpaceAnalytics,
   listProjects,
+  listThreads,
   type Project,
+  type ThreadSummary,
   type AssistantPolicy,
   type MemoryFact,
   type AssistantCapabilities,
@@ -72,10 +66,8 @@ import { ApprovedActionsEditor } from "@/components/ApprovedActionsEditor";
 import { canManageSpaceSettings } from "@/lib/roles";
 import { presentAutonomyPolicy } from "@naelao/agent-sdk";
 
-/** Same curated allowlist + default the dashboard's own Configuration tab picker uses — kept as
- *  a parallel copy rather than a new shared export (this codebase's own precedent for a small
- *  duplicated label map, e.g. mcp-hub/credentials each holding their own token helper — see
- *  item 58). An id with no entry falls back to the id itself. */
+/** Same curated allowlist + default the dashboard's own Configuration tab picker uses. An id with
+ *  no entry falls back to the id itself. */
 const DEFAULT_MODEL = GLM_5_3_FLASH_MODEL;
 const MODEL_LABELS: Record<string, string> = {
   "openrouter/z-ai/glm-5.3-flash": "GLM 5.3 Flash — default, cheapest",
@@ -85,93 +77,102 @@ const MODEL_LABELS: Record<string, string> = {
   "openrouter/anthropic/claude-opus-5.5": "Claude Opus 5.5 — most capable",
 };
 
+type AnalyticsWindow = "7d" | "30d" | "90d";
 
+const WINDOW_OPTIONS: ReadonlyArray<{ key: AnalyticsWindow; label: string }> = [
+  { key: "7d", label: "This week" },
+  { key: "30d", label: "30 days" },
+  { key: "90d", label: "90 days" },
+];
 
 function pctChange(n: number | null): string {
   if (n === null) return "";
-  const sign = n > 0 ? "↑" : n < 0 ? "↓" : "→";
-  return `${sign} ${Math.abs(n)}% vs prior period`;
+  const sign = n > 0 ? "+" : n < 0 ? "−" : "±";
+  return `${sign}${Math.abs(n)}% vs prior period`;
 }
 
-type AnalyticsWindow = "7d" | "30d" | "90d";
+function Avatar({ id, name, size }: { id: string | null | undefined; name: string | null | undefined; size: number }) {
+  return (
+    <span
+      className="ld-avatar"
+      aria-hidden="true"
+      style={{ width: size, height: size, background: botColor(id ?? name ?? "").hex, fontSize: Math.max(10, Math.round(size * 0.43)) }}
+    >
+      {initialOf(name)}
+    </span>
+  );
+}
 
-// A KPI tile in the Live plan style. When `href` is set the whole tile is a real link (e.g.
-// "Waiting on you" -> /approvals) — only for a number that has somewhere useful to go.
 function Stat({
   label,
   value,
-  sub,
+  note,
   tone,
   href,
+  desktopOnly,
 }: {
   label: string;
   value: string;
-  sub?: string | undefined;
-  tone?: LiveTone | undefined;
+  note?: string | undefined;
+  tone?: "good" | "warn" | "bad" | undefined;
   href?: string | undefined;
+  desktopOnly?: boolean | undefined;
 }) {
-  const body = <LiveStat label={label} value={value} {...(sub !== undefined ? { note: sub } : {})} {...(tone ? { tone } : {})} />;
-  return href ? <Link href={href} style={{ textDecoration: "none", color: "inherit", display: "flex", flexDirection: "column" }}>{body}</Link> : body;
+  const className = `ld-card ld-stat${desktopOnly ? " ld-desktop-only" : ""}`;
+  const body = (
+    <>
+      <span className="ld-label">{label}</span>
+      <strong>{value}</strong>
+      {note ? <span className={`ld-stat-note${tone ? ` ld-${tone}` : ""}`}>{note}</span> : null}
+    </>
+  );
+  return href ? (
+    <Link href={href} className={className} style={{ color: "inherit" }}>
+      {body}
+    </Link>
+  ) : (
+    <div className={className}>{body}</div>
+  );
 }
 
-function SectionHeading({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
+function Line({ left, right }: { left: React.ReactNode; right?: React.ReactNode }) {
   return (
-    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", margin: "12px 0 0" }}>
-      <div className="lp-label">{children}</div>
-      {action}
+    <div className="ld-line">
+      <span>{left}</span>
+      {right !== undefined ? <span>{right}</span> : null}
     </div>
   );
 }
 
-// A titled list card with a count — the boxed panels below the overview.
-function Panel({
-  title,
-  count,
-  children,
-}: {
-  title: string;
-  count?: number | undefined;
-  children: React.ReactNode;
-}) {
+function MoreSection({ title, count, children }: { title: string; count?: number | undefined; children: React.ReactNode }) {
   return (
-    <LiveCard
-      title={
-        <>
-          {title}
-          {count !== undefined && <span style={{ color: "var(--lp-muted)", fontWeight: 400, marginLeft: 6 }}>{count}</span>}
-        </>
-      }
-    >
-      <div style={{ fontSize: 12.5, color: "var(--lp-muted)" }}>{children}</div>
-    </LiveCard>
+    <section className="ld-section">
+      <h3>
+        {title}
+        {count !== undefined ? <span className="ld-count">{count}</span> : null}
+      </h3>
+      {children}
+    </section>
   );
 }
 
-function Empty({ children }: { children: React.ReactNode }) {
-  return <div className="lp-note" style={{ padding: "4px 0" }}>{children}</div>;
-}
-
-function Row({ left, right }: { left: React.ReactNode; right?: React.ReactNode | undefined }) {
-  return (
-    <div className="lp-mini-row">
-      <div>{left}</div>
-      {right !== undefined && <div>{right}</div>}
-    </div>
-  );
-}
-
-/** A bot is "working" when it was active in the last 15 minutes. Coarse on purpose: the
- *  project list carries last_activity_at, not a live run state (the sidebar's live plan has that). */
+/** A bot counts as working when its live run is in flight, or it was active in the last 15 min. */
 const WORKING_WINDOW_MS = 15 * 60_000;
+const DONE_STATUSES = new Set(["completed", "complete", "done", "closed", "resolved", "archived"]);
 
-function crewStatus(bot: Project, now: number): { label: string; tone: LiveTone } {
+type CrewState = { label: string; tone: "warn" | "good" | "muted" };
+
+function crewState(bot: Project, waiting: number, live: LiveRunSnapshot | undefined, latest: ThreadSummary | undefined, now: number): CrewState {
   if (bot.bot_paused) return { label: "Paused", tone: "muted" };
+  if (waiting > 0) return { label: "Needs you", tone: "warn" };
+  if (live?.running) return { label: "Working", tone: "good" };
   const last = bot.last_activity_at ? new Date(bot.last_activity_at).getTime() : Number.NaN;
   if (!Number.isNaN(last) && now - last < WORKING_WINDOW_MS) return { label: "Working", tone: "good" };
+  if (latest && DONE_STATUSES.has(latest.status)) return { label: "Done", tone: "good" };
   return { label: "Idle", tone: "muted" };
 }
 
-function upcomingLabel(ms: number, now: Date): string {
+function clockLabel(ms: number, now: Date): string {
   const date = new Date(ms);
   const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime();
   if (ms < endOfToday) return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -179,11 +180,9 @@ function upcomingLabel(ms: number, now: Date): string {
   return date.toLocaleDateString([], { weekday: "short" });
 }
 
-const WINDOW_OPTIONS: ReadonlyArray<{ key: AnalyticsWindow; label: string }> = [
-  { key: "7d", label: "This week" },
-  { key: "30d", label: "30 days" },
-  { key: "90d", label: "90 days" },
-];
+function hourLabel(ms: number): string {
+  return new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+}
 
 export default function DashboardPage() {
   const product = useProduct();
@@ -210,6 +209,11 @@ export default function DashboardPage() {
   const [currentEffort, setCurrentEffort] = React.useState<string | null>(null);
   // The space's bots, for the "Crew right now" card (same list the sidebar reads).
   const [bots, setBots] = React.useState<Project[]>([]);
+  // Every thread in the space: who worked when, finished work, each bot's latest chat.
+  const [threads, setThreads] = React.useState<ThreadSummary[]>([]);
+  // Live plan steps the open chat publishes (same bus the sidebar reads), keyed by bot id.
+  const [liveRuns, setLiveRuns] = React.useState<Record<string, LiveRunSnapshot>>({});
+  React.useEffect(() => subscribeLiveRun((snap) => setLiveRuns((cur) => ({ ...cur, [snap.botId]: snap }))), []);
 
   // Analytics — the same real GET /agent-analytics rollup the dedicated /analytics page reads,
   // embedded here so the headline numbers don't need a navigation away from the overview. Fetched
@@ -266,6 +270,7 @@ export default function DashboardPage() {
       settle(getMe(product.space_id, creds), setMe),
       settle(listApprovals(activeSpaceId, creds), setApprovals),
       settle(listProjects(activeSpaceId, creds), setBots),
+      settle(listThreads(activeSpaceId, creds), setThreads),
       // Always fetched (not just for a space): this is where the configured model lives for
       // any space, and it's what previously silently defaulted to an unreachable Claude id with
       // no visible control anywhere (item 79).
@@ -433,271 +438,378 @@ export default function DashboardPage() {
   const heading = isChildSpace ? (space?.name ?? activeSpaceName ?? "Space") : (activeSpaceName ?? product.product_name);
   const connectedApps = connectors.filter((c) => c.connected).length;
   const availableApps = connectors.filter((c) => c.status === "available").length;
+  const windowLabel = WINDOW_OPTIONS.find((w) => w.key === analyticsWindow)?.label ?? analyticsWindow;
 
   const nowMs = Date.now();
   const nowDate = new Date(nowMs);
-  const windowLabel = WINDOW_OPTIONS.find((w) => w.key === analyticsWindow)?.label ?? analyticsWindow;
-  const crew = [...bots]
-    .filter((b) => b.status !== "archived")
-    .sort((x, y) => (y.last_activity_at ?? y.created_at).localeCompare(x.last_activity_at ?? x.created_at));
+  const startOfDay = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate()).getTime();
+
+  // ── Bots, their chats and what is waiting on whom ──
+  const liveBots = bots.filter((b) => b.status !== "archived");
   const botById = new Map(bots.map((b) => [b.id, b]));
+  const visibleThreads = threads.filter((t) => !t.system_internal);
+  const threadsByBot = new Map<string, ThreadSummary[]>();
+  for (const t of visibleThreads) {
+    const ids = new Set([t.project_id, ...(t.group_project_ids ?? [])].filter((x): x is string => Boolean(x)));
+    for (const id of ids) {
+      const list = threadsByBot.get(id) ?? [];
+      list.push(t);
+      threadsByBot.set(id, list);
+    }
+  }
+  const latestByBot = new Map<string, ThreadSummary>();
+  for (const [id, list] of threadsByBot) {
+    latestByBot.set(id, list.reduce((a, b) => (b.updated_at > a.updated_at ? b : a)));
+  }
+  const botBySession = new Map<string, string>();
+  for (const t of visibleThreads) if (t.session_id && t.project_id) botBySession.set(t.session_id, t.project_id);
+  const waitingByBot = new Map<string, number>();
+  for (const a of approvals) {
+    const id = botBySession.get(a.session_id);
+    if (id) waitingByBot.set(id, (waitingByBot.get(id) ?? 0) + 1);
+  }
+  const crew = [...liveBots]
+    .sort((x, y) => {
+      const wx = waitingByBot.get(x.id) ?? 0;
+      const wy = waitingByBot.get(y.id) ?? 0;
+      if (wx !== wy) return wy - wx;
+      return (y.last_activity_at ?? y.created_at).localeCompare(x.last_activity_at ?? x.created_at);
+    })
+    .slice(0, 4);
+
+  // ── Coming up ──
   const comingUp = crons
-    .filter((j) => j.enabled && j.next_run_at !== null)
+    .filter((j) => j.enabled && j.next_run_at !== null && (j.next_run_at ?? 0) >= nowMs - 60_000)
     .sort((x, y) => (x.next_run_at ?? 0) - (y.next_run_at ?? 0))
+    .slice(0, 4);
+  const allToday = comingUp.every((j) => (j.next_run_at ?? 0) < startOfDay + 86_400_000);
+
+  // ── Who worked when: chat spans today, 06:00 (or the first activity) → now ──
+  const sixAm = startOfDay + 6 * 3_600_000;
+  const todaysThreads = visibleThreads.filter((t) => new Date(t.updated_at).getTime() >= startOfDay);
+  const earliest = todaysThreads.reduce((m, t) => Math.min(m, Math.max(startOfDay, new Date(t.created_at).getTime())), sixAm);
+  const windowStart = Math.min(sixAm, earliest, nowMs - 3_600_000);
+  const windowSpan = Math.max(1, nowMs - windowStart);
+  const pct = (ms: number) => Math.max(0, Math.min(100, ((ms - windowStart) / windowSpan) * 100));
+  const lanes = [...threadsByBot.entries()]
+    .map(([botId, list]) => ({
+      bot: botById.get(botId),
+      botId,
+      spans: list
+        .filter((t) => new Date(t.updated_at).getTime() >= windowStart)
+        .map((t) => {
+          const start = Math.max(windowStart, new Date(t.created_at).getTime());
+          const end = Math.max(start, new Date(t.updated_at).getTime());
+          return { id: t.id, left: pct(start), width: Math.max(1.2, pct(end) - pct(start)), title: t.title ?? "Chat" };
+        }),
+    }))
+    .filter((lane) => lane.bot && lane.spans.length > 0)
+    .sort((a, b) => b.spans.length - a.spans.length)
     .slice(0, 5);
+  const axis = [0, 1, 2, 3].map((i) => hourLabel(windowStart + (windowSpan * i) / 3));
+
+  // ── Finished recently ──
+  const finished = visibleThreads
+    .filter((t) => DONE_STATUSES.has(t.status))
+    .sort((a, b) => b.updated_at.localeCompare(a.updated_at))
+    .slice(0, 4);
+  const latestWork = finished.length > 0 ? finished : [...visibleThreads].sort((a, b) => b.updated_at.localeCompare(a.updated_at)).slice(0, 4);
+
   const oldestApproval = approvals.reduce<string | null>((oldest, a) => (oldest === null || a.created_at < oldest ? a.created_at : oldest), null);
   const recentSessions = [...sessions].sort((x, y) => (y.updated_at || y.created_at).localeCompare(x.updated_at || x.created_at)).slice(0, 6);
   const maxDailyRuns = analytics ? Math.max(1, ...analytics.daily.map((d) => d.runs)) : 1;
 
+  const threadHref = (t: ThreadSummary) =>
+    botChatHref(product.slug, t.viewer_group_bot_ids?.[0] ?? t.group_host_bot_id ?? t.project_id ?? "", t.id);
+
   return (
-    <LivePage>
-      <LivePageHeader
-        title="Dashboard"
-        sub={
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+    <div className="ld-page">
+      <div className="ld-inner">
+        <header className="ld-head">
+          <h1>Dashboard</h1>
+          <span className="ld-head-sub">
             {heading} · {windowLabel.toLowerCase()}
-            {isChildSpace && space && (
-              <Badge color={space.space_status === "active" ? "green" : "amber"}>{space.space_status}</Badge>
-            )}
+            {isChildSpace && space && space.space_status !== "active" ? ` · ${space.space_status}` : ""}
           </span>
-        }
-        actions={
-          <>
-            <LiveChips label="Period" options={WINDOW_OPTIONS} value={analyticsWindow} onChange={setAnalyticsWindow} />
-            {space?.space_status === "error" && (space.role === "owner" || space.role === "admin") && (
-              <button type="button" className="lp-btn" onClick={() => void retryFailedSpace()} disabled={retryingProvisioning}>
+          <div className="ld-head-actions">
+            <label className="ld-period">
+              <span className="lp-sr-only" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>Period</span>
+              <select aria-label="Period" value={analyticsWindow} onChange={(e) => setAnalyticsWindow(e.target.value as AnalyticsWindow)}>
+                {WINDOW_OPTIONS.map((w) => (
+                  <option key={w.key} value={w.key}>{w.label}</option>
+                ))}
+              </select>
+            </label>
+            <Link href={`/p/${product.slug}/new`} className="ld-btn ld-btn-dark">
+              <svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true" style={{ flex: "none" }}>
+                <path d="M9 4v10M4 9h10" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" />
+              </svg>
+              New session
+            </Link>
+          </div>
+        </header>
+
+        {space?.space_status === "error" && (
+          <div role="status" className="ld-notice">
+            <span>Space setup failed, so its settings are temporarily unavailable.</span>
+            {(space.role === "owner" || space.role === "admin") && (
+              <button type="button" className="ld-btn ld-btn-sm" onClick={() => void retryFailedSpace()} disabled={retryingProvisioning}>
                 {retryingProvisioning ? "Retrying setup…" : "Retry setup"}
               </button>
             )}
-            {isChildSpace && (
-              <Link href={`/p/${product.slug}/spaces/${activeSpaceId}`} className="lp-btn">
-                Manage space
-              </Link>
-            )}
-            <Link href={`/p/${product.slug}/new`} className="lp-btn lp-btn-primary">
-              <svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true" style={{ flex: "none" }}><path d="M9 4v10M4 9h10" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" /></svg>
-              New session
-            </Link>
-          </>
-        }
-      />
-      <p className="lp-note" style={{ marginTop: -8 }}>
-        {isChildSpace
-          ? `Your role: ${space?.role ?? "…"} — the assistant is always on and works across every project here.`
-          : "Always on. Works across every project in this space, and can be reached over your connected channels."}
-      </p>
+            {provisioningNotice && <span>{provisioningNotice}</span>}
+          </div>
+        )}
+        {space?.space_status === "provisioning" && provisioningNotice && (
+          <div role="status" className="ld-notice">{provisioningNotice}</div>
+        )}
+        {analyticsError && (
+          <div className="ld-notice" role="alert">
+            <span>Couldn&apos;t load this week&apos;s numbers.</span>
+            <button type="button" className="ld-btn ld-btn-sm" onClick={() => setAnalyticsRetryTick((t) => t + 1)}>Retry</button>
+          </div>
+        )}
 
-      {space?.space_status === "error" && (
-        <div role="status" className="lp-card" style={{ padding: 14, color: "var(--lp-muted)" }}>
-          Space setup failed, so its settings are temporarily unavailable. An owner or admin can retry setup.
-          {provisioningNotice && <div style={{ marginTop: 6 }}>{provisioningNotice}</div>}
-        </div>
-      )}
-      {space?.space_status === "provisioning" && provisioningNotice && (
-        <div role="status" className="lp-note">{provisioningNotice}</div>
-      )}
-
-      {loading && <div className="lp-note">Loading…</div>}
-      {analyticsError && (
-        <div className="lp-alert">
-          Couldn&apos;t load analytics.
-          <button type="button" className="lp-btn lp-btn-sm" onClick={() => setAnalyticsRetryTick((t) => t + 1)}>
-            Retry
-          </button>
-        </div>
-      )}
-
-      {/* KPI row — the numbers worth seeing at a glance, all from real endpoints. */}
-      <div className="lp-stats">
-        {analytics ? (
+        {/* Stat tiles — LPDash row of four; MDash keeps the first two. */}
+        <div className="ld-stats">
           <Stat
             label="Runs finished"
-            value={analytics.runs.completed.toLocaleString()}
-            sub={analytics.runs.failed > 0 ? `${analytics.runs.failed} failed of ${analytics.runs.total}` : `${analytics.runs.total} runs, none failed`}
-            tone={analytics.runs.failed > 0 ? "warn" : undefined}
+            value={analytics ? analytics.runs.completed.toLocaleString() : analyticsLoading ? "…" : "—"}
+            note={
+              analytics
+                ? analytics.runs.failed > 0
+                  ? `${analytics.runs.failed} failed of ${analytics.runs.total}`
+                  : analytics.runs.total > 0 ? "None failed" : "No runs yet"
+                : undefined
+            }
+            tone={analytics && analytics.runs.failed > 0 ? "warn" : undefined}
           />
-        ) : analyticsLoading ? (
-          <Stat label="Runs finished" value="…" />
-        ) : null}
-        <Stat
-          label="Waiting on you"
-          value={String(approvals.length)}
-          sub={approvals.length > 0 && oldestApproval ? `Oldest: ${relativeTime(oldestApproval)}` : "Nothing to decide"}
-          tone={approvals.length > 0 ? "warn" : undefined}
-          href={approvals.length > 0 ? `/p/${product.slug}/approvals` : undefined}
-        />
-        {analytics && (
           <Stat
+            label="Waiting on you"
+            value={String(approvals.length)}
+            note={approvals.length > 0 && oldestApproval ? `Oldest: ${relativeTime(oldestApproval)}` : "Nothing to decide"}
+            tone={approvals.length > 0 ? "warn" : undefined}
+            href={`/p/${product.slug}/approvals`}
+          />
+          <Stat
+            desktopOnly
             label="Credits used"
-            value={analytics.credits.used.toLocaleString()}
-            sub={analytics.credits.vs_prior_period !== null ? pctChange(analytics.credits.vs_prior_period) : `Last ${analytics.window_days} days`}
+            value={analytics ? analytics.credits.used.toLocaleString() : analyticsLoading ? "…" : "—"}
+            note={analytics ? (analytics.credits.vs_prior_period !== null ? pctChange(analytics.credits.vs_prior_period) : `Last ${analytics.window_days} days`) : undefined}
+            href={`/p/${product.slug}/usage`}
           />
-        )}
-        {analytics && (
           <Stat
+            desktopOnly
             label="Success rate"
-            value={analytics.runs.success_rate !== null ? `${Math.round(analytics.runs.success_rate * 100)}%` : "—"}
-            sub={`Across ${analytics.by_agent.length} agent${analytics.by_agent.length === 1 ? "" : "s"} · ${analytics.tokens_used >= 1000 ? `${(analytics.tokens_used / 1000).toFixed(1)}k` : analytics.tokens_used} tokens`}
+            value={analytics?.runs.success_rate != null ? `${Math.round(analytics.runs.success_rate * 100)}%` : analyticsLoading ? "…" : "—"}
+            note={analytics ? (analytics.runs.success_rate != null ? "Finished without a redo" : "Not enough runs yet") : undefined}
+            tone={analytics?.runs.success_rate != null && analytics.runs.success_rate >= 0.95 ? "good" : undefined}
           />
-        )}
-      </div>
+        </div>
 
-      <div className="lp-grid lp-grid-main">
-        <LiveCard title="Crew right now" action={<Link className="lp-link" href={`/p/${product.slug}/bots`}>All bots →</Link>}>
-          {crew.length === 0 ? (
-            <Empty>No bots yet. Hire one from the Bots page.</Empty>
-          ) : (
-            <div className="lp-crew-grid">
-              {crew.slice(0, 6).map((bot) => {
-                const color = botColor(bot.id);
-                const status = crewStatus(bot, nowMs);
+        <div className="ld-row2">
+          <section className="ld-card" aria-labelledby="ld-crew-title">
+            <div className="ld-card-head">
+              <strong id="ld-crew-title">Crew right now</strong>
+              <Link className="ld-link" href={`/p/${product.slug}/bots`}>All bots →</Link>
+            </div>
+            {loading && bots.length === 0 ? (
+              <p className="ld-empty" role="status">Loading your crew…</p>
+            ) : crew.length === 0 ? (
+              <p className="ld-empty">
+                No bots yet. <Link className="ld-link" href={`/p/${product.slug}/bots`}>Hire your first bot →</Link>
+              </p>
+            ) : (
+              <div className="ld-crew">
+                {crew.map((bot) => {
+                  const color = botColor(bot.id);
+                  const live = liveRuns[bot.id];
+                  const latest = latestByBot.get(bot.id);
+                  const waiting = waitingByBot.get(bot.id) ?? 0;
+                  const state = crewState(bot, waiting, live, latest, nowMs);
+                  const steps = live?.steps ?? [];
+                  const step = live?.running && steps.length > 0
+                    ? `${steps[steps.length - 1]} · step ${steps.length}`
+                    : waiting > 0
+                      ? `${waiting} to decide`
+                      : latest
+                        ? latest.title ?? "Untitled chat"
+                        : "No chats yet";
+                  const progress = live?.running && steps.length > 0 ? steps.length / (steps.length + 1) : state.label === "Done" ? 1 : 0;
+                  const indeterminate = state.label === "Working" && !(live?.running && steps.length > 0);
+                  return (
+                    <Link
+                      key={bot.id}
+                      href={latest ? botChatHref(product.slug, bot.id, latest.id) : botHref(product.slug, bot.id)}
+                      className="ld-crew-tile"
+                      style={{ background: `rgba(${color.rgb},0.06)` }}
+                    >
+                      <span className="ld-crew-top">
+                        <Avatar id={bot.id} name={bot.name} size={28} />
+                        <span className="ld-crew-name">
+                          <strong>{bot.name}</strong>
+                          <span>{bot.role === "space" ? "Space bot" : bot.description || "Bot"}</span>
+                        </span>
+                        <span className={`ld-crew-status ld-${state.tone === "muted" ? "muted" : state.tone}`} style={state.tone === "muted" ? { color: "var(--lp-muted)" } : undefined}>
+                          {state.label}
+                        </span>
+                      </span>
+                      <span className="ld-crew-step">{step}</span>
+                      <span className={`ld-bar${indeterminate ? " ld-bar-live" : ""}`} aria-hidden="true">
+                        <span style={{ width: `${Math.round(progress * 100)}%`, background: color.hex }} />
+                      </span>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          <section className="ld-card" aria-labelledby="ld-upcoming-title">
+            <div className="ld-card-head">
+              <strong id="ld-upcoming-title">{allToday ? "Coming up today" : "Coming up"}</strong>
+              <Link className="ld-link" href={`/p/${product.slug}/workflows`}>Schedules →</Link>
+            </div>
+            {comingUp.length === 0 ? (
+              <p className="ld-empty">Nothing scheduled. Ask a bot to do something regularly and it shows up here.</p>
+            ) : (
+              comingUp.map((j) => {
+                const owner = (j.project_id && botById.get(j.project_id)) || null;
                 return (
-                  <Link key={bot.id} href={botHref(product.slug, bot.id)} className="lp-crew-tile" style={{ background: `rgba(${color.rgb},0.06)` }}>
-                    <span className="lp-crew-top">
-                      <LiveBotAvatar id={bot.id} name={bot.name} size={28} />
-                      <span style={{ display: "flex", flexDirection: "column", minWidth: 0 }}>
-                        <strong style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{bot.name}</strong>
-                        <span className="lp-crew-desc">{bot.role === "space" ? "Space bot" : bot.description || "Bot"}</span>
-                      </span>
-                      <span className={`lp-crew-status${status.tone === "good" ? " lp-tone-good" : ""}`} style={status.tone === "muted" ? { color: "var(--lp-muted)" } : undefined}>
-                        {status.label}
-                      </span>
+                  <div key={j.id} className="ld-upcoming">
+                    <span className="ld-upcoming-time">{clockLabel(j.next_run_at ?? 0, nowDate)}</span>
+                    <Avatar id={owner?.id ?? j.agent_id ?? j.id} name={owner?.name ?? j.name} size={20} />
+                    <span className="ld-upcoming-text" title={j.goal ?? j.name}>
+                      {owner ? `${owner.name}: ` : ""}
+                      {j.name || j.goal || "Scheduled work"}
                     </span>
-                    <span className="lp-crew-desc">
-                      {bot.last_activity_at ? `Last active ${relativeTime(bot.last_activity_at)}` : "No activity yet"}
+                  </div>
+                );
+              })
+            )}
+          </section>
+        </div>
+
+        <div className="ld-row2">
+          <section className="ld-card ld-timeline-card" aria-labelledby="ld-when-title">
+            <div className="ld-card-head">
+              <strong id="ld-when-title">Who worked when</strong>
+              <span className="ld-card-meta">{hourLabel(windowStart)} – now</span>
+            </div>
+            {lanes.length === 0 ? (
+              <p className="ld-empty">No bot has worked yet today. Their chats show up here as they run.</p>
+            ) : (
+              <>
+                <div className="ld-timeline" style={{ height: lanes.length * 26 }}>
+                  {lanes.map((lane) => {
+                    const color = botColor(lane.botId).hex;
+                    return (
+                      <div key={lane.botId} className="ld-lane">
+                        <span className="ld-lane-name">{lane.bot?.name}</span>
+                        {lane.spans.map((s) => (
+                          <span key={s.id} className="ld-span" title={`${lane.bot?.name}: ${s.title}`} style={{ left: `${s.left}%`, width: `${s.width}%`, background: color }} />
+                        ))}
+                      </div>
+                    );
+                  })}
+                  <span className="ld-now" style={{ left: "calc(100% - 2px)" }} />
+                  <span className="ld-now-label" style={{ left: "calc(100% - 1px)" }}>now</span>
+                </div>
+                <div className="ld-axis">
+                  {axis.map((label, i) => <span key={`${label}-${i}`}>{label}</span>)}
+                </div>
+              </>
+            )}
+          </section>
+
+          <section className="ld-card ld-finished-card" aria-labelledby="ld-finished-title">
+            <div className="ld-card-head">
+              <strong id="ld-finished-title">{finished.length > 0 ? "Finished recently" : "Latest work"}</strong>
+              <Link className="ld-link" href={`/p/${product.slug}/sessions`}>All →</Link>
+            </div>
+            {latestWork.length === 0 ? (
+              <p className="ld-empty">Nothing finished yet.</p>
+            ) : (
+              latestWork.map((t) => {
+                const bot = t.project_id ? botById.get(t.project_id) : undefined;
+                return (
+                  <Link key={t.id} href={threadHref(t)} className="ld-done">
+                    <Avatar id={bot?.id ?? t.project_id} name={bot?.name ?? t.title} size={24} />
+                    <span className="ld-done-text">
+                      <strong>{t.title ?? "Untitled chat"}</strong>
+                      <span>
+                        {bot?.name ?? "Bot"} · {relativeTime(t.updated_at)}
+                        {finished.length === 0 ? ` · ${t.status.replace(/_/g, " ")}` : ""}
+                      </span>
                     </span>
                   </Link>
                 );
-              })}
-            </div>
-          )}
-        </LiveCard>
+              })
+            )}
+          </section>
+        </div>
 
-        <LiveCard title="Coming up" action={<Link className="lp-link" href={`/p/${product.slug}/workflows`}>Schedules →</Link>}>
-          {comingUp.length === 0 ? (
-            <Empty>Nothing scheduled. Ask a bot to do something on a recurring basis and it will appear here.</Empty>
-          ) : (
-            comingUp.map((j) => {
-              const owner = (j.project_id && botById.get(j.project_id)) || null;
-              return (
-                <div key={j.id} className="lp-upcoming">
-                  <span className="lp-upcoming-time">{upcomingLabel(j.next_run_at ?? 0, nowDate)}</span>
-                  <LiveBotAvatar id={owner?.id ?? j.agent_id ?? j.id} name={owner?.name ?? j.name} size={20} />
-                  <span className="lp-upcoming-text" title={j.goal ?? j.name}>{owner ? `${owner.name}: ` : ""}{j.name || j.id}</span>
+        {/* Everything the earlier dashboard showed, kept but folded away. */}
+        <details className="lp-more">
+          <summary>
+            More for this space
+            <span className="lp-more-sub">Analytics, members, apps, assistant settings, memory, files</span>
+          </summary>
+          <div className="lp-more-body">
+            {analytics && (
+              <MoreSection title={`Work by day · last ${analytics.window_days} days`}>
+                {analytics.daily.every((d) => d.runs === 0 && d.credits === 0) ? (
+                  <p className="ld-empty">No activity yet in this window.</p>
+                ) : (
+                  <div style={{ display: "flex", alignItems: "flex-end", gap: 3, height: 90 }}>
+                    {analytics.daily.map((d) => (
+                      <span
+                        key={d.day}
+                        title={`${d.day}: ${d.runs} runs, ${d.credits} credits`}
+                        style={{ flex: 1, minWidth: 0, borderRadius: 4, background: "var(--lp-ink)", height: `${Math.max(2, (d.runs / maxDailyRuns) * 100)}%`, opacity: d.runs > 0 ? 1 : 0.15 }}
+                      />
+                    ))}
+                  </div>
+                )}
+                <p className="ld-empty" style={{ paddingBottom: 0 }}>
+                  {analytics.tokens_used.toLocaleString()} tokens · <Link className="ld-link" href={`/p/${product.slug}/analytics`}>Analytics →</Link>
+                </p>
+              </MoreSection>
+            )}
+
+            {analytics && (
+              <MoreSection title="Background activity — heartbeats and workspace">
+                <div className="ld-mini-stats">
+                  <div className="ld-mini-stat"><span className="ld-label">Projects</span><strong>{analytics.structure.projects}</strong></div>
+                  <div className="ld-mini-stat"><span className="ld-label">Threads</span><strong>{analytics.structure.threads}</strong></div>
+                  <div className="ld-mini-stat"><span className="ld-label">Heartbeats did work</span><strong>{analytics.heartbeats.completed_with_work}</strong></div>
+                  <div className="ld-mini-stat"><span className="ld-label">Heartbeats failed</span><strong className={analytics.heartbeats.failed > 0 ? "ld-bad" : undefined}>{analytics.heartbeats.failed}</strong></div>
                 </div>
-              );
-            })
-          )}
-        </LiveCard>
-      </div>
-
-      <div className="lp-grid lp-grid-main">
-        <LiveCard
-          title="Work by day"
-          sub={analytics ? `Runs per day · last ${analytics.window_days} days` : undefined}
-          action={<Link className="lp-link" href={`/p/${product.slug}/analytics`}>Full page →</Link>}
-        >
-          {analyticsLoading && !analytics ? (
-            <Empty>Loading…</Empty>
-          ) : !analytics || analytics.daily.every((d) => d.runs === 0 && d.credits === 0) ? (
-            <Empty>No activity yet in this window.</Empty>
-          ) : (
-            <>
-              <div className="lp-daybars">
-                {analytics.daily.map((d) => (
-                  <span
-                    key={d.day}
-                    title={`${d.day}: ${d.runs} runs, ${d.credits} credits`}
-                    style={{ height: `${Math.max(2, (d.runs / maxDailyRuns) * 100)}%`, opacity: d.runs > 0 ? 1 : 0.15 }}
-                  />
-                ))}
-              </div>
-              <div className="lp-daybars-axis">
-                <span>{analytics.daily[0]?.day}</span>
-                <span>{analytics.daily[analytics.daily.length - 1]?.day}</span>
-              </div>
-            </>
-          )}
-        </LiveCard>
-
-        <LiveCard title="Recent conversations" action={<Link className="lp-link" href={`/p/${product.slug}/sessions`}>All →</Link>}>
-          {recentSessions.length === 0 ? (
-            <Empty>No conversations yet.</Empty>
-          ) : (
-            <div className="lp-list">
-              {recentSessions.map((s) => (
-                <Link key={s.id} className="lp-row" href={`/p/${product.slug}/sessions/${s.id}`} style={{ minHeight: 44 }}>
-                  <span className="lp-row-text">
-                    <strong>{s.title || "Untitled conversation"}</strong>
-                    <span>{s.status.replace(/_/g, " ")} · {relativeTime(s.updated_at || s.created_at)}</span>
-                  </span>
-                </Link>
-              ))}
-            </div>
-          )}
-        </LiveCard>
-      </div>
-
-      {analytics && (
-        <>
-          {/* Background activity — heartbeats/crons wake the assistant whether or not anyone is
-              watching; this is what makes that work (and when it's failing) visible. */}
-          <SectionHeading>Background activity — heartbeats &amp; workspace</SectionHeading>
-          <div className="lp-stats">
-            <Stat label="Projects" value={String(analytics.structure.projects)} sub="Workspaces in this space" />
-            <Stat label="Threads" value={String(analytics.structure.threads)} sub="Across all projects" />
-            <Stat
-              label="Heartbeats — did work"
-              value={String(analytics.heartbeats.completed_with_work)}
-              sub="Wake-ups that took real action"
-              tone={analytics.heartbeats.completed_with_work > 0 ? "good" : undefined}
-            />
-            <Stat
-              label="Heartbeats — failed"
-              value={String(analytics.heartbeats.failed)}
-              tone={analytics.heartbeats.failed > 0 ? "bad" : undefined}
-              sub={
-                analytics.heartbeats.failed + analytics.heartbeats.completed_with_work > 0
-                  ? `${Math.round((analytics.heartbeats.failed / Math.max(1, analytics.heartbeats.failed + analytics.heartbeats.completed_with_work)) * 100)}% of wake-ups`
-                  : "No wake-ups yet"
-              }
-            />
-          </div>
-
-          {(analytics.heartbeats.by_trigger.some((t) => t.failed > 0) || analytics.by_agent.length > 0) && (
-            <div className="lp-grid lp-grid-2">
-              {/* Which KIND of wake-up is failing — only when something actually failed. */}
-              {analytics.heartbeats.by_trigger.some((t) => t.failed > 0) && (
-                <LiveCard title="Failures by trigger">
-                  <div className="lp-list">
+                {analytics.heartbeats.by_trigger.some((t) => t.failed > 0) && (
+                  <div style={{ marginTop: 10 }}>
                     {analytics.heartbeats.by_trigger
                       .filter((t) => t.failed > 0)
                       .sort((a, b) => b.failed - a.failed)
                       .map((t) => (
-                        <div className="lp-row" key={t.trigger} style={{ minHeight: 44 }}>
-                          <span className="lp-row-text"><strong style={{ textTransform: "capitalize" }}>{t.trigger.replace(/_/g, " ")}</strong></span>
-                          <span className="lp-row-end"><span className="lp-chip lp-pill-warn">{t.failed} failed</span></span>
-                        </div>
+                        <Line key={t.trigger} left={<span style={{ textTransform: "capitalize" }}>{t.trigger.replace(/_/g, " ")}</span>} right={<span className="ld-pill ld-pill-warn">{t.failed} failed</span>} />
                       ))}
                   </div>
-                </LiveCard>
-              )}
-              {analytics.by_agent.length > 0 && (
-                <LiveCard title="Agents" sub="Runs, credits and success">
-                  <div style={{ overflowX: "auto" }}>
-                    <table className="data-table">
+                )}
+                {analytics.by_agent.length > 0 && (
+                  <div style={{ overflowX: "auto", marginTop: 10 }}>
+                    <table className="ld-table">
                       <thead>
-                        <tr><th>Agent</th><th>Runs</th><th>Credits</th><th>Success rate</th></tr>
+                        <tr><th>AGENT</th><th>RUNS</th><th>CREDITS</th><th>SUCCESS</th></tr>
                       </thead>
                       <tbody>
                         {analytics.by_agent.slice(0, 5).map((a) => (
                           <tr key={a.agent_id}>
-                            <td className="cell-primary">{a.agent_id}</td>
+                            <td>{a.agent_id}</td>
                             <td>{a.runs}</td>
                             <td>{a.credits}</td>
                             <td>
                               {a.success_rate !== null ? (
-                                <span className={`lp-chip ${a.success_rate >= 0.95 ? "lp-pill-good" : a.success_rate >= 0.8 ? "lp-pill-warn" : "lp-pill-bad"}`}>
+                                <span className={`ld-pill ${a.success_rate >= 0.95 ? "ld-pill-good" : a.success_rate >= 0.8 ? "ld-pill-warn" : "ld-pill-bad"}`}>
                                   {Math.round(a.success_rate * 100)}%
                                 </span>
                               ) : "—"}
@@ -707,270 +819,215 @@ export default function DashboardPage() {
                       </tbody>
                     </table>
                   </div>
-                </LiveCard>
-              )}
-            </div>
-          )}
-        </>
-      )}
+                )}
+              </MoreSection>
+            )}
 
-      {isChildSpace && (
-        <>
-          <SectionHeading action={<Link className="lp-link" href={`/p/${product.slug}/spaces/${activeSpaceId}`}>Manage →</Link>}>
-            Space
-          </SectionHeading>
-          <div className="lp-stats">
-            <Stat label="Members" value={String(members.length)} href={`/p/${product.slug}/spaces/${activeSpaceId}`} />
-            <Stat
-              label="Connected apps"
-              value={String(connectedApps)}
-              sub={availableApps > 0 ? `of ${availableApps} available` : undefined}
-              href={`/p/${product.slug}/connectors`}
-            />
-          </div>
-          <div className="lp-dash-more">
-            {/* Counts the apps actually CONNECTED, which is what the title claims (not the whole
-                catalogue, which used to read "Connected apps 33" with nothing connected). */}
-            <Panel title="Connected apps" count={connectedApps}>
-              {connectors.length === 0 ? (
-                <Empty>Couldn&apos;t read the connector list.</Empty>
-              ) : (
-                connectors
-                  .filter((c) => c.status === "available")
-                  .map((c) => <Row key={c.id} left={c.name} right={c.connected ? <span className="lp-chip lp-pill-good">Connected</span> : "Not connected"} />)
-              )}
-            </Panel>
-
-            <Panel title="Members" count={members.length}>
-              {members.length === 0 ? (
-                <Empty>No other members.</Empty>
-              ) : (
-                members.map((m) => <Row key={m.end_user_id} left={m.end_user_id} right={m.role} />)
-              )}
-            </Panel>
-          </div>
-        </>
-      )}
-
-      <SectionHeading
-        action={
-          <Link className="lp-link" href={`/p/${product.slug}/dashboard/assistant`}>
-            Assistant settings →
-          </Link>
-        }
-      >
-        Assistant
-      </SectionHeading>
-      <div className="lp-dash-more">
-        <Panel title="Configuration">
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-            <div>
-              <Row left="Autonomy" right={canManageAssistant ? undefined : modeLabel} />
-              <div style={{ fontSize: 11, color: "var(--text3)" }}>{autonomyPresentation.explanation}</div>
-            </div>
-            {canManageAssistant && (
-              <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
-                <button
-                  type="button"
-                  className={isAutonomous ? "btn btn-secondary" : "btn btn-primary"}
-                  disabled={savingPolicy || !isAutonomous}
-                  onClick={() => void setAutonomy(false)}
-                  style={{ padding: "4px 10px", fontSize: 11.5 }}
-                >
-                  Ask first
-                </button>
-                <button
-                  type="button"
-                  className={isAutonomous ? "btn btn-primary" : "btn btn-secondary"}
-                  disabled={savingPolicy || isAutonomous}
-                  onClick={() => void setAutonomy(true)}
-                  style={{ padding: "4px 10px", fontSize: 11.5 }}
-                >
-                  Run within limits
-                </button>
+            {isChildSpace && (
+              <div className="ld-grid3">
+                <MoreSection title="Your role">
+                  <Line left="Role" right={space?.role ?? "…"} />
+                  <Line left="Space" right={<Link className="ld-link" href={`/p/${product.slug}/spaces/${activeSpaceId}`}>Manage space →</Link>} />
+                </MoreSection>
+                <MoreSection title="Members" count={members.length}>
+                  {members.length === 0 ? (
+                    <p className="ld-empty">No other members.</p>
+                  ) : (
+                    <div className="ld-scroll">
+                      {members.map((m) => <Line key={m.end_user_id} left={m.end_user_id} right={m.role} />)}
+                    </div>
+                  )}
+                </MoreSection>
+                <MoreSection title="Connected apps" count={connectedApps}>
+                  {connectors.length === 0 ? (
+                    <p className="ld-empty">Couldn&apos;t read the connector list.</p>
+                  ) : (
+                    <div className="ld-scroll">
+                      {connectors
+                        .filter((c) => c.status === "available")
+                        .map((c) => (
+                          <Line key={c.id} left={c.name} right={c.connected ? <span className="ld-pill ld-pill-good">Connected</span> : "Not connected"} />
+                        ))}
+                    </div>
+                  )}
+                  {availableApps > 0 && <p className="ld-empty" style={{ paddingBottom: 0 }}><Link className="ld-link" href={`/p/${product.slug}/connectors`}>All apps →</Link></p>}
+                </MoreSection>
               </div>
             )}
-          </div>
-          <Row left="Pre-approved actions" right={String(policy?.auto_approved_actions?.length ?? 0)} />
-          <ApprovedActionsEditor
-            actions={policy?.auto_approved_actions ?? []}
-            canEdit={canManageAssistant}
-            busy={savingPolicy}
-            catalogue={capabilities?.prebuilts.map((p) => ({ script: p.name, description: p.description, operations: p.operations }))}
-            onAdd={(a) => void addApprovedAction(a)}
-            onRemove={(a) => void removeApprovedAction(a)}
-          />
 
-          <div style={{ marginTop: 14, paddingTop: 10, borderTop: "1px solid var(--border)" }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-              <span style={{ fontSize: 12.5 }}>Model</span>
-              {canManageAssistant ? (
-                <select
-                  value={currentModel ?? DEFAULT_MODEL}
-                  disabled={savingModel}
-                  onChange={(e) => void setModel(e.target.value)}
-                  style={{
-                    fontSize: 11.5, padding: "3px 6px", borderRadius: 6, border: "1px solid var(--border)",
-                    background: "var(--bg)", color: "var(--text1)", maxWidth: 220,
-                  }}
-                >
-                  {ALLOWED_MODELS.map((m) => (
-                    <option key={m} value={m}>{MODEL_LABELS[m] ?? m}</option>
-                  ))}
-                </select>
-              ) : (
-                <span style={{ fontSize: 11.5, color: "var(--text3)" }}>
-                  {MODEL_LABELS[currentModel ?? DEFAULT_MODEL] ?? currentModel ?? DEFAULT_MODEL}
+            <MoreSection title="Space bot">
+              <div className="ld-setting">
+                <span className="ld-setting-text">
+                  <strong>Autonomy</strong>
+                  <span>{autonomyPresentation.explanation}</span>
                 </span>
-              )}
-            </div>
-          </div>
-
-          <div style={{ marginTop: 8 }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-              <span style={{ fontSize: 12.5 }}>Effort</span>
-              {canManageAssistant ? (
-                <select
-                  value={currentEffort ?? "low"}
-                  disabled={savingModel}
-                  onChange={(e) => void setEffort(e.target.value)}
-                  style={{
-                    fontSize: 11.5, padding: "3px 6px", borderRadius: 6, border: "1px solid var(--border)",
-                    background: "var(--bg)", color: "var(--text1)", maxWidth: 220,
-                  }}
-                >
-                  {effortOptionsForModel(currentModel ?? DEFAULT_MODEL).map((opt) => (
-                    <option key={opt.level} value={opt.level}>{opt.label}</option>
-                  ))}
-                </select>
-              ) : (
-                <span style={{ fontSize: 11.5, color: "var(--text3)" }}>
-                  {effortOptionsForModel(currentModel ?? DEFAULT_MODEL).find((o) => o.level === (currentEffort ?? "low"))?.label ?? "Low"}
+                {canManageAssistant ? (
+                  <span className="ld-seg" role="group" aria-label="Autonomy">
+                    <button type="button" aria-pressed={!isAutonomous} disabled={savingPolicy || !isAutonomous} onClick={() => void setAutonomy(false)}>
+                      Ask first
+                    </button>
+                    <button type="button" aria-pressed={isAutonomous} disabled={savingPolicy || isAutonomous} onClick={() => void setAutonomy(true)}>
+                      Run within limits
+                    </button>
+                  </span>
+                ) : (
+                  <span className="ld-pill">{modeLabel}</span>
+                )}
+              </div>
+              <div className="ld-setting">
+                <span className="ld-setting-text">
+                  <strong>Model</strong>
+                  <span>What the space bot thinks with.</span>
                 </span>
+                {canManageAssistant ? (
+                  <select className="ld-select" aria-label="Model" value={currentModel ?? DEFAULT_MODEL} disabled={savingModel} onChange={(e) => void setModel(e.target.value)}>
+                    {ALLOWED_MODELS.map((m) => (
+                      <option key={m} value={m}>{MODEL_LABELS[m] ?? m}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="ld-pill">{MODEL_LABELS[currentModel ?? DEFAULT_MODEL] ?? currentModel ?? DEFAULT_MODEL}</span>
+                )}
+              </div>
+              <div className="ld-setting">
+                <span className="ld-setting-text">
+                  <strong>Effort</strong>
+                  <span>How far it can reach for a pricier model when it delegates work.</span>
+                </span>
+                {canManageAssistant ? (
+                  <select className="ld-select" aria-label="Effort" value={currentEffort ?? "low"} disabled={savingModel} onChange={(e) => void setEffort(e.target.value)}>
+                    {effortOptionsForModel(currentModel ?? DEFAULT_MODEL).map((opt) => (
+                      <option key={opt.level} value={opt.level}>{opt.label}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <span className="ld-pill">
+                    {effortOptionsForModel(currentModel ?? DEFAULT_MODEL).find((o) => o.level === (currentEffort ?? "low"))?.label ?? "Low"}
+                  </span>
+                )}
+              </div>
+              <div className="ld-setting" style={{ display: "block" }}>
+                <span className="ld-setting-text" style={{ marginBottom: 8 }}>
+                  <strong>Pre-approved actions · {policy?.auto_approved_actions?.length ?? 0}</strong>
+                  <span>Actions the space bot never needs to ask about.</span>
+                </span>
+                <div className="ld-legacy">
+                  <ApprovedActionsEditor
+                    actions={policy?.auto_approved_actions ?? []}
+                    canEdit={canManageAssistant}
+                    busy={savingPolicy}
+                    catalogue={capabilities?.prebuilts.map((p) => ({ script: p.name, description: p.description, operations: p.operations }))}
+                    onAdd={(a) => void addApprovedAction(a)}
+                    onRemove={(a) => void removeApprovedAction(a)}
+                  />
+                </div>
+              </div>
+              {controlError && <p className="ld-error">{controlError}</p>}
+              {!canManageAssistant && (
+                <p className="ld-empty">
+                  {isChildSpace
+                    ? "Only the owner or an admin of this space can change autonomy or model."
+                    : "Changed by the space owner in the builder dashboard."}
+                </p>
               )}
+              <p className="ld-empty" style={{ paddingBottom: 0 }}>
+                <Link className="ld-link" href={`/p/${product.slug}/dashboard/assistant`}>All space bot settings →</Link>
+              </p>
+            </MoreSection>
+
+            <div className="ld-grid3">
+              <MoreSection title="Built-in scripts" count={capabilities?.prebuilt_count}>
+                {capabilities?.prebuilts?.length ? (
+                  <div className="ld-scroll">
+                    {capabilities.prebuilts.map((p) => (
+                      <Line key={p.name} left={<span title={p.description}>{p.name}</span>} right={`${p.operations.length} ops`} />
+                    ))}
+                  </div>
+                ) : (
+                  <p className="ld-empty">Couldn&apos;t read the capability list.</p>
+                )}
+              </MoreSection>
+              <MoreSection title="Learned skills" count={capabilities?.skill_count}>
+                {capabilities?.skills?.length ? (
+                  <div className="ld-scroll">{capabilities.skills.map((s) => <Line key={s.name} left={s.name} />)}</div>
+                ) : (
+                  <p className="ld-empty">None yet. The space bot writes these itself as it solves things.</p>
+                )}
+              </MoreSection>
+              <MoreSection title="What it remembers" count={memory.length}>
+                {memory.length === 0 ? (
+                  <p className="ld-empty">Nothing learned yet.</p>
+                ) : (
+                  <div className="ld-scroll">
+                    {memory.slice(0, 20).map((m, i) => (
+                      <Line key={`${m.key}-${i}`} left={`${m.key}: ${typeof m.value === "string" ? m.value : JSON.stringify(m.value)}`} right={m.category} />
+                    ))}
+                  </div>
+                )}
+              </MoreSection>
+              <MoreSection title="Scheduled work" count={crons.length}>
+                {crons.length === 0 ? (
+                  <p className="ld-empty">Nothing scheduled.</p>
+                ) : (
+                  <div className="ld-scroll">
+                    {crons.map((j) => <Line key={j.id} left={j.name || j.id} right={j.enabled ? j.cron_expression : "paused"} />)}
+                  </div>
+                )}
+              </MoreSection>
+              <MoreSection title="Channels" count={channels.length}>
+                {channels.length === 0 ? (
+                  <p className="ld-empty">No channels connected.</p>
+                ) : (
+                  channels.map((c) => (
+                    <Line key={c.channel} left={<span style={{ textTransform: "capitalize" }}>{c.channel}</span>} right={c.enabled ? "Connected" : "Off"} />
+                  ))
+                )}
+              </MoreSection>
+              <MoreSection title="Agents in this space" count={agents.length}>
+                {agents.length === 0 ? (
+                  <p className="ld-empty">No specialist agents configured.</p>
+                ) : (
+                  <div className="ld-scroll">
+                    {agents.slice(0, 10).map((a) => (
+                      <Line
+                        key={a.id}
+                        left={<Link href={`/p/${product.slug}/agents/${encodeURIComponent(a.id)}`} style={{ textDecoration: "none" }}>{a.name || a.id}</Link>}
+                        right={<Link className="ld-link" href={`/p/${product.slug}/agents/${encodeURIComponent(a.id)}`}>Configure</Link>}
+                      />
+                    ))}
+                  </div>
+                )}
+                <p className="ld-empty" style={{ paddingBottom: 0 }}><Link className="ld-link" href={`/p/${product.slug}/agents`}>All agents →</Link></p>
+              </MoreSection>
+              <MoreSection title="Recent conversations" count={recentSessions.length}>
+                {recentSessions.length === 0 ? (
+                  <p className="ld-empty">No conversations yet.</p>
+                ) : (
+                  recentSessions.map((s) => (
+                    <Line
+                      key={s.id}
+                      left={<Link href={`/p/${product.slug}/sessions/${s.id}`} style={{ textDecoration: "none" }}>{s.title || "Untitled conversation"}</Link>}
+                      right={relativeTime(s.updated_at || s.created_at)}
+                    />
+                  ))
+                )}
+              </MoreSection>
+              <MoreSection title="Workspace files" count={files.length}>
+                {files.length === 0 ? (
+                  <p className="ld-empty">No files yet.</p>
+                ) : (
+                  <div className="ld-scroll">
+                    {files.slice(0, 25).map((f) => <Line key={f.path} left={f.path} right={`${Math.max(1, Math.round(f.size / 1024))} KB`} />)}
+                  </div>
+                )}
+              </MoreSection>
+              <MoreSection title="Account">
+                <Line left="Signed in as" right={me?.email ?? me?.display_name ?? "—"} />
+              </MoreSection>
             </div>
-            <p style={{ fontSize: 10.5, color: "var(--text3)", margin: "4px 0 0", lineHeight: 1.5 }}>
-              How far it can reach for a pricier model when it delegates work.
-            </p>
           </div>
-
-          {controlError && (
-            <div style={{ marginTop: 8, fontSize: 11.5, color: "#dc2626" }}>{controlError}</div>
-          )}
-          {!canManageAssistant && (
-            <div style={{ marginTop: 10, fontSize: 11.5, color: "var(--text3)" }}>
-              {isChildSpace
-                ? "Only the owner or an admin of this space can change autonomy or model."
-                : "Changed by the space owner in the builder dashboard."}
-            </div>
-          )}
-          <div style={{ marginTop: 12, paddingTop: 10, borderTop: "1px solid var(--border)" }}>
-            <Link href={`/p/${product.slug}/dashboard/assistant`} style={{ fontSize: 12, color: "var(--accent)", textDecoration: "none" }}>
-              All assistant settings →
-            </Link>
-          </div>
-        </Panel>
-
-        <Panel title="Built-in scripts" count={capabilities?.prebuilt_count}>
-          {capabilities?.prebuilts?.length ? (
-            <div style={{ maxHeight: 220, overflowY: "auto" }}>
-              {capabilities.prebuilts.map((p) => (
-                <Row key={p.name} left={<span title={p.description}>{p.name}</span>} right={`${p.operations.length} ops`} />
-              ))}
-            </div>
-          ) : (
-            <Empty>Couldn&apos;t read the capability list.</Empty>
-          )}
-        </Panel>
-
-        <Panel title="Learned skills" count={capabilities?.skill_count}>
-          {capabilities?.skills?.length ? (
-            <div style={{ maxHeight: 220, overflowY: "auto" }}>
-              {capabilities.skills.map((s) => <Row key={s.name} left={s.name} />)}
-            </div>
-          ) : (
-            <Empty>
-              None yet. The assistant writes these itself as it solves things — they build up with use rather than
-              being added by hand.
-            </Empty>
-          )}
-        </Panel>
-
-        <Panel title="What it remembers" count={memory.length}>
-          {memory.length === 0 ? (
-            <Empty>Nothing learned yet.</Empty>
-          ) : (
-            <div style={{ maxHeight: 220, overflowY: "auto" }}>
-              {memory.slice(0, 20).map((m, i) => (
-                <Row
-                  key={`${m.key}-${i}`}
-                  left={`${m.key}: ${typeof m.value === "string" ? m.value : JSON.stringify(m.value)}`}
-                  right={m.category}
-                />
-              ))}
-            </div>
-          )}
-        </Panel>
-
-        <Panel title="Scheduled work" count={crons.length}>
-          {crons.length === 0 ? (
-            <Empty>Nothing scheduled. Ask the assistant to do something on a recurring basis and it will appear here.</Empty>
-          ) : (
-            crons.map((j) => <Row key={j.id} left={j.name || j.id} right={j.enabled ? j.cron_expression : "paused"} />)
-          )}
-        </Panel>
-
-        <Panel title="Channels" count={channels.length}>
-          {channels.length === 0 ? (
-            <Empty>No channels connected. Connect Slack, Discord, email or WhatsApp to reach the assistant there.</Empty>
-          ) : (
-            channels.map((c) => (
-              <Row key={c.channel} left={<span style={{ textTransform: "capitalize" }}>{c.channel}</span>} right={c.enabled ? "Connected" : "Off"} />
-            ))
-          )}
-        </Panel>
-
-        <Panel title="Agents in this space" count={agents.length}>
-          {agents.length === 0 ? (
-            <Empty>No specialist agents configured.</Empty>
-          ) : (
-            <div style={{ maxHeight: 320, overflowY: "auto" }}>
-              {agents.slice(0, 10).map((a) => (
-                <Row
-                  key={a.id}
-                  left={
-                    <Link href={`/p/${product.slug}/agents/${encodeURIComponent(a.id)}`} style={{ color: "var(--text2)", textDecoration: "none" }}>
-                      {a.name || a.id}
-                    </Link>
-                  }
-                  right={
-                    <Link href={`/p/${product.slug}/agents/${encodeURIComponent(a.id)}`} style={{ color: "var(--accent)", textDecoration: "none" }}>
-                      Configure
-                    </Link>
-                  }
-                />
-              ))}
-            </div>
-          )}
-          <div style={{ marginTop: 8, paddingTop: 8, borderTop: "1px solid var(--border)" }}>
-            <Link href={`/p/${product.slug}/agents`} style={{ fontSize: 12, color: "var(--accent)", textDecoration: "none" }}>
-              All agents →
-            </Link>
-          </div>
-        </Panel>
-
-        <Panel title="Workspace files" count={files.length}>
-          {files.length === 0 ? (
-            <Empty>No files yet.</Empty>
-          ) : (
-            <div style={{ maxHeight: 200, overflowY: "auto" }}>
-              {files.slice(0, 25).map((f) => (
-                <Row key={f.path} left={f.path} right={`${Math.max(1, Math.round(f.size / 1024))} KB`} />
-              ))}
-            </div>
-          )}
-        </Panel>
+        </details>
       </div>
-    </LivePage>
+    </div>
   );
 }
