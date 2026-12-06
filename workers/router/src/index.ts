@@ -954,6 +954,9 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // Phase 3 item 27/28: recent-fires history for a scheduled job — same auth floor as
   // scheduled-jobs itself (resolveEndUserSpaceRole on the spaces worker).
   /^\/spaces\/([^/]+)\/scheduled-job-runs$/,
+  // Run from here: start one scheduled job now. The Spaces worker allows only a Space owner/admin
+  // or the job's creator, and Agents reuses the scheduled dispatch path.
+  /^\/spaces\/([^/]+)\/scheduled-job-manual-runs$/,
   // The Memory/Channels/Sub-agents/Files panels — additionally gated by
 // requireEndUserSpaceMembership on the agents worker (same floor, different worker since
   // these routes live there).

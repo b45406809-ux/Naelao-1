@@ -3268,6 +3268,33 @@ export interface ScheduledJobRun {
   resolved_at: number | null;
   resolved_by: string | null;
   resolution_note: string | null;
+  /** Set when someone started this run by hand ("Run from here"); null for a scheduled tick. */
+  requested_by_user_id?: string | null;
+}
+
+export interface ScheduledJobManualRun {
+  job_id: string;
+  run_id: string;
+  /** "queued" until the shared scheduled dispatch path picks it up; a replayed request id reports
+   *  the existing run's status instead of starting another. */
+  status: "queued" | "completed" | "failed" | "skipped" | "outcome_unknown" | "reconciled_completed" | "reconciled_no_effect";
+  replayed: boolean;
+}
+
+/** Start one scheduled job now, by hand. Space owners/admins and the job's creator only. Reuse the
+ *  same clientRequestId when retrying one click: the server starts at most one run per id, and
+ *  answers 409 while another run of the job is still in progress. */
+export async function runScheduledJobNow(
+  spaceId: string,
+  jobId: string,
+  session: SessionCredentials,
+  clientRequestId: string,
+): Promise<ScheduledJobManualRun> {
+  return apiFetch(`/v1/spaces/${spaceId}/scheduled-job-manual-runs`, {
+    method: "POST",
+    session,
+    body: JSON.stringify({ job_id: jobId, client_request_id: clientRequestId }),
+  });
 }
 
 /** Recent fires for one job (migration 0071), newest first. */

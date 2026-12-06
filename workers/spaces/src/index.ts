@@ -9677,14 +9677,16 @@ app.post("/spaces/:spaceId/scheduled-jobs", async (c) => {
 
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
+  // created_by_user_id (migration 0319) lets the creator start their own job by hand later.
   await c.env.PLATFORM_DB.prepare(
-    `INSERT INTO scheduled_jobs (id, space_id, tenant_id, project_id, name, cron_expression, script_name, params, agent_id, goal, quiet_hours_start, quiet_hours_end, quiet_hours_timezone, approved_actions_json, max_run_credits, enabled, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`
+    `INSERT INTO scheduled_jobs (id, space_id, tenant_id, project_id, name, cron_expression, script_name, params, agent_id, goal, quiet_hours_start, quiet_hours_end, quiet_hours_timezone, approved_actions_json, max_run_credits, enabled, created_at, updated_at, created_by_user_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
   ).bind(
     id, spaceId, owned.tenantId, body.project_id, body.name, body.cron_expression,
     body.script_name ?? "", JSON.stringify(body.params ?? {}), body.agent_id ?? null, body.goal ?? null,
     body.quiet_hours_start || null, body.quiet_hours_end || null, body.quiet_hours_timezone ?? "UTC",
-    JSON.stringify(grantConfig.approvedActions), grantConfig.maxRunCredits, now, now
+    JSON.stringify(grantConfig.approvedActions), grantConfig.maxRunCredits, now, now,
+    getCallerIdentity(c).userId || null
   ).run();
 
   await fireScheduledJobEvent(c.env, spaceId, owned.tenantId, "scheduled_job.created", id, body.project_id, {
@@ -9849,7 +9851,7 @@ app.get("/spaces/:spaceId/scheduled-job-runs", async (c) => {
   const limit = Number.isFinite(limitParam) && limitParam > 0 ? Math.min(limitParam, 100) : 20;
   const { results } = await c.env.PLATFORM_DB.prepare(
     `SELECT id, run_id, fired_at, ok, error, duration_ms, skipped_busy, outcome_status,
-            attempt_receipt, resolved_at, resolved_by, resolution_note FROM scheduled_job_runs
+            attempt_receipt, resolved_at, resolved_by, resolution_note, requested_by_user_id FROM scheduled_job_runs
        WHERE job_id = ? AND space_id = ? ORDER BY fired_at DESC LIMIT ?`
   ).bind(jobId, spaceId, limit).all();
   const unresolved = await c.env.PLATFORM_DB.prepare(
@@ -9871,6 +9873,7 @@ app.get("/spaces/:spaceId/scheduled-job-runs", async (c) => {
     resolved_at: null,
     resolved_by: null,
     resolution_note: null,
+    requested_by_user_id: null,
   }] : []);
   const history = results.map((item) => {
     const pending = typeof item.run_id === "string" ? unresolvedByRunId.get(item.run_id) : undefined;
@@ -9878,6 +9881,51 @@ app.get("/spaces/:spaceId/scheduled-job-runs", async (c) => {
   });
   const data = [...history, ...missingReceipts].sort((left, right) => Number(right.fired_at) - Number(left.fired_at));
   return c.json({ data, count: data.length });
+});
+
+// POST /spaces/:spaceId/scheduled-job-manual-runs — "Run from here": start one scheduled job
+// now, by hand. A flat sibling path for the same reason as /scheduled-job-runs above. Allowed for
+// a Space owner/admin who can manage the job's Project, or for the job's own creator while they can
+// still read that Project. Execution is not started here: the Agents worker takes the same dispatch
+// claim a cron tick takes and queues the same scheduled_job message, so admission, billing, the
+// job's credit ceiling, approvals and run recording are the scheduled path's own. The body's
+// client_request_id makes a retried click idempotent; a job already running answers 409.
+const scheduledJobManualRunsPath = "/spaces/:spaceId/scheduled-job-manual-runs";
+app.use(scheduledJobManualRunsPath, requireSpaceMembership({ POST: "member" }));
+app.post(scheduledJobManualRunsPath, async (c) => {
+  const spaceId = c.req.param("spaceId");
+  const owned = await loadOwnedSpace(c, spaceId);
+  if (!owned.ok) return c.json({ error_code: owned.error_code, message: owned.message }, owned.status);
+  const body = await c.req.json<{ job_id?: unknown; client_request_id?: unknown }>().catch(() => ({} as Record<string, unknown>));
+  if (typeof body.job_id !== "string" || !body.job_id || body.job_id.length > 128
+    || typeof body.client_request_id !== "string" || !/^[A-Za-z0-9_-]{8,128}$/.test(body.client_request_id)) {
+    return c.json({ error_code: "bad_request", message: "job_id and an 8-128 character client_request_id are required" }, 400);
+  }
+  const identity = getCallerIdentity(c);
+  if (!identity.userId) return c.json({ error_code: "user_identity_required" }, 403);
+  const job = await c.env.PLATFORM_DB.prepare(
+    "SELECT id, project_id, created_by_user_id FROM scheduled_jobs WHERE id = ? AND space_id = ? AND tenant_id = ?"
+  ).bind(body.job_id, spaceId, owned.tenantId).first<{ id: string; project_id: string; created_by_user_id: string | null }>();
+  if (!job) return c.json({ error_code: "not_found", message: "Scheduled job not found" }, 404);
+  const role = identity.role === "product_end_user"
+    ? await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, identity.userId, owned.tenantId) : identity.role;
+  const spaceAdmin = role === "owner" || role === "admin";
+  const creator = job.created_by_user_id !== null && job.created_by_user_id === identity.userId;
+  if (!spaceAdmin && !creator)
+    return c.json({ error_code: "scheduled_job_run_forbidden", message: "Only a Space owner or admin, or the person who created this workflow, can run it by hand." }, 403);
+  const denied = spaceAdmin
+    ? await requireManageableAutomationProject(c, spaceId, job.project_id)
+    : await requireReadableAutomationProject(c, spaceId, job.project_id);
+  if (denied) return denied;
+  if (!c.env.AGENTS_WORKER) return c.json({ error_code: "scheduled_job_run_unavailable" }, 503);
+  const response = await c.env.AGENTS_WORKER.fetch(new Request("http://agents-worker/internal/scheduled-jobs/manual-runs", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-naelao-tenant-id": owned.tenantId,
+      "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, owned.tenantId) },
+    body: JSON.stringify({ space_id: spaceId, job_id: job.id, client_request_id: body.client_request_id, requested_by: identity.userId }),
+  }));
+  return new Response(response.body, { status: response.status,
+    headers: { "content-type": "application/json", "cache-control": "private, no-store" } });
 });
 
 // Reconcile an indeterminate direct-script run only after an owner/admin has checked the exact

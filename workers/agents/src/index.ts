@@ -72,7 +72,7 @@ import { CONNECTOR_CATALOGUE, getConnector, pollableConnectorIds } from "./conne
 import { deployedContainerCatalogue, deployedDynamicImages } from "./script-engine/container-catalogue.js";
 import { isCronDue } from "@naelao/events";
 import { isWithinScheduledQuietHours } from "@naelao/types";
-import { claimScheduledJobDispatch, markScheduledJobDispatchOutcomeUnknown, releaseScheduledJobDispatch, scheduledJobDispatchSnapshotCurrent, scheduledJobExecutionIdentity } from "./scheduled-job-dispatch.js";
+import { activeScheduledJobDispatch, claimScheduledJobDispatch, manualScheduledJobClaimCurrent, manualScheduledJobSweepKey, markScheduledJobDispatchOutcomeUnknown, readScheduledJobDispatch, releaseScheduledJobDispatch, scheduledJobDispatchSnapshotCurrent, scheduledJobExecutionIdentity } from "./scheduled-job-dispatch.js";
 import { claimProjectStewardRun, finishProjectStewardRun } from "./project-steward-dispatch.js";
 import { enqueueExtensionJobOutbox, handleExtensionJobTick, type ExtensionJobEnvironment } from "./workflows/extension-jobs.js";
 import { rankProjectStewardReviews } from "../../spaces/src/project-steward.js";
@@ -621,6 +621,10 @@ interface AgentTickMessage {
   localDate?: string;
   /** Correlates this queued invocation with worker and Durable Object logs across retries. */
   request_id?: string;
+  /** scheduled_job only: a "Run from here" request. The HTTP route already took this dispatch
+   *  claim (negative sweepKey); the consumer skips the cron-due and quiet-hours checks, verifies
+   *  the claim is still running, then follows the same dispatch path as a cron tick. */
+  manual?: { claimToken: string; requestedBy: string };
 }
 
 // ── DB row types ──────────────────────────────────────────────────────────────
@@ -3938,6 +3942,84 @@ async function wakeAgentGoal(
     })
   );
 }
+
+// ── POST /internal/scheduled-jobs/manual-runs — "Run from here" ─────────────
+// Called only by the Spaces worker after it has authorized the caller (Space owner/admin, or the
+// job's creator with read access to its Project). This route does not start anything itself: it
+// takes the same dispatch claim a cron sweep takes, keyed by a negative sweep key derived from the
+// caller's client request id, and enqueues the same AGENT_TICKS scheduled_job message. The queue
+// consumer then runs the one shared path (authorization snapshot, billing admission and the job's
+// credit ceiling in the AgentDO, approvals, run recording). Retrying a request id returns the
+// existing run; a job that already has a run in flight is refused with 409.
+const MANUAL_RUN_REQUEST_ID = /^[A-Za-z0-9_-]{8,128}$/;
+app.post("/internal/scheduled-jobs/manual-runs", async (c) => {
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))
+    return c.json({ error_code: "forbidden", message: "internal only" }, 403);
+  const body = await c.req.json<{ space_id?: unknown; job_id?: unknown; client_request_id?: unknown; requested_by?: unknown }>()
+    .catch(() => ({} as Record<string, unknown>));
+  const spaceId = typeof body.space_id === "string" ? body.space_id : "";
+  const jobId = typeof body.job_id === "string" ? body.job_id : "";
+  const clientRequestId = typeof body.client_request_id === "string" ? body.client_request_id : "";
+  const requestedBy = typeof body.requested_by === "string" ? body.requested_by : "";
+  if (!spaceId || spaceId.length > 128 || !/^[A-Za-z0-9_-]{1,128}$/.test(jobId) || !MANUAL_RUN_REQUEST_ID.test(clientRequestId)
+    || !requestedBy || requestedBy.length > 160)
+    return c.json({ error_code: "bad_request", message: "space_id, job_id, client_request_id and requested_by are required" }, 400);
+  const row = await c.env.PLATFORM_DB.prepare(
+    `SELECT id, space_id, tenant_id, project_id, enabled, goal, agent_id, updated_at FROM scheduled_jobs
+      WHERE id = ? AND space_id = ? AND tenant_id = ?`,
+  ).bind(jobId, spaceId, tenantId).first<{ id: string; space_id: string; tenant_id: string; project_id: string; enabled: number;
+    goal: string | null; agent_id: string | null; updated_at: string }>();
+  if (!row) return c.json({ error_code: "not_found", message: "Scheduled job not found" }, 404);
+  const sweepKey = await manualScheduledJobSweepKey(row.id, clientRequestId);
+  const runId = scheduledJobExecutionIdentity({ jobId: row.id, revision: row.updated_at, sweepKey }).runId;
+  const replay = async () => {
+    const existing = await readScheduledJobDispatch(c.env.PLATFORM_DB, row.id, sweepKey);
+    return existing ? c.json({ job_id: row.id, run_id: existing.run_id ?? runId,
+      status: existing.status === "running" ? "queued" : existing.status, replayed: true }, 200) : null;
+  };
+  const replayed = await replay();
+  if (replayed) return replayed;
+  if (row.enabled !== 1)
+    return c.json({ error_code: "scheduled_job_paused", message: "Turn this workflow on before running it." }, 409);
+  const active = await activeScheduledJobDispatch(c.env.PLATFORM_DB, row.id);
+  if (active) return c.json(active.status === "outcome_unknown"
+    ? { error_code: "scheduled_job_run_unresolved", run_id: active.run_id,
+        message: "An earlier run's outcome is unknown. Check it and record what happened before running again." }
+    : { error_code: "scheduled_job_run_in_progress", run_id: active.run_id, message: "This workflow is already running." }, 409);
+  if (row.goal) {
+    // The same pending-run check wakeAgentGoal applies, answered now rather than recorded later
+    // as a skipped run, so the person who pressed the button sees why nothing started.
+    let activeRunResponse: Response | null = null;
+    try {
+      const stub = await getAgentDOForSpace(c.env, tenantId, spaceId, row.agent_id ?? "naelao-agent", c.get("requestId"));
+      activeRunResponse = await stub.fetch("http://agent-do/active-run");
+    } catch { /* evaluated as unavailable below */ }
+    const admission = await admitAutonomousWake(activeRunResponse);
+    if (!admission.allowed) return c.json(admission.status === 409
+      ? { error_code: "scheduled_job_bot_busy", active_run_id: admission.activeRunId ?? null,
+          message: "The bot is still working on an earlier run. Try again when it finishes." }
+      : { error_code: admission.errorCode }, admission.status);
+  }
+  let eligible: boolean;
+  try { eligible = await isProjectRoutineEligible(c.env, row); }
+  catch { return c.json({ error_code: "project_lifecycle_check_unavailable" }, 503); }
+  if (!eligible) return c.json({ error_code: "project_not_active", message: "This workflow's bot is archived or paused." }, 409);
+  const claimToken = await claimScheduledJobDispatch(c.env.PLATFORM_DB, { jobId: row.id, sweepKey });
+  if (!claimToken) {
+    const raced = await replay();
+    if (raced) return raced;
+    return c.json({ error_code: "scheduled_job_run_in_progress", message: "This workflow is already running." }, 409);
+  }
+  try {
+    await c.env.AGENT_TICKS.send({ kind: "scheduled_job", spaceId, tenantId, jobId: row.id, sweepKey,
+      manual: { claimToken, requestedBy }, request_id: c.get("requestId") ?? crypto.randomUUID() });
+  } catch {
+    await releaseScheduledJobDispatch(c.env.PLATFORM_DB, { jobId: row.id, sweepKey, claimToken, status: "failed" });
+    return c.json({ error_code: "scheduled_job_queue_unavailable", message: "The run couldn't be queued. Try again." }, 503);
+  }
+  return c.json({ job_id: row.id, run_id: runId, status: "queued", replayed: false }, 202);
+});
 
 // ── POST /internal/agent-ticks/run — fire the proactive sweep on demand ───────
 // The heartbeat sweep is normally driven by this worker's own hourly cron (see [triggers] in
@@ -12725,14 +12807,14 @@ async function recordScheduledJobRun(
   env: AgentsEnv,
   row: { id: string; space_id: string; tenant_id: string; project_id: string },
   opts: { ok: boolean; error?: string; durationMs?: number; skippedBusy?: boolean; firedAt: number;
-    runId?: string; outcomeStatus?: string; attemptReceipt?: string }
+    runId?: string; outcomeStatus?: string; attemptReceipt?: string; requestedBy?: string }
 ): Promise<void> {
   try {
     await env.PLATFORM_DB.prepare(
       `INSERT INTO scheduled_job_runs
          (id, job_id, space_id, tenant_id, project_id, fired_at, ok, error, duration_ms, skipped_busy,
-          run_id, outcome_status, attempt_receipt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          run_id, outcome_status, attempt_receipt${opts.requestedBy ? ", requested_by_user_id" : ""})
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${opts.requestedBy ? ", ?" : ""})`
     ).bind(
       crypto.randomUUID(),
       row.id,
@@ -12747,6 +12829,7 @@ async function recordScheduledJobRun(
       opts.runId ?? null,
       opts.outcomeStatus ?? (opts.skippedBusy ? "skipped" : opts.ok ? "completed" : "failed"),
       opts.attemptReceipt ?? null,
+      ...(opts.requestedBy ? [opts.requestedBy] : []),
     ).run();
     await env.PLATFORM_DB.prepare(
       `DELETE FROM scheduled_job_runs WHERE job_id = ? AND outcome_status != 'outcome_unknown' AND id NOT IN (
@@ -13375,20 +13458,54 @@ async function handleAgentTick(env: AgentsEnv, msg: AgentTickMessage): Promise<v
                 quiet_hours_start, quiet_hours_end, quiet_hours_timezone, last_run_at, created_at, updated_at, consecutive_failures
            FROM scheduled_jobs WHERE id = ? AND space_id = ? AND tenant_id = ? AND enabled = 1`
       ).bind(msg.jobId, msg.spaceId, msg.tenantId).first<ScheduledJobRow>();
+      const manual = msg.manual;
+      if (manual) {
+        // "Run from here": the route already claimed (job, negative sweepKey). Act only while that
+        // exact claim is still running; a redelivery after it finished is a no-op.
+        if (typeof msg.sweepKey !== "number" || msg.sweepKey >= 0) return;
+        const manualClaim = { jobId: msg.jobId, sweepKey: msg.sweepKey, claimToken: manual.claimToken };
+        if (!await manualScheduledJobClaimCurrent(env.PLATFORM_DB, manualClaim)) return;
+        if (!row) { // paused or deleted after the request was accepted
+          await releaseScheduledJobDispatch(env.PLATFORM_DB, { ...manualClaim, status: "skipped" });
+          return;
+        }
+        if (!await isProjectRoutineEligible(env, row).catch(async (error: unknown) => {
+          await releaseScheduledJobDispatch(env.PLATFORM_DB, { ...manualClaim, status: "failed" });
+          throw error;
+        })) {
+          await recordScheduledJobRun(env, row, { ok: false, outcomeStatus: "skipped", error: "project_not_active",
+            firedAt: Date.now(), requestedBy: manual.requestedBy });
+          await releaseScheduledJobDispatch(env.PLATFORM_DB, { ...manualClaim, status: "skipped" });
+          return;
+        }
+      }
       if (!row) return; // deleted or already disabled since enqueue — nothing to do.
       void sweepUndeliveredNotifications(env, row.space_id, row.tenant_id);
 
       const now = Date.now();
-      const lastRunAt = row.last_run_at ?? parseTimestampMs(row.created_at) ?? now;
-      if (!isCronDue(row.cron_expression, lastRunAt, now)) return; // stale or duplicate queue delivery.
-      if (isWithinScheduledQuietHours({ start: row.quiet_hours_start, end: row.quiet_hours_end, timeZone: row.quiet_hours_timezone }, now)) return;
-      // Project state lives in the owning SpaceDO, not PLATFORM_DB. Recheck at consumption so a
-      // queued routine cannot keep invoking a planner/script after the project was archived or
-      // hibernated. An unavailable authority check retries the queue and fails closed.
-      if (!await isProjectRoutineEligible(env, row)) return;
-      const sweepKey = msg.sweepKey ?? Math.floor(now / 3_600_000);
-      const claimToken = await claimScheduledJobDispatch(env.PLATFORM_DB, { jobId: row.id, sweepKey, now });
-      if (!claimToken) return; // duplicate this sweep, paused during enqueue, or another active run.
+      let sweepKey: number;
+      let claimToken: string;
+      if (manual) {
+        sweepKey = msg.sweepKey!;
+        claimToken = manual.claimToken;
+      } else {
+        const lastRunAt = row.last_run_at ?? parseTimestampMs(row.created_at) ?? now;
+        if (!isCronDue(row.cron_expression, lastRunAt, now)) return; // stale or duplicate queue delivery.
+        if (isWithinScheduledQuietHours({ start: row.quiet_hours_start, end: row.quiet_hours_end, timeZone: row.quiet_hours_timezone }, now)) return;
+        // Project state lives in the owning SpaceDO, not PLATFORM_DB. Recheck at consumption so a
+        // queued routine cannot keep invoking a planner/script after the project was archived or
+        // hibernated. An unavailable authority check retries the queue and fails closed.
+        if (!await isProjectRoutineEligible(env, row)) return;
+        sweepKey = msg.sweepKey ?? Math.floor(now / 3_600_000);
+        const claimed = await claimScheduledJobDispatch(env.PLATFORM_DB, { jobId: row.id, sweepKey, now });
+        if (!claimed) return; // duplicate this sweep, paused during enqueue, or another active run.
+        claimToken = claimed;
+      }
+      // Everything below is the one dispatch path shared by cron ticks and manual runs; a manual
+      // run only adds who asked for it to the run history.
+      const requestedBy = manual?.requestedBy;
+      const recordRun = (opts: Parameters<typeof recordScheduledJobRun>[2]) =>
+        recordScheduledJobRun(env, row, requestedBy ? { ...opts, requestedBy } : opts);
       const serviceIdentity = scheduledJobExecutionIdentity({ jobId: row.id, revision: row.updated_at, sweepKey });
       const dispatchStarted = Date.now();
       let claimStatus: "completed" | "failed" | "skipped" | "outcome_unknown" = "failed";
@@ -13409,7 +13526,7 @@ async function handleAgentTick(env: AgentsEnv, msg: AgentTickMessage): Promise<v
           quietHoursEnd: row.quiet_hours_end, quietHoursTimezone: row.quiet_hours_timezone,
         });
         if (!stillAuthorized) {
-          await recordScheduledJobRun(env, row, { ok: false, error: "authorization_changed_before_dispatch", firedAt: now });
+          await recordRun({ ok: false, error: "authorization_changed_before_dispatch", firedAt: now });
           claimStatus = "skipped";
           return;
         }
@@ -13434,6 +13551,7 @@ async function handleAgentTick(env: AgentsEnv, msg: AgentTickMessage): Promise<v
           await markScheduledJobDispatchOutcomeUnknown(env.PLATFORM_DB, {
             jobId: row.id, sweepKey, claimToken, runId: serviceIdentity.runId, attemptReceipt,
             spaceId: row.space_id, tenantId: row.tenant_id, projectId: row.project_id, firedAt: now,
+            ...(requestedBy ? { requestedBy } : {}),
           });
         }
         // A goal-based row (migration 0043) wakes the full reasoning loop against the named
@@ -13545,7 +13663,7 @@ async function handleAgentTick(env: AgentsEnv, msg: AgentTickMessage): Promise<v
           // Still recorded in the run-history log (migration 0071) — a builder looking at recent
           // fires should be able to see "skipped, still busy" rather than an unexplained gap.
           console.log(`[scheduled-jobs] skipped job=${row.id} space=${row.space_id}: assistant still running a prior wake`);
-          await recordScheduledJobRun(env, row, { ok: false, skippedBusy: true, firedAt: now });
+          await recordRun({ ok: false, skippedBusy: true, firedAt: now });
           claimStatus = "skipped";
         } else if (doResp.ok) {
           // Step 12: a self-wake scheduled via schedule.wake_me with a delay is one-shot
@@ -13556,13 +13674,13 @@ async function handleAgentTick(env: AgentsEnv, msg: AgentTickMessage): Promise<v
           await env.PLATFORM_DB.prepare(
             `UPDATE scheduled_jobs SET last_run_at = ?, consecutive_failures = 0, last_error = NULL${oneShot ? ", enabled = 0" : ""} WHERE id = ?`
           ).bind(now, row.id).run();
-          await recordScheduledJobRun(env, row, { ok: true, durationMs: Date.now() - dispatchStarted, firedAt: now });
+          await recordRun({ ok: true, durationMs: Date.now() - dispatchStarted, firedAt: now });
           claimStatus = "completed";
         } else {
           const errText = await doResp.text().catch(() => `HTTP ${doResp.status}`);
           console.error(`[scheduled-jobs] fire failed job=${row.id} space=${row.space_id}: ${doResp.status}`);
           await recordScheduledJobFailure(env, row, now, errText);
-          await recordScheduledJobRun(env, row, { ok: false, error: errText, durationMs: Date.now() - dispatchStarted, firedAt: now });
+          await recordRun({ ok: false, error: errText, durationMs: Date.now() - dispatchStarted, firedAt: now });
           claimStatus = "failed";
         }
       } catch (err) {
@@ -13582,7 +13700,7 @@ async function handleAgentTick(env: AgentsEnv, msg: AgentTickMessage): Promise<v
           claimStatus = "outcome_unknown";
         } else {
           await recordScheduledJobFailure(env, row, now, message);
-          await recordScheduledJobRun(env, row, { ok: false, error: message, durationMs: Date.now() - dispatchStarted, firedAt: now });
+          await recordRun({ ok: false, error: message, durationMs: Date.now() - dispatchStarted, firedAt: now });
           claimStatus = "failed";
         }
       } finally {

@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0318_bot_app_grants",
+  "requiredSchemaVersion": "0319_scheduled_job_manual_runs",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1275,6 +1275,10 @@
     {
       "filename": "0318_bot_app_grants.sql",
       "sha256": "a0a38b5c971ee5955c782064e13a14d9bb23618d14d410c0981cfba0eeea8a10"
+    },
+    {
+      "filename": "0319_scheduled_job_manual_runs.sql",
+      "sha256": "2faf1082168c7e907798ed0bf6b43cdc7ae21b73d922aaa81c095f11a7d93616"
     }
   ]
 }

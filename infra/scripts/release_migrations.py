@@ -52,10 +52,11 @@ SPECIAL_SKIP_SCHEMA_DEPENDENCIES = {
 }
 
 
-# Objects introduced by migrations 0283-0318. A schema probe (not a source-history guess) proves they
+# Objects introduced by migrations 0283-0319. A schema probe (not a source-history guess) proves they
 # exist before Workers deploy; keep in step with the checked-in migrations when requiredSchemaVersion moves.
 POST_0282_SCHEMA_EXPECTATIONS: dict[str, frozenset[str]] = {
-    "scheduled_job_runs": frozenset({"run_id", "outcome_status", "attempt_receipt"}),
+    "scheduled_job_runs": frozenset({"run_id", "outcome_status", "attempt_receipt", "requested_by_user_id"}),
+    "scheduled_jobs": frozenset({"created_by_user_id"}),
     "scheduled_job_dispatches": frozenset({"run_id", "attempt_receipt", "resolved_at"}),
     "kb_search_cache_freshness": frozenset({"tenant_id", "space_id", "generation"}),
     "assistant_channel_member_access": frozenset({"tenant_id", "space_id", "user_id", "channel", "status"}),

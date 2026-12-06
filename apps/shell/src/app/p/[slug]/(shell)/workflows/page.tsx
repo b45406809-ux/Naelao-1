@@ -9,7 +9,8 @@
 //
 // Everything shown is real: the graph is drawn from the job itself (schedule, the bot doing the
 // goal, the actions it may take without asking, its spend ceiling) and coloured by its latest run.
-// There is no "run now" API, so "Run from here" is disabled with a note; jobs run on their schedule.
+// "Run from here" starts the workflow now through the same dispatch path as a scheduled tick
+// (owner/admin or the workflow's creator); run history and the plan refresh as the run lands.
 
 import * as React from "react";
 import Link from "next/link";
@@ -26,6 +27,7 @@ import {
   listScheduledJobRuns,
   listScheduledJobs,
   listThreads,
+  runScheduledJobNow,
   toggleScheduledJob,
   type KbDocument,
   type Project,
@@ -82,6 +84,11 @@ function runFailed(run: ScheduledJobRun): boolean {
   return run.outcome_status === "failed" || run.outcome_status === "outcome_unknown";
 }
 function runLabel(run: ScheduledJobRun): string {
+  const label = outcomeLabel(run);
+  return run.requested_by_user_id ? `${label} · started by hand` : label;
+}
+
+function outcomeLabel(run: ScheduledJobRun): string {
   switch (run.outcome_status) {
     case "completed": return "Done";
     case "reconciled_completed": return "Done (checked later)";
@@ -121,6 +128,10 @@ export default function WorkflowsPage() {
   const [selectedJobId, setSelectedJobId] = React.useState<string | null>(null);
   const [runs, setRuns] = React.useState<ScheduledJobRun[] | null>(null);
   const [togglingId, setTogglingId] = React.useState<string | null>(null);
+  const [runNow, setRunNow] = React.useState<{ jobId: string; state: RunNowState; message: string } | null>(null);
+  // One click = one client request id, kept until the click resolves so a retried request can
+  // never start a second run.
+  const runRequest = React.useRef<{ jobId: string; id: string } | null>(null);
   const [tab, setTab] = React.useState<Tab>("plan");
 
   const [threads, setThreads] = React.useState<ThreadSummary[] | null>(null);
@@ -183,6 +194,54 @@ export default function WorkflowsPage() {
       .catch(() => { if (live) setRuns([]); });
     return () => { live = false; };
   }, [activeSpaceId, session, selectedJobId]);
+
+  // While a by-hand run is queued, re-read run history (and the job, for last run and errors)
+  // a few times until the run shows up. No new run appearing is reported, not invented.
+  React.useEffect(() => {
+    if (!session || runNow?.state !== "queued" || runNow.jobId !== selectedJobId) return;
+    let live = true, attempts = 0;
+    const startedAt = Date.now() - 5_000;
+    const tick = async () => {
+      attempts += 1;
+      const items = await listScheduledJobRuns(activeSpaceId, runNow.jobId, session, 20).catch(() => null);
+      if (!live) return;
+      if (items) setRuns(items);
+      const landed = items?.some(run => run.fired_at >= startedAt);
+      if (landed) {
+        void loadJobs();
+        setRunNow(null);
+        show("The run finished. Its result is in the plan and run history.");
+      } else if (attempts >= 12) {
+        setRunNow({ jobId: runNow.jobId, state: "slow", message: "Still running. Check run history in a minute." });
+        return;
+      } else timer = setTimeout(() => void tick(), 5_000);
+    };
+    let timer = setTimeout(() => void tick(), 3_000);
+    return () => { live = false; clearTimeout(timer); };
+  }, [activeSpaceId, session, selectedJobId, runNow, loadJobs, show]);
+
+  async function startRun(job: ScheduledJob) {
+    if (!session || runNow?.state === "starting") return;
+    if (runRequest.current?.jobId !== job.id) runRequest.current = { jobId: job.id, id: crypto.randomUUID().replace(/-/g, "") };
+    setRunNow({ jobId: job.id, state: "starting", message: "Starting…" });
+    try {
+      const result = await runScheduledJobNow(activeSpaceId, job.id, session, runRequest.current.id);
+      runRequest.current = null;
+      if (result.status === "queued") {
+        setRunNow({ jobId: job.id, state: "queued", message: "Running now. Results appear here when it finishes." });
+      } else {
+        setRunNow(null);
+        const items = await listScheduledJobRuns(activeSpaceId, job.id, session, 20).catch(() => null);
+        if (items) setRuns(items);
+        void loadJobs();
+      }
+    } catch (cause) {
+      // A refusal (already running, paused, not allowed) is final for this click; a network
+      // failure keeps the same request id so pressing again cannot start a second run.
+      if (!(cause instanceof Error && "status" in cause && (cause as { status: number }).status === 0)) runRequest.current = null;
+      setRunNow({ jobId: job.id, state: "error", message: describeWorkflowError(cause, "Couldn't start the run.") });
+    }
+  }
 
   const projectById = React.useMemo(() => new Map(projects.map(p => [p.id, p])), [projects]);
   const featured = jobs.find(j => j.id === selectedJobId) ?? null;
@@ -481,7 +540,8 @@ export default function WorkflowsPage() {
   else if (tab === "overview") body = overview;
   else if (tab === "plan") body = (
     <>
-      <PlanCard job={featured} bot={bot} runs={runs} onEdit={() => setTab("settings")} />
+      <PlanCard job={featured} bot={bot} runs={runs} onEdit={() => setTab("settings")}
+        onRun={() => void startRun(featured)} run={runNow?.jobId === featured.id ? runNow : null} />
       <div className="lwf-row3">
         {chatsCard(4)}
         {knowledgeCard(4)}
@@ -599,8 +659,12 @@ export default function WorkflowsPage() {
 }
 
 type NodeState = "done" | "needs" | "next" | "plain";
+type RunNowState = "starting" | "queued" | "slow" | "error";
 
-function PlanCard({ job, bot, runs, onEdit }: { job: ScheduledJob; bot: Project | null; runs: ScheduledJobRun[] | null; onEdit: () => void }) {
+function PlanCard({ job, bot, runs, onEdit, onRun, run }: {
+  job: ScheduledJob; bot: Project | null; runs: ScheduledJobRun[] | null; onEdit: () => void;
+  onRun: () => void; run: { state: RunNowState; message: string } | null;
+}) {
   const latest = runs?.find(run => run.outcome_status !== "skipped") ?? null;
   const workState: NodeState = !latest ? "next" : runFailed(latest) ? "needs" : runOk(latest) ? "done" : "plain";
   const botName = bot?.name ?? "Assistant";
@@ -644,7 +708,10 @@ function PlanCard({ job, bot, runs, onEdit }: { job: ScheduledJob; bot: Project 
         <span className="lwf-card-end">
           {bot ? <span className="lwf-legend"><span><LiveBotAvatar id={bot.id} name={bot.name} size={14} />{bot.name}</span></span> : null}
           <button type="button" className="lwf-btn lwf-btn-sm" onClick={onEdit}>Edit plan</button>
-          <button type="button" className="lwf-btn lwf-btn-dark lwf-btn-sm" disabled title="Workflows run on their schedule. Starting one by hand isn't available yet."><PlayIcon />Run from here</button>
+          <button type="button" className="lwf-btn lwf-btn-dark lwf-btn-sm" disabled={!job.enabled || run?.state === "starting" || run?.state === "queued"}
+            title={job.enabled ? "Start this workflow now, the same way its schedule would" : "Turn the workflow on to run it"} onClick={onRun}>
+            <PlayIcon />{run?.state === "starting" ? "Starting…" : run?.state === "queued" ? "Running…" : "Run from here"}
+          </button>
         </span>
       </div>
       <div className="lwf-graph" role="list" aria-label={`Steps of ${job.name}`}>
@@ -662,7 +729,8 @@ function PlanCard({ job, bot, runs, onEdit }: { job: ScheduledJob; bot: Project 
         ))}
       </div>
       <div className="lwf-plan-foot">
-        <p className="lwf-note">Run from here isn&apos;t available yet: workflows start on their schedule.</p>
+        {run ? <p className="lwf-note" role={run.state === "error" ? "alert" : "status"} style={run.state === "error" ? { color: "#a8470f" } : undefined}>{run.message}</p>
+          : <p className="lwf-note">Run from here starts it now with the same limits and approvals as its schedule.</p>}
         {latest?.error ? <p className="lwf-note" style={{ color: "#a8470f" }}>Last error: {latest.error}</p> : job.last_error ? <p className="lwf-note" style={{ color: "#a8470f" }}>Last error: {job.last_error}</p> : null}
       </div>
     </section>

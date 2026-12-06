@@ -57,7 +57,7 @@ export async function claimScheduledJobDispatch(
 export async function markScheduledJobDispatchOutcomeUnknown(
   db: D1Database,
   input: { jobId: string; sweepKey: number; claimToken: string; runId: string; attemptReceipt: string;
-    spaceId: string; tenantId: string; projectId: string; firedAt: number; now?: number },
+    spaceId: string; tenantId: string; projectId: string; firedAt: number; requestedBy?: string; now?: number },
 ): Promise<void> {
   const now = input.now ?? Date.now();
   const results = await db.batch([
@@ -69,14 +69,15 @@ export async function markScheduledJobDispatchOutcomeUnknown(
     db.prepare(
       `INSERT INTO scheduled_job_runs
          (id, job_id, space_id, tenant_id, project_id, fired_at, ok, error, duration_ms, skipped_busy,
-          run_id, outcome_status, attempt_receipt)
-       SELECT ?, ?, ?, ?, ?, ?, 0, 'direct_script_result_pending', NULL, 0, ?, 'outcome_unknown', ?
+          run_id, outcome_status, attempt_receipt${input.requestedBy ? ", requested_by_user_id" : ""})
+       SELECT ?, ?, ?, ?, ?, ?, 0, 'direct_script_result_pending', NULL, 0, ?, 'outcome_unknown', ?${input.requestedBy ? ", ?" : ""}
         WHERE EXISTS (
           SELECT 1 FROM scheduled_job_dispatches
            WHERE job_id = ? AND sweep_key = ? AND claim_token = ? AND run_id = ? AND status = 'outcome_unknown'
         )`,
     ).bind(crypto.randomUUID(), input.jobId, input.spaceId, input.tenantId, input.projectId, input.firedAt,
-      input.runId, input.attemptReceipt, input.jobId, input.sweepKey, input.claimToken, input.runId),
+      input.runId, input.attemptReceipt, ...(input.requestedBy ? [input.requestedBy] : []),
+      input.jobId, input.sweepKey, input.claimToken, input.runId),
     db.prepare(
       `DELETE FROM scheduled_job_runs WHERE job_id = ? AND outcome_status != 'outcome_unknown' AND id NOT IN (
          SELECT id FROM scheduled_job_runs WHERE job_id = ? ORDER BY fired_at DESC LIMIT ?
@@ -123,4 +124,49 @@ export async function releaseScheduledJobDispatch(
             attempt_receipt = COALESCE(?, attempt_receipt), updated_at = ?
       WHERE job_id = ? AND sweep_key = ? AND claim_token = ? AND status IN ('running', 'outcome_unknown')`,
   ).bind(input.status, input.runId ?? null, input.attemptReceipt ?? null, now, input.jobId, input.sweepKey, input.claimToken).run();
+}
+
+/** Manual ("Run from here") runs share the dispatch table with cron sweeps. Cron sweep keys are
+ * positive hour numbers; a manual run uses a negative key derived from the job and the caller's
+ * client request id, so a retried request maps onto the same (job_id, sweep_key) row and cannot
+ * start a second run, while a fresh request id is a new run. 48 bits of SHA-256 keep the value an
+ * exact JavaScript integer. */
+export async function manualScheduledJobSweepKey(jobId: string, clientRequestId: string): Promise<number> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`manual:${jobId}:${clientRequestId}`)));
+  let value = 0;
+  for (let index = 0; index < 6; index += 1) value = value * 256 + digest[index]!;
+  return -(value + 1);
+}
+
+export interface ScheduledJobDispatchRecord {
+  status: string; run_id: string | null; claim_token: string; lease_until: number; created_at: number;
+}
+
+export async function readScheduledJobDispatch(
+  db: D1Database, jobId: string, sweepKey: number,
+): Promise<ScheduledJobDispatchRecord | null> {
+  return db.prepare(`SELECT status, run_id, claim_token, lease_until, created_at FROM scheduled_job_dispatches
+    WHERE job_id = ? AND sweep_key = ?`).bind(jobId, sweepKey).first<ScheduledJobDispatchRecord>();
+}
+
+/** Why a claim for this job would be refused right now: another run still holds its lease, or an
+ * earlier direct-script attempt has an unknown outcome that an owner must reconcile first. */
+export async function activeScheduledJobDispatch(
+  db: D1Database, jobId: string, now = Date.now(),
+): Promise<{ status: "running" | "outcome_unknown"; run_id: string | null } | null> {
+  return db.prepare(`SELECT status, run_id FROM scheduled_job_dispatches
+    WHERE job_id = ? AND (status = 'outcome_unknown' OR (status = 'running' AND lease_until > ?))
+    ORDER BY status = 'outcome_unknown' DESC LIMIT 1`).bind(jobId, now)
+    .first<{ status: "running" | "outcome_unknown"; run_id: string | null }>();
+}
+
+/** A queued manual run carries the claim the HTTP request already took. The consumer acts only
+ * while that exact claim is still running, so a queue redelivery after completion is a no-op. */
+export async function manualScheduledJobClaimCurrent(
+  db: D1Database, input: { jobId: string; sweepKey: number; claimToken: string; now?: number },
+): Promise<boolean> {
+  const row = await db.prepare(`SELECT 1 AS current FROM scheduled_job_dispatches
+    WHERE job_id = ? AND sweep_key = ? AND claim_token = ? AND status = 'running' AND lease_until > ?`)
+    .bind(input.jobId, input.sweepKey, input.claimToken, input.now ?? Date.now()).first<{ current: number }>();
+  return row?.current === 1;
 }
