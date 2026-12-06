@@ -60,6 +60,7 @@ import { registerMarketplaceRoutes } from "./routes/marketplace.js";
 import { loadPlanCatalog } from "./plan-catalog.js";
 import { registerPlanClassRoutes } from "./routes/plan-classes.js";
 import { registerNotificationPreferenceRoutes } from "./routes/notification-preferences.js";
+import { registerBotAppGrantRoutes } from "./routes/bot-app-grants.js";
 import { registerSpacePlanRoutes, readPlanSubscription, initialPlanSubscription, parseConfig, enforcePlanGate, gateSettingsChange, shellPlanProjection, computerSettingsError } from "./routes/space-plan.js";
 import { registerDeskDropRoutes } from "./routes/desk-drop.js";
 import { conformanceDigest, type BlueprintConformanceParams } from "./BlueprintConformanceWorkflow.js";
@@ -8552,6 +8553,8 @@ app.use("/spaces/:spaceId/connectors/status", requireSpaceMembership({ GET: "mem
 // triggered this file's documented Hono route-table corruption (items 40/52/60 were all about
 // adding a NEW dynamic-segment-then-static-suffix route, not loosening an existing gate).
 app.use("/spaces/:spaceId/connectors/connect", requireSpaceMembership({ POST: "member" }));
+// Per-bot app permissions ("Who can touch what"): after the connectors/* internal-HMAC gate above.
+registerBotAppGrantRoutes(app);
 
 // Generic authenticated proxy to the agents worker (connectors) — mints a real internal token
 // for the Space's owning tenant.

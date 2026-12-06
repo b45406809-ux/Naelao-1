@@ -88,7 +88,7 @@ export function isBotAppVisible(levels: readonly string[]): boolean {
  */
 export function applicableBotAppLevels(
   rows: readonly BotAppGrantRow[],
-  scope: { appKey: string; projectId: string; userId?: string },
+  scope: { appKey: string; projectId: string; userId?: string | undefined },
 ): string[] {
   if (!scope.projectId) return [];
   return rows

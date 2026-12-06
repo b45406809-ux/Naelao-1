@@ -8,6 +8,7 @@ import { createHostedOAuthLink, executeComposioAction } from "./composio";
 import { pipedreamConnected, pipedreamListTools, pipedreamToolCall } from "./pipedream";
 import { authorizeUserPortConnectorTool } from "./agentport-connector-gate.js";
 import { revokeUserPortAliasBinding } from "./userport-revocation.js";
+import { APP_GRANT_APPROVED_HEADER, APP_GRANT_KIND_HEADER, checkBotAppGrant, readActionKind } from "./bot-app-grant-gate.js";
 
 export interface Env {
   ENVIRONMENT: string;
@@ -667,6 +668,12 @@ app.get("/v1/spaces/:spaceId/mcp-servers/:serverId/tools", async (c) => {
   if (!server) {
     return c.json({ error_code: "not_found", message: "MCP server not found or disabled" }, 404);
   }
+  // Per-bot app permissions: a bot with no access to this app cannot discover its tools either.
+  const listGrant = await checkBotAppGrant(c.env.PLATFORM_DB, {
+    tenantId, spaceId, appKey: server.name, projectId: c.req.header("x-naelao-project-id") ?? "",
+    userId: c.req.header("x-naelao-user-id") ?? "", operation: "list", kind: "read", approved: false,
+  });
+  if (!listGrant.ok) return c.json({ error_code: listGrant.errorCode, message: listGrant.message }, listGrant.status);
 
   // Provider-routed connectors skip direct SSRF/credential checks and go through the provider API.
   // G-BF02: key resolution is BYO-credential-first, then Naelao's platform key — see
@@ -950,6 +957,16 @@ app.post("/v1/spaces/:spaceId/mcp-servers/:serverId/tools/call", async (c) => {
   if (!body.tool_name) {
     return c.json({ error_code: "bad_request", message: "tool_name is required" }, 400);
   }
+
+  // Per-bot app permissions (bot_app_grants): no row = as before. Checked before DLP, AgentPort
+  // authorization and any credential resolution, so a refused call never touches the provider.
+  const callGrant = await checkBotAppGrant(c.env.PLATFORM_DB, {
+    tenantId, spaceId, appKey: server.name, projectId: c.req.header("x-naelao-project-id") ?? "",
+    userId: c.req.header("x-naelao-user-id") ?? "", operation: "call",
+    kind: readActionKind(c.req.header(APP_GRANT_KIND_HEADER)),
+    approved: c.req.header(APP_GRANT_APPROVED_HEADER) === "1",
+  });
+  if (!callGrant.ok) return c.json({ error_code: callGrant.errorCode, message: callGrant.message }, callGrant.status);
 
   // Scan the serialized structure at the final outbound boundary. Fail closed and never log
   // payload contents; aliases and custom MCP URLs cannot bypass this centralized gate.

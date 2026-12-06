@@ -915,6 +915,9 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // dozen) — a member-level read; connecting one is still admin-gated by provider-connect-start
   // below, same identity-here-authorization-there split.
   /^\/spaces\/([^/]+)\/connectors\/directory$/,
+  // Per-bot app permissions for the Connected apps grid: member GET, owner/admin (or the personal
+  // account's owner) PUT, re-authorized by the spaces worker's own route.
+  /^\/spaces\/([^/]+)\/connectors\/app-grants$/,
   // Composio "click Install" hosted-connect flow (G-1/G-3 growth layer): same admin-level write
   // gate as connect/oauth-start above (requireSpaceMembership on the spaces worker).
   /^\/spaces\/([^/]+)\/connectors\/provider-connect-start$/,
