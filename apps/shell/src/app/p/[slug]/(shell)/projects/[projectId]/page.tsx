@@ -12,7 +12,6 @@
 // fabricated, same precedent as this codebase's `credits_consumed: null` elsewhere) and each
 // thread/agent's fake run counts. Everything else here is real, fetched data.
 
-import { LearningsReview } from "@/components/LearningsReview";
 import { CHAT_KINDS, chatKind, tierForChatKind, type ChatKind } from "@/lib/chat-kinds";
 import { AgentPolicyPanel } from "@/components/AgentPolicyPanel";
 import { AssistantSidePanelBody } from "@/components/AssistantSidePanels";
@@ -59,6 +58,9 @@ import {
   setBotPaused,
   getBotMentionPolicy,
   setBotMentionPolicy,
+  listLearnings,
+  decideLearning,
+  ApiError,
   unpublishExternalKnowledge,
   updateProject,
   type AgentDefinitionSummary,
@@ -72,6 +74,7 @@ import {
   type ProjectDepartment,
   type ProjectUsageSummary,
   type BotMentionPolicy,
+  type LearningSuggestion,
   type ThreadSummary,
   type WebsiteConnection,
   type WebsiteKnowledgeCrawlResult,
@@ -80,7 +83,7 @@ import {
 import { knowledgeContentByteLength, PROJECT_KNOWLEDGE_MAX_CONTENT_BYTES } from "@/lib/knowledge-upload-limits";
 import { readKnowledgePdfFile } from "@/lib/knowledge-pdf-preview";
 import { KnowledgeCsvPreview } from "@/components/KnowledgeCsvPreview";
-import { Button, Card, CardDesc, CardLabel, CardTitle, CardValue, FormInput, FormSelect, FormTextarea, Modal, Toast, useToast } from "@naelao/ui";
+import { Button, FormInput, FormTextarea, Toast, useToast } from "@naelao/ui";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import * as React from "react";
@@ -88,6 +91,10 @@ import { GroupThreadMark } from "@/lib/botAvatar";
 import { botChatHref, botHref } from "@/lib/bot-routes";
 import { LiveBotAvatar } from "@/components/live/LivePage";
 import { BotSettingsPhoneTabs } from "@/components/live/BotSettingsPhoneTabs";
+import { LiveIcon } from "@/components/live/icons";
+import { botColor } from "@/lib/bot-color";
+import "@/app/live-pages.css";
+import "@/app/live-bots.css";
 
 const STATUS_BADGE: Record<string, "green" | "amber" | "blue" | undefined> = {
   active: "green",
@@ -187,6 +194,12 @@ export default function ProjectDetailPage() {
   const [draftExternalDailyMessageCap, setDraftExternalDailyMessageCap] = React.useState("0");
   const [draftDefaultAgentId, setDraftDefaultAgentId] = React.useState("");
   const [botMentionPolicy, setBotMentionPolicyDraft] = React.useState<BotMentionPolicy>("group_members");
+  const [draftName, setDraftName] = React.useState("");
+  const [draftDescription, setDraftDescription] = React.useState("");
+  const [learnings, setLearnings] = React.useState<LearningSuggestion[] | null>(null);
+  const [learnedFacts, setLearnedFacts] = React.useState<LearningSuggestion[]>([]);
+  const [learningsAllowed, setLearningsAllowed] = React.useState(true);
+  const [learningBusy, setLearningBusy] = React.useState<string | null>(null);
   const [savingMentionPolicy, setSavingMentionPolicy] = React.useState(false);
   const [mentionPolicyLoadFailed, setMentionPolicyLoadFailed] = React.useState(false);
 
@@ -328,6 +341,8 @@ export default function ProjectDetailPage() {
       setDraftSpendCap(String(p.daily_spend_cap_credits ?? 0));
       setDraftExternalDailyMessageCap(String(p.external_daily_message_cap ?? 0));
       setDraftDefaultAgentId(p.default_agent_id ?? "");
+      setDraftName(p.name ?? "");
+      setDraftDescription(p.description ?? "");
     } catch {
       show("Couldn't load project");
       setDepartmentLoadError(true);
@@ -504,6 +519,8 @@ export default function ProjectDetailPage() {
         daily_spend_cap_credits: Number(draftSpendCap) || 0,
         external_daily_message_cap: Number(draftExternalDailyMessageCap) || 0,
         default_agent_id: draftDefaultAgentId || null,
+        ...(draftName.trim() && draftName.trim() !== project?.name ? { name: draftName.trim() } : {}),
+        ...(draftDescription.trim() !== (project?.description ?? "").trim() ? { description: draftDescription.trim() } : {}),
       });
       setProject(updated);
       show("Settings saved");
@@ -514,11 +531,42 @@ export default function ProjectDetailPage() {
     }
   }
 
-  async function handleSaveMentionPolicy() {
+  // Live plan "Memory" card: team learnings for this bot (managers see pending ones to decide).
+  const learningsToken = creds?.sessionToken;
+  React.useEffect(() => {
+    let current = true;
+    if (!creds) return () => { current = false; };
+    setLearnings(null);
+    listLearnings(activeSpaceId, params.projectId, creds)
+      .then((rows) => { if (current) { setLearnings(rows); setLearningsAllowed(true); } })
+      .catch((err) => { if (current) { setLearnings([]); if (err instanceof ApiError && err.status === 403) setLearningsAllowed(false); } });
+    listLearnings(activeSpaceId, params.projectId, creds, "decided")
+      .then((rows) => { if (current) setLearnedFacts(rows.filter((row) => row.status === "approved")); })
+      .catch(() => { if (current) setLearnedFacts([]); });
+    return () => { current = false; };
+  }, [activeSpaceId, params.projectId, learningsToken]);
+
+  async function handleDecideLearning(row: LearningSuggestion, decision: "approve" | "reject") {
+    if (!creds || learningBusy) return;
+    setLearningBusy(row.id);
+    try {
+      await decideLearning(activeSpaceId, params.projectId, row.id, decision, creds);
+      setLearnings((prev) => (prev ?? []).filter((item) => item.id !== row.id));
+      if (decision === "approve") setLearnedFacts((prev) => [{ ...row, status: "approved" }, ...prev]);
+    } catch {
+      show("That learning was already reviewed or couldn't be saved.");
+    } finally {
+      setLearningBusy(null);
+    }
+  }
+
+  async function handleSaveMentionPolicy(next?: BotMentionPolicy) {
     if (!creds || !project || savingMentionPolicy) return;
+    const policy = next ?? botMentionPolicy;
+    if (next) setBotMentionPolicyDraft(next);
     setSavingMentionPolicy(true);
     try {
-      const saved = await setBotMentionPolicy(activeSpaceId, project.id, botMentionPolicy, creds);
+      const saved = await setBotMentionPolicy(activeSpaceId, project.id, policy, creds);
       setBotMentionPolicyDraft(saved);
       setMentionPolicyLoadFailed(false);
       show("Mention policy saved");
@@ -944,8 +992,8 @@ export default function ProjectDetailPage() {
     }
   }
 
-  if (loading) return <div className="page-view">Loading…</div>;
-  if (!project) return <div className="page-view">Project not found.</div>;
+  if (loading) return <div className="page-view lp-page lp-bs lp-bs-loading" role="status">Loading…</div>;
+  if (!project) return <div className="page-view lp-page lp-bs lp-bs-loading">Project not found.</div>;
 
   const lastActivityAt = threads.length > 0
     ? threads.reduce((latest, t) => (t.updated_at > latest ? t.updated_at : latest), threads[0]!.updated_at)
@@ -955,173 +1003,282 @@ export default function ProjectDetailPage() {
     ? threads.filter((t) => (t.title ?? "Untitled thread").toLowerCase().includes(threadQuery.trim().toLowerCase()))
     : threads;
 
+  // ── Live plan Bot settings board (LPBot / MBot) ──────────────────────────────────────────────
+  const color = botColor(project.id);
+  const isOwner = !!session && project.created_by === session.end_user_id;
+  const canSetMention = !!creds && isOwner && project.role !== "space";
+  const ownerText = project.role === "space" ? "Space bot" : isOwner ? "owned by you" : "shared with you";
+  const plannerName = agents.find((a) => a.id === project.default_agent_id)?.name ?? "Project Bot default";
+  const spendCap = project.daily_spend_cap_credits ?? 0;
+  const messageCap = project.external_daily_message_cap ?? 0;
+  const ceiling = project.execution_ceiling ?? 5;
+  const workerAgents = project.allowed_agent_ids ? agents.filter((a) => project.allowed_agent_ids!.includes(a.id)) : [];
+  const capabilities: Array<{ label: string; value: string; tone: "good" | "warn" | "muted" }> = [
+    { label: "Start new chats and routines", value: project.bot_paused ? "Paused" : "Can do", tone: project.bot_paused ? "muted" : "good" },
+    { label: "Run scripts and tools", value: `Up to tier ${ceiling} of 6`, tone: ceiling >= 5 ? "good" : "warn" },
+    { label: "Spend credits", value: spendCap > 0 ? `Up to ${spendCap.toLocaleString()} a day` : "No daily cap", tone: spendCap > 0 ? "warn" : "good" },
+    { label: "Message people outside the space", value: messageCap > 0 ? `Up to ${messageCap.toLocaleString()} a day each` : "No daily limit", tone: messageCap > 0 ? "warn" : "good" },
+    ...workerAgents.slice(0, 4).map((agent) => ({ label: `Hand work to ${agent.name ?? "a worker"}`, value: "Can do", tone: "good" as const })),
+  ];
+  const avgDaily = usageSummary && usageSummary.days > 0 ? usageSummary.cost_credits / usageSummary.days : null;
+  const capShare = spendCap > 0 && avgDaily !== null ? Math.min(1, avgDaily / spendCap) : null;
+  const MENTION_OPTIONS: Array<{ key: BotMentionPolicy; label: string }> = [
+    { key: "anyone", label: "Anyone in the group" },
+    { key: "group_members", label: "Group members I approve" },
+    { key: "nobody", label: "Nobody" },
+  ];
+  const openChat = () => {
+    if (latestThread && chatKind(latestThread) === "owner") router.push(botChatHref(product.slug, project.id, latestThread.id));
+    else void handleNewThread("owner");
+  };
+
   return (
-    <div className="spaces-layout lp-page lp-bot-page">
-      {/* Left: project tree nav — the mockup's #projects-view left rail (quick-switch between
-          this space's projects without leaving the detail view), plus space-wide shortcuts to
-          Worker Library / Knowledge Base. Thread counts are shown ONLY for the currently open
-          project (the one count already fetched here) — fetching every OTHER project's thread
-          count just to populate this rail would be an N+1 for a cosmetic number, so those are
-          left off rather than fabricated or paid for. */}
-      <div className="spaces-sidebar project-tree-rail">
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "2px 4px 6px" }}>
-          <span style={{ fontSize: 10.5, fontWeight: 500, color: "var(--text3)", letterSpacing: "0.07em", textTransform: "uppercase" }}>
-            Projects
+    <div
+      className="page-view lp-page lp-bot-page lp-bs"
+      style={{ ["--lp-bot" as string]: color.hex, ["--lp-bot-rgb" as string]: color.rgb }}
+    >
+      <div className="lp-bs-inner">
+        <header className="lp-bx-head lp-bs-head">
+          <h1>
+            <LiveBotAvatar id={project.id} name={project.name} size={36} />
+            <span>{project.name}</span>
+          </h1>
+          <span className="lp-bx-tagline">
+            {project.description?.trim() ? `${project.description.trim()} · ` : ""}{ownerText}
+            {lastActivityAt ? ` · active ${relativeTime(lastActivityAt)}` : ""}
           </span>
-        </div>
-        {allProjects.map((p) => (
-          <Link
-            key={p.id}
-            href={botHref(product.slug, p.id)}
-            className={`space-tree-item${p.id === params.projectId ? " active" : ""}`}
-            style={{ textDecoration: "none" }}
-          >
-            <svg viewBox="0 0 16 16" fill="none" strokeWidth={1.5} stroke="currentColor"><path d="M2 4H6L7 5H14V13H2V4Z" /></svg>
-            {p.name}
-            {p.id === params.projectId && <span style={{ marginLeft: "auto", fontSize: 10, color: "var(--text3)" }}>{threads.length}</span>}
-          </Link>
-        ))}
-        <div style={{ padding: "4px 10px", marginTop: 4 }}>
-          <div style={{ height: 1, background: "var(--border)" }} />
-        </div>
-        <div style={{ padding: "10px 14px 4px", fontSize: 10.5, fontWeight: 500, color: "var(--text3)", letterSpacing: "0.07em", textTransform: "uppercase" }}>
-          Workers in Space
-        </div>
-        <Link href={`/p/${product.slug}/agents`} className="space-tree-item" style={{ textDecoration: "none" }}>
-          <svg viewBox="0 0 16 16" fill="none" strokeWidth={1.5} stroke="currentColor"><rect x="3" y="3" width="10" height="10" rx="2" /><circle cx="6" cy="7" r="1" /><circle cx="10" cy="7" r="1" /><path d="M6 10C6 10 7 11 10 10" /></svg>
-          Worker Library
-        </Link>
-        <Link href={`/p/${product.slug}/knowledge`} className="space-tree-item" style={{ textDecoration: "none" }}>
-          <svg viewBox="0 0 16 16" fill="none" strokeWidth={1.5} stroke="currentColor"><path d="M3 3H9L13 7V13H3V3Z" /><polyline points="9,3 9,7 13,7" /></svg>
-          Knowledge Base
-        </Link>
-      </div>
-
-      {/* Right: project content (unchanged from the prior single-pane layout, just re-parented
-          under spaces-content instead of page-view — same padding/scroll behavior). */}
-      <div className="spaces-content">
-      <header className="lp-head lp-bot-head">
-        <LiveBotAvatar id={project.id} name={project.name} size={40} />
-        <div className="lp-bot-title">
-          <h1>{project.name}</h1>
-          <span className="lp-head-sub">
-            <Link href={`/p/${product.slug}/spaces/${activeSpaceId}`}>{activeSpaceName ?? "Space"}</Link>
-            {" · "}
-            {project.description ? `${project.description} · ` : ""}
-            {threads.length} thread{threads.length === 1 ? "" : "s"}
-            {lastActivityAt ? ` · Last active ${relativeTime(lastActivityAt)}` : ""}
-          </span>
-        </div>
-        <div className="lp-head-actions">
-          {project.viewer_can_pause && <button type="button" className="btn btn-ghost btn-sm" onClick={() => void handleBotPauseToggle()} disabled={savingPause}>
-            {savingPause ? "Saving…" : project.bot_paused ? "Resume bot" : "Pause bot"}
-          </button>}
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => settingsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })}
-          >
-            <svg viewBox="0 0 16 16" fill="none" strokeWidth={1.5} stroke="currentColor" width={12} height={12}>
-              <circle cx="8" cy="8" r="2.5" /><path d="M8 1V2.5M8 13.5V15M1 8H2.5M13.5 8H15" />
-            </svg>
-            Settings
-          </button>
-          {project.role !== "space" && (
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => void handleNewThread("group")} disabled={creating}>
-              New group chat
+          <div className="lp-bx-actions">
+            {project.viewer_can_pause && <button type="button" className="lp-bx-btn" onClick={() => void handleBotPauseToggle()} disabled={savingPause}>
+              {savingPause ? "Saving…" : project.bot_paused ? "Resume bot" : "Pause bot"}
+            </button>}
+            {project.role !== "space" && (
+              <button type="button" className="lp-bx-btn" onClick={() => void handleNewThread("group")} disabled={creating}>
+                New group chat
+              </button>
+            )}
+            <button type="button" className="lp-bx-btn lp-bx-btn-dark" onClick={openChat} disabled={creating}>
+              <LiveIcon name="chat" size={16} />
+              {creating ? "Opening…" : `Chat with ${project.name}`}
             </button>
-          )}
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => void handleNewThread("owner")} disabled={creating}>
-            <svg viewBox="0 0 16 16" fill="none" strokeWidth={1.5} stroke="currentColor" width={12} height={12}>
-              <line x1="8" y1="3" x2="8" y2="13" /><line x1="3" y1="8" x2="13" y2="8" />
-            </svg>
-            {creating ? "Creating…" : "New chat"}
-          </button>
-        </div>
-      </header>
-
-      {Boolean(project.bot_paused) && <div role="status" className="settings-block" style={{ padding: 12, margin: "0 0 14px", borderColor: "var(--warning, #d99b24)" }}>
-        <strong>This bot is paused.</strong> New chats and automatic customer replies are held until an owner or Space admin resumes it. Work already in progress may finish.
-      </div>}
-
-      {/* Live plan LPBot / MBot: three groups the phone shows as Overview / Groups / Pay tabs. */}
-      <BotSettingsPhoneTabs />
-      <div data-bot-tab="overview" className="lp-bot-tab">
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10 }}>
-        <div className="section-label" style={{ margin: 0 }}>Chats</div>
-        {threads.length > 0 && (
-          <div className="search-bar" style={{ margin: 0, maxWidth: 220, padding: "5px 10px" }}>
-            <svg viewBox="0 0 16 16" fill="none" strokeWidth={1.5} stroke="currentColor"><circle cx="7" cy="7" r="4.5" /><line x1="10.5" y1="10.5" x2="14" y2="14" /></svg>
-            <input type="text" placeholder="Search chats…" value={threadQuery} onChange={(e) => setThreadQuery(e.target.value)} style={{ fontSize: 12 }} />
           </div>
-        )}
-      </div>
-      {threads.length === 0 ? (
-        <p style={{ color: "var(--text3)", fontSize: 13, marginBottom: 24 }}>No chats yet.</p>
-      ) : visibleThreads.length === 0 ? (
-        <p style={{ color: "var(--text3)", fontSize: 13, marginBottom: 24 }}>No chats match &ldquo;{threadQuery}&rdquo;.</p>
-      ) : (
-        <div style={{ marginBottom: 24, display: "grid", gap: 16 }}>
-          {CHAT_KINDS.map((tier) => {
-            const rows = visibleThreads.filter((thread) => chatKind(thread) === tier.id);
-            if (rows.length === 0 && tier.id === "group" && project.role === "space") return null;
-            return <section key={tier.id} className="settings-block" style={{ padding: 12 }}><div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 6 }}><strong style={{ fontSize: 13 }}>{tier.label}</strong><span style={{ fontSize: 10.5, color: "var(--text3)" }}>{tier.description}</span></div>{rows.length === 0 ? <p style={{ color: "var(--text3)", fontSize: 12, margin: 0 }}>No {tier.label.toLowerCase()}.</p> : rows.map((t) => (
-            <Link key={t.id} href={botChatHref(product.slug, t.viewer_group_bot_ids?.[0] ?? t.group_host_bot_id ?? t.project_id ?? params.projectId, t.id)} style={{ textDecoration: "none" }}>
-              <div className="workflow-item">
-                <div className="workflow-icon">
-                  <svg viewBox="0 0 16 16" fill="none" strokeWidth={1.5} stroke="var(--accent)" width={14} height={14}>
-                    <path d="M4 2H10L13 5V14H4V2Z" /><polyline points="10,2 10,5 13,5" />
-                  </svg>
+        </header>
+
+        {Boolean(project.bot_paused) && <div role="status" className="lp-bs-paused">
+          <strong>This bot is paused.</strong> New chats and automatic customer replies are held until an owner or Space admin resumes it. Work already in progress may finish.
+        </div>}
+
+        {/* Phone (MBot): Overview / Groups / Pay tabs over the [data-bot-tab] groups below. */}
+        <BotSettingsPhoneTabs />
+
+        <div className="lp-bs-grid">
+          <div className="lp-bs-col">
+            <div data-bot-tab="overview" className="lp-bot-tab lp-bs-stack">
+              <section className="lp-bx-card" aria-labelledby="bs-job" ref={settingsRef}>
+                <h2 id="bs-job" className="lp-bs-title">Job</h2>
+                <div className="lp-bs-two">
+                  <label className="lp-bx-field">
+                    Name
+                    <input value={draftName} maxLength={120} onChange={(event) => setDraftName(event.target.value)} />
+                  </label>
+                  <label className="lp-bx-field">
+                    Planner
+                    <select aria-label="Project Bot planner" value={draftDefaultAgentId} onChange={(e) => setDraftDefaultAgentId(e.target.value)}>
+                      <option value="">Project Bot default</option>
+                      {agents.map((a) => <option key={a.id} value={a.id}>{a.name ?? a.id}</option>)}
+                    </select>
+                  </label>
                 </div>
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="workflow-name" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {t.title ?? "Untitled thread"}
-                    <GroupThreadMark projectIds={t.group_project_ids} projectNames={Object.fromEntries(allProjects.map((x) => [x.id, x.name]))} />
+                <label className="lp-bx-field lp-bs-gap">
+                  Instructions
+                  <textarea rows={4} value={draftDescription} maxLength={2000} placeholder="Describe this bot's job in a sentence or two." onChange={(event) => setDraftDescription(event.target.value)} />
+                </label>
+                <div className="lp-bs-save">
+                  <span className="lp-bx-muted">Planner now: {plannerName}</span>
+                  <button type="button" className="lp-bx-btn lp-bx-btn-dark lp-bx-btn-sm" onClick={() => void handleSaveSettings()} disabled={savingSettings}>
+                    {savingSettings ? "Saving…" : "Save settings"}
+                  </button>
+                </div>
+              </section>
+
+              <section className="lp-bx-card" aria-labelledby="bs-cando">
+                <h2 id="bs-cando" className="lp-bs-title">What {project.name} can do</h2>
+                {capabilities.map((item) => (
+                  <div key={item.label} className="lp-bs-cap">
+                    <span>{item.label}</span>
+                    <span className={`lp-bs-pill lp-bs-pill-${item.tone}`}>{item.value}</span>
                   </div>
-                  <div className="workflow-meta">{relativeTime(t.updated_at)}</div>
+                ))}
+                <p className="lp-bx-muted lp-bs-gap">Limits are set under Budget and schedule and in More for this bot.</p>
+              </section>
+            </div>
+          </div>
+
+          <div className="lp-bs-col">
+            <div data-bot-tab="groups" className="lp-bot-tab lp-bs-stack">
+              <section className="lp-bx-card" aria-labelledby="bs-groups">
+                <h2 id="bs-groups" className="lp-bs-title">In group chats</h2>
+                <div className="lp-bs-question">
+                  <span id="bs-mention-label">Who can @mention {project.name}</span>
+                  {canSetMention ? (
+                    <div role="radiogroup" aria-labelledby="bs-mention-label" aria-label="Group mention policy" className="lp-bs-radios">
+                      {MENTION_OPTIONS.map((option) => (
+                        <button
+                          key={option.key}
+                          type="button"
+                          role="radio"
+                          aria-checked={botMentionPolicy === option.key}
+                          disabled={savingMentionPolicy || mentionPolicyLoadFailed}
+                          onClick={() => { if (option.key !== botMentionPolicy) void handleSaveMentionPolicy(option.key); }}
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="lp-bx-muted">Only the bot’s owner can change who mentions it in group chats.</p>
+                  )}
+                  {mentionPolicyLoadFailed && <p role="status" className="lp-bx-error">Couldn't load the saved policy. Refresh this page before changing it.</p>}
+                  {savingMentionPolicy && <p role="status" className="lp-bx-muted">Saving…</p>}
                 </div>
-                <span className={`badge${STATUS_BADGE[t.status] ? ` badge-${STATUS_BADGE[t.status]}` : ""}`} style={STATUS_BADGE[t.status] ? undefined : { background: "var(--surface2)", color: "var(--text3)" }}>
-                  {STATUS_BADGE[t.status] === "green" && <span className="badge-dot" />}
-                  {t.status}
-                </span>
-              </div>
-            </Link>
-          ))}</section>;
-          })}
+                <p className="lp-bx-muted lp-bs-gap">Guest bots ask for their access when they’re invited, and the bot’s owner accepts or reduces it on the Bots page.</p>
+                {creds && <details className="lp-bs-inline-more">
+                  <summary>Coordination proposals</summary>
+                  <ProjectCoordinationProposalPanel spaceId={activeSpaceId} projectId={project.id} session={creds} />
+                </details>}
+              </section>
+            </div>
+
+            <div data-bot-tab="pay" className="lp-bot-tab lp-bs-stack">
+              <section className="lp-bx-card" aria-labelledby="bs-budget">
+                <h2 id="bs-budget" className="lp-bs-title">Budget and schedule</h2>
+                <div className="lp-bs-spend">
+                  <span>Spend in the last {usageDays === 1 ? "24 hours" : `${usageDays} days`}</span>
+                  <strong>{usageLoading ? "…" : usageError || !usageSummary ? "Not available" : `${usageSummary.cost_credits.toLocaleString()} credits`}</strong>
+                </div>
+                {capShare !== null && avgDaily !== null && <>
+                  <span className="lp-bs-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(capShare * 100)} aria-label="Average daily spend against the daily cap">
+                    <span style={{ width: `${Math.max(2, capShare * 100)}%` }} />
+                  </span>
+                  <span className="lp-bx-muted">About {Math.round(avgDaily).toLocaleString()} a day against a cap of {spendCap.toLocaleString()}</span>
+                </>}
+                <div className="lp-bs-two lp-bs-gap">
+                  <label className="lp-bx-field">
+                    Daily spend cap (credits, 0 = no cap)
+                    <input type="number" min={0} value={draftSpendCap} onChange={(e) => setDraftSpendCap(e.target.value)} />
+                  </label>
+                  <label className="lp-bx-field">
+                    External messages a day per person (0 = no limit)
+                    <input type="number" min={0} max={10000} value={draftExternalDailyMessageCap} onChange={(e) => setDraftExternalDailyMessageCap(e.target.value)} />
+                  </label>
+                </div>
+                {project.viewer_can_pause && <label className="lp-bs-toggle">
+                  <input type="checkbox" checked={!project.bot_paused} disabled={savingPause} onChange={() => void handleBotPauseToggle()} />
+                  <span className="lp-bs-switch" aria-hidden="true" />
+                  {project.bot_paused ? "Paused: new chats, routines and replies wait" : "Working: takes new chats, routines and replies"}
+                </label>}
+                <div className="lp-bs-save">
+                  <button type="button" className="lp-bx-link lp-bs-left" onClick={() => router.push(`/p/${product.slug}/workflows`)}>Schedules and routines →</button>
+                  <button type="button" className="lp-bx-btn lp-bx-btn-dark lp-bx-btn-sm" onClick={() => void handleSaveSettings()} disabled={savingSettings}>
+                    {savingSettings ? "Saving…" : "Save settings"}
+                  </button>
+                </div>
+              </section>
+            </div>
+
+            <div data-bot-tab="overview" className="lp-bot-tab lp-bs-stack">
+              <section className="lp-bx-card" aria-labelledby="bs-memory" data-testid="learnings-review">
+                <h2 id="bs-memory" className="lp-bs-title">Memory</h2>
+                {learnings === null ? <p className="lp-bx-muted" role="status">Loading…</p> : <>
+                  {learningsAllowed && learnings.length > 0 && <div className="lp-bs-learn">
+                    <span className="lp-bs-label">Waiting for your OK · {learnings.length}</span>
+                    {learnings.map((row) => (
+                      <div key={row.id} className="lp-bs-learn-row">
+                        <span>“{row.entity} {row.relation} {row.attribute}”<small>Suggested {relativeTime(row.created_at)}</small></span>
+                        <span className="lp-bx-row-actions">
+                          <button type="button" className="lp-bx-btn lp-bx-btn-dark lp-bx-btn-sm" disabled={learningBusy === row.id} onClick={() => void handleDecideLearning(row, "approve")}>Keep</button>
+                          <button type="button" className="lp-bx-btn lp-bx-btn-sm" disabled={learningBusy === row.id} onClick={() => void handleDecideLearning(row, "reject")}>Forget</button>
+                        </span>
+                      </div>
+                    ))}
+                  </div>}
+                  {learnedFacts.length > 0 ? (
+                    <ul className="lp-bs-facts">
+                      {learnedFacts.slice(0, 6).map((row) => <li key={row.id}>{row.entity} {row.relation} {row.attribute}</li>)}
+                    </ul>
+                  ) : learnings.length === 0 ? <p className="lp-bx-muted">Nothing learned for the team yet.</p> : null}
+                  <p className="lp-bx-muted lp-bs-gap">
+                    {docs.length > 0 ? `${docs.length} document${docs.length === 1 ? "" : "s"} in this bot’s knowledge. ` : ""}
+                    What {project.name} learns in your private chats stays there.
+                  </p>
+                </>}
+              </section>
+            </div>
+          </div>
         </div>
-      )}
 
-      <Link
-        className="project-files-row"
-        href={latestThread ? botChatHref(product.slug, project.id, latestThread.id, { panel: "canvas:deliverable" }) : botHref(product.slug, project.id)}
-        aria-disabled={!latestThread}
-        onClick={(event) => { if (!latestThread) event.preventDefault(); }}
-      >
-        <span className="project-files-row-title">Files &amp; canvases</span>
-        <span className="project-files-row-sub">{latestThread ? "Open in the latest thread's side panel" : "Start a thread to create files and canvases"}</span>
-        <span aria-hidden="true">›</span>
-      </Link>
+        <div data-bot-tab="overview" className="lp-bot-tab">
+          <details className="lp-more lp-bs-more" open={Boolean(selectedDepartmentId) || searchParams.get("setup") === "knowledge"}>
+            <summary>
+              <span>More for this bot</span>
+              <small>Chats, files, workers, channels, knowledge, usage and advanced limits</small>
+            </summary>
 
-      {/* Real data only — no fabricated "credits used" tile the way the mockup's equivalent had. */}
-      <div className="grid-4">
-        <Card interactive={false}>
-          <CardLabel>Threads</CardLabel>
-          <CardValue>{threads.length}</CardValue>
-        </Card>
-        <Card interactive={false}>
-          <CardLabel>Agents</CardLabel>
-          <CardValue>{agents.length}</CardValue>
-        </Card>
-        <Card interactive={false}>
-          <CardLabel>Project Bot planner</CardLabel>
-          <CardValue><span style={{ fontSize: 14 }}>{agents.find((a) => a.id === project.default_agent_id)?.name ?? "Project Bot default"}</span></CardValue>
-        </Card>
-        <Card interactive={false}>
-          <CardLabel>Last activity</CardLabel>
-          <CardValue><span style={{ fontSize: 16 }}>{lastActivityAt ? relativeTime(lastActivityAt) : "—"}</span></CardValue>
-        </Card>
-      </div>
+            <section className="lp-bx-sub" aria-label="Chats">
+              <div className="lp-bs-subhead">
+                <h3>Chats</h3>
+                {threads.length > 0 && <input className="lp-bs-search" type="search" aria-label="Search chats" placeholder="Search chats…" value={threadQuery} onChange={(e) => setThreadQuery(e.target.value)} />}
+              </div>
+              {threads.length === 0 ? <p className="lp-bx-muted">No chats yet.</p>
+                : visibleThreads.length === 0 ? <p className="lp-bx-muted">No chats match &ldquo;{threadQuery}&rdquo;.</p>
+                  : visibleThreads.slice().sort((a, b) => (b.updated_at > a.updated_at ? 1 : -1)).map((t) => {
+                    const kind = CHAT_KINDS.find((tier) => tier.id === chatKind(t));
+                    return (
+                      <Link key={t.id} className="lp-bs-chat" href={botChatHref(product.slug, t.viewer_group_bot_ids?.[0] ?? t.group_host_bot_id ?? t.project_id ?? params.projectId, t.id)}>
+                        <span className="lp-bs-chat-text">
+                          <strong>{t.title ?? "Untitled thread"}<GroupThreadMark projectIds={t.group_project_ids} projectNames={Object.fromEntries(allProjects.map((x) => [x.id, x.name]))} /></strong>
+                          <span>{kind?.label ?? "Chat"} · {relativeTime(t.updated_at)}</span>
+                        </span>
+                        <span className={`lp-bs-pill ${STATUS_BADGE[t.status] === "green" ? "lp-bs-pill-good" : "lp-bs-pill-muted"}`}>{t.status}</span>
+                      </Link>
+                    );
+                  })}
+              <Link
+                className="lp-bs-chat project-files-row"
+                href={latestThread ? botChatHref(product.slug, project.id, latestThread.id, { panel: "canvas:deliverable" }) : botHref(product.slug, project.id)}
+                aria-disabled={!latestThread}
+                onClick={(event) => { if (!latestThread) event.preventDefault(); }}
+              >
+                <span className="lp-bs-chat-text">
+                  <strong>Files &amp; canvases</strong>
+                  <span>{latestThread ? "Open in the latest thread's side panel" : "Start a thread to create files and canvases"}</span>
+                </span>
+                <span aria-hidden="true">›</span>
+              </Link>
+            </section>
 
+            <section className="lp-bx-sub" aria-label="Advanced limits">
+              <h3>Advanced limits</h3>
+              <div className="lp-bs-two">
+                <label className="lp-bx-field">
+                  Max threads (0 = unlimited)
+                  <input type="number" min={0} value={draftMaxThreads} onChange={(e) => setDraftMaxThreads(e.target.value)} />
+                </label>
+                <label className="lp-bx-field">
+                  Execution ceiling (tier 1-6 script ladder cap)
+                  <input type="number" min={1} max={6} value={draftExecutionCeiling} onChange={(e) => setDraftExecutionCeiling(e.target.value)} />
+                </label>
+              </div>
+              <div className="lp-bs-save">
+                <span className="lp-bx-muted">Projects are generic workspaces. Templates and extensions configure their capabilities.</span>
+                <button type="button" className="lp-bx-btn lp-bx-btn-sm" onClick={() => void handleSaveSettings()} disabled={savingSettings}>{savingSettings ? "Saving…" : "Save settings"}</button>
+              </div>
+            </section>
+
+            {creds && <section className="lp-bx-sub" aria-label="Decision review">
+              <ProjectDecisionReviewPanel spaceId={activeSpaceId} projectId={project.id} session={creds} />
+            </section>}
+
+            <section className="lp-bx-sub lp-bs-legacy" aria-label="Extensions, runtimes and workers">
       {session && <section className="settings-block" style={{ marginTop: 24, padding: 16 }}>
         <div className="section-label" style={{ marginTop: 0 }}>Project extensions and channels</div>
         <p style={{ color: "var(--text3)", fontSize: 13, margin: "0 0 12px" }}>
@@ -1138,7 +1295,6 @@ export default function ProjectDetailPage() {
 
       {creds && <ManagedRuntimeProfilesPanel spaceId={activeSpaceId} projectId={project.id} session={creds} />}
       {creds && <ProjectComputersPanel spaceId={activeSpaceId} projectId={project.id} session={creds} />}
-
       <div className="section-label">Workers in this project</div>
       {agents.length === 0 ? (
         <p style={{ color: "var(--text3)", fontSize: 13, marginBottom: 24 }}>
@@ -1178,65 +1334,8 @@ export default function ProjectDetailPage() {
         </div>
       )}
 
-      <div className="section-label" ref={settingsRef} style={{ marginTop: 24, scrollMarginTop: 16 }}>Settings</div>
-      {creds && <LearningsReview spaceId={activeSpaceId} projectId={project.id} session={creds} />}
-      {creds && project && <ProjectDecisionReviewPanel spaceId={activeSpaceId} projectId={project.id} session={creds} />}
-      <div className="settings-block">
-        <div className="settings-row">
-          <div>
-            <div className="settings-row-label">Project type</div>
-            <div className="settings-row-sub">Projects are generic workspaces. Templates and extensions configure their capabilities.</div>
-          </div>
-          <span style={{ color: "var(--text2)", fontSize: 13 }}>Workspace</span>
-        </div>
-        <div className="settings-row">
-          <div>
-            <div className="settings-row-label">Project Bot planner</div>
-            <div className="settings-row-sub">The project-scoped planner used by new project threads by default</div>
-          </div>
-          <FormSelect value={draftDefaultAgentId} onChange={(e) => setDraftDefaultAgentId(e.target.value)} style={{ maxWidth: 220 }}>
-            <option value="">Project Bot default</option>
-            {agents.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name ?? a.id}
-              </option>
-            ))}
-          </FormSelect>
-        </div>
-        <div className="settings-row">
-          <div>
-            <div className="settings-row-label">Max threads</div>
-            <div className="settings-row-sub">0 = unlimited</div>
-          </div>
-          <FormInput
-            type="number"
-            min={0}
-            value={draftMaxThreads}
-            onChange={(e) => setDraftMaxThreads(e.target.value)}
-            style={{ maxWidth: 100, textAlign: "right" }}
-          />
-        </div>
-        <div className="settings-row">
-          <div>
-            <div className="settings-row-label">Execution ceiling</div>
-            <div className="settings-row-sub">Tier 1-6 script execution ladder cap for this project</div>
-          </div>
-          <FormInput
-            type="number"
-            min={1}
-              max={6}
-            value={draftExecutionCeiling}
-            onChange={(e) => setDraftExecutionCeiling(e.target.value)}
-            style={{ maxWidth: 100, textAlign: "right" }}
-          />
-        </div>
-        <div className="settings-row">
-          <Button size="sm" onClick={handleSaveSettings} disabled={savingSettings}>
-            {savingSettings ? "Saving…" : "Save settings"}
-          </Button>
-        </div>
-      </div>
-
+            </section>
+            <section className="lp-bx-sub lp-bs-legacy" aria-label="Subspaces">
       <details className="project-advanced" open={Boolean(selectedDepartmentId)}>
         <summary>Advanced: subspaces</summary>
       <section aria-label="Project subspaces" style={{ margin: "0 0 20px", padding: 14, border: "1px solid var(--border)", borderRadius: 10 }}>
@@ -1279,7 +1378,8 @@ export default function ProjectDetailPage() {
         )}
       </section>
       </details>
-
+            </section>
+            <section className="lp-bx-sub lp-bs-legacy" aria-label="Knowledge">
       <div className="page-header" style={{ marginTop: 24 }}>
         <div className="section-label" style={{ marginBottom: 0 }}>
           Knowledge Base
@@ -1737,70 +1837,8 @@ export default function ProjectDetailPage() {
           <span style={{ color: "var(--text3)", fontSize: 12 }}>Owner or admin permission required. An empty selection revokes all documents in this collection.</span>
         </div>
       </form>
-
-      </div>
-
-      <div data-bot-tab="groups" className="lp-bot-tab">
-      <div className="section-label">In group chats</div>
-      {creds && project && <ProjectCoordinationProposalPanel spaceId={activeSpaceId} projectId={project.id} session={creds} />}
-      {creds && project.created_by === session?.end_user_id && project.role !== "space" ? <div className="settings-block">
-        <div className="settings-row">
-          <div>
-            <div className="settings-row-label">Who can mention this bot in group chats?</div>
-            <div className="settings-row-sub">Nobody allows owner-only direct use. Group members allows accepted bot owners. Anyone still requires the sender to have access to the group.</div>
-            {mentionPolicyLoadFailed && <div role="status" style={{ color: "var(--warning, #d99b24)", fontSize: 11 }}>Couldn't load the saved policy. Refresh this page before changing it.</div>}
-          </div>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <FormSelect aria-label="Group mention policy" value={botMentionPolicy} onChange={(event) => setBotMentionPolicyDraft(event.target.value as BotMentionPolicy)} style={{ maxWidth: 200 }}>
-              <option value="nobody">Nobody</option>
-              <option value="group_members">Group members</option>
-              <option value="anyone">Anyone with group access</option>
-            </FormSelect>
-            <Button size="sm" onClick={() => void handleSaveMentionPolicy()} disabled={savingMentionPolicy || mentionPolicyLoadFailed}>
-              {savingMentionPolicy ? "Saving…" : "Save"}
-            </Button>
-          </div>
-        </div>
-      </div> : <p className="lp-note">Only the bot's owner can change who mentions it in group chats.</p>}
-      </div>
-
-      <div data-bot-tab="pay" className="lp-bot-tab">
-      <div className="section-label">Budget and limits</div>
-      <div className="settings-block">
-        <div className="settings-row">
-          <div>
-            <div className="settings-row-label">Daily spend cap</div>
-            <div className="settings-row-sub">Credits; 0 = no cap</div>
-          </div>
-          <FormInput
-            type="number"
-            min={0}
-            value={draftSpendCap}
-            onChange={(e) => setDraftSpendCap(e.target.value)}
-            style={{ maxWidth: 100, textAlign: "right" }}
-          />
-        </div>
-        <div className="settings-row">
-          <div>
-            <div className="settings-row-label">Daily external messages per person and provider</div>
-            <div className="settings-row-sub">Shared across every extension instance in this project; 0 = unlimited</div>
-          </div>
-          <FormInput
-            type="number"
-            min={0}
-            max={10000}
-            value={draftExternalDailyMessageCap}
-            onChange={(e) => setDraftExternalDailyMessageCap(e.target.value)}
-            style={{ maxWidth: 100, textAlign: "right" }}
-          />
-        </div>
-        <div className="settings-row">
-          <Button size="sm" onClick={handleSaveSettings} disabled={savingSettings}>
-            {savingSettings ? "Saving…" : "Save settings"}
-          </Button>
-        </div>
-      </div>
-
+            </section>
+            <section className="lp-bx-sub lp-bs-legacy" aria-label="Usage detail">
       <div className="page-header" style={{ marginTop: 24 }}>
         <div className="section-label" style={{ marginBottom: 0 }}>Project usage</div>
         <label style={{ fontSize: 12, color: "var(--text2)" }}>
@@ -1846,11 +1884,11 @@ export default function ProjectDetailPage() {
           </>
         )}
       </section>
-
+            </section>
+          </details>
+        </div>
       </div>
-
       <Toast toast={toast} />
-      </div>
     </div>
   );
 }

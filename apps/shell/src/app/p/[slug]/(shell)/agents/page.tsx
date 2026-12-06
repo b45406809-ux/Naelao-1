@@ -15,10 +15,10 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Button, Modal } from "@naelao/ui";
 import { botColor } from "@/lib/bot-color";
-import "@/app/live-pages-core-lists.css";
-import { LiveBotAvatar, LiveCard, LivePage, LivePageHeader } from "@/components/live/LivePage";
+import "@/app/live-pages.css";
+import "@/app/live-bots.css";
+import { LiveBotAvatar } from "@/components/live/LivePage";
 import { LiveIcon } from "@/components/live/icons";
 import { useProduct } from "@/lib/product-context";
 import { useProductAuth } from "@/lib/auth-provider";
@@ -162,169 +162,186 @@ export default function AgentsPage() {
     }
   }
 
+  const builderIncomplete = !cName.trim() || (guidedDomainMode ? !domainExpertise.trim() || !domainAudience.trim() || !domainWorkflow.trim() || !domainLimits.trim() : !cInstr.trim());
+  const toggleIn = (setter: React.Dispatch<React.SetStateAction<Set<string>>>, key: string, on: boolean) =>
+    setter((prev) => { const next = new Set(prev); if (on) next.add(key); else next.delete(key); return next; });
+
   return (
-    <LivePage className="lp-workers">
-      <LivePageHeader
-        title="Workers"
-        sub={<>
-          The specialist workers in {isChildSpace && activeSpaceName ? activeSpaceName : product.product_name},
-          alongside your assistant. Open one to set what it may do on its own.
-        </>}
-        actions={<>
-          <button type="button" className="lp-btn" onClick={() => void openCustomBuilder(true)}>Create domain worker</button>
-          <button type="button" className="lp-btn lp-btn-primary" onClick={() => void openCustomBuilder()}>
-            <LiveIcon name="plus" size={16} />
-            Create custom worker
-          </button>
-        </>}
-      />
-
-      {loading ? (
-        <LiveCard><output className="lp-empty">Loading…</output></LiveCard>
-      ) : failed ? (
-        <div className="lp-alert">
-          <span>Couldn&apos;t load the agent list just now.</span>
-          <button type="button" className="lp-btn lp-btn-sm" onClick={() => window.location.reload()}>
-            Try again
-          </button>
-        </div>
-      ) : agents.length === 0 ? (
-        <LiveCard>
-          <p className="lp-empty">
-            No workers here yet. Your Space Assistant can delegate work; create a reusable worker here when you need one.
-          </p>
-        </LiveCard>
-      ) : (
-        <div className="lp-grid lp-grid-3">
-          {agents.map((a) => {
-            const color = botColor(a.id);
-            return (
-              <Link key={a.id} href={`/p/${product.slug}/agents/${encodeURIComponent(a.id)}`} className="lp-card lp-cl-bot-card lp-cl-link-card" style={{ ["--lp-bot" as string]: color.hex, ["--lp-bot-rgb" as string]: color.rgb }}>
-                <div className="lp-cl-bot-head">
-                  <LiveBotAvatar id={a.id} name={a.name ?? a.id} size={40} />
-                  <div className="lp-row-text">
-                    <strong>{a.name ?? a.id}</strong>
-                    <span>Worker</span>
-                  </div>
-                </div>
-                {a.description && <p className="lp-cl-bot-desc">{a.description}</p>}
-                <div className="lp-cl-bot-meta lp-cl-configure">Configure →</div>
-              </Link>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Step 17: custom agent builder — instructions, tool list, autonomy, project. */}
-      <Modal open={customOpen} onClose={() => setCustomOpen(false)} title={guidedDomainMode ? "Create a domain worker" : "Create a worker"}>
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <label style={{ fontSize: 12.5 }}>
-            <div style={{ color: "var(--text3)", marginBottom: 4 }}>Name</div>
-            <input value={cName} onChange={(e) => setCName(e.target.value)} placeholder="e.g. SEO Writer" style={inputStyle} />
-          </label>
-          {!guidedDomainMode && <label style={{ fontSize: 12.5 }}>
-            <div style={{ color: "var(--text3)", marginBottom: 4 }}>Short description (optional)</div>
-            <input value={cDesc} onChange={(e) => setCDesc(e.target.value)} placeholder="What it does, in a line" style={inputStyle} />
-          </label>}
-          {guidedDomainMode ? <>
-            <p style={{ color: "var(--text3)", fontSize: 12, margin: 0 }}>Describe the worker in everyday language. This creates an approval-gated worker in the active Space; packaging, sharing, or publishing it is a separate step.</p>
-            <label style={{ fontSize: 12.5 }}>
-              <div style={{ color: "var(--text3)", marginBottom: 4 }}>What expertise should it use?</div>
-              <textarea value={domainExpertise} onChange={(e) => setDomainExpertise(e.target.value)} rows={3} placeholder="Describe the domain knowledge and principles the worker should apply…" style={{ ...inputStyle, resize: "vertical" }} />
-            </label>
-            <label style={{ fontSize: 12.5 }}>
-              <div style={{ color: "var(--text3)", marginBottom: 4 }}>Who will use it, and what should it help them do?</div>
-              <textarea value={domainAudience} onChange={(e) => setDomainAudience(e.target.value)} rows={2} placeholder="For example: help new staff prepare a checklist before a supervisor reviews it…" style={{ ...inputStyle, resize: "vertical" }} />
-            </label>
-            <label style={{ fontSize: 12.5 }}>
-              <div style={{ color: "var(--text3)", marginBottom: 4 }}>What steps should it follow?</div>
-              <textarea value={domainWorkflow} onChange={(e) => setDomainWorkflow(e.target.value)} rows={3} placeholder="Describe the usual steps, including what information it should ask for…" style={{ ...inputStyle, resize: "vertical" }} />
-            </label>
-            <label style={{ fontSize: 12.5 }}>
-              <div style={{ color: "var(--text3)", marginBottom: 4 }}>What must it avoid, and when should it ask a person for help?</div>
-              <textarea value={domainLimits} onChange={(e) => setDomainLimits(e.target.value)} rows={3} placeholder="List prohibited actions, sensitive information boundaries, and escalation cases…" style={{ ...inputStyle, resize: "vertical" }} />
-            </label>
-            <div role="note" style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 10, color: "var(--text3)", fontSize: 12 }}>
-              Tool actions require approval. The worker uses this Space&apos;s knowledge only; it does not inherit a creator&apos;s private files or data from another Space. Add and review approved source material in this Space before relying on it.
-            </div>
-          </> : <label style={{ fontSize: 12.5 }}>
-            <div style={{ color: "var(--text3)", marginBottom: 4 }}>Instructions</div>
-            <textarea value={cInstr} onChange={(e) => setCInstr(e.target.value)} rows={5} placeholder="How this agent should behave, what it's for, any rules it must follow…" style={{ ...inputStyle, resize: "vertical" }} />
-          </label>}
-          {!guidedDomainMode && <div style={{ fontSize: 12.5 }}>
-            <div style={{ color: "var(--text3)", marginBottom: 6 }}>Tools it can use</div>
-            {caps === null ? (
-              <div style={{ color: "var(--text3)", fontSize: 12 }}>Loading…</div>
-            ) : (
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, maxHeight: 180, overflowY: "auto" }}>
-                {caps.prebuilts.map((p) => (
-                  <label key={p.name} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, cursor: "pointer" }}>
-                    <input
-                      type="checkbox"
-                      checked={cTools.has(p.name)}
-                      onChange={(e) => setCTools((prev) => { const n = new Set(prev); if (e.target.checked) n.add(p.name); else n.delete(p.name); return n; })}
-                    />
-                    <span title={p.description}>{p.name}</span>
-                  </label>
-                ))}
-              </div>
-            )}
-            <div style={{ color: "var(--text3)", fontSize: 10.5, marginTop: 4 }}>r2-workspace, memory and notifications are always included.</div>
-          </div>}
-          {!guidedDomainMode && <div style={{ fontSize: 12.5 }}>
-            <div style={{ color: "var(--text3)", marginBottom: 6 }}>Skills directory</div>
-            <div className="workspace-directory-grid" style={{ maxHeight: 210, overflowY: "auto" }}>
-              {skillDirectory.length === 0 ? <span style={{ color: "var(--text3)", fontSize: 12 }}>No installable skills are available yet.</span> : skillDirectory.map((skill) => <label key={skill.name} className="workspace-directory-card" style={{ minHeight: 0, cursor: "pointer" }}><span><input type="checkbox" checked={cSkills.has(skill.name)} onChange={(event) => setCSkills((current) => { const next = new Set(current); event.target.checked ? next.add(skill.name) : next.delete(skill.name); return next; })} /> <strong>{skill.name}</strong></span><p>{skill.description}</p></label>)}
-            </div>
-          </div>}
-          {!guidedDomainMode && <div style={{ fontSize: 12.5 }}>
-            <div style={{ color: "var(--text3)", marginBottom: 6 }}>Connected apps</div>
-            <div className="workspace-directory-grid" style={{ maxHeight: 210, overflowY: "auto" }}>
-              {connectorDirectory.length === 0 ? <span style={{ color: "var(--text3)", fontSize: 12 }}>No connected apps are available yet.</span> : connectorDirectory.map((connector) => <label key={connector.id} className="workspace-directory-card" style={{ minHeight: 0, cursor: "pointer", opacity: connector.connected ? 1 : .6 }}><span><input type="checkbox" disabled={!connector.connected} checked={cConnectors.has(connector.id)} onChange={(event) => setCConnectors((current) => { const next = new Set(current); event.target.checked ? next.add(connector.id) : next.delete(connector.id); return next; })} /> <strong>{connector.name}</strong></span><p>{connector.connected ? connector.category : "Connect this app first"}</p></label>)}
-            </div>
-          </div>}
-          {!guidedDomainMode && <label style={{ fontSize: 12.5 }}>
-            <div style={{ color: "var(--text3)", marginBottom: 4 }}>Archetype (optional)</div>
-            <select value={cArchetype} onChange={(e) => setCArchetype(e.target.value)} style={inputStyle}>
-              <option value="">No restriction — use exactly the tools checked above</option>
-              {archetypes.map((a) => <option key={a.role} value={a.role}>{a.label}</option>)}
-            </select>
-            {cArchetype && (
-              <div style={{ color: "var(--text3)", fontSize: 10.5, marginTop: 4 }}>
-                {archetypes.find((a) => a.role === cArchetype)?.description}
-                {" "}Anything checked above outside this role&apos;s allowed tools won&apos;t be granted.
-              </div>
-            )}
-          </label>}
-          {!guidedDomainMode && <label style={{ fontSize: 12.5 }}>
-            <div style={{ color: "var(--text3)", marginBottom: 4 }}>Autonomy</div>
-            <select value={cMode} onChange={(e) => setCMode(e.target.value as typeof cMode)} style={inputStyle}>
-              <option value="always_ask">Always ask before acting</option>
-              <option value="gate_unless_listed">Ask for anything not pre-approved</option>
-              <option value="yolo">Run within granted access and limits</option>
-            </select>
-          </label>}
-          <label style={{ fontSize: 12.5 }}>
-            <div style={{ color: "var(--text3)", marginBottom: 4 }}>Project (optional)</div>
-            <select value={cProject} onChange={(e) => setCProject(e.target.value)} style={inputStyle}>
-              <option value="">No project (space-wide)</option>
-              {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
-          </label>
-          <div style={{ display: "flex", justifyContent: "flex-end", gap: 8 }}>
-            <Button variant="secondary" onClick={() => setCustomOpen(false)}>Cancel</Button>
-            <Button disabled={creating || !cName.trim() || (guidedDomainMode ? !domainExpertise.trim() || !domainAudience.trim() || !domainWorkflow.trim() || !domainLimits.trim() : !cInstr.trim())} onClick={() => void submitCustomAgent()}>
-              {creating ? "Creating…" : "Create worker"}
-            </Button>
+    <div className="page-view lp-page lp-bx lp-workers">
+      <div className="lp-bx-inner">
+        <header className="lp-bx-head">
+          <h1>Workers</h1>
+          <span className="lp-bx-tagline">
+            The specialist workers in {isChildSpace && activeSpaceName ? activeSpaceName : product.product_name}, alongside your assistant. Open one to set what it may do on its own.
+          </span>
+          <div className="lp-bx-actions">
+            <button type="button" className="lp-bx-btn" onClick={() => void openCustomBuilder(true)}>Create domain worker</button>
+            <button type="button" className="lp-bx-btn lp-bx-btn-dark" onClick={() => void openCustomBuilder()}>
+              <LiveIcon name="plus" size={16} />
+              Create custom worker
+            </button>
           </div>
-        </div>
-      </Modal>
+        </header>
+
+        {customOpen && (
+          <section role="dialog" aria-label={guidedDomainMode ? "Create a domain worker" : "Create a worker"} className="lp-bx-card lp-wk-builder">
+            <div className="lp-wk-builder-head">
+              <h2>{guidedDomainMode ? "Create a domain worker" : "Create a worker"}</h2>
+              <button type="button" className="lp-bx-btn lp-bx-btn-sm" aria-label="Close" onClick={() => setCustomOpen(false)}>
+                <LiveIcon name="close" size={14} />
+              </button>
+            </div>
+            <div className="lp-wk-two">
+              <label className="lp-bx-field">
+                Name
+                <input value={cName} onChange={(e) => setCName(e.target.value)} placeholder="e.g. SEO Writer" />
+              </label>
+              {!guidedDomainMode && <label className="lp-bx-field">
+                Short description (optional)
+                <input value={cDesc} onChange={(e) => setCDesc(e.target.value)} placeholder="What it does, in a line" />
+              </label>}
+            </div>
+            {guidedDomainMode ? <>
+              <p className="lp-bx-muted">Describe the worker in everyday language. This creates an approval-gated worker in the active Space; packaging, sharing, or publishing it is a separate step.</p>
+              <label className="lp-bx-field">
+                What expertise should it use?
+                <textarea value={domainExpertise} onChange={(e) => setDomainExpertise(e.target.value)} rows={3} placeholder="Describe the domain knowledge and principles the worker should apply…" />
+              </label>
+              <label className="lp-bx-field">
+                Who will use it, and what should it help them do?
+                <textarea value={domainAudience} onChange={(e) => setDomainAudience(e.target.value)} rows={2} placeholder="For example: help new staff prepare a checklist before a supervisor reviews it…" />
+              </label>
+              <label className="lp-bx-field">
+                What steps should it follow?
+                <textarea value={domainWorkflow} onChange={(e) => setDomainWorkflow(e.target.value)} rows={3} placeholder="Describe the usual steps, including what information it should ask for…" />
+              </label>
+              <label className="lp-bx-field">
+                What must it avoid, and when should it ask a person for help?
+                <textarea value={domainLimits} onChange={(e) => setDomainLimits(e.target.value)} rows={3} placeholder="List prohibited actions, sensitive information boundaries, and escalation cases…" />
+              </label>
+              <div role="note" className="lp-wk-note">
+                Tool actions require approval. The worker uses this Space&apos;s knowledge only; it does not inherit a creator&apos;s private files or data from another Space. Add and review approved source material in this Space before relying on it.
+              </div>
+            </> : <label className="lp-bx-field">
+              Instructions
+              <textarea value={cInstr} onChange={(e) => setCInstr(e.target.value)} rows={5} placeholder="How this agent should behave, what it's for, any rules it must follow…" />
+            </label>}
+            {!guidedDomainMode && <fieldset className="lp-bx-fieldset">
+              <legend>Tools it can use</legend>
+              {caps === null ? <p className="lp-bx-muted">Loading…</p> : (
+                <div className="lp-wk-checks">
+                  {caps.prebuilts.map((p) => (
+                    <label key={p.name} className="lp-bx-check">
+                      <input type="checkbox" checked={cTools.has(p.name)} onChange={(e) => toggleIn(setCTools, p.name, e.target.checked)} />
+                      <span title={p.description}>{p.name}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+              <p className="lp-bx-muted">r2-workspace, memory and notifications are always included.</p>
+            </fieldset>}
+            {!guidedDomainMode && <fieldset className="lp-bx-fieldset">
+              <legend>Skills directory</legend>
+              {skillDirectory.length === 0 ? <p className="lp-bx-muted">No installable skills are available yet.</p> : (
+                <div className="lp-wk-checks lp-wk-scroll">
+                  {skillDirectory.map((skill) => (
+                    <label key={skill.name} className="lp-bx-check">
+                      <input type="checkbox" checked={cSkills.has(skill.name)} onChange={(e) => toggleIn(setCSkills, skill.name, e.target.checked)} />
+                      <span><strong>{skill.name}</strong><small>{skill.description}</small></span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </fieldset>}
+            {!guidedDomainMode && <fieldset className="lp-bx-fieldset">
+              <legend>Connected apps</legend>
+              {connectorDirectory.length === 0 ? <p className="lp-bx-muted">No connected apps are available yet.</p> : (
+                <div className="lp-wk-checks lp-wk-scroll">
+                  {connectorDirectory.map((connector) => (
+                    <label key={connector.id} className="lp-bx-check" data-disabled={!connector.connected || undefined}>
+                      <input type="checkbox" disabled={!connector.connected} checked={cConnectors.has(connector.id)} onChange={(e) => toggleIn(setCConnectors, connector.id, e.target.checked)} />
+                      <span><strong>{connector.name}</strong><small>{connector.connected ? connector.category : "Connect this app first"}</small></span>
+                    </label>
+                  ))}
+                </div>
+              )}
+            </fieldset>}
+            <div className="lp-wk-two">
+              {!guidedDomainMode && <label className="lp-bx-field">
+                Archetype (optional)
+                <select value={cArchetype} onChange={(e) => setCArchetype(e.target.value)}>
+                  <option value="">No restriction — use exactly the tools checked above</option>
+                  {archetypes.map((a) => <option key={a.role} value={a.role}>{a.label}</option>)}
+                </select>
+                {cArchetype && <small className="lp-bx-muted">
+                  {archetypes.find((a) => a.role === cArchetype)?.description}
+                  {" "}Anything checked above outside this role&apos;s allowed tools won&apos;t be granted.
+                </small>}
+              </label>}
+              {!guidedDomainMode && <label className="lp-bx-field">
+                Autonomy
+                <select value={cMode} onChange={(e) => setCMode(e.target.value as typeof cMode)}>
+                  <option value="always_ask">Always ask before acting</option>
+                  <option value="gate_unless_listed">Ask for anything not pre-approved</option>
+                  <option value="yolo">Run within granted access and limits</option>
+                </select>
+              </label>}
+              <label className="lp-bx-field">
+                Project (optional)
+                <select value={cProject} onChange={(e) => setCProject(e.target.value)}>
+                  <option value="">No project (space-wide)</option>
+                  {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                </select>
+              </label>
+            </div>
+            <div className="lp-bx-row-actions lp-wk-end">
+              <button type="button" className="lp-bx-btn" onClick={() => setCustomOpen(false)}>Cancel</button>
+              <button type="button" className="lp-bx-btn lp-bx-btn-dark" disabled={creating || builderIncomplete} onClick={() => void submitCustomAgent()}>
+                {creating ? "Creating…" : "Create worker"}
+              </button>
+            </div>
+          </section>
+        )}
+
+        {loading ? (
+          <div className="lp-bx-card lp-bx-empty"><output>Loading…</output></div>
+        ) : failed ? (
+          <div className="lp-bx-card lp-bx-alert" role="alert">
+            <span>Couldn&apos;t load the agent list just now.</span>
+            <button type="button" className="lp-bx-btn lp-bx-btn-sm" onClick={() => window.location.reload()}>Try again</button>
+          </div>
+        ) : (
+          <div className="lp-bx-grid">
+            {agents.map((a) => {
+              const color = botColor(a.id);
+              return (
+                <Link
+                  key={a.id}
+                  href={`/p/${product.slug}/agents/${encodeURIComponent(a.id)}`}
+                  className="lp-bx-card lp-bx-bot lp-wk-card"
+                  style={{ ["--lp-bot" as string]: color.hex, ["--lp-bot-rgb" as string]: color.rgb }}
+                >
+                  <div className="lp-bx-bot-head">
+                    <LiveBotAvatar id={a.id} name={a.name ?? a.id} size={44} />
+                    <span className="lp-bx-bot-name">
+                      <strong>{a.name ?? a.id}</strong>
+                      <span>Worker</span>
+                    </span>
+                  </div>
+                  <p className="lp-wk-desc">{a.description || "No description yet."}</p>
+                  <span className="lp-bx-link lp-wk-open">Configure →</span>
+                </Link>
+              );
+            })}
+            <button type="button" className="lp-bx-hire" onClick={() => void openCustomBuilder()}>
+              <span className="lp-bx-hire-icon" aria-hidden="true"><LiveIcon name="plus" size={20} /></span>
+              <strong>Create a worker</strong>
+              <span>{agents.length === 0 ? "No workers here yet. Your Space Assistant can delegate work; create a reusable worker here when you need one." : "Give it instructions, tools and how much it may do on its own."}</span>
+            </button>
+          </div>
+        )}
+      </div>
       <Toast toast={toast} />
-    </LivePage>
+    </div>
   );
 }
-
-const inputStyle: React.CSSProperties = {
-  width: "100%", padding: "8px 10px", fontSize: 13, borderRadius: 8,
-  border: "1px solid var(--border)", background: "var(--surface, var(--bg))", color: "var(--text)",
-};
