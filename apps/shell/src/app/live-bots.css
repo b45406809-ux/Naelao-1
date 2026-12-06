@@ -1318,3 +1318,41 @@
     min-height: 64px;
   }
 }
+
+/* MBots: compact bot cards on phones — no filter chips, round Chat / Settings buttons beside the
+   name, one line of current work. */
+@media (max-width: 900px) {
+  .lp-bx-chips {
+    display: none;
+  }
+  .lp-bx-bot {
+    position: relative;
+    gap: 10px;
+  }
+  .lp-bx-bot .lp-bx-bot-head {
+    padding-right: 96px;
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+  .lp-bx-bot .lp-bx-bot-actions {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    display: flex;
+    gap: 8px;
+    margin: 0;
+  }
+  .lp-bx-bot .lp-bx-bot-actions .lp-bx-btn {
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    border-radius: 50%;
+  }
+  .lp-bx-bot .lp-bx-btn-text,
+  .lp-bx-bot .lp-bx-meta,
+  .lp-bx-bot .lp-bx-plan-next {
+    display: none;
+  }
+}

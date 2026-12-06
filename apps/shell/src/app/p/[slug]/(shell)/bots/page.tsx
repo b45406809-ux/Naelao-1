@@ -474,13 +474,13 @@ export default function ProjectBotsPage() {
                         {weekChats} chat{weekChats === 1 ? "" : "s"} this week{owner ? ` · ${owner}` : ""}
                       </div>
                       <div className="lp-bx-bot-actions">
-                        <button type="button" className="lp-bx-btn lp-bx-btn-dark" disabled={creatingProjectId !== null} onClick={() => void startBotThread(project)}>
+                        <button type="button" className="lp-bx-btn lp-bx-btn-dark" aria-label={`Chat with ${name}`} disabled={creatingProjectId !== null} onClick={() => void startBotThread(project)}>
                           <LiveIcon name="chat" size={16} />
-                          {creatingProjectId === project.id ? "Opening…" : "Chat"}
+                          <span className="lp-bx-btn-text">{creatingProjectId === project.id ? "Opening…" : "Chat"}</span>
                         </button>
-                        <button type="button" className="lp-bx-btn" onClick={() => router.push(botHref(product.slug, project.id))}>
+                        <button type="button" className="lp-bx-btn" aria-label={`${name} settings`} onClick={() => router.push(botHref(product.slug, project.id))}>
                           <LiveIcon name="gear" size={16} />
-                          Settings
+                          <span className="lp-bx-btn-text">Settings</span>
                         </button>
                       </div>
                     </article>

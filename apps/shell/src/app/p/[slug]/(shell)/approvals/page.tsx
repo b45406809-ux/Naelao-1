@@ -259,7 +259,7 @@ export default function ApprovalsPage() {
   }
 
   const list = tab === "decided" ? decided : items;
-  const selected = list.find((a) => a.id === selectedId) ?? (isPhone ? null : list[0]) ?? null;
+  const selected = list.find((a) => a.id === selectedId) ?? (isPhone && selectedId === "" ? null : list[0]) ?? null;
   const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).getTime();
   const decidedThisMonth = decided.filter((a) => Date.parse(a.created_at) >= monthStart).length;
   const autoRules = policy?.auto_approved_actions ?? [];
