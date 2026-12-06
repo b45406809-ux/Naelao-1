@@ -18,8 +18,10 @@ export interface LiveBotEntry {
   /** Status dot: "working" (green), "needs" (orange) or idle (grey). */
   tone?: "working" | "needs" | "idle";
   active?: boolean;
-  /** Live plan steps of this bot's open run, oldest first; the last is current while running. */
+  /** Live plan steps of this bot's latest run, oldest first; the last is current while running. */
   liveSteps?: string[];
+  /** True while that run is still going. */
+  liveRunning?: boolean;
 }
 
 export interface LiveGroupEntry {
@@ -44,6 +46,11 @@ export interface LiveSidebarProps {
   onNavigate: (key: string) => void;
   onNewSession?: () => void;
   onOpenSearch: () => void;
+  onOpenActivity: () => void;
+  /** Orange dot on the bell when something needs the person. */
+  activityDot?: boolean;
+  /** One row of quick tools above the Space card (V1 board: exactly four). */
+  tools: LiveNavEntry[];
   bots: LiveBotEntry[];
   onOpenBot: (id: string) => void;
   onAllBots: () => void;
@@ -98,6 +105,7 @@ export function LiveSidebar(props: LiveSidebarProps) {
     .filter(Boolean)
     .join(" ");
   const bots = props.bots.slice(0, BOTS_SHOWN);
+  const [openBots, setOpenBots] = React.useState<Record<string, boolean>>({});
   return (
     <nav id="sidebar" className={className} aria-label="Main">
       <div className="lp-side-head">
@@ -113,24 +121,45 @@ export function LiveSidebar(props: LiveSidebarProps) {
           </button>
         ) : (
           <>
-            <span className="lp-brand">{props.brandName}</span>
-            <button
-              type="button"
-              className="lp-icon-btn lp-desktop-only"
-              aria-label="Collapse sidebar"
-              title="Collapse sidebar"
-              onClick={props.onToggleCollapse}
-            >
-              <LiveIcon name="panel" />
-            </button>
-            <button
-              type="button"
-              className="lp-icon-btn lp-mobile-only"
-              aria-label="Close menu"
-              onClick={props.onCloseMobile}
-            >
-              <LiveIcon name="close" />
-            </button>
+            <span className="lp-brand lp-wordmark">{props.brandName.toLowerCase()}</span>
+            <span className="lp-head-tools">
+              <button
+                type="button"
+                className="lp-icon-btn"
+                aria-label="Search or jump to"
+                title="Search or jump to (⌘K)"
+                onClick={props.onOpenSearch}
+              >
+                <LiveIcon name="search" size={16} />
+              </button>
+              <button
+                type="button"
+                className="lp-icon-btn lp-bell"
+                aria-label={props.activityDot ? "Activity, something needs you" : "Activity"}
+                title="Activity"
+                onClick={props.onOpenActivity}
+              >
+                <LiveIcon name="bell" size={16} />
+                {props.activityDot ? <span className="lp-bell-dot" aria-hidden="true" /> : null}
+              </button>
+              <button
+                type="button"
+                className="lp-icon-btn lp-desktop-only"
+                aria-label="Collapse sidebar"
+                title="Collapse sidebar"
+                onClick={props.onToggleCollapse}
+              >
+                <LiveIcon name="panel" size={16} />
+              </button>
+              <button
+                type="button"
+                className="lp-icon-btn lp-mobile-only"
+                aria-label="Close menu"
+                onClick={props.onCloseMobile}
+              >
+                <LiveIcon name="close" size={16} />
+              </button>
+            </span>
           </>
         )}
       </div>
@@ -148,17 +177,17 @@ export function LiveSidebar(props: LiveSidebarProps) {
         </button>
       ) : null}
 
-      <button
-        type="button"
-        className="lp-search-row"
-        onClick={props.onOpenSearch}
-        aria-label="Search or jump to"
-        title="Search or jump to (⌘K)"
-      >
-        <LiveIcon name="search" size={16} />
-        <span className="lp-text lp-search-label">Search or jump to…</span>
-        <kbd className="lp-text">⌘K</kbd>
-      </button>
+      {collapsed ? (
+        <button
+          type="button"
+          className="lp-search-row"
+          onClick={props.onOpenSearch}
+          aria-label="Search or jump to"
+          title="Search or jump to (⌘K)"
+        >
+          <LiveIcon name="search" size={16} />
+        </button>
+      ) : null}
 
       <div className="lp-nav">
         {props.nav.map((item) => (
@@ -190,65 +219,101 @@ export function LiveSidebar(props: LiveSidebarProps) {
       {bots.length > 0 || props.groups.length > 0 ? (
         <div className="lp-section">
           <div className="lp-section-head lp-text">
-            <span>Bots &amp; groups</span>
+            <span>Bots &amp; groups · live</span>
             <button type="button" className="lp-link" onClick={props.onAllBots}>
               All
             </button>
           </div>
-          {bots.map((bot) => (
-            <React.Fragment key={bot.id}>
-            <button
-              type="button"
-              className={["lp-bot-row", bot.active ? "is-active" : ""]
-                .filter(Boolean)
-                .join(" ")}
-              style={
-                bot.active
-                  ? { background: `rgba(${botColor(bot.id).rgb},0.10)` }
-                  : undefined
-              }
-              onClick={() => props.onOpenBot(bot.id)}
-              title={bot.status ? `${bot.name} · ${bot.status}` : bot.name}
-              aria-label={bot.name}
-            >
-              <Avatar id={bot.id} name={bot.name} tone={bot.tone} />
-              <span className="lp-bot-text lp-text">
-                <strong>{bot.name}</strong>
-                {bot.liveSteps?.length ? (
-                  <span>Working now</span>
-                ) : bot.status ? (
-                  <span>{bot.status}</span>
-                ) : null}
-              </span>
-              {bot.liveSteps?.length ? (
-                <span className="lp-live-count" aria-hidden="true">
-                  {bot.liveSteps.length}
-                </span>
-              ) : null}
-            </button>
-            {bot.liveSteps?.length ? (
-              <ol className="lp-live-steps lp-text" aria-label={`${bot.name} live plan`}>
-                {bot.liveSteps.map((label, index) => {
-                  const current = index === (bot.liveSteps?.length ?? 0) - 1;
-                  return (
-                    <li
-                      // biome-ignore lint/suspicious/noArrayIndexKey: steps are an ordered, append-only trail
-                      key={`${index}-${label}`}
-                      className={current ? "is-current" : "is-done"}
-                      aria-current={current ? "step" : undefined}
-                      style={current ? { color: botColor(bot.id).hex } : undefined}
-                    >
-                      <span className="lp-live-mark" aria-hidden="true">
-                        {current ? "" : "✓"}
+          {bots.map((bot) => {
+            const steps = bot.liveSteps ?? [];
+            const open = !collapsed && (openBots[bot.id] ?? Boolean(bot.liveRunning || bot.active));
+            const stepsId = `lp-steps-${bot.id}`;
+            const color = botColor(bot.id);
+            const subtitle = bot.liveRunning
+              ? `step ${Math.max(steps.length, 1)} · working`
+              : steps.length
+                ? `done · ${steps.length} step${steps.length === 1 ? "" : "s"}`
+                : bot.status;
+            return (
+              <div
+                key={bot.id}
+                className={["lp-bot-item", bot.active ? "is-active" : "", open ? "is-open" : ""]
+                  .filter(Boolean)
+                  .join(" ")}
+                style={bot.active ? { background: `rgba(${color.rgb},0.10)` } : undefined}
+              >
+                <div className="lp-bot-line">
+                  <button
+                    type="button"
+                    className="lp-bot-row"
+                    onClick={() => props.onOpenBot(bot.id)}
+                    title={subtitle ? `${bot.name} · ${subtitle}` : bot.name}
+                    aria-label={bot.name}
+                  >
+                    <Avatar id={bot.id} name={bot.name} tone={bot.tone} />
+                    <span className="lp-bot-text lp-text">
+                      <strong>{bot.name}</strong>
+                      {subtitle ? <span>{subtitle}</span> : null}
+                    </span>
+                    {collapsed && bot.liveRunning && steps.length ? (
+                      <span className="lp-live-count" aria-hidden="true">
+                        {steps.length}
                       </span>
-                      <span className="lp-live-label">{label}</span>
-                    </li>
-                  );
-                })}
-              </ol>
-            ) : null}
-            </React.Fragment>
-          ))}
+                    ) : null}
+                  </button>
+                  {!collapsed ? (
+                    <button
+                      type="button"
+                      className="lp-bot-toggle"
+                      aria-expanded={open}
+                      aria-controls={stepsId}
+                      aria-label={`${open ? "Hide" : "Show"} ${bot.name} steps`}
+                      title={open ? "Hide steps" : "Show steps"}
+                      onClick={() =>
+                        setOpenBots((current) => ({ ...current, [bot.id]: !open }))
+                      }
+                    >
+                      <LiveIcon name="chevron" size={12} />
+                    </button>
+                  ) : null}
+                </div>
+                {open ? (
+                  steps.length ? (
+                    <ol
+                      id={stepsId}
+                      className="lp-live-steps lp-text"
+                      aria-label={`${bot.name} plan steps`}
+                      style={{ borderLeftColor: color.hex }}
+                    >
+                      {steps.map((label, index) => {
+                        const current = Boolean(bot.liveRunning) && index === steps.length - 1;
+                        return (
+                          <li
+                            // biome-ignore lint/suspicious/noArrayIndexKey: steps are an ordered, append-only trail
+                            key={`${index}-${label}`}
+                            className={current ? "is-current" : "is-done"}
+                            aria-current={current ? "step" : undefined}
+                          >
+                            <span
+                              className="lp-step-mark"
+                              aria-hidden="true"
+                              style={current ? { borderColor: color.hex } : undefined}
+                            />
+                            <span className="lp-live-label">{label}</span>
+                            {current ? <span className="lp-step-now">now</span> : null}
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  ) : (
+                    <p id={stepsId} className="lp-steps-empty lp-text">
+                      No plan running. Steps show here while {bot.name} works.
+                    </p>
+                  )
+                ) : null}
+              </div>
+            );
+          })}
           {props.groups.map((group) => (
             <button
               key={group.threadId}
@@ -286,6 +351,23 @@ export function LiveSidebar(props: LiveSidebarProps) {
       ) : null}
 
       <div className="lp-side-foot">
+        <div className="lp-foot-tools" aria-label="Quick tools">
+          {props.tools.slice(0, 4).map((tool) => (
+            <button
+              key={tool.key}
+              type="button"
+              className={["lp-foot-tool", props.activeKey === tool.key ? "is-active" : ""]
+                .filter(Boolean)
+                .join(" ")}
+              aria-label={tool.label}
+              aria-current={props.activeKey === tool.key ? "page" : undefined}
+              title={tool.label}
+              onClick={() => props.onNavigate(tool.key)}
+            >
+              <LiveIcon name={tool.icon} size={16} />
+            </button>
+          ))}
+        </div>
         {props.space.open && !collapsed ? (
           <div
             className="lp-space-menu space-switcher-dropdown open"

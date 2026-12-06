@@ -9,8 +9,9 @@ export interface LiveRunSnapshot {
   botId: string;
   threadId?: string | undefined;
   running: boolean;
-  /** Short human labels, oldest first. The last one is current while `running`. */
-  steps: string[];
+  /** Short human labels, oldest first. The last one is current while `running`. Left out, or
+   *  empty once a run ends, it means "keep the last steps I sent" (the sidebar shows them done). */
+  steps?: string[];
 }
 
 export function publishLiveRun(snapshot: LiveRunSnapshot): void {
@@ -37,4 +38,17 @@ export function compactSteps(labels: string[], max = 4): string[] {
     out.push(clean);
   }
   return out.slice(-max);
+}
+
+export interface LiveRunState {
+  running: boolean;
+  steps: string[];
+}
+
+/** Folds a snapshot into a bot's last known run: a new run replaces the trail, an ended run keeps
+ *  its last steps (now all done) so the sidebar drop-down still shows what the bot did. */
+export function foldLiveRun(previous: LiveRunState | undefined, snapshot: LiveRunSnapshot): LiveRunState {
+  const steps = snapshot.steps ?? [];
+  if (snapshot.running) return { running: true, steps };
+  return { running: false, steps: steps.length ? steps : previous?.steps ?? [] };
 }

@@ -677,9 +677,9 @@ export function Chat({
     if (!projectId) return;
     const lastIndex = liveActivity.length - 1;
     const steps = compactSteps(liveActivity.filter(step => !step.partial).map((step, index) => stepLabel(step, isLoading && index === lastIndex)));
-    publishLiveRun({ botId: projectId, threadId, running: isLoading, steps: isLoading ? steps : [] });
+    publishLiveRun({ botId: projectId, threadId, running: isLoading, steps });
   }, [projectId, threadId, isLoading, liveActivity]);
-  React.useEffect(() => () => { if (projectId) publishLiveRun({ botId: projectId, threadId, running: false, steps: [] }); }, [projectId, threadId]);
+  React.useEffect(() => () => { if (projectId) publishLiveRun({ botId: projectId, threadId, running: false }); }, [projectId, threadId]);
   // Live plan UI phone chat (MChat / MChatTabs boards): below 900 px the header's top-right ⋯ opens
   // a "This chat" sheet with the pill tabs (Chat plus this chat's open workspace tabs), the plan
   // strip, colour and the tab picker. A workspace tab fills the screen instead of a drawer. Group

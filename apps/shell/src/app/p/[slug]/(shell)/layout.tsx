@@ -20,7 +20,7 @@ import { useProductAuth } from "@/lib/auth-provider";
 import { ActiveSpaceProvider, useActiveSpace } from "@/lib/active-space-context";
 import { PresentationProfileProvider } from "@/lib/presentation-profile";
 import { botChatHref, botHref } from "@/lib/bot-routes";
-import { subscribeLiveRun } from "@/lib/live-run-bus";
+import { foldLiveRun, type LiveRunState, subscribeLiveRun } from "@/lib/live-run-bus";
 import {
   getShellManifest,
   getMe,
@@ -58,6 +58,14 @@ const LIVE_PRIMARY_NAV: LiveNavEntry[] = [
   { key: "approvals", icon: "check", label: "Approvals" },
   { key: "sessions", icon: "chat", label: "Sessions" },
   { key: "discover", icon: "compass", label: "Discover" },
+];
+
+// V1 board: one row of four quick tools above the Space card (all also in ⌘K).
+const LIVE_FOOT_TOOLS: LiveNavEntry[] = [
+  { key: "workflows", label: "Workflows", icon: "clock" },
+  { key: "analytics", label: "Analytics", icon: "chart" },
+  { key: "connectors", label: "Apps", icon: "plug" },
+  { key: "settings", label: "Settings", icon: "gear" },
 ];
 
 const LIVE_WORKSPACE: Array<{
@@ -315,18 +323,20 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
 
   // Live plan UI (LP3): steps of each bot's open run, published by the chat.
   // Hooks stay above the loading return below (Rules of Hooks).
-  const [liveRuns, setLiveRuns] = React.useState<Record<string, string[]>>({});
+  const [liveRuns, setLiveRuns] = React.useState<Record<string, LiveRunState>>({});
   React.useEffect(
     () =>
       subscribeLiveRun((snapshot) =>
         setLiveRuns((current) => {
-          const steps = snapshot.running ? snapshot.steps : [];
-          const previous = current[snapshot.botId] ?? [];
-          if (previous.join("\n") === steps.join("\n")) return current;
-          const next = { ...current };
-          if (steps.length) next[snapshot.botId] = steps;
-          else delete next[snapshot.botId];
-          return next;
+          const previous = current[snapshot.botId];
+          const next = foldLiveRun(previous, snapshot);
+          if (
+            previous &&
+            previous.running === next.running &&
+            previous.steps.join("\n") === next.steps.join("\n")
+          )
+            return current;
+          return { ...current, [snapshot.botId]: next };
         }),
       ),
     [],
@@ -503,6 +513,9 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
           setMobileNavOpen(false);
           setPaletteOpen(true);
         }}
+        onOpenActivity={() => go("notifications")}
+        activityDot={pendingApprovals > 0}
+        tools={LIVE_FOOT_TOOLS}
         bots={sortedBots.map((bot) => ({
           id: bot.id,
           name: bot.name,
@@ -511,9 +524,11 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
             : bot.role === "space"
               ? "Space bot"
               : bot.description || "Bot",
-          tone: liveRuns[bot.id]?.length ? "working" : bot.bot_paused ? "idle" : "working",
+          tone: liveRuns[bot.id]?.running ? "working" : "idle",
           active: bot.id === activeBotId,
-          ...(liveRuns[bot.id]?.length ? { liveSteps: liveRuns[bot.id] } : {}),
+          ...((run) => (run?.steps.length ? { liveSteps: run.steps, liveRunning: run.running } : {}))(
+            liveRuns[bot.id],
+          ),
         }))}
         onOpenBot={(id) => router.push(botHref(product.slug, id))}
         onAllBots={() => go("bots")}
