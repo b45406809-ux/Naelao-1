@@ -169,7 +169,8 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
   // The workspace opens with the global navigation collapsed so the active canvas gets the
   // attention. Keep the choice per product, while preserving the compact default for new users.
   const sidebarKey = `naelao-sidebar-collapsed:${product.slug}`;
-  const [sidebarCollapsed, setSidebarCollapsed] = React.useState(true);
+  // Live plan UI boards open with the full sidebar; the icon rail is a choice the person makes.
+  const [sidebarCollapsed, setSidebarCollapsed] = React.useState(false);
   React.useEffect(() => {
     const stored = window.localStorage.getItem(sidebarKey);
     if (stored !== null) setSidebarCollapsed(stored !== "0");
