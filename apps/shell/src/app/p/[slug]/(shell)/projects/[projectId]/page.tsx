@@ -37,6 +37,13 @@ import {
   deleteKbDocument,
   getExternalKnowledgePublicationSources,
   getProject,
+  getAgentPolicy,
+  updateAgentPolicy,
+  getAssistantCapabilities,
+  getShellManifest,
+  updateModelConfig,
+  type AgentPolicy,
+  type AssistantCapabilities,
   getProjectUsageSummary,
   getWebsiteKnowledgeCrawlCapability,
   getWebsiteKnowledgeCrawlStatus,
@@ -90,12 +97,26 @@ import * as React from "react";
 import { GroupThreadMark } from "@/lib/botAvatar";
 import { botChatHref, botHref } from "@/lib/bot-routes";
 import { LiveBotAvatar } from "@/components/live/LivePage";
-import { BotSettingsPhoneTabs } from "@/components/live/BotSettingsPhoneTabs";
 import { LiveIcon } from "@/components/live/icons";
 import { BotGroupsList } from "@/components/live/BotGroupsList";
 import { botColor } from "@/lib/bot-color";
 import "@/app/live-pages.css";
 import "@/app/live-bots.css";
+import "@/app/live-botsettings.css";
+import { presentAutonomyPolicy } from "@naelao/agent-sdk";
+import { ALLOWED_MODELS, GLM_5_3_FLASH_MODEL, effortOptionsForModel, isValidEffortLevel } from "@naelao/billing-core";
+
+const BOT_SECTIONS = ["about", "instructions", "autonomy", "skills", "channels", "memory", "keys", "chats", "groups", "limits", "advanced"] as const;
+type BotSection = (typeof BOT_SECTIONS)[number];
+
+/** Short model names for the Brain and reach select (same allowlist as the Dashboard picker). */
+const MODEL_SHORT_LABELS: Record<string, string> = {
+  "openrouter/z-ai/glm-5.3-flash": "GLM 5.3 Flash",
+  "openrouter/deepseek/deepseek-v4.1-flash-1017": "DeepSeek V4.1 Flash",
+  "openrouter/anthropic/claude-haiku-5.5": "Claude Haiku 5.5",
+  "openrouter/anthropic/claude-sonnet-5.5": "Claude Sonnet 5.5",
+  "openrouter/anthropic/claude-opus-5.5": "Claude Opus 5.5",
+};
 
 /** The built-in planner every bot uses unless its owner picks another agent. */
 const DEFAULT_PLANNER_ID = "naelao-agent";
@@ -208,6 +229,151 @@ export default function ProjectDetailPage() {
   const [mentionPolicyLoadFailed, setMentionPolicyLoadFailed] = React.useState(false);
 
   const creds = session ? { sessionToken: session.session_token, endUserId: session.end_user_id } : null;
+
+  // ── V1 Bot settings board state ──
+  const [section, setSection] = React.useState<BotSection>(() => {
+    const requested = searchParams.get("section");
+    if (requested && (BOT_SECTIONS as readonly string[]).includes(requested)) return requested as BotSection;
+    if (searchParams.get("setup") === "knowledge") return "memory";
+    if (searchParams.get("departmentId")) return "advanced";
+    return "autonomy";
+  });
+  React.useEffect(() => {
+    if (searchParams.get("setup") === "knowledge") setSection("memory");
+    else if (searchParams.get("departmentId")) setSection("advanced");
+  }, [searchParams]);
+  const [askText, setAskText] = React.useState("");
+  const [agentPolicy, setAgentPolicy] = React.useState<AgentPolicy | null>(null);
+  const [policyError, setPolicyError] = React.useState<string | null>(null);
+  const [savingPolicy, setSavingPolicy] = React.useState(false);
+  const [addingAction, setAddingAction] = React.useState(false);
+  const [actionDraft, setActionDraft] = React.useState("");
+  const [botCaps, setBotCaps] = React.useState<AssistantCapabilities | null>(null);
+  const [shellModel, setShellModel] = React.useState<string | null>(null);
+  const [shellEffort, setShellEffort] = React.useState<string | null>(null);
+  const [savingModel, setSavingModel] = React.useState(false);
+  const policyAgentKey = project?.default_agent_id ?? null;
+
+  React.useEffect(() => {
+    let current = true;
+    setAgentPolicy(null);
+    setPolicyError(null);
+    if (!creds || !policyAgentKey) return () => { current = false; };
+    void getAgentPolicy(activeSpaceId, policyAgentKey, creds)
+      .then((policy) => { if (current) setAgentPolicy(policy); })
+      .catch(() => { if (current) setPolicyError("Couldn't load how much this bot does alone. Refresh to try again."); });
+    return () => { current = false; };
+  }, [activeSpaceId, policyAgentKey, session]);
+
+  React.useEffect(() => {
+    let current = true;
+    if (!creds) return () => { current = false; };
+    void getAssistantCapabilities(activeSpaceId, creds, params.projectId)
+      .then((caps) => { if (current) setBotCaps(caps); })
+      .catch(() => { if (current) setBotCaps({ prebuilts: [], skills: [], prebuilt_count: 0, skill_count: 0 }); });
+    void getShellManifest(activeSpaceId, creds)
+      .then((manifest) => { if (current) { setShellModel(manifest.model ?? null); setShellEffort(manifest.effort ?? null); } })
+      .catch(() => {});
+    return () => { current = false; };
+  }, [activeSpaceId, params.projectId, session]);
+
+  async function patchPolicy(patch: Partial<AgentPolicy>, failure: string): Promise<boolean> {
+    if (!creds || !policyAgentKey) return false;
+    setSavingPolicy(true);
+    try {
+      setAgentPolicy(await updateAgentPolicy(activeSpaceId, policyAgentKey, creds, patch));
+      return true;
+    } catch (err) {
+      show(err instanceof Error ? err.message : failure);
+      return false;
+    } finally {
+      setSavingPolicy(false);
+    }
+  }
+
+  async function handleAutonomyChoice(choice: "always" | "listed" | "granted") {
+    if (!agentPolicy) return;
+    if (choice === "always") {
+      const listed = agentPolicy.auto_approved_actions ?? [];
+      if (listed.length > 0 && !window.confirm(`Always ask means clearing the ${listed.length} pre-approved action${listed.length === 1 ? "" : "s"}. Continue?`)) return;
+      await patchPolicy({ approval_mode: "always_ask", auto_approved_actions: [] }, "Couldn't change autonomy (admin role required)");
+    } else if (choice === "listed") {
+      const ok = await patchPolicy({ approval_mode: "always_ask" }, "Couldn't change autonomy (admin role required)");
+      if (ok && (agentPolicy.auto_approved_actions ?? []).length === 0) {
+        setAddingAction(true);
+        show("Add the actions it may run without asking");
+      }
+    } else {
+      await patchPolicy({ approval_mode: "yolo" }, "Couldn't change autonomy (admin role required)");
+    }
+  }
+
+  async function handleAddApproved() {
+    const action = actionDraft.trim();
+    if (!agentPolicy || !action) return;
+    const current = agentPolicy.auto_approved_actions ?? [];
+    if (current.includes(action)) { setActionDraft(""); return; }
+    if (await patchPolicy({ auto_approved_actions: [...current, action] }, "Couldn't update the list (admin role required)")) {
+      setActionDraft("");
+      setAddingAction(false);
+    }
+  }
+
+  async function handleRemoveApproved(action: string) {
+    if (!agentPolicy) return;
+    await patchPolicy({ auto_approved_actions: (agentPolicy.auto_approved_actions ?? []).filter((item) => item !== action) }, "Couldn't update the list (admin role required)");
+  }
+
+  async function handleAskBeforeShell(ask: boolean) {
+    if (!agentPolicy) return;
+    const current = agentPolicy.ask_before_actions ?? [];
+    const next = ask ? (current.includes("Bash") ? current : [...current, "Bash"]) : current.filter((item) => item !== "Bash");
+    await patchPolicy({ ask_before_actions: next }, "Couldn't update shell approval (admin role required)");
+  }
+
+  async function handleModelChange(model: string) {
+    if (!creds) return;
+    setSavingModel(true);
+    try {
+      const keepEffort = shellEffort && isValidEffortLevel(model, shellEffort) ? shellEffort : undefined;
+      const saved = await updateModelConfig(activeSpaceId, creds, model, keepEffort);
+      setShellModel(saved.model);
+      setShellEffort(saved.effort ?? keepEffort ?? null);
+    } catch (err) {
+      show(err instanceof Error ? err.message : "Couldn't change the model (owner or admin only)");
+    } finally {
+      setSavingModel(false);
+    }
+  }
+
+  async function handleEffortChange(effort: string) {
+    if (!creds) return;
+    setSavingModel(true);
+    try {
+      const saved = await updateModelConfig(activeSpaceId, creds, shellModel ?? GLM_5_3_FLASH_MODEL, effort);
+      setShellEffort(saved.effort ?? effort);
+    } catch (err) {
+      show(err instanceof Error ? err.message : "Couldn't change the effort (owner or admin only)");
+    } finally {
+      setSavingModel(false);
+    }
+  }
+
+  /** "Ask <bot> to change itself": opens a new owner chat with the request as its first message. */
+  async function handleAskToChange() {
+    const text = askText.trim();
+    if (!creds || !text || creating) return;
+    setCreating(true);
+    try {
+      const created = await createThread(activeSpaceId, creds, { project_id: params.projectId, title: "Change request", thread_tier: tierForChatKind("owner") });
+      setAskText("");
+      router.push(botChatHref(product.slug, params.projectId, created.id, { q: text }));
+    } catch (err) {
+      show(err instanceof Error ? err.message : "Couldn't open a chat");
+    } finally {
+      setCreating(false);
+    }
+  }
 
   React.useEffect(() => {
     let current = true;
@@ -1038,49 +1204,232 @@ export default function ProjectDetailPage() {
     else void handleNewThread("owner");
   };
 
+  // ── V1 Bot settings board: header with ask/pause, a profile card with section nav and stats on
+  // the left, the selected section on the right (Autonomy is the board's default view). ──
+  const policyAgentId = project.default_agent_id;
+  const policyShared = policyAgentId ? allProjects.filter((p) => p.id !== project.id && p.default_agent_id === policyAgentId).length : 0;
+  const autonomyChoice: "always" | "listed" | "granted" | null = !agentPolicy ? null
+    : agentPolicy.approval_mode === "yolo" ? "granted"
+      : (agentPolicy.auto_approved_actions?.length ?? 0) > 0 ? "listed" : "always";
+  const askBefore = agentPolicy?.ask_before_actions ?? [];
+  const autoApproved = agentPolicy?.auto_approved_actions ?? [];
+  const weekAgo = Date.now() - 7 * 86_400_000;
+  const chatsThisWeek = threads.filter((t) => new Date(t.updated_at).getTime() >= weekAgo).length;
+  const recentlyActive = lastActivityAt ? Date.now() - new Date(lastActivityAt).getTime() < 15 * 60_000 : false;
+  const statusLabel = project.bot_paused ? "Paused" : recentlyActive ? "Working" : lastActivityAt ? `Idle · active ${relativeTime(lastActivityAt)}` : "Idle";
+  const statusTone = project.bot_paused ? "muted" : recentlyActive ? "good" : "idle";
+  const since = new Date(project.created_at);
+  const sinceLabel = Number.isNaN(since.getTime()) ? null : since.toLocaleDateString(undefined, since.getFullYear() === new Date().getFullYear() ? { month: "long" } : { month: "long", year: "numeric" });
+  const roleLabel = project.role === "space" ? "Space bot" : (project.description?.trim() || ownerText);
+  const modelId = shellModel ?? GLM_5_3_FLASH_MODEL;
+  const effortOptions = effortOptionsForModel(modelId);
+  const NAV: Array<{ key: BotSection; label: string; group?: "more" }> = [
+    { key: "about", label: "About" },
+    { key: "instructions", label: "Instructions" },
+    { key: "autonomy", label: "Autonomy" },
+    { key: "skills", label: botCaps ? `Skills · ${botCaps.skill_count}` : "Skills" },
+    { key: "channels", label: "Channels" },
+    { key: "memory", label: `Memory · ${learnedFacts.length}` },
+    { key: "keys", label: "Own AI keys" },
+    { key: "chats", label: `Chats · ${threads.length}`, group: "more" },
+    { key: "groups", label: "Groups", group: "more" },
+    { key: "limits", label: "Limits and usage", group: "more" },
+    { key: "advanced", label: "Advanced", group: "more" },
+  ];
+  const AUTONOMY_CARDS: Array<{ key: "always" | "listed" | "granted"; title: string; body: string }> = [
+    { key: "always", title: "Always ask", body: `${project.name} proposes, you press go on every step.` },
+    { key: "listed", title: "Ask for anything not pre-approved", body: "Runs approved actions, asks for the rest." },
+    { key: "granted", title: "Run within granted access", body: "Works alone inside its apps and limits. Asks only past a limit." },
+  ];
+
   return (
     <div
-      className="page-view lp-page lp-bot-page lp-bs"
+      className="page-view lp-page lp-bot-page lsb"
       style={{ ["--lp-bot" as string]: color.hex, ["--lp-bot-rgb" as string]: color.rgb }}
     >
-      <div className="lp-bs-inner">
-        <header className="lp-bx-head lp-bs-head">
-          <h1>
-            <LiveBotAvatar id={project.id} name={project.name} size={36} />
-            <span>{project.name}</span>
-          </h1>
-          <span className="lp-bx-tagline">
-            {project.description?.trim() ? `${project.description.trim()} · ` : ""}{ownerText}
-            {lastActivityAt ? ` · active ${relativeTime(lastActivityAt)}` : ""}
-          </span>
-          <div className="lp-bx-actions">
-            {project.viewer_can_pause && <button type="button" className="lp-bx-btn" onClick={() => void handleBotPauseToggle()} disabled={savingPause}>
-              {savingPause ? "Saving…" : project.bot_paused ? "Resume bot" : "Pause bot"}
-            </button>}
-            {project.role !== "space" && (
-              <button type="button" className="lp-bx-btn" onClick={() => router.push(`/p/${encodeURIComponent(product.slug)}/bots?new_group=${encodeURIComponent(params.projectId)}`)} disabled={creating}>
-                New group chat
-              </button>
-            )}
-            <button type="button" className="lp-bx-btn lp-bx-btn-dark" aria-label={creating ? undefined : `Chat with ${project.name}`} onClick={openChat} disabled={creating}>
-              <LiveIcon name="chat" size={16} />
-              {creating ? "Opening…" : <>Chat<span className="lp-bs-chat-with"> with {project.name}</span></>}
-            </button>
+      <div className="lsb-inner">
+        <header className="lsb-head">
+          <div className="lsb-titles">
+            <span className="lsb-crumb"><Link href={`/p/${product.slug}/bots`}>Bots</Link> › {project.name}</span>
+            <h1>{project.name}’s settings</h1>
           </div>
+          <form className="lsb-ask" onSubmit={(event) => { event.preventDefault(); void handleAskToChange(); }}>
+            <svg aria-hidden="true" viewBox="0 0 16 16" width={14} height={14} fill="none" stroke="currentColor" strokeWidth={1.4}><path d="M8 1.5v3M8 11.5v3M1.5 8h3M11.5 8h3M3.4 3.4l2.1 2.1M10.5 10.5l2.1 2.1M3.4 12.6l2.1-2.1M10.5 5.5l2.1-2.1" /></svg>
+            <input aria-label={`Ask ${project.name} to change itself`} placeholder={`Ask ${project.name} to change itself…`} value={askText} onChange={(event) => setAskText(event.target.value)} maxLength={2000} />
+            <button type="submit" aria-label="Send" disabled={!askText.trim() || creating}>↑</button>
+          </form>
+          {project.viewer_can_pause && (
+            <button type="button" className="lsb-btn" onClick={() => void handleBotPauseToggle()} disabled={savingPause}>
+              {project.bot_paused
+                ? <><svg aria-hidden="true" viewBox="0 0 16 16" width={12} height={12} fill="currentColor"><path d="M4 2.5l9 5.5-9 5.5z" /></svg>{savingPause ? "Saving…" : `Resume ${project.name}`}</>
+                : <><svg aria-hidden="true" viewBox="0 0 16 16" width={12} height={12} fill="currentColor"><rect x="3.5" y="2.5" width="3" height="11" rx="1" /><rect x="9.5" y="2.5" width="3" height="11" rx="1" /></svg>{savingPause ? "Saving…" : `Pause ${project.name}`}</>}
+            </button>
+          )}
         </header>
 
         {Boolean(project.bot_paused) && <div role="status" className="lp-bs-paused">
           <strong>This bot is paused.</strong> New chats and automatic customer replies are held until an owner or Space admin resumes it. Work already in progress may finish.
         </div>}
 
-        {/* Phone (MBot): Overview / Groups / Pay tabs over the [data-bot-tab] groups below. */}
-        <BotSettingsPhoneTabs />
+        <div className="lsb-grid">
+          <aside className="lsb-card lsb-side" aria-label={`${project.name} profile`}>
+            <div className="lsb-profile">
+              <LiveBotAvatar id={project.id} name={project.name} size={72} />
+              <strong className="lsb-name">{project.name}</strong>
+              <span className="lsb-role">{roleLabel}{sinceLabel ? ` · since ${sinceLabel}` : ""}</span>
+              <span className={`lsb-status lsb-status-${statusTone}`}><span aria-hidden="true" />{statusLabel}</span>
+            </div>
+            <nav className="lsb-nav" aria-label="Bot settings sections">
+              {NAV.map((item, index) => (
+                <React.Fragment key={item.key}>
+                  {item.group === "more" && NAV[index - 1]?.group !== "more" && <span className="lsb-nav-sep" aria-hidden="true" />}
+                  <button type="button" aria-current={section === item.key ? "page" : undefined} className={section === item.key ? "is-active" : undefined} onClick={() => setSection(item.key)}>
+                    {item.label}
+                  </button>
+                </React.Fragment>
+              ))}
+            </nav>
+            <div className="lsb-stats">
+              <div><strong>{chatsThisWeek}</strong><span>chats this week</span></div>
+              <div><strong>{threads.length}</strong><span>chats in all</span></div>
+              <div><strong>{docs.length}</strong><span>knowledge docs</span></div>
+              <div><strong>{usageLoading ? "…" : usageSummary ? usageSummary.cost_credits.toLocaleString() : "—"}</strong><span>credits · {usageDays} days</span></div>
+            </div>
+            <button type="button" className="lsb-open" onClick={openChat} disabled={creating}>
+              {creating ? "Opening…" : `Open chat with ${project.name}`}
+            </button>
+          </aside>
 
-        <div className="lp-bs-grid">
-          <div className="lp-bs-col">
-            <div data-bot-tab="overview" className="lp-bot-tab lp-bs-stack">
+          <div className="lsb-main">
+            {section === "autonomy" && <>
+              <section className="lsb-card" aria-labelledby="lsb-alone">
+                <div className="lsb-card-head">
+                  <h2 id="lsb-alone">How much {project.name} does alone</h2>
+                  {agentPolicy && <span className="lsb-pill">{presentAutonomyPolicy(agentPolicy).label}</span>}
+                </div>
+                {!policyAgentId ? <p className="lsb-muted">This bot has no planner yet, so it always asks. Pick one under About.</p>
+                  : policyError ? <p className="lsb-muted" role="alert">{policyError}</p>
+                  : !agentPolicy ? <p className="lsb-muted" role="status">Loading…</p> : <>
+                    <div className="lsb-radios" role="radiogroup" aria-label={`How much ${project.name} does alone`}>
+                      {AUTONOMY_CARDS.map((card) => (
+                        <button key={card.key} type="button" role="radio" aria-checked={autonomyChoice === card.key} className={autonomyChoice === card.key ? "is-on" : undefined} disabled={savingPolicy} onClick={() => void handleAutonomyChoice(card.key)}>
+                          <span className="lsb-radio-dot" aria-hidden="true" />
+                          <span className="lsb-radio-text"><strong>{card.title}</strong><span>{card.body}</span></span>
+                        </button>
+                      ))}
+                    </div>
+                    {policyShared > 0 && <p className="lsb-note">This planner is shared: the setting also applies to {policyShared} other bot{policyShared === 1 ? "" : "s"} that use it.</p>}
+                  </>}
+              </section>
+
+              <div className="lsb-row">
+                <section className="lsb-card lsb-grow" aria-labelledby="lsb-never">
+                  <div className="lsb-card-head">
+                    <h2 id="lsb-never">Never needs to ask about</h2>
+                    {agentPolicy && <button type="button" className="lsb-btn lsb-btn-sm" onClick={() => setAddingAction((value) => !value)} disabled={savingPolicy}>
+                      <LiveIcon name="plus" size={12} /> Add
+                    </button>}
+                  </div>
+                  {agentPolicy ? <>
+                    {addingAction && <form className="lsb-add" onSubmit={(event) => { event.preventDefault(); void handleAddApproved(); }}>
+                      <input aria-label="Action it may run without asking" list="lsb-action-options" placeholder="Action name, e.g. send_email" value={actionDraft} onChange={(event) => setActionDraft(event.target.value)} autoFocus />
+                      <datalist id="lsb-action-options">
+                        {(botCaps?.prebuilts ?? []).filter((item) => !autoApproved.includes(item.name)).map((item) => <option key={item.name} value={item.name}>{item.description}</option>)}
+                      </datalist>
+                      <button type="submit" className="lsb-btn lsb-btn-sm lsb-btn-dark" disabled={!actionDraft.trim() || savingPolicy}>Add</button>
+                    </form>}
+                    {autoApproved.length === 0 ? <p className="lsb-muted">Nothing yet. {project.name} asks before every action.</p> : (
+                      <div className="lsb-chips">
+                        {autoApproved.map((action) => (
+                          <span key={action} className="lsb-chip">{action}
+                            <button type="button" aria-label={`Remove ${action}`} disabled={savingPolicy} onClick={() => void handleRemoveApproved(action)}>×</button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <p className="lsb-foot">{askBefore.length > 0 ? `Always asks: ${askBefore.map((a) => a === "Bash" ? "shell commands" : a).join(", ")}.` : "Spending past its limits always needs you."}</p>
+                  </> : <p className="lsb-muted">{policyAgentId ? "Loading…" : "Available once a planner is set."}</p>}
+                </section>
+
+                <section className="lsb-card lsb-limits" aria-labelledby="lsb-limits">
+                  <div className="lsb-card-head">
+                    <h2 id="lsb-limits">Limits</h2>
+                    <button type="button" className="lsb-link" onClick={() => setSection("limits")}>Change</button>
+                  </div>
+                  <div className="lsb-limit">
+                    <span>Credits per day</span>
+                    <strong>{spendCap > 0 ? (avgDaily !== null ? `${Math.round(avgDaily).toLocaleString()} of ${spendCap.toLocaleString()}` : `up to ${spendCap.toLocaleString()}`) : "No cap"}</strong>
+                    <span className="lsb-bar" aria-hidden="true"><span style={{ width: `${capShare !== null ? Math.max(2, capShare * 100) : spendCap > 0 ? 2 : 0}%` }} /></span>
+                  </div>
+                  <div className="lsb-limit">
+                    <span>Messages outside, per person a day</span>
+                    <strong>{messageCap > 0 ? `up to ${messageCap.toLocaleString()}` : "No limit"}</strong>
+                    <span className="lsb-bar" aria-hidden="true"><span style={{ width: messageCap > 0 ? "100%" : "0%" }} /></span>
+                  </div>
+                  <div className="lsb-limit">
+                    <span>Scripts and tools</span>
+                    <strong>tier {ceiling} of 6</strong>
+                    <span className="lsb-bar" aria-hidden="true"><span style={{ width: `${(ceiling / 6) * 100}%` }} /></span>
+                  </div>
+                  {agentPolicy && (
+                    <label className="lsb-switch-row">
+                      <input type="checkbox" checked={askBefore.includes("Bash")} disabled={savingPolicy} onChange={(event) => void handleAskBeforeShell(event.target.checked)} />
+                      <span className="lsb-switch" aria-hidden="true" />
+                      Ask before running shell commands
+                    </label>
+                  )}
+                </section>
+              </div>
+
+              <section className="lsb-card" aria-labelledby="lsb-brain">
+                <h2 id="lsb-brain">Brain and reach</h2>
+                <div className="lsb-brain">
+                  <div>
+                    <span className="lsb-label">Model</span>
+                    <select className="lsb-select" aria-label="Model" value={modelId} disabled={savingModel} onChange={(event) => void handleModelChange(event.target.value)}>
+                      {(ALLOWED_MODELS as readonly string[]).map((id) => <option key={id} value={id}>{MODEL_SHORT_LABELS[id] ?? id}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <span className="lsb-label">Effort</span>
+                    <div className="lsb-seg" role="radiogroup" aria-label="Effort">
+                      {effortOptions.map((option) => (
+                        <button key={option.level} type="button" role="radio" aria-checked={(shellEffort ?? "low") === option.level} disabled={savingModel} onClick={() => void handleEffortChange(option.level)}>
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <span className="lsb-label">Reachable on</span>
+                    <div className="lsb-reach">
+                      <span className="lsb-reach-on">✓ Chat</span>
+                      <button type="button" className="lsb-reach-add" onClick={() => setSection("channels")}>+ Channels</button>
+                    </div>
+                  </div>
+                </div>
+                <p className="lsb-foot">Model and effort are set for the whole Space, so every bot here uses them.</p>
+              </section>
+
+              <section className="lsb-card" aria-labelledby="lsb-rehearse">
+                <div className="lsb-card-head">
+                  <h2 id="lsb-rehearse">Rehearse</h2>
+                  <span className="lsb-pill">Dry run · nothing is sent</span>
+                </div>
+                <div className="lsb-rehearse">
+                  <input aria-label="Dry-run request" placeholder={`“A request you’d give ${project.name}”`} disabled />
+                  <button type="button" className="lsb-btn" disabled>
+                    <svg aria-hidden="true" viewBox="0 0 16 16" width={12} height={12} fill="currentColor"><path d="M4 2.5l9 5.5-9 5.5z" /></svg>
+                    Run
+                  </button>
+                </div>
+                <p className="lsb-foot">Dry runs aren’t available yet. When they are, this shows each step {project.name} would take and where it would ask you, without sending anything.</p>
+              </section>
+            </>}
+
+            {section === "about" && <div className="lsb-stack">
               <section className="lp-bx-card" aria-labelledby="bs-job" ref={settingsRef}>
-                <h2 id="bs-job" className="lp-bs-title">Job</h2>
+                <h2 id="bs-job" className="lp-bs-title">About</h2>
                 <div className="lp-bs-two">
                   <label className="lp-bx-field">
                     Name
@@ -1094,10 +1443,6 @@ export default function ProjectDetailPage() {
                     </select>
                   </label>
                 </div>
-                <label className="lp-bx-field lp-bs-gap">
-                  Instructions
-                  <textarea rows={4} value={draftDescription} maxLength={2000} placeholder="Describe this bot's job in a sentence or two." onChange={(event) => setDraftDescription(event.target.value)} />
-                </label>
                 <div className="lp-bs-save">
                   <span className="lp-bx-muted">Planner now: {plannerName}</span>
                   <button type="button" className="lp-bx-btn lp-bx-btn-dark lp-bx-btn-sm" onClick={() => void handleSaveSettings()} disabled={savingSettings}>
@@ -1105,7 +1450,6 @@ export default function ProjectDetailPage() {
                   </button>
                 </div>
               </section>
-
               <section className="lp-bx-card" aria-labelledby="bs-cando">
                 <h2 id="bs-cando" className="lp-bs-title">What {project.name} can do</h2>
                 {capabilities.map((item) => (
@@ -1116,201 +1460,41 @@ export default function ProjectDetailPage() {
                 ))}
                 <p className="lp-bx-muted lp-bs-gap">Limits are set under Budget and schedule and in More for this bot.</p>
               </section>
-            </div>
-          </div>
+            </div>}
 
-          <div className="lp-bs-col">
-            <div data-bot-tab="groups" className="lp-bot-tab lp-bs-stack">
-              {creds && project.role !== "space" && (
-                <BotGroupsList
-                  spaceId={activeSpaceId}
-                  slug={product.slug}
-                  botId={project.id}
-                  botName={project.name}
-                  session={creds}
-                  onNewGroup={() => router.push(`/p/${encodeURIComponent(product.slug)}/bots?new_group=${encodeURIComponent(params.projectId)}`)}
-                />
-              )}
-              <section className="lp-bx-card" aria-labelledby="bs-groups">
-                <h2 id="bs-groups" className="lp-bs-title">In group chats</h2>
-                <div className="lp-bs-question">
-                  <span id="bs-mention-label">Who can @mention {project.name}</span>
-                  {canSetMention ? (
-                    <div role="radiogroup" aria-labelledby="bs-mention-label" aria-label="Group mention policy" className="lp-bs-radios">
-                      {MENTION_OPTIONS.map((option) => (
-                        <button
-                          key={option.key}
-                          type="button"
-                          role="radio"
-                          aria-checked={botMentionPolicy === option.key}
-                          disabled={savingMentionPolicy || mentionPolicyLoadFailed}
-                          onClick={() => { if (option.key !== botMentionPolicy) void handleSaveMentionPolicy(option.key); }}
-                        >
-                          {option.label}
-                        </button>
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="lp-bx-muted">Only the bot’s owner can change who mentions it in group chats.</p>
-                  )}
-                  {mentionPolicyLoadFailed && <p role="status" className="lp-bx-error">Couldn't load the saved policy. Refresh this page before changing it.</p>}
-                  {savingMentionPolicy && <p role="status" className="lp-bx-muted">Saving…</p>}
-                </div>
-                <p className="lp-bx-muted lp-bs-gap">Guest bots ask for their access when they’re invited, and the bot’s owner accepts or reduces it on the Bots page.</p>
-                {creds && <details className="lp-bs-inline-more">
-                  <summary>Coordination proposals</summary>
-                  <ProjectCoordinationProposalPanel spaceId={activeSpaceId} projectId={project.id} session={creds} />
-                </details>}
-              </section>
-            </div>
-
-            <div data-bot-tab="pay" className="lp-bot-tab lp-bs-stack">
-              <section className="lp-bx-card" aria-labelledby="bs-budget">
-                <h2 id="bs-budget" className="lp-bs-title">Budget and schedule</h2>
-                <div className="lp-bs-spend">
-                  <span>Spend in the last {usageDays === 1 ? "24 hours" : `${usageDays} days`}</span>
-                  <strong>{usageLoading ? "…" : usageError || !usageSummary ? "Not available" : `${usageSummary.cost_credits.toLocaleString()} credits`}</strong>
-                </div>
-                {capShare !== null && avgDaily !== null && <>
-                  <span className="lp-bs-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(capShare * 100)} aria-label="Average daily spend against the daily cap">
-                    <span style={{ width: `${Math.max(2, capShare * 100)}%` }} />
-                  </span>
-                  <span className="lp-bx-muted">About {Math.round(avgDaily).toLocaleString()} a day against a cap of {spendCap.toLocaleString()}</span>
-                </>}
-                <div className="lp-bs-two lp-bs-gap">
-                  <label className="lp-bx-field">
-                    Daily spend cap (credits, 0 = no cap)
-                    <input type="number" min={0} value={draftSpendCap} onChange={(e) => setDraftSpendCap(e.target.value)} />
-                  </label>
-                  <label className="lp-bx-field">
-                    External messages a day per person (0 = no limit)
-                    <input type="number" min={0} max={10000} value={draftExternalDailyMessageCap} onChange={(e) => setDraftExternalDailyMessageCap(e.target.value)} />
-                  </label>
-                </div>
-                {project.viewer_can_pause && <label className="lp-bs-toggle">
-                  <input type="checkbox" checked={!project.bot_paused} disabled={savingPause} onChange={() => void handleBotPauseToggle()} />
-                  <span className="lp-bs-switch" aria-hidden="true" />
-                  {project.bot_paused ? "Paused: new chats, routines and replies wait" : "Working: takes new chats, routines and replies"}
-                </label>}
+            {section === "instructions" && <div className="lsb-stack">
+              <section className="lp-bx-card" aria-labelledby="bs-instructions">
+                <h2 id="bs-instructions" className="lp-bs-title">Instructions</h2>
+                <label className="lp-bx-field lp-bs-gap">
+                  Instructions
+                  <textarea rows={4} value={draftDescription} maxLength={2000} placeholder="Describe this bot's job in a sentence or two." onChange={(event) => setDraftDescription(event.target.value)} />
+                </label>
                 <div className="lp-bs-save">
-                  <button type="button" className="lp-bx-link lp-bs-left" onClick={() => router.push(`/p/${product.slug}/workflows`)}>Schedules and routines →</button>
+                  <span className="lp-bx-muted">What {project.name} reads before every chat.</span>
                   <button type="button" className="lp-bx-btn lp-bx-btn-dark lp-bx-btn-sm" onClick={() => void handleSaveSettings()} disabled={savingSettings}>
-                    {savingSettings ? "Saving…" : "Save settings"}
+                    {savingSettings ? "Saving…" : "Save instructions"}
                   </button>
                 </div>
               </section>
-            </div>
+            </div>}
 
-            <div data-bot-tab="overview" className="lp-bot-tab lp-bs-stack">
-              <section className="lp-bx-card" aria-labelledby="bs-memory" data-testid="learnings-review">
-                <h2 id="bs-memory" className="lp-bs-title">Memory</h2>
-                {learnings === null ? <p className="lp-bx-muted" role="status">Loading…</p> : <>
-                  {learningsAllowed && learnings.length > 0 && <div className="lp-bs-learn">
-                    <span className="lp-bs-label">Waiting for your OK · {learnings.length}</span>
-                    {learnings.map((row) => (
-                      <div key={row.id} className="lp-bs-learn-row">
-                        <span>“{row.entity} {row.relation} {row.attribute}”<small>Suggested {relativeTime(row.created_at)}</small></span>
-                        <span className="lp-bx-row-actions">
-                          <button type="button" className="lp-bx-btn lp-bx-btn-dark lp-bx-btn-sm" disabled={learningBusy === row.id} onClick={() => void handleDecideLearning(row, "approve")}>Keep</button>
-                          <button type="button" className="lp-bx-btn lp-bx-btn-sm" disabled={learningBusy === row.id} onClick={() => void handleDecideLearning(row, "reject")}>Forget</button>
-                        </span>
-                      </div>
-                    ))}
-                  </div>}
-                  {learnedFacts.length > 0 ? (
-                    <ul className="lp-bs-facts">
-                      {learnedFacts.slice(0, 6).map((row) => <li key={row.id}>{row.entity} {row.relation} {row.attribute}</li>)}
-                    </ul>
-                  ) : learnings.length === 0 ? <p className="lp-bx-muted">Nothing learned for the team yet.</p> : null}
-                  <p className="lp-bx-muted lp-bs-gap">
-                    {docs.length > 0 ? `${docs.length} document${docs.length === 1 ? "" : "s"} in this bot’s knowledge. ` : ""}
-                    What {project.name} learns in your private chats stays there.
-                  </p>
+            {section === "skills" && <div className="lsb-stack">
+              <section className="lp-bx-card" aria-labelledby="bs-skills">
+                <h2 id="bs-skills" className="lp-bs-title">Skills</h2>
+                {!botCaps ? <p className="lp-bx-muted" role="status">Loading…</p> : <>
+                  {botCaps.skills.length === 0 ? <p className="lp-bx-muted">No learned skills yet. {project.name} learns them as it repeats work you approve.</p> : (
+                    <div className="lsb-chips">
+                      {botCaps.skills.map((skill, index) => <span key={`${skill.name}:${index}`} className="lsb-chip lsb-chip-plain">{skill.name}</span>)}
+                    </div>
+                  )}
+                  <p className="lp-bx-muted lp-bs-gap">Built-in tools · {botCaps.prebuilt_count}</p>
+                  <div className="lsb-chips">
+                    {botCaps.prebuilts.map((item) => <span key={item.name} className="lsb-chip lsb-chip-plain" title={item.description}>{item.name}</span>)}
+                  </div>
                 </>}
               </section>
-            </div>
-          </div>
-        </div>
+              <section className="lp-bx-sub lp-bs-legacy" aria-label="Workers">
 
-        <div data-bot-tab="overview" className="lp-bot-tab">
-          <details className="lp-more lp-bs-more" open={Boolean(selectedDepartmentId) || searchParams.get("setup") === "knowledge"}>
-            <summary>
-              <span>More for this bot</span>
-              <small>Chats, files, workers, channels, knowledge, usage and advanced limits</small>
-            </summary>
-
-            <section className="lp-bx-sub" aria-label="Chats">
-              <div className="lp-bs-subhead">
-                <h3>Chats</h3>
-                {threads.length > 0 && <input className="lp-bs-search" type="search" aria-label="Search chats" placeholder="Search chats…" value={threadQuery} onChange={(e) => setThreadQuery(e.target.value)} />}
-              </div>
-              {threads.length === 0 ? <p className="lp-bx-muted">No chats yet.</p>
-                : visibleThreads.length === 0 ? <p className="lp-bx-muted">No chats match &ldquo;{threadQuery}&rdquo;.</p>
-                  : visibleThreads.slice().sort((a, b) => (b.updated_at > a.updated_at ? 1 : -1)).map((t) => {
-                    const kind = CHAT_KINDS.find((tier) => tier.id === chatKind(t));
-                    return (
-                      <Link key={t.id} className="lp-bs-chat" href={botChatHref(product.slug, t.viewer_group_bot_ids?.[0] ?? t.group_host_bot_id ?? t.project_id ?? params.projectId, t.id)}>
-                        <span className="lp-bs-chat-text">
-                          <strong>{t.title ?? "Untitled thread"}<GroupThreadMark projectIds={t.group_project_ids} projectNames={Object.fromEntries(allProjects.map((x) => [x.id, x.name]))} /></strong>
-                          <span>{kind?.label ?? "Chat"} · {relativeTime(t.updated_at)}</span>
-                        </span>
-                        <span className={`lp-bs-pill ${STATUS_BADGE[t.status] === "green" ? "lp-bs-pill-good" : "lp-bs-pill-muted"}`}>{t.status}</span>
-                      </Link>
-                    );
-                  })}
-              <Link
-                className="lp-bs-chat project-files-row"
-                href={latestThread ? botChatHref(product.slug, project.id, latestThread.id, { panel: "canvas:deliverable" }) : botHref(product.slug, project.id)}
-                aria-disabled={!latestThread}
-                onClick={(event) => { if (!latestThread) event.preventDefault(); }}
-              >
-                <span className="lp-bs-chat-text">
-                  <strong>Files &amp; canvases</strong>
-                  <span>{latestThread ? "Open in the latest thread's side panel" : "Start a thread to create files and canvases"}</span>
-                </span>
-                <span aria-hidden="true">›</span>
-              </Link>
-            </section>
-
-            <section className="lp-bx-sub" aria-label="Advanced limits">
-              <h3>Advanced limits</h3>
-              <div className="lp-bs-two">
-                <label className="lp-bx-field">
-                  Max threads (0 = unlimited)
-                  <input type="number" min={0} value={draftMaxThreads} onChange={(e) => setDraftMaxThreads(e.target.value)} />
-                </label>
-                <label className="lp-bx-field">
-                  Execution ceiling (tier 1-6 script ladder cap)
-                  <input type="number" min={1} max={6} value={draftExecutionCeiling} onChange={(e) => setDraftExecutionCeiling(e.target.value)} />
-                </label>
-              </div>
-              <div className="lp-bs-save">
-                <span className="lp-bx-muted">Projects are generic workspaces. Templates and extensions configure their capabilities.</span>
-                <button type="button" className="lp-bx-btn lp-bx-btn-sm" onClick={() => void handleSaveSettings()} disabled={savingSettings}>{savingSettings ? "Saving…" : "Save settings"}</button>
-              </div>
-            </section>
-
-            {creds && <section className="lp-bx-sub" aria-label="Decision review">
-              <ProjectDecisionReviewPanel spaceId={activeSpaceId} projectId={project.id} session={creds} />
-            </section>}
-
-            <section className="lp-bx-sub lp-bs-legacy" aria-label="Extensions, runtimes and workers">
-      {session && <section className="settings-block" style={{ marginTop: 24, padding: 16 }}>
-        <div className="section-label" style={{ marginTop: 0 }}>Project extensions and channels</div>
-        <p style={{ color: "var(--text3)", fontSize: 13, margin: "0 0 12px" }}>
-          External conversations run through installed, project-scoped extensions. They do not open or act as internal Project Bot threads.
-        </p>
-        <AssistantSidePanelBody
-          tab="channels"
-          spaceId={activeSpaceId}
-          projectId={project.id}
-          session={creds!}
-          isChildSpace={activeSpaceId !== product.space_id}
-        />
-      </section>}
-
-      {creds && <ManagedRuntimeProfilesPanel spaceId={activeSpaceId} projectId={project.id} session={creds} />}
-      {creds && <ProjectComputersPanel spaceId={activeSpaceId} projectId={project.id} session={creds} />}
       <div className="section-label">Workers in this project</div>
       {agents.length === 0 ? (
         <p style={{ color: "var(--text3)", fontSize: 13, marginBottom: 24 }}>
@@ -1350,52 +1534,58 @@ export default function ProjectDetailPage() {
         </div>
       )}
 
-            </section>
-            <section className="lp-bx-sub lp-bs-legacy" aria-label="Subspaces">
-      <details className="project-advanced" open={Boolean(selectedDepartmentId)}>
-        <summary>Advanced: subspaces</summary>
-      <section aria-label="Project subspaces" style={{ margin: "0 0 20px", padding: 14, border: "1px solid var(--border)", borderRadius: 10 }}>
-        <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Subspaces</div>
-        {departmentLoadError ? <output style={{ color: "var(--text3)", fontSize: 12 }}>Subspace links are unavailable. Refresh to try again.</output> : (
-          <>
-            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <button type="button" className={`btn btn-sm ${selectedDepartmentId ? "btn-ghost" : "btn-secondary"}`} onClick={() => {
-                const next = new URLSearchParams(searchParams.toString()); next.delete("departmentId");
-                router.push(`?${next.toString()}`);
-              }}>All project context</button>
-              {departments.map((department) => {
-                const next = new URLSearchParams(searchParams.toString()); next.set("departmentId", department.id);
-                return <button key={department.id} type="button" className={`btn btn-sm ${selectedDepartmentId === department.id ? "btn-secondary" : "btn-ghost"}`} aria-pressed={selectedDepartmentId === department.id} onClick={() => router.push(`?${next.toString()}`)}>
-                  {department.name}{department.is_primary ? " · Primary" : ""}
-                </button>;
-              })}
-              {departments.length === 0 && <span style={{ fontSize: 12, color: "var(--text3)" }}>No subspace is linked to this project.</span>}
-            </div>
-            {selectedDepartmentId && <div style={{ marginTop: 8, fontSize: 12, color: "var(--text3)" }}>
-              Subspace selected: {departments.find((department) => department.id === selectedDepartmentId)?.name}. Project identity and its data remain shared across its linked subspaces.
-              {departments.some((department) => department.id === selectedDepartmentId) && <Link href={`/p/${product.slug}/spaces/${activeSpaceId}/departments/${encodeURIComponent(selectedDepartmentId)}`} style={{ marginLeft: 8, color: "var(--accent)" }}>Open subspace projects →</Link>}
+              </section>
             </div>}
-            {departmentOptions.some((option) => !departments.some((department) => department.id === option.id)) && (
-              <form style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 12, flexWrap: "wrap" }} onSubmit={(event) => { event.preventDefault(); void attachDepartment(departmentToAdd); }}>
-                <label htmlFor="project-department-add" style={{ fontSize: 12, color: "var(--text2)" }}>Link another subspace</label>
-                <select id="project-department-add" value={departmentToAdd} onChange={(event) => setDepartmentToAdd(event.target.value)} style={{ maxWidth: 240 }}>
-                  <option value="">Choose a subspace</option>
-                  {departmentOptions.filter((option) => !departments.some((department) => department.id === option.id)).map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
-                </select>
-                <button type="submit" className="btn btn-secondary btn-sm" disabled={!departmentToAdd || departmentBusy}>{departmentBusy ? "Linking…" : "Link subspace"}</button>
-              </form>
-            )}
-            <form style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, flexWrap: "wrap" }} onSubmit={(event) => { event.preventDefault(); void createAndAttachDepartment(); }}>
-              <label htmlFor="project-department-new" style={{ fontSize: 12, color: "var(--text2)" }}>Create a subspace</label>
-              <input id="project-department-new" value={newDepartmentName} onChange={(event) => setNewDepartmentName(event.target.value)} maxLength={120} placeholder="Subspace name" style={{ maxWidth: 240 }} />
-              <button type="submit" className="btn btn-secondary btn-sm" disabled={!newDepartmentName.trim() || departmentBusy}>{departmentBusy ? "Creating…" : "Create and link"}</button>
-            </form>
-          </>
-        )}
-      </section>
-      </details>
-            </section>
-            <section className="lp-bx-sub lp-bs-legacy" aria-label="Knowledge">
+
+            {section === "channels" && <div className="lsb-stack">
+              <section className="lp-bx-sub lp-bs-legacy" aria-label="Extensions, runtimes and channels">
+      {session && <section className="settings-block" style={{ marginTop: 24, padding: 16 }}>
+        <div className="section-label" style={{ marginTop: 0 }}>Project extensions and channels</div>
+        <p style={{ color: "var(--text3)", fontSize: 13, margin: "0 0 12px" }}>
+          External conversations run through installed, project-scoped extensions. They do not open or act as internal Project Bot threads.
+        </p>
+        <AssistantSidePanelBody
+          tab="channels"
+          spaceId={activeSpaceId}
+          projectId={project.id}
+          session={creds!}
+          isChildSpace={activeSpaceId !== product.space_id}
+        />
+      </section>}
+
+      {creds && <ManagedRuntimeProfilesPanel spaceId={activeSpaceId} projectId={project.id} session={creds} />}
+      {creds && <ProjectComputersPanel spaceId={activeSpaceId} projectId={project.id} session={creds} />}
+              </section>
+            </div>}
+
+            {section === "memory" && <div className="lsb-stack">
+              <section className="lp-bx-card" aria-labelledby="bs-memory" data-testid="learnings-review">
+                <h2 id="bs-memory" className="lp-bs-title">Memory</h2>
+                {learnings === null ? <p className="lp-bx-muted" role="status">Loading…</p> : <>
+                  {learningsAllowed && learnings.length > 0 && <div className="lp-bs-learn">
+                    <span className="lp-bs-label">Waiting for your OK · {learnings.length}</span>
+                    {learnings.map((row) => (
+                      <div key={row.id} className="lp-bs-learn-row">
+                        <span>“{row.entity} {row.relation} {row.attribute}”<small>Suggested {relativeTime(row.created_at)}</small></span>
+                        <span className="lp-bx-row-actions">
+                          <button type="button" className="lp-bx-btn lp-bx-btn-dark lp-bx-btn-sm" disabled={learningBusy === row.id} onClick={() => void handleDecideLearning(row, "approve")}>Keep</button>
+                          <button type="button" className="lp-bx-btn lp-bx-btn-sm" disabled={learningBusy === row.id} onClick={() => void handleDecideLearning(row, "reject")}>Forget</button>
+                        </span>
+                      </div>
+                    ))}
+                  </div>}
+                  {learnedFacts.length > 0 ? (
+                    <ul className="lp-bs-facts">
+                      {learnedFacts.slice(0, 6).map((row) => <li key={row.id}>{row.entity} {row.relation} {row.attribute}</li>)}
+                    </ul>
+                  ) : learnings.length === 0 ? <p className="lp-bx-muted">Nothing learned for the team yet.</p> : null}
+                  <p className="lp-bx-muted lp-bs-gap">
+                    {docs.length > 0 ? `${docs.length} document${docs.length === 1 ? "" : "s"} in this bot’s knowledge. ` : ""}
+                    What {project.name} learns in your private chats stays there.
+                  </p>
+                </>}
+              </section>
+              <section className="lp-bx-sub lp-bs-legacy" aria-label="Knowledge">
       <div className="page-header" style={{ marginTop: 24 }}>
         <div className="section-label" style={{ marginBottom: 0 }}>
           Knowledge Base
@@ -1853,8 +2043,152 @@ export default function ProjectDetailPage() {
           <span style={{ color: "var(--text3)", fontSize: 12 }}>Owner or admin permission required. An empty selection revokes all documents in this collection.</span>
         </div>
       </form>
-            </section>
-            <section className="lp-bx-sub lp-bs-legacy" aria-label="Usage detail">
+              </section>
+            </div>}
+
+            {section === "keys" && <div className="lsb-stack">
+              <section className="lp-bx-card" aria-labelledby="bs-keys">
+                <h2 id="bs-keys" className="lp-bs-title">Own AI keys</h2>
+                <p className="lp-bx-muted">{project.name} uses this Space’s model access. A bring-your-own OpenRouter key is set once for the whole Space, not per bot.</p>
+                <div className="lp-bs-save">
+                  <span />
+                  <Link className="lp-bx-btn lp-bx-btn-sm" href={`/p/${product.slug}/settings`}>Open Space settings</Link>
+                </div>
+              </section>
+            </div>}
+
+            {section === "chats" && <div className="lsb-stack">
+              <section className="lp-bx-sub" aria-label="Chats">
+              <div className="lp-bs-subhead">
+                <h3>Chats</h3>
+                {threads.length > 0 && <input className="lp-bs-search" type="search" aria-label="Search chats" placeholder="Search chats…" value={threadQuery} onChange={(e) => setThreadQuery(e.target.value)} />}
+              </div>
+              {threads.length === 0 ? <p className="lp-bx-muted">No chats yet.</p>
+                : visibleThreads.length === 0 ? <p className="lp-bx-muted">No chats match &ldquo;{threadQuery}&rdquo;.</p>
+                  : visibleThreads.slice().sort((a, b) => (b.updated_at > a.updated_at ? 1 : -1)).map((t) => {
+                    const kind = CHAT_KINDS.find((tier) => tier.id === chatKind(t));
+                    return (
+                      <Link key={t.id} className="lp-bs-chat" href={botChatHref(product.slug, t.viewer_group_bot_ids?.[0] ?? t.group_host_bot_id ?? t.project_id ?? params.projectId, t.id)}>
+                        <span className="lp-bs-chat-text">
+                          <strong>{t.title ?? "Untitled thread"}<GroupThreadMark projectIds={t.group_project_ids} projectNames={Object.fromEntries(allProjects.map((x) => [x.id, x.name]))} /></strong>
+                          <span>{kind?.label ?? "Chat"} · {relativeTime(t.updated_at)}</span>
+                        </span>
+                        <span className={`lp-bs-pill ${STATUS_BADGE[t.status] === "green" ? "lp-bs-pill-good" : "lp-bs-pill-muted"}`}>{t.status}</span>
+                      </Link>
+                    );
+                  })}
+              <Link
+                className="lp-bs-chat project-files-row"
+                href={latestThread ? botChatHref(product.slug, project.id, latestThread.id, { panel: "canvas:deliverable" }) : botHref(product.slug, project.id)}
+                aria-disabled={!latestThread}
+                onClick={(event) => { if (!latestThread) event.preventDefault(); }}
+              >
+                <span className="lp-bs-chat-text">
+                  <strong>Files &amp; canvases</strong>
+                  <span>{latestThread ? "Open in the latest thread's side panel" : "Start a thread to create files and canvases"}</span>
+                </span>
+                <span aria-hidden="true">›</span>
+              </Link>
+              </section>
+            </div>}
+
+            {section === "groups" && <div className="lsb-stack">
+              {creds && project.role !== "space" && (
+                <BotGroupsList
+                  spaceId={activeSpaceId}
+                  slug={product.slug}
+                  botId={project.id}
+                  botName={project.name}
+                  session={creds}
+                  onNewGroup={() => router.push(`/p/${encodeURIComponent(product.slug)}/bots?new_group=${encodeURIComponent(params.projectId)}`)}
+                />
+              )}
+              <section className="lp-bx-card" aria-labelledby="bs-groups">
+                <h2 id="bs-groups" className="lp-bs-title">In group chats</h2>
+                <div className="lp-bs-question">
+                  <span id="bs-mention-label">Who can @mention {project.name}</span>
+                  {canSetMention ? (
+                    <div role="radiogroup" aria-labelledby="bs-mention-label" aria-label="Group mention policy" className="lp-bs-radios">
+                      {MENTION_OPTIONS.map((option) => (
+                        <button
+                          key={option.key}
+                          type="button"
+                          role="radio"
+                          aria-checked={botMentionPolicy === option.key}
+                          disabled={savingMentionPolicy || mentionPolicyLoadFailed}
+                          onClick={() => { if (option.key !== botMentionPolicy) void handleSaveMentionPolicy(option.key); }}
+                        >
+                          {option.label}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="lp-bx-muted">Only the bot’s owner can change who mentions it in group chats.</p>
+                  )}
+                  {mentionPolicyLoadFailed && <p role="status" className="lp-bx-error">Couldn't load the saved policy. Refresh this page before changing it.</p>}
+                  {savingMentionPolicy && <p role="status" className="lp-bx-muted">Saving…</p>}
+                </div>
+                <p className="lp-bx-muted lp-bs-gap">Guest bots ask for their access when they’re invited, and the bot’s owner accepts or reduces it on the Bots page.</p>
+                {creds && <details className="lp-bs-inline-more">
+                  <summary>Coordination proposals</summary>
+                  <ProjectCoordinationProposalPanel spaceId={activeSpaceId} projectId={project.id} session={creds} />
+                </details>}
+              </section>
+            </div>}
+
+            {section === "limits" && <div className="lsb-stack">
+              <section className="lp-bx-card" aria-labelledby="bs-budget">
+                <h2 id="bs-budget" className="lp-bs-title">Budget and schedule</h2>
+                <div className="lp-bs-spend">
+                  <span>Spend in the last {usageDays === 1 ? "24 hours" : `${usageDays} days`}</span>
+                  <strong>{usageLoading ? "…" : usageError || !usageSummary ? "Not available" : `${usageSummary.cost_credits.toLocaleString()} credits`}</strong>
+                </div>
+                {capShare !== null && avgDaily !== null && <>
+                  <span className="lp-bs-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(capShare * 100)} aria-label="Average daily spend against the daily cap">
+                    <span style={{ width: `${Math.max(2, capShare * 100)}%` }} />
+                  </span>
+                  <span className="lp-bx-muted">About {Math.round(avgDaily).toLocaleString()} a day against a cap of {spendCap.toLocaleString()}</span>
+                </>}
+                <div className="lp-bs-two lp-bs-gap">
+                  <label className="lp-bx-field">
+                    Daily spend cap (credits, 0 = no cap)
+                    <input type="number" min={0} value={draftSpendCap} onChange={(e) => setDraftSpendCap(e.target.value)} />
+                  </label>
+                  <label className="lp-bx-field">
+                    External messages a day per person (0 = no limit)
+                    <input type="number" min={0} max={10000} value={draftExternalDailyMessageCap} onChange={(e) => setDraftExternalDailyMessageCap(e.target.value)} />
+                  </label>
+                </div>
+                {project.viewer_can_pause && <label className="lp-bs-toggle">
+                  <input type="checkbox" checked={!project.bot_paused} disabled={savingPause} onChange={() => void handleBotPauseToggle()} />
+                  <span className="lp-bs-switch" aria-hidden="true" />
+                  {project.bot_paused ? "Paused: new chats, routines and replies wait" : "Working: takes new chats, routines and replies"}
+                </label>}
+                <div className="lp-bs-save">
+                  <button type="button" className="lp-bx-link lp-bs-left" onClick={() => router.push(`/p/${product.slug}/workflows`)}>Schedules and routines →</button>
+                  <button type="button" className="lp-bx-btn lp-bx-btn-dark lp-bx-btn-sm" onClick={() => void handleSaveSettings()} disabled={savingSettings}>
+                    {savingSettings ? "Saving…" : "Save settings"}
+                  </button>
+                </div>
+              </section>
+              <section className="lp-bx-sub" aria-label="Advanced limits">
+              <h3>Advanced limits</h3>
+              <div className="lp-bs-two">
+                <label className="lp-bx-field">
+                  Max threads (0 = unlimited)
+                  <input type="number" min={0} value={draftMaxThreads} onChange={(e) => setDraftMaxThreads(e.target.value)} />
+                </label>
+                <label className="lp-bx-field">
+                  Execution ceiling (tier 1-6 script ladder cap)
+                  <input type="number" min={1} max={6} value={draftExecutionCeiling} onChange={(e) => setDraftExecutionCeiling(e.target.value)} />
+                </label>
+              </div>
+              <div className="lp-bs-save">
+                <span className="lp-bx-muted">Projects are generic workspaces. Templates and extensions configure their capabilities.</span>
+                <button type="button" className="lp-bx-btn lp-bx-btn-sm" onClick={() => void handleSaveSettings()} disabled={savingSettings}>{savingSettings ? "Saving…" : "Save settings"}</button>
+              </div>
+              </section>
+              <section className="lp-bx-sub lp-bs-legacy" aria-label="Usage detail">
       <div className="page-header" style={{ marginTop: 24 }}>
         <div className="section-label" style={{ marginBottom: 0 }}>Project usage</div>
         <label style={{ fontSize: 12, color: "var(--text2)" }}>
@@ -1900,10 +2234,62 @@ export default function ProjectDetailPage() {
           </>
         )}
       </section>
-            </section>
-          </details>
+              </section>
+            </div>}
+
+            {section === "advanced" && <div className="lsb-stack">
+              {creds && <section className="lp-bx-sub" aria-label="Decision review">
+              <ProjectDecisionReviewPanel spaceId={activeSpaceId} projectId={project.id} session={creds} />
+              </section>}
+              <section className="lp-bx-sub lp-bs-legacy" aria-label="Subspaces">
+      <details className="project-advanced" open={Boolean(selectedDepartmentId)}>
+        <summary>Advanced: subspaces</summary>
+      <section aria-label="Project subspaces" style={{ margin: "0 0 20px", padding: 14, border: "1px solid var(--border)", borderRadius: 10 }}>
+        <div style={{ fontSize: 13, fontWeight: 600, marginBottom: 8 }}>Subspaces</div>
+        {departmentLoadError ? <output style={{ color: "var(--text3)", fontSize: 12 }}>Subspace links are unavailable. Refresh to try again.</output> : (
+          <>
+            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <button type="button" className={`btn btn-sm ${selectedDepartmentId ? "btn-ghost" : "btn-secondary"}`} onClick={() => {
+                const next = new URLSearchParams(searchParams.toString()); next.delete("departmentId");
+                router.push(`?${next.toString()}`);
+              }}>All project context</button>
+              {departments.map((department) => {
+                const next = new URLSearchParams(searchParams.toString()); next.set("departmentId", department.id);
+                return <button key={department.id} type="button" className={`btn btn-sm ${selectedDepartmentId === department.id ? "btn-secondary" : "btn-ghost"}`} aria-pressed={selectedDepartmentId === department.id} onClick={() => router.push(`?${next.toString()}`)}>
+                  {department.name}{department.is_primary ? " · Primary" : ""}
+                </button>;
+              })}
+              {departments.length === 0 && <span style={{ fontSize: 12, color: "var(--text3)" }}>No subspace is linked to this project.</span>}
+            </div>
+            {selectedDepartmentId && <div style={{ marginTop: 8, fontSize: 12, color: "var(--text3)" }}>
+              Subspace selected: {departments.find((department) => department.id === selectedDepartmentId)?.name}. Project identity and its data remain shared across its linked subspaces.
+              {departments.some((department) => department.id === selectedDepartmentId) && <Link href={`/p/${product.slug}/spaces/${activeSpaceId}/departments/${encodeURIComponent(selectedDepartmentId)}`} style={{ marginLeft: 8, color: "var(--accent)" }}>Open subspace projects →</Link>}
+            </div>}
+            {departmentOptions.some((option) => !departments.some((department) => department.id === option.id)) && (
+              <form style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 12, flexWrap: "wrap" }} onSubmit={(event) => { event.preventDefault(); void attachDepartment(departmentToAdd); }}>
+                <label htmlFor="project-department-add" style={{ fontSize: 12, color: "var(--text2)" }}>Link another subspace</label>
+                <select id="project-department-add" value={departmentToAdd} onChange={(event) => setDepartmentToAdd(event.target.value)} style={{ maxWidth: 240 }}>
+                  <option value="">Choose a subspace</option>
+                  {departmentOptions.filter((option) => !departments.some((department) => department.id === option.id)).map((option) => <option key={option.id} value={option.id}>{option.name}</option>)}
+                </select>
+                <button type="submit" className="btn btn-secondary btn-sm" disabled={!departmentToAdd || departmentBusy}>{departmentBusy ? "Linking…" : "Link subspace"}</button>
+              </form>
+            )}
+            <form style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 10, flexWrap: "wrap" }} onSubmit={(event) => { event.preventDefault(); void createAndAttachDepartment(); }}>
+              <label htmlFor="project-department-new" style={{ fontSize: 12, color: "var(--text2)" }}>Create a subspace</label>
+              <input id="project-department-new" value={newDepartmentName} onChange={(event) => setNewDepartmentName(event.target.value)} maxLength={120} placeholder="Subspace name" style={{ maxWidth: 240 }} />
+              <button type="submit" className="btn btn-secondary btn-sm" disabled={!newDepartmentName.trim() || departmentBusy}>{departmentBusy ? "Creating…" : "Create and link"}</button>
+            </form>
+          </>
+        )}
+      </section>
+      </details>
+              </section>
+            </div>}
+          </div>
         </div>
       </div>
+
       <Toast toast={toast} />
     </div>
   );
