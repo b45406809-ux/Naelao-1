@@ -1,0 +1,23 @@
+/* Live plan UI — desktop scale (owner request, 2026-12-06: pages looked "zoomed out" next to the
+   Live boards). The 1440 px desktop boards are seen scaled up to fill a wide screen, so the
+   desktop chrome scales the same way. Phones are left alone: the 390 px boards already match.
+   Only the sidebar and the main column are scaled; #app keeps its 100dvh height, so nothing
+   overflows the window. */
+@media (min-width: 1100px) {
+  #app.lp-app #sidebar.lp-sidebar,
+  #app.lp-app #main {
+    zoom: 1.1;
+  }
+}
+@media (min-width: 1500px) {
+  #app.lp-app #sidebar.lp-sidebar,
+  #app.lp-app #main {
+    zoom: 1.18;
+  }
+}
+@media (min-width: 1700px) {
+  #app.lp-app #sidebar.lp-sidebar,
+  #app.lp-app #main {
+    zoom: 1.25;
+  }
+}
