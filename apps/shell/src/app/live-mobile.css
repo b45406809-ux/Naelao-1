@@ -552,7 +552,7 @@
 
   /* ── Page header (every M* page board): title and one-line subtitle sit in the top bar row,
      between the menu and search buttons, instead of a second, larger title below the bar. ── */
-  #main:has(.lp-page-inner > .lp-head:first-child) > .lp-mtop {
+  #main:has(.lp-page-inner > .lp-head:first-child):not(:has(> .lp-verify-banner)) > .lp-mtop {
     position: absolute;
     left: 0;
     right: 0;
@@ -562,13 +562,13 @@
     -webkit-backdrop-filter: none;
     pointer-events: none;
   }
-  #main:has(.lp-page-inner > .lp-head:first-child) > .lp-mtop button {
+  #main:has(.lp-page-inner > .lp-head:first-child):not(:has(> .lp-verify-banner)) > .lp-mtop button {
     pointer-events: auto;
   }
-  #main:has(.lp-page-inner > .lp-head:first-child) > .lp-mtop .mt-logo {
+  #main:has(.lp-page-inner > .lp-head:first-child):not(:has(> .lp-verify-banner)) > .lp-mtop .mt-logo {
     visibility: hidden;
   }
-  #main > .lp-mtop ~ .lp-page .lp-page-inner > .lp-head:first-child {
+  #main:not(:has(> .lp-verify-banner)) > .lp-mtop ~ .lp-page .lp-page-inner > .lp-head:first-child {
     /* The bar floats over the page: line the header up with its 44 px buttons
        (bar padding 8 px + safe area; page padding 14 px). */
     margin-top: calc(-6px + env(safe-area-inset-top));
@@ -578,8 +578,8 @@
     justify-content: center;
     gap: 0;
   }
-  #main > .lp-mtop ~ .lp-page .lp-page-inner > .lp-head:first-child > h1,
-  #main > .lp-mtop ~ .lp-page .lp-page-inner > .lp-head:first-child > .lp-head-sub {
+  #main:not(:has(> .lp-verify-banner)) > .lp-mtop ~ .lp-page .lp-page-inner > .lp-head:first-child > h1,
+  #main:not(:has(> .lp-verify-banner)) > .lp-mtop ~ .lp-page .lp-page-inner > .lp-head:first-child > .lp-head-sub {
     /* margin, not padding: overflow clips at the padding edge */
     margin: 0 54px;
     padding: 0;
@@ -590,15 +590,15 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  #main > .lp-mtop ~ .lp-page .lp-page-inner > .lp-head:first-child > h1 {
+  #main:not(:has(> .lp-verify-banner)) > .lp-mtop ~ .lp-page .lp-page-inner > .lp-head:first-child > h1 {
     font-size: 20px;
     line-height: 1.25;
   }
-  #main > .lp-mtop ~ .lp-page .lp-page-inner > .lp-head:first-child > .lp-head-sub {
+  #main:not(:has(> .lp-verify-banner)) > .lp-mtop ~ .lp-page .lp-page-inner > .lp-head:first-child > .lp-head-sub {
     font-size: 12px;
     line-height: 1.35;
   }
-  #main > .lp-mtop ~ .lp-page .lp-page-inner > .lp-head:first-child > .lp-head-actions {
+  #main:not(:has(> .lp-verify-banner)) > .lp-mtop ~ .lp-page .lp-page-inner > .lp-head:first-child > .lp-head-actions {
     margin-top: 14px;
   }
 

@@ -579,6 +579,7 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
         />
         {me && !me.email_verified && (
           <div
+            className="lp-verify-banner"
             style={{
               display: "flex",
               alignItems: "center",
