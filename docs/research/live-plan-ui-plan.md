@@ -1,0 +1,118 @@
+# Live plan UI — implementation plan (owner request, 2026-12-06)
+
+The owner chose **V3 · Live plan in the sidebar** as Naelao's official UI. The source of truth is
+the "Naelao Variants" design canvas (claude.ai artifact `282a3a7f-45bf-4d3b-8988-272c0ec2fc30`):
+the **Live plan · full flow** page (desktop, 1440×900 boards `LP*`) and the **Live plan · mobile**
+page (390×844 boards `M*`). This plan ports that design into `apps/shell` and ships it to staging
+slice by slice. Every push to `Mcbt5s-Backup-2` deploys staging through `deploy.yml`, so each
+slice must leave the Shell working.
+
+## Principles
+
+1. **Restyle, don't rewire.** Keep every existing data call, route, permission check and test
+   contract. The new chrome and pages consume the same `lib/api` functions and contexts.
+2. **Nothing is lost, little is shown.** Features the design does not show on a page stay reachable:
+   workspace pages through ⌘K, assistant side panels through the **+ Tabs** picker, advanced
+   settings inside their page sections.
+3. **One sidebar everywhere.** Every signed-in page uses the Live plan sidebar (desktop), the icon
+   rail (collapsed) or the drawer + bottom tab bar (below 900 px).
+4. **Scoped styles.** New styles live under the `lp-` class prefix in
+   `apps/shell/src/app/live.css`, with tokens on `:root` as `--lp-*`. The shared `@naelao/ui`
+   package and the builder dashboard keep their current look until a later slice migrates them.
+
+## Design tokens
+
+| Token | Value | Use |
+|---|---|---|
+| `--lp-ink` | `#17181C` | Text, primary buttons |
+| `--lp-muted` | `#5F636B` | Secondary text |
+| `--lp-line` | `#ECECE8` | Dividers |
+| `--lp-surf` | `#F5F5F2` | Inset rows, chips |
+| `--lp-bg` | `#FAFAF7` | Page background |
+| `--lp-card-shadow` | `0 1px 2px rgba(20,20,30,.04), 0 12px 32px rgba(20,20,30,.07)` | Cards |
+| Bot colours | blue `#2147C9`, green `#1F6B3A`, purple `#6B3FC4`, orange `#C2551A`, teal `#0E7C86` | Bot identity and canvas tint |
+| Radii | cards 22–26 px, rows 12–16 px, pills 999 px | |
+| Fonts | Inter (UI), Space Grotesk (headings) | |
+
+Bot colour is derived deterministically from the bot id until bots store a chosen colour.
+
+## Screen map
+
+| Board | Route | Notes |
+|---|---|---|
+| LPLogin / MLogin | `/login` | Google + email link layout over the existing auth flow |
+| LPNew / MNew | `/new` | Bot chips, composer, plan preview, recent |
+| LPCommand / MCommand | global ⌘K overlay | Workspace grid, ask a bot, recent, actions |
+| LPDash / MDash | `/dashboard` | Stats, crew now, coming up, who worked when, finished |
+| LPApprovals / MApprovals | `/approvals` | List + detail with reasoning and rules |
+| LPActivity / MActivity | `/notifications` | Filtered activity feed |
+| LPBots / MBots | `/bots` | Bot cards with live progress, groups |
+| LPBot / MBot | `/bots/[id]` settings | Group, guest and pay rules |
+| LPCreate / MCreate | bot creation flow | Job description → drafted plan |
+| LPChat, LPChatTabs / MChat, MChatTabs | `/bots/[id]/chats/[chatId]` | Colour canvas, lock layout, + Tabs picker |
+| LPGroup, LPGroupEdit / MGroup | group chats | Canvas with chat, task board, members |
+| LPSessions / MSessions | `/sessions`, `/threads` | Search and filters |
+| LPFiles / MFiles | project files (new route `/files`) | Versions and restore |
+| LPKnowledge / MKnowledge | `/knowledge` | Learnings awaiting OK, sources |
+| LPWorkflows / MWorkflows | `/workflows` | One-sentence builder, list |
+| LPApps / MApps | `/connectors` | Who can do what |
+| LPDiscover / MDiscover | `/extensions` (+ Discover entry) | Featured, grid |
+| LPAnalytics / MAnalytics | `/analytics` | |
+| LPUsage / MUsage | `/usage` | Who paid for what |
+| LPSpaces / MSpaces | `/spaces` | Businesses, people, invites |
+| LPSettings / MSettings | `/settings` | Grouped toggles |
+| LPNav, LPDashRail / MNav | shell layout | Sidebar, icon rail, mobile drawer |
+
+The **+ Tabs** picker maps the assistant side panels and canvas views: Files (Files, Artifacts),
+Tasks, Memory (Memory, Learning), Inbox (Notifications, Mailbox, Unified inbox), Schedules
+(Routines, Heartbeats), Helpers (Workers/sub-agents), Skills, Channels (Channels, Phone, Voice),
+Terminal, Code (Code canvas, PRs), Computer view (GUI display, Space computer), Local folders,
+Model & context (Config, model picker, context meter, agent policy), Web preview.
+
+## Slices
+
+- [ ] **LP1 — App chrome.** `LiveSidebar` (New Session, ⌘K row, Dashboard, Bots, Approvals with
+  badge, Sessions, Discover, Bots & groups with status, Space card at the bottom), collapse to an
+  icon rail (persisted per product, existing `naelao-sidebar-collapsed:*` key), and below 900 px a
+  top bar with menu + search, a drawer and a bottom tab bar (Home, Bots, +, Approvals, Chats).
+  Acceptance: every shell route renders inside the new chrome on desktop, collapsed and mobile;
+  existing layout data flow unchanged; Shell typecheck and tests pass.
+- [ ] **LP2 — ⌘K command palette.** Global overlay (⌘K / Ctrl K, sidebar row, mobile search) with
+  the workspace grid (Knowledge, Apps, Workflows, Files, Analytics, Usage, Activity, Settings),
+  ask-a-bot rows, recent sessions and actions. Workspace pages leave the sidebar.
+- [ ] **LP3 — Live plan in the sidebar.** Show the working bot's current plan steps under its row,
+  from the run/plan state the chat already receives; no new backend contract unless P0 finds the
+  data missing (then record a blocker and show status only).
+- [ ] **LP4 — One-bot chat canvas.** Bot-colour canvas around the deliverable and chat; colour
+  picker; lock/unlock with drag, resize, hide and reset (layout persisted per bot per user in
+  local storage first); + Tabs picker (2-column bento) adding side panels as canvas cards.
+  Mobile: canvas becomes tabs with a plan strip; colour, lock tab order and picker in a sheet.
+- [ ] **LP5 — Group chat canvas.** Same canvas with chat, task board and members as the default
+  locked layout; same picker. Mobile: Chat / Tasks / Members tabs.
+- [ ] **LP6 — Core pages.** New, Dashboard, Approvals, Bots, Bot settings, Hire a bot, Sessions.
+- [ ] **LP7 — Workspace pages.** Knowledge, Workflows, Apps, Discover, Analytics, Usage, Spaces,
+  Settings, Activity, Files, Login.
+- [ ] **LP8 — Mobile pass.** Each page against its `M*` board at 390 px; touch targets ≥ 44 px.
+- [ ] **LP9 — Staging acceptance.** `infra/scripts/shell-screenshot.mjs` and
+  `shell-mobile-check.mjs` captures of every route on staging, compared with the boards; browser
+  plan matrix on desktop, tablet and mobile profiles.
+
+## Rulings
+
+- Ruling: ship to staging by pushing each verified slice to `Mcbt5s-Backup-2` — the repository's
+  deploy workflow already deploys staging on push — cost if wrong: an incomplete slice is visible
+  on staging until the next slice.
+- Ruling: scope new styles under `lp-` in the Shell instead of replacing `@naelao/ui` tokens —
+  avoids restyling the builder dashboard and other apps by accident — cost if wrong: two style
+  systems coexist until the dashboard migrates.
+- Ruling: derive bot colour from the bot id until a stored colour exists — no schema change in the
+  first slices — cost if wrong: a later migration sets explicit colours.
+- Ruling: persist canvas layout and colour in local storage first — no backend contract needed to
+  ship the canvas — cost if wrong: layouts don't follow the user across devices until a server
+  preference lands.
+
+## Checkpoints
+
+| Slice | Commit | Checks | Status / next action |
+|---|---|---|---|
+| Plan + LP1/LP2 chrome | this commit | Shell typecheck, Vitest 231/231, `next build`, Biome security lint, `git diff --check` | Sidebar, rail, phone chrome and ⌘K landed. Next: verify staging, then LP3. |

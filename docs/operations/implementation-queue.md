@@ -373,6 +373,21 @@ Ruling: only the bot owner or current Space owner/admin may pause or resume, and
 
 **P5.2 preview checkpoint (`a3c5181f`):** added a read-only classifier for legacy shared/public projects and explicit `group_project_ids`, plus an admin-gated Spaces endpoint that returns counts and issue codes only. The SpaceDO repeats owner/admin authorization; product routing uses an exact allowlist and the response is no-store. Locally, Spaces group/migration-preview/migration-replay suites pass 26/26, Router product-path tests pass 153/153, Spaces `tsc --noEmit -p .` passes, and `git diff --check` passes. One Vite warning reports a missing source map for the existing `template-stt.js`; tests pass. Staging deploy `47280601261` succeeds through ordered schema preflight, Workers, Pages and health. CI `47280601236`: lint, full workspace typecheck and conformance (2/2) pass; focused Router and Spaces tests pass (153/153, 12/12, 3/3); unit/integration fails 91/344 files and 374 tests; contracts fail 2/17 files and 2 tests; package/worker fails 16/836 files and 24/5,373 tests (820 pass, 7 skipped); native Node fails 1/61 (`publish-registry` expectation); quality inventory is stale. The prior package/worker baseline was 15/835 files and 23 tests, so one additional failure is not attributed without comparison. These broad failures remain open and unclassified; none is in the new focused suites. **Exact next action:** commit this documentation checkpoint, then implement P5.3 bounded conversion with deterministic SQLite fixtures. Do not start live data conversion before a separate preview and conversion invocation workflow is reviewed.
 
+## Active plan — Live plan UI (owner request, 2026-12-06)
+
+The owner chose **V3 · Live plan in the sidebar** as the official UI and asked for the desktop full
+flow and the mobile screens to go to staging. Plan, screen map, slices LP1–LP9 and rulings:
+[Live plan UI plan](../research/live-plan-ui-plan.md).
+
+- **Latest checkpoint (LP1 + LP2 chrome):** Shell layout now renders `LiveSidebar` (New Session,
+  ⌘K row, Dashboard/Bots/Approvals/Sessions/Discover, Bots & groups, Space card), the collapsed
+  icon rail, the phone top bar, drawer and bottom tab bar, and the ⌘K `CommandPalette` that now
+  holds the workspace pages. Browser-test contracts kept: `#sidebar` + `mobile-open`,
+  `.shell-mobile-topbar button`, `Open sidebar`, `.space-row`/`.space-item`/`.space-name`.
+  Checks: Shell `tsc --noEmit`, Shell Vitest 74 files / 231 tests, `next build`, Biome security lint.
+- **Next action:** inspect the staging deploy for this push, then LP3 (live plan steps in the
+  sidebar from the chat's run/plan state).
+
 ## Current plan reference — Single-owner bots, group chats, caller-pays billing and project-to-bot rename (owner request, 2026-12-03)
 
 Full owner-approved plan and P0–P7 acceptance criteria: [Single-owner bots, groups, caller-pays and rename](../research/single-owner-bots-groups-caller-pays-and-rename-plan.md). The 2026-12-05 owner spec is NQA12, queued immediately after active NQA11 J3 and starts with P0 inventory reconciliation. Earlier P0–P7 implementation checkpoints remain historical evidence; verify them against the refreshed spec before treating any phase as accepted. Existing live acceptance blockers are tracked in the linked plan. The product decisions in this plan supersede conflicting historical collaboration rulings in `collab-like-team-bots.md`.

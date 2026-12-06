@@ -11,7 +11,10 @@
 
 import * as React from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { Sidebar, Toast, useToast, useTheme, type SidebarNavEntry } from "@naelao/ui";
+import { Toast, useToast, useTheme } from "@naelao/ui";
+import { LiveSidebar, type LiveNavEntry } from "@/components/live/LiveSidebar";
+import { CommandPalette, type PaletteItem } from "@/components/live/CommandPalette";
+import { MobileTabBar, MobileTopBar, useIsMobile } from "@/components/live/MobileChrome";
 import { useProduct } from "@/lib/product-context";
 import { useProductAuth } from "@/lib/auth-provider";
 import { ActiveSpaceProvider, useActiveSpace } from "@/lib/active-space-context";
@@ -44,36 +47,46 @@ import {
 const SIDEBAR_RECENT_SESSIONS = 15;
 const SIDEBAR_RECENT_PROJECT_THREADS = 15;
 
-const DEFAULT_PRIMARY_NAV: SidebarNavEntry[] = [
-  { key: "dashboard", icon: "assistant", label: "Dashboard" },
-  { key: "bots", icon: "agents", label: "Bots" },
-  { key: "spaces", icon: "spaces", label: "Discover" },
-  // No "Projects" entry: every Project has exactly one Bot, so the Bots roster is the way into a
-  // project (Grok-style bot list). Project pages stay reachable from each Bot card.
+// Live plan UI (docs/research/live-plan-ui-plan.md): the sidebar holds the everyday places and the
+// bots; every other workspace page moved into the ⌘K palette so the sidebar stays short.
+// "spaces" keeps its historical route but is labelled Discover in this product.
+const LIVE_PRIMARY_NAV: LiveNavEntry[] = [
+  { key: "dashboard", icon: "grid", label: "Dashboard" },
+  { key: "bots", icon: "bot", label: "Bots" },
+  { key: "approvals", icon: "check", label: "Approvals" },
+  { key: "sessions", icon: "chat", label: "Sessions" },
+  { key: "spaces", icon: "compass", label: "Discover" },
 ];
 
-const DEFAULT_MORE_NAV: SidebarNavEntry[] = [
-  // Approvals sits in the primary nav below, not here, and only once something is actually
-  // waiting: a permanently-visible empty inbox trains people to ignore it, which defeats the one
-  // job it has.
-  { key: "agents", icon: "agents", label: "Workers" },
-  { key: "extensions", icon: "marketplace", label: "Extensions" },
-  { key: "analytics", icon: "analytics", label: "Analytics" },
-  { key: "knowledge", icon: "knowledge", label: "Knowledge" },
-  // Real third-party apps (Composio/Pipedream-routed + bespoke OAuth/manual-key) the assistant
-  // and project agents can reach over MCP — see connectors/page.tsx.
-  { key: "connectors", icon: "marketplace", label: "Connectors" },
-  { key: "workflows", icon: "workflows", label: "Workflows" },
-  // What the assistant/its agents want you to know about (an approval opened, a run failed, a
-  // connector needs setup) — distinct from Approvals (which needs a decision, not just a look).
-  // No dedicated bell icon in this design system yet; "explore" is the closest unused glyph.
-  { key: "notifications", icon: "explore", label: "Notifications" },
-  // Read-only usage records; the page itself explains when the caller is not an owner/admin.
-  { key: "usage", icon: "analytics", label: "Usage" },
-  // Current plan, the template's plan ladder and plan changes.
-  { key: "plan", icon: "marketplace", label: "Plan" },
-  { key: "settings", icon: "settings", label: "Settings" },
+const LIVE_WORKSPACE: Array<{
+  key: string;
+  label: string;
+  icon: NonNullable<PaletteItem["icon"]>;
+}> = [
+  { key: "knowledge", label: "Knowledge", icon: "book" },
+  { key: "connectors", label: "Apps", icon: "plug" },
+  { key: "workflows", label: "Workflows", icon: "flow" },
+  { key: "agents", label: "Workers", icon: "bot" },
+  { key: "extensions", label: "Extensions", icon: "compass" },
+  { key: "analytics", label: "Analytics", icon: "chart" },
+  { key: "usage", label: "Usage", icon: "gauge" },
+  { key: "notifications", label: "Activity", icon: "bell" },
+  { key: "plan", label: "Plan", icon: "card" },
+  { key: "settings", label: "Settings", icon: "gear" },
 ];
+
+/** Page titles for the phone top bar. */
+const LIVE_TITLES: Record<string, string> = {
+  dashboard: "Dashboard",
+  bots: "Bots",
+  approvals: "Approvals",
+  sessions: "Sessions",
+  spaces: "Discover",
+  threads: "Sessions",
+  projects: "Bots",
+  new: "New session",
+  ...Object.fromEntries(LIVE_WORKSPACE.map((item) => [item.key, item.label])),
+};
 
 export default function ShellLayout({ children }: { children: React.ReactNode }) {
   const product = useProduct();
@@ -114,6 +127,22 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
   // makes it easy to miss that something needs a decision.
   const [pendingApprovals, setPendingApprovals] = React.useState(0);
   const [switcherOpen, setSwitcherOpen] = React.useState(false);
+  const [paletteOpen, setPaletteOpen] = React.useState(false);
+  const isMobile = useIsMobile();
+  React.useEffect(() => {
+    setPaletteOpen(false);
+  }, [pathname]);
+  // ⌘K / Ctrl+K opens the command palette from anywhere in the Shell.
+  React.useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   // Below the mockup's 900px breakpoint the left sidebar is an off-canvas drawer. The thread
   // header owns its hamburger on small screens; keeping the control beside the conversation title
   // avoids spending a second full-width row on a mobile-only shell header.
@@ -292,79 +321,208 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
   }
 
   const hidden = new Set(manifest?.ui.hidden_core_items ?? []);
-  const primaryNav: SidebarNavEntry[] = [
-    ...DEFAULT_PRIMARY_NAV.filter((item) => !hidden.has(item.key)),
-    ...(pendingApprovals > 0
-      ? [{ key: "approvals", icon: "agents" as const, label: "Approvals", badge: pendingApprovals }]
-      : []),
-  ];
-  const moreNav = DEFAULT_MORE_NAV.filter((item) => !hidden.has(item.key));
+  const liveNav: LiveNavEntry[] = LIVE_PRIMARY_NAV.filter(
+    (item) => !hidden.has(item.key)
+  ).map((item) =>
+    item.key === "approvals" && pendingApprovals > 0
+      ? { ...item, badge: pendingApprovals }
+      : item
+  );
   const rawKey = route.split("/").filter(Boolean)[0] ?? "new";
-  // /new and /sessions are the conversation flow, which deliberately has no nav item of its own
-  // (the "new session" button and the recent list below it are its entry points), so neither
-  // should light up a nav entry.
-  // Project pages light up Bots, which is their entry point now that Projects has no nav item.
-  const activeKey = rawKey === "sessions" ? "new" : rawKey === "projects" ? "bots" : rawKey;
+  // Project pages light up Bots, which is their entry point now that Projects has no nav item;
+  // threads are listed on Sessions.
+  const activeKey =
+    rawKey === "projects" ? "bots" : rawKey === "threads" ? "sessions" : rawKey;
+  const activeBotId =
+    rawKey === "bots" || rawKey === "projects"
+      ? (route.split("/").filter(Boolean)[1] ?? null)
+      : null;
+  const onChatRoute = /\/(chats|threads)\/[^/]+/.test(route);
   const canUseWorkspace = selectedSpaceAvailable;
   const recentProjectThreads = projectThreads
-    .filter((thread) => Boolean(thread.project_id) && thread.project_id !== spaceBotId && !thread.parent_thread_id && thread.thread_kind !== "private")
-    .sort((a, b) => new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime());
+    .filter(
+      (thread) =>
+        Boolean(thread.project_id) &&
+        thread.project_id !== spaceBotId &&
+        !thread.parent_thread_id &&
+        thread.thread_kind !== "private"
+    )
+    .sort(
+      (a, b) =>
+        new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
+    );
+  const groupThreads = recentProjectThreads.filter(
+    (thread) =>
+      thread.thread_kind === "group" ||
+      (thread.bot_group_members?.length ?? 0) > 1 ||
+      (thread.group_project_ids?.length ?? 0) > 1
+  );
 
-  const currentEntry = activeSpaceId === product.space_id
-    ? {
-        id: product.space_id,
-        name: manifest?.space_name ?? product.product_name,
-        meta: "Space bot",
-      }
-    : {
-        id: activeSpaceId,
-        name: spaces.find((s) => s.id === activeSpaceId)?.name ?? manifest?.space_name ?? "Space",
-        meta: "Workspace",
-      };
+  const currentEntry =
+    activeSpaceId === product.space_id
+      ? {
+          id: product.space_id,
+          name: manifest?.space_name ?? product.product_name,
+          meta: "Space bot",
+        }
+      : {
+          id: activeSpaceId,
+          name:
+            spaces.find((s) => s.id === activeSpaceId)?.name ??
+            manifest?.space_name ??
+            "Space",
+          meta: "Workspace",
+        };
+  const go = (key: string) => router.push(`/p/${product.slug}/${key}`);
+  const collapsed = sidebarCollapsed && !isMobile;
+  const sortedBots = [...projects].sort((a, b) => {
+    if (a.role === "space" && b.role !== "space") return -1;
+    if (b.role === "space" && a.role !== "space") return 1;
+    return (b.last_activity_at ?? b.created_at).localeCompare(
+      a.last_activity_at ?? a.created_at
+    );
+  });
+  const paletteWorkspace: PaletteItem[] = LIVE_WORKSPACE.filter(
+    (item) => !hidden.has(item.key)
+  ).map((item) => ({
+    id: `ws-${item.key}`,
+    label: item.label,
+    icon: item.icon,
+    run: () => go(item.key),
+  }));
+  const paletteBots: PaletteItem[] = sortedBots.map((bot) => ({
+    id: `bot-${bot.id}`,
+    label: `Chat with ${bot.name}`,
+    meta: bot.role === "space" ? "Space bot" : bot.description || "Bot",
+    botId: bot.id,
+    run: () => router.push(botHref(product.slug, bot.id)),
+  }));
+  const paletteRecent: PaletteItem[] = [
+    ...sessions.slice(0, SIDEBAR_RECENT_SESSIONS).map((thread) => ({
+      id: `s-${thread.id}`,
+      label: thread.title ?? "Untitled conversation",
+      meta: "Session",
+      icon: "chat" as const,
+      run: () => {
+        if (spaceBotId)
+          router.push(botChatHref(product.slug, spaceBotId, thread.id));
+      },
+    })),
+    ...recentProjectThreads
+      .slice(0, SIDEBAR_RECENT_PROJECT_THREADS)
+      .map((thread) => {
+        const botId =
+          thread.viewer_group_bot_ids?.[0] ??
+          thread.group_host_bot_id ??
+          thread.project_id!;
+        return {
+          id: `t-${thread.id}`,
+          label: thread.title ?? "Untitled thread",
+          meta:
+            projects.find((p) => p.id === thread.project_id)?.name ?? "Chat",
+          icon: "chat" as const,
+          run: () => router.push(botChatHref(product.slug, botId, thread.id)),
+        };
+      }),
+  ];
+  const paletteActions: PaletteItem[] = [
+    ...(canUseWorkspace
+      ? [
+          {
+            id: "a-new",
+            label: "Start a new session",
+            icon: "plus" as const,
+            run: handleNewSession,
+          },
+        ]
+      : []),
+    ...(pendingApprovals > 0
+      ? [
+          {
+            id: "a-approvals",
+            label: `Review ${pendingApprovals} approval${pendingApprovals === 1 ? "" : "s"}`,
+            icon: "check" as const,
+            run: () => go("approvals"),
+          },
+        ]
+      : []),
+    {
+      id: "a-spaces",
+      label: "Switch or create a Space",
+      icon: "spaces" as const,
+      run: () => go("spaces"),
+    },
+  ];
 
   return (
-    <div id="app">
+    <div
+      id="app"
+      className={["lp-app", isMobile && !onChatRoute ? "lp-has-tabbar" : ""]
+        .filter(Boolean)
+        .join(" ")}
+    >
       <div
-        className={["mobile-backdrop", mobileNavOpen ? "show" : ""].filter(Boolean).join(" ")}
+        className={["mobile-backdrop", mobileNavOpen ? "show" : ""]
+          .filter(Boolean)
+          .join(" ")}
         onClick={() => setMobileNavOpen(false)}
       />
-      <Sidebar
+      <LiveSidebar
         brandName={manifest?.space_name ?? product.product_name}
-        iconOnly={sidebarCollapsed}
+        activeKey={activeKey}
+        nav={liveNav}
+        onNavigate={go}
+        {...(canUseWorkspace ? { onNewSession: handleNewSession } : {})}
+        onOpenSearch={() => {
+          setMobileNavOpen(false);
+          setPaletteOpen(true);
+        }}
+        bots={sortedBots.map((bot) => ({
+          id: bot.id,
+          name: bot.name,
+          status: bot.bot_paused
+            ? "Paused"
+            : bot.role === "space"
+              ? "Space bot"
+              : bot.description || "Bot",
+          tone: bot.bot_paused ? "idle" : "working",
+          active: bot.id === activeBotId,
+        }))}
+        onOpenBot={(id) => router.push(botHref(product.slug, id))}
+        onAllBots={() => go("bots")}
+        groups={groupThreads.slice(0, 4).map((thread) => {
+          const botId =
+            thread.viewer_group_bot_ids?.[0] ??
+            thread.group_host_bot_id ??
+            thread.project_id!;
+          const members = thread.bot_group_members?.map((m) => m.bot_id) ??
+            thread.group_project_ids ?? [botId];
+          return {
+            threadId: thread.id,
+            botId,
+            name: thread.title ?? "Group chat",
+            memberIds: members,
+            meta: `Group · ${members.length} bots`,
+            active: route.includes(thread.id),
+          };
+        })}
+        onOpenGroup={(threadId, botId) =>
+          router.push(botChatHref(product.slug, botId, threadId))
+        }
+        collapsed={collapsed}
         onToggleCollapse={toggleSidebar}
         mobileOpen={mobileNavOpen}
-        activeKey={activeKey}
-        onNavigate={(key) => router.push(`/p/${product.slug}/${key}`)}
-        primaryNav={primaryNav}
-        moreNav={moreNav}
-        projects={projects.map((p) => ({ id: p.id, label: p.name }))}
-        onOpenProject={(id) => router.push(botHref(product.slug, id))}
-        onMoreProjects={() => router.push(`/p/${product.slug}/projects/all`)}
-        {...(canUseWorkspace
-          ? { onNewThread: handleNewSession, onNewProject: () => router.push(`/p/${product.slug}/projects/all`) }
-          : {})}
-        threads={sessions.slice(0, SIDEBAR_RECENT_SESSIONS).map((s) => ({ id: s.id, label: s.title ?? "Untitled conversation" }))}
-        onOpenThread={(id) => spaceBotId && router.push(botChatHref(product.slug, spaceBotId, id))}
-        onMoreThreads={() => spaceBotId && router.push(botHref(product.slug, spaceBotId))}
-        // One extra row is fetched so "more" only shows when there really are more.
-        hasMoreThreads={sessions.length > SIDEBAR_RECENT_SESSIONS}
-        projectThreads={recentProjectThreads.slice(0, SIDEBAR_RECENT_PROJECT_THREADS).map((thread) => ({
-          id: thread.id,
-          label: thread.title ?? "Untitled thread",
-          ...((thread.viewer_group_bot_ids?.[0] ?? thread.group_host_bot_id ?? thread.project_id)
-            ? { projectId: thread.viewer_group_bot_ids?.[0] ?? thread.group_host_bot_id ?? thread.project_id! } : {}),
-        }))}
-        onOpenProjectThread={(threadId, botId) => router.push(botChatHref(product.slug, botId, threadId))}
-        onMoreProjectThreads={() => router.push(`/p/${product.slug}/threads`)}
-        hasMoreProjectThreads={recentProjectThreads.length > SIDEBAR_RECENT_PROJECT_THREADS}
-        spaceSwitcher={{
+        onCloseMobile={() => setMobileNavOpen(false)}
+        space={{
           current: currentEntry,
-          entries: [
-            ...spaces.map((space) => ({ id: space.id, name: space.name, meta: `${space.role} · ${space.space_status}` })),
-          ],
+          entries: spaces.map((space) => ({
+            id: space.id,
+            name: space.name,
+            meta: `${space.role} · ${space.space_status}`,
+          })),
           open: switcherOpen,
           onToggle: () => {
-            if (sidebarCollapsed) {
+            if (collapsed) {
               toggleSidebar();
               setSwitcherOpen(false);
             } else {
@@ -380,37 +538,23 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
               setActiveSpace(id, space?.name ?? null);
             }
             // Re-scoping happens via context — land on Home, now scoped to the switched space.
-            // Space management is reached from the Spaces list.
             router.push(`/p/${product.slug}`);
           },
-          onCreate: () => {
+          onManage: () => {
             setSwitcherOpen(false);
-            router.push(`/p/${product.slug}/spaces`);
+            go("spaces");
           },
-          canCreate: true,
         }}
       />
       <div id="main">
-        {/* Phone/tablet top bar carrying the hamburger that opens the left-nav drawer. Hidden by
-            CSS (globals.css) on screens that already render their own hamburger (thread header,
-            new-conversation home) and at desktop widths. */}
-        <div className="mobile-topbar shell-mobile-topbar">
-          <button
-            type="button"
-            className="mobile-menu-btn"
-            aria-label="Open menu"
-            aria-expanded={mobileNavOpen}
-            aria-controls="sidebar"
-            onClick={() => setMobileNavOpen((current) => !current)}
-          >
-            <svg viewBox="0 0 16 16" fill="none" strokeWidth={1.5} stroke="currentColor">
-              <line x1="2" y1="4" x2="14" y2="4" />
-              <line x1="2" y1="8" x2="14" y2="8" />
-              <line x1="2" y1="12" x2="14" y2="12" />
-            </svg>
-          </button>
-          <span className="mt-logo">{manifest?.space_name ?? product.product_name}</span>
-        </div>
+        <MobileTopBar
+          title={
+            LIVE_TITLES[rawKey] ?? manifest?.space_name ?? product.product_name
+          }
+          menuOpen={mobileNavOpen}
+          onMenu={() => setMobileNavOpen((current) => !current)}
+          onSearch={() => setPaletteOpen(true)}
+        />
         {me && !me.email_verified && (
           <div
             style={{
@@ -449,6 +593,22 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
         )}
         {children}
       </div>
+      {isMobile && !onChatRoute && !mobileNavOpen ? (
+        <MobileTabBar
+          activeKey={activeKey}
+          onNavigate={go}
+          {...(canUseWorkspace ? { onNew: handleNewSession } : {})}
+          approvals={pendingApprovals}
+        />
+      ) : null}
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        workspace={paletteWorkspace}
+        bots={paletteBots}
+        recent={paletteRecent}
+        actions={paletteActions}
+      />
       <Toast toast={toast} />
       {/* Cookie consent banner — only shown when product's cookiePolicy is "third_party" and
           the visitor hasn't accepted yet. ePrivacy Directive requires explicit consent before

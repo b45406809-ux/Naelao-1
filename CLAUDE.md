@@ -2,7 +2,7 @@
 
 ## Current task
 
-NQA11 J3 Conversation — continue only model-free local/mock browser coverage while NQA-022 is paused. Inspect the conversation UI and existing tests, then cover deterministic state/error/attachment/context interactions that do not require a provider call. Do not send a live message or consume account quota. Record provider-dependent cases as blocked. See the active NQA11 checkpoint in `docs/operations/implementation-queue.md` and J3 in `docs/research/naelao-quality-and-competitive-parity-spec.md`.
+Live plan UI (owner request, 2026-12-06): the owner made the "V3 · Live plan in the sidebar" design the official Naelao UI. Follow [the Live plan UI plan](docs/research/live-plan-ui-plan.md) slice by slice (LP1 app chrome → LP9 staging acceptance); each verified slice is pushed to `Mcbt5s-Backup-2`, which deploys staging. The previous pointer (NQA11 J3, model-free portion complete; provider cases blocked by NQA-022) stays in the queue.
 
 ## Autonomous run mode
 
