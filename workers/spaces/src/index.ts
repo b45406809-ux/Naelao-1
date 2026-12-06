@@ -4,6 +4,9 @@ import { applyTemplateRuntimeProfiles, attachBlueprintRuntimeProfiles, evaluateT
 import { buildResourceRequirementPreview, decideTemplateResourceProposal, parseResourceProposalDecision, proposalsFromRequirements, templateResourceRequirementsEnabled } from "./template-resource-requirements.js";
 import { registerSpaceCoordinationRoutes } from "./routes/space-coordination.js";
 import { registerSpaceProvisioningRetryRoute } from "./routes/space-provisioning-retry.js";
+import { registerMemberRoleRoutes } from "./member-role-change.js";
+import { registerChatRetentionRoutes, sweepChatRetention } from "./chat-retention.js";
+import { attachDepartmentLeads, parseLeadPatch, setDepartmentLead } from "./department-leads.js";
 import { registerInternalReconcileRoutes } from "./routes/internal-reconcile.js";
 import { reconcileStuckSpaces } from "./space-reconciler.js";
 import { reconcileProductAuthEmailOutbox } from "./product-auth-email-reconciler.js";
@@ -449,6 +452,8 @@ registerAssistantChannelRoutes(app);
 registerAssistantVoiceRoutes(app);
 registerSpaceCoordinationRoutes(app);
 registerSpaceProvisioningRetryRoute(app);
+registerMemberRoleRoutes(app);
+registerChatRetentionRoutes(app);
 registerInternalReconcileRoutes(app);
 
 // Extract caller identity from headers (set by router worker after JWT validation)
@@ -11256,7 +11261,11 @@ app.get("/spaces/:spaceId/sub-spaces", async (c) => {
     for (const item of result.data ?? []) {
       if (typeof item.id === "string" && (await authorizeDepartmentMember(stub, userId, item.id, "read")).permitted) visible.push(item);
     }
-    return c.json({ data: visible });
+    return c.json({ data: await attachDepartmentLeads(c.env.PLATFORM_DB, tenantId, spaceId, visible) });
+  }
+  if (res.ok) {
+    const result = await res.json<{ data?: Array<{ id?: unknown }> }>();
+    return c.json({ ...result, data: await attachDepartmentLeads(c.env.PLATFORM_DB, tenantId, spaceId, result.data ?? []) });
   }
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
 });
@@ -11342,7 +11351,22 @@ app.patch("/spaces/:spaceId/sub-spaces/:subId", async (c) => {
   const auth = await forwardToSpaceDO(stub, `/hierarchy-authorize?user_id=${encodeURIComponent(userId)}&target_space_id=${encodeURIComponent(subId)}`, "GET");
   const authorization = await auth.json<{ permitted?: boolean }>().catch(() => ({} as { permitted?: boolean }));
   if (!auth.ok || authorization.permitted !== true) return c.json({ error_code: "forbidden", message: "Administrative membership is required" }, 403);
-  const res = await forwardToSpaceDO(stub, `/spaces/${subId}`, "PATCH", c.req.raw.body);
+  const rawBody = await c.req.text();
+  const parsed = (() => { try { return JSON.parse(rawBody || "{}") as Record<string, unknown>; } catch { return null; } })();
+  const lead = parseLeadPatch(parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null);
+  if (lead.kind === "invalid") return c.json({ error_code: "invalid_lead" }, 400);
+  if (lead.kind === "set") {
+    const { lead_end_user_id: _lead, ...rest } = parsed!;
+    const registry = await forwardToSpaceDO(stub, "/spaces", "GET");
+    const listed = registry.ok ? await registry.json<{ data?: Array<{ id?: unknown }> }>().catch(() => null) : null;
+    const saved = await setDepartmentLead(c.env.PLATFORM_DB, { tenantId, spaceId, departmentId: subId, leadEndUserId: lead.leadEndUserId,
+      actorId: userId, departmentExists: !!listed?.data?.some(item => item.id === subId) });
+    if (!saved.ok) return c.json({ error_code: saved.error_code }, saved.status);
+    if (Object.keys(rest).length === 0) return c.json({ id: subId, lead_end_user_id: lead.leadEndUserId });
+    const res = await forwardToSpaceDO(stub, `/spaces/${subId}`, "PATCH", JSON.stringify(rest));
+    return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+  }
+  const res = await forwardToSpaceDO(stub, `/spaces/${subId}`, "PATCH", rawBody);
   return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
 });
 
@@ -12445,6 +12469,10 @@ export default {
     console.log(`[product-auth-email-outbox] accepted=${authEmails.accepted} deferred=${authEmails.deferred}`);
     const inviteEmails = await dispatchPendingSpaceMemberInvitationEmails(env.PLATFORM_DB, env);
     console.log(`[space-member-invitation-email-outbox] accepted=${inviteEmails.accepted} deferred=${inviteEmails.deferred}`);
+    try {
+      const retention = await sweepChatRetention(env);
+      if (retention.spaces) console.log(`[chat-retention] spaces=${retention.spaces} deleted=${retention.deleted} failed=${retention.failed}`);
+    } catch (error) { console.error("[chat-retention] sweep failed", error instanceof Error ? error.name : "unknown"); }
     // Read-only operator signal (NQA06): stuck Spaces and unfinishable outbox rows. Applying is operator-only.
     try {
       const stuck = await reconcileStuckSpaces(env.PLATFORM_DB, undefined, { dryRun: true });

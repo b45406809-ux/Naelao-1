@@ -49,6 +49,7 @@ import { MACHINE_NAME, assertMachineIdentity, validateMachinePublicKey, validate
 import { matchGlossaryTerms, normalizeGlossaryTerm, validateGlossaryEntry, type DomainGlossaryEntry } from "../domain-glossary.js";
 import { evaluationPasses, transitionCustomModelLifecycle, validateAdapterEvaluation, validateConsentAttestation, type CustomModelLifecycleAction } from "./custom-model-lifecycle.js";
 import { captureSpaceArchiveObject, captureSpaceArchiveObjectChunked, checksumSpaceArchiveObject, decodeSpaceArchiveChunkedObjectSnapshot, decodeSpaceArchiveObjectSnapshot, decodeSpaceArchiveExtensionResourceSnapshot, decodeSpaceArchive, deleteSpaceArchiveChunkObjects, encodeSpaceArchive, isSpaceArchiveProjectRuntimeSettingsSnapshot, MAX_ARCHIVE_CHUNKED_CAPTURE_BYTES, MAX_ARCHIVE_CHUNKED_OBJECT_BYTES, MAX_ARCHIVE_OBJECT_BYTES, MAX_ARCHIVE_OBJECT_CAPTURE_BYTES, MAX_ARCHIVE_EXTENSION_RESOURCE_BYTES, MAX_ARCHIVE_EXTENSION_RESOURCE_OBJECTS, MAX_ARCHIVE_EXTENSION_RESOURCE_OBJECT_BYTES, MAX_ARCHIVE_PROJECT_RUNTIME_SETTINGS_BYTES, readSpaceArchiveObject, rewrapSpaceArchiveObjectChunks, spaceArchiveChecksum, spaceArchiveKeyVersion, spaceArchiveKeyringFromBindings, topologicalRestoreOrder, uploadArchiveResumable, verifySpaceArchiveExtensionResourceSnapshots, verifySpaceArchiveObjectSnapshots, type ResumableArchiveUploadState, type SpaceArchiveExtensionResourceSnapshot, type SpaceArchivePayload, type SpaceArchiveProjectRuntimeSettingsSnapshot, type SpaceArchiveWorkspaceSnapshot } from "./space-backup.js";
+import { sweepExpiredChatMessages } from "./chat-retention-sweep.js";
 import { fingerprintRetainedMessages, forecastSpaceStorage, retainedMessageBytes, type RetainedMessageRow } from "./space-retention.js";
 import { decryptTestSet, encryptTestSet, validateCustomModelTestSet } from "./custom-model-test-vault.js";
 import { summarizeExtensionForActivation } from "../extension-activation-summary.js";
@@ -6690,6 +6691,14 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           return Response.json({ error_code: "forbidden" }, { status: 403 });
         }
         return this.eraseSpaceData(request);
+      }
+      if (url.pathname === "/internal/chat-retention-sweep" && method === "POST") {
+        const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
+        if (!tenantId || !(await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))) return Response.json({ error_code: "forbidden" }, { status: 403 });
+        const body = await request.json<{ tenant_id?: unknown; space_id?: unknown; retention_days?: unknown; limit?: unknown }>().catch(() => null);
+        const days = Number(body?.retention_days);
+        if (body?.tenant_id !== tenantId || typeof body.space_id !== "string" || ![30, 90, 365].includes(days)) return Response.json({ error_code: "bad_request" }, { status: 400 });
+        return Response.json(sweepExpiredChatMessages(this.ctx.storage as never, { tenantId, spaceId: body.space_id, retentionDays: days, limit: Number(body.limit ?? 500) }));
       }
       if (url.pathname === "/data-ops" && (method === "GET" || method === "POST")) {
         const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";

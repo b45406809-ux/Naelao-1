@@ -166,7 +166,8 @@ describe("project subspace routes", () => {
         "x-naelao-tenant-id": "tenant", "x-naelao-user-id": "member", "x-naelao-role": "product_end_user" },
     }), env);
     expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ data: [{ id: "workspace" }, { id: "visible" }] });
+    // Department leads are attached from D1; this mock D1 has no lead rows, so each is null.
+    expect(await response.json()).toEqual({ data: [{ id: "workspace", lead_end_user_id: null }, { id: "visible", lead_end_user_id: null }] });
   });
 
   it("includes only authorized subspace projects in an aggregate project list", async () => {

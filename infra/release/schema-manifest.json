@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0315_group_llm_billing_attribution",
+  "requiredSchemaVersion": "0316_space_chat_retention",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1263,6 +1263,10 @@
     {
       "filename": "0315_group_llm_billing_attribution.sql",
       "sha256": "e5932c0a0e7a763c31b473d9599b962c6e12ad1aacc820b5be051d2ca0b8b41a"
+    },
+    {
+      "filename": "0316_space_chat_retention.sql",
+      "sha256": "1296a12bcc71fe928ed6ffa8290a9c72fa09bdf67134fd763c0dbb6cad8a87e8"
     }
   ]
 }

@@ -720,7 +720,11 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   /^\/spaces\/([^/]+)\/usage$/,
   /^\/spaces\/([^/]+)\/provisioning\/retry$/,
   /^\/spaces\/([^/]+)\/spaces$/,
-  /^\/spaces\/([^/]+)\/memberships$/,
+  // GET lists members; PATCH /memberships/:endUserId changes one member's role. The Spaces Worker
+  // requires a current owner/admin, owner-only owner changes, no self-promotion and a last owner.
+  /^\/spaces\/([^/]+)\/memberships(?:\/[^/]+)?$/,
+  // Per-Space chat-history retention; owner/admin only at the Spaces Worker.
+  /^\/spaces\/([^/]+)\/chat-retention$/,
   // Authenticated Product users may redeem a copy-only owner invitation. The Spaces Worker
   // binds it to the matching verified Product email and rechecks the inviter's live role.
   /^\/spaces\/([^/]+)\/member-invitations(?:\/[^/]+(?:\/redeem)?)?$/,
