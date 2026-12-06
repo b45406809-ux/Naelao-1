@@ -1,0 +1,59 @@
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { BOT_COLORS } from "@/lib/bot-color";
+import { MobileChatTabs, MobilePlanStrip, MobileTabsSheet, mobileTabLabel } from "./MobileChatTabs";
+
+const color = BOT_COLORS[3];
+const noop = () => {};
+
+describe("phone chat tabs", () => {
+  it("marks the active tab and offers add and colour controls", () => {
+    const html = renderToStaticMarkup(
+      <MobileChatTabs tabs={[{ key: "chat", label: "Chat" }, { key: "memory", label: "Memory" }]} active="memory" color={color} onSelect={noop} onAdd={noop} />
+    );
+    expect(html).toMatch(/aria-selected="true"[^>]*data-tab-key="memory"/);
+    expect(html).toContain('aria-label="Add a tab"');
+    expect(html).toContain('aria-label="Canvas color and lock"');
+  });
+
+  it("labels the current plan step and renders nothing without steps", () => {
+    expect(renderToStaticMarkup(<MobilePlanStrip steps={[]} color={color} />)).toBe("");
+    const html = renderToStaticMarkup(
+      <MobilePlanStrip steps={[{ label: "Scan", state: "done" }, { label: "Compare", state: "now" }]} color={color} />
+    );
+    expect(html).toContain("Compare · now");
+    expect(html).toContain('aria-current="step"');
+  });
+
+  it("only offers tabs this chat has, and locked keeps open tabs", () => {
+    const sheet = (locked: boolean) =>
+      renderToStaticMarkup(
+        <MobileTabsSheet
+          open
+          onClose={noop}
+          color={color}
+          onColor={noop}
+          locked={locked}
+          onLocked={noop}
+          openTabs={[{ key: "memory", label: "Memory" }]}
+          available={new Set(["memory", "files"])}
+          onToggle={noop}
+          onMove={noop}
+        />
+      );
+    const locked = sheet(true);
+    expect(locked).toContain("Files");
+    expect(locked).not.toContain("Schedules");
+    expect(locked).toMatch(/aria-pressed="true" disabled=""/);
+    expect(locked).not.toContain("Your tabs");
+    const unlocked = sheet(false);
+    expect(unlocked).toContain("Your tabs");
+    expect(unlocked).toContain('aria-label="Remove Memory tab"');
+  });
+
+  it("uses the phone names for workspace tabs", () => {
+    expect(mobileTabLabel("notifications", "Notifications")).toBe("Inbox");
+    expect(mobileTabLabel("canvas:code", "Code Canvas")).toBe("Code Canvas");
+  });
+});

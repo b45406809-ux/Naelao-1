@@ -105,6 +105,9 @@ import { OwnerVoiceCall } from "./OwnerVoiceCall";
 import { applyAnswerDelta, resolveFinalAnswer, THINKING_LABEL } from "./stream-render";
 import { canShowGroupFilePublisher } from "@/lib/group-publish-access";
 import { GroupExtensions } from "./GroupExtensions";
+import { useIsMobile } from "./live/MobileChrome";
+import { MobileChatTabs, MobilePlanStrip, MobileTabsSheet, mobileTabLabel, type MobilePlanStep } from "./live/MobileChatTabs";
+import { useBotCanvasPrefs } from "@/lib/bot-canvas-prefs";
 
 const POLL_INTERVAL_MS = 1500;
 // A STALL deadline, not a total cap. It used to be a flat 60s ceiling on the whole run, which
@@ -666,6 +669,21 @@ export function Chat({
     publishLiveRun({ botId: projectId, threadId, running: isLoading, steps: isLoading ? steps : [] });
   }, [projectId, threadId, isLoading, liveActivity]);
   React.useEffect(() => () => { if (projectId) publishLiveRun({ botId: projectId, threadId, running: false, steps: [] }); }, [projectId, threadId]);
+  // Live plan UI phone chat (MChat / MChatTabs boards): below 900 px a one-bot chat shows a pill
+  // strip — Chat plus this chat's open workspace tabs — a plan strip, and a "Tabs in this chat"
+  // sheet. A workspace tab fills the screen under the strip instead of opening as a drawer. Group
+  // chats keep their own Chat / Tasks / Members switcher from the canvas.
+  const isPhone = useIsMobile();
+  const phoneTabs = isPhone && !group;
+  const [tabsSheetOpen, setTabsSheetOpen] = React.useState(false);
+  const canvasBotId = projectId ?? `assistant:${spaceId}`;
+  const { prefs: canvasPrefs, color: canvasColor, update: updateCanvasPrefs } = useBotCanvasPrefs(canvasBotId);
+  const phonePlanSteps = React.useMemo<MobilePlanStep[]>(() => {
+    if (!isLoading) return [];
+    const lastIndex = liveActivity.length - 1;
+    const labels = compactSteps(liveActivity.filter(step => !step.partial).map((step, index) => stepLabel(step, index === lastIndex)));
+    return labels.map((label, index) => ({ label, state: index === labels.length - 1 ? "now" : "done" }));
+  }, [isLoading, liveActivity]);
   // Real, previously-reported bug: a message's own pendingApproval/deferredApprovals are CLIENT-
   // ONLY (never persisted — see Message's own doc), attached only during the exact live poll/SSE
   // session that watched a run reach a gate. Navigate away, reload, or approve from the separate
@@ -1794,6 +1812,16 @@ export function Chat({
   // asking and then answering their own question. groupDelegations pairs them; `delegationReplyIds`
   // is what stops the reply ALSO rendering as its own bubble below the card.
   const visibleMessages = messages.filter((m) => m.role !== "system" && m.role !== "tool");
+  // What "+" can add (desktop menu and the phone tabs sheet).
+  const addableWorkspaceTabs: Array<{ key: WorkspaceTab; label: string }> = [
+    ...(threadId ? [{ key: "assistant" as WorkspaceTab, label: "Assistant" }] : []),
+    { key: "messages" as WorkspaceTab, label: "Messages" },
+    ...(conversationMode ? [{ key: "model" as WorkspaceTab, label: "Model" }] : []),
+    ...(project ? [{ key: "threads" as WorkspaceTab, label: "Threads" }] : []),
+    ...(dockIsBusinessSpace ? [{ key: "members" as WorkspaceTab, label: "Members" }] : []),
+    { key: "connectors" as WorkspaceTab, label: "Connected apps" },
+    ...sidePanelTabs(Boolean(threadId)).filter((tab) => tab.key !== "heartbeats").map((tab) => ({ key: tab.key as WorkspaceTab, label: tab.label })),
+  ];
   const delegationItems = groupDelegations(visibleMessages);
   const delegationByRequestId = new Map(
     delegationItems.filter((i) => i.kind === "delegation").map((i) => [i.request.id, i] as const)
@@ -1803,8 +1831,11 @@ export function Chat({
   );
 
   return (
-    <div className="chat-layout">
-      <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
+    <div
+      className={["chat-layout", phoneTabs ? "lp-mchat" : "", phoneTabs && panelOpen ? "lp-mchat-panel" : ""].filter(Boolean).join(" ")}
+      style={phoneTabs ? ({ "--lp-bot": canvasColor.hex, "--lp-bot-rgb": canvasColor.rgb } as React.CSSProperties) : undefined}
+    >
+      <div className="lp-mchat-column" style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
         <div className="topbar thread-topbar">
           <button
             type="button"
@@ -1839,6 +1870,47 @@ export function Chat({
             {workspaceTabIcon(panelTab)}
           </button>
         </div>
+
+        {phoneTabs && (
+          <div className="lp-mchat-head">
+            <MobileChatTabs
+              tabs={[{ key: "chat", label: "Chat" }, ...workspaceTabs.map((tab) => ({ key: tab, label: mobileTabLabel(tab, workspaceTabLabel(tab)) }))]}
+              active={panelOpen ? panelTab : "chat"}
+              color={canvasColor}
+              onSelect={(key) => {
+                if (key === "chat") { setPanelOpen(false); return; }
+                if (isWorkspaceTab(key)) { setPanelTab(key); setPanelOpen(true); }
+              }}
+              onAdd={() => setTabsSheetOpen(true)}
+            />
+            <MobilePlanStrip steps={phonePlanSteps} color={canvasColor} />
+          </div>
+        )}
+        {phoneTabs && (
+          <MobileTabsSheet
+            open={tabsSheetOpen}
+            onClose={() => setTabsSheetOpen(false)}
+            color={canvasColor}
+            onColor={(name) => updateCanvasPrefs({ color: name })}
+            locked={canvasPrefs.tabsLocked ?? true}
+            onLocked={(locked) => updateCanvasPrefs({ tabsLocked: locked })}
+            openTabs={workspaceTabs.map((tab) => ({ key: tab, label: mobileTabLabel(tab, workspaceTabLabel(tab)) }))}
+            available={new Set(addableWorkspaceTabs.map((tab) => tab.key))}
+            onToggle={(key) => {
+              if (!isWorkspaceTab(key)) return;
+              if (workspaceTabs.includes(key)) closeWorkspaceTab(key);
+              else openWorkspaceTab(key);
+            }}
+            onMove={(key, direction) => setWorkspaceTabs((current) => {
+              const from = current.indexOf(key as WorkspaceTab);
+              const to = from + direction;
+              if (from < 0 || to < 0 || to >= current.length) return current;
+              const next = [...current];
+              [next[from], next[to]] = [next[to]!, next[from]!];
+              return next;
+            })}
+          />
+        )}
 
         <div className="chat-area">
           {projectId && <ProjectPullRequestPanel spaceId={spaceId} projectId={projectId} session={session} />}
@@ -2445,7 +2517,7 @@ export function Chat({
           <div className="thread-panel-resizer" role="separator" aria-label="Resize workspace panel" aria-orientation="vertical" onPointerDown={startPanelResize} onPointerMove={updatePanelResize} onPointerUp={() => setPanelResizeStart(null)} onPointerCancel={() => setPanelResizeStart(null)} />
           {tabMenuOpen && (
             <div className="workspace-tab-menu" role="menu" aria-label="Add workspace tab">
-              {[...(threadId ? [{ key: "assistant" as WorkspaceTab, label: "Assistant" }] : []), { key: "messages" as WorkspaceTab, label: "Messages" }, ...(conversationMode ? [{ key: "model" as WorkspaceTab, label: "Model" }] : []), ...(project ? [{ key: "threads" as WorkspaceTab, label: "Threads" }] : []), ...(dockIsBusinessSpace ? [{ key: "members" as WorkspaceTab, label: "Members" }] : []), { key: "connectors" as WorkspaceTab, label: "Connected apps" }, ...sidePanelTabs(Boolean(threadId)).filter((tab) => tab.key !== "heartbeats").map((tab) => ({ key: tab.key as WorkspaceTab, label: tab.label }))].map((tab) => (
+              {addableWorkspaceTabs.map((tab) => (
                 <button key={tab.key} type="button" role="menuitem" onClick={() => openWorkspaceTab(tab.key)}>{tab.label}</button>
               ))}
             </div>

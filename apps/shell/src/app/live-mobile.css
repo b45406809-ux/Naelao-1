@@ -1,0 +1,433 @@
+/* Live plan UI — phone pass (plan slice LP8, boards M* on the "Live plan · mobile" canvas page).
+   Phone-only rules live here, below the 900 px breakpoint, so the desktop styles in live.css,
+   live-pages.css and live-canvas.css stay untouched. Desktop never renders the lp-mchat pieces. */
+
+.lp-mchat-head,
+.lp-msheet-layer {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  /* ── One-bot chat (MChat) ── */
+  .chat-layout.lp-mchat {
+    flex-direction: column;
+    background: var(--lp-bg);
+  }
+  .chat-layout.lp-mchat > .lp-mchat-column {
+    flex: 1;
+    min-height: 0;
+    background: rgba(var(--lp-bot-rgb), 0.07);
+  }
+  .chat-layout.lp-mchat .thread-topbar {
+    background: var(--lp-bg);
+  }
+  /* The strip replaces the header's workspace toggle. */
+  .chat-layout.lp-mchat .thread-workspace-control {
+    display: none;
+  }
+  .lp-mchat-head {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 16px 6px;
+    border-radius: 26px 26px 0 0;
+  }
+  .lp-mchat-tabs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .lp-mchat-tablist {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    gap: 4px;
+    padding: 4px;
+    border-radius: 999px;
+    background: rgba(var(--lp-bot-rgb), 0.12);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .lp-mchat-tablist::-webkit-scrollbar {
+    display: none;
+  }
+  .lp-mchat-tab {
+    flex: none;
+    min-height: 36px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--lp-muted);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .lp-mchat-tab.is-active {
+    background: #fff;
+    color: var(--lp-ink);
+    box-shadow: 0 1px 3px rgba(20, 20, 30, 0.1);
+  }
+  .lp-mchat-round {
+    width: 44px;
+    height: 44px;
+    flex: none;
+    border: 0;
+    border-radius: 50%;
+    background: #fff;
+    color: var(--lp-ink);
+    box-shadow: 0 1px 3px rgba(20, 20, 30, 0.1);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .lp-mchat-dot {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--lp-bot);
+    box-shadow: 0 0 0 2px #fff, 0 0 0 3.5px var(--lp-bot);
+  }
+
+  /* Plan strip: one bar per step; done = full colour, now = half, next = grey. */
+  .lp-mplan {
+    list-style: none;
+    margin: 0;
+    display: flex;
+    gap: 4px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: #fff;
+  }
+  .lp-mplan-step {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .lp-mplan-bar {
+    height: 4px;
+    border-radius: 2px;
+    background: #e3e3de;
+  }
+  .lp-mplan-step.is-done .lp-mplan-bar {
+    background: var(--lp-bot);
+  }
+  .lp-mplan-step.is-now .lp-mplan-bar {
+    background: rgba(var(--lp-bot-rgb), 0.45);
+  }
+  .lp-mplan-label {
+    font-size: 10px;
+    font-weight: 500;
+    color: var(--lp-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .lp-mplan-step.is-now .lp-mplan-label {
+    color: var(--lp-bot);
+    font-weight: 700;
+  }
+
+  /* A workspace tab fills the screen under the strip (not a drawer); the composer belongs to Chat. */
+  .chat-layout.lp-mchat-panel > .lp-mchat-column {
+    flex: none;
+  }
+  .chat-layout.lp-mchat-panel .chat-area,
+  .chat-layout.lp-mchat-panel .chat-input-area {
+    display: none;
+  }
+  .chat-layout.lp-mchat-panel > .workspace-panel-shell {
+    width: 100% !important;
+    flex: 1;
+    min-height: 0;
+    background: rgba(var(--lp-bot-rgb), 0.07);
+  }
+  .chat-layout.lp-mchat-panel .thread-panel {
+    position: static;
+    width: 100% !important;
+    height: auto;
+    flex: 1;
+    min-height: 0;
+    margin: 0 16px 16px;
+    border: 0;
+    border-radius: 20px;
+    background: #fff;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    padding-top: 0;
+    z-index: auto;
+  }
+  .chat-layout.lp-mchat-panel .thread-panel-backdrop,
+  .chat-layout.lp-mchat-panel .tp-tabs {
+    display: none !important;
+  }
+  .chat-layout.lp-mchat-panel .tp-body {
+    overflow-y: auto;
+  }
+  #app.lp-has-tabbar .chat-layout.lp-mchat-panel .thread-panel {
+    margin-bottom: calc(16px + env(safe-area-inset-bottom));
+  }
+
+  /* ── "Tabs in this chat" sheet (MChatTabs) ── */
+  .lp-msheet-layer {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 300;
+  }
+  .lp-msheet-backdrop {
+    position: absolute;
+    inset: 0;
+    border: 0;
+    padding: 0;
+    background: rgba(23, 24, 28, 0.32);
+    cursor: default;
+  }
+  .lp-msheet {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    max-height: calc(100dvh - 60px);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 16px calc(20px + env(safe-area-inset-bottom));
+    background: #fff;
+    border-radius: 26px 26px 0 0;
+    font-family: var(--lp-font);
+    color: var(--lp-ink);
+    outline: none;
+  }
+  .lp-msheet .lp-sheet-grip {
+    display: block;
+    align-self: center;
+    width: 40px;
+    height: 5px;
+    border-radius: 3px;
+    background: #dadad4;
+  }
+  .lp-msheet-head {
+    display: flex;
+    align-items: center;
+  }
+  .lp-msheet-head strong {
+    font-size: 16px;
+  }
+  .lp-msheet-done {
+    margin-left: auto;
+    min-height: 44px;
+    padding: 0 4px 0 12px;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    font-weight: 600;
+    color: var(--lp-ink);
+    cursor: pointer;
+  }
+  .lp-msheet-canvas {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 12px;
+    border-radius: 14px;
+    background: var(--lp-surf);
+  }
+  .lp-msheet-colors {
+    display: flex;
+    gap: 10px;
+  }
+  .lp-msheet-color {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    padding: 0;
+    cursor: pointer;
+    /* 44 px touch target around a 26 px swatch */
+    background-clip: content-box;
+    box-sizing: content-box;
+    border: 9px solid transparent;
+    margin: -9px -7px;
+  }
+  .lp-msheet-color.is-active {
+    outline: 2px solid var(--lp-swatch);
+    outline-offset: -6px;
+  }
+  .lp-msheet-lock {
+    margin-left: auto;
+    white-space: nowrap;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    position: relative;
+  }
+  .lp-msheet-lock input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+  }
+  .lp-switch {
+    position: relative;
+    width: 38px;
+    height: 22px;
+    flex: none;
+    border-radius: 999px;
+    background: #cfd0cc;
+    transition: background 0.15s;
+  }
+  .lp-switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+    transition: left 0.15s;
+  }
+  .lp-msheet-lock input:checked + .lp-switch {
+    background: #1f6b3a;
+  }
+  .lp-msheet-lock input:checked + .lp-switch::after {
+    left: 18px;
+  }
+  .lp-msheet-lock input:focus-visible + .lp-switch {
+    outline: 2px solid var(--lp-ink);
+    outline-offset: 2px;
+  }
+  .lp-msheet-scroll {
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-height: 0;
+  }
+  .lp-msheet-scroll section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .lp-msheet-group {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--lp-muted);
+    margin-top: 4px;
+  }
+  .lp-msheet-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 6px;
+  }
+  .lp-msheet-card {
+    position: relative;
+    min-height: 58px;
+    padding: 8px 10px;
+    border: 1px solid var(--lp-line);
+    border-radius: 14px;
+    background: #fff;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    text-align: left;
+    font: inherit;
+    color: var(--lp-ink);
+    cursor: pointer;
+  }
+  .lp-msheet-card.is-selected {
+    border-color: var(--lp-bot);
+    background: rgba(var(--lp-bot-rgb), 0.06);
+  }
+  .lp-msheet-card:disabled {
+    cursor: default;
+  }
+  .lp-msheet-icon {
+    width: 28px;
+    height: 28px;
+    flex: none;
+    border-radius: 8px;
+    background: rgba(var(--lp-bot-rgb), 0.12);
+    color: var(--lp-bot);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .lp-msheet-text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .lp-msheet-text strong {
+    font-size: 12px;
+  }
+  .lp-msheet-text span {
+    font-size: 10px;
+    color: var(--lp-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .lp-msheet-check {
+    position: absolute;
+    right: 6px;
+    top: 6px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: var(--lp-bot);
+    color: #fff;
+    font-size: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .lp-msheet-order {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .lp-msheet-order li {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 4px 2px 12px;
+    border-radius: 12px;
+    background: var(--lp-surf);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .lp-msheet-order li span {
+    flex: 1;
+    min-width: 0;
+  }
+  .lp-msheet-order button {
+    width: 44px;
+    height: 40px;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    font-size: 18px;
+    color: var(--lp-ink);
+    cursor: pointer;
+  }
+  .lp-msheet-order button:disabled {
+    color: #c4c5c0;
+    cursor: default;
+  }
+}

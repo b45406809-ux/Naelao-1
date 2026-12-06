@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import "./live.css";
+import "./live-mobile.css";
 
 export const metadata: Metadata = {
   title: "Naelao",
