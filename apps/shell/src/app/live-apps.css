@@ -1,0 +1,392 @@
+/* Connected apps, rebuilt from the V1 Connected apps board (1440 × 900 frame). Prefix `lca-`.
+   Header: 11 px eyebrow + 26 px title, ask pill and dark Browse button on the right. A 4-column
+   grid of 118 px app cards, then "Who can touch what" beside a 305 px "Add your own" card. */
+
+.lca-page {
+  --lca-ink: #17181c;
+  --lca-muted: #5f636b;
+  --lca-faint: #8a8e96;
+  --lca-line: #ecece8;
+  --lca-surf: #f3f3ef;
+  --lca-shadow: 0 1px 2px rgba(20, 20, 30, 0.04), 0 12px 32px rgba(20, 20, 30, 0.07);
+}
+.lca-page .lp-page-inner {
+  gap: 16px;
+}
+
+/* Header */
+.lca-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  min-height: 56px;
+}
+.lca-head-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.lca-eyebrow {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--lca-faint);
+}
+.lca-head h1 {
+  margin: 0;
+  font-family: var(--lp-head-font, "Space Grotesk", sans-serif);
+  font-size: 26px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--lca-ink);
+}
+.lca-head-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.lca-ask {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 330px;
+  height: 42px;
+  padding: 0 5px 0 16px;
+  box-sizing: border-box;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: var(--lca-shadow);
+}
+.lca-ask-icon {
+  color: var(--lca-muted);
+  font-size: 13px;
+}
+.lca-ask input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  color: var(--lca-ink);
+}
+.lca-ask input::placeholder {
+  color: var(--lca-muted);
+}
+.lca-ask-send {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--lca-ink);
+  color: #fff;
+  font-size: 14px;
+  cursor: pointer;
+}
+.lca-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid #dcdcd6;
+  background: #fff;
+  color: var(--lca-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.lca-btn-dark {
+  background: var(--lca-ink);
+  border-color: var(--lca-ink);
+  color: #fff;
+}
+.lca-btn-sm {
+  height: 32px;
+  padding: 0 16px;
+  font-size: 12px;
+}
+.lca-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* App cards */
+.lca-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+.lca-app {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  min-height: 118px;
+  padding: 16px;
+  box-sizing: border-box;
+  border-radius: 22px;
+  background: #fff;
+  box-shadow: var(--lca-shadow);
+  min-width: 0;
+}
+.lca-app-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.lca-app-icon {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--lca-surf);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+}
+.lca-app-icon img {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+}
+.lca-app-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.lca-app-text strong {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lca-app-text span {
+  font-size: 11px;
+  color: var(--lca-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lca-app-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.lca-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.lca-pill-good {
+  background: #e7f2ea;
+  color: #1f6b3a;
+}
+.lca-pill-off {
+  background: var(--lca-surf);
+  color: var(--lca-faint);
+}
+
+/* Who can touch what + Add your own */
+.lca-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 305px;
+  gap: 16px;
+  align-items: stretch;
+}
+.lca-card {
+  background: #fff;
+  border-radius: 22px;
+  box-shadow: var(--lca-shadow);
+  padding: 20px 16px;
+  box-sizing: border-box;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.lca-card-head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.lca-card-head strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+.lca-note {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--lca-muted);
+}
+.lca-matrix-scroll {
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+.lca-matrix {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: max-content;
+}
+.lca-mrow {
+  display: grid;
+  align-items: center;
+  gap: 6px;
+}
+.lca-mhead {
+  margin-bottom: 2px;
+}
+.lca-mbot {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  min-width: 0;
+}
+.lca-mbot > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lca-assistant-dot {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--lca-ink);
+}
+.lca-mapp {
+  font-size: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lca-cell {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 28px;
+  border-radius: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.lca-cell-use {
+  background: var(--lca-ink);
+  color: #fff;
+}
+.lca-cell-own {
+  background: #fbeee6;
+  color: #c0571b;
+}
+.lca-foot {
+  margin: 0;
+  font-size: 11px;
+  color: var(--lca-muted);
+}
+.lca-own-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 12px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--lca-surf);
+  color: var(--lca-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lca-own-row > span:first-child {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.lca-own-row strong {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.lca-own-row span span {
+  font-size: 11px;
+  color: var(--lca-muted);
+}
+.lca-chev {
+  color: var(--lca-faint);
+  font-size: 18px;
+}
+.lca-lock {
+  margin: auto 0 0;
+  padding-top: 12px;
+  font-size: 11px;
+  color: var(--lca-muted);
+}
+.lca-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@media (max-width: 1180px) {
+  .lca-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .lca-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 900px) {
+  .lca-head-end {
+    margin-left: 0;
+    width: 100%;
+  }
+  .lca-ask {
+    flex: 1;
+    width: auto;
+    min-height: 44px;
+  }
+  .lca-btn {
+    min-height: 44px;
+  }
+  .lca-note {
+    margin-left: 0;
+  }
+  /* The phone top bar already names the page. */
+  .lca-head h1 {
+    display: none;
+  }
+}
+@media (max-width: 520px) {
+  .lca-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
