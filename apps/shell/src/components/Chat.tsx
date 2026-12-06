@@ -678,9 +678,9 @@ export function Chat({
     publishLiveRun({ botId: projectId, threadId, running: isLoading, steps: isLoading ? steps : [] });
   }, [projectId, threadId, isLoading, liveActivity]);
   React.useEffect(() => () => { if (projectId) publishLiveRun({ botId: projectId, threadId, running: false, steps: [] }); }, [projectId, threadId]);
-  // Live plan UI phone chat (MChat / MChatTabs boards): below 900 px a one-bot chat shows a pill
-  // strip — Chat plus this chat's open workspace tabs — a plan strip, and a "Tabs in this chat"
-  // sheet. A workspace tab fills the screen under the strip instead of opening as a drawer. Group
+  // Live plan UI phone chat (MChat / MChatTabs boards): below 900 px the header's top-right ⋯ opens
+  // a "This chat" sheet with the pill tabs (Chat plus this chat's open workspace tabs), the plan
+  // strip, colour and the tab picker. A workspace tab fills the screen instead of a drawer. Group
   // chats keep their own Chat / Tasks / Members switcher from the canvas.
   const isPhone = useIsMobile();
   const phoneTabs = isPhone && !group;
@@ -2297,6 +2297,23 @@ export function Chat({
               </div>
             )}
           </div>
+          {phoneTabs ? (
+          <button
+            type="button"
+            className="thread-mobile-control thread-workspace-control lp-mchat-more"
+            aria-label="Chat options"
+            aria-haspopup="dialog"
+            aria-expanded={tabsSheetOpen}
+            title="Chat options"
+            onClick={() => setTabsSheetOpen(true)}
+          >
+            <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <circle cx="3.5" cy="8" r="1.4" />
+              <circle cx="8" cy="8" r="1.4" />
+              <circle cx="12.5" cy="8" r="1.4" />
+            </svg>
+          </button>
+          ) : (
           <button
             type="button"
             className="thread-mobile-control thread-workspace-control"
@@ -2306,25 +2323,11 @@ export function Chat({
           >
             {workspaceTabIcon(panelTab)}
           </button>
+          )}
         </div>
         )}
         {liveUi && !isPhone && liveHeader}
 
-        {phoneTabs && (
-          <div className="lp-mchat-head">
-            <MobileChatTabs
-              tabs={[{ key: "chat", label: "Chat" }, ...workspaceTabs.map((tab) => ({ key: tab, label: mobileTabLabel(tab, workspaceTabLabel(tab)) }))]}
-              active={panelOpen ? panelTab : "chat"}
-              color={canvasColor}
-              onSelect={(key) => {
-                if (key === "chat") { setPanelOpen(false); return; }
-                if (isWorkspaceTab(key)) { setPanelTab(key); setPanelOpen(true); }
-              }}
-              onAdd={() => setTabsSheetOpen(true)}
-            />
-            <MobilePlanStrip steps={phonePlanSteps} color={canvasColor} />
-          </div>
-        )}
         {phoneTabs && (
           <MobileTabsSheet
             open={tabsSheetOpen}
@@ -2348,7 +2351,19 @@ export function Chat({
               [next[from], next[to]] = [next[to]!, next[from]!];
               return next;
             })}
-          />
+          >
+            <MobileChatTabs
+              tabs={[{ key: "chat", label: "Chat" }, ...workspaceTabs.map((tab) => ({ key: tab, label: mobileTabLabel(tab, workspaceTabLabel(tab)) }))]}
+              active={panelOpen ? panelTab : "chat"}
+              color={canvasColor}
+              onSelect={(key) => {
+                setTabsSheetOpen(false);
+                if (key === "chat") { setPanelOpen(false); return; }
+                if (isWorkspaceTab(key)) { setPanelTab(key); setPanelOpen(true); }
+              }}
+            />
+            <MobilePlanStrip steps={phonePlanSteps} color={canvasColor} />
+          </MobileTabsSheet>
         )}
 
         {liveUi ? liveView : (<>

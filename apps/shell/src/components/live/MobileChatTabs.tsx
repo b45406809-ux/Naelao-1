@@ -2,8 +2,9 @@
 
 // Phone chat chrome from the "Live plan · mobile" boards MChat / MChatTabs
 // (docs/research/live-plan-ui-plan.md, LP4 mobile): a pill tab strip (Chat + the chat's open
-// workspace tabs) with "+" and a colour dot, an optional plan strip, and the "Tabs in this chat"
-// sheet (colour, Lock tab order, and a grouped picker). Rendered by Chat only below 900 px.
+// workspace tabs), an optional plan strip, and the "This chat" options sheet that holds both plus
+// colour, Lock tab order and a grouped picker (owner request: the header stays clean and the
+// top-right ⋯ opens the sheet). Rendered by Chat only below 900 px.
 
 import { BOT_COLORS, type BotColor } from "@/lib/bot-color";
 import * as React from "react";
@@ -264,7 +265,8 @@ export function MobileChatTabs({
   active: string;
   color: BotColor;
   onSelect: (key: string) => void;
-  onAdd: () => void;
+  /** Omit inside the sheet, which already holds the picker and colours. */
+  onAdd?: () => void;
 }) {
   const listRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
@@ -305,6 +307,8 @@ export function MobileChatTabs({
           </button>
         ))}
       </div>
+      {onAdd ? (
+        <>
       <button
         type="button"
         className="lp-mchat-round"
@@ -329,6 +333,8 @@ export function MobileChatTabs({
       >
         <span className="lp-mchat-dot" />
       </button>
+        </>
+      ) : null}
     </div>
   );
 }
@@ -376,7 +382,10 @@ export function MobileTabsSheet({
   available,
   onToggle,
   onMove,
+  children,
 }: {
+  /** Shown above the colours: the chat's tab switcher and plan strip. */
+  children?: React.ReactNode;
   open: boolean;
   onClose: () => void;
   color: BotColor;
@@ -416,7 +425,7 @@ export function MobileTabsSheet({
         className="lp-msheet"
         role="dialog"
         aria-modal="true"
-        aria-label="Tabs and canvas"
+        aria-label="Chat options"
         tabIndex={-1}
         style={
           {
@@ -427,11 +436,12 @@ export function MobileTabsSheet({
       >
         <span className="lp-sheet-grip" aria-hidden="true" />
         <div className="lp-msheet-head">
-          <strong>Tabs in this chat</strong>
+          <strong>This chat</strong>
           <button type="button" className="lp-msheet-done" onClick={onClose}>
             Done
           </button>
         </div>
+        {children ? <div className="lp-msheet-top">{children}</div> : null}
         <div className="lp-msheet-canvas">
           <div className="lp-msheet-colors" aria-label="Canvas colour">
             {BOT_COLORS.map((option) => (

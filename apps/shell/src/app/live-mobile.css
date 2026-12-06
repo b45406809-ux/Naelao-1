@@ -2,7 +2,6 @@
    Phone-only rules live here, below the 900 px breakpoint, so the desktop styles in live.css,
    live-pages.css and live-canvas.css stay untouched. Desktop never renders the lp-mchat pieces. */
 
-.lp-mchat-head,
 .lp-msheet-layer,
 .lp-esc-cancel,
 .lp-bot-phone-tabs {
@@ -39,7 +38,8 @@
     min-height: 60px;
     padding: 8px 16px 0;
   }
-  .chat-layout.lp-mchat .thread-mobile-menu {
+  .chat-layout.lp-mchat .thread-mobile-menu,
+  .chat-layout.lp-mchat .thread-workspace-control.lp-mchat-more {
     position: static;
     flex: none;
     width: 44px;
@@ -53,8 +53,8 @@
   .chat-layout.lp-mchat .thread-title-wrap {
     align-items: flex-start;
     gap: 0;
-    margin: 0 0 0 10px;
-    max-width: calc(100% - 54px);
+    margin: 0 10px;
+    max-width: calc(100% - 108px);
   }
   .chat-layout.lp-mchat .thread-title {
     display: flex;
@@ -92,16 +92,26 @@
   .chat-layout.lp-mchat .chat-area.lpc-list {
     background: transparent;
   }
-  /* The strip replaces the header's workspace toggle. */
-  .chat-layout.lp-mchat .thread-workspace-control {
-    display: none;
+  /* The header's top-right ⋯ opens the chat options sheet, which holds the tabs and plan strip. */
+  .chat-layout.lp-mchat .lp-mchat-more {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
   }
-  .lp-mchat-head {
+  .chat-layout.lp-mchat .lp-mchat-more svg {
+    width: 18px;
+    height: 18px;
+  }
+  .lp-msheet-top {
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    padding: 8px 16px 6px;
-    border-radius: 26px 26px 0 0;
+    gap: 10px;
+    padding-bottom: 4px;
+  }
+  .lp-msheet-top .lp-mplan {
+    background: #f4f3ef;
   }
   .lp-mchat-tabs {
     display: flex;

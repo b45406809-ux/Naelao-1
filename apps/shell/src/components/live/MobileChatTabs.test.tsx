@@ -52,6 +52,19 @@ describe("phone chat tabs", () => {
     expect(unlocked).toContain('aria-label="Remove Memory tab"');
   });
 
+  it("holds the tab switcher and plan inside the chat options sheet", () => {
+    const html = renderToStaticMarkup(
+      <MobileTabsSheet open onClose={noop} color={color} onColor={noop} locked onLocked={noop} openTabs={[]} available={new Set()} onToggle={noop} onMove={noop}>
+        <MobileChatTabs tabs={[{ key: "chat", label: "Chat" }]} active="chat" color={color} onSelect={noop} />
+        <MobilePlanStrip steps={[{ label: "Compare", state: "now" }]} color={color} />
+      </MobileTabsSheet>
+    );
+    expect(html).toContain('aria-label="Chat options"');
+    expect(html).toContain('aria-label="Chat tabs"');
+    expect(html).toContain("Compare · now");
+    expect(html).not.toContain('aria-label="Add a tab"');
+  });
+
   it("uses the phone names for workspace tabs", () => {
     expect(mobileTabLabel("notifications", "Notifications")).toBe("Inbox");
     expect(mobileTabLabel("canvas:code", "Code Canvas")).toBe("Code Canvas");
