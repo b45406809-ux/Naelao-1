@@ -13,6 +13,7 @@ import { useProduct } from "@/lib/product-context";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
 import {
+  ApiError,
   createDepartment,
   createSpace,
   listDepartmentProjects,
@@ -21,8 +22,10 @@ import {
   listProjects,
   listSpaceMembers,
   listSpaceTemplates,
+  setDepartmentLead,
   type DepartmentOption,
   type Project,
+  type SpaceMember,
   type SpaceSummary,
   type SpaceTemplateListing,
 } from "@/lib/api";
@@ -59,6 +62,9 @@ export function SpacesMap() {
   const [nodes, setNodes] = React.useState<SubspaceNode[] | null>(null);
   const [mapError, setMapError] = React.useState(false);
   const [memberCount, setMemberCount] = React.useState<number | null>(null);
+  const [members, setMembers] = React.useState<SpaceMember[]>([]);
+  const [leadBusy, setLeadBusy] = React.useState<string | null>(null);
+  const [leadError, setLeadError] = React.useState<{ departmentId: string; message: string } | null>(null);
   const [projectCount, setProjectCount] = React.useState<number | null>(null);
   const [templates, setTemplates] = React.useState<SpaceTemplateListing[] | null>(null);
 
@@ -95,8 +101,11 @@ export function SpacesMap() {
       })
       .catch(() => { setNodes([]); setMapError(true); });
     listSpaceMembers(activeSpaceId, creds)
-      .then((members) => setMemberCount(members.filter((member) => member.status === "active").length || members.length))
-      .catch(() => setMemberCount(null));
+      .then((members) => {
+        setMembers(members);
+        setMemberCount(members.filter((member) => member.status === "active").length || members.length);
+      })
+      .catch(() => { setMembers([]); setMemberCount(null); });
     listProjects(activeSpaceId, creds)
       .then((projects) => setProjectCount(projects.filter((project) => project.status === "active").length))
       .catch(() => setProjectCount(null));
@@ -128,6 +137,32 @@ export function SpacesMap() {
       setSubspaceError(error instanceof Error ? error.message : "Could not add the subspace.");
     } finally {
       setSubspaceBusy(false);
+    }
+  }
+
+  function memberName(endUserId: string | null | undefined): string | null {
+    if (!endUserId) return null;
+    const member = members.find((item) => item.end_user_id === endUserId);
+    return member ? member.display_name?.trim() || member.email?.trim() || null : null;
+  }
+
+  async function changeLead(departmentId: string, leadEndUserId: string | null) {
+    if (!creds || !activeSpaceId) return;
+    const previous = nodes?.find((node) => node.department.id === departmentId)?.department.lead_end_user_id ?? null;
+    const apply = (lead: string | null) => setNodes((current) => current?.map((node) => node.department.id === departmentId
+      ? { ...node, department: { ...node.department, lead_end_user_id: lead } } : node) ?? current);
+    apply(leadEndUserId);
+    setLeadBusy(departmentId);
+    setLeadError(null);
+    try {
+      await setDepartmentLead(activeSpaceId, departmentId, leadEndUserId, creds);
+    } catch (error) {
+      apply(previous);
+      const code = error instanceof ApiError ? error.errorCode : undefined;
+      setLeadError({ departmentId, message: code === "lead_must_be_member" ? "The lead must be a member of this Space."
+        : code === "forbidden" ? "Only owners and admins can set a lead." : "Couldn’t set the lead. Try again." });
+    } finally {
+      setLeadBusy(null);
     }
   }
 
@@ -218,8 +253,11 @@ export function SpacesMap() {
                     <div className="lsp-children" style={{ gridTemplateColumns: `repeat(${count}, minmax(180px, 1fr))` }}>
                       {nodes.map(({ department, projects, nested }) => {
                         const bots = (projects ?? []).filter((project) => project.status === "active");
+                        const leadName = memberName(department.lead_end_user_id);
+                        const activeMembers = members.filter((member) => !member.status || member.status === "active");
                         return (
-                          <Link key={department.id} href={`/p/${product.slug}/spaces/${activeSpaceId}/departments/${encodeURIComponent(department.id)}`} className="lsp-node lsp-node-sub">
+                          <div key={department.id} className="lsp-node lsp-node-sub">
+                          <Link href={`/p/${product.slug}/spaces/${activeSpaceId}/departments/${encodeURIComponent(department.id)}`} className="lsp-node-link">
                             <strong>{department.name}</strong>
                             <span className="lsp-node-meta">Subspace{nested ? ` · ${nested} inside` : ""}</span>
                             {bots.length > 0 && (
@@ -231,6 +269,23 @@ export function SpacesMap() {
                               {projects === null ? "Projects unavailable" : `${bots.length} project${bots.length === 1 ? "" : "s"}`}
                             </span>
                           </Link>
+                          {leadName && <span className="lsp-node-lead">{leadName} leads</span>}
+                          {canManage && activeMembers.length > 0 && (
+                            <select
+                              className="lsp-lead-select"
+                              aria-label={`Lead for ${department.name}`}
+                              value={department.lead_end_user_id && leadName ? department.lead_end_user_id : ""}
+                              disabled={leadBusy === department.id}
+                              onChange={(event) => void changeLead(department.id, event.target.value || null)}
+                            >
+                              <option value="">No lead</option>
+                              {activeMembers.map((member) => (
+                                <option key={member.end_user_id} value={member.end_user_id}>{member.display_name?.trim() || member.email?.trim() || "Member"}</option>
+                              ))}
+                            </select>
+                          )}
+                          {leadError?.departmentId === department.id && <span role="alert" className="lsp-error">{leadError.message}</span>}
+                          </div>
                         );
                       })}
                     </div>

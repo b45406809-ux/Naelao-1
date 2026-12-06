@@ -468,3 +468,38 @@
     display: none;
   }
 }
+
+/* Member role and chat-retention dropdowns styled as pills (owners/admins only). */
+.lst-pill-select {
+  appearance: none;
+  -webkit-appearance: none;
+  border: 1px solid transparent;
+  padding-right: 24px;
+  font: inherit;
+  cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: calc(100% - 13px) 55%, calc(100% - 9px) 55%;
+  background-size: 4px 4px, 4px 4px;
+  background-repeat: no-repeat;
+}
+.lst-pill-select:focus-visible {
+  outline: 2px solid var(--lp-ink, #17181c);
+  outline-offset: 1px;
+}
+.lst-pill-select:disabled {
+  cursor: progress;
+  opacity: 0.7;
+}
+.lst-role-control {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  flex: none;
+}
+.lst-role-error {
+  max-width: 220px;
+  font-size: 11.5px;
+  color: #b42318;
+  text-align: right;
+}

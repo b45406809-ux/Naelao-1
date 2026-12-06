@@ -43,6 +43,8 @@ import { ArchiveKeyRotationPanel } from "@/components/ArchiveKeyRotationPanel";
 import { AttachmentOcrSettings } from "@/components/AttachmentOcrSettings";
 import { VideoFrameAnalysisSettings } from "@/components/VideoFrameAnalysisSettings";
 import { SpaceMemberOnboardingPanel } from "@/components/SpaceMemberOnboardingPanel";
+import { MemberRolePill } from "@/components/settings/MemberRolePill";
+import { ChatRetentionRow } from "@/components/settings/ChatRetentionRow";
 import {
   getMe,
   exportMyProductData,
@@ -163,6 +165,10 @@ export default function SettingsPage() {
   React.useEffect(() => { load(); }, [load]);
 
   const canManage = canManageSpaceSettings(isChildSpace, space?.role);
+  const activeOwnerCount = members.filter((m) => m.role === "owner" && (!m.status || m.status === "active")).length;
+  const setMemberRole = React.useCallback((endUserId: string, role: SpaceMember["role"]) => {
+    setMembers((list) => list.map((m) => (m.end_user_id === endUserId ? { ...m, role } : m)));
+  }, []);
   const current = SECTIONS.find((item) => item.id === tab) ?? SECTIONS[1]!;
   const spaceName = activeSpaceName ?? product.product_name;
   const myName = me?.display_name?.trim() || me?.email?.split("@")[0] || null;
@@ -323,6 +329,10 @@ export default function SettingsPage() {
                 session={creds}
                 canManage={canManage}
                 canInviteAdmin={space?.role === "owner"}
+                actorRole={space?.role}
+                actorId={me?.end_user_id}
+                activeOwnerCount={activeOwnerCount}
+                onMemberRole={setMemberRole}
               />
             ) : <>
               <h2 className="lst-card-title">People</h2>
@@ -368,6 +378,11 @@ export default function SettingsPage() {
             {tab === "privacy" && <>
               <h2 className="lst-card-title">Privacy and data</h2>
               <p className="lst-card-sub">Your copy of your data, and what happens to it.</p>
+              {isChildSpace && (
+                <div className="lpa-set-group">
+                  <ChatRetentionRow spaceId={activeSpaceId} session={creds} canManage={canManage} />
+                </div>
+              )}
               <PersonalTab
                 part="privacy"
                 me={me}
@@ -463,7 +478,8 @@ export default function SettingsPage() {
                             <strong>{name}</strong>
                             <span>{m.role === "owner" ? "Owner" : m.role === "admin" ? "Admin" : "Member"}{m.status && m.status !== "active" ? ` · ${m.status}` : ""}</span>
                           </span>
-                          <span className="lst-pill">{m.role === "owner" ? "Owner" : m.role === "admin" ? "Admin" : "Member"}</span>
+                          <MemberRolePill member={m} spaceId={activeSpaceId} session={creds} actorRole={space?.role} actorId={me?.end_user_id}
+                            activeOwnerCount={activeOwnerCount} onChange={setMemberRole} />
                           <span className="lst-member-time">joined {relativeTime(m.joined_at)}</span>
                         </li>
                       );
@@ -651,13 +667,17 @@ function PresentationSettings() {
 
 // ── Members ─────────────────────────────────────────────────────────────────
 
-function MembersTab({ members, spaceId, productSlug, session, canManage, canInviteAdmin }: {
+function MembersTab({ members, spaceId, productSlug, session, canManage, canInviteAdmin, actorRole, actorId, activeOwnerCount, onMemberRole }: {
   members: SpaceMember[];
   spaceId: string;
   productSlug: string;
   session: SessionCredentials | null;
   canManage: boolean;
   canInviteAdmin: boolean;
+  actorRole: string | null | undefined;
+  actorId: string | null | undefined;
+  activeOwnerCount: number;
+  onMemberRole: (endUserId: string, role: SpaceMember["role"]) => void;
 }) {
   return (
     <div>
@@ -677,7 +697,8 @@ function MembersTab({ members, spaceId, productSlug, session, canManage, canInvi
                   <strong>{name}</strong>
                   <span>Joined {new Date(m.joined_at).toLocaleDateString()}{m.status && m.status !== "active" ? ` · ${m.status}` : ""}</span>
                 </span>
-                <Badge color={m.role === "owner" ? "purple" : m.role === "admin" ? "blue" : "amber"}>{m.role}</Badge>
+                <MemberRolePill member={m} spaceId={spaceId} session={session} actorRole={actorRole} actorId={actorId}
+                  activeOwnerCount={activeOwnerCount} onChange={onMemberRole} />
                 <span className="lpa-set-sub">{m.role === "owner" || m.role === "admin" ? "Can pause bots and manage the Space" : "Uses their own bots"}</span>
               </div>
             );

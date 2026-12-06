@@ -355,3 +355,28 @@
     padding: 24px 12px;
   }
 }
+
+/* Subspace node: the link covers the summary; the lead line and lead picker sit below it. */
+.lsp-node-link {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 6px;
+  color: inherit;
+  text-decoration: none;
+}
+.lsp-node-lead {
+  font-size: 11px;
+  font-weight: 600;
+}
+.lsp-lead-select {
+  align-self: flex-start;
+  max-width: 100%;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid #dcdcd5;
+  border-radius: 999px;
+  background: #fff;
+  font: inherit;
+  font-size: 11px;
+}

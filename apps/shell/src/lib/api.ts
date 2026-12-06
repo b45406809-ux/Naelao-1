@@ -1496,6 +1496,15 @@ export interface DepartmentOption {
   name: string;
   status: string;
   depth: number;
+  /** Current lead (an active Space member), or null/absent when none is set. */
+  lead_end_user_id?: string | null;
+}
+
+/** Owner/admin: set or clear (null) a subspace's lead. The lead must be a member of the Space. */
+export async function setDepartmentLead(spaceId: string, departmentId: string, leadEndUserId: string | null, session: SessionCredentials): Promise<void> {
+  await apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/sub-spaces/${encodeURIComponent(departmentId)}`, {
+    method: "PATCH", body: JSON.stringify({ lead_end_user_id: leadEndUserId }), session,
+  });
 }
 
 export async function listDepartments(spaceId: string, session: SessionCredentials): Promise<DepartmentOption[]> {
@@ -4681,6 +4690,27 @@ export interface SpaceMember {
 export async function listSpaceMembers(spaceId: string, session: SessionCredentials): Promise<SpaceMember[]> {
   const res = await apiFetch<{ data: SpaceMember[]; count: number }>(`/v1/spaces/${spaceId}/memberships`, { session });
   return res.data;
+}
+
+/** Owner/admin: change one member's role. Only an owner may grant or remove owner; the server
+ *  refuses self-promotion and removing the last owner. */
+export async function updateSpaceMemberRole(spaceId: string, endUserId: string, role: SpaceMember["role"], session: SessionCredentials): Promise<{ end_user_id: string; role: SpaceMember["role"]; changed: boolean }> {
+  return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/memberships/${encodeURIComponent(endUserId)}`, {
+    method: "PATCH", body: JSON.stringify({ role }), session,
+  });
+}
+
+/** Chat-history retention window in days; null keeps chats forever (the default). */
+export type ChatRetentionDays = 30 | 90 | 365 | null;
+
+export async function getChatRetention(spaceId: string, session: SessionCredentials): Promise<{ retention_days: ChatRetentionDays; updated_at: string | null; last_swept_at: string | null }> {
+  return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/chat-retention`, { session, cache: "no-store" });
+}
+
+export async function setChatRetention(spaceId: string, retentionDays: ChatRetentionDays, session: SessionCredentials): Promise<{ retention_days: ChatRetentionDays }> {
+  return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/chat-retention`, {
+    method: "PUT", body: JSON.stringify({ retention_days: retentionDays }), session,
+  });
 }
 
 export interface SpaceMemberInvitation {
