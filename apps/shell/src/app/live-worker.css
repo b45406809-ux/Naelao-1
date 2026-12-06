@@ -356,5 +356,8 @@ a.lp-wkc-try { color: var(--lp-ink); }
   .lp-wkc-rail-note { margin-top: 12px; }
   .lp-wkc-two, .lp-wkc-modes { grid-template-columns: minmax(0, 1fr); }
   .lp-wkc-scroll { overflow: visible; }
+  /* Cards size to their content on phones, so the footer buttons follow the form instead of
+     floating over it. */
+  .lp-wkc-grid > *, .lp-wkc-card, .lp-wkc-main, .lp-wkc-scroll { height: auto; min-height: 0; flex: none; }
   .lp-wkc-field input, .lp-wkc-field select, .lp-wkc-field textarea { font-size: 16px; }
 }

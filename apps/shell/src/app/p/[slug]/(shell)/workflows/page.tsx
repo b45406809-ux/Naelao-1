@@ -468,7 +468,17 @@ export default function WorkflowsPage() {
   ) : null;
 
   let body: React.ReactNode;
-  if (!featured || tab === "overview") body = overview;
+  if (!featured) body = (
+    <>
+      {/* No workflow yet: the board's Plan card stays in place, empty, above "New workflow". */}
+      <section className="lwf-card" aria-label="Plan">
+        <div className="lwf-card-head"><h2>Plan · no steps yet</h2></div>
+        <p className="lwf-empty">Describe a workflow below. Its steps, the bots that run them and their state show here.</p>
+      </section>
+      {overview}
+    </>
+  );
+  else if (tab === "overview") body = overview;
   else if (tab === "plan") body = (
     <>
       <PlanCard job={featured} bot={bot} runs={runs} onEdit={() => setTab("settings")} />

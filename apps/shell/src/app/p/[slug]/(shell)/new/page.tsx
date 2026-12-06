@@ -368,7 +368,7 @@ export default function NewSessionPage() {
           ) : null}
         </div>
 
-        {/* Desktop: centred greeting. Phone (MNew): one header row with menu, greeting and search. */}
+        {/* Desktop: centred greeting. Phone (MNew): one header row with menu and greeting (search lives in the top bar). */}
         <header className="lnw-top">
           <button
             type="button"
@@ -386,14 +386,6 @@ export default function NewSessionPage() {
               {approvals.length ? `${approvals.length} ${approvals.length === 1 ? "thing needs" : "things need"} you` : spaceLabel}
             </p>
           </div>
-          <button
-            type="button"
-            className="lnw-round lnw-search"
-            aria-label="Search"
-            onClick={() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "k", metaKey: true, ctrlKey: true, bubbles: true }))}
-          >
-            <Icon d="M11.5 11.5L15 15M12.5 8a4.5 4.5 0 1 1-9 0 4.5 4.5 0 0 1 9 0z" size={18} />
-          </button>
         </header>
 
         {orderedBots.length > 0 ? (

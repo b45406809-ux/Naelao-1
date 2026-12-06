@@ -4674,6 +4674,8 @@ export interface SpaceMember {
   status: string;
   joined_at: string;
   display_name?: string | null;
+  /** Sent by the memberships route; used when a member has no display name. */
+  email?: string | null;
 }
 
 export async function listSpaceMembers(spaceId: string, session: SessionCredentials): Promise<SpaceMember[]> {

@@ -262,7 +262,7 @@ export function SpacesMap() {
                           {space.space_status !== "active" ? ` · ${space.space_status}` : ""}
                         </span>
                       </span>
-                      <LiveIcon name="chevron" size={14} />
+                      <LiveIcon name="chevronRight" size={14} />
                     </Link>
                   ))}
                 </div>

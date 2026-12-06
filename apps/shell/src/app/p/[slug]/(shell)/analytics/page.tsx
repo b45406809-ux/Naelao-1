@@ -225,6 +225,29 @@ export default function AnalyticsPage() {
           </div>
         ) : null}
 
+        {error && !data ? (
+          // Keep the board's layout under the error: empty tiles and cards, no numbers.
+          <>
+            <div className="lan-stats" aria-hidden="true">
+              {["Runs", "Done without help", "Credits", "Asked you"].map((label) => (
+                <section key={label} className="lan-card lan-stat">
+                  <span className="lan-stat-label">{label}</span>
+                  <strong className="lan-stat-value">—</strong>
+                  <span className="lan-stat-sub">Not loaded</span>
+                </section>
+              ))}
+            </div>
+            <div className="lan-skel-row" aria-hidden="true">
+              <section className="lan-card lan-skel-card"><h2>Runs per day</h2><p className="lan-stat-sub">—</p></section>
+              <section className="lan-card lan-skel-card"><h2>Your decisions</h2><p className="lan-stat-sub">—</p></section>
+            </div>
+            <div className="lan-skel-row" aria-hidden="true">
+              <section className="lan-card lan-skel-card"><h2>Credits by bot</h2><p className="lan-stat-sub">—</p></section>
+              <section className="lan-card lan-skel-card"><h2>Recovery and safety</h2><p className="lan-stat-sub">—</p></section>
+            </div>
+          </>
+        ) : null}
+
         {data ? (
           <>
             <div className="lan-stats">

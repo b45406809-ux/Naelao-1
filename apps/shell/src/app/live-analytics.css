@@ -393,3 +393,23 @@
     margin-left: 0;
   }
 }
+
+/* Error state: the board's cards stay in place, empty. */
+.lan-skel-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+  gap: 16px;
+}
+.lan-skel-card {
+  min-height: 180px;
+}
+.lan-skel-card h2 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+}
+@media (max-width: 900px) {
+  .lan-skel-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

@@ -455,7 +455,7 @@ export default function SettingsPage() {
                 ) : (
                   <ul className="lst-members">
                     {members.slice(0, 5).map((m) => {
-                      const name = m.display_name?.trim() || `${m.end_user_id.slice(0, 8)}…`;
+                      const name = m.display_name?.trim() || m.email?.trim() || "Member";
                       return (
                         <li key={m.end_user_id} className="lst-member">
                           <span className="lst-member-av" aria-hidden="true">{initialOf(name)}</span>
@@ -669,7 +669,7 @@ function MembersTab({ members, spaceId, productSlug, session, canManage, canInvi
           <div className="lpa-empty">No members yet.</div>
         ) : (
           members.map((m) => {
-            const name = m.display_name?.trim() || `${m.end_user_id.slice(0, 8)}…`;
+            const name = m.display_name?.trim() || m.email?.trim() || "Member";
             return (
               <div key={m.end_user_id} className="lpa-person-row">
                 <span className="lpa-av" aria-hidden="true" style={{ width: 32, height: 32, fontSize: 13, background: botColor(m.end_user_id).hex }}>{initialOf(name)}</span>

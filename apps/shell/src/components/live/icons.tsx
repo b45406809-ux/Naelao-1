@@ -82,6 +82,7 @@ const PATHS = {
   ),
   menu: <path d="M3 5h12M3 9h12M3 13h8" />,
   chevron: <path d="M5 7l4 4 4-4" />,
+  chevronRight: <path d="M7 5l4 4-4 4" />,
   arrow: <path d="M4 9h10M10 5l4 4-4 4" />,
   close: <path d="M5 5l8 8M13 5l-8 8" />,
   spaces: (

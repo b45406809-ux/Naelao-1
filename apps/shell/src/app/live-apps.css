@@ -369,6 +369,12 @@
     margin-left: 0;
     width: 100%;
   }
+  .lca-head-end {
+    flex-wrap: wrap;
+  }
+  .lca-head-end .lca-ask {
+    flex-basis: 100%;
+  }
   .lca-ask {
     flex: 1;
     width: auto;
