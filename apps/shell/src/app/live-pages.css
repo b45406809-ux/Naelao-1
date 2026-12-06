@@ -741,3 +741,12 @@ button.lp-row:hover,
     scrollbar-width: none;
   }
 }
+
+/* Files page preview */
+.lp-file-preview {
+  max-height: 70vh;
+  overflow: auto;
+  border-radius: 14px;
+  background: var(--lp-surf);
+  padding: 12px;
+}

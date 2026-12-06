@@ -67,6 +67,7 @@ const LIVE_WORKSPACE: Array<{
   { key: "knowledge", label: "Knowledge", icon: "book" },
   { key: "connectors", label: "Apps", icon: "plug" },
   { key: "workflows", label: "Workflows", icon: "flow" },
+  { key: "files", label: "Files", icon: "folder" },
   { key: "agents", label: "Workers", icon: "bot" },
   { key: "extensions", label: "Extensions", icon: "compass" },
   { key: "analytics", label: "Analytics", icon: "chart" },
