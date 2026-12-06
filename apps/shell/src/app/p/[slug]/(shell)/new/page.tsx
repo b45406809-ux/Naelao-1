@@ -6,6 +6,11 @@
 // and opens it. A chat is only created on a real submit — never from opening this page — which is
 // what keeps the "nothing exists until the user actually does something" rule the gating depends on.
 //
+// V1 home board (owner request 2026-12-06): status pill + Pause all, centred greeting, the
+// composer, NEEDS YOU cards (preview tile, bot, question, Open and decide) and AREAS — one tinted
+// column per bot with its recent chats as tiles and a status footer. Everything shown is real:
+// approvals, threads, live runs and the bots themselves; nothing is invented to fill a tile.
+//
 // Test hooks kept on the new markup: `.home-view h1` (root + greeting), `.home-mobile-menu-btn`
 // (phone menu) and the composer's `textarea.msg-input` / `button.send-btn`.
 
@@ -21,9 +26,12 @@ import {
   createThread,
   ensureSpaceBot,
   getMe,
+  listAgentDefinitions,
   listApprovals,
   listProjects,
   listThreads,
+  setBotPaused,
+  type AgentDefinitionSummary,
   type PendingApproval,
   type Project,
   type ThreadSummary,
@@ -33,11 +41,12 @@ import { getPreferredModel, storePreferredModel } from "@/lib/modelPreference";
 import { modelLabel } from "@/components/ModelSelector";
 import { LiveComposer, LiveComposerChip } from "@/components/live/LiveComposer";
 import { ALLOWED_MODELS, DEFAULT_WORKING_MODEL } from "@naelao/billing-core";
+import { subscribeLiveRun } from "@/lib/live-run-bus";
 import "@/app/live-new.css";
 
 /** "Working" = a chat this bot is in moved in the last 15 minutes. */
 const WORKING_WINDOW_MS = 15 * 60_000;
-const RECENT_LIMIT = 8;
+const AREA_TILES = 4;
 
 /** Openers for a first-time space with no chats yet. */
 const STARTERS = [
@@ -74,6 +83,10 @@ function approvalLabel(a: PendingApproval): string {
   return a.tool_name.replace(/[_-]+/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").toUpperCase();
 }
 
+function isGroup(thread: ThreadSummary): boolean {
+  return thread.thread_kind === "group" || (thread.bot_group_members?.length ?? 0) > 1 || (thread.group_project_ids?.length ?? 0) > 1;
+}
+
 export default function NewSessionPage() {
   const product = useProduct();
   const router = useRouter();
@@ -96,6 +109,18 @@ export default function NewSessionPage() {
   const inputRef = React.useRef<HTMLTextAreaElement>(null);
   const [now, setNow] = React.useState(() => new Date());
   const [displayName, setDisplayName] = React.useState<string>("");
+  const [agents, setAgents] = React.useState<AgentDefinitionSummary[]>([]);
+  const [pausing, setPausing] = React.useState(false);
+  // Steps of each bot's open run, published by its chat while it runs (same source as the sidebar).
+  const [liveRuns, setLiveRuns] = React.useState<Record<string, string[]>>({});
+  React.useEffect(() => subscribeLiveRun((snapshot) => setLiveRuns((current) => {
+    const steps = snapshot.running ? snapshot.steps : [];
+    if ((current[snapshot.botId] ?? []).join("\n") === steps.join("\n")) return current;
+    const next = { ...current };
+    if (steps.length) next[snapshot.botId] = steps;
+    else delete next[snapshot.botId];
+    return next;
+  })), []);
 
   React.useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 60_000);
@@ -135,6 +160,11 @@ export default function NewSessionPage() {
       .catch(() => {
         if (!cancelled) setThreads([]);
       });
+    listAgentDefinitions(activeSpaceId, creds)
+      .then((items) => {
+        if (!cancelled) setAgents(items);
+      })
+      .catch(() => undefined);
     listApprovals(activeSpaceId, creds)
       .then((items) => {
         if (!cancelled) setApprovals(items.filter((a) => a.status === "pending"));
@@ -163,14 +193,51 @@ export default function NewSessionPage() {
     return map;
   }, [threads]);
 
-  const workingBots = React.useMemo(() => {
-    const ids = new Set<string>();
+  const workingIds = React.useMemo(() => {
+    const ids = new Set<string>(Object.keys(liveRuns));
     for (const t of threads) {
       const id = threadBotId(t);
       if (id && now.getTime() - new Date(t.updated_at).getTime() < WORKING_WINDOW_MS) ids.add(id);
     }
-    return ids.size;
-  }, [threads, now]);
+    return ids;
+  }, [threads, now, liveRuns]);
+  const workingBots = workingIds.size;
+
+  const agentName = React.useCallback((bot: Project) => {
+    const id = bot.default_agent_id;
+    return (id && (agents.find((a) => a.id === id)?.name ?? agents.find((a) => a.id === id.replace(/^[^:]*:/, ""))?.name)) || null;
+  }, [agents]);
+  const approvalBotId = React.useCallback((a: PendingApproval) => {
+    const thread = threadBySession.get(a.session_id);
+    return thread ? threadBotId(thread) : spaceBotId;
+  }, [threadBySession, spaceBotId]);
+  const pendingByBot = React.useMemo(() => {
+    const map = new Map<string, number>();
+    for (const a of approvals) {
+      const id = approvalBotId(a);
+      if (id) map.set(id, (map.get(id) ?? 0) + 1);
+    }
+    return map;
+  }, [approvals, approvalBotId]);
+  const pausable = bots.filter((b) => b.viewer_can_pause);
+  const allPaused = pausable.length > 0 && pausable.every((b) => b.bot_paused);
+
+  async function togglePauseAll() {
+    if (!creds || pausing || pausable.length === 0) return;
+    const pause = !allPaused;
+    if (pause && !window.confirm(`Pause all ${pausable.length} ${pausable.length === 1 ? "bot" : "bots"}? New chats, scheduled runs and automatic customer replies wait until you resume them. Work already in progress may finish.`)) return;
+    setPausing(true);
+    setError(null);
+    const results = await Promise.allSettled(pausable.map((b) => setBotPaused(activeSpaceId, b.id, pause, creds)));
+    setBots((current) => current.map((b) => {
+      const index = pausable.findIndex((p) => p.id === b.id);
+      const result = index >= 0 ? results[index] : undefined;
+      return result && result.status === "fulfilled" ? { ...b, bot_paused: result.value.bot_paused ? 1 : 0 } : b;
+    }));
+    const failed = results.filter((r) => r.status === "rejected").length;
+    if (failed) setError(`Couldn't ${pause ? "pause" : "resume"} ${failed} ${failed === 1 ? "bot" : "bots"}.`);
+    setPausing(false);
+  }
 
   const sinceYesterday = React.useMemo(() => {
     const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1).getTime();
@@ -206,13 +273,16 @@ export default function NewSessionPage() {
   const dateLine = `${now.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })} · ${now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false })}`;
   const needsLine =
     approvals.length === 0 ? "Nothing needs you right now." : `${approvals.length} ${approvals.length === 1 ? "thing needs" : "things need"} you.`;
+  const runningBot = orderedBots.find((b) => liveRuns[b.id]?.length);
+  const runningLine = runningBot ? ` ${agentName(runningBot) ?? runningBot.name} is working on ${liveRuns[runningBot.id]!.at(-1)}.` : "";
   const summary =
     sinceYesterday > 0
-      ? `${sinceYesterday} ${sinceYesterday === 1 ? "chat" : "chats"} moved since yesterday in ${spaceLabel}. ${needsLine}`
-      : `${spaceLabel} · ${needsLine}`;
+      ? `${needsLine} ${sinceYesterday} ${sinceYesterday === 1 ? "chat" : "chats"} moved since yesterday in ${spaceLabel}.${runningLine}`
+      : `${needsLine}${runningLine || ` ${spaceLabel}.`}`;
+  void dateLine;
 
   const modelOptions = Array.from(new Set<string>([model, ...ALLOWED_MODELS]));
-  const recent = threads.slice(0, RECENT_LIMIT);
+  const areaBots = orderedBots;
   const color = botColor(selected?.id ?? spaceBotId ?? "");
 
   const botChip = (bot: Project, compact: boolean) => {
@@ -286,14 +356,16 @@ export default function NewSessionPage() {
     <div className="home-view lnw" style={{ "--lnw-rgb": color.rgb } as React.CSSProperties}>
       <div className="lnw-inner">
         <div className="lnw-status">
-          <span className="lnw-pill">
-            <Icon d="M9 5.5V9l2.5 1.5M15.5 9a6.5 6.5 0 1 1-13 0 6.5 6.5 0 0 1 13 0z" size={14} />
-            {dateLine}
-          </span>
-          <span className="lnw-pill">
+          <span className="lnw-pill" role="status">
             <span className={`lnw-dot${workingBots ? " is-on" : ""}`} />
-            {workingBots === 0 ? "No bots working" : `${workingBots} ${workingBots === 1 ? "bot" : "bots"} working`}
+            {bots.length} {bots.length === 1 ? "bot" : "bots"} · {workingBots} running
           </span>
+          {pausable.length > 0 ? (
+            <button type="button" className="lnw-pause" disabled={pausing} onClick={() => void togglePauseAll()}>
+              {allPaused ? <Icon d="M6 4.5l7 4.5-7 4.5z" size={14} /> : <Icon d="M6.5 4.5v9M11.5 4.5v9" size={14} />}
+              {pausing ? "Saving…" : allPaused ? "Resume all" : "Pause all"}
+            </button>
+          ) : null}
         </div>
 
         {/* Desktop: centred greeting. Phone (MNew): one header row with menu, greeting and search. */}
@@ -383,7 +455,7 @@ export default function NewSessionPage() {
 
         <section className="lnw-section" aria-labelledby="lnw-needs">
           <div className="lnw-section-head">
-            <span id="lnw-needs" className="lnw-label">
+            <span id="lnw-needs" className="lnw-label lnw-label-needs">
               NEEDS YOU · {approvals.length}
             </span>
             <Link className="lnw-link" href={`/p/${product.slug}/approvals`}>
@@ -396,24 +468,33 @@ export default function NewSessionPage() {
             <div className="lnw-needs">
               {approvals.slice(0, 3).map((a) => {
                 const thread = threadBySession.get(a.session_id);
-                const id = thread ? threadBotId(thread) : spaceBotId;
+                const id = approvalBotId(a);
                 const bot = id ? botsById.get(id) : undefined;
+                const name = (bot && agentName(bot)) ?? bot?.name ?? "Space bot";
                 const c = botColor(id ?? "");
+                const kind = approvalLabel(a).split(" ")[0]!.slice(0, 10);
                 return (
                   <Link
                     key={a.id}
                     className="lnw-need"
-                    href={`/p/${product.slug}/approvals`}
+                    href={thread && id ? botChatHref(product.slug, id, thread.id) : `/p/${product.slug}/approvals`}
                     style={{ "--lnw-c": c.hex, "--lnw-c-rgb": c.rgb } as React.CSSProperties}
                   >
-                    <span className="lnw-need-head">
-                      <Avatar id={id} name={bot?.name ?? "Space bot"} size={24} />
-                      <strong>{bot?.name ?? "Space bot"}</strong>
-                      <span className="lnw-need-kind">{approvalLabel(a)}</span>
+                    <span className="lnw-need-tile" aria-hidden="true">
+                      <span className="lnw-need-kind">{kind}</span>
+                      <span className="lnw-need-line" />
+                      <span className="lnw-need-line is-tint" />
+                      <span className="lnw-need-line is-short" />
                     </span>
-                    <span className="lnw-need-text">{a.kind === "question" && a.question ? a.question : a.action_description || a.tool_name}</span>
-                    <span className="lnw-need-cta">
-                      Open and decide → <span className="lnw-need-age">{relativeTime(a.created_at)}</span>
+                    <span className="lnw-need-body">
+                      <span className="lnw-need-head">
+                        <Avatar id={id} name={name} size={22} />
+                        <strong>{name}</strong>
+                      </span>
+                      <span className="lnw-need-text">{a.kind === "question" && a.question ? a.question : a.action_description || a.tool_name}</span>
+                      <span className="lnw-need-cta">
+                        Open and decide →<span className="lnw-need-age">{relativeTime(a.created_at)}</span>
+                      </span>
                     </span>
                   </Link>
                 );
@@ -422,40 +503,71 @@ export default function NewSessionPage() {
           )}
         </section>
 
-        <section className="lnw-section" aria-labelledby="lnw-recent">
+        <section className="lnw-section" aria-labelledby="lnw-areas">
           <div className="lnw-section-head">
-            <span id="lnw-recent" className="lnw-label lnw-recent-label" data-short="RECENT">
-              PICK UP WHERE YOU LEFT OFF
+            <span id="lnw-areas" className="lnw-label">
+              AREAS
             </span>
-            <Link className="lnw-link" href={`/p/${product.slug}/sessions`}>
-              All sessions →
+            <Link className="lnw-link" href={`/p/${product.slug}/bots`}>
+              All bots →
             </Link>
           </div>
-          {recent.length === 0 ? (
-            <div className="lnw-empty">No chats yet. Ask the crew above to start one.</div>
+          {areaBots.length === 0 ? (
+            <div className="lnw-empty">No bots yet. <Link href={`/p/${product.slug}/projects/all`}>Hire one</Link> and it gets its own area here.</div>
           ) : (
-            <div className="lnw-recent">
-              {recent.map((t) => {
-                const id = threadBotId(t);
-                const bot = id ? botsById.get(id) : undefined;
-                const waiting = t.session_id ? approvals.some((a) => a.session_id === t.session_id) : false;
+            <div className="lnw-areas">
+              {areaBots.map((bot) => {
+                const c = botColor(bot.id);
+                const name = agentName(bot) ?? bot.name;
+                const chats = threads.filter((t) => threadBotId(t) === bot.id || t.group_project_ids?.includes(bot.id));
+                const tiles = chats.slice(0, AREA_TILES);
+                const pending = pendingByBot.get(bot.id) ?? 0;
+                const steps = liveRuns[bot.id] ?? [];
+                const footer = bot.bot_paused
+                  ? "Paused"
+                  : pending > 0
+                    ? `Waiting on you · ${pending}`
+                    : steps.length
+                      ? `Running · step ${steps.length} · ${steps.at(-1)}`
+                      : workingIds.has(bot.id)
+                        ? "Working"
+                        : chats[0]
+                          ? `Idle · last active ${relativeTime(chats[0].updated_at)}`
+                          : "Idle · no chats yet";
                 return (
-                  <Link
-                    key={t.id}
-                    className="lnw-recent-row"
-                    href={id ? botChatHref(product.slug, id, t.id) : `/p/${product.slug}/threads/${encodeURIComponent(t.id)}`}
+                  <article
+                    key={bot.id}
+                    className="lnw-area"
+                    style={{ "--lnw-c": c.hex, "--lnw-c-rgb": c.rgb } as React.CSSProperties}
                   >
-                    <Avatar id={id} name={bot?.name ?? t.title} size={28} />
-                    <span className="lnw-recent-text">
-                      <strong>{t.title ?? "Untitled chat"}</strong>
-                      <span>
-                        {bot?.name ?? "Chat"} · {waiting ? "Waiting on you" : relativeTime(t.updated_at)}
-                      </span>
-                    </span>
-                    <span className="lnw-recent-go" aria-hidden="true">
-                      <Icon d="M4 9h10M10 5l4 4-4 4" />
-                    </span>
-                  </Link>
+                    <header className="lnw-area-head">
+                      <span className="lnw-area-dot" aria-hidden="true" />
+                      <Link className="lnw-area-title" href={`/p/${product.slug}/bots/${encodeURIComponent(bot.id)}`}>
+                        {bot.role === "space" ? "Whole space" : bot.name}
+                      </Link>
+                      <span className="lnw-area-owner">{bot.role === "space" ? bot.name : name}</span>
+                    </header>
+                    <div className="lnw-area-tiles">
+                      {tiles.map((t) => {
+                        const waiting = t.session_id ? approvals.some((a) => a.session_id === t.session_id) : false;
+                        return (
+                          <Link key={t.id} className="lnw-tile" href={botChatHref(product.slug, threadBotId(t) ?? bot.id, t.id)}>
+                            <span className="lnw-tile-kind">{waiting ? "DECIDE" : isGroup(t) ? "GROUP" : "CHAT"}</span>
+                            <strong>{t.title?.trim() || "Untitled chat"}</strong>
+                            <span>{waiting ? "Waiting on you" : relativeTime(t.updated_at)}</span>
+                          </Link>
+                        );
+                      })}
+                      {tiles.length === 0 ? (
+                        <button type="button" className="lnw-tile lnw-tile-empty" onClick={() => { setBotId(bot.id); inputRef.current?.focus(); }}>
+                          <span className="lnw-tile-kind">NEW</span>
+                          <strong>No chats yet</strong>
+                          <span>Ask {name} above</span>
+                        </button>
+                      ) : null}
+                    </div>
+                    <footer className="lnw-area-foot">{footer}</footer>
+                  </article>
                 );
               })}
             </div>
