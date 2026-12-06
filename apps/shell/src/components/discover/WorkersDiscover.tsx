@@ -45,7 +45,7 @@ import {
 export function WorkersDiscover() {
   const product = useProduct();
   const { session } = useProductAuth();
-  const { activeSpaceId, activeSpaceName, isChildSpace } = useActiveSpace();
+  const { activeSpaceId } = useActiveSpace();
   const { toast, show } = useToast();
   const [agents, setAgents] = React.useState<AgentDefinitionSummary[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -174,7 +174,7 @@ export function WorkersDiscover() {
         <header className="lp-bx-head">
           <h1>Workers</h1>
           <span className="lp-bx-tagline">
-            The specialist workers in {isChildSpace && activeSpaceName ? activeSpaceName : product.product_name}, alongside your assistant. Open one to set what it may do on its own.
+            The specialist workers in this space, alongside your assistant. Open one to set what it may do on its own.
           </span>
           <div className="lp-bx-actions">
             <button type="button" className="lp-bx-btn" onClick={() => void openCustomBuilder(true)}>Create domain worker</button>

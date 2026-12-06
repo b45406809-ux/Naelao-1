@@ -1422,3 +1422,28 @@
     font-size: 14px;
   }
 }
+
+/* MBot header on phones: the title is lifted into the top bar, so the avatar (taller than the
+   bar's text line) is dropped there and the subtitle no longer overlaps it. The actions are one
+   row that scrolls sideways; the primary button reads just "Chat". */
+@media (max-width: 900px) {
+  .lp-bs-head > h1 .lp-avatar {
+    display: none;
+  }
+  .lp-bs-head .lp-bx-actions {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .lp-bs-head .lp-bx-actions > .lp-bx-btn {
+    flex: none;
+    white-space: nowrap;
+  }
+  .lp-bs-head .lp-bx-actions > .lp-bx-btn-dark {
+    order: -1;
+  }
+  .lp-bs-chat-with {
+    display: none;
+  }
+}

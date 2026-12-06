@@ -1061,9 +1061,9 @@ export default function ProjectDetailPage() {
                 New group chat
               </button>
             )}
-            <button type="button" className="lp-bx-btn lp-bx-btn-dark" onClick={openChat} disabled={creating}>
+            <button type="button" className="lp-bx-btn lp-bx-btn-dark" aria-label={creating ? undefined : `Chat with ${project.name}`} onClick={openChat} disabled={creating}>
               <LiveIcon name="chat" size={16} />
-              {creating ? "Opening…" : `Chat with ${project.name}`}
+              {creating ? "Opening…" : <>Chat<span className="lp-bs-chat-with"> with {project.name}</span></>}
             </button>
           </div>
         </header>

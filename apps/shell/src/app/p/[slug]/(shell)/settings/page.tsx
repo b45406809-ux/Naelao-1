@@ -780,7 +780,7 @@ function AiTab({
         )}
 
         {byok.map((entry) => (
-          <div key={entry.provider} className="lpa-set-row" style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>
+          <div key={entry.provider} className="lpa-set-row lpa-set-stack" style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
               <div>
                 <div className="lpa-set-label">{providerLabel(entry.provider)}</div>
@@ -1125,7 +1125,7 @@ function PersonalTab({
   return (
     <div>
       {part === "account" && <div className="lpa-set-group">
-        <div className="lpa-set-row" style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>
+        <div className="lpa-set-row lpa-set-stack" style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>
           <div>
             <div className="lpa-set-label">Preferred response language</div>
             <div className="lpa-set-sub">Use a language tag such as en, fr, or sw-KE. Leave blank to follow each message.</div>
@@ -1184,7 +1184,7 @@ function PersonalTab({
             )}
           </div>
         </div>
-        <div className="lpa-set-row" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
+        <div className="lpa-set-row lpa-set-stack" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
           <div className="lpa-set-label">Payment notices</div>
           <div className="lpa-set-sub">Private notices about payment failures for your account. Email provider acceptance is shown separately below and does not confirm inbox delivery.</div>
           {productInboxLoading ? <div className="lpa-set-sub">Loading payment notices…</div>
@@ -1210,7 +1210,7 @@ function PersonalTab({
       </div>}
       {part === "privacy" && <>
       <div className="lpa-set-group">
-        <div className="lpa-set-row" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
+        <div className="lpa-set-row lpa-set-stack" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
           <div>
             <div className="lpa-set-label">Download my data</div>
             <div className="lpa-set-sub">Download a private JSON copy of your available profile, conversations, preferences, billing summaries, and supported app data.</div>
@@ -1220,7 +1220,7 @@ function PersonalTab({
           </button>
           {exportMessage && <div className="lpa-set-sub" role="status" aria-live="polite">{exportMessage}</div>}
         </div>
-        <div className="lpa-set-row" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
+        <div className="lpa-set-row lpa-set-stack" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
           <div>
             <div className="lpa-set-label">Restore personal app data</div>
             <div className="lpa-set-sub">Choose a version 3 export for this signed-in account. Preview checks the same Space, user and currently active installation. Restore adds missing rows and preserves existing data; it does not reinstall apps or restore code, grants or access.</div>
@@ -1242,7 +1242,7 @@ function PersonalTab({
         </div>
       </div>
       <div className="lpa-set-group lpa-danger">
-        <div className="lpa-set-row" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
+        <div className="lpa-set-row lpa-set-stack" style={{ flexDirection: "column", alignItems: "flex-start", gap: 8 }}>
           <div>
             <div className="lpa-set-label">Delete account</div>
             <div className="lpa-set-sub">

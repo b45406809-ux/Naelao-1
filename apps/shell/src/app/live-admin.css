@@ -51,6 +51,8 @@
 .lpa-head-sub {
   color: #5f636b;
   font-size: 13px;
+  min-width: 0;
+  overflow-wrap: anywhere; /* long Space names must not push the header wider */
 }
 .lpa-head-end {
   margin-left: auto;
@@ -681,6 +683,10 @@
 .lpa-set-row > div:first-child:not(:only-child) {
   flex: 1 1 260px;
   min-width: 0;
+}
+/* Stacked rows (label above its control): the 260 px basis above would become a tall gap. */
+.lpa-set-row.lpa-set-stack > div:first-child {
+  flex: none;
 }
 .lpa-set-label {
   font-weight: 600;
