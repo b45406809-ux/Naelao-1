@@ -1370,6 +1370,39 @@ export async function removeBrowserPushSubscription(spaceId: string, endpoint: s
   });
 }
 
+// Per-user notification preferences in one Space (Activity page): which browser alerts are pushed,
+// quiet hours, and the in-app daily digest. Defaults (nothing saved) push every alert.
+export type NotificationAlertKind = "decision" | "failure" | "sign_in" | "credits" | "routine";
+export interface NotificationPreferences {
+  alerts: Record<NotificationAlertKind, boolean>;
+  quiet_hours: { enabled: boolean; start: string; end: string };
+  digest: { enabled: boolean; time: string; channel: "in_app" };
+  timezone: string;
+}
+export interface NotificationPreferencesResponse {
+  preferences: NotificationPreferences;
+  stored: boolean;
+  digest_channels: Array<NotificationPreferences["digest"]["channel"]>;
+}
+export interface NotificationPreferencesUpdate {
+  alerts?: Partial<Record<NotificationAlertKind, boolean>>;
+  quiet_hours?: Partial<NotificationPreferences["quiet_hours"]>;
+  digest?: Partial<NotificationPreferences["digest"]>;
+  timezone?: string;
+}
+export async function getNotificationPreferences(spaceId: string, session: SessionCredentials): Promise<NotificationPreferencesResponse> {
+  return apiFetch<NotificationPreferencesResponse>(`/v1/spaces/${spaceId}/notification-preferences`, { session });
+}
+export async function saveNotificationPreferences(
+  spaceId: string,
+  update: NotificationPreferencesUpdate,
+  session: SessionCredentials
+): Promise<NotificationPreferencesResponse> {
+  return apiFetch<NotificationPreferencesResponse>(`/v1/spaces/${spaceId}/notification-preferences`, {
+    method: "PUT", body: JSON.stringify(update), session,
+  });
+}
+
 // ── Context-window usage (§A1.27) ────────────────────────────────────────────
 
 export interface ContextUsageBreakdown {

@@ -387,3 +387,32 @@
     width: auto;
   }
 }
+
+/* Notification preferences: time and zone fields under the switches. */
+.lact-field-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 36px;
+  font-size: 11.5px;
+}
+.lact-field-row input,
+.lact-field-row select {
+  min-width: 0;
+  max-width: 60%;
+  padding: 5px 8px;
+  border: 1px solid #dcdcd6;
+  border-radius: 10px;
+  background: #fff;
+  font: inherit;
+  color: var(--lp-ink, #17181c);
+}
+.lact-field-row input:disabled {
+  opacity: 0.55;
+}
+.lact-field-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
