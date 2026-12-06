@@ -156,7 +156,7 @@ export function LiveBotAvatar({
   );
 }
 
-export function LiveProgress({ value, color }: { value: number; color?: string }) {
+export function LiveProgress({ value, color }: { value: number; color?: string | undefined }) {
   const pct = Math.max(0, Math.min(100, Math.round(value * 100)));
   return (
     <span className="lp-progress" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
@@ -188,7 +188,7 @@ export function LiveSearch({
           <path d="M11.5 11.5L15 15" />
         </g>
       </svg>
-      <label htmlFor={inputId} className="sr-only" style={{ position: "absolute", left: -9999 }}>
+      <label htmlFor={inputId} className="lp-sr-only">
         {label}
       </label>
       <input id={inputId} type="search" value={value} placeholder={placeholder} onChange={(event) => onChange(event.target.value)} />

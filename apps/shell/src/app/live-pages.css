@@ -415,7 +415,19 @@ button.lp-row:hover,
 .lp-group-label {
   margin: 14px 12px 4px;
 }
+.lp-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
 .lp-empty {
+  display: block;
   padding: 28px 8px;
   color: var(--lp-muted);
   text-align: center;
@@ -700,6 +712,15 @@ button.lp-row:hover,
   }
   .lp-stat strong {
     font-size: 24px;
+  }
+  /* Stat tiles stay two-up on phones (MDash, MAnalytics); content cards go to one column. */
+  .lp-stats {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .lp-stats .lp-stat {
+    padding: 14px;
   }
   .lp-btn,
   .lp-page .btn,
