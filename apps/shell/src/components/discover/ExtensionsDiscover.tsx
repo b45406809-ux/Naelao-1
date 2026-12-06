@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { Button, Card, CardDesc, CardTitle } from "@naelao/ui";
 import { LiveChips, LivePage, LivePageHeader } from "@/components/live/LivePage";
 import { DiscoverNav } from "@/components/discover/DiscoverNav";
+import { useIsMobile } from "@/components/live/MobileChrome";
 import { botColor } from "@/lib/bot-color";
 import "@/app/live-pages-ws-content.css";
 import "@/app/live-content.css";
@@ -41,6 +42,8 @@ function runtimeLabel(primitive: SpaceSharedExtensionApp["runtime_primitive"]): 
 /** Discover → Extensions (formerly the /extensions page). */
 /** `microApps` narrows the view to installed micro-apps (Gadget runtime extension apps). */
 export function ExtensionsDiscover({ microApps = false }: { microApps?: boolean } = {}) {
+  // Phones already show "Discover" in the top bar, so this view drops its own heading there.
+  const isPhone = useIsMobile();
   const { activeSpaceId } = useActiveSpace();
   const { session } = useProductAuth();
   const requestedInstallationId = useSearchParams().get("installationId");
@@ -290,7 +293,7 @@ export function ExtensionsDiscover({ microApps = false }: { microApps?: boolean 
 
   return <LivePage className="lc-page">
     <LivePageHeader
-      title={microApps ? "Micro-apps" : "Discover"}
+      title={microApps ? "Micro-apps" : isPhone ? null : "Discover"}
       sub={microApps ? "Small apps your extensions add to this space · open them right here" : "Tools and canvases your bots can use · shared across this space"}
       actions={active ? null : <label className="lc-search" style={{ width: 300 }}>
         <span className="lc-sr">Search</span>
@@ -347,13 +350,15 @@ export function ExtensionsDiscover({ microApps = false }: { microApps?: boolean 
         </span>
       </section> : null}
 
-      <DiscoverNav />
-      {apps.length || catalog.length ? <>
-        <LiveChips label="Show" value={filter} onChange={setFilter} options={[
+      {/* One row: the Discover sections, then this view's own For you / Installed / Available. */}
+      <DiscoverNav>
+        {apps.length || catalog.length ? <LiveChips label="Show" value={filter} onChange={setFilter} options={[
           { key: "all", label: "For you" },
           { key: "installed", label: `Installed${apps.length ? ` · ${apps.length}` : ""}` },
           { key: "available", label: `Available${available.length ? ` · ${available.length}` : ""}` },
-        ]} />
+        ]} /> : null}
+      </DiscoverNav>
+      {apps.length || catalog.length ? <>
         {shownApps.length || shownCatalog.length ? <div className="lc-tile-grid">
           {shownApps.map(app => {
             const blocked = app.publisher_trusted === false;

@@ -38,7 +38,7 @@ export function LivePageHeader({
 }) {
   return (
     <header className="lp-head">
-      <h1>{title}</h1>
+      {title != null && title !== "" ? <h1>{title}</h1> : null}
       {sub ? <span className="lp-head-sub">{sub}</span> : null}
       {actions || children ? <div className="lp-head-actions">{actions}{children}</div> : null}
     </header>

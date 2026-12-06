@@ -9,11 +9,31 @@
   color: var(--lp-ink);
   font-family: var(--lp-font);
 }
-.ldv-tabs {
+.ldv-row {
   display: flex;
+  align-items: center;
   gap: 6px;
   overflow-x: auto;
   scrollbar-width: none;
+}
+.ldv-row::-webkit-scrollbar {
+  display: none;
+}
+.ldv-row > .lp-chips {
+  flex: none;
+  flex-wrap: nowrap;
+}
+.ldv-sep {
+  flex: none;
+  width: 1px;
+  height: 22px;
+  margin: 0 6px;
+  background: var(--lp-line);
+}
+.ldv-tabs {
+  display: flex;
+  flex: none;
+  gap: 6px;
 }
 .ldv-tab {
   flex: none;
@@ -43,6 +63,7 @@
   min-height: 0;
   overflow-y: auto;
 }
-@media (min-width: 721px) {
-  .ldv-tabs { flex-wrap: wrap; overflow: visible; }
+@media (min-width: 901px) {
+  .ldv-row { flex-wrap: wrap; overflow: visible; row-gap: 8px; }
+  .ldv-tabs { flex-wrap: wrap; }
 }

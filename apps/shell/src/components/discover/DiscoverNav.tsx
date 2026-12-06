@@ -10,6 +10,14 @@ export function DiscoverNavProvider({ nav, children }: { nav: React.ReactNode; c
   return <DiscoverNavContext.Provider value={nav}>{children}</DiscoverNavContext.Provider>;
 }
 
-export function DiscoverNav() {
-  return <>{React.useContext(DiscoverNavContext)}</>;
+/** Renders the section list; a section's own filter chips passed as children join the same row. */
+export function DiscoverNav({ children }: { children?: React.ReactNode } = {}) {
+  const nav = React.useContext(DiscoverNavContext);
+  return (
+    <div className="ldv-row">
+      {nav}
+      {children ? <span className="ldv-sep" aria-hidden="true" /> : null}
+      {children}
+    </div>
+  );
 }
