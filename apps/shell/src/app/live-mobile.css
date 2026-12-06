@@ -88,6 +88,10 @@
     font-size: 12px;
     color: var(--lp-muted);
   }
+  /* New Live chat (live-chat.css): the bot tint runs from the strip to the bottom (MChat). */
+  .chat-layout.lp-mchat .chat-area.lpc-list {
+    background: transparent;
+  }
   /* The strip replaces the header's workspace toggle. */
   .chat-layout.lp-mchat .thread-workspace-control {
     display: none;
@@ -201,14 +205,15 @@
   }
 
   /* A workspace tab fills the screen under the strip (not a drawer); the composer belongs to Chat. */
-  .chat-layout.lp-mchat-panel > .lp-mchat-column {
-    flex: none;
+  .chat-layout.lp-mchat-panel .lp-mchat-column {
+    /* beats the column's inline flex: 1 */
+    flex: none !important;
   }
   .chat-layout.lp-mchat-panel .chat-area,
   .chat-layout.lp-mchat-panel .chat-input-area {
     display: none;
   }
-  .chat-layout.lp-mchat-panel > .workspace-panel-shell {
+  .chat-layout.lp-mchat-panel .workspace-panel-shell {
     width: 100% !important;
     flex: 1;
     min-height: 0;
@@ -216,7 +221,8 @@
   }
   .chat-layout.lp-mchat-panel .thread-panel {
     position: static;
-    width: 100% !important;
+    width: auto !important;
+    max-width: none;
     height: auto;
     flex: 1;
     min-height: 0;
@@ -312,6 +318,9 @@
   .lp-msheet-color {
     width: 26px;
     height: 26px;
+    min-height: 0 !important;
+    min-width: 0;
+    flex: none;
     border-radius: 50%;
     padding: 0;
     cursor: pointer;
