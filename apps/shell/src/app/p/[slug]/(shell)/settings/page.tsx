@@ -18,7 +18,9 @@
 import * as React from "react";
 import "@/app/live-admin.css";
 import { botColor, initialOf } from "@/lib/bot-color";
-import { LiveIcon, type LiveIconName } from "@/components/live/icons";
+import { relativeTime } from "@/lib/relativeTime";
+import "@/app/live-settings.css";
+import { LiveIcon } from "@/components/live/icons";
 import Link from "next/link";
 import { ALLOWED_MODELS, effortOptionsForModel } from "@naelao/billing-core";
 import { MediaModelsPanel } from "@/components/MediaModelsPanel";
@@ -91,8 +93,24 @@ const MODEL_LABELS: Record<string, string> = {
   "openrouter/anthropic/claude-opus-5.5": "Claude Opus 5.5 — most capable",
 };
 
-type SectionId = "general" | "safety" | "privacy" | "people" | "billing" | "developer";
+type SectionId = "general" | "ai" | "autonomy" | "people" | "apps" | "notifications" | "privacy" | "billing" | "contract";
 
+const SECTIONS: Array<{ id: SectionId; label: string; keywords: string }> = [
+  { id: "general", label: "General", keywords: "name role language sign out session presentation display channels voice computer coordination space id" },
+  { id: "ai", label: "AI and models", keywords: "model effort openrouter key byok provider routing speech voice vision images search embedding" },
+  { id: "autonomy", label: "Autonomy defaults", keywords: "autonomy approvals ask safety spend caps" },
+  // "Members" (exact text) is what the invitation spec clicks.
+  { id: "people", label: "Members", keywords: "members people invite roles admin owner" },
+  { id: "apps", label: "Connected apps", keywords: "apps connectors connections integrations" },
+  { id: "notifications", label: "Notifications", keywords: "notifications alerts push digest activity payment notices" },
+  { id: "privacy", label: "Privacy and data", keywords: "privacy data export download restore delete account archive key ocr video glossary" },
+  { id: "billing", label: "Billing", keywords: "billing plan usage subscription payment credits" },
+  { id: "contract", label: "Contract and consent", keywords: "contract consent data rights adapter lawful basis" },
+];
+
+function isSectionId(value: string | null): value is SectionId {
+  return SECTIONS.some((item) => item.id === value);
+}
 
 export default function SettingsPage() {
   const product = useProduct();
@@ -101,7 +119,14 @@ export default function SettingsPage() {
   const { session, signOut } = useProductAuth();
   const { activeSpaceId, activeSpaceName, isChildSpace } = useActiveSpace();
 
-  const [tab, setTab] = React.useState<SectionId>("general");
+  // Board V1Settings opens on AI and models. `?section=<id>` deep-links another section.
+  const [tab, setTab] = React.useState<SectionId>("ai");
+  React.useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get("section");
+    if (isSectionId(requested)) setTab(requested);
+  }, []);
+  const [finder, setFinder] = React.useState("");
+  const [finderMessage, setFinderMessage] = React.useState<string | null>(null);
   const [me, setMe] = React.useState<ProductUserMe | null>(null);
   const [customerBilling, setCustomerBilling] = React.useState<ProductUserBillingStatus | null>(null);
   const [customerBillingError, setCustomerBillingError] = React.useState(false);
@@ -138,44 +163,93 @@ export default function SettingsPage() {
   React.useEffect(() => { load(); }, [load]);
 
   const canManage = canManageSpaceSettings(isChildSpace, space?.role);
+  const current = SECTIONS.find((item) => item.id === tab) ?? SECTIONS[1]!;
+  const spaceName = activeSpaceName ?? product.product_name;
+  const myName = me?.display_name?.trim() || me?.email?.split("@")[0] || null;
 
-  const sections: Array<{ id: SectionId; label: string; icon: LiveIconName }> = [
-    { id: "general", label: "General", icon: "gear" },
-    { id: "safety", label: "Safety and approvals", icon: "check" },
-    { id: "privacy", label: "Privacy and data", icon: "book" },
-    // "Members" (not the board's "People and roles") keeps the invitation spec's exact-text tab.
-    { id: "people", label: "Members", icon: "spaces" },
-    { id: "billing", label: "Billing", icon: "card" },
-    { id: "developer", label: "Developer and API", icon: "plug" },
-  ];
-  const current = sections.find((item) => item.id === tab) ?? sections[0]!;
+  function selectSection(id: SectionId) {
+    setTab(id);
+    setFinderMessage(null);
+    const url = new URL(window.location.href);
+    url.searchParams.set("section", id);
+    window.history.replaceState(null, "", url.pathname + url.search);
+  }
+
+  // The board's "Ask" pill: there is no settings assistant, so it finds the section that holds a
+  // setting (by name or keyword) and opens it.
+  function findSetting(event: React.FormEvent) {
+    event.preventDefault();
+    const needle = finder.trim().toLowerCase();
+    if (!needle) return;
+    const words = needle.split(/\s+/).filter(Boolean);
+    const scored = SECTIONS.map((item) => {
+      const hay = `${item.label} ${item.keywords}`.toLowerCase();
+      return { item, score: words.filter((word) => hay.includes(word)).length };
+    }).sort((a, b) => b.score - a.score);
+    const best = scored[0];
+    if (best && best.score > 0) {
+      selectSection(best.item.id);
+      setFinderMessage(`Opened ${best.item.label}.`);
+    } else {
+      setFinderMessage("No setting matches that. Try a word like model, members or export.");
+    }
+  }
 
   const modelHint = <p className="technical-filter-hint lpa-set-sub" data-filter-hint="model_routing">Model and provider controls are hidden by your presentation profile. Switch to Advanced under Workspace presentation to show them.</p>;
+  const showSummaries = tab !== "people" && tab !== "privacy";
 
   return (
-    <div className="lpa-page lp-settings-page">
-      <div className="lpa-wrap">
-        <header className="lpa-head">
+    <div className="lpa-page lst-page lp-settings-page">
+      <header className="lst-head">
+        <div className="lst-head-text">
+          <div className="lst-eyebrow">{spaceName}</div>
           <h1>Settings</h1>
-          <span className="lpa-head-sub">{activeSpaceName ?? product.product_name}</span>
-        </header>
-        <div className="lpa-grid lpa-grid-side">
-          <nav className="lpa-nav" aria-label="Settings sections">
-            {sections.map((item) => (
+        </div>
+        <form className="lst-ask" role="search" onSubmit={findSetting}>
+          <LiveIcon name="search" size={15} />
+          <label htmlFor="lst-find" className="lpa-sr">Find a setting</label>
+          <input
+            id="lst-find"
+            type="search"
+            placeholder='Find a setting, e.g. "language"'
+            value={finder}
+            onChange={(event) => { setFinder(event.target.value); setFinderMessage(null); }}
+          />
+          <button type="submit" className="lst-ask-go" aria-label="Find setting">↑</button>
+          {finderMessage && <span className="lpa-sr" role="status">{finderMessage}</span>}
+        </form>
+      </header>
+
+      <div className="lst-body">
+        <nav className="lst-nav" aria-label="Settings sections">
+          <div className="lst-nav-items">
+            {SECTIONS.map((item) => (
               <button
                 type="button"
                 key={item.id}
-                className="lpa-nav-item"
+                className="lst-nav-item"
                 aria-current={tab === item.id ? "page" : undefined}
-                onClick={() => setTab(item.id)}
+                onClick={() => selectSection(item.id)}
               >
-                <LiveIcon name={item.icon} size={16} />
                 {item.label}
               </button>
             ))}
-          </nav>
+          </div>
+          <div className="lst-nav-foot">
+            Personal settings: {myName ?? "you"}{me?.email ? ` · ${me.email}` : ""}
+          </div>
+        </nav>
 
-          <section className="lpa-card lpa-set-card" aria-label={current.label}>
+        <div className="lst-main">
+          <section className={`lst-card lst-section lst-section-${tab}`} aria-label={current.label}>
+            {tab === "ai" && <>
+              <h2 className="lst-card-title">AI and models</h2>
+              {modelHint}
+              <div data-technical-detail="model_routing">
+                <AiTab part="overview" spaceId={activeSpaceId} creds={creds} policy={policy} canManage={canManage} isChildSpace={isChildSpace} mediaModels={manifest} onChanged={(p) => setPolicy(p)} />
+              </div>
+            </>}
+
             {tab === "general" && <>
               <GeneralTab
                 isChildSpace={isChildSpace}
@@ -183,10 +257,6 @@ export default function SettingsPage() {
                 activeSpaceName={activeSpaceName}
                 productName={product.product_name}
               />
-              {modelHint}
-              <div data-technical-detail="model_routing">
-                <AiTab part="model" spaceId={activeSpaceId} creds={creds} policy={policy} canManage={canManage} isChildSpace={isChildSpace} mediaModels={manifest} onChanged={(p) => setPolicy(p)} />
-              </div>
               <PersonalTab
                 part="account"
                 me={me}
@@ -223,9 +293,9 @@ export default function SettingsPage() {
               </details>
             </>}
 
-            {tab === "safety" && <>
-              <div className="lpa-set-title">Safety and approvals</div>
-              <div className="lpa-set-intro">How much your bots may do before they ask you.</div>
+            {tab === "autonomy" && <>
+              <h2 className="lst-card-title">Autonomy defaults</h2>
+              <p className="lst-card-sub">How much your bots may do before they ask you. Each bot can tighten this in its own settings.</p>
               <AiTab part="safety" spaceId={activeSpaceId} creds={creds} policy={policy} canManage={canManage} isChildSpace={isChildSpace} mediaModels={manifest} onChanged={(p) => setPolicy(p)} />
               <div className="lpa-set-group">
                 <div className="lpa-set-row">
@@ -238,16 +308,66 @@ export default function SettingsPage() {
                 <div className="lpa-set-row">
                   <div>
                     <div className="lpa-set-label">Per-bot spend caps</div>
-                    <div className="lpa-set-sub">Each bot's daily cap is in its settings under Budget and limits.</div>
+                    <div className="lpa-set-sub">Each bot's daily cap is in its settings under Autonomy.</div>
                   </div>
                   <Link className="lpa-btn lpa-btn-sm" href={`/p/${product.slug}/bots`}>Bots</Link>
                 </div>
               </div>
             </>}
 
+            {tab === "people" && (isChildSpace ? (
+              <MembersTab
+                members={members}
+                spaceId={activeSpaceId}
+                productSlug={product.slug}
+                session={creds}
+                canManage={canManage}
+                canInviteAdmin={space?.role === "owner"}
+              />
+            ) : <>
+              <h2 className="lst-card-title">People</h2>
+              <p className="lst-card-sub">People are managed inside each Space. Open a Space to see and invite its members.</p>
+              <Link className="lpa-btn lpa-btn-sm" href={`/p/${product.slug}/discover?tab=spaces`}>Spaces</Link>
+            </>)}
+
+            {tab === "apps" && <>
+              <h2 className="lst-card-title">Connected apps</h2>
+              <p className="lst-card-sub">Apps your bots can use in this Space. Who may touch what is on the Connected apps page.</p>
+              {isChildSpace
+                ? <AppsTab spaceId={activeSpaceId} connectors={connectors} slug={product.slug} />
+                : <Link className="lpa-btn lpa-btn-sm" href={`/p/${product.slug}/connectors`}>Open Connected apps</Link>}
+            </>}
+
+            {tab === "notifications" && <>
+              <h2 className="lst-card-title">Notifications</h2>
+              <p className="lst-card-sub">What reaches you, and where.</p>
+              <div className="lpa-set-group">
+                <div className="lpa-set-row">
+                  <div>
+                    <div className="lpa-set-label">Alerts on this device</div>
+                    <div className="lpa-set-sub">Browser push for decisions and failures is switched on from the Activity page.</div>
+                  </div>
+                  <Link className="lpa-btn lpa-btn-sm" href={`/p/${product.slug}/notifications`}>Open Activity</Link>
+                </div>
+                <div className="lpa-set-row">
+                  <div>
+                    <div className="lpa-set-label">Payment notices</div>
+                    <div className="lpa-set-sub">Private notices about your own subscription are listed under Billing.</div>
+                  </div>
+                  <button type="button" className="lpa-btn lpa-btn-sm" onClick={() => selectSection("billing")}>Billing</button>
+                </div>
+                <div className="lpa-set-row">
+                  <div>
+                    <div className="lpa-set-label">Daily digest and quiet hours</div>
+                    <div className="lpa-set-sub">Not available yet.</div>
+                  </div>
+                </div>
+              </div>
+            </>}
+
             {tab === "privacy" && <>
-              <div className="lpa-set-title">Privacy and data</div>
-              <div className="lpa-set-intro">Your copy of your data, and what happens to it.</div>
+              <h2 className="lst-card-title">Privacy and data</h2>
+              <p className="lst-card-sub">Your copy of your data, and what happens to it.</p>
               <PersonalTab
                 part="privacy"
                 me={me}
@@ -271,24 +391,9 @@ export default function SettingsPage() {
               </details>
             </>}
 
-            {tab === "people" && (isChildSpace ? (
-              <MembersTab
-                members={members}
-                spaceId={activeSpaceId}
-                productSlug={product.slug}
-                session={creds}
-                canManage={canManage}
-                canInviteAdmin={space?.role === "owner"}
-              />
-            ) : <>
-              <div className="lpa-set-title">Members</div>
-              <div className="lpa-set-intro">People are managed inside each Space. Open a Space from Spaces to see and invite its members.</div>
-              <Link className="lpa-btn lpa-btn-sm" href={`/p/${product.slug}/discover?tab=spaces`}>Spaces</Link>
-            </>)}
-
             {tab === "billing" && <>
-              <div className="lpa-set-title">Billing</div>
-              <div className="lpa-set-intro">The Space plan and your own subscription.</div>
+              <h2 className="lst-card-title">Billing</h2>
+              <p className="lst-card-sub">The Space plan and your own subscription.</p>
               <div className="lpa-set-group">
                 <div className="lpa-set-row">
                   <div>
@@ -319,28 +424,132 @@ export default function SettingsPage() {
               />
             </>}
 
-            {tab === "developer" && <>
-              <div className="lpa-set-title">Developer and API</div>
-              <div className="lpa-set-intro">Connected apps, models for speech and search, provider keys and private adapters.</div>
-              {isChildSpace && <AppsTab spaceId={activeSpaceId} connectors={connectors} slug={product.slug} />}
+            {tab === "contract" && <>
+              <h2 className="lst-card-title">Contract and consent</h2>
+              <p className="lst-card-sub">Naelao doesn't keep a service contract for this Space yet. Data-rights records for private model adapters live here.</p>
               {modelHint}
               <div data-technical-detail="model_routing">
-                <AiTab part="developer" spaceId={activeSpaceId} creds={creds} policy={policy} canManage={canManage} isChildSpace={isChildSpace} mediaModels={manifest} onChanged={(p) => setPolicy(p)} />
+                <AiTab part="adapter" spaceId={activeSpaceId} creds={creds} policy={policy} canManage={canManage} isChildSpace={isChildSpace} mediaModels={manifest} onChanged={(p) => setPolicy(p)} />
               </div>
             </>}
 
             {loading && <p className="lpa-status" role="status">Loading…</p>}
             {loadError && <div className="lpa-alert" role="alert">Some settings couldn't be loaded. <button type="button" className="lpa-btn lpa-btn-sm" onClick={load}>Retry</button></div>}
-
-            <div className="lpa-set-foot">
-              <button type="button" className="lpa-btn" onClick={() => setTab("privacy")}>Export all data</button>
-              {isChildSpace ? <span className="lpa-set-sub">Space deletion is managed by the Space owner in the account controls.</span> : null}
-            </div>
           </section>
+
+          {showSummaries && (
+            <div className="lst-row2">
+              <section className="lst-card" aria-label="Members overview">
+                <div className="lst-card-head">
+                  <h2 className="lst-card-title">{isChildSpace ? `Members · ${members.length}` : "People"}</h2>
+                  {isChildSpace && canManage && (
+                    <button type="button" className="lst-btn-dark" onClick={() => selectSection("people")}>
+                      <LiveIcon name="plus" size={14} /> Invite
+                    </button>
+                  )}
+                </div>
+                {!isChildSpace ? (
+                  <p className="lst-card-sub">People are managed inside each Space.</p>
+                ) : members.length === 0 ? (
+                  <p className="lst-card-sub">{loading ? "Loading members…" : "No members yet."}</p>
+                ) : (
+                  <ul className="lst-members">
+                    {members.slice(0, 5).map((m) => {
+                      const name = m.display_name?.trim() || `${m.end_user_id.slice(0, 8)}…`;
+                      return (
+                        <li key={m.end_user_id} className="lst-member">
+                          <span className="lst-member-av" aria-hidden="true">{initialOf(name)}</span>
+                          <span className="lst-member-text">
+                            <strong>{name}</strong>
+                            <span>{m.role === "owner" ? "Owner" : m.role === "admin" ? "Admin" : "Member"}{m.status && m.status !== "active" ? ` · ${m.status}` : ""}</span>
+                          </span>
+                          <span className="lst-pill">{m.role === "owner" ? "Owner" : m.role === "admin" ? "Admin" : "Member"}</span>
+                          <span className="lst-member-time">joined {relativeTime(m.joined_at)}</span>
+                        </li>
+                      );
+                    })}
+                    {members.length > 5 && (
+                      <li><button type="button" className="lst-link" onClick={() => selectSection("people")}>All {members.length} members →</button></li>
+                    )}
+                  </ul>
+                )}
+              </section>
+
+              <PrivacySummary
+                productSlug={product.slug}
+                productSpaceId={product.space_id}
+                onOpenPrivacy={() => selectSection("privacy")}
+              />
+            </div>
+          )}
         </div>
       </div>
     </div>
   );
+}
+
+/** Board V1Settings "Privacy and data" card. Only rows with a real control are shown. */
+function PrivacySummary({ productSlug, productSpaceId, onOpenPrivacy }: { productSlug: string; productSpaceId: string; onOpenPrivacy: () => void }) {
+  const creds = useSessionCredentials();
+  const [busy, setBusy] = React.useState(false);
+  const [message, setMessage] = React.useState<string | null>(null);
+  async function download() {
+    if (!creds) return;
+    setBusy(true);
+    setMessage(null);
+    setMessage(await downloadMyDataFile(productSpaceId, productSlug, creds));
+    setBusy(false);
+  }
+  return (
+    <section className="lst-card lst-privacy" aria-label="Privacy overview">
+      <h2 className="lst-card-title">Privacy and data</h2>
+      <div className="lst-privacy-rows">
+        <div className="lst-privacy-row">
+          <span className="lst-member-text">
+            <strong>Bots learn from chats</strong>
+            <span>Each bot keeps a memory you can review in its settings</span>
+          </span>
+          <Link className="lst-pill" href={`/p/${productSlug}/bots`}>Per bot</Link>
+        </div>
+        <div className="lst-privacy-row">
+          <span className="lst-member-text">
+            <strong>Download my data</strong>
+            <span>Your profile, chats, preferences and app data as a file</span>
+          </span>
+          <button type="button" className="lst-btn-outline" disabled={!creds || busy} onClick={() => void download()}>
+            {busy ? "Preparing…" : "Download"}
+          </button>
+        </div>
+        {message && <p className="lst-card-sub" role="status" aria-live="polite">{message}</p>}
+      </div>
+      <button type="button" className="lst-danger-link" onClick={onOpenPrivacy}>Delete account…</button>
+    </section>
+  );
+}
+
+/** Downloads the signed-in person's data export as a JSON file; returns the message to show. */
+async function downloadMyDataFile(productSpaceId: string, productSlug: string, creds: SessionCredentials): Promise<string> {
+  try {
+    const data = await exportMyProductData(productSpaceId, creds);
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const safeSlug = productSlug.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80) || "product";
+    link.href = url;
+    link.download = `naelao-${safeSlug}-my-data-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return "Your data export was downloaded. Your account was not changed.";
+  } catch (err) {
+    const status = (err as { status?: unknown } | null)?.status;
+    return status === 413
+      ? "This export exceeds the current download limit. No partial export was returned; contact the product owner for help."
+      : status === 401 || status === 403
+        ? "Your session could not authorize the export. Sign in again and retry."
+        : err instanceof Error ? err.message : "Could not download your data export.";
+  }
 }
 
 // ── General ─────────────────────────────────────────────────────────────────
@@ -519,8 +728,8 @@ function AiTab({
   onChanged,
   mediaModels,
 }: {
-  part: "model" | "safety" | "developer";
-  mediaModels?: { stt_model?: string | null; tts_model?: string | null; vision_model?: string | null; embedding_model?: string | null } | null;
+  part: "safety" | "overview" | "adapter";
+  mediaModels?: { model?: string | null; effort?: string | null; stt_model?: string | null; tts_model?: string | null; vision_model?: string | null; embedding_model?: string | null } | null;
   spaceId: string;
   creds: { sessionToken: string; endUserId: string } | null;
   policy: AssistantPolicy | null;
@@ -530,6 +739,13 @@ function AiTab({
 }) {
   const [model, setModel] = React.useState<string>("");
   const [effort, setEffort] = React.useState<string>("low");
+  // Start from the Space's stored default model and effort (the manifest carries them).
+  React.useEffect(() => {
+    if (mediaModels?.model) setModel((current) => current || mediaModels.model!);
+    if (mediaModels?.effort) setEffort(mediaModels.effort);
+  }, [mediaModels?.model, mediaModels?.effort]);
+  const [showMedia, setShowMedia] = React.useState(false);
+  const [showKeyForm, setShowKeyForm] = React.useState(false);
   const [savingModel, setSavingModel] = React.useState(false);
   const [savingEffort, setSavingEffort] = React.useState(false);
   const [savingPolicy, setSavingPolicy] = React.useState(false);
@@ -657,8 +873,9 @@ function AiTab({
 
   // Preview against the plan first (PATCH ?preview=1); only a clean preview is saved. A save may
   // still come back with plan_warnings (shadow mode) or a 402 plan_limit_exceeded.
-  async function saveModelConfig(withEffort: boolean, setBusy: (busy: boolean) => void) {
-    if (!creds || !model) return;
+  async function saveModelConfig(withEffort: boolean, setBusy: (busy: boolean) => void, modelOverride?: string) {
+    const chosen = modelOverride ?? model;
+    if (!creds || !chosen) return;
     setBusy(true); setPlanNotice(null);
     try {
       const preview = withEffort && effort ? await previewEffort(spaceId, creds, effort).catch(() => null) : null;
@@ -666,7 +883,7 @@ function AiTab({
         setPlanNotice({ violations: preview.violations, upgradeTo: preview.upgradeTo, blocked: true });
         return;
       }
-      const saved = await updateModelConfig(spaceId, creds, model, withEffort ? effort : undefined);
+      const saved = await updateModelConfig(spaceId, creds, chosen, withEffort ? effort : undefined);
       const warn = readPlanLimitInfo(saved);
       if (warn) setPlanNotice({ ...warn, blocked: false });
     } catch (e) {
@@ -675,7 +892,6 @@ function AiTab({
     } finally { setBusy(false); }
   }
 
-  const saveModel = () => saveModelConfig(false, setSavingModel);
   const saveEffort = () => saveModelConfig(true, setSavingEffort);
 
   return (
@@ -699,26 +915,76 @@ function AiTab({
           )}
         </div>
       </div>}
-      {part === "model" && <div className="lpa-set-group">
-        <div className="lpa-set-row">
-          <div>
-            <div className="lpa-set-label">Default model</div>
-            <div className="lpa-set-sub">Used for chat and agent runs unless a session overrides it.</div>
+      {part === "overview" && <>
+        <div className="lst-ai-grid">
+          <label className="lst-field">
+            <span className="lst-field-label">Default model</span>
+            <select
+              className="lst-select"
+              aria-label="Default model"
+              value={model}
+              disabled={!canManage || savingModel}
+              onChange={(e) => { setModel(e.target.value); void saveModelConfig(false, setSavingModel, e.target.value); }}
+            >
+              {!model && <option value="">Plan default</option>}
+              {ALLOWED_MODELS.map((m) => (
+                <option key={m} value={m}>{MODEL_LABELS[m] ?? m}</option>
+              ))}
+            </select>
+            <span className="lst-field-help">{savingModel ? "Saving…" : canManage ? "Used by every bot unless a bot picks its own." : "Set by a Space owner or admin."}</span>
+          </label>
+          <label className="lst-field">
+            <span className="lst-field-label">Provider routing</span>
+            <select className="lst-select" aria-label="Provider routing" value="cheapest" disabled>
+              <option value="cheapest">Cheapest provider first</option>
+            </select>
+            <span className="lst-field-help">Slow endpoints are moved to the back. This is fixed for every Space.</span>
+          </label>
+          <div className="lst-field">
+            <span className="lst-field-label">Your OpenRouter key</span>
+            {(() => {
+              const openrouter = byok.find((entry) => entry.provider === "openrouter");
+              const active = openrouter?.keys.find((key) => key.active) ?? null;
+              return (
+                <div className="lst-static">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+                  <span className="lst-static-text">{active ? "••••••••••" : "No key added"}</span>
+                  {active
+                    ? <span className="lst-ok">Connected</span>
+                    : canManage
+                      ? <button type="button" className="lst-inline-btn" onClick={() => setShowKeyForm((open) => !open)}>{showKeyForm ? "Close" : "Add key"}</button>
+                      : null}
+                </div>
+              );
+            })()}
+            <span className="lst-field-help">Optional. Your key pays for model calls, credits pay for the rest.</span>
           </div>
-          {canManage ? (
-            <div style={{ display: "flex", gap: 8 }}>
-              <FormSelect value={model} onChange={(e) => setModel(e.target.value)} style={{ maxWidth: 260 }}>
-                <option value="">Choose a model…</option>
-                {ALLOWED_MODELS.map((m) => (
-                  <option key={m} value={m}>{MODEL_LABELS[m] ?? m}</option>
-                ))}
-              </FormSelect>
-              <Button onClick={saveModel} disabled={savingModel || !model}>{savingModel ? "…" : "Save"}</Button>
+          <div className="lst-field">
+            <span className="lst-field-label">Speech, vision</span>
+            <div className="lst-static">
+              <span className="lst-static-text">
+                {mediaModels?.stt_model || mediaModels?.vision_model
+                  ? [mediaModels?.stt_model, mediaModels?.vision_model].filter(Boolean).map((id) => String(id).split("/").pop()).join(" · ")
+                  : "Defaults from your plan"}
+              </span>
+              <button type="button" className="lst-inline-btn" onClick={() => setShowMedia((open) => !open)}>{showMedia ? "Close" : canManage ? "Change" : "View"}</button>
             </div>
-          ) : (
-            <span style={{ fontSize: 12, color: "var(--text2)" }}>Set by an admin</span>
-          )}
+            <span className="lst-field-help">Voice notes, calls and photos.</span>
+          </div>
         </div>
+        {showMedia && <div className="lst-sub-panel">
+          <MediaModelsPanel
+            spaceId={spaceId}
+            creds={creds}
+            canEdit={canManage}
+            current={{ sttModel: mediaModels?.stt_model, ttsModel: mediaModels?.tts_model, visionModel: mediaModels?.vision_model, embeddingModel: mediaModels?.embedding_model }}
+          />
+        </div>}
+      </>}
+      {part === "overview" && <details className="lpa-more lst-more" open={showKeyForm || undefined}>
+      <summary>More model settings</summary>
+      <div className="lpa-more-body">
+      <div className="lpa-set-group">
         <div className="lpa-set-row">
           <div>
             <div className="lpa-set-label">Effort</div>
@@ -739,20 +1005,7 @@ function AiTab({
             <span style={{ fontSize: 12, color: "var(--text2)" }}>Set by an admin</span>
           )}
         </div>
-      </div>}
-
-      {part === "developer" && <>
-      <div className="lpa-set-title" style={{ marginTop: 28 }}>Speech, voice, images and search</div>
-      <div className="lpa-set-intro">
-        Every model runs on OpenRouter and defaults to the cheapest choice. An embedding switch only offers models with the same vector size, so existing memory and search indexes stay valid.
       </div>
-      <MediaModelsPanel
-        spaceId={spaceId}
-        creds={creds}
-        canEdit={canManage}
-        current={{ sttModel: mediaModels?.stt_model, ttsModel: mediaModels?.tts_model, visionModel: mediaModels?.vision_model, embeddingModel: mediaModels?.embedding_model }}
-      />
-
       <div className="lpa-set-title" style={{ marginTop: 28 }}>Space-wide provider keys</div>
       <div className="lpa-set-intro">
         Add OpenRouter keys for customer BYOK. The selected key is tried first; eligible failures can rotate to another saved key. Keys are encrypted in the Space vault and never shown again.
@@ -805,7 +1058,8 @@ function AiTab({
       </div>
       {byokError && <div style={{ color: "#dc2626", fontSize: 12.5, marginTop: 8 }}>{byokError}</div>}
       {byokNotice && <div style={{ color: "var(--text2)", fontSize: 12.5, marginTop: 8 }}>{byokNotice}</div>}
-      {isChildSpace && <>
+      </div></details>}
+      {part === "adapter" && (isChildSpace ? <>
         <div className="lpa-set-title" style={{ marginTop: 28 }}>Private adapter lifecycle</div>
         <div className="lpa-set-intro">Import an existing Space-owned adapter after documenting data rights. Training submission is unavailable. Evaluation records owner-provided results; this screen does not run or verify a benchmark.</div>
         <div className="lpa-set-group" style={{ padding: 16, display: "grid", gap: 12 }}>
@@ -874,8 +1128,7 @@ function AiTab({
           {adapterMessage && <div role="status" style={{ color: "var(--text2)", fontSize: 12.5 }}>{adapterMessage}</div>}
           {!canManage && <div className="lpa-set-sub">Only Space owners and admins can manage private adapters.</div>}
         </div>
-      </>}
-      </>}
+      </> : <p className="lpa-set-sub">Private adapters belong to a Space. Open a Space to manage them.</p>)}
       {!canManage && (
         <div className="lpa-set-sub" style={{ padding: "8px 0" }}>Only Space owners and admins can change these.</div>
       )}
@@ -973,29 +1226,8 @@ function PersonalTab({
     if (!creds) return;
     setExportingData(true);
     setExportMessage(null);
-    try {
-      const data = await exportMyProductData(productSpaceId, creds);
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      const safeSlug = productSlug.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 80) || "product";
-      link.href = url;
-      link.download = `naelao-${safeSlug}-my-data-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.append(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-      setExportMessage("Your data export was downloaded. Your account was not changed.");
-    } catch (err) {
-      const status = (err as { status?: unknown } | null)?.status;
-      setExportMessage(status === 413
-        ? "This export exceeds the current download limit. No partial export was returned; contact the product owner for help."
-        : status === 401 || status === 403
-          ? "Your session could not authorize the export. Sign in again and retry."
-          : err instanceof Error ? err.message : "Could not download your data export.");
-    } finally {
-      setExportingData(false);
-    }
+    setExportMessage(await downloadMyDataFile(productSpaceId, productSlug, creds));
+    setExportingData(false);
   }
 
   async function readMyDataArchive(file: File | undefined) {

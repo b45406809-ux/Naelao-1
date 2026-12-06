@@ -1,0 +1,470 @@
+/* Live plan UI — Settings, rebuilt from board V1Settings (1440×900 frame). Layout: eyebrow + title
+   with a pill on the right; a 239 px section nav card; the selected section's card on top and
+   the Members / Privacy cards below it, all filling the page height. Prefix lst-. */
+
+.lst-page {
+  display: flex;
+  flex-direction: column;
+  padding: 22px 24px 24px;
+}
+.lst-head {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  margin-bottom: 18px;
+  flex: none;
+}
+.lst-head-text {
+  min-width: 0;
+}
+.lst-eyebrow {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #8a8e96;
+  margin-bottom: 4px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lst-head h1 {
+  margin: 0;
+  font-family: var(--lp-head-font, "Space Grotesk", sans-serif);
+  font-size: 26px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.15;
+}
+.lst-ask {
+  margin-left: auto;
+  width: 338px;
+  max-width: 100%;
+  height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 5px 0 14px;
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(20, 20, 30, 0.04), 0 8px 24px rgba(20, 20, 30, 0.06);
+  color: #8a8e96;
+}
+.lst-ask input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  color: var(--lp-ink, #17181c);
+}
+.lst-ask input::placeholder {
+  color: #8a8e96;
+}
+.lst-ask-go {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--lp-ink, #17181c);
+  color: #fff;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.lst-body {
+  flex: 1 0 auto;
+  display: grid;
+  grid-template-columns: 239px minmax(0, 1fr);
+  gap: 15px;
+  align-items: stretch;
+  min-width: 0;
+}
+
+/* Section nav card */
+.lst-nav {
+  background: #fff;
+  border-radius: 22px;
+  box-shadow: 0 1px 2px rgba(20, 20, 30, 0.04), 0 12px 32px rgba(20, 20, 30, 0.07);
+  padding: 14px 12px 16px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.lst-nav-items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lst-nav-item {
+  min-height: 40px;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--lp-ink, #17181c);
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.lst-nav-item:hover {
+  background: rgba(23, 24, 28, 0.04);
+}
+.lst-nav-item[aria-current="page"] {
+  background: #f1f1ec;
+  font-weight: 600;
+}
+.lst-nav-item:focus-visible {
+  outline: 2px solid var(--lp-ink, #17181c);
+  outline-offset: 1px;
+}
+.lst-nav-foot {
+  margin-top: auto;
+  padding: 16px 12px 0;
+  font-size: 11px;
+  color: #8a8e96;
+  overflow-wrap: anywhere;
+}
+
+/* Right column */
+.lst-main {
+  display: flex;
+  flex-direction: column;
+  gap: 15px;
+  min-width: 0;
+}
+.lst-card {
+  background: #fff;
+  border-radius: 22px;
+  box-shadow: 0 1px 2px rgba(20, 20, 30, 0.04), 0 12px 32px rgba(20, 20, 30, 0.07);
+  padding: 18px 18px 20px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.lst-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.lst-card-head .lst-card-title {
+  margin-bottom: 0;
+}
+.lst-card-head > :last-child:not(:first-child) {
+  margin-left: auto;
+}
+.lst-card-title {
+  margin: 0 0 14px;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+.lst-card-sub {
+  margin: -8px 0 12px;
+  font-size: 12px;
+  color: #5f636b;
+  line-height: 1.5;
+}
+.lst-section .lpa-set-title {
+  font-family: var(--lp-font, Inter, system-ui, sans-serif);
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0 0 2px;
+}
+.lst-section .lpa-set-title + .lpa-set-intro {
+  margin-bottom: 8px;
+}
+.lst-section .lpa-more {
+  margin-top: 14px;
+}
+
+/* AI and models: 2×2 field grid */
+.lst-ai-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px 14px;
+}
+.lst-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+.lst-field-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: #8a8e96;
+}
+.lst-select,
+.lst-static {
+  height: 44px;
+  width: 100%;
+  border: 1px solid #e4e4de;
+  border-radius: 10px;
+  background: #fff;
+  color: var(--lp-ink, #17181c);
+  font: inherit;
+  font-size: 13px;
+  padding: 0 14px;
+}
+.lst-select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 34px;
+  background-image: linear-gradient(45deg, transparent 50%, #5f636b 50%), linear-gradient(135deg, #5f636b 50%, transparent 50%);
+  background-position: calc(100% - 19px) 50%, calc(100% - 14px) 50%;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  cursor: pointer;
+}
+.lst-select:disabled {
+  cursor: default;
+  color: var(--lp-ink, #17181c);
+  opacity: 1;
+  background-color: #fff;
+}
+.lst-static {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #5f636b;
+}
+.lst-static-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--lp-ink, #17181c);
+  letter-spacing: 0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lst-ok {
+  font-size: 12px;
+  font-weight: 600;
+  color: #1f6b3a;
+}
+.lst-inline-btn {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lp-ink, #17181c);
+  cursor: pointer;
+  padding: 4px 0;
+}
+.lst-field-help {
+  font-size: 11px;
+  color: #8a8e96;
+  line-height: 1.4;
+}
+.lst-sub-panel {
+  margin-top: 14px;
+}
+.lst-more > summary {
+  font-size: 12.5px;
+}
+
+/* Members + Privacy row */
+.lst-row2 {
+  flex: 1 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr);
+  gap: 15px;
+  align-items: stretch;
+}
+.lst-btn-dark {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--lp-ink, #17181c);
+  color: #fff;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.lst-btn-outline {
+  height: 32px;
+  padding: 0 14px;
+  border: 1px solid #dcdcd6;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--lp-ink, #17181c);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  flex: none;
+}
+.lst-btn-outline:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.lst-members {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.lst-member,
+.lst-privacy-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid #ecece8;
+  min-width: 0;
+}
+.lst-member-av {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #efefe9;
+  color: var(--lp-ink, #17181c);
+  font-size: 12px;
+  font-weight: 600;
+}
+.lst-member-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.lst-member-text strong {
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lst-member-text span {
+  font-size: 11px;
+  color: #5f636b;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lst-pill {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: #efefe9;
+  color: var(--lp-ink, #17181c);
+  font-size: 11px;
+  font-weight: 600;
+  text-decoration: none;
+}
+.lst-member-time {
+  flex: none;
+  min-width: 70px;
+  text-align: right;
+  font-size: 11px;
+  color: #8a8e96;
+}
+.lst-link {
+  margin-top: 10px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}
+.lst-privacy-rows {
+  display: flex;
+  flex-direction: column;
+}
+.lst-privacy-rows .lst-card-sub {
+  margin: 10px 0 0;
+}
+.lst-danger-link {
+  margin-top: auto;
+  align-self: flex-start;
+  padding: 18px 0 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #c0392b;
+  cursor: pointer;
+}
+
+@media (max-width: 1180px) {
+  .lst-row2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Phones: the top bar already says Settings; the nav becomes a sideways chip row. */
+@media (max-width: 900px) {
+  .lst-page {
+    padding: 12px 14px 96px;
+  }
+  .lst-head {
+    margin-bottom: 12px;
+  }
+  .lst-head-text {
+    display: none;
+  }
+  .lst-ask {
+    width: 100%;
+    margin-left: 0;
+  }
+  .lst-body {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .lst-nav {
+    padding: 6px;
+    border-radius: 999px;
+  }
+  .lst-nav-items {
+    flex-direction: row;
+    overflow-x: auto;
+    scrollbar-width: none;
+    gap: 4px;
+  }
+  .lst-nav-items::-webkit-scrollbar {
+    display: none;
+  }
+  .lst-nav-item {
+    flex: none;
+    min-height: 36px;
+    border-radius: 999px;
+  }
+  .lst-nav-foot {
+    display: none;
+  }
+  .lst-main {
+    gap: 12px;
+  }
+  .lst-ai-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lst-member-time {
+    display: none;
+  }
+}
