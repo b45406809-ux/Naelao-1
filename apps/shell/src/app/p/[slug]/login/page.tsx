@@ -78,7 +78,7 @@ export default function LoginPage() {
   return (
     <AuthFrame
       title="Your crew is waiting"
-      sub="Sign in to see what your bots did while you were away."
+      sub="Sign in to continue. Your bots kept working while you were away."
       foot={
         <>
           New here? <Link href={`/p/${product.slug}/signup`}>Sign up</Link>

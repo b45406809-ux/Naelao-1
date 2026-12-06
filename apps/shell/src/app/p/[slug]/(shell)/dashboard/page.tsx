@@ -529,8 +529,11 @@ export default function DashboardPage() {
           <h1>Dashboard</h1>
           <span className="ld-head-sub">
             {heading} · {windowLabel.toLowerCase()}
-            {isChildSpace && space && space.space_status !== "active" ? ` · ${space.space_status}` : ""}
           </span>
+          {/* The Space's own status word (browser plan J2.2 reads "error" / "active" exactly). */}
+          {isChildSpace && space && (
+            <span className={`ld-pill ${space.space_status === "active" ? "ld-pill-good" : "ld-pill-warn"}`}>{space.space_status}</span>
+          )}
           <div className="ld-head-actions">
             <label className="ld-period">
               <span className="lp-sr-only" style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)" }}>Period</span>

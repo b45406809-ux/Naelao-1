@@ -507,9 +507,14 @@ export default function SpacesPage() {
       setCreateOpen(false);
       setTemplateId("");
       setCreatedSpaceId(null);
+      // Leave for the new Space before refreshing this list: a slow or failing refresh must not
+      // strand an active Space's owner on /spaces (browser plan J2.1 expects /new).
+      if (created.status === "active") {
+        window.location.assign(`/p/${product.slug}/spaces/${created.id}`);
+        return;
+      }
       await refresh();
-      if (created.status === "active") window.location.assign(`/p/${product.slug}/spaces/${created.id}`);
-      else show("Space created and provisioning in the background.");
+      show("Space created and provisioning in the background.");
     } catch (error) {
       const message = error instanceof Error ? error.message : "Could not create Space.";
       setCreateError(message);
