@@ -179,7 +179,9 @@
   background: #fff;
 }
 .lc-ask input,
-.lc-ask select {
+.lc-ask select,
+.lp-page .lc-ask input,
+.lp-page .lc-ask select {
   flex: 1;
   min-width: 0;
   border: 0;

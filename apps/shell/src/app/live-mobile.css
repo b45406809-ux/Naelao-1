@@ -593,6 +593,17 @@
   }
 
 
+  /* ── Rebuilt pages: card filters start under the title; header chips scroll with an edge fade. ── */
+  .lc-card-head > .lc-end:has(> .lp-chips) {
+    margin-left: 0;
+    flex-basis: 100%;
+  }
+  .lp-bx-actions > .lp-bx-chips {
+    -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+    mask-image: linear-gradient(to right, #000 calc(100% - 24px), transparent);
+    padding-right: 20px;
+  }
+
   /* ── Bot settings (MBot): Overview / Groups / Pay as a segmented control; one group shows. ── */
   .lp-bot-phone-tabs {
     display: flex;
