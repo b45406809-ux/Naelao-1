@@ -1,0 +1,197 @@
+/* Live plan UI — Knowledge, Apps, Workflows and Extensions pages (LP7).
+   Page-specific additions on top of app/live-pages.css; every rule is scoped under .lp-page. */
+
+/* ── Knowledge ── */
+.lp-page .lp-kb-sources .lp-card-head {
+  flex-wrap: wrap;
+}
+.lp-page .lp-kb-row {
+  flex-wrap: wrap;
+}
+.lp-page .lp-kb-row .lp-row-end {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.lp-page .lp-kb-ask {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 4px 4px 4px 16px;
+  border-radius: 999px;
+  background: var(--lp-surf);
+}
+.lp-page .lp-kb-ask input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  outline: none;
+  font: inherit;
+  padding: 0;
+  min-height: 0;
+}
+.lp-page .lp-kb-ask input:focus {
+  box-shadow: none;
+}
+.lp-page .lp-kb-send {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--lp-ink);
+  color: #fff;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.lp-page .lp-kb-send:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.lp-page .lp-kb-preview {
+  border-radius: 14px;
+  background: var(--lp-surf);
+  padding: 12px 14px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+/* ── Connected apps ── */
+.lp-page .app-grid {
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 12px;
+}
+.lp-page .app-card {
+  border: 0;
+  border-radius: 18px;
+  background: var(--lp-surf);
+  padding: 16px;
+  min-width: 0;
+}
+.lp-page .app-card.connected {
+  background: rgba(31, 107, 58, 0.06);
+}
+.lp-page .app-card-name {
+  font-weight: 600;
+}
+.lp-page .app-card-logo {
+  border-radius: 12px;
+  border-color: var(--lp-line);
+}
+.lp-page .app-card-initial {
+  border-radius: 12px;
+  background: #fff;
+  color: var(--lp-ink);
+}
+.lp-page .installed-badge {
+  color: var(--lp-good);
+  font-weight: 600;
+  font-size: 12px;
+}
+.lp-page .lp-apps-provider {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--lp-muted);
+  margin-left: auto;
+}
+.lp-page .lp-apps-panels {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+}
+.lp-page .lp-apps-panels > .lp-label {
+  margin: 8px 4px 0;
+}
+.lp-page details.lp-apps-custom {
+  padding: 16px 20px;
+}
+.lp-page details.lp-apps-custom > summary {
+  min-height: 32px;
+  display: flex;
+  align-items: center;
+}
+
+/* ── Workflows ── */
+.lp-page .lp-wf-project select {
+  max-width: 480px;
+  flex: 1;
+  min-width: 200px;
+}
+.lp-page .lp-wf-grid {
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  align-items: start;
+}
+.lp-page .lp-wf-grid label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lp-muted);
+}
+
+/* ── Extensions (Discover) ── */
+.lp-page .lp-ext-label {
+  margin: 4px 4px -4px;
+}
+.lp-page .lp-ext-heading {
+  margin: 8px 4px 12px;
+}
+.lp-page .lp-ext-grid {
+  margin-bottom: 0;
+  align-items: start;
+}
+.lp-page .lp-ext-grid .card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+  overflow-wrap: anywhere;
+}
+.lp-page .lp-ext-grid .card p {
+  margin: 0;
+}
+.lp-page .lp-ext-import-form {
+  display: grid;
+  gap: 10px;
+  max-width: 520px;
+  margin-top: 12px;
+}
+.lp-page .lp-ext-import-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--lp-muted);
+}
+.lp-page .lp-ext-import-form input {
+  min-height: 38px;
+  padding: 0 12px;
+}
+
+@media (max-width: 900px) {
+  .lp-page .lp-wf-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lp-page .lp-apps-provider {
+    margin-left: 0;
+  }
+  .lp-page .app-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lp-page .lp-kb-send {
+    width: 44px;
+    height: 44px;
+  }
+  .lp-page .lp-ext-import-form input,
+  .lp-page .lp-wf-project select,
+  .lp-page .lp-apps-provider select {
+    min-height: 44px;
+  }
+}

@@ -37,6 +37,8 @@ import { ManagedServicesPanel } from "@/components/ManagedServicesPanel";
 import { UnifiedInboxSearchPanel } from "@/components/UnifiedInboxSearchPanel";
 import { WebsiteConnections } from "@/components/WebsiteConnections";
 import { ConnectorAliases } from "@/components/ConnectorAliases";
+import { LiveCard, LivePage, LivePageHeader } from "@/components/live/LivePage";
+import "@/app/live-pages-ws-content.css";
 
 type Tab = "popular" | "connected" | "az";
 type ProviderOverride = "auto" | "composio" | "pipedream";
@@ -281,69 +283,43 @@ export default function ConnectorsPage() {
 
   const connectedCount = curatedCards.filter((c) => c.connected).length + directoryCards.filter((c) => c.connected).length;
 
-  if (loading) return <div className="page-view">Loading…</div>;
+  const connectedCards = [...curatedCards.filter((c) => c.connected), ...directoryCards.filter((c) => c.connected)];
+
+  function browseAll() {
+    if (tab === "connected") setTab("popular");
+    const input = document.getElementById("lp-apps-search");
+    input?.scrollIntoView({ behavior: "smooth", block: "center" });
+    (input as HTMLInputElement | null)?.focus({ preventScroll: true });
+  }
+
+  if (loading) return <LivePage><p className="lp-empty" role="status">Loading…</p></LivePage>;
 
   return (
-    <div className="page-view">
-      <div className="page-header">
-        <div className="page-title">Apps</div>
-        <div className="page-subtitle">
-          Everything your assistant and project agents can reach. Most connect by signing in on the
-          app&apos;s own page — there is no API key to hunt down.
-        </div>
-      </div>
+    <LivePage>
+      <LivePageHeader
+        title="Connected apps"
+        sub="Everything your bots can reach. Most connect by signing in on the app’s own page — there is no API key to hunt down."
+        actions={<button type="button" className="lp-btn" onClick={browseAll}>Browse all apps</button>}
+      />
 
-      {creds && <ManagedServicesPanel spaceId={activeSpaceId} session={creds} />}
-      {creds && <AssistantMailboxPanel spaceId={activeSpaceId} session={creds} />}
-      {creds && <UnifiedInboxSearchPanel spaceId={activeSpaceId} session={creds} />}
-      {creds && <WebsiteConnections spaceId={activeSpaceId} session={creds} />}
-
-      {creds && <ConnectorAliases spaceId={activeSpaceId} session={creds} connectors={connectors} onError={show} />}
-
-      <div className="search-bar">
-        <svg viewBox="0 0 16 16" fill="none" strokeWidth={1.5} stroke="currentColor">
-          <circle cx="7" cy="7" r="4.5" />
-          <line x1="10.5" y1="10.5" x2="14" y2="14" />
-        </svg>
-        <input
-          type="text"
-          placeholder="Search thousands of apps — Gmail, Airtable, Shopify, Jira…"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-      </div>
-
-      <div className="marketplace-filters">
-        <label style={{ display: "flex", alignItems: "center", gap: 6, color: "var(--text3)", fontSize: 12 }}>
-          Hosted apps connect through
-          <select aria-label="Connector provider" value={providerOverride} onChange={(event) => setProviderOverride(event.target.value as ProviderOverride)}>
-            <option value="auto">Recommended</option>
-            <option value="composio">Composio</option>
-            <option value="pipedream">Pipedream</option>
-          </select>
-        </label>
-        {TABS.map((t) => (
-          <button
-            key={t.key}
-            type="button"
-            className={`filter-tab${tab === t.key ? " active" : ""}`}
-            onClick={() => setTab(t.key)}
-          >
-            {t.label}
-            {t.key === "connected" && connectedCount > 0 ? ` · ${connectedCount}` : ""}
-          </button>
-        ))}
-        {directoryLoading && (
-          <span style={{ fontSize: 12, color: "var(--text3)" }}>Loading…</span>
+      <LiveCard
+        title="Connected"
+        sub={connectedCount > 0 ? `${connectedCount} app${connectedCount === 1 ? "" : "s"} your bots can use` : "Nothing connected yet"}
+        className="lp-apps-card"
+      >
+        {connectedCards.length === 0 ? (
+          <p className="lp-note">Nothing connected yet. Pick an app below to get started.</p>
+        ) : (
+          <div className="app-grid">
+            {connectedCards.map((c) => (
+              <AppCard key={c.id} app={c} busy={busyId === c.id} onConnect={() => void handleConnect(c)} />
+            ))}
+          </div>
         )}
-      </div>
-
-      {directoryNote && tab !== "connected" && (
-        <p style={{ color: "var(--text3)", fontSize: 12.5, marginBottom: 12 }}>{directoryNote}</p>
-      )}
+      </LiveCard>
 
       {manualKeyFor && (
-        <div className="settings-block" style={{ marginBottom: 16 }}>
+        <div className="settings-block">
           <div className="settings-row" style={{ flexWrap: "wrap", gap: 8 }}>
             <div>
               <div className="settings-row-label">Connect {manualKeyFor.name}</div>
@@ -372,7 +348,105 @@ export default function ConnectorsPage() {
         </div>
       )}
 
-      <details className="settings-block" style={{ marginBottom: 16 }}>
+      <LiveCard title="Add an app" sub="Ordered by what people use most" className="lp-apps-card">
+        <div className="lp-toolbar" style={{ marginBottom: 12 }}>
+          <div className="lp-search">
+            <svg width="16" height="16" viewBox="0 0 18 18" aria-hidden="true" style={{ flex: "none" }}>
+              <g fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round"><circle cx="8" cy="8" r="4.5" /><path d="M11.5 11.5L15 15" /></g>
+            </svg>
+            <input
+              id="lp-apps-search"
+              type="text"
+              aria-label="Search apps"
+              placeholder="Search thousands of apps — Gmail, Airtable, Shopify, Jira…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+          </div>
+        </div>
+        <div className="lp-toolbar" style={{ marginBottom: 14 }}>
+          <div className="lp-chips" role="group" aria-label="Sort apps">
+            {TABS.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                className="lp-chip"
+                aria-pressed={tab === t.key}
+                onClick={() => setTab(t.key)}
+              >
+                {t.label}
+                {t.key === "connected" && connectedCount > 0 ? ` · ${connectedCount}` : ""}
+              </button>
+            ))}
+          </div>
+          <label className="lp-apps-provider">
+            Hosted apps connect through
+            <select aria-label="Connector provider" value={providerOverride} onChange={(event) => setProviderOverride(event.target.value as ProviderOverride)}>
+              <option value="auto">Recommended</option>
+              <option value="composio">Composio</option>
+              <option value="pipedream">Pipedream</option>
+            </select>
+          </label>
+          {directoryLoading && <span className="lp-note" role="status">Loading…</span>}
+        </div>
+
+        {directoryNote && tab !== "connected" && <p className="lp-note" style={{ marginBottom: 12 }}>{directoryNote}</p>}
+
+        {cards.length === 0 ? (
+          <p className="lp-empty">
+            {tab === "connected"
+              ? "Nothing connected yet. Pick an app from Most used to get started."
+              : directoryLoading
+                ? "Searching…"
+                : `No apps match "${query.trim()}".`}
+          </p>
+        ) : (
+          <div className="app-grid">
+            {cards.map((c) => (
+              <AppCard key={c.id} app={c} busy={busyId === c.id} onConnect={() => void handleConnect(c)} />
+            ))}
+          </div>
+        )}
+
+        {tab !== "connected" && directoryCursor && (
+          <div style={{ marginTop: 16, textAlign: "center" }}>
+            <Button size="sm" onClick={() => void loadDirectory(true)} disabled={directoryLoading}>
+              {directoryLoading ? "Loading…" : "Show more apps"}
+            </Button>
+          </div>
+        )}
+
+        {tab !== "connected" && comingSoon.length > 0 && (
+          <>
+            <div className="section-label" style={{ marginTop: 24 }}>Not ready yet</div>
+            <div className="app-grid">
+              {comingSoon.map((c) => (
+                <div key={c.id} className="app-card" style={{ cursor: "default", opacity: 0.55 }}>
+                  <div className="app-card-header">
+                    <div className="app-card-initial">{c.name.slice(0, 1)}</div>
+                    <div style={{ minWidth: 0 }}>
+                      <div className="app-card-name">{c.name}</div>
+                      <div className="app-card-publisher">Coming soon</div>
+                    </div>
+                  </div>
+                  <div className="app-card-desc">{c.summary}</div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </LiveCard>
+
+      <section className="lp-apps-panels" aria-label="Mail, website and services">
+        <div className="lp-label">Mail, website and services</div>
+        {creds && <ManagedServicesPanel spaceId={activeSpaceId} session={creds} />}
+        {creds && <AssistantMailboxPanel spaceId={activeSpaceId} session={creds} />}
+        {creds && <UnifiedInboxSearchPanel spaceId={activeSpaceId} session={creds} />}
+        {creds && <WebsiteConnections spaceId={activeSpaceId} session={creds} />}
+        {creds && <ConnectorAliases spaceId={activeSpaceId} session={creds} connectors={connectors} onError={show} />}
+      </section>
+
+      <details className="settings-block lp-apps-custom">
         <summary style={{ cursor: "pointer", fontWeight: 600 }}>Connect a custom OAuth app</summary>
         <p className="settings-row-sub" style={{ margin: "8px 0 12px" }}>Use an OAuth app owned by your organization. Add this callback URL to that app, and approve the OAuth and MCP hosts in this space&apos;s egress settings. The client secret and resulting tokens are stored in the encrypted space vault.</p>
         {customOAuthRedirectUri && <p className="settings-row-sub" style={{ marginBottom: 12 }}>OAuth redirect URI: <code>{customOAuthRedirectUri}</code></p>}
@@ -386,7 +460,7 @@ export default function ConnectorsPage() {
           <FormInput placeholder="MCP endpoint (HTTPS)" value={customOAuth.mcp_url} onChange={(e) => setCustomOAuth({ ...customOAuth, mcp_url: e.target.value })} />
           <FormInput placeholder="Scopes separated by spaces or commas" value={customOAuth.scopes} onChange={(e) => setCustomOAuth({ ...customOAuth, scopes: e.target.value })} />
         </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12 }}>
+        <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 12, flexWrap: "wrap" }}>
           <Button size="sm" onClick={() => void handleCustomOAuthSubmit()} disabled={busyId === "custom-oauth" || !Object.entries(customOAuth).filter(([key]) => key !== "scopes").every(([, value]) => value.trim())}>
             {busyId === "custom-oauth" ? "Starting…" : "Seal credentials & authorize"}
           </Button>
@@ -394,51 +468,7 @@ export default function ConnectorsPage() {
         </div>
       </details>
 
-      {cards.length === 0 ? (
-        <p style={{ color: "var(--text3)", fontSize: 13, marginBottom: 24 }}>
-          {tab === "connected"
-            ? "Nothing connected yet. Pick an app from Most used to get started."
-            : directoryLoading
-              ? "Searching…"
-              : `No apps match "${query.trim()}".`}
-        </p>
-      ) : (
-        <div className="app-grid">
-          {cards.map((c) => (
-            <AppCard key={c.id} app={c} busy={busyId === c.id} onConnect={() => void handleConnect(c)} />
-          ))}
-        </div>
-      )}
-
-      {tab !== "connected" && directoryCursor && (
-        <div style={{ marginTop: 16, textAlign: "center" }}>
-          <Button size="sm" onClick={() => void loadDirectory(true)} disabled={directoryLoading}>
-            {directoryLoading ? "Loading…" : "Show more apps"}
-          </Button>
-        </div>
-      )}
-
-      {tab !== "connected" && comingSoon.length > 0 && (
-        <>
-          <div className="section-label" style={{ marginTop: 28 }}>Not ready yet</div>
-          <div className="app-grid">
-            {comingSoon.map((c) => (
-              <div key={c.id} className="app-card" style={{ cursor: "default", opacity: 0.55 }}>
-                <div className="app-card-header">
-                  <div className="app-card-initial">{c.name.slice(0, 1)}</div>
-                  <div style={{ minWidth: 0 }}>
-                    <div className="app-card-name">{c.name}</div>
-                    <div className="app-card-publisher">Coming soon</div>
-                  </div>
-                </div>
-                <div className="app-card-desc">{c.summary}</div>
-              </div>
-            ))}
-          </div>
-        </>
-      )}
-
       <Toast toast={toast} />
-    </div>
+    </LivePage>
   );
 }

@@ -3,6 +3,8 @@
 import * as React from "react";
 import { useSearchParams } from "next/navigation";
 import { Button, Card, CardDesc, CardTitle } from "@naelao/ui";
+import { LivePage, LivePageHeader } from "@/components/live/LivePage";
+import "@/app/live-pages-ws-content.css";
 import { MicroAppCanvas } from "@/components/viewports/MicroAppCanvas";
 import { ExtensionSettingsForm } from "@/components/ExtensionSettingsForm";
 import { BusinessActionsPanel } from "@/components/BusinessActionsPanel";
@@ -245,12 +247,12 @@ export default function ExtensionsPage() {
     </div>;
   }
 
-  return <div className="page-view">
-    <div className="page-header"><h1 className="page-title">Extensions</h1><p className="page-subtitle">Space-shared tools and canvases installed from templates or the extension catalog.</p></div>
+  return <LivePage>
+    <LivePageHeader title="Extensions" sub="Space-shared tools and canvases installed from templates or the extension catalog." />
     {active && credentials ? <>
-      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 12 }}>
+      <div className="lp-toolbar">
         <Button variant="secondary" onClick={() => setActive(null)}>All extensions</Button><strong>{active.name}</strong>
-        <span style={{ color: "var(--text3)", fontSize: 12 }}>{active.extension_id} · Space shared</span>
+        <span className="lp-note">{active.extension_id} · Space shared</span>
       </div>
       {active.settings_schema && active.capabilities.includes("extension.settings.read") && <ExtensionSettingsForm spaceId={activeSpaceId} appId={active.app_id} schema={active.settings_schema} session={credentials} canConfigure={active.capabilities.includes("extension.settings.configure")}
         loadAudit={() => callSpaceExtensionSettingsAudit(activeSpaceId, active.installation_id, credentials)} />}
@@ -259,9 +261,10 @@ export default function ExtensionsPage() {
       {active.business_action_apps?.length ? <BusinessActionsPanel spaceId={activeSpaceId} appIds={active.business_action_apps} session={credentials} /> : null}
       <MicroAppCanvas spaceId={activeSpaceId} appId={active.app_id} projectId={active.app_id} projectScoped={false} session={credentials}
         capabilities={active.capabilities} {...(active.business_action_apps ? { businessActionApps: active.business_action_apps } : {})} onAction={() => {}} />
-    </> : loading ? <p role="status">Loading installed extensions…</p> : error ? <div role="alert">{error} <Button variant="secondary" onClick={() => void refresh()}>Retry</Button></div> : apps.length ? <>
+    </> : loading ? <p role="status" className="lp-empty">Loading installed extensions…</p> : error ? <div role="alert" className="lp-alert">{error} <Button variant="secondary" onClick={() => void refresh()}>Retry</Button></div> : apps.length ? <>
       {lifecycleNotice && <p role="status" style={{ color: "var(--text3)", fontSize: 13 }}>{lifecycleNotice}</p>}
-      <div className="grid-3">{apps.map(app => <Card key={`${app.installation_id}:${app.app_id}`}>
+      <div className="lp-label lp-ext-label">Installed in this space</div>
+      <div className="grid-3 lp-ext-grid">{apps.map(app => <Card key={`${app.installation_id}:${app.app_id}`}>
       <CardTitle>{app.name}</CardTitle><CardDesc>{app.extension_id}</CardDesc>
       <p style={{ color: "var(--text3)", fontSize: 12 }}>Shared across this Space · {app.publisher_trusted === false ? "Blocked by publisher trust" : app.status === "active" ? "Enabled" : "Paused"} · installed {new Date(app.installed_at).toLocaleDateString()}</p>
       <p style={{ color: "var(--text3)", fontSize: 12 }}>Runtime: Space-shared {app.runtime_primitive === "gadget" ? "Gadget tier 3" : app.runtime_primitive === "canvas" ? "Canvas" : "runtime details unavailable"} · hosted extension view with Space-scoped app state</p>
@@ -358,7 +361,7 @@ export default function ExtensionsPage() {
       <Button disabled={app.status !== "active" || app.publisher_trusted === false} onClick={() => setActive(app)}>Open extension</Button>
       </Card>)}</div>
     </> : null}
-    {!active && !loading && catalog.some(entry => !installedIds.has(entry.id)) ? <section style={{ marginTop: 24 }}><h2>Available Space extensions</h2><div className="grid-3">{catalog.filter(entry => !installedIds.has(entry.id)).map(entry => {
+    {!active && !loading && catalog.some(entry => !installedIds.has(entry.id)) ? <section className="lp-ext-section"><h2 className="lp-card-title lp-ext-heading">Available Space extensions</h2><div className="grid-3 lp-ext-grid">{catalog.filter(entry => !installedIds.has(entry.id)).map(entry => {
       const review = installReviews[entry.id];
       const reviewedPackages = review ? [review.requested_package, ...review.dependency_packages] : [];
       const installStateLabel = (state: SpaceSharedExtensionInstallReviewPackage["installed_state"]) => state === "installed_exact" ? "Installed at exact pin"
@@ -411,10 +414,10 @@ export default function ExtensionsPage() {
         </div>}
       </Card>;
     })}</div></section> : null}
-    {!active && !loading && <section style={{ marginTop: 24, padding: 16, border: "1px solid var(--border, #ddd)", borderRadius: 10 }}>
-      <h2>Import a signed package from another Space</h2>
+    {!active && !loading && <section className="lp-card lp-ext-import">
+      <h2 className="lp-card-title">Import a signed package from another Space</h2>
       <p style={{ color: "var(--text3)", fontSize: 12 }}>An owner or admin in both Spaces can copy a verified release and its exact dependency closure. The destination must already trust each active publisher key. Import does not install or grant access.</p>
-      <div style={{ display: "grid", gap: 8, maxWidth: 520 }}>
+      <div className="lp-ext-import-form">
         <label>Source Space ID<input value={importSourceSpaceId} onChange={event => { setImportSourceSpaceId(event.target.value); setImportReview(null); }} /></label>
         <label>Extension ID<input value={importExtensionId} onChange={event => { setImportExtensionId(event.target.value); setImportReview(null); }} placeholder="ext_example" /></label>
         <label>Release version<input value={importVersion} onChange={event => { setImportVersion(event.target.value); setImportReview(null); }} placeholder="1.2.3" /></label>
@@ -433,5 +436,5 @@ export default function ExtensionsPage() {
       {importCompleted && <p role="status">Imported package releases: {importCompleted.join(", ")}. Review and install them from Available Space extensions.</p>}
     </section>}
     {!active && !loading && !error && !apps.length && !catalog.length ? <Card><CardTitle>No Space extensions available</CardTitle><CardDesc>Extensions included by an installed Space Template appear here. Each extension runs in its own scoped storage and receives only the host APIs it declares.</CardDesc></Card> : null}
-  </div>;
+  </LivePage>;
 }

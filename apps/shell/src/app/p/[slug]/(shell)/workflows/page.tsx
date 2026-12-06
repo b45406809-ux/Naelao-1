@@ -10,6 +10,8 @@ import { listProjects, type Project } from "@/lib/api";
 import { AssistantSidePanelBody } from "@/components/AssistantSidePanels";
 import { WorkflowPlanComposer } from "@/components/WorkflowPlanComposer";
 import { describeWorkflowError } from "@/lib/workflow-error-message";
+import { LiveCard, LivePage, LivePageHeader } from "@/components/live/LivePage";
+import "@/app/live-pages-ws-content.css";
 
 export default function WorkflowsPage() {
   const product = useProduct();
@@ -33,17 +35,32 @@ export default function WorkflowsPage() {
     return () => { live = false; };
   }, [activeSpaceId, session, retry]);
   const selected = projects.find(p => p.id === projectId);
-  return <div className="page-view">
-    <div className="page-header"><h1 className="page-title">Workflows</h1><p className="page-subtitle">Build workflows and schedule recurring work for each project’s internal planner. External channel conversations are handled by installed project extensions.</p></div>
-    {loading ? <p role="status">Loading projects…</p> : error ? <div role="alert"><p>{error}</p><Button onClick={() => setRetry(value => value + 1)}>Retry</Button></div> : !projects.length ? <div className="card"><h2>Create a project to automate your work</h2><p>Each workflow belongs to a project, with its own files and access permissions.</p><Link href={`/p/${product.slug}/projects/all`}>Choose a project template</Link></div> : <>
-      <label htmlFor="workflow-project">Project</label>
-      <select id="workflow-project" className="form-input" value={projectId} onChange={event => setProjectId(event.target.value)} style={{ margin: "8px 0 24px", maxWidth: 480 }}>
-        {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
-      </select>
-      {selected && session && <div key={`${activeSpaceId}:${selected.id}`} className="card" style={{ cursor: "default" }}>
-        <WorkflowPlanComposer spaceId={activeSpaceId} projectId={selected.id} session={session} />
-        <AssistantSidePanelBody tab="crons" spaceId={activeSpaceId} projectId={selected.id} session={session} isChildSpace={activeSpaceId !== product.space_id} />
+  function describeWorkflow() {
+    const input = document.getElementById("workflow-plan-name");
+    input?.scrollIntoView({ behavior: "smooth", block: "center" });
+    (input as HTMLInputElement | null)?.focus({ preventScroll: true });
+  }
+  return <LivePage>
+    <LivePageHeader
+      title="Workflows"
+      sub="Build workflows and schedule recurring work for each project’s internal planner. External channel conversations are handled by installed project extensions."
+      actions={selected && session ? <button type="button" className="lp-btn lp-btn-primary" onClick={describeWorkflow}>Describe a workflow</button> : null}
+    />
+    {loading ? <p role="status" className="lp-empty">Loading projects…</p> : error ? <div role="alert" className="lp-alert"><p style={{ margin: 0 }}>{error}</p><Button onClick={() => setRetry(value => value + 1)}>Retry</Button></div> : !projects.length ? <LiveCard title="Create a project to automate your work"><p className="lp-note" style={{ marginBottom: 12 }}>Each workflow belongs to a project, with its own files and access permissions.</p><Link className="lp-btn lp-btn-primary" href={`/p/${product.slug}/projects/all`}>Choose a project template</Link></LiveCard> : <>
+      <div className="lp-toolbar lp-wf-project">
+        <label htmlFor="workflow-project" className="lp-label">Project</label>
+        <select id="workflow-project" className="form-input" value={projectId} onChange={event => setProjectId(event.target.value)}>
+          {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
+        </select>
+      </div>
+      {selected && session && <div key={`${activeSpaceId}:${selected.id}`} className="lp-grid lp-wf-grid">
+        <LiveCard title="Build a workflow" sub={`Steps run in order inside ${selected.name}`}>
+          <WorkflowPlanComposer spaceId={activeSpaceId} projectId={selected.id} session={session} />
+        </LiveCard>
+        <LiveCard title="All workflows" sub="Scheduled and recurring work">
+          <AssistantSidePanelBody tab="crons" spaceId={activeSpaceId} projectId={selected.id} session={session} isChildSpace={activeSpaceId !== product.space_id} />
+        </LiveCard>
       </div>}
     </>}
-  </div>;
+  </LivePage>;
 }

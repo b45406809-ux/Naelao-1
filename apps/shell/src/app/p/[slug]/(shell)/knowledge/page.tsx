@@ -10,7 +10,9 @@
 // use the server's 1 MiB synchronous limit; larger entries belong to a project-scoped KB.
 
 import * as React from "react";
-import { Button, FormInput, Card, CardTitle, CardDesc, Badge, useToast, Toast } from "@naelao/ui";
+import { Button, FormInput, useToast, Toast } from "@naelao/ui";
+import { LiveCard, LiveChips, LivePage, LivePageHeader, LivePill, type LiveTone } from "@/components/live/LivePage";
+import "@/app/live-pages-ws-content.css";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
 import {
@@ -28,15 +30,23 @@ import { knowledgeContentByteLength, SPACE_KNOWLEDGE_MAX_CONTENT_BYTES } from "@
 import { readKnowledgePdfFile } from "@/lib/knowledge-pdf-preview";
 import { KnowledgeCsvPreview } from "@/components/KnowledgeCsvPreview";
 
-const STATUS_COLOR: Record<KbDocument["status"], "green" | "amber" | "red"> = {
-  indexed: "green",
-  pending: "amber",
-  processing: "amber",
-  deleting: "amber",
-  reindex_required: "amber",
-  flagged: "amber",
-  failed: "red",
+const STATUS_TONE: Record<KbDocument["status"], LiveTone> = {
+  indexed: "good",
+  pending: "warn",
+  processing: "warn",
+  deleting: "warn",
+  reindex_required: "warn",
+  flagged: "warn",
+  failed: "bad",
 };
+
+type KnowledgeFilter = "all" | "facts" | "files" | "sites";
+const KNOWLEDGE_FILTERS: ReadonlyArray<{ key: KnowledgeFilter; label: string }> = [
+  { key: "all", label: "All" },
+  { key: "facts", label: "Facts" },
+  { key: "files", label: "Files" },
+  { key: "sites", label: "Sites" },
+];
 
 export default function KnowledgePage() {
   const { session } = useProductAuth();
@@ -63,6 +73,7 @@ export default function KnowledgePage() {
   const [query, setQuery] = React.useState("");
   const [searching, setSearching] = React.useState(false);
   const [results, setResults] = React.useState<KbSearchResult[] | null>(null);
+  const [filter, setFilter] = React.useState<KnowledgeFilter>("all");
 
   const refresh = React.useCallback(async (showLoading = true) => {
     if (!creds) return;
@@ -219,55 +230,29 @@ export default function KnowledgePage() {
 
   const docTitle = (docId: string) => docs.find((d) => d.id === docId)?.title ?? docId;
 
+  const kindOf = (d: KbDocument): KnowledgeFilter =>
+    d.source_adapter === "website" || d.content_type === "url" ? "sites" : d.content_type === "text" ? "facts" : "files";
+  const shownDocs = filter === "all" ? docs : docs.filter((d) => kindOf(d) === filter);
+  const KIND_LABEL: Record<KnowledgeFilter, string> = { all: "Source", facts: "Text", files: "File", sites: "Website" };
+
   return (
-    <div className="page-view">
-      <div className="page-header">
-        <div className="page-title">Knowledge</div>
-        <div className="page-subtitle">
-          What the assistant can look up while it works — curated documents, not a chat attachment.
-        </div>
-      </div>
-
-      <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
-        <div style={{ flex: 1 }}>
-          <FormInput
-            placeholder="Search the knowledge base…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") void handleSearch(); }}
-          />
-        </div>
-        <Button variant="secondary" onClick={() => void handleSearch()} disabled={searching || !query.trim()}>
-          {searching ? "Searching…" : "Search"}
-        </Button>
-        <Button onClick={() => setShowAdd((v) => !v)}>{showAdd ? "Cancel" : "Add document"}</Button>
-      </div>
-
-      {results !== null && (
-        <div style={{ marginBottom: 20 }}>
-          <div className="section-label">Search results</div>
-          {results.length === 0 ? (
-            <p style={{ color: "var(--text3)", fontSize: 13 }}>No matches — try different words, or the document may not have finished indexing yet.</p>
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {results.map((r) => (
-                <Card key={r.chunk_id}>
-                  <CardTitle>{docTitle(r.doc_id)}</CardTitle>
-                  <CardDesc>{r.content.replace(/<\/?kb_content>/g, "").slice(0, 240)}{r.content.length > 240 ? "…" : ""}</CardDesc>
-                </Card>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
+    <LivePage>
+      <LivePageHeader
+        title="Knowledge"
+        sub="What the assistant can look up while it works — curated documents, not a chat attachment."
+        actions={
+          <button type="button" className={showAdd ? "lp-btn" : "lp-btn lp-btn-primary"} onClick={() => setShowAdd((v) => !v)} aria-expanded={showAdd}>
+            {showAdd ? "Cancel" : "Add document"}
+          </button>
+        }
+      />
 
       {showAdd && (
-        <Card style={{ marginBottom: 16 }}>
-          <CardTitle>Add a document</CardTitle>
-          <div style={{ display: "flex", flexDirection: "column", gap: 10, marginTop: 10 }}>
+        <LiveCard title="Add a document" sub="It becomes searchable across every conversation in this space.">
+          <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <FormInput placeholder="Title" value={title} onChange={(e) => { createIdempotencyKeyRef.current = null; setTitle(e.target.value); }} />
             <textarea
-              className="msg-input"
+              className="msg-input form-input"
               placeholder="Paste the content — a policy, a price list, product notes…"
               value={content}
               onChange={(e) => { createIdempotencyKeyRef.current = null; setContent(e.target.value); }}
@@ -276,65 +261,109 @@ export default function KnowledgePage() {
             />
             {csvPreviewActive && <KnowledgeCsvPreview content={content} />}
             {xlsxPreviewActive && <KnowledgeCsvPreview content={content} delimiter="\t" kind="XLSX worksheet" />}
-            <div style={{ fontSize: 12, color: "var(--text3)" }}>
+            <p className="lp-note">
               Space-wide text limit: 1 MiB ({knowledgeContentByteLength(content.trim()).toLocaleString()} bytes entered). Project Knowledge supports up to 5 MiB.
-            </div>
-            {pdfPreview && <div role="status" style={{ border: "1px solid var(--border)", borderRadius: 8, padding: 10, fontSize: 12 }}>
+            </p>
+            {pdfPreview && <div role="status" className="lp-kb-preview">
               <strong>{/\.docx$/i.test(pdfPreview.receipt.source_file_name) ? "DOCX" : /\.xlsx$/i.test(pdfPreview.receipt.source_file_name) ? "XLSX" : /\.pptx$/i.test(pdfPreview.receipt.source_file_name) ? "PPTX" : /\.(?:png|jpe?g)$/i.test(pdfPreview.receipt.source_file_name) ? "IMAGE OCR" : "PDF"} extraction preview · {pdfPreview.receipt.parser_version}</strong>
               <div>Source SHA-256: <code>{pdfPreview.receipt.source_sha256}</code></div>
               <div>{pdfPreview.receipt.source_bytes.toLocaleString()} source bytes · {pdfPreview.receipt.extracted_bytes.toLocaleString()} extracted bytes (1 MiB Space-wide limit)</div>
               <p>Review and edit the extracted text below before saving. This selected file is bound to the preview for 15 minutes.</p>
               <ul>{pdfPreview.receipt.extraction_warnings.map((warning) => <li key={warning}>{warning}</li>)}</ul>
             </div>}
-            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
               <Button onClick={() => void handleAdd()} disabled={saving || previewingPdf || !title.trim() || !content.trim() || knowledgeContentByteLength(content.trim()) > SPACE_KNOWLEDGE_MAX_CONTENT_BYTES}>
                 {saving ? "Adding…" : "Add"}
               </Button>
               <input ref={fileInputRef} type="file" accept=".pdf,.docx,.xlsx,.pptx,.png,.jpg,.jpeg,.txt,.md,.csv,.json,.ts,.tsx,.js,.jsx,.py,.yaml,.yml,.log,text/*" style={{ display: "none" }} onChange={(event) => void handleFilePick(event)} />
               <Button variant="ghost" onClick={() => fileInputRef.current?.click()} disabled={previewingPdf}>{previewingPdf ? "Preparing document preview…" : "Upload text, PDF, DOCX, XLSX, PPTX, PNG or JPEG"}</Button>
-              {fileError && <span style={{ fontSize: 12, color: "var(--danger)" }}>{fileError}</span>}
+              {fileError && <span className="lp-tone-bad" style={{ fontSize: 12 }}>{fileError}</span>}
             </div>
           </div>
-        </Card>
+        </LiveCard>
       )}
 
-      <div className="section-label">Documents</div>
-      {loading ? (
-        <p style={{ color: "var(--text3)", fontSize: 13 }}>Loading…</p>
-      ) : failed ? (
-        <div style={{ display: "flex", alignItems: "center", gap: 12, fontSize: 13 }}>
-          <span style={{ color: "#dc2626" }} role="alert">Couldn&rsquo;t load the knowledge base.</span>
-          <Button variant="secondary" onClick={() => void refresh()}>Retry</Button>
-        </div>
-      ) : docs.length === 0 ? (
-        <p style={{ color: "var(--text3)", fontSize: 13 }}>
-          Nothing here yet. Add a document the assistant should know about — it becomes searchable
-          across every conversation, not just one.
-        </p>
-      ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-          {docs.map((d) => (
-            <Card key={d.id}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 12 }}>
-                <div style={{ minWidth: 0 }}>
-                  <CardTitle>{d.title}</CardTitle>
-                  <CardDesc>{d.chunk_count} chunk{d.chunk_count === 1 ? "" : "s"} · added {new Date(d.created_at).toLocaleDateString()}</CardDesc>
+      <div className="lp-grid lp-grid-main">
+        <LiveCard
+          title="Facts and sources"
+          action={<LiveChips label="Filter sources" options={KNOWLEDGE_FILTERS} value={filter} onChange={setFilter} />}
+          className="lp-kb-sources"
+        >
+          {loading ? (
+            <p className="lp-empty" role="status">Loading…</p>
+          ) : failed ? (
+            <div className="lp-alert">
+              <span role="alert">Couldn&rsquo;t load the knowledge base.</span>
+              <Button variant="secondary" onClick={() => void refresh()}>Retry</Button>
+            </div>
+          ) : docs.length === 0 ? (
+            <p className="lp-empty">
+              Nothing here yet. Add a document the assistant should know about — it becomes searchable
+              across every conversation, not just one.
+            </p>
+          ) : shownDocs.length === 0 ? (
+            <p className="lp-empty">Nothing in this filter yet.</p>
+          ) : (
+            <div className="lp-list">
+              {shownDocs.map((d) => (
+                <div key={d.id} className="lp-row lp-kb-row">
+                  <div className="lp-row-text">
+                    <strong>{d.title}</strong>
+                    <span>{KIND_LABEL[kindOf(d)]} · {d.chunk_count} chunk{d.chunk_count === 1 ? "" : "s"} · added {new Date(d.created_at).toLocaleDateString()}</span>
+                  </div>
+                  <div className="lp-row-end">
+                    <LivePill tone={STATUS_TONE[d.status]}>{d.status}</LivePill>
+                    {d.status === "reindex_required" && <Button variant="secondary" size="sm" onClick={() => void handleReindexRestoredDocument(d)} disabled={busyId === d.id}>
+                      {busyId === d.id ? "Reindexing…" : "Rebuild search index"}
+                    </Button>}
+                    <Button variant="secondary" size="sm" onClick={() => void handleDelete(d)} disabled={busyId === d.id || d.status === "deleting"}>
+                      {busyId === d.id || d.status === "deleting" ? "Deleting…" : "Delete"}
+                    </Button>
+                  </div>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
-                  <Badge color={STATUS_COLOR[d.status]}>{d.status}</Badge>
-                  {d.status === "reindex_required" && <Button variant="secondary" onClick={() => void handleReindexRestoredDocument(d)} disabled={busyId === d.id}>
-                    {busyId === d.id ? "Reindexing…" : "Rebuild search index"}
-                  </Button>}
-                  <Button variant="secondary" onClick={() => void handleDelete(d)} disabled={busyId === d.id || d.status === "deleting"}>
-                    {busyId === d.id || d.status === "deleting" ? "Deleting…" : "Delete"}
-                  </Button>
+              ))}
+            </div>
+          )}
+        </LiveCard>
+
+        <LiveCard title="Ask your knowledge" sub="Search what your bots can look up">
+          <div className="lp-kb-ask">
+            <label htmlFor="lp-kb-query" style={{ position: "absolute", left: -9999 }}>Search the knowledge base</label>
+            <input
+              id="lp-kb-query"
+              type="text"
+              placeholder="Search the knowledge base…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") void handleSearch(); }}
+            />
+            <button type="button" className="lp-kb-send" aria-label="Search" onClick={() => void handleSearch()} disabled={searching || !query.trim()}>
+              {searching ? "…" : "↑"}
+            </button>
+          </div>
+          {searching && <p className="lp-note" role="status" style={{ marginTop: 12 }}>Searching…</p>}
+          {results !== null && (
+            <div style={{ marginTop: 14 }}>
+              <div className="section-label">Search results</div>
+              {results.length === 0 ? (
+                <p className="lp-note">No matches — try different words, or the document may not have finished indexing yet.</p>
+              ) : (
+                <div className="lp-list">
+                  {results.map((r) => (
+                    <div key={r.chunk_id} className="lp-row" style={{ alignItems: "flex-start" }}>
+                      <div className="lp-row-text">
+                        <strong>{docTitle(r.doc_id)}</strong>
+                        <span style={{ whiteSpace: "normal", lineHeight: 1.5 }}>{r.content.replace(/<\/?kb_content>/g, "").slice(0, 240)}{r.content.length > 240 ? "…" : ""}</span>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              </div>
-            </Card>
-          ))}
-        </div>
-      )}
+              )}
+            </div>
+          )}
+        </LiveCard>
+      </div>
       <Toast toast={toast} />
-    </div>
+    </LivePage>
   );
 }
