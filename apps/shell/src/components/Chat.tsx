@@ -108,6 +108,7 @@ import { GroupExtensions } from "./GroupExtensions";
 import { useIsMobile } from "./live/MobileChrome";
 import { MobileChatTabs, MobilePlanStrip, MobileTabsSheet, mobileTabLabel, type MobilePlanStep } from "./live/MobileChatTabs";
 import { useBotCanvasPrefs } from "@/lib/bot-canvas-prefs";
+import { initialOf } from "@/lib/bot-color";
 
 const POLL_INTERVAL_MS = 1500;
 // A STALL deadline, not a total cap. It used to be a flat 60s ceiling on the whole run, which
@@ -1855,7 +1856,12 @@ export function Chat({
             </svg>
           </button>
           <div className="thread-title-wrap">
-            <div className="thread-title">{title}</div>
+            <div className="thread-title">
+              {phoneTabs && project ? (
+                <span className="lp-mchat-avatar" aria-hidden="true">{initialOf(project.name)}</span>
+              ) : null}
+              {title}
+            </div>
             {conversationMode && (
               <div className="thread-model-summary">
                 <button type="button" className="thread-model-button" onClick={() => openWorkspaceTab("model")} aria-label="Open model settings">
