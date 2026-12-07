@@ -38,6 +38,18 @@ class QaLabMigrationTest(unittest.TestCase):
         self.assertEqual(db.execute("SELECT seed_batch_id FROM usage_events WHERE id='ordinary'").fetchone()[0], "batch-1")
         self.assertIsNotNone(db.execute("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_usage_events_seed_batch'").fetchone())
 
+    def test_scheduled_job_seed_batch_is_nullable_and_indexed_by_tenant_space(self):
+        db = sqlite3.connect(":memory:")
+        db.executescript("""CREATE TABLE scheduled_jobs(
+            id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, space_id TEXT NOT NULL, project_id TEXT NOT NULL
+        );""")
+        db.executescript((ROOT / "infra/migrations/0323_scheduled_jobs_qa_seed_batch.sql").read_text())
+        db.execute("INSERT INTO scheduled_jobs(id,tenant_id,space_id,project_id) VALUES('ordinary','tenant','space','project')")
+        self.assertIsNone(db.execute("SELECT seed_batch_id FROM scheduled_jobs WHERE id='ordinary'").fetchone()[0])
+        db.execute("UPDATE scheduled_jobs SET seed_batch_id='batch-1' WHERE id='ordinary'")
+        self.assertEqual(db.execute("SELECT seed_batch_id FROM scheduled_jobs WHERE id='ordinary'").fetchone()[0], 'batch-1')
+        self.assertIsNotNone(db.execute("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_scheduled_jobs_seed_batch'").fetchone())
+
 
 if __name__ == "__main__":
     unittest.main()
