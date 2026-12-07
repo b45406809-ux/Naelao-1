@@ -96,7 +96,7 @@ jobs:
 
       - name: Run native Node test projects
         if: always()
-        run: node --test infra/scripts/*.test.mjs tests/unit/local-agent-client.node.test.mjs packages/bridge/test/*.test.mjs
+        run: node --test infra/scripts/*.test.mjs scripts/qa/seed/*.test.mjs tests/unit/local-agent-client.node.test.mjs packages/bridge/test/*.test.mjs
 
       - name: Run conformance checks
         if: always()

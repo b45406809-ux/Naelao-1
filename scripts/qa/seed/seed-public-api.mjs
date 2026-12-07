@@ -1,0 +1,175 @@
+#!/usr/bin/env node
+
+import { pathToFileURL } from "node:url";
+
+const DEFAULT_API_BASE_URL = "http://127.0.0.1:8787";
+const PRODUCT_ID_PATTERN = /^[A-Za-z0-9._:-]{1,160}$/;
+const BATCH_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+
+export function resolveApiBaseUrl(value = DEFAULT_API_BASE_URL) {
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    throw new Error("qa_seed_api_url_invalid");
+  }
+  const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  if ((!local && (url.protocol !== "https:" || url.hostname !== "api.staging.naelao.com"))
+    || (local && !["http:", "https:"].includes(url.protocol))
+    || url.username || url.password || url.search || url.hash || (url.pathname !== "/" && url.pathname !== "")) {
+    throw new Error("qa_seed_api_host_not_allowed");
+  }
+  return url.origin;
+}
+
+function safeId(value, label) {
+  if (typeof value !== "string" || !PRODUCT_ID_PATTERN.test(value)) throw new Error(`qa_seed_${label}_invalid`);
+  return encodeURIComponent(value);
+}
+
+async function readJson(response) {
+  const text = await response.text();
+  if (text.length > 1_000_000) throw new Error("qa_seed_response_too_large");
+  try {
+    return text ? JSON.parse(text) : {};
+  } catch {
+    throw new Error("qa_seed_response_invalid_json");
+  }
+}
+
+export function createPublicApiClient({ baseUrl, productId, fetcher = fetch }) {
+  const origin = resolveApiBaseUrl(baseUrl);
+  const product = safeId(productId, "product_id");
+  let sessionHeaders = null;
+
+  async function request(path, { method = "GET", body, authenticated = true, productScoped = true } = {}) {
+    const headers = new Headers({ accept: "application/json" });
+    if (body !== undefined) headers.set("content-type", "application/json");
+    if (authenticated) {
+      if (!sessionHeaders) throw new Error("qa_seed_session_required");
+      for (const [name, value] of Object.entries(sessionHeaders)) headers.set(name, value);
+    }
+    let response;
+    try {
+      response = await fetcher(new URL(productScoped ? `/v1/spaces/${product}${path}` : `/v1${path}`, origin), {
+        method,
+        headers,
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        redirect: "error",
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch {
+      throw new Error("qa_seed_request_outcome_unknown");
+    }
+    const payload = await readJson(response);
+    if (!response.ok) {
+      const code = typeof payload.error_code === "string" && /^[a-z0-9_]{1,80}$/.test(payload.error_code)
+        ? payload.error_code : "request_failed";
+      const error = new Error(`qa_seed_http_${response.status}_${code}`);
+      error.status = response.status;
+      error.errorCode = code;
+      throw error;
+    }
+    return payload;
+  }
+
+  return {
+    async login(email, password) {
+      if (typeof email !== "string" || !email.trim() || email.length > 320
+        || typeof password !== "string" || !password || password.length > 1024) {
+        throw new Error("qa_seed_credentials_required");
+      }
+      const result = await request("/end-users/login", {
+        method: "POST", authenticated: false, body: { email: email.trim(), password },
+      });
+      if (typeof result.end_user_id !== "string" || typeof result.session_token !== "string"
+        || !result.session_token.startsWith("nps_")) {
+        throw new Error("qa_seed_login_response_invalid");
+      }
+      sessionHeaders = {
+        authorization: `Bearer ${result.session_token}`,
+        "x-naelao-end-user-id": result.end_user_id,
+      };
+      return { endUserId: result.end_user_id };
+    },
+    async listSpaces() {
+      const result = await request("/my-spaces");
+      if (!Array.isArray(result.data)) throw new Error("qa_seed_spaces_response_invalid");
+      return result.data;
+    },
+    async createSpace(name) {
+      return request("/spaces", { method: "POST", body: { name } });
+    },
+    async deleteSpace(spaceId) {
+      const id = safeId(spaceId, "space_id");
+      return request(`/spaces/${id}`, { method: "DELETE", productScoped: false });
+    },
+  };
+}
+
+export function qaSpaceName(batchId) {
+  if (typeof batchId !== "string" || !BATCH_ID_PATTERN.test(batchId)) throw new Error("qa_seed_batch_id_invalid");
+  return `NAELAO QA ${batchId}`;
+}
+
+export async function seedFreshSpace({ client, batchId }) {
+  const name = qaSpaceName(batchId);
+  const existing = (await client.listSpaces()).filter((space) => space?.name === name && space?.space_status !== "deleted");
+  if (existing.length > 1) throw new Error("qa_seed_duplicate_batch_spaces");
+  if (existing.length === 1) return { space: existing[0], created: false };
+  try {
+    const space = await client.createSpace(name);
+    if (typeof space.id !== "string" || !space.id) throw new Error("qa_seed_create_response_invalid");
+    return { space, created: true };
+  } catch (error) {
+    // A create response may be lost after the server committed. Reconcile by the stable batch
+    // name before reporting uncertainty; never repeat a non-idempotent POST automatically.
+    const reconciled = (await client.listSpaces()).filter((space) => space?.name === name && space?.space_status !== "deleted");
+    if (reconciled.length === 1) return { space: reconciled[0], created: false, reconciled: true };
+    if (reconciled.length > 1) throw new Error("qa_seed_duplicate_batch_spaces");
+    throw error;
+  }
+}
+
+export async function unseedFreshSpace({ client, batchId }) {
+  const name = qaSpaceName(batchId);
+  const matches = (await client.listSpaces()).filter((space) => space?.name === name && space?.space_status !== "deleted");
+  if (matches.length === 0) return { deleted: false, reason: "not_found" };
+  if (matches.length !== 1 || typeof matches[0].id !== "string") throw new Error("qa_seed_batch_space_ambiguous");
+  await client.deleteSpace(matches[0].id);
+  return { deleted: true, spaceId: matches[0].id };
+}
+
+function readArgs(argv) {
+  const [command, ...rest] = argv;
+  if (command === "--help" || command === "-h") return { help: true };
+  if (!["seed", "unseed"].includes(command)) throw new Error("qa_seed_usage");
+  if (rest.length) throw new Error("qa_seed_usage");
+  return { command };
+}
+
+export async function runCli(env = process.env, argv = process.argv.slice(2), fetcher = fetch) {
+  const args = readArgs(argv);
+  if (args.help) {
+    return "Usage: node scripts/qa/seed/seed-public-api.mjs <seed|unseed>\nRequired env: NAELAO_QA_PRODUCT_ID, NAELAO_QA_EMAIL, NAELAO_QA_PASSWORD, NAELAO_QA_BATCH_ID\nOptional env: NAELAO_QA_API_BASE_URL (local default; staging must be https://api.staging.naelao.com)";
+  }
+  const { NAELAO_QA_PRODUCT_ID: productId, NAELAO_QA_EMAIL: email, NAELAO_QA_PASSWORD: password, NAELAO_QA_BATCH_ID: batchId } = env;
+  if (!productId || !email || !password || !batchId) throw new Error("qa_seed_environment_incomplete");
+  const client = createPublicApiClient({ baseUrl: env.NAELAO_QA_API_BASE_URL, productId, fetcher });
+  await client.login(email, password);
+  if (args.command === "seed") {
+    const result = await seedFreshSpace({ client, batchId });
+    return JSON.stringify({ batch_id: batchId, created: result.created, space: { id: result.space.id, name: result.space.name, status: result.space.space_status ?? result.space.status } });
+  }
+  return JSON.stringify({ batch_id: batchId, ...(await unseedFreshSpace({ client, batchId })) });
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  try {
+    const output = await runCli();
+    process.stdout.write(`${output}\n`);
+  } catch (error) {
+    process.stderr.write(`${error instanceof Error ? error.message : "qa_seed_failed"}\n`);
+    process.exitCode = 1;
+  }
+}
