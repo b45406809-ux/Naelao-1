@@ -14,6 +14,8 @@
 
 **W1 D08b.M2.c checkpoint (2026-12-07):** verified the download boundary end to end in local fixtures. An 18 MiB PDF response is rejected and cancelled at the existing 12 MB cap; the Agents adapter sanitizes `../secret.txt`, resolves/uses content type, publishes bytes through CAS, and returns only path/size/MIME metadata. **Evidence: local** — Knowledge web-fetch suite 18/18; Agents download suite 6/6; both worker typechecks and `git diff --check` pass. **Ruling:** retain the 12 MB binary cap (below the 17 MiB spec ceiling) to keep base64 JSON and worker memory bounded — cost if wrong: a larger-file workflow needs a distinct transfer path. **Outside changes seen:** none since `4522130c`. **Next action:** D08b.M3.a, inspect browser route scope-derived DO addressing, tenant mismatch checks, auth, body size and unknown operation behavior; add the missing route contract tests.
 
+**W1 D08b.M3.a checkpoint (2026-12-07):** added Browser worker route tests for the actual scope-derived `browser:<hash>` DO name and inner operation path. The route rejects missing auth (401), a scope tenant different from the signed tenant header (403), an unknown operation (404), and a 33 KiB body (413) before DO dispatch. **Evidence: local** — Browser route suite passes 5/5; Browser typecheck and `git diff --check` pass. Vite emitted the known missing `template-stt.js.map` warning; tests pass. Added the open Component Record. **Outside changes seen:** none since `9b674719`. **Next action:** D08b.M3.b, verify engine selection for read-only, interactive/visual/login, and preservation of an already-open Chromium session.
+
 
 
 
