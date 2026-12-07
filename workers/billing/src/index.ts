@@ -633,6 +633,8 @@ app.post("/billing/usage", async (c) => {
     unit?: "tokens" | "credits" | "milliseconds" | "bytes" | "messages" | "invocations" | "units";
     rate_card_version?: string;
     cost_credits?: number;
+    charge_micros?: number;
+    provider_cost_micros?: number;
     project_id?: string;
     installation_id?: string;
     run_id?: string;
@@ -668,6 +670,9 @@ app.post("/billing/usage", async (c) => {
     || !units.has(unit) || (schemaVersion === 2 && (!body.unit || !body.idempotency_key))
     || (body.idempotency_key !== undefined && (typeof body.idempotency_key !== "string" || body.idempotency_key.length < 1 || body.idempotency_key.length > 200))
     || (body.cost_credits !== undefined && (!Number.isSafeInteger(body.cost_credits) || body.cost_credits < 0))
+    || (body.charge_micros !== undefined && (!Number.isSafeInteger(body.charge_micros) || body.charge_micros < 0))
+    || (body.provider_cost_micros !== undefined && (!Number.isSafeInteger(body.provider_cost_micros) || body.provider_cost_micros < 0))
+    || (body.provider_cost_micros !== undefined && body.charge_micros === undefined)
     || (body.subject_hash !== undefined && !/^[a-f0-9]{64}$/.test(body.subject_hash))
     || (body.rate_card_version !== undefined && (body.rate_card_version.length < 1 || body.rate_card_version.length > 80))
     || (body.project_id !== undefined && body.project_id.length > 128)
@@ -697,7 +702,7 @@ app.post("/billing/usage", async (c) => {
   const unpricedRecorded = body.cost_credits === undefined && body.rate_card_version === undefined
     && body.priced_in_settlement === undefined && UNPRICED_RECORDED_EVENT_TYPES.has(body.event_type);
   const recordedRateCardVersion = body.rate_card_version ?? (unpricedRecorded ? RATE_CARD_VERSION : undefined);
-  const recordedCostCredits = body.cost_credits ?? (unpricedRecorded ? 0 : undefined);
+  const recordedCostCredits = body.charge_micros !== undefined ? undefined : body.cost_credits ?? (unpricedRecorded ? 0 : undefined);
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
 
@@ -731,6 +736,8 @@ app.post("/billing/usage", async (c) => {
     unit,
     rateCardVersion: recordedRateCardVersion,
     costCredits: recordedCostCredits,
+    chargeMicros: body.charge_micros,
+    providerCostMicros: body.provider_cost_micros,
     projectId: body.project_id,
     installationId: body.installation_id,
     runId: body.run_id,
@@ -783,6 +790,8 @@ app.post("/billing/usage", async (c) => {
     unit,
     ...(recordedRateCardVersion ? { rate_card_version: recordedRateCardVersion } : {}),
     ...(recordedCostCredits !== undefined ? { cost_credits: recordedCostCredits } : {}),
+    ...(body.charge_micros !== undefined ? { charge_micros: body.charge_micros } : {}),
+    ...(body.provider_cost_micros !== undefined ? { provider_cost_micros: body.provider_cost_micros } : {}),
     ...(body.project_id ? { project_id: body.project_id } : {}),
     ...(body.installation_id ? { installation_id: body.installation_id } : {}),
     ...(body.run_id ? { run_id: body.run_id } : {}),

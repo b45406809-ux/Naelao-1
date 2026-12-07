@@ -191,6 +191,21 @@ describe("unpriced scheduled Knowledge refresh usage receipts", () => {
   });
 });
 
+describe("generic micro-USD usage receipt", () => {
+  it("stores canonical micros instead of writing legacy credits and forwards them to metering", async () => {
+    const h = harness();
+    const response = await h.post("/billing/usage", { schema_version: 2, event_type: "llm_tokens", quantity: 42,
+      unit: "tokens", space_id: "space-a", run_id: "run-micros", model_id: "openrouter/example/model",
+      provider: "openrouter", cost_credits: 1, charge_micros: 11_500, provider_cost_micros: 10_000,
+      payer_kind: "platform", decision: "charged", idempotency_key: "run-micros" });
+    expect(response.status).toBe(201);
+    expect(h.db.db.prepare("SELECT cost_credits,charge_micros,provider_cost_micros FROM usage_events WHERE run_id='run-micros'").get())
+      .toEqual({ cost_credits: null, charge_micros: 11_500, provider_cost_micros: 10_000 });
+    expect(h.queueState.messages.at(-1)).toMatchObject({ charge_micros: 11_500, provider_cost_micros: 10_000 });
+    expect(h.queueState.messages.at(-1)).not.toHaveProperty("cost_credits");
+  });
+});
+
 describe("owner-scoped delegated worker usage summary", () => {
   it("aggregates exact worker attempt IDs within one tenant, Space and Project", async () => {
     const h = harness();
