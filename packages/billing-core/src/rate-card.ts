@@ -32,7 +32,11 @@ export function providerCostMicrosFromUsd(providerCostUsd: number): number {
   return Math.ceil(amount - 1e-9);
 }
 
-/** Convert one provider receipt to integer micro-USD at list price, applying margin exactly once. */
+/**
+ * Convert one provider-reported cost to customer charge micros, applying Naelao's margin exactly
+ * once. For OpenRouter, `usage.cost` is the final routed provider cost (including its provider
+ * fee); do not add a second router-fee component before applying the platform margin.
+ */
 export function chargeMicrosFromProviderCost(providerCostUsd: number, margin = DEFAULT_MARGIN): number {
   if (!Number.isFinite(providerCostUsd) || providerCostUsd < 0 || providerCostUsd > MAX_PROVIDER_COST_USD)
     throw new RangeError("providerCostUsd must be a finite value within the receipt limit");
