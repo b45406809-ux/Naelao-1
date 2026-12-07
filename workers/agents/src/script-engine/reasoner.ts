@@ -577,14 +577,11 @@ function extractJson(text: string): unknown {
  */
 const DOING_PARAM = {
   type: "string",
-  description:
-    "REQUIRED. A few words naming what THIS action is doing, in the person's language, e.g. \"Checking what's already in your store\". Shown beside the action while it runs and replaced by the next one — a live status line, not a message they will scroll back to. Never mention operation names, scripts or tiers.",
+  description: "Live status.",
 };
 
 const SAY_PARAM = {
   type: "string",
-  description:
-    "OPTIONAL. A real message to the person that stays in the conversation. Send one before your FIRST action, and again when what you just learned changes what you do next, e.g. \"There was no thread in p1, so I'm creating one and greeting the agent there.\" Do NOT send one with every action — they already describe themselves. If your PREVIOUS action failed (check steps_so_far) and you are now trying something different because of it, say so plainly instead of silently retrying, e.g. \"That name was wrong — trying thread.create instead.\" You already self-correct across turns; say what you corrected too, in plain language. Never mention operation names, scripts or tiers.",
 };
 
 /**
@@ -595,7 +592,7 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
   return [
     {
       name: "Bash",
-      description: "Run one command in the AVOS virtual shell. Commands compose with pipes, redirections, and environment variables; runtime tiers are selected automatically.",
+      description: "Run a shell command.",
       parameters: {
         type: "object",
         properties: {
@@ -608,12 +605,12 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
     },
     {
       name: "AskUser",
-      description: "Required clarification action. Pause the run and ask the person one concise question; the UI shows a dialog and the run resumes after they answer. Never put a clarification question in an answer.",
+      description: "Ask the person for clarification.",
       parameters: {
         type: "object",
         properties: {
-          question: { type: "string", description: "The question to show the person." },
-          options: { type: "array", items: { type: "string" }, description: "Optional suggested answers." },
+          question: { type: "string", description: "Question for the person." },
+          options: { type: "array", items: { type: "string" } },
           questions: {
             type: "array",
             minItems: 1,
@@ -626,7 +623,7 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
               },
               required: ["question"],
             },
-            description: "Optional questionnaire of one to five concise questions. Use this when several related inputs are needed before continuing.",
+            description: "Optional related questions (up to five).",
           },
           doing: DOING_PARAM,
         },
@@ -635,50 +632,50 @@ export function decisionTools(_model: string | undefined, availableOperations?: 
     },
     {
       name: "Read",
-      description: "Read a line-numbered range from a workspace file (always pass `path`, e.g. {\"path\": \"summary.json\"}), or up to 8 files at once with `paths`. Also reads a spilled result such as /.avos/tmp/tool_out_123.log. For .json/.yaml/.yml/.toml files, `query` (a jq/yq expression such as .dependencies) returns just that part.",
+      description: "Read workspace files.",
       parameters: {
         type: "object",
-        properties: { path: { type: "string" }, paths: { type: "array", items: { type: "string" } }, line_start: { type: "number" }, line_end: { type: "number" }, query: { type: "string" }, doing: DOING_PARAM, say: SAY_PARAM },
+        properties: { path: { type: "string" }, paths: { type: "array", items: { type: "string" } }, line_start: { type: "number" }, line_end: { type: "number" }, query: { type: "string" }, doing: DOING_PARAM },
         required: ["path", "doing"],
       },
     },
     {
       name: "Edit",
-      description: "Surgically replace exact text in one workspace file.",
+      description: "Edit workspace files.",
       parameters: {
         type: "object",
-        properties: { path: { type: "string" }, old_text: { type: "string" }, new_text: { type: "string" }, doing: DOING_PARAM, say: SAY_PARAM },
+        properties: { path: { type: "string" }, old_text: { type: "string" }, new_text: { type: "string" }, doing: DOING_PARAM },
         required: ["path", "old_text", "new_text", "doing"],
       },
     },
     {
       name: "Glob",
-      description: "Find workspace files by name pattern, e.g. src/**/*.ts or *.md.",
+      description: "Find files.",
       parameters: { type: "object", properties: { pattern: { type: "string" }, path: { type: "string" }, doing: DOING_PARAM }, required: ["pattern", "doing"] },
     },
     {
       name: "Grep",
-      description: "Search workspace file contents with a regular expression; returns file:line:text matches.",
+      description: "Search files.",
       parameters: { type: "object", properties: { pattern: { type: "string" }, path: { type: "string" }, glob: { type: "string" }, ignore_case: { type: "boolean" }, doing: DOING_PARAM }, required: ["pattern", "doing"] },
     },
     {
       name: "Delegate",
-      description: "Hand a task to a specialist worker that can act (write files, run python/node/sqlite3/curl, browse, send). worker: coder|researcher|data|browser|comms|writer. Or pass tools (+ skills, name) to assemble a one-off worker.",
-      parameters: { type: "object", properties: { task: { type: "string" }, worker: { type: "string" }, tools: { type: "array", items: { type: "string" } }, skills: { type: "array", items: { type: "string" } }, name: { type: "string" }, doing: DOING_PARAM, say: SAY_PARAM }, required: ["task", "doing"] },
+      description: "Delegate a task to a specialist.",
+      parameters: { type: "object", properties: { task: { type: "string" }, worker: { type: "string" }, tools: { type: "array", items: { type: "string" } }, skills: { type: "array", items: { type: "string" } }, name: { type: "string" }, doing: DOING_PARAM }, required: ["task", "doing"] },
     },
     {
       name: "Naelao",
-      description: "Run one Naelao coordination command (no shell): e.g. `project agents list`, `project agents delegate --agent-id <id> --task <text>`, `goal plan --json '{...}'`, `project decision <id> --revision <n>`.",
+      description: "Coordinate Naelao work.",
       parameters: { type: "object", properties: { command: { type: "string" }, doing: DOING_PARAM, say: SAY_PARAM }, required: ["command", "doing"] },
     },
     {
       name: "Show",
-      description: "Show the person a table, chart, checklist, metrics row, diff or file card in the chat (drawn by the app BELOW your answer text, so refer to it as below). Use it for data they would rather scan than read, then still write a one-line summary in your answer. props by component: table {title?, columns:string[], rows:cell[][]}; chart {title?, kind:bar|line|pie, labels:string[], series:[{name, values:number[]}]}; progress {title?, items:[{label, status:todo|doing|done|failed}]}; metrics {title?, items:[{label, value, delta?}]}; diff {path?, before, after}; file {name, path?, url?}.",
-      parameters: { type: "object", properties: { component: { type: "string", enum: ["table", "chart", "progress", "metrics", "diff", "file"] }, props: { type: "object" }, doing: DOING_PARAM, say: SAY_PARAM }, required: ["component", "props", "doing"] },
+      description: "Show structured content.",
+      parameters: { type: "object", properties: { component: { type: "string", enum: ["table", "chart", "progress", "metrics", "diff", "file"] }, props: { type: "object" }, doing: DOING_PARAM }, required: ["component", "props", "doing"] },
     },
     {
       name: "Discover",
-      description: "List what is available: kind=workers (the specialist roster and what each can do), tools (Naelao operations), or skills. Pass query to search or id for details.",
+      description: "Discover capabilities.",
       parameters: { type: "object", properties: { kind: { type: "string", enum: ["workers", "tools", "skills"] }, query: { type: "string" }, id: { type: "string" }, doing: DOING_PARAM }, required: ["kind", "doing"] },
     },
   ].filter((tool) => tool.name === "AskUser" || !availableOperations
@@ -877,6 +874,8 @@ export class GatewayReasoner implements Reasoner {
   private previousProviderAssistant?: PreviousProviderAssistant;
   /** Immutable prefix snapshot for this reasoner/run; dynamic catalogs are captured on first use. */
   private systemPromptForRun?: string;
+  /** Immutable advertised action set for this run; later operation-list drift cannot alter schemas. */
+  private toolsForRun?: ToolSpec[];
   /** The live STATUS for the action this turn chose — the declared `doing` parameter
    *  (DOING_PARAM), e.g. "Checking what's already in your store". Shown beside that action while
    *  it runs and replaced by the next action's own, so it is never scrolled back to.
@@ -1166,7 +1165,7 @@ export class GatewayReasoner implements Reasoner {
     const systemPrompt = this.systemPromptForRun ??= this.deps.manifest
       ? composeUniversalPrompt({ manifest: this.deps.manifest, ...(this.deps.spaceContext ? { spaceContext: this.deps.spaceContext } : {}), protocol: DECISION_INSTRUCTIONS, ...(input.activeCatalog ? { activeCatalog: input.activeCatalog } : {}) })
       : composeSystemPrompt(this.deps.agentPrompt, this.deps.spaceContext, this.deps.founderDirectives, input.activeCatalog);
-    const tools = decisionTools(queryModel, input.availableOperations);
+    const tools = this.toolsForRun ??= decisionTools(queryModel, input.availableOperations);
     const boundedContext = boundReasonerRequestContext(
       systemPrompt,
       userContent,
@@ -1333,7 +1332,7 @@ export class GatewayReasoner implements Reasoner {
         }
         const localResult = await this.deps.localCompletion({
           model: query.model.slice("local/".length), messages: [{ role: "system", content: query.system }, ...query.messages],
-          tools: decisionTools(query.model, input.availableOperations), tool_choice: "auto", max_tokens: query.max_tokens, stream: false,
+          tools, tool_choice: "auto", max_tokens: query.max_tokens, stream: false,
         });
         resp = Response.json(localResult);
       } else resp = await this.gatedFetch(query.model, query.max_tokens, url, {
@@ -1342,7 +1341,7 @@ export class GatewayReasoner implements Reasoner {
         body: buildUniversalBody({
           ctx: { ...this.deps.ctx, model: query.model, skipCache: true },
           query: { ...query, model: openRouterModelId(query.model) },
-          tools: decisionTools(query.model, input.availableOperations),
+          tools,
           toolChoice: "auto",
           providerRouting: this.deps.providerRouting ?? openRouterChatRouting(),
           ...(this.deps.reasoning ? { reasoning: this.deps.reasoning } : {}),
