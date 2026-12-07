@@ -9,7 +9,9 @@ function harness() {
     rate_card_version TEXT, cost_credits INTEGER, project_id TEXT, installation_id TEXT, run_id TEXT,
     provider TEXT, model_id TEXT, connector_provider TEXT, runtime_tier INTEGER, subject_hash TEXT,
     payer_kind TEXT, decision TEXT, service_identity_id TEXT, service_authorization_revision TEXT,
-    metadata_json TEXT, input_tokens INTEGER, output_tokens INTEGER, seed_batch_id TEXT
+    metadata_json TEXT, input_tokens INTEGER, output_tokens INTEGER, seed_batch_id TEXT,
+    charge_micros INTEGER CHECK(charge_micros IS NULL OR charge_micros >= 0),
+    provider_cost_micros INTEGER CHECK(provider_cost_micros IS NULL OR provider_cost_micros >= 0)
   );`]);
   return fake;
 }
@@ -38,5 +40,25 @@ describe("usage event DAO", () => {
     expect(db.db.prepare("SELECT seed_batch_id,metadata_json,input_tokens FROM usage_events").get()).toEqual({
       seed_batch_id: null, metadata_json: null, input_tokens: null,
     });
+  });
+
+  it("stores integer micro-USD separately while retaining historical credits", async () => {
+    const db = harness();
+    await insertUsageEventRow(db as unknown as D1Database, {
+      id: "event-money", orgId: "tenant-a", eventType: "llm", quantity: 1, recordedAt: "2026-12-07T00:00:00.000Z",
+      eventHash: "hash-money", schemaVersion: 2, unit: "tokens", costCredits: 2,
+      chargeMicros: 20_001, providerCostMicros: 17_392,
+    });
+    expect(db.db.prepare("SELECT cost_credits,charge_micros,provider_cost_micros FROM usage_events WHERE id='event-money'").get()).toEqual({
+      cost_credits: 2, charge_micros: 20_001, provider_cost_micros: 17_392,
+    });
+    await expect(insertUsageEventRow(db as unknown as D1Database, {
+      id: "bad-money", orgId: "tenant-a", eventType: "llm", quantity: 1, recordedAt: "2026-12-07T00:00:00.000Z",
+      eventHash: "hash-bad-money", schemaVersion: 2, unit: "tokens", chargeMicros: -1,
+    })).rejects.toThrow(RangeError);
+    await expect(insertUsageEventRow(db as unknown as D1Database, {
+      id: "unsafe-money", orgId: "tenant-a", eventType: "llm", quantity: 1, recordedAt: "2026-12-07T00:00:00.000Z",
+      eventHash: "hash-unsafe-money", schemaVersion: 2, unit: "tokens", providerCostMicros: Number.MAX_SAFE_INTEGER + 1,
+    })).rejects.toThrow(RangeError);
   });
 });

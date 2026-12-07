@@ -10,6 +10,8 @@ export interface UsageEventRowInput {
   unit: string;
   rateCardVersion?: string | null | undefined;
   costCredits?: number | null | undefined;
+  chargeMicros?: number | null | undefined;
+  providerCostMicros?: number | null | undefined;
   projectId?: string | null | undefined;
   installationId?: string | null | undefined;
   runId?: string | null | undefined;
@@ -29,6 +31,11 @@ export interface UsageEventRowInput {
 }
 
 function prepareUsageEventRow(database: D1Database, event: UsageEventRowInput): D1PreparedStatement {
+  for (const [name, value] of [["chargeMicros", event.chargeMicros], ["providerCostMicros", event.providerCostMicros]] as const) {
+    if (value !== undefined && value !== null && (!Number.isSafeInteger(value) || value < 0)) {
+      throw new RangeError(`${name} must be a non-negative safe integer`);
+    }
+  }
   const columns = [
     "id", "org_id", "space_id", "event_type", "quantity", "recorded_at", "event_hash", "schema_version", "unit",
     "rate_card_version", "cost_credits", "project_id", "installation_id", "run_id", "provider", "model_id",
@@ -56,6 +63,14 @@ function prepareUsageEventRow(database: D1Database, event: UsageEventRowInput): 
   if (event.seedBatchId !== undefined && event.seedBatchId !== null) {
     columns.push("seed_batch_id");
     values.push(event.seedBatchId);
+  }
+  if (event.chargeMicros !== undefined && event.chargeMicros !== null) {
+    columns.push("charge_micros");
+    values.push(event.chargeMicros);
+  }
+  if (event.providerCostMicros !== undefined && event.providerCostMicros !== null) {
+    columns.push("provider_cost_micros");
+    values.push(event.providerCostMicros);
   }
   return database.prepare(
     `INSERT OR IGNORE INTO usage_events (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})`

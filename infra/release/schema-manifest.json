@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0320_workflow_templates",
+  "requiredSchemaVersion": "0325_usage_events_micro_usd",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1283,6 +1283,26 @@
     {
       "filename": "0320_workflow_templates.sql",
       "sha256": "6a079bbcbf7a51c31ba0d60168a8c1965df6ae73af323c8cb9bd0f15fdb43fc8"
+    },
+    {
+      "filename": "0321_org_qa_lab.sql",
+      "sha256": "6a1780aca0110e154685c917a6f1dc63edf42e760f16cc01aa9af0d3cd2336ab"
+    },
+    {
+      "filename": "0322_usage_events_qa_seed_batch.sql",
+      "sha256": "12d15219c58af1bfc4948c4ea97ca16f6d02cc2e844032ed56428e8c07d45359"
+    },
+    {
+      "filename": "0323_scheduled_jobs_qa_seed_batch.sql",
+      "sha256": "53862276cfacaea02116e6c8b7a61ac6a9c5bc650234ac6fb00b727c96936f35"
+    },
+    {
+      "filename": "0324_scheduled_job_runs_qa_seed_batch.sql",
+      "sha256": "638f3bb16132d9fa0ef6eb724a48ed6c10c90996c5a47c4daca22919b69dbdc8"
+    },
+    {
+      "filename": "0325_usage_events_micro_usd.sql",
+      "sha256": "54280cabcd7027ee4c2368b89a0e089868d86fcf32cd894903776bd9fe8b3fa2"
     }
   ]
 }

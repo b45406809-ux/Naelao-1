@@ -29,13 +29,18 @@ class QaLabMigrationTest(unittest.TestCase):
             "0309_usage_events_metadata.sql",
             "0312_usage_events_token_split.sql",
             "0322_usage_events_qa_seed_batch.sql",
+            "0325_usage_events_micro_usd.sql",
         ]
         for migration in migrations:
             db.executescript((ROOT / "infra/migrations" / migration).read_text())
-        db.execute("INSERT INTO usage_events(id,org_id,event_type,recorded_at) VALUES('ordinary','tenant','api_call','2026-12-07')")
-        self.assertIsNone(db.execute("SELECT seed_batch_id FROM usage_events WHERE id='ordinary'").fetchone()[0])
+        db.execute("INSERT INTO usage_events(id,org_id,event_type,recorded_at,cost_credits) VALUES('ordinary','tenant','api_call','2026-12-07',3)")
+        self.assertEqual(db.execute("SELECT seed_batch_id,cost_credits,charge_micros,provider_cost_micros FROM usage_events WHERE id='ordinary'").fetchone(), (None, 3, None, None))
         db.execute("UPDATE usage_events SET seed_batch_id='batch-1' WHERE id='ordinary'")
         self.assertEqual(db.execute("SELECT seed_batch_id FROM usage_events WHERE id='ordinary'").fetchone()[0], "batch-1")
+        db.execute("UPDATE usage_events SET charge_micros=34567,provider_cost_micros=30058 WHERE id='ordinary'")
+        self.assertEqual(db.execute("SELECT charge_micros,provider_cost_micros FROM usage_events WHERE id='ordinary'").fetchone(), (34567, 30058))
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.execute("UPDATE usage_events SET charge_micros=-1 WHERE id='ordinary'")
         self.assertIsNotNone(db.execute("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_usage_events_seed_batch'").fetchone())
 
     def test_scheduled_job_seed_batch_is_nullable_and_indexed_by_tenant_space(self):
