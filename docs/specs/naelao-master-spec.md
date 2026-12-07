@@ -9476,3 +9476,340 @@ Profile the latency budget before optimizing. Try overlapping streaming STT
 with input, warming the chosen path, shortening the first meaningful phrase,
 and canceling stale playback promptly. Preserve approval, recognition and
 receipt correctness when reducing latency.
+
+
+---
+
+## Part 21 — UserPort, AgentPort and Composio Instant
+
+Extend D10, D11, D16 and the provider evaluation in Parts 13 and 16. Naelao
+is the first commercial consumer of AgentPort. Preserve standalone AgentPort
+identity, authorization, registration and access for external runtimes. Commercial
+availability is decided for each capability and sponsor. One upstream approval
+does not block unrelated authorized capabilities from shipping.
+
+### 21.1 Findings and corrections to the proposal
+
+Source reviewed at remote checkpoint 851af863 on 2026-12-07. These are code and
+documentation observations. Runtime availability and acceptance still require
+evidence at the tested deployment.
+
+| Proposal | What exists and what to change |
+|---|---|
+| Separate UserPort, AgentPort and Naelao | UserPort already exposes direct, connected Composio and Pipedream paths through MCP Hub, with scoped owner links. AgentPort has its own authentication, OAuth, agents and mandates. Naelao already owns subscription credits. Keep these boundaries. One/withone.ai can be researched separately when a needed connection justifies it. |
+| New provider registry | AgentPort already stores services, provider manifests, provisioning metadata, capabilities, billing declarations, accounts, dependencies, grants and event subscriptions. Extend this registry additively only where a validated sponsor entitlement or runtime binding is missing. A manifest declares capability and billing metadata. It does not grant commercial rights, access to a credential, or permission to execute. |
+| AgentPort provisions and executes everything | Existing account registration can record a resource supplied by an authorized provider caller. Several authorization paths return a receipt and provider references while a separate adapter performs the action. Extend one reachable execution path and bind it to that authority. AgentPort owns the governance and contract. Some provider effects may execute in a trusted adapter Worker. A generic allow receipt does not prove the provider performed the action. |
+| Unified credits | Billing already has managed-service reserve/settle, payer mandates, price versions, and examples in managed communication adapters. Use those contracts for Naelao sponsorship. Retain the existing credit conversion and ledger, with no separate customer Composio balance. The external AgentPort path uses a validated external billing arrangement or BYOK. It must operate with Naelao Billing and Agents disconnected. |
+| Instant replaces native integrations | Treat Instant as a funding and execution route for a specific upstream tool version. Keep native paths where they serve existing users or materially differ in lifecycle, control, price, reliability, portability or terms. Never switch an existing persistent resource to a different upstream account automatically. |
+
+Inspect [AgentPort runtime code](../../workers/agentport/src/index.ts),
+[registry, grants and action receipts](../../workers/agentport/src/core/routes.ts),
+[MCP Hub](../../workers/mcp-hub/src/index.ts),
+[managed-service billing](../../workers/billing/src/index.ts),
+[AgentMail integration](../../workers/agents/src/communications/agentmail.ts),
+and the [credential broker](../research/agentport-credential-broker-progress.md)
+and [managed resale](../research/agentport-messaging-providers-managed-resale-progress.md)
+records. Before implementation, trace the exact reachable user request through
+each boundary. Record the current row, caller and authorization checks before
+proposing a new table, interface or service.
+
+### 21.2 What Instant supports and what remains unverified
+
+Composio documents Instant execution through Sessions, with charges against
+the project's organization/team balance. Eligibility is per exact tool.
+Current Sessions may automatically select the user's connection, a shared
+connection, or Instant when policy allows. Existing connected-account
+operations in MCP Hub use a different path. Share bounded HTTP, schema or
+receipt parsing where useful. Keep distinct execution policies and upstream
+project credentials. Keep Instant off in UserPort's connected-account
+Sessions wherever Sessions are used. Audit project settings and existing
+Session behavior before enabling any dedicated Instant project. Never expose
+a funded Session or its raw MCP endpoint to an agent.
+
+Check the current pinned SDK/API, tool schema, toolkit version, account
+selection and `instant.supported` metadata with `include_pricing=true`.
+The public AgentMail toolkit marks `AGENT_MAIL_CREATE_INBOX` as Instant.
+That supports investigating an inbox pilot. It does not establish an
+independent provider account, exclusive resource rights, a transferable
+address, owner-specific quota, or end-to-end event, deletion or recurrence
+support. Composio says Instant uses shared upstream accounts and excludes
+tools exposing account history or other customers' data. Verify every needed
+operation and the account's actual scope before storing private messages.
+Treat Apollo/contact enrichment as a later, separately scoped capability
+with provider terms, data rights and retention checks. Firecrawl/Exa are
+candidates for the first bounded consumable test using public fixture inputs.
+
+Instant charge reporting is after execution. Published price descriptions
+are not enforceable maxima. The Session lacks a dollar cap and the upstream
+prepaid balance is checked asynchronously. A shared wallet can fund the
+provider but cannot authorize a customer spend. Confirm whether the chosen
+API gives a stable execution ID, a way to correlate attempts after timeouts,
+a trustworthy maximum for the exact call, a machine-readable receipt,
+deduplication and settlement evidence. Missing capabilities block that
+operation where its governing invariant depends on them. Public claims and
+SDK fixtures do not clear these gates.
+
+Sources, checked 2026-12-07: [Instant tool selection, pricing metadata and spending](https://docs.composio.dev/docs/instant-tools),
+[Instant product description](https://composio.dev/instant),
+and [AgentMail toolkit and tool catalogue](https://docs.composio.dev/toolkits/agent_mail).
+
+### 21.3 Sponsor policy, ownership and funding
+
+Use the existing registry to distinguish provider and capability, upstream
+account model, funding source and access audience. Keep the following axes
+separate so a provider can support several combinations:
+
+- Provider or adapter: first-party, Composio Instant, native third-party,
+  or an organization-owned integration.
+- Funding: Naelao-sponsored, separately sponsored, customer-funded BYOK,
+  or first-party allocation. Funding is established by the authenticated
+  host and current mandate. Agent arguments cannot select the payer.
+- Commercial permission: internal test, embedded application use, private
+  sponsorship, BYOK, public managed, or specifically approved wholesale.
+  Record the exact approved operations, sponsor/provider account, audience,
+  country restrictions, contract reference, review owner and expiry. Keep
+  tenant eligibility, credentials and action grants as independent checks.
+
+Start with an internal test policy for a dedicated Naelao-sponsored route.
+Embedded commercial access is eligible only after written confirmation of
+the exact arrangement. Public discovery, provisioning, execution, callbacks
+and replay must all enforce the same current policy. Authorization uses
+trusted application identity and validated tenant mapping into AgentPort,
+plus agent, operation, resource and active grant. A supplied app name, a
+Naelao customer email or an opaque resource ID alone grants no access.
+Isolate provider credentials and scoped subjects. Keep user OAuth tokens,
+sponsor keys and provider account IDs behind the respective host boundary.
+On revocation, block new effects immediately and allow only separately
+authorized reconciliation or cleanup of existing state.
+
+External AgentPort consumers can use authorized first-party services,
+qualified BYOK and organization-owned providers, and public-managed
+capabilities whose rights are established. Naelao-sponsored Instant and
+resources created through its shared account remain private to the
+authorized Naelao scope. Tenant and agent assignments do not change
+upstream resource title. Users' external identities can keep using AgentPort
+when Naelao disables its sponsor, runs out of credits, or is unavailable.
+A new sponsor can be introduced later using the same entitlement contract.
+
+### 21.4 Minimum execution contract
+
+Use propose → evaluate → approve → execute → reconcile. Pin sponsor,
+agent, organization, Space/project where applicable, provider account,
+tool/version, normalized arguments or resource reference, price snapshot
+and operation ID. Recheck current entitlement and grant before dispatch.
+Distinguish provisioning, consumable reads, sending, recurring charges,
+revocation, deletion and transfer. Admit only the exact declared capability.
+
+1. Use capacity, platform/sponsor caps, per-payer rules and outstanding
+   holds to bound cost. For paid Instant, require a trusted upper cost bound
+   for the exact arguments and reserve atomically through existing Billing
+   when the payer is Naelao. If currency, rate, dimensions or maximum cost
+   are unknown, reject the paid dispatch or use fixtures. Keep the platform
+   sponsor limit independent of the upstream wallet. Confirm hard-stop
+   behavior under concurrent admission.
+2. Journal an intent before dispatch, bind approval to that intent, and use
+   stable operation IDs. Explicitly select the Instant account with the
+   exact allowed tool in a host-controlled Session where the API supports
+   it. Refuse silent fallback into a shared or user-owned account. Where
+   no recoverable provider idempotency or lookup is available, stop at an
+   unresolved state after an ambiguous dispatch instead of repeating it.
+3. Reconcile using the execution ID and trusted charge evidence where
+   provided. Record authorization, provider outcome and billing settlement
+   separately. Record exact amounts and currency and use the existing
+   credit conversion. Settle once using unique receipt/operation identity.
+   Treat missing charge/unknown effect as pending. Verify effects on the
+   intended account before release, retry, refund or compensating action.
+   Cover provider failure with and without a charge, interruptions, repeated
+   callbacks, refund, bill drift and duplicate settlement. If the provider
+   debits beyond a verified quote, record the provider cost and suspend
+   that offer pending reconciliation. A completed debit does not expand
+   the user's approved cap.
+4. For a persistent inbox, require verified lifecycle support to create,
+   register and assign, check current scope on read and send, define
+   events or bounded polling, settle spend, revoke and delete. Establish
+   control at the provider boundary with two distinct tenants before using
+   private data. Record address custody, retention, inbound and outbound
+   permissions, future cost and renewal semantics, offboarding, and
+   deletion evidence. Disable creation if safe cleanup or attribution is
+   unavailable. Keep unknown creations in a recoverable journal. Block
+   subscriptions, transfer and automatic renewal until their individual
+   controls and provider support are proven.
+
+Commercial review applies per sponsor, tool and underlying provider. Composio
+promotes applications funded by the developer's balance. Its public terms also
+include a resale restriction and broad language about commercial use. Ask for
+written confirmation covering embedded SaaS, Naelao credit metering, AgentPort
+acting as the execution intermediary, privacy/retention, and which provider
+tools or persistent resources can be exposed. Broader resale/wholesale
+activation requires its own rights. A provider contract that approves one
+capability cannot authorize another. Keep evidence or reference to the
+agreement in access-controlled configuration rather than public metadata.
+
+Sources: [Composio terms](https://composio.dev/terms) and
+[Composio legal and data processing documents](https://composio.dev/legal).
+
+### 21.5 Phases and release checks
+
+| Phase | Smallest checkpoint and acceptance |
+|---|---|
+| I0 — Source and vendor verification | Add a caller and contract inventory to the existing D11/D16 records. Read current tool metadata and fetch schemas where authenticated and eligible. Document pricing/receipt shapes, unknown execution lookup, supported operations and commercial questions. Use local replay where no account is available. |
+| I1 — Policy and one consumable fixture | Add the narrow sponsor entitlement to the existing registry/authorization if needed. Reuse the Naelao managed-service meter. Run one bounded public web read through an Instant adapter fixture. Compare it against current direct/Tavily and UserPort alternatives for quality, cost, latency and maintenance. Keep exposure disabled. |
+| I2 — Limited live consumable proof | Run a minimal eligible proof of exact Instant selection, tool result, charge receipt, reservation settlement and isolation. Under the current test campaign, paid accounts remain Cloudflare and OpenRouter only. Use Instant fixtures unless a verified zero-cost allowance covers the operation. Paid Instant or a wallet top-up remains blocked pending separate authorization. Commercial activation is separately gated on written terms. |
+| I3 — AgentMail lifecycle candidate | Inventory each required exact tool and run the ownership, authorization and cleanup matrix with fixtures first. Test a disposable inbox live only when eligible, with approved destination and external send authority. Record created inbox, scoped assignment, permitted read/receive/send where available, revocation, deletion and attribution. Otherwise use the existing native/BYOK lane for workflows it already covers and record Instant gaps. |
+| I4 — Progressive release | Enable eligible embedded offerings independently after product acceptance and commercial review. Keep external AgentPort available on its own authorized mix. Add sponsorship or public availability per approved capability. Introduce native alternatives only where measured or required, with explicit switching and data migration rules for persistent resources. |
+
+Required contract tests include a forged sponsor value, external AgentPort
+client attempting Naelao-funded discovery/execution, same slug across routing
+modes, expired entitlement or grant, disallowed tool version, duplicated or
+concurrent requests, timeout with unknown billing, unknown creation and
+disallowed cleanup. Use controlled tenants and fixture effects. Demonstrate
+supported standalone AgentPort auth, identity, discovery and BYOK/first-party
+execution without calling Naelao Billing or Agents. Distinguish code, fixtures,
+staging, real provider and commercial approval in the acceptance record.
+
+Use Part 8 for independent vendor/terms research, current code mapping and
+fixture design. Reuse the existing queue and exact next-action checkpoint.
+Record a disposition and unblock condition per capability. This work extends
+the current programme and does not authorize implementation, external outreach
+or commercial activation from the spec-writing session.
+
+
+---
+
+## Part 22 — Free provider budgets and automated channel acceptance
+
+The owner has obtained free accounts or credentials for Agent37, AgentMail,
+Tavily and Composio. Treat this as readiness to configure the matching
+staging paths through the existing secret or account vault flows. Verify
+that the environment can access each credential and that the account allows
+the intended operation. Store values only through approved credential paths.
+Use identifiers and status in logs. Keep the existing $2 shared inference
+budget and the decision to use paid accounts only for OpenRouter and Cloudflare.
+
+### 22.1 Keep a shared free-usage ledger
+
+Use the Part 14 admission and evidence pattern with each provider's own units.
+Keep this separate from USD inference totals. Before a live test, record the
+provider account alias, verified allowance, current remaining amount, window and
+reset where applicable, operation, worst-case consumption, reserved amount and
+actual receipt or measured usage. Share the ledger across jobs and subagents.
+Prefer a small smoke sample followed by a justified live check, and keep a
+buffer for cleanup and retries. On unknown cost, unconfirmed availability or
+insufficient quota, use fixtures and record the live unblock condition. Verify
+that the exact operations are covered by the free account or existing trial
+credit. Quota exhaustion cannot start a paid route, top-up or subscription.
+
+| Provider | Where to connect | Allowance and first live proof |
+|---|---|---|
+| Tavily | `TAVILY_API_KEY` on the staging Knowledge Worker. | Public free plan is 1,000 credits/month. A basic search uses one and an advanced search two. Check current extraction/research units before use. Verify a bounded search and one independently checked extraction through the normal Knowledge caller. Use fixtures for bulk and limit/error cases. [Tavily limits](https://help.tavily.com/articles/8298987937-billing-credits-usage-limits) |
+| AgentMail | Use the owner's dedicated AgentMail account connection through Naelao. Use the organization key only in the approved staging vault when the applicable flow needs it. Verify any `AGENTMAIL_API_KEY` Worker configuration against the specific caller. | Confirm the actual inbox and message quota. Public docs list three inboxes and 100 emails/day on Free. Reuse the owner's designated QA inbox where supported. Exercise a controlled inbound/outbound round trip, event receipt and revocation. Use isolated recipients or fixtures for any send that is not authorized. [AgentMail free tier](https://docs.agentmail.to/welcome) |
+| Composio | The repository expects `COMPOSIO_API_KEY` on MCP Hub. Use it for UserPort's supported connected-account path with QA identities and least-privilege grants. | Verify actual Hobby tool and toolkit allowances and downstream app entitlements. Confirm discovery, one eligible read and revocation through the normal caller. Free connected-account tool calls are not evidence of free Instant execution. Keep Part 21's Instant route simulated unless the exact tool is covered by verified zero-cost entitlement. [Composio platform pricing](https://composio.dev/pricing/platform) · [Instant](https://docs.composio.dev/docs/instant-tools) |
+| Agent37 | Connect through Project Computers with the control-plane API key and the required instance credential for the applicable lifecycle path. Preserve the existing rollout gate. | Confirm the remaining starter credit or other account-specific free allowance. The advertised $5 starter credit is one-time. Use an approved disposable small sandbox for an admitted create/start/exec/artifact/cleanup check. Include retained disk in the budget. Verify verified deletion or cleanup and provider usage. [Agent37 pricing](https://www.agent37.com/pricing) |
+
+### 22.2 Telnyx and WhatsApp acceptance ladder
+
+1. **Automated, no vendor credentials.** Use local and staging fixture adapters
+   against the actual Naelao entry points. Drive signature verification with
+   test keys, ingress, replies, assignment, cross-tenant denial, media and
+   transcript handling, lifecycle, concurrency, retries, deduplication and
+   settlement. Replay carrier call/media and WhatsApp message/status events.
+   Complete these checks and implementation regardless of whether a handset
+   or external account is available.
+2. **Automated, live vendor credentials required.** Configure a dedicated
+   staging account/sender and eligible endpoint. Automate read-only account and
+   number validation, webhook subscription/configuration checks, status queries,
+   receipt correlation and approved sends or calls through the normal route.
+   For end-to-end automation, provide an authorized receiving endpoint that can
+   independently observe the effect. A verified recipient controlled by a test
+   service can run a WhatsApp round trip if supported and allowed. A controlled
+   SIP or audio capture endpoint can validate Telnyx call answer and playback
+   if reachable and eligible. API acceptance and provider delivery status do
+   not establish that a human handset heard or saw the intended result.
+3. **Human action only where needed.** For Meta, use a test WABA, test Phone
+   Number ID and approved recipient, the existing same-app credentials for
+   the intended extension and a verified staging callback. Keep Twilio and Meta
+   as distinct lanes. For BYO Telnyx, use the API key, webhook verification
+   public key, existing number resource ID, staging callback, Messaging Profile
+   and Call Control Application as applicable. Confirm coverage of each real
+   call or SMS. When no automated receiver exists, Codex prepares the case,
+   asks for one test message or short test call, then validates all server
+   and provider evidence it can see. Keep outbound as its own acceptance
+   path and prove it only through a reachable, authorized dial flow.
+
+Continue independently through ready work. Put only unavoidable account or
+device actions on the owner's handoff. For each one state the exact setup
+needed, staging link, input to send or say, expected result and receipts
+Codex will verify once available. Keep incomplete implementation and
+automated failures on the executor's list. Track local fixture, staging
+fixture, live provider and independently observed device evidence separately.
+
+
+
+### 22.3 Composio Hobby account evidence and Instant allowance
+
+The owner's dashboard screenshots show Hobby at $0/month, 100,000 tool calls
+and 50,000 trigger events per month, unlimited connected accounts, and three
+team members. Track these as the account's displayed limits and verify any
+managed-app sublimits and downstream provider quotas before a test. The
+Billing page separately shows $2.00 in credits for Instant and requires a
+Pro upgrade to purchase more. Treat it as existing finite test credit.
+The screenshots do not establish renewal, remaining balance at execution
+time, or authorization for commercial distribution.
+
+This balance is eligible for the Part 21 I2 test after the specific QA
+project, supported tool, pricing bound and remaining balance are verified.
+Record it in the Part 22 provider ledger separately from the $2 paid
+inference campaign. Start with a metadata-only credential check. Then use
+one bounded read on public test data, explicitly selecting Instant and
+recording the actual charge and receipt. Reserve an upper bound before the
+call and keep headroom. Do not upgrade, top up, or use a paid alternative
+when the credit is exhausted. Keep one provider effect in flight for the
+first smoke check, and retain an unresolved hold if the outcome is unknown.
+
+The project toggle allows eligible sessions to spend from the organization's
+balance. Verify which project is represented before any test. Keep Instant
+disabled on ordinary UserPort connected-account sessions and use a dedicated
+Naelao-sponsored QA project for the Instant route. A key for the normal
+connected-account project should only receive the metadata probe for that
+project. Confirm separately that the sponsor execution path can access the
+intended QA project and never silently select a connected account. The
+dashboard balance does not clear Part 21's permission, resource lifecycle,
+or commercial gates.
+
+
+
+### 22.4 OpenRouter is the sole live model provider for this campaign
+
+The owner selected OpenRouter as the only inference credential source for
+this campaign on 2026-12-07. This supersedes earlier direct Gemini, Groq,
+and other direct model-provider live evaluation suggestions. Keep their
+design comparisons as research references and use fixtures where a
+dedicated direct-provider contract is still relevant. This decision
+covers model inference. The approved non-inference provider tests in
+Part 22 retain their own account and quota rules.
+
+- Use `OPENROUTER_API_KEY` for the existing Naelao reference route and
+  pinned `openrouter/z-ai/glm-5.3-flash` acceptance. Keep the established
+  primary routing policy and the shared $2 paid inference ceiling.
+- Use `OPENROUTER_API_KEYS` for explicit free model evaluation. Verify
+  the selected model ID, supported parameters and zero price for the
+  requested operation. Enforce zero pricing on the eligible route, disable
+  paid fallback, and stop on exhausted or unavailable free capacity. Key
+  tier is useful evidence but the selected operation determines charges.
+  Track quotas per account so multiple keys do not double-count capacity.
+- Use Gemini candidates only through an explicitly zero-priced OpenRouter
+  route if one exists for the required capability. Direct Gemini Live
+  remains a design comparator and fixture lane if a suitable free
+  OpenRouter route is unavailable. A Gemma model is not a direct Gemini
+  Live substitute. Native full-duplex acceptance remains a separate gate.
+
+[Isolated GitHub Actions probe](https://github.com/b45406809-ux/Naelao-1/actions/runs/47729275293)
+verified the non-free primary key and four free-tier rotation keys on
+2026-12-07. Pinned GLM 5.3 Flash passed the tiny tool-call check for
+$0.00003068. ERNIE 5.5 Flash Preview, LFM 3 1.7B and Nemotron 3.5 Super VL
+returned the expected tool payload at $0. Nemotron 3.5 Lightning answered
+at $0 but failed the tool-payload assertion. Flint 1.1 returned 404 on
+the request that forced tool choice. Check a supported tool-selection mode
+before ranking it. Gemma 4 26B returned 429. These probes exercise a single
+fixture tool response. Qualify each model separately for representative
+Naelao workflows, modalities and failure handling before proposing adoption.
