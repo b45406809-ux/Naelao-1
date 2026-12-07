@@ -9813,3 +9813,106 @@ the request that forced tool choice. Check a supported tool-selection mode
 before ranking it. Gemma 4 26B returned 429. These probes exercise a single
 fixture tool response. Qualify each model separately for representative
 Naelao workflows, modalities and failure handling before proposing adoption.
+
+## Part 23 — Concurrent bot sessions with permissioned live updates
+
+Extend D13 and Parts 15, 16 and 20. A person can ask their bot to join a meeting and
+continue chatting with it privately. The same bot can handle Customer A and
+Customer B on simultaneous calls. Each conversation has its own transcript,
+media and permissions. The bot's shared identity gives the owner one place to
+see authorized activity, request a status update or steer a specific job.
+
+### 23.1 What Grok Bot documents
+
+Grok Bot documents cloud-backed background work, cross-device messaging and
+multiple Bots working in parallel. Its meeting flow supports Google Meet, Zoom
+and Microsoft Teams. A user can request a join from chat, approve it and let the
+host admit the bot. During the meeting, the bot can answer in meeting chat. A
+Zoom private message receives a private reply, and meeting notes and action
+items can arrive in the bot's chat afterward. [Grok Bot overview](https://x.ai/bot)
+· [Meeting behavior](https://docs.grok.com/grok-bot/meetings)
+
+A Team Bot can serve several teammates while giving each person a private
+conversation. Grok's docs say even the bot owner and managers cannot read
+another teammate's private chat. Lessons proposed for team-wide memory can
+require review. For Naelao, this is a product comparison for separate audiences
+and deliberate knowledge sharing. The public sources reviewed leave the same
+bot's simultaneous PSTN capacity, live meeting-to-owner relay and internal
+session isolation mechanisms unverified. [Team Bot permissions and memory](https://docs.grok.com/grok-bot/team-bots)
+· [Grok Bot 1.0](https://grok.com/news/grok-bot-1-0)
+
+### 23.2 One bot identity with separate execution and conversation scopes
+
+1. **Admit each session independently.** Bind it server-side to tenant, Space,
+   bot and configuration revision, session ID, surface, authenticated principal
+   or external participant scope, audience and current policy. Meeting joins
+   also carry meeting instance, allowed capabilities, host admission and
+   consent/retention state. Each call has its own verified carrier binding.
+   Participant identity and the authority to manage a bot are separate grants.
+2. **Isolate the working context.** Reuse the Part 15 planner/worker contract.
+   Key live model sessions, media buffers, turn state, summaries, caches,
+   transcript retrieval, tool results and pending approvals by the complete
+   applicable scope. Begin with allowed public knowledge and explicitly
+   approved shared bot knowledge. Keep private customer and meeting data out of
+   implicit bot-wide memory, including derived embeddings and recaps. Cross-session
+   reads go through an authorized retrieval operation. A separate read and
+   publish decision governs promotion into shared memory.
+3. **Give the owner a private activity view.** The meeting worker publishes
+   durable lifecycle events such as waiting for admission, joined, taking
+   notes, left and failed. A source grant can permit a private live digest with
+   a source link and observation time. Metadata, live digests, full transcripts,
+   recordings and steering have separate grants. The owner role by itself gives
+   no access to another person's private chat, a restricted meeting or a
+   customer record outside the owner's role. A delegated operator can receive
+   the specific permissions their assignment requires.
+4. **Authorize delivery to the actual audience.** Recheck source access and
+   destination audience at retrieval and before notification, generation and
+   delivery, including streaming and reconnect. In a private owner thread,
+   “How's the meeting going?” resolves the authorized session and returns a
+   timestamped update or its last verified state. In Customer A's call,
+   “How's the other customer doing?” cannot reveal the existence or state of B's
+   session. A private owner response may summarize both calls only when both
+   source grants and the destination allow it. Meeting participants cannot
+   promote their speech into owner instructions. A private request to the bot
+   stays private. Sending something back into a meeting, bridging calls and
+   joining as a human listener are separate authorized actions.
+5. **Make concurrency independent and recoverable.** A session has its own
+   playback, media, cancellation and checkpoint state. Use scoped subscriptions,
+   monotonic per-session event versions, stable operation and receipt IDs, and
+   idempotent updates for reconnect, webhook replay and out-of-order events.
+   “Quit the meeting” targets that meeting alone. “Tell them the new date”
+   requires an exact audience and permission for the new outbound effect. For
+   shared CRM or project writes, preserve resource revision checks, dispatch
+   idempotency and the existing effect gates. Reserve capacity and spend by
+   tenant, bot, provider and session. Apply per-session backpressure and fair
+   admission so one noisy call cannot starve owner chat or another tenant.
+   Revocation stops new reads and streams, invalidates queued deliveries and
+   scoped cache access, and applies existing retention/deletion rules to
+   derived content.
+
+### 23.3 Research and release evidence
+
+- Inventory the current voice admission, task state, session scopes, event
+  stream, cache, approval and receipt code. Compare meeting adapters and their
+  admission, disclosure, live transcript and leave events, and verify carrier,
+  media and inference capacity separately. Record the source and date for each
+  limit. Reuse Parts 15 and 20 latency measurements and Part 16 load profiles.
+- Build a provider-free fixture with one meeting, two customers and a private
+  owner chat on the same bot, alongside a separate tenant and an operator with
+  partial access. Prove the owner can chat and receive permitted meeting and call
+  status while all three external sessions continue. In the same run check
+  explicit leave, hold, reconnect, revoked access, duplicate and late events,
+  concurrent writes and ambiguous commands. Assert delivery and tool scopes
+  directly with synthetic per-session markers across prompts, retrieval,
+  playback, notifications, recaps, caches and logs. Require zero cross-audience
+  disclosures, including existence and status, and zero duplicate outward
+  effects.
+- Measure owner status freshness, private chat responsiveness while voice is
+  busy, per-call p95 turn latency, CPU and memory per active session, tenant
+  fairness and cost per completed concurrent call. Test the admission limit
+  and graceful degradation with simulated load before any live test.
+  Track verified live capacity separately from simulated capacity. Live
+  acceptance uses authorized isolated fixtures and Part 22 provider gates.
+  Use human sign-off for actual meeting admission, disclosure and audible
+  phone behavior where model-free or automated provider evidence cannot
+  establish it.
