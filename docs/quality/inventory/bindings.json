@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "workers/*/wrangler.toml",
-    "rows": 614,
+    "rows": 617,
     "note": "KV/D1 ids are not emitted; only presence"
   },
   "service_edges": [
@@ -355,18 +355,21 @@
     {"worker":"analytics","scope":"top-level","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform","detail":{"database_id_set":true}},
     {"worker":"analytics","scope":"top-level","kind":"kv","binding":"METRICS_CACHE","target":"<id set>"},
     {"worker":"analytics","scope":"top-level","kind":"queue_consumer","binding":null,"target":"naelao-analytics","detail":{"dead_letter_queue":"naelao-dlq","max_batch_size":100,"max_batch_timeout":10,"max_retries":3,"max_concurrency":20}},
+    {"worker":"artifact","scope":"production","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-production","detail":{"migrations_dir":"../../infra/migrations","database_id_set":true}},
     {"worker":"artifact","scope":"production","kind":"durable_object","binding":"CONCURRENCY_DO","target":"ConcurrencyDO","detail":{"script_name":"naelao-agents-production"}},
     {"worker":"artifact","scope":"production","kind":"durable_object","binding":"REPOSITORY_DO","target":"RepositoryDO"},
     {"worker":"artifact","scope":"production","kind":"durable_object","binding":"WORKSPACE_COORDINATOR","target":"WorkspaceCoordinatorDO","detail":{"script_name":"naelao-agents-production"}},
     {"worker":"artifact","scope":"production","kind":"r2","binding":"ARTIFACT_BUCKET","target":"naelao-artifacts-production"},
     {"worker":"artifact","scope":"production","kind":"r2","binding":"REPOSITORY_OBJECTS","target":"naelao-repository-objects"},
     {"worker":"artifact","scope":"production","kind":"r2","binding":"WORKSPACE_R2","target":"naelao-agent-scripts-production"},
+    {"worker":"artifact","scope":"staging","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform-staging","detail":{"migrations_dir":"../../infra/migrations","database_id_set":true}},
     {"worker":"artifact","scope":"staging","kind":"durable_object","binding":"CONCURRENCY_DO","target":"ConcurrencyDO","detail":{"script_name":"naelao-agents-staging"}},
     {"worker":"artifact","scope":"staging","kind":"durable_object","binding":"REPOSITORY_DO","target":"RepositoryDO"},
     {"worker":"artifact","scope":"staging","kind":"durable_object","binding":"WORKSPACE_COORDINATOR","target":"WorkspaceCoordinatorDO","detail":{"script_name":"naelao-agents-staging"}},
     {"worker":"artifact","scope":"staging","kind":"r2","binding":"ARTIFACT_BUCKET","target":"naelao-artifacts-staging"},
     {"worker":"artifact","scope":"staging","kind":"r2","binding":"REPOSITORY_OBJECTS","target":"naelao-repository-objects-staging"},
     {"worker":"artifact","scope":"staging","kind":"r2","binding":"WORKSPACE_R2","target":"naelao-agent-scripts-staging"},
+    {"worker":"artifact","scope":"top-level","kind":"d1","binding":"PLATFORM_DB","target":"naelao-platform","detail":{"migrations_dir":"../../infra/migrations","database_id_set":true}},
     {"worker":"artifact","scope":"top-level","kind":"do_migration","binding":"v1","target":null,"detail":{"new_sqlite_classes":["RepositoryDO"]}},
     {"worker":"artifact","scope":"top-level","kind":"durable_object","binding":"CONCURRENCY_DO","target":"ConcurrencyDO","detail":{"script_name":"naelao-agents"}},
     {"worker":"artifact","scope":"top-level","kind":"durable_object","binding":"REPOSITORY_DO","target":"RepositoryDO"},

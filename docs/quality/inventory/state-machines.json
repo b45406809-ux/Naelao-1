@@ -2,9 +2,9 @@
   "_meta": {
     "source": "infra/migrations/*.sql CREATE TABLE / ALTER TABLE ADD COLUMN",
     "counts": {
-      "tables_with_state_columns": 192,
+      "tables_with_state_columns": 193,
       "outbox_tables": 9,
-      "with_check_values": 154
+      "with_check_values": 155
     },
     "limitations": ["allowed_values is null when no inline CHECK(col IN (...)) exists (enforced in code only)","later table rebuilds may change CHECK lists; the first definition seen in migration order is overwritten by later ones","transitions, triggers and reconcilers are not derived (NQA09)"]
   },
@@ -200,6 +200,7 @@
     {"table":"whop_sub_merchants_v2","outbox":false,"state_columns":[{"column":"status","allowed_values":["pending","awaiting_kyc","active","error"],"default":"pending","defined_in":"0065_whop_kyc_onboarding.sql"}],"migrations":["0065_whop_kyc_onboarding.sql"]},
     {"table":"workflow_budget_reservations","outbox":false,"state_columns":[{"column":"status","allowed_values":["held","released","settled"],"default":"held","defined_in":"0081_workflow_budget_reservations.sql"}],"migrations":["0081_workflow_budget_reservations.sql"]},
     {"table":"workflow_executions_v2","outbox":false,"state_columns":[{"column":"state","allowed_values":null,"default":null,"defined_in":"0074_items_45_87_security_models.sql"}],"migrations":["0074_items_45_87_security_models.sql"]},
+    {"table":"workflow_templates","outbox":false,"state_columns":[{"column":"status","allowed_values":["draft","published","retired"],"default":"published","defined_in":"0320_workflow_templates.sql"}],"migrations":["0320_workflow_templates.sql"]},
     {"table":"workspace_erasure_tombstones","outbox":false,"state_columns":[{"column":"status","allowed_values":["pending","cleaning","complete"],"default":null,"defined_in":"0176_phase6_erasure_reconciliation.sql"}],"migrations":["0176_phase6_erasure_reconciliation.sql"]},
     {"table":"workspace_runtime_snapshot_retention","outbox":false,"state_columns":[{"column":"state","allowed_values":["retained","reference_dropped","erasure_notified","ttl_elapsed_unverified"],"default":null,"defined_in":"0206_workspace_runtime_snapshot_retention.sql"}],"migrations":["0206_workspace_runtime_snapshot_retention.sql"]}
   ]
