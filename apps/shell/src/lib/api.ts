@@ -3297,6 +3297,39 @@ export async function runScheduledJobNow(
   });
 }
 
+export interface RehearsalStep {
+  name: string;
+  params: Record<string, unknown>;
+  /** What a real run would do here under the bot's current approval policy. */
+  mode: "alone" | "asks_you";
+  reason: "allowed" | "read_only" | "needs_approval" | "always_asks" | "question" | "app_tool";
+}
+
+export interface RehearsalResult {
+  rehearsal_id: string;
+  steps: RehearsalStep[];
+  asks: number;
+  /** e.g. "With these settings Pia would ask you once, at payment." */
+  summary: string;
+  /** The bot's own closing words from the dry run, when it wrote any. */
+  answer: string | null;
+  error?: string;
+  tokens_used: number;
+  /** Always false: no action ran and nothing was sent or saved. */
+  executed: false;
+}
+
+/** Rehearse (dry run): run the bot's real loop with every action intercepted and classified by
+ *  its approval policy. The model calls are real and billed like a run, so this is a POST that is
+ *  never retried automatically. Give project_id for a Project bot, agent_id for a worker. */
+export async function rehearseBot(
+  spaceId: string,
+  session: SessionCredentials,
+  input: { prompt: string; project_id?: string; agent_id?: string; bot_name?: string },
+): Promise<RehearsalResult> {
+  return apiFetch(`/v1/spaces/${spaceId}/rehearsals`, { method: "POST", session, body: JSON.stringify(input), timeoutMs: 150_000 });
+}
+
 /** Recent fires for one job (migration 0071), newest first. */
 export async function listScheduledJobRuns(
   spaceId: string,

@@ -685,6 +685,8 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // MS-13: Agents enforces Project access on durable task list/detail and on Stop.
   /^\/spaces\/([^/]+)\/durable-tasks(?:\/[^/]+)?$/,
   /^\/spaces\/([^/]+)\/projects\/[^/]+\/task-stop$/,
+  // Rehearse (dry run): Agents checks Project owner or Space owner/admin before any model call.
+  /^\/spaces\/([^/]+)\/rehearsals$/,
   /^\/spaces\/([^/]+)\/runtime-installations$/,
   // Project detail panels use opaque Product sessions too. Each target Worker rechecks current
   // Project membership or Space admin authority; keep these paths explicit rather than allowing
@@ -1749,6 +1751,10 @@ api.get("/spaces/:spaceId/durable-tasks/:taskId", async c => {
   const url = new URL(c.req.url);
   return proxyTo(c.env.AGENTS_WORKER, c.get("claims"), new Request(new URL(`/spaces/${encodeURIComponent(c.req.param("spaceId"))}/tasks/${encodeURIComponent(c.req.param("taskId"))}${url.search}`, url), c.req.raw), c.env.PLATFORM_SECRET);
 });
+// Rehearse (dry run): Agents enforces Project owner or Space owner/admin and normal billing admission.
+api.post("/spaces/:spaceId/rehearsals", async c =>
+  proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET)
+);
 // MS-07: stop a Project task (owner/admin or Project owner; enforced by Agents).
 api.post("/spaces/:spaceId/projects/:projectId/task-stop", async c =>
   proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET)

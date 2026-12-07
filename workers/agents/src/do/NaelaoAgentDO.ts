@@ -134,6 +134,10 @@ import type { ReasoningRequest, GatewayOpts } from "../shared/ai-client.js";
 import { createMediaClient, type MediaClient } from "../shared/openrouter-media.js";
 import { authorizedFailoversForModel, byokProviderForModel, BYOK_PROVIDER_KEY_FIELD, openRouterComplete, OPENROUTER_KEY_MISSING_CODE, OPENROUTER_KEY_MISSING_MESSAGE } from "../shared/ai-client.js";
 import { inheritPlatformPayerEvidence } from "../shared/openrouter-child-payer.js";
+import { REHEARSAL_TOOL_OUTPUT, type RehearsalRecorder } from "../script-engine/loop.js";
+
+/** A rehearsal plans; it does not need a long run. Caps the reasoning turns a dry run may bill. */
+const REHEARSAL_MAX_STEPS = 12;
 import { fetchOpenRouterCatalog, findFreshOpenRouterPriceCandidate, isCheaperCompatiblePlannerFallback, isOpenRouterPlannerCandidate, type OpenRouterModelCandidate } from "../shared/openrouter-model-catalog.js";
 import { fetchOpenRouterGenerationUsage, retryDelayMs } from "../shared/openrouter-usage.js";
 import {
@@ -2310,6 +2314,16 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // POST /script/run — script-first loop (authoritative agent model)
       if (method === "POST" && url.pathname === "/script/run") {
         return this.handleScriptRun(request);
+      }
+
+      // POST /script/rehearse — a dry run of the same script-first loop: same admission, billing,
+      // model and approval policy, but every action is intercepted and only the plan is returned.
+      // Reached only from the Agents worker's authorized rehearsal route, in a throwaway instance.
+      if (method === "POST" && url.pathname === "/script/rehearse") {
+        const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
+        if (!tenantId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+          return Response.json({ error_code: "forbidden" }, { status: 403 });
+        return this.handleScriptRun(request, { rehearsal: true });
       }
 
       // POST /script/resume — continue a run that suspended at a HITL gate, now that a human
@@ -8388,6 +8402,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       deliberationRound?: number;
       /** MS-26: re-enter an existing goal journal (budget raise). Server-side only, never from the body. */
       goalResume?: { parentRunId: string; objective: string; tasks: GoalTask[] };
+      /** Dry run (/script/rehearse only, never from the body): intercept every action, persist
+       *  nothing to the session, and return the planned steps after normal billing settlement. */
+      rehearsal?: boolean;
     },
   ): Promise<Response> {
     const body = await request.json<{
@@ -9598,7 +9615,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       }
       // A cron receives only its payload plus the workspace/SOUL material already loaded by the
       // engine. Never query a thread transcript for an autonomous scheduled run.
-      const conversation = isDecoupledScheduledRun || isSubAgent
+      const rehearsalRecorder: RehearsalRecorder | undefined = continuation?.rehearsal ? { steps: [] } : undefined;
+      const conversation = isDecoupledScheduledRun || isSubAgent || rehearsalRecorder
         ? { recent: [], summary: "", compacted: false, totalMessages: 0, omittedMessages: 0 }
         : await this.loadConversationContext(spaceId, projectId ?? "", sessionId, tenantId, engineEnv.specialistCompactionEnabled ? engineEnv.documentProcessor : undefined, contextWindowForModel(requestedModel));
       // Recall once at ingress so every planner decision sees the same bounded, relevance-gated
@@ -9616,7 +9634,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           memoryContext = undefined;
         }
       }
-      const goalResume = continuation?.goalResume;
+      const goalResume = rehearsalRecorder ? undefined : continuation?.goalResume;
       const result: LoopResult = goalResume ? await this.runBudgetResumedGoal(engineEnv, goalResume) : await runScriptLoop(engineEnv, tools, reasoner, config.scripts.prebuilt, {
         goal: body.goal + attachmentContext,
         startupObserve: config.scripts.startup_observe,
@@ -9727,7 +9745,53 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           ? { deadlineAt: Date.now() + deadlineMsFromContext }
           : longRunning ? {} : { deadlineAt: Date.now() + RUN_WALL_CLOCK_MS }),
         ...(onProgress ? { onProgress } : {}),
+        ...(rehearsalRecorder ? { rehearsal: rehearsalRecorder, maxSteps: Math.min(typeof maxStepsFromContext === "number" ? maxStepsFromContext : REHEARSAL_MAX_STEPS, REHEARSAL_MAX_STEPS) } : {}),
       });
+
+      const settleRun = async (): Promise<void> => {
+        for (const [reservationId, reservation] of [...groupPoolReservations]) {
+          await releaseTrackedGroupPoolReservation(reservationId, groupPoolReservations, pendingGroupPoolReservationIds,
+            () => releaseGroupPoolReservation(reservationId, reservation.projectId));
+        }
+        await this.settleRunBilling({
+        spaceId, tenantId, projectId, userId, callerRole,
+        hasSpendCap: verifiedGroupExecution?.host_pool_enabled ? false : hasSpendCap, runId,
+        tokensUsed: result.result?.tokens_used ?? 0,
+        inputTokens: result.result?.input_tokens ?? 0,
+        outputTokens: result.result?.output_tokens ?? 0,
+        ...(typeof result.result?.cost_usd === "number" && !result.result.cost_unknown ? { providerCostUsd: result.result.cost_usd } : {}),
+        model: body.model,
+        modelPricing,
+        ...(openRouterRoute ? { openRouterPayer: openRouterRoute.payer } : {}),
+        notes: result.notes,
+        projectSpendReserved,
+        llmQuotaReserved,
+        tier: result.result?.tier,
+        durationMs: result.result?.duration_ms,
+        sessionId, sessionCreditCeiling: effectiveSessionCreditCeiling,
+        ...(typeof scheduledServiceContext?.service_identity_id === "string" && typeof scheduledServiceContext.authorization_revision === "string"
+          ? { serviceIdentityId: scheduledServiceContext.service_identity_id,
+            serviceAuthorizationRevision: scheduledServiceContext.authorization_revision } : {}),
+        });
+      };
+
+      // Rehearsal: the model calls were real and are billed like any run; nothing else is kept.
+      // No session message, memory, trace, approval checkpoint, activity row or publication.
+      if (rehearsalRecorder) {
+        await settleRun();
+        this.finishLiveRun(runId, {
+          status: result.result?.ok === false ? "failed" : "completed",
+          ...(typeof result.result?.output === "string" ? { final_answer: result.result.output } : {}),
+        });
+        return Response.json({
+          rehearsal: true,
+          run_id: runId,
+          steps: rehearsalRecorder.steps,
+          answer: typeof result.result?.output === "string" && result.result.output !== REHEARSAL_TOOL_OUTPUT ? result.result.output : null,
+          ...(result.result?.ok === false && result.result.error ? { error: String(result.result.error) } : {}),
+          tokens_used: result.result?.tokens_used ?? 0,
+        });
+      }
 
       // Suspended at a gate. Persist the checkpoint and return without billing, memory, or a
       // run_completed/run_failed activity row — none of those are true yet, and recording a
@@ -9814,32 +9878,6 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         return Response.json(result);
       }
 
-      const settleRun = async (): Promise<void> => {
-        for (const [reservationId, reservation] of [...groupPoolReservations]) {
-          await releaseTrackedGroupPoolReservation(reservationId, groupPoolReservations, pendingGroupPoolReservationIds,
-            () => releaseGroupPoolReservation(reservationId, reservation.projectId));
-        }
-        await this.settleRunBilling({
-        spaceId, tenantId, projectId, userId, callerRole,
-        hasSpendCap: verifiedGroupExecution?.host_pool_enabled ? false : hasSpendCap, runId,
-        tokensUsed: result.result?.tokens_used ?? 0,
-        inputTokens: result.result?.input_tokens ?? 0,
-        outputTokens: result.result?.output_tokens ?? 0,
-        ...(typeof result.result?.cost_usd === "number" && !result.result.cost_unknown ? { providerCostUsd: result.result.cost_usd } : {}),
-        model: body.model,
-        modelPricing,
-        ...(openRouterRoute ? { openRouterPayer: openRouterRoute.payer } : {}),
-        notes: result.notes,
-        projectSpendReserved,
-        llmQuotaReserved,
-        tier: result.result?.tier,
-        durationMs: result.result?.duration_ms,
-        sessionId, sessionCreditCeiling: effectiveSessionCreditCeiling,
-        ...(typeof scheduledServiceContext?.service_identity_id === "string" && typeof scheduledServiceContext.authorization_revision === "string"
-          ? { serviceIdentityId: scheduledServiceContext.service_identity_id,
-            serviceAuthorizationRevision: scheduledServiceContext.authorization_revision } : {}),
-        });
-      };
 
       // MS-26: a goal held for budget approval is a WAITING outcome. Nothing is published or reported as
       // done: the run reports the existing `awaiting_approval` status with the structured detail
@@ -10156,7 +10194,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     } finally {
       this.executionControllers.delete(runId);
       this.stopRunHeartbeat(runId);
-      await this.signalContainerLifecycle({ tenantId, spaceId, ...(projectId ? { projectId } : {}), ...(userId ? { actorId: userId } : {}),
+      if (!continuation?.rehearsal) await this.signalContainerLifecycle({ tenantId, spaceId, ...(projectId ? { projectId } : {}), ...(userId ? { actorId: userId } : {}),
         agentId, runId, ...(body.workspaceBranch ? { branch: body.workspaceBranch } : {}), status: containerLifecycleTerminal });
       // Every normal exit above records a terminal state, which keeps the entry (briefly) rather
       // than dropping it. Anything that reaches here WITHOUT one left the run unresolved — there
@@ -10165,7 +10203,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (entry && !entry.terminal) this.liveRuns.delete(runId);
       // A finished planner run leaves no one to consume its workers' open questions/approvals.
       const terminalStatus = entry?.terminal?.status;
-      if (!isSubAgent && sessionId && (terminalStatus === "completed" || terminalStatus === "failed") && this.env.HITL_APPROVAL_DO) {
+      if (!continuation?.rehearsal && !isSubAgent && sessionId && (terminalStatus === "completed" || terminalStatus === "failed") && this.env.HITL_APPROVAL_DO) {
         const hitl = this.env.HITL_APPROVAL_DO.get(this.env.HITL_APPROVAL_DO.idFromName(`hitl:${spaceId}`));
         this.ctx.waitUntil(hitl.fetch(new Request("http://hitl/close-worker-requests", {
           method: "POST", headers: { "content-type": "application/json" },

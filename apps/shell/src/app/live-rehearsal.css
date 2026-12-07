@@ -1,0 +1,53 @@
+/* Rehearse (dry run) — the planned steps row shared by Bot settings and the Create a worker sandbox. */
+.lrh-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.lrh-step {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  max-width: 220px;
+  padding: 9px 12px;
+  border-radius: 14px;
+  background: var(--lp-surf, #f4f4f1);
+  font-size: 12px;
+}
+.lrh-step.is-asks {
+  background: #fff4e8;
+  box-shadow: inset 0 0 0 1px #f1d3b3;
+}
+.lrh-step-cap {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: var(--lp-muted, #6b6f76);
+}
+.lrh-step.is-asks .lrh-step-cap {
+  color: #a8470f;
+}
+.lrh-step strong {
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lrh-step-why {
+  color: var(--lp-muted, #6b6f76);
+  font-size: 11px;
+}
+.lrh-summary {
+  margin: 12px 0 0;
+  font-size: 13px;
+  font-weight: 500;
+}
+.lrh-error {
+  margin: 12px 0 0;
+  color: #a8470f;
+  font-size: 12px;
+}

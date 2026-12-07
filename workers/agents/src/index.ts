@@ -77,6 +77,8 @@ import { claimProjectStewardRun, finishProjectStewardRun } from "./project-stewa
 import { enqueueExtensionJobOutbox, handleExtensionJobTick, type ExtensionJobEnvironment } from "./workflows/extension-jobs.js";
 import { rankProjectStewardReviews } from "../../spaces/src/project-steward.js";
 import { admitAutonomousWake } from "./autonomous-wake-admission.js";
+import { REHEARSAL_PROMPT_MAX_CHARS, rehearsalBotName, summarizeRehearsal } from "./rehearsal.js";
+import type { RehearsalStep } from "./script-engine/loop.js";
 import { SkillLibrary } from "./script-engine/skill-library.js";
 import { compileDynamicCode } from "./script-engine/dynamic-code.js";
 import { compileWorkflowEntrypoint } from "./workflows/workflow-compiler.js";
@@ -5237,6 +5239,86 @@ app.get("/spaces/:spaceId/tasks/:taskId", async (c) => {
 // is forwarded to the SAME AgentDO handler the conversation stop uses and always leaves a durable
 // receipt in TaskDO. WorkflowRunDO.cancel is deliberately never used.
 const TASK_STOP_AGENT_TIMEOUT_MS = 10_000;
+// POST /spaces/:spaceId/rehearsals — Rehearse (dry run). Runs the bot's real script-first loop in
+// rehearsal mode in a throwaway AgentDO instance: the same model, admission, billing (the model
+// calls are real and billed like a run) and approval policy as a chat run, but every action is
+// intercepted, recorded and classified as one the bot would do alone or one it would ask you
+// about. Nothing is executed, sent or saved to a chat. A Project bot (or a worker inside a
+// Project) needs Project owner or Space owner/admin authority; a Space-level worker needs Space
+// owner/admin authority.
+app.post("/spaces/:spaceId/rehearsals", async (c) => {
+  const spaceId = c.req.param("spaceId");
+  const body = await c.req.json<{ prompt?: unknown; project_id?: unknown; agent_id?: unknown; bot_name?: unknown }>()
+    .catch(() => ({} as Record<string, unknown>));
+  const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+  const projectId = typeof body.project_id === "string" && body.project_id ? body.project_id : undefined;
+  const rawAgentId = typeof body.agent_id === "string" && body.agent_id ? body.agent_id : undefined;
+  const agentId = rawAgentId?.startsWith(`${spaceId}:`) ? rawAgentId.slice(spaceId.length + 1) : rawAgentId ?? "naelao-agent";
+  if (!prompt || prompt.length > REHEARSAL_PROMPT_MAX_CHARS || (projectId !== undefined && !/^[A-Za-z0-9_-]{1,128}$/.test(projectId))
+    || !/^[A-Za-z0-9_-]{1,128}$/.test(agentId))
+    return c.json({ error_code: "invalid_rehearsal", message: `Write a request of up to ${REHEARSAL_PROMPT_MAX_CHARS} characters.` }, 400);
+  let tenantId: string, userId: string;
+  if (projectId) {
+    ({ tenantId, userId } = await requireProjectAccessForManagedProfile(c, spaceId, projectId, false));
+    let authority: Awaited<ReturnType<typeof projectDecisionReviewAccess>>;
+    try { authority = await projectDecisionReviewAccess(c, spaceId, projectId, tenantId, userId); }
+    catch (error) {
+      if (error instanceof Error && error.message === "project_decision_authority_unavailable") return c.json({ error_code: error.message }, 503);
+      throw error;
+    }
+    if (!authority.canReview) return c.json({ error_code: "rehearsal_requires_project_owner_or_space_admin",
+      message: "Only this bot's owner or a Space owner or admin can rehearse it." }, 403);
+  } else {
+    tenantId = await requireApprovalAuthority(c, spaceId);
+    userId = c.req.header("x-naelao-user-id") ?? "";
+  }
+  if (!await isActiveTenantSpace(c.env, spaceId, tenantId)) return c.json({ error_code: "tenant_suspended" }, 403);
+  const { role: callerRole } = getCallerIdentity(c);
+  const spaceRole = await resolveCallerSpaceRole(c, spaceId);
+  const wake = await resolveWakeContext(c.env, spaceId, tenantId);
+  const rehearsalId = crypto.randomUUID();
+  // A fresh instance per rehearsal: its run bookkeeping never touches the bot's live DO state.
+  const stub = await getAgentDO(c.env, tenantId, `rehearsal:${rehearsalId}`, c.get("requestId"));
+  const response = await stub.fetch(new Request("http://agent-do/script/rehearse", {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "x-naelao-tenant-id": tenantId,
+      "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId),
+      "x-naelao-user-id": userId,
+      ...(callerRole ? { "x-naelao-role": callerRole } : {}),
+      ...(spaceRole ? { "x-naelao-space-role": spaceRole } : {}),
+    },
+    body: JSON.stringify({
+      goal: prompt, spaceId, agentId, tenantId, userId, ...(projectId ? { projectId } : {}),
+      sessionId: `rehearsal-${rehearsalId}`, runId: rehearsalId,
+      apiKey: c.env.ANTHROPIC_API_KEY ?? "", model: wake.model,
+      ...(wake.openRouterCapabilityEvidence ? { openRouterCapabilityEvidence: wake.openRouterCapabilityEvidence } : {}),
+      ...(wake.spaceContext ? { spaceContext: wake.spaceContext } : {}),
+      ...(wake.airGappedOnly ? { airGappedOnly: true } : {}),
+    }),
+  }));
+  const payload = await response.json<{ rehearsal?: boolean; steps?: RehearsalStep[]; answer?: string | null; error?: string;
+    tokens_used?: number; error_code?: string; message?: string }>().catch(() => null);
+  if (!response.ok || !payload?.rehearsal || !Array.isArray(payload.steps)) {
+    const status = response.ok ? 502 : response.status;
+    return c.json({ error_code: payload?.error_code ?? "rehearsal_failed",
+      message: payload?.message ?? (typeof payload?.error === "string" ? payload.error : "The rehearsal couldn't run.") },
+      status as 400 | 402 | 403 | 404 | 409 | 429 | 500 | 502 | 503);
+  }
+  const steps = payload.steps.map((step) => ({ name: step.name, params: step.params, mode: step.mode, reason: step.reason }));
+  return c.json({
+    rehearsal_id: rehearsalId,
+    steps,
+    asks: steps.filter((step) => step.mode === "asks_you").length,
+    summary: summarizeRehearsal(rehearsalBotName(body.bot_name), steps),
+    answer: payload.answer ?? null,
+    ...(payload.error ? { error: payload.error } : {}),
+    tokens_used: payload.tokens_used ?? 0,
+    executed: false,
+  }, 200, { "cache-control": "private, no-store" });
+});
+
 app.post("/spaces/:spaceId/projects/:projectId/task-stop", async c => {
   const { spaceId, projectId } = c.req.param();
   const body = await c.req.json<{ task_id?: unknown }>().catch(() => null);

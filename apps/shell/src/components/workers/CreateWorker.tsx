@@ -5,9 +5,10 @@
 // run), the current step's form, and a live preview of how the worker will appear plus a sandbox.
 //
 // Everything is wired to the same routes the old inline builder used (archetypes, assistant
-// capabilities, skills directory, connector status, POST /agents/custom). There is no dry-run
-// route for an unsaved worker, so the sandbox stays closed until the worker exists and then links
-// to the worker's own page; it never shows invented replies.
+// capabilities, skills directory, connector status, POST /agents/custom). The sandbox opens once
+// the worker exists: a test message runs a Rehearse dry run (POST /spaces/:id/rehearsals) of the
+// real worker and its reply is the list of steps it would take, each marked alone or asks you.
+// Nothing runs or is sent, and it never shows invented replies.
 
 import * as React from "react";
 import Link from "next/link";
@@ -15,6 +16,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import "@/app/live-worker.css";
 import { LiveBotAvatar } from "@/components/live/LivePage";
 import { LiveIcon } from "@/components/live/icons";
+import { RehearsalStepsRow, useRehearsal } from "@/components/live/RehearsalSteps";
 import { useProduct } from "@/lib/product-context";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
@@ -86,7 +88,13 @@ export function CreateWorker() {
 
   const [creating, setCreating] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
-  const [created, setCreated] = React.useState<{ id: string; rejected: string[] } | null>(null);
+  const [created, setCreated] = React.useState<{ id: string; rejected: string[]; projectId: string; name: string } | null>(null);
+  // Sandbox test: a dry run of the created worker (never before it exists).
+  const sandboxTarget = React.useMemo(
+    () => (created ? { agentId: created.id, botName: created.name, ...(created.projectId ? { projectId: created.projectId } : {}) } : null),
+    [created],
+  );
+  const sandbox = useRehearsal(activeSpaceId, creds, sandboxTarget);
 
   React.useEffect(() => {
     if (!creds) return;
@@ -147,7 +155,7 @@ export function CreateWorker() {
         ...(projectId ? { project_id: projectId } : {}),
         ...(archetype ? { archetype } : {}),
       });
-      setCreated({ id: result.agent_id, rejected: result.rejected_scripts ?? [] });
+      setCreated({ id: result.agent_id, rejected: result.rejected_scripts ?? [], projectId, name: name.trim() });
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't create the worker");
     } finally {
@@ -413,24 +421,41 @@ export function CreateWorker() {
             </span>
           </div>
           <div className="lp-wkc-label lp-wkc-sandbox-label">Sandbox test</div>
-          <div className="lp-wkc-sandbox">
-            <p className="lp-wkc-sandbox-note">
-              {created
-                ? `${previewName} is ready. Test it with a real message from its own page.`
-                : "The sandbox opens once the worker is created. Nothing here is sent anywhere before then."}
-            </p>
+          <div className="lp-wkc-sandbox" aria-live="polite">
+            {created && (sandbox.result || sandbox.error || sandbox.running) ? (
+              <div className="lp-wkc-sandbox-note">
+                {sandbox.ranPrompt ? <p style={{ margin: "0 0 8px", color: "var(--lp-ink)" }}>You: {sandbox.ranPrompt}</p> : null}
+                {sandbox.running ? <p style={{ margin: 0 }} role="status">{previewName} is planning… nothing runs.</p> : null}
+                {sandbox.error ? <p className="lrh-error" role="alert">{sandbox.error}</p> : null}
+                {sandbox.result && !sandbox.running ? <RehearsalStepsRow result={sandbox.result} /> : null}
+              </div>
+            ) : (
+              <p className="lp-wkc-sandbox-note">
+                {created
+                  ? `${previewName} is ready. Send a test message: you'll see each step it would take and where it would ask you. It's a dry run, so nothing is sent; the model use is billed like a normal run.`
+                  : "The sandbox opens once the worker is created. Nothing here is sent anywhere before then."}
+              </p>
+            )}
           </div>
           {created ? (
-            <Link className="lp-wkc-try" href={`/p/${product.slug}/agents/${encodeURIComponent(created.id)}`}>
-              <span>Open {previewName} to try a message</span>
-              <span className="lp-wkc-try-go" aria-hidden="true"><LiveIcon name="arrow" size={14} /></span>
-            </Link>
+            <form className="lp-wkc-try" onSubmit={(event) => { event.preventDefault(); void sandbox.run(); }}>
+              <input aria-label={`Test message for ${previewName}`} placeholder="Try a message" value={sandbox.prompt} maxLength={2000}
+                onChange={(event) => sandbox.setPrompt(event.target.value)} disabled={sandbox.running}
+                style={{ flex: 1, minWidth: 0, border: 0, background: "transparent", font: "inherit", color: "var(--lp-ink)", outline: "none" }} />
+              <button type="submit" className="lp-wkc-try-go" aria-label="Rehearse this message" disabled={sandbox.running || !sandbox.prompt.trim()}
+                style={{ border: 0, cursor: "pointer" }}>↑</button>
+            </form>
           ) : (
             <div className="lp-wkc-try" aria-disabled="true">
               <span>Try a message</span>
               <span className="lp-wkc-try-go" aria-hidden="true">↑</span>
             </div>
           )}
+          {created ? (
+            <Link className="lp-wkc-muted" style={{ display: "block", marginTop: 8, fontSize: 12 }} href={`/p/${product.slug}/agents/${encodeURIComponent(created.id)}`}>
+              Open {previewName} for a real chat
+            </Link>
+          ) : null}
         </aside>
       </div>
     </div>

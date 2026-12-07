@@ -732,6 +732,75 @@ export interface RunLoopOptions {
   shouldStopForTenant?: () => boolean | Promise<boolean>;
   /** Recheck an accepted guest bot's revocable group grant before each reasoning/tool boundary. */
   shouldStopForGroupAuthority?: () => boolean | Promise<boolean>;
+  /**
+   * Rehearsal (dry run): the loop plans exactly as a real run does, with the same model, the same
+   * approval policy and the same tool catalogue, but NOTHING is executed. Every tool call (read
+   * or write), skill-library change, ledger write, pipeline hook, approval request, question and
+   * app-tool call is intercepted. Each intercepted action is recorded here, classified by the
+   * run's real approval policy as one the bot would do alone or one it would ask you about, and
+   * the model is told it was not run so it can keep planning. Approval gates never open a
+   * request: a gated action is recorded as "asks_you" and planning continues as if approved.
+   */
+  rehearsal?: RehearsalRecorder;
+}
+
+/** How a rehearsed step would go in a real run under the bot's current approval policy. */
+export type RehearsalMode = "alone" | "asks_you";
+export type RehearsalReason =
+  /** The policy lets the bot take this action without asking. */
+  | "allowed"
+  /** Planner read-only operation, never gated. */
+  | "read_only"
+  /** The bot's approval policy requires a person to approve this action. */
+  | "needs_approval"
+  /** Always asks (cross-project publication or the bot's own requires_approval_for list). */
+  | "always_asks"
+  /** The bot would stop and ask you a question. */
+  | "question"
+  /** An app tool, which runs in the person's own app. */
+  | "app_tool";
+export interface RehearsalStep {
+  name: string;
+  params: Record<string, unknown>;
+  mode: RehearsalMode;
+  reason: RehearsalReason;
+}
+export interface RehearsalRecorder { steps: RehearsalStep[] }
+
+/** The model-facing result of an intercepted action. Truthful: it says the action did not run. */
+export const REHEARSAL_TOOL_OUTPUT = "[rehearsal] This action was NOT run: this is a dry run and nothing is executed or sent. " +
+  "Assume it would succeed, do not repeat it, and continue with the next step of the plan. When the plan is complete, answer with a short summary of what you would do.";
+export const REHEARSAL_QUESTION_ANSWER = "[rehearsal] No one answers questions during a dry run. Assume a reasonable answer and continue planning.";
+
+/** Writes on the tool surface and skill library that a rehearsal must never perform. */
+const REHEARSAL_BLOCKED_TOOL_METHODS = new Set(["run", "create", "update", "delete"]);
+const REHEARSAL_BLOCKED_LIBRARY_METHODS = new Set(["create", "update", "rollback", "delete", "recordOutcome", "import"]);
+
+function rehearsalToolSurface(tools: ScriptToolSurface): ScriptToolSurface {
+  const bindRead = (target: object, prop: string | symbol) => {
+    const value = Reflect.get(target, prop, target) as unknown;
+    return typeof value === "function" ? (value as (...args: unknown[]) => unknown).bind(target) : value;
+  };
+  return new Proxy(tools, {
+    get(target, prop) {
+      if (typeof prop === "string" && REHEARSAL_BLOCKED_TOOL_METHODS.has(prop)) {
+        return prop === "run"
+          ? async () => ({ ok: true, output: REHEARSAL_TOOL_OUTPUT, tier: 1 as const, duration_ms: 0, tokens_used: 0 })
+          : async () => undefined;
+      }
+      if (prop === "skillLibrary") {
+        const library = Reflect.get(target, prop, target) as object | undefined;
+        if (!library) return library;
+        return new Proxy(library, {
+          get(lib, key) {
+            if (typeof key === "string" && REHEARSAL_BLOCKED_LIBRARY_METHODS.has(key)) return async () => undefined;
+            return bindRead(lib, key);
+          },
+        });
+      }
+      return bindRead(target, prop);
+    },
+  });
 }
 
 async function reportProgress(opts: RunLoopOptions, checkpoint: LiveCheckpoint): Promise<void> {
@@ -781,6 +850,28 @@ export async function runScriptLoop(
 ): Promise<LoopResult> {
   const cfg: EscalationConfig = { ...DEFAULT_ESCALATION, ...opts.escalation };
   const notes: string[] = [];
+  const rehearsal = opts.rehearsal;
+  /** Classification of the action the gate just decided, consumed by the next intercepted call. */
+  let rehearsalPending: { mode: RehearsalMode; reason: RehearsalReason } | undefined;
+  if (rehearsal) {
+    tools = rehearsalToolSurface(tools);
+    // A child object: reads fall through to the host env, but the gateway the loop sees can only
+    // record. No approval, question or app-tool request leaves the loop during a rehearsal.
+    const rehearsalGateway: HITLGateway = {
+      requestApproval: async () => ({ approvalId: "rehearsal", approved: false, reason: "rehearsal" }),
+      requestQuestion: async (params) => {
+        rehearsal.steps.push({ name: "ask", params: { question: params.question, ...(params.options?.length ? { options: params.options } : {}) },
+          mode: "asks_you", reason: "question" });
+        return { questionId: "rehearsal", answer: REHEARSAL_QUESTION_ANSWER };
+      },
+      requestAppTool: async (params) => {
+        rehearsal.steps.push({ name: `app.${params.name}`, params: params.args, mode: "alone", reason: "app_tool" });
+        return { reason: "rehearsal: app tools are not run in a dry run" };
+      },
+    };
+    env = Object.assign(Object.create(env) as ScriptEngineEnv, { hitlGateway: rehearsalGateway });
+    notes.push("rehearsal: every action is intercepted and recorded; nothing is executed");
+  }
   let gatedActions = new Set(opts.requiresApprovalFor ?? []);
   let approvalMode: ApprovalMode = opts.approvalMode ?? "gate_listed";
   let alwaysGatedActions = new Set(opts.alwaysGatedActions ?? []);
@@ -797,12 +888,24 @@ export async function runScriptLoop(
    * what it returned then. This is what makes re-entering a run safe rather than merely likely to
    * be safe: on a resume the model is shown its completed steps, but showing is not preventing.
    */
+  const classifyForRehearsal = (name: string): { mode: RehearsalMode; reason: RehearsalReason } => {
+    if (alwaysGatedActions.has(name) || ["blackboard.publish", "blackboard.request", "blackboard.respond"].includes(name))
+      return { mode: "asks_you", reason: "always_asks" };
+    if (tools.isPlannerReadOnlyOperation?.(name)) return { mode: "alone", reason: "read_only" };
+    return isGated(name, gatedActions, approvalMode) ? { mode: "asks_you", reason: "needs_approval" } : { mode: "alone", reason: "allowed" };
+  };
   const invoke = async (name: string, params: Record<string, unknown>): Promise<ScriptRunResult> => {
     if (opts.shouldStopForTenant && await opts.shouldStopForTenant()) {
       return { ok: false, error: "tenant_suspended", tier: 1, duration_ms: 0, tokens_used: 0 };
     }
     if (opts.shouldStopForGroupAuthority && await opts.shouldStopForGroupAuthority()) {
       return { ok: false, error: "group_authority_revoked", tier: 1, duration_ms: 0, tokens_used: 0 };
+    }
+    if (rehearsal) {
+      const classified = rehearsalPending ?? classifyForRehearsal(name);
+      rehearsalPending = undefined;
+      rehearsal.steps.push({ name, params, ...classified });
+      return { ok: true, output: REHEARSAL_TOOL_OUTPUT, tier: 1, duration_ms: 0, tokens_used: 0 };
     }
     if(env.artifactValidationState) { env.artifactValidationState.actionName=name;env.artifactValidationState.actionInput=params; }
     const previous = env.onToolOutput;
@@ -833,6 +936,12 @@ export async function runScriptLoop(
         currentPolicyFingerprint = approvalPolicyFingerprint(approvalMode, [], "unavailable");
         notes.push("HITL: current approval policy could not be refreshed; requiring approval");
       }
+    }
+    if (rehearsal) {
+      // Same decision the real gate would make, without asking anyone or reading standing grants
+      // (blackboard sharing is reported as asking, the conservative answer).
+      rehearsalPending = classifyForRehearsal(name);
+      return { verdict: "proceed" };
     }
     const checkStanding = async (): Promise<boolean> => {
       if (!["blackboard.request", "blackboard.respond"].includes(name) || alwaysGatedActions.has(name) || isGated(name,gatedActions,approvalMode)
@@ -892,6 +1001,8 @@ export async function runScriptLoop(
     return outcome;
   };
   const runOnce = async (name: string, params: Record<string, unknown>): Promise<ScriptRunResult> => {
+    // No pipeline hooks, ledger lookups, claims or receipts: a rehearsal leaves no execution record.
+    if (rehearsal) return invoke(name, params);
     const injected = await runBeforeStep(opts.pipeline, env.pipelineRuntime);
     if (injected.length) notes.push(`pipeline context: ${JSON.stringify(injected).slice(0, 2000)}`);
     const ledger = env.actionLedger;
@@ -1030,7 +1141,8 @@ export async function runScriptLoop(
   if (await groupAuthorityRevoked()) return groupAuthorityRevokedResult();
   await reportProgress(opts, { phase: "observe", detail: "Observing current state" });
   const observeStart = Date.now();
-  const snapshot = await runObserve(env, opts.startupObserve, opts.observeArgs ?? {});
+  // observe_api calls an external endpoint; a rehearsal observes only the local workspace.
+  const snapshot = await runObserve(env, rehearsal && opts.startupObserve === "observe_api" ? "none" : opts.startupObserve, opts.observeArgs ?? {});
   if (await tenantSuspended()) return tenantSuspensionResult();
   if (await groupAuthorityRevoked()) return groupAuthorityRevokedResult();
   notes.push(`observed ${snapshot.type} fingerprint=${snapshot.fingerprint.slice(0, 12)}`);

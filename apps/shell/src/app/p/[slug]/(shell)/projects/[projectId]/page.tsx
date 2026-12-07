@@ -98,6 +98,7 @@ import { GroupThreadMark } from "@/lib/botAvatar";
 import { botChatHref, botHref } from "@/lib/bot-routes";
 import { LiveBotAvatar } from "@/components/live/LivePage";
 import { LiveIcon } from "@/components/live/icons";
+import { RehearsalStepsRow, useRehearsal } from "@/components/live/RehearsalSteps";
 import { BotGroupsList } from "@/components/live/BotGroupsList";
 import { botColor } from "@/lib/bot-color";
 import "@/app/live-pages.css";
@@ -229,6 +230,16 @@ export default function ProjectDetailPage() {
   const [mentionPolicyLoadFailed, setMentionPolicyLoadFailed] = React.useState(false);
 
   const creds = session ? { sessionToken: session.session_token, endUserId: session.end_user_id } : null;
+  const rehearsalCreds = React.useMemo(
+    () => (session ? { sessionToken: session.session_token, endUserId: session.end_user_id } : null),
+    [session],
+  );
+  const rehearsalTarget = React.useMemo(
+    () => (project ? { projectId: project.id, botName: project.name } : null),
+    [project],
+  );
+  // Rehearse (dry run) — the bot's real loop with every action intercepted (Bot settings › Rehearse).
+  const rehearsal = useRehearsal(activeSpaceId, rehearsalCreds, rehearsalTarget);
 
   // ── V1 Bot settings board state ──
   const [section, setSection] = React.useState<BotSection>(() => {
@@ -1416,14 +1427,19 @@ export default function ProjectDetailPage() {
                   <h2 id="lsb-rehearse">Rehearse</h2>
                   <span className="lsb-pill">Dry run · nothing is sent</span>
                 </div>
-                <div className="lsb-rehearse">
-                  <input aria-label="Dry-run request" placeholder={`“A request you’d give ${project.name}”`} disabled />
-                  <button type="button" className="lsb-btn" disabled>
+                <form className="lsb-rehearse" onSubmit={(event) => { event.preventDefault(); void rehearsal.run(); }}>
+                  <input aria-label="Dry-run request" placeholder={`“A request you’d give ${project.name}”`} maxLength={2000}
+                    value={rehearsal.prompt} onChange={(event) => rehearsal.setPrompt(event.target.value)} disabled={rehearsal.running} />
+                  <button type="submit" className="lsb-btn" disabled={rehearsal.running || !rehearsal.prompt.trim() || !creds}>
                     <svg aria-hidden="true" viewBox="0 0 16 16" width={12} height={12} fill="currentColor"><path d="M4 2.5l9 5.5-9 5.5z" /></svg>
-                    Run
+                    {rehearsal.running ? "Rehearsing…" : rehearsal.result && rehearsal.ranPrompt === rehearsal.prompt.trim() ? "Run again" : "Run"}
                   </button>
-                </div>
-                <p className="lsb-foot">Dry runs aren’t available yet. When they are, this shows each step {project.name} would take and where it would ask you, without sending anything.</p>
+                </form>
+                {rehearsal.error ? <p className="lrh-error" role="alert">{rehearsal.error}</p> : null}
+                {rehearsal.result ? <RehearsalStepsRow result={rehearsal.result} /> : null}
+                <p className="lsb-foot">
+                  {project.name} plans with its real model, settings and approvals, but every action is stopped before it runs. Nothing is sent or saved; the model use is billed like a normal run.
+                </p>
               </section>
             </>}
 
