@@ -60,14 +60,6 @@ const LIVE_PRIMARY_NAV: LiveNavEntry[] = [
   { key: "discover", icon: "compass", label: "Discover" },
 ];
 
-// V1 board: one row of four quick tools above the Space card (all also in ⌘K).
-const LIVE_FOOT_TOOLS: LiveNavEntry[] = [
-  { key: "workflows", label: "Workflows", icon: "clock" },
-  { key: "analytics", label: "Analytics", icon: "chart" },
-  { key: "connectors", label: "Apps", icon: "plug" },
-  { key: "settings", label: "Settings", icon: "gear" },
-];
-
 const LIVE_WORKSPACE: Array<{
   key: string;
   label: string;
@@ -515,7 +507,6 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
         }}
         onOpenActivity={() => go("notifications")}
         activityDot={pendingApprovals > 0}
-        tools={LIVE_FOOT_TOOLS}
         bots={sortedBots.map((bot) => ({
           id: bot.id,
           name: bot.name,

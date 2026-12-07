@@ -49,8 +49,6 @@ export interface LiveSidebarProps {
   onOpenActivity: () => void;
   /** Orange dot on the bell when something needs the person. */
   activityDot?: boolean;
-  /** One row of quick tools above the Space card (V1 board: exactly four). */
-  tools: LiveNavEntry[];
   bots: LiveBotEntry[];
   onOpenBot: (id: string) => void;
   onAllBots: () => void;
@@ -351,23 +349,6 @@ export function LiveSidebar(props: LiveSidebarProps) {
       ) : null}
 
       <div className="lp-side-foot">
-        <div className="lp-foot-tools" aria-label="Quick tools">
-          {props.tools.slice(0, 4).map((tool) => (
-            <button
-              key={tool.key}
-              type="button"
-              className={["lp-foot-tool", props.activeKey === tool.key ? "is-active" : ""]
-                .filter(Boolean)
-                .join(" ")}
-              aria-label={tool.label}
-              aria-current={props.activeKey === tool.key ? "page" : undefined}
-              title={tool.label}
-              onClick={() => props.onNavigate(tool.key)}
-            >
-              <LiveIcon name={tool.icon} size={16} />
-            </button>
-          ))}
-        </div>
         {props.space.open && !collapsed ? (
           <div
             className="lp-space-menu space-switcher-dropdown open"

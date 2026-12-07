@@ -1,23 +1,40 @@
-/* Live plan UI — desktop scale (owner request, 2026-12-06: pages looked "zoomed out" next to the
-   Live boards). The 1440 px desktop boards are seen scaled up to fill a wide screen, so the
-   desktop chrome scales the same way. Phones are left alone: the 390 px boards already match.
-   Only the sidebar and the main column are scaled; #app keeps its 100dvh height, so nothing
-   overflows the window. */
+/* Live plan UI — desktop scale.
+   2026-12-06: pages looked "zoomed out" next to the boards, so desktop was scaled up
+   (1.1 / 1.18 / 1.25). 2026-12-07: the owner found Chrome at 80–90 % zoom looked best, i.e. that
+   was too big. Each step is now the old value x 0.85 (the middle of 80–90 %), so 100 % zoom
+   looks like their 85 %: 1.1 -> 0.94, 1.18 -> 1.0, 1.25 -> 1.06, and 0.9 for small laptops.
+   Phones are left alone: the 390 px boards already match and touch targets stay at full size.
+   Only the sidebar and the main column are scaled. Their heights are divided by the zoom so they
+   still fill exactly 100dvh. */
+@media (min-width: 901px) {
+  #app.lp-app {
+    --lp-zoom: 0.9;
+  }
+}
 @media (min-width: 1100px) {
-  #app.lp-app #sidebar.lp-sidebar,
-  #app.lp-app #main {
-    zoom: 1.1;
+  #app.lp-app {
+    --lp-zoom: 0.94;
   }
 }
 @media (min-width: 1500px) {
-  #app.lp-app #sidebar.lp-sidebar,
-  #app.lp-app #main {
-    zoom: 1.18;
+  #app.lp-app {
+    --lp-zoom: 1;
   }
 }
 @media (min-width: 1700px) {
+  #app.lp-app {
+    --lp-zoom: 1.06;
+  }
+}
+@media (min-width: 901px) {
   #app.lp-app #sidebar.lp-sidebar,
   #app.lp-app #main {
-    zoom: 1.25;
+    zoom: var(--lp-zoom);
+  }
+  #app.lp-app #main {
+    height: calc(100dvh / var(--lp-zoom));
+  }
+  #app.lp-app #sidebar.lp-sidebar {
+    height: calc(100dvh / var(--lp-zoom) - 24px);
   }
 }
