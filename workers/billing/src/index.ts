@@ -982,7 +982,11 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
     || (body.cost_credits !== undefined && body.charge_micros === undefined && body.price_missing !== true && body.cost_credits > Number.MAX_SAFE_INTEGER / 10_000)
     || (body.rate_card_version !== undefined && (typeof body.rate_card_version !== "string" || body.rate_card_version.length < 1 || body.rate_card_version.length > 80))) return c.json({ error_code: "bad_request" }, 400);
   const prior = await c.env.PLATFORM_DB.prepare("SELECT actual_tokens FROM llm_token_run_settlements WHERE org_id=? AND run_id=?").bind(orgId, body.run_id).first<{ actual_tokens: number }>();
-  if (prior) return c.json({ settled: true, deduplicated: true, actual_tokens: prior.actual_tokens });
+  if (prior) {
+    const cap = await c.env.PLATFORM_DB.prepare("SELECT SUM(max_charge_micros) AS max_charge_micros FROM llm_token_reservations WHERE org_id=? AND run_id=? AND max_charge_micros IS NOT NULL")
+      .bind(orgId, body.run_id).first<{ max_charge_micros: number | null }>();
+    return c.json({ settled: true, deduplicated: true, actual_tokens: prior.actual_tokens, max_charge_micros: cap?.max_charge_micros ?? null });
+  }
   const heldRows = await c.env.PLATFORM_DB.prepare(`SELECT DISTINCT space_id,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id
     FROM llm_token_reservations WHERE org_id=? AND run_id=? AND status='held' LIMIT 2`).bind(orgId, body.run_id)
     .all<{ space_id: string; service_identity_id: string | null; service_authorization_revision: string | null; payer_user_id: string | null; bot_owner_id: string | null; group_id: string | null }>();
@@ -1003,11 +1007,12 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
   const rateCardVersion = body.rate_card_version ?? RATE_CARD_VERSION;
   const rawChargeMicros = body.provider_cost_usd !== undefined ? chargeMicrosFromProviderCost(body.provider_cost_usd)
     : body.charge_micros ?? (body.price_missing === true || body.cost_credits === undefined ? undefined : body.cost_credits * 10_000);
+  const nonzeroUsageChargeMicros = (body.actual_tokens ?? 0) > 0 && rawChargeMicros === 0 ? 1 : rawChargeMicros;
   const capRow = await c.env.PLATFORM_DB.prepare("SELECT SUM(max_charge_micros) AS max_charge_micros FROM llm_token_reservations WHERE org_id=? AND run_id=? AND status='held' AND max_charge_micros IS NOT NULL")
     .bind(orgId, body.run_id).first<{ max_charge_micros: number | null }>();
   const maxChargeMicros = capRow?.max_charge_micros ?? undefined;
-  const priceCapped = rawChargeMicros !== undefined && maxChargeMicros !== undefined && rawChargeMicros > maxChargeMicros;
-  const chargeMicros = priceCapped ? maxChargeMicros : rawChargeMicros;
+  const priceCapped = nonzeroUsageChargeMicros !== undefined && maxChargeMicros !== undefined && nonzeroUsageChargeMicros > maxChargeMicros;
+  const chargeMicros = priceCapped ? maxChargeMicros : nonzeroUsageChargeMicros;
   const priceStatus = body.price_missing === true ? "missing" : priceCapped ? "estimated" : chargeMicros !== undefined ? "priced" : undefined;
   // Migration 0312 (token split) and 0309 (metadata_json) columns are named only when the caller supplied values.
   const extraColumns: string[] = [];
@@ -1051,7 +1056,38 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
   }
   return c.json({ settled: true, actual_tokens: body.actual_tokens, charge_micros: chargeMicros ?? null,
     provider_cost_micros: providerCostMicros ?? null, price_status: priceStatus ?? null, price_capped: priceCapped,
+    max_charge_micros: maxChargeMicros ?? null,
     deduplicated: (batch[2]?.meta.changes ?? 0) === 0 });
+});
+
+// Complete a previously recorded missing-price LLM row after authenticated generation evidence
+// or the 24-hour catalog fallback arrives. The event id stays stable, so retries cannot duplicate it.
+app.post("/internal/usage/llm-tokens/reservations/reprice", async (c) => {
+  const orgId = c.req.header("x-naelao-tenant-id") ?? "";
+  const body = await c.req.json<{ run_id?: string; provider_cost_usd?: number; charge_micros?: number; price_status?: "priced" | "estimated"; price_capped?: boolean }>().catch(() => null);
+  if (!orgId || !body?.run_id || body.run_id.length > 128 || !["priced", "estimated"].includes(body.price_status ?? "") ||
+      (body.provider_cost_usd !== undefined && (!Number.isFinite(body.provider_cost_usd) || body.provider_cost_usd < 0 || body.provider_cost_usd > 1_000_000)) ||
+      (body.charge_micros !== undefined && (!Number.isSafeInteger(body.charge_micros) || body.charge_micros < 0)) ||
+      (body.price_status === "priced" && body.provider_cost_usd === undefined) ||
+      (body.price_status === "estimated" && body.charge_micros === undefined)) return c.json({ error_code: "bad_request" }, 400);
+  const providerCostMicros = body.provider_cost_usd === undefined ? undefined : providerCostMicrosFromUsd(body.provider_cost_usd);
+  const chargeMicros = body.price_status === "estimated" ? body.charge_micros!
+    : body.provider_cost_usd !== undefined ? Math.max(1, chargeMicrosFromProviderCost(body.provider_cost_usd)) : body.charge_micros!;
+  const capRow = await c.env.PLATFORM_DB.prepare("SELECT SUM(max_charge_micros) AS max_charge_micros FROM llm_token_reservations WHERE org_id=? AND run_id=? AND max_charge_micros IS NOT NULL")
+    .bind(orgId, body.run_id).first<{ max_charge_micros: number | null }>();
+  const maxChargeMicros = capRow?.max_charge_micros;
+  if (!Number.isSafeInteger(maxChargeMicros) || (maxChargeMicros ?? 0) < 1 || chargeMicros > maxChargeMicros!) return c.json({ error_code: "charge_exceeds_reservation" }, 409);
+  const prior = await c.env.PLATFORM_DB.prepare("SELECT charge_micros,provider_cost_micros,price_status FROM usage_events WHERE org_id=? AND run_id=? AND event_type='llm_tokens' LIMIT 1")
+    .bind(orgId, body.run_id).first<{ charge_micros: number | null; provider_cost_micros: number | null; price_status: string | null }>();
+  if (prior && prior.price_status === body.price_status && prior.charge_micros === chargeMicros && prior.provider_cost_micros === (providerCostMicros ?? null)) {
+    return c.json({ repriced: true, deduplicated: true, charge_micros: chargeMicros, price_status: body.price_status });
+  }
+  if (!prior || prior.price_status !== "missing" || prior.charge_micros !== null) return c.json({ error_code: "missing_price_row_not_found" }, 409);
+  const result = await c.env.PLATFORM_DB.prepare(`UPDATE usage_events SET charge_micros=?,provider_cost_micros=?,price_status=?,metadata_json=json_set(json_set(COALESCE(metadata_json,'{}'),'$.price_reconciled',true),'$.price_capped',?)
+    WHERE org_id=? AND run_id=? AND event_type='llm_tokens' AND price_status='missing' AND charge_micros IS NULL`)
+    .bind(chargeMicros, providerCostMicros ?? null, body.price_status, body.price_capped === true ? 1 : 0, orgId, body.run_id).run();
+  return result.meta.changes === 1 ? c.json({ repriced: true, deduplicated: false, charge_micros: chargeMicros, price_status: body.price_status })
+    : c.json({ error_code: "missing_price_row_not_found" }, 409);
 });
 
 // Dictation (speech-to-text) metering. Holds ride the existing llm_token_reservations table (run_id 'stt:...',

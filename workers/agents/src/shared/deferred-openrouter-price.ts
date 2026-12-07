@@ -12,6 +12,8 @@ export interface DeferredOpenRouterPriceJob {
   inputTokens: number;
   outputTokens: number;
   maxChargeMicros: number;
+  fallbackInputUsdPerToken?: number;
+  fallbackOutputUsdPerToken?: number;
   createdAt: number;
   deadlineAt: number;
   attempts: number;

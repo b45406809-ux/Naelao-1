@@ -1,9 +1,12 @@
+import { chargeMicrosFromProviderCost } from "@naelao/billing-core";
+
 export interface OpenRouterGenerationExpectation {
   generationId: string;
   model: string;
   reservedAt: number;
   maxTokens: number;
   maxCredits: number;
+  maxChargeMicros?: number;
 }
 
 export interface VerifiedOpenRouterUsage {
@@ -37,7 +40,9 @@ export function verifyOpenRouterGenerationUsage(value: unknown, expected: OpenRo
       !Number.isFinite(createdAt) || createdAt < expected.reservedAt - 30_000 || createdAt > now + 30_000) return null;
   const tokens = (inputTokens as number) + (outputTokens as number);
   const credits = Math.ceil((costUsd as number) * 10_000);
-  if (!Number.isSafeInteger(tokens) || tokens > expected.maxTokens || credits > expected.maxCredits) return null;
+  const chargeMicros = chargeMicrosFromProviderCost(costUsd as number);
+  if (!Number.isSafeInteger(tokens) || tokens > expected.maxTokens || credits > expected.maxCredits ||
+      (expected.maxChargeMicros !== undefined && (!Number.isSafeInteger(expected.maxChargeMicros) || expected.maxChargeMicros < 1 || chargeMicros > expected.maxChargeMicros))) return null;
   return { generationId, model, inputTokens: inputTokens as number, outputTokens: outputTokens as number, costUsd: costUsd as number, createdAt };
 }
 

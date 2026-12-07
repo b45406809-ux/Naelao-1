@@ -122,7 +122,7 @@ import type { ScheduledJobGrantConfig } from "@naelao/security";
 import { renderExtensionVoiceResponse } from "../communications/voice-response.js";
 import { moderateInput } from "@naelao/llm-gateway";
 import { moderateText } from "@naelao/moderation";
-import { isPlatformPaidModel, evaluatePlanModelAccess, platformModelPricing, tokensToCredits, tokensToCreditsAtPrice, usdCostToCredits, estimateRequestCostCredits, infraTimeToCredits, providerCostMicrosFromUsd, chargeMicrosFromProviderCost, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
+import { isPlatformPaidModel, evaluatePlanModelAccess, platformModelPricing, resolveDeferredOpenRouterPrice, tokensToCredits, tokensToCreditsAtPrice, usdCostToCredits, estimateRequestCostCredits, infraTimeToCredits, providerCostMicrosFromUsd, chargeMicrosFromProviderCost, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
 import { getExecutionLimits, getPlanLimits } from "@naelao/entitlements";
 import { externalAnswerCredits, releaseExternalAnswerSpend, settleExternalAnswerSpend } from "./external-channel-spend.js";
 import { channelConnectorCallUsageEvent, projectLlmUsageEvent } from "./project-llm-usage.js";
@@ -138,6 +138,7 @@ import { REHEARSAL_TOOL_OUTPUT, type RehearsalRecorder } from "../script-engine/
 const REHEARSAL_MAX_STEPS = 12;
 import { fetchOpenRouterCatalog, findFreshOpenRouterPriceCandidate, isCheaperCompatiblePlannerFallback, isOpenRouterPlannerCandidate, type OpenRouterModelCandidate } from "../shared/openrouter-model-catalog.js";
 import { fetchOpenRouterGenerationUsage, retryDelayMs } from "../shared/openrouter-usage.js";
+import { createDeferredOpenRouterPriceJob, type DeferredOpenRouterPriceJob } from "../shared/deferred-openrouter-price.js";
 import {
   ScriptToolSurface,
   privacyBridgeCard,
@@ -2157,6 +2158,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
     await this.flushCanonicalUsageOutbox();
     await this.reconcileDecisionReservations();
+    await this.reconcileDeferredOpenRouterPrices();
     await this.retryPendingWorkerBranchRetirements();
     await this.pruneRunLogsFromAlarm();
 
@@ -9234,6 +9236,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         outputTokens: result.result?.output_tokens ?? 0,
         cachedInputTokens: result.result?.cached_input_tokens ?? 0,
         ...(typeof result.result?.cost_usd === "number" && !result.result.cost_unknown ? { providerCostUsd: result.result.cost_usd } : {}),
+        ...(result.result?.provider_generation_ids?.length ? { providerGenerationIds: result.result.provider_generation_ids } : {}),
         model: body.model,
         modelPricing,
         ...(openRouterRoute ? { openRouterPayer: openRouterRoute.payer } : {}),
@@ -12320,6 +12323,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     serviceIdentityId?: string | undefined; serviceAuthorizationRevision?: string | undefined;
     /** OpenRouter's reported charge for every billed call of this run (absent when any call lacked one). */
     providerCostUsd?: number | undefined;
+    /** OpenRouter generation identities used to reconcile a missing receipt after the run returns. */
+    providerGenerationIds?: string[] | undefined;
   }): Promise<void> {
     const { providerCostUsd } = params;
     const { spaceId, tenantId, projectId, userId, callerRole, hasSpendCap, tokensUsed, inputTokens, outputTokens, cachedInputTokens, model, modelPricing, notes, runId, tier, durationMs, sessionId, sessionCreditCeiling, projectSpendReserved, llmQuotaReserved, chargeInfraToProject, serviceIdentityId, serviceAuthorizationRevision } = params;
@@ -12387,9 +12392,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (llmQuotaReserved) await this.settleLlmTokenReservation(tenantId, runId, 0, notes);
       return;
     }
-    // B2: visibility only. A dynamic-price run without fresh evidence stays at 0 credits (never charged later) but its
-    // usage row is flagged `price_missing` so it can be found and priced by the owner.
-    const priceMissing = Boolean(tokensUsed && (inputTokens || outputTokens) && model?.startsWith("openrouter/") && !modelPricing);
+    // Platform OpenRouter usage without a verified receipt stays uncharged until the deferred
+    // generation reconciliation or 24-hour list-price fallback updates the same ledger row.
+    const priceMissing = Boolean(tokensUsed && (inputTokens || outputTokens) && model?.startsWith("openrouter/")
+      && !(typeof providerCostUsd === "number" && Number.isFinite(providerCostUsd) && providerCostUsd >= 0 && providerCostUsd < 1_000));
     const tokenCredits = tokensUsed ? inputTokens || outputTokens
       ? (model?.startsWith("openrouter/")
         // The served endpoint's actual charge comes first: OpenRouter picks the provider per call,
@@ -12470,12 +12476,26 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // project chats and their delegated workers — counts against the tenant's monthly plan
       // quota. One plan-quota event per run; project spend caps are tallied separately above.
       if (llmQuotaReserved) {
-        await this.settleLlmTokenReservation(tenantId, runId, tokensUsed, notes, {
+        const settledReservation = await this.settleLlmTokenReservation(tenantId, runId, tokensUsed, notes, {
           model_id: model ?? DEFAULT_WORKING_MODEL, cost_credits: tokenCredits,
           rate_card_version: runRateCard,
           ...(billedFromProviderCost && providerCostUsd !== undefined ? { provider_cost_usd: providerCostUsd } : {}),
           ...tokenSplit, ...(priceMissing ? { price_missing: true } : {}),
         });
+        if (priceMissing && model?.startsWith("openrouter/") && settledReservation?.max_charge_micros
+            && params.providerGenerationIds?.length) {
+          const job = createDeferredOpenRouterPriceJob({ tenantId, runId, reservationId: runId, model,
+            generationIds: params.providerGenerationIds, inputTokens, outputTokens,
+            maxChargeMicros: settledReservation.max_charge_micros,
+            ...(modelPricing ? { fallbackInputUsdPerToken: modelPricing.inputUsdPerToken * 1.1,
+              fallbackOutputUsdPerToken: modelPricing.outputUsdPerToken * 1.1 } : {}) });
+          await this.ctx.storage.put(`llm-deferred-price:${runId}`, job);
+          await this.rescheduleAgentAlarm();
+        } else if (priceMissing && model?.startsWith("openrouter/")) {
+          notes.push(!params.providerGenerationIds?.length
+            ? "Billing: provider cost is missing and no generation ID was returned; usage requires manual price review."
+            : "Billing: provider cost is missing but the reservation has no safe maximum; usage requires manual price review.");
+        }
       } else if (tokensUsed && this.env.BILLING_WORKER) {
         const modelId = model ?? DEFAULT_WORKING_MODEL;
         const provider = modelId.startsWith("claude-") ? "anthropic" : modelId.startsWith("gemini") ? "google"
@@ -12682,6 +12702,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         else if (row.status === "reserved" && row.reservedAt) candidates.push(Math.max(now + 1_000, row.reservedAt + 120_000));
       }
     }
+    if (typeof this.ctx.storage.list === "function") {
+      const priceJobs = await this.ctx.storage.list<DeferredOpenRouterPriceJob>({ prefix: "llm-deferred-price:", limit: 1000 });
+      for (const job of priceJobs.values()) {
+        if (!job || job.status === "settled" || job.status === "estimated" || job.status === "review") continue;
+        candidates.push(Math.max(now + 1_000, job.nextAttemptAt || job.deadlineAt));
+      }
+    }
     if (this.env.WORKER_BRANCH_RETENTION_ENABLED === "true" && typeof this.ctx.storage.list === "function") {
       const pending = await this.ctx.storage.list<{ nextAt?: number }>({ prefix: "worker-branch-retire-pending:", limit: 100 });
       for (const marker of pending.values()) candidates.push(Math.max(now + 1_000, marker?.nextAt ?? now + 60_000));
@@ -12692,6 +12719,82 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
     if (candidates.length) await this.ctx.storage.setAlarm(Math.min(...candidates));
     else await this.ctx.storage.deleteAlarm();
+  }
+
+  private async reconcileDeferredOpenRouterPrices(): Promise<void> {
+    if (!this.env.BILLING_WORKER || typeof this.ctx.storage.list !== "function") return;
+    const now = Date.now();
+    const jobs = await this.ctx.storage.list<DeferredOpenRouterPriceJob>({ prefix: "llm-deferred-price:", limit: 1000 });
+    for (const [key, job] of jobs) {
+      if (!job || job.status === "settled" || job.status === "estimated" || job.status === "review" || job.nextAttemptAt > now) continue;
+      let usageCostUsd: number | undefined;
+      if (now < job.deadlineAt) {
+        if (!this.env.OPENROUTER_API_KEY) {
+          await this.ctx.storage.put(key, { ...job, status: "review", nextAttemptAt: 0, failure: "openrouter_api_key_unavailable" });
+          continue;
+        }
+        let retry: { reason: string; retryAfter: string | null } | undefined;
+        let review: string | undefined;
+        let totalCost = 0;
+        let totalVerifiedTokens = 0;
+        for (const generationId of job.generationIds) {
+          const lookup = await fetchOpenRouterGenerationUsage(fetch, this.env.OPENROUTER_API_KEY, {
+            generationId, model: job.model, reservedAt: job.createdAt,
+            maxTokens: job.inputTokens + job.outputTokens,
+            maxCredits: Number.MAX_SAFE_INTEGER, maxChargeMicros: job.maxChargeMicros,
+          }, now);
+          if (lookup.state === "retry") { retry = lookup; break; }
+          if (lookup.state === "review") { review = lookup.reason; break; }
+          totalCost += lookup.usage.costUsd;
+          totalVerifiedTokens += lookup.usage.inputTokens + lookup.usage.outputTokens;
+        }
+        if (!review && !retry && totalVerifiedTokens > job.inputTokens + job.outputTokens) review = "generation_tokens_exceed_recorded_usage";
+        if (review) {
+          await this.ctx.storage.put(key, { ...job, status: "review", nextAttemptAt: 0, failure: review });
+          continue;
+        }
+        if (retry) {
+          const attempt = job.attempts + 1;
+          const delay = retryDelayMs(retry.retryAfter, attempt, now);
+          const updated: DeferredOpenRouterPriceJob = { ...job, status: attempt >= 12 ? "review" : "retry", attempts: attempt,
+            nextAttemptAt: attempt >= 12 ? 0 : Math.min(job.deadlineAt, now + delay), failure: retry.reason };
+          await this.ctx.storage.put(key, updated);
+          continue;
+        }
+        usageCostUsd = totalCost;
+      }
+      const fallback = usageCostUsd === undefined ? platformModelPricing(job.model) : undefined;
+      const resolved = resolveDeferredOpenRouterPrice({ ...(usageCostUsd !== undefined ? { usageCostUsd } : {}),
+        inputTokens: job.inputTokens, outputTokens: job.outputTokens, missingSince: job.createdAt, now,
+        maxChargeMicros: job.maxChargeMicros,
+        ...(fallback ? { inputUsdPerToken: fallback.inputUsdPerToken, outputUsdPerToken: fallback.outputUsdPerToken }
+          : job.fallbackInputUsdPerToken !== undefined && job.fallbackOutputUsdPerToken !== undefined
+            ? { inputUsdPerToken: job.fallbackInputUsdPerToken, outputUsdPerToken: job.fallbackOutputUsdPerToken } : {}) });
+      if (resolved.state === "pending") {
+        await this.ctx.storage.put(key, { ...job, status: "retry", nextAttemptAt: Math.min(job.deadlineAt, now + 60 * 60_000) });
+        continue;
+      }
+      if (resolved.state === "review") {
+        await this.ctx.storage.put(key, { ...job, status: "review", nextAttemptAt: 0, failure: resolved.reason });
+        continue;
+      }
+      const headers = await this.internalHeaders(job.tenantId, { "content-type": "application/json" });
+      const settlement = await this.env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/reprice", {
+        method: "POST", headers, body: JSON.stringify({ run_id: job.runId,
+          ...(usageCostUsd !== undefined ? { provider_cost_usd: usageCostUsd } : {}),
+          charge_micros: resolved.chargeMicros, price_status: resolved.priceStatus, price_capped: resolved.capped }),
+      }));
+      if (!settlement.ok) {
+        const attempt = job.attempts + 1;
+        await this.ctx.storage.put(key, { ...job, status: attempt >= 12 ? "review" : "retry", attempts: attempt,
+          nextAttemptAt: attempt >= 12 ? 0 : Math.min(job.deadlineAt, now + retryDelayMs(settlement.headers.get("retry-after"), attempt, now)),
+          failure: `billing_reprice_http_${settlement.status}` });
+        continue;
+      }
+      await this.ctx.storage.put(key, { ...job, status: resolved.priceStatus === "estimated" ? "estimated" : "settled",
+        ...(usageCostUsd !== undefined ? { providerCostUsd: usageCostUsd } : {}), settledChargeMicros: resolved.chargeMicros,
+        nextAttemptAt: 0, attempts: job.attempts + 1 });
+    }
   }
 
   private async reserveRunInferenceCost(args: {
@@ -12770,15 +12873,19 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   private async settleLlmTokenReservation(
     tenantId: string, runId: string, actualTokens: number, notes: string[],
     usage?: { model_id: string; cost_credits: number; rate_card_version: string; input_tokens?: number; output_tokens?: number; price_missing?: boolean; provider_cost_usd?: number },
-  ): Promise<void> {
-    if (!this.env.BILLING_WORKER) { notes.push("Billing: monthly LLM quota reservation service is unavailable."); return; }
+  ): Promise<{ max_charge_micros?: number } | undefined> {
+    if (!this.env.BILLING_WORKER) { notes.push("Billing: monthly LLM quota reservation service is unavailable."); return undefined; }
     try {
       const response = await this.env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/settle", {
         method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
         body: JSON.stringify({ run_id: runId, actual_tokens: actualTokens, ...(usage ?? {}) }),
       }));
-      if (!response.ok) notes.push(`Billing: monthly LLM quota settlement failed (${response.status}).`);
-    } catch (error) { notes.push(`Billing: monthly LLM quota settlement failed (${(error as Error).message}).`); }
+      if (!response.ok) { notes.push(`Billing: monthly LLM quota settlement failed (${response.status}).`); return undefined; }
+      const body = await readBoundedResponseJson<{ max_charge_micros?: number }>(response, 16 * 1024);
+      const maxChargeMicros = body.max_charge_micros;
+      return Number.isSafeInteger(maxChargeMicros) && (maxChargeMicros ?? 0) > 0
+        ? { max_charge_micros: maxChargeMicros! } : undefined;
+    } catch (error) { notes.push(`Billing: monthly LLM quota settlement failed (${(error as Error).message}).`); return undefined; }
   }
 
   private async releaseLlmTokenReservation(tenantId: string, runId: string): Promise<void> {

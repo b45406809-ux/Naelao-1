@@ -98,6 +98,17 @@ describe("llm reservation trim", () => {
         rate_card_version: "naelao-rate-ebe44805abb76ef8fc391a03f52237ccb642fe307c0cd8f8373d28986a358869" });
   });
 
+  it("never turns positive platform token usage into a zero charge", async () => {
+    const db = makeDb();
+    await post(db, "/internal/usage/llm-tokens/reservations/reserve", {
+      reservation_id: "zero-cost:1", run_id: "zero-cost", space_id: "s", estimated_tokens: 100, max_charge_micros: 5_000,
+    });
+    const settled = await post(db, "/internal/usage/llm-tokens/reservations/settle", {
+      run_id: "zero-cost", actual_tokens: 10, model_id: "openrouter/example/model", provider_cost_usd: 0,
+    });
+    expect(settled.body).toMatchObject({ charge_micros: 1, provider_cost_micros: 0, price_status: "priced" });
+  });
+
   it("caps anomalous provider receipts at the amount reserved before dispatch", async () => {
     const db = makeDb();
     expect((await post(db, "/internal/usage/llm-tokens/reservations/reserve", {
@@ -110,6 +121,28 @@ describe("llm reservation trim", () => {
       price_status: "estimated", price_capped: true });
     expect(db.db.prepare("SELECT charge_micros,provider_cost_micros,price_status,metadata_json FROM usage_events WHERE run_id='capped'").get())
       .toEqual({ charge_micros: 15_000, provider_cost_micros: 999_000_000, price_status: "estimated", metadata_json: '{"price_capped":true}' });
+  });
+
+  it("reprices a missing-cost row once from deferred evidence and respects the original ceiling", async () => {
+    const db = makeDb();
+    await post(db, "/internal/usage/llm-tokens/reservations/reserve", {
+      reservation_id: "deferred:1", run_id: "deferred", space_id: "s", estimated_tokens: 500, max_charge_micros: 15_000,
+    });
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/settle", {
+      run_id: "deferred", actual_tokens: 100, input_tokens: 80, output_tokens: 20,
+      model_id: "openrouter/example/model", price_missing: true,
+    })).body).toMatchObject({ settled: true, charge_micros: null, price_status: "missing", max_charge_micros: 15_000 });
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/reprice", {
+      run_id: "deferred", provider_cost_usd: 0.001, charge_micros: 11_500, price_status: "priced",
+    })).body).toMatchObject({ repriced: true, deduplicated: false, charge_micros: 1_150 });
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/reprice", {
+      run_id: "deferred", provider_cost_usd: 0.001, charge_micros: 11_500, price_status: "priced",
+    })).body).toMatchObject({ repriced: true, deduplicated: true, charge_micros: 1_150 });
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/reprice", {
+      run_id: "deferred", charge_micros: 15_001, price_status: "estimated",
+    })).status).toBe(409);
+    expect(db.db.prepare("SELECT charge_micros,provider_cost_micros,price_status FROM usage_events WHERE run_id='deferred'").get())
+      .toEqual({ charge_micros: 1_150, provider_cost_micros: 1_000, price_status: "priced" });
   });
 
   it("rejects group attribution without both its payer and bot owner", async () => {
