@@ -3856,7 +3856,7 @@ D10.M10 Commerce connectors (Whop, Gumroad)
 **D10.M7 Reconciliation**
 
 - **D10.M7.1 OpenRouter daily reconciliation** — *Contract*: daily job compares Σ `provider_cost_micros` per day with OpenRouter activity/credits used for the platform key (endpoint to verify; treat as unverified) and with per-generation lookups for a 1% sample; mismatch > 0.5% raises an ops alert. *Code*: generation verification exists for decisions only. *Tests*: T1-5 recorded fixtures with 3 missing generations → alert lists them.
-- **D10.M7.2 Carrier/email/sandbox reconciliation** — existing modules (`managed-carrier-billing.ts`, `billing-reconciliation.ts`, `telnyx-cost-poller`). *Tests*: keep existing; add T0 for idempotent import.
+- **D10.M7.2 Carrier/email/sandbox reconciliation** — reuse `managed-carrier-billing.ts`, `billing-reconciliation.ts` and `twilio-cost.ts`. *Tests*: keep existing coverage and add T0 for idempotent receipt import.
 
 **D10.M8 Checkout, dunning, payouts**
 
@@ -4109,7 +4109,7 @@ D10.M10 Commerce connectors (Whop, Gumroad)
 |---|---|---|
 | Outbound webhooks | `packages/webhooks/src/index.ts` (`signWebhookPayload` `t=…,v1=…`, `verifyWebhookSignature` 300 s tolerance, `enqueueWebhook`, `deliverWebhook` with SSRF-checked manual redirects, retries 30/60/300/1800 s) | **Not called by any worker** (`enqueueWebhook`/`deliverWebhook` have no callers). `enqueueWebhook` puts the **signing secret in the queue message body**. `webhook_subscriptions` only referenced in erasure. |
 | Inbound ingress | `packages/webhooks/src/ingress.ts` (stripe/github/shopify), `replay-lake.ts` (R2 archive + replay), `schema-repair.ts`, `lenient-zod.ts` | Used? imported by 3 files (`NaelaoAgentDO.ts`, `vault-proxy.ts`, `SpaceDO.ts`) — verify which exports. |
-| Provider webhooks | `communications/telnyx-webhook.ts`, `workers/email/src/webhooks.ts`, billing LS/Whop | Live; per-provider dedupe (e.g. SpaceDO `processed_webhook_events`). |
+| Provider webhooks | `communications/phone-webhooks.ts` (Twilio), `workers/email/src/webhooks.ts`, billing LS/Whop | Verify live reachability and per-provider dedupe, for example SpaceDO `processed_webhook_events`. |
 | Idempotency package | `packages/idempotency` (`D1IdempotencyStore`, `withIdempotency`) | **0 imports**; table `idempotency_keys` only swept/erased. |
 | Queues | `naelao-agent-ticks` (+DLQ), channel sessions, notifications, events (`workers/workflows/src/queue-consumer.ts` schema-validated, unknown → retry → DLQ), billing events | Live. |
 | Realtime | `workers/ws-gateway/src/index.ts` (`WsHubDO` one per tenant, hibernation, presence table, `/broadcast` filtered by `spaceId` only), `packages/http/src/realtime.ts` (`broadcastSpaceEvent`, 14 call sites) | `/broadcast` auth = raw `PLATFORM_SECRET` in header, `!==` comparison, **open when secret unset** (`if (expectedSecret && …)`); no per-user/per-chat filter; no sequence numbers; missing `spaceId` → whole tenant. |
@@ -4147,7 +4147,7 @@ D10.M10 Commerce connectors (Whop, Gumroad)
 
 **D20.4 Extreme scenarios** — queue redelivers the same message 10× within 1 s (one effect, T0); webhook receiver returns 410 (disable at once); 1,000-member Space live event fan-out (T1); mobile client offline 2 h then reconnect (resync, T2); WebSocket message 64 kB+ (rejected, exists); hibernated DO wakes with 500 sockets (session restore, T0); cross-tenant broadcast with wrong tenant header (rejected by HMAC binding tenant, T0).
 
-**D20.5 Data seeding** — receiver mock service (local) with programmable failures; 1,000-member Space; two-browser personas (owner/admin); recorded provider webhook payloads (Telnyx, email, LS, Whop).
+**D20.5 Data seeding** — receiver mock service (local) with programmable failures; 1,000-member Space; two-browser personas (owner/admin); recorded provider webhook payloads (Twilio, email, LS, Whop).
 
 **D20.6 Benchmarks** — WEBHOOK-DELIV (10,000 deliveries to a flaky receiver 30% 5xx: delivered ≥ 99.9% in 24 h simulated, duplicates handled by receiver id, T1/T4 vs Svix); RT-CATCHUP (reconnect after 30 s/5 min/1 h: lost events 0 within buffer, T1); RT-FANOUT (p95 fan-out latency 2,000 sockets < 200 ms, T1); DEDUPE (100k redeliveries, 0 duplicate effects, T0).
 
@@ -4155,7 +4155,7 @@ D10.M10 Commerce connectors (Whop, Gumroad)
 
 **D20.8 Ordered work list**
 
-1. Fix `/broadcast` auth: HMAC, constant-time, fail closed (T0-14). 2. Audience filtering in WsHubDO (T0-15, T2-1). 3. Seq + catch-up buffer (T0-16, T0-17). 4. Adopt `@naelao/idempotency` in one inbound path (Telnyx) then all (T0-1…T0-3). 5. Remove secret from webhook queue message (load by delivery id). 6. Subscriptions API + delivery consumer + catalogue (T0-6…T0-11). 7. Consumer contract tests for each queue (T0-19). 8. Shard hub per space when large (T1-1).
+1. Fix `/broadcast` auth: HMAC, constant-time, fail closed (T0-14). 2. Audience filtering in WsHubDO (T0-15, T2-1). 3. Seq + catch-up buffer (T0-16, T0-17). 4. Adopt `@naelao/idempotency` in one inbound path (Twilio) then all (T0-1…T0-3). 5. Remove secret from webhook queue message (load by delivery id). 6. Subscriptions API + delivery consumer + catalogue (T0-6…T0-11). 7. Consumer contract tests for each queue (T0-19). 8. Shard hub per space when large (T1-1).
 
 ---
 
@@ -4468,7 +4468,7 @@ D11.M1 Registry · D11.M2 MCP client · D11.M3 Provider routing (Composio/Pipedr
 
 | Component | Files (read) | Notes |
 |---|---|---|
-| Adapter contract | `workers/agents/src/launchpad/channels.ts` (393): `ChannelType = email|slack|discord|whatsapp|telegram`, adapters with `normalizeInbound`, `formatOutbound`, `verifySignature`; Twilio WhatsApp adapter | No SMS or widget adapter in this union; SMS lives in Telnyx files (D13) |
+| Adapter contract | `workers/agents/src/launchpad/channels.ts` (393): `ChannelType = email|slack|discord|whatsapp|telegram`, adapters with `normalizeInbound`, `formatOutbound`, `verifySignature`; Twilio WhatsApp adapter | No SMS or widget adapter in this union; SMS follows the Twilio telephony contract in D13 |
 | Public ingress | router `workers/router/src/index.ts:437-480` → agents `index.ts:8350` (platform-inbound, pairing), `:8955` (per-Space), `:9204` (WhatsApp extension app webhook), Telegram extension path | Signature checked before work |
 | Pairing | `launchpad/channel-pairing.ts` (260) | Scan-to-connect tokens in `AGENT_CACHE` |
 | Media | `launchpad/{whatsapp,telegram,slack,discord}-media.ts`, `channels/channel-attachment-store.ts` | Downloads happen **inside** the webhook request |
@@ -4487,7 +4487,7 @@ Half-built, dead, duplicated or risky:
 4. **Discord inbound is likely non-functional**: Discord delivers channel messages over the Gateway WebSocket, not HTTP; the HTTP interactions endpoint sends signed `PING`(type 1)/interaction payloads that must be answered `{type:1}`. `discordAdapter.normalizeInbound` expects a Message object and there is no PING handler (`channels.ts:165-200`). (verify with T2)
 5. **Outbound limits** (E-4): no chunking, no Markdown→channel formatting (adapters' `formatOutbound` exists but notifications sends raw `message`), WhatsApp interactive buttons not capped at 3 / 20-char titles, no 24-hour window handling.
 6. **Single DO per Space for all customer chats**: hot-spot at scale (1,000 concurrent customers on one bot), and an unrelated owner run on the same DO competes.
-7. **No SMS STOP/HELP handling** found in `communications/` (grep for STOP/opt-out returned nothing). Carrier rules (US 10DLC) require it. (verify Telnyx messaging-profile auto-handling)
+7. **SMS STOP/HELP handling** — verify Twilio Messaging Service Advanced Opt-Out, local suppression before dispatch and provider opt-out events.
 8. Stale comment says LLM credentials come from `NAELAO_AIG_TOKEN` (CF AI Gateway) — contradicts the owner's OpenRouter-only decision (`index.ts:~9183`).
 9. `NaelaoAgentDO.handleTurnDelegation` uses `sql.exec("BEGIN IMMEDIATE")` (`:10387`); Durable Object SQLite does not permit explicit transaction statements via `exec` (Cloudflare requires `transactionSync`) — verify; if confirmed, channel @mention handoff fails at runtime (owned by D07 but surfaces in group/customer chats).
 10. Pairing error copy says "Multi-Space/project pairing is not available yet": one customer phone number can only talk to one bot on the platform WhatsApp number.
@@ -4561,7 +4561,7 @@ D12.M1 Ingress · D12.M2 Normalize and dedupe · D12.M3 Session and routing · D
 
 **D12.M5.4 SMS opt-out**
 - *Contract*: STOP/UNSUBSCRIBE/CANCEL/END/QUIT → suppress, confirm once; HELP → info; START → resubscribe; suppression enforced on every outbound.
-- *Code*: missing (verify Telnyx profile).
+- *Code*: verify Twilio Advanced Opt-Out configuration and the local suppression path.
 - *Tests*: T0 STOP then bot reply attempt → blocked.
 
 **D12.M6 Media in and out**
@@ -4761,6 +4761,29 @@ Risky:
 - All speech goes through OpenRouter (owner decision 8); usage is admitted and billed before audio is processed; raw call audio is not stored without consent.
 - "Flawless" = turn latency p50 ≤ 1.2 s / p95 ≤ 2.0 s caller-side (proposed), barge-in stops speech within 300 ms, WER ≤ 10 % on clean English and ≤ 20 % on 8 kHz phone audio, 0 unbilled audio seconds, 0 calls without required consent prompt.
 
+**Telephony provider decision (2026-12-07).** Twilio is the sole provider for PSTN, SMS
+and telephony media in Naelao. Use Twilio for Naelao-provided numbers and any
+supported customer-owned telephony connection. This decision is driven by
+onboarding separate US businesses using pay-as-you-go subaccounts and
+business-specific phone numbers. Compare the full cost of onboarding,
+registration, number rental, carrier fees, messages and voice when estimating
+customer economics. Verify the business profile, brand, campaign and number
+association before sending eligible US 10DLC traffic. Track both registration
+and recurring charges in quotes. Keep carrier-managed WhatsApp and direct Meta
+WhatsApp as separate channel workflows. [Twilio ISV onboarding](https://www.twilio.com/docs/messaging/compliance/a2p-10dlc/onboarding-isv)
+· [Twilio subaccounts](https://www.twilio.com/docs/iam/api/subaccounts)
+
+**Implementation scope.** Inventory existing carrier bindings, resources,
+account credentials, webhooks, schedulers, extension dispatch and billing.
+Reuse the Twilio paths and shared controls. Retire the previous carrier from
+provisioning, BYOK, imports, routing, fallback, provider discovery, AgentPort,
+configuration, secrets and live acceptance. Plan authorized porting or rebinding
+for existing numbers, drain in-flight work, reconcile balances and retain
+historical receipts and audit evidence. Verify Twilio account and number
+isolation, SMS opt-out, voice consent, receipts and usage before cutover.
+Do not initiate a paid purchase, number port or release as part of documenting
+this decision.
+
 **D13.1 Current implementation map**
 
 | Component | Files (read) | Notes |
@@ -4771,13 +4794,13 @@ Risky:
 | Generic pipeline | `voice-pipeline.ts` (Cloudflare Calls participant, receptionist prompt, GLM 5.3 Flash, max 120 tokens) | Stale comment says "Workers AI is used here only for STT/TTS" |
 | Dictation | `dictation-stt.ts` (≤4 MB, ≤300 s, plan quotas, BYOK, default `openai/whisper-large-v3-turbo`), router `/api/voice/transcribe` (D-023 open: unused, unauthenticated) | |
 | Model catalogs | `packages/billing-core/src/openrouter-stt-catalog{,.data}.ts` (snapshot 2026-11-30, 30 rows), `media-models.ts` (media STT default `google/gemini-2.5-flash-lite`, TTS `openai/gpt-audio-mini`) | Two STT defaults |
-| Telephony | `communications/phones.ts` (2,048; actions `phone-*`; default policy: speech input **off**, voicemail off, max call 300 s, 20 calls/day), `phone-webhooks.ts`, `phone-lifecycle.ts`, `phone-provider.ts`, `telnyx-live-calls.ts` (owner calls require one-time code; extension calls ≤5 concurrent per binding; voice consent via DTMF), `telnyx-extension-voice-runtime.ts`, `telnyx-media-bridge.ts`, `voice/telnyx-telephony.ts`, `voice/twilio-*.ts`, cost: `telnyx-voice-cost.ts`, `twilio-cost.ts`, `managed-carrier-billing.ts` | Flags `TELNYX_EXTENSION_STREAMING_ENABLED/ACCEPTED` |
+| Telephony | `communications/phones.ts`, `phone-webhooks.ts`, `phone-lifecycle.ts`, `phone-provider.ts`, `voice/twilio-telephony.ts`, `twilio-cost.ts` and `managed-carrier-billing.ts` | Trace existing Twilio capabilities before implementing the target below. |
 | Credentials audio | `workers/credentials/src/audio-stream.ts` (audio egress with purpose `assistant-audio`, 900 KiB transcription bodies) | Vault holds BYOK |
 | SDK | `packages/agent-sdk/src/{assistant-voice,assistant-voice-catalog,voice-channel,voice-stream,template-stt}.ts` | `template-stt.js` and `.ts` both tracked (duplicate) |
 | UI | `AssistantPhonePanel.tsx` (1,136), `AssistantVoicePanel.tsx`, `OwnerVoiceCall.tsx`, `phone-extension-readiness.ts` | |
 
 Risky:
-1. **E-6 latency**: every stage is blocking. Estimated owner turn = 650 ms endpoint + STT upload/transcribe (~0.5–1.5 s) + full planner run (≥1–5 s, it may run tools) + full TTS synthesis (~0.5–2 s) before the first audio byte. Competitor caller-side medians: Vapi 1,558 ms, Retell 1,740 ms (openbenchmarks via https://telnyx.com/resources/voice-ai-latency-benchmark, competitor-published, through Aug 2026); vendor claims Vapi p50 < 500 ms target, Retell ~600 ms server-side (same source and https://www.retellai.com/resources/ai-voice-agent-latency-face-off-2025).
+1. **E-6 latency**: every stage is blocking. Estimated owner turn = 650 ms endpoint + STT upload/transcribe (~0.5–1.5 s) + full planner run (≥1–5 s, it may run tools) + full TTS synthesis (~0.5–2 s) before the first audio byte.
 2. **TTS length mismatch**: planner answers up to 4,000 chars; `OpenRouterLiveTTS.synthesize` throws `voice_tts_text_invalid` above 2,000 chars (verify whether `agents/voice` splits sentences before calling `synthesize`; if not, long answers are silent errors).
 3. **Fixed-threshold VAD** (RMS 520) fails in noise (cars, cafés) and on quiet speakers; no adaptive noise floor, no semantic end-of-turn.
 4. **Backpressure is fatal**: a second utterance while one is queued ends the session (`voice_transcription_backpressure`).
@@ -4813,7 +4836,7 @@ D13.M1 Capture/VAD · D13.M2 STT · D13.M3 Turn logic (planner/receptionist) · 
 
 **D13.M2.2 Phone-band STT**
 - *Contract*: 8 kHz μ-law from carriers is upsampled correctly before STT; WER on phone audio measured separately.
-- *Code*: `telnyx-media-bridge.ts`, `pcm-speech.ts`.
+- *Code*: trace the Twilio Media Streams WebSocket handling and `pcm-speech.ts`. Verify 8 kHz μ-law decode and resampling at ingress.
 - *Tests*: T1 LibriSpeech resampled to 8 kHz μ-law and back → WER delta vs clean ≤ +8 points.
 
 **D13.M3.1 Owner voice turn**
@@ -4840,29 +4863,29 @@ D13.M1 Capture/VAD · D13.M2 STT · D13.M3 Turn logic (planner/receptionist) · 
 - *Code*: `VoiceSession.bargeIn`, `generation` counter; live TTS honours `AbortSignal`.
 - *Tests*: T0 speech frame during sendAudio → `stopAudio` called before next frame; T1 measure stop latency with fake transport clock.
 
-**D13.M6.1 Number search/order/release (Telnyx/Twilio)**
+**D13.M6.1 Twilio number search, purchase and release**
 - *Contract*: quote → owner approval → order → reconcile; release deferred and reconciled; idempotent command ids; paid purchase is behind the authorization gate (CLAUDE.md).
-- *Code*: `phones.ts` actions `phone-telnyx-search|quote|order|approve|reconcile|release`, sweeps.
+- *Code*: trace `phones.ts`, `twilio-number-search.ts`, `twilio-number-pricing.ts` and `twilio-telephony.ts`. Verify each lifecycle action through the normal caller.
 - *Tests*: T0 order timeout → `uncertain` + reconcile, never re-order; T0 double approve → one order.
 - *Metrics*: orphaned numbers (billed, unbound) = 0.
 
 **D13.M6.2 Call webhooks**
-- *Contract*: Ed25519 verify (`telnyx-signature-ed25519` + timestamp window), event-id dedupe (`telnyx-ingress-journal.ts`), out-of-order events tolerated (hangup before answered).
-- *Code*: `telnyx-webhook.ts`, `telnyx-live-calls.ts`.
-- *Tests*: T0 replayed event → no second action; T0 `call.hangup` before `call.answered` → state ended, no answer command sent.
+- *Contract*: validate `X-Twilio-Signature` against the actual callback URL and parameters. Check account, number binding and call or message SID, dedupe replayed events and make terminal state monotonic.
+- *Code*: trace `phone-webhooks.ts` and the Twilio callback routes for customer voice.
+- *Tests*: T0 replayed event → no second action. A completed callback followed by a delayed answered callback leaves the call completed.
 
 **D13.M6.3 Live call limits**
-- *Contract*: `maxCallSeconds` enforced by a timer that hangs up with a goodbye; daily inbound cap; ≤5 concurrent extension calls per binding (`maxConcurrentTelnyxExtensionCalls`).
+- *Contract*: `maxCallSeconds` enforced by a timer that hangs up with a goodbye; daily inbound cap; ≤5 concurrent extension calls per binding.
 - *Tests*: T0 call at 301 s → hangup command; T0 6th concurrent call → busy message.
 
 **D13.M7 Consent and recording**
 - *Contract*: AI disclosure at call start ("You're speaking with an automated assistant") default on; recording/transcription consent via DTMF or spoken yes where required by jurisdiction (two-party consent states); no raw audio stored without consent; transcripts retained per bot policy.
-- *Code*: DTMF consent for extension streaming (`telnyx-live-calls.ts:384-397`); disclosure default (verify).
+- *Code*: verify consent and DTMF in the Twilio call path before enabling recording, transcription or streaming.
 - *Tests*: T0 consent denied → keypad-only path, no audio forwarded to STT; T2 recorded call flow shows disclosure text.
 
 **D13.M8 Admission and cost**
 - *Contract*: reserve audio seconds before STT/TTS; settle actual; uncertain calls reconciled (D-024); per-plan quotas; caller-pays in groups (owner decision 5) and bot-owner-pays in customer calls (R-E5).
-- *Code*: `audio-usage-admission.ts`, `dictation-stt.ts`, `telnyx-voice-cost.ts`, `twilio-cost.ts`, `managed-carrier-billing.ts`.
+- *Code*: `audio-usage-admission.ts`, `dictation-stt.ts`, `twilio-cost.ts`, `managed-carrier-billing.ts`.
 - *Tests*: T0 billing down → STT denied; T0 whisper timeout then fallback success → first reservation released or settled once (D-024 regression).
 - *Metrics*: unbilled audio seconds = 0; reservation leak count = 0.
 
@@ -4883,7 +4906,6 @@ D13.M1 Capture/VAD · D13.M2 STT · D13.M3 Turn logic (planner/receptionist) · 
 |---|---|---|---|
 | Pipecat (OSS, BSD-2) | https://github.com/pipecat-ai/pipecat | Frame pipeline STT→LLM→TTS with streaming and interruption; read `pipeline/` and VAD + smart-turn analyzers | B14 turn latency on identical prompts and models (T4 local) |
 | LiveKit Agents (OSS, Apache-2.0) | https://github.com/livekit/agents | Turn detector model, preemptive generation; read `voice/agent_activity` | B14, B15 barge-in |
-| Vapi | https://telnyx.com/resources/voice-ai-latency-benchmark | caller-side median 1,558 ms (openbenchmarks, competitor-published) | B14 must beat ≤1.5 s median |
 | Retell | https://www.retellai.com/resources/ai-voice-agent-latency-face-off-2025 | ~600 ms server-side claim; 1,740 ms caller-side (openbenchmarks) | B14 |
 | Bland | https://murf.ai/blog/best-ai-voice-agents (third-party review, unverified) | Outbound call campaigns | D13.7 outbound |
 | ElevenLabs Agents | https://elevenlabs.io/conversational-ai (unverified) | Low-latency TTS voices, turn-taking | B16 voice naturalness MOS (human panel, optional) |
@@ -4903,7 +4925,7 @@ D13.M1 Capture/VAD · D13.M2 STT · D13.M3 Turn logic (planner/receptionist) · 
 **D13.5 Data seeding**
 - Public: LibriSpeech test-clean/test-other (https://www.openslr.org/12), MUSAN noise (https://www.openslr.org/17), Common Voice subsets for multilingual (https://commonvoice.mozilla.org, CC0), FLEURS (https://huggingface.co/datasets/google/fleurs, unverified URL).
 - Synthetic call scripts (20 scenarios: booking, FAQ, transfer, angry caller, barge-in) rendered to audio once with the default TTS and cached (one-time cost < $0.50, record it).
-- Staging: one Telnyx test number (only with owner approval — paid purchase gate), fixture webhook payloads otherwise.
+- Staging: one Twilio test number (only with owner approval — paid purchase gate), fixture webhook payloads otherwise.
 
 **D13.6 Benchmarks**
 
@@ -4953,7 +4975,7 @@ D13.M1 Capture/VAD · D13.M2 STT · D13.M3 Turn logic (planner/receptionist) · 
 | Daemon | `packages/bridge/` (Node 22 CLI; bubblewrap on Linux, digest-pinned Docker on macOS/Windows; encrypted Ed25519 identity; 16 MiB artifact transfer in 8 KiB chunks; systemd/launchd/Windows service files) | Not in catalog as D16 |
 | AgentPort service | `workers/agentport/src/index.ts` (632: auth register/login PBKDF2 100k, API keys, OAuth server, `/mcp` JSON-RPC with 25 tools), `core/routes.ts` (1,143), `core/core.ts`, `naelao-email.ts`, `notifications.ts`, `org-link.ts` | `agentport.naelao.com` (D-019 fixed) |
 | AgentPort CLI/SDK | `packages/agentport-cli/src/agentport.js` (passwords passed as `--json` argv), `packages/agentport-sdk`, `packages/agentport-provider-sdk` | |
-| Naelao↔AgentPort sync | `communications/userport-agentport-sync.ts` (809), `agentport-share-reconciliation.ts`, `telnyx-agentport.ts`, `higgsfield-agentport.ts`, `workers/sandboxes/src/agent37-agentport*.ts` | Share/revoke with reconciliation sweeps |
+| Naelao↔AgentPort sync | `communications/userport-agentport-sync.ts` (809), `agentport-share-reconciliation.ts`, `higgsfield-agentport.ts`, `workers/sandboxes/src/agent37-agentport*.ts` | Share/revoke with reconciliation sweeps |
 | Computer use | `script-engine/prebuilt/computer-use.ts` (Tier 6 X11 `computer.action`/`computer.see`) | Requires Tier 6 container |
 | UI | `ProjectComputersPanel.tsx` (520, **no test**), `SpaceComputerPanel.tsx` | |
 
@@ -5136,7 +5158,7 @@ D16.M1 Enrollment and identity · D16.M2 Connect and session · D16.M3 Grants an
 - MCP reference servers: https://github.com/modelcontextprotocol/servers · Inspector: https://github.com/modelcontextprotocol/inspector
 - WorkOS integration comparison (Composio, Arcade, Nango, Pipedream): https://workos.com/blog/pipes-vs-nango-composio-arcade-paragon-and-merge
 - Composio integration platforms: https://composio.dev/content/ai-agent-integration-platforms · https://composio.dev/composio-vs-pipedream
-- Voice latency: https://telnyx.com/resources/voice-ai-latency-benchmark (competitor-published) · https://www.retellai.com/resources/ai-voice-agent-latency-face-off-2025 (vendor)
+- Voice latency: [Retell voice latency benchmark](https://www.retellai.com/resources/ai-voice-agent-latency-face-off-2025) (vendor-published).
 - Pipecat: https://github.com/pipecat-ai/pipecat · LiveKit Agents: https://github.com/livekit/agents
 - Intercom Fin metric: https://www.intercom.com/help/en/articles/11390083-check-on-how-fin-is-performing
 - Chatwoot: https://github.com/chatwoot/chatwoot · Botpress: https://github.com/botpress/botpress
@@ -6520,6 +6542,9 @@ staging:
 
 ## Appendix A — Component catalog (generated)
 
+The generated inventory is scoped to the supported telephony provider in D13.
+Refresh the catalog after the carrier cutover.
+
 Generated from `git ls-files` (3461 tracked files, 1089 non-test source files, 1265 test files). One row per source file = one leaf component. Domains come from path rules in `catalog.py`; the lead re-checks every D99 row and every row whose domain looks wrong.
 
 | Domain | Components | Lines | With a named test | Routes | Tables |
@@ -6831,15 +6856,10 @@ Generated from `git ls-files` (3461 tracked files, 1089 non-test source files, 1
 | C0546 | `workers/agents/src/communications/provider-events/ingest.ts` | 55 | IngestOutcome, IngestResult, DeliverResult, ingestProviderEvent |  |  | **none** |
 | C0547 | `workers/agents/src/communications/provider-events/meta.ts` | 73 | extractWhatsAppMessageTimestamp, verifyMetaSignature, metaProviderEventAdapter |  |  | meta-route.test.ts<br>meta-routes.test.ts<br>whatsapp-member-customer-test.test.ts<br>interactive.test.ts |
 | C0548 | `workers/agents/src/communications/provider-events/store.ts` | 54 | claimProviderEvent, releaseProviderEvent, deadLetterProviderEvent, ResolvedResource, resolveProviderResource, agentGrantIsActive … |  |  | lemon-squeezy.test.ts<br>platform-plan-billing.test.ts<br>reasoner-streaming.test.ts<br>ls-products.test.ts |
-| C0549 | `workers/agents/src/communications/provider-events/telnyx.ts` | 71 | decodeFixedBase64, verifyTelnyxWebhook, TelnyxEvent, authenticatedTelnyxEvent, telnyxProviderEventAdapter |  |  | bounded-phone-menu.test.ts<br>live-calls.test.ts<br>managed-carrier-billing.test.ts<br>managed-resource-lifecycle.test.ts |
 | C0550 | `workers/agents/src/communications/provider-events/types.ts` | 58 | HeaderBag, headerValue, VerifyWebhookInput, NormalizedProviderEvent, ProviderEventAdapter, ProviderEventEnvelope … |  |  | **none** |
 | C0551 | `workers/agents/src/communications/providers/agentmail.ts` | 85 | AGENTMAIL_PROVIDER, AGENTMAIL_SERVICE_ID, AGENTMAIL_INVENTORY_CONNECTION_MODE, AGENTMAIL_INVENTORY_PAGE_SIZE, AgentMailInventoryEnv, createAgentMailInventoryAdapter |  |  | unified-inbox.test.ts<br>assistant-channels.test.ts<br>channel-agentport-dispatch.integration.test.ts<br>agentport-provider-event-dispatch.test.ts |
 | C0552 | `workers/agents/src/communications/providers/contract.ts` | 68 | ProvisioningStrategy, CapabilityDescriptor, OperationCtx, ProviderResource, Page, ProvisionReq … |  |  | execution-pipeline.test.ts<br>managed-reconciliation-findings.test.ts<br>managed-resource-add.test.ts<br>naelao-email.test.ts |
 | C0554 | `workers/agents/src/communications/routes.ts` | 1511 | manageIdentity, dispatchCommunicationCommand, registerCommunicationRoutes | POST /internal/managed-services/capabilities/:provider/:serviceId/verify<br>POST /internal/managed-services/capabilities/:provider/:serviceId/disable<br>POST /internal/managed-services/offerings/:offeringId<br>POST /internal/managed-services/agreements/:agreementId<br>POST /internal/managed-services/agreements/:agreementId/approve<br>POST /internal/managed-services/agreements/:agreementId/revoke<br>+7 more |  | blueprint-subspace-roles.test.ts<br>routes.test.ts<br>agentmail.test.ts<br>communications.test.ts |
-| C0555 | `workers/agents/src/communications/telnyx-account.ts` | 81 | resolveTelnyxAccount, removeTelnyxAccount, telnyxAccountStatus, configureTelnyxAccount |  |  | telnyx-account.test.ts |
-| C0557 | `workers/agents/src/communications/telnyx-cost-poller.ts` | 63 | sweepTelnyxSmsCosts |  |  | telnyx-cost-poller.test.ts |
-| C0563 | `workers/agents/src/communications/telnyx-ingress-journal.ts` | 38 | claimTelnyxIngress, finishTelnyxIngress |  |  | telnyx-ingress-journal.test.ts |
-| C0565 | `workers/agents/src/communications/telnyx-send.ts` | 139 | sendApprovedTelnyxSms, reconcileTelnyxSms, observeTelnyxSmsCost |  |  | telnyx-send.test.ts |
 | C0570 | `workers/agents/src/communications/verification.ts` | 208 | receiveVerification, receiveSmsVerification, consumeVerification |  |  | phones.test.ts<br>verification.test.ts<br>phase4-security.test.ts |
 | C0581 | `workers/agents/src/do/ConcurrencyDO.ts` | 870 | SLOT_HOLD_TTL_MS, NODE_LEASE_TTL_MS, ConcurrencyDOEnv, ConcurrencyDO |  | appointment_slot_holds, compute_admission_cancellations, compute_admission_cursor, compute_admission_expirations, compute_admission_fence, compute_admission_rejections … | 08-concurrency.test.ts<br>concurrency-do.test.ts<br>ConcurrencyDO.test.ts<br>additional-do-request-boundaries.test.ts |
 | C0585 | `workers/agents/src/do/NaelaoAgentDO.ts` | 15695 | renderIngressMemory, citationsFromTrace, ASSISTANT_MEMORY_SCOPE, ProcessedError, processAgentException, AgentDOEnv … |  | action_claims, action_ledger, agent_memory, agent_runs, archived_messages, channel_extension_dispatches … | agent-config-self-heal.test.ts<br>assistant-permission-clamp.test.ts<br>assistant-policy-cache.test.ts<br>builder-tier-usage-gate.test.ts |
@@ -7100,7 +7120,7 @@ Generated from `git ls-files` (3461 tracked files, 1089 non-test source files, 1
 | C0433 | `packages/types/src/managed-billing-events.ts` | 47 | DunningProvider, DunningEventIdentity, DunningEventV1, DunningEventMessage, isDunningEventMessage |  |  | **none** |
 | C0482 | `workers/agents/src/channel-external-quota.ts` | 8 | opaqueExternalSubject |  |  | channel-external-quota.test.ts<br>whatsapp-member-customer-test.test.ts |
 | C0488 | `workers/agents/src/channels/channel-session-usage.ts` | 24 | channelSessionStorageUsageEvent |  |  | channel-session-usage.test.ts |
-| C0520 | `workers/agents/src/communications/managed-carrier-billing.ts` | 330 | ManagedTelnyxRateSchedule, managedSmsSegments, carrierUsdToCredits, managedTelnyxRateSchedule, managedCarrierBudgetKey, managedTelnyxCallCharge … |  |  | managed-carrier-billing.test.ts<br>telnyx-cost-poller.test.ts |
+| C0520 | `workers/agents/src/communications/managed-carrier-billing.ts` | 330 | managedSmsSegments, carrierUsdToCredits, managedCarrierBudgetKey |  |  | managed-carrier-billing.test.ts |
 | C0521 | `workers/agents/src/communications/managed-email-billing.ts` | 314 | NAELAO_EMAIL_SUBSCRIPTION_TYPE, EmailInboxPricing, parseEmailInboxPricing, emailOverageCredits, addMonthMs, enrollNaelaoEmailInboxSubscription … |  |  | managed-email-billing.test.ts |
 | C0531 | `workers/agents/src/communications/managed-service-billing.ts` | 157 | projectSpendComposedLimit, reserveManagedServiceCredits, markManagedServiceCreditsUncertain, settleManagedServiceCredits, releaseManagedServiceCredits |  |  | managed-limits-wiring.test.ts<br>naelao-email.test.ts |
 | C0591 | `workers/agents/src/do/external-channel-spend.ts` | 42 | ExternalAnswerUsage, ExternalModelPricing, externalAnswerCredits, settleExternalAnswerSpend, releaseExternalAnswerSpend |  |  | external-channel-spend.test.ts |
@@ -7280,12 +7300,7 @@ Generated from `git ls-files` (3461 tracked files, 1089 non-test source files, 1
 | C0540 | `workers/agents/src/communications/phone-lifecycle.ts` | 108 | detachAssistantPhonesForErasure, sweepAssistantPhoneHistory |  |  | phones.test.ts |
 | C0541 | `workers/agents/src/communications/phone-provider.ts` | 139 | PhoneProviderError, phoneProvider, phoneCredentialName, resolvePhoneCredentials, phonePublicOrigin, phoneCallbacks … |  |  | phones.test.ts<br>twilio-cost.test.ts |
 | C0542 | `workers/agents/src/communications/phone-webhooks.ts` | 625 | registerPhoneWebhooks | GET /assistant-phone/live-stream/:id/:ticket<br>POST /assistant-phone/twilio/:bindingId/:event |  | phones.test.ts |
-| C0543 | `workers/agents/src/communications/phones.ts` | 2048 | AssistantPhonePolicy, defaultPhonePolicy, validatePhonePolicy, AssistantPhoneBinding, assistantPhone, sweepTelnyxNumberOrders … |  |  | live-calls.test.ts<br>managed-carrier-billing.test.ts<br>phones.test.ts<br>telnyx-route.test.ts |
-| C0558 | `workers/agents/src/communications/telnyx-extension-audio-reconciliation.ts` | 51 | sweepTelnyxExtensionAudioUsage |  |  | telnyx-extension-voice-runtime.test.ts |
-| C0559 | `workers/agents/src/communications/telnyx-extension-audio.ts` | 73 | decodeTelnyxPcmuToPcm16k, encodePcm16kToTelnyxPcmu, encodeTelnyxPcmuBase64, TELNYX_PCMU_PACKET_BYTES, telnyxExtensionAudioLimits |  |  | telnyx-extension-audio.test.ts |
-| C0562 | `workers/agents/src/communications/telnyx-extension-voice-runtime.ts` | 332 | TelnyxStreamEventType, ExtensionStreamEventScope, TelnyxStreamDispatch, TelnyxExtensionVoiceUsageJournal, extensionAudioMaxCost, dispatchTelnyxExtensionStreamEvent … |  |  | telnyx-extension-voice-runtime.test.ts |
-| C0564 | `workers/agents/src/communications/telnyx-live-calls.ts` | 610 | dispatchTelnyxVoiceEvent |  |  | telnyx-live-calls.test.ts |
-| C0566 | `workers/agents/src/communications/telnyx-voice-cost.ts` | 140 | telnyxCallControlIdHash, observeTelnyxVoiceCallCost |  |  | phones.test.ts<br>telnyx-webhook.test.ts |
+| C0543 | `workers/agents/src/communications/phones.ts` | 2048 | AssistantPhonePolicy, defaultPhonePolicy, validatePhonePolicy, AssistantPhoneBinding, assistantPhone |  |  | live-calls.test.ts<br>managed-carrier-billing.test.ts<br>phones.test.ts |
 | C0568 | `workers/agents/src/communications/twilio-cost.ts` | 148 | observeTwilioSmsCost, observeTwilioExtensionCallCost |  |  | twilio-cost.test.ts |
 | C0571 | `workers/agents/src/communications/voice-response.ts` | 46 | renderExtensionVoiceResponse |  |  | voice-response.test.ts |
 | C0677 | `workers/agents/src/script-engine/prebuilt/assistant-phone.ts` | 60 | assistantPhone |  |  | worker-capabilities.test.ts |
@@ -7300,8 +7315,6 @@ Generated from `git ls-files` (3461 tracked files, 1089 non-test source files, 1
 | C0795 | `workers/agents/src/voice/pcm-speech.ts` | 20 | synthesizeVoicePcm |  |  | openrouter-direct.test.ts<br>pcm-speech.test.ts |
 | C0796 | `workers/agents/src/voice/planner-turn.ts` | 34 | dispatchOwnerVoiceTurn |  |  | planner-turn.test.ts |
 | C0797 | `workers/agents/src/voice/session-scope.ts` | 64 | verifyVoiceSession |  |  | session-scope.test.ts |
-| C0798 | `workers/agents/src/voice/telnyx-media-bridge.ts` | 162 | handleTelnyxMediaStream, telnyxPcmuCodec |  |  | **none** |
-| C0799 | `workers/agents/src/voice/telnyx-telephony.ts` | 170 | TelnyxCredentials, TelnyxAvailablePhoneNumber, TelnyxTelephony |  |  | telnyx-telephony.test.ts |
 | C0801 | `workers/agents/src/voice/twilio-number-search.ts` | 50 | AvailableTwilioLocalNumber, searchTwilioLocalNumbers |  |  | twilio-number-search.test.ts |
 | C0802 | `workers/agents/src/voice/twilio-telephony.ts` | 50 | TwilioVoiceCredentials, parseTwilioVoiceCredentials, generatePhoneCredentialToken, isE164, twilioFormParameters, validateTwilioFormWebhook … |  |  | **none** |
 | C0803 | `workers/agents/src/voice/voice-pipeline.ts` | 100 | WHISPER_MODEL, VOICE_LLM_MODEL, DEFAULT_TTS_MODEL, MAX_VOICE_FRAME_BYTES, MAX_VOICE_TURN_CHARS, MAX_VOICE_TRANSCRIPT_TURNS … |  |  | voice.test.ts |
@@ -7449,14 +7462,13 @@ Generated from `git ls-files` (3461 tracked files, 1089 non-test source files, 1
 | ID | Source | Lines | Key exports | Routes | Tables | Tests that name it |
 |---|---|---:|---|---|---|---|
 | C0301 | `packages/agent-sdk/src/tunnel-protocol.ts` | 121 | MachineAppObservation, MachineModelProfile, validateMachineApps, MachineHardware, MachineGrant, NamedMachine … |  |  | execution-environments.test.ts<br>tunnel-protocol.test.ts<br>15-tunnel-mesh.test.ts |
-| C0309 | `packages/agentport-cli/src/agentport.js` | 71 |  |  |  | agent-internal-headers.contract.test.ts<br>higgsfield-agentport.test.ts<br>managed-resource-add.test.ts<br>telnyx-agentport.test.ts |
+| C0309 | `packages/agentport-cli/src/agentport.js` | 71 |  |  |  | agent-internal-headers.contract.test.ts<br>higgsfield-agentport.test.ts<br>managed-resource-add.test.ts |
 | C0390 | `packages/sandboxes-core/src/space-computer.ts` | 135 | ComputerProfile, SpaceComputerSettings, DEFAULT_SPACE_COMPUTER, readSpaceComputerSettings, computerPlacement, projectAccountName … |  |  | space-computer.test.ts<br>agent37.test.ts |
 | C0461 | `workers/agentport/src/core/core.ts` | 146 | ACCOUNT_MODELS, AccountModel, ConnectionPurpose, DependencyType, AgentPrincipal, RegisteredService … |  |  | execution-environments.test.ts<br>core.test.ts<br>agentmail.test.ts<br>blackboard-wake.test.ts |
 | C0463 | `workers/agentport/src/core/routes.ts` | 1143 | agentPortRoutes |  |  | blueprint-subspace-roles.test.ts<br>routes.test.ts<br>agentmail.test.ts<br>communications.test.ts |
 | C0466 | `workers/agentport/src/index.ts` | 632 |  | GET /health<br>GET /.well-known/agentport/agents/:agentId/jwks.json<br>GET /.well-known/agentport/credentials/:jti/status<br>GET /auth<br>GET /.well-known/oauth-authorization-server<br>GET /oauth/authorize<br>+19 more |  | **none** |
-| C0502 | `workers/agents/src/communications/agentport-share-reconciliation.ts` | 121 | sweepManagedAgentPortShareRevocations |  |  | higgsfield-agentport.test.ts<br>telnyx-agentport.test.ts |
+| C0502 | `workers/agents/src/communications/agentport-share-reconciliation.ts` | 121 | sweepManagedAgentPortShareRevocations |  |  | higgsfield-agentport.test.ts |
 | C0516 | `workers/agents/src/communications/higgsfield-agentport.ts` | 217 | shareHiggsfieldWithAgentPort, revokeHiggsfieldAgentPortShare, authorizeHiggsfieldAgentOperation |  |  | higgsfield-agentport.test.ts |
-| C0556 | `workers/agents/src/communications/telnyx-agentport.ts` | 187 | shareTelnyxSmsWithAgentPort, revokeTelnyxAgentPortShare, authorizeTelnyxSmsViaAgentPort |  |  | telnyx-agentport.test.ts |
 | C0569 | `workers/agents/src/communications/userport-agentport-sync.ts` | 809 | discoverUserPortAgentPortConnector, syncUserPortAgentPortConnector, sweepUserPortAgentPortSyncs, revokeUserPortAgentPortConnector, sweepUserPortAgentPortRevocations, sweepUserPortAgentPortOperations … |  |  | userport-agentport-sync.test.ts |
 | C0584 | `workers/agents/src/do/LocalTunnelDO.ts` | 280 | LocalTunnelError, LocalTunnelDO |  |  | 15-tunnel-mesh.test.ts<br>LocalTunnelDO.test.ts |
 | C0682 | `workers/agents/src/script-engine/prebuilt/computer-use.ts` | 35 | computerUse |  |  | computer-use.test.ts<br>worker-capabilities.test.ts |
@@ -7496,8 +7508,6 @@ Generated from `git ls-files` (3461 tracked files, 1089 non-test source files, 1
 | C0402 | `packages/security/src/blueprint-validator.ts` | 180 | SecurityBlueprint, BlueprintRating, BlueprintSecurityResult, evaluateBlueprintSecurity |  |  | audit-blueprint-bounds.test.ts<br>blueprint-security.test.ts |
 | C0413 | `packages/security/src/marketplace-conformance.ts` | 305 | CONFORMANCE_RUNNER_VERSION, MIN_MARKETPLACE_FIXTURES, ConformanceRule, ConformanceFixture, ConformanceSuite, ConformanceReport … |  |  | marketplace-conformance.test.ts<br>marketplace-license-settlement.test.ts |
 | C0480 | `workers/agents/src/agent-templates.ts` | 60 | CustomAgentInput, customAgentToConfig |  |  | agent-templates.test.ts<br>agent-templates.test.ts |
-| C0560 | `workers/agents/src/communications/telnyx-extension-media.ts` | 183 | matchesTelnyxExtensionStreamStart, handleTelnyxExtensionMediaStream |  |  | telnyx-extension-media.test.ts |
-| C0561 | `workers/agents/src/communications/telnyx-extension-stream-session.ts` | 268 | ExtensionStreamSessionPin, ClaimedExtensionStreamSession, createTelnyxExtensionStreamSession, grantTelnyxExtensionStreamConsent, denyTelnyxExtensionStreamConsent, revokeTelnyxExtensionStreamConsent … |  |  | telnyx-extension-media.test.ts<br>telnyx-extension-stream-session.test.ts<br>telnyx-extension-voice-runtime.test.ts |
 | C0711 | `workers/agents/src/script-engine/prebuilt/skill-manager.ts` | 269 | skillManager |  |  | skill-manager-prebuilt.test.ts<br>worker-capabilities.test.ts |
 | C0742 | `workers/agents/src/script-engine/skill-health.ts` | 170 | RECENT_OUTCOME_WINDOW, MAX_RECORDED_ERROR_CHARS, BROKEN_AFTER_CONSECUTIVE_FAILURES, DEGRADING_AFTER_CONSECUTIVE_FAILURES, PROVEN_MIN_RUNS, recordRecentOutcome … |  |  | skill-self-improvement.test.ts<br>distill.test.ts |
 | C0743 | `workers/agents/src/script-engine/skill-library.ts` | 348 | computeStabilityScore, SkillLibrary |  |  | federation.test.ts<br>script-engine.test.ts<br>script-name-recoverable.test.ts<br>skill-manager-prebuilt.test.ts |
@@ -7575,7 +7585,6 @@ Generated from `git ls-files` (3461 tracked files, 1089 non-test source files, 1
 | ID | Source | Lines | Key exports | Routes | Tables | Tests that name it |
 |---|---|---:|---|---|---|---|
 | C0366 | `packages/http/src/realtime.ts` | 53 | RealtimeBroadcastEnv, broadcastSpaceEvent |  |  | realtime.test.ts |
-| C0567 | `workers/agents/src/communications/telnyx-webhook.ts` | 234 | registerTelnyxWebhook | POST /assistant-phone/telnyx/:bindingId<br>POST /assistant-phone/telnyx-managed |  | provider-events.test.ts<br>telnyx-route.test.ts<br>telnyx-webhook.test.ts |
 | C0899 | `workers/email/src/webhooks.ts` | 100 | WEBHOOK_EVENT_TYPES, WebhookEventType, SIGNATURE_HEADER, WEBHOOK_KEY_MIN_LENGTH, isWebhookEventType, webhookKeyUsable … |  |  | create-space-record.test.ts<br>quality-inventory.test.ts<br>routes.test.ts<br>agentmail.test.ts |
 | C1076 | `workers/workflows/src/queue-consumer.ts` | 107 | queue |  |  | shared-schemas.contract.test.ts<br>dunning-recovery.test.ts<br>queue-consumer.test.ts |
 | C1087 | `workers/ws-gateway/src/index.ts` | 357 | WsHubDO |  | presence | **none** |
@@ -7671,7 +7680,7 @@ Generated from `git ls-files` (3461 tracked files, 1089 non-test source files, 1
 | C0047 | `apps/portal/postcss.config.js` | 7 |  |  |  | **none** |
 | C0054 | `apps/portal/src/app/layout.tsx` | 20 | metadata, RootLayout |  |  | **none** |
 | C0056 | `apps/portal/src/app/page.tsx` | 48 | HomePage |  |  | **none** |
-| C0057 | `apps/portal/src/lib/account.ts` | 84 | AccountUser, getToken, getUser, logout, isAuthenticated, login … |  |  | auth-logout.test.ts<br>channel-agentport-dispatch.integration.test.ts<br>telnyx-route.test.ts<br>telnyx-cost-poller.test.ts |
+| C0057 | `apps/portal/src/lib/account.ts` | 84 | AccountUser, getToken, getUser, logout, isAuthenticated, login … |  |  | auth-logout.test.ts<br>channel-agentport-dispatch.integration.test.ts |
 | C0058 | `apps/portal/src/lib/api.ts` | 287 | Message, AgentRun, SessionCredentials, startSession, getMessages, sendMessage … |  |  | BusinessActionsPanel.test.tsx<br>FileViewer.test.tsx<br>MicroAppStorageStatus.test.tsx<br>dynamic-page-publisher-api.test.ts |
 | C0059 | `apps/portal/src/lib/i18n.ts` | 213 | Strings, getStrings |  |  | **none** |
 | C0060 | `apps/portal/src/lib/productAccount.ts` | 97 | ProductEndUser, getProductSession, clearProductSession, isSignedIn, signUp, logIn … |  |  | auth-logout.test.ts<br>productAccount.test.ts |
@@ -7884,7 +7893,7 @@ Files of 1,400+ lines hold many components. Each list below is a starting decomp
 
 ### `workers/agents/src/index.ts` — 13685 lines (C0601, D06 Models, inference and the agent loop)
 
-**HTTP routes (204):** `ALL /agents/*`; `ALL /customer-voice/twilio/*`; `ALL /internal/sandbox-workspaces/*`; `ALL /spaces/:spaceId/agentport`; `ALL /spaces/:spaceId/agentport/*`; `ALL /spaces/:spaceId/customer-voice/*`; `DELETE /spaces/:spaceId/assistant/artifacts/:artifactId`; `DELETE /spaces/:spaceId/assistant/memory/:category/:id`; `DELETE /spaces/:spaceId/connector-aliases/:aliasId`; `DELETE /spaces/:spaceId/llm-byok/:provider`; `DELETE /spaces/:spaceId/projects/:projectId/extensions/:installationId/connections/:connectionId`; `DELETE /spaces/:spaceId/sessions/:sessionId/uploads/:filename`; `GET /assistant-phone/telnyx-extension-media/:bindingId/:ticket`; `GET /assistant-phone/telnyx-media/:id/:ticket`; `GET /channels/pair-callback/:channel`; `GET /channels/whatsapp/extensions`; `GET /connectors`; `GET /connectors/:platform/oauth/callback`; `GET /connectors/:platform/provider-connect/callback`; `GET /connectors/custom-oauth/:connectorId/oauth/callback`; `GET /connectors/custom-oauth/:connectorId/oauth/redirect-uri`; `GET /connectors/directory`; `GET /connectors/status`; `GET /container-images`; `GET /extensions/oauth/slack/callback`; `GET /health`; `GET /internal/agent-config-lock/status`; `GET /local-tunnel/connect`; `GET /models/catalog`; `GET /skills/directory`; `GET /spaces/:spaceId/assistant/artifacts`; `GET /spaces/:spaceId/assistant/artifacts/:artifactId`; `GET /spaces/:spaceId/assistant/attachment-ocr`; `GET /spaces/:spaceId/assistant/capabilities`; `GET /spaces/:spaceId/assistant/channel-capabilities`; `GET /spaces/:spaceId/assistant/channel-extensions`; `GET /spaces/:spaceId/assistant/channels`; `GET /spaces/:spaceId/assistant/files`; `GET /spaces/:spaceId/assistant/files/*`; `GET /spaces/:spaceId/assistant/goal-activity`; `GET /spaces/:spaceId/assistant/memory`; `GET /spaces/:spaceId/assistant/sub-agents`; `GET /spaces/:spaceId/assistant/sub-agents/:workerId/workspace-conflicts/preview`; `GET /spaces/:spaceId/assistant/video-frame-analysis`; `GET /spaces/:spaceId/assistant/worker-usage`; `GET /spaces/:spaceId/channels/sessions`; `GET /spaces/:spaceId/channels/unanswered`; `GET /spaces/:spaceId/connector-aliases`; `GET /spaces/:spaceId/llm-byok`; `GET /spaces/:spaceId/llm-byok/models`; `GET /spaces/:spaceId/models/catalog`; `GET /spaces/:spaceId/projects/:projectId/assistant/project-journal/decisions`; `GET /spaces/:spaceId/projects/:projectId/assistant/worker-usage`; `GET /spaces/:spaceId/projects/:projectId/channel-extensions/:installationId/inbox`; `GET /spaces/:spaceId/projects/:projectId/channel-extensions/:installationId/inbox/export`; `GET /spaces/:spaceId/projects/:projectId/channel-extensions/:installationId/inbox/notes`; `GET /spaces/:spaceId/projects/:projectId/channel-extensions/:installationId/inbox/sla`; `GET /spaces/:spaceId/projects/:projectId/extensions/:installationId/connections/:connectionId`; `GET /spaces/:spaceId/projects/:projectId/extensions/:installationId/connections/:connectionId/routes/available`; `GET /spaces/:spaceId/projects/:projectId/main-runtime-private-state`; `GET /spaces/:spaceId/projects/:projectId/main-runtime-profile`; `GET /spaces/:spaceId/projects/:projectId/main-runtime-restart-recipes`; `GET /spaces/:spaceId/projects/:projectId/modal-operations`; `GET /spaces/:spaceId/projects/:projectId/runtime-budget-reservations`; `GET /spaces/:spaceId/projects/:projectId/runtime-installations/:installationId/containers/:containerId/artifact-transfers`; `GET /spaces/:spaceId/projects/:projectId/runtime-installations/:installationId/containers/:containerId/execution-profile`; `GET /spaces/:spaceId/projects/:projectId/runtime-installations/:installationId/containers/:containerId/profile`; `GET /spaces/:spaceId/projects/:projectId/workspace-retention`; `GET /spaces/:spaceId/sessions/:sessionId/agent/active-run`; `GET /spaces/:spaceId/sessions/:sessionId/agent/interrupted`; `GET /spaces/:spaceId/sessions/:sessionId/agent/runs/:runId`; `GET /spaces/:spaceId/sessions/:sessionId/agent/runs/:runId/stream`; `GET /spaces/:spaceId/sessions/:sessionId/agent/runs/:runId/trace`; `GET /spaces/:spaceId/sessions/:sessionId/approvals`; `GET /spaces/:spaceId/sessions/:sessionId/approvals/:approvalId`; `GET /spaces/:spaceId/sessions/:sessionId/connector-mode`; `GET /spaces/:spaceId/sessions/:sessionId/context-usage`; `GET /spaces/:spaceId/sessions/:sessionId/uploads`; `GET /spaces/:spaceId/tasks`; `GET /spaces/:spaceId/tasks/:taskId`; `GET /spaces/:spaceId/voice/stt-models`; `GET /templates/:templateId/skills`; `GET /tunnel/:tenantId/:spaceId/:machineId/connect`; `PATCH /spaces/:spaceId/assistant/attachment-ocr`; `PATCH /spaces/:spaceId/assistant/video-frame-analysis`; `PATCH /spaces/:spaceId/sessions/:sessionId/connector-mode`; `POST /agents/:agentId/script/run`; `POST /agents/custom`; `POST /channels/:channel/connect`; `POST /channels/:channel/inbound/:spaceId`; `POST /channels/platform-inbound/:channel`; `POST /channels/telegram/extensions/:spaceId/:installationId/:connectionId`; `POST /channels/whatsapp/extensions`; `POST /connectors/:platform/connect`; `POST /connectors/:platform/oauth/start`; `POST /connectors/:platform/provider-connect/start`; `POST /connectors/:platform/webhook/:spaceId`; `POST /connectors/custom-oauth/:connectorId/oauth/start`; `POST /internal/agent-approvals`; `POST /internal/agent-approvals/consume`; `POST /internal/agent-config-lock/:operation`; `POST /internal/agent-ticks/run`; `POST /internal/assistant-background-notification`; `POST /internal/attachments/channel-list`; `POST /internal/attachments/copy`; `POST /internal/attachments/describe-image`; `POST /internal/attachments/describe-video`; `POST /internal/attachments/inspect`; `POST /internal/attachments/list`; `POST /internal/attachments/ocr`; `POST /internal/attachments/read-image`; `POST /internal/attachments/read-text`; `POST /internal/attachments/transcribe`; `POST /internal/channel-extension-binding/verify`; `POST /internal/channel-extensions/provider-revocations`; `POST /internal/channel-extensions/session-state`; `POST /internal/channel-extensions/validate-handler`; `POST /internal/connectors/oauth/refresh`; `POST /internal/document-node-lease/:operation`; `POST /internal/phone-extension-dispatch`; `POST /internal/phone-extension-test`; `POST /internal/projects/hibernate`; `POST /internal/runtime/compute-admissions`; `POST /internal/sandbox-agent37-workspaces`; `POST /internal/scripts/run-durable`; `POST /internal/tasks/:taskId/run`; `POST /internal/triggers/fire`; `POST /internal/workflow-extensions/compile`; `POST /internal/workflows/effect`; `POST /internal/workspaces/archive/export`; `POST /internal/workspaces/archive/project-settings/export`; `POST /internal/workspaces/archive/project-settings/restore`; `POST /internal/workspaces/archive/restore`; `POST /internal/workspaces/checked-publish`; `POST /internal/workspaces/compat-read`; `POST /internal/workspaces/delete-project`; `POST /internal/workspaces/erase`; `POST /internal/workspaces/erasure-check`; `POST /internal/workspaces/erasure/replay`; `POST /internal/workspaces/erasure/restore-backup`; `POST /internal/workspaces/gc`; `POST /internal/workspaces/initialize`; `POST /internal/workspaces/legacy-write`; `POST /internal/workspaces/live-capability/search-and-verify`; `POST /internal/workspaces/migrate-existing-project`; `POST /internal/workspaces/migration-cutover`; `POST /internal/workspaces/migration-repair`; `POST /internal/workspaces/migration-restore`; `POST /internal/workspaces/migration-status`; `POST /internal/workspaces/retire-alias`; `POST /internal/workspaces/revision-restore`; `POST /internal/workspaces/session/revoke`; `POST /internal/workspaces/sessions`; `POST /operator/workspaces/live-runtime-observations`; `POST /operator/workspaces/live-runtime-observations/revoke`; `POST /skills/inherit`; `POST /skills/promote`; `POST /spaces/:spaceId/assistant/channels`; `POST /spaces/:spaceId/assistant/sub-agents/:workerId/workspace-conflicts/resolve`; `POST /spaces/:spaceId/channels/sessions/:sessionId/resume`; `POST /spaces/:spaceId/channels/sessions/:sessionId/takeover`; `POST /spaces/:spaceId/connector-aliases`; `POST /spaces/:spaceId/llm-byok/models/activate`; `POST /spaces/:spaceId/llm-byok/remove`; `POST /spaces/:spaceId/llm-byok/select`; `POST /spaces/:spaceId/projects/:projectId/assistant/project-journal/decisions/:decisionId/review`; `POST /spaces/:spaceId/projects/:projectId/channel-extensions/:installationId/inbox/assign`; `POST /spaces/:spaceId/projects/:projectId/channel-extensions/:installationId/inbox/delete-conversation`; `POST /spaces/:spaceId/projects/:projectId/channel-extensions/:installationId/inbox/notes`; `POST /spaces/:spaceId/projects/:projectId/channel-extensions/:installationId/inbox/reply`; `POST /spaces/:spaceId/projects/:projectId/channel-extensions/:installationId/inbox/takeover`; `POST /spaces/:spaceId/projects/:projectId/daemons/:daemonId/mcp`; `POST /spaces/:spaceId/projects/:projectId/extensions/:installationId/connections/:connectionId/oauth/slack/start`; `POST /spaces/:spaceId/projects/:projectId/extensions/:installationId/connections/:connectionId/telegram/connect`; `POST /spaces/:spaceId/projects/:projectId/extensions/:installationId/connections/:connectionId/whatsapp/connect`; `POST /spaces/:spaceId/projects/:projectId/goal-credit-ceiling`; `POST /spaces/:spaceId/projects/:projectId/main-runtime-private-state/backups`; `POST /spaces/:spaceId/projects/:projectId/main-runtime-private-state/backups/:backupId/restore`; `POST /spaces/:spaceId/projects/:projectId/pull-request-cards/:cardId/decision`; `POST /spaces/:spaceId/projects/:projectId/runtime-installations/:installationId/containers/:containerId/profile/reset`; `POST /spaces/:spaceId/projects/:projectId/task-stop`; `POST /spaces/:spaceId/projects/:projectId/workspace-retention`; `POST /spaces/:spaceId/sessions/:sessionId/agent/ag-ui`; `POST /spaces/:spaceId/sessions/:sessionId/agent/app-tools/results`; `POST /spaces/:spaceId/sessions/:sessionId/agent/interrupted`; `POST /spaces/:spaceId/sessions/:sessionId/agent/mention-run`; `POST /spaces/:spaceId/sessions/:sessionId/agent/run`; `POST /spaces/:spaceId/sessions/:sessionId/agent/runs/:runId/cancel`; `POST /spaces/:spaceId/sessions/:sessionId/compact`; `POST /spaces/:spaceId/sessions/:sessionId/uploads`; `POST /spaces/:spaceId/sessions/:sessionId/voice-ticket`; `POST /spaces/:spaceId/voice/transcribe`; `POST /tunnel/authenticate`; `POST /tunnel/enroll`; `PUT /spaces/:spaceId/llm-byok`; `PUT /spaces/:spaceId/projects/:projectId/channel-extensions/:installationId/inbox/sla`; `PUT /spaces/:spaceId/projects/:projectId/extensions/:installationId/connections/:connectionId/routes`; `PUT /spaces/:spaceId/projects/:projectId/main-runtime-private-state`; `PUT /spaces/:spaceId/projects/:projectId/main-runtime-profile`; `PUT /spaces/:spaceId/projects/:projectId/main-runtime-restart-recipes`; `PUT /spaces/:spaceId/projects/:projectId/runtime-installations/:installationId/containers/:containerId/execution-profile`; `PUT /spaces/:spaceId/sessions/:sessionId/approvals/:approvalId/answer`; `PUT /spaces/:spaceId/sessions/:sessionId/approvals/:approvalId/approve`; `PUT /spaces/:spaceId/sessions/:sessionId/approvals/:approvalId/reject`
+**HTTP routes (202):** `ALL /agents/*`; `ALL /customer-voice/twilio/*`; `ALL /internal/sandbox-workspaces/*`; `ALL /spaces/:spaceId/agentport`; `ALL /spaces/:spaceId/agentport/*`; `ALL /spaces/:spaceId/customer-voice/*`; `DELETE /spaces/:spaceId/assistant/artifacts/:artifactId`; `DELETE /spaces/:spaceId/assistant/memory/:category/:id`; `DELETE /spaces/:spaceId/connector-aliases/:aliasId`; `DELETE /spaces/:spaceId/llm-byok/:provider`; `DELETE /spaces/:spaceId/projects/:projectId/extensions/:installationId/connections/:connectionId`; `DELETE /spaces/:spaceId/sessions/:sessionId/uploads/:filename`; `GET /channels/pair-callback/:channel`; `GET /channels/whatsapp/extensions`; `GET /connectors`; `GET /connectors/:platform/oauth/callback`; `GET /connectors/:platform/provider-connect/callback`; `GET /connectors/custom-oauth/:connectorId/oauth/callback`; `GET /connectors/custom-oauth/:connectorId/oauth/redirect-uri`; `GET /connectors/directory`; `GET /connectors/status`; `GET /container-images`; `GET /extensions/oauth/slack/callback`; `GET /health`; `GET /internal/agent-config-lock/status`; `GET /local-tunnel/connect`; `GET /models/catalog`; `GET /skills/directory`; `GET /spaces/:spaceId/assistant/artifacts`; `GET /spaces/:spaceId/assistant/artifacts/:artifactId`; `GET /spaces/:spaceId/assistant/attachment-ocr`; `GET /spaces/:spaceId/assistant/capabilities`; `GET /spaces/:spaceId/assistant/channel-capabilities`; `GET /spaces/:spaceId/assistant/channel-extensions`; `GET /spaces/:spaceId/assistant/channels`; `GET /spaces/:spaceId/assistant/files`; `GET /spaces/:spaceId/assistant/files/*`; `GET /spaces/:spaceId/assistant/goal-activity`; `GET /spaces/:spaceId/assistant/memory`; `GET /spaces/:spaceId/assistant/sub-agents`; `GET /spaces/:spaceId/assistant/sub-agents/:workerId/workspace-conflicts/preview`; `GET /spaces/:spaceId/assistant/video-frame-analysis`; `GET /spaces/:spaceId/assistant/worker-usage`; `GET /spaces/:spaceId/channels/sessions`; `GET /spaces/:spaceId/channels/unanswered`; `GET /spaces/:spaceId/connector-aliases`; `GET /spaces/:spaceId/llm-byok`; `GET /spaces/:spaceId/llm-byok/models`; `GET /spaces/:spaceId/models/catalog`; `GET /spaces/:spaceId/projects/:projectId/assistant/project-journal/decisions`; `GET /spaces/:spaceId/projects/:projectId/assistant/worker-usage`; `GET /spaces/:spaceId/projects/:projectId/channel-extensions/:installationId/inbox`; `GET /spaces/:spaceId/projects/:projectId/channel-extensions/:installationId/inbox/export`; `GET /spaces/:spaceId/projects/:projectId/channel-extensions/:installationId/inbox/notes`; `GET /spaces/:spaceId/projects/:projectId/channel-extensions/:installationId/inbox/sla`; `GET /spaces/:spaceId/projects/:projectId/extensions/:installationId/connections/:connectionId`; `GET /spaces/:spaceId/projects/:projectId/extensions/:installationId/connections/:connectionId/routes/available`; `GET /spaces/:spaceId/projects/:projectId/main-runtime-private-state`; `GET /spaces/:spaceId/projects/:projectId/main-runtime-profile`; `GET /spaces/:spaceId/projects/:projectId/main-runtime-restart-recipes`; `GET /spaces/:spaceId/projects/:projectId/modal-operations`; `GET /spaces/:spaceId/projects/:projectId/runtime-budget-reservations`; `GET /spaces/:spaceId/projects/:projectId/runtime-installations/:installationId/containers/:containerId/artifact-transfers`; `GET /spaces/:spaceId/projects/:projectId/runtime-installations/:installationId/containers/:containerId/execution-profile`; `GET /spaces/:spaceId/projects/:projectId/runtime-installations/:installationId/containers/:containerId/profile`; `GET /spaces/:spaceId/projects/:projectId/workspace-retention`; `GET /spaces/:spaceId/sessions/:sessionId/agent/active-run`; `GET /spaces/:spaceId/sessions/:sessionId/agent/interrupted`; `GET /spaces/:spaceId/sessions/:sessionId/agent/runs/:runId`; `GET /spaces/:spaceId/sessions/:sessionId/agent/runs/:runId/stream`; `GET /spaces/:spaceId/sessions/:sessionId/agent/runs/:runId/trace`; `GET /spaces/:spaceId/sessions/:sessionId/approvals`; `GET /spaces/:spaceId/sessions/:sessionId/approvals/:approvalId`; `GET /spaces/:spaceId/sessions/:sessionId/connector-mode`; `GET /spaces/:spaceId/sessions/:sessionId/context-usage`; `GET /spaces/:spaceId/sessions/:sessionId/uploads`; `GET /spaces/:spaceId/tasks`; `GET /spaces/:spaceId/tasks/:taskId`; `GET /spaces/:spaceId/voice/stt-models`; `GET /templates/:templateId/skills`; `GET /tunnel/:tenantId/:spaceId/:machineId/connect`; `PATCH /spaces/:spaceId/assistant/attachment-ocr`; `PATCH /spaces/:spaceId/assistant/video-frame-analysis`; `PATCH /spaces/:spaceId/sessions/:sessionId/connector-mode`; `POST /agents/:agentId/script/run`; `POST /agents/custom`; `POST /channels/:channel/connect`; `POST /channels/:channel/inbound/:spaceId`; `POST /channels/platform-inbound/:channel`; `POST /channels/telegram/extensions/:spaceId/:installationId/:connectionId`; `POST /channels/whatsapp/extensions`; `POST /connectors/:platform/connect`; `POST /connectors/:platform/oauth/start`; `POST /connectors/:platform/provider-connect/start`; `POST /connectors/:platform/webhook/:spaceId`; `POST /connectors/custom-oauth/:connectorId/oauth/start`; `POST /internal/agent-approvals`; `POST /internal/agent-approvals/consume`; `POST /internal/agent-config-lock/:operation`; `POST /internal/agent-ticks/run`; `POST /internal/assistant-background-notification`; `POST /internal/attachments/channel-list`; `POST /internal/attachments/copy`; `POST /internal/attachments/describe-image`; `POST /internal/attachments/describe-video`; `POST /internal/attachments/inspect`; `POST /internal/attachments/list`; `POST /internal/attachments/ocr`; `POST /internal/attachments/read-image`; `POST /internal/attachments/read-text`; `POST /internal/attachments/transcribe`; `POST /internal/channel-extension-binding/verify`; `POST /internal/channel-extensions/provider-revocations`; `POST /internal/channel-extensions/session-state`; `POST /internal/channel-extensions/validate-handler`; `POST /internal/connectors/oauth/refresh`; `POST /internal/document-node-lease/:operation`; `POST /internal/phone-extension-dispatch`; `POST /internal/phone-extension-test`; `POST /internal/projects/hibernate`; `POST /internal/runtime/compute-admissions`; `POST /internal/sandbox-agent37-workspaces`; `POST /internal/scripts/run-durable`; `POST /internal/tasks/:taskId/run`; `POST /internal/triggers/fire`; `POST /internal/workflow-extensions/compile`; `POST /internal/workflows/effect`; `POST /internal/workspaces/archive/export`; `POST /internal/workspaces/archive/project-settings/export`; `POST /internal/workspaces/archive/project-settings/restore`; `POST /internal/workspaces/archive/restore`; `POST /internal/workspaces/checked-publish`; `POST /internal/workspaces/compat-read`; `POST /internal/workspaces/delete-project`; `POST /internal/workspaces/erase`; `POST /internal/workspaces/erasure-check`; `POST /internal/workspaces/erasure/replay`; `POST /internal/workspaces/erasure/restore-backup`; `POST /internal/workspaces/gc`; `POST /internal/workspaces/initialize`; `POST /internal/workspaces/legacy-write`; `POST /internal/workspaces/live-capability/search-and-verify`; `POST /internal/workspaces/migrate-existing-project`; `POST /internal/workspaces/migration-cutover`; `POST /internal/workspaces/migration-repair`; `POST /internal/workspaces/migration-restore`; `POST /internal/workspaces/migration-status`; `POST /internal/workspaces/retire-alias`; `POST /internal/workspaces/revision-restore`; `POST /internal/workspaces/session/revoke`; `POST /internal/workspaces/sessions`; `POST /operator/workspaces/live-runtime-observations`; `POST /operator/workspaces/live-runtime-observations/revoke`; `POST /skills/inherit`; `POST /skills/promote`; `POST /spaces/:spaceId/assistant/channels`; `POST /spaces/:spaceId/assistant/sub-agents/:workerId/workspace-conflicts/resolve`; `POST /spaces/:spaceId/channels/sessions/:sessionId/resume`; `POST /spaces/:spaceId/channels/sessions/:sessionId/takeover`; `POST /spaces/:spaceId/connector-aliases`; `POST /spaces/:spaceId/llm-byok/models/activate`; `POST /spaces/:spaceId/llm-byok/remove`; `POST /spaces/:spaceId/llm-byok/select`; `POST /spaces/:spaceId/projects/:projectId/assistant/project-journal/decisions/:decisionId/review`; `POST /spaces/:spaceId/projects/:projectId/channel-extensions/:installationId/inbox/assign`; `POST /spaces/:spaceId/projects/:projectId/channel-extensions/:installationId/inbox/delete-conversation`; `POST /spaces/:spaceId/projects/:projectId/channel-extensions/:installationId/inbox/notes`; `POST /spaces/:spaceId/projects/:projectId/channel-extensions/:installationId/inbox/reply`; `POST /spaces/:spaceId/projects/:projectId/channel-extensions/:installationId/inbox/takeover`; `POST /spaces/:spaceId/projects/:projectId/daemons/:daemonId/mcp`; `POST /spaces/:spaceId/projects/:projectId/extensions/:installationId/connections/:connectionId/oauth/slack/start`; `POST /spaces/:spaceId/projects/:projectId/extensions/:installationId/connections/:connectionId/telegram/connect`; `POST /spaces/:spaceId/projects/:projectId/extensions/:installationId/connections/:connectionId/whatsapp/connect`; `POST /spaces/:spaceId/projects/:projectId/goal-credit-ceiling`; `POST /spaces/:spaceId/projects/:projectId/main-runtime-private-state/backups`; `POST /spaces/:spaceId/projects/:projectId/main-runtime-private-state/backups/:backupId/restore`; `POST /spaces/:spaceId/projects/:projectId/pull-request-cards/:cardId/decision`; `POST /spaces/:spaceId/projects/:projectId/runtime-installations/:installationId/containers/:containerId/profile/reset`; `POST /spaces/:spaceId/projects/:projectId/task-stop`; `POST /spaces/:spaceId/projects/:projectId/workspace-retention`; `POST /spaces/:spaceId/sessions/:sessionId/agent/ag-ui`; `POST /spaces/:spaceId/sessions/:sessionId/agent/app-tools/results`; `POST /spaces/:spaceId/sessions/:sessionId/agent/interrupted`; `POST /spaces/:spaceId/sessions/:sessionId/agent/mention-run`; `POST /spaces/:spaceId/sessions/:sessionId/agent/run`; `POST /spaces/:spaceId/sessions/:sessionId/agent/runs/:runId/cancel`; `POST /spaces/:spaceId/sessions/:sessionId/compact`; `POST /spaces/:spaceId/sessions/:sessionId/uploads`; `POST /spaces/:spaceId/sessions/:sessionId/voice-ticket`; `POST /spaces/:spaceId/voice/transcribe`; `POST /tunnel/authenticate`; `POST /tunnel/enroll`; `PUT /spaces/:spaceId/llm-byok`; `PUT /spaces/:spaceId/projects/:projectId/channel-extensions/:installationId/inbox/sla`; `PUT /spaces/:spaceId/projects/:projectId/extensions/:installationId/connections/:connectionId/routes`; `PUT /spaces/:spaceId/projects/:projectId/main-runtime-private-state`; `PUT /spaces/:spaceId/projects/:projectId/main-runtime-profile`; `PUT /spaces/:spaceId/projects/:projectId/main-runtime-restart-recipes`; `PUT /spaces/:spaceId/projects/:projectId/runtime-installations/:installationId/containers/:containerId/execution-profile`; `PUT /spaces/:spaceId/sessions/:sessionId/approvals/:approvalId/answer`; `PUT /spaces/:spaceId/sessions/:sessionId/approvals/:approvalId/approve`; `PUT /spaces/:spaceId/sessions/:sessionId/approvals/:approvalId/reject`
 
 **Internal paths (4):** `/internal/sandbox-agent37-workspaces`; `/internal/sandbox-workspaces/`; `/internal/workspaces/checked-publish`; `/internal/workspaces/legacy-write`
 
@@ -7938,7 +7947,7 @@ Files of 1,400+ lines hold many components. Each list below is a starting decomp
 
 **Schema migrations / described units (1):** Scoped assistant telephone provider credentials
 
-**Handlers and functions (21):** `assistantPhone`, `boundedPhoneError`, `checkedNumber`, `deferTelnyxNumberOrderReconciliation`, `deferTelnyxNumberRelease`, `extensionCallCostSummaries`, `extensionPhoneSetupAllowed`, `finishTelnyxNumberRelease`, `handlePhoneAction`, `isTelnyxOrderId`, `listPhoneHandlerCandidates`, `livePhoneAllowed`, `maskedPhoneCaller`, `metadata`, `reconcileTelnyxNumberOrder`, `releaseManagedTelnyxNumber`, `sha256Hex`, `sweepTelnyxNumberOrders`, `sweepTelnyxNumberReleases`, `telnyxAccountFingerprint`, `validatePhonePolicy`
+**Handlers and functions (12):** `assistantPhone`, `boundedPhoneError`, `checkedNumber`, `extensionCallCostSummaries`, `extensionPhoneSetupAllowed`, `handlePhoneAction`, `listPhoneHandlerCandidates`, `livePhoneAllowed`, `maskedPhoneCaller`, `metadata`, `sha256Hex`, `validatePhonePolicy`
 
 ### `workers/sandboxes/src/index.ts` — 2022 lines (C0964, D08 Tools, shell and code execution)
 
@@ -9274,7 +9283,7 @@ The goal is usable in-app and phone conversations while real work runs through
 Naelao's existing planner, workers and approvals. The initial cost targets are
 $0.0025–$0.005 per connected in-app minute and $0.012–$0.018 per connected US
 outbound minute for a single call leg. Treat both as hypotheses. The shared $2
-inference cap and paid-provider restriction still apply. Keep Telnyx and other
+inference cap and paid-provider restriction still apply. Keep Twilio and other
 unfunded provider tests simulated unless exact free coverage and an authorized
 test endpoint are available.
 
@@ -9301,9 +9310,9 @@ test endpoint are available.
    audio-only participant minutes per month and $0.0005 per minute thereafter.
    At two billable participants the overage rate is $0.001 per connected call
    minute. Verify actual project terms. Measure the cost of exports separately.
-3. **PSTN and SIP:** reuse the authenticated Telnyx Call Control and 8 kHz
-   PCMU WebSocket bridge as the current control. Evaluate a direct SIP/media
-   gateway only if it preserves signaling, identity, consent, DTMF, call receipts
+3. **PSTN and SIP:** use Twilio Programmable Voice and bidirectional Media
+   Streams over WebSocket with 8 kHz μ-law for the PSTN reference arm. Evaluate a
+   direct SIP/media gateway only if it preserves signaling, identity, consent, DTMF, call receipts
    and interruption. A normal phone caller has no Naelao client preprocessing,
    so perform bounded VAD and cleanup on gateway ingress after decode. Use
    public or synthetic audio and simulated carriers for the bulk of the work.
@@ -9321,7 +9330,7 @@ Sources: [Alkove models](https://alkove.ai/docs/models/),
 [RealtimeKit pricing](https://developers.cloudflare.com/realtime/realtimekit/platform/pricing/),
 [LiveKit async tools](https://docs.livekit.io/agents/logic/tools/async/),
 [Pipecat source](https://github.com/pipecat-ai/pipecat),
-and [Telnyx Voice API pricing](https://telnyx.com/pricing/voice-api).
+and [Twilio Media Streams](https://www.twilio.com/docs/voice/media-streams).
 
 ### 20.2 Speak and work at the same time
 
@@ -9366,15 +9375,13 @@ the invocation originates from that path.
 
 | Stage | Candidates and selection |
 |---|---|
-| STT | Whisper Turbo via the lowest eligible OpenRouter endpoint as the cheap control. Compare MAI-Transcribe 2.5 at $0.10/hour ($0.00167/min) and, under verified eligibility, Telnyx Parakeet at $0.0015/min. Run the same 8 kHz and browser fixtures. Distinguish batch endpointing from real incremental transcription. Verify pricing units, billed minimum duration and speech-only vs connected-minute charging. |
+| STT | Whisper Turbo via the lowest eligible OpenRouter endpoint as the cheap control. Compare MAI-Transcribe 2.5 at $0.10/hour ($0.00167/min). Run the same 8 kHz and browser fixtures. Distinguish batch endpointing from real incremental transcription. Verify pricing units, billed minimum duration and speech-only vs connected-minute charging. |
 | Dialogue and tools | Keep pinned GLM 5.3 Flash for the comparable reference and planner work. Use deterministic routing or the Decisions API where a bounded choice suffices. Compare a qualified cheap text candidate on concise spoken replies and correct tool handoffs. GPT Audio Mini is the direct audio-turn comparator from Part 15. Avoid counting it as cloud text reasoning while also attributing its generated audio to an external TTS path. |
-| TTS | Compare approved current cloud voice, OpenRouter Kokoro ($0.99/M characters at the listed low endpoint), and eligible Telnyx Inworld Mini ($5.50/M characters). Test real streaming, PCM/format conversion and interruption. Compare on-device Phonon 31M as a browser/mobile option. Verify the exact model/voice licenses and commercial rights, supported languages, CPU and asset delivery cost. Measure a small native/browser voice fallback and check any tiny-voca candidate's source, license and supported runtime before inclusion. A client-only voice does not serve a PSTN caller. |
+| TTS | Compare approved current cloud voice, OpenRouter Kokoro ($0.99/M characters at the listed low endpoint). Test real streaming, PCM/format conversion and interruption. Compare on-device Phonon 31M as a browser/mobile option. Verify the exact model/voice licenses and commercial rights, supported languages, CPU and asset delivery cost. Measure a small native/browser voice fallback and check any tiny-voca candidate's source, license and supported runtime before inclusion. A client-only voice does not serve a PSTN caller. |
 | Playback and context | Stream complete, safe phrase units where the provider supports it. Avoid speaking tool results before grant and receipt checks. Reuse call recap state and recent turns to reduce repeated context. Meter tokens, time and cache costs. Verify first audible chunk and check that stale playback never resumes after barge-in. |
 
 Sources: [MAI-Transcribe 2.5](https://openrouter.ai/microsoft/mai-transcribe-2.5-20261203),
 [Kokoro](https://openrouter.ai/hexgrad/kokoro-82m),
-[Telnyx STT](https://telnyx.com/pricing/speech-to-text),
-[Telnyx TTS](https://telnyx.com/pricing/text-to-speech),
 and [Phonon source and licensing](https://github.com/gradium-ai/xn-ptts/).
 
 ### 20.4 Cost and acceptance
@@ -9384,12 +9391,11 @@ minutes at $0.00167/min for STT ($0.00075), 12,000 input and 1,000 billable outp
 tokens at Part 15's $0.15/M and $0.50/M ceilings ($0.00230), and 500 synthesized
 characters at $0.99/M ($0.000495). The model subtotal is about $0.00355. With
 eligible two-participant RealtimeKit overage this is about $0.00455/min before
-gateway compute, storage and tool costs. With Telnyx's illustrative US outbound
-$0.002 call control + $0.005 SIP + $0.0035 media streaming it is about
-$0.01405/min before those costs. If STT bills the full minute, the latter
-becomes about $0.01497/min before those costs. Price the actual country,
-codec/transport, account and rounding before any paid call. Compare with the
-same workload and a verified Grok Voice model and invoice definition. The
+gateway compute, storage and tool costs. For PSTN, add the applicable Twilio
+Programmable Voice rate and Media Streams charges per billable leg, plus
+number rental and optional recording or SIP fees as applicable. Price the actual
+country, account, call direction, transport and rounding before any paid call.
+Compare with the same workload and a verified Grok Voice model and invoice definition. The
 user's $0.08/min reference is a benchmark assumption until matched. Standalone
 speech, AI Assistants, Voice API and SIP pricing are distinct.
 
@@ -9706,7 +9712,7 @@ credit. Quota exhaustion cannot start a paid route, top-up or subscription.
 | Composio | The repository expects `COMPOSIO_API_KEY` on MCP Hub. Use it for UserPort's supported connected-account path with QA identities and least-privilege grants. | Verify actual Hobby tool and toolkit allowances and downstream app entitlements. Confirm discovery, one eligible read and revocation through the normal caller. Free connected-account tool calls are not evidence of free Instant execution. Keep Part 21's Instant route simulated unless the exact tool is covered by verified zero-cost entitlement. [Composio platform pricing](https://composio.dev/pricing/platform) · [Instant](https://docs.composio.dev/docs/instant-tools) |
 | Agent37 | Connect through Project Computers with the control-plane API key and the required instance credential for the applicable lifecycle path. Preserve the existing rollout gate. | Confirm the remaining starter credit or other account-specific free allowance. The advertised $5 starter credit is one-time. Use an approved disposable small sandbox for an admitted create/start/exec/artifact/cleanup check. Include retained disk in the budget. Verify verified deletion or cleanup and provider usage. [Agent37 pricing](https://www.agent37.com/pricing) |
 
-### 22.2 Telnyx and WhatsApp acceptance ladder
+### 22.2 Twilio and WhatsApp acceptance ladder
 
 1. **Automated, no vendor credentials.** Use local and staging fixture adapters
    against the actual Naelao entry points. Drive signature verification with
@@ -9722,16 +9728,16 @@ credit. Quota exhaustion cannot start a paid route, top-up or subscription.
    For end-to-end automation, provide an authorized receiving endpoint that can
    independently observe the effect. A verified recipient controlled by a test
    service can run a WhatsApp round trip if supported and allowed. A controlled
-   SIP or audio capture endpoint can validate Telnyx call answer and playback
+   SIP or audio capture endpoint can validate Twilio call answer and playback
    if reachable and eligible. API acceptance and provider delivery status do
    not establish that a human handset heard or saw the intended result.
 3. **Human action only where needed.** For Meta, use a test WABA, test Phone
    Number ID and approved recipient, the existing same-app credentials for
    the intended extension and a verified staging callback. Keep Twilio and Meta
-   as distinct lanes. For BYO Telnyx, use the API key, webhook verification
-   public key, existing number resource ID, staging callback, Messaging Profile
-   and Call Control Application as applicable. Confirm coverage of each real
-   call or SMS. When no automated receiver exists, Codex prepares the case,
+   as distinct lanes. For Twilio telephony, use a dedicated staging account or
+   subaccount, scoped API credentials, the webhook-signing auth token, and a
+   staging number and callback. Configure a Messaging Service for SMS where
+   required. Confirm coverage of each real call or SMS. When no automated receiver exists, Codex prepares the case,
    asks for one test message or short test call, then validates all server
    and provider evidence it can see. Keep outbound as its own acceptance
    path and prove it only through a reachable, authorized dial flow.
