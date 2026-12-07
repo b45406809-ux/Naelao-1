@@ -256,7 +256,8 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
         if (body.scope.connectionId) await this.profile(body.scope, "/load");
         const action = body.action!;
         assertBrowserAction(body.scope, record.observation!, action);
-        if (action.type === "scroll") await page.evaluate("window.scrollBy(" + JSON.stringify(action.x ?? 0) + "," + JSON.stringify(action.y ?? 0) + ")");
+        if (action.type === "press") await page.keyboard.press(action.key!);
+        else if (action.type === "scroll") await page.evaluate("window.scrollBy(" + JSON.stringify(action.x ?? 0) + "," + JSON.stringify(action.y ?? 0) + ")");
         else {
           const ref = await this.ctx.storage.get<ElementReference>("element:" + record.observation!.revision + ":" + action.handle);
           if (!ref) throw new Error("browser_observation_stale");

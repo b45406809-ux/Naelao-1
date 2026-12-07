@@ -120,7 +120,7 @@ async function runBrowser(
   let scope: BrowserRuntimeScope | undefined;
   let aborted = false;
   const operation = params.name.replace(/^browser-use\./, "");
-  const mutation = ["click", "type", "select", "scroll", "act"].includes(operation);
+  const mutation = ["click", "type", "select", "scroll", "press", "act"].includes(operation);
   const endpoint = mutation ? "act" : operation === "reflex" ? "snapshot" : ["extract", "screenshot"].includes(operation) ? "observe" : operation;
   const fail = (message: string): ScriptRunResult => ({ ok: false, error: message, tier: engine === "kitesurf" ? 4 : 5,
     actual_tier: engine === "kitesurf" ? 4 : 5, engine, duration_ms: Date.now() - started, tokens_used: 0 });
@@ -155,7 +155,7 @@ async function runBrowser(
     const capability = "browser." + (operation === "act" ? String((params.args["action"] as Record<string, unknown> | undefined)?.["type"] ?? "") : operation);
     if (!await opts.authorizeBrowser(scope, capability)) return fail("browser_operation_not_authorized");
     const actions: BrowserActionKind[] = [];
-    for (const action of ["click", "type", "select", "scroll"] as const) if (await opts.authorizeBrowser(scope, "browser." + action)) actions.push(action);
+    for (const action of ["click", "type", "select", "scroll", "press"] as const) if (await opts.authorizeBrowser(scope, "browser." + action)) actions.push(action);
     scope.authorizedActions = actions;
     const chosen = browserEngineFor(scope, {
       visual: requestedEngine === "chromium" || operation === "screenshot" || operation === "see" || Boolean(params.args["needsScreenshot"] || params.args["take_screenshot"]),
@@ -182,6 +182,7 @@ async function runBrowser(
       ...(operation === "type" ? { text: verificationValue ?? params.args["text"] } : {}),
       ...(operation === "select" ? { value: params.args["value"] } : {}),
       ...(operation === "scroll" ? { x: params.args["x"], y: params.args["y"] } : {}),
+      ...(operation === "press" ? { key: params.args["key"] } : {}),
     };
     const headers = { "content-type": "application/json", "x-naelao-tenant-id": params.tenantId,
       "x-naelao-internal-token": await mintInternalToken(opts.platformSecret, params.tenantId) };

@@ -44,4 +44,19 @@ describe("browser observation validity", () => {
       actionId: "action-a", observationRevision: "revision-current", type: "scroll", y: 10,
     }, now + 30_001)).toThrow("browser_observation_stale");
   });
+
+  it("allows only Enter, Tab, and Escape when the current scope grants press", () => {
+    const now = Date.now();
+    const pressScope = { ...scope, authorizedActions: ["press"] as const };
+    const observation: BrowserObservation = {
+      schema: 1, sessionId: scope.sessionId, revision: "rev-press", engine: "chromium", url: "https://example.com/",
+      title: "Search", text: "untrusted page data", elements: [], untrusted: true, capturedAt: now, expiresAt: now + 30_000,
+      features: { interactive: true, pixelAccurate: true, persistentLogin: false },
+    };
+    for (const key of ["Enter", "Tab", "Escape"] as const) {
+      expect(assertBrowserAction(pressScope, observation, { actionId: `action-${key}`, observationRevision: "rev-press", type: "press", key }, now)).toBeUndefined();
+    }
+    expect(() => assertBrowserAction(pressScope, observation, { actionId: "action-bad", observationRevision: "rev-press", type: "press", key: "Delete" as never }, now)).toThrow("browser_key_not_allowed");
+    expect(() => assertBrowserAction(scope, observation, { actionId: "action-denied", observationRevision: "rev-press", type: "press", key: "Enter" }, now)).toThrow("browser_action_not_authorized");
+  });
 });

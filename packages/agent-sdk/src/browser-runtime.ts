@@ -1,6 +1,7 @@
 /** Browser observations are untrusted evidence, never task permissions. */
 export type BrowserRuntimeEngine = "kitesurf" | "chromium";
-export type BrowserActionKind = "click" | "type" | "select" | "scroll";
+export type BrowserActionKind = "click" | "type" | "select" | "scroll" | "press";
+export type BrowserKey = "Enter" | "Tab" | "Escape";
 export interface BrowserRuntimeScope {
   tenantId: string; spaceId: string; projectId?: string; actorId: string; agentId: string;
   runId: string; sessionId: string; expiresAt: number;
@@ -23,6 +24,7 @@ export interface BrowserObservation {
 export interface BrowserScopedAction {
   actionId: string; observationRevision: string; type: BrowserActionKind;
   handle?: string; text?: string; value?: string; x?: number; y?: number;
+  key?: BrowserKey;
 }
 export function validateBrowserScope(scope: BrowserRuntimeScope, now = Date.now()): void {
   const token = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/;
@@ -31,7 +33,7 @@ export function validateBrowserScope(scope: BrowserRuntimeScope, now = Date.now(
   if (scope.actorId === "system" || !Number.isSafeInteger(scope.expiresAt) || scope.expiresAt <= now || scope.expiresAt > now + 3600_000) throw new Error("browser_scope_expired");
   if (![4, 5, 6].includes(scope.maxTier) || !Array.isArray(scope.authorizedOrigins) || scope.authorizedOrigins.length < 1 || scope.authorizedOrigins.length > 16) throw new Error("browser_grant_invalid");
   for (const origin of scope.authorizedOrigins) { const url = new URL(origin); if (!["https:", "http:"].includes(url.protocol) || url.origin !== origin || url.username || url.password) throw new Error("browser_origin_invalid"); }
-  if (!Array.isArray(scope.authorizedActions) || scope.authorizedActions.some((action) => !["click", "type", "select", "scroll"].includes(action))) throw new Error("browser_action_grant_invalid");
+  if (!Array.isArray(scope.authorizedActions) || scope.authorizedActions.some((action) => !["click", "type", "select", "scroll", "press"].includes(action))) throw new Error("browser_action_grant_invalid");
 }
 export function assertBrowserUrl(scope: BrowserRuntimeScope, url: string): void {
   const destination = new URL(url);
@@ -48,6 +50,10 @@ export function assertBrowserAction(scope: BrowserRuntimeScope, observation: Bro
   if (observation.schema !== 1 || observation.untrusted !== true || observation.sessionId !== scope.sessionId || !Number.isSafeInteger(observation.expiresAt) || observation.expiresAt <= now || action.observationRevision !== observation.revision) throw new Error("browser_observation_stale");
   if (typeof action.actionId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/.test(action.actionId) || !scope.authorizedActions.includes(action.type)) throw new Error("browser_action_not_authorized");
   assertBrowserUrl(scope, observation.url);
+  if (action.type === "press") {
+    if (!(action.key === "Enter" || action.key === "Tab" || action.key === "Escape")) throw new Error("browser_key_not_allowed");
+    return undefined;
+  }
   if (action.type === "scroll") { if (![action.x ?? 0, action.y ?? 0].every((coordinate) => Number.isFinite(coordinate) && Math.abs(coordinate) <= 2000)) throw new Error("browser_scroll_limit"); return undefined; }
   const element = observation.elements.find((candidate) => candidate.handle === action.handle);
   if (!element || !element.enabled || !element.permittedActions.includes(action.type)) throw new Error("browser_handle_not_authorized");

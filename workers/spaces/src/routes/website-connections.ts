@@ -410,7 +410,7 @@ export function registerWebsiteConnectionRoutes(app: Hono<{ Bindings: Env }>) {
       expiresAt: Date.now() + 600000,
       maxTier: 5,
       authorizedOrigins: JSON.parse(row.origins_json),
-      authorizedActions: ["click", "type", "select", "scroll"],
+      authorizedActions: ["click", "type", "select", "scroll", "press"],
     };
     const result = await browser(
       c,
