@@ -3,7 +3,7 @@ import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.j
 import { createDeferredOpenRouterPriceJob } from "../shared/deferred-openrouter-price.js";
 import { NaelaoAgentDO } from "./NaelaoAgentDO.js";
 
-function agentWithJobs(jobs: Map<string, unknown>, billingFetch: (request: Request) => Promise<Response>) {
+function agentWithJobs(jobs: Map<string, unknown>, billingFetch: (request: Request) => Promise<Response>, spendFetch?: (request: Request) => Promise<Response>) {
   const sql = createDOStorage();
   const storage = {
     ...sql,
@@ -13,9 +13,10 @@ function agentWithJobs(jobs: Map<string, unknown>, billingFetch: (request: Reque
     deleteAlarm: async () => {},
   };
   const billing = { fetch: vi.fn(billingFetch) };
+  const spaces = spendFetch ? { fetch: vi.fn(spendFetch) } : undefined;
   const agent = new NaelaoAgentDO({ storage, id: { toString: () => "test-agent" } } as never,
-    { PLATFORM_SECRET: "test-secret", BILLING_WORKER: billing, OPENROUTER_API_KEY: "test-openrouter-key" } as never);
-  return { agent, billing };
+    { PLATFORM_SECRET: "test-secret", BILLING_WORKER: billing, OPENROUTER_API_KEY: "test-openrouter-key", ...(spaces ? { SPACES_WORKER: spaces } : {}) } as never);
+  return { agent, billing, spaces };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -68,11 +69,16 @@ describe("deferred OpenRouter price reconciliation", () => {
     const now = Date.now();
     const job = createDeferredOpenRouterPriceJob({ tenantId: "tenant-1", runId: "run-2", reservationId: "run-2",
       model: "openrouter/vendor/unlisted", generationIds: ["gen-def-456"], inputTokens: 10, outputTokens: 10,
-      maxChargeMicros: 50_000, fallbackInputUsdPerToken: 0.000002, fallbackOutputUsdPerToken: 0.000004 }, now - 24 * 60 * 60_000);
+      maxChargeMicros: 50_000, fallbackInputUsdPerToken: 0.000002, fallbackOutputUsdPerToken: 0.000004,
+      spaceId: "space-1", projectId: "project-1", projectSpendReserved: true }, now - 24 * 60 * 60_000);
     const jobs = new Map<string, unknown>([["llm-deferred-price:run-2", { ...job, status: "fallback_due", nextAttemptAt: 0 }]]);
-    const { agent, billing } = agentWithJobs(jobs, async (request) => {
+    const { agent, billing, spaces } = agentWithJobs(jobs, async (request) => {
       expect(await request.json()).toMatchObject({ run_id: "run-2", charge_micros: 60, price_status: "estimated" });
       return Response.json({ repriced: true });
+    }, async (request) => {
+      expect(new URL(request.url).pathname).toBe("/spaces/space-1/projects/project-1/spend");
+      expect(await request.json()).toMatchObject({ action: "adjust_settlement", run_id: "run-2", adjustment_id: "deferred-price:run-2", credits: 1 });
+      return Response.json({ adjusted: true });
     });
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
@@ -81,6 +87,7 @@ describe("deferred OpenRouter price reconciliation", () => {
 
     expect(fetch).not.toHaveBeenCalled();
     expect(billing.fetch).toHaveBeenCalledOnce();
+    expect(spaces?.fetch).toHaveBeenCalledOnce();
     expect(jobs.get("llm-deferred-price:run-2")).toMatchObject({ status: "estimated", settledChargeMicros: 60 });
   });
 

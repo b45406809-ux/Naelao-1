@@ -3,6 +3,27 @@ import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim";
 import { SpaceDO } from "./SpaceDO.js";
 
 describe("SpaceDO project model-cost reservations", () => {
+  it("adjusts a settled project charge once within its original reservation ceiling", async () => {
+    const storage = createDOStorage();
+    const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "reservation-test-secret" } as never);
+    await space.fetch(new Request("https://space/projects/p/spend"));
+    storage.sql.exec("INSERT INTO projects (id,space_id,name,daily_spend_cap_credits) VALUES (?,?,?,?)", "p", "s", "Test", 100);
+    const post = (body: Record<string, unknown>) => space.fetch(new Request("https://space/projects/p/spend", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
+    }));
+    expect((await post({ action: "reserve", reservation_id: "run-price:1", run_id: "run-price", credits: 40 })).status).toBe(200);
+    expect((await post({ action: "settle_run", run_id: "run-price", credits: 10 })).status).toBe(200);
+
+    expect((await post({ action: "adjust_settlement", run_id: "run-price", adjustment_id: "deferred-price:run-price", credits: 24 })).status).toBe(200);
+    expect(await (await post({ action: "adjust_settlement", run_id: "run-price", adjustment_id: "deferred-price:run-price", credits: 24 })).json())
+      .toMatchObject({ adjusted: true, deduplicated: true, credits: 24, spent_today: 24 });
+    expect((await post({ action: "adjust_settlement", run_id: "run-price", adjustment_id: "deferred-price:run-price", credits: 30 })).status).toBe(409);
+    expect((await post({ action: "adjust_settlement", run_id: "run-price", adjustment_id: "over-cap-adjustment", credits: 41 })).status).toBe(409);
+    expect(storage.sql.exec<{ credits: number }>("SELECT credits FROM project_spend WHERE project_id='p'").toArray()).toEqual([{ credits: 24 }]);
+    expect(storage.sql.exec<{ actual_credits: number }>("SELECT actual_credits FROM project_spend_run_settlements WHERE run_id='run-price'").toArray())
+      .toEqual([{ actual_credits: 24 }]);
+  });
+
   it("reserves atomically against actual plus concurrent holds and settles once at actual cost", async () => {
     const storage = createDOStorage();
     const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "reservation-test-secret" } as never);

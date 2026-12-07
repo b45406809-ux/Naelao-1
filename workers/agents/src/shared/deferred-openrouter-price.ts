@@ -13,6 +13,11 @@ export interface DeferredOpenRouterPriceJob {
   outputTokens: number;
   actualTokens?: number;
   rateCardVersion?: string;
+  spaceId?: string;
+  projectId?: string;
+  projectSpendReserved?: boolean;
+  serviceIdentityId?: string;
+  serviceAuthorizationRevision?: string;
   maxChargeMicros: number;
   fallbackInputUsdPerToken?: number;
   fallbackOutputUsdPerToken?: number;

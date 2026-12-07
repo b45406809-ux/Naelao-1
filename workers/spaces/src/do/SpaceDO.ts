@@ -4020,6 +4020,18 @@ const MIGRATIONS: Migration[] = [
     up: `ALTER TABLE messages ADD COLUMN seed_batch_id TEXT;
       CREATE INDEX idx_messages_qa_seed_batch ON messages(seed_batch_id,session_id) WHERE seed_batch_id IS NOT NULL;`,
   },
+  {
+    version: 185,
+    description: "idempotent bounded project spend settlement price adjustment",
+    up: `CREATE TABLE project_spend_settlement_adjustments (
+        adjustment_id TEXT PRIMARY KEY,
+        project_id TEXT NOT NULL,
+        run_id TEXT NOT NULL,
+        credits INTEGER NOT NULL CHECK (credits >= 0),
+        created_at TEXT NOT NULL
+      );
+      CREATE INDEX idx_project_spend_adjustments_run ON project_spend_settlement_adjustments(project_id,run_id);`,
+  },
 ];
 
 interface TemplateResourceProposalRow { id: string; blueprint_id: string; requirement_key: string; resource_type: string; required: number;
@@ -13317,9 +13329,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         { error_code: "not_found", message: "Project not found" },
         { status: 404 }
       );
-    const body = await request.json<{ credits?: number; action?: string; reservation_id?: string; run_id?: string;
+    const body = await request.json<{ credits?: number; action?: string; reservation_id?: string; run_id?: string; adjustment_id?: string;
       service_identity_id?: string; service_authorization_revision?: string }>()
       .catch(() => ({} as { credits?: number; action?: string; reservation_id?: string; run_id?: string;
+        adjustment_id?: string;
         service_identity_id?: string; service_authorization_revision?: string }));
     const attribution = this.projectSpendServiceAttribution(body.service_identity_id, body.service_authorization_revision);
     if (attribution === null) return Response.json({ error_code: "service_attribution_invalid" }, { status: 400 });
@@ -13370,6 +13383,46 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if ("conflict" in settled) return Response.json({ error_code: "reservation_conflict" }, { status: 409 });
       const spent = queryOne<{ credits: number }>(sql, "SELECT credits FROM project_spend WHERE project_id=? AND day=?", projectId, settled.day)?.credits ?? 0;
       return Response.json({ settled: true, deduplicated: settled.deduplicated, project_id: projectId, spent_today: spent, cap: project.daily_spend_cap_credits });
+    }
+    if (body.action === "adjust_settlement") {
+      const runId = body.run_id ?? "", adjustmentId = body.adjustment_id ?? "";
+      if (!runId || runId.length > 128 || !adjustmentId || adjustmentId.length > 200 || !Number.isSafeInteger(body.credits) || (body.credits ?? -1) < 0) {
+        return Response.json({ error_code: "settlement_adjustment_invalid" }, { status: 400 });
+      }
+      const now = new Date().toISOString();
+      const outcome = this.ctx.storage.transactionSync(() => {
+        const duplicate = queryOne<{ project_id: string; run_id: string; credits: number }>(sql,
+          "SELECT project_id,run_id,credits FROM project_spend_settlement_adjustments WHERE adjustment_id=?", adjustmentId);
+        if (duplicate) return duplicate.project_id === projectId && duplicate.run_id === runId && duplicate.credits === body.credits
+          ? { deduplicated: true as const, day: "" } : { conflict: true as const };
+        const settlement = queryOne<{ actual_credits: number; day: string; service_identity_id: string | null; service_authorization_revision: string | null }>(sql,
+          "SELECT actual_credits,day,service_identity_id,service_authorization_revision FROM project_spend_run_settlements WHERE project_id=? AND run_id=?", projectId, runId);
+        if (!settlement) return { missing: true as const };
+        if (settlement.service_identity_id !== serviceIdentityId || settlement.service_authorization_revision !== serviceAuthorizationRevision) return { conflict: true as const };
+        const reservedCap = queryOne<{ credits: number }>(sql,
+          "SELECT COALESCE(SUM(credits),0) AS credits FROM project_spend_reservations WHERE project_id=? AND run_id=?", projectId, runId)?.credits ?? 0;
+        if (reservedCap < 1) return { capMissing: true as const };
+        if ((body.credits ?? 0) > reservedCap) return { overCap: true as const };
+        const currentSpent = queryOne<{ credits: number }>(sql,
+          "SELECT COALESCE(credits,0) AS credits FROM project_spend WHERE project_id=? AND day=?", projectId, settlement.day)?.credits ?? 0;
+        const delta = (body.credits ?? 0) - settlement.actual_credits;
+        if (currentSpent + delta < 0) return { conflict: true as const };
+        execute(sql, "UPDATE project_spend_run_settlements SET actual_credits=?,settled_at=? WHERE project_id=? AND run_id=?",
+          body.credits, now, projectId, runId);
+        if (delta !== 0) execute(sql, "INSERT INTO project_spend(project_id,day,credits) VALUES(?,?,?) ON CONFLICT(project_id,day) DO UPDATE SET credits=credits+excluded.credits",
+          projectId, settlement.day, delta);
+        execute(sql, "INSERT INTO project_spend_settlement_adjustments(adjustment_id,project_id,run_id,credits,created_at) VALUES(?,?,?,?,?)",
+          adjustmentId, projectId, runId, body.credits, now);
+        return { deduplicated: false as const, day: settlement.day };
+      });
+      if ("missing" in outcome) return Response.json({ error_code: "settlement_not_found" }, { status: 404 });
+      if ("capMissing" in outcome) return Response.json({ error_code: "settlement_reservation_cap_missing" }, { status: 409 });
+      if ("overCap" in outcome) return Response.json({ error_code: "settlement_adjustment_exceeds_reservation" }, { status: 409 });
+      if ("conflict" in outcome) return Response.json({ error_code: "settlement_adjustment_conflict" }, { status: 409 });
+      const spent = queryOne<{ credits: number }>(sql,
+        "SELECT credits FROM project_spend WHERE project_id=? AND day=(SELECT day FROM project_spend_run_settlements WHERE project_id=? AND run_id=?)",
+        projectId, projectId, runId)?.credits ?? 0;
+      return Response.json({ adjusted: true, deduplicated: outcome.deduplicated, project_id: projectId, run_id: runId, credits: body.credits, spent_today: spent });
     }
     if (body.action === "mark_uncertain") {
       const reservationId = body.reservation_id ?? "";

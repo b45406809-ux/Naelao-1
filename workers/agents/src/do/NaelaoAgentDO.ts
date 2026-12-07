@@ -12463,7 +12463,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         const modelId = model ?? DEFAULT_WORKING_MODEL;
         const deferredJob = priceMissing && model?.startsWith("openrouter/") && params.providerGenerationIds?.length
           ? await this.createDeferredOpenRouterPriceJob({ tenantId, runId, model, generationIds: params.providerGenerationIds,
-            inputTokens, outputTokens, actualTokens: tokensUsed, rateCardVersion: runRateCard, modelPricing }) : undefined;
+            inputTokens, outputTokens, actualTokens: tokensUsed, rateCardVersion: runRateCard, modelPricing,
+            ...(projectSpendReserved ? { spaceId, projectId, projectSpendReserved: true } : {}),
+            ...(serviceIdentityId && serviceAuthorizationRevision ? { serviceIdentityId, serviceAuthorizationRevision } : {}) }) : undefined;
         const deferredKey = `llm-deferred-price:${runId}`;
         if (deferredJob) await this.ctx.storage.put(deferredKey, { ...deferredJob, status: "awaiting_ledger", nextAttemptAt: Date.now() });
         await this.recordCanonicalUsageEvent(tenantId, { ...projectLlmUsageEvent({
@@ -12491,7 +12493,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         let deferredJob: DeferredOpenRouterPriceJob | undefined;
         if (priceMissing && model?.startsWith("openrouter/") && params.providerGenerationIds?.length) {
           const queued = await this.createDeferredOpenRouterPriceJob({ tenantId, runId, model, generationIds: params.providerGenerationIds,
-            inputTokens, outputTokens, actualTokens: tokensUsed, rateCardVersion: runRateCard, modelPricing });
+            inputTokens, outputTokens, actualTokens: tokensUsed, rateCardVersion: runRateCard, modelPricing,
+            ...(projectSpendReserved && projectId ? { spaceId, projectId, projectSpendReserved: true } : {}),
+            ...(serviceIdentityId && serviceAuthorizationRevision ? { serviceIdentityId, serviceAuthorizationRevision } : {}) });
           if (queued) {
             deferredJob = { ...queued, status: "awaiting_settlement", nextAttemptAt: Date.now() };
             await this.ctx.storage.put(deferredKey, deferredJob);
@@ -12524,7 +12528,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             : modelId.includes("/") ? modelId.split("/")[0] ?? "unknown" : "unknown";
         const deferredJob = priceMissing && model?.startsWith("openrouter/") && params.providerGenerationIds?.length
           ? await this.createDeferredOpenRouterPriceJob({ tenantId, runId, model, generationIds: params.providerGenerationIds,
-            inputTokens, outputTokens, actualTokens: tokensUsed, rateCardVersion: runRateCard, modelPricing }) : undefined;
+            inputTokens, outputTokens, actualTokens: tokensUsed, rateCardVersion: runRateCard, modelPricing,
+            ...(projectSpendReserved && projectId ? { spaceId, projectId, projectSpendReserved: true } : {}),
+            ...(serviceIdentityId && serviceAuthorizationRevision ? { serviceIdentityId, serviceAuthorizationRevision } : {}) }) : undefined;
         const deferredKey = `llm-deferred-price:${runId}`;
         if (deferredJob) await this.ctx.storage.put(deferredKey, { ...deferredJob, status: "awaiting_ledger", nextAttemptAt: Date.now() });
         await this.recordCanonicalUsageEvent(tenantId, {
@@ -12844,6 +12850,30 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           failure: `billing_reprice_http_${settlement.status}` });
         continue;
       }
+      if (job.projectSpendReserved && job.projectId && job.spaceId) {
+        if (!this.env.SPACES_WORKER) {
+          const attempts = job.attempts + 1;
+          await this.ctx.storage.put(key, { ...job, status: attempts >= 12 ? "review" : "retry", attempts,
+            nextAttemptAt: attempts >= 12 ? 0 : Math.min(job.deadlineAt, now + retryDelayMs(null, attempts)),
+            failure: "project_spend_adjustment_unavailable" });
+          continue;
+        }
+        const adjusted = await this.env.SPACES_WORKER.fetch(new Request(
+          `http://spaces-worker/spaces/${encodeURIComponent(job.spaceId)}/projects/${encodeURIComponent(job.projectId)}/spend`,
+          { method: "POST", headers: await this.internalHeaders(job.tenantId, { "content-type": "application/json" }),
+            body: JSON.stringify({ action: "adjust_settlement", run_id: job.runId, adjustment_id: `deferred-price:${job.runId}`,
+              credits: Math.ceil(resolved.chargeMicros / 10_000),
+              ...(job.serviceIdentityId && job.serviceAuthorizationRevision ? { service_identity_id: job.serviceIdentityId,
+                service_authorization_revision: job.serviceAuthorizationRevision } : {}) }) }
+        )).catch(() => new Response(null, { status: 503 }));
+        if (!adjusted.ok) {
+          const attempt = job.attempts + 1;
+          await this.ctx.storage.put(key, { ...job, status: attempt >= 12 ? "review" : "retry", attempts: attempt,
+            nextAttemptAt: attempt >= 12 ? 0 : Math.min(job.deadlineAt, now + retryDelayMs(adjusted.headers.get("retry-after"), attempt, now)),
+            failure: `project_spend_adjustment_http_${adjusted.status}` });
+          continue;
+        }
+      }
       await this.ctx.storage.put(key, { ...job, status: resolved.priceStatus === "estimated" ? "estimated" : "settled",
         ...(usageCostUsd !== undefined ? { providerCostUsd: usageCostUsd } : {}), settledChargeMicros: resolved.chargeMicros,
         nextAttemptAt: 0, attempts: job.attempts + 1 });
@@ -12858,6 +12888,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   private async createDeferredOpenRouterPriceJob(args: {
     tenantId: string; runId: string; model: string; generationIds: string[]; inputTokens: number; outputTokens: number;
     actualTokens: number; rateCardVersion: string; modelPricing?: { inputUsdPerToken: number; outputUsdPerToken: number } | undefined;
+    spaceId?: string; projectId?: string; projectSpendReserved?: boolean; serviceIdentityId?: string; serviceAuthorizationRevision?: string;
   }): Promise<DeferredOpenRouterPriceJob | undefined> {
     const reservations = await this.ctx.storage.list<{ maxChargeMicros?: number }>({ prefix: `llm-price-reservation:${args.runId}:`, limit: 1000 });
     const capValues = [...reservations.values()].map((reservation) => reservation?.maxChargeMicros)
@@ -12868,7 +12899,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       generationIds: args.generationIds, inputTokens: args.inputTokens, outputTokens: args.outputTokens, maxChargeMicros,
       ...(args.modelPricing ? { fallbackInputUsdPerToken: args.modelPricing.inputUsdPerToken * 1.1,
         fallbackOutputUsdPerToken: args.modelPricing.outputUsdPerToken * 1.1 } : {}) }),
-      actualTokens: args.actualTokens, rateCardVersion: args.rateCardVersion };
+      actualTokens: args.actualTokens, rateCardVersion: args.rateCardVersion,
+      ...(args.spaceId ? { spaceId: args.spaceId } : {}), ...(args.projectId ? { projectId: args.projectId } : {}),
+      ...(args.projectSpendReserved ? { projectSpendReserved: true } : {}),
+      ...(args.serviceIdentityId ? { serviceIdentityId: args.serviceIdentityId } : {}),
+      ...(args.serviceAuthorizationRevision ? { serviceAuthorizationRevision: args.serviceAuthorizationRevision } : {}) };
   }
 
   private async reserveRunInferenceCost(args: {
