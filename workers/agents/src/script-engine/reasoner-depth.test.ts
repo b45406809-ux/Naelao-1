@@ -3,6 +3,12 @@ import { GatewayReasoner, modelForDelegationDepth, preferredLanguageContext } fr
 import { runScriptLoop } from "./loop.js";
 
 describe("delegation-depth model tiering", () => {
+  it("uses the shared model at every default depth and clamps depth three regardless of the request", () => {
+    expect(modelForDelegationDepth(1)).toBe("openrouter/z-ai/glm-5.3-flash");
+    expect(modelForDelegationDepth(2)).toBe("openrouter/z-ai/glm-5.3-flash");
+    expect(modelForDelegationDepth(3, "openrouter/vendor/expensive-model")).toBe("openrouter/z-ai/glm-5.3-flash");
+  });
+
   it("physically clamps depth 3 to the cheap GLM edge model", () => {
     expect(modelForDelegationDepth(3, "openrouter/anthropic/claude-opus-4.1")).toBe("openrouter/z-ai/glm-5.3-flash");
     expect(modelForDelegationDepth(2)).toBe("openrouter/z-ai/glm-5.3-flash");

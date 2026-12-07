@@ -15,6 +15,7 @@ function fixture() {
     attempt: number; checkpoint_json: string | null; checkpoint_updated_at: number | null; result: string | null; error: string | null; updated_at: number; budget_tokens: number; tokens_used: number;
     late_result_json: string | null; late_result_at: number | null; late_result_attempt: number | null };
   const active = new Set<string>(), requests: Record<string, any>[] = [], finishes: Array<(body?: Record<string, any>, status?: number) => void> = [];
+  let plannerModel = "local/test-model";
   const workers = new Map<string, WorkerRow>();
   const dispatches = new Map<string, { status: string; worker_id: string; parent_run_id: string; cancel_requested_at: number | null; attempt?: number; workspace_branch?: string }>();
   const storageValues = new Map<string, unknown>();
@@ -178,9 +179,10 @@ function fixture() {
     privateWorkerModels: [{ id: "test-model", inputModalities: ["text"], outputModalities: ["text"], contextTokens: 32_000, toolCalling: true }] } as ScriptEngineEnv;
   const spawn = (parent: Host, tasks: Record<string, unknown>[], merge?: Host["spawnSubAgentBatch"] extends (...args: infer A) => unknown ? A[14] : never,
     goalDispatchId?: string) => parent.spawnSubAgentBatch(tasks, "space", "parent", "tenant", "", "parent-run", "parent-thread", "project", children,
-    "person", "local/test-model", "low", undefined, runtime, merge, goalDispatchId);
+    "person", plannerModel, "low", undefined, runtime, merge, goalDispatchId);
   const terminate = (parent: Host, id: string) => (parent as unknown as { terminateSubAgentImpl(id: string): Promise<void> }).terminateSubAgentImpl(id);
-  return { active, requests, finishes, workers, dispatches, storageValues, publicationAttempts, host, runtime, spawn, terminate };
+  return { active, requests, finishes, workers, dispatches, storageValues, publicationAttempts, host, runtime, spawn, terminate,
+    setPlannerModel: (model: string) => { plannerModel = model; } };
 }
 
 function seedRecoverableWorker(f: ReturnType<typeof fixture>, id: string, budgetTokens: number, tokensUsed: number) {
@@ -284,6 +286,22 @@ describe("host delegation admission", () => {
     const result = await f.spawn(f.host(), [{ sub_agent_id: workerId, goal: "continue the task", resume: true }]);
 
     expect(result.results[0]).toMatchObject({ id: workerId, ok: false, status: "failed", error: "private_worker_model_route_changed_on_resume" });
+    expect(f.requests).toHaveLength(0);
+    expect(f.workers.get(workerId)).toMatchObject({ status: "failed", attempt: 2, tokens_used: 100 });
+  });
+  it("does not change a resumed BYOK worker route when its planner model has changed", async () => {
+    const f = fixture(), workerId = "byok-route-worker";
+    f.runtime.airGappedOnly = false;
+    f.runtime.localModelMachine = undefined;
+    f.setPlannerModel("openrouter/vendor/current-planner");
+    seedRecoverableWorker(f, workerId, 800, 100);
+    const row = f.workers.get(workerId)!;
+    row.configuration_json = JSON.stringify({ actorId: "person", agentId: "parent", tenantId: "tenant", spaceId: "space",
+      projectId: "project", model: "openrouter/vendor/pinned-worker", role: "worker", maxTier: 6 });
+
+    const result = await f.spawn(f.host(), [{ sub_agent_id: workerId, goal: "continue with its pinned route", resume: true }]);
+
+    expect(result.results[0]).toMatchObject({ id: workerId, ok: false, status: "failed", error: "byok_worker_model_route_changed_on_resume" });
     expect(f.requests).toHaveLength(0);
     expect(f.workers.get(workerId)).toMatchObject({ status: "failed", attempt: 2, tokens_used: 100 });
   });
