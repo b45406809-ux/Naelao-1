@@ -331,6 +331,16 @@ describe("just-bash Tier 1 shell", () => {
     expect(fileDenied?.stderr).toMatch(/shell_permission_denied:f\.txt/);
   });
 
+  it("applies the same command authorization to platform words before dispatch", async () => {
+    const dispatch = vi.fn(async () => ({ exit_code: 0, stdout: "should not run" }));
+    const result = await executeJustBash("naelao project delete demo", { read: async () => undefined, list: async () => [] }, {
+      authorize: async (resource) => resource.name !== "naelao",
+      resolve: dispatch as never,
+    });
+    expect(result).toMatchObject({ exit_code: 1, stderr: "shell_permission_denied:naelao", external_effects: false });
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
   it("pipes and redirects platform CLI output inside the shell (naelao, skill, registered commands)", async () => {
     const { env } = createEnv();
     const run = vi.fn(async (operation: string, params: Record<string, unknown>) => {
