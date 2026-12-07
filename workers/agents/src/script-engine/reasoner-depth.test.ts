@@ -266,10 +266,19 @@ describe("dynamic OpenRouter modality admission", () => {
     promptPriceUsdPerToken: 0.000001, completionPriceUsdPerToken: 0.000002,
     inputModalities, outputModalities: ["text"], supportedParameters: ["tools"], catalogObservedAt: observedAt,
   });
-  const deps = (openRouterCapabilityEvidence: ReturnType<typeof evidence>, reserveInferenceCost: () => Promise<boolean>, model = "openrouter/vendor/model") => ({
+  const deps = (openRouterCapabilityEvidence: ReturnType<typeof evidence> | undefined, reserveInferenceCost: () => Promise<boolean>, model = "openrouter/vendor/model", fetcher = vi.fn(async () => Response.json({ choices: [] })) as typeof fetch) => ({
     apiKey: "", gateway: { accountId: "test", gatewayId: "test", openRouterApiKey: "key" },
     ctx: { spaceId: "space", agentId: "agent", model },
-    model, openRouterCapabilityEvidence, reserveInferenceCost,
+    model, ...(openRouterCapabilityEvidence ? { openRouterCapabilityEvidence } : {}), reserveInferenceCost, fetcher,
+  });
+
+  it("refuses a missing capability card before reservation or provider dispatch", async () => {
+    const reserve = vi.fn(async () => true);
+    const fetcher = vi.fn(async () => Response.json({ choices: [] }));
+    const decision = await new GatewayReasoner(deps(undefined, reserve, "openrouter/vendor/model", fetcher)).decide({ ...imageTurn, priorSteps: [] } as never);
+    expect(decision).toMatchObject({ action: "give_up", reason: expect.stringContaining("no inference was sent") });
+    expect(reserve).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
   it("denies image requests when the catalog does not declare image input before reserving cost", async () => {

@@ -55,6 +55,20 @@ describe("OpenRouter model catalog", () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
 
+  it("admits a recorded GLM model card with the required planner capabilities", async () => {
+    const fetcher = vi.fn(async (input: string | URL | Request) => String(input).endsWith("/auth/key")
+      ? Response.json({ data: { label: "fixture" } })
+      : Response.json({ data: [{
+        id: "z-ai/glm-5.3-flash", name: "GLM 5.3 Flash", context_length: 1_000_000,
+        pricing: { prompt: "0.0000001", completion: "0.0000003" },
+        architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+        supported_parameters: ["tools"],
+      }] }));
+    const [candidate] = await fetchOpenRouterCatalog("fixture-key", { fetch: fetcher as typeof fetch });
+    expect(candidate?.model).toBe("openrouter/z-ai/glm-5.3-flash");
+    expect(isOpenRouterPlannerCandidate(candidate)).toBe(true);
+  });
+
   it("rejects an invalid key and malformed or oversized catalogs", async () => {
     const unauthorized = vi.fn(async () => new Response("{}", { status: 401 }));
     await expect(fetchOpenRouterCatalog("bad-key", { fetch: unauthorized as typeof fetch, now: 1 })).rejects.toThrow("openrouter_key_rejected");
