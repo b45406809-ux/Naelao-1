@@ -1,5 +1,6 @@
 // G-T01..G-T08: Threads — multi-session conversation threading with LLM-generated summaries
 import { Hono } from "hono";
+import { DEFAULT_WORKING_MODEL } from "@naelao/billing-core";
 import { errorResponse, parseBoundedInteger, readBoundedRequestText, readBoundedResponseJson, RequestBodyTooLargeError, requestId } from "@naelao/http";
 import { isSpaceNetworkEgressDenied } from "@naelao/security";
 
@@ -265,7 +266,7 @@ async function generateSummary(transcript: string, env: Env): Promise<string> {
         "Authorization": `Bearer ${env.PLATFORM_SECRET}`,
       },
       body: JSON.stringify({
-        model: "claude-haiku-4-5-20251001",
+        model: DEFAULT_WORKING_MODEL,
         max_tokens: 256,
         messages: [
           {

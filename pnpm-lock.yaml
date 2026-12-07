@@ -942,6 +942,9 @@ importers:
 
   workers/assistant:
     dependencies:
+      '@naelao/billing-core':
+        specifier: workspace:*
+        version: link:../../packages/billing-core
       '@naelao/http':
         specifier: workspace:*
         version: link:../../packages/http
@@ -1557,6 +1560,9 @@ importers:
 
   workers/threads:
     dependencies:
+      '@naelao/billing-core':
+        specifier: workspace:*
+        version: link:../../packages/billing-core
       '@naelao/http':
         specifier: workspace:*
         version: link:../../packages/http

@@ -14897,7 +14897,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     await this.rescheduleAgentAlarm();
 
     // Run the ReAct loop
-    const model = body.model ?? "claude-sonnet-4-6";
+    const model = body.model ?? DEFAULT_WORKING_MODEL;
     const allowedDomains = body.allowedDomains ?? [];
     let legacyReservationSequence = 0;
     let legacyProjectReserved = false;

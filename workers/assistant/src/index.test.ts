@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_WORKING_MODEL } from "@naelao/billing-core";
 import worker from "./index.js";
 
 function env(documentText = "") {
@@ -74,8 +75,9 @@ describe("platform assistant request and provider boundaries", () => {
     vi.stubGlobal("fetch", fetchMock);
     const bindings = env("d".repeat(100_000));
     await worker.fetch!(request(JSON.stringify({ message: "hello" })), bindings, {} as ExecutionContext);
-    const chatBody = JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string) as { system: string };
+    const chatBody = JSON.parse(fetchMock.mock.calls[1]?.[1]?.body as string) as { system: string; model: string };
     expect(chatBody.system.length).toBeLessThan(33_000);
+    expect(chatBody.model).toBe(DEFAULT_WORKING_MODEL);
   });
 
   it("deletes assistant history only through a transaction scoped to the owning user and tenant", async () => {

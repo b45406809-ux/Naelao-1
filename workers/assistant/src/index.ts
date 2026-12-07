@@ -1,5 +1,6 @@
 // G-AS01..G-AS06: Platform-level Claude assistant for builders — pre-loaded with platform docs KB
 import { Hono } from "hono";
+import { DEFAULT_WORKING_MODEL } from "@naelao/billing-core";
 import { errorResponse, requestId, readBoundedRequestText, readBoundedResponseJson, RequestBodyTooLargeError } from "@naelao/http";
 
 const MAX_CHAT_REQUEST_BYTES = 64 * 1024;
@@ -236,7 +237,7 @@ async function callLlm(
       method: "POST",
       headers: { "Content-Type": "application/json", "Authorization": `Bearer ${env.PLATFORM_SECRET}` },
       body: JSON.stringify({
-        model: "claude-sonnet-4-6",
+        model: DEFAULT_WORKING_MODEL,
         max_tokens: 1024,
         system,
         messages,
