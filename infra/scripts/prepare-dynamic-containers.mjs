@@ -37,14 +37,21 @@ export function prepareDynamicConfig(source, registry, environment) {
       return head + `CONTAINER_IMAGE_REGISTRY = ${value}\n` + vars;
     });
   } else {
-    const section = `[env.${environment}]`;
-    const at = config.indexOf(section);
-    if (at < 0) throw new Error('environment section missing');
-    const tail = config.slice(at).replace(/vars = \{ ([^\n]*) \}/, (_, vars) => {
-      vars = vars.replace(/CONTAINER_IMAGE_REGISTRY = "(?:\\.|[^"\\])*",?\s*/g, '');
-      return `vars = { CONTAINER_IMAGE_REGISTRY = ${value}, ${vars} }`;
-    });
-    config = config.slice(0, at) + tail;
+    const tableVars = new RegExp(`(^\\[env\\.${environment}\\.vars\\]\\n)([\\s\\S]*?)(?=^\\[|(?![\\s\\S]))`, 'm');
+    if (tableVars.test(config)) {
+      config = config.replace(tableVars, (_, heading, vars) => {
+        vars = vars.replace(/^CONTAINER_IMAGE_REGISTRY = .*\n?/m, '');
+        vars = vars.replace(/^\n+/, '');
+        return heading + `CONTAINER_IMAGE_REGISTRY = ${value}\n` + vars;
+      });
+    } else {
+      const section = new RegExp(`(^\\[env\\.${environment}\\]\\n)([\\s\\S]*?)(?=^\\[|$)`, 'm');
+      if (!section.test(config)) throw new Error('environment section missing');
+      config = config.replace(section, (block) => block.replace(/vars = \{ ([^\n]*) \}/, (_, vars) => {
+        vars = vars.replace(/CONTAINER_IMAGE_REGISTRY = "(?:\\.|[^"\\])*",?\s*/g, '');
+        return `vars = { CONTAINER_IMAGE_REGISTRY = ${value}, ${vars} }`;
+      }));
+    }
   }
   return config;
 }
