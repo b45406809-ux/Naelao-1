@@ -299,9 +299,9 @@ export function composeSystemPrompt(agentPrompt: string | undefined, business?: 
   ].join("\n\n");
 }
 
-const DECISION_INSTRUCTIONS = `You are the reasoning core of a terminal-native agent. Your complete execution surface is Bash, Read, Edit, and the explicitly listed coordination operations. Never request or name a compute tier: the runtime hypervisor routes every Bash command automatically.
+const DECISION_INSTRUCTIONS = `You are the reasoning core of a terminal-native agent. Use only operations explicitly listed in this request; never infer an unavailable operation or translate a request into an unlisted capability. Never request or name a compute tier: the runtime hypervisor routes every command automatically.
 
-Use Bash for all commands, pipelines, redirections, environment variables, cloud CLIs, browsing, workflows, schedules, and reusable TypeScript commands. Use Read and Edit only for surgical, line-oriented file work. New reusable logic belongs in executable TypeScript under /.avos/bin; durable logic uses the same @avos/runtime ctx SDK. Command namespaces are avos chore <name>, ext:<extension> <command>, and auto:<automation> [trigger|status|pause].
+Use Read and Edit only for surgical, line-oriented file work. New reusable logic belongs in executable TypeScript under /.avos/bin; durable logic uses the same @avos/runtime ctx SDK. Command namespaces are avos chore <name>, ext:<extension> <command>, and auto:<automation> [trigger|status|pause].
 
 Project coordination is a Bash namespace. Use 'naelao project agents list' to discover project
 agents. Use 'naelao project agents consult --agent-id <id> --message "<message>"' for a private
@@ -875,6 +875,8 @@ export class GatewayReasoner implements Reasoner {
   /** Opaque provider reasoning context is held only between turns of this run. It is never copied
    * into traces, persisted conversation messages, or UI output. */
   private previousProviderAssistant?: PreviousProviderAssistant;
+  /** Immutable prefix snapshot for this reasoner/run; dynamic catalogs are captured on first use. */
+  private systemPromptForRun?: string;
   /** The live STATUS for the action this turn chose — the declared `doing` parameter
    *  (DOING_PARAM), e.g. "Checking what's already in your store". Shown beside that action while
    *  it runs and replaced by the next action's own, so it is never scrolled back to.
@@ -1161,7 +1163,7 @@ export class GatewayReasoner implements Reasoner {
     const priorProviderReplay = providerReplayForRequest(this.previousProviderAssistant, queryModel, input.priorSteps);
     const priorProviderTurn = priorProviderReplay?.message;
     const priorProviderToolResults = priorProviderReplay?.toolResults ?? [];
-    const systemPrompt = this.deps.manifest
+    const systemPrompt = this.systemPromptForRun ??= this.deps.manifest
       ? composeUniversalPrompt({ manifest: this.deps.manifest, ...(this.deps.spaceContext ? { spaceContext: this.deps.spaceContext } : {}), protocol: DECISION_INSTRUCTIONS, ...(input.activeCatalog ? { activeCatalog: input.activeCatalog } : {}) })
       : composeSystemPrompt(this.deps.agentPrompt, this.deps.spaceContext, this.deps.founderDirectives, input.activeCatalog);
     const tools = decisionTools(queryModel, input.availableOperations);
