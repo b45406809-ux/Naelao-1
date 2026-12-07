@@ -1,8 +1,9 @@
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { EventEmitter } from "node:events";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { killProcessesForUid } from "./process-supervisor.mjs";
+import { killProcessesForUid, runGuest } from "./process-supervisor.mjs";
 
 let root;
 afterEach(async () => { if (root) await rm(root, { recursive: true, force: true }); root = undefined; });
@@ -14,6 +15,27 @@ async function addProcess(pid, uids) {
 }
 
 describe("guest process cleanup", () => {
+  it("preserves guest exit status and kills the whole process group at deadline", async () => {
+    root = await mkdtemp(join(tmpdir(), "guest-empty-proc-"));
+    const child = Object.assign(new EventEmitter(), { pid: 4242, stdout: new EventEmitter(), stderr: new EventEmitter(), kill: vi.fn() });
+    const spawnImpl = vi.fn(() => child);
+    const completePromise = runGuest("/bin/bash", ["-lc", "printf guest; exit 7"], { id: "status-test", timeoutMs: 2_000,
+      guestUid: 10001, procRoot: root, spawnImpl, killProcessGroup: vi.fn() });
+    child.stdout.emit("data", Buffer.from("guest"));
+    child.stdout.emit("end");
+    child.emit("close", 7);
+    const complete = await completePromise;
+    expect(complete).toMatchObject({ stdout: "guest", status: 7 });
+    const started = Date.now();
+    const timedChild = Object.assign(new EventEmitter(), { pid: 5252, stdout: new EventEmitter(), stderr: new EventEmitter(), kill: vi.fn() });
+    const killed = [];
+    await expect(runGuest("/bin/bash", ["-lc", "sleep 30 & wait"], { id: "deadline-test", timeoutMs: 100, guestUid: 10001, procRoot: root,
+      spawnImpl: () => timedChild, killProcessGroup: (pid, signal) => { killed.push([pid, signal]); queueMicrotask(() => timedChild.emit("close", null)); } }))
+      .rejects.toThrow("container_deadline_exceeded");
+    expect(Date.now() - started).toBeLessThan(2_000);
+    expect(killed).toEqual([[5252, "SIGKILL"], [5252, "SIGKILL"]]);
+  });
+
   it("kills every process with the dedicated guest uid, including detached sessions", async () => {
     root = await mkdtemp(join(tmpdir(), "guest-proc-"));
     await addProcess(101, [10001, 10001, 10001, 10001]);

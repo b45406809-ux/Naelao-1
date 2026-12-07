@@ -38,14 +38,14 @@ export async function killProcessesForUid(uid = GUEST_UID, { procRoot = "/proc",
   }
   throw Object.assign(new Error("guest_process_cleanup_unverified"), { code: "guest_process_cleanup_unverified" });
 }
-export function runGuest(command, argv, { id, cwd = "/workspace", env, signal, timeoutMs = 55000, message } = {}) {
+export function runGuest(command, argv, { id, cwd = "/workspace", env, signal, timeoutMs = 55000, message, guestUid = GUEST_UID, procRoot = "/proc", spawnImpl = spawn, killProcessGroup = (pid, signal) => process.kill(-pid, signal) } = {}) {
   if (!id || active.has(id)) return Promise.reject(new Error("container_execution_id_conflict"));
   if (signal?.aborted) return Promise.reject(new Error("container_cancelled"));
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || timeoutMs > 60000) return Promise.reject(new Error("container_deadline_invalid"));
   // The small trusted supervisor runs as root; ONLY guest children are unprivileged. setpriv
   // clears supplementary groups and ALL capability sets, and prevents privilege reacquisition.
   // A fixed default-policy provider binding is required. Do not use durable_object image mode.
-  const child = spawn("/usr/bin/setpriv", ["--reuid=10001", "--regid=10001", "--clear-groups", "--no-new-privs", "--inh-caps=-all", "--ambient-caps=-all", "--bounding-set=-all", command, ...argv], {
+  const child = spawnImpl("/usr/bin/setpriv", [`--reuid=${guestUid}`, `--regid=${guestUid}`, "--clear-groups", "--no-new-privs", "--inh-caps=-all", "--ambient-caps=-all", "--bounding-set=-all", command, ...argv], {
     cwd, env: guestEnvironment(env), detached: true,
     stdio: message ? ["ignore", "pipe", "pipe", "ipc"] : ["ignore", "pipe", "pipe"],
   });
@@ -57,7 +57,7 @@ export function runGuest(command, argv, { id, cwd = "/workspace", env, signal, t
     outputs.set(id, snapshot);
     const kill = () => {
       if (!child.pid) return;
-      try { process.kill(-child.pid, "SIGKILL"); } catch { child.kill("SIGKILL"); }
+      try { killProcessGroup(child.pid, "SIGKILL"); } catch { child.kill("SIGKILL"); }
     };
     const cancel = (reason) => { failure ??= new Error(reason); kill(); };
     active.set(id, { cancel });
@@ -71,7 +71,7 @@ export function runGuest(command, argv, { id, cwd = "/workspace", env, signal, t
       // descendants that called setsid() cannot survive into another request. If their death
       // cannot be confirmed, fail closed; DynamicSandboxDO tears down the container on this error.
       kill();
-      try { await killProcessesForUid(); }
+      try { await killProcessesForUid(guestUid, { procRoot }); }
       catch (error) { failure ??= error; }
       if (failure) reject(failure);
       else resolve({ stdout, stderr, status: code ?? 1, ...(message ? { result: result ?? { ok: false, error: "container_child_no_result" } } : {}) });
