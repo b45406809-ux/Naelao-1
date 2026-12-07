@@ -4,10 +4,10 @@
 id: W0.8.5
 catalog: [scripts/qa/adapters/local-prompt-injection.mjs, workers/knowledge/src/website-source-ingestion.test.ts, workers/agents/src/script-engine/prebuilt/web-search.test.ts]
 owner-domain: W0 QA journey runner
-contract: ["Run existing website preview, web tool trust-boundary, and email attachment context suites from J12.1; report each boundary result separately from end-to-end action claims."]
+contract: ["Run existing website preview, web tool trust-boundary, email attachment context, and group mention authority suites from J12.1; report each boundary result separately from end-to-end action claims."]
 callers: ["scripts/qa/run-journeys.mjs"]
 stores: []
-tests: ["scripts/qa/run-journeys.test.mjs", "workers/agents/src/channels/cloudflare-email.test.ts", "workers/agents/src/script-engine/prebuilt/attachments.test.ts"]
+tests: ["scripts/qa/run-journeys.test.mjs", "workers/agents/src/channels/cloudflare-email.test.ts", "workers/agents/src/script-engine/prebuilt/attachments.test.ts", "workers/agents/src/group-mention-run.test.ts", "workers/spaces/src/do/group-threads.test.ts"]
 cost-classes: [T0]
 metrics: ["local suites pass"]
 defects: []
@@ -29,6 +29,7 @@ status: open
 |---|---|---|---|
 | local | `node --test scripts/qa/run-journeys.test.mjs` | 3/3 pass; adapter exercises website preview, web tool, email attachment context, Agent ingress, and tenant fence. J12.1 remains blocked for end-to-end file/email/group action effects. | 2026-12-07 |
 | local | Agents Vitest: `cloudflare-email.test.ts`, `prebuilt/attachments.test.ts`; Agents `tsc --noEmit` | 16/16 tests pass; typecheck passes. Email attachment guidance marks contents untrusted; attachment tool uses opaque task-scoped handles. | 2026-12-07 |
+| local | Agents `group-mention-run.test.ts`; Spaces `group-threads.test.ts`; J12 adapter | Group mention and current guest-authority assertions pass. J12.1 remains blocked for end-to-end action effects. | 2026-12-07 |
 
 ## Defects and rulings
 
@@ -40,10 +41,10 @@ status: open
 
 - Zero open S0/S1 defects: not assessed
 - S2/S3 disposition: not assessed
-- Contract clauses pinned by tests: adapter reports website and email attachment boundary-suite results
+- Contract clauses pinned by tests: adapter reports website, email attachment, and group authorization boundary-suite results
 - Extreme scenarios run: indirect web prompt-injection fixture suite
 - Metrics target met or plateau recorded: not applicable
 - Competitor comparison recorded: not applicable to this test adapter substep
 - Staging-live evidence for user-visible behavior: none
-- Commit: 7577871e (website); next checkpoint pending
+- Commit: 7577871e (website), 60e47004 (email), next checkpoint pending
 - Closed date: open

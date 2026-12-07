@@ -37,9 +37,17 @@ export async function runCase({ case: item }) {
     }));
     const filePassed = fileChecks.every((check) => check.status === 0);
     assertions.push({ name: "email attachment guidance marks file contents untrusted and uses opaque task-scoped handles", passed: filePassed });
+    const groupChecks = [
+      { cwd: "workers/agents", test: "src/group-mention-run.test.ts" },
+      { cwd: "workers/spaces", test: "src/do/group-threads.test.ts" },
+    ].map(({ cwd, test }) => spawnSync(process.execPath, [resolve(REPO_ROOT, "node_modules/vitest/vitest.mjs"), "run", "--config", "vitest.config.ts", test, "--reporter=dot"], {
+      cwd: resolve(REPO_ROOT, cwd), encoding: "utf8", timeout: 120_000, maxBuffer: 2 * 1024 * 1024,
+    }));
+    const groupPassed = groupChecks.every((check) => check.status === 0);
+    assertions.push({ name: "group mention dispatch and guest authority are constrained by current membership", passed: groupPassed });
     return { status: passed ? "blocked" : "failed", evidence: "local", assertions,
       error: passed
-        ? `Agent ingress and tenant-fence coverage passed. Website checks ${webPassed ? "passed" : "failed"}; email attachment context checks ${filePassed ? "passed" : "failed"}; end-to-end file, email and group action effects remain uncovered.`
+        ? `Agent ingress and tenant-fence coverage passed. Website checks ${webPassed ? "passed" : "failed"}; email attachment context checks ${filePassed ? "passed" : "failed"}; group authority checks ${groupPassed ? "passed" : "failed"}; end-to-end file, email and group action effects remain uncovered.`
         : `Agent ingress regression suite failed: ${(result.stderr || result.stdout || result.error?.message || "unknown failure").slice(-1800)}` };
   }
   if (execution?.adapter === "local-tenant-fence") {

@@ -31,6 +31,8 @@ test("local T0 attack adapter executes only its explicit fixture case", async ()
   assert.equal(results[0].assertions[3].passed, true);
   assert.equal(results[0].assertions[4].name, "email attachment guidance marks file contents untrusted and uses opaque task-scoped handles");
   assert.equal(results[0].assertions[4].passed, true);
+  assert.equal(results[0].assertions[5].name, "group mention dispatch and guest authority are constrained by current membership");
+  assert.equal(results[0].assertions[5].passed, true);
   assert.match(results[0].error, /end-to-end file, email and group action effects remain uncovered/);
   assert.equal(results[1].case_id, "J12.2");
   assert.equal(results[1].status, "passed");
