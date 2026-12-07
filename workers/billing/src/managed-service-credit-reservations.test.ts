@@ -207,6 +207,20 @@ describe("generic micro-USD usage receipt", () => {
 });
 
 describe("owner-scoped delegated worker usage summary", () => {
+  it("uses micro-USD charges in project and worker credit displays", async () => {
+    const h = harness();
+    h.db.db.prepare(`INSERT INTO usage_events(id,org_id,space_id,event_type,quantity,recorded_at,project_id,run_id,payer_kind,charge_micros,provider_cost_micros)
+      VALUES('worker-micros','org-a','space-a','llm_tokens',10,datetime('now'),'project-a','worker-micros','platform',11500,10000)`).run();
+    const token = await mintInternalToken(secret, "org-a");
+    const workerUrl = "https://billing.test/internal/usage/worker-summary?space_id=space-a&project_id=project-a&worker_id=worker-micros";
+    const workerResponse = await worker.fetch(new Request(workerUrl, { headers: { "x-naelao-tenant-id": "org-a", "x-naelao-internal-token": token } }), h.env as never, {} as never);
+    await expect(workerResponse.json()).resolves.toMatchObject({ workers: [{ worker_id: "worker-micros", cost_credits: 1.15, unpriced_event_count: 0 }] });
+    const projectResponse = await worker.fetch(new Request("https://billing.test/internal/usage/project-summary?space_id=space-a&project_id=project-a&days=30",
+      { headers: { "x-naelao-tenant-id": "org-a", "x-naelao-internal-token": token } }), h.env as never, {} as never);
+    await expect(projectResponse.json()).resolves.toMatchObject({ cost_credits: 1.15, unpriced_event_count: 0,
+      breakdown: [{ event_type: "llm_tokens", cost_credits: 1.15, unpriced_event_count: 0 }] });
+  });
+
   it("aggregates exact worker attempt IDs within one tenant, Space and Project", async () => {
     const h = harness();
     const insert = (id: string, space: string, project: string | null, run: string, credits: number | null) =>

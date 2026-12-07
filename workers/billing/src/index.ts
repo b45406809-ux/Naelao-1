@@ -1959,8 +1959,8 @@ app.get("/internal/usage/project-summary", async (c) => {
     return c.json({ error_code: "bad_request" }, 400);
   }
   const totals = await c.env.PLATFORM_DB.prepare(`SELECT COUNT(*) AS event_count,
-      COALESCE(SUM(cost_credits),0) AS cost_credits,
-      SUM(CASE WHEN cost_credits IS NULL THEN 1 ELSE 0 END) AS unpriced_event_count
+      COALESCE(SUM(CASE WHEN charge_micros IS NOT NULL THEN charge_micros / 10000.0 ELSE cost_credits END),0) AS cost_credits,
+      SUM(CASE WHEN charge_micros IS NULL AND cost_credits IS NULL THEN 1 ELSE 0 END) AS unpriced_event_count
     FROM usage_events WHERE org_id=? AND space_id=? AND project_id=? AND recorded_at>=datetime('now',?)`)
     .bind(orgId, spaceId, projectId, `-${days} days`).first<{
       event_count: number; cost_credits: number; unpriced_event_count: number;
@@ -1970,11 +1970,12 @@ app.get("/internal/usage/project-summary", async (c) => {
         WHEN payer_kind IS NULL THEN 'legacy' ELSE payer_kind END AS payer_kind,
       installation_id,provider,connector_provider,
       COUNT(*) AS event_count,COALESCE(SUM(quantity),0) AS quantity,
-      SUM(cost_credits) AS cost_credits,SUM(CASE WHEN cost_credits IS NULL THEN 1 ELSE 0 END) AS unpriced_event_count
+      SUM(CASE WHEN charge_micros IS NOT NULL THEN charge_micros / 10000.0 ELSE cost_credits END) AS cost_credits,
+      SUM(CASE WHEN charge_micros IS NULL AND cost_credits IS NULL THEN 1 ELSE 0 END) AS unpriced_event_count
     FROM usage_events WHERE org_id=? AND space_id=? AND project_id=? AND recorded_at>=datetime('now',?)
     GROUP BY event_type,unit,CASE WHEN payer_kind IS NULL AND schema_version>=2 THEN 'unassigned'
       WHEN payer_kind IS NULL THEN 'legacy' ELSE payer_kind END,installation_id,provider,connector_provider
-    ORDER BY COALESCE(SUM(cost_credits),-1) DESC,event_type LIMIT 200`)
+    ORDER BY COALESCE(SUM(CASE WHEN charge_micros IS NOT NULL THEN charge_micros / 10000.0 ELSE cost_credits END),-1) DESC,event_type LIMIT 200`)
     .bind(orgId, spaceId, projectId, `-${days} days`).all<{
       event_type: string; unit: string; payer_kind: string; installation_id: string | null;
       provider: string | null; connector_provider: string | null; event_count: number; quantity: number;
@@ -2017,8 +2018,8 @@ app.get("/internal/usage/worker-summary", async (c) => {
   }
   const projectFilter = projectId ? "project_id=?" : "project_id IS NULL";
   const rows = await c.env.PLATFORM_DB.prepare(`SELECT CASE ${labels.join(" ")} END AS worker_id,
-      COUNT(*) AS event_count,COALESCE(SUM(cost_credits),0) AS cost_credits,
-      SUM(CASE WHEN cost_credits IS NULL THEN 1 ELSE 0 END) AS unpriced_event_count
+      COUNT(*) AS event_count,COALESCE(SUM(CASE WHEN charge_micros IS NOT NULL THEN charge_micros / 10000.0 ELSE cost_credits END),0) AS cost_credits,
+      SUM(CASE WHEN charge_micros IS NULL AND cost_credits IS NULL THEN 1 ELSE 0 END) AS unpriced_event_count
     FROM usage_events WHERE org_id=? AND space_id=? AND ${projectFilter} AND (${clauses.join(" OR ")})
     GROUP BY worker_id`)
     .bind(...caseBindings, orgId, spaceId, ...(projectId ? [projectId] : []), ...filterBindings).all<{
