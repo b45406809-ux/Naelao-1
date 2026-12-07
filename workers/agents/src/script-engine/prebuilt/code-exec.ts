@@ -200,7 +200,8 @@ async function runTier(
   tier: ExecutionTier,
   args: Record<string, unknown>,
   sidecar?: import("../container-policy.js").InstalledContainer,
-  capabilities?: string[]
+  capabilities?: string[],
+  limits?: { wallMs?: number }
 ): Promise<unknown> {
   if (ctx.env.workspaceFileScope !== undefined && (tier >= 5 || name === "code-exec.execute_python"))
     throw new Error("worker_file_scope_native_execution_unavailable");
@@ -225,6 +226,7 @@ async function runTier(
     ...(ctx.env.onToolOutput ? { onOutput: ctx.env.onToolOutput } : {}),
     ...(ctx.env.executionSignal ? { signal: ctx.env.executionSignal } : {}),
     ...(name === "code-exec.execute_python" ? { language: "python" as const, limits: { wallMs: Number(args["timeout"] ?? 30) * 1000 } } : {}),
+    ...(limits ? { limits } : {}),
     ...(sidecar ? ctx.env.projectId
       ? { projectRuntimeInstallationId: sidecar.installationId }
       : { containerImage: sidecar.contract.image, installationId: sidecar.installationId } : {}),
@@ -562,6 +564,8 @@ export const codeExec: PrebuiltScript = {
     async "code.run_js"(a, c) {
       if (a.capabilities !== undefined && (!Array.isArray(a.capabilities) || a.capabilities.length > 64
         || a.capabilities.some(value => typeof value !== "string" || value.length > 200))) throw new Error("code_capabilities_invalid");
+      if (a.timeout !== undefined && (typeof a.timeout !== "number" || !Number.isFinite(a.timeout) || a.timeout <= 0 || a.timeout > 30))
+        throw new Error("javascript_timeout_invalid: timeout must be greater than 0 and at most 30 seconds");
       const adHocCode = String(a["code"] ?? "");
       // Composed modules have no ambient network authority. Keep that guarantee explicit at the
       // boundary even when a runner implementation accidentally exposes fetch or browser globals.
@@ -583,7 +587,8 @@ export const codeExec: PrebuiltScript = {
         2,
         (a["args"] as Record<string, unknown>) ?? {},
         undefined,
-        a.capabilities as string[] | undefined
+        a.capabilities as string[] | undefined,
+        { wallMs: Number(a.timeout ?? 30) * 1000 }
       );
     },
   },
