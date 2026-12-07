@@ -1310,7 +1310,7 @@ export async function runScriptLoop(
       /** Why the loop stopped taking steps, for the message the user eventually reads. */
       let exhaustionReason = "";
       let lastDecision: ReasonDecision | null = null;
-      const usageAcc: { input: number; output: number; cachedInput: number; cost?: number; costUnknown?: boolean } = { input: 0, output: 0, cachedInput: 0 };
+      const usageAcc: { input: number; output: number; cachedInput: number; maxCallTokens: number; cost?: number; costUnknown?: boolean } = { input: 0, output: 0, cachedInput: 0, maxCallTokens: 0 };
       // What this run has already done, fed back into every subsequent decide() call. Seeded from
       // a suspended pass's completed steps on resume, so an approval that arrives an hour later
       // continues the work rather than starting it over.
@@ -1417,6 +1417,7 @@ export async function runScriptLoop(
         const assessment = assessBudget(budget, {
           step,
           tokensUsed: usageAcc.input + usageAcc.output,
+          maxCallTokens: usageAcc.maxCallTokens,
           stallSteps,
           now: Date.now(),
           longestStepMs,
@@ -1506,6 +1507,7 @@ export async function runScriptLoop(
         longestStepMs = Math.max(longestStepMs, Date.now() - reasonStart);
         const stepUsage = usageOf(reasoner);
         addUsage(usageAcc, stepUsage);
+        usageAcc.maxCallTokens = Math.max(usageAcc.maxCallTokens, stepUsage.input + stepUsage.output);
 
         // The model's context overflowed anyway — a candidate list, an observation snapshot or a
         // single enormous conversation can push a payload over even after the steps are compacted.

@@ -71,6 +71,8 @@ export interface BudgetState {
   step: number;
   /** Reasoner tokens spent so far this run (input + output). */
   tokensUsed: number;
+  /** Largest observed single reasoner call; reserves enough headroom for a similar next call. */
+  maxCallTokens?: number | undefined;
   /** Consecutive steps with no successful tool result. */
   stallSteps: number;
   /** Current time, injected so this stays pure. */
@@ -94,8 +96,7 @@ export type BudgetVerdict =
  *  a slow provider call, so "there's 5 seconds left, one more won't hurt" is not a safe read. */
 const MIN_DEADLINE_MARGIN_MS = 15_000;
 
-/** Room to reserve for one more reasoning round: the payload plus the reply's max_tokens. Starting
- *  a step there is no budget to finish spends real money on a call whose result is discarded. */
+/** Minimum room to reserve for one more reasoning round. */
 const TOKEN_MARGIN = 6_000;
 
 /**
@@ -120,7 +121,8 @@ export function assessBudget(budget: LoopBudget, state: BudgetState): BudgetVerd
     if (state.tokensUsed >= budget.maxTokens) {
       return { verdict: "exhausted", reason: `used the whole ${budget.maxTokens}-token budget` };
     }
-    if (state.tokensUsed + TOKEN_MARGIN >= budget.maxTokens) {
+    const nextCallMargin = Math.max(TOKEN_MARGIN, Math.ceil((state.maxCallTokens ?? 0) * 1.2));
+    if (state.tokensUsed + nextCallMargin >= budget.maxTokens) {
       return { verdict: "final", reason: "almost out of token budget" };
     }
   }
