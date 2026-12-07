@@ -1,4 +1,5 @@
 import { detectPromptInjection } from "@naelao/moderation";
+import { estimateUtf8Tokens } from "./token-estimate.js";
 
 /**
  * In-loop step compaction — what makes an unbounded agent loop actually possible.
@@ -58,6 +59,7 @@ export const DEFAULT_STEP_CONTEXT_LIMITS: StepContextLimits = {
   keepRecent: 3,
   maxObservationChars: 2000,
 };
+export const STEP_COMPACTION_BLOCK_SIZE = 5;
 
 /** The bounded view of this run's own history handed to the reasoner. */
 export interface CompactedSteps {
@@ -74,7 +76,7 @@ export interface CompactedSteps {
 /** Rough token estimate. chars/4 is the convention already used across this codebase for
  *  budgeting (see conversation-context.ts); an estimate for sizing, never for billing. */
 export function estimateTokens(text: string): number {
-  return Math.ceil(text.length / 3.85);
+  return estimateUtf8Tokens(text);
 }
 
 function asText(value: unknown): string {
@@ -170,13 +172,24 @@ export function compactSteps(
     used += cost;
   }
 
-  const omitted = all.length - recent.length;
-  if (omitted === 0) return { recent, digest: [], omitted: 0, compacted: false };
+  let omitted = all.length - recent.length;
+  if (omitted >= STEP_COMPACTION_BLOCK_SIZE) {
+    let aligned = Math.floor(omitted / STEP_COMPACTION_BLOCK_SIZE) * STEP_COMPACTION_BLOCK_SIZE;
+    const recentCost = (start: number) => all.slice(start).reduce((sum, step) => sum + estimateStepTokens(step, limits.maxObservationChars), 0);
+    while (recentCost(aligned) > limits.maxTokens && aligned + STEP_COMPACTION_BLOCK_SIZE <= all.length - limits.keepRecent) {
+      aligned += STEP_COMPACTION_BLOCK_SIZE;
+    }
+    if (recentCost(aligned) <= limits.maxTokens) omitted = aligned;
+  }
+  const boundedRecent = omitted === all.length - recent.length
+    ? recent
+    : all.slice(omitted).map((step) => truncateStepOutput(step, limits.maxObservationChars));
+  if (omitted === 0) return { recent: boundedRecent, digest: [], omitted: 0, compacted: false };
 
   // The digest is 1-indexed against the ORIGINAL run, so "step 4" in the digest and "step 4" in the
   // trace/notes are the same step. Renumbering from 1 would silently misalign them.
   const digest = all.slice(0, omitted).map((s, i) => summarizeStep(s, i + 1));
-  return { recent, digest, omitted, compacted: true };
+  return { recent: boundedRecent, digest, omitted, compacted: true };
 }
 
 /**
