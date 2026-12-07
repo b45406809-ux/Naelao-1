@@ -69,7 +69,8 @@ export async function usageSummaryHandler(c: Ctx): Promise<Response> {
   if (Number.isNaN(to.getTime()) || Number.isNaN(from.getTime()) || from >= to) return c.json({ error_code: "bad_request" }, 400);
   if (to.getTime() - from.getTime() > USAGE_MAX_DAYS * 86_400_000) return c.json({ error_code: "range_too_large", max_days: USAGE_MAX_DAYS }, 400);
   const result = await c.env.PLATFORM_DB.prepare(`SELECT event_type, model_id, payer_kind, substr(recorded_at,1,10) AS day,
-      COALESCE(SUM(quantity),0) AS quantity, COALESCE(SUM(cost_credits),0) AS cost_credits, COUNT(*) AS events
+      COALESCE(SUM(quantity),0) AS quantity,
+      COALESCE(SUM(CASE WHEN charge_micros IS NOT NULL THEN charge_micros / 10000.0 ELSE cost_credits END),0) AS cost_credits, COUNT(*) AS events
     FROM usage_events WHERE org_id=? AND space_id=? AND recorded_at>=? AND recorded_at<?
     GROUP BY event_type, model_id, payer_kind, substr(recorded_at,1,10) LIMIT 5000`)
     .bind(tenantId, spaceId, toSql(from), toSql(to)).all<Row>();

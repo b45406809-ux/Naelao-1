@@ -69,6 +69,21 @@ class QaLabMigrationTest(unittest.TestCase):
         self.assertEqual(db.execute("SELECT seed_batch_id FROM scheduled_job_runs WHERE id='ordinary'").fetchone()[0], "batch-1")
         self.assertIsNotNone(db.execute("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_scheduled_job_runs_qa_seed_batch'").fetchone())
 
+    def test_decision_reservation_micro_usd_is_additive_and_checked(self):
+        db = sqlite3.connect(":memory:")
+        db.executescript("CREATE TABLE orgs(id TEXT PRIMARY KEY); CREATE TABLE spaces(id TEXT PRIMARY KEY);")
+        db.executescript((ROOT / "infra/migrations/0152_decision_call_reservations.sql").read_text())
+        db.executescript((ROOT / "infra/migrations/0153_decision_provider_usage_receipts.sql").read_text())
+        db.execute("INSERT INTO orgs(id) VALUES('o')")
+        db.execute("INSERT INTO spaces(id) VALUES('s')")
+        db.executescript((ROOT / "infra/migrations/0326_decision_call_reservations_micro_usd.sql").read_text())
+        db.execute("INSERT INTO decision_call_reservations(id,org_id,space_id,run_id,model_id,price_snapshot,input_usd_per_token,output_usd_per_token,max_tokens,max_credits,status,cost_credits,provider_cost_usd) VALUES('r','o','s','run','m','{}',0,0,100,100,'settled',5,0.005)")
+        self.assertEqual(db.execute("SELECT cost_credits,provider_cost_usd,charge_micros,provider_cost_micros FROM decision_call_reservations WHERE id='r'").fetchone(), (5, 0.005, None, None))
+        db.execute("UPDATE decision_call_reservations SET charge_micros=5750,provider_cost_micros=5000 WHERE id='r'")
+        self.assertEqual(db.execute("SELECT charge_micros,provider_cost_micros FROM decision_call_reservations WHERE id='r'").fetchone(), (5750, 5000))
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.execute("UPDATE decision_call_reservations SET provider_cost_micros=-1 WHERE id='r'")
+
 
 if __name__ == "__main__":
     unittest.main()

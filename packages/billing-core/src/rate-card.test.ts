@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CREDITS_PER_USD, DEFAULT_MARGIN, RATE_CARD, RATE_CARD_VERSION, calculateResourceCredits, meterCredits, tokensToCredits,
-  chargeMicrosFromProviderCost, chargeMicrosToCredits, walletCreditsForChargeMicros,
+  chargeMicrosFromProviderCost, chargeMicrosToCredits, providerCostMicrosFromUsd, walletCreditsForChargeMicros,
   type MeterKind,
 } from "./index.js";
 
@@ -26,6 +26,12 @@ describe("rate card", () => {
     expect(() => chargeMicrosFromProviderCost(1, 0.9)).toThrow(RangeError);
     expect(() => chargeMicrosToCredits(-1)).toThrow(RangeError);
     expect(() => walletCreditsForChargeMicros(Number.MAX_SAFE_INTEGER + 1)).toThrow(RangeError);
+  });
+  it("converts provider cost independently from the platform charge", () => {
+    expect(providerCostMicrosFromUsd(0.005)).toBe(5_000);
+    expect(chargeMicrosFromProviderCost(0.005)).toBe(5_750);
+    expect(() => providerCostMicrosFromUsd(-1)).toThrow(RangeError);
+    expect(() => providerCostMicrosFromUsd(Number.POSITIVE_INFINITY)).toThrow(RangeError);
   });
   it("has a version string and the 1.15 default margin", () => {
     expect(RATE_CARD_VERSION).toMatch(/^naelao-rate-card-\d{4}-\d{2}-\d{2}$/);

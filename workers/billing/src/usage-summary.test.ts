@@ -6,7 +6,7 @@ import { aggregateUsage, usageCategory } from "./usage-summary.js";
 
 const SECRET = "usage-summary-secret";
 const USAGE_EVENTS = `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,
-  cost_credits INTEGER,model_id TEXT,payer_kind TEXT)`;
+  cost_credits INTEGER,charge_micros INTEGER,model_id TEXT,payer_kind TEXT)`;
 async function get(db: unknown, query: string, tenant = "org-a", signed = true) {
   const response = await billing.fetch(new Request(`http://billing/internal/usage/summary?${query}`, {
     headers: { "x-naelao-tenant-id": tenant, "x-naelao-internal-token": signed ? await mintInternalToken(SECRET, tenant) : "bad" },
@@ -33,13 +33,15 @@ describe("usage summary", () => {
   });
   it("scopes by tenant and space, bounds the range, requires HMAC", async () => {
     const d1 = createFakeD1([USAGE_EVENTS]);
-    d1.db.exec(`INSERT INTO usage_events VALUES('1','org-a','s1','llm_tokens',10,'2026-11-05 10:00:00',3,'m1','plan_quota'),
-      ('2','org-a','s2','llm_tokens',10,'2026-11-05 10:00:00',100,'m1','plan_quota'),
-      ('3','org-b','s1','llm_tokens',10,'2026-11-05 10:00:00',100,'m1','plan_quota'),
-      ('4','org-a','s1','llm_tokens',10,'2026-09-05 10:00:00',100,'m1','plan_quota')`);
+    d1.db.exec(`INSERT INTO usage_events(id,org_id,space_id,event_type,quantity,recorded_at,cost_credits,charge_micros,model_id,payer_kind) VALUES
+      ('1','org-a','s1','llm_tokens',10,'2026-11-05 10:00:00',3,NULL,'m1','plan_quota'),
+      ('2','org-a','s2','llm_tokens',10,'2026-11-05 10:00:00',100,NULL,'m1','plan_quota'),
+      ('3','org-b','s1','llm_tokens',10,'2026-11-05 10:00:00',100,NULL,'m1','plan_quota'),
+      ('4','org-a','s1','llm_tokens',10,'2026-09-05 10:00:00',100,NULL,'m1','plan_quota'),
+      ('5','org-a','s1','llm_tokens',10,'2026-11-06 10:00:00',NULL,5750,'m1','plan_quota')`);
     const ok = await get(d1, "tenant_id=org-a&space_id=s1&from=2026-11-01&to=2026-11-30");
     expect(ok.status).toBe(200);
-    expect(ok.body.totals).toEqual({ cost_credits: 3, events: 1 });
+    expect(ok.body.totals).toEqual({ cost_credits: 3.575, events: 2 });
     expect((await get(d1, "tenant_id=org-b&space_id=s1&from=2026-11-01&to=2026-11-30")).status).toBe(400);
     expect((await get(d1, "space_id=s1&from=2026-01-01&to=2026-11-30")).status).toBe(400);
     expect((await get(d1, "space_id=s1", "org-a", false)).status).toBe(403);

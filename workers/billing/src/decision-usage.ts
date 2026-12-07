@@ -1,3 +1,5 @@
+import { chargeMicrosFromProviderCost, providerCostMicrosFromUsd } from "@naelao/billing-core";
+
 export interface DecisionReservationForSettlement {
   status: string;
   model_id: string;
@@ -19,7 +21,9 @@ export interface DecisionUsageReceipt {
 const GENERATION_ID = /^gen-[A-Za-z0-9-]{1,124}$/;
 
 /** Validate bounded, host-authenticated usage facts before any durable billing transition. */
-export function validateDecisionUsageReceipt(prior: DecisionReservationForSettlement, receipt: DecisionUsageReceipt): { tokens: number; costCredits: number } | null {
+export function validateDecisionUsageReceipt(prior: DecisionReservationForSettlement, receipt: DecisionUsageReceipt): {
+  tokens: number; costCredits: number; chargeMicros: number; providerCostMicros: number;
+} | null {
   if (!receipt || !["held", "uncertain"].includes(prior.status) || !GENERATION_ID.test(receipt.generation_id) || receipt.model_id !== prior.model_id ||
       !["openrouter_response", "openrouter_generation_api"].includes(receipt.evidence_source) ||
       (prior.status === "uncertain" && receipt.evidence_source !== "openrouter_generation_api") ||
@@ -29,6 +33,12 @@ export function validateDecisionUsageReceipt(prior: DecisionReservationForSettle
       !Number.isFinite(receipt.cost_usd) || receipt.cost_usd < 0) return null;
   const tokens = receipt.input_tokens + receipt.output_tokens;
   const costCredits = Math.ceil(receipt.cost_usd * 10_000);
+  let chargeMicros: number;
+  let providerCostMicros: number;
+  try {
+    chargeMicros = chargeMicrosFromProviderCost(receipt.cost_usd);
+    providerCostMicros = providerCostMicrosFromUsd(receipt.cost_usd);
+  } catch { return null; }
   if (!Number.isSafeInteger(tokens) || tokens > prior.max_tokens || !Number.isSafeInteger(costCredits) || costCredits > prior.max_credits) return null;
-  return { tokens, costCredits };
+  return { tokens, costCredits, chargeMicros, providerCostMicros };
 }

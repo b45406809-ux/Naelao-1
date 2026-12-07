@@ -838,7 +838,8 @@ app.post("/internal/decisions/reservations/settle", async (c) => {
   if (!prior) return c.json({ error_code: "reservation_not_found" }, 404);
   if (prior.status === "settled") {
     if (body.generation_id && prior.provider_generation_id !== body.generation_id) return c.json({ error_code: "decision_generation_receipt_conflict" }, 409);
-    return c.json({ settled: true, deduplicated: true, reservation_id: body.reservation_id, cost_credits: prior.cost_credits });
+    return c.json({ settled: true, deduplicated: true, reservation_id: body.reservation_id, cost_credits: prior.cost_credits,
+      charge_micros: prior.charge_micros ?? null, provider_cost_micros: prior.provider_cost_micros ?? null });
   }
   if (body.outcome === "uncertain") {
     const generationId = body.generation_id;
@@ -852,18 +853,19 @@ app.post("/internal/decisions/reservations/settle", async (c) => {
     : null;
   const validated = receipt && validateDecisionUsageReceipt({ status: String(prior.status), model_id: String(prior.model_id), max_tokens: Number(prior.max_tokens), max_credits: Number(prior.max_credits), provider_generation_id: prior.provider_generation_id as string | null }, receipt);
   if (!validated) return c.json({ error_code: "decision_usage_receipt_invalid" }, 409);
-  const { tokens, costCredits } = validated;
+  const { tokens, costCredits, chargeMicros, providerCostMicros } = validated;
   const generationId = receipt.generation_id;
   const rateCardVersion = `openrouter:generation:${generationId}`;
   const eventHash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`decision:${orgId}:${body.reservation_id}`)))].map(byte => byte.toString(16).padStart(2,"0")).join("");
   const now = new Date().toISOString();
   const result = await c.env.PLATFORM_DB.batch([
-    c.env.PLATFORM_DB.prepare("UPDATE decision_call_reservations SET status='settled',actual_tokens=?,cost_credits=?,rate_card_version=?,provider_generation_id=?,provider_cost_usd=?,usage_evidence_source=?,updated_at=? WHERE id=? AND org_id=? AND status IN ('held','uncertain') AND (provider_generation_id IS NULL OR provider_generation_id=?)").bind(tokens, costCredits, rateCardVersion, generationId, receipt.cost_usd, receipt.evidence_source, now, body.reservation_id, orgId, generationId),
-    c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events(id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,project_id,run_id,provider,model_id,payer_kind,decision) VALUES(?,?,?,'decision_tokens',?,?,?,2,'tokens',?,?,?,?,?,?,'plan_quota','charged')`).bind(`decision:${orgId}:${body.reservation_id}`, orgId, prior.space_id, tokens, now, eventHash, rateCardVersion, costCredits, prior.project_id, prior.run_id, "openrouter", prior.model_id),
+    c.env.PLATFORM_DB.prepare("UPDATE decision_call_reservations SET status='settled',actual_tokens=?,cost_credits=?,rate_card_version=?,provider_generation_id=?,provider_cost_usd=?,usage_evidence_source=?,charge_micros=?,provider_cost_micros=?,updated_at=? WHERE id=? AND org_id=? AND status IN ('held','uncertain') AND (provider_generation_id IS NULL OR provider_generation_id=?)").bind(tokens, costCredits, rateCardVersion, generationId, receipt.cost_usd, receipt.evidence_source, chargeMicros, providerCostMicros, now, body.reservation_id, orgId, generationId),
+    c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events(id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,project_id,run_id,provider,model_id,payer_kind,decision,charge_micros,provider_cost_micros) VALUES(?,?,?,'decision_tokens',?,?,?,2,'tokens',?,?,?,?,?,'plan_quota','charged',?,?)`).bind(`decision:${orgId}:${body.reservation_id}`, orgId, prior.space_id, tokens, now, eventHash, rateCardVersion, prior.project_id, prior.run_id, "openrouter", prior.model_id, chargeMicros, providerCostMicros),
   ]);
   if (!result[0]?.meta.changes && prior.status !== "settled") return c.json({ error_code: "decision_settlement_race" }, 409);
   await recordUsageEvent(c.env.QUOTA_CACHE, orgId, "llm_tokens");
-  return c.json({ settled: true, reservation_id: body.reservation_id, cost_credits: costCredits, generation_id: generationId });
+  return c.json({ settled: true, reservation_id: body.reservation_id, cost_credits: costCredits,
+    charge_micros: chargeMicros, provider_cost_micros: providerCostMicros, generation_id: generationId });
 });
 app.post("/internal/decisions/reservations/status", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";

@@ -4,10 +4,10 @@
 id: D10.M1.1.a
 catalog: []
 owner-domain: D10 Billing
-contract: ["Convert provider USD cost to integer micro-USD at list price with one margin application.", "Expose fractional credit display and wallet-rounding helpers.", "Persist optional nonnegative integer charge/provider-cost micros on usage rows without rewriting historical credits."]
-callers: ["packages/billing-core/src/rate-card.ts public billing helpers", "workers/billing/src/usage-event-dao.ts"]
-stores: ["usage_events.charge_micros", "usage_events.provider_cost_micros"]
-tests: ["packages/billing-core/src/rate-card.test.ts", "workers/billing/src/usage-event-dao.test.ts", "infra/scripts/test_qa_lab_migration.py"]
+contract: ["Convert provider USD cost to integer micro-USD at list price with one margin application.", "Expose fractional credit display and wallet-rounding helpers.", "Persist optional nonnegative integer charge/provider-cost micros on usage rows without rewriting historical credits.", "Decision provider receipts populate both micro fields and no longer write new usage_events.cost_credits; reports read legacy values only when micros are absent."]
+callers: ["packages/billing-core/src/rate-card.ts public billing helpers", "workers/billing/src/usage-event-dao.ts", "workers/billing/src/decision-usage.ts", "workers/billing/src/index.ts decision settlement", "workers/billing/src/usage-summary.ts"]
+stores: ["usage_events.charge_micros", "usage_events.provider_cost_micros", "decision_call_reservations.charge_micros", "decision_call_reservations.provider_cost_micros"]
+tests: ["packages/billing-core/src/rate-card.test.ts", "workers/billing/src/usage-event-dao.test.ts", "workers/billing/src/decision-usage.test.ts", "workers/billing/src/decision-settlement-micros.test.ts", "workers/billing/src/usage-summary.test.ts", "infra/scripts/test_qa_lab_migration.py"]
 cost-classes: [T0]
 metrics: ["conversion properties across $0-$10; aggregate rounding error bounded by receipt count"]
 defects: []
@@ -30,12 +30,13 @@ status: open
 |---|---|---|---|
 | local | Billing core `rate-card.test.ts`; `tsc --noEmit` | 9/9 tests pass; typecheck passes. Covers 10,001 costs from $0 to $10, 10,000 tiny receipts, zero, invalid/nonfinite/negative/unsafe inputs. | 2026-12-07 |
 | local | Billing DAO tests; migration smoke test; release-manifest validation and tests | DAO 3/3, QA migration 4/4, release-manifest tests 5/5, release-migration tests 25/25; additive null-preserving columns verified. | 2026-12-07 |
+| local | Decision settlement, receipt validation, usage summary, billing-core tests | 14/14 focused tests pass; Agents/Billing typechecks pass; provider cost $0.005 stores as 5,000 micros, charge as 5,750 micros, legacy usage credits stay NULL, report shows 0.575 credits; duplicate settlement returns the same micros. | 2026-12-07 |
 
 ## Defects and rulings
 
-- Open defects: callers still do not populate the new fields; production settlement and usage reporting remain on the legacy credit representation. The staging migration has not been applied.
+- Open defects: LLM, STT, infra, and generic usage-event writers still need migration; no staging migration has been applied.
 - Ruling: cap one provider receipt at $1,000,000 until callers establish a reconciled larger-value path; cost if wrong: an exceptional high-cost receipt needs explicit handling.
-- Resume: migrate billable callers and usage reporting in their ordered substeps; apply the additive schema only through the approved staging workflow.
+- Resume: migrate remaining charge-producing usage writers (LLM, STT, infra, generic) and their summaries in order; apply additive schemas only through the approved staging workflow.
 
 ## Closure
 
@@ -46,5 +47,5 @@ status: open
 - Metrics target met or plateau recorded: conversion bound covered locally; daily settlement metric not measured
 - Competitor comparison recorded: not applicable to arithmetic helper
 - Staging-live evidence for user-visible behavior: none
-- Commit: 8124a0dc (conversion); next checkpoint pending
+- Commit: 8124a0dc (conversion), a99ffb94 (usage schema/DAO), next checkpoint pending
 - Closed date: open

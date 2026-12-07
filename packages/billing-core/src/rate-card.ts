@@ -22,6 +22,16 @@ export const MAX_PROVIDER_COST_USD = 1_000_000;
 export const MICROS_PER_USD = 1_000_000;
 export const MICROS_PER_CREDIT = 10_000;
 
+/** Convert an unmarked provider receipt to integer micro-USD without applying platform margin. */
+export function providerCostMicrosFromUsd(providerCostUsd: number): number {
+  if (!Number.isFinite(providerCostUsd) || providerCostUsd < 0 || providerCostUsd > MAX_PROVIDER_COST_USD)
+    throw new RangeError("providerCostUsd must be a finite value within the receipt limit");
+  if (providerCostUsd === 0) return 0;
+  const amount = providerCostUsd * MICROS_PER_USD;
+  if (!Number.isSafeInteger(Math.ceil(amount))) throw new RangeError("provider cost exceeds safe micro-USD range");
+  return Math.ceil(amount - 1e-9);
+}
+
 /** Convert one provider receipt to integer micro-USD at list price, applying margin exactly once. */
 export function chargeMicrosFromProviderCost(providerCostUsd: number, margin = DEFAULT_MARGIN): number {
   if (!Number.isFinite(providerCostUsd) || providerCostUsd < 0 || providerCostUsd > MAX_PROVIDER_COST_USD)

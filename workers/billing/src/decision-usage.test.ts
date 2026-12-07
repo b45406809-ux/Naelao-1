@@ -6,7 +6,7 @@ const receipt: DecisionUsageReceipt = { generation_id: "gen-dec-a", model_id: "c
 
 describe("decision usage receipt admission", () => {
   it("admits a matching generation receipt for an uncertain attempt", () => {
-    expect(validateDecisionUsageReceipt(prior, receipt)).toEqual({ tokens: 440, costCredits: 50 });
+    expect(validateDecisionUsageReceipt(prior, receipt)).toEqual({ tokens: 440, costCredits: 50, chargeMicros: 5_750, providerCostMicros: 5_000 });
   });
   it.each([
     ["wrong generation", { ...receipt, generation_id: "gen-dec-b" }],
@@ -21,6 +21,6 @@ describe("decision usage receipt admission", () => {
     expect(validateDecisionUsageReceipt(prior, value)).toBeNull();
   });
   it("allows settlement from a complete response receipt only while the attempt is held", () => {
-    expect(validateDecisionUsageReceipt({ ...prior, status: "held" }, { ...receipt, evidence_source: "openrouter_response" })).toEqual({ tokens: 440, costCredits: 50 });
+    expect(validateDecisionUsageReceipt({ ...prior, status: "held" }, { ...receipt, evidence_source: "openrouter_response" })).toEqual({ tokens: 440, costCredits: 50, chargeMicros: 5_750, providerCostMicros: 5_000 });
   });
 });
