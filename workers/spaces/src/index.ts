@@ -60,6 +60,7 @@ import { registerMarketplaceRoutes } from "./routes/marketplace.js";
 import { loadPlanCatalog } from "./plan-catalog.js";
 import { registerPlanClassRoutes } from "./routes/plan-classes.js";
 import { registerNotificationPreferenceRoutes } from "./routes/notification-preferences.js";
+import { insertScheduledJobRow } from "./scheduled-job-dao.js";
 import { registerBotAppGrantRoutes } from "./routes/bot-app-grants.js";
 import { registerWorkflowTemplateRoutes, resolveWorkflowTemplateJob } from "./routes/workflow-templates.js";
 import { registerSpacePlanRoutes, readPlanSubscription, initialPlanSubscription, parseConfig, enforcePlanGate, gateSettingsChange, shellPlanProjection, computerSettingsError } from "./routes/space-plan.js";
@@ -229,6 +230,87 @@ async function forwardQaMessageSeed(c: any, mode: "seed" | "unseed"): Promise<Re
 
 app.post("/internal/qa/seed/messages", (c) => forwardQaMessageSeed(c, "seed"));
 app.post("/internal/qa/unseed", (c) => forwardQaMessageSeed(c, "unseed"));
+
+const QA_JOB_BATCH = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const QA_JOB_ROW = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+
+async function forwardQaScheduledJobs(c: any, mode: "seed" | "unseed"): Promise<Response> {
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!await spacesQaSeedAllowed(c, tenantId)) return c.json({ error_code: "not_found" }, 404);
+  const body = await c.req.json().catch(() => null) as Record<string, unknown> | null;
+  if (!body || typeof body.space_id !== "string" || typeof body.owner_user_id !== "string"
+    || typeof body.seed_batch_id !== "string" || !QA_JOB_BATCH.test(body.seed_batch_id)) return c.json({ error_code: "invalid_qa_seed_batch" }, 400);
+  const spaceId = body.space_id;
+  const activeSpace = await c.env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE id=? AND tenant_id=? AND status='active'")
+    .bind(spaceId, tenantId).first() as { id: string } | null;
+  if (!activeSpace) return c.json({ error_code: "qa_seed_space_not_found" }, 404);
+  const ownerRole = await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, body.owner_user_id, tenantId);
+  if (ownerRole !== "owner" && ownerRole !== "admin") return c.json({ error_code: "qa_seed_space_owner_required" }, 403);
+
+  if (mode === "unseed") {
+    const enabled = await c.env.PLATFORM_DB.prepare("SELECT COUNT(*) AS count FROM scheduled_jobs WHERE tenant_id=? AND space_id=? AND seed_batch_id=? AND enabled=1")
+      .bind(tenantId, spaceId, body.seed_batch_id).first() as { count: number } | null;
+    if ((enabled?.count ?? 0) > 0) return c.json({ error_code: "qa_seed_batch_contains_enabled_job" }, 409);
+    const removed = await c.env.PLATFORM_DB.prepare("DELETE FROM scheduled_jobs WHERE tenant_id=? AND space_id=? AND seed_batch_id=?")
+      .bind(tenantId, spaceId, body.seed_batch_id).run();
+    return c.json({ seed_batch_id: body.seed_batch_id, deleted: removed.meta.changes });
+  }
+
+  if (!Array.isArray(body.rows) || body.rows.length < 1 || body.rows.length > 500) return c.json({ error_code: "invalid_qa_seed_batch" }, 400);
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const rows: Array<{ rowId: string; projectId: string; name: string; cronExpression: string; createdAt: string }> = [];
+  const seen = new Set<string>();
+  for (const raw of body.rows) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return c.json({ error_code: "invalid_qa_seed_job" }, 400);
+    const row = raw as Record<string, unknown>;
+    if (typeof row.row_id !== "string" || !QA_JOB_ROW.test(row.row_id) || seen.has(row.row_id)
+      || typeof row.project_id !== "string" || !/^[A-Za-z0-9._:-]{1,160}$/.test(row.project_id)
+      || typeof row.name !== "string" || !row.name.trim() || row.name.length > 120
+      || typeof row.cron_expression !== "string" || validateCronExpression(row.cron_expression)) {
+      return c.json({ error_code: "invalid_qa_seed_job" }, 400);
+    }
+    const timestamp = typeof row.created_at === "string" ? Date.parse(row.created_at) : Number.NaN;
+    if (!Number.isFinite(timestamp) || timestamp > Date.now() || new Date(timestamp).toISOString() !== row.created_at) {
+      return c.json({ error_code: "invalid_qa_seed_timestamp" }, 400);
+    }
+    seen.add(row.row_id);
+    rows.push({ rowId: row.row_id, projectId: row.project_id, name: row.name.trim(), cronExpression: row.cron_expression, createdAt: row.created_at });
+  }
+  const projectChecks = await Promise.all([...new Set(rows.map((row) => row.projectId))].map(async (projectId) => {
+    const query = new URLSearchParams({ space_id: spaceId, user_id: body.owner_user_id as string, space_manager: "1" });
+    return forwardToSpaceDO(stub, `/projects/${encodeURIComponent(projectId)}/automation-access?${query}`, "GET");
+  }));
+  if (projectChecks.some((result) => !result.ok)) return c.json({ error_code: "qa_seed_project_not_found" }, 404);
+
+  let inserted = 0;
+  let reconciled = 0;
+  for (const row of rows) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${tenantId}:${spaceId}:${body.seed_batch_id}:${row.rowId}`));
+    const id = `qa-${Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+    const existing = await c.env.PLATFORM_DB.prepare("SELECT tenant_id,space_id,seed_batch_id,project_id,name,cron_expression,created_at FROM scheduled_jobs WHERE id=?")
+      .bind(id).first() as { tenant_id: string; space_id: string; seed_batch_id: string | null; project_id: string; name: string; cron_expression: string; created_at: string } | null;
+    if (existing) {
+      if (existing.tenant_id !== tenantId || existing.space_id !== spaceId || existing.seed_batch_id !== body.seed_batch_id
+        || existing.project_id !== row.projectId || existing.name !== row.name || existing.cron_expression !== row.cronExpression || existing.created_at !== row.createdAt) {
+        return c.json({ error_code: "qa_seed_job_id_conflict" }, 409);
+      }
+      reconciled += 1;
+      continue;
+    }
+    const changed = await insertScheduledJobRow(c.env.PLATFORM_DB, {
+      id, spaceId, tenantId, projectId: row.projectId, name: row.name, cronExpression: row.cronExpression,
+      scriptName: "", paramsJson: "{}", agentId: null, goal: null, quietHoursStart: null, quietHoursEnd: null,
+      quietHoursTimezone: "UTC", approvedActionsJson: "[]", maxRunCredits: 0, enabled: false, createdAt: row.createdAt,
+      createdByUserId: body.owner_user_id as string, workflowTemplateId: null, seedBatchId: body.seed_batch_id,
+    });
+    if (changed !== 1) return c.json({ error_code: "qa_seed_job_id_conflict" }, 409);
+    inserted += 1;
+  }
+  return c.json({ seed_batch_id: body.seed_batch_id, inserted, reconciled, enabled: false });
+}
+
+app.post("/internal/qa/seed/scheduled-jobs", (c) => forwardQaScheduledJobs(c, "seed"));
+app.post("/internal/qa/unseed/scheduled-jobs", (c) => forwardQaScheduledJobs(c, "unseed"));
 
 app.use("/internal/spaces/:spaceId/workspace-projects", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
 app.get("/internal/spaces/:spaceId/workspace-projects", async (c) => {
@@ -9723,16 +9805,15 @@ app.post("/spaces/:spaceId/scheduled-jobs", async (c) => {
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   // created_by_user_id (migration 0319) lets the creator start their own job by hand later.
-  await c.env.PLATFORM_DB.prepare(
-    `INSERT INTO scheduled_jobs (id, space_id, tenant_id, project_id, name, cron_expression, script_name, params, agent_id, goal, quiet_hours_start, quiet_hours_end, quiet_hours_timezone, approved_actions_json, max_run_credits, enabled, created_at, updated_at, created_by_user_id, workflow_template_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`
-  ).bind(
-    id, spaceId, owned.tenantId, body.project_id, body.name, body.cron_expression,
-    body.script_name ?? "", JSON.stringify(body.params ?? {}), body.agent_id ?? null, body.goal ?? null,
-    body.quiet_hours_start || null, body.quiet_hours_end || null, body.quiet_hours_timezone ?? "UTC",
-    JSON.stringify(grantConfig.approvedActions), grantConfig.maxRunCredits, now, now,
-    getCallerIdentity(c).userId || null, workflowTemplateId
-  ).run();
+  const inserted = await insertScheduledJobRow(c.env.PLATFORM_DB, {
+    id, spaceId, tenantId: owned.tenantId, projectId: body.project_id, name: body.name, cronExpression: body.cron_expression,
+    scriptName: body.script_name ?? "", paramsJson: JSON.stringify(body.params ?? {}), agentId: body.agent_id ?? null,
+    goal: body.goal ?? null, quietHoursStart: body.quiet_hours_start || null, quietHoursEnd: body.quiet_hours_end || null,
+    quietHoursTimezone: body.quiet_hours_timezone ?? "UTC", approvedActionsJson: JSON.stringify(grantConfig.approvedActions),
+    maxRunCredits: grantConfig.maxRunCredits, enabled: true, createdAt: now, createdByUserId: getCallerIdentity(c).userId || null,
+    workflowTemplateId,
+  });
+  if (!inserted) return c.json({ error_code: "scheduled_job_id_conflict" }, 409);
 
   await fireScheduledJobEvent(c.env, spaceId, owned.tenantId, "scheduled_job.created", id, body.project_id, {
     name: body.name,
