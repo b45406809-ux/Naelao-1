@@ -429,3 +429,63 @@ test("J3.8: context meter exposes manual compaction without dispatching a model 
   expect(contextUsageCalls.length).toBeGreaterThanOrEqual(2);
   expect(agentRunCalls).toEqual([]);
 });
+
+test("J3.6: phone group tabs, invite action and bot mention composer", async ({ page }, testInfo) => {
+  test.skip(!testInfo.project.name.startsWith("mobile-"), "The group sheet is specific to the phone layout");
+  const { productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Group chat UI", true);
+  await page.route(new RegExp("/v1/spaces/[^/]+/threads/" + threadId + "(?:\\?.*)?$"), async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    const original = await route.fetch();
+    const thread = await original.json();
+    await route.fulfill({ response: original, json: { ...thread, group_host_bot_id: projectId,
+      viewer_group_bot_ids: [projectId],
+      bot_group_members: [
+        { bot_id: projectId, bot_name: "Bot 2", agent_id: "host-agent", status: "accepted", role: "host" },
+        { bot_id: "guest-project", bot_name: "Bit 3", agent_id: "guest-agent", status: "accepted", role: "guest" },
+      ],
+    } });
+  });
+  await page.route(/\/sessions\/[^/]+\/agent\/(run|mention-run)$/, async (route) => {
+    expect(route.request().url()).toContain("/mention-run");
+    expect(route.request().postDataJSON().text).toBe("@Bit 3 hey");
+    await route.fulfill({ json: { dispatched: [], mentioned_count: 1 } });
+  });
+  await page.goto("/p/" + productSlug + "/projects/" + projectId + "/threads/" + threadId, { waitUntil: "domcontentloaded" });
+  const groupOptions = page.getByRole("button", { name: "Group options" });
+  await groupOptions.click();
+  const sheet = page.getByRole("dialog", { name: "Chat options" });
+  const tabs = sheet.getByRole("tablist", { name: "Chat tabs" });
+  const invite = sheet.locator(".lp-mchat-tabs").getByRole("button", { name: "Invite bot" });
+  await expect(invite).toBeVisible();
+  await invite.click();
+  const inviteDialog = page.getByRole("dialog", { name: "Invite bots" });
+  await expect(inviteDialog).toBeVisible();
+  await inviteDialog.getByRole("button", { name: "Cancel" }).click();
+  await groupOptions.click();
+  await sheet.getByRole("button", { name: /^Files/ }).click();
+  await sheet.getByRole("button", { name: /^Memory/ }).click();
+  await expect(tabs.getByRole("tab", { name: "Files" })).toBeVisible();
+  await expect(tabs.getByRole("tab", { name: "Memory" })).toBeVisible();
+  await expect(tabs.getByRole("tab", { name: "Tabs", exact: true })).toHaveCount(0);
+  await tabs.getByRole("tab", { name: "Files" }).click();
+  await expect(page.getByRole("region", { name: "Files", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Memory", exact: true })).not.toBeVisible();
+  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  const composer = page.locator("textarea:visible");
+  await composer.fill("@");
+  const bit = page.getByRole("button", { name: "@Bit 3" });
+  const bot = page.getByRole("button", { name: "@Bot 2" });
+  await expect(bit).toBeVisible();
+  await expect(bot).toBeVisible();
+  await composer.fill("@Bi");
+  await expect(bit).toBeVisible();
+  await expect(bot).toHaveCount(0);
+  await bit.click();
+  await expect(composer).toHaveValue("@Bit 3 ");
+  await expect(page.locator(".lcz-highlight span")).toHaveText("@Bit 3");
+  await expect(bit).toHaveCount(0);
+  await composer.fill("@Bit 3 hey");
+  await page.locator("button.send-btn").click();
+  await expect(page.locator(".lpc-row.person .lpc-mention-text")).toHaveText("@Bit 3");
+  await expect(page.getByText("Message posted. No bot was available to answer it.")).toBeVisible();
+});

@@ -189,6 +189,13 @@ const BILLING_ERROR_CODES = new Set(["insufficient_credits", "subscription_inact
 
 type WorkspaceTab = "stats" | "assistant" | "threads" | "messages" | "model" | "connectors" | "members" | SidePanelTab | `canvas:${string}`;
 
+function renderUserMessage(text: string, mentionTargets: MentionTarget[]) {
+  if (mentionTargets.length === 0) return text;
+  return splitMentionText(text, mentionTargets).map((segment, index) => segment.target
+    ? <span key={index} className="lpc-mention-text" style={{ "--mention-color": segment.target.color.hex, "--mention-rgb": segment.target.color.rgb } as React.CSSProperties}>{segment.text}</span>
+    : segment.text);
+}
+
 function workspaceTabIcon(tab: WorkspaceTab): string {
   if (tab.startsWith("canvas:")) return "◫";
   switch (tab) {
@@ -2162,7 +2169,7 @@ export function Chat({
                 <button type="button" className="lpc-btn dark" disabled={!editDraft.trim()} onClick={() => void submitEdit(m.id)}>Send</button>
               </span>
             </span>
-          ) : m.content}
+          ) : renderUserMessage(m.content, mentionTargets)}
         </LiveMessageRow>
       );
       continue;
@@ -2589,12 +2596,7 @@ export function Chat({
                           agent reply IS markdown: it arrives with **bold**, bullets and ``` fences
                           that were previously shown as raw characters. */}
                       {m.role === "user"
-                        ? (() => {
-                            if (!canvasMode || mentionTargets.length === 0) return m.content;
-                            return splitMentionText(m.content, mentionTargets).map((segment, index) => segment.target
-                              ? <span key={index} className="lpc-mention-text" style={{ "--mention-color": segment.target.color.hex, "--mention-rgb": segment.target.color.rgb } as React.CSSProperties}>{segment.text}</span>
-                              : segment.text);
-                          })()
+                        ? renderUserMessage(m.content, mentionTargets)
                         : <RevealText text={m.content} animate={m.justArrived} revealFrom={m.revealedPrefix} markdown onAction={handleWidgetAction} />}
                     </div>
                   )}

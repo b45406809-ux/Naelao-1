@@ -850,4 +850,5 @@
   box-shadow: 0 0 0 1.5px #fff;
 }
 .lpc-mention-text { color: var(--mention-color); background: rgba(var(--mention-rgb), .12); border-radius: 3px; }
+.lpc-row.person .lpc-mention-text { color: color-mix(in srgb, var(--mention-color), white 50%); }
 .lpc .lpc-mentions { max-height: 132px; overflow-y: auto; }
