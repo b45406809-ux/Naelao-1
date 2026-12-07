@@ -1,9 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { reserveRoutingProbe, quoteRoutingProbe, runReservedRoutingProbe, verifyRemoteReservation } from "../../scripts/qa/run-openrouter-routing-probe.mjs";
+import { reserveRoutingProbe, quoteRoutingProbe, runReservedRoutingProbe, verifyRemoteReservation, verifyLocalReservation } from "../../scripts/qa/run-openrouter-routing-probe.mjs";
 
 test("routing probe reservation bounds all calls and rejects oversized batches", () => {
   assert.deepEqual(quoteRoutingProbe(3, "routing"), { calls: 15, perCallMaxUsd: 0.0105, maxUsd: 0.1575 });
@@ -30,11 +31,20 @@ test("remote admission requires an open reservation in an ancestor commit and re
     gitExec: (args) => args[1]?.startsWith("FETCH_HEAD:") ? `${ledger.trimEnd()}\n{"type":"uncertain","reservation_id":"probe-1"}\n` : ledger }), /requires_reconciliation/);
 });
 
+test("the underlying probe rejects a forged admission marker without a pushed reservation", () => {
+  const result = spawnSync(process.execPath, ["scripts/openrouter-routing-probe.mjs", "1", "routing"], {
+    encoding: "utf8", env: { ...process.env, OPENROUTER_API_KEY: "test-only", NAELAO_ROUTING_PROBE_ADMITTED: "yes" },
+  });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /requires a pushed reservation ID and commit/);
+});
+
 test("routing probe settles measured batch cost and keeps unknown outcomes reserved", async () => {
   const directory = await mkdtemp(join(tmpdir(), "routing-probe-ledger-"));
   const ledgerPath = join(directory, "ledger.jsonl");
   try {
     await reserveRoutingProbe({ trials: 1, mode: "tiers", id: "probe-settled", ledgerPath });
+    assert.equal((await verifyLocalReservation({ reservationId: "probe-settled", ledgerPath })).id, "probe-settled");
     const run = await runReservedRoutingProbe({ trials: 1, mode: "tiers", reservationId: "probe-settled", reservationCommit: "a".repeat(40),
       ledgerPath, apiKey: "fake-key", verifyReservation: () => ({ id: "probe-settled", max_usd: 0.06 }),
       runner: async () => ({ stdout: Array.from({ length: 5 }, (_, index) => JSON.stringify({ name: `case-${index}`, cost: 0.0002, in_tok: 10, out_tok: 2 })).join("\n") }) });
@@ -42,6 +52,7 @@ test("routing probe settles measured batch cost and keeps unknown outcomes reser
     let rows = (await readFile(ledgerPath, "utf8")).trim().split("\n").map(JSON.parse);
     assert.equal(rows.at(-1).type, "settlement");
     assert.equal(rows.at(-1).actual_usd, 0.001);
+    await assert.rejects(verifyLocalReservation({ reservationId: "probe-settled", ledgerPath }), /closed_or_uncertain/);
 
     await reserveRoutingProbe({ trials: 1, mode: "routing", id: "probe-unknown", ledgerPath });
     await assert.rejects(runReservedRoutingProbe({ trials: 1, mode: "routing", reservationId: "probe-unknown", reservationCommit: "b".repeat(40),

@@ -52,6 +52,15 @@ export function verifyRemoteReservation({ reservationId, reservationCommit, ledg
   return reservation;
 }
 
+export async function verifyLocalReservation({ reservationId, ledgerPath = LEDGER_PATH }) {
+  const rows = parseLedger(await readFile(ledgerPath, "utf8"));
+  const reservation = rows.find((row) => row.type === "reservation" && row.id === reservationId);
+  if (!reservation || reservation.allocation !== "glm") throw new Error("routing_probe_local_reservation_missing");
+  if (rows.some((row) => ["settlement", "release", "uncertain"].includes(row.type) && row.reservation_id === reservationId))
+    throw new Error("routing_probe_local_reservation_closed_or_uncertain");
+  return reservation;
+}
+
 function resultRows(output) {
   return output.split(/\r?\n/).flatMap((line) => {
     try { const value = JSON.parse(line); return value && typeof value.name === "string" ? [value] : []; }
@@ -66,12 +75,11 @@ export async function runReservedRoutingProbe({ trials, mode = "routing", reserv
   const quote = quoteRoutingProbe(trials, mode);
   const reservation = verifyReservation({ reservationId, reservationCommit, ledgerPath });
   if (reservation.max_usd < quote.maxUsd) throw new Error("routing_probe_reservation_too_small");
-  const localRows = parseLedger(await readFile(ledgerPath, "utf8"));
-  if (!localRows.some((row) => row.type === "reservation" && row.id === reservationId)) throw new Error("routing_probe_local_reservation_missing");
+  await verifyLocalReservation({ reservationId, ledgerPath });
 
   let output = "";
   try {
-    const result = await runner(process.execPath, ["scripts/openrouter-routing-probe.mjs", String(trials), mode], {
+    const result = await runner(process.execPath, ["scripts/openrouter-routing-probe.mjs", String(trials), mode, reservationId, reservationCommit], {
       env: { ...process.env, OPENROUTER_API_KEY: apiKey, NAELAO_ROUTING_PROBE_ADMITTED: "yes" },
       timeout: 14 * 60_000, maxBuffer: 2 * 1024 * 1024,
     });

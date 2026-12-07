@@ -1,16 +1,25 @@
 // Measures GLM 5.3 Flash on OpenRouter under different provider-routing settings, with an
 // agent-shaped request (system prompt of agent size, tools, forced tool call). Prints timings,
 // the provider OpenRouter picked and whether the tool call was right. Never prints the key.
-// Usage: OPENROUTER_API_KEY=... node scripts/openrouter-routing-probe.mjs [trials]
+// Internal entry point: requires the same pushed reservation as the outer QA runner and checks
+// the branch tip again immediately before making any provider request.
+import { verifyLocalReservation, verifyRemoteReservation, quoteRoutingProbe } from "./qa/run-openrouter-routing-probe.mjs";
 
 const key = process.env.OPENROUTER_API_KEY;
-if (process.env.NAELAO_ROUTING_PROBE_ADMITTED !== "yes") { console.error("routing probe requires scripts/qa/run-openrouter-routing-probe.mjs and a pushed spend reservation"); process.exit(1); }
-if (!key) { console.error("OPENROUTER_API_KEY missing"); process.exit(1); }
+const reservationId = process.argv[4];
+const reservationCommit = process.argv[5];
 const trials = Number(process.argv[2] ?? 3);
-if (!Number.isSafeInteger(trials) || trials < 1 || trials > 10) { console.error("routing probe trials must be between 1 and 10"); process.exit(1); }
 // "routing" compares provider-routing variants; "tiers" measures the product's speed tiers and
 // thinking levels (cost, latency, reasoning tokens) so the UI's cost multipliers are evidence-based.
 const mode = process.argv[3] ?? "routing";
+if (!Number.isSafeInteger(trials) || trials < 1 || trials > 10) throw new Error("routing probe trials must be between 1 and 10");
+const quote = quoteRoutingProbe(trials, mode);
+if (!reservationId || !reservationCommit) throw new Error("routing probe requires a pushed reservation ID and commit");
+const reservation = verifyRemoteReservation({ reservationId, reservationCommit });
+if (reservation.max_usd < quote.maxUsd) throw new Error("routing probe reservation is too small for this batch");
+const localReservation = await verifyLocalReservation({ reservationId });
+if (localReservation.max_usd < quote.maxUsd) throw new Error("local routing probe reservation is too small for this batch");
+if (!key) throw new Error("OPENROUTER_API_KEY missing");
 const MODEL = "z-ai/glm-5.3-flash";
 
 const NO_4BIT = ["fp8", "fp16", "bf16", "unknown"];
