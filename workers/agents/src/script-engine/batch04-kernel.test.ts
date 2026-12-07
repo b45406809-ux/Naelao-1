@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { decisionTools } from "./reasoner.js";
+import { estimateTextTokens } from "@naelao/agent-sdk";
 import type { UniversalAgentManifest } from "@naelao/agent-sdk";
 import { composeUniversalPrompt } from "./prompt-assembly.js";
 import { isToolAllowedForRole, sanitizeToolsForRole } from "./agent-firewall.js";
@@ -76,14 +77,20 @@ describe("Batch 04 universal kernel", () => {
     const space = await new ScriptToolSurface(env, [], { plannerScope: "space", assistantRole: "space_assistant" }).activeCatalog();
     const project = await new ScriptToolSurface(env, [], { plannerScope: "project", assistantRole: "project_assistant" }).activeCatalog();
     const specialist = await new ScriptToolSurface(env, [], { assistantRole: "project_specialist" }).activeCatalog();
-    expect(space).toContain("Space Assistant — concierge and router");
-    expect(space).toContain("route bounded work");
-    expect(space).not.toContain("You lead the current Project");
-    expect(project).toContain("Project Assistant — project lead");
-    expect(project).toContain("Inspect its files read-only");
-    expect(project).not.toContain("Space Assistant — concierge and router");
-    expect(specialist).toContain("named Project specialist");
-    expect(specialist).toContain("Do not act as the Project planner");
+    expect(space).toContain("Scope: Space assistant");
+    expect(space).not.toContain("Scope: Project assistant");
+    expect(project).toContain("Scope: Project assistant");
+    expect(project).not.toContain("Scope: Space assistant");
+    expect(specialist).toContain("Scope: named Project specialist");
+  });
+
+  it("loads the reduced catalog once per run and stays within the proposed token budget", async () => {
+    const list = vi.fn(async () => ({ objects: [], truncated: false }));
+    const tools = new ScriptToolSurface({ scriptsBucket: { list } as unknown as R2Bucket }, [], { plannerScope: "space", assistantRole: "space_assistant" });
+    const [first, second] = await Promise.all([tools.activeCatalog(), tools.activeCatalog()]);
+    expect(first).toBe(second);
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(estimateTextTokens(first)).toBeLessThanOrEqual(600);
   });
 
   it("keeps worker-owned domain actions behind the parent planner boundary", () => {
@@ -179,7 +186,7 @@ describe("Batch 04 universal kernel", () => {
       .resolves.toMatchObject({ ok: false, error: expect.stringContaining("planner_capability_boundary") });
     expect(tools.availableOperations()).not.toContain("delegate_to_space_worker");
     expect(tools.availableOperations()).not.toContain("thread.delegate");
-    await expect(tools.activeCatalog()).resolves.toContain("naelao project agents list");
+    await expect(tools.activeCatalog()).resolves.toContain("available_operations");
   });
 
   it("records the actual execution tier without making telemetry part of correctness", async () => {

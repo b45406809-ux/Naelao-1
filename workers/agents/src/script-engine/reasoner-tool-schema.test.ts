@@ -36,4 +36,18 @@ describe("D06.M2.2 role-specific tool schemas", () => {
     expect(schemas).toHaveLength(2);
     expect(schemas[0]).toBe(schemas[1]);
   });
+
+  it("includes each operation name once across the serialized system and user request", async () => {
+    let serialized = "";
+    const fetcher = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      serialized = String(init?.body);
+      return Response.json({ choices: [{ message: { content: JSON.stringify({ action: "answer", text: "ok" }) }, finish_reason: "stop" }], usage: { prompt_tokens: 2, completion_tokens: 1 } });
+    });
+    const reasoner = new GatewayReasoner({ apiKey: "", gateway: { openRouterApiKey: "test-only" }, ctx: { spaceId: "space", agentId: "agent", model: DEFAULT_WORKING_MODEL }, model: DEFAULT_WORKING_MODEL, openRouterCapabilityEvidence: {
+      id: DEFAULT_WORKING_MODEL.slice("openrouter/".length), model: DEFAULT_WORKING_MODEL, name: "GLM", contextLength: 1_000_000,
+      promptPriceUsdPerToken: 1e-7, completionPriceUsdPerToken: 3e-7, inputModalities: ["text"], outputModalities: ["text"], supportedParameters: ["tools"], catalogObservedAt: new Date().toISOString(),
+    }, fetcher });
+    await reasoner.decide({ goal: "inspect", level: "L2", snapshot: {}, candidates: [], availableOperations: plannerOperations, operationGroups: [{ script: "custom", description: "Custom capability", operations: ["custom.operation"] }], activeCatalog: "Use Discover to find capability details." } as never);
+    expect(serialized.match(/custom\.operation/g)).toHaveLength(1);
+  });
 });

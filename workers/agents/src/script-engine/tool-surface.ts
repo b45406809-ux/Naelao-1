@@ -37,7 +37,6 @@ import { isReadSafeOperation } from "./assistant-access.js";
 import { enforceWriteGuardWithSentry } from "@naelao/agent-sdk";
 import { directGoalPlanCommand, interceptPlatformCli } from "./virtual-cli.js";
 import { isLegacyShellSyntaxError } from "./shell-parser.js";
-import { machinePrefix } from "./types.js";
 import { validProviderUsage, type UniversalAgentRole } from "@naelao/agent-sdk";
 import { appToolHint, appToolOperation } from "@naelao/agent-sdk";
 import { isToolAllowedForRole } from "./agent-firewall.js";
@@ -415,6 +414,7 @@ export class ScriptToolSurface {
   private readonly assistantRole: AssistantInteractionRole | undefined;
   private readonly defaultSkills: Set<string>;
   private readonly skillAllowlist: Set<string> | undefined;
+  private activeCatalogCache?: Promise<string>;
   /** A planner may make one materially different recovery attempt, but cannot keep creating
    * replacement DAGs after a worker failure. Exact repeats are denied immediately. */
   private readonly goalPlanKeys = new Set<string>();
@@ -648,90 +648,28 @@ export class ScriptToolSurface {
 
   /** Compact zero-turn index. Fetches metadata and object names only, never code.ts bodies. */
   async activeCatalog(): Promise<string> {
-    const rows: string[] = [];
-    let heading = "";
-    const groups = this.availableOperationsGrouped().sort((a, b) => {
-      const ad = this.ops.get(a.operations[0]!)?.prebuilt.domain ?? "other";
-      const bd = this.ops.get(b.operations[0]!)?.prebuilt.domain ?? "other";
-      return ad.localeCompare(bd);
-    });
-    for (const group of groups) for (const operation of group.operations) {
-      const domain = this.ops.get(operation)?.prebuilt.domain ?? "other";
-      if (domain !== heading) { rows.push(`## ${domain}`); heading = domain; }
-      // Full descriptions and parameter hints already appear in the structured
-      // `available_operations` field. Repeating them in the system-level catalog made the
-      // immutable prompt exceed the context window for delegated workers with several bundles.
-      // Keep this index to names; details remain available through the per-turn catalog and
-      // tools.describe.
-      rows.push(`- \`${operation}\``);
-    }
-    rows.push("## distilled skills");
+    return this.activeCatalogCache ??= this.buildActiveCatalog();
+  }
+
+  /** Reduced system catalog; operation names and details already live in available_operations. */
+  private async buildActiveCatalog(): Promise<string> {
+    const rows = ["Operation names and parameters are in available_operations; use tools.describe for exact details."];
+    const visibleSkills: string[] = [];
     for (const name of await this.library.list()) {
       const metadata = await this.library.readMetadata(name);
-      if (metadata && this.isSkillVisible(metadata)) rows.push(`- \`${name}\` - ${metadata.description.replace(/\s+/g, " ").trim().slice(0, 180)}`);
+      if (metadata && this.isSkillVisible(metadata)) visibleSkills.push(name);
+      if (visibleSkills.length >= 48) break;
     }
-    const selectedBuiltinSkills = BUILTIN_PLATFORM_SKILLS.filter(skill => this.defaultSkills.has(skill.name) &&
+    if (visibleSkills.length) rows.push(`Available learned skills: ${visibleSkills.map(name => `\`${name}\``).join(", ")}.`);
+    const builtins = BUILTIN_PLATFORM_SKILLS.filter(skill => this.defaultSkills.has(skill.name) &&
       ((this.plannerScope && skill.role_target === "PLANNER_ORCHESTRATION") || (!this.plannerScope && skill.role_target === "WORKER_EXECUTION")));
-    if (selectedBuiltinSkills.length) {
-      rows.push("## preconfigured platform skills");
-      for (const skill of selectedBuiltinSkills) rows.push(skill.manual_markdown);
-    }
-    if (this.ops.has("environment.list")) {
-      rows.push("## execution environment continuity");
-      rows.push("Use `naelao environment list` for scoped capability cards. The planner delegates execution and includes capability, account, filesystem model and same-environment requirements in the worker task. A machine-local card means that computer keeps its own files and applications; it is never the Naelao workspace mount.");
-      if (!this.plannerScope) rows.push("Use `naelao environment execute --session-id <stable-session> --action-id <stable-step> --command <command>` for dependent native work. Reuse the session; group commands needing shell variables/process state into one command. On an external machine, set `--cwd` only to an owner-consented folder. Its independent filesystem is the default; never mount or sync the workspace there. Move a selected file only through `environment.artifact_import` or `environment.artifact_export` (16 MiB maximum, resumable 8 KiB chunks); export creates a new file and refuses to overwrite. Choose mode capability for an explicitly consented external resource such as CUDA. Choose fallback only as a last resort; the host permits it only when no compatible managed target is eligible and the owner explicitly granted fallback use. Never retry uncertain actions on another machine. Use `naelao environment status --session-id <id> --action-id <id>` to reconcile execution receipts and the returned `request_id` with `tunnel.status` for file-transfer receipts. Pending is not success. Managed sessions require explicit restoration before continuing in a new run; an installed runtime is not a permanent computer. Never copy account credentials.");
-    }
-    if (this.plannerScope === "space") {
-      rows.push("## Space Assistant — concierge and router");
-      rows.push("You own the Space-wide conversation. Clarify the user's goal, identify which Project or specialist should handle it, and route bounded work through the listed Projects/worker operations. Keep Space-wide context here; do not claim a Project's files or decisions as Space state.");
-      rows.push("## read-only inspection and coordination commands");
-      rows.push("- You have no shell. Look with `Read` (a `query` reads part of json/yaml/toml), `Glob` (find files) and `Grep` (search text). Writing files, python3/node, curl, sqlite3 and archives are worker work.");
-      rows.push("- `Discover` lists the specialist workers (coder, researcher, data, browser, comms, writer), Naelao tools and skills; `Delegate` hands a task to one of them, or assembles a one-off worker from tools + skills.");
-      rows.push("- Run the coordination commands below with the `Naelao` tool (the full command, no pipes or redirects).");
-      rows.push("- Use the available Project listing and `thread.list_project_agents` operations to find a Project lead or named specialist; ask the Project Assistant to own Project planning and file decisions.");
-      rows.push("- In a selected Project, `naelao project agents list` lists its allowed agents; route Project work to that Project's lead.");
-      rows.push("## Space Assistant interaction");
-      rows.push("- `AskUser` - open a questionnaire with one to five related questions when required information is missing; the run resumes after the person answers");
-    } else if (this.plannerScope === "project") {
-      rows.push("## Project Assistant — project lead");
-      rows.push("You lead the current Project. Inspect its files read-only, keep its decisions and task DAG coherent, and delegate implementation or research to named Project agents or roster specialists. Preserve the Project workspace boundary; do not treat the whole Space as your workspace.");
-      rows.push("## read-only inspection and project coordination commands");
-      rows.push("- You have no shell. Look with `Read` (a `query` reads part of json/yaml/toml), `Glob` (find files) and `Grep` (search text). Writing files, python3/node, curl, sqlite3 and archives are worker work.");
-      rows.push("- `Discover` lists the specialist workers (coder, researcher, data, browser, comms, writer), Naelao tools and skills; `Delegate` hands a task to one of them, or assembles a one-off worker from tools + skills.");
-      rows.push("- Run the coordination commands below with the `Naelao` tool (the full command, no pipes or redirects).");
-      rows.push("- `naelao project decision <decision-id> --revision <n>` - read one exact decision revision from the current Project; stale or unavailable workspace status is advisory");
-      rows.push("- `naelao goal plan --json '<JSON object with objective and tasks>'` - validate, persist and execute a dependency-aware worker DAG; host policy selects worker capabilities and models");
-      rows.push("- `naelao agent send --id <worker-id> --task <follow-up>` - continue that worker's saved session for a dependent step; scope, budget and capabilities are revalidated by the host");
-      rows.push("- `naelao project agents list` - list every agent addressable in the current project - no parameters");
-      rows.push("- `naelao project agents consult --agent-id <id> --message <text>` - privately ask a named project worker for information or a bounded handoff");
-      rows.push("- `naelao project agents delegate --agent-id <id> --task <text>` - delegate bounded work to a named project worker");
-      rows.push("- `naelao worker project_manager_worker <operation> --params <json>` - route an allowlisted project administration operation through the capability-isolated worker");
-      rows.push("- `skill list|search <query>|read <name>` - discover role-matched skills and read one on demand");
-      rows.push("- `tool help <operation>` - inspect an operation's exact parameters");
-      rows.push("## planner interaction");
-      rows.push("- `AskUser` - open a questionnaire with one to five related questions when required information is missing; the run resumes after the person answers");
-    } else if (this.assistantRole === "project_specialist") {
-      rows.push("## named Project specialist");
-      rows.push("You are a leaf specialist configured for this Project, with your own instructions and tools. Follow the user's request within that configured capability set; produce the requested result for the Project lead. Do not act as the Project planner, create worker DAGs, or assume tools outside the operations listed for this turn.");
-      rows.push("## specialist interaction");
-      rows.push("Use only the scoped operations listed in this turn's `available_operations`; use `tools.describe` for exact parameters. Planner coordination commands are unavailable to named Project specialists.");
-    } else {
-      rows.push("## worker interaction");
-      rows.push("Use only the scoped operations listed in this turn's `available_operations`; use `tools.describe` for exact parameters. Planner coordination commands are unavailable to leaf workers.");
-    }
-    const bucket = this.env.workspaceBucket ?? this.env.scriptsBucket;
-    const prefix = `${machinePrefix(this.env)}bin/`;
-    rows.push("## virtual CLI namespaces (avos chore / ext: / auto:)");
-    let cursor: string | undefined;
-    do {
-      const page = await bucket.list(cursor ? { prefix, cursor } : { prefix });
-      for (const object of page.objects) {
-        const command = object.key.slice(prefix.length).replace(/\.ts$/, "");
-        if (command) rows.push(`- \`${command}\` - Project virtual CLI - {"args":{"type":"array","items":{"type":"string"}}}`);
-      }
-      cursor = page.truncated ? page.cursor : undefined;
-    } while (cursor);
-    return rows.join("\n");
+    if (builtins.length) rows.push(`Preconfigured skills: ${builtins.map(skill => skill.name).join(", ")}.`);
+    rows.push("Virtual CLI namespaces: avos chore, ext:, auto:. Discover or read a role-matched skill for details.");
+    if (this.plannerScope === "space") rows.push("Scope: Space assistant routes bounded work to Projects or specialists.");
+    else if (this.plannerScope === "project") rows.push("Scope: Project assistant leads this Project and delegates bounded work.");
+    else if (this.assistantRole === "project_specialist") rows.push("Scope: named Project specialist; execute only assigned work.");
+    else rows.push("Scope: worker; execute only the assigned task and listed capabilities.");
+    return rows.join("\n").slice(0, 2_200);
   }
 
   /**
