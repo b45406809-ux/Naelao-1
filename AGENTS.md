@@ -11,9 +11,12 @@ or supporting evidence. Use the queue and existing registers to track work under
 
 When the owner says **start**, **continue** or **run autonomously**, fetch
 `origin/Mcbt5s-Backup-2`, read Parts 0–9 and 12, and review the addenda from Part 13 onward.
-Resume the first independently ready spec substep from the latest verified master-spec checkpoint.
-If there is no such checkpoint, inventory W0 against the current code and evidence, record its
-ordered substeps in the queue, and start with the first ready item in §12.1 and §4.4.
+Start at the earliest wave in §12.1 that still has ready work or lacks a verified closeout.
+If W0 has no verified closeout, reconcile its lab requirements in §12.1 and §4.4 against existing
+code and evidence. Resume the first ready W0 gap and record its ordered substeps in the queue.
+A documentation or research checkpoint for a later wave, including the Part 23.3 voice inventory,
+is evidence for that wave. It does not advance the active wave. Advance only when the current
+wave satisfies §12.1's closure or explicit-blocker conditions.
 Re-read the applicable domain, addenda and dependencies before each substep.
 Carry verified work forward and keep mock, local and staging-live evidence distinct.
 
@@ -94,8 +97,9 @@ every ready task in the master spec is done or its remaining work is explicitly 
    that fetched commit. If the current checkout contains other work, use a separate worktree
    or clone and preserve the existing files and commits.
 2. Read the [implementation queue](docs/operations/implementation-queue.md) from the recovered
-   checkout and locate the latest verified master-spec checkpoint. The spec determines the next
-   eligible item. Compare saved evidence with current source before repeating a substep.
+   checkout and locate the verified implementation evidence for the earliest open spec wave.
+   Use the spec's order and eligibility rules. Compare saved evidence with current source
+   before repeating a substep.
 3. In an existing checkout, recover useful local work before restarting it from the remote.
    After an interruption during a push, fetch and check whether the remote already contains
    the commit. If the environment is still starting or reconnecting, wait for readiness and
