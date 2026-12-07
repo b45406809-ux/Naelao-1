@@ -219,6 +219,11 @@ function redactCredentialEcho(detail: string, credentials: readonly string[]): s
   return safe.replace(/Bearer\s+[^\s"'\\,}]+/gi, "Bearer [redacted]");
 }
 
+async function providerSessionUser(sessionId: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sessionId));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 /**
  * The opening of an agent's own prompt — enough to say who it is and what it is for, without
  * repeating the whole profile into every payload.
@@ -238,6 +243,7 @@ export function identityDigest(agentPrompt: string): string {
  *  the candidates and the conversation on a small-window model. Generous — every profile in
  *  `profiles.ts` today is comfortably inside it. */
 const MAX_AGENT_PROMPT_CHARS = 10_000;
+const STATIC_RUN_CONTEXT_FIELDS = ["who_you_are", "space_context", "preferred_language", "preferred_language_rule", "goal", "conversation", "memory_context", "memory_context_rule"] as const;
 
 /**
  * The business, written as prose for the system message rather than as a JSON field.
@@ -880,6 +886,10 @@ export class GatewayReasoner implements Reasoner {
   private runContextCaptured = false;
   private conversationForRun: Record<string, unknown> | undefined;
   private memoryContextForRun: string | undefined;
+  private staticContextCaptured = false;
+  private staticContextMessage: { role: string; content: string } | undefined;
+  private requestMessagesForRun: Array<{ role: string; content: any; [key: string]: unknown }> = [];
+  private readonly fallbackSessionId = crypto.randomUUID();
   /** The live STATUS for the action this turn chose — the declared `doing` parameter
    *  (DOING_PARAM), e.g. "Checking what's already in your store". Shown beside that action while
    *  it runs and replaced by the next action's own, so it is never scrolled back to.
@@ -1056,7 +1066,7 @@ export class GatewayReasoner implements Reasoner {
       if (this.seenVisionSteps.has(visionStep)) delete perception.imageUrl;
       else this.seenVisionSteps.add(visionStep);
     }
-    const userContent = JSON.stringify({
+    let userContent = JSON.stringify({
       // Who this agent is, repeated into the payload the model is answering about.
       //
       // Verified rather than assumed: a direct gateway call proved this model follows a plain
@@ -1166,6 +1176,11 @@ export class GatewayReasoner implements Reasoner {
           }
         : {}),
     });
+    if (this.staticContextCaptured) {
+      const payload = JSON.parse(userContent) as Record<string, unknown>;
+      for (const key of STATIC_RUN_CONTEXT_FIELDS) delete payload[key];
+      userContent = JSON.stringify(payload);
+    }
 
     const queryModel = this.deps.model ?? this.deps.ctx.model ?? DEFAULT_WORKING_MODEL;
     const priorProviderReplay = providerReplayForRequest(this.previousProviderAssistant, queryModel, input.priorSteps);
@@ -1182,10 +1197,30 @@ export class GatewayReasoner implements Reasoner {
       this.deps.contextWindowTokens ?? contextWindowForModel(queryModel),
       1500,
       priorProviderTurn
-        ? JSON.stringify(priorProviderTurn).length + JSON.stringify(priorProviderToolResults).length
-        : 0,
+        ? JSON.stringify(priorProviderTurn).length + JSON.stringify(priorProviderToolResults).length + JSON.stringify(this.requestMessagesForRun).length
+        : JSON.stringify(this.requestMessagesForRun).length,
     );
     const boundedPayload = JSON.parse(boundedContext.user) as Record<string, unknown>;
+    if (!this.staticContextCaptured) {
+      const staticContext: Record<string, unknown> = {};
+      for (const key of STATIC_RUN_CONTEXT_FIELDS) {
+        if (Object.prototype.hasOwnProperty.call(boundedPayload, key)) {
+          staticContext[key] = boundedPayload[key];
+          delete boundedPayload[key];
+        }
+      }
+      this.staticContextMessage = { role: "user", content: JSON.stringify(staticContext) };
+      this.staticContextCaptured = true;
+    }
+    const tailMessage = {
+      role: "user",
+      content: perception.imageUrl
+        ? [{ type: "text" as const, text: JSON.stringify(boundedPayload) }, { type: "image_url" as const, image_url: { url: perception.imageUrl } }]
+        : JSON.stringify(boundedPayload),
+    };
+    const requestMessages = this.requestMessagesForRun.length
+      ? [...this.requestMessagesForRun, ...(repairBad === undefined && priorProviderReplay ? [priorProviderReplay.message, ...priorProviderReplay.toolResults] : []), tailMessage]
+      : [this.staticContextMessage!, tailMessage];
     const query: {
       model: string;
       max_tokens: number;
@@ -1198,30 +1233,19 @@ export class GatewayReasoner implements Reasoner {
       // Only generated tokens are billed, so the larger cap costs nothing when unused.
       max_tokens: this.deps.reasoning ? 8000 : 1500,
       system: boundedContext.system,
-      messages: [
-        ...(repairBad === undefined && priorProviderTurn ? [priorProviderTurn] : []),
-        ...(repairBad === undefined ? priorProviderToolResults : []),
-        { role: "user", content: perception.imageUrl ? [{ type: "text" as const, text: JSON.stringify(boundedPayload) }, { type: "image_url" as const, image_url: { url: perception.imageUrl } }] : boundedContext.user },
-      ],
+      messages: requestMessages,
     };
 
     // Repair retry: show the model its own unusable reply and ask for only the decision object.
     let responseFormat: { type: "json_object" } | undefined;
     if (repairBad !== undefined) {
-      query.messages = priorProviderTurn
-        ? [
-            priorProviderTurn,
-            ...priorProviderToolResults,
-            ...query.messages,
-            { role: "assistant", content: repairBad.trim() || "(empty reply)" },
-            { role: "user", content: REPAIR_INSTRUCTION },
-          ]
-        : [...query.messages, { role: "assistant", content: repairBad.trim() || "(empty reply)" }, { role: "user", content: REPAIR_INSTRUCTION }];
+      query.messages = [...query.messages, { role: "assistant", content: repairBad.trim() || "(empty reply)" }, { role: "user", content: REPAIR_INSTRUCTION }];
       const supported = this.deps.openRouterCapabilityEvidence?.supportedParameters;
       if (query.model.startsWith("openrouter/") && supported && (supported.includes("response_format") || supported.includes("structured_outputs"))) {
         responseFormat = { type: "json_object" };
       }
     }
+    this.requestMessagesForRun = query.messages.map(message => ({ ...message }));
 
     // Dynamic models are admitted at /agent/run using the active Space key's fresh public
     // catalog snapshot. Carry that non-secret evidence all the way to dispatch and re-check it
@@ -1325,6 +1349,7 @@ export class GatewayReasoner implements Reasoner {
     // have no live consumer, so they take the cheaper non-streamed path and this cannot regress
     // them; an interactive chat passes onDelta and gets the text as it is generated.
     const streaming = typeof input.onDelta === "function";
+    const sessionUser = await providerSessionUser(input.sessionId ?? this.deps.ctx.sessionId ?? this.fallbackSessionId);
     let resp: Response;
     let transientRetries = 0;
     let networkRetries = 0;
@@ -1348,7 +1373,7 @@ export class GatewayReasoner implements Reasoner {
         method: "POST",
         headers,
         body: buildUniversalBody({
-          ctx: { ...this.deps.ctx, model: query.model, skipCache: true },
+          ctx: { ...this.deps.ctx, model: query.model, skipCache: true, sessionId: sessionUser },
           query: { ...query, model: openRouterModelId(query.model) },
           tools,
           toolChoice: "auto",

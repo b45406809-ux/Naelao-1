@@ -417,6 +417,8 @@ export interface Reasoner {
   decide(input: {
     goal: string;
     level: EscalationLevel;
+    /** Stable opaque run id used for OpenRouter cache affinity. */
+    sessionId?: string;
     snapshot: ObserveSnapshot;
     candidates: FindCandidate[];
     availableOperations: string[];
@@ -1226,6 +1228,7 @@ export async function runScriptLoop(
       const decision = await reasoner.decide({
         goal: opts.goal,
         level,
+        sessionId: runId,
         snapshot,
         candidates,
         availableOperations: tools.availableOperations(),
@@ -1457,6 +1460,7 @@ export async function runScriptLoop(
         const decision = await reasoner.decide({
           goal: opts.goal,
           level,
+          sessionId: runId,
           snapshot,
           candidates,
           availableOperations: tools.availableOperations(),
@@ -1944,6 +1948,7 @@ export async function runScriptLoop(
           const summary = await reasoner.decide({
             goal: opts.goal,
             level,
+            sessionId: runId,
             snapshot,
             candidates,
             availableOperations: tools.availableOperations(),

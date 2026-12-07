@@ -22,6 +22,8 @@ export interface AIClientContext {
   userId?: string;
   agentId?: string;
   threadId?: string;
+  /** Opaque, non-PII run/session token used for provider cache affinity. */
+  sessionId?: string;
   model?: string;
   /** Disable semantic caching for real-time conversational calls. */
   skipCache?: boolean;
@@ -171,7 +173,7 @@ export interface ToolCall {
 export type ProviderAssistantMessage = Record<string, unknown> & { role: "assistant"; content: unknown };
 
 function preserveAssistantMessage(message: Record<string, unknown> | undefined): ProviderAssistantMessage | undefined {
-  if (!message || (!Array.isArray(message.reasoning_details)
+  if (!message || (!Array.isArray(message.tool_calls) && !Array.isArray(message.reasoning_details)
     && typeof message.reasoning !== "string" && typeof message.reasoning_content !== "string")) return undefined;
   const preserved: Record<string, unknown> = { role: "assistant", content: null };
   for (const key of ["content", "tool_calls", "reasoning", "reasoning_content", "reasoning_details"] as const) {
@@ -254,6 +256,7 @@ export function buildUniversalBody(opts: {
   return JSON.stringify({
     model: query.model,
     max_tokens: query.max_tokens,
+    ...(opts.ctx.sessionId ? { user: opts.ctx.sessionId.slice(0, 128) } : {}),
     messages: [...(query.system ? [{ role: "system", content: query.system }] : []), ...query.messages],
     // Keep the declared action tools on compatibility retries. Removing them leaves the model
     // with prompt prose only, which makes native actions such as AskUser impossible even though

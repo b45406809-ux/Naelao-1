@@ -41,10 +41,11 @@ describe("OpenRouter reasoning metadata continuity", () => {
 
     const secondRequest = JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body));
     const messages = secondRequest.messages as Array<Record<string, unknown>>;
-    expect(messages[1]).toEqual(firstAssistantMessage);
-    expect(messages[2]).toMatchObject({ role: "tool", tool_call_id: "call-1" });
-    expect(JSON.parse(String(messages[2]?.content))).toMatchObject({ status: "completed", result_in_following_user_message: true });
-    expect(messages[3]?.role).toBe("user");
+    const assistantIndex = messages.findIndex((message, index) => index > 0 && message.role === "assistant");
+    expect(messages[assistantIndex]).toEqual(firstAssistantMessage);
+    expect(messages[assistantIndex + 1]).toMatchObject({ role: "tool", tool_call_id: "call-1" });
+    expect(JSON.parse(String(messages[assistantIndex + 1]?.content))).toMatchObject({ status: "completed", result_in_following_user_message: true });
+    expect(messages.at(-1)?.role).toBe("user");
     expect(JSON.stringify(messages)).toContain("opaque-provider-block");
     expect(reasoner.lastThinking).toBeUndefined();
   });
