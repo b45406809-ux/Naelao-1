@@ -1207,21 +1207,22 @@ app.post("/internal/workflows/budget/settle", async (c) => {
     return c.json({ settled: false, reservation_id: body.reservation_id });
   }
   const charged = Math.min(quantity, reservation.credits);
+  const chargeMicros = charged * 10_000;
   const batch = await c.env.PLATFORM_DB.batch([
     c.env.PLATFORM_DB.prepare("UPDATE workflow_budget_reservations SET status = 'settled', updated_at = ? WHERE id = ? AND org_id = ? AND status = 'held'").bind(now, body.reservation_id, orgId),
     c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events
-      (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,project_id,installation_id,run_id,runtime_tier,payer_kind,decision)
-      SELECT ?,?,?,'infra_credits',?,?,?,2,'credits',?,?,?,?,?,?,'plan_quota','charged'
+      (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,project_id,installation_id,run_id,runtime_tier,payer_kind,decision,charge_micros)
+      SELECT ?,?,?,'infra_credits',?,?,?,2,'credits',?,?,?,?,?,?,'plan_quota','charged',?
       WHERE EXISTS (SELECT 1 FROM workflow_budget_reservations WHERE id=? AND org_id=? AND status='settled')`)
       .bind(`workflow-run:${orgId}:${body.reservation_id}`, orgId, reservation.space_id, charged, now, eventHash,
-        BILLING_CORE_RATE_CARD_VERSION, charged, reservation.project_id, reservation.installation_id, reservation.workflow_id, reservation.runtime_tier, body.reservation_id, orgId),
+        BILLING_CORE_RATE_CARD_VERSION, null, reservation.project_id, reservation.installation_id, reservation.workflow_id, reservation.runtime_tier, chargeMicros, body.reservation_id, orgId),
   ]);
   if (charged > 0 && (batch[1]?.meta.changes ?? 0) > 0) {
     await recordUsageEvent(c.env.QUOTA_CACHE, orgId, "infra_credits");
     await c.env.BILLING_EVENTS.send({
       type: "meter", org_id: orgId, space_id: reservation.space_id, event_type: "infra_credits", quantity: charged,
       event_id: body.reservation_id, event_hash: eventHash, recorded_at: now, schema_version: 2, unit: "credits",
-      rate_card_version: BILLING_CORE_RATE_CARD_VERSION, cost_credits: charged, run_id: reservation.workflow_id,
+      rate_card_version: BILLING_CORE_RATE_CARD_VERSION, charge_micros: chargeMicros, run_id: reservation.workflow_id,
       ...(reservation.project_id ? { project_id: reservation.project_id } : {}),
       ...(reservation.installation_id ? { installation_id: reservation.installation_id } : {}),
       ...(reservation.runtime_tier !== null ? { runtime_tier: reservation.runtime_tier } : {}),
