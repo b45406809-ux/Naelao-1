@@ -45,6 +45,17 @@ describe("llm reservation trim", () => {
     expect((await post(db, "/internal/usage/llm-tokens/reservations/trim", { reservation_id: "r:1", actual_tokens: -1 })).status).toBe(400);
   });
 
+  it("does not trim a reservation after the run has settled", async () => {
+    const db = makeDb();
+    await post(db, "/internal/usage/llm-tokens/reservations/reserve", { reservation_id: "r:1", run_id: "r", space_id: "s", estimated_tokens: 500 });
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/settle", {
+      run_id: "r", actual_tokens: 100, model_id: "openrouter/example/model", cost_credits: 1,
+    })).status).toBe(200);
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/trim", { reservation_id: "r:1", actual_tokens: 50 })).body).toEqual({ trimmed: false });
+    expect(db.db.prepare("SELECT status,estimated_tokens FROM llm_token_reservations WHERE id='r:1'").get())
+      .toEqual({ status: "settled", estimated_tokens: 500 });
+  });
+
   it("persists caller, guest-owner and group attribution through reservation settlement", async () => {
     const db = makeDb();
     const attribution = { payer_user_id: "caller-a", bot_owner_id: "owner-b", group_id: "group-1" };
