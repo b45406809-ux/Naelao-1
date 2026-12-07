@@ -27,7 +27,7 @@ test("remote admission requires an open reservation in an ancestor commit and re
   assert.throws(() => verifyRemoteReservation({ reservationId: "missing", reservationCommit: "a".repeat(40), ledgerPath: "ledger.jsonl",
     gitExec: () => ledger }), /reservation_not_pushed/);
   assert.throws(() => verifyRemoteReservation({ reservationId: "probe-1", reservationCommit: "a".repeat(40), ledgerPath: "ledger.jsonl",
-    gitExec: (args) => args[1]?.startsWith("FETCH_HEAD:") ? `${ledger}{"type":"uncertain","reservation_id":"probe-1"}\n` : ledger }), /requires_reconciliation/);
+    gitExec: (args) => args[1]?.startsWith("FETCH_HEAD:") ? `${ledger.trimEnd()}\n{"type":"uncertain","reservation_id":"probe-1"}\n` : ledger }), /requires_reconciliation/);
 });
 
 test("routing probe settles measured batch cost and keeps unknown outcomes reserved", async () => {
