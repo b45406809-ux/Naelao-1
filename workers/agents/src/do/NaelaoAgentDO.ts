@@ -2307,9 +2307,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         });
       }
 
-      // POST /run
+      // Retired ReAct client. All callers use the script-first /script/run endpoint; keeping this
+      // response explicit makes stale clients fail closed rather than dispatching through the
+      // second model, context and billing implementation.
       if (method === "POST" && url.pathname === "/run") {
-        return this.handleRun(request);
+        return Response.json({ error_code: "legacy_run_retired", message: "Use /script/run" }, { status: 410 });
       }
 
       // POST /script/run — script-first loop (authoritative agent model)
