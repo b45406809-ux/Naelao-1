@@ -195,6 +195,16 @@ describe("unpriced scheduled Knowledge refresh usage receipts", () => {
 });
 
 describe("generic micro-USD usage receipt", () => {
+  it("rejects incomplete v2 identity, unsupported units, and unsafe quantities before writes", async () => {
+    const h = harness();
+    const base = { schema_version: 2, event_type: "storage_bytes_written", quantity: 1, unit: "bytes", space_id: "space-a" };
+    expect((await h.post("/billing/usage", base)).status).toBe(400);
+    expect((await h.post("/billing/usage", { ...base, idempotency_key: "invalid-unit", unit: "widgets" })).status).toBe(400);
+    expect((await h.post("/billing/usage", { ...base, idempotency_key: "unsafe-quantity", quantity: Number.MAX_SAFE_INTEGER + 1 })).status).toBe(400);
+    expect(h.db.db.prepare("SELECT COUNT(*) AS count FROM usage_events").get()).toEqual({ count: 0 });
+    expect(h.queueState.messages).toEqual([]);
+  });
+
   it("binds tenant identity to HMAC and deduplicates ten concurrent v2 retries", async () => {
     const h = harness();
     const unauthorized = await worker.fetch(new Request("https://billing.test/billing/usage", { method: "POST",
