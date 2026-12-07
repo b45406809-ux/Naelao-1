@@ -236,7 +236,7 @@ async function runTier(
 }
 
 /** `curl` egress for the just-bash shell: public http(s) only, DNS-verified per hop (redirects come back here). */
-async function shellEgress(request: Request): Promise<Response> {
+export async function shellEgress(request: Request): Promise<Response> {
   const verdict = await checkSsrf(request.url);
   if (verdict.blocked) throw new Error(`curl: destination blocked (${verdict.reason ?? "policy"})`);
   return fetch(request);

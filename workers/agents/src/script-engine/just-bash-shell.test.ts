@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { codeExec } from "./prebuilt/code-exec.js";
-import { BASH_HARNESS } from "./prebuilt/code-exec.js";
+import { BASH_HARNESS, shellEgress } from "./prebuilt/code-exec.js";
 import { analyzeJustBashCommand, executeJustBash, justBashEnabled, StagedWorkspaceFs } from "./just-bash-shell.js";
 import { virtualFsRead, virtualFsWrite } from "./r2-workspace.js";
 import { workspacePrefix } from "./types.js";
@@ -92,6 +92,18 @@ describe("just-bash Tier 1 shell", () => {
     expect(ok).toMatchObject({ exit_code: 0, stdout: "pong", external_effects: true });
     expect(seen).toEqual(["GET https://example.com/ping"]);
     expect(await executeJustBash("curl -s https://example.com/ping", io)).toBeNull();
+  });
+
+  it("blocks private and encoded loopback curl targets before fetch", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    try {
+      for (const url of ["http://127.0.0.1/", "http://2130706433/", "http://0x7f000001/", "http://[::1]/", "ftp://example.com/"]) {
+        await expect(shellEgress(new Request(url))).rejects.toThrow("curl: destination blocked");
+      }
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 
   it("scopes sqlite Durable Objects by tenant, project and database path", async () => {
