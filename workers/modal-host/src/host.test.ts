@@ -96,7 +96,18 @@ describe("Modal Node host boundary", () => {
     const handler = createModalHostHandler(config, modal, () => now);
     expect((await handler(request("POST", "/v1/sandboxes", { scope, spec: { ...spec, image: "alpine:latest" } }))).status).toBe(400);
     expect((await handler(request("POST", "/v1/sandboxes", { scope, spec: { ...spec, region: "eu-west-1" } }))).status).toBe(400);
+    expect((await handler(request("POST", "/v1/sandboxes", { scope, spec: { ...spec, gpu: "H100" } }))).status).toBe(400);
+    expect((await handler(request("POST", "/v1/sandboxes", { scope, spec: { ...spec, image: `registry.example/sandbox:latest@sha256:${"a".repeat(64)}` } }))).status).toBe(400);
     expect((await handler(request("POST", "/v1/sandboxes", { scope, spec: { ...spec, cpu: 64 } }))).status).toBe(400);
+    expect(modal.create).not.toHaveBeenCalled();
+  });
+
+  it("rejects request bodies above 16 KiB before provider dispatch", async () => {
+    const modal = provider();
+    const handler = createModalHostHandler(config, modal, () => now);
+    const response = await handler(request("POST", "/v1/sandboxes", { scope, spec, padding: "x".repeat(17 * 1024) }));
+    expect(response.status).toBe(413);
+    expect(await response.json()).toMatchObject({ error_code: "request_too_large" });
     expect(modal.create).not.toHaveBeenCalled();
   });
 
