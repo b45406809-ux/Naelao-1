@@ -8,9 +8,19 @@ on:
       trials:
         description: Trials per routing variant
         default: "3"
+        required: true
       mode:
         description: routing or tiers
         default: "tiers"
+        required: true
+      reservation_id:
+        description: Pushed spend ledger reservation ID
+        required: true
+        type: string
+      reservation_commit:
+        description: Commit containing the pushed reservation
+        required: true
+        type: string
   push:
     branches: [Mcbt5s-Backup-2, ccr-f0eba57a-z1ovyr]
     paths: [scripts/openrouter-routing-probe.mjs, .github/workflows/openrouter-routing-probe.yml]
@@ -27,7 +37,19 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Probe
+      - name: Run only with a pushed bounded reservation
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-        run: node scripts/openrouter-routing-probe.mjs "${{ inputs.trials || '5' }}" "${{ inputs.mode || 'tiers' }}"
+          TRIALS: ${{ inputs.trials }}
+          PROBE_MODE: ${{ inputs.mode }}
+          RESERVATION_ID: ${{ inputs.reservation_id }}
+          RESERVATION_COMMIT: ${{ inputs.reservation_commit }}
+        run: node scripts/qa/run-openrouter-routing-probe.mjs run "$TRIALS" "$PROBE_MODE" "$RESERVATION_ID" "$RESERVATION_COMMIT"
+      - name: Export settlement or uncertainty ledger
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openrouter-routing-probe-spend-ledger
+          path: docs/quality/spend-ledger.jsonl
+          if-no-files-found: error
+          retention-days: 14
