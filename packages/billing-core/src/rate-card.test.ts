@@ -1,12 +1,32 @@
 import { describe, expect, it } from "vitest";
 import {
   CREDITS_PER_USD, DEFAULT_MARGIN, RATE_CARD, RATE_CARD_VERSION, calculateResourceCredits, meterCredits, tokensToCredits,
+  chargeMicrosFromProviderCost, chargeMicrosToCredits, walletCreditsForChargeMicros,
   type MeterKind,
 } from "./index.js";
 
 const KINDS = Object.keys(RATE_CARD) as MeterKind[];
 
 describe("rate card", () => {
+  it("prices provider cost in integer micro-USD and rounds wallet draws only after aggregation", () => {
+    for (let index = 0; index <= 10_000; index++) {
+      const cost = index / 1_000;
+      expect(chargeMicrosFromProviderCost(cost)).toBe(Math.max(0, Math.ceil(cost * 1_000_000 * DEFAULT_MARGIN - 1e-9)));
+    }
+    const tinyReceipts = Array.from({ length: 10_000 }, () => chargeMicrosFromProviderCost(0.000001));
+    const oneReceipt = chargeMicrosFromProviderCost(0.01);
+    expect(Math.abs(tinyReceipts.reduce((sum, value) => sum + value, 0) - oneReceipt)).toBeLessThanOrEqual(tinyReceipts.length);
+    expect(chargeMicrosToCredits(1)).toBe(0.0001);
+    expect(walletCreditsForChargeMicros(20_001)).toBe(3);
+  });
+  it("rejects impossible provider prices and amounts", () => {
+    for (const cost of [Number.NaN, Number.POSITIVE_INFINITY, -0.01, 1_000_000_000]) {
+      expect(() => chargeMicrosFromProviderCost(cost)).toThrow(RangeError);
+    }
+    expect(() => chargeMicrosFromProviderCost(1, 0.9)).toThrow(RangeError);
+    expect(() => chargeMicrosToCredits(-1)).toThrow(RangeError);
+    expect(() => walletCreditsForChargeMicros(Number.MAX_SAFE_INTEGER + 1)).toThrow(RangeError);
+  });
   it("has a version string and the 1.15 default margin", () => {
     expect(RATE_CARD_VERSION).toMatch(/^naelao-rate-card-\d{4}-\d{2}-\d{2}$/);
     expect(DEFAULT_MARGIN).toBe(1.15);

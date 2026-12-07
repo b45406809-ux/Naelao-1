@@ -17,6 +17,33 @@ export const RATE_CARD_VERSION = "naelao-rate-card-2026-11-30";
 /** Platform operating margin applied on top of provider cost (15%). */
 export const DEFAULT_MARGIN = 1.15;
 
+/** Hard safety bound for one provider-cost receipt; larger values need explicit reconciliation, not numeric conversion. */
+export const MAX_PROVIDER_COST_USD = 1_000_000;
+export const MICROS_PER_USD = 1_000_000;
+export const MICROS_PER_CREDIT = 10_000;
+
+/** Convert one provider receipt to integer micro-USD at list price, applying margin exactly once. */
+export function chargeMicrosFromProviderCost(providerCostUsd: number, margin = DEFAULT_MARGIN): number {
+  if (!Number.isFinite(providerCostUsd) || providerCostUsd < 0 || providerCostUsd > MAX_PROVIDER_COST_USD)
+    throw new RangeError("providerCostUsd must be a finite value within the receipt limit");
+  if (!Number.isFinite(margin) || margin < 1 || margin > 10)
+    throw new RangeError("margin must be between 1 and 10");
+  if (providerCostUsd === 0) return 0;
+  const amount = providerCostUsd * MICROS_PER_USD * margin;
+  if (!Number.isSafeInteger(Math.ceil(amount))) throw new RangeError("charge exceeds safe micro-USD range");
+  return Math.ceil(amount - 1e-9);
+}
+
+/** Display credits at up to four decimals; wallet draws round only after aggregation at day close. */
+export function chargeMicrosToCredits(chargeMicros: number): number {
+  if (!Number.isSafeInteger(chargeMicros) || chargeMicros < 0) throw new RangeError("chargeMicros must be a non-negative safe integer");
+  return chargeMicros / MICROS_PER_CREDIT;
+}
+export function walletCreditsForChargeMicros(chargeMicros: number): number {
+  if (!Number.isSafeInteger(chargeMicros) || chargeMicros < 0) throw new RangeError("chargeMicros must be a non-negative safe integer");
+  return Math.ceil(chargeMicros / MICROS_PER_CREDIT);
+}
+
 export type MeterKind =
   | "llm_input_tokens"
   | "llm_output_tokens"
