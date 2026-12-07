@@ -67,6 +67,12 @@ describe("OpenRouter usage normalization", () => {
     } }).usage).toEqual({ input_tokens: 100, output_tokens: 10, cached_input_tokens: 75, cost_usd: 0.00002 });
   });
 
+  it("preserves the OpenRouter generation id beside usage receipts", () => {
+    expect(normalizeUniversalResponse({ id: "gen-price-123", choices: [{ message: { content: "ok" } }], usage: {
+      prompt_tokens: 100, completion_tokens: 10,
+    } }).usage).toEqual({ input_tokens: 100, output_tokens: 10, generation_id: "gen-price-123" });
+  });
+
   it("drops impossible cached token counts", () => {
     expect(normalizeUniversalResponse({ choices: [{ message: { content: "ok" } }], usage: {
       prompt_tokens: 5, completion_tokens: 1, prompt_tokens_details: { cached_tokens: 6 },

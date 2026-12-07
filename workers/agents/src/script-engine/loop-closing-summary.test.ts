@@ -17,7 +17,10 @@ describe("exhaustion closing summary", () => {
       // One final-turn action is refused when the no-progress budget is already exhausted.
       { action: "run", name: "reports.verify", params: {} },
     ];
-    const reasoner = { decide: vi.fn(async (input: Record<string, unknown>) => {
+    let usageSequence = 0;
+    let reasoner: { lastUsage?: { input_tokens: number; output_tokens: number; generation_id: string }; decide: ReturnType<typeof vi.fn> };
+    reasoner = { decide: vi.fn(async (input: Record<string, unknown>) => {
+      reasoner.lastUsage = { input_tokens: 10, output_tokens: 2, generation_id: `gen-loop-${++usageSequence}` };
       if (decisions.length) return decisions.shift();
       expect(input.finalStep).toBe(true);
       const steps = input.priorSteps as Array<{ name: string; error?: string }>;
@@ -35,6 +38,8 @@ describe("exhaustion closing summary", () => {
     expect(tools.run.mock.calls.map(([name]) => name)).toEqual(["reports.load", "reports.publish"]);
     expect(reasoner.decide).toHaveBeenCalledTimes(4); // three bounded turns and exactly one summary
     expect(result.result?.output).toBe("Loading and publishing failed; verification did not run.");
+    expect(result.result?.provider_generation_ids).toEqual(["gen-loop-1", "gen-loop-2", "gen-loop-3", "gen-loop-4"]);
+    expect(result.result?.cost_unknown).toBe(true);
     expect(result.notes.some(note => note.includes("composed a closing summary after exhausting its steps"))).toBe(true);
   });
 });

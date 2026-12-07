@@ -338,7 +338,22 @@ export function partialJsonString(buffer: string, key: string): string | undefin
 /** Token usage, plus the dollar cost OpenRouter reports for the endpoint that actually served the
  *  call (`usage.cost`). Billing prefers that cost: the provider is chosen per request, so no
  *  catalog price matches what was charged. */
-export interface ProviderUsage { input_tokens: number; output_tokens: number; cached_input_tokens?: number; cost_usd?: number }
+export interface ProviderUsage { input_tokens: number; output_tokens: number; cached_input_tokens?: number; cost_usd?: number; generation_id?: string }
+
+function validGenerationId(value: unknown): string | undefined {
+  return typeof value === "string" && /^gen-[A-Za-z0-9-]{1,124}$/.test(value) ? value : undefined;
+}
+
+function generationUsage(value: unknown): { generation_id?: string } {
+  const generationId = validGenerationId(value);
+  return generationId ? { generation_id: generationId } : {};
+}
+
+function withGenerationHeader<T extends { usage: ProviderUsage | undefined }>(result: T, value: unknown): T {
+  const generationId = validGenerationId(value);
+  if (!generationId) return result;
+  return { ...result, usage: { ...(result.usage ?? { input_tokens: 0, output_tokens: 0 }), generation_id: generationId } };
+}
 
 function providerCachedInputTokens(u: unknown): { cached_input_tokens?: number } {
   if (!u || typeof u !== "object") return {};
@@ -425,6 +440,7 @@ export async function parseUniversalStream(
   const providerToolCalls = new Map<number, { id?: string; type?: string; name: string; arguments: string }>();
   let streamError: string | undefined;
   let usage: ProviderUsage | undefined;
+  let generationId = validGenerationId(resp.headers.get("x-generation-id"));
   if (!body) return { text: "", usage: undefined };
 
   // Asking for a stream is a request, not a guarantee. A provider (or a gateway in front of it)
@@ -434,7 +450,7 @@ export async function parseUniversalStream(
   // way, so honour what actually came back rather than what was asked for.
   if (!(resp.headers.get("content-type") ?? "").includes("text/event-stream")) {
     try {
-      return normalizeUniversalResponse(JSON.parse(await readBoundedUniversalResponseText(resp)));
+      return withGenerationHeader(normalizeUniversalResponse(JSON.parse(await readBoundedUniversalResponseText(resp))), generationId);
     } catch (error) {
       if (error instanceof Error && error.message === "provider_response_too_large") {
         return { text: "", usage: undefined, error: "provider_response_too_large" };
@@ -471,6 +487,7 @@ export async function parseUniversalStream(
         : (errField as { message?: string })?.message ?? JSON.stringify(errField);
       streamError = String(msg).slice(0, 300);
     }
+    generationId ??= validGenerationId(evt["id"] ?? evt["generation_id"]);
     const u = evt["usage"] as { prompt_tokens?: number; completion_tokens?: number; input_tokens?: number; output_tokens?: number; prompt_tokens_details?: unknown; input_tokens_details?: unknown } | undefined;
     if (u) {
       usage = {
@@ -478,6 +495,7 @@ export async function parseUniversalStream(
         output_tokens: u.completion_tokens ?? u.output_tokens ?? 0,
         ...providerCachedInputTokens(u),
         ...providerCost(u),
+        ...(generationId ? { generation_id: generationId } : {}),
       };
     }
     const choice = (evt["choices"] as Array<Record<string, unknown>> | undefined)?.[0];
@@ -598,7 +616,7 @@ export async function parseUniversalStream(
   // empty turn when a perfectly good reply is sitting in the buffer would be the worse mistake.
   if (!progress.toolName && !progress.text && raw.trim().startsWith("{")) {
     try {
-      return normalizeUniversalResponse(JSON.parse(raw));
+      return withGenerationHeader(normalizeUniversalResponse(JSON.parse(raw)), generationId);
     } catch {
       /* genuinely unusable — fall through to the empty result below */
     }
@@ -645,6 +663,7 @@ export async function parseUniversalStream(
       })
     : undefined;
 
+  if (!usage && generationId) usage = { input_tokens: 0, output_tokens: 0, generation_id: generationId };
   return {
     text: progress.text,
     usage,
@@ -684,7 +703,7 @@ export function normalizeUniversalResponse(data: unknown): {
       const u = d["usage"] as { input_tokens?: number; output_tokens?: number } | undefined;
       return {
         text,
-        usage: u ? { input_tokens: u.input_tokens ?? 0, output_tokens: u.output_tokens ?? 0 } : undefined,
+        usage: u ? { input_tokens: u.input_tokens ?? 0, output_tokens: u.output_tokens ?? 0, ...generationUsage(d["id"]) } : undefined,
         ...(toolUse?.name
           ? { toolCall: { name: toolUse.name, arguments: (toolUse.input as Record<string, unknown>) ?? {} } }
           : {}),
@@ -708,7 +727,7 @@ export function normalizeUniversalResponse(data: unknown): {
       return {
         text: typeof result["response"] === "string" ? result["response"] : "",
         usage: u
-          ? { input_tokens: u.prompt_tokens ?? 0, output_tokens: u.completion_tokens ?? 0, ...providerCost(u) }
+          ? { input_tokens: u.prompt_tokens ?? 0, output_tokens: u.completion_tokens ?? 0, ...providerCost(u), ...generationUsage(d["id"]) }
           : undefined,
         ...(wc?.name ? { toolCall: { name: wc.name, arguments: coerceArgs(wc.arguments) } } : {}),
         ...(thinking ? { thinking } : {}),
@@ -736,7 +755,7 @@ export function normalizeUniversalResponse(data: unknown): {
       return {
         text: message?.content ?? "",
         usage: u
-          ? { input_tokens: u.prompt_tokens ?? 0, output_tokens: u.completion_tokens ?? 0, ...providerCachedInputTokens(u), ...providerCost(u) }
+          ? { input_tokens: u.prompt_tokens ?? 0, output_tokens: u.completion_tokens ?? 0, ...providerCachedInputTokens(u), ...providerCost(u), ...generationUsage(d["id"]) }
           : undefined,
         ...(fn?.name ? { toolCall: { name: fn.name, arguments: mergeParallelPaths(fn.name, coerceArgs(fn.arguments),
           (message?.tool_calls ?? []).slice(1).map((c) => ({ name: c.function?.name ?? "", args: typeof c.function?.arguments === "string" ? c.function.arguments : JSON.stringify(c.function?.arguments ?? {}) }))) } } : {}),

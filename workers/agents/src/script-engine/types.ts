@@ -233,6 +233,8 @@ export interface ScriptRunResult {
   cost_usd?: number | undefined;
   /** Set when at least one billed call reported no cost, so token prices must be used instead. */
   cost_unknown?: boolean;
+  /** OpenRouter generation IDs preserved for calls whose usage.cost needs deferred reconciliation. */
+  provider_generation_ids?: string[];
   /** Growth-layer "click Install" onboarding (mcp-connector.ts's resolveServerId): set when the
    *  op failed because a KNOWN catalogue connector isn't connected for this space yet — lets the
    *  reasoning loop's answer name the exact app to install instead of a bare "not found" error,

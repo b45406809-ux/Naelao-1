@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { parseUniversalStream, partialJsonString } from "./ai-client";
 
-function sse(frames: unknown[]): Response {
+function sse(frames: unknown[], headers: Record<string, string> = {}): Response {
   const body = frames.map((f) => `data: ${JSON.stringify(f)}\n\n`).join("") + "data: [DONE]\n\n";
-  return new Response(body, { headers: { "content-type": "text/event-stream" } });
+  return new Response(body, { headers: { "content-type": "text/event-stream", ...headers } });
 }
 const tc = (args: string, name?: string) => ({ choices: [{ delta: { tool_calls: [{ index: 0, function: { ...(name ? { name } : {}), arguments: args } }] } }] });
 
@@ -165,5 +165,13 @@ describe("provider cost accounting", () => {
   it("omits a missing or nonsensical cost", async () => {
     const out = await parseUniversalStream(sse([tc('{"text":"hi"}', "answer"), { choices: [], usage: { prompt_tokens: 5, completion_tokens: 1, cost: -1 } }]));
     expect(out.usage).toEqual({ input_tokens: 5, output_tokens: 1 });
+  });
+
+  it("retains the OpenRouter generation id from the response header when cost is missing", async () => {
+    const out = await parseUniversalStream(sse([
+      tc('{"text":"hi"}', "answer"),
+      { choices: [], usage: { prompt_tokens: 100, completion_tokens: 10 } },
+    ], { "x-generation-id": "gen-missing-cost-1" }));
+    expect(out.usage).toEqual({ input_tokens: 100, output_tokens: 10, generation_id: "gen-missing-cost-1" });
   });
 });

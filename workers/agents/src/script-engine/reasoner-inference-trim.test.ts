@@ -6,6 +6,7 @@ describe("per-call hold trim", () => {
     const fetcher = vi.fn(async () => {
       order.push("dispatch");
       return Response.json({
+      id: "gen-run-123",
       choices: [{ message: { role: "assistant", content: JSON.stringify({ action: "answer", text: "ok" }) }, finish_reason: "stop" }],
       usage: { prompt_tokens: 900, completion_tokens: 40, prompt_tokens_details: { cached_tokens: 600 }, cost: 0.00001 },
       });
@@ -28,9 +29,28 @@ describe("per-call hold trim", () => {
       inferenceCompleted,
     } as never);
     await reasoner.decide({ goal: "answer", level: "L2", snapshot: {}, candidates: [], availableOperations: [] } as never);
-    expect(inferenceCompleted).toHaveBeenCalledWith({ input_tokens: 900, output_tokens: 40, cached_input_tokens: 600, cost_usd: 0.00001 });
+    expect(inferenceCompleted).toHaveBeenCalledWith({ input_tokens: 900, output_tokens: 40, cached_input_tokens: 600, cost_usd: 0.00001, generation_id: "gen-run-123" });
     expect(reserveInferenceCost).toHaveBeenCalledOnce();
     expect(order).toEqual(["reserved", "dispatch", "completed"]);
+  });
+
+  it("preserves a generation id when provider usage omits its cost", async () => {
+    const inferenceCompleted = vi.fn(async () => {});
+    const model = "openrouter/z-ai/glm-5.3-flash";
+    const reasoner = new GatewayReasoner({
+      apiKey: "", gateway: { openRouterApiKey: "test-only" }, ctx: { spaceId: "space", agentId: "agent", model }, model,
+      openRouterCapabilityEvidence: { id: "z-ai/glm-5.3-flash", model, name: "GLM", contextLength: 1_000_000,
+        promptPriceUsdPerToken: 1e-7, completionPriceUsdPerToken: 3e-7, inputModalities: ["text"], outputModalities: ["text"],
+        supportedParameters: ["tools"], catalogObservedAt: new Date().toISOString() },
+      fetcher: (async () => Response.json({ id: "gen-missing-456",
+        choices: [{ message: { role: "assistant", content: JSON.stringify({ action: "answer", text: "ok" }) }, finish_reason: "stop" }],
+        usage: { prompt_tokens: 10, completion_tokens: 2 },
+      })) as typeof globalThis.fetch,
+      inferenceCompleted,
+    } as never);
+    await reasoner.decide({ goal: "answer", level: "L2", snapshot: {}, candidates: [], availableOperations: [] } as never);
+    expect(reasoner.lastUsage).toEqual({ input_tokens: 10, output_tokens: 2, generation_id: "gen-missing-456" });
+    expect(inferenceCompleted).toHaveBeenCalledWith({ input_tokens: 10, output_tokens: 2, generation_id: "gen-missing-456" });
   });
 
   it("falls back to accompanying prose for missing doing while retaining durable say", async () => {

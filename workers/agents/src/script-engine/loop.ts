@@ -408,6 +408,8 @@ export interface ReasonerUsage {
   cached_input_tokens?: number;
   /** Provider-reported USD charge for this call (OpenRouter usage.cost), when reported. */
   cost_usd?: number;
+  /** OpenRouter generation identity used for deferred price reconciliation when cost is absent. */
+  generation_id?: string;
 }
 
 export interface Reasoner {
@@ -1310,7 +1312,7 @@ export async function runScriptLoop(
       /** Why the loop stopped taking steps, for the message the user eventually reads. */
       let exhaustionReason = "";
       let lastDecision: ReasonDecision | null = null;
-      const usageAcc: { input: number; output: number; cachedInput: number; maxCallTokens: number; cost?: number; costUnknown?: boolean } = { input: 0, output: 0, cachedInput: 0, maxCallTokens: 0 };
+      const usageAcc: { input: number; output: number; cachedInput: number; maxCallTokens: number; cost?: number; costUnknown?: boolean; generationIds?: string[] } = { input: 0, output: 0, cachedInput: 0, maxCallTokens: 0, generationIds: [] };
       // What this run has already done, fed back into every subsequent decide() call. Seeded from
       // a suspended pass's completed steps on resume, so an approval that arrives an hour later
       // continues the work rather than starting it over.
@@ -2040,20 +2042,22 @@ export function approvalPolicyFingerprint(mode: ApprovalMode, actionNames: reado
 }
 
 /** Reads the reasoner's most recently reported usage; zeros when unreported. */
-function usageOf(reasoner: Reasoner): { input: number; output: number; cachedInput: number; cost?: number } {
+function usageOf(reasoner: Reasoner): { input: number; output: number; cachedInput: number; cost?: number; generationId?: string } {
   const u = validProviderUsage(reasoner.lastUsage);
-  if (!u) return { input: 0, output: 0, cachedInput: 0 };
+  const generationId = typeof reasoner.lastUsage?.generation_id === "string" ? reasoner.lastUsage.generation_id : undefined;
+  if (!u) return { input: 0, output: 0, cachedInput: 0, ...(generationId ? { generationId } : {}) };
   const cost = reasoner.lastUsage?.cost_usd;
   return { input: u.input_tokens, output: u.output_tokens, cachedInput: u.cached_input_tokens ?? 0,
-    ...(typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? { cost } : {}) };
+    ...(typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? { cost } : {}), ...(generationId ? { generationId } : {}) };
 }
 
 /** Adds one call's usage into a run total. A run's cost is known only while every billed call
  *  reported one; a single unreported call makes the total unknown (billing then uses token prices). */
-function addUsage(total: { input: number; output: number; cachedInput: number; cost?: number; costUnknown?: boolean }, step: { input: number; output: number; cachedInput: number; cost?: number }): void {
+function addUsage(total: { input: number; output: number; cachedInput: number; cost?: number; costUnknown?: boolean; generationIds?: string[] }, step: { input: number; output: number; cachedInput: number; cost?: number; generationId?: string }): void {
   total.input += step.input;
   total.output += step.output;
   total.cachedInput += step.cachedInput;
+  if (step.generationId && total.generationIds && !total.generationIds.includes(step.generationId)) total.generationIds.push(step.generationId);
   if (step.input + step.output === 0) return;
   if (step.cost === undefined) total.costUnknown = true;
   else total.cost = (total.cost ?? 0) + step.cost;
@@ -2079,7 +2083,7 @@ function messageOf(reasoner: Reasoner): string | undefined {
  * input/output breakdown (not just the combined total) so the host can price it per-model —
  * input and output tokens are billed at different rates (spec §15 / billing-core pricing).
  */
-function withTokenUsage(loopResult: LoopResultCore, usage: { input: number; output: number; cachedInput: number; cost?: number; costUnknown?: boolean }): LoopResultCore {
+function withTokenUsage(loopResult: LoopResultCore, usage: { input: number; output: number; cachedInput: number; cost?: number; costUnknown?: boolean; generationIds?: string[] }): LoopResultCore {
   const total = usage.input + usage.output;
   if (!loopResult.result || total === 0) return loopResult;
   const known = !usage.costUnknown && usage.cost !== undefined && loopResult.result.cost_unknown !== true;
@@ -2092,6 +2096,7 @@ function withTokenUsage(loopResult: LoopResultCore, usage: { input: number; outp
       output_tokens: (loopResult.result.output_tokens ?? 0) + usage.output,
       cached_input_tokens: (loopResult.result.cached_input_tokens ?? 0) + usage.cachedInput,
       ...(known ? { cost_usd: (loopResult.result.cost_usd ?? 0) + usage.cost! } : { cost_unknown: true, cost_usd: undefined }),
+      ...(usage.generationIds?.length ? { provider_generation_ids: usage.generationIds } : {}),
     },
   };
 }
