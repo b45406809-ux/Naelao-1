@@ -3,6 +3,7 @@ import type { BrowserRuntimeScope } from "@naelao/agent-sdk";
 import {
   browserErasureScope,
   browserSessionId,
+  selectBrowserEngineForSession,
   uploadScreenshotWithCleanupIntent,
   type BrowserSessionRecord,
   type BrowserStateStorage,
@@ -22,6 +23,15 @@ const scope: BrowserRuntimeScope = {
   runId: "run-a", sessionId: "session-a", expiresAt: Date.now() + 60_000,
   authorizedOrigins: ["https://example.com"], authorizedActions: [], maxTier: 5,
 };
+
+describe("browser engine continuity", () => {
+  it("never downgrades an open Chromium session", () => {
+    expect(selectBrowserEngineForSession(undefined, "kitesurf")).toBe("kitesurf");
+    expect(selectBrowserEngineForSession("kitesurf", "chromium")).toBe("chromium");
+    expect(selectBrowserEngineForSession("chromium", "kitesurf")).toBe("chromium");
+  });
+});
+
 function session(): BrowserSessionRecord {
   return { scope, status: "open", engine: "chromium", url: "https://example.com", actions: 0, screenshots: [], lastUsedAt: Date.now() };
 }

@@ -5,7 +5,7 @@ import { mintInternalToken, readBoundedRequestBytes, RequestBodyTooLargeError } 
 import { checkSsrf } from "@naelao/security";
 import { assertBrowserAction, assertBrowserUrl, browserEngineFor, validateBrowserScope,
   type BrowserObservation, type BrowserRuntimeScope, type BrowserScopedAction } from "@naelao/agent-sdk";
-import { BrowserActionJournal, browserErasureScope, browserSessionId, discardScreenshotWithCleanupIntent, sameBrowserOwner,
+import { BrowserActionJournal, browserErasureScope, browserSessionId, discardScreenshotWithCleanupIntent, sameBrowserOwner, selectBrowserEngineForSession,
   uploadScreenshotWithCleanupIntent, type BrowserSessionRecord } from "./browser-session-state.js";
 import { profileOwner, sealProfile, openProfile, type WebsiteState } from "./website-profile.js";
 import { boundedValues, collectBoundedFrameIds } from "./browser-observation-bounds.js";
@@ -163,7 +163,7 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
       ...(body.webgl !== undefined ? { webgl: body.webgl } : {}),
       ...(body.interactive !== undefined ? { persistentLogin: body.interactive } : {}),
     });
-    const engine = existing?.engine === "chromium" ? "chromium" : selected.engine;
+    const engine = selectBrowserEngineForSession(existing?.engine, selected.engine);
     const target = body.url ?? existing?.url;
     if (!target) throw new Error("browser_url_required");
     assertBrowserUrl(body.scope, target);

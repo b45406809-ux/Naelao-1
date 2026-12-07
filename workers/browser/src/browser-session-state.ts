@@ -9,6 +9,10 @@ export interface BrowserSessionRecord {
   sensitiveNavigation?: boolean;
   cookies?: unknown[]; actions: number; screenshots: string[]; lastUsedAt: number;
 }
+/** Existing interactive sessions stay on Chromium; never silently downgrade authenticated state. */
+export function selectBrowserEngineForSession(current: BrowserSessionRecord["engine"] | undefined, requested: BrowserSessionRecord["engine"]): BrowserSessionRecord["engine"] {
+  return current === "chromium" ? "chromium" : requested;
+}
 export interface BrowserStateStorage {
   get<T>(key: string): Promise<T | undefined>;
   put<T>(key: string, value: T): Promise<void>;

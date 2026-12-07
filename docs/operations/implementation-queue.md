@@ -16,6 +16,8 @@
 
 **W1 D08b.M3.a checkpoint (2026-12-07):** added Browser worker route tests for the actual scope-derived `browser:<hash>` DO name and inner operation path. The route rejects missing auth (401), a scope tenant different from the signed tenant header (403), an unknown operation (404), and a 33 KiB body (413) before DO dispatch. **Evidence: local** — Browser route suite passes 5/5; Browser typecheck and `git diff --check` pass. Vite emitted the known missing `template-stt.js.map` warning; tests pass. Added the open Component Record. **Outside changes seen:** none since `9b674719`. **Next action:** D08b.M3.b, verify engine selection for read-only, interactive/visual/login, and preservation of an already-open Chromium session.
 
+**W1 D08b.M3.b checkpoint (2026-12-07):** added a browser engine matrix proving read-only defaults to Kitesurf and visual, WebGL or persistent login selects Chromium subject to the Tier 5 ceiling. Extracted the session continuity rule and verified an open Chromium session cannot downgrade when a later request needs less. Added the open Component Record. **Evidence: local** — Browser state + DO suites pass 11/11; engine matrix 1/1; Browser and Agent SDK typechecks and `git diff --check` pass. Vite emitted the known missing SDK source map warning. **Outside changes seen:** none since `8bea9f41`. **Next action:** D08b.M3.c, inspect per-navigation and subrequest origin/SSRF enforcement and request-count behavior; add redirected-origin and request-limit local fixtures.
+
 
 
 
