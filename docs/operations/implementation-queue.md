@@ -28,6 +28,8 @@
 
 **W1 D08b.M3.g checkpoint (2026-12-07):** extracted the screenshot object path into a shared helper and pinned tenant/Space/run/session path encoding; existing route test deletes only that exact prefix and verifies empty afterward. The Agents image bytes path is explicit `see`; screenshot operation returns scoped metadata/path. **Evidence: local** — Browser state + route suites pass 12/12; Browser and Agents typechecks and `git diff --check` pass. Vite emitted the known source map warning. Added the open Component Record. **Outside changes seen:** none since `8c886cd5`. **Next action:** D08b.M3.h, inspect idle alarms, cancellation races, erasure and provider session closure; add missing deterministic alarm/cancel regressions.
 
+**W1 D08b.M3.h checkpoint (2026-12-07):** added an alarm regression proving idle cleanup removes session state and retains only the closed tombstone. Existing local erasure and profile revoke tests prove exact screenshot deletion and retryable failure behavior. **Evidence: local** — Browser DO, route and state suites pass 19/19; Browser typecheck and `git diff --check` pass. Vite emitted the known source map warning. Added the open Component Record. **Limit:** no live Browser provider session or in-flight cancellation. **Blocked:** T2 idle+1 minute provider enumeration and active revoke require approved Browser binding and test account. **Outside changes seen:** none since `4303b955`. **Next action:** D08b.M4.a, inspect researcher roster and run-loop search-before-answer behavior; add local trace-policy checks for changeable facts and preserve T3 n=30 as a separate blocker.
+
 
 
 

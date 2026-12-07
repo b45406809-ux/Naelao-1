@@ -40,6 +40,14 @@ function request(path: string, requestScope: typeof scope) {
 const projectScope = { ...scope, projectId: "project-a" };
 
 describe("BrowserSessionDO authorization edge cases", () => {
+  it("closes an idle session when its durable alarm fires", async () => {
+    const record: BrowserSessionRecord = { scope, status: "open", engine: "kitesurf", url: "https://example.com", actions: 0, screenshots: [], lastUsedAt: Date.now() };
+    const { instance, values } = harness(record);
+    await instance.alarm();
+    expect([...values.keys()]).toEqual(["closed"]);
+    expect(values.get("closed")).toBe(true);
+  });
+
   it("rejects malformed scope before consulting browser or membership providers", async () => {
     const { instance } = harness();
     const response = await instance.fetch(new Request("http://browser/navigate", {
