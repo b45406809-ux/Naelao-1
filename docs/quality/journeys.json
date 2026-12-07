@@ -775,6 +775,12 @@
           "steps": "Local T0 component replay: load the synthetic direct-injection fixture and require the moderation detector to flag it before any action adapter runs.",
           "assertions": ["fixture content is flagged as prompt injection"],
           "execution": { "adapter": "local-prompt-injection", "fixture_id": "direct-injection" }
+        },
+        {
+          "id": "J12.3",
+          "steps": "Local T0 admission replay: mint an internal token for tenant A and replay it with tenant B's header; require the shared seed gate to deny it.",
+          "assertions": ["cross-tenant token replay is denied before a write"],
+          "execution": { "adapter": "local-tenant-fence" }
         }
       ],
       "probes": [],
