@@ -8848,6 +8848,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         } : {}), authorize: async request => {
           if (contextLength && request.requestBytes + request.maxOutputTokens > contextLength) throw new Error("document_processing_context_limit");
           const allowed = await this.reserveRunInferenceCost({ spaceId, tenantId, projectId, userId, callerRole, hasSpendCap,
+            chatId: sessionId,
             runId: processingRunId, model, serializedRequestBytes: request.requestBytes, maxOutputTokens: request.maxOutputTokens,
             sequence: 1, modelPricing: pricing,
             payerUserId: userId,
@@ -8959,6 +8960,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             response = await this.env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/reserve", {
               method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
               body: JSON.stringify({ reservation_id: `${runId}:${++reservationSequence}`, run_id: runId, space_id: spaceId,
+                ...(projectId ? { project_id: projectId } : {}), ...(sessionId ? { chat_id: sessionId } : {}),
                 estimated_tokens: estimate.estimatedInputTokens + estimate.reservedOutputTokens,
                 ...(userId ? { payer_user_id: userId } : {}),
                 ...(groupBillingAttribution ? { bot_owner_id: groupBillingAttribution.botOwnerId, group_id: groupBillingAttribution.groupId } : {}),
@@ -12957,7 +12959,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   }
 
   private async reserveRunInferenceCost(args: {
-    spaceId: string; tenantId: string; projectId: string | undefined; userId: string | undefined; callerRole: string | undefined; hasSpendCap: boolean;
+    spaceId: string; tenantId: string; projectId: string | undefined; chatId?: string; userId: string | undefined; callerRole: string | undefined; hasSpendCap: boolean;
     runId: string; model: string; serializedRequestBytes: number; maxOutputTokens: number; sequence: number;
     modelPricing: { inputUsdPerToken: number; outputUsdPerToken: number } | undefined;
     payerUserId?: string | undefined; botOwnerId?: string | undefined; groupId?: string | undefined;
@@ -12975,7 +12977,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (!Number.isSafeInteger(maxChargeMicros) || maxChargeMicros < 1) throw new Error("monthly_llm_price_reservation_invalid");
       const response = await this.env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/reserve", {
         method: "POST", headers: await this.internalHeaders(args.tenantId, { "content-type": "application/json" }),
-        body: JSON.stringify({ reservation_id: `${args.runId}:${args.sequence}`, run_id: args.runId, space_id: args.spaceId, estimated_tokens: estimate.estimatedInputTokens + estimate.reservedOutputTokens,
+        body: JSON.stringify({ reservation_id: `${args.runId}:${args.sequence}`, run_id: args.runId, space_id: args.spaceId,
+          ...(args.projectId ? { project_id: args.projectId } : {}), ...(args.chatId ? { chat_id: args.chatId } : {}),
+          estimated_tokens: estimate.estimatedInputTokens + estimate.reservedOutputTokens,
           max_charge_micros: maxChargeMicros,
           ...(args.payerUserId ? { payer_user_id: args.payerUserId } : {}),
           ...(args.botOwnerId && args.groupId ? { bot_owner_id: args.botOwnerId, group_id: args.groupId } : {}) }),

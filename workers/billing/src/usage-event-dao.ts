@@ -14,6 +14,7 @@ export interface UsageEventRowInput {
   providerCostMicros?: number | null | undefined;
   priceStatus?: "priced" | "unpriced" | "estimated" | "missing" | null | undefined;
   projectId?: string | null | undefined;
+  chatId?: string | null | undefined;
   installationId?: string | null | undefined;
   runId?: string | null | undefined;
   provider?: string | null | undefined;
@@ -63,6 +64,10 @@ function prepareUsageEventRow(database: D1Database, event: UsageEventRowInput): 
   if (event.outputTokens !== undefined && event.outputTokens !== null) {
     columns.push("output_tokens");
     values.push(event.outputTokens);
+  }
+  if (event.chatId !== undefined && event.chatId !== null) {
+    columns.push("chat_id");
+    values.push(event.chatId);
   }
   if (event.seedBatchId !== undefined && event.seedBatchId !== null) {
     columns.push("seed_batch_id");

@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0328_llm_token_reservations_max_charge_micros",
+  "requiredSchemaVersion": "0329_llm_token_reservations_project_attribution",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1315,6 +1315,10 @@
     {
       "filename": "0328_llm_token_reservations_max_charge_micros.sql",
       "sha256": "147ab5e53e2e200dfa97c222f6f04e6ff27afc21f1d8a29fa16621e4202cabfd"
+    },
+    {
+      "filename": "0329_llm_token_reservations_project_attribution.sql",
+      "sha256": "e05b61125920da9c4953f6338d9853401113704dc807448e40eb885ceeb8ea26"
     }
   ]
 }
