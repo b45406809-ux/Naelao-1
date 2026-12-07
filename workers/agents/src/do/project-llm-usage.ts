@@ -9,7 +9,9 @@ function llmUsageEvent(eventType: "project_llm_tokens" | "llm_tokens", input: {
   inputTokens?: number;
   outputTokens?: number;
   cachedInputTokens?: number;
-  costCredits: number;
+  costCredits?: number;
+  chargeMicros?: number;
+  providerCostMicros?: number;
   rateCardVersion: string;
   payer: ProjectLlmPayer;
 }): Record<string, unknown> {
@@ -20,7 +22,10 @@ function llmUsageEvent(eventType: "project_llm_tokens" | "llm_tokens", input: {
     event_type: eventType, quantity: input.tokens, unit: "tokens", schema_version: 2,
     idempotency_key: `run:${input.runId}:project-llm`,
     space_id: input.spaceId, ...(input.projectId ? { project_id: input.projectId } : {}), run_id: input.runId,
-    provider, model_id: input.modelId, cost_credits: input.costCredits,
+    provider, model_id: input.modelId,
+    ...(input.chargeMicros !== undefined ? { charge_micros: input.chargeMicros,
+      ...(input.providerCostMicros !== undefined ? { provider_cost_micros: input.providerCostMicros } : {}) }
+      : input.costCredits !== undefined ? { cost_credits: input.costCredits } : {}),
     ...(input.inputTokens !== undefined ? { input_tokens: input.inputTokens } : {}),
     ...(input.outputTokens !== undefined ? { output_tokens: input.outputTokens } : {}),
     ...(input.cachedInputTokens ? { cached_input_tokens: input.cachedInputTokens } : {}),
@@ -31,7 +36,7 @@ function llmUsageEvent(eventType: "project_llm_tokens" | "llm_tokens", input: {
 export function projectLlmUsageEvent(input: {
   spaceId: string; projectId: string; runId: string; modelId: string; tokens: number;
   inputTokens?: number; outputTokens?: number; cachedInputTokens?: number;
-  costCredits: number; rateCardVersion: string; payer: ProjectLlmPayer;
+  costCredits?: number; chargeMicros?: number; providerCostMicros?: number; rateCardVersion: string; payer: ProjectLlmPayer;
 }): Record<string, unknown> {
   return llmUsageEvent("project_llm_tokens", input);
 }

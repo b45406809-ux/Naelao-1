@@ -122,7 +122,7 @@ import type { ScheduledJobGrantConfig } from "@naelao/security";
 import { renderExtensionVoiceResponse } from "../communications/voice-response.js";
 import { moderateInput } from "@naelao/llm-gateway";
 import { moderateText } from "@naelao/moderation";
-import { isPlatformPaidModel, evaluatePlanModelAccess, platformModelPricing, tokensToCredits, tokensToCreditsAtPrice, usdCostToCredits, estimateRequestCostCredits, infraTimeToCredits, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
+import { isPlatformPaidModel, evaluatePlanModelAccess, platformModelPricing, tokensToCredits, tokensToCreditsAtPrice, usdCostToCredits, estimateRequestCostCredits, infraTimeToCredits, providerCostMicrosFromUsd, chargeMicrosFromProviderCost, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
 import { getExecutionLimits, getPlanLimits } from "@naelao/entitlements";
 import { externalAnswerCredits, releaseExternalAnswerSpend, settleExternalAnswerSpend } from "./external-channel-spend.js";
 import { channelConnectorCallUsageEvent, projectLlmUsageEvent } from "./project-llm-usage.js";
@@ -12340,7 +12340,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         try {
           await this.recordCanonicalUsageEvent(tenantId, {
             schema_version: 2, event_type: "infra_credits", quantity: infraCredits, unit: "credits",
-            cost_credits: infraCredits, rate_card_version: BILLING_CORE_RATE_CARD_VERSION,
+            charge_micros: infraCredits * 10_000, rate_card_version: BILLING_CORE_RATE_CARD_VERSION,
             space_id: spaceId, ...(projectId ? { project_id: projectId } : {}), run_id: runId,
             runtime_tier: typeof tier === "number" ? tier : undefined,
             payer_kind: "platform",
@@ -12371,7 +12371,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (tokensUsed > 0) {
         // Ledger-only row: not_billable rows never reach subscription metering or quota counters.
         await this.recordCanonicalUsageEvent(tenantId, {
-          schema_version: 2, event_type: "llm_tokens_byok", quantity: tokensUsed, unit: "tokens", cost_credits: 0,
+          schema_version: 2, event_type: "llm_tokens_byok", quantity: tokensUsed, unit: "tokens", charge_micros: 0,
           input_tokens: inputTokens, output_tokens: outputTokens, ...(cachedInputTokens ? { cached_input_tokens: cachedInputTokens } : {}),
           rate_card_version: BILLING_CORE_RATE_CARD_VERSION, space_id: spaceId, ...(projectId ? { project_id: projectId } : {}),
           run_id: runId, model_id: model, provider: "openrouter", payer_kind: "unknown", decision: "not_billable",
@@ -12407,6 +12407,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // is recorded on the usage row so billing can be audited per run.
     const billedFromProviderCost = Boolean(tokensUsed && model?.startsWith("openrouter/") && typeof providerCostUsd === "number"
       && Number.isFinite(providerCostUsd) && providerCostUsd >= 0 && providerCostUsd < 1_000);
+    const providerCostMicros = billedFromProviderCost ? providerCostMicrosFromUsd(providerCostUsd!) : undefined;
+    const llmChargeMicros = priceMissing ? undefined : billedFromProviderCost ? chargeMicrosFromProviderCost(providerCostUsd!)
+      : Number.isSafeInteger(tokenCredits * 10_000) ? tokenCredits * 10_000 : undefined;
     const runRateCard = billedFromProviderCost ? "openrouter-usage-cost" : modelPricing?.rateCardVersion ?? BILLING_CORE_RATE_CARD_VERSION;
     if (tokensUsed && model?.startsWith("openrouter/")) console.log(JSON.stringify({ event: "run_billing_price", runId, model,
       priced_by: billedFromProviderCost ? "provider_cost" : modelPricing ? "token_fallback" : "price_missing",
@@ -12454,7 +12457,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         const modelId = model ?? DEFAULT_WORKING_MODEL;
         await this.recordCanonicalUsageEvent(tenantId, { ...projectLlmUsageEvent({
           spaceId, projectId, runId, modelId, tokens: tokensUsed, inputTokens, outputTokens,
-          ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}), costCredits: tokenCredits,
+          ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
+          ...(priceMissing && llmChargeMicros === undefined ? {} : { costCredits: tokenCredits }),
+          ...(llmChargeMicros !== undefined ? { chargeMicros: llmChargeMicros,
+            ...(providerCostMicros !== undefined ? { providerCostMicros } : {}) } : {}),
           rateCardVersion: runRateCard,
           payer: "platform",
         }), ...tokenSplit, ...(priceMissing ? { price_missing: true } : {}), ...serviceAttribution });
@@ -12477,7 +12483,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         await this.recordCanonicalUsageEvent(tenantId, {
           event_type: "llm_tokens", quantity: tokensUsed, unit: "tokens", schema_version: 2,
           idempotency_key: `run:${runId}:plan-llm`, space_id: spaceId, run_id: runId,
-          model_id: modelId, provider, cost_credits: tokenCredits,
+          model_id: modelId, provider, ...(llmChargeMicros !== undefined ? { charge_micros: llmChargeMicros,
+            ...(providerCostMicros !== undefined ? { provider_cost_micros: providerCostMicros } : {}) }
+            : priceMissing ? {} : { cost_credits: tokenCredits }),
           rate_card_version: runRateCard,
           payer_kind: "plan_quota", decision: "charged",
           ...tokenSplit, ...(priceMissing ? { price_missing: true } : {}),
@@ -14209,7 +14217,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               run_id: channelReservation.runId, provider: model.startsWith("claude-") ? "anthropic" : model.startsWith("gemini") ? "google"
                   : model.includes("/") ? model.split("/")[0] ?? "unknown" : "unknown",
               model_id: model, connector_provider: msg.channel, subject_hash: subjectHash,
-              cost_credits: credits, rate_card_version: channelModelPricing?.rateCardVersion ?? BILLING_CORE_RATE_CARD_VERSION,
+              charge_micros: credits * 10_000, rate_card_version: channelModelPricing?.rateCardVersion ?? BILLING_CORE_RATE_CARD_VERSION,
               payer_kind: "platform",
               decision: "allowed",
             });

@@ -23,6 +23,18 @@ describe("projectLlmUsageEvent", () => {
     }).provider).toBe("openrouter");
   });
 
+  it("stores a canonical charge and optional provider receipt when supplied", () => {
+    expect(projectLlmUsageEvent({
+      spaceId: "s", projectId: "p", runId: "r2", modelId: "openrouter/example/model", tokens: 10,
+      costCredits: 1, chargeMicros: 11_500, providerCostMicros: 10_000,
+      rateCardVersion: "openrouter-usage-cost", payer: "platform",
+    })).toMatchObject({ charge_micros: 11_500, provider_cost_micros: 10_000 });
+    expect(projectLlmUsageEvent({
+      spaceId: "s", projectId: "p", runId: "r2", modelId: "openrouter/example/model", tokens: 10,
+      costCredits: 1, chargeMicros: 11_500, rateCardVersion: "openrouter-usage-cost", payer: "platform",
+    })).not.toHaveProperty("cost_credits");
+  });
+
   it("records an external channel delivery attempt without inventing a provider price", () => {
     expect(channelConnectorCallUsageEvent({
       spaceId: "s", projectId: "p", installationId: "i", runId: "r", connectorProvider: "whatsapp",
