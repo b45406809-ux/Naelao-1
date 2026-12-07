@@ -1748,6 +1748,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         return this.handlePrepareAgentConfig(request);
       }
       if(method==='POST'&&url.pathname==='/internal/worker-view')return this.handleWorkerView(request);
+      if(method==='GET'&&url.pathname==='/internal/billing/deferred-price-reviews')return this.handleDeferredPriceReviewList(request);
       if(method==='POST'&&url.pathname==='/internal/sub-agents/resolve-conflict')return this.handleSubAgentConflictResolution(request);
       if(method==='POST'&&url.pathname==='/internal/sub-agents/conflict-preview')return this.handleSubAgentConflictPreview(request);
       if(method==='POST'&&url.pathname==='/internal/task-blackboard')return this.handleTaskBlackboard(request);
@@ -12482,6 +12483,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           await this.ctx.storage.put(deferredKey, { ...deferredJob, status: "pending", nextAttemptAt: Date.now() + 1_000 });
           await this.rescheduleAgentAlarm();
           await this.deleteDeferredPriceReservationMetadata(runId);
+        } else if (priceMissing) {
+          await this.persistDeferredPriceReview({ tenantId, runId, model, inputTokens, outputTokens,
+            reason: !params.providerGenerationIds?.length ? "generation_id_missing" : "reservation_cap_missing" });
         }
       }
     } else if (planMetered) {
@@ -12518,9 +12522,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           await this.ctx.storage.put(deferredKey, { ...deferredJob, attempts: deferredJob.attempts + 1,
             nextAttemptAt: Date.now() + retryDelayMs(null, deferredJob.attempts + 1), failure: "billing_settlement_acknowledgement_missing" });
         } else if (priceMissing && model?.startsWith("openrouter/")) {
-          notes.push(!params.providerGenerationIds?.length
-            ? "Billing: provider cost is missing and no generation ID was returned; usage requires manual price review."
-            : "Billing: provider cost is missing but the reservation has no safe maximum; usage requires manual price review.");
+          const reason = !params.providerGenerationIds?.length ? "generation_id_missing" : "reservation_cap_missing";
+          await this.persistDeferredPriceReview({ tenantId, runId, model, inputTokens, outputTokens, reason });
+          notes.push(`Billing: provider cost is missing (${reason}); usage requires manual price review.`);
         }
       } else if (tokensUsed && this.env.BILLING_WORKER) {
         const modelId = model ?? DEFAULT_WORKING_MODEL;
@@ -12550,6 +12554,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           await this.ctx.storage.put(deferredKey, { ...deferredJob, status: "pending", nextAttemptAt: Date.now() + 1_000 });
           await this.rescheduleAgentAlarm();
           await this.deleteDeferredPriceReservationMetadata(runId);
+        } else if (priceMissing) {
+          await this.persistDeferredPriceReview({ tenantId, runId, model, inputTokens, outputTokens,
+            reason: !params.providerGenerationIds?.length ? "generation_id_missing" : "reservation_cap_missing" });
         }
       }
     }
@@ -12904,6 +12911,39 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       ...(args.projectSpendReserved ? { projectSpendReserved: true } : {}),
       ...(args.serviceIdentityId ? { serviceIdentityId: args.serviceIdentityId } : {}),
       ...(args.serviceAuthorizationRevision ? { serviceAuthorizationRevision: args.serviceAuthorizationRevision } : {}) };
+  }
+
+  private async persistDeferredPriceReview(args: { tenantId: string; runId: string; model: string | undefined;
+    inputTokens: number; outputTokens: number; reason: string }): Promise<void> {
+    await this.ctx.storage.put(`llm-deferred-price-review:${args.runId}`, {
+      tenantId: args.tenantId, runId: args.runId, model: args.model ?? "unknown",
+      inputTokens: args.inputTokens, outputTokens: args.outputTokens, reason: args.reason,
+      status: "review", createdAt: Date.now(),
+    });
+  }
+
+  private async handleDeferredPriceReviewList(request: Request): Promise<Response> {
+    const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
+    if (!tenantId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))
+      return Response.json({ error_code: "forbidden" }, { status: 403 });
+    const requestedLimit = Number(new URL(request.url).searchParams.get("limit") ?? "100");
+    const limit = Number.isSafeInteger(requestedLimit) ? Math.max(1, Math.min(100, requestedLimit)) : 100;
+    if (typeof this.ctx.storage.list !== "function") return Response.json({ error_code: "storage_unavailable" }, { status: 503 });
+    const [jobs, reviews] = await Promise.all([
+      this.ctx.storage.list<DeferredOpenRouterPriceJob>({ prefix: "llm-deferred-price:", limit: 1000 }),
+      this.ctx.storage.list<{ tenantId: string; runId: string; model: string; inputTokens: number; outputTokens: number; reason: string; status: string; createdAt: number }>({ prefix: "llm-deferred-price-review:", limit: 1000 }),
+    ]);
+    const items = [
+      ...[...jobs.values()].filter((job) => job?.tenantId === tenantId && job.status === "review").map((job) => ({
+        run_id: job.runId, model: job.model, input_tokens: job.inputTokens, output_tokens: job.outputTokens,
+        reason: job.failure ?? "reconciliation_review", status: "review", created_at: job.createdAt,
+      })),
+      ...[...reviews.values()].filter((review) => review?.tenantId === tenantId).map((review) => ({
+        run_id: review.runId, model: review.model, input_tokens: review.inputTokens, output_tokens: review.outputTokens,
+        reason: review.reason, status: review.status, created_at: review.createdAt,
+      })),
+    ].sort((a, b) => a.created_at - b.created_at).slice(0, limit);
+    return Response.json({ items }, { headers: { "cache-control": "private, no-store" } });
   }
 
   private async reserveRunInferenceCost(args: {

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { mintInternalToken } from "@naelao/http";
 import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.js";
 import { createDeferredOpenRouterPriceJob } from "../shared/deferred-openrouter-price.js";
 import { NaelaoAgentDO } from "./NaelaoAgentDO.js";
@@ -168,5 +169,27 @@ describe("deferred OpenRouter price reconciliation", () => {
     expect(spaces?.fetch).toHaveBeenCalledOnce();
     expect(restarted.spaces?.fetch).toHaveBeenCalledOnce();
     expect(jobs.get("llm-deferred-price:run-4")).toMatchObject({ status: "settled", settledChargeMicros: 1_150 });
+  });
+
+  it("persists and tenant-filters missing-price review items", async () => {
+    const jobs = new Map<string, unknown>();
+    const { agent } = agentWithJobs(jobs, async () => Response.json({}));
+    const internal = agent as unknown as {
+      persistDeferredPriceReview(input: { tenantId: string; runId: string; model: string; inputTokens: number; outputTokens: number; reason: string }): Promise<void>;
+      handleDeferredPriceReviewList(request: Request): Promise<Response>;
+    };
+    await internal.persistDeferredPriceReview({ tenantId: "tenant-a", runId: "run-review", model: "openrouter/vendor/model",
+      inputTokens: 5, outputTokens: 3, reason: "generation_id_missing" });
+    jobs.set("llm-deferred-price-review:other", { tenantId: "tenant-b", runId: "private-run", status: "review", createdAt: Date.now() });
+
+    const denied = await internal.handleDeferredPriceReviewList(new Request("http://agent/internal/billing/deferred-price-reviews", {
+      headers: { "x-naelao-tenant-id": "tenant-a" },
+    }));
+    expect(denied.status).toBe(403);
+    const response = await internal.handleDeferredPriceReviewList(new Request("http://agent/internal/billing/deferred-price-reviews", {
+      headers: { "x-naelao-tenant-id": "tenant-a", "x-naelao-internal-token": await mintInternalToken("test-secret", "tenant-a") },
+    }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ items: [{ run_id: "run-review", reason: "generation_id_missing", status: "review" }] });
   });
 });
