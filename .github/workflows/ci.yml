@@ -59,6 +59,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Reject QA seed access in production config
+        run: |
+          python3 -m unittest discover -s infra/scripts -p "test_validate_wrangler_env_isolation.py"
+          python3 infra/scripts/validate_wrangler_env_isolation.py
+
       - uses: pnpm/action-setup@v4
 
       - uses: actions/setup-node@v4

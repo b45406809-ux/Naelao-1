@@ -3,10 +3,28 @@ import tomllib
 import unittest
 from pathlib import Path
 
-from validate_wrangler_env_isolation import ROOT, find_shared_mutable_bindings, validate
+from validate_wrangler_env_isolation import ROOT, find_shared_mutable_bindings, production_enables_qa_seed, validate
 
 
 class WranglerEnvironmentIsolationTests(unittest.TestCase):
+    def test_production_qa_seed_flag_is_rejected(self):
+        for value in (True, "true", " TRUE "):
+            with self.subTest(value=value):
+                config = {"env": {"production": {"vars": {"QA_SEED_ENABLED": value}}}}
+                self.assertEqual(
+                    production_enables_qa_seed(config, "workers/example/wrangler.toml"),
+                    ["workers/example/wrangler.toml: production environment must not enable QA_SEED_ENABLED"],
+                )
+
+    def test_production_qa_seed_flag_absent_or_false_is_accepted(self):
+        for config in (
+            {"env": {"production": {"vars": {"QA_SEED_ENABLED": "false"}}}},
+            {"env": {"production": {"vars": {"ENVIRONMENT": "production"}}}},
+            {"env": {"staging": {"vars": {"QA_SEED_ENABLED": "true"}}}},
+        ):
+            with self.subTest(config=config):
+                self.assertEqual(production_enables_qa_seed(config, "workers/example/wrangler.toml"), [])
+
     def test_detects_shared_database_service_queue_and_bucket(self):
         config = {
             "env": {

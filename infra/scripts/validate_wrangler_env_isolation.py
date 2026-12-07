@@ -78,6 +78,16 @@ def find_shared_mutable_bindings(config: dict[str, Any], filename: str) -> list[
     return conflicts
 
 
+def production_enables_qa_seed(config: dict[str, Any], filename: str) -> list[str]:
+    environments = config.get("env")
+    production = environments.get("production") if isinstance(environments, dict) else None
+    variables = production.get("vars") if isinstance(production, dict) else None
+    value = variables.get("QA_SEED_ENABLED") if isinstance(variables, dict) else None
+    if value is True or isinstance(value, str) and value.strip().casefold() == "true":
+        return [f"{filename}: production environment must not enable QA_SEED_ENABLED"]
+    return []
+
+
 def validate(workers_dir: Path = WORKERS) -> list[str]:
     errors: list[str] = []
     configs = sorted(workers_dir.glob("*/wrangler.toml"))
@@ -90,6 +100,7 @@ def validate(workers_dir: Path = WORKERS) -> list[str]:
             continue
         display_path = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
         errors.extend(find_shared_mutable_bindings(parsed, str(display_path)))
+        errors.extend(production_enables_qa_seed(parsed, str(display_path)))
     if not configs:
         errors.append(f"no worker wrangler.toml files found under {workers_dir}")
     return errors
@@ -101,9 +112,9 @@ def main() -> int:
         print("Environment isolation check failed:", file=sys.stderr)
         for error in errors:
             print(f"- {error}", file=sys.stderr)
-        print("Assign distinct mutable resources to staging and production.", file=sys.stderr)
+        print("Assign distinct mutable resources and keep QA seed access disabled in production.", file=sys.stderr)
         return 1
-    print("Environment isolation check passed: no shared mutable staging/production bindings found.")
+    print("Environment isolation check passed: staging/production resources are isolated and QA seed access is disabled in production.")
     return 0
 
 
