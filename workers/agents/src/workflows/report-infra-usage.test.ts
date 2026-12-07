@@ -32,11 +32,13 @@ describe("workflow budget contract", () => {
     await reportWorkflowStepInfraUsage(env(fetcher), "tenant", "space", 1000, "workflow:wf:step", true,
       { projectId: "project-1", installationId: "install-1", runId: "wf", runtimeTier: 3 });
     expect(fetcher).toHaveBeenCalledOnce();
-    expect(await requests[0]!.json()).toMatchObject({
-      schema_version: 2, event_type: "infra_credits", unit: "credits", cost_credits: 1,
+    const body = await requests[0]!.json() as Record<string, unknown>;
+    expect(body).toMatchObject({
+      schema_version: 2, event_type: "infra_credits", unit: "credits", charge_micros: 10_000,
       space_id: "space", project_id: "project-1", installation_id: "install-1", run_id: "wf",
       runtime_tier: 3, payer_kind: "plan_quota", decision: "charged", idempotency_key: "workflow:wf:step",
     });
+    expect(body).not.toHaveProperty("cost_credits");
   });
 
   it("records installation-scoped resource units as durable unpriced measurements", async () => {

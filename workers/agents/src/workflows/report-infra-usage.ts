@@ -70,7 +70,7 @@ export async function reportWorkflowStepInfraUsage(
       method: "POST",
       headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": token },
       body: JSON.stringify({ event_type: "infra_credits", quantity: credits, unit: "credits", schema_version: 2,
-        cost_credits: credits, rate_card_version: BILLING_CORE_RATE_CARD_VERSION, space_id: spaceId,
+        charge_micros: credits * 10_000, rate_card_version: BILLING_CORE_RATE_CARD_VERSION, space_id: spaceId,
         ...(dimensions.projectId ? { project_id: dimensions.projectId } : {}),
         ...(dimensions.installationId ? { installation_id: dimensions.installationId } : {}),
         ...(dimensions.runtimeTier ? { runtime_tier: dimensions.runtimeTier } : {}),
