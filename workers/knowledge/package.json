@@ -11,19 +11,22 @@
     "deploy:production": "wrangler deploy --env production"
   },
   "dependencies": {
-    "@naelao/types": "workspace:*",
+    "@naelao/entitlements": "workspace:*",
     "@naelao/http": "workspace:*",
+    "@naelao/llm-gateway": "workspace:*",
     "@naelao/rag": "workspace:*",
     "@naelao/security": "workspace:*",
-    "@naelao/entitlements": "workspace:*",
-    "@naelao/llm-gateway": "workspace:*",
+    "@naelao/types": "workspace:*",
+    "fflate": "0.8.3",
     "hono": "^4.6.0",
-    "fflate": "0.8.3"
+    "linkedom": "^0.18.15",
+    "turndown": "^7.2.5"
   },
   "devDependencies": {
-    "typescript": "^5.6.3",
     "@cloudflare/workers-types": "^4.20241205.0",
-    "wrangler": "^3.91.0",
-    "vitest": "4.1.0"
+    "@types/turndown": "^5.0.6",
+    "typescript": "^5.6.3",
+    "vitest": "4.1.0",
+    "wrangler": "^3.91.0"
   }
 }

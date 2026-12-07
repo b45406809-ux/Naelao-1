@@ -8,6 +8,7 @@
 import { Hono } from "hono";
 import { HttpError, RequestBodyTooLargeError, requestId, errorResponse, notFound, badRequest, unauthorized, internalError, safeKvPut, requireInternalHmac, mintInternalToken, parseBoundedInteger, readBoundedRequestText, readBoundedResponseJson } from "@naelao/http";
 import { chunkTextWithOffsets, chunkSourceCoordinates, chunkStructuredMarkdown, embedText, embedBatch, googleModeSearch, searchPermissionedKnowledge, wrapContextChunk, UNTRUSTED_CONTEXT_INSTRUCTION, verifyCitationSourceSpan, type GroundedSearchHit, type RetrievalScope, type StructuralChunk, type TextChunkWithOffsets } from "@naelao/rag";
+import { htmlToMarkdown } from "./html-to-markdown.js";
 import type { EmbedClient } from "@naelao/rag";
 import { buildRetrievalPredicate, checkSsrf, isRetrievalRecordAllowed, isSpaceNetworkEgressDenied, KNOWLEDGE_ROLE_MASK, type KnowledgeRole } from "@naelao/security";
 import { EntitlementsChecker, getPlanLimits } from "@naelao/entitlements";
@@ -4087,16 +4088,19 @@ app.post("/internal/web-search/fetch", async (c) => {
     if (!guarded.ok) return c.json({ error_code: guarded.status === 403 ? "forbidden" : "bad_gateway", message: guarded.message }, guarded.status);
     const resp = guarded.response;
     target = guarded.url;
-    const { content, truncated } = await readBoundedText(resp, WEB_SEARCH_CONTENT_CAP);
+    const fetched = await readBoundedText(resp, WEB_SEARCH_CONTENT_CAP);
     const contentType = resp.headers.get("content-type") ?? "";
+    const isHtml = /^(?:text\/html|application\/xhtml\+xml)(?:;|$)/i.test(contentType);
+    const converted = isHtml ? htmlToMarkdown(fetched.content, target.href) : { content: fetched.content, truncated: false };
+    const content = converted.content;
     return c.json({
       url: target.href,
       status: resp.status,
       content,
       content_type: contentType,
-      format: contentType.toLowerCase().startsWith("text/markdown") ? "markdown" : "source",
+      format: isHtml || contentType.toLowerCase().startsWith("text/markdown") ? "markdown" : "source",
       markdown_requested: body.format === "markdown",
-      truncated,
+      truncated: fetched.truncated || converted.truncated,
     });
   } catch (err) {
     return c.json({ url: rawUrl, status: 0, content: "", error: String(err) }, 502);

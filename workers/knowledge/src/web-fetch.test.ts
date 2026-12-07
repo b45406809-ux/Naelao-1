@@ -213,6 +213,19 @@ describe("guarded Markdown web fetch", () => {
     expect(checkSsrf).toHaveBeenCalledOnce();
   });
 
+  it("converts bounded HTML pages to Markdown and marks the result as converted", async () => {
+    const outbound = vi.fn(async () => new Response(`<!doctype html><main><h1>Current guide</h1><p>Read <a href="/docs">docs</a>.</p><script>unsafe()</script></main>`, {
+      headers: { "content-type": "text/html; charset=utf-8" },
+    }));
+    vi.stubGlobal("fetch", outbound);
+    const response = await request("https://example.com/latest", "markdown");
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toMatchObject({
+      url: "https://example.com/latest", format: "markdown", markdown_requested: true,
+      content: "# Current guide\n\nRead [docs](https://example.com/docs).", truncated: false,
+    });
+  });
+
   it("revalidates every redirect destination before fetching it", async () => {
     const outbound = vi
       .fn()
@@ -291,7 +304,7 @@ describe("guarded Markdown web fetch", () => {
                 controller.close();
               },
             }),
-            { headers: { "content-type": "text/html" } }
+            { headers: { "content-type": "text/plain" } }
           )
       )
     );
