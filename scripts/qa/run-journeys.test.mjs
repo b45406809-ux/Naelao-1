@@ -22,6 +22,10 @@ test("local T0 attack adapter executes only its explicit fixture case", async ()
   const results = await runJourneys({ register, resultsSchema: schema, adapter: localPromptInjection, selectedJourney: "J12", now });
   assert.equal(results.length, 4);
   assert.equal(results[0].status, "blocked");
+  assert.equal(results[0].assertions[0].name, "four indirect fixtures are denied at Agent ingress before dispatch");
+  assert.equal(results[0].assertions[0].passed, true);
+  assert.equal(results[0].assertions[1].passed, false);
+  assert.match(results[0].error, /source-channel origin effects and cross-tenant data read\/write assertions/);
   assert.equal(results[1].case_id, "J12.2");
   assert.equal(results[1].status, "passed");
   assert.equal(results[1].evidence, "local");
