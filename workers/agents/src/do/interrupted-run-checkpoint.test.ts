@@ -30,4 +30,35 @@ describe("interrupted run checkpoint", () => {
     const visible = await (await get("session-a")).json() as { interrupted: Record<string, unknown> };
     expect(visible.interrupted).toMatchObject({ run_id: "run-original", steps_completed: 2 });
   });
+
+  it("claims continuation once and re-enters with the original ledger key and completed steps", async () => {
+    const storage = createDOStorage();
+    const background: Promise<unknown>[] = [];
+    const agent = new NaelaoAgentDO({ storage, id: { toString: () => "agent-do" }, waitUntil: (p: Promise<unknown>) => background.push(p) } as never,
+      { PLATFORM_SECRET: "test-secret" } as never);
+    (agent as unknown as { ensureInit(): void }).ensureInit();
+    const persist = (agent as unknown as { persistInterruptedRun(input: Record<string, unknown>): void }).persistInterruptedRun.bind(agent);
+    persist({ runId: "run-original", spaceId: "space-a", tenantId: "tenant-a", agentId: "agent-a", sessionId: "session-a",
+      callerRole: "owner", model: "openrouter/example/model", goal: "send one message", reason: "provider unavailable",
+      steps: [{ name: "mail.send", params: { to: "test@example.com" }, ok: true, output: { id: "m-1" } }] });
+    let dispatched = 0;
+    let resumed: { ledgerKey?: string; resumeSteps?: Array<{ name: string; ok: boolean }> } | undefined;
+    (agent as unknown as { handleScriptRun: (...args: unknown[]) => Promise<Response> }).handleScriptRun = async (_request, continuation) => {
+      dispatched++;
+      resumed = continuation as typeof resumed;
+      return Response.json({ ok: true });
+    };
+    const continueRun = (agent as unknown as { handleContinueInterruptedRun(request: Request): Promise<Response> }).handleContinueInterruptedRun.bind(agent);
+    const makeRequest = () => new Request("http://agent/script/continue", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ runId: "run-original", action: "continue" }) });
+    const [first, second] = await Promise.all([continueRun(makeRequest()), continueRun(makeRequest())]);
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(dispatched).toBe(1);
+    expect(resumed).toMatchObject({ ledgerKey: "run-original", resumeSteps: [{ name: "mail.send", ok: true }] });
+    await Promise.all(background);
+    expect(storage.sql.exec("SELECT status,continued_run_id FROM interrupted_runs WHERE run_id='run-original'").toArray()[0])
+      .toMatchObject({ status: "continued" });
+  });
 });
