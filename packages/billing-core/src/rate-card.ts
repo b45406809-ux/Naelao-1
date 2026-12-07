@@ -12,7 +12,7 @@
 export const CREDITS_PER_USD = 100;
 
 /** SHA-256 of JSON.stringify(RATE_CARD); the test pins it so card changes must advance the version. */
-export const RATE_CARD_VERSION = "naelao-rate-card-ebe44805abb76ef8fc391a03f52237ccb642fe307c0cd8f8373d28986a358869";
+export const RATE_CARD_VERSION = "naelao-rate-ebe44805abb76ef8fc391a03f52237ccb642fe307c0cd8f8373d28986a358869";
 
 /** Platform operating margin applied on top of provider cost (15%). */
 export const DEFAULT_MARGIN = 1.15;

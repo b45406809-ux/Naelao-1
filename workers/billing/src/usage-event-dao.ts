@@ -8,7 +8,7 @@ export interface UsageEventRowInput {
   eventHash: string;
   schemaVersion: number;
   unit: string;
-  rateCardVersion?: string | null | undefined;
+  rateCardVersion: string;
   costCredits?: number | null | undefined;
   chargeMicros?: number | null | undefined;
   providerCostMicros?: number | null | undefined;
@@ -32,6 +32,9 @@ export interface UsageEventRowInput {
 }
 
 function prepareUsageEventRow(database: D1Database, event: UsageEventRowInput): D1PreparedStatement {
+  if (typeof event.rateCardVersion !== "string" || event.rateCardVersion.length < 1 || event.rateCardVersion.length > 80) {
+    throw new RangeError("rateCardVersion must be a non-empty string up to 80 characters");
+  }
   for (const [name, value] of [["chargeMicros", event.chargeMicros], ["providerCostMicros", event.providerCostMicros]] as const) {
     if (value !== undefined && value !== null && (!Number.isSafeInteger(value) || value < 0)) {
       throw new RangeError(`${name} must be a non-negative safe integer`);
@@ -44,7 +47,7 @@ function prepareUsageEventRow(database: D1Database, event: UsageEventRowInput): 
   ];
   const values: unknown[] = [
     event.id, event.orgId, event.spaceId ?? null, event.eventType, event.quantity, event.recordedAt, event.eventHash,
-    event.schemaVersion, event.unit, event.rateCardVersion ?? null, event.costCredits ?? null, event.projectId ?? null,
+    event.schemaVersion, event.unit, event.rateCardVersion, event.costCredits ?? null, event.projectId ?? null,
     event.installationId ?? null, event.runId ?? null, event.provider ?? null, event.modelId ?? null,
     event.connectorProvider ?? null, event.runtimeTier ?? null, event.subjectHash ?? null, event.payerKind ?? null,
     event.decision ?? null, event.serviceIdentityId ?? null, event.serviceAuthorizationRevision ?? null,

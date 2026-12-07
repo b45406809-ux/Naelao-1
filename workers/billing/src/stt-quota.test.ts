@@ -99,8 +99,9 @@ describe("billing STT routes", () => {
     expect((await call(db, "/internal/usage/stt/reserve", { run_id: "stt:r1", space_id: "space-1", seconds: 12 })).body.deduplicated).toBe(true);
     const settled = await call(db, "/internal/usage/stt/settle", { run_id: "stt:r1", seconds: 3.4, model_id: "x-ai/grok-stt-2.0", cost_credits: 1, cost_usd: 0.0000944, price_source: "provider_usage", generation_id: "gen-1" });
     expect(settled.body).toMatchObject({ settled: true, seconds: 4, provider_cost_micros: 95, charge_micros: 109 });
-    const row = db.db.prepare("SELECT event_type,quantity,unit,cost_credits,provider_cost_micros,charge_micros,provider,model_id,payer_kind FROM usage_events").get() as Record<string, unknown>;
-    expect(row).toEqual({ event_type: "stt_seconds", quantity: 4, unit: "seconds", cost_credits: null, provider_cost_micros: 95, charge_micros: 109, provider: "x-ai", model_id: "x-ai/grok-stt-2.0", payer_kind: "plan_quota" });
+    const row = db.db.prepare("SELECT event_type,quantity,unit,cost_credits,provider_cost_micros,charge_micros,rate_card_version,provider,model_id,payer_kind FROM usage_events").get() as Record<string, unknown>;
+    expect(row).toEqual({ event_type: "stt_seconds", quantity: 4, unit: "seconds", cost_credits: null, provider_cost_micros: 95, charge_micros: 109,
+      rate_card_version: "naelao-rate-ebe44805abb76ef8fc391a03f52237ccb642fe307c0cd8f8373d28986a358869", provider: "x-ai", model_id: "x-ai/grok-stt-2.0", payer_kind: "plan_quota" });
     expect((await call(db, "/internal/usage/stt/settle", { run_id: "stt:r1", seconds: 3.4, model_id: "x-ai/grok-stt-2.0", cost_credits: 1 })).body.deduplicated).toBe(true);
     expect(db.db.prepare("SELECT COUNT(*) AS n FROM usage_events").get()).toEqual({ n: 1 });
     const summary = await call(db, "/internal/usage/stt/summary");

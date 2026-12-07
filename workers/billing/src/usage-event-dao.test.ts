@@ -23,6 +23,7 @@ describe("usage event DAO", () => {
     const base = {
       id: "qa:batch-1:event-1", orgId: "tenant-a", spaceId: "space-a", eventType: "api_call", quantity: 1,
       recordedAt: "2025-03-01T00:00:00.000Z", eventHash: "hash-1", schemaVersion: 2, unit: "units",
+      rateCardVersion: "qa-test-v1",
       payerKind: "unknown", decision: "not_billable", seedBatchId: "batch-1",
     };
     expect(await insertUsageEventRow(db as unknown as D1Database, base)).toEqual({ inserted: true });
@@ -36,7 +37,7 @@ describe("usage event DAO", () => {
     const db = harness();
     expect(await insertUsageEventRow(db as unknown as D1Database, {
       id: "event-1", orgId: "tenant-a", eventType: "api_call", quantity: 1, recordedAt: "2026-12-07T00:00:00.000Z",
-      eventHash: "hash-2", schemaVersion: 1, unit: "units",
+      eventHash: "hash-2", schemaVersion: 1, unit: "units", rateCardVersion: "test-v1",
     })).toEqual({ inserted: true });
     expect(db.db.prepare("SELECT seed_batch_id,metadata_json,input_tokens FROM usage_events").get()).toEqual({
       seed_batch_id: null, metadata_json: null, input_tokens: null,
@@ -47,7 +48,7 @@ describe("usage event DAO", () => {
     const db = harness();
     await insertUsageEventRow(db as unknown as D1Database, {
       id: "event-money", orgId: "tenant-a", eventType: "llm", quantity: 1, recordedAt: "2026-12-07T00:00:00.000Z",
-      eventHash: "hash-money", schemaVersion: 2, unit: "tokens", costCredits: 2,
+      eventHash: "hash-money", schemaVersion: 2, unit: "tokens", rateCardVersion: "test-v1", costCredits: 2,
       chargeMicros: 20_001, providerCostMicros: 17_392, priceStatus: "priced",
     });
     expect(db.db.prepare("SELECT cost_credits,charge_micros,provider_cost_micros,price_status FROM usage_events WHERE id='event-money'").get()).toEqual({
@@ -55,11 +56,20 @@ describe("usage event DAO", () => {
     });
     await expect(insertUsageEventRow(db as unknown as D1Database, {
       id: "bad-money", orgId: "tenant-a", eventType: "llm", quantity: 1, recordedAt: "2026-12-07T00:00:00.000Z",
-      eventHash: "hash-bad-money", schemaVersion: 2, unit: "tokens", chargeMicros: -1,
+      eventHash: "hash-bad-money", schemaVersion: 2, unit: "tokens", rateCardVersion: "test-v1", chargeMicros: -1,
     })).rejects.toThrow(RangeError);
     await expect(insertUsageEventRow(db as unknown as D1Database, {
       id: "unsafe-money", orgId: "tenant-a", eventType: "llm", quantity: 1, recordedAt: "2026-12-07T00:00:00.000Z",
-      eventHash: "hash-unsafe-money", schemaVersion: 2, unit: "tokens", providerCostMicros: Number.MAX_SAFE_INTEGER + 1,
+      eventHash: "hash-unsafe-money", schemaVersion: 2, unit: "tokens", rateCardVersion: "test-v1", providerCostMicros: Number.MAX_SAFE_INTEGER + 1,
+    })).rejects.toThrow(RangeError);
+  });
+
+  it("rejects a new row without a rate-card version", async () => {
+    const db = harness();
+    await expect(insertUsageEventRow(db as unknown as D1Database, {
+      id: "no-rate-version", orgId: "tenant-a", eventType: "api_call", quantity: 1,
+      recordedAt: "2026-12-07T00:00:00.000Z", eventHash: "hash-no-rate-version", schemaVersion: 2, unit: "units",
+      rateCardVersion: "",
     })).rejects.toThrow(RangeError);
   });
 });

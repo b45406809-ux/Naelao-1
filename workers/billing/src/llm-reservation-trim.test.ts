@@ -93,8 +93,9 @@ describe("llm reservation trim", () => {
       run_id: "micros", actual_tokens: 100, model_id: "openrouter/example/model", cost_credits: 1,
       provider_cost_usd: 0.005,
     })).status).toBe(200);
-    expect(db.db.prepare("SELECT cost_credits,provider_cost_micros,charge_micros FROM usage_events WHERE run_id='micros'").get())
-      .toEqual({ cost_credits: null, provider_cost_micros: 5_000, charge_micros: 5_750 });
+    expect(db.db.prepare("SELECT cost_credits,provider_cost_micros,charge_micros,rate_card_version FROM usage_events WHERE run_id='micros'").get())
+      .toEqual({ cost_credits: null, provider_cost_micros: 5_000, charge_micros: 5_750,
+        rate_card_version: "naelao-rate-ebe44805abb76ef8fc391a03f52237ccb642fe307c0cd8f8373d28986a358869" });
   });
 
   it("rejects group attribution without both its payer and bot owner", async () => {

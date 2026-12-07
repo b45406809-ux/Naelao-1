@@ -588,6 +588,7 @@ app.post("/internal/qa/seed/usage-rows", async (c) => {
       eventHash,
       schemaVersion: 2,
       unit: row.event_type === "api_call" ? "invocations" : "tokens",
+      rateCardVersion: RATE_CARD_VERSION,
       payerKind: "unknown",
       decision: "not_billable",
       seedBatchId,
@@ -707,7 +708,7 @@ app.post("/billing/usage", async (c) => {
   const unpricedRecorded = body.cost_credits === undefined && body.charge_micros === undefined
     && body.provider_cost_micros === undefined && body.priced_in_settlement === undefined
     && UNPRICED_RECORDED_EVENT_TYPES.has(body.event_type);
-  const recordedRateCardVersion = body.rate_card_version ?? (unpricedRecorded ? RATE_CARD_VERSION : undefined);
+  const recordedRateCardVersion = body.rate_card_version ?? body.price_version ?? RATE_CARD_VERSION;
   const recordedChargeMicros = body.charge_micros ?? (body.price_missing === true ? undefined
     : unpricedRecorded ? 0 : body.cost_credits !== undefined ? body.cost_credits * 10_000 : undefined);
   const recordedCostCredits = undefined;
@@ -997,6 +998,7 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
       : body.model_id?.startsWith("claude-") ? "anthropic" : body.model_id?.startsWith("gemini") ? "google"
         : body.model_id?.includes("/") ? body.model_id.split("/")[0] ?? "unknown" : "unknown";
   const providerCostMicros = body.provider_cost_usd === undefined ? undefined : providerCostMicrosFromUsd(body.provider_cost_usd);
+  const rateCardVersion = body.rate_card_version ?? RATE_CARD_VERSION;
   const chargeMicros = body.provider_cost_usd !== undefined ? chargeMicrosFromProviderCost(body.provider_cost_usd)
     : body.charge_micros ?? (body.price_missing === true || body.cost_credits === undefined ? undefined : body.cost_credits * 10_000);
   // Migration 0312 (token split) and 0309 (metadata_json) columns are named only when the caller supplied values.
@@ -1016,7 +1018,7 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
       (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id${extraColumns.map(c => `,${c}`).join("")})
       VALUES(?,?,?,'llm_tokens',?,?,?,2,'tokens',?,?,?,?,?,'plan_quota','charged',?,?,?,?,?${extraColumns.map(() => ",?").join("")})`)
       .bind(eventId, orgId, held.space_id, body.actual_tokens, now, eventHash,
-        body.rate_card_version ?? null, chargeMicros === undefined && body.price_missing !== true ? body.cost_credits ?? null : null, body.model_id ? provider : null, body.model_id ?? null,
+        rateCardVersion, chargeMicros === undefined && body.price_missing !== true ? body.cost_credits ?? null : null, body.model_id ? provider : null, body.model_id ?? null,
         body.run_id, held.service_identity_id, held.service_authorization_revision, held.payer_user_id, held.bot_owner_id, held.group_id, ...extraValues),
   ]);
   if ((batch[2]?.meta.changes ?? 0) > 0 && (body.actual_tokens ?? 0) > 0) {
@@ -1025,7 +1027,7 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
       type: "meter", org_id: orgId, space_id: held.space_id, event_type: "llm_tokens", quantity: body.actual_tokens!,
       event_id: eventId, event_hash: eventHash, recorded_at: now, schema_version: 2, unit: "tokens",
       payer_kind: "plan_quota", decision: "charged",
-      ...(body.rate_card_version ? { rate_card_version: body.rate_card_version } : {}),
+      rate_card_version: rateCardVersion,
       ...(body.cost_credits !== undefined && chargeMicros === undefined && body.price_missing !== true ? { cost_credits: body.cost_credits } : {}),
       ...(providerCostMicros !== undefined ? { provider_cost_micros: providerCostMicros } : {}),
       ...(chargeMicros !== undefined ? { charge_micros: chargeMicros } : {}),
@@ -1089,6 +1091,7 @@ app.post("/internal/usage/stt/settle", async (c) => {
   const seconds = Math.ceil(body.seconds);
   const providerCostMicros = body.cost_usd === undefined ? undefined : providerCostMicrosFromUsd(body.cost_usd);
   const chargeMicros = body.cost_usd === undefined ? body.cost_credits! * 10_000 : chargeMicrosFromProviderCost(body.cost_usd);
+  const rateCardVersion = body.rate_card_version ?? RATE_CARD_VERSION;
   const now = new Date().toISOString();
   const hashBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`stt-run:${orgId}:${body.run_id}`));
   const eventHash = Array.from(new Uint8Array(hashBytes)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -1098,7 +1101,7 @@ app.post("/internal/usage/stt/settle", async (c) => {
     c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events
       (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,metadata_json,provider_cost_micros,charge_micros,price_status)
       VALUES(?,?,?,'stt_seconds',?,?,?,2,'seconds',?,?,?,?,?,'plan_quota','charged',?,?,?,?)`)
-      .bind(`stt-run:${body.run_id}`, orgId, held.space_id, seconds, now, eventHash, body.rate_card_version ?? null, null,
+      .bind(`stt-run:${body.run_id}`, orgId, held.space_id, seconds, now, eventHash, rateCardVersion, null,
         body.model_id.split("/")[0] ?? "unknown", body.model_id, body.run_id,
         JSON.stringify({ cost_usd: typeof body.cost_usd === "number" ? body.cost_usd : null, price_source: body.cost_usd === undefined ? "legacy_credits" : body.price_source ?? "unspecified_usd", generation_id: body.generation_id ?? null, billed_seconds: body.seconds }),
         providerCostMicros ?? null, chargeMicros ?? null, body.cost_usd === undefined ? "priced" : body.price_source === "model_estimate" ? "estimated" : "priced"),
