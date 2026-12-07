@@ -185,7 +185,10 @@ export async function withAuditGate(env: AuditGateEnv | undefined | null, req: A
   if (!admitted.ok) return denied(admitted.reason);
   // Stable key per (run, step, attempt) lets a redelivery replay; otherwise a fresh key per attempt so every deliberate retry reserves again.
   const key = req.idempotency ? `${req.runId}:${req.idempotency.stepId}:${req.idempotency.attempt}` : `${req.runId}:${req.kind}:${crypto.randomUUID()}`;
-  const reserveReq: ReserveRequest = { runId: req.runId, idempotencyKey: key, payloadHash: req.payloadHash, maxMicroUsd: admitted.reserveMicroUsd, kind: req.kind };
+  // The reservation identity must describe the exact bytes sent to the provider. In chat mode
+  // admission rewrites routing and price bounds, so the caller's pre-lock hash is not authoritative.
+  const payloadHash = admitted.body === undefined ? req.payloadHash : await auditPayloadHash(admitted.body);
+  const reserveReq: ReserveRequest = { runId: req.runId, idempotencyKey: key, payloadHash, maxMicroUsd: admitted.reserveMicroUsd, kind: req.kind };
   let reserved: ReserveResult;
   try { reserved = await call<ReserveResult>(e, "reserve", reserveReq); } catch { return denied("authority_unavailable"); }
   if (!reserved.ok) return denied(reserved.reason);

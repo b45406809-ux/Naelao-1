@@ -4,7 +4,7 @@ import { AuditBudgetDO } from "../do/AuditBudgetDO.js";
 import { GatewayReasoner } from "../script-engine/reasoner.js";
 import { transcribeDictation } from "../voice/dictation-stt.js";
 import { DEFAULT_STT_MODEL, STT_FALLBACK_MODEL } from "@naelao/billing-core";
-import { auditGateFor, withAuditGate, type AuditGateEnv } from "./audit-gate.js";
+import { auditGateFor, auditPayloadHash, withAuditGate, type AuditGateEnv } from "./audit-gate.js";
 
 const CONFIG = (microUsd = 100_000, requests = 20, extra: Record<string, unknown> = {}) => JSON.stringify({
   run: { maxMicroUsd: microUsd, maxRequests: requests }, day: { maxMicroUsd: 1_000_000, maxRequests: 200 },
@@ -28,7 +28,7 @@ function budget(config: string | undefined, flag: string | undefined = "true") {
   const get = vi.fn(() => ({ fetch: (r: Request) => instance.fetch(r) }));
   const AUDIT_BUDGET = { idFromName: (n: string) => n, get } as unknown as DurableObjectNamespace;
   const env: AuditGateEnv = { ...(flag ? { AUDIT_SPEND_ENABLED: flag } : {}), ...(config ? { AUDIT_SPEND_CONFIG: config } : {}), AUDIT_BUDGET };
-  const state = () => data.get("audit-spend-state") as { reservations: Record<string, { status: string; settledMicroUsd?: number }> } | undefined;
+  const state = () => data.get("audit-spend-state") as { reservations: Record<string, { status: string; settledMicroUsd?: number; payloadHash: string }>; outcomes?: Record<string, unknown> } | undefined;
   return { env, get, state };
 }
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
@@ -64,6 +64,29 @@ describe("withAuditGate", () => {
     expect((await withAuditGate(b.env, req(), dispatch)).status).toBe(200);
     expect((await withAuditGate(b.env, req(), dispatch)).status).toBe(402);
     expect(dispatch).toHaveBeenCalledTimes(2);
+  });
+  it("hashes the locked dispatch body and replays a redelivered attempt without another dispatch", async () => {
+    const b = budget(CONFIG());
+    const request = req({ payloadHash: await auditPayloadHash(CHAT_BODY), idempotency: { stepId: "reasoner_decision#0", attempt: 1 } });
+    let dispatchedBody = "";
+    const dispatch = vi.fn(async (lockedBody?: string) => {
+      dispatchedBody = lockedBody ?? "";
+      return json({ choices: [{ message: { content: "done" } }], usage: { cost: 0.000002 } });
+    });
+
+    const first = await withAuditGate(b.env, request, dispatch);
+    const lockedHash = await auditPayloadHash(dispatchedBody);
+    const reservation = Object.values(b.state()!.reservations)[0]!;
+    expect(first.status).toBe(200);
+    expect(reservation.payloadHash).toBe(lockedHash);
+    expect(dispatchedBody).not.toBe(CHAT_BODY);
+
+    const replay = await withAuditGate(b.env, request, dispatch);
+    expect(replay.status).toBe(200);
+    expect(replay.headers.get("x-audit-gate")).toBe("replay");
+    expect(await replay.text()).toBe(await first.clone().text());
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(Object.keys(b.state()!.reservations)).toHaveLength(1);
   });
   it("exhausted budget: zero dispatch; unknown holds stay reserved; 4xx releases", async () => {
     const b = budget(CONFIG(1_500));
