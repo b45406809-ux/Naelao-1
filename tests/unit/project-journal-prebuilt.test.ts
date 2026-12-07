@@ -49,7 +49,6 @@ function makeCtx(opts: { projectId?: string; spaceId?: string; complete?: (a: { 
       ...(opts.complete
         ? {
             llmCaller: {
-              callWithNativeWebSearch: async () => { throw new Error("not used"); },
               complete: async (a: { model: string; prompt: string }) => ({
                 ...(await opts.complete!({ prompt: a.prompt })),
                 tokens_used: 10, input_tokens: 5, output_tokens: 5,

@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { airGappedOnlyFromConfig, validateModelForSpacePolicy } from "./model-policy.js";
-import { privateLoraInferenceInput } from "./script-engine/reasoner.js";
 
 describe("vertical model policy", () => {
   const policy = { mode: "whitelist_only" as const, allowedModelIds: ["@cf/certified", "custom/acme"] };
@@ -27,12 +26,5 @@ describe("air-gap policy", () => {
   it("fails closed on malformed configuration while treating absent configuration as ordinary", () => {
     expect(airGappedOnlyFromConfig("not-json")).toBe(true);
     expect(airGappedOnlyFromConfig(null)).toBe(false);
-  });
-});
-
-describe("private LoRA routing", () => {
-  it("attaches the company adapter to the base-model Workers AI input", () => {
-    expect(privateLoraInferenceInput([{ role: "user", content: "hello" }], [], "adapter/acme", 128))
-      .toMatchObject({ lora: "adapter/acme", max_tokens: 128 });
   });
 });

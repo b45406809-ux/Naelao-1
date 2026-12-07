@@ -1150,12 +1150,9 @@ export class ScriptToolSurface {
             return r.output;
           },
         });
-        // §A1.25: a prebuilt op that made its OWN LLM call internally (e.g. web-search's
-        // grounded_answer, which calls the native-web-search-enabled LLM directly rather than
-        // going through the reasoner) reports its real usage in `output.usage` — surfaced here
-        // so it's billed exactly like reasoner-driven tokens are (settleRunBilling reads
-        // ScriptRunResult.tokens_used/input_tokens/output_tokens via withTokenUsage). An op that
-        // never touches an LLM leaves this at 0, unchanged from before this feature existed.
+        // A prebuilt maintenance op that makes its own OpenRouter completion reports its real
+        // usage in `output.usage`; surface it so settlement includes those tokens. An op without
+        // an LLM call leaves usage at 0.
         const usage = validProviderUsage((output as { usage?: unknown } | null)?.usage);
         // Step 9: generic result-size guard. Read usage from the ORIGINAL output above (the
         // paginated view may replace the primary list), then hand the model the size-limited view.

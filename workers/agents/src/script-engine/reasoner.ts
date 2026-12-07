@@ -854,16 +854,6 @@ const MAX_RETRY_WAIT_MS = 35_000;
 /** Two retries: enough to cross one rolling-window boundary, not enough to stall a run. */
 const MAX_TRANSIENT_RETRIES = 2;
 
-/** Build the Workers AI input without ever replacing the private adapter with a cloud model ID. */
-export function privateLoraInferenceInput(
-  messages: Array<{ role: string; content: string | Array<{ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } }> }>,
-  tools: ToolSpec[],
-  loraAdapterId: string,
-  maxTokens: number
-): Record<string, unknown> {
-  return { messages, tools, max_tokens: maxTokens, lora: loraAdapterId };
-}
-
 /** A Reasoner backed directly by OpenRouter's chat completions endpoint. Only `openrouter/...`
  *  models are dispatched; there is no Workers AI or gateway fallback. */
 export class GatewayReasoner implements Reasoner {

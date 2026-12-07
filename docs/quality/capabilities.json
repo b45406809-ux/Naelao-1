@@ -1582,8 +1582,8 @@
           "source": "https://docs.openclaw.ai/tools"
         }
       },
-      "naelao_entry_point": "workers/agents/src/script-engine/prebuilt/web-search.ts (search, fetch_page, extract_content, grounded_answer)",
-      "naelao_status": "present-unverified",
+      "naelao_entry_point": "workers/agents/src/script-engine/prebuilt/web-search.ts (search, fetch_page, extract_content, download_file)",
+      "naelao_status": "present-partial",
       "evidence": [
         {
           "label": "grok_bot documented",
@@ -1599,7 +1599,7 @@
         },
         {
           "label": "naelao source-read (not executed)",
-          "ref": "web-search.ts header (lines 1-15) lists search, fetch_page (SSRF-guarded HTTP GET, no key needed) and grounded_answer. The search provider key is a platform secret, so no user key is needed."
+          "ref": "web-search.ts exposes search, fetch_page, extract_content and download_file; native-provider grounded_answer was removed under D06.M8.2. The search provider key is a platform secret, so no user key is needed."
         }
       ],
       "next_action": "Run one fetch_page and one search check against staging with minimal input; no LLM call is needed for fetch_page."

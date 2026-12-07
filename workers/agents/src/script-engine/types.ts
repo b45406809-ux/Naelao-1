@@ -820,26 +820,8 @@ export interface DocumentNodeLeaseGateway {
   release(params: { projectId: string; nodeId: string; holderId: string; holderType: "HUMAN" | "AGENT" }): Promise<{ released: boolean }>;
 }
 
-/**
- * §A1.25: lets a prebuilt op make its OWN direct LLM call rather than going through the
- * reasoner's decide() loop — needed for web-search's `grounded_answer` op, which wants
- * Anthropic's native web-search tool (proxied by CF AI Gateway, billed through the same Unified
- * Billing as every other LLM call — no separate provider key). Returns real token usage so the
- * caller (ScriptToolSurface.run's success branch) can fold it into ScriptRunResult and have it
- * billed exactly like reasoner-driven tokens are, instead of being a free, unmetered LLM call.
- */
+/** Optional completion for small prebuilt maintenance tasks; agent reasoning stays in GatewayReasoner. */
 export interface LlmCallerGateway {
-  callWithNativeWebSearch(args: {
-    model: string;
-    query: string;
-    maxUses?: number | undefined;
-  }): Promise<{
-    answer: string;
-    citations: Array<{ title?: string | undefined; url?: string | undefined }>;
-    tokens_used: number;
-    input_tokens: number;
-    output_tokens: number;
-  }>;
   /**
    * A plain single-turn completion, for prebuilts that do their own small LLM work rather than
    * reasoning (today: project-journal compaction condensing old activity into an archive).
@@ -1247,9 +1229,7 @@ export interface ScriptEngineEnv {
   /** Memory OS (structured facts + episodic + semantic recall) — present when the host DO
    *  has initialized its memory tables. Absent in environments that haven't wired it yet. */
   memoryStore?: MemoryStore;
-  /** §A1.25 — present when the host DO can make its own direct LLM calls (native web search).
-   *  Absent → web-search's grounded_answer op reports itself unavailable, same posture as every
-   *  other optional gateway here. */
+  /** Optional shared model completion for bounded maintenance operations such as project journal compaction. */
   llmCaller?: LlmCallerGateway;
   /** Host-scoped document tasks; provider usage settles independently at its actual model price. */
   documentProcessor?: import("@naelao/agent-sdk").DocumentProcessingGateway;

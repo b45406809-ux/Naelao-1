@@ -31,8 +31,7 @@ the moment one was changed. Now both route through the one constant, and any fut
 (title generation, classification, formatting) has a named place to point at. This is cascaded
 routing (trick 4) made consistent and tunable rather than scattered.
 
-Deliberately left on an Anthropic model: `web-search.grounded_answer` (`prebuilt/web-search.ts`)
-defaults to a Claude model because it uses Anthropic's server-side `web_search_20250305` tool, which
-Workers AI models do not implement — routing it to `UTILITY_MODEL` would break the native tool. It
-already degrades honestly (`configured:false`) when no Anthropic credential is present, which is the
-case on this account.
+Superseded by D06.M8.2 (2026-12-07): `web-search.grounded_answer` was removed because its native
+provider tool did not follow the approved OpenRouter model route. The existing `search` and
+`fetch_page` operations remain the web-research path; this historical optimization note no longer
+describes the active implementation.
