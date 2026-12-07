@@ -100,6 +100,33 @@ export function createPublicApiClient({ baseUrl, productId, fetcher = fetch }) {
     async createSpace(name) {
       return request("/spaces", { method: "POST", body: { name } });
     },
+    async listProjects(spaceId) {
+      const id = safeId(spaceId, "space_id");
+      const result = await request(`/spaces/${id}/projects`, { productScoped: false });
+      if (!Array.isArray(result.data)) throw new Error("qa_seed_projects_response_invalid");
+      return result.data;
+    },
+    async createBot(spaceId, name) {
+      const id = safeId(spaceId, "space_id");
+      return request(`/spaces/${id}/projects`, {
+        method: "POST", productScoped: false, body: { name, visibility: "private" },
+      });
+    },
+    async listOwnerChats(spaceId, botId) {
+      const space = safeId(spaceId, "space_id");
+      const bot = safeId(botId, "bot_id");
+      const result = await request(`/spaces/${space}/threads?project_id=${bot}&bot_chat=true`, { productScoped: false });
+      if (!Array.isArray(result.data)) throw new Error("qa_seed_threads_response_invalid");
+      return result.data;
+    },
+    async createOwnerChat(spaceId, botId, title) {
+      const id = safeId(spaceId, "space_id");
+      const bot = safeId(botId, "bot_id");
+      return request(`/spaces/${id}/threads`, {
+        method: "POST", productScoped: false,
+        body: { project_id: bot, title, thread_tier: "tier_4_scratchpad", thread_kind: "primary" },
+      });
+    },
     async deleteSpace(spaceId) {
       const id = safeId(spaceId, "space_id");
       return request(`/spaces/${id}`, { method: "DELETE", productScoped: false });
@@ -110,6 +137,72 @@ export function createPublicApiClient({ baseUrl, productId, fetcher = fetch }) {
 export function qaSpaceName(batchId) {
   if (typeof batchId !== "string" || !BATCH_ID_PATTERN.test(batchId)) throw new Error("qa_seed_batch_id_invalid");
   return `NAELAO QA ${batchId}`;
+}
+
+export function qaBotName(batchId) {
+  return `${qaSpaceName(batchId)} Bot`;
+}
+
+export function qaOwnerChatTitle(batchId) {
+  return `${qaSpaceName(batchId)} Owner Chat`;
+}
+
+async function reconcileNamedResource(list, name, label) {
+  const matches = list.filter((item) => item?.name === name && item?.status !== "archived");
+  if (matches.length > 1) throw new Error(`qa_seed_duplicate_batch_${label}`);
+  return matches[0] ?? null;
+}
+
+export async function seedPrivateBot({ client, spaceId, batchId }) {
+  const name = qaBotName(batchId);
+  const existing = await reconcileNamedResource(await client.listProjects(spaceId), name, "bots");
+  if (existing) {
+    if (existing.visibility !== "private") throw new Error("qa_seed_batch_bot_not_private");
+    return { bot: existing, created: false };
+  }
+  try {
+    const bot = await client.createBot(spaceId, name);
+    if (typeof bot.id !== "string" || !bot.id || bot.visibility !== "private") {
+      throw new Error("qa_seed_bot_create_response_invalid");
+    }
+    return { bot, created: true };
+  } catch (error) {
+    const reconciled = await reconcileNamedResource(await client.listProjects(spaceId), name, "bots");
+    if (reconciled) {
+      if (reconciled.visibility !== "private") throw new Error("qa_seed_batch_bot_not_private");
+      return { bot: reconciled, created: false, reconciled: true };
+    }
+    throw error;
+  }
+}
+
+export async function seedOwnerChat({ client, spaceId, botId, batchId }) {
+  const title = qaOwnerChatTitle(batchId);
+  const findExisting = async () => {
+    const matches = (await client.listOwnerChats(spaceId, botId)).filter((chat) =>
+      chat?.title === title && chat?.thread_tier === "tier_4_scratchpad" && chat?.thread_kind === "primary");
+    if (matches.length > 1) throw new Error("qa_seed_duplicate_batch_owner_chats");
+    return matches[0] ?? null;
+  };
+  const existing = await findExisting();
+  if (existing) return { chat: existing, created: false };
+  try {
+    const chat = await client.createOwnerChat(spaceId, botId, title);
+    if (typeof chat.id !== "string" || !chat.id || chat.thread_tier !== "tier_4_scratchpad") {
+      throw new Error("qa_seed_owner_chat_create_response_invalid");
+    }
+    return { chat, created: true };
+  } catch (error) {
+    const reconciled = await findExisting();
+    if (reconciled) return { chat: reconciled, created: false, reconciled: true };
+    throw error;
+  }
+}
+
+export async function seedFreshBotAndOwnerChat({ client, space, batchId }) {
+  const { bot, created: botCreated } = await seedPrivateBot({ client, spaceId: space.id, batchId });
+  const { chat, created: chatCreated } = await seedOwnerChat({ client, spaceId: space.id, botId: bot.id, batchId });
+  return { bot, chat, botCreated, chatCreated };
 }
 
 export async function seedFreshSpace({ client, batchId }) {
@@ -159,7 +252,11 @@ export async function runCli(env = process.env, argv = process.argv.slice(2), fe
   await client.login(email, password);
   if (args.command === "seed") {
     const result = await seedFreshSpace({ client, batchId });
-    return JSON.stringify({ batch_id: batchId, created: result.created, space: { id: result.space.id, name: result.space.name, status: result.space.space_status ?? result.space.status } });
+    const botSeed = await seedFreshBotAndOwnerChat({ client, space: result.space, batchId });
+    return JSON.stringify({ batch_id: batchId, space_created: result.created,
+      space: { id: result.space.id, name: result.space.name, status: result.space.space_status ?? result.space.status },
+      bot: { id: botSeed.bot.id, name: botSeed.bot.name, created: botSeed.botCreated },
+      owner_chat: { id: botSeed.chat.id, title: botSeed.chat.title, created: botSeed.chatCreated } });
   }
   return JSON.stringify({ batch_id: batchId, ...(await unseedFreshSpace({ client, batchId })) });
 }

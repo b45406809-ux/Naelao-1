@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createPublicApiClient, resolveApiBaseUrl, seedFreshSpace, unseedFreshSpace } from "./seed-public-api.mjs";
+import { createPublicApiClient, resolveApiBaseUrl, seedFreshSpace, seedPrivateBot, seedOwnerChat, seedFreshBotAndOwnerChat, unseedFreshSpace } from "./seed-public-api.mjs";
 
 test("public seed API only accepts staging or loopback targets", () => {
   assert.equal(resolveApiBaseUrl(undefined), "http://127.0.0.1:8787");
@@ -66,4 +66,78 @@ test("Space cleanup uses the root public Space route and never follows redirects
   assert.equal(new URL(calls[1].url).pathname, "/v1/spaces/space-4");
   assert.equal(calls[1].init.method, "DELETE");
   assert.equal(calls[1].init.redirect, "error");
+});
+
+test("private Bot and owner chat seed idempotently with explicit private scope", async () => {
+  const calls = [];
+  const client = {
+    async listProjects() { calls.push("list-bots"); return [{ id: "bot-1", name: "NAELAO QA batch-7 Bot", visibility: "private" }]; },
+    async createBot() { throw new Error("must not create existing bot"); },
+    async listOwnerChats() { calls.push("list-chats"); return [{ id: "chat-1", title: "NAELAO QA batch-7 Owner Chat", thread_tier: "tier_4_scratchpad", thread_kind: "primary" }]; },
+    async createOwnerChat() { throw new Error("must not create existing chat"); },
+  };
+  const seeded = await seedFreshBotAndOwnerChat({ client, space: { id: "space-7" }, batchId: "batch-7" });
+  assert.equal(seeded.botCreated, false);
+  assert.equal(seeded.chatCreated, false);
+  assert.equal(seeded.bot.id, "bot-1");
+  assert.equal(seeded.chat.id, "chat-1");
+  assert.deepEqual(calls, ["list-bots", "list-chats"]);
+});
+
+test("uncertain Bot creation reconciles by batch name without replay", async () => {
+  let lists = 0;
+  let creates = 0;
+  const client = {
+    async listProjects() { lists += 1; return lists === 1 ? [] : [{ id: "bot-8", name: "NAELAO QA batch-8 Bot", visibility: "private" }]; },
+    async createBot() { creates += 1; throw new Error("qa_seed_request_outcome_unknown"); },
+  };
+  const result = await seedPrivateBot({ client, spaceId: "space-8", batchId: "batch-8" });
+  assert.equal(result.reconciled, true);
+  assert.equal(creates, 1);
+});
+
+test("batch name collision with a non-private Bot fails closed", async () => {
+  const client = {
+    async listProjects() { return [{ id: "bot-public", name: "NAELAO QA batch-8b Bot", visibility: "public" }]; },
+  };
+  await assert.rejects(seedPrivateBot({ client, spaceId: "space-8b", batchId: "batch-8b" }), /qa_seed_batch_bot_not_private/);
+});
+
+test("uncertain owner chat creation reconciles its private primary chat without replay", async () => {
+  let lists = 0;
+  let creates = 0;
+  const client = {
+    async listOwnerChats() { lists += 1; return lists === 1 ? [] : [{ id: "chat-9", title: "NAELAO QA batch-9 Owner Chat", thread_tier: "tier_4_scratchpad", thread_kind: "primary" }]; },
+    async createOwnerChat() { creates += 1; throw new Error("qa_seed_request_outcome_unknown"); },
+  };
+  const result = await seedOwnerChat({ client, spaceId: "space-9", botId: "bot-9", batchId: "batch-9" });
+  assert.equal(result.reconciled, true);
+  assert.equal(creates, 1);
+});
+
+test("public seed client uses Product routes and explicitly creates a private Bot and owner Chat", async () => {
+  const calls = [];
+  const fetcher = async (url, init) => {
+    calls.push({ url: String(url), init });
+    const path = new URL(url).pathname;
+    if (path.endsWith("/end-users/login")) return Response.json({ end_user_id: "owner-1", session_token: "nps_test" });
+    if (path.endsWith("/spaces/space-10/projects")) return Response.json({ id: "bot-10", name: "NAELAO QA batch-10 Bot", visibility: "private" });
+    if (path.endsWith("/spaces/space-10/threads")) return Response.json({ id: "chat-10", thread_tier: "tier_4_scratchpad", thread_kind: "primary" });
+    if (path.endsWith("/spaces/space-10/projects")) return Response.json({ data: [] });
+    return Response.json({ data: [] });
+  };
+  const client = createPublicApiClient({ baseUrl: "http://127.0.0.1:8787", productId: "product-10", fetcher });
+  await client.login("qa@example.test", "secret");
+  const bot = await client.createBot("space-10", "NAELAO QA batch-10 Bot");
+  const chat = await client.createOwnerChat("space-10", bot.id, "NAELAO QA batch-10 Owner Chat");
+  assert.equal(bot.visibility, "private");
+  assert.equal(chat.thread_tier, "tier_4_scratchpad");
+  const createBot = calls[1];
+  const createChat = calls[2];
+  assert.equal(new URL(createBot.url).pathname, "/v1/spaces/space-10/projects");
+  assert.deepEqual(JSON.parse(createBot.init.body), { name: "NAELAO QA batch-10 Bot", visibility: "private" });
+  assert.equal(new URL(createChat.url).pathname, "/v1/spaces/space-10/threads");
+  assert.deepEqual(JSON.parse(createChat.init.body), {
+    project_id: "bot-10", title: "NAELAO QA batch-10 Owner Chat", thread_tier: "tier_4_scratchpad", thread_kind: "primary",
+  });
 });
