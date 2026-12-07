@@ -1,3 +1,5 @@
+import { chargeMicrosFromProviderCost, providerCostMicrosFromUsd } from "./rate-card.js";
+
 /**
  * Who pays for an OpenRouter call: Naelao's platform key (metered against the org's plan) or the
  * Space's own BYOK key (no platform charge). Pure and dependency-free; the agents worker calls it
@@ -54,6 +56,53 @@ export interface PlatformModelPricing {
  */
 export const PLATFORM_FALLBACK_PRICE_HEADROOM = 1.1;
 export const OPENROUTER_PLAN_FALLBACK_RATE_CARD = `openrouter-list-x1.1:${PLAN_CATALOG_SNAPSHOT}`;
+
+export interface DeferredOpenRouterPriceInput {
+  /** Receipt from `usage.cost` or the authenticated generation API. */
+  usageCostUsd?: number | undefined;
+  inputTokens: number;
+  outputTokens: number;
+  /** Already includes the 1.1 fallback headroom and any model-specific price floor. */
+  inputUsdPerToken?: number | undefined;
+  outputUsdPerToken?: number | undefined;
+  missingSince: number;
+  now: number;
+  maxChargeMicros: number;
+}
+
+export type DeferredOpenRouterPrice =
+  | { state: "pending" }
+  | { state: "review"; reason: "list_price_unavailable" | "reservation_cap_unavailable" }
+  | { state: "settle"; chargeMicros: number; providerCostMicros?: number; priceStatus: "priced" | "estimated"; capped: boolean };
+
+/** Apply provider receipt first; use list price only after the 24-hour reconciliation window. */
+export function resolveDeferredOpenRouterPrice(input: DeferredOpenRouterPriceInput): DeferredOpenRouterPrice {
+  const { inputTokens, outputTokens, maxChargeMicros, now, missingSince } = input;
+  const tokens = inputTokens + outputTokens;
+  if (!Number.isSafeInteger(inputTokens) || inputTokens < 0 || !Number.isSafeInteger(outputTokens) || outputTokens < 0
+    || !Number.isSafeInteger(tokens) || !Number.isSafeInteger(now) || !Number.isSafeInteger(missingSince)) {
+    throw new RangeError("usage bounds are invalid");
+  }
+  if (tokens === 0) return { state: "review", reason: "reservation_cap_unavailable" };
+  if (!Number.isSafeInteger(maxChargeMicros) || maxChargeMicros < 1) return { state: "review", reason: "reservation_cap_unavailable" };
+  if (input.usageCostUsd !== undefined) {
+    const providerCostMicros = providerCostMicrosFromUsd(input.usageCostUsd);
+    const rawCharge = Math.max(1, chargeMicrosFromProviderCost(input.usageCostUsd));
+    const capped = rawCharge > maxChargeMicros;
+    return { state: "settle", chargeMicros: Math.min(rawCharge, maxChargeMicros), providerCostMicros,
+      priceStatus: capped ? "estimated" : "priced", capped };
+  }
+  if (now < missingSince + 24 * 60 * 60_000) return { state: "pending" };
+  const { inputUsdPerToken, outputUsdPerToken } = input;
+  if (typeof inputUsdPerToken !== "number" || !Number.isFinite(inputUsdPerToken) || inputUsdPerToken < 0
+    || typeof outputUsdPerToken !== "number" || !Number.isFinite(outputUsdPerToken) || outputUsdPerToken < 0) {
+    return { state: "review", reason: "list_price_unavailable" };
+  }
+  const estimatedUsd = inputTokens * inputUsdPerToken + outputTokens * outputUsdPerToken;
+  const rawCharge = Math.max(1, Math.ceil(estimatedUsd * 1_000_000 - 1e-9));
+  const capped = rawCharge > maxChargeMicros;
+  return { state: "settle", chargeMicros: Math.min(rawCharge, maxChargeMicros), priceStatus: "estimated", capped };
+}
 
 /** Per-token fallback price (list × headroom, never below the floor) for a curated platform model. */
 export function platformModelPricing(model: string): PlatformModelPricing | undefined {

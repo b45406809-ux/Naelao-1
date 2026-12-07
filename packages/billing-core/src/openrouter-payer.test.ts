@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { GLM_5_3_FLASH_MODEL, planModelCatalog } from "./openrouter-plan-catalog.js";
-import { isPlatformPaidModel, planAllowsPlatformExtraModels, platformModelPricing, resolveOpenRouterPayer, OPENROUTER_PLAN_FALLBACK_RATE_CARD } from "./openrouter-payer.js";
+import { isPlatformPaidModel, planAllowsPlatformExtraModels, platformModelPricing, resolveOpenRouterPayer, OPENROUTER_PLAN_FALLBACK_RATE_CARD,
+  resolveDeferredOpenRouterPrice } from "./openrouter-payer.js";
+import { chargeMicrosFromProviderCost } from "./rate-card.js";
 
 const base = { useOwnKey: false, hasByokKey: false, platformKeyConfigured: true };
 
@@ -71,5 +73,53 @@ describe("platformModelPricing", () => {
       .toMatchObject({ ok: false, error_code: "byok_key_required" });
     expect(resolveOpenRouterPayer({ ...base, plan: "enterprise", model: outside, extraModelAllowed: true, useOwnKey: true }))
       .toMatchObject({ ok: false, error_code: "byok_toggle_requires_key" });
+  });
+});
+
+describe("deferred OpenRouter pricing", () => {
+  const missingSince = Date.parse("2026-12-01T00:00:00.000Z");
+  const maxChargeMicros = 20_000_000;
+
+  it("keeps missing usage pending until 24 hours, then uses the versioned list-plus-headroom rates", () => {
+    expect(resolveDeferredOpenRouterPrice({ inputTokens: 100, outputTokens: 10, inputUsdPerToken: 0.0000001,
+      outputUsdPerToken: 0.000001, missingSince, now: missingSince + 24 * 60 * 60_000 - 1, maxChargeMicros }))
+      .toEqual({ state: "pending" });
+    expect(resolveDeferredOpenRouterPrice({ inputTokens: 100, outputTokens: 10, inputUsdPerToken: 0.0000001,
+      outputUsdPerToken: 0.000001, missingSince, now: missingSince + 24 * 60 * 60_000, maxChargeMicros }))
+      .toEqual({ state: "settle", chargeMicros: 20, priceStatus: "estimated", capped: false });
+  });
+
+  it("uses a reported receipt immediately and never leaves platform usage at zero", () => {
+    expect(resolveDeferredOpenRouterPrice({ usageCostUsd: 0.005, inputTokens: 100, outputTokens: 10,
+      missingSince, now: missingSince + 1000, maxChargeMicros }))
+      .toEqual({ state: "settle", chargeMicros: 5_750, providerCostMicros: 5_000, priceStatus: "priced", capped: false });
+    expect(resolveDeferredOpenRouterPrice({ usageCostUsd: 0, inputTokens: 1, outputTokens: 0,
+      missingSince, now: missingSince, maxChargeMicros })).toMatchObject({ state: "settle", chargeMicros: 1, priceStatus: "priced" });
+  });
+
+  it("caps anomalous provider cost at the reservation and marks the settlement estimated", () => {
+    expect(resolveDeferredOpenRouterPrice({ usageCostUsd: 999, inputTokens: 10, outputTokens: 0,
+      missingSince, now: missingSince, maxChargeMicros: 15_000 }))
+      .toEqual({ state: "settle", chargeMicros: 15_000, providerCostMicros: 999_000_000, priceStatus: "estimated", capped: true });
+  });
+
+  it("replays 500 provider usage receipts against the shared margin conversion", () => {
+    const fixtures = Array.from({ length: 500 }, (_, index) => ({ usageCostUsd: (index + 1) / 10_000_000 }));
+    const results = fixtures.map(({ usageCostUsd }) => resolveDeferredOpenRouterPrice({ usageCostUsd, inputTokens: 10,
+      outputTokens: 2, missingSince, now: missingSince, maxChargeMicros }));
+    expect(results).toHaveLength(500);
+    for (let index = 0; index < results.length; index++) {
+      expect(results[index]).toMatchObject({ state: "settle", priceStatus: "priced", capped: false,
+        providerCostMicros: Math.ceil(fixtures[index]!.usageCostUsd * 1_000_000 - 1e-9),
+        chargeMicros: Math.max(1, chargeMicrosFromProviderCost(fixtures[index]!.usageCostUsd)) });
+    }
+  });
+
+  it("refuses a zero reservation cap or missing list rates after the deadline", () => {
+    expect(resolveDeferredOpenRouterPrice({ inputTokens: 1, outputTokens: 0, missingSince, now: missingSince, maxChargeMicros: 0 }))
+      .toEqual({ state: "review", reason: "reservation_cap_unavailable" });
+    expect(resolveDeferredOpenRouterPrice({ inputTokens: 1, outputTokens: 0, missingSince,
+      now: missingSince + 24 * 60 * 60_000, maxChargeMicros }))
+      .toEqual({ state: "review", reason: "list_price_unavailable" });
   });
 });
