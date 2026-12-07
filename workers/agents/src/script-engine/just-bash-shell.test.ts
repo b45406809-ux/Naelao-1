@@ -5,6 +5,7 @@ import { analyzeJustBashCommand, executeJustBash, justBashEnabled, StagedWorkspa
 import { virtualFsRead, virtualFsWrite } from "./r2-workspace.js";
 import { workspacePrefix } from "./types.js";
 import { normalizeWorkspacePath } from "./workspace-paths.js";
+import { executeVirtualPosix } from "./virtual-posix.js";
 
 function createEnv(extra: Record<string, unknown> = {}) {
   const store = new Map<string, Uint8Array>();
@@ -51,6 +52,38 @@ const bash = (env: ReturnType<typeof createEnv>["env"], commands: string, extra:
   (codeExec.operations.Bash as (args: Record<string, unknown>, ctx: unknown) => Promise<Record<string, unknown>>)({ commands, ...extra }, { env, run: async () => undefined });
 
 describe("just-bash Tier 1 shell", () => {
+  it("compares the shared Tier 1 compatibility slice and pins known legacy diffs", async () => {
+    const scripts = [
+      "pwd",
+      "echo alpha > out.txt && cat out.txt",
+      "printf 'a\\nb\\n' | wc -l",
+      "mkdir -p nested && echo x >> nested/file.txt && cat nested/file.txt",
+    ];
+    const knownDiffs: string[] = [];
+    for (const command of scripts) {
+      const makeIo = () => {
+        const files = new Map<string, string>([["input.txt", "one\ntwo\n"]]);
+        return { files, io: {
+          read: async (path: string) => files.get(path),
+          list: async () => [...files.keys()],
+          write: async (path: string, text: string) => { files.set(path, text); },
+          remove: async (path: string) => { files.delete(path); },
+        } };
+      };
+      const legacyFs = makeIo();
+      const modernFs = makeIo();
+      const legacy = await executeVirtualPosix(command, legacyFs.io);
+      const modern = await executeJustBash(command, modernFs.io);
+      expect(modern, command).not.toBeNull();
+      const current = { exit_code: modern!.exit_code, stdout: modern!.stdout.trimEnd(), stderr: modern!.stderr?.trimEnd() ?? "" };
+      const previous = { exit_code: legacy.exit_code, stdout: legacy.stdout.trimEnd(), stderr: legacy.stderr?.trimEnd() ?? "" };
+      if (JSON.stringify(current) !== JSON.stringify(previous)) knownDiffs.push(command);
+      expect([...legacyFs.files.entries()], command).toContainEqual(["input.txt", "one\ntwo\n"]);
+      expect([...modernFs.files.entries()], command).toContainEqual(["input.txt", "one\ntwo\n"]);
+    }
+    expect(knownDiffs).toEqual([]);
+  });
+
   it("runs python3/node in an isolate and escalates package scripts to the container without the model choosing", async () => {
     const calls: Array<{ tier: number; language?: string; name: string }> = [];
     const codeRunner = { run: async (params: { tier: number; language?: string; name: string; args: Record<string, unknown> }) => {

@@ -31,7 +31,7 @@ export interface VirtualPosixOptions {
   authorize?: (resource: { kind: "command" | "file"; name: string; access?: "read" | "write" }) => Promise<boolean>;
   resolve?: (words: string[], stdin: string, context: { signal: AbortSignal; environment: Record<string, string> }) => Promise<VirtualShellResult | null>;
 }
-const BUILTINS = new Set(["cat", "grep", "sed", "awk", "find", "jq", "diff", "echo", "printf", "pwd", "ls", "head", "tail", "wc", "sort", "uniq", "true", "false", "touch", "rm", "cp", "mv", "api", "stripe", "gh", "r2", "resend", "twilio", "avos", "naelao", "workflow", "schedule", "browse", "see", "fetch-md", "runtime", "lsp"]);
+const BUILTINS = new Set(["cat", "grep", "sed", "awk", "find", "jq", "diff", "echo", "printf", "pwd", "ls", "head", "tail", "wc", "sort", "uniq", "true", "false", "touch", "mkdir", "rm", "cp", "mv", "api", "stripe", "gh", "r2", "resend", "twilio", "avos", "naelao", "workflow", "schedule", "browse", "see", "fetch-md", "runtime", "lsp"]);
 
 async function inputFromFiles(
   fs: VirtualFileSystem,
@@ -96,7 +96,16 @@ async function stage(
   if (cmd === "echo") return args.join(" ");
   if (cmd === "printf") {
     const format = args.shift() ?? "";
-    return format.replace(/\\\\n/g, "\n").replace(/%s/g, () => args.shift() ?? "");
+    return format.replace(/\\n/g, "\n").replace(/%s/g, () => args.shift() ?? "");
+  }
+  if (cmd === "mkdir") {
+    const paths = args.filter((arg) => !arg.startsWith("-"));
+    if (!paths.length) throw new Error("mkdir: path required");
+    for (const path of paths) {
+      const normalized = normalizeWorkspacePath(path);
+      if (await fs.read(normalized) !== undefined && !args.includes("-p")) throw new Error(`mkdir: file exists: ${path}`);
+    }
+    return "";
   }
   if (cmd === "pwd") return "/workspace";
   if (cmd === "cat")
