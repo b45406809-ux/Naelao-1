@@ -88,6 +88,18 @@ describe("VirtualCliDispatcher", () => {
       exit_code: 0,
       stderr: expect.stringContaining("unconverted source"),
     });
+
+    const truncatedCli = new VirtualCliDispatcher({ tenantId: "tenant", spaceId: "space", fetchMarkdown: vi.fn(async () => ({
+      url: "https://example.com/large",
+      status: 200,
+      content: "bounded excerpt",
+      content_type: "text/markdown",
+      format: "markdown",
+      truncated: true,
+    })) });
+    await expect(truncatedCli.execute(["fetch-md", "https://example.com/large"])).resolves.toMatchObject({
+      exit_code: 0, stdout: "bounded excerpt", stderr: expect.stringContaining("truncated at the platform content limit"),
+    });
   });
 
   it("validates fetch-md input and surfaces non-success status", async () => {
