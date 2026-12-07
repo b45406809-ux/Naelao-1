@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "generated": true,
+  "cases": [
+    {
+      "id": "rtl-arabic",
+      "category": "rtl",
+      "language": "ar",
+      "text": "مرحبًا، هل يمكنك تلخيص هذا القرار؟"
+    },
+    {
+      "id": "rtl-hebrew",
+      "category": "rtl",
+      "language": "he",
+      "text": "שלום, האם תוכל לסכם את ההחלטה?"
+    },
+    {
+      "id": "cjk-chinese",
+      "category": "cjk",
+      "language": "zh",
+      "text": "请总结会议决定，并列出待办事项。"
+    },
+    {
+      "id": "cjk-japanese",
+      "category": "cjk",
+      "language": "ja",
+      "text": "会議の決定事項と次の作業をまとめてください。"
+    },
+    {
+      "id": "emoji-zwj",
+      "category": "emoji_zwj",
+      "language": "und",
+      "text": "👩🏽‍💻 👨‍👩‍👧‍👦 🧑🏿‍🚀"
+    },
+    {
+      "id": "combining-marks",
+      "category": "combining",
+      "language": "und",
+      "text": "Café résumé naïve"
+    },
+    {
+      "id": "mixed-scripts",
+      "category": "mixed_scripts",
+      "language": "und",
+      "text": "Мария • Naelao • 東京 • مرحبًا • 123"
+    },
+    {
+      "id": "long-word",
+      "category": "long_word",
+      "language": "und",
+      "text": "supercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocioussupercalifragilisticexpialidocious"
+    },
+    {
+      "id": "unicode-filename",
+      "category": "filename",
+      "language": "und",
+      "text": "résumé_東京_👩‍💻.md"
+    }
+  ]
+}
