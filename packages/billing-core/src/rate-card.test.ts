@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import {
   CREDITS_PER_USD, DEFAULT_MARGIN, RATE_CARD, RATE_CARD_VERSION, calculateResourceCredits, meterCredits, tokensToCredits,
@@ -34,7 +35,9 @@ describe("rate card", () => {
     expect(() => providerCostMicrosFromUsd(Number.POSITIVE_INFINITY)).toThrow(RangeError);
   });
   it("has a version string and the 1.15 default margin", () => {
-    expect(RATE_CARD_VERSION).toMatch(/^naelao-rate-card-\d{4}-\d{2}-\d{2}$/);
+    const rateCardHash = createHash("sha256").update(JSON.stringify(RATE_CARD)).digest("hex");
+    expect(RATE_CARD_VERSION).toBe(`naelao-rate-card-${rateCardHash}`);
+    expect(RATE_CARD_VERSION).toMatch(/^naelao-rate-card-[a-f0-9]{64}$/);
     expect(DEFAULT_MARGIN).toBe(1.15);
     expect(CREDITS_PER_USD).toBe(100);
   });

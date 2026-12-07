@@ -3,16 +3,16 @@
  * provider unit cost in USD, a margin and a version. Credits are `ceil(quantity * unitCostUsd *
  * margin * 100)` (1 credit = US$0.01). This module is records-only: nothing here moves money.
  *
- * Entries with `priced: false` are recorded with a placeholder cost and are NOT charged anywhere
- * today; `meterCredits` still returns their placeholder value so estimates can show a number, and
- * callers that record unpriced usage must write `cost_credits = 0` plus `RATE_CARD_VERSION`.
+ * Entries with `priced: false` are recorded without a charge and are NOT charged anywhere today;
+ * `meterCredits` still returns their placeholder value so estimates can show a number, and callers
+ * that record unpriced usage must write `charge_micros = 0` plus `RATE_CARD_VERSION`.
  */
 
 /** The canonical monetary unit. One credit is exactly one US cent. */
 export const CREDITS_PER_USD = 100;
 
-/** Bump when any entry below changes. Written to `usage_events.rate_card_version`. */
-export const RATE_CARD_VERSION = "naelao-rate-card-2026-11-30";
+/** SHA-256 of JSON.stringify(RATE_CARD); the test pins it so card changes must advance the version. */
+export const RATE_CARD_VERSION = "naelao-rate-card-ebe44805abb76ef8fc391a03f52237ccb642fe307c0cd8f8373d28986a358869";
 
 /** Platform operating margin applied on top of provider cost (15%). */
 export const DEFAULT_MARGIN = 1.15;

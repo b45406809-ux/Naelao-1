@@ -151,7 +151,7 @@ describe("unpriced scheduled Knowledge refresh usage receipts", () => {
       .toEqual({ count: 1 });
     expect(h.db.db.prepare(`SELECT payer_kind,cost_credits,charge_micros,price_status,rate_card_version,decision,service_identity_id,service_authorization_revision FROM usage_events
       WHERE event_type='knowledge_website_refresh_invocation'`).get())
-      .toEqual({ payer_kind: null, cost_credits: null, charge_micros: 0, price_status: "unpriced", rate_card_version: "naelao-rate-card-2026-11-30", decision: null,
+      .toEqual({ payer_kind: null, cost_credits: null, charge_micros: 0, price_status: "unpriced", rate_card_version: "naelao-rate-card-ebe44805abb76ef8fc391a03f52237ccb642fe307c0cd8f8373d28986a358869", decision: null,
         service_identity_id: "scheduled_job:job-1", service_authorization_revision: "2026-11-17T12:00:00.000Z" });
     expect(h.queueState.messages).toEqual([]);
 
@@ -200,7 +200,7 @@ describe("generic micro-USD usage receipt", () => {
       unit: "bytes", space_id: "space-a", payer_kind: "unknown", decision: "allowed", idempotency_key: "storage-unpriced" });
     expect(response.status).toBe(201);
     expect(h.db.db.prepare("SELECT cost_credits,charge_micros,provider_cost_micros,price_status,rate_card_version FROM usage_events WHERE event_type='storage_bytes_written'").get())
-      .toEqual({ cost_credits: null, charge_micros: 0, provider_cost_micros: null, price_status: "unpriced", rate_card_version: "naelao-rate-card-2026-11-30" });
+      .toEqual({ cost_credits: null, charge_micros: 0, provider_cost_micros: null, price_status: "unpriced", rate_card_version: "naelao-rate-card-ebe44805abb76ef8fc391a03f52237ccb642fe307c0cd8f8373d28986a358869" });
     expect(h.queueState.messages.at(-1)).toMatchObject({ charge_micros: 0, price_status: "unpriced" });
     expect(h.queueState.messages.at(-1)).not.toHaveProperty("cost_credits");
   });
