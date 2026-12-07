@@ -1,7 +1,7 @@
 name: OpenRouter routing probe
 # Measures GLM 5.3 Flash latency, provider choice and tool-call correctness under different
-# OpenRouter provider-routing settings. Tiny cost (a few cents at most). Runs on dispatch, or on a
-# push that changes the probe itself.
+# OpenRouter provider-routing settings. Disabled until every attempt is admitted and reconciled
+# through the shared spend ledger; the earlier "few cents" estimate is not a budget gate.
 on:
   workflow_dispatch:
     inputs:
@@ -18,6 +18,8 @@ permissions:
   contents: read
 jobs:
   probe:
+    # Re-enable only after the runner enforces a pushed reservation and measured settlement.
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
