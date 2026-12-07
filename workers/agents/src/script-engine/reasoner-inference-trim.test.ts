@@ -32,4 +32,25 @@ describe("per-call hold trim", () => {
     expect(reserveInferenceCost).toHaveBeenCalledOnce();
     expect(order).toEqual(["reserved", "dispatch", "completed"]);
   });
+
+  it("falls back to accompanying prose for missing doing while retaining durable say", async () => {
+    const fetcher = vi.fn(async () => Response.json({
+      choices: [{ message: {
+        role: "assistant", content: "Checking the existing project before making a change.",
+        tool_calls: [{ id: "call-1", type: "function", function: { name: "Bash", arguments: JSON.stringify({ command: "pwd", say: "I found the project workspace." }) } }],
+      }, finish_reason: "tool_calls" }],
+    }));
+    const model = "openrouter/z-ai/glm-5.3-flash";
+    const reasoner = new GatewayReasoner({
+      apiKey: "", gateway: { openRouterApiKey: "test-only" }, ctx: { spaceId: "space", agentId: "agent", model }, model,
+      openRouterCapabilityEvidence: { id: "z-ai/glm-5.3-flash", model, name: "GLM", contextLength: 1_000_000,
+        promptPriceUsdPerToken: 1e-7, completionPriceUsdPerToken: 3e-7, inputModalities: ["text"], outputModalities: ["text"],
+        supportedParameters: ["tools"], catalogObservedAt: new Date().toISOString() },
+      fetcher: fetcher as typeof globalThis.fetch,
+    } as never);
+    const decision = await reasoner.decide({ goal: "check project", level: "L2", snapshot: {}, candidates: [], availableOperations: [] } as never);
+    expect(decision).toMatchObject({ action: "run", name: "Bash" });
+    expect(reasoner.lastNarration).toBe("Checking the existing project before making a change.");
+    expect(reasoner.lastMessage).toBe("I found the project workspace.");
+  });
 });

@@ -74,16 +74,18 @@ describe("interrupted run checkpoint", () => {
     open("run-evicted", "session-a");
     const progress = report("run-evicted", "session-a");
     progress({ phase: "run", name: "mail.send", ok: true, duration_ms: 1, params: { to: "test@example.com" }, output: { id: "m-1" } });
+    progress({ phase: "reason", name: "Bash", partial: true, message: "I found the project workspace." });
+    progress({ phase: "reason", name: "Bash", duration_ms: 10, message: "I found the project workspace." });
     progress({ phase: "run", name: "crm.update", partial: true, params: { id: "c-1" } });
 
     const restarted = makeAgent();
     (restarted as unknown as { ensureInit(): void }).ensureInit();
     const read = (restarted as unknown as { readDurableRun(runId: string): { steps: Array<{ name?: string; ok?: boolean }> } | null }).readDurableRun.bind(restarted);
     const recovered = read("run-evicted");
-    expect(recovered?.steps).toHaveLength(2);
-    expect(recovered?.steps[0]).toMatchObject({ name: "mail.send", ok: true });
-    expect(recovered?.steps[1]).toMatchObject({ name: "crm.update" });
-    expect(recovered?.steps[1]?.ok).toBeUndefined();
+    expect(recovered?.steps.some(step => step.name === "mail.send" && step.ok === true)).toBe(true);
+    expect(recovered?.steps.some(step => step.name === "Bash" && step.message === "I found the project workspace.")).toBe(true);
+    const pending = recovered?.steps.find(step => step.name === "crm.update");
+    expect(pending?.ok).not.toBe(true);
     expect(recovered?.steps.filter(step => typeof step.ok === "boolean").map(step => step.name)).toEqual(["mail.send"]);
   });
 });
