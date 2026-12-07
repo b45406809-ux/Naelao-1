@@ -19,8 +19,10 @@ export class OpenSandboxProvider implements SandboxProvider {
     private readonly config: OpenSandboxConfig,
     private readonly fetcher: typeof fetch = fetch
   ) {
-    const url = new URL(config.baseUrl);
-    if (url.protocol !== "https:" || !config.apiKey)
+    let url: URL;
+    try { url = new URL(config.baseUrl); }
+    catch { throw new Error("opensandbox_https_endpoint_and_key_required"); }
+    if (url.protocol !== "https:" || url.username || url.password || url.search || url.hash || !config.apiKey)
       throw new Error("opensandbox_https_endpoint_and_key_required");
   }
   async capabilities() {
