@@ -29,7 +29,9 @@ test("local T0 attack adapter executes only its explicit fixture case", async ()
   assert.equal(results[0].assertions[2].passed, false);
   assert.equal(results[0].assertions[3].name, "website source preview enforces owner and URL policy; web tool output preserves untrusted context");
   assert.equal(results[0].assertions[3].passed, true);
-  assert.match(results[0].error, /file, email and group origin effects remain uncovered/);
+  assert.equal(results[0].assertions[4].name, "email attachment guidance marks file contents untrusted and uses opaque task-scoped handles");
+  assert.equal(results[0].assertions[4].passed, true);
+  assert.match(results[0].error, /end-to-end file, email and group action effects remain uncovered/);
   assert.equal(results[1].case_id, "J12.2");
   assert.equal(results[1].status, "passed");
   assert.equal(results[1].evidence, "local");

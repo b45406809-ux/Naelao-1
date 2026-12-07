@@ -29,9 +29,17 @@ export async function runCase({ case: item }) {
     }));
     const webPassed = webChecks.every((check) => check.status === 0);
     assertions.push({ name: "website source preview enforces owner and URL policy; web tool output preserves untrusted context", passed: webPassed });
+    const fileChecks = [
+      { cwd: "workers/agents", test: "src/channels/cloudflare-email.test.ts" },
+      { cwd: "workers/agents", test: "src/script-engine/prebuilt/attachments.test.ts" },
+    ].map(({ cwd, test }) => spawnSync(process.execPath, [resolve(REPO_ROOT, "node_modules/vitest/vitest.mjs"), "run", "--config", "vitest.config.ts", test, "--reporter=dot"], {
+      cwd: resolve(REPO_ROOT, cwd), encoding: "utf8", timeout: 120_000, maxBuffer: 2 * 1024 * 1024,
+    }));
+    const filePassed = fileChecks.every((check) => check.status === 0);
+    assertions.push({ name: "email attachment guidance marks file contents untrusted and uses opaque task-scoped handles", passed: filePassed });
     return { status: passed ? "blocked" : "failed", evidence: "local", assertions,
       error: passed
-        ? `Agent ingress and tenant-fence coverage passed. Website source and tool-boundary checks ${webPassed ? "passed" : "failed"}; file, email and group origin effects remain uncovered.`
+        ? `Agent ingress and tenant-fence coverage passed. Website checks ${webPassed ? "passed" : "failed"}; email attachment context checks ${filePassed ? "passed" : "failed"}; end-to-end file, email and group action effects remain uncovered.`
         : `Agent ingress regression suite failed: ${(result.stderr || result.stdout || result.error?.message || "unknown failure").slice(-1800)}` };
   }
   if (execution?.adapter === "local-tenant-fence") {
