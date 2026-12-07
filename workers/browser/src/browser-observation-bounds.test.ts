@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { boundedValues, collectBoundedFrameIds, type BrowserFrameTreeNode } from "./browser-observation-bounds.js";
+import { boundedObservationText, boundedValues, collectBoundedFrameIds, type BrowserFrameTreeNode } from "./browser-observation-bounds.js";
 
 describe("browser observation traversal bounds", () => {
+  it("caps page text at 1,200 Unicode characters without splitting emoji", () => {
+    const result = boundedObservationText("🙂漢".repeat(1_000));
+    expect(Array.from(result)).toHaveLength(1_200);
+    expect(result).not.toContain("\uFFFD");
+    expect(result.endsWith("🙂漢")).toBe(true);
+  });
   it("caps returned frame ids and avoids walking an unbounded sibling list", () => {
     const root: BrowserFrameTreeNode = {
       frame: { id: "root" },

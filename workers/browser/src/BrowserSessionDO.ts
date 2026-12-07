@@ -8,7 +8,7 @@ import { assertBrowserAction, assertBrowserUrl, browserEngineFor, browserSubrequ
 import { BrowserActionJournal, browserErasureScope, browserSessionId, discardScreenshotWithCleanupIntent, sameBrowserOwner, selectBrowserEngineForSession,
   uploadScreenshotWithCleanupIntent, type BrowserSessionRecord } from "./browser-session-state.js";
 import { profileOwner, sealProfile, openProfile, type WebsiteState } from "./website-profile.js";
-import { boundedValues, collectBoundedFrameIds } from "./browser-observation-bounds.js";
+import { boundedObservationText, boundedValues, collectBoundedFrameIds } from "./browser-observation-bounds.js";
 
 export interface BrowserEnv {
   ENVIRONMENT: string; PLATFORM_SECRET: string; PLATFORM_DB: D1Database; BROWSER?: Fetcher;
@@ -292,7 +292,7 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
       const scrub=(value:string)=>redactions.reduce((text,secret)=>text.replaceAll(secret,"[private verification]"),value);
       const revision = crypto.randomUUID();
       const observation: BrowserObservation = { schema: 1, sessionId: body.scope.sessionId, revision, engine,
-        url: body.sensitiveNavigation || record.sensitiveNavigation ? new URL(page.url()).origin+new URL(page.url()).pathname : scrub(page.url()), title: scrub(await page.title()), text: scrub(String(await page.evaluate("document.body?.innerText || ''"))).slice(0, 1200),
+        url: body.sensitiveNavigation || record.sensitiveNavigation ? new URL(page.url()).origin+new URL(page.url()).pathname : scrub(page.url()), title: scrub(await page.title()), text: boundedObservationText(scrub(String(await page.evaluate("document.body?.innerText || ''"))), 1200),
         elements: [], untrusted: true, capturedAt: Date.now(), expiresAt: Math.min(body.scope.expiresAt, Date.now() + 30_000),
         features: { interactive: engine === "chromium", pixelAccurate: engine === "chromium", persistentLogin: engine === "chromium" } };
       const tree = await client.send("Page.getFrameTree");

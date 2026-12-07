@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { browserEngineFor, browserSubrequestAllowed, type BrowserRuntimeScope } from "./browser-runtime.js";
+import { assertBrowserAction, browserEngineFor, browserSubrequestAllowed, type BrowserObservation, type BrowserRuntimeScope } from "./browser-runtime.js";
 
 const scope: BrowserRuntimeScope = {
   tenantId: "tenant-a", spaceId: "space-a", actorId: "member-a", agentId: "agent-a", runId: "run-a", sessionId: "session-a",
@@ -24,5 +24,24 @@ describe("browser subrequest policy", () => {
     expect(browserSubrequestAllowed(scope, "https://user:pass@example.com/", 4)).toBe(false);
     expect(browserSubrequestAllowed(scope, "https://example.com/asset", 128)).toBe(true);
     expect(browserSubrequestAllowed(scope, "https://example.com/asset", 129)).toBe(false);
+  });
+});
+
+describe("browser observation validity", () => {
+  it("requires the current revision and a live 30-second observation", () => {
+    const now = Date.now();
+    const currentScope = { ...scope, authorizedActions: ["scroll"] as const };
+    const observation: BrowserObservation = {
+      schema: 1, sessionId: scope.sessionId, revision: "revision-current", engine: "kitesurf",
+      url: "https://example.com/", title: "Page", text: "untrusted page data", elements: [], untrusted: true,
+      capturedAt: now, expiresAt: now + 30_000,
+      features: { interactive: false, pixelAccurate: false, persistentLogin: false },
+    };
+    expect(() => assertBrowserAction(currentScope, observation, {
+      actionId: "action-a", observationRevision: "revision-old", type: "scroll", y: 10,
+    }, now)).toThrow("browser_observation_stale");
+    expect(() => assertBrowserAction(currentScope, observation, {
+      actionId: "action-a", observationRevision: "revision-current", type: "scroll", y: 10,
+    }, now + 30_001)).toThrow("browser_observation_stale");
   });
 });

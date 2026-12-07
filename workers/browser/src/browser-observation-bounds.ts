@@ -3,6 +3,11 @@ export interface BrowserFrameTreeNode {
   childFrames?: BrowserFrameTreeNode[];
 }
 
+/** Bound user-visible page text by Unicode code points without splitting a surrogate pair. */
+export function boundedObservationText(value: string, maxChars = 1_200): string {
+  return Array.from(value).slice(0, Math.max(0, Math.floor(maxChars))).join("");
+}
+
 /** Iterate only a bounded prefix of a provider-generated collection. */
 export function* boundedValues<T>(items: readonly T[], maxItems: number): Generator<T> {
   const limit = Math.min(items.length, Math.max(0, Math.floor(maxItems)));
