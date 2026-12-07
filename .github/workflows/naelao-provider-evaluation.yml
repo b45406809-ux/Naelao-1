@@ -11,6 +11,9 @@ permissions:
 jobs:
   free-tier-model-evaluation:
     name: Bounded live model evaluation
+    # The legacy suite calls Gemini/Groq directly. Keep it inert until the evaluation
+    # adapters and quota accounting use Part 22.4-approved OpenRouter routes.
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
