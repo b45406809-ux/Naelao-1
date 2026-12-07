@@ -195,6 +195,25 @@ describe("unpriced scheduled Knowledge refresh usage receipts", () => {
 });
 
 describe("generic micro-USD usage receipt", () => {
+  it("records every approved-unpriced event type at zero and reports recorded-not-charged totals", async () => {
+    const h = harness();
+    const eventTypes = ["storage_bytes_written", "storage_bytes_deleted", "connector_calls", "browser_minutes", "browser_snapshots",
+      "voice_minutes", "email_sends", "stt_seconds", "tts_characters", "knowledge_website_refresh_invocation", "platform_connector_key"];
+    for (const [index, event_type] of eventTypes.entries()) {
+      const response = await h.post("/billing/usage", { schema_version: 2, event_type, quantity: 1, unit: "units",
+        space_id: "space-a", idempotency_key: `approved-unpriced-${index}` });
+      expect(response.status, event_type).toBe(201);
+    }
+    expect(h.db.db.prepare("SELECT COUNT(*) AS count FROM usage_events WHERE price_status='unpriced' AND charge_micros=0 AND cost_credits IS NULL")
+      .get()).toEqual({ count: eventTypes.length });
+    const token = await mintInternalToken(secret, "org-a");
+    const summary = await worker.fetch(new Request("https://billing.test/internal/usage/summary?space_id=space-a&from=2026-12-01&to=2026-12-08", {
+      headers: { "x-naelao-tenant-id": "org-a", "x-naelao-internal-token": token },
+    }), h.env as never, {} as never);
+    expect(summary.status).toBe(200);
+    await expect(summary.json()).resolves.toMatchObject({ totals: { events: eventTypes.length, unpriced_events: eventTypes.length, cost_credits: 0 } });
+  });
+
   it("records approved-unpriced generic meters as zero charge micros", async () => {
     const h = harness();
     const response = await h.post("/billing/usage", { schema_version: 2, event_type: "storage_bytes_written", quantity: 512,
