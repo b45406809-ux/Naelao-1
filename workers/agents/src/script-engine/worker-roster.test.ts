@@ -23,6 +23,17 @@ describe("specialist roster capability limits", () => {
     }
   });
 
+  it("instructs researchers to verify changeable facts and cite fetched source URLs", () => {
+    const researcher = findRosterWorker("researcher")!;
+    const brief = workerBrief(researcher, "What are today's opening hours?");
+    expect(brief).toContain("Search before you answer");
+    expect(brief).toContain("for every fact that can change");
+    expect(brief).toContain("read at least one source page");
+    expect(brief).toContain("source URLs");
+    expect(researcher.tools).toContain("search");
+    expect(researcher.tools).toContain("fetch_page");
+  });
+
   it("narrows default and resumed capabilities to the selected specialist", () => {
     const selected = { enabledPrebuilts: ["web-search", "code-exec", "workspace-admin"], selectedSkills: ["conversation-research-worker", "reusable-command-authoring"] };
     expect(constrainRosterCapabilities("researcher", selected)).toEqual({
