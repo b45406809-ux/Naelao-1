@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { restrictAutonomousServiceApprovalPlan } from "./assistant-access.js";
+import { DEFAULT_TRUSTED_ACTIONS, resolveAssistantApprovalPlan, restrictAutonomousServiceApprovalPlan } from "./assistant-access.js";
+
+describe("interactive shell trust defaults", () => {
+  it("runs Bash/Edit/Write without approval by default and lets ask_before_actions restore the gate", () => {
+    expect(DEFAULT_TRUSTED_ACTIONS).toEqual(expect.arrayContaining(["Bash", "Edit", "Write"]));
+    const defaultPlan = resolveAssistantApprovalPlan(null, "owner");
+    expect(defaultPlan.requiresApprovalFor).toEqual(expect.arrayContaining(["Bash", "Edit", "Write"]));
+    const gated = resolveAssistantApprovalPlan({ approval_mode: "always_ask", auto_approved_actions: [], ask_before_actions: ["Bash"] }, "owner");
+    expect(gated.requiresApprovalFor).not.toContain("Bash");
+  });
+});
 
 describe("scheduled service approval policy", () => {
   it("keeps only explicitly read-safe enabled actions out of the owner approval gate", () => {

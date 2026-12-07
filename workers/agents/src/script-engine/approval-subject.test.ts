@@ -26,6 +26,7 @@ describe("Bash approval subject", () => {
       "avos script run stripe charge --params '{}'",
       "naelao stripe charge --params '{}'",
     ]) expect(subject(command), command).toBe("Bash.platform_commands");
+    expect(naelao(`op mail.send --params '{"id":"draft-1"}'`)).toBe("mail.send");
   });
 });
 
