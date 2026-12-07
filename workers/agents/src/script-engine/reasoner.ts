@@ -18,7 +18,7 @@ import type { UniversalAgentManifest } from "@naelao/agent-sdk";
 import { composeUniversalPrompt } from "./prompt-assembly.js";
 import type { PlannerQuestion, Reasoner, ReasonDecision, ReasonerUsage } from "./loop.js";
 import type { Embedder } from "./types.js";
-import { contextWindowForModel, estimateRequestCostCredits, GLM_5_3_FLASH_MODEL, type OpenRouterProviderRouting } from "@naelao/billing-core";
+import { contextWindowForModel, estimateRequestCostCredits, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, type OpenRouterProviderRouting } from "@naelao/billing-core";
 import type { MediaClient } from "../shared/openrouter-media.js";
 import { auditPayloadHash, type AuditDispatchGate } from "../shared/audit-gate.js";
 import { boundReasonerRequestContext } from "./request-context-budget.js";
@@ -1147,7 +1147,7 @@ export class GatewayReasoner implements Reasoner {
         : {}),
     });
 
-    const queryModel = this.deps.model ?? this.deps.ctx.model ?? "claude-haiku-4-5-20251001";
+    const queryModel = this.deps.model ?? this.deps.ctx.model ?? DEFAULT_WORKING_MODEL;
     const priorProviderReplay = providerReplayForRequest(this.previousProviderAssistant, queryModel, input.priorSteps);
     const priorProviderTurn = priorProviderReplay?.message;
     const priorProviderToolResults = priorProviderReplay?.toolResults ?? [];
