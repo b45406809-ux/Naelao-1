@@ -36,6 +36,10 @@ export function browserErasureScope(scope: BrowserRuntimeScope): BrowserRuntimeS
   };
 }
 
+export function browserScreenshotPath(scope: BrowserRuntimeScope, revision: string): string {
+  return ".perception/" + [scope.tenantId, scope.spaceId, scope.runId, scope.sessionId].map(encodeURIComponent).join("/") + "/" + encodeURIComponent(revision) + ".png";
+}
+
 /** Persist the R2 cleanup intent before uploading so a DO restart cannot orphan an image. */
 export async function uploadScreenshotWithCleanupIntent(
   storage: BrowserStateStorage,

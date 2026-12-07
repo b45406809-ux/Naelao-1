@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import type { BrowserRuntimeScope } from "@naelao/agent-sdk";
 import {
+  BrowserActionJournal,
   browserErasureScope,
   browserSessionId,
+  browserScreenshotPath,
   selectBrowserEngineForSession,
   uploadScreenshotWithCleanupIntent,
   type BrowserSessionRecord,
@@ -32,11 +34,36 @@ describe("browser engine continuity", () => {
   });
 });
 
+describe("browser action journal", () => {
+  it("replays committed results, rejects id reuse, and requires reconciliation for a pending claim", async () => {
+    const storage = new MemoryStorage();
+    const journal = new BrowserActionJournal(storage);
+    const action = { actionId: "action-a", observationRevision: "rev-a", type: "click" as const, handle: "e0" };
+    expect(await journal.claim(action)).toMatchObject({ created: true, record: { status: "prepared" } });
+    expect(await journal.claim(action)).toMatchObject({ created: false, record: { status: "prepared" } });
+    await expect(journal.claim({ ...action, handle: "e1" })).rejects.toThrow("browser_action_id_conflict");
+    await journal.finish(action.actionId);
+    expect(await journal.claim(action)).toMatchObject({ created: false, record: { status: "indeterminate" } });
+
+    const committed = { schema: 1 as const, sessionId: scope.sessionId, revision: "rev-next", engine: "chromium" as const,
+      url: "https://example.com", title: "ok", text: "", elements: [], untrusted: true as const,
+      capturedAt: Date.now(), expiresAt: Date.now() + 30_000,
+      features: { interactive: true, pixelAccurate: true, persistentLogin: false } };
+    await journal.claim({ ...action, actionId: "action-b" });
+    await journal.finish("action-b", committed);
+    expect(await journal.claim({ ...action, actionId: "action-b" })).toMatchObject({ created: false, record: { status: "committed", result: committed } });
+  });
+});
+
 function session(): BrowserSessionRecord {
   return { scope, status: "open", engine: "chromium", url: "https://example.com", actions: 0, screenshots: [], lastUsedAt: Date.now() };
 }
 
 describe("browser screenshot cleanup intent", () => {
+  it("stores screenshots under the exact tenant, Space, run and session prefix", () => {
+    expect(browserScreenshotPath({ ...scope, tenantId: "tenant/a", sessionId: "session 1" }, "revision-a"))
+      .toBe(".perception/tenant%2Fa/space-a/run-a/session%201/revision-a.png");
+  });
   it("keeps only exact owner identity in erasure inventory scopes", async () => {
     const projectScope = { ...scope, projectId: "project-a", connectionId: "connection-a" };
     const sanitized = browserErasureScope(projectScope);

@@ -26,6 +26,8 @@
 
 **W1 D08b.M3.f checkpoint (2026-12-07):** extracted and tested cookie domain filtering and exact-origin localStorage restoration; BrowserSessionDO now uses these tested filters. Extracted and tested redaction of saved private verification values from observation text, title and URL, with redaction state already sealed. **Evidence: local** — Browser profile, observation and DO suites pass 17/17; Browser typecheck and `git diff --check` pass. Vite emitted the known source map warning. Added the open Component Record. **Limit:** local policy only; no provider login/revocation run. **Blocked:** T2 revoke-during-active-session requires approved browser binding and test account. **Outside changes seen:** none since `89336cc1`. **Next action:** D08b.M3.g, inspect screenshot object scope, artifact bounds, context-injection boundary and erasure cleanup; add a local exact-prefix empty-after-delete test if missing.
 
+**W1 D08b.M3.g checkpoint (2026-12-07):** extracted the screenshot object path into a shared helper and pinned tenant/Space/run/session path encoding; existing route test deletes only that exact prefix and verifies empty afterward. The Agents image bytes path is explicit `see`; screenshot operation returns scoped metadata/path. **Evidence: local** — Browser state + route suites pass 12/12; Browser and Agents typechecks and `git diff --check` pass. Vite emitted the known source map warning. Added the open Component Record. **Outside changes seen:** none since `8c886cd5`. **Next action:** D08b.M3.h, inspect idle alarms, cancellation races, erasure and provider session closure; add missing deterministic alarm/cancel regressions.
+
 
 
 

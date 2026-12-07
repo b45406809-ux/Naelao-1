@@ -5,7 +5,7 @@ import { mintInternalToken, readBoundedRequestBytes, RequestBodyTooLargeError } 
 import { checkSsrf } from "@naelao/security";
 import { assertBrowserAction, assertBrowserUrl, browserEngineFor, browserSubrequestAllowed, validateBrowserScope,
   type BrowserObservation, type BrowserRuntimeScope, type BrowserScopedAction } from "@naelao/agent-sdk";
-import { BrowserActionJournal, browserErasureScope, browserSessionId, discardScreenshotWithCleanupIntent, sameBrowserOwner, selectBrowserEngineForSession,
+import { BrowserActionJournal, browserErasureScope, browserSessionId, browserScreenshotPath, discardScreenshotWithCleanupIntent, sameBrowserOwner, selectBrowserEngineForSession,
   uploadScreenshotWithCleanupIntent, type BrowserSessionRecord } from "./browser-session-state.js";
 import { cookiesForAuthorizedOrigins, localStorageForOrigin, profileOwner, sealProfile, openProfile, type WebsiteState } from "./website-profile.js";
 import { boundedObservationText, boundedValues, collectBoundedFrameIds, redactObservationText } from "./browser-observation-bounds.js";
@@ -328,7 +328,7 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
         const bytes = await page.screenshot({ type: "png", fullPage: false });
         if (bytes.byteLength > 4 * 1024 * 1024) throw new Error("browser_screenshot_limit");
         const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map(byte => byte.toString(16).padStart(2, "0")).join("");
-        const path = ".perception/" + [body.scope.tenantId, body.scope.spaceId, body.scope.runId, body.scope.sessionId, revision + ".png"].map(encodeURIComponent).join("/");
+        const path = browserScreenshotPath(body.scope, revision);
         pendingScreenshotPath = path;
         await uploadScreenshotWithCleanupIntent(this.ctx.storage, record, path,
           () => this.env.BROWSER_ARTIFACTS!.put(path, bytes, { httpMetadata: { contentType: "image/png" } }),
