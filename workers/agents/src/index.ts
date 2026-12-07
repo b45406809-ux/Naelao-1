@@ -4,6 +4,7 @@ import { registerTelnyxWebhook } from "./communications/telnyx-webhook.js";
 import { handleTelnyxExtensionMediaStream } from "./communications/telnyx-extension-media.js";
 import { handleTelnyxMediaStream } from "./voice/telnyx-media-bridge.js";
 import { SCHEDULED_JOB_RUN_HISTORY_LIMIT } from "./scheduled-job-constants.js";
+import { insertScheduledJobRunRow, insertSeededScheduledJobRunRow } from "./scheduled-job-run-dao.js";
 import { registerCommunicationRoutes } from "./communications/routes.js";
 import { scopeAccess } from "./communications/core.js";
 import { DynamicSandboxDO } from "./do/DynamicSandboxDO.js";
@@ -48,7 +49,7 @@ import { canAssignChannelInboxTo } from "./channel-inbox-assignee.js";
 import { roleRankFor } from "./script-engine/project-memory-client.js";
 import { transcribeDictation, dictationSettingsView, MAX_DICTATION_AUDIO_BYTES } from "./voice/dictation-stt.js";
 import { planSttCatalog, DEFAULT_STT_MODEL } from "@naelao/billing-core";
-import { readBoundedResponseJson, errorResponse, requestId, notFound, badRequest, unauthorized, forbidden, mintInternalToken, parseBoundedInteger, verifyInternalToken } from "@naelao/http";
+import { readBoundedResponseJson, errorResponse, requestId, notFound, badRequest, unauthorized, forbidden, mintInternalToken, parseBoundedInteger, verifyInternalToken, verifyQaSeedRequest, isQaLabTenant } from "@naelao/http";
 import { EntitlementsChecker, getPlanLimits } from "@naelao/entitlements";
 import { contextWindowForModel, normalizeCatalogPlan, evaluatePlanModelAccess, planModelCatalog, defaultModelForPlan, PLAN_CATALOG_SNAPSHOT, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M, isAllowedModel, ALLOWED_MODELS, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, isPlatformPaidModel, planAllowsPlatformExtraModels, platformModelPricing, resolveOpenRouterPayer, isValidReasoningLevel, capabilityForModel, isValidEffortLevel, isSpeedLevel, type EffortLevel } from "@naelao/billing-core";
 import { isValidWorkerUsageSelector } from "./worker-usage-selector.js";
@@ -398,6 +399,8 @@ export { CompanyAutomationWorkflow } from "./workflows/company-automation-workfl
 
 export interface AgentsEnv extends Cloudflare.Env {
   ENVIRONMENT: string;
+  QA_SEED_ENABLED?: string;
+  QA_SEED_SECRET?: string;
   /** MS-18 / D8: per-goal credit ceiling and its raise route; off = the route answers not-found. */
   GOAL_CREDIT_CEILING_ENABLED?: string;
   /** MS-25 / D10: apply Space/Project/user worker preferences at goal start; off = today's behavior. */
@@ -1128,6 +1131,78 @@ const app = new Hono<{ Bindings: AgentsEnv }>();
 app.use("*", requestId);
 app.use("*", async (c, next) => { validateEnv(c.env); await next(); });
 app.get("/health", c => c.json({ status: "ok", service: "agents", env: c.env.ENVIRONMENT }));
+const QA_RUN_BATCH = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const QA_RUN_ROW = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+async function qaRunSeedScope(c: Context<{ Bindings: AgentsEnv }>, spaceId: string) {
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!await verifyQaSeedRequest(c.req.raw, tenantId, { environment: c.env.ENVIRONMENT, enabled: c.env.QA_SEED_ENABLED,
+    secret: c.env.QA_SEED_SECRET, platformSecret: c.env.PLATFORM_SECRET }) || !await isQaLabTenant(c.env.PLATFORM_DB, tenantId)) return null;
+  const space = await c.env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE id=? AND tenant_id=? AND status='active'")
+    .bind(spaceId, tenantId).first();
+  return space ? { tenantId } : null;
+}
+app.post("/internal/qa/seed/scheduled-job-runs", async c => {
+  const body = await c.req.json<{ space_id?: unknown; seed_batch_id?: unknown; rows?: unknown }>().catch(() => null);
+  if (!body || typeof body.space_id !== "string" || !/^[A-Za-z0-9._:-]{1,160}$/.test(body.space_id)
+    || typeof body.seed_batch_id !== "string" || !QA_RUN_BATCH.test(body.seed_batch_id)
+    || !Array.isArray(body.rows) || body.rows.length < 1 || body.rows.length > 500) return c.json({ error_code: "invalid_qa_seed_batch" }, 400);
+  const scope = await qaRunSeedScope(c, body.space_id);
+  if (!scope) return c.json({ error_code: "not_found" }, 404);
+  const rows = body.rows as Array<Record<string, unknown>>;
+  const seen = new Set<string>();
+  for (const row of rows) {
+    if (!row || typeof row.row_id !== "string" || !QA_RUN_ROW.test(row.row_id) || seen.has(row.row_id)
+      || typeof row.job_id !== "string" || !/^[A-Za-z0-9._:-]{1,160}$/.test(row.job_id)
+      || typeof row.project_id !== "string" || !/^[A-Za-z0-9._:-]{1,160}$/.test(row.project_id)
+      || !Number.isSafeInteger(row.fired_at) || (row.fired_at as number) < 0 || (row.fired_at as number) > Date.now()
+      || !["completed", "failed", "skipped"].includes(String(row.outcome_status)) || typeof row.ok !== "boolean"
+      || (row.outcome_status === "completed") !== row.ok
+      || row.error !== undefined && (typeof row.error !== "string" || row.error.length > 2000)
+      || row.duration_ms !== undefined && (!Number.isSafeInteger(row.duration_ms) || (row.duration_ms as number) < 0)
+      || row.skipped_busy !== undefined && typeof row.skipped_busy !== "boolean") return c.json({ error_code: "invalid_qa_seed_row" }, 400);
+    seen.add(row.row_id);
+  }
+  let inserted = 0, reconciled = 0;
+  for (const row of rows) {
+    const job = await c.env.PLATFORM_DB.prepare("SELECT id FROM scheduled_jobs WHERE id=? AND tenant_id=? AND space_id=? AND project_id=? AND enabled=0")
+      .bind(row.job_id, scope.tenantId, body.space_id, row.project_id).first();
+    if (!job) return c.json({ error_code: "qa_seed_job_not_found_or_enabled" }, 404);
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${scope.tenantId}:${body.space_id}:${body.seed_batch_id}:${row.row_id}`));
+    const id = `qa-run-${[...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("")}`;
+    const record = { id, jobId: row.job_id as string, spaceId: body.space_id, tenantId: scope.tenantId,
+      projectId: row.project_id as string, firedAt: row.fired_at as number, ok: row.ok as boolean,
+      error: row.error as string | undefined, durationMs: row.duration_ms as number | undefined,
+      skippedBusy: row.skipped_busy as boolean | undefined, outcomeStatus: row.outcome_status as string, seedBatchId: body.seed_batch_id };
+    const existing = await c.env.PLATFORM_DB.prepare("SELECT id,job_id,space_id,tenant_id,project_id,fired_at,ok,error,duration_ms,skipped_busy,outcome_status,seed_batch_id FROM scheduled_job_runs WHERE id=?")
+      .bind(id).first<Record<string, unknown>>();
+    const expected: Record<string, unknown> = { id, job_id: record.jobId, space_id: record.spaceId, tenant_id: record.tenantId, project_id: record.projectId,
+      fired_at: record.firedAt, ok: record.ok ? 1 : 0, error: record.error ?? null, duration_ms: record.durationMs ?? null,
+      skipped_busy: record.skippedBusy ? 1 : 0, outcome_status: record.outcomeStatus, seed_batch_id: record.seedBatchId };
+    if (existing) {
+      if (Object.keys(expected).some(key => existing[key] !== expected[key])) return c.json({ error_code: "qa_seed_row_conflict" }, 409);
+      reconciled += 1;
+    } else {
+      await insertSeededScheduledJobRunRow(c.env.PLATFORM_DB, record);
+      const insertedRow = await c.env.PLATFORM_DB.prepare("SELECT id,job_id,space_id,tenant_id,project_id,fired_at,ok,error,duration_ms,skipped_busy,outcome_status,seed_batch_id FROM scheduled_job_runs WHERE id=? AND seed_batch_id=?")
+        .bind(id, body.seed_batch_id).first();
+      if (!insertedRow) return c.json({ error_code: "qa_seed_job_not_found_or_enabled" }, 404);
+      if (Object.keys(expected).some(key => (insertedRow as Record<string, unknown>)[key] !== expected[key]))
+        return c.json({ error_code: "qa_seed_row_conflict" }, 409);
+      inserted += 1;
+    }
+  }
+  return c.json({ seed_batch_id: body.seed_batch_id, inserted, reconciled });
+});
+app.post("/internal/qa/unseed/scheduled-job-runs", async c => {
+  const body = await c.req.json<{ space_id?: unknown; seed_batch_id?: unknown }>().catch(() => null);
+  if (!body || typeof body.space_id !== "string" || !/^[A-Za-z0-9._:-]{1,160}$/.test(body.space_id)
+    || typeof body.seed_batch_id !== "string" || !QA_RUN_BATCH.test(body.seed_batch_id)) return c.json({ error_code: "invalid_qa_seed_batch" }, 400);
+  const scope = await qaRunSeedScope(c, body.space_id);
+  if (!scope) return c.json({ error_code: "not_found" }, 404);
+  const deleted = await c.env.PLATFORM_DB.prepare("DELETE FROM scheduled_job_runs WHERE tenant_id=? AND space_id=? AND seed_batch_id=?")
+    .bind(scope.tenantId, body.space_id, body.seed_batch_id).run();
+  return c.json({ seed_batch_id: body.seed_batch_id, deleted: deleted.meta.changes });
+});
 app.post("/internal/runtime/compute-admissions", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
   if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET))
@@ -12909,27 +12984,12 @@ async function recordScheduledJobRun(
     runId?: string; outcomeStatus?: string; attemptReceipt?: string; requestedBy?: string }
 ): Promise<void> {
   try {
-    await env.PLATFORM_DB.prepare(
-      `INSERT INTO scheduled_job_runs
-         (id, job_id, space_id, tenant_id, project_id, fired_at, ok, error, duration_ms, skipped_busy,
-          run_id, outcome_status, attempt_receipt${opts.requestedBy ? ", requested_by_user_id" : ""})
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${opts.requestedBy ? ", ?" : ""})`
-    ).bind(
-      crypto.randomUUID(),
-      row.id,
-      row.space_id,
-      row.tenant_id,
-      row.project_id,
-      opts.firedAt,
-      opts.ok ? 1 : 0,
-      opts.error ? opts.error.slice(0, 2000) : null,
-      opts.durationMs ?? null,
-      opts.skippedBusy ? 1 : 0,
-      opts.runId ?? null,
-      opts.outcomeStatus ?? (opts.skippedBusy ? "skipped" : opts.ok ? "completed" : "failed"),
-      opts.attemptReceipt ?? null,
-      ...(opts.requestedBy ? [opts.requestedBy] : []),
-    ).run();
+    await insertScheduledJobRunRow(env.PLATFORM_DB, {
+      id: crypto.randomUUID(), jobId: row.id, spaceId: row.space_id, tenantId: row.tenant_id, projectId: row.project_id,
+      firedAt: opts.firedAt, ok: opts.ok, error: opts.error, durationMs: opts.durationMs, skippedBusy: opts.skippedBusy,
+      runId: opts.runId, outcomeStatus: opts.outcomeStatus ?? (opts.skippedBusy ? "skipped" : opts.ok ? "completed" : "failed"),
+      attemptReceipt: opts.attemptReceipt, requestedByUserId: opts.requestedBy,
+    });
     await env.PLATFORM_DB.prepare(
       `DELETE FROM scheduled_job_runs WHERE job_id = ? AND outcome_status != 'outcome_unknown' AND id NOT IN (
          SELECT id FROM scheduled_job_runs WHERE job_id = ? ORDER BY fired_at DESC LIMIT ?
