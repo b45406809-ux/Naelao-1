@@ -2,6 +2,26 @@ import { describe, expect, it, vi } from "vitest";
 import { buildCodeRunner } from "./code-runner.js";
 
 describe("durable container capacity retry", () => {
+  it("prewarms the project container before the first Bash escalation", async () => {
+    const paths: string[] = [], names: string[] = [];
+    const fetch = vi.fn(async (request: Request) => {
+      paths.push(new URL(request.url).pathname);
+      return Response.json(new URL(request.url).pathname === "/prewarm"
+        ? { ok: true, result: { status: "warm", mutation_executed: false } }
+        : { ok: true, result: { exit_code: 0, stdout: "done" } });
+    });
+    const runner = buildCodeRunner({
+      platformSecret: "capacity-test-secret",
+      toolSandbox: { idFromName: (name: string) => { names.push(name); return name; }, get: () => ({ fetch }) } as never,
+      authorizeContainer: async () => true,
+    });
+    const result = await runner.run({ name: "code-exec.execute_bash", code: "echo done", args: { commands: "echo done" }, tier: 6, maxTier: 6,
+      tenantId: "tenant-a", spaceId: "space-a", projectId: "project-a", userId: "owner-a", agentId: "agent-a", runId: "run-a" } as never);
+    expect(result).toMatchObject({ ok: true });
+    expect(names).toEqual(["sandbox:space-a:project-a"]);
+    expect(paths).toEqual(["/prewarm", "/exec"]);
+  });
+
   it("retries a persisted wait with the same authorized scope and request body", async () => {
     const requests: Array<{ scope: string | null; body: string }> = [];
     const fetch = vi.fn(async (request: Request) => {

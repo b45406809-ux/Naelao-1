@@ -336,13 +336,19 @@ async function runContainer(
     }));
     if (!terminated.ok) return { ok: false, error: `WebContainer SIGTERM failed (${terminated.status})`, tier: 6, actual_tier: 6, engine: "container", duration_ms: Date.now() - started, tokens_used: 0 };
   }
+  let prewarmed = false;
   if (params.containerOptions?.lockfiles) {
     const warmed = await runContainerRequest(stub, opts, { ...params, name: "container.prewarm", code: "", args: {} }, started, false, undefined, authorizationRevision);
     if (!warmed.ok) return warmed;
+    prewarmed = true;
     const rehydrated = await runContainerRequest(stub, { ...opts, containerTimeoutMs: 2500 }, {
       ...params, name: "container.rehydrate", code: "", args: { lockfiles: params.containerOptions.lockfiles },
     }, started, false, undefined, authorizationRevision);
     if (!rehydrated.ok) return rehydrated;
+  }
+  if (!prewarmed && (params.name === "Bash" || params.name === "code-exec.execute_bash")) {
+    const warmed = await runContainerRequest(stub, opts, { ...params, name: "container.prewarm", code: "", args: {} }, started, false, undefined, authorizationRevision);
+    if (!warmed.ok) return warmed;
   }
   const result = await runContainerRequest(stub, opts, params, started, false, undefined, authorizationRevision);
   if (result.ok && params.containerOptions?.migration) {

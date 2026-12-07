@@ -419,8 +419,8 @@ describe("Execution Ladder & Code Runner", () => {
       executionId: "validation-worker-attempt-1", workspaceBranch: "race/manual-validation/abc", maxTier: 6 });
 
     expect(result.ok).toBe(true);
-    expect(requests).toHaveLength(1);
-    expect(JSON.parse(requests[0]!.headers.get("x-naelao-container-scope")!).executionId).toBe("validation-worker-attempt-1");
+    expect(requests.map(request => new URL(request.url).pathname)).toEqual(["/prewarm", "/exec"]);
+    for (const request of requests) expect(JSON.parse(request.headers.get("x-naelao-container-scope")!).executionId).toBe("validation-worker-attempt-1");
   });
 
   it("forwards the pinned coordinator head in the authenticated worker runtime scope", async () => {
