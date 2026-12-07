@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0329_llm_token_reservations_project_attribution",
+  "requiredSchemaVersion": "0330_llm_reservations_payer_attribution",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1319,6 +1319,10 @@
     {
       "filename": "0329_llm_token_reservations_project_attribution.sql",
       "sha256": "e05b61125920da9c4953f6338d9853401113704dc807448e40eb885ceeb8ea26"
+    },
+    {
+      "filename": "0330_llm_reservations_payer_attribution.sql",
+      "sha256": "b52957ed2d9899579b28a9e42d8c26aec30fbcb08fcf74e9c7b0f0855e82ce72"
     }
   ]
 }

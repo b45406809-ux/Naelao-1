@@ -8961,6 +8961,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
               body: JSON.stringify({ reservation_id: `${runId}:${++reservationSequence}`, run_id: runId, space_id: spaceId,
                 ...(projectId ? { project_id: projectId } : {}), ...(sessionId ? { chat_id: sessionId } : {}),
+                payer_id: tenantId, ...(userId ? { originator_user_id: userId } : {}),
                 estimated_tokens: estimate.estimatedInputTokens + estimate.reservedOutputTokens,
                 ...(userId ? { payer_user_id: userId } : {}),
                 ...(groupBillingAttribution ? { bot_owner_id: groupBillingAttribution.botOwnerId, group_id: groupBillingAttribution.groupId } : {}),
@@ -12351,7 +12352,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             charge_micros: infraCredits * 10_000, rate_card_version: BILLING_CORE_RATE_CARD_VERSION,
             space_id: spaceId, ...(projectId ? { project_id: projectId } : {}), run_id: runId,
             runtime_tier: typeof tier === "number" ? tier : undefined,
-            payer_kind: "platform",
+            payer_kind: "platform", payer_id: tenantId, ...(userId ? { originator_user_id: userId } : {}),
             ...serviceAttribution,
             decision: "charged", idempotency_key: `run:${runId}:infra`,
           });
@@ -12479,7 +12480,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             ...(providerCostMicros !== undefined ? { providerCostMicros } : {}) } : {}),
           rateCardVersion: runRateCard,
           payer: "platform",
-        }), ...tokenSplit, ...(priceMissing ? { price_missing: true,
+        }), payer_id: tenantId, ...(userId ? { originator_user_id: userId } : {}), ...tokenSplit, ...(priceMissing ? { price_missing: true,
           ...(deferredJob ? { price_cap_micros: deferredJob.maxChargeMicros } : {}) } : {}), ...serviceAttribution });
         if (deferredJob) {
           await this.ctx.storage.put(deferredKey, { ...deferredJob, status: "pending", nextAttemptAt: Date.now() + 1_000 });
@@ -12547,7 +12548,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             ...(providerCostMicros !== undefined ? { provider_cost_micros: providerCostMicros } : {}) }
             : priceMissing ? {} : { cost_credits: tokenCredits }),
           rate_card_version: runRateCard,
-          payer_kind: "plan_quota", decision: "charged",
+          payer_kind: "plan_quota", payer_id: tenantId, ...(userId ? { originator_user_id: userId } : {}), decision: "charged",
           ...tokenSplit, ...(priceMissing ? { price_missing: true,
             ...(deferredJob ? { price_cap_micros: deferredJob.maxChargeMicros } : {}) } : {}),
           ...serviceAttribution,
@@ -12979,6 +12980,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         method: "POST", headers: await this.internalHeaders(args.tenantId, { "content-type": "application/json" }),
         body: JSON.stringify({ reservation_id: `${args.runId}:${args.sequence}`, run_id: args.runId, space_id: args.spaceId,
           ...(args.projectId ? { project_id: args.projectId } : {}), ...(args.chatId ? { chat_id: args.chatId } : {}),
+          payer_id: args.tenantId, ...(args.userId ? { originator_user_id: args.userId } : {}),
           estimated_tokens: estimate.estimatedInputTokens + estimate.reservedOutputTokens,
           max_charge_micros: maxChargeMicros,
           ...(args.payerUserId ? { payer_user_id: args.payerUserId } : {}),

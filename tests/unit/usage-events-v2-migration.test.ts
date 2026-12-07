@@ -12,10 +12,14 @@ describe("usage events v2 migration", () => {
   it("preserves legacy rows while adding scoped reconciliation dimensions and constraints", () => {
     const db = createFakeD1([
       `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
+      readFileSync(join(__dirname, "../../infra/migrations/0098_llm_token_reservations.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0109_usage_events_v2.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0328_llm_token_reservations_max_charge_micros.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0329_llm_token_reservations_project_attribution.sql"), "utf8"),
       "ALTER TABLE usage_events ADD COLUMN service_identity_id TEXT; ALTER TABLE usage_events ADD COLUMN service_authorization_revision TEXT;",
       readFileSync(join(__dirname, "../../infra/migrations/0325_usage_events_micro_usd.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0327_usage_events_price_status.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0330_llm_reservations_payer_attribution.sql"), "utf8"),
     ]);
     db.db.exec("INSERT INTO usage_events(id,org_id,event_type,quantity,recorded_at) VALUES('old','tenant','llm_tokens',50,'2026-01-01T00:00:00Z')");
     const row = db.db.prepare("SELECT schema_version,unit,project_id,payer_kind FROM usage_events WHERE id='old'").get();
@@ -27,10 +31,14 @@ describe("usage events v2 migration", () => {
   it("writes a project wallet event through the real route without duplicating subscription metering", async () => {
     const db = createFakeD1([
       `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
+      readFileSync(join(__dirname, "../../infra/migrations/0098_llm_token_reservations.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0109_usage_events_v2.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0328_llm_token_reservations_max_charge_micros.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0329_llm_token_reservations_project_attribution.sql"), "utf8"),
       "ALTER TABLE usage_events ADD COLUMN service_identity_id TEXT; ALTER TABLE usage_events ADD COLUMN service_authorization_revision TEXT;",
       readFileSync(join(__dirname, "../../infra/migrations/0325_usage_events_micro_usd.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0327_usage_events_price_status.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0330_llm_reservations_payer_attribution.sql"), "utf8"),
     ]);
     const metered: unknown[] = [];
     const token = await mintInternalToken(SECRET, "tenant-a");
@@ -54,10 +62,14 @@ describe("usage events v2 migration", () => {
   it("stores connector attempts with an opaque customer subject and leaves provider cost unassigned", async () => {
     const db = createFakeD1([
       `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
+      readFileSync(join(__dirname, "../../infra/migrations/0098_llm_token_reservations.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0109_usage_events_v2.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0328_llm_token_reservations_max_charge_micros.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0329_llm_token_reservations_project_attribution.sql"), "utf8"),
       "ALTER TABLE usage_events ADD COLUMN service_identity_id TEXT; ALTER TABLE usage_events ADD COLUMN service_authorization_revision TEXT;",
       readFileSync(join(__dirname, "../../infra/migrations/0325_usage_events_micro_usd.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0327_usage_events_price_status.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0330_llm_reservations_payer_attribution.sql"), "utf8"),
     ]);
     const metered: unknown[] = [];
     const token = await mintInternalToken(SECRET, "tenant-a");
@@ -82,10 +94,14 @@ describe("usage events v2 migration", () => {
   it("stores measured Knowledge R2 bytes as usage while leaving storage cost unpriced", async () => {
     const db = createFakeD1([
       `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
+      readFileSync(join(__dirname, "../../infra/migrations/0098_llm_token_reservations.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0109_usage_events_v2.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0328_llm_token_reservations_max_charge_micros.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0329_llm_token_reservations_project_attribution.sql"), "utf8"),
       "ALTER TABLE usage_events ADD COLUMN service_identity_id TEXT; ALTER TABLE usage_events ADD COLUMN service_authorization_revision TEXT;",
       readFileSync(join(__dirname, "../../infra/migrations/0325_usage_events_micro_usd.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0327_usage_events_price_status.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0330_llm_reservations_payer_attribution.sql"), "utf8"),
     ]);
     const metered: unknown[] = [];
     const token = await mintInternalToken(SECRET, "tenant-a");
@@ -107,11 +123,15 @@ describe("usage events v2 migration", () => {
   it("MS-48: persists priced_in_settlement and price_version in metadata_json (migration 0309) and leaves other rows unchanged", async () => {
     const db = createFakeD1([
       `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
+      readFileSync(join(__dirname, "../../infra/migrations/0098_llm_token_reservations.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0109_usage_events_v2.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0328_llm_token_reservations_max_charge_micros.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0329_llm_token_reservations_project_attribution.sql"), "utf8"),
       "ALTER TABLE usage_events ADD COLUMN service_identity_id TEXT; ALTER TABLE usage_events ADD COLUMN service_authorization_revision TEXT;",
       readFileSync(join(__dirname, "../../infra/migrations/0309_usage_events_metadata.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0325_usage_events_micro_usd.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0327_usage_events_price_status.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0330_llm_reservations_payer_attribution.sql"), "utf8"),
     ]);
     const env = { ENVIRONMENT: "test", PLATFORM_SECRET: SECRET, PLATFORM_DB: db,
       QUOTA_CACHE: { async get() { return null; }, async put() {}, async delete() {} }, BILLING_EVENTS: { async send() {} } } as never;
@@ -133,10 +153,14 @@ describe("usage events v2 migration", () => {
   it("MS-48: without migration 0309 a row with no metadata is still written exactly as before", async () => {
     const db = createFakeD1([
       `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
+      readFileSync(join(__dirname, "../../infra/migrations/0098_llm_token_reservations.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0109_usage_events_v2.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0328_llm_token_reservations_max_charge_micros.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0329_llm_token_reservations_project_attribution.sql"), "utf8"),
       "ALTER TABLE usage_events ADD COLUMN service_identity_id TEXT; ALTER TABLE usage_events ADD COLUMN service_authorization_revision TEXT;",
       readFileSync(join(__dirname, "../../infra/migrations/0325_usage_events_micro_usd.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0327_usage_events_price_status.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0330_llm_reservations_payer_attribution.sql"), "utf8"),
     ]);
     const token = await mintInternalToken(SECRET, "tenant-a");
     const response = await billingWorker.fetch(new Request("https://billing.naelao.com/billing/usage", {
@@ -150,10 +174,14 @@ describe("usage events v2 migration", () => {
   it("scopes caller-supplied idempotency keys to the verified tenant", async () => {
     const db = createFakeD1([
       `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
+      readFileSync(join(__dirname, "../../infra/migrations/0098_llm_token_reservations.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0109_usage_events_v2.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0328_llm_token_reservations_max_charge_micros.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0329_llm_token_reservations_project_attribution.sql"), "utf8"),
       "ALTER TABLE usage_events ADD COLUMN service_identity_id TEXT; ALTER TABLE usage_events ADD COLUMN service_authorization_revision TEXT;",
       readFileSync(join(__dirname, "../../infra/migrations/0325_usage_events_micro_usd.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0327_usage_events_price_status.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0330_llm_reservations_payer_attribution.sql"), "utf8"),
     ]);
     const env = { ENVIRONMENT: "test", PLATFORM_SECRET: SECRET, PLATFORM_DB: db,
       QUOTA_CACHE: { async get() { return null; }, async put() {}, async delete() {} }, BILLING_EVENTS: { async send() {} } } as never;
@@ -173,10 +201,14 @@ describe("usage events v2 migration", () => {
   it("returns an admin-facing project usage summary scoped to its tenant, space, and project", async () => {
     const db = createFakeD1([
       `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
+      readFileSync(join(__dirname, "../../infra/migrations/0098_llm_token_reservations.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0109_usage_events_v2.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0328_llm_token_reservations_max_charge_micros.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0329_llm_token_reservations_project_attribution.sql"), "utf8"),
       "ALTER TABLE usage_events ADD COLUMN service_identity_id TEXT; ALTER TABLE usage_events ADD COLUMN service_authorization_revision TEXT;",
       readFileSync(join(__dirname, "../../infra/migrations/0325_usage_events_micro_usd.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0327_usage_events_price_status.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0330_llm_reservations_payer_attribution.sql"), "utf8"),
     ]);
     const insert = db.db.prepare(`INSERT INTO usage_events(id,org_id,space_id,event_type,quantity,recorded_at,unit,cost_credits,
       project_id,installation_id,provider,connector_provider,payer_kind) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`);
@@ -209,10 +241,14 @@ describe("usage events v2 migration", () => {
   it("BYOK OpenRouter tokens are stored ledger-only (not_billable) and never reach subscription metering", async () => {
     const db = createFakeD1([
       `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
+      readFileSync(join(__dirname, "../../infra/migrations/0098_llm_token_reservations.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0109_usage_events_v2.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0328_llm_token_reservations_max_charge_micros.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0329_llm_token_reservations_project_attribution.sql"), "utf8"),
       "ALTER TABLE usage_events ADD COLUMN service_identity_id TEXT; ALTER TABLE usage_events ADD COLUMN service_authorization_revision TEXT;",
       readFileSync(join(__dirname, "../../infra/migrations/0325_usage_events_micro_usd.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0327_usage_events_price_status.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0330_llm_reservations_payer_attribution.sql"), "utf8"),
     ]);
     const metered: unknown[] = [];
     const token = await mintInternalToken(SECRET, "tenant-a");

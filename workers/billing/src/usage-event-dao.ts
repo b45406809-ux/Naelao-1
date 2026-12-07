@@ -15,6 +15,8 @@ export interface UsageEventRowInput {
   priceStatus?: "priced" | "unpriced" | "estimated" | "missing" | null | undefined;
   projectId?: string | null | undefined;
   chatId?: string | null | undefined;
+  payerId?: string | null | undefined;
+  originatorUserId?: string | null | undefined;
   installationId?: string | null | undefined;
   runId?: string | null | undefined;
   provider?: string | null | undefined;
@@ -68,6 +70,14 @@ function prepareUsageEventRow(database: D1Database, event: UsageEventRowInput): 
   if (event.chatId !== undefined && event.chatId !== null) {
     columns.push("chat_id");
     values.push(event.chatId);
+  }
+  if (event.payerId !== undefined && event.payerId !== null) {
+    columns.push("payer_id");
+    values.push(event.payerId);
+  }
+  if (event.originatorUserId !== undefined && event.originatorUserId !== null) {
+    columns.push("originator_user_id");
+    values.push(event.originatorUserId);
   }
   if (event.seedBatchId !== undefined && event.seedBatchId !== null) {
     columns.push("seed_batch_id");

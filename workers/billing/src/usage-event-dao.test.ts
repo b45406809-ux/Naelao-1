@@ -12,7 +12,7 @@ function harness() {
     metadata_json TEXT, input_tokens INTEGER, output_tokens INTEGER, seed_batch_id TEXT,
     charge_micros INTEGER CHECK(charge_micros IS NULL OR charge_micros >= 0),
     provider_cost_micros INTEGER CHECK(provider_cost_micros IS NULL OR provider_cost_micros >= 0),
-    price_status TEXT
+    price_status TEXT, payer_id TEXT, originator_user_id TEXT
   );`]);
   return fake;
 }
@@ -62,6 +62,18 @@ describe("usage event DAO", () => {
       id: "unsafe-money", orgId: "tenant-a", eventType: "llm", quantity: 1, recordedAt: "2026-12-07T00:00:00.000Z",
       eventHash: "hash-unsafe-money", schemaVersion: 2, unit: "tokens", rateCardVersion: "test-v1", providerCostMicros: Number.MAX_SAFE_INTEGER + 1,
     })).rejects.toThrow(RangeError);
+  });
+
+  it("persists the paying tenant and initiating user separately", async () => {
+    const db = harness();
+    await insertUsageEventRow(db as unknown as D1Database, {
+      id: "event-attribution", orgId: "tenant-a", eventType: "llm_tokens", quantity: 10,
+      recordedAt: "2026-12-07T00:00:00.000Z", eventHash: "hash-attribution", schemaVersion: 2,
+      unit: "tokens", rateCardVersion: "test-v1", payerId: "tenant-a", originatorUserId: "user-a",
+    });
+    expect(db.db.prepare("SELECT payer_id,originator_user_id FROM usage_events").get()).toEqual({
+      payer_id: "tenant-a", originator_user_id: "user-a",
+    });
   });
 
   it("rejects a new row without a rate-card version", async () => {

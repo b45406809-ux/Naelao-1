@@ -13,7 +13,7 @@ const USAGE_EVENTS = `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT 
   charge_micros INTEGER,provider_cost_micros INTEGER,price_status TEXT)`;
 
 function makeDb() {
-  const d1 = createFakeD1([USAGE_EVENTS, migration("0098_llm_token_reservations.sql"), migration("0328_llm_token_reservations_max_charge_micros.sql"), migration("0329_llm_token_reservations_project_attribution.sql"), migration("0312_usage_events_token_split.sql"), migration("0152_decision_call_reservations.sql"),
+  const d1 = createFakeD1([USAGE_EVENTS, migration("0098_llm_token_reservations.sql"), migration("0328_llm_token_reservations_max_charge_micros.sql"), migration("0329_llm_token_reservations_project_attribution.sql"), migration("0330_llm_reservations_payer_attribution.sql"), migration("0312_usage_events_token_split.sql"), migration("0152_decision_call_reservations.sql"),
     "ALTER TABLE llm_token_reservations ADD COLUMN service_identity_id TEXT", "ALTER TABLE llm_token_reservations ADD COLUMN service_authorization_revision TEXT",
     migration("0315_group_llm_billing_attribution.sql"),
     "CREATE TABLE subscriptions(org_id TEXT PRIMARY KEY, plan_tier TEXT)", "CREATE TABLE orgs(id TEXT PRIMARY KEY, plan_tier TEXT, allow_quota_overage INTEGER NOT NULL DEFAULT 0)"]);
@@ -59,7 +59,7 @@ describe("llm reservation trim", () => {
 
   it("persists caller, guest-owner and group attribution through reservation settlement", async () => {
     const db = makeDb();
-    const attribution = { payer_user_id: "caller-a", bot_owner_id: "owner-b", group_id: "group-1", project_id: "project-a", chat_id: "chat-a" };
+    const attribution = { payer_user_id: "caller-a", bot_owner_id: "owner-b", group_id: "group-1", project_id: "project-a", chat_id: "chat-a", payer_id: "org-a", originator_user_id: "caller-a" };
     expect((await post(db, "/internal/usage/llm-tokens/reservations/reserve", {
       reservation_id: "group-run:1", run_id: "group-run", space_id: "s", estimated_tokens: 100, ...attribution,
     })).status).toBe(201);
@@ -71,9 +71,9 @@ describe("llm reservation trim", () => {
       run_id: "group-run", actual_tokens: 73, input_tokens: 60, output_tokens: 13,
       model_id: "openrouter/example/model", cost_credits: 4,
     })).status).toBe(200);
-    expect(db.db.prepare("SELECT payer_user_id,bot_owner_id,group_id,project_id,chat_id,status FROM llm_token_reservations WHERE id='group-run:1'").get())
+    expect(db.db.prepare("SELECT payer_user_id,bot_owner_id,group_id,project_id,chat_id,payer_id,originator_user_id,status FROM llm_token_reservations WHERE id='group-run:1'").get())
       .toEqual({ ...attribution, status: "settled" });
-    expect(db.db.prepare("SELECT payer_user_id,bot_owner_id,group_id,project_id,chat_id,quantity,input_tokens,output_tokens,provider,model_id FROM usage_events WHERE run_id='group-run' AND event_type='llm_tokens'").get())
+    expect(db.db.prepare("SELECT payer_user_id,bot_owner_id,group_id,project_id,chat_id,payer_id,originator_user_id,quantity,input_tokens,output_tokens,provider,model_id FROM usage_events WHERE run_id='group-run' AND event_type='llm_tokens'").get())
       .toEqual({ ...attribution, quantity: 73, input_tokens: 60, output_tokens: 13, provider: "openrouter", model_id: "openrouter/example/model" });
     for (let i = 0; i < 5; i++) {
       expect(await post(db, "/internal/usage/llm-tokens/reservations/settle", {
@@ -83,6 +83,24 @@ describe("llm reservation trim", () => {
     }
     expect(db.db.prepare("SELECT COUNT(*) AS n FROM usage_events WHERE run_id='group-run' AND event_type='llm_tokens'").get())
       .toEqual({ n: 1 });
+    expect(db.db.prepare("SELECT payer_id,originator_user_id FROM usage_events WHERE run_id='group-run' AND event_type='llm_tokens'").get())
+      .toEqual({ payer_id: "org-a", originator_user_id: "caller-a" });
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/reserve", {
+      reservation_id: "group-run-2:1", run_id: "group-run-2", space_id: "s", estimated_tokens: 50, ...attribution,
+    })).status).toBe(201);
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/settle", {
+      run_id: "group-run-2", actual_tokens: 47,
+    })).status).toBe(200);
+    const perRun = db.db.prepare("SELECT run_id,SUM(quantity) AS quantity FROM usage_events WHERE project_id='project-a' AND event_type='llm_tokens' GROUP BY run_id ORDER BY run_id").all();
+    expect(perRun).toEqual([{ run_id: "group-run", quantity: 73 }, { run_id: "group-run-2", quantity: 47 }]);
+    const token = await mintInternalToken(SECRET, "org-a");
+    const summary = await billing.fetch(new Request("http://billing/internal/usage/project-summary?space_id=s&project_id=project-a&days=1", {
+      headers: { "x-naelao-tenant-id": "org-a", "x-naelao-internal-token": token },
+    }), { PLATFORM_DB: db, PLATFORM_SECRET: SECRET } as never, { waitUntil() {} } as never);
+    expect(summary.status).toBe(200);
+    const summaryBody = await summary.json() as { project_id: string; breakdown: Array<{ event_type: string; quantity: number }> };
+    expect(summaryBody.project_id).toBe("project-a");
+    expect(summaryBody.breakdown.filter(row => row.event_type === "llm_tokens").reduce((total, row) => total + row.quantity, 0)).toBe(120);
   });
 
   it("stores provider priced LLM settlement in micro-USD and leaves integer credits unset", async () => {

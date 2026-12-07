@@ -59,6 +59,7 @@ function harness(planTier = "free", composed?: boolean) {
     readFileSync(join(__dirname, "../../../infra/migrations/0315_group_llm_billing_attribution.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0325_usage_events_micro_usd.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0327_usage_events_price_status.sql"), "utf8"),
+    readFileSync(join(__dirname, "../../../infra/migrations/0330_llm_reservations_payer_attribution.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0180_managed_service_credit_reservations.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0181_managed_service_ownership_and_audit.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0182_managed_service_plan_entitlements.sql"), "utf8"),
