@@ -61,4 +61,29 @@ describe("interrupted run checkpoint", () => {
     expect(storage.sql.exec("SELECT status,continued_run_id FROM interrupted_runs WHERE run_id='run-original'").toArray()[0])
       .toMatchObject({ status: "continued" });
   });
+
+  it("recovers only completed step boundaries after a DO instance is reconstructed", () => {
+    const storage = createDOStorage();
+    const makeAgent = () => new NaelaoAgentDO({ storage, id: { toString: () => "agent-do" } } as never,
+      { PLATFORM_SECRET: "test-secret" } as never);
+    const first = makeAgent();
+    (first as unknown as { ensureInit(): void }).ensureInit();
+    const open = (first as unknown as { openDurableRun(runId: string, sessionId: string): void }).openDurableRun.bind(first);
+    const report = (first as unknown as { buildLiveProgressReporter(runId: string, sessionId: string): (step: Record<string, unknown>) => void })
+      .buildLiveProgressReporter.bind(first);
+    open("run-evicted", "session-a");
+    const progress = report("run-evicted", "session-a");
+    progress({ phase: "run", name: "mail.send", ok: true, duration_ms: 1, params: { to: "test@example.com" }, output: { id: "m-1" } });
+    progress({ phase: "run", name: "crm.update", partial: true, params: { id: "c-1" } });
+
+    const restarted = makeAgent();
+    (restarted as unknown as { ensureInit(): void }).ensureInit();
+    const read = (restarted as unknown as { readDurableRun(runId: string): { steps: Array<{ name?: string; ok?: boolean }> } | null }).readDurableRun.bind(restarted);
+    const recovered = read("run-evicted");
+    expect(recovered?.steps).toHaveLength(2);
+    expect(recovered?.steps[0]).toMatchObject({ name: "mail.send", ok: true });
+    expect(recovered?.steps[1]).toMatchObject({ name: "crm.update" });
+    expect(recovered?.steps[1]?.ok).toBeUndefined();
+    expect(recovered?.steps.filter(step => typeof step.ok === "boolean").map(step => step.name)).toEqual(["mail.send"]);
+  });
 });
