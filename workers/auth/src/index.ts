@@ -8,6 +8,8 @@ export interface AuthEnv {
   JWT_SECRET: string;
   JWT_EXPIRY_SECONDS?: string;
   PLATFORM_SECRET: string;
+  QA_SEED_ENABLED?: string;
+  QA_SEED_SECRET?: string;
   PLATFORM_DB: D1Database;
   NOTIFICATIONS_WORKER?: Fetcher;
   AGENTPORT_WORKER?: Fetcher;
@@ -184,6 +186,35 @@ app.use("*", async (c, next) => {
 });
 
 app.get("/health", (c) => c.json({ status: "ok", ok: true, service: "auth", env: c.env.ENVIRONMENT }));
+
+function equalSecret(a: string, b: string): boolean {
+  if (!a || a.length !== b.length) return false;
+  let difference = 0;
+  for (let index = 0; index < a.length; index += 1) difference |= a.charCodeAt(index) ^ b.charCodeAt(index);
+  return difference === 0;
+}
+
+// Staging-only opt-in for the authenticated tenant owner to mark this freshly created org as a
+// disposable QA lab. The shared internal token proves tenant scope; the separate QA secret is
+// the second gate. No request body can select a different tenant or owner.
+app.post("/internal/qa/seed-org", async (c) => {
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  const userId = c.req.header("x-naelao-user-id") ?? "";
+  const enabled = c.env.ENVIRONMENT === "staging" && c.env.QA_SEED_ENABLED === "true";
+  const qaSecret = c.env.QA_SEED_SECRET ?? "";
+  if (!enabled || !qaSecret || !tenantId || !userId
+    || !await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET)
+    || !equalSecret(qaSecret, c.req.header("x-naelao-qa-seed-secret") ?? "")) {
+    return c.json({ error_code: "not_found" }, 404);
+  }
+  const owner = await c.env.PLATFORM_DB.prepare("SELECT id FROM orgs WHERE id=? AND owner_id=? AND status='active'")
+    .bind(tenantId, userId).first<{ id: string }>();
+  if (!owner) return c.json({ error_code: "not_found" }, 404);
+  const result = await c.env.PLATFORM_DB.prepare("UPDATE orgs SET qa_lab=1 WHERE id=? AND owner_id=? AND status='active'")
+    .bind(tenantId, userId).run();
+  if ((result.meta?.changes ?? 0) < 1) return c.json({ error_code: "not_found" }, 404);
+  return c.json({ qa_lab: true });
+});
 
 // ── POST /login ───────────────────────────────────────────────────────────────
 app.post("/login", async (c) => {

@@ -14,6 +14,7 @@ crons = ["*/5 * * * *"]
 [vars]
 ENVIRONMENT = "development"
 JWT_EXPIRY_SECONDS = "3600"
+QA_SEED_ENABLED = "false"
 # Launch-readiness audit follow-up — builder password reset. Public base URL of apps/dashboard,
 # used to build a clickable reset link. Left empty rather than guessing a production domain —
 # when unset, the reset email still carries a raw token the dashboard's reset page accepts
@@ -42,14 +43,14 @@ service = "agentport-api"
 # ([[d1_databases]], [[services]]) DO inherit from the top level, so they don't.
 [env.staging]
 name = "naelao-auth-staging"
-vars = { ENVIRONMENT = "staging", JWT_EXPIRY_SECONDS = "3600", BUILDER_DASHBOARD_URL = "https://staging-dash.naelao.com" }
+vars = { ENVIRONMENT = "staging", JWT_EXPIRY_SECONDS = "3600", BUILDER_DASHBOARD_URL = "https://staging-dash.naelao.com", QA_SEED_ENABLED = "true" }
 
 [env.staging.triggers]
 crons = ["*/5 * * * *"]
 
 [env.production]
 name = "naelao-auth-production"
-vars = { ENVIRONMENT = "production", JWT_EXPIRY_SECONDS = "3600", BUILDER_DASHBOARD_URL = "https://dash.naelao.com" }
+vars = { ENVIRONMENT = "production", JWT_EXPIRY_SECONDS = "3600", BUILDER_DASHBOARD_URL = "https://dash.naelao.com", QA_SEED_ENABLED = "false" }
 
 [env.production.triggers]
 crons = ["*/5 * * * *"]
