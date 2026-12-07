@@ -29,6 +29,7 @@ import { isDevelopmentCheckoutAllowed } from "./checkout-policy.js";
 import { diagnoseBindingLimit, externalLimitAdmission, parseExternalLimits, type BindingLimit, type ExternalLimit } from "./composed-limits.js";
 import { legacyReserveQuoteRules, offeringReserveRules, resolveOfferingReserveRules } from "./managed-reserve-policy.js";
 import { isDunningEventMessage } from "@naelao/types";
+import { insertUsageEventRow } from "./usage-event-dao.js";
 export { settleTemplateSubscriptionPayment } from "./settlement.js";
 
 export interface BillingEnv {
@@ -600,9 +601,6 @@ app.post("/billing/usage", async (c) => {
       ...(body.price_version !== undefined ? { price_version: body.price_version } : {}),
       ...(body.price_missing !== undefined ? { price_missing: body.price_missing } : {}) })
     : null;
-  // Migration 0312 adds the token-split columns; they are named only when the caller supplied them.
-  const splitColumns = [...(body.input_tokens !== undefined ? ["input_tokens"] : []), ...(body.output_tokens !== undefined ? ["output_tokens"] : [])];
-  const splitValues = [...(body.input_tokens !== undefined ? [body.input_tokens] : []), ...(body.output_tokens !== undefined ? [body.output_tokens] : [])];
   if ((body.service_identity_id === undefined) !== (body.service_authorization_revision === undefined)
     || (body.service_identity_id !== undefined && (!/^scheduled_job:[A-Za-z0-9_-]{1,128}$/.test(body.service_identity_id)
       || typeof body.service_authorization_revision !== "string" || body.service_authorization_revision.length < 1
@@ -632,43 +630,37 @@ app.post("/billing/usage", async (c) => {
   }
 
   // G-AN09: INSERT OR IGNORE on event_hash — if duplicate, silently skip (idempotent)
-  // The metadata_json column exists only after migration 0309; the statement names it only for rows that carry metadata.
-  const result = await c.env.PLATFORM_DB.prepare(
-    `INSERT OR IGNORE INTO usage_events (id, org_id, space_id, event_type, quantity, recorded_at, event_hash,
-       schema_version,unit,rate_card_version,cost_credits,project_id,installation_id,run_id,provider,model_id,connector_provider,runtime_tier,subject_hash,payer_kind,decision,service_identity_id,service_authorization_revision${metadataJson !== null ? ",metadata_json" : ""}${splitColumns.map(c => `,${c}`).join("")})
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?${metadataJson !== null ? ", ?" : ""}${splitColumns.map(() => ", ?").join("")})`
-  )
-    .bind(
-      id,
-      orgId,
-      body.space_id ?? null,
-      body.event_type,
-      quantity,
-      now,
-      eventHash,
-      schemaVersion,
-      unit,
-      recordedRateCardVersion ?? null,
-      recordedCostCredits ?? null,
-      body.project_id ?? null,
-      body.installation_id ?? null,
-      body.run_id ?? null,
-      body.provider ?? null,
-      body.model_id ?? null,
-      body.connector_provider ?? null,
-      body.runtime_tier ?? null,
-      body.subject_hash ?? null,
-      body.payer_kind ?? null,
-      body.decision ?? null,
-      body.service_identity_id ?? null,
-      body.service_authorization_revision ?? null,
-      ...(metadataJson !== null ? [metadataJson] : []),
-      ...splitValues,
-    )
-    .run();
+  const result = await insertUsageEventRow(c.env.PLATFORM_DB, {
+    id,
+    orgId,
+    spaceId: body.space_id,
+    eventType: body.event_type,
+    quantity,
+    recordedAt: now,
+    eventHash,
+    schemaVersion,
+    unit,
+    rateCardVersion: recordedRateCardVersion,
+    costCredits: recordedCostCredits,
+    projectId: body.project_id,
+    installationId: body.installation_id,
+    runId: body.run_id,
+    provider: body.provider,
+    modelId: body.model_id,
+    connectorProvider: body.connector_provider,
+    runtimeTier: body.runtime_tier,
+    subjectHash: body.subject_hash,
+    payerKind: body.payer_kind,
+    decision: body.decision,
+    serviceIdentityId: body.service_identity_id,
+    serviceAuthorizationRevision: body.service_authorization_revision,
+    metadataJson,
+    inputTokens: body.input_tokens,
+    outputTokens: body.output_tokens,
+  });
 
   // If INSERT was ignored (duplicate), return success without re-enqueuing
-  if (result.meta.changes === 0) {
+  if (!result.inserted) {
     return c.json({ recorded: false, deduplicated: true, id }, 200);
   }
 

@@ -19,6 +19,25 @@ class QaLabMigrationTest(unittest.TestCase):
         with self.assertRaises(sqlite3.IntegrityError):
             db.execute("UPDATE orgs SET qa_lab=2 WHERE id='lab'")
 
+    def test_usage_seed_batch_is_nullable_and_additive(self):
+        db = sqlite3.connect(":memory:")
+        db.executescript("CREATE TABLE invoices(stripe_invoice_id TEXT); CREATE TABLE subscriptions(org_id TEXT PRIMARY KEY);")
+        migrations = [
+            "0007_billing_meters.sql",
+            "0032_usage_events_idempotency.sql",
+            "0109_usage_events_v2.sql",
+            "0309_usage_events_metadata.sql",
+            "0312_usage_events_token_split.sql",
+            "0322_usage_events_qa_seed_batch.sql",
+        ]
+        for migration in migrations:
+            db.executescript((ROOT / "infra/migrations" / migration).read_text())
+        db.execute("INSERT INTO usage_events(id,org_id,event_type,recorded_at) VALUES('ordinary','tenant','api_call','2026-12-07')")
+        self.assertIsNone(db.execute("SELECT seed_batch_id FROM usage_events WHERE id='ordinary'").fetchone()[0])
+        db.execute("UPDATE usage_events SET seed_batch_id='batch-1' WHERE id='ordinary'")
+        self.assertEqual(db.execute("SELECT seed_batch_id FROM usage_events WHERE id='ordinary'").fetchone()[0], "batch-1")
+        self.assertIsNotNone(db.execute("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_usage_events_seed_batch'").fetchone())
+
 
 if __name__ == "__main__":
     unittest.main()
