@@ -12476,21 +12476,38 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // project chats and their delegated workers — counts against the tenant's monthly plan
       // quota. One plan-quota event per run; project spend caps are tallied separately above.
       if (llmQuotaReserved) {
+        const deferredKey = `llm-deferred-price:${runId}`;
+        let deferredJob: DeferredOpenRouterPriceJob | undefined;
+        if (priceMissing && model?.startsWith("openrouter/") && params.providerGenerationIds?.length) {
+          const reservations = await this.ctx.storage.list<{ maxChargeMicros?: number }>({ prefix: `llm-price-reservation:${runId}:`, limit: 1000 });
+          const capValues = [...reservations.values()].map((reservation) => reservation?.maxChargeMicros)
+            .filter((value): value is number => Number.isSafeInteger(value) && (value ?? 0) > 0);
+          const maxChargeMicros = capValues.reduce((sum, value) => sum + value, 0);
+          if (capValues.length && Number.isSafeInteger(maxChargeMicros) && maxChargeMicros > 0) {
+            deferredJob = { ...createDeferredOpenRouterPriceJob({ tenantId, runId, reservationId: runId, model,
+              generationIds: params.providerGenerationIds, inputTokens, outputTokens, maxChargeMicros,
+              ...(modelPricing ? { fallbackInputUsdPerToken: modelPricing.inputUsdPerToken * 1.1,
+                fallbackOutputUsdPerToken: modelPricing.outputUsdPerToken * 1.1 } : {}) }),
+              status: "awaiting_settlement", actualTokens: tokensUsed, rateCardVersion: runRateCard, nextAttemptAt: Date.now() };
+            await this.ctx.storage.put(deferredKey, deferredJob);
+            await this.rescheduleAgentAlarm();
+          }
+        }
         const settledReservation = await this.settleLlmTokenReservation(tenantId, runId, tokensUsed, notes, {
           model_id: model ?? DEFAULT_WORKING_MODEL, cost_credits: tokenCredits,
           rate_card_version: runRateCard,
           ...(billedFromProviderCost && providerCostUsd !== undefined ? { provider_cost_usd: providerCostUsd } : {}),
           ...tokenSplit, ...(priceMissing ? { price_missing: true } : {}),
         });
-        if (priceMissing && model?.startsWith("openrouter/") && settledReservation?.max_charge_micros
-            && params.providerGenerationIds?.length) {
-          const job = createDeferredOpenRouterPriceJob({ tenantId, runId, reservationId: runId, model,
-            generationIds: params.providerGenerationIds, inputTokens, outputTokens,
-            maxChargeMicros: settledReservation.max_charge_micros,
-            ...(modelPricing ? { fallbackInputUsdPerToken: modelPricing.inputUsdPerToken * 1.1,
-              fallbackOutputUsdPerToken: modelPricing.outputUsdPerToken * 1.1 } : {}) });
-          await this.ctx.storage.put(`llm-deferred-price:${runId}`, job);
+        if (settledReservation) await this.deleteDeferredPriceReservationMetadata(runId);
+        if (deferredJob && settledReservation?.max_charge_micros === deferredJob.maxChargeMicros) {
+          await this.ctx.storage.put(deferredKey, { ...deferredJob, status: "pending", nextAttemptAt: Date.now() + 1_000 });
           await this.rescheduleAgentAlarm();
+        } else if (deferredJob && settledReservation) {
+          await this.ctx.storage.put(deferredKey, { ...deferredJob, status: "review", nextAttemptAt: 0, failure: "billing_reservation_cap_mismatch" });
+        } else if (deferredJob) {
+          await this.ctx.storage.put(deferredKey, { ...deferredJob, attempts: deferredJob.attempts + 1,
+            nextAttemptAt: Date.now() + retryDelayMs(null, deferredJob.attempts + 1), failure: "billing_settlement_acknowledgement_missing" });
         } else if (priceMissing && model?.startsWith("openrouter/")) {
           notes.push(!params.providerGenerationIds?.length
             ? "Billing: provider cost is missing and no generation ID was returned; usage requires manual price review."
@@ -12727,6 +12744,25 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const jobs = await this.ctx.storage.list<DeferredOpenRouterPriceJob>({ prefix: "llm-deferred-price:", limit: 1000 });
     for (const [key, job] of jobs) {
       if (!job || job.status === "settled" || job.status === "estimated" || job.status === "review" || job.nextAttemptAt > now) continue;
+      if (job.status === "awaiting_settlement") {
+        const retryNotes: string[] = [];
+        const settlement = await this.settleLlmTokenReservation(job.tenantId, job.runId, job.actualTokens ?? job.inputTokens + job.outputTokens, retryNotes, {
+          model_id: job.model, cost_credits: 0, rate_card_version: job.rateCardVersion ?? BILLING_CORE_RATE_CARD_VERSION,
+          input_tokens: job.inputTokens, output_tokens: job.outputTokens, price_missing: true,
+        });
+        if (settlement?.max_charge_micros === job.maxChargeMicros) {
+          const { failure: _failure, ...pendingJob } = job;
+          await this.ctx.storage.put(key, { ...pendingJob, status: "pending", nextAttemptAt: Date.now() + 1_000 });
+          await this.deleteDeferredPriceReservationMetadata(job.runId);
+        } else if (settlement) {
+          await this.ctx.storage.put(key, { ...job, status: "review", nextAttemptAt: 0, failure: "billing_reservation_cap_mismatch" });
+        } else {
+          const attempts = job.attempts + 1;
+          await this.ctx.storage.put(key, { ...job, attempts, status: attempts >= 12 ? "review" : "awaiting_settlement",
+            nextAttemptAt: attempts >= 12 ? 0 : Date.now() + retryDelayMs(null, attempts), failure: "billing_settlement_acknowledgement_missing" });
+        }
+        continue;
+      }
       let usageCostUsd: number | undefined;
       if (now < job.deadlineAt) {
         if (!this.env.OPENROUTER_API_KEY) {
@@ -12797,6 +12833,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     }
   }
 
+  private async deleteDeferredPriceReservationMetadata(runId: string): Promise<void> {
+    const reservations = await this.ctx.storage.list({ prefix: `llm-price-reservation:${runId}:`, limit: 1000 });
+    for (const key of reservations.keys()) await this.ctx.storage.delete(key);
+  }
+
   private async reserveRunInferenceCost(args: {
     spaceId: string; tenantId: string; projectId: string | undefined; userId: string | undefined; callerRole: string | undefined; hasSpendCap: boolean;
     runId: string; model: string; serializedRequestBytes: number; maxOutputTokens: number; sequence: number;
@@ -12823,6 +12864,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       }));
       if (response.status === 402) return false;
       if (!response.ok) throw new Error("monthly_llm_quota_reservation_unavailable");
+      await this.ctx.storage.put(`llm-price-reservation:${args.runId}:${args.sequence}`, { maxChargeMicros, reservationId: `${args.runId}:${args.sequence}` });
       args.onReserved("plan");
     }
     if (args.projectId && args.hasSpendCap) {

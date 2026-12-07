@@ -21,6 +21,24 @@ function agentWithJobs(jobs: Map<string, unknown>, billingFetch: (request: Reque
 afterEach(() => vi.unstubAllGlobals());
 
 describe("deferred OpenRouter price reconciliation", () => {
+  it("persists the admission cap alongside each successful plan reservation", async () => {
+    const jobs = new Map<string, unknown>();
+    let admittedBody: Record<string, unknown> = {};
+    const { agent } = agentWithJobs(jobs, async (request) => {
+      admittedBody = await request.json() as Record<string, unknown>;
+      return Response.json({ reserved: true }, { status: 201 });
+    });
+    const reserved = await (agent as unknown as { reserveRunInferenceCost(args: Record<string, unknown>): Promise<boolean> }).reserveRunInferenceCost({
+      spaceId: "space-1", tenantId: "tenant-1", projectId: undefined, userId: undefined, callerRole: "viewer", hasSpendCap: false,
+      runId: "run-reserve", model: "openrouter/vendor/model", serializedRequestBytes: 100, maxOutputTokens: 100, sequence: 1,
+      modelPricing: { inputUsdPerToken: 0.000001, outputUsdPerToken: 0.000001 }, onReserved: () => {},
+    });
+    expect(reserved).toBe(true);
+    expect(admittedBody.max_charge_micros).toBeGreaterThan(0);
+    expect(jobs.get("llm-price-reservation:run-reserve:1")).toMatchObject({ maxChargeMicros: admittedBody.max_charge_micros,
+      reservationId: "run-reserve:1" });
+  });
+
   it("queries each saved generation and reprices the missing ledger row once", async () => {
     const now = Date.now();
     const job = createDeferredOpenRouterPriceJob({ tenantId: "tenant-1", runId: "run-1", reservationId: "run-1",
@@ -64,5 +82,43 @@ describe("deferred OpenRouter price reconciliation", () => {
     expect(fetch).not.toHaveBeenCalled();
     expect(billing.fetch).toHaveBeenCalledOnce();
     expect(jobs.get("llm-deferred-price:run-2")).toMatchObject({ status: "estimated", settledChargeMicros: 60 });
+  });
+
+  it("replays settlement after a lost acknowledgement across a Durable Object restart", async () => {
+    const now = Date.now();
+    const job = createDeferredOpenRouterPriceJob({ tenantId: "tenant-1", runId: "run-3", reservationId: "run-3",
+      model: "openrouter/vendor/model", generationIds: ["gen-ghi-789"], inputTokens: 80, outputTokens: 20, maxChargeMicros: 15_000 }, now - 1_000);
+    const jobs = new Map<string, unknown>([["llm-deferred-price:run-3", { ...job, status: "awaiting_settlement", actualTokens: 100,
+      rateCardVersion: "test-card", nextAttemptAt: 0 }]]);
+    let settlementCalls = 0;
+    let reprices = 0;
+    const billingFetch = vi.fn(async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      if (path.endsWith("/settle")) {
+        settlementCalls++;
+        return settlementCalls === 1 ? Response.json({ error_code: "temporary" }, { status: 503 }) : Response.json({ settled: true, max_charge_micros: 15_000 });
+      }
+      if (path.endsWith("/reprice")) { reprices++; return Response.json({ repriced: true }); }
+      throw new Error(`unexpected_billing_route:${path}`);
+    });
+    const createAgent = () => agentWithJobs(jobs, billingFetch).agent;
+    const generationFetch = vi.fn(async () => Response.json({ data: { id: "gen-ghi-789", model: "openrouter/vendor/model",
+      tokens_prompt: 80, tokens_completion: 20, total_cost: 0.001, created_at: new Date(now).toISOString() } }));
+    vi.stubGlobal("fetch", generationFetch);
+
+    await (createAgent() as unknown as { reconcileDeferredOpenRouterPrices(): Promise<void> }).reconcileDeferredOpenRouterPrices();
+    expect(jobs.get("llm-deferred-price:run-3")).toMatchObject({ status: "awaiting_settlement", attempts: 1 });
+    const afterRestart = jobs.get("llm-deferred-price:run-3") as { nextAttemptAt: number };
+    jobs.set("llm-deferred-price:run-3", { ...afterRestart, nextAttemptAt: 0 });
+    await (createAgent() as unknown as { reconcileDeferredOpenRouterPrices(): Promise<void> }).reconcileDeferredOpenRouterPrices();
+    expect(jobs.get("llm-deferred-price:run-3")).toMatchObject({ status: "pending" });
+    const pending = jobs.get("llm-deferred-price:run-3") as { nextAttemptAt: number };
+    jobs.set("llm-deferred-price:run-3", { ...pending, nextAttemptAt: 0 });
+    await (createAgent() as unknown as { reconcileDeferredOpenRouterPrices(): Promise<void> }).reconcileDeferredOpenRouterPrices();
+
+    expect(settlementCalls).toBe(2);
+    expect(reprices).toBe(1);
+    expect(generationFetch).toHaveBeenCalledOnce();
+    expect(jobs.get("llm-deferred-price:run-3")).toMatchObject({ status: "settled", settledChargeMicros: 1_150 });
   });
 });
