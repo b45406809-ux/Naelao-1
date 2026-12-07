@@ -18,32 +18,33 @@ export function usageCategory(eventType: string): UsageCategory {
   return "other";
 }
 
-interface Row { event_type: string; model_id: string | null; payer_kind: string | null; day: string; quantity: number; cost_credits: number; events: number }
+interface Row { event_type: string; model_id: string | null; payer_kind: string | null; day: string; quantity: number; cost_credits: number; events: number; unpriced_events?: number }
 
 export interface UsageSummary {
   tenant_id: string; space_id: string;
   period: { from: string; to: string };
-  totals: { cost_credits: number; events: number };
-  by_category: Record<string, { cost_credits: number; events: number }>;
-  by_model: Array<{ model_id: string; tokens: number; cost_credits: number; events: number }>;
+  totals: { cost_credits: number; events: number; unpriced_events: number };
+  by_category: Record<string, { cost_credits: number; events: number; unpriced_events: number }>;
+  by_model: Array<{ model_id: string; tokens: number; cost_credits: number; events: number; unpriced_events: number }>;
   by_day: Record<string, number>;
-  by_payer_kind: Record<string, { cost_credits: number; events: number }>;
+  by_payer_kind: Record<string, { cost_credits: number; events: number; unpriced_events: number }>;
 }
 
 export function aggregateUsage(rows: Row[], base: { tenant_id: string; space_id: string; from: string; to: string }): UsageSummary {
   const out: UsageSummary = { tenant_id: base.tenant_id, space_id: base.space_id, period: { from: base.from, to: base.to },
-    totals: { cost_credits: 0, events: 0 }, by_category: {}, by_model: [], by_day: {}, by_payer_kind: {} };
-  const models = new Map<string, { tokens: number; cost_credits: number; events: number }>();
+    totals: { cost_credits: 0, events: 0, unpriced_events: 0 }, by_category: {}, by_model: [], by_day: {}, by_payer_kind: {} };
+  const models = new Map<string, { tokens: number; cost_credits: number; events: number; unpriced_events: number }>();
   for (const r of rows) {
     const cost = Number(r.cost_credits) || 0, events = Number(r.events) || 0;
-    out.totals.cost_credits += cost; out.totals.events += events;
+    const unpricedEvents = Number(r.unpriced_events) || 0;
+    out.totals.cost_credits += cost; out.totals.events += events; out.totals.unpriced_events += unpricedEvents;
     const cat = usageCategory(r.event_type);
-    const c = out.by_category[cat] ??= { cost_credits: 0, events: 0 }; c.cost_credits += cost; c.events += events;
-    const p = out.by_payer_kind[r.payer_kind ?? "unknown"] ??= { cost_credits: 0, events: 0 }; p.cost_credits += cost; p.events += events;
+    const c = out.by_category[cat] ??= { cost_credits: 0, events: 0, unpriced_events: 0 }; c.cost_credits += cost; c.events += events; c.unpriced_events += unpricedEvents;
+    const p = out.by_payer_kind[r.payer_kind ?? "unknown"] ??= { cost_credits: 0, events: 0, unpriced_events: 0 }; p.cost_credits += cost; p.events += events; p.unpriced_events += unpricedEvents;
     out.by_day[r.day] = (out.by_day[r.day] ?? 0) + cost;
     if (cat === "models" && r.model_id) {
-      const m = models.get(r.model_id) ?? { tokens: 0, cost_credits: 0, events: 0 };
-      m.tokens += Number(r.quantity) || 0; m.cost_credits += cost; m.events += events; models.set(r.model_id, m);
+      const m = models.get(r.model_id) ?? { tokens: 0, cost_credits: 0, events: 0, unpriced_events: 0 };
+      m.tokens += Number(r.quantity) || 0; m.cost_credits += cost; m.events += events; m.unpriced_events += unpricedEvents; models.set(r.model_id, m);
     }
   }
   out.by_model = [...models].map(([model_id, v]) => ({ model_id, ...v })).sort((a, b) => b.cost_credits - a.cost_credits || b.tokens - a.tokens).slice(0, 50);
@@ -70,7 +71,8 @@ export async function usageSummaryHandler(c: Ctx): Promise<Response> {
   if (to.getTime() - from.getTime() > USAGE_MAX_DAYS * 86_400_000) return c.json({ error_code: "range_too_large", max_days: USAGE_MAX_DAYS }, 400);
   const result = await c.env.PLATFORM_DB.prepare(`SELECT event_type, model_id, payer_kind, substr(recorded_at,1,10) AS day,
       COALESCE(SUM(quantity),0) AS quantity,
-      COALESCE(SUM(CASE WHEN charge_micros IS NOT NULL THEN charge_micros / 10000.0 ELSE cost_credits END),0) AS cost_credits, COUNT(*) AS events
+      COALESCE(SUM(CASE WHEN charge_micros IS NOT NULL THEN charge_micros / 10000.0 ELSE cost_credits END),0) AS cost_credits, COUNT(*) AS events,
+      COALESCE(SUM(CASE WHEN price_status IN ('unpriced','missing') OR (price_status IS NULL AND charge_micros IS NULL AND cost_credits IS NULL) THEN 1 ELSE 0 END),0) AS unpriced_events
     FROM usage_events WHERE org_id=? AND space_id=? AND recorded_at>=? AND recorded_at<?
     GROUP BY event_type, model_id, payer_kind, substr(recorded_at,1,10) LIMIT 5000`)
     .bind(tenantId, spaceId, toSql(from), toSql(to)).all<Row>();

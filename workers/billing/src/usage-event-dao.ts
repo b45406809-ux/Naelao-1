@@ -12,6 +12,7 @@ export interface UsageEventRowInput {
   costCredits?: number | null | undefined;
   chargeMicros?: number | null | undefined;
   providerCostMicros?: number | null | undefined;
+  priceStatus?: "priced" | "unpriced" | "estimated" | "missing" | null | undefined;
   projectId?: string | null | undefined;
   installationId?: string | null | undefined;
   runId?: string | null | undefined;
@@ -71,6 +72,11 @@ function prepareUsageEventRow(database: D1Database, event: UsageEventRowInput): 
   if (event.providerCostMicros !== undefined && event.providerCostMicros !== null) {
     columns.push("provider_cost_micros");
     values.push(event.providerCostMicros);
+  }
+  if (event.priceStatus !== undefined && event.priceStatus !== null) {
+    if (!["priced", "unpriced", "estimated", "missing"].includes(event.priceStatus)) throw new RangeError("priceStatus is invalid");
+    columns.push("price_status");
+    values.push(event.priceStatus);
   }
   return database.prepare(
     `INSERT OR IGNORE INTO usage_events (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})`

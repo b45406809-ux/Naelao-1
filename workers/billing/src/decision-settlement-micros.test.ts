@@ -12,7 +12,7 @@ function harness() {
     "CREATE TABLE spaces(id TEXT PRIMARY KEY)",
     `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL,
       recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE,schema_version INTEGER NOT NULL,unit TEXT NOT NULL,rate_card_version TEXT,cost_credits INTEGER,
-      project_id TEXT,run_id TEXT,provider TEXT,model_id TEXT,payer_kind TEXT,decision TEXT,charge_micros INTEGER,provider_cost_micros INTEGER)`,
+      project_id TEXT,run_id TEXT,provider TEXT,model_id TEXT,payer_kind TEXT,decision TEXT,charge_micros INTEGER,provider_cost_micros INTEGER,price_status TEXT)`,
     `CREATE TABLE decision_call_reservations(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT NOT NULL,project_id TEXT,run_id TEXT NOT NULL,
       model_id TEXT NOT NULL,price_snapshot TEXT NOT NULL,input_usd_per_token REAL NOT NULL,output_usd_per_token REAL NOT NULL,max_tokens INTEGER NOT NULL,
       max_credits INTEGER NOT NULL,status TEXT NOT NULL,actual_tokens INTEGER,cost_credits INTEGER,rate_card_version TEXT,created_at TEXT NOT NULL DEFAULT(datetime('now')),

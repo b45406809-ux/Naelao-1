@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0326_decision_call_reservations_micro_usd",
+  "requiredSchemaVersion": "0327_usage_events_price_status",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1307,6 +1307,10 @@
     {
       "filename": "0326_decision_call_reservations_micro_usd.sql",
       "sha256": "125b26d4a415b55fdbe975f9f89c9e3525908ed1026aa7104fe0f9b34b02cafa"
+    },
+    {
+      "filename": "0327_usage_events_price_status.sql",
+      "sha256": "ed9070886275bd75c8a06eb1e01044890683383bd39554dc0ad9fb411ab9a1c4"
     }
   ]
 }

@@ -30,15 +30,21 @@ class QaLabMigrationTest(unittest.TestCase):
             "0312_usage_events_token_split.sql",
             "0322_usage_events_qa_seed_batch.sql",
             "0325_usage_events_micro_usd.sql",
+            "0327_usage_events_price_status.sql",
         ]
         for migration in migrations:
             db.executescript((ROOT / "infra/migrations" / migration).read_text())
         db.execute("INSERT INTO usage_events(id,org_id,event_type,recorded_at,cost_credits) VALUES('ordinary','tenant','api_call','2026-12-07',3)")
         self.assertEqual(db.execute("SELECT seed_batch_id,cost_credits,charge_micros,provider_cost_micros FROM usage_events WHERE id='ordinary'").fetchone(), (None, 3, None, None))
+        self.assertIsNone(db.execute("SELECT price_status FROM usage_events WHERE id='ordinary'").fetchone()[0])
         db.execute("UPDATE usage_events SET seed_batch_id='batch-1' WHERE id='ordinary'")
         self.assertEqual(db.execute("SELECT seed_batch_id FROM usage_events WHERE id='ordinary'").fetchone()[0], "batch-1")
         db.execute("UPDATE usage_events SET charge_micros=34567,provider_cost_micros=30058 WHERE id='ordinary'")
         self.assertEqual(db.execute("SELECT charge_micros,provider_cost_micros FROM usage_events WHERE id='ordinary'").fetchone(), (34567, 30058))
+        db.execute("UPDATE usage_events SET charge_micros=0,price_status='unpriced' WHERE id='ordinary'")
+        self.assertEqual(db.execute("SELECT charge_micros,price_status FROM usage_events WHERE id='ordinary'").fetchone(), (0, 'unpriced'))
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.execute("UPDATE usage_events SET price_status='invalid' WHERE id='ordinary'")
         with self.assertRaises(sqlite3.IntegrityError):
             db.execute("UPDATE usage_events SET charge_micros=-1 WHERE id='ordinary'")
         self.assertIsNotNone(db.execute("SELECT name FROM sqlite_master WHERE type='index' AND name='idx_usage_events_seed_batch'").fetchone())

@@ -25,7 +25,7 @@ describe("durable voice usage admission", () => {
     const reservation = await f.admission.authorize({ model: "openrouter/stt", operation: "transcription", requestId: "turn-1", inputBytes: 1000, estimatedTokens: 500, estimatedCostUsd: 0.01 });
     expect(f.requests[0]).toMatchObject({ path: "reserve", body: { space_id: "space", estimated_tokens: 500, expires_in_seconds: 2_592_000 } });
     await reservation.settle(0.02, undefined, 42);
-    expect(f.requests[1]).toMatchObject({ path: "settle", body: { actual_tokens: 42, model_id: "openrouter/stt", cost_credits: 3 } });
+    expect(f.requests[1]).toMatchObject({ path: "settle", body: { actual_tokens: 42, model_id: "openrouter/stt", cost_credits: 3, provider_cost_usd: 0.02 } });
     const row = [...f.values.values()].at(0) as VoiceUsageRecord;
     expect(row.state).toBe("settled");
     await reservation.settle(0.02, undefined, 42);

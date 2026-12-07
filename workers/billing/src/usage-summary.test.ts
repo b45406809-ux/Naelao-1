@@ -6,7 +6,7 @@ import { aggregateUsage, usageCategory } from "./usage-summary.js";
 
 const SECRET = "usage-summary-secret";
 const USAGE_EVENTS = `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,
-  cost_credits INTEGER,charge_micros INTEGER,model_id TEXT,payer_kind TEXT)`;
+  cost_credits INTEGER,charge_micros INTEGER,model_id TEXT,payer_kind TEXT,price_status TEXT)`;
 async function get(db: unknown, query: string, tenant = "org-a", signed = true) {
   const response = await billing.fetch(new Request(`http://billing/internal/usage/summary?${query}`, {
     headers: { "x-naelao-tenant-id": tenant, "x-naelao-internal-token": signed ? await mintInternalToken(SECRET, tenant) : "bad" },
@@ -24,24 +24,26 @@ describe("usage summary", () => {
       { event_type: "llm_tokens", model_id: "m1", payer_kind: "plan_quota", day: "2026-11-01", quantity: 100, cost_credits: 5, events: 2 },
       { event_type: "llm_tokens", model_id: "m2", payer_kind: null, day: "2026-11-02", quantity: 900, cost_credits: 9, events: 1 },
       { event_type: "stt_seconds", model_id: "stt", payer_kind: "plan_quota", day: "2026-11-02", quantity: 30, cost_credits: 1, events: 1 },
+      { event_type: "storage_bytes_written", model_id: null, payer_kind: "unknown", day: "2026-11-02", quantity: 30, cost_credits: 0, events: 1, unpriced_events: 1 },
     ], { tenant_id: "t", space_id: "s", from: "a", to: "b" });
-    expect(s.totals).toEqual({ cost_credits: 15, events: 4 });
-    expect(s.by_category.models).toEqual({ cost_credits: 14, events: 3 });
+    expect(s.totals).toEqual({ cost_credits: 15, events: 5, unpriced_events: 1 });
+    expect(s.by_category.models).toEqual({ cost_credits: 14, events: 3, unpriced_events: 0 });
     expect(s.by_model.map((m) => m.model_id)).toEqual(["m2", "m1"]);
     expect(s.by_day).toEqual({ "2026-11-01": 5, "2026-11-02": 10 });
     expect(s.by_payer_kind.unknown!.cost_credits).toBe(9);
   });
   it("scopes by tenant and space, bounds the range, requires HMAC", async () => {
     const d1 = createFakeD1([USAGE_EVENTS]);
-    d1.db.exec(`INSERT INTO usage_events(id,org_id,space_id,event_type,quantity,recorded_at,cost_credits,charge_micros,model_id,payer_kind) VALUES
-      ('1','org-a','s1','llm_tokens',10,'2026-11-05 10:00:00',3,NULL,'m1','plan_quota'),
-      ('2','org-a','s2','llm_tokens',10,'2026-11-05 10:00:00',100,NULL,'m1','plan_quota'),
-      ('3','org-b','s1','llm_tokens',10,'2026-11-05 10:00:00',100,NULL,'m1','plan_quota'),
-      ('4','org-a','s1','llm_tokens',10,'2026-09-05 10:00:00',100,NULL,'m1','plan_quota'),
-      ('5','org-a','s1','llm_tokens',10,'2026-11-06 10:00:00',NULL,5750,'m1','plan_quota')`);
+    d1.db.exec(`INSERT INTO usage_events(id,org_id,space_id,event_type,quantity,recorded_at,cost_credits,charge_micros,model_id,payer_kind,price_status) VALUES
+      ('1','org-a','s1','llm_tokens',10,'2026-11-05 10:00:00',3,NULL,'m1','plan_quota',NULL),
+      ('2','org-a','s2','llm_tokens',10,'2026-11-05 10:00:00',100,NULL,'m1','plan_quota',NULL),
+      ('3','org-b','s1','llm_tokens',10,'2026-11-05 10:00:00',100,NULL,'m1','plan_quota',NULL),
+      ('4','org-a','s1','llm_tokens',10,'2026-09-05 10:00:00',100,NULL,'m1','plan_quota',NULL),
+      ('5','org-a','s1','llm_tokens',10,'2026-11-06 10:00:00',NULL,5750,'m1','plan_quota','priced'),
+      ('6','org-a','s1','storage_bytes_written',512,'2026-11-07 10:00:00',NULL,0,NULL,'unknown','unpriced')`);
     const ok = await get(d1, "tenant_id=org-a&space_id=s1&from=2026-11-01&to=2026-11-30");
     expect(ok.status).toBe(200);
-    expect(ok.body.totals).toEqual({ cost_credits: 3.575, events: 2 });
+    expect(ok.body.totals).toEqual({ cost_credits: 3.575, events: 3, unpriced_events: 1 });
     expect((await get(d1, "tenant_id=org-b&space_id=s1&from=2026-11-01&to=2026-11-30")).status).toBe(400);
     expect((await get(d1, "space_id=s1&from=2026-01-01&to=2026-11-30")).status).toBe(400);
     expect((await get(d1, "space_id=s1", "org-a", false)).status).toBe(403);

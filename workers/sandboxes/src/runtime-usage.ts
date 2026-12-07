@@ -40,16 +40,17 @@ export async function summarizeSandboxRuntimeUsage(db: RuntimeUsageDatabase, inp
   const where = predicates.join(" AND ");
   const totals = await db.prepare(`SELECT COUNT(*) AS event_count,
       COALESCE(SUM(quantity),0) AS credits,
-      COALESCE(SUM(cost_credits),0) AS cost_credits,
-      COALESCE(SUM(CASE WHEN cost_credits IS NULL THEN 1 ELSE 0 END),0) AS unpriced_event_count
+      COALESCE(SUM(CASE WHEN charge_micros IS NOT NULL THEN charge_micros / 10000.0 ELSE cost_credits END),0) AS cost_credits,
+      COALESCE(SUM(CASE WHEN price_status IN ('unpriced','missing') OR (price_status IS NULL AND charge_micros IS NULL AND cost_credits IS NULL) THEN 1 ELSE 0 END),0) AS unpriced_event_count
     FROM usage_events WHERE ${where}`)
     .bind(...values).first<{ event_count: number; credits: number; cost_credits: number; unpriced_event_count: number }>();
   const rows = await db.prepare(`SELECT space_id,project_id,installation_id,rate_card_version,payer_kind,
-      COUNT(*) AS event_count,COALESCE(SUM(quantity),0) AS credits,COALESCE(SUM(cost_credits),0) AS cost_credits,
-      COALESCE(SUM(CASE WHEN cost_credits IS NULL THEN 1 ELSE 0 END),0) AS unpriced_event_count
+      COUNT(*) AS event_count,COALESCE(SUM(quantity),0) AS credits,
+      COALESCE(SUM(CASE WHEN charge_micros IS NOT NULL THEN charge_micros / 10000.0 ELSE cost_credits END),0) AS cost_credits,
+      COALESCE(SUM(CASE WHEN price_status IN ('unpriced','missing') OR (price_status IS NULL AND charge_micros IS NULL AND cost_credits IS NULL) THEN 1 ELSE 0 END),0) AS unpriced_event_count
     FROM usage_events WHERE ${where}
     GROUP BY space_id,project_id,installation_id,rate_card_version,payer_kind
-    ORDER BY COALESCE(SUM(cost_credits),0) DESC,event_count DESC LIMIT 200`)
+    ORDER BY COALESCE(SUM(CASE WHEN charge_micros IS NOT NULL THEN charge_micros / 10000.0 ELSE cost_credits END),0) DESC,event_count DESC LIMIT 200`)
     .bind(...values).all<{
       space_id: string | null;
       project_id: string | null;

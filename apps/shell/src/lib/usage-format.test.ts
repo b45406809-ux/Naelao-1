@@ -4,6 +4,8 @@ import { categoryBars, dayBars, formatCredits, formatTokens, isUsageEmpty, norma
 describe("usage formatting", () => {
   it("shows credits and dollars", () => {
     expect(formatCredits(1250)).toBe("1,250 credits ($12.50)");
+    expect(formatCredits(3.575)).toBe("3.575 credits ($0.03575)");
+    expect(formatCredits(0.0001)).toBe("0.0001 credits ($0.000001)");
     expect(formatCredits(NaN)).toBe("0 credits ($0.00)");
     expect(formatTokens(1_500_000)).toBe("1.5M");
     expect(formatTokens(2500)).toBe("2.5K");

@@ -157,6 +157,9 @@ export default function UsagePage() {
                   {data.totals.events.toLocaleString("en-US")} recorded events · 1 credit = $0.01
                 </span>
               </div>
+              {data.totals.unpriced_events > 0 ? <div className="lpa-note" role="status" style={{ marginTop: 10 }}>
+                {data.totals.unpriced_events.toLocaleString("en-US")} unpriced events · recorded, not charged
+              </div> : null}
               {isUsageEmpty(data) ? (
                 <div className="lpa-empty" style={{ marginTop: 14 }}>
                   No usage recorded in this period yet.

@@ -2241,7 +2241,7 @@ export default function ProjectDetailPage() {
                     </div>
                   </div>
                   <span style={{ fontSize: 12, color: item.cost_credits === null ? "var(--text3)" : "var(--text)" }}>
-                    {item.cost_credits === null ? `Unpriced (${item.unpriced_event_count} events)` : `${item.cost_credits.toLocaleString()} credits`}
+                    {item.unpriced_event_count > 0 ? `Recorded, not charged (${item.unpriced_event_count} unpriced)` : `${(item.cost_credits ?? 0).toLocaleString()} credits`}
                   </span>
                 </div>
               ))}

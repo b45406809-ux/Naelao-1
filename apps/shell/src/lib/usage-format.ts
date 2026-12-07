@@ -2,11 +2,11 @@
 
 export interface UsageSummary {
   period: { from: string; to: string };
-  totals: { cost_credits: number; events: number };
-  by_category: Record<string, { cost_credits: number; events: number }>;
-  by_model: Array<{ model_id: string; tokens: number; cost_credits: number; events: number }>;
+  totals: { cost_credits: number; events: number; unpriced_events: number };
+  by_category: Record<string, { cost_credits: number; events: number; unpriced_events: number }>;
+  by_model: Array<{ model_id: string; tokens: number; cost_credits: number; events: number; unpriced_events: number }>;
   by_day: Record<string, number>;
-  by_payer_kind: Record<string, { cost_credits: number; events: number }>;
+  by_payer_kind: Record<string, { cost_credits: number; events: number; unpriced_events: number }>;
 }
 
 export const CATEGORY_LABELS: Record<string, string> = {
@@ -14,8 +14,10 @@ export const CATEGORY_LABELS: Record<string, string> = {
 };
 
 export function formatCredits(credits: number): string {
-  const n = Number.isFinite(credits) ? Math.max(0, Math.round(credits)) : 0;
-  return `${n.toLocaleString("en-US")} credits ($${(n / 100).toFixed(2)})`;
+  const n = Number.isFinite(credits) ? Math.max(0, credits) : 0;
+  const creditLabel = Number(n.toFixed(4)).toLocaleString("en-US", { maximumFractionDigits: 4 });
+  const usdLabel = (n / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 6 });
+  return `${creditLabel} credits ($${usdLabel})`;
 }
 
 export function formatTokens(n: number): string {
@@ -29,7 +31,8 @@ export function normalizeUsage(raw: unknown): UsageSummary {
   const r = (raw && typeof raw === "object" ? raw : {}) as Partial<UsageSummary>;
   return {
     period: r.period ?? { from: "", to: "" },
-    totals: { cost_credits: Number(r.totals?.cost_credits) || 0, events: Number(r.totals?.events) || 0 },
+    totals: { cost_credits: Number(r.totals?.cost_credits) || 0, events: Number(r.totals?.events) || 0,
+      unpriced_events: Number(r.totals?.unpriced_events) || 0 },
     by_category: r.by_category ?? {},
     by_model: Array.isArray(r.by_model) ? r.by_model : [],
     by_day: r.by_day ?? {},

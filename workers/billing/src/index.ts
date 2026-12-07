@@ -617,7 +617,7 @@ app.post("/internal/qa/unseed", async (c) => {
  *  with the rate card version and cost_credits = 0 so the ledger shows "recorded, not charged" instead of a null cost. */
 const UNPRICED_RECORDED_EVENT_TYPES = new Set([
   "storage_bytes_written", "storage_bytes_deleted", "connector_calls", "browser_minutes", "browser_snapshots",
-  "voice_minutes", "email_sends", "stt_seconds", "tts_characters",
+  "voice_minutes", "email_sends", "stt_seconds", "tts_characters", "knowledge_website_refresh_invocation", "platform_connector_key",
 ]);
 
 app.post("/billing/usage", async (c) => {
@@ -635,6 +635,7 @@ app.post("/billing/usage", async (c) => {
     cost_credits?: number;
     charge_micros?: number;
     provider_cost_micros?: number;
+    price_status?: "priced" | "unpriced" | "estimated" | "missing";
     project_id?: string;
     installation_id?: string;
     run_id?: string;
@@ -673,6 +674,9 @@ app.post("/billing/usage", async (c) => {
     || (body.charge_micros !== undefined && (!Number.isSafeInteger(body.charge_micros) || body.charge_micros < 0))
     || (body.provider_cost_micros !== undefined && (!Number.isSafeInteger(body.provider_cost_micros) || body.provider_cost_micros < 0))
     || (body.provider_cost_micros !== undefined && body.charge_micros === undefined)
+    || (body.price_status !== undefined && !["priced", "unpriced", "estimated", "missing"].includes(body.price_status))
+    || (body.price_status === "unpriced" && (body.charge_micros !== 0 || body.provider_cost_micros !== undefined))
+    || (body.price_missing === true && body.charge_micros !== undefined)
     || (body.subject_hash !== undefined && !/^[a-f0-9]{64}$/.test(body.subject_hash))
     || (body.rate_card_version !== undefined && (body.rate_card_version.length < 1 || body.rate_card_version.length > 80))
     || (body.project_id !== undefined && body.project_id.length > 128)
@@ -699,10 +703,14 @@ app.post("/billing/usage", async (c) => {
     || (body.service_identity_id !== undefined && (!/^scheduled_job:[A-Za-z0-9_-]{1,128}$/.test(body.service_identity_id)
       || typeof body.service_authorization_revision !== "string" || body.service_authorization_revision.length < 1
       || body.service_authorization_revision.length > 128))) return c.json({ error_code: "invalid_service_attribution" }, 400);
-  const unpricedRecorded = body.cost_credits === undefined && body.rate_card_version === undefined
-    && body.priced_in_settlement === undefined && UNPRICED_RECORDED_EVENT_TYPES.has(body.event_type);
+  const unpricedRecorded = body.cost_credits === undefined && body.charge_micros === undefined
+    && body.provider_cost_micros === undefined && body.priced_in_settlement === undefined
+    && UNPRICED_RECORDED_EVENT_TYPES.has(body.event_type);
   const recordedRateCardVersion = body.rate_card_version ?? (unpricedRecorded ? RATE_CARD_VERSION : undefined);
-  const recordedCostCredits = body.charge_micros !== undefined ? undefined : body.cost_credits ?? (unpricedRecorded ? 0 : undefined);
+  const recordedChargeMicros = body.charge_micros ?? (unpricedRecorded ? 0 : undefined);
+  const recordedCostCredits = recordedChargeMicros !== undefined || body.price_missing === true ? undefined : body.cost_credits;
+  const recordedPriceStatus = body.price_status ?? (unpricedRecorded ? "unpriced" : body.price_missing === true ? "missing"
+    : recordedChargeMicros !== undefined ? "priced" : undefined);
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
 
@@ -736,8 +744,9 @@ app.post("/billing/usage", async (c) => {
     unit,
     rateCardVersion: recordedRateCardVersion,
     costCredits: recordedCostCredits,
-    chargeMicros: body.charge_micros,
+    chargeMicros: recordedChargeMicros,
     providerCostMicros: body.provider_cost_micros,
+    priceStatus: recordedPriceStatus,
     projectId: body.project_id,
     installationId: body.installation_id,
     runId: body.run_id,
@@ -790,8 +799,9 @@ app.post("/billing/usage", async (c) => {
     unit,
     ...(recordedRateCardVersion ? { rate_card_version: recordedRateCardVersion } : {}),
     ...(recordedCostCredits !== undefined ? { cost_credits: recordedCostCredits } : {}),
-    ...(body.charge_micros !== undefined ? { charge_micros: body.charge_micros } : {}),
+    ...(recordedChargeMicros !== undefined ? { charge_micros: recordedChargeMicros } : {}),
     ...(body.provider_cost_micros !== undefined ? { provider_cost_micros: body.provider_cost_micros } : {}),
+    ...(recordedPriceStatus !== undefined ? { price_status: recordedPriceStatus } : {}),
     ...(body.project_id ? { project_id: body.project_id } : {}),
     ...(body.installation_id ? { installation_id: body.installation_id } : {}),
     ...(body.run_id ? { run_id: body.run_id } : {}),
@@ -869,7 +879,7 @@ app.post("/internal/decisions/reservations/settle", async (c) => {
   const now = new Date().toISOString();
   const result = await c.env.PLATFORM_DB.batch([
     c.env.PLATFORM_DB.prepare("UPDATE decision_call_reservations SET status='settled',actual_tokens=?,cost_credits=?,rate_card_version=?,provider_generation_id=?,provider_cost_usd=?,usage_evidence_source=?,charge_micros=?,provider_cost_micros=?,updated_at=? WHERE id=? AND org_id=? AND status IN ('held','uncertain') AND (provider_generation_id IS NULL OR provider_generation_id=?)").bind(tokens, costCredits, rateCardVersion, generationId, receipt.cost_usd, receipt.evidence_source, chargeMicros, providerCostMicros, now, body.reservation_id, orgId, generationId),
-    c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events(id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,project_id,run_id,provider,model_id,payer_kind,decision,charge_micros,provider_cost_micros) VALUES(?,?,?,'decision_tokens',?,?,?,2,'tokens',?,?,?,?,?,'plan_quota','charged',?,?)`).bind(`decision:${orgId}:${body.reservation_id}`, orgId, prior.space_id, tokens, now, eventHash, rateCardVersion, prior.project_id, prior.run_id, "openrouter", prior.model_id, chargeMicros, providerCostMicros),
+    c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events(id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,project_id,run_id,provider,model_id,payer_kind,decision,charge_micros,provider_cost_micros,price_status) VALUES(?,?,?,'decision_tokens',?,?,?,2,'tokens',?,?,?,?,?,'plan_quota','charged',?,?,'priced')`).bind(`decision:${orgId}:${body.reservation_id}`, orgId, prior.space_id, tokens, now, eventHash, rateCardVersion, prior.project_id, prior.run_id, "openrouter", prior.model_id, chargeMicros, providerCostMicros),
   ]);
   if (!result[0]?.meta.changes && prior.status !== "settled") return c.json({ error_code: "decision_settlement_race" }, 409);
   await recordUsageEvent(c.env.QUOTA_CACHE, orgId, "llm_tokens");
@@ -995,6 +1005,8 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
   if (body.price_missing === true) { extraColumns.push("metadata_json"); extraValues.push(JSON.stringify({ price_missing: true })); }
   if (providerCostMicros !== undefined) { extraColumns.push("provider_cost_micros"); extraValues.push(providerCostMicros); }
   if (chargeMicros !== undefined) { extraColumns.push("charge_micros"); extraValues.push(chargeMicros); }
+  if (body.price_missing === true) { extraColumns.push("price_status"); extraValues.push("missing"); }
+  else if (chargeMicros !== undefined) { extraColumns.push("price_status"); extraValues.push("priced"); }
   const batch = await c.env.PLATFORM_DB.batch([
     c.env.PLATFORM_DB.prepare("UPDATE llm_token_reservations SET status='settled',updated_at=? WHERE org_id=? AND run_id=? AND status='held'").bind(now, orgId, body.run_id),
     c.env.PLATFORM_DB.prepare("INSERT OR IGNORE INTO llm_token_run_settlements(org_id,run_id,actual_tokens,settled_at) VALUES(?,?,?,?)").bind(orgId, body.run_id, body.actual_tokens, now),
@@ -1015,6 +1027,7 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
       ...(body.cost_credits !== undefined && chargeMicros === undefined && body.price_missing !== true ? { cost_credits: body.cost_credits } : {}),
       ...(providerCostMicros !== undefined ? { provider_cost_micros: providerCostMicros } : {}),
       ...(chargeMicros !== undefined ? { charge_micros: chargeMicros } : {}),
+      ...(body.price_missing === true ? { price_status: "missing" } : chargeMicros !== undefined ? { price_status: "priced" } : {}),
       ...(body.input_tokens !== undefined ? { input_tokens: body.input_tokens } : {}),
       ...(body.output_tokens !== undefined ? { output_tokens: body.output_tokens } : {}),
       ...(body.price_missing === true ? { price_missing: true } : {}),
@@ -1080,12 +1093,12 @@ app.post("/internal/usage/stt/settle", async (c) => {
     c.env.PLATFORM_DB.prepare("UPDATE llm_token_reservations SET status='settled',updated_at=? WHERE org_id=? AND run_id=? AND status='held'").bind(now, orgId, body.run_id),
     c.env.PLATFORM_DB.prepare("INSERT OR IGNORE INTO llm_token_run_settlements(org_id,run_id,actual_tokens,settled_at) VALUES(?,?,?,?)").bind(orgId, body.run_id, seconds, now),
     c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events
-      (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,metadata_json,provider_cost_micros,charge_micros)
-      VALUES(?,?,?,'stt_seconds',?,?,?,2,'seconds',?,?,?,?,?,'plan_quota','charged',?,?,?)`)
+      (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,metadata_json,provider_cost_micros,charge_micros,price_status)
+      VALUES(?,?,?,'stt_seconds',?,?,?,2,'seconds',?,?,?,?,?,'plan_quota','charged',?,?,?,?)`)
       .bind(`stt-run:${body.run_id}`, orgId, held.space_id, seconds, now, eventHash, body.rate_card_version ?? null, providerCostMicros === undefined ? body.cost_credits : null,
         body.model_id.split("/")[0] ?? "unknown", body.model_id, body.run_id,
         JSON.stringify({ cost_usd: typeof body.cost_usd === "number" ? body.cost_usd : null, price_source: body.cost_usd === undefined ? "legacy_credits" : body.price_source ?? "unspecified_usd", generation_id: body.generation_id ?? null, billed_seconds: body.seconds }),
-        providerCostMicros ?? null, chargeMicros ?? null),
+        providerCostMicros ?? null, chargeMicros ?? null, body.cost_usd === undefined ? "priced" : body.price_source === "model_estimate" ? "estimated" : "priced"),
   ]);
   return c.json({ settled: true, seconds, ...(providerCostMicros === undefined ? { cost_credits: body.cost_credits } : { provider_cost_micros: providerCostMicros, charge_micros: chargeMicros }), deduplicated: (batch[2]?.meta.changes ?? 0) === 0 });
 });
@@ -1225,8 +1238,8 @@ app.post("/internal/workflows/budget/settle", async (c) => {
   const batch = await c.env.PLATFORM_DB.batch([
     c.env.PLATFORM_DB.prepare("UPDATE workflow_budget_reservations SET status = 'settled', updated_at = ? WHERE id = ? AND org_id = ? AND status = 'held'").bind(now, body.reservation_id, orgId),
     c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events
-      (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,project_id,installation_id,run_id,runtime_tier,payer_kind,decision,charge_micros)
-      SELECT ?,?,?,'infra_credits',?,?,?,2,'credits',?,?,?,?,?,?,'plan_quota','charged',?
+      (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,project_id,installation_id,run_id,runtime_tier,payer_kind,decision,charge_micros,price_status)
+      SELECT ?,?,?,'infra_credits',?,?,?,2,'credits',?,?,?,?,?,?,'plan_quota','charged',?,'priced'
       WHERE EXISTS (SELECT 1 FROM workflow_budget_reservations WHERE id=? AND org_id=? AND status='settled')`)
       .bind(`workflow-run:${orgId}:${body.reservation_id}`, orgId, reservation.space_id, charged, now, eventHash,
         BILLING_CORE_RATE_CARD_VERSION, null, reservation.project_id, reservation.installation_id, reservation.workflow_id, reservation.runtime_tier, chargeMicros, body.reservation_id, orgId),
@@ -1236,7 +1249,7 @@ app.post("/internal/workflows/budget/settle", async (c) => {
     await c.env.BILLING_EVENTS.send({
       type: "meter", org_id: orgId, space_id: reservation.space_id, event_type: "infra_credits", quantity: charged,
       event_id: body.reservation_id, event_hash: eventHash, recorded_at: now, schema_version: 2, unit: "credits",
-      rate_card_version: BILLING_CORE_RATE_CARD_VERSION, charge_micros: chargeMicros, run_id: reservation.workflow_id,
+      rate_card_version: BILLING_CORE_RATE_CARD_VERSION, charge_micros: chargeMicros, price_status: "priced", run_id: reservation.workflow_id,
       ...(reservation.project_id ? { project_id: reservation.project_id } : {}),
       ...(reservation.installation_id ? { installation_id: reservation.installation_id } : {}),
       ...(reservation.runtime_tier !== null ? { runtime_tier: reservation.runtime_tier } : {}),
@@ -1824,14 +1837,14 @@ app.post("/internal/managed-services/credits/settle", async (c) => {
     WHERE id=? AND org_id=? AND status IN ('held','uncertain') AND credits>=?`).bind(body.credits,now,now,body.reservation_id,orgId,body.credits)];
   if (body.credits!>0) {
     statements.push(c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events
-    (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,project_id,run_id,provider,model_id,payer_kind,decision)
-    SELECT ?,?,?,'infra_credits',?,?,?,2,'credits',?,?,?,?,?,?,'plan_quota','charged'
+    (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,project_id,run_id,provider,model_id,payer_kind,decision,charge_micros,price_status)
+    SELECT ?,?,?,'infra_credits',?,?,?,2,'credits',?,?,?,?,?,?,'plan_quota','charged',?,'priced'
     WHERE EXISTS(SELECT 1 FROM managed_service_credit_reservations WHERE id=? AND org_id=? AND status='settled' AND settled_credits=?)`)
-    .bind(eventId,orgId,reservation.space_id,body.credits,now,eventHash,reservation.price_version,body.credits,reservation.project_id,reservation.operation_id,reservation.provider,reservation.model_id,body.reservation_id,orgId,body.credits));
+    .bind(eventId,orgId,reservation.space_id,body.credits,now,eventHash,reservation.price_version,null,reservation.project_id,reservation.operation_id,reservation.provider,reservation.model_id,body.credits!*10_000,body.reservation_id,orgId,body.credits));
     statements.push(c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO managed_service_meter_outbox(event_id,org_id,payload_json,status,next_attempt_at,created_at,updated_at)
       SELECT id,org_id,json_object('type','meter','org_id',org_id,'space_id',space_id,'event_type',event_type,'quantity',quantity,
         'event_id',id,'event_hash',event_hash,'recorded_at',recorded_at,'schema_version',schema_version,'unit',unit,
-        'rate_card_version',rate_card_version,'cost_credits',cost_credits,'run_id',run_id,'provider',provider,'model_id',model_id,
+      'rate_card_version',rate_card_version,'charge_micros',charge_micros,'price_status',price_status,'run_id',run_id,'provider',provider,'model_id',model_id,
         'project_id',project_id,'payer_kind',payer_kind,'decision',decision),'pending',?,?,?
       FROM usage_events WHERE id=? AND org_id=? AND event_type='infra_credits'`)
       .bind(now,now,now,eventId,orgId));
@@ -1960,7 +1973,7 @@ app.get("/internal/usage/project-summary", async (c) => {
   }
   const totals = await c.env.PLATFORM_DB.prepare(`SELECT COUNT(*) AS event_count,
       COALESCE(SUM(CASE WHEN charge_micros IS NOT NULL THEN charge_micros / 10000.0 ELSE cost_credits END),0) AS cost_credits,
-      SUM(CASE WHEN charge_micros IS NULL AND cost_credits IS NULL THEN 1 ELSE 0 END) AS unpriced_event_count
+      SUM(CASE WHEN price_status IN ('unpriced','missing') OR (price_status IS NULL AND charge_micros IS NULL AND cost_credits IS NULL) THEN 1 ELSE 0 END) AS unpriced_event_count
     FROM usage_events WHERE org_id=? AND space_id=? AND project_id=? AND recorded_at>=datetime('now',?)`)
     .bind(orgId, spaceId, projectId, `-${days} days`).first<{
       event_count: number; cost_credits: number; unpriced_event_count: number;
@@ -1971,7 +1984,7 @@ app.get("/internal/usage/project-summary", async (c) => {
       installation_id,provider,connector_provider,
       COUNT(*) AS event_count,COALESCE(SUM(quantity),0) AS quantity,
       SUM(CASE WHEN charge_micros IS NOT NULL THEN charge_micros / 10000.0 ELSE cost_credits END) AS cost_credits,
-      SUM(CASE WHEN charge_micros IS NULL AND cost_credits IS NULL THEN 1 ELSE 0 END) AS unpriced_event_count
+      SUM(CASE WHEN price_status IN ('unpriced','missing') OR (price_status IS NULL AND charge_micros IS NULL AND cost_credits IS NULL) THEN 1 ELSE 0 END) AS unpriced_event_count
     FROM usage_events WHERE org_id=? AND space_id=? AND project_id=? AND recorded_at>=datetime('now',?)
     GROUP BY event_type,unit,CASE WHEN payer_kind IS NULL AND schema_version>=2 THEN 'unassigned'
       WHEN payer_kind IS NULL THEN 'legacy' ELSE payer_kind END,installation_id,provider,connector_provider
@@ -2019,7 +2032,7 @@ app.get("/internal/usage/worker-summary", async (c) => {
   const projectFilter = projectId ? "project_id=?" : "project_id IS NULL";
   const rows = await c.env.PLATFORM_DB.prepare(`SELECT CASE ${labels.join(" ")} END AS worker_id,
       COUNT(*) AS event_count,COALESCE(SUM(CASE WHEN charge_micros IS NOT NULL THEN charge_micros / 10000.0 ELSE cost_credits END),0) AS cost_credits,
-      SUM(CASE WHEN charge_micros IS NULL AND cost_credits IS NULL THEN 1 ELSE 0 END) AS unpriced_event_count
+      SUM(CASE WHEN price_status IN ('unpriced','missing') OR (price_status IS NULL AND charge_micros IS NULL AND cost_credits IS NULL) THEN 1 ELSE 0 END) AS unpriced_event_count
     FROM usage_events WHERE org_id=? AND space_id=? AND ${projectFilter} AND (${clauses.join(" OR ")})
     GROUP BY worker_id`)
     .bind(...caseBindings, orgId, spaceId, ...(projectId ? [projectId] : []), ...filterBindings).all<{

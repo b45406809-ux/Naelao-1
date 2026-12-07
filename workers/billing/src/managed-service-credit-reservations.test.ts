@@ -55,6 +55,7 @@ function harness(planTier = "free", composed?: boolean) {
     readFileSync(join(__dirname, "../../../infra/migrations/0281_scheduled_service_billing_attribution.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0315_group_llm_billing_attribution.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0325_usage_events_micro_usd.sql"), "utf8"),
+    readFileSync(join(__dirname, "../../../infra/migrations/0327_usage_events_price_status.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0180_managed_service_credit_reservations.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0181_managed_service_ownership_and_audit.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0182_managed_service_plan_entitlements.sql"), "utf8"),
@@ -147,9 +148,9 @@ describe("unpriced scheduled Knowledge refresh usage receipts", () => {
     await expect(retry.json()).resolves.toMatchObject({ recorded: false, deduplicated: true });
     expect(h.db.db.prepare(`SELECT COUNT(*) AS count FROM usage_events WHERE event_type='knowledge_website_refresh_invocation'`).get())
       .toEqual({ count: 1 });
-    expect(h.db.db.prepare(`SELECT payer_kind,cost_credits,rate_card_version,decision,service_identity_id,service_authorization_revision FROM usage_events
+    expect(h.db.db.prepare(`SELECT payer_kind,cost_credits,charge_micros,price_status,rate_card_version,decision,service_identity_id,service_authorization_revision FROM usage_events
       WHERE event_type='knowledge_website_refresh_invocation'`).get())
-      .toEqual({ payer_kind: null, cost_credits: null, rate_card_version: null, decision: null,
+      .toEqual({ payer_kind: null, cost_credits: null, charge_micros: 0, price_status: "unpriced", rate_card_version: "naelao-rate-card-2026-11-30", decision: null,
         service_identity_id: "scheduled_job:job-1", service_authorization_revision: "2026-11-17T12:00:00.000Z" });
     expect(h.queueState.messages).toEqual([]);
 
@@ -161,7 +162,7 @@ describe("unpriced scheduled Knowledge refresh usage receipts", () => {
       breakdown: Array<{ event_type: string; payer_kind: string; cost_credits: number | null; unpriced_event_count: number }> };
     expect(summary).toMatchObject({ event_count: 1, unpriced_event_count: 1,
       breakdown: [{ event_type: "knowledge_website_refresh_invocation", payer_kind: "unassigned",
-        cost_credits: null, unpriced_event_count: 1 }] });
+        cost_credits: 0, unpriced_event_count: 1 }] });
   });
 
   it("pins the scheduled identity and job revision from LLM reservation through settlement", async () => {
@@ -192,6 +193,17 @@ describe("unpriced scheduled Knowledge refresh usage receipts", () => {
 });
 
 describe("generic micro-USD usage receipt", () => {
+  it("records approved-unpriced generic meters as zero charge micros", async () => {
+    const h = harness();
+    const response = await h.post("/billing/usage", { schema_version: 2, event_type: "storage_bytes_written", quantity: 512,
+      unit: "bytes", space_id: "space-a", payer_kind: "unknown", decision: "allowed", idempotency_key: "storage-unpriced" });
+    expect(response.status).toBe(201);
+    expect(h.db.db.prepare("SELECT cost_credits,charge_micros,provider_cost_micros,price_status,rate_card_version FROM usage_events WHERE event_type='storage_bytes_written'").get())
+      .toEqual({ cost_credits: null, charge_micros: 0, provider_cost_micros: null, price_status: "unpriced", rate_card_version: "naelao-rate-card-2026-11-30" });
+    expect(h.queueState.messages.at(-1)).toMatchObject({ charge_micros: 0, price_status: "unpriced" });
+    expect(h.queueState.messages.at(-1)).not.toHaveProperty("cost_credits");
+  });
+
   it("stores canonical micros instead of writing legacy credits and forwards them to metering", async () => {
     const h = harness();
     const response = await h.post("/billing/usage", { schema_version: 2, event_type: "llm_tokens", quantity: 42,
