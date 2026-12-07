@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boundReasonerRequestContext } from "./request-context-budget.js";
+import { boundReasonerRequestContext, MAX_REASONER_INPUT_TOKENS } from "./request-context-budget.js";
 
 describe("complete reasoner request budget", () => {
   it("trims context fields while preserving the goal and valid JSON", () => {
@@ -35,5 +35,21 @@ describe("complete reasoner request budget", () => {
     const result = boundReasonerRequestContext("system", payload, [], 2_048, 1_500);
     expect(result.trimmedFields).toContain("available_operations");
     expect(JSON.parse(result.user).available_operations).toEqual([]);
+  });
+
+  it("applies the per-call ceiling even when the model window is enormous", () => {
+    const payload = JSON.stringify({ goal: "keep this", memory_context: "m".repeat(180_000), conversation: "c".repeat(180_000) });
+    const result = boundReasonerRequestContext("system", payload, [], 1_000_000, 1_500);
+    expect(result.inputChars).toBeLessThanOrEqual(MAX_REASONER_INPUT_TOKENS * 3.2);
+    expect(result.trimmedFields).toContain("memory_context");
+    expect(result.trimmedFields).toContain("conversation");
+  });
+
+  it("trims a five-megabyte adversarial observation without losing the goal", () => {
+    const payload = JSON.stringify({ goal: "summarize safely", observation: { hostile: "x".repeat(5 * 1024 * 1024) } });
+    const result = boundReasonerRequestContext("system", payload, [], 1_000_000, 1_500);
+    expect(JSON.parse(result.user)).toMatchObject({ goal: "summarize safely" });
+    expect(JSON.parse(result.user)).not.toHaveProperty("observation");
+    expect(result.inputChars).toBeLessThanOrEqual(MAX_REASONER_INPUT_TOKENS * 3.2);
   });
 });

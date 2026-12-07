@@ -1,6 +1,7 @@
 /** Preflight the complete model input. A char-based estimate is deliberately conservative and
  * is only a guardrail; provider usage and overflow responses remain authoritative. */
 const OPTIONAL_FIELDS = ["memory_context", "conversation", "observation", "candidate_scripts", "available_operations", "steps_so_far", "earlier_steps", "repair_target", "plan"] as const;
+export const MAX_REASONER_INPUT_TOKENS = 32_000;
 
 export interface BoundedRequestContext {
   system: string;
@@ -16,8 +17,11 @@ export function boundReasonerRequestContext(
   windowTokens: number,
   outputTokens = 1500,
   preservedProviderContextChars = 0,
+  maxInputTokens = MAX_REASONER_INPUT_TOKENS,
 ): BoundedRequestContext {
-  const limitChars = Math.max(1024, Math.floor(Math.max(2048, windowTokens - outputTokens - 1000) * 3.2));
+  const contextLimitChars = Math.max(1024, Math.floor(Math.max(2048, windowTokens - outputTokens - 1000) * 3.2));
+  const perCallLimitChars = Math.max(1024, Math.floor(maxInputTokens * 3.2));
+  const limitChars = Math.min(contextLimitChars, perCallLimitChars);
   const payload = JSON.parse(user) as Record<string, unknown>;
   const trimmedFields: string[] = [];
   const size = () => system.length + JSON.stringify(payload).length + JSON.stringify(toolSchema).length + preservedProviderContextChars;
