@@ -47,6 +47,49 @@ describe("parseUniversalStream with a fake streaming model", () => {
     expect(out.toolCall?.name).toBe("answer");
     expect(JSON.stringify(out.toolCall)).toContain("world");
   });
+
+  it("preserves a multibyte value when the network splits its UTF-8 bytes mid-character and tolerates a missing DONE frame", async () => {
+    const wire = `data: ${JSON.stringify({ choices: [{ delta: { content: "café 🙂" } }] })}\n\n`;
+    const bytes = new TextEncoder().encode(wire);
+    const marker = new TextEncoder().encode("🙂");
+    let split = -1;
+    for (let i = 0; i <= bytes.length - marker.length; i++) {
+      if (marker.every((value, offset) => bytes[i + offset] === value)) { split = i + 2; break; }
+    }
+    expect(split).toBeGreaterThan(0);
+    const response = new Response(new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(bytes.slice(0, split)); controller.enqueue(bytes.slice(split)); controller.close(); },
+    }), { headers: { "content-type": "text/event-stream" } });
+
+    await expect(parseUniversalStream(response)).resolves.toMatchObject({ text: "café 🙂" });
+  });
+
+  it("normalizes valid JSON mislabeled as an SSE response", async () => {
+    const response = new Response(JSON.stringify({ choices: [{ message: { content: "json answer" } }], usage: { prompt_tokens: 3, completion_tokens: 2 } }), {
+      headers: { "content-type": "text/event-stream" },
+    });
+    await expect(parseUniversalStream(response)).resolves.toMatchObject({ text: "json answer", usage: { input_tokens: 3, output_tokens: 2 } });
+  });
+
+  it("surfaces an error frame after partial output", async () => {
+    const response = sse([
+      { choices: [{ delta: { content: "partial" } }] },
+      { error: { message: "upstream disconnected" } },
+    ]);
+    await expect(parseUniversalStream(response)).resolves.toMatchObject({ text: "partial", error: "upstream disconnected" });
+  });
+
+  it("rejects an SSE stream larger than 16 MiB", async () => {
+    const overLimit = 16 * 1024 * 1024 + 1;
+    const response = new Response(new ReadableStream<Uint8Array>({
+      start(controller) {
+        const chunk = new Uint8Array(1024 * 1024);
+        for (let written = 0; written < overLimit; written += chunk.length) controller.enqueue(chunk.slice(0, Math.min(chunk.length, overLimit - written)));
+        controller.close();
+      },
+    }), { headers: { "content-type": "text/event-stream" } });
+    await expect(parseUniversalStream(response)).rejects.toThrow("provider_response_too_large");
+  });
 });
 
 describe("parseUniversalStream with parallel tool calls", () => {
