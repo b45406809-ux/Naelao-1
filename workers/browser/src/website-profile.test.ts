@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { sealProfile, openProfile, profileOwner } from "./website-profile.js";
+import { cookiesForAuthorizedOrigins, localStorageForOrigin, sealProfile, openProfile, profileOwner } from "./website-profile.js";
 import { WebsiteProfileDO } from "./WebsiteProfileDO.js";
 import type { BrowserRuntimeScope } from "@naelao/agent-sdk";
 const scope: BrowserRuntimeScope = {
@@ -66,6 +66,22 @@ function profile() {
   };
 }
 describe("durable website accounts", () => {
+  it("filters profile cookies and localStorage by authorized origin", () => {
+    expect(cookiesForAuthorizedOrigins([
+      { name: "allowed", domain: "example.com" },
+      { name: "subdomain", domain: ".example.com" },
+      { name: "lookalike", domain: "evil-example.com" },
+      { name: "unscoped" },
+    ], ["https://shop.example.com"])).toEqual([
+      { name: "allowed", domain: "example.com" }, { name: "subdomain", domain: ".example.com" },
+    ]);
+    expect(localStorageForOrigin({
+      "https://example.com": [["token", "one"]],
+      "https://other.example": [["token", "two"]],
+    }, "https://example.com")).toEqual([["token", "one"]]);
+    expect(localStorageForOrigin({ "https://example.com": [["token", "one"]] }, "https://evil.example")).toEqual([]);
+  });
+
   it("encrypts secrets and binds decryption to the exact user/project connection", async () => {
     const owner = profileOwner(scope),
       sealed = await sealProfile("test-secret", owner, state);

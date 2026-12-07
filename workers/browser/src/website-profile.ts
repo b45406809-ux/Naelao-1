@@ -3,6 +3,19 @@ export interface WebsiteState {
   cookies: unknown[];
   localStorage: Record<string, Array<[string, string]>>;
 }
+export function cookiesForAuthorizedOrigins(cookies: unknown[], origins: readonly string[]): unknown[] {
+  return cookies.filter((cookie) => !!cookie && typeof cookie === "object" && origins.some(origin => {
+    try {
+      const host = new URL(origin).hostname;
+      const domain = String((cookie as { domain?: unknown }).domain ?? "").replace(/^\./, "").toLowerCase();
+      return !!domain && (host.toLowerCase() === domain || host.toLowerCase().endsWith("." + domain));
+    } catch { return false; }
+  }));
+}
+export function localStorageForOrigin(values: WebsiteState["localStorage"], origin: string): Array<[string, string]> {
+  try { return new URL(origin).origin === origin ? values[origin] ?? [] : []; }
+  catch { return []; }
+}
 export function profileOwner(scope: BrowserRuntimeScope): string {
   return JSON.stringify([
     scope.tenantId,

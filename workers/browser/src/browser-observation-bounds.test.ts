@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boundedObservationText, boundedValues, collectBoundedFrameIds, type BrowserFrameTreeNode } from "./browser-observation-bounds.js";
+import { boundedObservationText, boundedValues, collectBoundedFrameIds, redactObservationText, type BrowserFrameTreeNode } from "./browser-observation-bounds.js";
 
 describe("browser observation traversal bounds", () => {
   it("caps page text at 1,200 Unicode characters without splitting emoji", () => {
@@ -7,6 +7,10 @@ describe("browser observation traversal bounds", () => {
     expect(Array.from(result)).toHaveLength(1_200);
     expect(result).not.toContain("\uFFFD");
     expect(result.endsWith("🙂漢")).toBe(true);
+  });
+  it("redacts saved verification secrets from page text, URL, and title fields", () => {
+    expect(redactObservationText("/login?code=private-code title private-code body private-code", ["private-code"]))
+      .toBe("/login?code=[private verification] title [private verification] body [private verification]");
   });
   it("caps returned frame ids and avoids walking an unbounded sibling list", () => {
     const root: BrowserFrameTreeNode = {

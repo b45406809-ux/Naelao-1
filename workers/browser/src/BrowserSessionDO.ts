@@ -7,8 +7,8 @@ import { assertBrowserAction, assertBrowserUrl, browserEngineFor, browserSubrequ
   type BrowserObservation, type BrowserRuntimeScope, type BrowserScopedAction } from "@naelao/agent-sdk";
 import { BrowserActionJournal, browserErasureScope, browserSessionId, discardScreenshotWithCleanupIntent, sameBrowserOwner, selectBrowserEngineForSession,
   uploadScreenshotWithCleanupIntent, type BrowserSessionRecord } from "./browser-session-state.js";
-import { profileOwner, sealProfile, openProfile, type WebsiteState } from "./website-profile.js";
-import { boundedObservationText, boundedValues, collectBoundedFrameIds } from "./browser-observation-bounds.js";
+import { cookiesForAuthorizedOrigins, localStorageForOrigin, profileOwner, sealProfile, openProfile, type WebsiteState } from "./website-profile.js";
+import { boundedObservationText, boundedValues, collectBoundedFrameIds, redactObservationText } from "./browser-observation-bounds.js";
 
 export interface BrowserEnv {
   ENVIRONMENT: string; PLATFORM_SECRET: string; PLATFORM_DB: D1Database; BROWSER?: Fetcher;
@@ -235,16 +235,13 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
       });
       let restoreScriptId: string | undefined;
       if (!reconnecting && profile) {
-        const allowedCookies = profile.cookies.filter((cookie) => !!cookie && typeof cookie === "object" && body.scope.authorizedOrigins.some(origin => {
-          const host = new URL(origin).hostname, domain = String((cookie as {domain?:unknown}).domain ?? "").replace(/^\./, "");
-          return domain && (host === domain || host.endsWith("." + domain));
-        }));
+        const allowedCookies = cookiesForAuthorizedOrigins(profile.cookies, body.scope.authorizedOrigins);
         if (allowedCookies.length) await page.setCookie(...allowedCookies as Parameters<Page["setCookie"]>);
-        restoreScriptId = (await page.evaluateOnNewDocument((saved: Record<string, Array<[string,string]>>) => {
+        restoreScriptId = (await page.evaluateOnNewDocument((saved: Record<string, Array<[string,string]>>, readOrigin: string) => {
           const env = globalThis as unknown as {location: {origin: string}; localStorage: {setItem(key:string,value:string):void}};
-          const entries = saved[env.location.origin];
+          const entries = env.location.origin === readOrigin ? saved[env.location.origin] : undefined;
           if (entries) for (const [key, value] of entries) env.localStorage.setItem(key, value);
-        }, profile.localStorage)).identifier;
+        }, profile.localStorage, new URL(target).origin)).identifier;
       }
       if (changingEngine && record.cookies?.length) await page.setCookie(...record.cookies as Parameters<Page["setCookie"]>);
       try {
@@ -290,7 +287,7 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
         redactions.push(usedSecret);
         await this.ctx.storage.put("secret-redactions",await sealProfile(this.env.PLATFORM_SECRET,redactionOwner,{cookies:redactions,localStorage:{}}));
       }
-      const scrub=(value:string)=>redactions.reduce((text,secret)=>text.replaceAll(secret,"[private verification]"),value);
+      const scrub=(value:string)=>redactObservationText(value,redactions);
       const revision = crypto.randomUUID();
       const observation: BrowserObservation = { schema: 1, sessionId: body.scope.sessionId, revision, engine,
         url: body.sensitiveNavigation || record.sensitiveNavigation ? new URL(page.url()).origin+new URL(page.url()).pathname : scrub(page.url()), title: scrub(await page.title()), text: boundedObservationText(scrub(String(await page.evaluate("document.body?.innerText || ''"))), 1200),

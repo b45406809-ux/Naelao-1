@@ -8,6 +8,10 @@ export function boundedObservationText(value: string, maxChars = 1_200): string 
   return Array.from(value).slice(0, Math.max(0, Math.floor(maxChars))).join("");
 }
 
+export function redactObservationText(value: string, secrets: readonly string[]): string {
+  return secrets.reduce((text, secret) => secret ? text.replaceAll(secret, "[private verification]") : text, value);
+}
+
 /** Iterate only a bounded prefix of a provider-generated collection. */
 export function* boundedValues<T>(items: readonly T[], maxItems: number): Generator<T> {
   const limit = Math.min(items.length, Math.max(0, Math.floor(maxItems)));
