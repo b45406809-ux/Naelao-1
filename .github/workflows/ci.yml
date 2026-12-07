@@ -101,6 +101,10 @@ jobs:
         if: always()
         run: node --test infra/scripts/*.test.mjs scripts/qa/*.test.mjs scripts/qa/seed/*.test.mjs tests/unit/local-agent-client.node.test.mjs packages/bridge/test/*.test.mjs
 
+      - name: Validate quality registers
+        if: always()
+        run: node infra/scripts/quality-validate.mjs
+
       - name: Run conformance checks
         if: always()
         run: pnpm test:conformance

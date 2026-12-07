@@ -27,10 +27,10 @@ for (const defect of defects) {
 const journeys = await readJson('journeys.json');
 const journeySchema = await readJson('journeys.schema.json');
 check(journeySchema.$schema === 'https://json-schema.org/draft/2020-12/schema', 'journey schema must use JSON Schema 2020-12');
-check(journeys.journeys.length === 11, `expected 11 journey groups, found ${journeys.journeys.length}`);
+check(journeys.journeys.length === 15, `expected 15 journey groups, found ${journeys.journeys.length}`);
 unique(journeys.journeys, 'id', 'journeys');
 const cases = journeys.journeys.flatMap((journey) => journey.cases);
-check(cases.length === 45, `expected 45 journey cases, found ${cases.length}`);
+check(cases.length === 50, `expected 50 journey cases, found ${cases.length}`);
 unique(cases, 'id', 'journey cases');
 check(journeys.roles.length === 7 && journeys.plans.length === 4 && journeys.viewports.length === 4, 'journey role, plan, or viewport matrix incomplete');
 const capabilities = await readJson('capabilities.json');

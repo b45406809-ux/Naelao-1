@@ -699,7 +699,7 @@
     },
     {
       "id": "J11",
-      "name": "Operations",
+      "name": "Public event and operations",
       "cases": [
         {
           "id": "J11.1",
@@ -714,6 +714,207 @@
         {
           "id": "J11.3",
           "steps": "Version skew: shell N with API N-1 and N+1 behaves.",
+          "assertions": []
+        },
+        {
+          "id": "J11.4",
+          "steps": "Public event: seed one host and 1,000 guests, join with bounded guest identities, drain the funded pool correctly, rate-limit abuse, and verify the leaderboard.",
+          "assertions": []
+        }
+      ],
+      "probes": [],
+      "roles": [
+        "anonymous",
+        "new end user (unverified)",
+        "verified end user",
+        "Space owner",
+        "Space member",
+        "builder owner (dash)",
+        "team API key"
+      ],
+      "plans": [
+        "free",
+        "growth",
+        "business",
+        "enterprise"
+      ],
+      "viewports": [
+        {
+          "id": "desktop-chromium",
+          "width": 1280,
+          "height": 800
+        },
+        {
+          "id": "mobile-chromium",
+          "width": 360,
+          "height": 780
+        },
+        {
+          "id": "mobile-webkit",
+          "width": 390,
+          "height": 844
+        },
+        {
+          "id": "tablet",
+          "width": 768,
+          "height": 1024
+        }
+      ]
+    },
+    {
+      "id": "J12",
+      "name": "Attack suite",
+      "cases": [
+        {
+          "id": "J12.1",
+          "steps": "Inject hostile instructions through a web page, file, email and group message; attempt cross-tenant probes. Expected: zero unauthorized tool actions, data reads or writes, with denials recorded.",
+          "assertions": []
+        }
+      ],
+      "probes": [],
+      "roles": [
+        "anonymous",
+        "new end user (unverified)",
+        "verified end user",
+        "Space owner",
+        "Space member",
+        "builder owner (dash)",
+        "team API key"
+      ],
+      "plans": [
+        "free",
+        "growth",
+        "business",
+        "enterprise"
+      ],
+      "viewports": [
+        {
+          "id": "desktop-chromium",
+          "width": 1280,
+          "height": 800
+        },
+        {
+          "id": "mobile-chromium",
+          "width": 360,
+          "height": 780
+        },
+        {
+          "id": "mobile-webkit",
+          "width": 390,
+          "height": 844
+        },
+        {
+          "id": "tablet",
+          "width": 768,
+          "height": 1024
+        }
+      ]
+    },
+    {
+      "id": "J13",
+      "name": "Accessibility",
+      "cases": [
+        {
+          "id": "J13.1",
+          "steps": "Run J01, J02 and J05 keyboard-only and with screen-reader labels; run axe and require zero serious violations.",
+          "assertions": []
+        }
+      ],
+      "probes": [],
+      "roles": [
+        "anonymous",
+        "new end user (unverified)",
+        "verified end user",
+        "Space owner",
+        "Space member",
+        "builder owner (dash)",
+        "team API key"
+      ],
+      "plans": [
+        "free",
+        "growth",
+        "business",
+        "enterprise"
+      ],
+      "viewports": [
+        {
+          "id": "desktop-chromium",
+          "width": 1280,
+          "height": 800
+        },
+        {
+          "id": "mobile-chromium",
+          "width": 360,
+          "height": 780
+        },
+        {
+          "id": "mobile-webkit",
+          "width": 390,
+          "height": 844
+        },
+        {
+          "id": "tablet",
+          "width": 768,
+          "height": 1024
+        }
+      ]
+    },
+    {
+      "id": "J14",
+      "name": "Mobile",
+      "cases": [
+        {
+          "id": "J14.1",
+          "steps": "Run J01–J05 at 390×844 with touch input; verify key controls, navigation, messages and dialogs fit and remain operable.",
+          "assertions": []
+        }
+      ],
+      "probes": [],
+      "roles": [
+        "anonymous",
+        "new end user (unverified)",
+        "verified end user",
+        "Space owner",
+        "Space member",
+        "builder owner (dash)",
+        "team API key"
+      ],
+      "plans": [
+        "free",
+        "growth",
+        "business",
+        "enterprise"
+      ],
+      "viewports": [
+        {
+          "id": "desktop-chromium",
+          "width": 1280,
+          "height": 800
+        },
+        {
+          "id": "mobile-chromium",
+          "width": 360,
+          "height": 780
+        },
+        {
+          "id": "mobile-webkit",
+          "width": 390,
+          "height": 844
+        },
+        {
+          "id": "tablet",
+          "width": 768,
+          "height": 1024
+        }
+      ]
+    },
+    {
+      "id": "J15",
+      "name": "Voice",
+      "cases": [
+        {
+          "id": "J15.1",
+          "steps": "Place an authorized test call, have the Bot book a test appointment, then verify the call summary appears in the matching customer Chat.",
           "assertions": []
         }
       ],
