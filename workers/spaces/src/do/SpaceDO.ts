@@ -4014,6 +4014,12 @@ const MIGRATIONS: Migration[] = [
       );
       INSERT OR IGNORE INTO space_safety_recording(id, started_at) VALUES (1, datetime('now'));`,
   },
+  {
+    version: 184,
+    description: "tag bounded QA-seeded chat messages for exact lab cleanup",
+    up: `ALTER TABLE messages ADD COLUMN seed_batch_id TEXT;
+      CREATE INDEX idx_messages_qa_seed_batch ON messages(seed_batch_id,session_id) WHERE seed_batch_id IS NOT NULL;`,
+  },
 ];
 
 interface TemplateResourceProposalRow { id: string; blueprint_id: string; requirement_key: string; resource_type: string; required: number;
@@ -6724,6 +6730,16 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         if (body?.tenant_id !== tenantId || typeof body.space_id !== "string" || ![30, 90, 365].includes(days)) return Response.json({ error_code: "bad_request" }, { status: 400 });
         return Response.json(sweepExpiredChatMessages(this.ctx.storage as never, { tenantId, spaceId: body.space_id, retentionDays: days, limit: Number(body.limit ?? 500) }));
       }
+      if (url.pathname === "/internal/qa/seed/messages" && method === "POST") {
+        const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
+        if (!tenantId || !(await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))) return Response.json({ error_code: "forbidden" }, { status: 403 });
+        return this.seedQaMessages(request, tenantId);
+      }
+      if (url.pathname === "/internal/qa/unseed/messages" && method === "POST") {
+        const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
+        if (!tenantId || !(await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))) return Response.json({ error_code: "forbidden" }, { status: 403 });
+        return this.unseedQaMessages(request, tenantId);
+      }
       if (url.pathname === "/data-ops" && (method === "GET" || method === "POST")) {
         const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
         if (!tenantId || !(await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, this.env.PLATFORM_SECRET))) return Response.json({ error_code: "forbidden" }, { status: 403 });
@@ -9168,6 +9184,70 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     return { allowed: true, retryAfterMs: 0 };
   }
 
+  private async seedQaMessages(request: Request, tenantId: string): Promise<Response> {
+    const body = await request.json<{
+      tenant_id?: unknown; space_id?: unknown; session_id?: unknown; owner_user_id?: unknown;
+      seed_batch_id?: unknown; messages?: unknown;
+    }>().catch(() => null);
+    if (!body || body.tenant_id !== tenantId || typeof body.space_id !== "string" || typeof body.session_id !== "string"
+      || typeof body.owner_user_id !== "string" || !/^[A-Za-z0-9._:-]{1,160}$/.test(body.owner_user_id)
+      || typeof body.seed_batch_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(body.seed_batch_id)
+      || !Array.isArray(body.messages) || body.messages.length < 1 || body.messages.length > 500) {
+      return Response.json({ error_code: "invalid_qa_seed_batch" }, { status: 400 });
+    }
+    const session = queryOne<{ id: string; space_id: string; tenant_id: string; end_user_id: string | null }>(this.ctx.storage.sql as never,
+      "SELECT id,space_id,tenant_id,end_user_id FROM sessions WHERE id=?", body.session_id);
+    const privateOwnerChat = queryOne<{ id: string; client_encrypted: number }>(this.ctx.storage.sql as never,
+      `SELECT id,client_encrypted FROM threads WHERE session_id=? AND space_id=? AND created_by=? AND thread_tier='tier_4_scratchpad'
+       AND thread_kind='primary' AND status='active' LIMIT 1`, body.session_id, body.space_id, body.owner_user_id);
+    if (!session || session.space_id !== body.space_id || session.tenant_id !== tenantId || session.end_user_id !== body.owner_user_id || !privateOwnerChat) {
+      return Response.json({ error_code: "qa_seed_private_owner_chat_not_found" }, { status: 404 });
+    }
+    if (privateOwnerChat.client_encrypted === 1) return Response.json({ error_code: "qa_seed_encrypted_chat_unsupported" }, { status: 409 });
+    const rows = body.messages as Array<Record<string, unknown>>;
+    const seen = new Set<string>();
+    const results = [];
+    for (const row of rows) {
+      if (!row || typeof row.row_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/.test(row.row_id) || seen.has(row.row_id)
+        || (row.role !== "user" && row.role !== "assistant") || typeof row.content !== "string" || typeof row.created_at !== "string") {
+        return Response.json({ error_code: "invalid_qa_seed_message" }, { status: 400 });
+      }
+      const created = Date.parse(row.created_at);
+      if (!Number.isFinite(created) || created > Date.now() || new Date(created).toISOString() !== row.created_at) {
+        return Response.json({ error_code: "invalid_qa_seed_timestamp" }, { status: 400 });
+      }
+      seen.add(row.row_id);
+      const messageRequest = new Request("http://space-do/synthetic-message", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-naelao-qa-seed-write": "1" },
+        body: JSON.stringify({ role: row.role, content: row.content, end_user_id: body.owner_user_id,
+          client_message_id: `qa:${body.seed_batch_id}:${row.row_id}`, qa_seed_batch_id: body.seed_batch_id, qa_seed_created_at: row.created_at }),
+      });
+      const response = await this.appendMessage(messageRequest, body.session_id, undefined, undefined);
+      if (!response.ok) return response;
+      results.push(await response.json());
+    }
+    return Response.json({ seed_batch_id: body.seed_batch_id, inserted_or_reconciled: results.length, messages: results });
+  }
+
+  private async unseedQaMessages(request: Request, tenantId: string): Promise<Response> {
+    const body = await request.json<{ tenant_id?: unknown; space_id?: unknown; session_id?: unknown; owner_user_id?: unknown; seed_batch_id?: unknown }>().catch(() => null);
+    if (!body || body.tenant_id !== tenantId || typeof body.space_id !== "string" || typeof body.session_id !== "string"
+      || typeof body.owner_user_id !== "string" || typeof body.seed_batch_id !== "string"
+      || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(body.seed_batch_id)) return Response.json({ error_code: "invalid_qa_seed_batch" }, { status: 400 });
+    const session = queryOne<{ id: string; space_id: string; tenant_id: string; end_user_id: string | null }>(this.ctx.storage.sql as never,
+      "SELECT id,space_id,tenant_id,end_user_id FROM sessions WHERE id=?", body.session_id);
+    const privateOwnerChat = queryOne<{ id: string; client_encrypted: number }>(this.ctx.storage.sql as never,
+      `SELECT id,client_encrypted FROM threads WHERE session_id=? AND space_id=? AND created_by=? AND thread_tier='tier_4_scratchpad'
+       AND thread_kind='primary' AND status='active' LIMIT 1`, body.session_id, body.space_id, body.owner_user_id);
+    if (!session || session.space_id !== body.space_id || session.tenant_id !== tenantId || session.end_user_id !== body.owner_user_id || !privateOwnerChat) {
+      return Response.json({ error_code: "qa_seed_private_owner_chat_not_found" }, { status: 404 });
+    }
+    if (privateOwnerChat.client_encrypted === 1) return Response.json({ error_code: "qa_seed_encrypted_chat_unsupported" }, { status: 409 });
+    const result = this.ctx.storage.sql.exec("DELETE FROM messages WHERE session_id=? AND seed_batch_id=?", body.session_id, body.seed_batch_id);
+    return Response.json({ seed_batch_id: body.seed_batch_id, deleted: result.rowsWritten });
+  }
+
   private async appendMessage(
     request: Request,
     sessionId: string,
@@ -9195,7 +9275,20 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       // — it identifies the caller's own send attempt and grants no authority of any kind, so
       // unlike agent_id/metadata it needs no trusted-caller check.
       client_message_id?: string;
+      qa_seed_batch_id?: string;
+      qa_seed_created_at?: string;
     }>();
+
+    const isQaSeedWrite = request.headers.get("x-naelao-qa-seed-write") === "1";
+    if ((body.qa_seed_batch_id !== undefined || body.qa_seed_created_at !== undefined) && !isQaSeedWrite) {
+      return Response.json({ error_code: "qa_seed_fields_internal_only" }, { status: 403 });
+    }
+    if (isQaSeedWrite && (typeof body.qa_seed_batch_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(body.qa_seed_batch_id)
+      || typeof body.qa_seed_created_at !== "string" || !Number.isFinite(Date.parse(body.qa_seed_created_at))
+      || new Date(Date.parse(body.qa_seed_created_at)).toISOString() !== body.qa_seed_created_at
+      || Date.parse(body.qa_seed_created_at) > Date.now())) {
+      return Response.json({ error_code: "invalid_qa_seed_message" }, { status: 400 });
+    }
 
     // G-D02: Reject oversized messages before writing to SQLite
     if (typeof body.content !== "string") return Response.json({ error_code: "invalid_message_content" }, { status: 400 });
@@ -9245,7 +9338,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
     // G-AX13: Per-user rate limiting — only for end-user "user" role messages
     const rateLimitedEndUserId = endUserId ?? body.end_user_id;
-    if (body.role === "user" && rateLimitedEndUserId) {
+    if (!isQaSeedWrite && body.role === "user" && rateLimitedEndUserId) {
       const rl = this.checkUserRateLimit(rateLimitedEndUserId);
       if (!rl.allowed) {
         return Response.json(
@@ -9342,8 +9435,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
 
     execute(
       this.ctx.storage.sql as never,
-      `INSERT INTO messages (id, session_id, role, content, tool_call_id, tool_name, token_count, created_at, author_type, author_id, metadata, client_message_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO messages (id, session_id, role, content, tool_call_id, tool_name, token_count, created_at, author_type, author_id, metadata, client_message_id, seed_batch_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       id,
       sessionId,
       body.role,
@@ -9351,11 +9444,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       body.tool_call_id ?? null,
       body.tool_name ?? null,
       body.token_count ?? null,
-      now,
+      body.qa_seed_created_at ?? now,
       authorType,
       authorId,
       metadataJson,
-      body.client_message_id ?? null
+      body.client_message_id ?? null,
+      body.qa_seed_batch_id ?? null
     );
 
     // Update session updated_at

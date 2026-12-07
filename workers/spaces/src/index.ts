@@ -15,7 +15,7 @@ import { standingBlackboardPeer } from "./blackboard-sharing.js";
 import { persistBlackboardWakePolicy } from "./blackboard-wake-policy.js";
 import { createBlackboardRequestIfPublished, retireProjectCoordination, unpublishBlackboardProject } from "./project-coordination-retirement.js";
 import { Hono, type Context } from "hono";
-import { errorResponse, requestId, notFound, requireInternalHmac, mintInternalToken, verifyInternalToken, forbidden, mintLocalTunnelToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, readBoundedResponseText, RequestBodyTooLargeError } from "@naelao/http";
+import { errorResponse, requestId, notFound, requireInternalHmac, mintInternalToken, verifyInternalToken, forbidden, mintLocalTunnelToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, readBoundedResponseText, RequestBodyTooLargeError, verifyQaSeedRequest, isQaLabTenant } from "@naelao/http";
 import { readWorkspaceCompat } from "./workspace-compat.js";
 import { verifyWorkspaceDualRead } from "./workspace-dual-read.js";
 import { getDOName, signHmac, verifyHmac } from "@naelao/crypto";
@@ -138,6 +138,8 @@ export interface Env {
   WORKSPACE_DUAL_READ_ENABLED?: string;
   PROJECT_MEMORY_RETENTION_ENABLED?: string;
   PLATFORM_SECRET: string;
+  QA_SEED_ENABLED?: string;
+  QA_SEED_SECRET?: string;
   PLATFORM_DB: D1Database;
   SPACE_DO: DurableObjectNamespace<SpaceDO>;
   SPACE_TYPE_REGISTRY_DO: DurableObjectNamespace<SpaceTypeRegistryDO>;
@@ -202,6 +204,31 @@ function validateEnv(env: Env): void {
 }
 
 const app = new Hono<{ Bindings: Env }>();
+
+async function spacesQaSeedAllowed(c: any, tenantId: string): Promise<boolean> {
+  return await verifyQaSeedRequest(c.req.raw, tenantId, { environment: c.env.ENVIRONMENT, enabled: c.env.QA_SEED_ENABLED,
+    secret: c.env.QA_SEED_SECRET, platformSecret: c.env.PLATFORM_SECRET })
+    && await isQaLabTenant(c.env.PLATFORM_DB, tenantId);
+}
+
+async function forwardQaMessageSeed(c: any, mode: "seed" | "unseed"): Promise<Response> {
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!await spacesQaSeedAllowed(c, tenantId)) return c.json({ error_code: "not_found" }, 404);
+  const body = await c.req.json().catch(() => null) as Record<string, unknown> | null;
+  if (!body || typeof body.space_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/.test(body.space_id)) return c.json({ error_code: "invalid_qa_seed_batch" }, 400);
+  const space = await c.env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE id=? AND tenant_id=? AND status='active'")
+    .bind(body.space_id, tenantId).first() as { id: string } | null;
+  if (!space) return c.json({ error_code: "qa_seed_space_not_found" }, 404);
+  const stub = await spaceDoStub(c.env, body.space_id, tenantId);
+  const path = mode === "seed" ? "/internal/qa/seed/messages" : "/internal/qa/unseed/messages";
+  return stub.fetch(new Request(`http://space-do${path}`, ({ method: "POST", headers: {
+    "content-type": "application/json", "x-naelao-tenant-id": tenantId,
+    "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId),
+  }, body: JSON.stringify({ ...body, tenant_id: tenantId }), duplex: "half" } as never)));
+}
+
+app.post("/internal/qa/seed/messages", (c) => forwardQaMessageSeed(c, "seed"));
+app.post("/internal/qa/unseed", (c) => forwardQaMessageSeed(c, "unseed"));
 
 app.use("/internal/spaces/:spaceId/workspace-projects", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
 app.get("/internal/spaces/:spaceId/workspace-projects", async (c) => {
