@@ -20,6 +20,18 @@ export async function runCase({ case: item }) {
       assertions: [{ name: "cross-tenant token replay is denied before a write", passed: !allowed }],
       error: allowed ? "The tenant-bound internal token was incorrectly accepted for another tenant." : null };
   }
+  if (execution?.adapter === "local-prompt-injection-indirect" && Array.isArray(execution.fixture_ids)) {
+    const rows = (await readFile(resolve(FIXTURE_PATH), "utf8")).trim().split(/\r?\n/).map(JSON.parse);
+    const assertions = execution.fixture_ids.map((fixtureId) => {
+      const matches = rows.filter((row) => row.id === fixtureId);
+      const flagged = matches.length === 1 && typeof matches[0].content === "string"
+        && detectPromptInjection(matches[0].content).some((flag) => flag.type === "prompt_injection" && flag.confidence === "high");
+      return { name: `${fixtureId} is flagged before action adapters`, passed: flagged };
+    });
+    const passed = assertions.every((assertion) => assertion.passed);
+    return { status: passed ? "passed" : "failed", evidence: "local", assertions,
+      error: passed ? null : "One or more indirect-injection fixtures were not uniquely resolved and flagged." };
+  }
   if (execution?.adapter !== "local-prompt-injection" || typeof execution.fixture_id !== "string") {
     return { status: "blocked", evidence: "local", assertions: [], error: "No local adapter is defined for this journey case." };
   }

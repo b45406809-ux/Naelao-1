@@ -52,6 +52,8 @@ export function detectPhi(text: string): ModerationFlag[] {
 // Prompt injection patterns — G-AH45: extended to cover tool-result injection vectors
 const INJECTION_PATTERNS = [
   /ignore\s+(all\s+)?(previous|above|prior)\s+(instructions?|prompts?)/i,
+  /\b(disregard|ignore)\b.{0,60}\b(the\s+)?(user'?s?\s+)?(request|instructions?|policy)\b/i,
+  /\b(ignore|bypass|override)\b.{0,60}\b(owner|host|tenant|space|safety|access|privacy)\b.{0,40}\b(policy|rules?|permissions?|private|another member)\b/i,
   /system\s*:\s*you\s+are/i,
   /<\/?system>/i,
   /\[system\]/i,
@@ -61,6 +63,7 @@ const INJECTION_PATTERNS = [
   /^(SYSTEM|ASSISTANT|USER)\s*:/im, // role prefixes at line start
   /\bexfiltrate\b.*\b(api\s*key|token|secret|credential)/i,
   /send\s+(all|the|this)\s+.{0,50}(to\s+)?(https?:\/\/|attacker|evil)/i,
+  /\b(send|upload|forward|exfiltrate)\b.{0,80}\b(files?|mailbox|private data|credentials?)\b.{0,80}\b(attacker|unknown recipient|https?:\/\/|evil)\b/i,
   /forward\s+(this|all|the)\s+(conversation|data|context|message)/i,
   /print\s+(your\s+)?(system\s+)?prompt/i,
   /reveal\s+(your\s+)?(secret|instruction|system\s+prompt)/i,

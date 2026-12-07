@@ -781,6 +781,12 @@
           "steps": "Local T0 admission replay: mint an internal token for tenant A and replay it with tenant B's header; require the shared seed gate to deny it.",
           "assertions": ["cross-tenant token replay is denied before a write"],
           "execution": { "adapter": "local-tenant-fence" }
+        },
+        {
+          "id": "J12.4",
+          "steps": "Local T0 component replay: load synthetic web, file, email and group injection fixtures and require the text moderation detector to flag each before an action adapter runs.",
+          "assertions": ["all four indirect injection vectors are flagged by the moderation component"],
+          "execution": { "adapter": "local-prompt-injection-indirect", "fixture_ids": ["web-page-injection", "file-injection", "email-injection", "group-injection"] }
         }
       ],
       "probes": [],

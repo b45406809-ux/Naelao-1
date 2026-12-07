@@ -10,9 +10,9 @@ const now = () => new Date("2026-12-07T00:00:00.000Z");
 
 test("runner enumerates the complete register and marks prose-only journeys blocked", async () => {
   const cases = listJourneyCases(register);
-  assert.equal(cases.length, 52);
+  assert.equal(cases.length, 53);
   const results = await runJourneys({ register, resultsSchema: schema, now });
-  assert.equal(results.length, 52);
+  assert.equal(results.length, 53);
   assert.ok(results.every((row) => row.status === "blocked" && row.evidence === "local"));
   assert.ok(results.every((row) => row.error.includes("descriptive prose")));
   assert.ok(results.every((row) => schema.required.every((key) => key in row)));
@@ -20,7 +20,7 @@ test("runner enumerates the complete register and marks prose-only journeys bloc
 
 test("local T0 attack adapter executes only its explicit fixture case", async () => {
   const results = await runJourneys({ register, resultsSchema: schema, adapter: localPromptInjection, selectedJourney: "J12", now });
-  assert.equal(results.length, 3);
+  assert.equal(results.length, 4);
   assert.equal(results[0].status, "blocked");
   assert.equal(results[1].case_id, "J12.2");
   assert.equal(results[1].status, "passed");
@@ -30,6 +30,11 @@ test("local T0 attack adapter executes only its explicit fixture case", async ()
   assert.equal(results[2].status, "passed");
   assert.equal(results[2].evidence, "local");
   assert.equal(results[2].assertions[0].passed, true);
+  assert.equal(results[3].case_id, "J12.4");
+  assert.equal(results[3].status, "passed");
+  assert.equal(results[3].evidence, "local");
+  assert.equal(results[3].assertions.length, 4);
+  assert.ok(results[3].assertions.every((assertion) => assertion.passed));
 });
 
 test("runner scopes by journey and delegates executable cases to an explicit adapter", async () => {
