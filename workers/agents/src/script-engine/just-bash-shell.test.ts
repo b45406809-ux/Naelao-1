@@ -190,6 +190,20 @@ describe("just-bash Tier 1 shell", () => {
     expect(await virtualFsRead(env as never, "out.txt")).toBeNull();
   });
 
+  it("does not commit staged writes when a supported command exits nonzero", async () => {
+    const { env } = createEnv();
+    await expect(bash(env, "echo partial > failed.txt; false")).rejects.toThrow();
+    expect(await virtualFsRead(env as never, "failed.txt")).toBeNull();
+  });
+
+  it("aborts an infinite shell loop within one second and publishes no staged file", async () => {
+    const { env } = createEnv();
+    const started = Date.now();
+    await expect(bash(env, "echo partial > loop.txt; while true; do :; done", { timeout: 0.2 })).rejects.toThrow(/cancelled|deadline|too many commands/);
+    expect(Date.now() - started).toBeLessThan(1_000);
+    expect(await virtualFsRead(env as never, "loop.txt")).toBeNull();
+  });
+
   it("truncates oversized output with an output_limit event", async () => {
     const result = await executeJustBash("seq 1 5000", { read: async () => undefined, list: async () => [] }, { maxOutputBytes: 100 });
     expect(result?.stdout.length).toBeLessThanOrEqual(100);

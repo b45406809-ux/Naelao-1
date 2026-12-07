@@ -532,6 +532,18 @@ export async function executeJustBash(command: string, io: VirtualFileSystem, op
     if (denial) throw denial;
     if (!external && NOT_FOUND.test(result.stderr)) { options.onFallback?.(`runtime_${NOT_FOUND.exec(result.stderr)?.[0] ?? "not_found"}`); return null; }
 
+    // A normal nonzero shell result is a failed mutation too. Return the bounded error for the
+    // caller, but keep the staged overlay private so it cannot publish partial work.
+    if (result.exitCode !== 0) {
+      return {
+        exit_code: result.exitCode,
+        stdout: limit(result.stdout),
+        ...(result.stderr ? { stderr: limit(result.stderr) } : {}),
+        ...(events.length ? { events: [...events] } : {}),
+        external_effects: external,
+      };
+    }
+
     await workspace.commit();
     const stderr = limit(result.stderr);
     return {
