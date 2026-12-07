@@ -16,6 +16,36 @@ import type { ScriptEngineEnv, StoredScript } from "./types.js";
 import { interceptPlatformCli } from "./virtual-cli.js";
 
 describe("Execution Ladder & Code Runner", () => {
+  it("classifies the 80-command D08.M1.a corpus, including quoted false positives", () => {
+    const expected = [
+      ...["cat", "head", "tail", "grep", "sed", "awk", "find", "jq", "diff", "sort", "uniq", "wc", "pwd", "echo", "printf", "ls", "true", "false", "touch", "rm"]
+        .flatMap((command) => [[`${command} sample`, 1], [`${command} 'make install numpy'`, 1]] as const),
+      ...([["workflow run nightly", 3], ["schedule list", 3], ["browse https://example.com", 4], ["browse https://example.com --pdf", 5], ["see latest", 5],
+        ["workflow cancel run-1", 3], ["schedule create daily", 3], ["browse https://example.org --visual", 5], ["browse https://example.org --screenshot", 5], ["see --crop 1,2,3,4", 5]] as const)
+        .flatMap(([command, tier]) => [[command, tier], [`${command} --verbose`, tier]] as const),
+      ...["node script.js", "npm test", "pnpm install", "yarn build", "git status", "python3 script.py", "pip install requests", "cargo build", "gcc main.c", "docker build ."]
+        .flatMap((command) => [[command, 6], [`${command} --help`, 6]] as const),
+    ];
+    expect(expected).toHaveLength(80);
+    for (const [command, tier] of expected) {
+      expect(classifyExecutionRoute(command).tier, command).toBe(tier);
+    }
+    expect(classifyExecutionRoute('echo "use make install numpy"').tier).toBe(1);
+    expect(classifyExecutionRoute('cat "python3 -c import pandas"').tier).toBe(1);
+  });
+
+  it("never lowers a route when a native command is added", () => {
+    const commands = [
+      "cat file.txt", "echo hello", "workflow run nightly", "browse https://example.com",
+      "browse https://example.com --screenshot", "naelao project list",
+    ];
+    for (const command of commands) {
+      const before = classifyExecutionRoute(command).tier;
+      const after = classifyExecutionRoute(`${command} && cargo build`).tier;
+      expect(after).toBeGreaterThanOrEqual(before);
+    }
+  });
+
   it("exposes only the all-CLI model action surface", () => {
     expect(decisionTools(undefined).map((tool) => tool.name)).toEqual([
       "Bash", "AskUser", "Read", "Edit", "Glob", "Grep", "Delegate", "Naelao", "Show", "Discover",
