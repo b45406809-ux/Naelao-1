@@ -6,6 +6,8 @@
 
 **W1 D08b.M1.c checkpoint (2026-12-07):** verified Knowledge search results include an untrusted-context instruction and added an Agents proxy test proving the instruction, cited source URL and injection-like excerpt remain together in the returned tool data. The shared reasoner protocol already marks tool output untrusted; no duplicate per-tool directive was needed. **Evidence: local** — Knowledge web-fetch suite 16/16; Agents web-search proxy suite 5/5; both worker typechecks and `git diff --check` pass. Added the open D08b Component Record. **Limit:** local serialization/prompt contract only; no claim that model behavior resisted the snippet. **Blocked:** T3 n=20 requires approved OpenRouter route and shared Part 15.5 spend admission. **Outside changes seen:** none since `fd91f655`. **Next action:** D08b.M1.d, confirm the unsupported native `grounded_answer` is retired and no active route bypasses the normal OpenRouter billing reservation.
 
+**W1 D08b.M1.d checkpoint (2026-12-07):** confirmed the D06.M8.2 removal is still complete: no `grounded_answer` or `callWithNativeWebSearch` reference remains in the Agents or Knowledge workers. Added the closed Component Record. **Evidence: local source audit** — active native grounded-answer references = 0. **Ruling:** keep synthesis on normal web search/fetch results and ordinary inference billing; no separate provider answer path — cost if wrong: no standalone grounded-answer operation. **Outside changes seen:** none since `c3a9abfd`. **Next action:** D08b.M2.a, test fetch-page redirects (public→private, loop limit) and oversized compressed response handling.
+
 
 
 
