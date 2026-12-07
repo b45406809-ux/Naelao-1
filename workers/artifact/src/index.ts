@@ -16,7 +16,10 @@ import {
   notFound,
   requestId,
   readBoundedRequestBytes,
+  readBoundedRequestText,
   requireInternalHmac,
+  verifyQaSeedRequest,
+  isQaLabTenant,
 } from "@naelao/http";
 import { Hono, type Context } from "hono";
 import { applyDurableObjectJurisdiction } from "@naelao/security";
@@ -32,8 +35,11 @@ import {
 
 export interface ArtifactEnv {
   ENVIRONMENT: string;
+  QA_SEED_ENABLED?: string;
+  QA_SEED_SECRET?: string;
   DATA_JURISDICTION?: "eu";
   PLATFORM_SECRET: string;
+  PLATFORM_DB: D1Database;
   ARTIFACT_BUCKET: R2Bucket;
   REPOSITORY_OBJECTS: R2Bucket;
   REPOSITORY_DO: DurableObjectNamespace;
@@ -70,6 +76,8 @@ function buildR2Prefix(
 
 const MAX_ARTIFACT_BYTES = 5 * 1024 * 1024;
 const MAX_ARTIFACT_REQUEST_BYTES = 7 * 1024 * 1024;
+const QA_ARTIFACT_ROW = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
+const QA_ARTIFACT_BATCH = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
 function requireTenant(c: {
   req: { header: (h: string) => string | undefined };
@@ -77,6 +85,22 @@ function requireTenant(c: {
   const tenantId = c.req.header("x-naelao-tenant-id");
   if (!tenantId) throw badRequest("x-naelao-tenant-id header is required");
   return tenantId;
+}
+
+async function writeArtifactObject(env: ArtifactEnv, tenantId: string, spaceId: string, artifactId: string,
+  filename: string, mimeType: string, bytes: Uint8Array, customMetadata: Record<string, string> = {}): Promise<void> {
+  const r2Key = buildR2Key(tenantId, spaceId, artifactId, filename);
+  await env.ARTIFACT_BUCKET.put(r2Key, bytes, { httpMetadata: { contentType: mimeType },
+    customMetadata: { tenantId, spaceId, filename, content_type: mimeType, ...customMetadata } });
+}
+
+async function qaArtifactScope(c: Context<{ Bindings: ArtifactEnv }>, spaceId: string) {
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!await verifyQaSeedRequest(c.req.raw, tenantId, { environment: c.env.ENVIRONMENT, enabled: c.env.QA_SEED_ENABLED,
+    secret: c.env.QA_SEED_SECRET, platformSecret: c.env.PLATFORM_SECRET }) || !await isQaLabTenant(c.env.PLATFORM_DB, tenantId)) return null;
+  const space = await c.env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE id=? AND tenant_id=? AND status='active'")
+    .bind(spaceId, tenantId).first();
+  return space ? { tenantId } : null;
 }
 
 // ── Hono app ──────────────────────────────────────────────────────────────────
@@ -269,11 +293,7 @@ app.post("/spaces/:spaceId/artifacts", async (c) => {
     throw badRequest(`Artifact exceeds the maximum size of 5MB`);
   }
 
-  const r2Key = buildR2Key(tenantId, spaceId, artifactId, filename);
-  await c.env.ARTIFACT_BUCKET.put(r2Key, fileBytes, {
-    httpMetadata: { contentType: mimeType },
-    customMetadata: { tenantId, spaceId, filename, content_type: mimeType },
-  });
+  await writeArtifactObject(c.env, tenantId, spaceId, artifactId, filename, mimeType, fileBytes);
 
   return c.json(
     {
@@ -375,6 +395,76 @@ app.delete("/spaces/:spaceId/artifacts/:artifactId", async (c) => {
   await Promise.all(deleteKeys.map((key) => c.env.ARTIFACT_BUCKET.delete(key)));
 
   return c.json({ deleted: true, count: deleteKeys.length });
+});
+
+app.post("/internal/qa/seed/artifacts", async c => {
+  let body: { space_id?: unknown; seed_batch_id?: unknown; rows?: unknown };
+  try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 20 * 1024 * 1024)) as typeof body; }
+  catch { return c.json({ error_code: "invalid_qa_seed_batch" }, 400); }
+  if (typeof body.space_id !== "string" || !/^[A-Za-z0-9._:-]{1,160}$/.test(body.space_id)
+    || typeof body.seed_batch_id !== "string" || !QA_ARTIFACT_BATCH.test(body.seed_batch_id)
+    || !Array.isArray(body.rows) || body.rows.length < 1 || body.rows.length > 500) return c.json({ error_code: "invalid_qa_seed_batch" }, 400);
+  const scope = await qaArtifactScope(c, body.space_id);
+  if (!scope) return c.json({ error_code: "not_found" }, 404);
+  const rows = body.rows as Array<Record<string, unknown>>;
+  const seenIds = new Set<string>(), seenNames = new Set<string>();
+  let totalBytes = 0;
+  for (const row of rows) {
+    if (!row || typeof row.row_id !== "string" || !QA_ARTIFACT_ROW.test(row.row_id) || seenIds.has(row.row_id)
+      || typeof row.filename !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(row.filename) || row.filename.includes("..") || seenNames.has(row.filename)
+      || typeof row.content !== "string") return c.json({ error_code: "invalid_qa_seed_row" }, 400);
+    const bytes = new TextEncoder().encode(row.content);
+    if (bytes.byteLength > MAX_ARTIFACT_BYTES) return c.json({ error_code: "artifact_too_large" }, 413);
+    totalBytes += bytes.byteLength;
+    if (totalBytes > 20 * 1024 * 1024) return c.json({ error_code: "qa_seed_batch_too_large" }, 413);
+    seenIds.add(row.row_id); seenNames.add(row.filename);
+  }
+  let inserted = 0, reconciled = 0;
+  for (const row of rows) {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${scope.tenantId}:${body.space_id}:${body.seed_batch_id}:${row.row_id}`));
+    const artifactId = `qa-${[...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("")}`;
+    const filename = row.filename as string, bytes = new TextEncoder().encode(row.content as string);
+    const mimeType = resolveFileContentType(filename, typeof row.content_type === "string" ? row.content_type : "text/plain; charset=utf-8");
+    const key = buildR2Key(scope.tenantId, body.space_id, artifactId, filename);
+    const existing = await c.env.ARTIFACT_BUCKET.get(key);
+    if (existing) {
+      const metadata = existing.customMetadata ?? {};
+      const priorBytes = new Uint8Array(await existing.arrayBuffer());
+      const sameBytes = priorBytes.length === bytes.length && priorBytes.every((byte, index) => byte === bytes[index]);
+      if (metadata["qa_seed_batch_id"] !== body.seed_batch_id || metadata["qa_seed_row_id"] !== row.row_id
+        || metadata["tenantId"] !== scope.tenantId || metadata["spaceId"] !== body.space_id
+        || metadata["filename"] !== filename || metadata["content_type"] !== mimeType || !sameBytes)
+        return c.json({ error_code: "qa_seed_artifact_conflict" }, 409);
+      reconciled += 1;
+      continue;
+    }
+    await writeArtifactObject(c.env, scope.tenantId, body.space_id, artifactId, filename, mimeType, bytes,
+      { qa_seed_batch_id: body.seed_batch_id as string, qa_seed_row_id: row.row_id as string });
+    inserted += 1;
+  }
+  return c.json({ seed_batch_id: body.seed_batch_id, inserted, reconciled });
+});
+
+app.post("/internal/qa/unseed/artifacts", async c => {
+  let body: { space_id?: unknown; seed_batch_id?: unknown };
+  try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 16 * 1024)) as typeof body; }
+  catch { return c.json({ error_code: "invalid_qa_seed_batch" }, 400); }
+  if (typeof body.space_id !== "string" || !/^[A-Za-z0-9._:-]{1,160}$/.test(body.space_id)
+    || typeof body.seed_batch_id !== "string" || !QA_ARTIFACT_BATCH.test(body.seed_batch_id)) return c.json({ error_code: "invalid_qa_seed_batch" }, 400);
+  const scope = await qaArtifactScope(c, body.space_id);
+  if (!scope) return c.json({ error_code: "not_found" }, 404);
+  const prefix = buildR2Prefix(scope.tenantId, body.space_id);
+  let cursor: string | undefined, deleted = 0;
+  do {
+    const listOptions = { prefix, limit: 1000, include: ["customMetadata" as const], ...(cursor ? { cursor } : {}) };
+    const result = await c.env.ARTIFACT_BUCKET.list(listOptions as Parameters<R2Bucket["list"]>[0]);
+    const keys = result.objects.filter(object => object.customMetadata?.["qa_seed_batch_id"] === body.seed_batch_id
+      && object.customMetadata?.["tenantId"] === scope.tenantId && object.customMetadata?.["spaceId"] === body.space_id).map(object => object.key);
+    if (keys.length) { await Promise.all(keys.map(key => c.env.ARTIFACT_BUCKET.delete(key))); deleted += keys.length; }
+    if (result.truncated && !result.cursor) return c.json({ error_code: "artifact_pagination_unavailable" }, 503);
+    cursor = result.truncated ? result.cursor : undefined;
+  } while (cursor);
+  return c.json({ seed_batch_id: body.seed_batch_id, deleted });
 });
 
 // ── Error handler ─────────────────────────────────────────────────────────────

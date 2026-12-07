@@ -43,14 +43,33 @@ new_sqlite_classes = ["RepositoryDO"]
 
 [vars]
 ENVIRONMENT = "development"
+QA_SEED_ENABLED = "false"
 UNIFIED_WORKSPACE_ENABLED = "false"
 WORKSPACE_DUAL_READ_ENABLED = "false"
 
 [env.staging]
-vars = { ENVIRONMENT = "staging", UNIFIED_WORKSPACE_ENABLED = "false", WORKSPACE_DUAL_READ_ENABLED = "false" }
+vars = { ENVIRONMENT = "staging", QA_SEED_ENABLED = "true", UNIFIED_WORKSPACE_ENABLED = "false", WORKSPACE_DUAL_READ_ENABLED = "false" }
+
+[[d1_databases]]
+binding = "PLATFORM_DB"
+database_name = "naelao-platform"
+database_id = "f29714eb-28bd-4c76-895d-eb186e92a88f"
+migrations_dir = "../../infra/migrations"
 
 [env.production]
-vars = { ENVIRONMENT = "production", UNIFIED_WORKSPACE_ENABLED = "false", WORKSPACE_DUAL_READ_ENABLED = "false" }
+vars = { ENVIRONMENT = "production", QA_SEED_ENABLED = "false", UNIFIED_WORKSPACE_ENABLED = "false", WORKSPACE_DUAL_READ_ENABLED = "false" }
+
+[[env.staging.d1_databases]]
+binding = "PLATFORM_DB"
+database_name = "naelao-platform-staging"
+database_id = "739edf99-bbd5-4038-9e75-20f04c6fa9cd"
+migrations_dir = "../../infra/migrations"
+
+[[env.production.d1_databases]]
+binding = "PLATFORM_DB"
+database_name = "naelao-platform-production"
+database_id = "68b9a0a0-98b2-407c-8b67-56e28b20abbb"
+migrations_dir = "../../infra/migrations"
 
 [[env.staging.r2_buckets]]
 binding = "ARTIFACT_BUCKET"

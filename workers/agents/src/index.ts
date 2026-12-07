@@ -1203,6 +1203,28 @@ app.post("/internal/qa/unseed/scheduled-job-runs", async c => {
     .bind(scope.tenantId, body.space_id, body.seed_batch_id).run();
   return c.json({ seed_batch_id: body.seed_batch_id, deleted: deleted.meta.changes });
 });
+async function forwardQaArtifactBatch(c: Context<{ Bindings: AgentsEnv }>, mode: "seed" | "unseed") {
+  const text = await readBoundedRequestText(c.req.raw, mode === "seed" ? 20 * 1024 * 1024 : 16 * 1024).catch(() => null);
+  if (text === null) return c.json({ error_code: "invalid_qa_seed_batch" }, 400);
+  let body: { space_id?: unknown };
+  try { body = JSON.parse(text) as typeof body; } catch { return c.json({ error_code: "invalid_qa_seed_batch" }, 400); }
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (typeof body.space_id !== "string" || !/^[A-Za-z0-9._:-]{1,160}$/.test(body.space_id)
+    || !await verifyQaSeedRequest(c.req.raw, tenantId, { environment: c.env.ENVIRONMENT, enabled: c.env.QA_SEED_ENABLED,
+      secret: c.env.QA_SEED_SECRET, platformSecret: c.env.PLATFORM_SECRET }) || !await isQaLabTenant(c.env.PLATFORM_DB, tenantId))
+    return c.json({ error_code: "not_found" }, 404);
+  const space = await c.env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE id=? AND tenant_id=? AND status='active'")
+    .bind(body.space_id, tenantId).first();
+  if (!space) return c.json({ error_code: "not_found" }, 404);
+  if (!c.env.ARTIFACT_WORKER) return c.json({ error_code: "qa_artifact_seed_unavailable" }, 503);
+  const token = await mintInternalToken(c.env.PLATFORM_SECRET, tenantId);
+  return c.env.ARTIFACT_WORKER.fetch(new Request(`https://artifact-worker/internal/qa/${mode}/artifacts`, {
+    method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId,
+      "x-naelao-internal-token": token, "x-naelao-qa-seed-secret": c.env.QA_SEED_SECRET ?? "" }, body: text,
+  }));
+}
+app.post("/internal/qa/seed/artifacts", c => forwardQaArtifactBatch(c, "seed"));
+app.post("/internal/qa/unseed/artifacts", c => forwardQaArtifactBatch(c, "unseed"));
 app.post("/internal/runtime/compute-admissions", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
   if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET))
