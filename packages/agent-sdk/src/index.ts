@@ -17,6 +17,8 @@ export type { Space, Session, Message, ApiResult, Bot, Chat, GroupMemberSummary 
 export { meaningfulFactTokens, projectFactRelevance } from "./project-fact-relevance.js";
 export { toNormalizedInboundMessage, type InboundEnvelopeInput, type NormalizedInboundMessage } from "./channel-envelope.js";
 export { validateVoiceChannelResponse, type VoiceChannelAction, type VoiceChannelResponse, type VoiceChannelResponseV1, type VoiceChannelEventPayload, type VoiceChannelEventType, type VoiceChannelEventV1 } from "./voice-channel.js";
+export { validateMachineApps, validateMachineHardware, machineProofBytes, tunnelHash, verifyMachineProof,
+  type MachineAppObservation, type MachineHardware, type MachineProof } from "./tunnel-protocol.js";
 export { validateVoiceExtensionStreamEvent, validateVoiceExtensionStreamResponse,
   type VoiceExtensionStreamEventV1, type VoiceExtensionStreamActionV1, type VoiceExtensionStreamResponseV1 } from "./voice-stream.js";
 export { resolveConnectorProvider, pinConnectorProvider, type ConnectorProvider, type ConnectorProviderChoice, type ConnectorProviderPreference, type ConnectorProviderRegistry } from "./connector-provider.js";
