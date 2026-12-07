@@ -101,6 +101,7 @@ import {
 } from "./connectors/oauth.js";
 import type { SpaceModelPolicy } from "@naelao/agent-sdk";
 import { airGappedOnlyFromConfig, validateModelForSpacePolicy } from "./model-policy.js";
+import { resolveRunModel } from "./shared/run-model.js";
 import { authorizeEgressUrl, readSpaceEgressPolicy, checkRequestBodyByteLimit } from "@naelao/security";
 import { OwnerVoiceAgent } from "./voice/owner-voice-agent.js";
 import { mintOwnerVoiceTicket, verifyOwnerVoiceTicket } from "./voice/voice-ticket.js";
@@ -2570,7 +2571,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
     return c.json({ error_code: "model_override_forbidden", message: "This Space's model is selected by its owner" }, 403);
   }
   const implicitDefaultModel = implicitSpaceDefaultModel(c.env);
-  const policyModel = body.model ?? configuredModel ?? implicitDefaultModel;
+  const policyModel = resolveRunModel(body.model, configuredModel ?? implicitDefaultModel);
   let dynamicModelCandidate: OpenRouterModelCandidate | null = null;
   let dynamicFallbackModelCandidate: OpenRouterModelCandidate | null = null;
   const policyResult = validateModelForSpacePolicy(policyModel, spacePolicy);
@@ -2690,7 +2691,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   // will actually run, not just what the client happened to send. An invalid pairing is rejected
   // outright rather than silently dropped, same posture as the model check above: a client that
   // thinks it configured reasoning should learn immediately if that request can't be honored.
-  const effectiveModelForReasoning = body.model ?? modelConfig.model ?? implicitDefaultModel;
+  const effectiveModelForReasoning = resolveRunModel(body.model, modelConfig.model ?? implicitDefaultModel);
   if (rawBody.reasoning_effort && !isValidReasoningLevel(effectiveModelForReasoning, rawBody.reasoning_effort)) {
     throw badRequest(`reasoning_effort '${rawBody.reasoning_effort}' is not offered by model '${effectiveModelForReasoning}'`);
   }
@@ -2877,7 +2878,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         // agent's R2 config by agentId — systemPrompt/tools/kbContext are no longer meaningful.
         agentId,
         agentDoKey: doKey,
-        model: body.model ?? modelConfig.model ?? implicitDefaultModel,
+        model: resolveRunModel(body.model, modelConfig.model ?? implicitDefaultModel),
         ...(dynamicModelCandidate ? { openRouterCapabilityEvidence: dynamicModelCandidate } : {}),
         taskDoName,
         ...(voiceExecutionKey ? { controlParentDoId: voiceParentDoId } : {}),
@@ -2964,7 +2965,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         userId,
         projectId: verifiedProjectId,
         apiKey: c.env.ANTHROPIC_API_KEY ?? "",
-        model: body.model ?? modelConfig.model ?? implicitDefaultModel,
+        model: resolveRunModel(body.model, modelConfig.model ?? implicitDefaultModel),
         // The public, non-secret capability snapshot validated above. Rechecked at the actual
         // provider dispatch so media/tool requirements fail closed if evidence is missing/stale.
         ...(dynamicModelCandidate ? { openRouterCapabilityEvidence: dynamicModelCandidate } : {}),

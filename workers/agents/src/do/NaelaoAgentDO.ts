@@ -227,6 +227,7 @@ import { TreeSitterIndexer } from "../script-engine/daemons/tree-sitter-indexer.
 import { resolveWorkerModel, selectWorkerModel, validateWorkerModelRequirements, workerModelMeetsRequirements, privateWorkerModelMeetsRequirements, isWorkerPriceAllowed, mayDiscoverWorkerModelCatalog, isCloudModelForbiddenOnPrivateRoute } from "../script-engine/worker-model-routing.js";
 import { DurableDaemon } from "../script-engine/daemons/durable-daemon.js";
 import { validateModelForSpacePolicy } from "../model-policy.js";
+import { recheckPlatformModelPlan } from "../shared/run-model.js";
 import type { SpaceModelPolicy } from "@naelao/agent-sdk";
 import { runSpeculativeModelRace, type RacePlan } from "../script-engine/prebuilt/model-race.js";
 
@@ -9436,9 +9437,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       manifest: assembled.manifest,
       airGappedOnly: body.airGappedOnly === true,
       ...(openRouterRoute?.payer === "platform" && auditGateFor(this.env) ? { auditGate: auditGateFor(this.env)!, auditRunId: `run:${runId}`, auditIdempotent: !!body.runId } : {}),
-      ...(hasSpendCap && projectId || planMetered ? { reserveInferenceCost: async (inference: { model: string; serializedRequestBytes: number; maxOutputTokens: number }) => {
+      ...(hasSpendCap && projectId || planMetered || body.openRouterCapabilityEvidence?.payer === "platform"
+        || verifiedGroupGuestFallback?.evidence.payer === "platform" ? { reserveInferenceCost: async (inference: { model: string; serializedRequestBytes: number; maxOutputTokens: number }) => {
         // BYOK: the customer's own OpenRouter key pays, so no plan quota or project spend is held.
         if (openRouterRoute?.payer === "byok" && inference.model === body.model) return true;
+        const dispatchEvidence = inference.model === body.openRouterCapabilityEvidence?.model
+          ? body.openRouterCapabilityEvidence
+          : verifiedGroupGuestFallback?.model === inference.model ? verifiedGroupGuestFallback.evidence : undefined;
+        if (dispatchEvidence?.payer === "platform"
+          && !await this.platformModelStillAdmitted(tenantId, inference.model, dispatchEvidence)) return "model_not_in_plan";
         const inferencePricing = verifiedGroupGuestFallback?.model === inference.model ? fallbackModelPricing : modelPricing;
         const estimate = estimateRequestCostCredits(inference.serializedRequestBytes, inference.maxOutputTokens, inference.model,
           inference.model.startsWith("openrouter/") ? inferencePricing : undefined);
@@ -15725,6 +15732,17 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (evidence?.payer === "platform" && evidence.model === model && this.env.OPENROUTER_API_KEY
       && (isPlatformPaidModel(evidence.payerPlan, model) || platformExtraModelAdmitted(evidence))) return { payer: "platform", platformEvidence: evidence };
     return { payer: "byok" };
+  }
+
+  /** Recheck plan admission at each actual inference reservation, since a run can outlive a plan change. */
+  private async platformModelStillAdmitted(tenantId: string, model: string, evidence: OpenRouterModelCandidate): Promise<boolean> {
+    if (!this.env.BILLING_WORKER) return false;
+    return recheckPlatformModelPlan({
+      fetchBilling: (request) => this.env.BILLING_WORKER!.fetch(request),
+      headers: await this.internalHeaders(tenantId),
+      model,
+      evidence,
+    });
   }
 
   /** Prices dynamic BYOK runs from a fresh, key-validated public catalog snapshot. This checks

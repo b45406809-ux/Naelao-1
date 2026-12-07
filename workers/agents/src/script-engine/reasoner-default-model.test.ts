@@ -38,4 +38,26 @@ describe("D06.M1.1.a default model", () => {
     expect(decision).toEqual({ action: "answer", text: "ok" });
     expect(fetcher).toHaveBeenCalledOnce();
   });
+
+  it("refuses a model after dispatch admission reports a plan downgrade", async () => {
+    const fetcher = vi.fn(async () => Response.json({ choices: [{ message: { content: "must not dispatch" } }] }));
+    const reasoner = new GatewayReasoner({
+      apiKey: "",
+      gateway: { openRouterApiKey: "test-only" },
+      ctx: { spaceId: "space", agentId: "agent", model: DEFAULT_WORKING_MODEL },
+      model: DEFAULT_WORKING_MODEL,
+      fetcher,
+      openRouterCapabilityEvidence: {
+        id: "z-ai/glm-5.3-flash", model: DEFAULT_WORKING_MODEL, name: "GLM",
+        contextLength: 1_000_000, promptPriceUsdPerToken: 1e-7, completionPriceUsdPerToken: 3e-7,
+        inputModalities: ["text"], outputModalities: ["text"], supportedParameters: ["tools"],
+        catalogObservedAt: new Date().toISOString(),
+      },
+      reserveInferenceCost: async () => "model_not_in_plan",
+    });
+    const decision = await reasoner.decide({ goal: "answer", level: "L2", snapshot: {}, candidates: [], availableOperations: [] } as never);
+    expect(decision).toMatchObject({ action: "answer", text: expect.stringContaining("model_not_in_plan") });
+    expect(decision).toMatchObject({ text: expect.stringContaining("No inference was sent") });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
 });
