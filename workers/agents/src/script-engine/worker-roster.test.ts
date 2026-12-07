@@ -1,10 +1,26 @@
 import { describe, expect, it } from "vitest";
-import { constrainRosterCapabilities, findRosterWorker, WORKER_ROSTER } from "./worker-roster.js";
+import { constrainRosterCapabilities, findRosterWorker, WORKER_ROSTER, workerBrief } from "./worker-roster.js";
+import { PREBUILT_SCRIPTS } from "./prebuilt/index.js";
+import { decisionTools } from "./reasoner.js";
 
 describe("specialist roster capability limits", () => {
   it("declares known worker profiles with a nonempty allowlist", () => {
     expect(WORKER_ROSTER.map(worker => worker.id)).toEqual(["coder", "researcher", "data", "browser", "comms", "writer"]);
     expect(WORKER_ROSTER.every(worker => worker.prebuilts.length > 0)).toBe(true);
+  });
+
+  it("makes every roster capability directly callable or gives it the exact guarded Naelao syntax", () => {
+    const native = new Set(decisionTools(undefined).map(tool => tool.name));
+    const operations = new Set(Object.values(PREBUILT_SCRIPTS).flatMap(script => Object.keys(script.operations)));
+    for (const worker of WORKER_ROSTER) {
+      const brief = workerBrief(worker, "check the requested task");
+      for (const name of worker.tools) {
+        if (native.has(name)) continue;
+        expect(operations.has(name), `${worker.id} advertises unknown operation ${name}`).toBe(true);
+        expect(brief).toContain("naelao op <operation> --params '<JSON object>'");
+        expect(brief).toContain(name);
+      }
+    }
   });
 
   it("narrows default and resumed capabilities to the selected specialist", () => {

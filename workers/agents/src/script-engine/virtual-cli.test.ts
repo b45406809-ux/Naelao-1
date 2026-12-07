@@ -2,6 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import { interceptPlatformCli, VirtualCliDispatcher } from "./virtual-cli.js";
 
 describe("VirtualCliDispatcher", () => {
+  it("routes an exact operation name with object params through the guarded dispatcher", () => {
+    expect(interceptPlatformCli(`naelao op code.execute_python --params '{"code":"print(42)"}'`)).toEqual({
+      operation: "code.execute_python", params: { code: "print(42)" },
+    });
+    expect(() => interceptPlatformCli("naelao op code.execute_python")).toThrow("usage: naelao op");
+    expect(() => interceptPlatformCli(`naelao op Bash --params '{}'`)).toThrow("usage: naelao op");
+  });
+
   it("supports bounded conversation search pagination and document research chains", () => {
     expect(interceptPlatformCli('conversation search "launch decision" --limit 8 --scan-limit 400 --before-id msg-200'))
       .toEqual({ operation: "conversation.search", params: { query: "launch decision", limit: 8, scan_limit: 400, before_id: "msg-200" } });

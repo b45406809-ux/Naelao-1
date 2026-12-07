@@ -12,6 +12,16 @@ export interface CliDispatch {
  */
 function plannerCoordinationCli(words: string[], rawCommand?: string): CliDispatch | null {
   if (words[0] !== "naelao") return null;
+  if (words[1] === "op") {
+    const operation = words[2] ?? "";
+    if (!/^[a-z][a-z0-9_.-]{0,127}$/i.test(operation) || ["Bash", "Naelao"].includes(operation))
+      throw new Error("usage: naelao op <operation> --params '<JSON object>'");
+    if (!words.includes("--params")) throw new Error("usage: naelao op <operation> --params '<JSON object>'");
+    const params = rawJsonFlag(rawCommand, "--params");
+    if (!params || typeof params !== "object" || Array.isArray(params))
+      throw new Error("naelao op --params must be a JSON object");
+    return { operation, params: params as Record<string, unknown> };
+  }
   if (words[1] === "environment") {
     const action = words[2] ?? "list";
     if (!["list", "execute", "status", "artifact_publish", "artifact_restore", "artifact_import", "artifact_export"].includes(action)) throw new Error("usage: naelao environment list|execute");
