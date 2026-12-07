@@ -9,7 +9,7 @@ export interface VoiceUsageJournal {
 export interface VoiceUsageRecord {
   requestId: string; runId: string; model: string; operation: "transcription" | "speech";
   estimatedTokens: number; estimatedCostUsd?: number; generationId?: string; state: "reserving" | "held" | "pending" | "settle_retry" | "settled" | "released" | "denied";
-  actualTokens?: number; costUsd?: number; updatedAt: number;
+  actualTokens?: number; costUsd?: number; maxChargeMicros?: number; priceEstimated?: boolean; createdAt?: number; updatedAt: number;
 }
 export interface VoiceUsageScope {
   tenantId: string; spaceId: string; callId: string; secret: string; billingWorker: Fetcher; maxCostUsd: number;
@@ -31,18 +31,24 @@ export function createVoiceAudioAdmission(scope: VoiceUsageScope): Pick<OpenRout
         "x-naelao-internal-token": await mintInternalToken(scope.secret, scope.tenantId) }, body: JSON.stringify(body),
     }));
     if (!response.ok) throw new Error(`voice_usage_${path}_failed_${response.status}`);
-    return readBoundedResponseJson<{ reserved?: boolean; settled?: boolean; error_code?: string }>(response, 16 * 1024);
+    return readBoundedResponseJson<{ reserved?: boolean; settled?: boolean; error_code?: string; price_status?: string }>(response, 16 * 1024);
   };
-  const persistSettlement = async (record: VoiceUsageRecord, costUsd: number, generationId?: string, actualTokens?: number) => {
-    if (!Number.isFinite(costUsd) || costUsd < 0 || costUsd > 10_000 || !Number.isSafeInteger(actualTokens) || (actualTokens ?? -1) < 0 || (actualTokens ?? 0) > 10_000_000)
+  const persistSettlement = async (record: VoiceUsageRecord, costUsd: number | undefined, generationId?: string, actualTokens?: number, estimatedChargeMicros?: number) => {
+    if ((costUsd !== undefined && (!Number.isFinite(costUsd) || costUsd < 0 || costUsd > 10_000)) ||
+        (estimatedChargeMicros !== undefined && (!Number.isSafeInteger(estimatedChargeMicros) || estimatedChargeMicros < 1 || estimatedChargeMicros > (record.maxChargeMicros ?? 0))) ||
+        (costUsd === undefined && estimatedChargeMicros === undefined) || !Number.isSafeInteger(actualTokens) || (actualTokens ?? -1) < 0 || (actualTokens ?? 0) > 10_000_000)
       throw new Error("voice_usage_receipt_invalid");
-    const next: VoiceUsageRecord = { ...record, state: "settle_retry", costUsd, actualTokens: actualTokens!, updatedAt: Date.now(), ...(generationId ? { generationId } : {}) };
+    const next: VoiceUsageRecord = { ...record, state: "settle_retry", actualTokens: actualTokens!, updatedAt: Date.now(),
+      ...(costUsd !== undefined ? { costUsd } : {}), ...(estimatedChargeMicros !== undefined ? { priceEstimated: true } : {}),
+      ...(generationId ? { generationId } : {}) };
     await scope.journal.put(prefix + record.requestId, next);
     const result = await send("settle", { run_id: record.runId, actual_tokens: actualTokens,
-      model_id: record.model, cost_credits: Math.ceil(costUsd * 115), provider_cost_usd: costUsd,
+      model_id: record.model, cost_credits: costUsd !== undefined ? Math.ceil(costUsd * 115) : Math.ceil(estimatedChargeMicros! / 10_000),
+      ...(costUsd !== undefined ? { provider_cost_usd: costUsd } : { charge_micros: estimatedChargeMicros, price_status: "estimated" }),
       rate_card_version: "openrouter-audio-usage-v1" });
     if (!result.settled) throw new Error("voice_usage_settlement_unconfirmed");
-    await scope.journal.put(prefix + record.requestId, { ...next, state: "settled", updatedAt: Date.now() });
+    await scope.journal.put(prefix + record.requestId, { ...next, state: "settled",
+      ...(result.price_status === "estimated" ? { priceEstimated: true } : {}), updatedAt: Date.now() });
   };
   return {
     async authorize(input): Promise<AudioReservation> {
@@ -69,14 +75,17 @@ export function createVoiceAudioAdmission(scope: VoiceUsageScope): Pick<OpenRout
           return sum;
         }, 0);
         if (committed + input.estimatedCostUsd > scope.maxCostUsd + 1e-9) throw new Error("voice_call_cost_limit_reached");
+        const maxChargeMicros = Math.max(1, Math.ceil(input.estimatedCostUsd * 1_100_000));
+        if (!Number.isSafeInteger(maxChargeMicros)) throw new Error("voice_usage_reservation_invalid");
         record = { requestId: input.requestId, runId, model: input.model, operation: input.operation,
-          estimatedTokens: input.estimatedTokens, estimatedCostUsd: input.estimatedCostUsd, state: "reserving", updatedAt: Date.now() };
+          estimatedTokens: input.estimatedTokens, estimatedCostUsd: input.estimatedCostUsd, maxChargeMicros,
+          state: "reserving", createdAt: Date.now(), updatedAt: Date.now() };
         await scope.journal.put(key, record);
       }
       if (record.state === "reserving") {
         try {
           const response = await send("reserve", { reservation_id: runId, run_id: runId, space_id: scope.spaceId,
-            estimated_tokens: input.estimatedTokens, expires_in_seconds: 30 * 86400 });
+            estimated_tokens: input.estimatedTokens, max_charge_micros: record.maxChargeMicros, expires_in_seconds: 30 * 86400 });
           if (!response.reserved) throw new Error("voice_usage_reservation_unconfirmed");
         } catch (error) {
           if (error instanceof Error && error.message.endsWith("_402"))
@@ -107,7 +116,7 @@ export function createVoiceAudioAdmission(scope: VoiceUsageScope): Pick<OpenRout
         if (record.state === "reserving") {
           try {
             await send("reserve", { reservation_id: record.runId, run_id: record.runId, space_id: scope.spaceId,
-              estimated_tokens: record.estimatedTokens, expires_in_seconds: 30 * 86400 });
+              estimated_tokens: record.estimatedTokens, max_charge_micros: record.maxChargeMicros, expires_in_seconds: 30 * 86400 });
             await send("release", { run_id: record.runId });
             await scope.journal.put(key, { ...record, state: "released", updatedAt: Date.now() });
           } catch { unresolved++; }
@@ -122,7 +131,14 @@ export function createVoiceAudioAdmission(scope: VoiceUsageScope): Pick<OpenRout
           try {
             const usage = await scope.resolveGeneration(record.generationId, record.estimatedTokens);
             await persistSettlement(record, usage.costUsd, record.generationId, usage.tokens); settled++;
-          } catch { unresolved++; }
+            continue;
+          } catch { /* keep retrying generation lookup until the documented deadline */ }
+        }
+        if (record.state === "pending" && Date.now() >= (record.createdAt ?? record.updatedAt) + 24 * 60 * 60_000) {
+          const fallbackCharge = Math.min(record.maxChargeMicros ?? 0,
+            Math.max(1, Math.ceil((record.estimatedCostUsd ?? 0) * 1_100_000)));
+          try { await persistSettlement(record, undefined, record.generationId, record.actualTokens ?? record.estimatedTokens, fallbackCharge); settled++; }
+          catch { unresolved++; }
           continue;
         }
         unresolved++;

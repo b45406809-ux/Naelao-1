@@ -128,4 +128,45 @@ describe("deferred OpenRouter price reconciliation", () => {
     expect(generationFetch).toHaveBeenCalledOnce();
     expect(jobs.get("llm-deferred-price:run-3")).toMatchObject({ status: "settled", settledChargeMicros: 1_150 });
   });
+
+  it("replays a project spend adjustment after its acknowledgement is lost", async () => {
+    const now = Date.now();
+    const job = createDeferredOpenRouterPriceJob({ tenantId: "tenant-1", runId: "run-4", reservationId: "run-4",
+      model: "openrouter/vendor/model", generationIds: ["gen-jkl-012"], inputTokens: 80, outputTokens: 20, maxChargeMicros: 15_000,
+      spaceId: "space-1", projectId: "project-1", projectSpendReserved: true }, now - 1_000);
+    const jobs = new Map<string, unknown>([["llm-deferred-price:run-4", { ...job, nextAttemptAt: 0 }]]);
+    let spendCalls = 0;
+    const { agent, billing, spaces } = agentWithJobs(jobs,
+      async () => Response.json({ repriced: true, deduplicated: true }),
+      async (request) => {
+        expect(await request.json()).toMatchObject({ action: "adjust_settlement", run_id: "run-4",
+          adjustment_id: "deferred-price:run-4", credits: 1 });
+        spendCalls++;
+        return spendCalls === 1 ? Response.json({ adjusted: true }, { status: 503 }) : Response.json({ adjusted: true, deduplicated: true });
+      });
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ data: { id: "gen-jkl-012", model: "openrouter/vendor/model",
+      tokens_prompt: 80, tokens_completion: 20, total_cost: 0.001, created_at: new Date(now).toISOString() } })));
+
+    await (agent as unknown as { reconcileDeferredOpenRouterPrices(): Promise<void> }).reconcileDeferredOpenRouterPrices();
+    expect(jobs.get("llm-deferred-price:run-4")).toMatchObject({ status: "retry", failure: "project_spend_adjustment_http_503" });
+    const retry = jobs.get("llm-deferred-price:run-4") as { nextAttemptAt: number };
+    jobs.set("llm-deferred-price:run-4", { ...retry, nextAttemptAt: 0 });
+    const restarted = agentWithJobs(jobs, async (request) => {
+      expect(new URL(request.url).pathname.endsWith("/reservations/reprice")).toBe(true);
+      return Response.json({ repriced: true, deduplicated: true });
+    }, async (request) => {
+      expect(await request.json()).toMatchObject({ adjustment_id: "deferred-price:run-4", credits: 1 });
+      spendCalls++;
+      return Response.json({ adjusted: true, deduplicated: true });
+    });
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ data: { id: "gen-jkl-012", model: "openrouter/vendor/model",
+      tokens_prompt: 80, tokens_completion: 20, total_cost: 0.001, created_at: new Date(now).toISOString() } })));
+    await (restarted.agent as unknown as { reconcileDeferredOpenRouterPrices(): Promise<void> }).reconcileDeferredOpenRouterPrices();
+
+    expect(spendCalls).toBe(2);
+    expect(billing.fetch).toHaveBeenCalledOnce();
+    expect(spaces?.fetch).toHaveBeenCalledOnce();
+    expect(restarted.spaces?.fetch).toHaveBeenCalledOnce();
+    expect(jobs.get("llm-deferred-price:run-4")).toMatchObject({ status: "settled", settledChargeMicros: 1_150 });
+  });
 });

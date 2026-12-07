@@ -974,11 +974,13 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
     input_tokens?: number; output_tokens?: number;
     /** B2: dynamic price evidence was missing so cost_credits is 0; recorded as metadata only. */
     price_missing?: boolean;
+    price_status?: "priced" | "estimated";
   }>().catch(() => null);
   if (!orgId || !body?.run_id || !Number.isSafeInteger(body.actual_tokens)
     || (body.input_tokens !== undefined && (!Number.isSafeInteger(body.input_tokens) || body.input_tokens < 0))
     || (body.output_tokens !== undefined && (!Number.isSafeInteger(body.output_tokens) || body.output_tokens < 0))
-    || (body.price_missing !== undefined && typeof body.price_missing !== "boolean") || (body.actual_tokens ?? -1) < 0
+    || (body.price_missing !== undefined && typeof body.price_missing !== "boolean")
+    || (body.price_status !== undefined && !["priced", "estimated"].includes(body.price_status)) || (body.actual_tokens ?? -1) < 0
     || (body.model_id !== undefined && (typeof body.model_id !== "string" || body.model_id.length < 1 || body.model_id.length > 160))
     || (body.cost_credits !== undefined && (!Number.isSafeInteger(body.cost_credits) || body.cost_credits < 0))
     || (body.provider_cost_usd !== undefined && (!Number.isFinite(body.provider_cost_usd) || body.provider_cost_usd < 0 || body.provider_cost_usd > 1_000_000))
@@ -1017,15 +1019,16 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
   const maxChargeMicros = capRow?.max_charge_micros ?? undefined;
   const priceCapped = nonzeroUsageChargeMicros !== undefined && maxChargeMicros !== undefined && nonzeroUsageChargeMicros > maxChargeMicros;
   const chargeMicros = priceCapped ? maxChargeMicros : nonzeroUsageChargeMicros;
-  const priceStatus = body.price_missing === true ? "missing" : priceCapped ? "estimated" : chargeMicros !== undefined ? "priced" : undefined;
+  const priceStatus = body.price_missing === true ? "missing" : priceCapped ? "estimated" : body.price_status ?? (chargeMicros !== undefined ? "priced" : undefined);
   // Migration 0312 (token split) and 0309 (metadata_json) columns are named only when the caller supplied values.
   const extraColumns: string[] = [];
   const extraValues: Array<string | number> = [];
   if (body.input_tokens !== undefined) { extraColumns.push("input_tokens"); extraValues.push(body.input_tokens); }
   if (body.output_tokens !== undefined) { extraColumns.push("output_tokens"); extraValues.push(body.output_tokens); }
-  if (body.price_missing === true || priceCapped) {
+  if (body.price_missing === true || priceCapped || body.price_status === "estimated") {
     extraColumns.push("metadata_json");
-    extraValues.push(JSON.stringify({ ...(body.price_missing === true ? { price_missing: true } : {}), ...(priceCapped ? { price_capped: true } : {}) }));
+    extraValues.push(JSON.stringify({ ...(body.price_missing === true ? { price_missing: true } : {}),
+      ...(priceCapped ? { price_capped: true } : {}), ...(body.price_status === "estimated" ? { price_estimated: true } : {}) }));
   }
   if (providerCostMicros !== undefined) { extraColumns.push("provider_cost_micros"); extraValues.push(providerCostMicros); }
   if (chargeMicros !== undefined) { extraColumns.push("charge_micros"); extraValues.push(chargeMicros); }
@@ -1055,6 +1058,7 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
       ...(body.output_tokens !== undefined ? { output_tokens: body.output_tokens } : {}),
       ...(body.price_missing === true ? { price_missing: true } : {}),
       ...(priceCapped ? { price_capped: true } : {}),
+      ...(body.price_status === "estimated" ? { price_estimated: true } : {}),
       ...(body.model_id ? { model_id: body.model_id, provider } : {}),
     });
   }

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createVoiceAudioAdmission, type VoiceUsageRecord } from "./audio-usage-admission.js";
 
-function fixture() {
+function fixture(resolveGeneration: () => Promise<{ costUsd: number; tokens: number }> = async () => ({ costUsd: 0.02, tokens: 20 })) {
   const values = new Map<string, unknown>();
   const journal = {
     get: vi.fn(async <T>(key: string) => values.get(key) as T | undefined),
@@ -15,7 +15,7 @@ function fixture() {
     return Response.json(path === "reserve" ? { reserved: true } : { settled: true });
   }) } as unknown as Fetcher;
   const admission = createVoiceAudioAdmission({ tenantId: "tenant", spaceId: "space", callId: "call-1", secret: "secret", billingWorker, maxCostUsd: 1,
-    journal, stillAllowed: async () => true, resolveGeneration: async () => ({ costUsd: 0.02, tokens: 20 }) });
+    journal, stillAllowed: async () => true, resolveGeneration });
   return { admission, journal, requests, values };
 }
 
@@ -23,7 +23,7 @@ describe("durable voice usage admission", () => {
   it("reserves plan tokens before egress and settles actual provider usage exactly once", async () => {
     const f = fixture();
     const reservation = await f.admission.authorize({ model: "openrouter/stt", operation: "transcription", requestId: "turn-1", inputBytes: 1000, estimatedTokens: 500, estimatedCostUsd: 0.01 });
-    expect(f.requests[0]).toMatchObject({ path: "reserve", body: { space_id: "space", estimated_tokens: 500, expires_in_seconds: 2_592_000 } });
+    expect(f.requests[0]).toMatchObject({ path: "reserve", body: { space_id: "space", estimated_tokens: 500, max_charge_micros: 11_000, expires_in_seconds: 2_592_000 } });
     await reservation.settle(0.02, undefined, 42);
     expect(f.requests[1]).toMatchObject({ path: "settle", body: { actual_tokens: 42, model_id: "openrouter/stt", cost_credits: 3, provider_cost_usd: 0.02 } });
     const row = [...f.values.values()].at(0) as VoiceUsageRecord;
@@ -39,6 +39,18 @@ describe("durable voice usage admission", () => {
     const result = await f.admission.reconcile();
     expect(result).toEqual({ settled: 1, unresolved: 0 });
     expect(f.requests.at(-1)).toMatchObject({ path: "settle", body: { actual_tokens: 20, model_id: "openrouter/tts" } });
+  });
+
+  it("uses the bounded 24-hour audio estimate when generation pricing stays unavailable", async () => {
+    const f = fixture(async () => { throw new Error("generation_unavailable"); });
+    const createdAt = Date.now() - 24 * 60 * 60_000 - 1;
+    f.values.set("voice-audio:call-1:old-audio", { requestId: "old-audio", runId: "voice-audio:call-1:old-audio",
+      model: "openrouter/tts", operation: "speech", estimatedTokens: 256, estimatedCostUsd: 0.01,
+      maxChargeMicros: 11_000, generationId: "gen-audio-123", state: "pending", createdAt, updatedAt: createdAt });
+    const result = await f.admission.reconcile();
+    expect(result).toEqual({ settled: 1, unresolved: 0 });
+    expect(f.requests.at(-1)).toMatchObject({ path: "settle", body: { charge_micros: 11_000, price_status: "estimated" } });
+    expect(f.values.get("voice-audio:call-1:old-audio")).toMatchObject({ state: "settled", priceEstimated: true });
   });
 
   it("keeps provider outcomes without a generation id unresolved and denied calls never reserve", async () => {
