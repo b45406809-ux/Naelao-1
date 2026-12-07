@@ -591,7 +591,7 @@ export class VirtualCliDispatcher {
     // Persisted commands created before the TypeScript annotation requirement used the same
     // two-argument ABI as plain JavaScript. Accept both spellings while still rejecting any
     // different export/signature.
-    if (source.length > 16_384 || !/export\s+async\s+function\s+run\s*\(\s*args(?:\s*:\s*string\[\])?\s*,\s*ctx(?:\s*:\s*RuntimeContext)?\s*\)/.test(source)) throw new Error("invalid_synthesized_command_schema");
+    if (new TextEncoder().encode(source).byteLength > 16_384 || !/export\s+async\s+function\s+run\s*\(\s*args(?:\s*:\s*string\[\])?\s*,\s*ctx(?:\s*:\s*RuntimeContext)?\s*\)/.test(source)) throw new Error("invalid_synthesized_command_schema");
     if (/\b(?:eval|Function)\s*\(|\bimport\s*\(|\b(?:WebSocket|connect|createConnection|Deno)\b|\b(?:process\.env|ctx\.vault\.(?:get|read)|STRIPE_KEY|GITHUB_TOKEN|RESEND_API_KEY)\b/.test(source)) throw new Error("unsafe_synthesized_command");
     if (/\$\{[^}]+\}/.test(source)) throw new Error("unsafe_string_interpolation");
   }

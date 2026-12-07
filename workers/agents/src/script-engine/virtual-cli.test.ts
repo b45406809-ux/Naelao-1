@@ -249,6 +249,15 @@ describe("VirtualCliDispatcher", () => {
     expect(files.get("/.avos/bin/hello.ts")).toBe(source);
     expect(() => VirtualCliDispatcher.validateSynthesized("bad", "export async function run(args: string[], ctx: RuntimeContext) { eval(args[0]); }")).toThrow("unsafe_synthesized_command");
   });
+  it("enforces the synthesized command byte limit, ABI and declared capability schema", () => {
+    const valid = "export async function run(args, ctx) { return 1; }";
+    expect(() => VirtualCliDispatcher.validateSynthesized("large", valid + " ".repeat(16_384))).toThrow("invalid_synthesized_command_schema");
+    expect(() => VirtualCliDispatcher.validateSynthesized("unicode", valid + "🪷".repeat(4_100))).toThrow("invalid_synthesized_command_schema");
+    expect(() => VirtualCliDispatcher.validateSynthesized("missing", "export async function execute(args, ctx) { return 1; }")).toThrow("invalid_synthesized_command_schema");
+    expect(() => VirtualCliDispatcher.validateSynthesized("invalid-cap", '// @naelao-capabilities: ["*"]\n' + valid)).toThrow("invalid_command_capabilities");
+    expect(() => VirtualCliDispatcher.validateSynthesized("duplicate-cap", '// @naelao-capabilities: []\n// @naelao-capabilities: []\n' + valid)).toThrow("invalid_command_capabilities");
+    expect(() => VirtualCliDispatcher.validateSynthesized("invalid/name", valid)).toThrow("invalid_command_name");
+  });
   it("routes extension, automation, and housekeeping namespaces independently", async () => {
     const daemons = { execute: vi.fn(async () => ({ kind: "extension" })) };
     const automations = { execute: vi.fn(async () => ({ kind: "automation" })) };
