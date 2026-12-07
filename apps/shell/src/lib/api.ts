@@ -4758,7 +4758,12 @@ export interface SpaceAnalytics {
   credits: { used: number; vs_prior_period: number | null };
   tokens_used: number;
   by_agent: Array<{ agent_id: string; runs: number; completed: number; failed: number; success_rate: number | null; credits: number }>;
-  daily: Array<{ day: string; credits: number; runs: number }>;
+  daily: Array<{ day: string; credits: number; runs: number; by_bot: Array<{ bot_id: string | null; runs: number; credits: number }> }>;
+  /** Per bot (project) totals; bot_id null is the Space assistant. */
+  bots: Array<{ bot_id: string | null; name: string; runs: number; completed: number; failed: number; success_rate: number | null; credits: number }>;
+  /** How people answered approvals; null when the approvals store could not be reached. */
+  decisions: { approved: number; declined: number; expired: number; pending: number; median_answer_ms: number | null } | null;
+  safety: { runs_recovered: number; runs_failed_for_good: number; paused_by_you: number; actions_blocked: number; sign_ins_expired: number | null; recorded_since: string | null };
   heartbeats: { completed_with_work: number; failed: number; by_trigger: Array<{ trigger: string; failed: number }> };
   structure: { projects: number; threads: number };
 }
@@ -4766,7 +4771,7 @@ export interface SpaceAnalytics {
 /** Analytics page — pure aggregate rollups of agent_activity_log, safe for any Space member
  *  (see the route's own header on the spaces worker for why this differs from the builder-only
  *  agent-activity/agent-diagnostics endpoints it shares a table with). */
-export async function getSpaceAnalytics(spaceId: string, session: SessionCredentials, window: "7d" | "30d" | "90d" = "7d"): Promise<SpaceAnalytics> {
+export async function getSpaceAnalytics(spaceId: string, session: SessionCredentials, window: "7d" | "14d" | "30d" | "90d" = "7d"): Promise<SpaceAnalytics> {
   return apiFetch(`/v1/spaces/${spaceId}/agent-analytics?window=${window}`, { session });
 }
 

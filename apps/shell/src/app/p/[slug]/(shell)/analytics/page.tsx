@@ -5,14 +5,10 @@
 // "Credits by bot" bars and "Recovery and safety" rows.
 //
 // Every number comes from GET /agent-analytics, a pure-aggregate rollup safe for any Space
-// member to read (never a raw run, session id or summary text). What the board shows but the
-// rollup does not record is left out instead of invented:
-// - the server offers 7 / 30 / 90 day windows (no 14), so those are the periods;
-// - daily runs are not split by bot, so the chart's columns are one colour (bots are split in
-//   "Credits by bot" and in the table view's per-bot totals);
-// - approval answer times and approve / decline outcomes are not aggregated, so "Your
-//   decisions" shows the approval counts that are.
-// Heartbeats, tokens and structure counts stay under "More detail".
+// member to read (never a raw run, session id or summary text): runs per day split by bot,
+// per-bot totals, approve / decline / expiry counts with the median answer time, and the
+// recovery and safety counts. What is not recorded (connector sign-in expiry) is left out
+// instead of invented. Heartbeats, tokens and structure counts stay under "More detail".
 
 import * as React from "react";
 import { useSessionCredentials } from "@/lib/auth-provider";
@@ -23,10 +19,11 @@ import { usePresentationProfile } from "@/lib/presentation-profile";
 import { botColor, initialOf } from "@/lib/bot-color";
 import "@/app/live-analytics.css";
 
-type Window = "7d" | "30d" | "90d";
+type Window = "7d" | "14d" | "30d" | "90d";
 
 const WINDOWS: ReadonlyArray<{ key: Window; label: string }> = [
   { key: "7d", label: "7 days" },
+  { key: "14d", label: "14 days" },
   { key: "30d", label: "30 days" },
   { key: "90d", label: "90 days" },
 ];
@@ -36,6 +33,14 @@ interface Column {
   label: string;
   runs: number;
   credits: number;
+  byBot: Map<string, number>;
+}
+
+const SPACE_ASSISTANT_KEY = "space-assistant";
+const botKey = (id: string | null) => id ?? SPACE_ASSISTANT_KEY;
+
+function addByBot(target: Map<string, number>, byBot: ReadonlyArray<{ bot_id: string | null; runs: number }>) {
+  for (const b of byBot) target.set(botKey(b.bot_id), (target.get(botKey(b.bot_id)) ?? 0) + b.runs);
 }
 
 /** Days for 7 and 30 day windows, Monday-start weeks for 90 days (90 columns would be unreadable). */
@@ -49,6 +54,7 @@ function columns(data: SpaceAnalytics): Column[] {
         label: Number.isNaN(date.getTime()) ? d.day.slice(8) : String(date.getDate()),
         runs: d.runs,
         credits: d.credits,
+        byBot: (() => { const m = new Map<string, number>(); addByBot(m, d.by_bot); return m; })(),
       };
     });
   }
@@ -64,7 +70,9 @@ function columns(data: SpaceAnalytics): Column[] {
       label: monday.toLocaleDateString([], { day: "numeric", month: "short" }),
       runs: 0,
       credits: 0,
+      byBot: new Map<string, number>(),
     };
+    addByBot(week.byBot, d.by_bot);
     week.runs += d.runs;
     week.credits += d.credits;
     weeks.set(key, week);
@@ -107,7 +115,7 @@ export default function AnalyticsPage() {
   const creds = useSessionCredentials();
   const { activeSpaceId } = useActiveSpace();
   const presentation = usePresentationProfile();
-  const [win, setWin] = React.useState<Window>("30d");
+  const [win, setWin] = React.useState<Window>("14d");
   const [data, setData] = React.useState<SpaceAnalytics | null>(null);
   const [agents, setAgents] = React.useState<AgentDefinitionSummary[]>([]);
   const [loading, setLoading] = React.useState(true);
@@ -148,9 +156,14 @@ export default function AnalyticsPage() {
   const cols = data ? columns(data) : [];
   const maxRuns = Math.max(0, ...cols.map((c) => c.runs));
   const { top, step } = axis(maxRuns);
+  // Per bot (project) from the server; older servers only send by_agent, named from definitions.
   const bots = data
-    ? [...data.by_agent].sort((a, b) => b.credits - a.credits).map((a, index) => ({ ...a, name: agentName(a.agent_id, index), color: botColor(a.agent_id) }))
+    ? (data.bots.length
+        ? [...data.bots].sort((a, b) => b.credits - a.credits || b.runs - a.runs).map((b) => ({ ...b, key: botKey(b.bot_id), color: botColor(botKey(b.bot_id)) }))
+        : [...data.by_agent].sort((a, b) => b.credits - a.credits).map((a, index) => ({ ...a, bot_id: a.agent_id, key: a.agent_id, name: agentName(a.agent_id, index), color: botColor(a.agent_id) })))
     : [];
+  const botByKey = new Map(bots.map((b) => [b.key, b]));
+  const stackOrder = bots.map((b) => b.key);
   const maxCredits = Math.max(1, ...bots.map((b) => b.credits));
   const topBot = bots[0];
 
@@ -166,6 +179,16 @@ export default function AnalyticsPage() {
     lines.push(`Completed without approval,${data.autonomy.completed_without_approval}`);
     lines.push(`Approval requests,${data.autonomy.approval_requests}`);
     lines.push(`Credits used,${data.credits.used}`);
+    if (data.decisions) {
+      lines.push(`Approved,${data.decisions.approved}`);
+      lines.push(`Declined,${data.decisions.declined}`);
+      lines.push(`Expired unanswered,${data.decisions.expired}`);
+      lines.push(`Median answer time (s),${data.decisions.median_answer_ms === null ? "" : Math.round(data.decisions.median_answer_ms / 1000)}`);
+    }
+    lines.push(`Runs recovered,${data.safety.runs_recovered}`);
+    lines.push(`Runs failed for good,${data.safety.runs_failed_for_good}`);
+    lines.push(`Paused by you,${data.safety.paused_by_you}`);
+    lines.push(`Actions a rule blocked,${data.safety.actions_blocked}`);
     lines.push(`Tokens used,${data.tokens_used}`);
     lines.push("");
     lines.push("Day,Runs,Credits");
@@ -337,10 +360,29 @@ export default function AnalyticsPage() {
                       const h = (c.runs / top) * (plotH - 10);
                       const x = padL + index * slot + (slot - barW) / 2;
                       const isMax = c.runs === maxRuns;
+                      // Stack each bot's runs bottom-up in the legend's order; any remainder
+                      // (a bot outside the totals) uses the neutral bar colour.
+                      let yCursor = plotH;
+                      const segments = stackOrder
+                        .filter((k) => (c.byBot.get(k) ?? 0) > 0)
+                        .map((k) => {
+                          const sh = ((c.byBot.get(k) ?? 0) / top) * (plotH - 10);
+                          yCursor -= sh;
+                          return { k, y: yCursor, h: sh };
+                        });
+                      const stacked = segments.reduce((sum, seg) => sum + seg.h, 0);
+                      const breakdown = stackOrder.filter((k) => (c.byBot.get(k) ?? 0) > 0)
+                        .map((k) => `${botByKey.get(k)?.name ?? "Bot"} ${c.byBot.get(k)}`).join(", ");
                       return (
                         <g key={c.key}>
-                          <title>{`${c.key}: ${c.runs} runs, ${c.credits} credits`}</title>
-                          <rect x={x} y={plotH - h} width={barW} height={Math.max(c.runs > 0 ? 2 : 0, h)} rx={3} className="lan-bar" />
+                          <title>{`${c.key}: ${c.runs} runs, ${c.credits} credits${breakdown ? ` (${breakdown})` : ""}`}</title>
+                          {h - stacked > 0.5 ? (
+                            <rect x={x} y={plotH - h} width={barW} height={Math.max(2, h - stacked)} rx={2} className="lan-bar" />
+                          ) : null}
+                          {segments.map((seg) => (
+                            <rect key={seg.k} x={x} y={seg.y} width={barW} height={Math.max(1, seg.h)} rx={2}
+                              style={{ fill: botByKey.get(seg.k)?.color.hex }} />
+                          ))}
                           {isMax ? (
                             <text x={x + barW / 2} y={plotH - h - 5} className="lan-bar-max" textAnchor="middle">
                               {c.runs}
@@ -362,7 +404,14 @@ export default function AnalyticsPage() {
                       {asTable ? "Show as chart" : "Show as table"}
                     </button>
                   ) : <span />}
-                  <span className="lan-muted">Daily runs aren&apos;t split by bot yet; see Credits by bot below.</span>
+                  <span className="lan-legend">
+                    {bots.slice(0, 5).map((b) => (
+                      <span key={b.key} className="lan-legend-item">
+                        <span className="lan-legend-dot" aria-hidden="true" style={{ background: b.color.hex }} />
+                        {b.name}
+                      </span>
+                    ))}
+                  </span>
                 </div>
               </section>
 
@@ -372,13 +421,24 @@ export default function AnalyticsPage() {
                 </strong>
                 <strong className="lan-big">{data.autonomy.approval_requests.toLocaleString()}</strong>
                 <span className="lan-muted">times a bot asked you in the last {data.window_days} days</span>
-                <div className="lan-lines">
-                  <Line label="Runs that waited on you" value={data.autonomy.approval_interrupted_runs} />
-                  <Line label="Finished after your approval" value={data.autonomy.completed_with_approval} />
-                  <Line label="Finished without asking" value={data.autonomy.completed_without_approval} />
-                  <Line label="Runs with full tracking" value={data.autonomy.tracked_runs} />
-                </div>
-                <p className="lan-note">Answer times and approve / decline outcomes aren&apos;t recorded in analytics yet.</p>
+                {data.decisions ? (
+                  <>
+                    <DecisionBar approved={data.decisions.approved} declined={data.decisions.declined} expired={data.decisions.expired} />
+                    <div className="lan-lines">
+                      <Line label="You approved" value={data.decisions.approved} dot="ok" />
+                      <Line label="You declined" value={data.decisions.declined} dot="bad" />
+                      <Line label="Expired before anyone answered" value={data.decisions.expired} dot="muted" />
+                      {data.decisions.pending > 0 ? <Line label="Still waiting on you" value={data.decisions.pending} /> : null}
+                      <Line label="Median answer time" value={duration(data.decisions.median_answer_ms)} />
+                    </div>
+                  </>
+                ) : (
+                  <div className="lan-lines">
+                    <Line label="Runs that waited on you" value={data.autonomy.approval_interrupted_runs} />
+                    <Line label="Finished after your approval" value={data.autonomy.completed_with_approval} />
+                    <Line label="Finished without asking" value={data.autonomy.completed_without_approval} />
+                  </div>
+                )}
               </section>
             </div>
 
@@ -392,7 +452,7 @@ export default function AnalyticsPage() {
                 ) : (
                   <div className="lan-bars">
                     {bots.map((b) => (
-                      <div key={b.agent_id} className="lan-bar-row">
+                      <div key={b.key} className="lan-bar-row">
                         <span className="lan-who">
                           <span className="lan-av" aria-hidden="true" style={{ background: b.color.hex }}>
                             {initialOf(b.name)}
@@ -423,12 +483,16 @@ export default function AnalyticsPage() {
                   Recovery and safety
                 </strong>
                 <div className="lan-lines lan-lines-icons">
-                  <Line icon="refresh" label="Runs retried and recovered" value={data.reliability.recovered_runs} />
-                  <Line icon="shield" label="Repeated changing actions in a run" value={data.reliability.repeated_mutation_calls} />
+                  <Line icon="refresh" label="Runs retried and recovered" value={data.safety.runs_recovered} />
+                  <Line icon="x" label="Runs that failed for good" value={data.safety.runs_failed_for_good} />
+                  <Line icon="pause" label="Bots paused by you" value={data.safety.paused_by_you} />
+                  <Line icon="shield" label="Actions a rule blocked" value={data.safety.actions_blocked} />
+                  {data.safety.sign_ins_expired !== null ? <Line icon="alert" label="App sign-ins that expired" value={data.safety.sign_ins_expired} /> : null}
                   <Line icon="clock" label="Average time to finish" value={duration(data.reliability.avg_completion_duration_ms)} />
-                  <Line icon="alert" label="Background wake-ups that failed" value={data.heartbeats.failed} />
-                  <Line icon="x" label="Runs failed" value={data.runs.failed} />
                 </div>
+                {data.safety.recorded_since ? (
+                  <p className="lan-note">Pauses and blocked actions are counted from {new Date(data.safety.recorded_since.replace(" ", "T") + "Z").toLocaleDateString([], { day: "numeric", month: "short" })}.</p>
+                ) : null}
               </section>
             </div>
 
@@ -437,6 +501,8 @@ export default function AnalyticsPage() {
               <div className="lan-card">
                 <div className="lan-lines">
                   <Line label="Tokens used" value={data.tokens_used} />
+                  <Line label="Repeated changing actions in a run" value={data.reliability.repeated_mutation_calls} />
+                  <Line label="Background wake-ups that failed" value={data.heartbeats.failed} />
                   <Line label="Wake-ups that completed real work" value={data.heartbeats.completed_with_work} />
                   {data.heartbeats.by_trigger.map((t) => (
                     <Line key={t.trigger} label={`Failed wake-ups · ${t.trigger}`} value={t.failed} />
@@ -457,10 +523,23 @@ export default function AnalyticsPage() {
   );
 }
 
-function Line({ label, value, icon }: { label: string; value: number | string; icon?: string }) {
+function DecisionBar({ approved, declined, expired }: { approved: number; declined: number; expired: number }) {
+  const total = approved + declined + expired;
+  if (total === 0) return null;
+  return (
+    <div className="lan-decision-bar" role="img" aria-label={`${approved} approved, ${declined} declined, ${expired} expired`}>
+      {approved > 0 ? <span className="lan-dec-ok" style={{ flexGrow: approved }} /> : null}
+      {declined > 0 ? <span className="lan-dec-bad" style={{ flexGrow: declined }} /> : null}
+      {expired > 0 ? <span className="lan-dec-muted" style={{ flexGrow: expired }} /> : null}
+    </div>
+  );
+}
+
+function Line({ label, value, icon, dot }: { label: string; value: number | string; icon?: string; dot?: "ok" | "bad" | "muted" }) {
   return (
     <div className="lan-line">
       <span className="lan-line-label">
+        {dot ? <span className={`lan-dot lan-dec-${dot}`} aria-hidden="true" /> : null}
         {icon ? <LineIcon name={icon} /> : null}
         {label}
       </span>
@@ -475,6 +554,7 @@ function LineIcon({ name }: { name: string }) {
   if (name === "refresh") return <svg {...common}><path d="M3 12a9 9 0 0 1 15-6.7L21 8" /><path d="M21 3v5h-5" /><path d="M21 12a9 9 0 0 1-15 6.7L3 16" /><path d="M3 21v-5h5" /></svg>;
   if (name === "shield") return <svg {...common}><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6l8-3z" /></svg>;
   if (name === "clock") return <ClockIcon />;
+  if (name === "pause") return <svg {...common}><circle cx="12" cy="12" r="9" /><path d="M10 9v6" /><path d="M14 9v6" /></svg>;
   if (name === "alert") return <svg {...common}><path d="M12 9v4" /><path d="M12 17h.01" /><path d="M10.3 3.9L2 18a2 2 0 0 0 1.7 3h16.6a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z" /></svg>;
   return <svg {...common}><path d="M18 6L6 18" /><path d="M6 6l12 12" /></svg>;
 }

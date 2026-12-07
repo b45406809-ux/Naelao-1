@@ -413,3 +413,14 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Runs-per-day legend, decision split bar and outcome dots. */
+.lan-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: flex-end; font-size: 11px; color: var(--lp-muted, #5f636b); }
+.lan-legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.lan-legend-dot { width: 8px; height: 8px; border-radius: 2px; flex: none; }
+.lan-decision-bar { display: flex; height: 8px; border-radius: 999px; overflow: hidden; gap: 2px; margin: 12px 0 4px; background: rgba(0,0,0,.05); }
+.lan-decision-bar > span { display: block; min-width: 4px; }
+.lan-dec-ok { background: #2f9e6b; }
+.lan-dec-bad { background: #d9534f; }
+.lan-dec-muted { background: #b9b4ab; }
+.lan-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }

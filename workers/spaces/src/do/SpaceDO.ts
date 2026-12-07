@@ -1,4 +1,5 @@
 import { assistantVoiceSettings } from "../assistant-voice-settings.js";
+import { buildBotTotals, buildDailyBotSeries, parseAnalyticsWindowDays, type BotTotalsRow, type DailyBotRow } from "./analytics-rollup.js";
 import { previewLegacyGroup, previewLegacySharedProject, type LegacyShareBotCandidate, type LegacyShareIssueCode } from "../bot-sharing-migration-preview.js";
 import { EntitlementsChecker, assertExecutionPlanResources, getExecutionLimits } from "@naelao/entitlements";
 import { parseScratchpadCiphertext } from "@naelao/agent-sdk";
@@ -3989,6 +3990,29 @@ const MIGRATIONS: Migration[] = [
       WHERE default_agent_id IS NULL AND created_by IS NOT NULL AND role IS NULL
         AND (allowed_agent_ids IS NULL OR allowed_agent_ids='' OR allowed_agent_ids='[]')
         AND kind IN ('DualPane','CanvasFirst','HeadlessPipeline','TerminalFirst');`,
+  },
+  {
+    version: 183,
+    // Analytics "Recovery and safety": bot pauses and actions a rule refused (per-bot app grant
+    // refusals) were never logged, so they could not be counted. agent_activity_log's event_type
+    // CHECK cannot widen without a table rebuild, so these get their own small table. The
+    // recording row marks when this Space started recording, so a window reaching further back
+    // is reported as "recorded since" instead of implying nothing happened before.
+    description: "space_safety_events for analytics pause and blocked-action counts",
+    up: `CREATE TABLE IF NOT EXISTS space_safety_events (
+        id TEXT PRIMARY KEY,
+        space_id TEXT NOT NULL,
+        project_id TEXT,
+        event_kind TEXT NOT NULL CHECK (event_kind IN ('bot_paused','action_blocked')),
+        detail TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL DEFAULT (datetime('now'))
+      );
+      CREATE INDEX IF NOT EXISTS idx_space_safety_events_kind ON space_safety_events(event_kind, created_at);
+      CREATE TABLE IF NOT EXISTS space_safety_recording (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        started_at TEXT NOT NULL
+      );
+      INSERT OR IGNORE INTO space_safety_recording(id, started_at) VALUES (1, datetime('now'));`,
   },
 ];
 
@@ -11018,6 +11042,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     execute(this.ctx.storage.sql as never,
       "UPDATE projects SET bot_paused=?,bot_paused_at=?,bot_paused_by=? WHERE id=? AND space_id=? AND status='active'",
       paused, body.paused ? now : null, body.paused ? actorId : null, projectId, project.space_id);
+    // Analytics "Paused by you": one row per pause a person made (resumes are not counted).
+    if (body.paused) {
+      execute(this.ctx.storage.sql as never,
+        "INSERT INTO space_safety_events(id,space_id,project_id,event_kind) VALUES(?,?,?,'bot_paused')",
+        crypto.randomUUID(), project.space_id, projectId);
+    }
     const saved = queryOne<{ bot_paused: number; bot_paused_at: string | null; bot_paused_by: string | null }>(this.ctx.storage.sql as never,
       "SELECT bot_paused,bot_paused_at,bot_paused_by FROM projects WHERE id=? AND space_id=?", projectId, project.space_id);
     return Response.json({ project_id: projectId, bot_paused: saved?.bot_paused === 1,
@@ -13371,7 +13401,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           | "run_failed"
           | "approval_requested"
           | "approval_resolved"
-          | "moderation_blocked";
+          | "moderation_blocked"
+          | "action_blocked";
         summary?: string;
         tokens_used?: number | null;
         cost_credits?: number | null;
@@ -13400,6 +13431,14 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         },
         { status: 400 }
       );
+    }
+    // A rule refused an action (per-bot app grant): counted for analytics in space_safety_events,
+    // since agent_activity_log's event_type CHECK does not admit it.
+    if (body.event_type === "action_blocked") {
+      execute(this.ctx.storage.sql as never,
+        "INSERT INTO space_safety_events(id,space_id,project_id,event_kind,detail) VALUES(?,?,?,'action_blocked',?)",
+        crypto.randomUUID(), body.space_id, body.project_id ?? null, (body.summary ?? "").slice(0, 500));
+      return Response.json({ ok: true }, { status: 201 });
     }
     const allowedAssistantScopes = ["space_assistant", "project_assistant", "worker"] as const;
     if (body.assistant_scope != null && !allowedAssistantScopes.includes(body.assistant_scope)) {
@@ -13976,12 +14015,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   // "every tick that happened to run" — there is no record of a silent, work-free tick succeeding,
   // and this deliberately does not invent one.
   private computeAgentAnalytics(params: URLSearchParams): Response {
-    const windowDays =
-      params.get("window") === "30d"
-        ? 30
-        : params.get("window") === "90d"
-          ? 90
-          : 7;
+    const windowDays = parseAnalyticsWindowDays(params.get("window"));
     const since = `datetime('now', '-${windowDays} days')`;
     const prevSince = `datetime('now', '-${windowDays * 2} days')`;
     const sql = this.ctx.storage.sql as never;
@@ -14043,37 +14077,57 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         GROUP BY agent_id ORDER BY (completed + failed) DESC LIMIT 12`
     );
 
-    // Daily credit usage for the bar chart — one row per day even when a day had zero activity,
-    // computed in application code rather than a SQL date-series generator DO SQLite doesn't have.
-    const dailyRows = queryAll<{
-      day: string;
-      credits: number | null;
-      runs: number;
-    }>(
+    // Runs per day split by bot (project) for the stacked chart — one point per day even when a
+    // day had zero activity, zero-filled in application code (DO SQLite has no date series).
+    const dailyBotRows = queryAll<DailyBotRow>(
       sql,
-      `SELECT substr(created_at, 1, 10) as day, SUM(cost_credits) as credits, COUNT(*) as runs
+      `SELECT substr(created_at, 1, 10) as day, project_id, COUNT(*) as runs, SUM(cost_credits) as credits
          FROM agent_activity_log
         WHERE created_at >= ${since} AND event_type IN ('run_completed','run_failed')
-        GROUP BY day`
+        GROUP BY day, project_id`
     );
-    const dailyByDay = new Map(
-      dailyRows.map((r) => [r.day, { credits: r.credits ?? 0, runs: r.runs }])
+    const daily = buildDailyBotSeries(windowDays, dailyBotRows);
+    const botTotalRows = queryAll<BotTotalsRow>(
+      sql,
+      `SELECT project_id,
+              SUM(CASE WHEN event_type = 'run_completed' THEN 1 ELSE 0 END) as completed,
+              SUM(CASE WHEN event_type = 'run_failed'    THEN 1 ELSE 0 END) as failed,
+              SUM(cost_credits) as credits
+         FROM agent_activity_log
+        WHERE created_at >= ${since} AND event_type IN ('run_completed','run_failed')
+        GROUP BY project_id`
     );
-    const daily: { day: string; credits: number; runs: number }[] = [];
-    const bucketDays = Math.min(windowDays, 30); // cap the series at 30 points even for the 90d window
-    const step = windowDays / bucketDays;
-    for (let i = bucketDays - 1; i >= 0; i--) {
-      const d = new Date(
-        Date.now() - Math.round(i * step) * 24 * 60 * 60 * 1000
-      );
-      const key = d.toISOString().slice(0, 10);
-      const found = dailyByDay.get(key);
-      daily.push({
-        day: key,
-        credits: found?.credits ?? 0,
-        runs: found?.runs ?? 0,
-      });
-    }
+    const botIds = botTotalRows.map((r) => r.project_id).filter((id): id is string => !!id);
+    const botNames = new Map<string, string>(
+      botIds.length
+        ? queryAll<{ id: string; name: string }>(sql,
+            `SELECT id, name FROM projects WHERE id IN (${botIds.map(() => "?").join(",")})`, ...botIds)
+            .map((r) => [r.id, r.name])
+        : []
+    );
+    const bots = buildBotTotals(botTotalRows, botNames);
+
+    // Recovery and safety. Runs that failed for good exclude a person's own stop and a run that
+    // was only parked waiting on a decision (neither is a failure). Pauses and rule refusals are
+    // read from space_safety_events, which exists only from its migration on: recorded_since
+    // says when, so a longer window is not mistaken for "nothing happened before".
+    const failedForGood =
+      queryOne<{ cnt: number }>(
+        sql,
+        `SELECT COUNT(*) as cnt FROM agent_activity_log
+          WHERE created_at >= ${since} AND event_type = 'run_failed'
+            AND (failure_kind IS NULL OR failure_kind NOT IN ('user_cancelled','approval_pending'))`
+      )?.cnt ?? 0;
+    const safetyCounts = new Map(
+      queryAll<{ event_kind: string; cnt: number }>(
+        sql,
+        `SELECT event_kind, COUNT(*) as cnt FROM space_safety_events WHERE created_at >= ${since} GROUP BY event_kind`
+      ).map((r) => [r.event_kind, r.cnt])
+    );
+    const safetyRecording = queryOne<{ started_at: string; covers_window: number }>(
+      sql,
+      `SELECT started_at, CASE WHEN started_at <= ${since} THEN 1 ELSE 0 END as covers_window FROM space_safety_recording WHERE id = 1`
+    );
 
     // Heartbeat/scheduled wake-ups: failures by trigger, honestly labeled per the header comment
     // above (no fabricated "pass" count for a silent no-op tick).
@@ -14131,6 +14185,16 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       tokens_used: totalTokens,
       autonomy,
       reliability,
+      bots,
+      safety: {
+        runs_recovered: reliability.recovered_runs,
+        runs_failed_for_good: failedForGood,
+        paused_by_you: safetyCounts.get("bot_paused") ?? 0,
+        actions_blocked: safetyCounts.get("action_blocked") ?? 0,
+        // Connector sign-in expiry is not detected or logged anywhere yet.
+        sign_ins_expired: null,
+        recorded_since: safetyRecording && safetyRecording.covers_window !== 1 ? safetyRecording.started_at : null,
+      },
       by_agent: byAgent.map((a) => ({
         agent_id: a.agent_id,
         runs: a.completed + a.failed,

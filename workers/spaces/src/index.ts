@@ -11492,7 +11492,22 @@ app.get("/spaces/:spaceId/agent-analytics", async (c) => {
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const qs = new URL(c.req.url).search;
   const res = await forwardToSpaceDO(stub, `/agent-analytics${qs}`, "GET");
-  return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+  if (!res.ok) return new Response(res.body, { status: res.status, headers: { "content-type": "application/json" } });
+  // "Your decisions": approve / decline / expiry counts and the median answer time live with the
+  // approvals themselves (HITLApprovalDO in the agents worker). Best-effort: without them the page
+  // shows the approval counts the rollup has, never a guessed figure.
+  const rollup = await res.json<Record<string, unknown>>();
+  let decisions: unknown = null;
+  if (c.env.AGENTS_WORKER) {
+    try {
+      const window = new URL(c.req.url).searchParams.get("window") ?? "7d";
+      const statsRes = await c.env.AGENTS_WORKER.fetch(new Request(
+        `http://agents-worker/internal/spaces/${encodeURIComponent(spaceId)}/approval-decision-stats?window=${encodeURIComponent(window)}`,
+        { headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) } }));
+      if (statsRes.ok) decisions = await readBoundedResponseJson(statsRes, 4096);
+    } catch { decisions = null; }
+  }
+  return c.json({ ...rollup, decisions });
 });
 
 // Product-user stored-value credit routes have been retired; usage is billed to the Space plan quota.

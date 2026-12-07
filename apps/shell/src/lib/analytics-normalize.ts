@@ -9,7 +9,8 @@ const arr = <T>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
  *  zeros/empty states instead of crashing the page. */
 export function normalizeSpaceAnalytics(raw: unknown): SpaceAnalytics {
   const r = obj(raw), runs = obj(r.runs), autonomy = obj(r.autonomy), reliability = obj(r.reliability);
-  const credits = obj(r.credits), heartbeats = obj(r.heartbeats), structure = obj(r.structure);
+  const credits = obj(r.credits), heartbeats = obj(r.heartbeats), structure = obj(r.structure), safety = obj(r.safety);
+  const decisions = r.decisions && typeof r.decisions === "object" ? obj(r.decisions) : null;
   return {
     window_days: num(r.window_days) || 7,
     runs: { total: num(runs.total), completed: num(runs.completed), failed: num(runs.failed), success_rate: numOrNull(runs.success_rate), vs_prior_period: numOrNull(runs.vs_prior_period) },
@@ -26,7 +27,23 @@ export function normalizeSpaceAnalytics(raw: unknown): SpaceAnalytics {
     credits: { used: num(credits.used), vs_prior_period: numOrNull(credits.vs_prior_period) },
     tokens_used: num(r.tokens_used),
     by_agent: arr<SpaceAnalytics["by_agent"][number]>(r.by_agent),
-    daily: arr<SpaceAnalytics["daily"][number]>(r.daily),
+    daily: arr<Record<string, unknown>>(r.daily).map((d) => ({
+      day: String(d.day ?? ""), runs: num(d.runs), credits: num(d.credits),
+      by_bot: arr<Record<string, unknown>>(d.by_bot).map((b) => ({ bot_id: typeof b.bot_id === "string" ? b.bot_id : null, runs: num(b.runs), credits: num(b.credits) })),
+    })),
+    bots: arr<Record<string, unknown>>(r.bots).map((b) => ({
+      bot_id: typeof b.bot_id === "string" ? b.bot_id : null, name: typeof b.name === "string" ? b.name : "Bot",
+      runs: num(b.runs), completed: num(b.completed), failed: num(b.failed), success_rate: numOrNull(b.success_rate), credits: num(b.credits),
+    })),
+    decisions: decisions ? {
+      approved: num(decisions.approved), declined: num(decisions.declined), expired: num(decisions.expired),
+      pending: num(decisions.pending), median_answer_ms: numOrNull(decisions.median_answer_ms),
+    } : null,
+    safety: {
+      runs_recovered: num(safety.runs_recovered ?? reliability.recovered_runs), runs_failed_for_good: num(safety.runs_failed_for_good),
+      paused_by_you: num(safety.paused_by_you), actions_blocked: num(safety.actions_blocked),
+      sign_ins_expired: numOrNull(safety.sign_ins_expired), recorded_since: typeof safety.recorded_since === "string" ? safety.recorded_since : null,
+    },
     heartbeats: { completed_with_work: num(heartbeats.completed_with_work), failed: num(heartbeats.failed), by_trigger: arr<SpaceAnalytics["heartbeats"]["by_trigger"][number]>(heartbeats.by_trigger) },
     structure: { projects: num(structure.projects), threads: num(structure.threads) },
   };

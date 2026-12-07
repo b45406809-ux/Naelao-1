@@ -20,6 +20,7 @@
 // same rationale as TaskDO's exception (see its file header for the full writeup). Normalizing
 // would need a live-migration plan for already-provisioned instances; deferred, not dropped.
 
+import { summarizeApprovalDecisions, type ApprovalStatRow } from "../approval-decision-stats.js";
 import { DurableObject } from "cloudflare:workers";
 import { readBoundedRequestBytes, RequestBodyTooLargeError } from "@naelao/http";
 
@@ -240,6 +241,19 @@ export class HITLApprovalDO extends DurableObject {
         return Response.json({ ...row, status: "timeout" as ApprovalStatus });
       }
       return Response.json(row);
+    }
+
+    // GET /decision-stats?days=N — Analytics "Your decisions": counts and median answer time for
+    // requests opened in the window. Aggregates only; no tool input or description leaves here.
+    if (method === "GET" && url.pathname === "/decision-stats") {
+      const days = Number(url.searchParams.get("days") ?? "7");
+      if (![7, 14, 30, 90].includes(days)) return Response.json({ error: "invalid_days" }, { status: 400 });
+      const since = new Date(Date.now() - days * 86_400_000).toISOString();
+      const rows = this.ctx.storage.sql
+        .exec(`SELECT status, kind, created_at, CASE WHEN status = 'pending' AND expires_at <= ? THEN 'timeout' ELSE status END AS effective_status, resolved_at
+                 FROM approvals WHERE created_at >= ?`, Date.now(), since)
+        .toArray() as unknown as Array<ApprovalStatRow & { effective_status: string }>;
+      return Response.json(summarizeApprovalDecisions(rows.map((r) => ({ ...r, status: r.effective_status }))));
     }
 
     // GET /requests — list pending approvals for a run

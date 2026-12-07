@@ -79,6 +79,31 @@ export async function hubHeaders(ctx: PrebuiltOpContext, connectorRef?: string):
   };
 }
 
+/** Analytics "Actions a rule blocked": one row per refusal by a per-bot app permission. Best-effort
+ *  and bounded — counting must never change the refusal the model sees. */
+async function reportBlockedAction(ctx: PrebuiltOpContext, refusal: Error, appKey: string, tool: string): Promise<Error> {
+  const spaces = ctx.env.spacesWorker;
+  if (!spaces || !ctx.env.tenantId || !ctx.env.spaceId) return refusal;
+  try {
+    await spaces.fetch(new Request(`http://spaces-worker/internal/spaces/${encodeURIComponent(ctx.env.spaceId)}/agent-activity`, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-naelao-tenant-id": ctx.env.tenantId,
+        "x-naelao-internal-token": await mintInternalToken(ctx.env.platformSecret ?? "", ctx.env.tenantId),
+      },
+      body: JSON.stringify({
+        space_id: ctx.env.spaceId,
+        project_id: ctx.env.projectId ?? null,
+        agent_id: ctx.env.agentId,
+        event_type: "action_blocked",
+        summary: `${appKey}.${tool}: ${String((refusal as unknown as Record<string, unknown>)["appGrant"] ?? "blocked")}`.slice(0, 200),
+      }),
+    }));
+  } catch { /* observability only */ }
+  return refusal;
+}
+
 export async function hubFetch(
   ctx: PrebuiltOpContext,
   path: string,
@@ -202,7 +227,7 @@ Verify the result after an external write. If a request times out or returns an 
       const ref = String(args["server"] ?? "").trim();
       if (!ref) throw new Error("mcp.list_tools requires { server }");
       const server = await resolveServer(ctx, ref);
-      if (!isAppOfferedToBot(ctx.env, server.name)) throw botAppRefusal(server.name, "deny", "list_tools", false);
+      if (!isAppOfferedToBot(ctx.env, server.name)) throw await reportBlockedAction(ctx, botAppRefusal(server.name, "deny", "list_tools", false), server.name, "list_tools");
       return await hubFetch(ctx, `/mcp-servers/${server.id}/tools`, { method: "GET" });
     },
 
@@ -217,12 +242,12 @@ Verify the result after an external write. If a request times out or returns an 
       // refusing here gives the model the reason without a provider round trip.
       const visible = isAppOfferedToBot(ctx.env, server.name);
       const decision = botAppDecision(ctx.env, server.name, tool);
-      if (!visible || decision === "deny") throw botAppRefusal(server.name, decision, tool, visible);
+      if (!visible || decision === "deny") throw await reportBlockedAction(ctx, botAppRefusal(server.name, decision, tool, visible), server.name, tool);
       // asks_first: only a call the loop's approval flow approved (exact input, one use) may say so.
       const approved = decision === "approval"
         ? ctx.env.consumeAppGrantApproval?.("mcp.call", args) === true
         : false;
-      if (decision === "approval" && !approved) throw botAppRefusal(server.name, decision, tool, true);
+      if (decision === "approval" && !approved) throw await reportBlockedAction(ctx, botAppRefusal(server.name, decision, tool, true), server.name, tool);
       const params = (args["params"] as Record<string, unknown>) ?? {};
       return await hubFetch(ctx, alias
         ? `/connector-aliases/${encodeURIComponent(alias.alias)}/tools/call`

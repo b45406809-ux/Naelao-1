@@ -3948,6 +3948,20 @@ async function wakeAgentGoal(
   );
 }
 
+// ── GET /internal/spaces/:spaceId/approval-decision-stats — Analytics "Your decisions" ──────
+// Called only by the Spaces worker's member-gated GET /spaces/:spaceId/agent-analytics, which
+// merges the result into its rollup. Aggregates only (counts and a median), never a request.
+app.get("/internal/spaces/:spaceId/approval-decision-stats", async (c) => {
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))
+    return c.json({ error_code: "forbidden", message: "internal only" }, 403);
+  const spaceId = c.req.param("spaceId");
+  if (!await isActiveTenantSpace(c.env, spaceId, tenantId)) return c.json({ error_code: "space_inactive" }, 403);
+  const { approvalStatsWindowDays } = await import("./approval-decision-stats.js");
+  const days = approvalStatsWindowDays(c.req.query("window") ?? null);
+  return getHitlDo(c.env, spaceId).fetch(`http://do/decision-stats?days=${days}`);
+});
+
 // ── POST /internal/scheduled-jobs/manual-runs — "Run from here" ─────────────
 // Called only by the Spaces worker after it has authorized the caller (Space owner/admin, or the
 // job's creator with read access to its Project). This route does not start anything itself: it
