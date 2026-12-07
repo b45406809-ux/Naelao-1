@@ -3101,14 +3101,14 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => 
       c.env,
       c.executionCtx
     );
-    const runBody = await runResp.json<{ finalAnswer?: string; final_answer?: string; error_code?: string; message?: string }>().catch(() => ({}) as Record<string, never>);
-    const finalAnswer = runBody.finalAnswer ?? runBody.final_answer;
+    const runBody = await runResp.json<{ finalAnswer?: string; final_answer?: string; error?: string; error_code?: string; message?: string }>().catch(() => ({}) as Record<string, never>);
+    const finalAnswer = runResp.ok ? runBody.finalAnswer ?? runBody.final_answer : undefined;
 
     if (finalAnswer) {
       // Post the reply into the thread's shared transcript, attributed to THIS agent. No
       // x-naelao-role header on this internal write-back — appendMessage trusts body.agent_id
       // for exactly this case (Phase O's precedent: NaelaoAgentDO's own write-back path).
-      await c.env.SPACES_WORKER.fetch(new Request(
+      const transcriptResponse = await c.env.SPACES_WORKER.fetch(new Request(
         `http://spaces-worker/spaces/${spaceId}/sessions/${sessionId}/messages`,
         {
           method: "POST",
@@ -3119,9 +3119,12 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => 
           },
           body: JSON.stringify({ role: "assistant", content: finalAnswer, agent_id: agentId }),
         }
-      ));
+      )).catch(() => undefined);
+      if (!transcriptResponse?.ok) {
+        return { agent_id: agentId, final_answer: null, error: "group_reply_persistence_failed", status: transcriptResponse?.status ?? 503 };
+      }
     }
-    return { agent_id: agentId, final_answer: finalAnswer ?? null, error: runBody.message, status: runResp.status };
+    return { agent_id: agentId, final_answer: finalAnswer ?? null, error: runBody.message ?? runBody.error_code ?? runBody.error, status: runResp.status };
   };
 
   const nestedGroupTargets = async (text: string, sourceBotId: string): Promise<Array<{ agentId: string; projectId: string | undefined }>> => {

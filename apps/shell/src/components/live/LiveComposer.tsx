@@ -8,6 +8,7 @@
 
 import "@/app/live-composer.css";
 import * as React from "react";
+import { splitMentionText, type MentionTarget } from "./chat/mention-highlight";
 
 export type LiveComposerVariant = "card" | "pill";
 
@@ -46,6 +47,10 @@ export interface LiveComposerProps {
   footer?: React.ReactNode | undefined;
   className?: string | undefined;
   maxRows?: number | undefined;
+  mentionTargets?: MentionTarget[] | undefined;
+  onSelectionChange?: ((start: number) => void) | undefined;
+  onBlur?: (() => void) | undefined;
+  onFocus?: (() => void) | undefined;
 }
 
 export type ComposerKeyAction = "submit" | "none";
@@ -101,8 +106,13 @@ export function LiveComposer(props: LiveComposerProps) {
     footer,
     className,
     maxRows = 6,
+    mentionTargets = [],
+    onSelectionChange,
+    onBlur,
+    onFocus,
   } = props;
   const localRef = React.useRef<HTMLTextAreaElement | null>(null);
+  const highlightRef = React.useRef<HTMLDivElement | null>(null);
   const fallbackId = React.useId();
   const id = inputId ?? `lcz-${fallbackId.replace(/[:]/g, "")}`;
   const mode = composerButtonMode({ busy, value, onStop });
@@ -153,14 +163,25 @@ export function LiveComposer(props: LiveComposerProps) {
     </button>
   ) : null;
 
+  const mentionSegments = splitMentionText(value, mentionTargets);
+  const showMentionLayer = mentionSegments.some((segment) => segment.target);
   const textarea = (
+    <div className="lcz-editable-wrap">
+      {showMentionLayer && (
+        <div ref={highlightRef} className="lcz-highlight" aria-hidden="true">
+          {mentionSegments.map((segment, index) => segment.target
+            ? <span key={index} style={{ color: segment.target.color.hex, backgroundColor: `rgba(${segment.target.color.rgb}, .12)` }}>{segment.text}</span>
+            : segment.text)}
+          {value.endsWith("\n") ? "\n" : ""}
+        </div>
+      )}
     <textarea
       id={id}
       ref={(el) => {
         localRef.current = el;
         assignRef(inputRef, el);
       }}
-      className="lcz-input msg-input"
+      className={showMentionLayer ? "lcz-input msg-input lcz-highlight-input" : "lcz-input msg-input"}
       rows={1}
       value={value}
       placeholder={placeholder}
@@ -168,7 +189,11 @@ export function LiveComposer(props: LiveComposerProps) {
       // biome-ignore lint/a11y/noAutofocus: the composer is the page's primary action when asked for.
       autoFocus={autoFocus}
       aria-label={ariaLabel ?? label ?? placeholder ?? "Message"}
-      onChange={(event) => onChange(event.target.value)}
+      onChange={(event) => { onChange(event.target.value); onSelectionChange?.(event.currentTarget.selectionStart); }}
+      onSelect={(event) => onSelectionChange?.(event.currentTarget.selectionStart)}
+      onBlur={onBlur}
+      onFocus={onFocus}
+      onScroll={(event) => { if (highlightRef.current) highlightRef.current.scrollTop = event.currentTarget.scrollTop; }}
       onKeyDown={(event) => {
         if (onKeyDown) {
           onKeyDown(event);
@@ -180,6 +205,7 @@ export function LiveComposer(props: LiveComposerProps) {
         }
       }}
     />
+    </div>
   );
 
   if (variant === "card") {

@@ -260,6 +260,8 @@ export function MobileChatTabs({
   color,
   onSelect,
   onAdd,
+  action,
+  onAction,
 }: {
   tabs: MobileChatTab[];
   active: string;
@@ -267,6 +269,9 @@ export function MobileChatTabs({
   onSelect: (key: string) => void;
   /** Omit inside the sheet, which already holds the picker and colours. */
   onAdd?: () => void;
+  /** A separate sheet action, kept outside the tablist semantics. */
+  action?: React.ReactNode;
+  onAction?: () => void;
 }) {
   const listRef = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
@@ -307,6 +312,12 @@ export function MobileChatTabs({
           </button>
         ))}
       </div>
+      {action ? (
+        // biome-ignore lint/a11y/useKeyWithClickEvents: the contained Invite button handles keyboard activation.
+        <div className="lp-mchat-action" onClick={onAction}>
+          {action}
+        </div>
+      ) : null}
       {onAdd ? (
         <>
       <button

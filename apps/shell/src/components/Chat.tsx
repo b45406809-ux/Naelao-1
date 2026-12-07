@@ -99,7 +99,7 @@ import { useActiveSpace } from "@/lib/active-space-context";
 import type { ThreadSummary, ConsultedThread } from "@/lib/api";
 import { modelLabel } from "./ModelSelector";
 import { PlanModelList } from "./PlanModelPicker";
-import { useModelCatalog } from "@/lib/model-catalog";
+import { useModelCatalog, type ModelCatalogResponse } from "@/lib/model-catalog";
 import { splitErrorRef, userFacingErrorMessage } from "@/lib/user-facing-errors";
 import { isTrustedDomInspectionMessage } from "@/lib/dom-inspector-message";
 import { OwnerVoiceCall } from "./OwnerVoiceCall";
@@ -113,7 +113,7 @@ import { useBotCanvasPrefs } from "@/lib/bot-canvas-prefs";
 import { botColor, initialOf } from "@/lib/bot-color";
 import { LiveAttachment, LiveAvatar, LiveChatHeader, LiveHandoff, LiveMessageRow, LiveStatusLine, LiveSteps, formatClock, type LiveAuthor } from "./live/chat/LiveMessage";
 import { LiveApprovalCard, LiveFileCard, LiveQuestionCard } from "./live/chat/LiveCards";
-import { findMentions, highlightMentions, type MentionTarget } from "./live/chat/mention-highlight";
+import { highlightMentions, splitMentionText, type MentionTarget } from "./live/chat/mention-highlight";
 import { LiveComposerSlot } from "./live/chat/LiveComposerSlot";
 
 const POLL_INTERVAL_MS = 1500;
@@ -126,6 +126,58 @@ const POLL_INTERVAL_MS = 1500;
 // the foreground surfaces a soft "still running in the background" notice (reattached on the next
 // reload/interaction) rather than a red error.
 const STALL_TIMEOUT_MS = 120_000;
+
+/** Compact Live header control backed by the same curated catalog picker as the composer. */
+function LiveHeaderModelPicker({
+  model, effort, catalog, onModelChange, onEffortChange,
+}: {
+  model: string;
+  effort: EffortLevel;
+  catalog: ModelCatalogResponse | null;
+  onModelChange: (model: string) => void;
+  onEffortChange: (effort: EffortLevel) => void;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const rootRef = React.useRef<HTMLDivElement>(null);
+  const isMobile = useIsMobile();
+  React.useEffect(() => {
+    if (!open) return;
+    const insideCatalogDialog = (target: EventTarget | null) =>
+      target instanceof Element && target.closest("[data-model-catalog-dialog]") !== null;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!insideCatalogDialog(event.target) && !rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || insideCatalogDialog(event.target)) return;
+      setOpen(false);
+      rootRef.current?.querySelector("button")?.focus();
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+  const effortOptions = effortOptionsForModel(model);
+  return (
+    <div ref={rootRef} style={{ position: "relative", display: "inline-flex" }}>
+      <button type="button" className="lpc-iconbtn" aria-label="Choose model and effort" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+        {modelLabel(model)} <span aria-hidden="true">· {effortOptions.find((option) => option.level === effort)?.label ?? effort}⌄</span>
+      </button>
+      {open && <div role="dialog" aria-label="Choose model and effort" style={{ position: isMobile ? "fixed" : "absolute", zIndex: 50, top: isMobile ? 56 : "calc(100% + 6px)", left: isMobile ? 12 : "auto", right: isMobile ? 12 : 0, width: isMobile ? "auto" : "min(360px, calc(100vw - 24px))", maxHeight: "min(70vh, 520px)", overflowY: "auto", padding: 12, border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", background: "var(--surface)", boxShadow: "var(--shadow-md)" }}>
+        <strong style={{ display: "block", marginBottom: 6, fontSize: 13 }}>Choose a model</strong>
+        {catalog ? <PlanModelList catalog={catalog} selectedModel={model} onSelect={(nextModel) => { onModelChange(nextModel); setOpen(false); }} /> : (
+          <div>{ALLOWED_MODELS.map((candidate) => <button key={candidate} type="button" onClick={() => { onModelChange(candidate); setOpen(false); }} style={{ display: "block", width: "100%", padding: "7px 8px", textAlign: "left", color: "var(--text)", background: candidate === model ? "var(--accent-dim)" : "transparent", border: 0, cursor: "pointer" }}>{modelLabel(candidate)}{candidate === model ? " ✓" : ""}</button>)}</div>
+        )}
+        <div style={{ borderTop: "1px solid var(--border)", marginTop: 8, paddingTop: 8 }}>
+          <strong style={{ display: "block", marginBottom: 6, fontSize: 12 }}>Effort</strong>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 5 }}>{effortOptions.map((option) => <button key={option.level} type="button" aria-pressed={option.level === effort} onClick={() => onEffortChange(option.level)} style={{ border: `1px solid ${option.level === effort ? "var(--accent)" : "var(--border)"}`, borderRadius: 999, padding: "4px 8px", color: option.level === effort ? "var(--accent)" : "var(--text2)", background: option.level === effort ? "var(--accent-dim)" : "transparent", cursor: "pointer", fontSize: 12 }}>{option.label}</button>)}</div>
+        </div>
+      </div>}
+    </div>
+  );
+}
 // A run the server still reports as running is alive even when its visible steps do not change:
 // a delegated worker can work for minutes inside one Delegate step. Keep watching it in the
 // foreground up to this ceiling instead of declaring a stall after two quiet minutes.
@@ -352,6 +404,8 @@ export function Chat({
     return undefined;
   }, [messages]);
   const [input, setInput] = React.useState("");
+  const [composerCaret, setComposerCaret] = React.useState(0);
+  const [mentionPickerFocused, setMentionPickerFocused] = React.useState(false);
   const [isLoading, setIsLoading] = React.useState(false);
   const [stopping, setStopping] = React.useState(false);
   const [streamingContent, setStreamingContent] = React.useState("");
@@ -722,6 +776,10 @@ export function Chat({
     () => (group?.members ?? []).map((member) => ({ name: member.botName, color: botColor(member.projectId) })),
     [group],
   );
+  const queryMatch = input.slice(0, composerCaret).match(/(?:^|\s)@([^\n]*)$/u);
+  const queryText = queryMatch?.[1] ?? "";
+  const mentionQuery = queryMatch && !/\s$/.test(queryText) ? queryText : null;
+  const mentionOptions = mentionPickerFocused && mentionQuery !== null ? (group?.members ?? []).filter((member) => member.botName.toLowerCase().startsWith(queryText.toLowerCase())) : [];
   React.useEffect(() => {
     const list = liveListRef.current;
     if (!canvasMode || !list || mentionTargets.length === 0) return;
@@ -1609,20 +1667,29 @@ export function Chat({
     const optimistic: Message = { id: `optimistic_${Date.now()}`, role: "user", content: trimmed, created_at: new Date().toISOString() };
     setMessages((prev) => [...prev, optimistic]);
     if (group && threadId && projectId) {
-      // Group thread: persist the user message, let the server pick which bots reply, then re-read.
+      let sid: string | undefined;
+      let posted = false;
       try {
-        const sid = await ensureSessionId();
+        sid = await ensureSessionId();
         await postUserMessage(spaceId, sid, trimmed, session);
-        await mentionRun(spaceId, sid, { text: trimmed, project_id: group.rootProjectId ?? projectId, thread_id: threadId }, session);
+        posted = true;
+        const result = await mentionRun(spaceId, sid, { text: trimmed, project_id: group.rootProjectId ?? projectId, thread_id: threadId }, session);
+        if (result.dispatched.length === 0) {
+          setBackgroundNotice("Message posted. No bot was available to answer it.");
+        } else if (result.dispatched.every((run) => !run.final_answer)) {
+          setError("Message posted, but no bot returned a reply. Check approvals or try again.");
+        } else if (result.dispatched.some((run) => !run.final_answer)) {
+          setBackgroundNotice("Some bots could not reply to this message.");
+        }
       } catch (err) {
-        setError(userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, "Failed to send message"));
+        const detail = userFacingErrorMessage(err, err instanceof ApiError ? err.errorCode : undefined, posted ? "Failed to get a bot reply" : "Failed to send message");
+        setError(posted ? `Message posted. ${detail}` : detail);
       }
       try {
-        const sid = chatSessionId ?? sessionId;
         if (sid) setMessages(await getMessages(spaceId, sid, session));
         else setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
       } catch {
-        // Keep the optimistic message; a reload re-reads the transcript.
+        if (!posted) setMessages((prev) => prev.filter((m) => m.id !== optimistic.id));
       }
       setIsLoading(false);
       return;
@@ -2151,9 +2218,7 @@ export function Chat({
   const liveHeader = (
     <LiveChatHeader title={group ? "Group chat" : "Chat"} aside={visibleMessages.length && new Date(visibleMessages[0]!.created_at).toDateString() === new Date().toDateString() ? "Today" : undefined}>
       {conversationMode && (
-        <button type="button" className="lpc-iconbtn" onClick={() => openWorkspaceTab("model")} aria-label="Open model settings" title="Model and effort">
-          {modelLabel(selectedModel)}
-        </button>
+        <LiveHeaderModelPicker model={selectedModel} effort={selectedEffort} catalog={planCatalog} onModelChange={handleModelChange} onEffortChange={handleEffortChange} />
       )}
       {canPublishGroupFile && (
         <button type="button" className="lpc-iconbtn" onClick={() => void openGroupPublishDialog()} disabled={publishLoading}>Share a bot file</button>
@@ -2240,21 +2305,26 @@ export function Chat({
             <ContextUsageMeter spaceId={spaceId} sessionId={chatSessionId} session={session} model={selectedModel} refreshKey={messages.length} compact />
           </div>
         )}
-        {group && (
+        {group && mentionOptions.length > 0 && (
           <div className="lpc-mentions" aria-label="Mention a bot">
-            {group.members.map((member) => {
+            {mentionOptions.map((member) => {
               const color = botColor(member.projectId);
-              const picked = findMentions(input, [{ name: member.botName, color }]).length > 0;
               return (
                 <button
                   key={member.projectId}
                   type="button"
-                  aria-pressed={picked}
-                  className={picked ? "picked" : undefined}
                   style={{ "--at-rgb": color.rgb, "--at-hex": color.hex } as React.CSSProperties}
+                  onMouseDown={(event) => event.preventDefault()}
                   onClick={() => {
-                    if (!picked) setInput((current) => `${current}${current && !current.endsWith(" ") ? " " : ""}@${member.botName} `);
-                    inputRef.current?.focus();
+                    const start = composerCaret - queryText.length - 1;
+                    const mention = `@${member.botName} `;
+                    const nextCaret = start + mention.length;
+                    setInput(`${input.slice(0, start)}${mention}${input.slice(composerCaret)}`);
+                    setComposerCaret(nextCaret);
+                    requestAnimationFrame(() => {
+                      inputRef.current?.focus();
+                      inputRef.current?.setSelectionRange(nextCaret, nextCaret);
+                    });
                   }}
                 >
                   <LiveAvatar author={{ name: member.botName, color: color.hex }} size={20} />@{member.botName}
@@ -2283,7 +2353,7 @@ export function Chat({
         <input ref={liveFileRef} type="file" multiple hidden onChange={(event) => void liveAttach(event.target.files)} />
         <LiveComposerSlot
           value={input}
-          onChange={setInput}
+          onChange={(value) => { setInput(value); setComposerCaret(inputRef.current?.selectionStart ?? value.length); setMentionPickerFocused(true); }}
           onSubmit={liveSend}
           placeholder={group ? "Message the group" : `Message ${liveLeadBot.name}`}
           inputRef={inputRef}
@@ -2292,6 +2362,10 @@ export function Chat({
           onStop={() => void handleStop()}
           onAttach={() => liveFileRef.current?.click()}
           canSend={Boolean(input.trim()) || pendingUploads.length > 0 || Boolean(inspectedElement)}
+          mentionTargets={mentionTargets}
+          onSelectionChange={setComposerCaret}
+          onFocus={() => setMentionPickerFocused(true)}
+          onBlur={() => setMentionPickerFocused(false)}
           trailing={chatSessionId ? <OwnerVoiceCall spaceId={spaceId} sessionId={chatSessionId} session={session} {...(projectId ? { projectId } : {})} /> : null}
         />
         {queued.length > 0 && (
@@ -2338,9 +2412,7 @@ export function Chat({
             </div>
             {conversationMode && (
               <div className="thread-model-summary">
-                <button type="button" className="thread-model-button" onClick={() => openWorkspaceTab("model")} aria-label="Open model settings">
-                  {modelLabel(selectedModel)} · {effortOptionsForModel(selectedModel).find((option) => option.level === selectedEffort)?.label ?? selectedEffort}⌄
-                </button>
+                <LiveHeaderModelPicker model={selectedModel} effort={selectedEffort} catalog={planCatalog} onModelChange={handleModelChange} onEffortChange={handleEffortChange} />
               </div>
             )}
           </div>
@@ -2517,7 +2589,12 @@ export function Chat({
                           agent reply IS markdown: it arrives with **bold**, bullets and ``` fences
                           that were previously shown as raw characters. */}
                       {m.role === "user"
-                        ? m.content
+                        ? (() => {
+                            if (!canvasMode || mentionTargets.length === 0) return m.content;
+                            return splitMentionText(m.content, mentionTargets).map((segment, index) => segment.target
+                              ? <span key={index} className="lpc-mention-text" style={{ "--mention-color": segment.target.color.hex, "--mention-rgb": segment.target.color.rgb } as React.CSSProperties}>{segment.text}</span>
+                              : segment.text);
+                          })()
                         : <RevealText text={m.content} animate={m.justArrived} revealFrom={m.revealedPrefix} markdown onAction={handleWidgetAction} />}
                     </div>
                   )}

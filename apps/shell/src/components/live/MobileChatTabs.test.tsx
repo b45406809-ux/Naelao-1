@@ -65,6 +65,23 @@ describe("phone chat tabs", () => {
     expect(html).not.toContain('aria-label="Add a tab"');
   });
 
+  it("keeps sheet actions beside tabs and outside the tablist", () => {
+    const html = renderToStaticMarkup(
+      <MobileChatTabs
+        tabs={[{ key: "chat", label: "Chat" }, { key: "memory", label: "Memory" }]}
+        active="chat"
+        color={color}
+        onSelect={noop}
+        action={<button type="button" className="lp-cv-pill">Invite bot</button>}
+        onAction={noop}
+      />
+    );
+    const tablistEnd = html.indexOf("</div>", html.indexOf('role="tablist"'));
+    const actionStart = html.indexOf('class="lp-mchat-action"');
+    expect(actionStart).toBeGreaterThan(tablistEnd);
+    expect(html).toContain("Invite bot");
+  });
+
   it("uses the phone names for workspace tabs", () => {
     expect(mobileTabLabel("notifications", "Notifications")).toBe("Inbox");
     expect(mobileTabLabel("canvas:code", "Code Canvas")).toBe("Code Canvas");

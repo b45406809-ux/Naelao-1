@@ -965,7 +965,7 @@ export async function postUserMessage(spaceId: string, sessionId: string, conten
 }
 
 export interface MentionRunResult {
-  dispatched: Array<{ agent_id: string; final_answer: string | null; error?: string; status: string }>;
+  dispatched: Array<{ agent_id: string; final_answer: string | null; error?: string; status: number }>;
   mentioned_count: number;
 }
 

@@ -16,6 +16,7 @@ describe("mention-run in a group thread", () => {
     const posted: string[] = [];
     let modernGroup = false;
     let crowdedGroup = false;
+    let rejectReplyAppend = false;
     let mentionAllowedBotIds: string[] | null = null;
     let nestedMode = false;
     let nestedTargetMention = "@m1 continue";
@@ -48,7 +49,11 @@ describe("mention-run in a group thread", () => {
       if (url.pathname.endsWith("/projects/pA")) return Response.json({ name: "Alpha Project", default_agent_id: "m1" });
       if (url.pathname.endsWith("/projects/pB")) return Response.json({ name: "Beta Project", default_agent_id: "m2" });
       if (url.pathname.endsWith("/agent-definitions")) return Response.json({ data: [{ id: "m1", name: "Alpha" }, { id: "m2", name: "Beta" }, { id: "m3", name: "Gamma" }] });
-      if (url.pathname.endsWith("/messages")) { posted.push(JSON.parse(await req.text()).agent_id); return Response.json({}); }
+      if (url.pathname.endsWith("/messages")) {
+        if (rejectReplyAppend) return new Response(null, { status: 503 });
+        posted.push(JSON.parse(await req.text()).agent_id);
+        return Response.json({});
+      }
       return new Response(null, { status: 404 });
     });
     const platformDb = { prepare: (sql: string) => ({ bind: () => ({ first: async () => (sql.includes("FROM spaces") ? { id: "space-1", tenant_id: "tenant-1", status: "active" } : null) }) }) };
@@ -100,6 +105,17 @@ describe("mention-run in a group thread", () => {
       const modern = await post("@m2 please");
       expect(((await modern.json()) as { dispatched: Array<{ agent_id: string }> }).dispatched.map((d) => d.agent_id)).toEqual(["m2"]);
       expect(runProjects).toEqual(["pB"]);
+      posted.length = 0;
+      const named = await post("@Beta Project please");
+      expect(await named.json()).toMatchObject({ dispatched: [{ agent_id: "m2", final_answer: "reply m2" }], mentioned_count: 1 });
+      expect(posted).toEqual(["m2"]);
+      rejectReplyAppend = true;
+      const failedAppend = await post("@Beta Project please");
+      expect(await failedAppend.json()).toMatchObject({ dispatched: [
+        { agent_id: "m2", final_answer: null, error: "group_reply_persistence_failed", status: 503 },
+      ] });
+      expect(posted).toEqual(["m2"]);
+      rejectReplyAppend = false;
       mentionAllowedBotIds = ["pA"];
       const refusedByOwner = await post("@m2 please");
       expect(((await refusedByOwner.json()) as { dispatched: unknown[] }).dispatched).toEqual([]);

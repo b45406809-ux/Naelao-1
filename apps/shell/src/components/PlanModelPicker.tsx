@@ -69,7 +69,7 @@ export function ShowMoreModelsDialog({ catalog, selectedModel, onSelect, onClose
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
   const dialog = (
-    <div role="dialog" aria-modal="true" aria-label="All OpenRouter models" onClick={onClose}
+    <div role="dialog" aria-modal="true" aria-label="All OpenRouter models" data-model-catalog-dialog onClick={onClose}
       style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,.45)", zIndex: 1000, display: "flex", alignItems: "center", justifyContent: "center", padding: 12 }}>
       <div onClick={(event) => event.stopPropagation()}
         style={{ background: "var(--surface)", border: "1px solid var(--border)", borderRadius: "var(--radius-sm)", width: "min(640px, 100%)", maxHeight: "min(80vh, calc(100dvh - 24px))", boxShadow: "var(--shadow-lg)", display: "flex", flexDirection: "column", padding: 14 }}>

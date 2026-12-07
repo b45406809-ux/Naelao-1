@@ -135,7 +135,7 @@ export function ChatCanvas({ kind, ownerId, colorSeedId, title, subtitle, header
   const isMobile = useIsMobile();
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [query, setQuery] = React.useState("");
-  const [mobileTab, setMobileTab] = React.useState<CanvasSlot>("chat");
+  const [mobileTab, setMobileTab] = React.useState<CanvasSlot | CanvasTabKey>("chat");
   // Phone group: the chat header's ⋯ (and this canvas's own ⋯ on Tasks/Members) opens the
   // "This chat" sheet with the Chat / Tasks / Members pills, colours and the tab picker (MGroup).
   const [sheetOpen, setSheetOpen] = React.useState(false);
@@ -307,6 +307,24 @@ export function ChatCanvas({ kind, ownerId, colorSeedId, title, subtitle, header
     );
 
     if (slot === "tabs") {
+      if (isMobile && kind === "group") {
+        return (
+          <React.Fragment key={slot}>
+            {layout.added.map((key) => {
+              const meta = tabMeta(key);
+              return (
+                <section key={key} aria-label={meta.label} className="lp-cv-card lp-cv-tabcard" data-mobile-active={mobileTab === key ? "true" : undefined}>
+                  <header className="lp-cv-cardhead">
+                    <span className="lp-cv-tabicon"><Icon name={key} size={15} /></span>
+                    <strong>{meta.label}</strong>
+                  </header>
+                  <div className="lp-cv-cardbody">{renderTab(key)}</div>
+                </section>
+              );
+            })}
+          </React.Fragment>
+        );
+      }
       return (
         <div key={slot} className={["lp-cv-tabsrow", dropTarget === dropId ? "drop" : ""].filter(Boolean).join(" ")} style={style} data-slot={slot} data-mobile-active={isActiveOnMobile ? "true" : undefined} {...dropProps}>
           {layout.added.map((key) => {
@@ -443,10 +461,14 @@ export function ChatCanvas({ kind, ownerId, colorSeedId, title, subtitle, header
   const rootStyle = { "--cv-hex": color.hex, "--cv-rgb": color.rgb, "--cv-split": `${layout.split * 100}%`, "--cv-split-n": layout.split } as React.CSSProperties;
   // Phone: a group gets a Chat / Tasks / Members (+ picked tabs) switcher; a one-bot chat shows only its Chat card.
   const visible = new Set([...left, ...right]);
-  const mobileTabs: CanvasSlot[] = kind === "group" ? (["chat", "board", "members", "tabs"] as CanvasSlot[]).filter((slot) => visible.has(slot)) : [];
+  const mobileTabs = kind === "group" ? [
+    ...(["chat", "board", "members"] as const).filter((slot) => visible.has(slot)).map((key) => ({ key, label: MOBILE_LABEL[key] })),
+    ...(visible.has("tabs") ? layout.added.map((key) => ({ key, label: tabMeta(key).label })) : []),
+  ] : [];
+  const activeMobileTab = mobileTabs.find((tab) => tab.key === mobileTab);
   React.useEffect(() => {
-    if (isMobile && kind === "group" && !visible.has(mobileTab)) setMobileTab("chat");
-  });
+    if (isMobile && kind === "group" && !activeMobileTab) setMobileTab("chat");
+  }, [isMobile, kind, activeMobileTab?.key]);
 
   return (
     <div className={["lp-cv", `lp-cv-kind-${kind}`, unlocked ? "unlocked" : "locked", isMobile ? "mobile" : ""].filter(Boolean).join(" ")} style={rootStyle} data-testid="chat-canvas">
@@ -501,7 +523,7 @@ export function ChatCanvas({ kind, ownerId, colorSeedId, title, subtitle, header
           <button type="button" className="lp-cv-mback" onClick={() => setMobileTab("chat")}>
             <span aria-hidden="true">‹</span> Chat
           </button>
-          <strong>{MOBILE_LABEL[mobileTab]}</strong>
+          <strong>{activeMobileTab?.label}</strong>
           <button type="button" className="lp-cv-mmore" aria-label="Group options" aria-haspopup="dialog" onClick={() => setSheetOpen(true)}>
             <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" width="16" height="16">
               <circle cx="3.5" cy="8" r="1.4" />
@@ -534,18 +556,16 @@ export function ChatCanvas({ kind, ownerId, colorSeedId, title, subtitle, header
           })}
         >
           <MobileChatTabs
-            tabs={mobileTabs.map((slot) => ({ key: slot, label: MOBILE_LABEL[slot] }))}
+            tabs={mobileTabs}
             active={mobileTab}
             color={color}
             onSelect={(key) => {
-              setMobileTab(key as CanvasSlot);
+              setMobileTab(key as CanvasSlot | CanvasTabKey);
               closeSheet();
             }}
+            action={headerActions}
+            onAction={closeSheet}
           />
-          {headerActions && (
-            // biome-ignore lint/a11y/useKeyWithClickEvents: closes the sheet after a header action (Invite bot) is used.
-            <div className="lp-cv-sheetactions" onClick={closeSheet}>{headerActions}</div>
-          )}
         </MobileTabsSheet>
       )}
       {hostsReady && (Object.entries(cards) as Array<[CanvasSlot, CanvasCard]>).map(([slot, card]) => (

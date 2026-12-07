@@ -132,6 +132,11 @@
   .lp-mchat-tablist::-webkit-scrollbar {
     display: none;
   }
+  .lp-mchat-action {
+    display: flex;
+    align-items: center;
+    flex: none;
+  }
   .lp-mchat-tab {
     flex: none;
     min-height: 36px;

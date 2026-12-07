@@ -6,6 +6,7 @@
 import { BOT_COLORS, type BotColor } from "@/lib/bot-color";
 
 export interface MentionTarget { name: string; color: BotColor }
+export type MentionSegment = { text: string; target?: MentionTarget };
 
 type HighlightRegistry = { set(name: string, value: unknown): void; delete(name: string): void };
 type HighlightCtor = new (...ranges: Range[]) => unknown;
@@ -50,6 +51,19 @@ export function findMentions(text: string, targets: MentionTarget[]): Array<{ st
   return found;
 }
 
+/** Split plain message text into literal and mention segments for declarative rendering. */
+export function splitMentionText(text: string, targets: MentionTarget[]): MentionSegment[] {
+  const segments: MentionSegment[] = [];
+  let cursor = 0;
+  for (const hit of findMentions(text, targets)) {
+    if (hit.start > cursor) segments.push({ text: text.slice(cursor, hit.start) });
+    segments.push({ text: text.slice(hit.start, hit.end), target: hit.target });
+    cursor = hit.end;
+  }
+  if (cursor < text.length || segments.length === 0) segments.push({ text: text.slice(cursor) });
+  return segments;
+}
+
 /** Re-scan the container and replace the mention highlights. Returns a cleanup. */
 export function highlightMentions(container: HTMLElement | null, targets: MentionTarget[]): () => void {
   const api = registry();
@@ -59,7 +73,7 @@ export function highlightMentions(container: HTMLElement | null, targets: Mentio
   const ranges = new Map<string, Range[]>();
   const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT, {
     // Skip the composer and anything editable: textareas don't render highlights.
-    acceptNode: (node) => (node.parentElement?.closest("textarea, input, [contenteditable='true']") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
+    acceptNode: (node) => (node.parentElement?.closest("textarea, input, [contenteditable='true'], .bubble.user, .lpc-mention-text") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT),
   });
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const text = node.nodeValue ?? "";

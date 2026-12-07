@@ -10,6 +10,9 @@ import type { MentionableAgent } from "@naelao/events";
 const roster: MentionableAgent[] = [
   { id: "agent-1", name: "Support Agent" },
   { id: "agent-2", name: "Fulfillment" },
+  { id: "agent-3", name: "Bot 2" },
+  { id: "agent-4", name: "Bit" },
+  { id: "agent-5", name: "Bit 3" },
 ];
 
 describe("parseMentions", () => {
@@ -20,6 +23,13 @@ describe("parseMentions", () => {
 
   it("resolves multiple distinct mentions in dispatch order", () => {
     expect(parseMentions("@Fulfillment ship it, then @SupportAgent reply to the customer", roster)).toEqual(["agent-2", "agent-1"]);
+  });
+
+  it("resolves literal multiword group chips before shorter names while preserving compact aliases", () => {
+    expect(parseMentions("@bot 2 restart and @Bit 3 hey", roster)).toEqual(["agent-3", "agent-5"]);
+    expect(parseMentions("@Bot2 restart", roster)).toEqual(["agent-3"]);
+    expect(parseMentions("@Bit hey", roster)).toEqual(["agent-4"]);
+    expect(parseMentions("@Bot\n2 restart", roster)).toEqual([]);
   });
 
   it("dedupes a repeated mention of the same agent to exactly one dispatch", () => {

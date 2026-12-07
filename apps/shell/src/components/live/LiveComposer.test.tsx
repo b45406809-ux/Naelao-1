@@ -1,6 +1,7 @@
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { BOT_COLORS } from "@/lib/bot-color";
 import { LiveComposer, composerButtonMode, composerKeyAction } from "./LiveComposer";
 
 describe("LiveComposer", () => {
@@ -44,6 +45,15 @@ describe("LiveComposer", () => {
     expect(markup).toContain('aria-label="Attach a file"');
     expect(markup).toContain("mic");
     expect(markup).toContain("@Iva");
+  });
+
+  it("adds the visual overlay only for a resolved mention", () => {
+    const draft = (value: string) => renderToStaticMarkup(<LiveComposer
+      value={value} onChange={vi.fn()} onSubmit={vi.fn()}
+      mentionTargets={[{ name: "Bit 3", color: BOT_COLORS[0] }]}
+    />);
+    expect(draft("@Bi")).not.toContain("lcz-highlight-input");
+    expect(draft("@Bit 3 hey")).toMatch(/class="lcz-highlight" aria-hidden="true"><span[^>]*>@Bit 3<\/span> hey/);
   });
   it("queues a typed message while busy when a stop handler exists, and lets canSend override empty text", () => {
     const sendable = (markup: string) => /<button[^>]*aria-label="Send"[^>]*>/.exec(markup)?.[0] ?? "";

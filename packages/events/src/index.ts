@@ -268,13 +268,27 @@ function mentionKey(name: string): string {
 export function parseMentions(text: string, roster: MentionableAgent[]): string[] {
   const byKey = new Map<string, string>();
   for (const agent of roster) byKey.set(mentionKey(agent.name), agent.id);
-
+  // Group mention chips insert the bot's display name verbatim, including spaces (for example
+  // `@Bot 2`). Preserve compact aliases below, and additionally match literal multiword display
+  // names first so `@Bit 3` selects Bit 3 rather than Bit. Horizontal whitespace only: a line
+  // break must never extend a mention into the next line.
+  const literalAliases = roster
+    .filter((agent) => /\s/.test(agent.name.trim()))
+    .map((agent) => ({
+      id: agent.id,
+      pattern: new RegExp(`^@${agent.name.trim().split(/\s+/).map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("[ \\t]+")}(?![a-zA-Z0-9_-])`, "i"),
+      length: mentionKey(agent.name).length,
+    }))
+    .sort((a, b) => b.length - a.length);
   const matched: string[] = [];
   const seen = new Set<string>();
-  const tokenPattern = /@([a-zA-Z0-9][a-zA-Z0-9_-]*)/g;
-  let m: RegExpExecArray | null;
-  while ((m = tokenPattern.exec(text)) !== null) {
-    const agentId = byKey.get(mentionKey(m[1]!));
+  const atPattern = /@(?=[a-zA-Z0-9])/g;
+  let at: RegExpExecArray | null;
+  while ((at = atPattern.exec(text)) !== null) {
+    const remaining = text.slice(at.index);
+    const literal = literalAliases.find((alias) => alias.pattern.test(remaining));
+    const token = literal ? null : remaining.match(/^@([a-zA-Z0-9][a-zA-Z0-9_-]*)/);
+    const agentId = literal?.id ?? (token ? byKey.get(mentionKey(token[1]!)) : undefined);
     if (agentId && !seen.has(agentId)) {
       seen.add(agentId);
       matched.push(agentId);

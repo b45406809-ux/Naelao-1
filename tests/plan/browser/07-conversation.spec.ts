@@ -108,17 +108,22 @@ test("J3.6: model and effort preferences persist in the chat without making a pr
   });
 
   await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
-  const openModelSettings = page.getByRole("button", { name: "Open model settings" });
+  const openModelSettings = page.getByRole("button", { name: "Choose model and effort" });
   await expect(openModelSettings).toBeVisible();
   await openModelSettings.click();
-  await expect(page.getByText("Planner model", { exact: true })).toBeVisible();
-  const highEffort = page.locator(".workspace-model-settings button.tp-thread-link").filter({ hasText: /^HIGH/ });
+  const modelPicker = page.getByRole("dialog", { name: "Choose model and effort" });
+  await expect(modelPicker).toBeVisible();
+  await expect(page.getByText("Planner model", { exact: true })).not.toBeVisible();
+  const highEffort = modelPicker.getByRole("button", { name: "High", exact: true });
   await expect(highEffort).toBeVisible();
   await highEffort.click();
   await expect.poll(() => page.evaluate((id) => localStorage.getItem(`naelao_preferred_effort:${id}:openrouter/z-ai/glm-5.3-flash`), spaceId)).toBe("high");
+  await page.keyboard.press("Escape");
+  await expect(modelPicker).not.toBeVisible();
+  await expect(openModelSettings).toBeFocused();
   await page.reload();
-  await page.getByRole("button", { name: "Open model settings" }).click();
-  await expect(page.locator(".workspace-model-settings button.tp-thread-link.active")).toContainText("HIGH");
+  await openModelSettings.click();
+  await expect(highEffort).toHaveAttribute("aria-pressed", "true");
   expect(providerRequests).toEqual([]);
 });
 

@@ -732,12 +732,3 @@
   background: #fff;
   color: #17181c;
 }
-.lp-cv-sheetactions {
-  display: flex;
-  gap: 8px;
-  margin-top: 10px;
-}
-.lp-cv-sheetactions .lp-cv-pill {
-  min-height: 44px;
-  padding: 0 18px;
-}

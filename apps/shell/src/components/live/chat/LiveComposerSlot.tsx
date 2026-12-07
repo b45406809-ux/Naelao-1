@@ -6,6 +6,7 @@
 
 import * as React from "react";
 import { LiveComposer } from "../LiveComposer";
+import type { MentionTarget } from "./mention-highlight";
 
 export function LiveComposerSlot({
   value,
@@ -19,6 +20,10 @@ export function LiveComposerSlot({
   onAttach,
   trailing,
   canSend,
+  mentionTargets,
+  onSelectionChange,
+  onBlur,
+  onFocus,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -32,6 +37,10 @@ export function LiveComposerSlot({
   trailing?: React.ReactNode;
   /** Overrides the default "has text" rule (e.g. files alone can be sent). */
   canSend?: boolean;
+  mentionTargets?: MentionTarget[];
+  onSelectionChange?: (start: number) => void;
+  onBlur?: () => void;
+  onFocus?: () => void;
 }) {
   return (
     <LiveComposer
@@ -50,6 +59,10 @@ export function LiveComposerSlot({
       attachLabel="Attach files"
       trailing={trailing}
       canSend={canSend}
+      mentionTargets={mentionTargets}
+      onSelectionChange={onSelectionChange}
+      onBlur={onBlur}
+      onFocus={onFocus}
     />
   );
 }
