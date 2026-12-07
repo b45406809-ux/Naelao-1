@@ -108,6 +108,16 @@ describe("billing STT routes", () => {
     expect((summary.body.usage as Array<{ window: string; used: number; limit: number }>).find((row) => row.window === "hour")).toMatchObject({ used: 4, limit: 1800 });
   });
 
+  it("converts compatibility credit input to canonical micros", async () => {
+    const db = makeDb("growth");
+    expect((await call(db, "/internal/usage/stt/reserve", { run_id: "stt:legacy", space_id: "space-1", seconds: 12 })).status).toBe(201);
+    const settled = await call(db, "/internal/usage/stt/settle", { run_id: "stt:legacy", seconds: 2, model_id: "x-ai/grok-stt-2.0", cost_credits: 2 });
+    expect(settled.body).toMatchObject({ settled: true, charge_micros: 20_000 });
+    expect(settled.body).not.toHaveProperty("cost_credits");
+    expect(db.db.prepare("SELECT cost_credits,provider_cost_micros,charge_micros,price_status FROM usage_events").get())
+      .toEqual({ cost_credits: null, provider_cost_micros: null, charge_micros: 20_000, price_status: "priced" });
+  });
+
   it("returns 402 stt_quota_exceeded with the breached window, and release frees the hold", async () => {
     const db = makeDb("free");
     expect((await call(db, "/internal/usage/stt/reserve", { run_id: "stt:a", space_id: "s", seconds: 290 })).status).toBe(201);

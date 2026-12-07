@@ -106,12 +106,14 @@ export function registerWorkflowTemplateRoutes<T extends WorkflowTemplateRoutesE
         // Comparable runs only: finished runs of jobs this Space created from the template.
         db.prepare(
           `SELECT template_id, COUNT(*) AS runs, AVG(credits) AS avg FROM (
-             SELECT j.workflow_template_id AS template_id, r.run_id, SUM(u.cost_credits) AS credits
+             SELECT j.workflow_template_id AS template_id, r.run_id,
+                    SUM(CASE WHEN u.charge_micros IS NOT NULL THEN u.charge_micros / 10000.0 ELSE u.cost_credits END) AS credits
                FROM scheduled_jobs j
                JOIN scheduled_job_runs r ON r.job_id = j.id AND r.space_id = j.space_id
                JOIN usage_events u ON u.run_id = r.run_id AND u.space_id = j.space_id
               WHERE j.space_id = ? AND j.tenant_id = ? AND j.workflow_template_id IS NOT NULL
-                AND r.run_id IS NOT NULL AND r.ok = 1 AND u.cost_credits IS NOT NULL
+                AND r.run_id IS NOT NULL AND r.ok = 1
+                AND ((u.charge_micros IS NOT NULL AND COALESCE(u.price_status,'priced') NOT IN ('unpriced','missing')) OR u.cost_credits IS NOT NULL)
               GROUP BY j.workflow_template_id, r.run_id
            ) GROUP BY template_id`,
         ).bind(spaceId, tenantId).all<{ template_id: string; runs: number; avg: number | null }>(),

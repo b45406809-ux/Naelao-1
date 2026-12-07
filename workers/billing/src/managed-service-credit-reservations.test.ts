@@ -53,6 +53,7 @@ function harness(planTier = "free", composed?: boolean) {
     readFileSync(join(__dirname, "../../../infra/migrations/0110_workflow_usage_dimensions.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0266_extension_installation_workflow_budgets.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0281_scheduled_service_billing_attribution.sql"), "utf8"),
+    readFileSync(join(__dirname, "../../../infra/migrations/0309_usage_events_metadata.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0315_group_llm_billing_attribution.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0325_usage_events_micro_usd.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0327_usage_events_price_status.sql"), "utf8"),
@@ -215,6 +216,28 @@ describe("generic micro-USD usage receipt", () => {
       .toEqual({ cost_credits: null, charge_micros: 11_500, provider_cost_micros: 10_000 });
     expect(h.queueState.messages.at(-1)).toMatchObject({ charge_micros: 11_500, provider_cost_micros: 10_000 });
     expect(h.queueState.messages.at(-1)).not.toHaveProperty("cost_credits");
+  });
+
+  it("converts compatibility credit inputs to micros on new generic rows", async () => {
+    const h = harness();
+    const response = await h.post("/billing/usage", { schema_version: 2, event_type: "connector_calls", quantity: 1,
+      unit: "invocations", space_id: "space-a", cost_credits: 2, rate_card_version: "legacy-compatible-v1",
+      payer_kind: "platform", decision: "charged", idempotency_key: "legacy-credit-input" });
+    expect(response.status).toBe(201);
+    expect(h.db.db.prepare("SELECT cost_credits,charge_micros,provider_cost_micros,price_status FROM usage_events WHERE event_hash IS NOT NULL AND event_type='connector_calls'").get())
+      .toMatchObject({ cost_credits: null, charge_micros: 20_000, provider_cost_micros: null, price_status: "priced" });
+    expect(h.queueState.messages.at(-1)).toMatchObject({ charge_micros: 20_000, price_status: "priced" });
+    expect(h.queueState.messages.at(-1)).not.toHaveProperty("cost_credits");
+  });
+
+  it("marks rows priced inside a parent settlement without adding a duplicate charge", async () => {
+    const h = harness();
+    const response = await h.post("/billing/usage", { schema_version: 2, event_type: "extension_resource_bytes", quantity: 1024,
+      unit: "bytes", space_id: "space-a", priced_in_settlement: true,
+      rate_card_version: "extension-units-v1", payer_kind: "platform", decision: "charged", idempotency_key: "resource-in-parent" });
+    expect(response.status).toBe(201);
+    expect(h.db.db.prepare("SELECT cost_credits,charge_micros,price_status FROM usage_events WHERE event_type='extension_resource_bytes'").get())
+      .toEqual({ cost_credits: null, charge_micros: null, price_status: "priced" });
   });
 });
 

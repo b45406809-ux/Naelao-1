@@ -671,6 +671,7 @@ app.post("/billing/usage", async (c) => {
     || !units.has(unit) || (schemaVersion === 2 && (!body.unit || !body.idempotency_key))
     || (body.idempotency_key !== undefined && (typeof body.idempotency_key !== "string" || body.idempotency_key.length < 1 || body.idempotency_key.length > 200))
     || (body.cost_credits !== undefined && (!Number.isSafeInteger(body.cost_credits) || body.cost_credits < 0))
+    || (body.cost_credits !== undefined && body.charge_micros === undefined && body.price_missing !== true && body.cost_credits > Number.MAX_SAFE_INTEGER / 10_000)
     || (body.charge_micros !== undefined && (!Number.isSafeInteger(body.charge_micros) || body.charge_micros < 0))
     || (body.provider_cost_micros !== undefined && (!Number.isSafeInteger(body.provider_cost_micros) || body.provider_cost_micros < 0))
     || (body.provider_cost_micros !== undefined && body.charge_micros === undefined)
@@ -707,10 +708,11 @@ app.post("/billing/usage", async (c) => {
     && body.provider_cost_micros === undefined && body.priced_in_settlement === undefined
     && UNPRICED_RECORDED_EVENT_TYPES.has(body.event_type);
   const recordedRateCardVersion = body.rate_card_version ?? (unpricedRecorded ? RATE_CARD_VERSION : undefined);
-  const recordedChargeMicros = body.charge_micros ?? (unpricedRecorded ? 0 : undefined);
-  const recordedCostCredits = recordedChargeMicros !== undefined || body.price_missing === true ? undefined : body.cost_credits;
+  const recordedChargeMicros = body.charge_micros ?? (body.price_missing === true ? undefined
+    : unpricedRecorded ? 0 : body.cost_credits !== undefined ? body.cost_credits * 10_000 : undefined);
+  const recordedCostCredits = undefined;
   const recordedPriceStatus = body.price_status ?? (unpricedRecorded ? "unpriced" : body.price_missing === true ? "missing"
-    : recordedChargeMicros !== undefined ? "priced" : undefined);
+    : recordedChargeMicros !== undefined || body.priced_in_settlement === true ? "priced" : undefined);
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
 
@@ -1076,6 +1078,7 @@ app.post("/internal/usage/stt/settle", async (c) => {
   if (!orgId || !body?.run_id || !/^stt:[A-Za-z0-9._:-]{1,120}$/.test(body.run_id) || typeof body.seconds !== "number" || !Number.isFinite(body.seconds) || body.seconds < 0 || body.seconds > 3600
     || typeof body.model_id !== "string" || body.model_id.length < 1 || body.model_id.length > 160
     || !Number.isSafeInteger(body.cost_credits) || (body.cost_credits ?? -1) < 0
+    || (body.cost_usd === undefined && (body.cost_credits ?? 0) > Number.MAX_SAFE_INTEGER / 10_000)
     || (body.rate_card_version !== undefined && (typeof body.rate_card_version !== "string" || body.rate_card_version.length > 80))
     || (body.cost_usd !== undefined && (!Number.isFinite(body.cost_usd) || body.cost_usd < 0 || body.cost_usd > 1_000_000))
     || (body.price_source !== undefined && !["provider_usage", "model_estimate"].includes(body.price_source))) return c.json({ error_code: "bad_request" }, 400);
@@ -1085,7 +1088,7 @@ app.post("/internal/usage/stt/settle", async (c) => {
   if (!held) return c.json({ settled: false, error_code: "reservation_not_found" }, 409);
   const seconds = Math.ceil(body.seconds);
   const providerCostMicros = body.cost_usd === undefined ? undefined : providerCostMicrosFromUsd(body.cost_usd);
-  const chargeMicros = body.cost_usd === undefined ? undefined : chargeMicrosFromProviderCost(body.cost_usd);
+  const chargeMicros = body.cost_usd === undefined ? body.cost_credits! * 10_000 : chargeMicrosFromProviderCost(body.cost_usd);
   const now = new Date().toISOString();
   const hashBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`stt-run:${orgId}:${body.run_id}`));
   const eventHash = Array.from(new Uint8Array(hashBytes)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -1095,12 +1098,12 @@ app.post("/internal/usage/stt/settle", async (c) => {
     c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events
       (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,metadata_json,provider_cost_micros,charge_micros,price_status)
       VALUES(?,?,?,'stt_seconds',?,?,?,2,'seconds',?,?,?,?,?,'plan_quota','charged',?,?,?,?)`)
-      .bind(`stt-run:${body.run_id}`, orgId, held.space_id, seconds, now, eventHash, body.rate_card_version ?? null, providerCostMicros === undefined ? body.cost_credits : null,
+      .bind(`stt-run:${body.run_id}`, orgId, held.space_id, seconds, now, eventHash, body.rate_card_version ?? null, null,
         body.model_id.split("/")[0] ?? "unknown", body.model_id, body.run_id,
         JSON.stringify({ cost_usd: typeof body.cost_usd === "number" ? body.cost_usd : null, price_source: body.cost_usd === undefined ? "legacy_credits" : body.price_source ?? "unspecified_usd", generation_id: body.generation_id ?? null, billed_seconds: body.seconds }),
         providerCostMicros ?? null, chargeMicros ?? null, body.cost_usd === undefined ? "priced" : body.price_source === "model_estimate" ? "estimated" : "priced"),
   ]);
-  return c.json({ settled: true, seconds, ...(providerCostMicros === undefined ? { cost_credits: body.cost_credits } : { provider_cost_micros: providerCostMicros, charge_micros: chargeMicros }), deduplicated: (batch[2]?.meta.changes ?? 0) === 0 });
+  return c.json({ settled: true, seconds, ...(providerCostMicros !== undefined ? { provider_cost_micros: providerCostMicros } : {}), charge_micros: chargeMicros, deduplicated: (batch[2]?.meta.changes ?? 0) === 0 });
 });
 app.get("/internal/usage/stt/summary", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";
