@@ -207,8 +207,16 @@ export function preferredLanguageContext(preferredLanguage?: string): {
 /** A key-specific provider failure is safe to fail over. Payload/schema errors stay on the same
  * key so a malformed request is not hidden behind a rotation. */
 function isByokRotationFailure(status: number, detail: string): boolean {
-  if (status === 401 || status === 403 || status === 408 || status === 409 || status === 429 || status >= 500) return true;
-  return /invalid[_ -]?api[_ -]?key|api[_ -]?key|unauthori[sz]ed|quota|rate[_ -]?limit|permission/i.test(detail);
+  if (status === 401 || status === 402 || status === 403) return true;
+  return /invalid[_ -]?api[_ -]?key|unauthori[sz]ed|insufficient[_ -]?(?:credit|fund)|(?:credit|fund)s?[_ -]?(?:exhausted|insufficient)|payment[_ -]?required/i.test(detail);
+}
+
+function redactCredentialEcho(detail: string, credentials: readonly string[]): string {
+  let safe = detail;
+  for (const credential of credentials) {
+    if (credential) safe = safe.replaceAll(credential, "[redacted]");
+  }
+  return safe.replace(/Bearer\s+[^\s"'\\,}]+/gi, "Bearer [redacted]");
 }
 
 /**
@@ -1365,7 +1373,10 @@ export class GatewayReasoner implements Reasoner {
       // provider-side schema complaint, and they need completely different fixes. The body is the
       // provider's error text (never our credentials — those travel in request headers), and it's
       // truncated so a large upstream error can't bloat a stored run record.
-      const detail = await resp.text().catch(() => "");
+      const detail = redactCredentialEcho(
+        await resp.text().catch(() => ""),
+        [this.deps.gateway.openRouterApiKey ?? "", ...(this.deps.gateway.openRouterApiKeys ?? [])],
+      );
       if (isByok && byokCandidateIndex < byokCandidateKeys.length - 1 && isByokRotationFailure(resp.status, detail)) {
         byokCandidateIndex++;
         transientRetries = 0;
