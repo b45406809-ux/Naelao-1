@@ -1045,16 +1045,20 @@ app.post("/internal/usage/stt/release", async (c) => {
 });
 app.post("/internal/usage/stt/settle", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";
-  const body = await c.req.json<{ run_id?: string; seconds?: number; model_id?: string; cost_credits?: number; cost_usd?: number; rate_card_version?: string; generation_id?: string }>().catch(() => null);
+  const body = await c.req.json<{ run_id?: string; seconds?: number; model_id?: string; cost_credits?: number; cost_usd?: number; price_source?: "provider_usage" | "model_estimate"; rate_card_version?: string; generation_id?: string }>().catch(() => null);
   if (!orgId || !body?.run_id || !/^stt:[A-Za-z0-9._:-]{1,120}$/.test(body.run_id) || typeof body.seconds !== "number" || !Number.isFinite(body.seconds) || body.seconds < 0 || body.seconds > 3600
     || typeof body.model_id !== "string" || body.model_id.length < 1 || body.model_id.length > 160
     || !Number.isSafeInteger(body.cost_credits) || (body.cost_credits ?? -1) < 0
-    || (body.rate_card_version !== undefined && (typeof body.rate_card_version !== "string" || body.rate_card_version.length > 80))) return c.json({ error_code: "bad_request" }, 400);
+    || (body.rate_card_version !== undefined && (typeof body.rate_card_version !== "string" || body.rate_card_version.length > 80))
+    || (body.cost_usd !== undefined && (!Number.isFinite(body.cost_usd) || body.cost_usd < 0 || body.cost_usd > 1_000_000))
+    || (body.price_source !== undefined && !["provider_usage", "model_estimate"].includes(body.price_source))) return c.json({ error_code: "bad_request" }, 400);
   const prior = await c.env.PLATFORM_DB.prepare("SELECT actual_tokens FROM llm_token_run_settlements WHERE org_id=? AND run_id=?").bind(orgId, body.run_id).first<{ actual_tokens: number }>();
   if (prior) return c.json({ settled: true, deduplicated: true, seconds: prior.actual_tokens });
   const held = await c.env.PLATFORM_DB.prepare("SELECT space_id FROM llm_token_reservations WHERE org_id=? AND run_id=? AND status='held' LIMIT 1").bind(orgId, body.run_id).first<{ space_id: string }>();
   if (!held) return c.json({ settled: false, error_code: "reservation_not_found" }, 409);
   const seconds = Math.ceil(body.seconds);
+  const providerCostMicros = body.cost_usd === undefined ? undefined : providerCostMicrosFromUsd(body.cost_usd);
+  const chargeMicros = body.cost_usd === undefined ? undefined : chargeMicrosFromProviderCost(body.cost_usd);
   const now = new Date().toISOString();
   const hashBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`stt-run:${orgId}:${body.run_id}`));
   const eventHash = Array.from(new Uint8Array(hashBytes)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -1062,13 +1066,14 @@ app.post("/internal/usage/stt/settle", async (c) => {
     c.env.PLATFORM_DB.prepare("UPDATE llm_token_reservations SET status='settled',updated_at=? WHERE org_id=? AND run_id=? AND status='held'").bind(now, orgId, body.run_id),
     c.env.PLATFORM_DB.prepare("INSERT OR IGNORE INTO llm_token_run_settlements(org_id,run_id,actual_tokens,settled_at) VALUES(?,?,?,?)").bind(orgId, body.run_id, seconds, now),
     c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events
-      (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,metadata_json)
-      VALUES(?,?,?,'stt_seconds',?,?,?,2,'seconds',?,?,?,?,?,'plan_quota','charged',?)`)
-      .bind(`stt-run:${body.run_id}`, orgId, held.space_id, seconds, now, eventHash, body.rate_card_version ?? null, body.cost_credits,
+      (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,metadata_json,provider_cost_micros,charge_micros)
+      VALUES(?,?,?,'stt_seconds',?,?,?,2,'seconds',?,?,?,?,?,'plan_quota','charged',?,?,?)`)
+      .bind(`stt-run:${body.run_id}`, orgId, held.space_id, seconds, now, eventHash, body.rate_card_version ?? null, providerCostMicros === undefined ? body.cost_credits : null,
         body.model_id.split("/")[0] ?? "unknown", body.model_id, body.run_id,
-        JSON.stringify({ cost_usd: typeof body.cost_usd === "number" ? body.cost_usd : null, generation_id: body.generation_id ?? null, billed_seconds: body.seconds })),
+        JSON.stringify({ cost_usd: typeof body.cost_usd === "number" ? body.cost_usd : null, price_source: body.cost_usd === undefined ? "legacy_credits" : body.price_source ?? "unspecified_usd", generation_id: body.generation_id ?? null, billed_seconds: body.seconds }),
+        providerCostMicros ?? null, chargeMicros ?? null),
   ]);
-  return c.json({ settled: true, seconds, cost_credits: body.cost_credits, deduplicated: (batch[2]?.meta.changes ?? 0) === 0 });
+  return c.json({ settled: true, seconds, ...(providerCostMicros === undefined ? { cost_credits: body.cost_credits } : { provider_cost_micros: providerCostMicros, charge_micros: chargeMicros }), deduplicated: (batch[2]?.meta.changes ?? 0) === 0 });
 });
 app.get("/internal/usage/stt/summary", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";

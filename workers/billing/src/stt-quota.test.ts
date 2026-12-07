@@ -11,7 +11,7 @@ const SECRET = "test-secret";
 const migration = (name: string) => readFileSync(join(__dirname, "../../../infra/migrations", name), "utf8");
 const USAGE_EVENTS = `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL DEFAULT (datetime('now')),
   event_hash TEXT,schema_version INTEGER NOT NULL DEFAULT 1,unit TEXT,rate_card_version TEXT,cost_credits INTEGER,project_id TEXT,run_id TEXT,provider TEXT,model_id TEXT,payer_kind TEXT,decision TEXT,metadata_json TEXT,
-  service_identity_id TEXT,service_authorization_revision TEXT)`;
+  service_identity_id TEXT,service_authorization_revision TEXT,charge_micros INTEGER,provider_cost_micros INTEGER)`;
 
 function makeDb(plan: string, allowOverage = 0) {
   const d1 = createFakeD1([USAGE_EVENTS, migration("0098_llm_token_reservations.sql"),
@@ -97,10 +97,10 @@ describe("billing STT routes", () => {
     const db = makeDb("growth");
     expect((await call(db, "/internal/usage/stt/reserve", { run_id: "stt:r1", space_id: "space-1", seconds: 12 })).status).toBe(201);
     expect((await call(db, "/internal/usage/stt/reserve", { run_id: "stt:r1", space_id: "space-1", seconds: 12 })).body.deduplicated).toBe(true);
-    const settled = await call(db, "/internal/usage/stt/settle", { run_id: "stt:r1", seconds: 3.4, model_id: "x-ai/grok-stt-2.0", cost_credits: 1, cost_usd: 0.0000944, generation_id: "gen-1" });
-    expect(settled.body).toMatchObject({ settled: true, seconds: 4, cost_credits: 1 });
-    const row = db.db.prepare("SELECT event_type,quantity,unit,cost_credits,provider,model_id,payer_kind FROM usage_events").get() as Record<string, unknown>;
-    expect(row).toEqual({ event_type: "stt_seconds", quantity: 4, unit: "seconds", cost_credits: 1, provider: "x-ai", model_id: "x-ai/grok-stt-2.0", payer_kind: "plan_quota" });
+    const settled = await call(db, "/internal/usage/stt/settle", { run_id: "stt:r1", seconds: 3.4, model_id: "x-ai/grok-stt-2.0", cost_credits: 1, cost_usd: 0.0000944, price_source: "provider_usage", generation_id: "gen-1" });
+    expect(settled.body).toMatchObject({ settled: true, seconds: 4, provider_cost_micros: 95, charge_micros: 109 });
+    const row = db.db.prepare("SELECT event_type,quantity,unit,cost_credits,provider_cost_micros,charge_micros,provider,model_id,payer_kind FROM usage_events").get() as Record<string, unknown>;
+    expect(row).toEqual({ event_type: "stt_seconds", quantity: 4, unit: "seconds", cost_credits: null, provider_cost_micros: 95, charge_micros: 109, provider: "x-ai", model_id: "x-ai/grok-stt-2.0", payer_kind: "plan_quota" });
     expect((await call(db, "/internal/usage/stt/settle", { run_id: "stt:r1", seconds: 3.4, model_id: "x-ai/grok-stt-2.0", cost_credits: 1 })).body.deduplicated).toBe(true);
     expect(db.db.prepare("SELECT COUNT(*) AS n FROM usage_events").get()).toEqual({ n: 1 });
     const summary = await call(db, "/internal/usage/stt/summary");

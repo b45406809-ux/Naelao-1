@@ -173,6 +173,7 @@ export async function transcribeDictation(env: DictationEnv, input: DictationInp
     try {
       const settle = await billing("settle", {
         run_id: runId, seconds: Math.min(billedSeconds, 3600), model_id: usedModel, cost_credits: sttCostToCredits(costUsd), cost_usd: costUsd,
+        price_source: reportedCost === undefined ? "model_estimate" : "provider_usage",
         rate_card_version: `${STT_RATE_CARD_VERSION}`.slice(0, 80), ...(generationId ? { generation_id: generationId } : {}),
       });
       if (!settle.ok) console.error(JSON.stringify({ event: "stt_settle_failed", run_id: runId, status: settle.status }));
