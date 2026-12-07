@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { codeExec } from "./prebuilt/code-exec.js";
-import { analyzeJustBashCommand, executeJustBash, justBashEnabled } from "./just-bash-shell.js";
+import { analyzeJustBashCommand, executeJustBash, justBashEnabled, StagedWorkspaceFs } from "./just-bash-shell.js";
 import { virtualFsRead, virtualFsWrite } from "./r2-workspace.js";
 import { workspacePrefix } from "./types.js";
 
@@ -154,6 +154,20 @@ describe("just-bash Tier 1 shell", () => {
     racing.scriptsBucket = racing.workspaceBucket;
     await expect(bash(racing, "cat doc.md > /dev/null; echo mine > doc.md")).rejects.toThrow(/Conflict/i);
     expect(await virtualFsRead(env as never, "doc.md")).toBe("v2-by-someone-else");
+  });
+
+  it("refuses a 9 MiB staged write before calling the durable writer", async () => {
+    const write = vi.fn(async () => undefined);
+    const workspace = await StagedWorkspaceFs.create({ read: async () => undefined, list: async () => [], write }, async () => undefined);
+    await expect(workspace.writeFile("oversized.bin", new Uint8Array(9 * 1024 * 1024))).rejects.toThrow("workspace write budget exceeded");
+    expect(write).not.toHaveBeenCalled();
+  });
+
+  it("guards recursive removal at the workspace root", async () => {
+    const { env } = createEnv();
+    await virtualFsWrite(env as never, "keep.txt", "safe", null);
+    await expect(bash(env, "rm -rf /")).rejects.toThrow();
+    expect(await virtualFsRead(env as never, "keep.txt")).toBe("safe");
   });
 
   it("never commits a script that is cancelled by the deadline", async () => {
