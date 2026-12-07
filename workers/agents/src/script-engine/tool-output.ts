@@ -74,6 +74,13 @@ export function toolOutputKey(env: ScriptEngineEnv, path: string): string {
   return `private/tool-output/${scope}/${path.slice(path.lastIndexOf("/") + 1)}`;
 }
 
+function toolOutputScopePrefix(env: ScriptEngineEnv): string {
+  const session = env.outputSessionId ?? env.runId;
+  if (!session) throw new Error("tool_output_session_required");
+  const scope = [env.tenantId, env.spaceId, env.projectId ?? "", env.agentId, session].map(encodeURIComponent).join("/");
+  return `private/tool-output/${scope}/`;
+}
+
 /** A bounded model view, with durable full output accessible by ordinary windowed Read. */
 export async function offloadToolOutput(env: ScriptEngineEnv, output: unknown): Promise<unknown> {
   if (output === undefined) return output;
@@ -123,9 +130,11 @@ export function toolOutputReadBucket(env: ScriptEngineEnv): R2Bucket {
   const bucket = env.workspaceBucket ?? env.scriptsBucket;
   return new Proxy(bucket, { get(target, property) {
     if (property === "head") return async (storageKey: string) => {
+      if (!storageKey.startsWith("private/tool-output/")) return target.head(storageKey);
+      if (!storageKey.startsWith(toolOutputScopePrefix(env))) throw new Error("tool_output_scope_denied");
       const obj = await target.head(storageKey);
-      if (!storageKey.startsWith("private/tool-output/") || !obj) return obj;
-      if (Number(obj.customMetadata?.expiresAt ?? 0) <= Date.now()) return null;
+      if (!obj) return null;
+      if (Number(obj.customMetadata?.expiresAt ?? 0) <= Date.now()) throw new Error("tool_output_expired");
       const size = Number(obj.customMetadata?.plaintextBytes);
       if (obj.customMetadata?.sealed !== "space-aes-gcm-v1" || !Number.isSafeInteger(size) || size < 0) throw new Error("tool_output_metadata_invalid");
       return { ...obj, size };
@@ -133,8 +142,10 @@ export function toolOutputReadBucket(env: ScriptEngineEnv): R2Bucket {
     if (property !== "get") { const member = Reflect.get(target, property); return typeof member === "function" ? member.bind(target) : member; }
     return async (storageKey: string, options?: R2GetOptions) => {
       if (!storageKey.startsWith("private/tool-output/")) return target.get(storageKey, options);
+      if (!storageKey.startsWith(toolOutputScopePrefix(env))) throw new Error("tool_output_scope_denied");
       const obj = await target.get(storageKey);
-      if (!obj || Number(obj.customMetadata?.expiresAt ?? 0) <= Date.now()) return null;
+      if (!obj) return null;
+      if (Number(obj.customMetadata?.expiresAt ?? 0) <= Date.now()) throw new Error("tool_output_expired");
       if (obj.customMetadata?.sealed !== "space-aes-gcm-v1") throw new Error("tool_output_sealing_required");
       const plainBytes = Number(obj.customMetadata?.plaintextBytes);
       if (!Number.isSafeInteger(plainBytes) || plainBytes < 0 || plainBytes > TOOL_OUTPUT_MAX_BYTES) throw new Error("tool_output_metadata_invalid");
