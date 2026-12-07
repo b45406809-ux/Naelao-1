@@ -9766,6 +9766,8 @@ app.post("/spaces/:spaceId/scheduled-jobs", async (c) => {
     quiet_hours_timezone?: string;
     approved_actions?: unknown;
     max_run_credits?: unknown;
+    /** Create the schedule inert until the owner is ready to activate it. */
+    enabled?: unknown;
     /** Discover → Workflows "Add to Space": the template supplies the schedule, goal, approved
      *  actions and per-run ceiling; the caller chooses only the bot (project) and may rename it. */
     workflow_template_id?: string;
@@ -9786,6 +9788,8 @@ app.post("/spaces/:spaceId/scheduled-jobs", async (c) => {
   if (!body.name || !body.project_id || !body.cron_expression || (!body.script_name && !body.goal)) {
     return c.json({ error_code: "bad_request", message: "name, project_id, cron_expression, and either script_name or goal are required" }, 400);
   }
+  if (body.enabled !== undefined && typeof body.enabled !== "boolean")
+    return c.json({ error_code: "bad_request", message: "enabled must be a boolean" }, 400);
   const denied = await requireManageableAutomationProject(c, spaceId, body.project_id);
   if (denied) return denied;
   const grantConfig = validateScheduledJobGrantConfig(body.approved_actions ?? [], body.max_run_credits ?? 0);
@@ -9810,7 +9814,7 @@ app.post("/spaces/:spaceId/scheduled-jobs", async (c) => {
     scriptName: body.script_name ?? "", paramsJson: JSON.stringify(body.params ?? {}), agentId: body.agent_id ?? null,
     goal: body.goal ?? null, quietHoursStart: body.quiet_hours_start || null, quietHoursEnd: body.quiet_hours_end || null,
     quietHoursTimezone: body.quiet_hours_timezone ?? "UTC", approvedActionsJson: JSON.stringify(grantConfig.approvedActions),
-    maxRunCredits: grantConfig.maxRunCredits, enabled: true, createdAt: now, createdByUserId: getCallerIdentity(c).userId || null,
+    maxRunCredits: grantConfig.maxRunCredits, enabled: body.enabled !== false, createdAt: now, createdByUserId: getCallerIdentity(c).userId || null,
     workflowTemplateId,
   });
   if (!inserted) return c.json({ error_code: "scheduled_job_id_conflict" }, 409);
@@ -9825,7 +9829,7 @@ app.post("/spaces/:spaceId/scheduled-jobs", async (c) => {
     quiet_hours_start: body.quiet_hours_start || null, quiet_hours_end: body.quiet_hours_end || null, quiet_hours_timezone: body.quiet_hours_timezone ?? "UTC",
     project_id: body.project_id, agent_id: body.agent_id ?? null, goal: body.goal ?? null,
     approved_actions: grantConfig.approvedActions, max_run_credits: grantConfig.maxRunCredits,
-    enabled: true, last_run_at: null, created_at: now, workflow_template_id: workflowTemplateId,
+    enabled: body.enabled !== false, last_run_at: null, created_at: now, workflow_template_id: workflowTemplateId,
   }, 201);
 });
 

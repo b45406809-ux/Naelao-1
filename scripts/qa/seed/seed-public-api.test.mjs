@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createPublicApiClient, resolveApiBaseUrl, seedFreshSpace, seedPrivateBot, seedOwnerChat, seedFreshBotAndOwnerChat, seedPublicFile, unseedFreshSpace } from "./seed-public-api.mjs";
+import { createPublicApiClient, resolveApiBaseUrl, seedFreshSpace, seedPrivateBot, seedOwnerChat, seedFreshBotAndOwnerChat, seedPublicFile, seedDisabledSchedule, unseedFreshSpace } from "./seed-public-api.mjs";
 
 test("public seed API only accepts staging or loopback targets", () => {
   assert.equal(resolveApiBaseUrl(undefined), "http://127.0.0.1:8787");
@@ -148,6 +148,42 @@ test("public seed client lists and creates text artifacts through Product API ro
   const create = calls[2];
   assert.equal(new URL(create.url).pathname, "/v1/spaces/space-2/artifacts");
   assert.deepEqual(JSON.parse(create.init.body), { filename: "naelao-qa-file-2.txt", content_type: "text/plain; charset=utf-8", content: "synthetic" });
+});
+
+test("public schedule seed is idempotent, reconciles a lost response, and refuses enabled name collisions", async () => {
+  let lists = 0;
+  let creates = 0;
+  const schedule = { id: "job-1", name: "NAELAO QA schedule-1 Schedule", enabled: false };
+  const client = {
+    async listScheduledJobs() { lists += 1; return lists === 1 ? [] : [schedule]; },
+    async createScheduledJob() { creates += 1; throw new Error("qa_seed_request_outcome_unknown"); },
+  };
+  const reconciled = await seedDisabledSchedule({ client, spaceId: "space-1", botId: "bot-1", batchId: "schedule-1" });
+  assert.equal(reconciled.reconciled, true);
+  assert.equal(creates, 1);
+  await assert.rejects(seedDisabledSchedule({ client: { async listScheduledJobs() { return [{ ...schedule, enabled: true }]; } },
+    spaceId: "space-1", botId: "bot-1", batchId: "schedule-1" }), /qa_seed_batch_schedule_enabled/);
+});
+
+test("public seed API creates only disabled schedules with the private Bot", async () => {
+  const calls = [];
+  const fetcher = async (url, init) => {
+    calls.push({ url: String(url), init });
+    const path = new URL(url).pathname;
+    if (path.endsWith("/end-users/login")) return Response.json({ end_user_id: "owner-1", session_token: "nps_test" });
+    if (path.endsWith("/scheduled-jobs")) return init.method === "POST"
+      ? Response.json({ id: "job-2", name: "NAELAO QA schedule-2 Schedule", enabled: false }, { status: 201 })
+      : Response.json({ data: [] });
+    return Response.json({});
+  };
+  const client = createPublicApiClient({ baseUrl: "http://127.0.0.1:8787", productId: "product-1", fetcher });
+  await client.login("qa@example.test", "secret");
+  await client.listScheduledJobs("space-2");
+  await client.createScheduledJob("space-2", "bot-2", "NAELAO QA schedule-2 Schedule");
+  const create = calls[2];
+  assert.equal(new URL(create.url).pathname, "/v1/spaces/space-2/scheduled-jobs");
+  assert.deepEqual(JSON.parse(create.init.body), { name: "NAELAO QA schedule-2 Schedule", project_id: "bot-2",
+    cron_expression: "0 0 1 1 *", script_name: "qa_fixture_noop", enabled: false });
 });
 
 test("public seed client uses Product routes and explicitly creates a private Bot and owner Chat", async () => {

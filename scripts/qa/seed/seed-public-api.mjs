@@ -139,6 +139,17 @@ export function createPublicApiClient({ baseUrl, productId, fetcher = fetch }) {
       return request(`/spaces/${id}/artifacts`, { method: "POST", productScoped: false,
         body: { filename, content_type: "text/plain; charset=utf-8", content } });
     },
+    async listScheduledJobs(spaceId) {
+      const id = safeId(spaceId, "space_id");
+      const result = await request(`/spaces/${id}/scheduled-jobs`, { productScoped: false });
+      if (!Array.isArray(result.data)) throw new Error("qa_seed_scheduled_jobs_response_invalid");
+      return result.data;
+    },
+    async createScheduledJob(spaceId, projectId, name) {
+      const id = safeId(spaceId, "space_id");
+      return request(`/spaces/${id}/scheduled-jobs`, { method: "POST", productScoped: false,
+        body: { name, project_id: projectId, cron_expression: "0 0 1 1 *", script_name: "qa_fixture_noop", enabled: false } });
+    },
     async deleteSpace(spaceId) {
       const id = safeId(spaceId, "space_id");
       return request(`/spaces/${id}`, { method: "DELETE", productScoped: false });
@@ -166,6 +177,37 @@ export function qaFileName(batchId) {
 
 export function qaFileContent(batchId) {
   return `Naelao QA fixture ${batchId}\nSynthetic public API seed file.\n`;
+}
+
+export function qaScheduleName(batchId) {
+  return `${qaSpaceName(batchId)} Schedule`;
+}
+
+export async function seedDisabledSchedule({ client, spaceId, botId, batchId }) {
+  const name = qaScheduleName(batchId);
+  const findExisting = async () => {
+    const matches = (await client.listScheduledJobs(spaceId)).filter((job) => job?.name === name);
+    if (matches.length > 1) throw new Error("qa_seed_duplicate_batch_schedules");
+    return matches[0] ?? null;
+  };
+  const existing = await findExisting();
+  if (existing) {
+    if (existing.enabled !== false) throw new Error("qa_seed_batch_schedule_enabled");
+    return { schedule: existing, created: false };
+  }
+  try {
+    const schedule = await client.createScheduledJob(spaceId, botId, name);
+    if (typeof schedule.id !== "string" || schedule.name !== name || schedule.enabled !== false)
+      throw new Error("qa_seed_schedule_create_response_invalid");
+    return { schedule, created: true };
+  } catch (error) {
+    const reconciled = await findExisting();
+    if (reconciled) {
+      if (reconciled.enabled !== false) throw new Error("qa_seed_batch_schedule_enabled");
+      return { schedule: reconciled, created: false, reconciled: true };
+    }
+    throw error;
+  }
 }
 
 export async function seedPublicFile({ client, spaceId, batchId }) {
@@ -291,12 +333,14 @@ export async function runCli(env = process.env, argv = process.argv.slice(2), fe
   if (args.command === "seed") {
     const result = await seedFreshSpace({ client, batchId });
     const botSeed = await seedFreshBotAndOwnerChat({ client, space: result.space, batchId });
+    const scheduleSeed = await seedDisabledSchedule({ client, spaceId: result.space.id, botId: botSeed.bot.id, batchId });
     const fileSeed = await seedPublicFile({ client, spaceId: result.space.id, batchId });
     return JSON.stringify({ batch_id: batchId, space_created: result.created,
       space: { id: result.space.id, name: result.space.name, status: result.space.space_status ?? result.space.status },
       bot: { id: botSeed.bot.id, name: botSeed.bot.name, created: botSeed.botCreated },
       owner_chat: { id: botSeed.chat.id, title: botSeed.chat.title, created: botSeed.chatCreated },
-      file: { id: fileSeed.file.artifact_id, filename: fileSeed.file.filename, created: fileSeed.created } });
+      file: { id: fileSeed.file.artifact_id, filename: fileSeed.file.filename, created: fileSeed.created },
+      schedule: { id: scheduleSeed.schedule.id, name: scheduleSeed.schedule.name, enabled: scheduleSeed.schedule.enabled, created: scheduleSeed.created } });
   }
   return JSON.stringify({ batch_id: batchId, ...(await unseedFreshSpace({ client, batchId })) });
 }
