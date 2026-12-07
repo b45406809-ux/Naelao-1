@@ -64,6 +64,7 @@ describe("bounded web-search tool inputs and download results", () => {
       binary: boolean;
     };
     expect(result).toMatchObject({ ok: true, path: "downloads/file.pdf", size: 3_750_000, binary: true });
+    expect(result).not.toHaveProperty("content");
     expect(put).toHaveBeenCalledOnce();
     expect((put.mock.calls[0]?.[1] as Uint8Array).byteLength).toBe(3_750_000);
   });
@@ -86,5 +87,16 @@ describe("bounded web-search tool inputs and download results", () => {
     const result = await webSearch.operations.download_file!({ url: "https://example.com/file.txt" }, ctx) as Record<string, unknown>;
     expect(result).toMatchObject({ ok: true, path: "downloads/file.txt", workspace_branch: "runs/task-a", workspace_revision: 14 });
     expect(ctx.env.publishWorkspaceChecked).toHaveBeenCalledOnce();
+  });
+
+  it("sanitizes traversal-like filenames before checked workspace publication", async () => {
+    const fetch = vi.fn(async () => Response.json({
+      url: "https://example.com/file.txt", status: 200, encoding: "text", content: "hello", size: 5,
+    }));
+    const put = vi.fn(async () => ({ etag: "etag" }));
+    const result = await webSearch.operations.download_file!({ url: "https://example.com/file.txt", filename: "../secret.txt" }, context(fetch, { head: async () => null, put } as never)) as Record<string, unknown>;
+    expect(result).toMatchObject({ ok: true, path: "downloads/secret.txt", size: 5 });
+    expect(result).not.toHaveProperty("content");
+    expect(put).toHaveBeenCalledOnce();
   });
 });

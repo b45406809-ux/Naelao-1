@@ -373,7 +373,7 @@ describe("guarded Markdown web fetch", () => {
     }
   );
 
-  it("stops reading and cancels an oversized binary download at the configured cap", async () => {
+  it("refuses an 18 MiB binary download at the configured cap without buffering the whole file", async () => {
     let enqueued = 0;
     let cancelled = false;
     const outbound = vi.fn(
@@ -381,7 +381,7 @@ describe("guarded Markdown web fetch", () => {
         new Response(
           new ReadableStream<Uint8Array>({
             pull(controller) {
-              if (enqueued >= 20) return controller.close();
+              if (enqueued >= 18) return controller.close();
               enqueued++;
               controller.enqueue(new Uint8Array(1_000_000));
             },
