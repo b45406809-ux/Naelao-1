@@ -1,4 +1,5 @@
 import { auditBudgetCheck, auditGateFor } from "../shared/audit-gate.js";
+import { loadBotAppGrantsForRun } from "../connectors/bot-app-grants.js";
 import {issueApprovalDecisions,applyApprovalDecision} from "../communications/approval-decisions.js";
 import {receiveSteering,drainSteering} from "../script-engine/worker-steering.js";
 import { createContainerWorkspaceGateway } from "../script-engine/container-workspace.js";
@@ -8993,6 +8994,9 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     // Group chats (Grok Bot-style shared chats) use the project's shared business accounts only:
     // a person's own connected accounts are for their private chat, where the answer is theirs alone.
     engineEnv.sharedChat = await this.isSharedChatSession(spaceId, sessionId, tenantId, userId);
+    // Per-bot app permissions (Connected apps → Who can touch what): this bot's grants, business
+    // rows plus the acting member's own personal rows. Best-effort here; mcp-hub re-checks live.
+    engineEnv.botAppGrants = await loadBotAppGrantsForRun(this.env.PLATFORM_DB, { tenantId, spaceId, projectId, userId });
     // F14: project daily spend cap was only enforced in the channel-heartbeat drain path
     // (handleChannelHeartbeat) — a direct /script/run call with the same projectId bypassed it
     // entirely. Apply the identical cap-then-execution-ceiling gate here.

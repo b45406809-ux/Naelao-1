@@ -1295,6 +1295,12 @@ export interface ScriptEngineEnv {
   groupGuestOwnerApprovalRequired?: boolean;
   /** One-use capability installed only after exact owner approval; consumed by one matching call. */
   consumeGroupGuestOwnerApproval?: (operation: string, params: Readonly<Record<string, unknown>>) => boolean | Promise<boolean>;
+  /** Per-bot app permissions (bot_app_grants) applying to this run's bot: business rows plus the
+   *  acting member's own personal rows. Loaded once at run start; the MCP hub re-checks live. */
+  botAppGrants?: ReadonlyArray<{ app_key: string; project_id: string; owner_user_id: string; level: string }>;
+  /** One-use capability installed by the loop after the approval flow approved one asks_first
+   *  connector call; consumed by the matching mcp.call. */
+  consumeAppGrantApproval?: (operation: string, params: Readonly<Record<string, unknown>>) => boolean;
   taskId?: string;
   validateWorkspaceMutation?: (input: { key: string; bytes: Uint8Array; runId?: string }) => Promise<void>;
   artifactValidationState?: { workKey?: string; sessionId?: string; actionName?: string; actionInput?: Record<string,unknown>; pending?: { approvalId: string; expiresAt?: number; diagnosticId: string } };

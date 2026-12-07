@@ -30,7 +30,9 @@ export class PrimaryCalendarConnector {
     if (binding.connector_id !== "edge_sqlite") {
       const response = await this.services.mcpHubWorker.fetch(new Request(
         `http://mcp-hub/v1/spaces/${encodeURIComponent(context.spaceId)}/connector-aliases/primary_calendar/tools/call`,
-        { method: "POST", headers, body: JSON.stringify({ tool_name: tool, input }) }));
+        // Per-bot app permissions: availability is a read; bookings change the calendar.
+        { method: "POST", headers: { ...headers, "x-naelao-connector-action-kind": tool === "calendar.get_availability" ? "read" : "write" },
+          body: JSON.stringify({ tool_name: tool, input }) }));
       const result = await response.json<unknown>();
       if (!response.ok) throw new Error(`primary_calendar provider failed: ${response.status}`);
       return result;

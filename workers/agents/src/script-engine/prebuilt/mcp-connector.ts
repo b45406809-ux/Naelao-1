@@ -23,6 +23,7 @@
 
 import type { PrebuiltScript, PrebuiltOpContext } from "./index.js";
 import { getConnector } from "../../connectors/catalogue.js";
+import { botAppDecision, botAppRefusal, connectorActionKind, isAppOfferedToBot } from "../../connectors/bot-app-grants.js";
 import { mintInternalToken } from "@naelao/http";
 
 interface HubServer {
@@ -82,12 +83,13 @@ export async function hubFetch(
   ctx: PrebuiltOpContext,
   path: string,
   init: { method: string; body?: unknown },
-  connectorRef?: string
+  connectorRef?: string,
+  extraHeaders?: Record<string, string>
 ): Promise<unknown> {
   const resp = await hub(ctx).fetch(
     new Request(`http://mcp-hub/v1/spaces/${ctx.env.spaceId}${path}`, {
       method: init.method,
-      headers: await hubHeaders(ctx, connectorRef),
+      headers: { ...(await hubHeaders(ctx, connectorRef)), ...extraHeaders },
       ...(init.body !== undefined ? { body: JSON.stringify(init.body) } : {}),
     })
   );
@@ -111,13 +113,19 @@ export async function hubFetch(
  * template the agent invented) gets the old plain error — there's nothing to prompt-install.
  */
 export async function resolveServerId(ctx: PrebuiltOpContext, ref: string): Promise<string> {
+  return (await resolveServer(ctx, ref)).id;
+}
+
+/** Resolve a server reference (alias, id or name) to its registry id and connection name. The
+ *  name is the key per-bot app permissions are stored under. */
+export async function resolveServer(ctx: PrebuiltOpContext, ref: string): Promise<{ id: string; name: string }> {
   const aliasList = (await hubFetch(ctx, "/connector-aliases", { method: "GET" })) as { data?: HubAlias[] };
   const alias = aliasList.data?.find((entry) => entry.alias === ref);
-  if (alias) return alias.server_id;
   const listed = (await hubFetch(ctx, "/mcp-servers", { method: "GET" })) as { data?: HubServer[] };
   const servers = listed.data ?? [];
+  if (alias) return { id: alias.server_id, name: servers.find((s) => s.id === alias.server_id)?.name ?? alias.server_id };
   const match = servers.find((s) => s.id === ref) ?? servers.find((s) => s.name === ref);
-  if (match) return match.id;
+  if (match) return { id: match.id, name: match.name };
 
   const catalogued = getConnector(ref);
   if (catalogued) {
@@ -186,14 +194,16 @@ Verify the result after an external write. If a request times out or returns an 
 
     async list_servers(_args, ctx) {
       const listed = (await hubFetch(ctx, "/mcp-servers", { method: "GET" })) as { data?: HubServer[] };
-      return { servers: listed.data ?? [] };
+      // Per-bot app permissions: an app this bot has no access to is not offered at all.
+      return { servers: (listed.data ?? []).filter((server) => isAppOfferedToBot(ctx.env, server.name)) };
     },
 
     async list_tools(args, ctx) {
       const ref = String(args["server"] ?? "").trim();
       if (!ref) throw new Error("mcp.list_tools requires { server }");
-      const id = await resolveServerId(ctx, ref);
-      return await hubFetch(ctx, `/mcp-servers/${id}/tools`, { method: "GET" });
+      const server = await resolveServer(ctx, ref);
+      if (!isAppOfferedToBot(ctx.env, server.name)) throw botAppRefusal(server.name, "deny", "list_tools", false);
+      return await hubFetch(ctx, `/mcp-servers/${server.id}/tools`, { method: "GET" });
     },
 
     async call(args, ctx) {
@@ -202,14 +212,27 @@ Verify the result after an external write. If a request times out or returns an 
       if (!ref || !tool) throw new Error("mcp.call requires { server, tool }");
 
       const alias = await resolveConnectorAlias(ctx, ref);
-      const id = alias ? alias.server_id : await resolveServerId(ctx, ref);
+      const server = await resolveServer(ctx, ref);
+      // Per-bot app permissions (Connected apps → Who can touch what). The hub re-checks live;
+      // refusing here gives the model the reason without a provider round trip.
+      const visible = isAppOfferedToBot(ctx.env, server.name);
+      const decision = botAppDecision(ctx.env, server.name, tool);
+      if (!visible || decision === "deny") throw botAppRefusal(server.name, decision, tool, visible);
+      // asks_first: only a call the loop's approval flow approved (exact input, one use) may say so.
+      const approved = decision === "approval"
+        ? ctx.env.consumeAppGrantApproval?.("mcp.call", args) === true
+        : false;
+      if (decision === "approval" && !approved) throw botAppRefusal(server.name, decision, tool, true);
       const params = (args["params"] as Record<string, unknown>) ?? {};
       return await hubFetch(ctx, alias
         ? `/connector-aliases/${encodeURIComponent(alias.alias)}/tools/call`
-        : `/mcp-servers/${id}/tools/call`, {
+        : `/mcp-servers/${server.id}/tools/call`, {
         method: "POST",
         body: { tool_name: tool, input: params },
-      }, ref);
+      }, ref, {
+        "x-naelao-connector-action-kind": connectorActionKind(server.name, tool),
+        ...(approved ? { "x-naelao-app-grant-approved": "1" } : {}),
+      });
     },
   },
 };

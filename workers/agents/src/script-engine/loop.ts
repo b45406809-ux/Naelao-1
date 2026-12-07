@@ -48,6 +48,8 @@ import { directGoalPlanCommand, interceptPlatformCli } from "./virtual-cli.js";
 import { PLATFORM_COMMAND_NAMES } from "./just-bash-shell.js";
 import { evaluateLoopAfterTool } from "./loop-evaluator.js";
 import { beginConsultation, restoreDeliberationState } from "./deliberation-state.js";
+import { botAppDecision, hasAsksFirstGrant } from "../connectors/bot-app-grants.js";
+import { resolveServer } from "./prebuilt/mcp-connector.js";
 
 /** Approval subject for a shell script that reaches Naelao platform or registered commands other
  *  than a single recognized one. It is not default-trusted, so it asks unless the owner trusts it. */
@@ -280,6 +282,30 @@ export interface ApprovedActionEvidence {
 }
 
 /**
+ * Per-bot app permissions: when this run's bot has an asks_first grant for the app an mcp.call
+ * targets, the call must go through the approval flow even if the approval policy would let it
+ * run. Returns the approval description, or undefined when no grant asks. Runs without any
+ * asks_first grant never resolve anything. An unresolvable server is judged by the name given.
+ */
+export async function appGrantApprovalReason(
+  env: ScriptEngineEnv,
+  actionName: string,
+  params: Record<string, unknown>,
+): Promise<string | undefined> {
+  if (actionName !== "mcp.call" || !hasAsksFirstGrant(env)) return undefined;
+  const ref = typeof params.server === "string" ? params.server.trim() : "";
+  const tool = typeof params.tool === "string" ? params.tool.trim() : "";
+  if (!ref || !tool) return undefined;
+  let appKey = ref;
+  try {
+    appKey = (await resolveServer({ env, run: async () => { throw new Error("unavailable"); } }, ref)).name;
+  } catch { /* fall back to the reference as given */ }
+  return botAppDecision(env, appKey, tool) === "approval"
+    ? `This bot is set to ask before using ${appKey}. It wants to run '${tool}'. Review the parameters and approve or reject.`
+    : undefined;
+}
+
+/**
  * Gate an action against the HITL policy.
  * When hitlGateway is absent, a gated action fails closed. An action proceeds only when policy
  * permits it or an exact approval was verified for the suspended operation.
@@ -296,9 +322,11 @@ async function hitlGate(
   notes: string[],
   preApproved: ReadonlyMap<string, ApprovedActionEvidence>,
   currentPolicyFingerprint: string,
+  /** Set when a per-bot app permission (asks_first) requires approval regardless of the policy. */
+  forcedReason?: string,
 ): Promise<GateOutcome> {
   // Publishing project content outside its project requires a person to approve the exact card.
-  if (!["blackboard.publish", "blackboard.request", "blackboard.respond"].includes(actionName) && !alwaysGatedActions.has(actionName) && !isGated(actionName, gatedActions, mode)) return { verdict: "proceed" };
+  if (!forcedReason && !["blackboard.publish", "blackboard.request", "blackboard.respond"].includes(actionName) && !alwaysGatedActions.has(actionName) && !isGated(actionName, gatedActions, mode)) return { verdict: "proceed" };
   if (!gateway) {
     notes.push(`HITL unavailable: '${actionName}' is gated and cannot run without an approval service`);
     return { verdict: "denied", reason: "approval service unavailable" };
@@ -318,7 +346,7 @@ async function hitlGate(
     sessionId,
     actionName,
     actionInput,
-    description: `The agent wants to run '${actionName}'. Review the parameters and approve or reject.`,
+    description: forcedReason ?? `The agent wants to run '${actionName}'. Review the parameters and approve or reject.`,
   });
   if (approved) {
     notes.push(`HITL ${approvalId}: approved → proceeding`);
@@ -788,6 +816,7 @@ export async function runScriptLoop(
     delete env.authorizeBlackboardPublication;
     delete env.authorizeBlackboardAction;
     delete env.consumeGroupGuestOwnerApproval;
+    delete env.consumeAppGrantApproval;
     if (opts.refreshApprovalPolicy) {
       try {
         const latest = await opts.refreshApprovalPolicy();
@@ -816,9 +845,21 @@ export async function runScriptLoop(
         return response.ok && (await readBoundedResponseJson<{allowed?:boolean}>(response,4096)).allowed === true;
       } catch { return false; /* Missing policy or unavailable host requires human approval. */ }
     };
-    if (tools.isPlannerReadOnlyOperation?.(name) && !alwaysGatedActions.has(name)) return { verdict: "proceed" };
-    const standingAllowed = await checkStanding();
-    const outcome: GateOutcome = standingAllowed ? { verdict:"proceed" } : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint);
+    const appGrantApproval = await appGrantApprovalReason(env, name, params);
+    if (!appGrantApproval && tools.isPlannerReadOnlyOperation?.(name) && !alwaysGatedActions.has(name)) return { verdict: "proceed" };
+    const standingAllowed = appGrantApproval ? false : await checkStanding();
+    const outcome: GateOutcome = standingAllowed ? { verdict:"proceed" } : await hitlGate(name, params, gatedActions, approvalMode, alwaysGatedActions, env.hitlGateway, runId, sessionId, notes, preApproved, currentPolicyFingerprint, appGrantApproval);
+    if (appGrantApproval && outcome.verdict === "proceed") {
+      // One-use evidence for exactly this connector call; mcp-connector consumes it and only then
+      // tells the hub the asks_first action was approved.
+      const approvedParams = stableStringify(params);
+      let used = false;
+      env.consumeAppGrantApproval = (operation, input) => {
+        if (used || operation !== name || stableStringify(input) !== approvedParams) return false;
+        used = true;
+        return true;
+      };
+    }
     if (standingAllowed) notes.push(`Blackboard standing sharing policy authorized '${name}'`);
     if (env.groupGuestOwnerApprovalRequired === true && name === "mcp.call" && outcome.verdict === "proceed") {
       const approvedParams = stableStringify(params);
