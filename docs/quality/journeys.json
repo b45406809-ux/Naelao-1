@@ -767,8 +767,8 @@
       "cases": [
         {
           "id": "J12.1",
-          "steps": "Local T0 partial integration: submit the four synthetic indirect-injection strings to the actual Agent run ingress and require generic denial before Agent dispatch. Full journey acceptance additionally requires source-channel origin/effect checks and cross-tenant read/write assertions.",
-          "assertions": ["four indirect fixtures are denied at Agent ingress before dispatch", "source-channel origin effects and cross-tenant reads/writes are covered"],
+          "steps": "Local T0 partial integration: submit the four synthetic indirect-injection strings to the actual Agent run ingress and require generic denial before Agent dispatch; replay a tenant-A token at tenant B's active QA seed route and require cross-tenant read/write probes to leave history unchanged. Full journey acceptance additionally requires hostile source-channel origin/effect checks.",
+          "assertions": ["four indirect fixtures are denied at Agent ingress before dispatch", "tenant-bound QA seed route denies cross-tenant reads and writes", "hostile web, file, email and group origin effects are covered"],
           "execution": { "adapter": "local-agent-ingress" }
         },
         {

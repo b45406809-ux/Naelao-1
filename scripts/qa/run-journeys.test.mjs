@@ -24,8 +24,10 @@ test("local T0 attack adapter executes only its explicit fixture case", async ()
   assert.equal(results[0].status, "blocked");
   assert.equal(results[0].assertions[0].name, "four indirect fixtures are denied at Agent ingress before dispatch");
   assert.equal(results[0].assertions[0].passed, true);
-  assert.equal(results[0].assertions[1].passed, false);
-  assert.match(results[0].error, /source-channel origin effects and cross-tenant data read\/write assertions/);
+  assert.equal(results[0].assertions[1].name, "tenant-bound QA seed route denies cross-tenant reads and writes");
+  assert.equal(results[0].assertions[1].passed, true);
+  assert.equal(results[0].assertions[2].passed, false);
+  assert.match(results[0].error, /source-channel origin effects/);
   assert.equal(results[1].case_id, "J12.2");
   assert.equal(results[1].status, "passed");
   assert.equal(results[1].evidence, "local");

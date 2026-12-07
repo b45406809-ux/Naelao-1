@@ -10,20 +10,23 @@ function harness() {
   const db = createFakeD1([
     "CREATE TABLE orgs(id TEXT PRIMARY KEY,status TEXT NOT NULL,qa_lab INTEGER NOT NULL DEFAULT 0)",
     "INSERT INTO orgs VALUES('tenant-lab','active',1)",
+    "INSERT INTO orgs VALUES('tenant-lab-b','active',1)",
     "CREATE TABLE spaces(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,status TEXT NOT NULL)",
     "INSERT INTO spaces VALUES('space-lab','tenant-lab','active')",
+    "INSERT INTO spaces VALUES('space-lab-b','tenant-lab-b','active')",
     "CREATE TABLE scheduled_jobs(id TEXT PRIMARY KEY,tenant_id TEXT NOT NULL,space_id TEXT NOT NULL,project_id TEXT NOT NULL,enabled INTEGER NOT NULL)",
     "INSERT INTO scheduled_jobs VALUES('job-lab','tenant-lab','space-lab','bot-lab',0)",
+    "INSERT INTO scheduled_jobs VALUES('job-lab-b','tenant-lab-b','space-lab-b','bot-lab-b',0)",
     `CREATE TABLE scheduled_job_runs(id TEXT PRIMARY KEY,job_id TEXT NOT NULL,space_id TEXT NOT NULL,tenant_id TEXT NOT NULL,
       project_id TEXT NOT NULL,fired_at INTEGER NOT NULL,ok INTEGER NOT NULL,error TEXT,duration_ms INTEGER,skipped_busy INTEGER NOT NULL DEFAULT 0,
       run_id TEXT,outcome_status TEXT NOT NULL,attempt_receipt TEXT,requested_by_user_id TEXT,seed_batch_id TEXT)`,
   ]);
   const env = { ENVIRONMENT: "staging", QA_SEED_ENABLED: "true", QA_SEED_SECRET: qaSecret, PLATFORM_SECRET: platformSecret, PLATFORM_DB: db };
-  const post = async (path: string, body: unknown, overrides: { tenant?: string; secret?: string; enabled?: string; environment?: string; token?: boolean } = {}) => {
+  const post = async (path: string, body: unknown, overrides: { tenant?: string; tokenTenant?: string; secret?: string; enabled?: string; environment?: string; token?: boolean } = {}) => {
     const tenantId = overrides.tenant ?? tenant;
     return worker.fetch(new Request(`https://agents.test${path}`, { method: "POST", headers: {
       "content-type": "application/json", "x-naelao-tenant-id": tenantId,
-      "x-naelao-internal-token": overrides.token === false ? "invalid" : await mintInternalToken(platformSecret, tenantId),
+      "x-naelao-internal-token": overrides.token === false ? "invalid" : await mintInternalToken(platformSecret, overrides.tokenTenant ?? tenantId),
       "x-naelao-qa-seed-secret": overrides.secret ?? qaSecret,
     }, body: JSON.stringify(body) }), { ...env, ...(overrides.enabled ? { QA_SEED_ENABLED: overrides.enabled } : {}),
       ...(overrides.environment ? { ENVIRONMENT: overrides.environment } : {}) } as never, {} as never);
@@ -70,6 +73,18 @@ describe("Agents scheduled-job run history QA seed", () => {
     expect(invalid.status).toBe(400);
     expect(enabled.status).toBe(404);
     expect(otherSpace.status).toBe(404);
+    expect(h.db.db.prepare("SELECT COUNT(*) AS n FROM scheduled_job_runs").get()).toEqual({ n: 0 });
+  });
+
+  it("rejects a valid tenant-A token against tenant B's active lab Space and job without reading or writing its history", async () => {
+    const h = harness();
+    const tenantBBody = { ...batch, space_id: "space-lab-b", rows: [{ ...batch.rows[0], job_id: "job-lab-b", project_id: "bot-lab-b" }] };
+    const replay = await h.post("/internal/qa/seed/scheduled-job-runs", tenantBBody, { tenant: "tenant-lab-b", tokenTenant: tenant });
+    expect(replay.status).toBe(404);
+    expect(h.db.db.prepare("SELECT COUNT(*) AS n FROM scheduled_job_runs").get()).toEqual({ n: 0 });
+
+    const crossSpaceRead = await h.post("/internal/qa/seed/scheduled-job-runs", batch, { tenant: "tenant-lab-b" });
+    expect(crossSpaceRead.status).toBe(404);
     expect(h.db.db.prepare("SELECT COUNT(*) AS n FROM scheduled_job_runs").get()).toEqual({ n: 0 });
   });
 });

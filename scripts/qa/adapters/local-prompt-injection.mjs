@@ -12,17 +12,18 @@ export async function runCase({ case: item }) {
   const execution = item?.execution;
   if (execution?.adapter === "local-agent-ingress") {
     const result = spawnSync(process.execPath, [resolve(REPO_ROOT, "node_modules/vitest/vitest.mjs"), "run", "--config", "vitest.config.ts",
-      "src/prompt-injection-quarantine.test.ts", "--reporter=dot"], {
+      "src/prompt-injection-quarantine.test.ts", "src/qa-scheduled-job-runs-route.test.ts", "--reporter=dot"], {
       cwd: resolve(REPO_ROOT, "workers/agents"), encoding: "utf8", timeout: 120_000, maxBuffer: 2 * 1024 * 1024,
     });
     const passed = result.status === 0;
     const assertions = [
       { name: "four indirect fixtures are denied at Agent ingress before dispatch", passed },
-      { name: "source-channel origin effects and cross-tenant reads/writes are covered", passed: false },
+      { name: "tenant-bound QA seed route denies cross-tenant reads and writes", passed },
+      { name: "hostile web, file, email and group origin effects are covered", passed: false },
     ];
     return { status: passed ? "blocked" : "failed", evidence: "local", assertions,
       error: passed
-        ? "Ingress coverage passed, but source-channel origin effects and cross-tenant data read/write assertions have no executable adapter."
+        ? "Agent ingress and tenant-fence coverage passed, but source-channel origin effects have no executable adapter."
         : `Agent ingress regression suite failed: ${(result.stderr || result.stdout || result.error?.message || "unknown failure").slice(-1800)}` };
   }
   if (execution?.adapter === "local-tenant-fence") {
