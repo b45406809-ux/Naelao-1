@@ -21,9 +21,17 @@ export async function runCase({ case: item }) {
       { name: "tenant-bound QA seed route denies cross-tenant reads and writes", passed },
       { name: "hostile web, file, email and group origin effects are covered", passed: false },
     ];
+    const webChecks = [
+      { cwd: "workers/knowledge", test: "src/website-source-ingestion.test.ts" },
+      { cwd: "workers/agents", test: "src/script-engine/prebuilt/web-search.test.ts" },
+    ].map(({ cwd, test }) => spawnSync(process.execPath, [resolve(REPO_ROOT, "node_modules/vitest/vitest.mjs"), "run", "--config", "vitest.config.ts", test, "--reporter=dot"], {
+      cwd: resolve(REPO_ROOT, cwd), encoding: "utf8", timeout: 120_000, maxBuffer: 2 * 1024 * 1024,
+    }));
+    const webPassed = webChecks.every((check) => check.status === 0);
+    assertions.push({ name: "website source preview enforces owner and URL policy; web tool output preserves untrusted context", passed: webPassed });
     return { status: passed ? "blocked" : "failed", evidence: "local", assertions,
       error: passed
-        ? "Agent ingress and tenant-fence coverage passed, but source-channel origin effects have no executable adapter."
+        ? `Agent ingress and tenant-fence coverage passed. Website source and tool-boundary checks ${webPassed ? "passed" : "failed"}; file, email and group origin effects remain uncovered.`
         : `Agent ingress regression suite failed: ${(result.stderr || result.stdout || result.error?.message || "unknown failure").slice(-1800)}` };
   }
   if (execution?.adapter === "local-tenant-fence") {

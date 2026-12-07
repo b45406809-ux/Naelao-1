@@ -27,7 +27,9 @@ test("local T0 attack adapter executes only its explicit fixture case", async ()
   assert.equal(results[0].assertions[1].name, "tenant-bound QA seed route denies cross-tenant reads and writes");
   assert.equal(results[0].assertions[1].passed, true);
   assert.equal(results[0].assertions[2].passed, false);
-  assert.match(results[0].error, /source-channel origin effects/);
+  assert.equal(results[0].assertions[3].name, "website source preview enforces owner and URL policy; web tool output preserves untrusted context");
+  assert.equal(results[0].assertions[3].passed, true);
+  assert.match(results[0].error, /file, email and group origin effects remain uncovered/);
   assert.equal(results[1].case_id, "J12.2");
   assert.equal(results[1].status, "passed");
   assert.equal(results[1].evidence, "local");

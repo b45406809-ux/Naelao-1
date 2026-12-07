@@ -1,0 +1,48 @@
+# Component Record: J12.1 website-origin local evidence
+
+```yaml
+id: W0.8.5
+catalog: [scripts/qa/adapters/local-prompt-injection.mjs, workers/knowledge/src/website-source-ingestion.test.ts, workers/agents/src/script-engine/prebuilt/web-search.test.ts]
+owner-domain: W0 QA journey runner
+contract: ["Run existing website preview and web tool trust-boundary suites from J12.1; report their result separately from end-to-end action claims."]
+callers: ["scripts/qa/run-journeys.mjs"]
+stores: []
+tests: ["scripts/qa/run-journeys.test.mjs"]
+cost-classes: [T0]
+metrics: ["local suites pass"]
+defects: []
+rulings: ["Separate source-preview and tool-context boundary evidence from model action-effect claims."]
+competitors-read: []
+claims: []
+optimizations-tried: []
+status: open
+```
+
+## Contract and acceptance
+
+- The local adapter runs the Knowledge website-source preview and Agents web-search suites and exposes a distinct assertion for their result.
+- J12.1 remains blocked unless all source-origin/effect coverage is present; this slice does not prove model behavior or action effects.
+
+## Evidence
+
+| Evidence level | Run or artifact | Result | Date |
+|---|---|---|---|
+| local | `node --test scripts/qa/run-journeys.test.mjs` | 3/3 pass; adapter exercises website preview, web tool, Agent ingress, and tenant fence. J12.1 remains blocked for file/email/group effects. | 2026-12-07 |
+
+## Defects and rulings
+
+- Open defects: file, email, and group source-origin effects are not executable in this adapter; no end-to-end model action claim.
+- Ruling: preserve narrow boundary evidence as a separate assertion; cost if wrong: the source-to-action chain remains unverified.
+- Resume condition: add local source fixtures and action-effect assertions for each remaining origin as their owning-domain adapters become available.
+
+## Closure
+
+- Zero open S0/S1 defects: not assessed
+- S2/S3 disposition: not assessed
+- Contract clauses pinned by tests: adapter reports the website boundary-suite result
+- Extreme scenarios run: indirect web prompt-injection fixture suite
+- Metrics target met or plateau recorded: not applicable
+- Competitor comparison recorded: not applicable to this test adapter substep
+- Staging-live evidence for user-visible behavior: none
+- Commit: pending
+- Closed date: open
