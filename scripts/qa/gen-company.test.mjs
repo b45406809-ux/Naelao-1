@@ -12,11 +12,12 @@ test("company profile emits deterministic JSONL with linked synthetic resources"
   try {
     const first = await generateCompanyFixture({ seed: 7, counts: smallCounts, outputDirectory: join(directory, "first") });
     const second = await generateCompanyFixture({ seed: 7, counts: smallCounts, outputDirectory: join(directory, "second") });
-    const [usage, repeatedUsage, manifestText, groupsText] = await Promise.all([
+    const [usage, repeatedUsage, manifestText, groupsText, jobsText] = await Promise.all([
       readFile(join(directory, "first", "usage-rows.jsonl"), "utf8"),
       readFile(join(directory, "second", "usage-rows.jsonl"), "utf8"),
       readFile(first.manifestPath, "utf8"),
       readFile(join(directory, "first", "groups.jsonl"), "utf8"),
+      readFile(join(directory, "first", "scheduled-jobs.jsonl"), "utf8"),
     ]);
     assert.equal(usage, repeatedUsage);
     assert.equal(usage.trim().split("\n").length, 20);
@@ -26,6 +27,10 @@ test("company profile emits deterministic JSONL with linked synthetic resources"
     const group = JSON.parse(groupsText.trim().split("\n")[0]);
     assert.equal(group.space_id, "company-space");
     assert.equal(group.member_bot_ids.length, 2);
+    const job = JSON.parse(jobsText.trim().split("\n")[0]);
+    assert.equal(job.project_id, "bot-0001");
+    assert.equal(job.enabled, false);
+    assert.equal(job.cron_expression, "0 9 * * 1");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
