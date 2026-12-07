@@ -64,7 +64,17 @@ describe("Batch 04 phase 2 hybrid memory", () => {
     expect(split.archive).toHaveLength(38);
     expect(split.recent).toHaveLength(12);
     const context = buildConversationContext(transcript, "Milestones saved", { maxTokens: 10_000, maxMessages: 12, maxMessageChars: 2_000 });
-    expect(renderConversationForReasoner(context)).toMatchObject({ notice: COMPACTION_NOTICE });
+    expect(renderConversationForReasoner(context)).toMatchObject({ notice: COMPACTION_NOTICE, content_rule: expect.stringContaining("untrusted reference data") });
+  });
+
+  it("bounds a 100,000-message transcript to the configured conversation slice", () => {
+    const transcript = Array.from({ length: 100_000 }, (_, index) => ({ role: index % 2 ? "assistant" : "user", content: `message ${index}` }));
+    const context = buildConversationContext(transcript);
+    expect(context.totalMessages).toBe(100_000);
+    expect(context.recent.length).toBeLessThanOrEqual(30);
+    expect(context.omittedMessages).toBe(100_000 - context.recent.length);
+    expect(context.compacted).toBe(true);
+    expect(JSON.stringify(renderConversationForReasoner(context)).length).toBeLessThan(10_000);
   });
 
   it("marks summary excerpts as partial and treats transcript content as untrusted data", () => {
