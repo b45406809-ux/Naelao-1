@@ -64,6 +64,9 @@ jobs:
           python3 -m unittest discover -s infra/scripts -p "test_validate_wrangler_env_isolation.py"
           python3 infra/scripts/validate_wrangler_env_isolation.py
 
+      - name: Test QA lab tenant migration
+        run: python3 -I infra/scripts/test_qa_lab_migration.py
+
       - uses: pnpm/action-setup@v4
 
       - uses: actions/setup-node@v4
