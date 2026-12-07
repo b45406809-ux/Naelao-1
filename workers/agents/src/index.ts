@@ -4060,6 +4060,33 @@ app.get("/internal/spaces/:spaceId/approval-decision-stats", async (c) => {
   return getHitlDo(c.env, spaceId).fetch(`http://do/decision-stats?days=${days}`);
 });
 
+// Internal operator retrieval for deferred OpenRouter prices. This is intentionally limited to
+// the scoped Space/Project Agent DO and requires a service token; it is not a customer endpoint.
+app.get("/internal/billing/deferred-price-reviews", async (c) => {
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token"), tenantId, c.env.PLATFORM_SECRET))
+    return c.json({ error_code: "forbidden" }, 403);
+  const spaceId = c.req.query("space_id") ?? "";
+  const projectId = c.req.query("project_id") || undefined;
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(spaceId) || (projectId && !/^[A-Za-z0-9_-]{1,128}$/.test(projectId)))
+    return c.json({ error_code: "bad_request" }, 400);
+  if (!await isActiveTenantSpace(c.env, spaceId, tenantId)) return c.json({ error_code: "space_unavailable" }, 404);
+  if (projectId) {
+    const project = await c.env.PLATFORM_DB.prepare(
+      "SELECT id FROM projects WHERE id = ? AND space_id = ? AND tenant_id = ?",
+    ).bind(projectId, spaceId, tenantId).first<{ id: string }>();
+    if (!project) return c.json({ error_code: "project_unavailable" }, 404);
+  }
+  const stub = getScopedActorDO(c.env, { spaceId, ...(projectId ? { projectId } : {}) });
+  const internalToken = await mintInternalToken(c.env.PLATFORM_SECRET, tenantId);
+  const limit = c.req.query("limit");
+  const query = limit && /^\d{1,3}$/.test(limit) ? `?limit=${limit}` : "";
+  return stub.fetch(new Request(`http://agent/internal/billing/deferred-price-reviews${query}`, {
+    headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": internalToken,
+    },
+  }));
+});
+
 // ── POST /internal/scheduled-jobs/manual-runs — "Run from here" ─────────────
 // Called only by the Spaces worker after it has authorized the caller (Space owner/admin, or the
 // job's creator with read access to its Project). This route does not start anything itself: it
