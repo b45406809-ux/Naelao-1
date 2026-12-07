@@ -338,7 +338,18 @@ export function partialJsonString(buffer: string, key: string): string | undefin
 /** Token usage, plus the dollar cost OpenRouter reports for the endpoint that actually served the
  *  call (`usage.cost`). Billing prefers that cost: the provider is chosen per request, so no
  *  catalog price matches what was charged. */
-export interface ProviderUsage { input_tokens: number; output_tokens: number; cost_usd?: number }
+export interface ProviderUsage { input_tokens: number; output_tokens: number; cached_input_tokens?: number; cost_usd?: number }
+
+function providerCachedInputTokens(u: unknown): { cached_input_tokens?: number } {
+  if (!u || typeof u !== "object") return {};
+  const usage = u as Record<string, unknown>;
+  for (const detail of [usage.prompt_tokens_details, usage.input_tokens_details]) {
+    if (!detail || typeof detail !== "object" || Array.isArray(detail)) continue;
+    const cached = (detail as Record<string, unknown>).cached_tokens;
+    if (typeof cached === "number" && Number.isSafeInteger(cached) && cached >= 0) return { cached_input_tokens: cached };
+  }
+  return {};
+}
 
 function providerCost(u: unknown): { cost_usd?: number } {
   const cost = (u as { cost?: unknown } | undefined)?.cost;
@@ -458,11 +469,12 @@ export async function parseUniversalStream(
         : (errField as { message?: string })?.message ?? JSON.stringify(errField);
       streamError = String(msg).slice(0, 300);
     }
-    const u = evt["usage"] as { prompt_tokens?: number; completion_tokens?: number; input_tokens?: number; output_tokens?: number } | undefined;
+    const u = evt["usage"] as { prompt_tokens?: number; completion_tokens?: number; input_tokens?: number; output_tokens?: number; prompt_tokens_details?: unknown; input_tokens_details?: unknown } | undefined;
     if (u) {
       usage = {
         input_tokens: u.prompt_tokens ?? u.input_tokens ?? 0,
         output_tokens: u.completion_tokens ?? u.output_tokens ?? 0,
+        ...providerCachedInputTokens(u),
         ...providerCost(u),
       };
     }
@@ -714,7 +726,7 @@ export function normalizeUniversalResponse(data: unknown): {
     }> | undefined;
     if (Array.isArray(choices) && choices.length > 0) {
       const message = choices[0]?.message;
-      const u = d["usage"] as { prompt_tokens?: number; completion_tokens?: number } | undefined;
+      const u = d["usage"] as { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: unknown; input_tokens_details?: unknown } | undefined;
       const fn = message?.tool_calls?.[0]?.function;
       const assistantMessage = preserveAssistantMessage(message as Record<string, unknown> | undefined);
       // Same field-preference order as the Workers AI branch above — see that comment.
@@ -722,7 +734,7 @@ export function normalizeUniversalResponse(data: unknown): {
       return {
         text: message?.content ?? "",
         usage: u
-          ? { input_tokens: u.prompt_tokens ?? 0, output_tokens: u.completion_tokens ?? 0, ...providerCost(u) }
+          ? { input_tokens: u.prompt_tokens ?? 0, output_tokens: u.completion_tokens ?? 0, ...providerCachedInputTokens(u), ...providerCost(u) }
           : undefined,
         ...(fn?.name ? { toolCall: { name: fn.name, arguments: mergeParallelPaths(fn.name, coerceArgs(fn.arguments),
           (message?.tool_calls ?? []).slice(1).map((c) => ({ name: c.function?.name ?? "", args: typeof c.function?.arguments === "string" ? c.function.arguments : JSON.stringify(c.function?.arguments ?? {}) }))) } } : {}),

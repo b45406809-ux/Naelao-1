@@ -7,6 +7,13 @@ describe("provider token accounting boundaries", () => {
       .toEqual({ input_tokens: MAX_PROVIDER_USAGE_TOKENS - 1, output_tokens: 1 });
   });
 
+  it("preserves a valid cached input token count and drops invalid cache metadata", () => {
+    expect(validProviderUsage({ input_tokens: 100, output_tokens: 10, cached_input_tokens: 70 }))
+      .toEqual({ input_tokens: 100, output_tokens: 10, cached_input_tokens: 70 });
+    expect(validProviderUsage({ input_tokens: 100, output_tokens: 10, cached_input_tokens: 101 }))
+      .toEqual({ input_tokens: 100, output_tokens: 10 });
+  });
+
   it("rejects excessive and overflow-prone values instead of trusting malformed provider metadata", () => {
     expect(validProviderUsage({ input_tokens: MAX_PROVIDER_USAGE_TOKENS, output_tokens: 1 })).toBeUndefined();
     expect(validProviderUsage({ input_tokens: Number.MAX_SAFE_INTEGER, output_tokens: Number.MAX_SAFE_INTEGER })).toBeUndefined();

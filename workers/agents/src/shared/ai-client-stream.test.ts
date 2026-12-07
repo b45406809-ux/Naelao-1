@@ -159,8 +159,8 @@ describe("streamed OpenRouter reasoning context", () => {
 
 describe("provider cost accounting", () => {
   it("keeps OpenRouter's reported usage.cost beside the tokens", async () => {
-    const out = await parseUniversalStream(sse([tc('{"text":"hi"}', "answer"), { choices: [], usage: { prompt_tokens: 1000, completion_tokens: 10, cost: 0.000116 } }]));
-    expect(out.usage).toEqual({ input_tokens: 1000, output_tokens: 10, cost_usd: 0.000116 });
+    const out = await parseUniversalStream(sse([tc('{"text":"hi"}', "answer"), { choices: [], usage: { prompt_tokens: 1000, completion_tokens: 10, prompt_tokens_details: { cached_tokens: 700 }, cost: 0.000116 } }]));
+    expect(out.usage).toEqual({ input_tokens: 1000, output_tokens: 10, cached_input_tokens: 700, cost_usd: 0.000116 });
   });
   it("omits a missing or nonsensical cost", async () => {
     const out = await parseUniversalStream(sse([tc('{"text":"hi"}', "answer"), { choices: [], usage: { prompt_tokens: 5, completion_tokens: 1, cost: -1 } }]));

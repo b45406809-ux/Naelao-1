@@ -60,6 +60,14 @@ describe("OpenRouter assistant reasoning context", () => {
   });
 });
 
+describe("OpenRouter usage normalization", () => {
+  it("captures cached prompt tokens and the measured provider cost", () => {
+    expect(normalizeUniversalResponse({ choices: [{ message: { content: "ok" } }], usage: {
+      prompt_tokens: 100, completion_tokens: 10, prompt_tokens_details: { cached_tokens: 75 }, cost: 0.00002,
+    } }).usage).toEqual({ input_tokens: 100, output_tokens: 10, cached_input_tokens: 75, cost_usd: 0.00002 });
+  });
+});
+
 describe("speed tiers and GLM thinking in the request body", () => {
   const query = { model: "z-ai/glm-5.3-flash", max_tokens: 10, system: "s", messages: [{ role: "user", content: "hi" }] };
   it("uses the caller's speed-tier routing instead of the default", () => {
