@@ -5472,6 +5472,46 @@ export async function getConnectorStatus(spaceId: string, session: SessionCreden
   return res.connectors ?? [];
 }
 
+// Per-bot app permissions (Connected apps → "Who can touch what"). A missing grant is today's
+// behaviour (read & write); business cells need Space owner/admin, personal cells are the caller's
+// own. The server re-checks every change and the MCP hub enforces grants on every bot action.
+export type BotAppGrantLevel = "no_access" | "asks_first" | "read" | "read_write";
+
+export interface BotAppGrant {
+  app_key: string;
+  project_id: string;
+  personal: boolean;
+  level: BotAppGrantLevel;
+  updated_at?: string;
+}
+
+export interface BotAppGrantsResponse {
+  levels: Array<{ level: BotAppGrantLevel; label: string }>;
+  default_level: BotAppGrantLevel;
+  can_edit_business: boolean;
+  can_edit_personal: boolean;
+  apps: Array<{ key: string; provider: string; enabled: boolean }>;
+  grants: BotAppGrant[];
+}
+
+export async function getBotAppGrants(spaceId: string, session: SessionCredentials): Promise<BotAppGrantsResponse> {
+  return apiFetch<BotAppGrantsResponse>(`/v1/spaces/${spaceId}/connectors/app-grants`, { session });
+}
+
+export async function setBotAppGrant(
+  spaceId: string,
+  grant: { app_key: string; project_id: string; level: BotAppGrantLevel; personal: boolean },
+  session: SessionCredentials,
+): Promise<BotAppGrant> {
+  const res = await apiFetch<{ grant: BotAppGrant }>(`/v1/spaces/${spaceId}/connectors/app-grants`, {
+    method: "PUT",
+    body: JSON.stringify(grant),
+    session,
+    retries: 0,
+  });
+  return res.grant;
+}
+
 export interface ConnectorAlias {
   id: string;
   alias: string;

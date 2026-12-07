@@ -4,9 +4,10 @@
 //
 // Connected apps lead as cards, followed by recommended apps you can connect in one tap. The full
 // directory (several thousand apps across Composio and Pipedream, ordered by real usage) opens
-// from "Browse apps". "Who can touch what" is derived from each connection's real scope: a
-// business (space) connection is shared by every bot, a personal one only acts for you. There is
-// no per-bot permission API yet, so the matrix never invents finer grants than that.
+// from "Browse apps". "Who can touch what" sets each bot's access to each connected app (per-bot
+// app grants: Read & write, Read, Asks first, No access). No grant = Read & write, which is the
+// behaviour before grants existed. Space owners/admins change business apps; a personal app's
+// cells belong to its owner. The server re-checks every change and the MCP hub enforces them.
 // Mailbox, website, managed services, aliases and custom OAuth stay reachable under "More".
 
 import * as React from "react";
@@ -20,6 +21,11 @@ import {
   startTenantCustomOAuth,
   connectorProvider,
   listProjects,
+  getBotAppGrants,
+  setBotAppGrant,
+  type BotAppGrant,
+  type BotAppGrantLevel,
+  type BotAppGrantsResponse,
   type ConnectorInfo,
   type DirectoryApp,
   type Project,
@@ -31,6 +37,14 @@ import {
   consumeConnectorReturnMarker,
 } from "@/lib/connectorActions";
 import type { AppCardModel } from "@/components/AppCard";
+import {
+  GRANT_LEVEL_HINT,
+  GRANT_LEVEL_LABEL,
+  GRANT_LEVEL_ORDER,
+  applyCellChange,
+  canEditCell,
+  cellLevel,
+} from "@/lib/botAppGrants";
 import { AssistantMailboxPanel } from "@/components/AssistantMailboxPanel";
 import { ManagedServicesPanel } from "@/components/ManagedServicesPanel";
 import { UnifiedInboxSearchPanel } from "@/components/UnifiedInboxSearchPanel";
@@ -84,6 +98,42 @@ export default function ConnectorsPage() {
       .catch(() => { if (!cancelled) setBots([]); });
     return () => { cancelled = true; };
   }, [activeSpaceId, creds]);
+
+  // Per-bot app grants for "Who can touch what". A failure leaves the grid read-only.
+  const [grantRights, setGrantRights] = React.useState<BotAppGrantsResponse | null>(null);
+  const [grants, setGrants] = React.useState<BotAppGrant[]>([]);
+  const [grantError, setGrantError] = React.useState<string | null>(null);
+  const [openCell, setOpenCell] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    if (!creds) return;
+    let cancelled = false;
+    getBotAppGrants(activeSpaceId, creds)
+      .then((data) => { if (!cancelled) { setGrantRights(data); setGrants(data.grants); setGrantError(null); } })
+      .catch(() => { if (!cancelled) { setGrantRights(null); setGrants([]); } });
+    return () => { cancelled = true; };
+  }, [activeSpaceId, creds]);
+  React.useEffect(() => {
+    if (!openCell) return;
+    const close = (event: Event) => {
+      if (event instanceof KeyboardEvent && event.key !== "Escape") return;
+      if (event.type === "pointerdown" && (event.target as Element | null)?.closest?.("[data-grant-cell]")) return;
+      setOpenCell(null);
+    };
+    document.addEventListener("keydown", close);
+    document.addEventListener("pointerdown", close);
+    return () => { document.removeEventListener("keydown", close); document.removeEventListener("pointerdown", close); };
+  }, [openCell]);
+
+  async function changeGrant(cell: { app_key: string; project_id: string; personal: boolean }, level: BotAppGrantLevel) {
+    if (!creds) return;
+    setOpenCell(null);
+    setGrantError(null);
+    const result = await applyCellChange({
+      grants, cell, level, setGrants,
+      save: () => setBotAppGrant(activeSpaceId, { ...cell, level }, creds),
+    });
+    if (!result.ok) setGrantError(result.error);
+  }
 
   const refresh = React.useCallback(async () => {
     if (!creds) return;
@@ -311,7 +361,21 @@ export default function ConnectorsPage() {
   // Columns are the space's bots (the space bot itself is the "Assistant" column).
   const assistantBot = bots.find((b) => b.role === "space") ?? null;
   const matrixColumns = bots.filter((b) => b.role !== "space").slice(0, 5);
-  const matrixTemplate = `minmax(150px, 1.3fr) repeat(${matrixColumns.length + 1}, minmax(88px, 1fr))`;
+  const matrixTemplate = `minmax(150px, 1.3fr) repeat(${matrixColumns.length + 1}, minmax(104px, 1fr))`;
+  const botColumns = [...matrixColumns.map((b) => ({ id: b.id, name: b.name })), ...(assistantBot ? [{ id: assistantBot.id, name: "Assistant" }] : [])];
+  // Rows are the Space's registered connections (the grant key is the connection name). When the
+  // grants service is unreachable, fall back to the connected cards, read-only.
+  const matrixRows: Array<{ key: string; name: string; personal: boolean }> = grantRights
+    ? grantRights.apps.filter((a) => a.enabled).map((a) => {
+        const curated = connectors.find((c) => c.id === a.key);
+        return {
+          key: a.key,
+          name: curated?.name ?? directory?.find((d) => d.slug === a.key)?.name ?? a.key,
+          personal: curated?.scope_model === "user",
+        };
+      })
+    : connectedCards.map((c) => ({ key: c.id, name: c.name, personal: Boolean(c.personal) }));
+  const anyEditable = Boolean(grantRights && (grantRights.can_edit_business || (grantRights.can_edit_personal && matrixRows.some((r) => r.personal))));
   const topCards = [...connectedCards, ...suggested];
   const needle = query.trim().toLowerCase();
   const shownTop = needle && !browsing ? topCards.filter((c) => c.name.toLowerCase().includes(needle) || c.description.toLowerCase().includes(needle)) : topCards;
@@ -397,9 +461,15 @@ export default function ConnectorsPage() {
         <section className="lca-card lca-who" aria-label="Who can touch what">
           <div className="lca-card-head">
             <strong>Who can touch what</strong>
-            <span className="lca-note">Business accounts reach every bot; personal ones act only for you. Per-bot limits aren’t available yet.</span>
+            <span className="lca-note">
+              {!grantRights
+                ? "Business accounts reach every bot; personal ones act only for you."
+                : anyEditable
+                  ? "Choose what each bot can do with each app. New bots start at Read & write."
+                  : "Only Space owners and admins can change what bots can do with business apps."}
+            </span>
           </div>
-          {connectedCards.length === 0 ? (
+          {matrixRows.length === 0 ? (
             <p className="lc-empty">Connect an app and it shows up here with the bots that can use it.</p>
           ) : (
             <div className="lca-matrix-scroll">
@@ -417,21 +487,67 @@ export default function ConnectorsPage() {
                     <span>Assistant</span>
                   </span>
                 </div>
-                {connectedCards.map((c) => (
-                  <div key={c.id} className="lca-mrow" role="row" style={{ gridTemplateColumns: matrixTemplate }}>
-                    <span role="cell" className="lca-mapp">{c.name}</span>
-                    {[...matrixColumns.map((b) => b.id), "assistant"].map((id) => (
-                      <span key={id} role="cell" className={`lca-cell ${c.personal ? "lca-cell-own" : "lca-cell-use"}`}>
-                        {c.personal ? "Only for you" : "Can use"}
-                      </span>
-                    ))}
+                {matrixRows.map((row) => (
+                  <div key={row.key} className="lca-mrow" role="row" style={{ gridTemplateColumns: matrixTemplate }}>
+                    <span role="cell" className="lca-mapp">{row.name}{row.personal && <span className="lca-mapp-own"> · yours</span>}</span>
+                    {(assistantBot ? botColumns : [...botColumns, { id: "", name: "Assistant" }]).map((bot) => {
+                      const cell = { app_key: row.key, project_id: bot.id, personal: row.personal };
+                      const level = cellLevel(grants, cell);
+                      const editable = Boolean(bot.id) && canEditCell(grantRights, row.personal);
+                      const cellId = `${row.key}::${bot.id}`;
+                      const label = `${row.name} for ${bot.name}: ${GRANT_LEVEL_LABEL[level]}`;
+                      if (!editable) {
+                        return (
+                          <span key={cellId || bot.name} role="cell" className={`lca-cell lca-lvl lca-lvl-${level}`} title={grantRights ? `${GRANT_LEVEL_HINT[level]}${row.personal ? "" : " · only Space owners and admins can change this"}` : undefined} aria-label={label}>
+                            {GRANT_LEVEL_LABEL[level]}
+                          </span>
+                        );
+                      }
+                      const open = openCell === cellId;
+                      return (
+                        <span key={cellId} role="cell" className="lca-cell-wrap" data-grant-cell="">
+                          <button
+                            type="button"
+                            className={`lca-cell lca-lvl lca-lvl-${level} lca-cell-btn`}
+                            aria-haspopup="menu"
+                            aria-expanded={open}
+                            aria-label={`${label}. Change access`}
+                            onClick={() => setOpenCell(open ? null : cellId)}
+                          >
+                            {GRANT_LEVEL_LABEL[level]}
+                            <span className="lca-cell-caret" aria-hidden="true">▾</span>
+                          </button>
+                          {open && (
+                            <span className="lca-cell-menu" role="menu" aria-label={`Access for ${bot.name} to ${row.name}`}>
+                              {GRANT_LEVEL_ORDER.map((option) => (
+                                <button
+                                  key={option}
+                                  type="button"
+                                  role="menuitemradio"
+                                  aria-checked={option === level}
+                                  className="lca-cell-option"
+                                  onClick={() => void changeGrant(cell, option)}
+                                >
+                                  <span className={`lca-lvl-dot lca-lvl-${option}`} aria-hidden="true" />
+                                  <span className="lca-cell-option-text">
+                                    <strong>{GRANT_LEVEL_LABEL[option]}</strong>
+                                    <span>{GRANT_LEVEL_HINT[option]}</span>
+                                  </span>
+                                </button>
+                              ))}
+                            </span>
+                          )}
+                        </span>
+                      );
+                    })}
                   </div>
                 ))}
               </div>
             </div>
           )}
+          {grantError && <p className="lca-grant-error" role="alert">{grantError}</p>}
           {bots.filter((b) => b.role !== "space").length > matrixColumns.length && (
-            <p className="lca-foot">Showing {matrixColumns.length} of {bots.filter((b) => b.role !== "space").length} bots. Business connections apply to all of them.</p>
+            <p className="lca-foot">Showing {matrixColumns.length} of {bots.filter((b) => b.role !== "space").length} bots. Other bots keep their own settings (Read & write unless changed).</p>
           )}
         </section>
 
