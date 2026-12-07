@@ -31,12 +31,14 @@ export async function runCase({ case: item }) {
     assertions.push({ name: "website source preview enforces owner and URL policy; web tool output preserves untrusted context", passed: webPassed });
     const fileChecks = [
       { cwd: "workers/agents", test: "src/channels/cloudflare-email.test.ts" },
+      { cwd: "workers/agents", test: "src/channels/attachment-index-route.test.ts" },
+      { cwd: "workers/agents", test: "src/script-engine/reasoner-system-prompt.test.ts" },
       { cwd: "workers/agents", test: "src/script-engine/prebuilt/attachments.test.ts" },
     ].map(({ cwd, test }) => spawnSync(process.execPath, [resolve(REPO_ROOT, "node_modules/vitest/vitest.mjs"), "run", "--config", "vitest.config.ts", test, "--reporter=dot"], {
       cwd: resolve(REPO_ROOT, cwd), encoding: "utf8", timeout: 120_000, maxBuffer: 2 * 1024 * 1024,
     }));
     const filePassed = fileChecks.every((check) => check.status === 0);
-    assertions.push({ name: "email attachment guidance marks file contents untrusted and uses opaque task-scoped handles", passed: filePassed });
+    assertions.push({ name: "hostile file text remains task-scoped and the reasoner treats file/tool output as untrusted", passed: filePassed });
     const groupChecks = [
       { cwd: "workers/agents", test: "src/group-mention-run.test.ts" },
       { cwd: "workers/spaces", test: "src/do/group-threads.test.ts" },
