@@ -12461,6 +12461,11 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       // Service/automation project runs (no person) stay on the project ledger and spend cap only.
       if (tokensUsed > 0) {
         const modelId = model ?? DEFAULT_WORKING_MODEL;
+        const deferredJob = priceMissing && model?.startsWith("openrouter/") && params.providerGenerationIds?.length
+          ? await this.createDeferredOpenRouterPriceJob({ tenantId, runId, model, generationIds: params.providerGenerationIds,
+            inputTokens, outputTokens, actualTokens: tokensUsed, rateCardVersion: runRateCard, modelPricing }) : undefined;
+        const deferredKey = `llm-deferred-price:${runId}`;
+        if (deferredJob) await this.ctx.storage.put(deferredKey, { ...deferredJob, status: "awaiting_ledger", nextAttemptAt: Date.now() });
         await this.recordCanonicalUsageEvent(tenantId, { ...projectLlmUsageEvent({
           spaceId, projectId, runId, modelId, tokens: tokensUsed, inputTokens, outputTokens,
           ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
@@ -12469,7 +12474,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             ...(providerCostMicros !== undefined ? { providerCostMicros } : {}) } : {}),
           rateCardVersion: runRateCard,
           payer: "platform",
-        }), ...tokenSplit, ...(priceMissing ? { price_missing: true } : {}), ...serviceAttribution });
+        }), ...tokenSplit, ...(priceMissing ? { price_missing: true,
+          ...(deferredJob ? { price_cap_micros: deferredJob.maxChargeMicros } : {}) } : {}), ...serviceAttribution });
+        if (deferredJob) {
+          await this.ctx.storage.put(deferredKey, { ...deferredJob, status: "pending", nextAttemptAt: Date.now() + 1_000 });
+          await this.rescheduleAgentAlarm();
+          await this.deleteDeferredPriceReservationMetadata(runId);
+        }
       }
     } else if (planMetered) {
       // A person's platform-paid usage — Space chat (which runs in the Space bot's project),
@@ -12479,16 +12490,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         const deferredKey = `llm-deferred-price:${runId}`;
         let deferredJob: DeferredOpenRouterPriceJob | undefined;
         if (priceMissing && model?.startsWith("openrouter/") && params.providerGenerationIds?.length) {
-          const reservations = await this.ctx.storage.list<{ maxChargeMicros?: number }>({ prefix: `llm-price-reservation:${runId}:`, limit: 1000 });
-          const capValues = [...reservations.values()].map((reservation) => reservation?.maxChargeMicros)
-            .filter((value): value is number => Number.isSafeInteger(value) && (value ?? 0) > 0);
-          const maxChargeMicros = capValues.reduce((sum, value) => sum + value, 0);
-          if (capValues.length && Number.isSafeInteger(maxChargeMicros) && maxChargeMicros > 0) {
-            deferredJob = { ...createDeferredOpenRouterPriceJob({ tenantId, runId, reservationId: runId, model,
-              generationIds: params.providerGenerationIds, inputTokens, outputTokens, maxChargeMicros,
-              ...(modelPricing ? { fallbackInputUsdPerToken: modelPricing.inputUsdPerToken * 1.1,
-                fallbackOutputUsdPerToken: modelPricing.outputUsdPerToken * 1.1 } : {}) }),
-              status: "awaiting_settlement", actualTokens: tokensUsed, rateCardVersion: runRateCard, nextAttemptAt: Date.now() };
+          const queued = await this.createDeferredOpenRouterPriceJob({ tenantId, runId, model, generationIds: params.providerGenerationIds,
+            inputTokens, outputTokens, actualTokens: tokensUsed, rateCardVersion: runRateCard, modelPricing });
+          if (queued) {
+            deferredJob = { ...queued, status: "awaiting_settlement", nextAttemptAt: Date.now() };
             await this.ctx.storage.put(deferredKey, deferredJob);
             await this.rescheduleAgentAlarm();
           }
@@ -12517,17 +12522,29 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         const modelId = model ?? DEFAULT_WORKING_MODEL;
         const provider = modelId.startsWith("claude-") ? "anthropic" : modelId.startsWith("gemini") ? "google"
             : modelId.includes("/") ? modelId.split("/")[0] ?? "unknown" : "unknown";
+        const deferredJob = priceMissing && model?.startsWith("openrouter/") && params.providerGenerationIds?.length
+          ? await this.createDeferredOpenRouterPriceJob({ tenantId, runId, model, generationIds: params.providerGenerationIds,
+            inputTokens, outputTokens, actualTokens: tokensUsed, rateCardVersion: runRateCard, modelPricing }) : undefined;
+        const deferredKey = `llm-deferred-price:${runId}`;
+        if (deferredJob) await this.ctx.storage.put(deferredKey, { ...deferredJob, status: "awaiting_ledger", nextAttemptAt: Date.now() });
         await this.recordCanonicalUsageEvent(tenantId, {
           event_type: "llm_tokens", quantity: tokensUsed, unit: "tokens", schema_version: 2,
           idempotency_key: `run:${runId}:plan-llm`, space_id: spaceId, run_id: runId,
+          ...(projectId ? { project_id: projectId } : {}),
           model_id: modelId, provider, ...(llmChargeMicros !== undefined ? { charge_micros: llmChargeMicros,
             ...(providerCostMicros !== undefined ? { provider_cost_micros: providerCostMicros } : {}) }
             : priceMissing ? {} : { cost_credits: tokenCredits }),
           rate_card_version: runRateCard,
           payer_kind: "plan_quota", decision: "charged",
-          ...tokenSplit, ...(priceMissing ? { price_missing: true } : {}),
+          ...tokenSplit, ...(priceMissing ? { price_missing: true,
+            ...(deferredJob ? { price_cap_micros: deferredJob.maxChargeMicros } : {}) } : {}),
           ...serviceAttribution,
         });
+        if (deferredJob) {
+          await this.ctx.storage.put(deferredKey, { ...deferredJob, status: "pending", nextAttemptAt: Date.now() + 1_000 });
+          await this.rescheduleAgentAlarm();
+          await this.deleteDeferredPriceReservationMetadata(runId);
+        }
       }
     }
   }
@@ -12838,6 +12855,22 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     for (const key of reservations.keys()) await this.ctx.storage.delete(key);
   }
 
+  private async createDeferredOpenRouterPriceJob(args: {
+    tenantId: string; runId: string; model: string; generationIds: string[]; inputTokens: number; outputTokens: number;
+    actualTokens: number; rateCardVersion: string; modelPricing?: { inputUsdPerToken: number; outputUsdPerToken: number } | undefined;
+  }): Promise<DeferredOpenRouterPriceJob | undefined> {
+    const reservations = await this.ctx.storage.list<{ maxChargeMicros?: number }>({ prefix: `llm-price-reservation:${args.runId}:`, limit: 1000 });
+    const capValues = [...reservations.values()].map((reservation) => reservation?.maxChargeMicros)
+      .filter((value): value is number => Number.isSafeInteger(value) && (value ?? 0) > 0);
+    const maxChargeMicros = capValues.reduce((sum, value) => sum + value, 0);
+    if (!capValues.length || !Number.isSafeInteger(maxChargeMicros) || maxChargeMicros < 1) return undefined;
+    return { ...createDeferredOpenRouterPriceJob({ tenantId: args.tenantId, runId: args.runId, reservationId: args.runId, model: args.model,
+      generationIds: args.generationIds, inputTokens: args.inputTokens, outputTokens: args.outputTokens, maxChargeMicros,
+      ...(args.modelPricing ? { fallbackInputUsdPerToken: args.modelPricing.inputUsdPerToken * 1.1,
+        fallbackOutputUsdPerToken: args.modelPricing.outputUsdPerToken * 1.1 } : {}) }),
+      actualTokens: args.actualTokens, rateCardVersion: args.rateCardVersion };
+  }
+
   private async reserveRunInferenceCost(args: {
     spaceId: string; tenantId: string; projectId: string | undefined; userId: string | undefined; callerRole: string | undefined; hasSpendCap: boolean;
     runId: string; model: string; serializedRequestBytes: number; maxOutputTokens: number; sequence: number;
@@ -12879,6 +12912,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       ));
       if (response.status === 402) return false;
       if (!response.ok) throw new Error("project_spend_reservation_unavailable");
+      const maxChargeMicros = estimate.estimatedCredits * 10_000;
+      if (Number.isSafeInteger(maxChargeMicros) && maxChargeMicros > 0) {
+        await this.ctx.storage.put(`llm-price-reservation:${args.runId}:${args.sequence}`, { maxChargeMicros, reservationId: `${args.runId}:${args.sequence}` });
+      }
       args.onReserved("project");
     }
     return true;

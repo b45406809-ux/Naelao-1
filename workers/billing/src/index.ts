@@ -658,6 +658,8 @@ app.post("/billing/usage", async (c) => {
     output_tokens?: number;
     /** B2: a dynamic-price run settled at 0 credits because no fresh price evidence existed. Never charged later; visibility only. */
     price_missing?: boolean;
+    /** Admission ceiling saved with a deferred project/service LLM event for safe late pricing. */
+    price_cap_micros?: number;
     // G-AN09: Caller may supply an idempotency key; if absent, one is computed
     idempotency_key?: string;
   }>().catch(() => null);
@@ -679,6 +681,7 @@ app.post("/billing/usage", async (c) => {
     || (body.price_status !== undefined && !["priced", "unpriced", "estimated", "missing"].includes(body.price_status))
     || (body.price_status === "unpriced" && (body.charge_micros !== 0 || body.provider_cost_micros !== undefined))
     || (body.price_missing === true && body.charge_micros !== undefined)
+    || (body.price_cap_micros !== undefined && (!Number.isSafeInteger(body.price_cap_micros) || body.price_cap_micros < 1 || body.price_missing !== true))
     || (body.subject_hash !== undefined && !/^[a-f0-9]{64}$/.test(body.subject_hash))
     || (body.rate_card_version !== undefined && (body.rate_card_version.length < 1 || body.rate_card_version.length > 80))
     || (body.project_id !== undefined && body.project_id.length > 128)
@@ -695,11 +698,12 @@ app.post("/billing/usage", async (c) => {
     || (body.price_version !== undefined && (typeof body.price_version !== "string" || body.price_version.length < 1 || body.price_version.length > 80))) {
     return c.json({ error_code: "invalid_usage_event" }, 400);
   }
-  // MS-48 item 7: only these two keys are ever stored, in a fixed shape.
-  const metadataJson = body.priced_in_settlement !== undefined || body.price_version !== undefined || body.price_missing !== undefined
+  // Persist only the approved settlement, price-version and deferred-price metadata fields.
+  const metadataJson = body.priced_in_settlement !== undefined || body.price_version !== undefined || body.price_missing !== undefined || body.price_cap_micros !== undefined
     ? JSON.stringify({ ...(body.priced_in_settlement !== undefined ? { priced_in_settlement: body.priced_in_settlement } : {}),
       ...(body.price_version !== undefined ? { price_version: body.price_version } : {}),
-      ...(body.price_missing !== undefined ? { price_missing: body.price_missing } : {}) })
+      ...(body.price_missing !== undefined ? { price_missing: body.price_missing } : {}),
+      ...(body.price_cap_micros !== undefined ? { price_cap_micros: body.price_cap_micros } : {}) })
     : null;
   if ((body.service_identity_id === undefined) !== (body.service_authorization_revision === undefined)
     || (body.service_identity_id !== undefined && (!/^scheduled_job:[A-Za-z0-9_-]{1,128}$/.test(body.service_identity_id)
@@ -1075,17 +1079,22 @@ app.post("/internal/usage/llm-tokens/reservations/reprice", async (c) => {
     : body.provider_cost_usd !== undefined ? Math.max(1, chargeMicrosFromProviderCost(body.provider_cost_usd)) : body.charge_micros!;
   const capRow = await c.env.PLATFORM_DB.prepare("SELECT SUM(max_charge_micros) AS max_charge_micros FROM llm_token_reservations WHERE org_id=? AND run_id=? AND max_charge_micros IS NOT NULL")
     .bind(orgId, body.run_id).first<{ max_charge_micros: number | null }>();
-  const maxChargeMicros = capRow?.max_charge_micros;
+  const prior = await c.env.PLATFORM_DB.prepare("SELECT id,event_type,metadata_json,charge_micros,provider_cost_micros,price_status FROM usage_events WHERE org_id=? AND run_id=? AND event_type IN ('llm_tokens','project_llm_tokens') LIMIT 1")
+    .bind(orgId, body.run_id).first<{ id: string; event_type: string; metadata_json: string | null; charge_micros: number | null; provider_cost_micros: number | null; price_status: string | null }>();
+  let metadataCap: number | undefined;
+  if (prior?.metadata_json) {
+    try { const value = (JSON.parse(prior.metadata_json) as { price_cap_micros?: unknown }).price_cap_micros;
+      if (Number.isSafeInteger(value) && (value as number) > 0) metadataCap = value as number; } catch { /* malformed metadata remains unpriced */ }
+  }
+  const maxChargeMicros = capRow?.max_charge_micros ?? metadataCap;
   if (!Number.isSafeInteger(maxChargeMicros) || (maxChargeMicros ?? 0) < 1 || chargeMicros > maxChargeMicros!) return c.json({ error_code: "charge_exceeds_reservation" }, 409);
-  const prior = await c.env.PLATFORM_DB.prepare("SELECT charge_micros,provider_cost_micros,price_status FROM usage_events WHERE org_id=? AND run_id=? AND event_type='llm_tokens' LIMIT 1")
-    .bind(orgId, body.run_id).first<{ charge_micros: number | null; provider_cost_micros: number | null; price_status: string | null }>();
   if (prior && prior.price_status === body.price_status && prior.charge_micros === chargeMicros && prior.provider_cost_micros === (providerCostMicros ?? null)) {
     return c.json({ repriced: true, deduplicated: true, charge_micros: chargeMicros, price_status: body.price_status });
   }
-  if (!prior || prior.price_status !== "missing" || prior.charge_micros !== null) return c.json({ error_code: "missing_price_row_not_found" }, 409);
-  const result = await c.env.PLATFORM_DB.prepare(`UPDATE usage_events SET charge_micros=?,provider_cost_micros=?,price_status=?,metadata_json=json_set(json_set(COALESCE(metadata_json,'{}'),'$.price_reconciled',true),'$.price_capped',?)
-    WHERE org_id=? AND run_id=? AND event_type='llm_tokens' AND price_status='missing' AND charge_micros IS NULL`)
-    .bind(chargeMicros, providerCostMicros ?? null, body.price_status, body.price_capped === true ? 1 : 0, orgId, body.run_id).run();
+  if (!prior || !["llm_tokens", "project_llm_tokens"].includes(prior.event_type) || prior.price_status !== "missing" || prior.charge_micros !== null) return c.json({ error_code: "missing_price_row_not_found" }, 409);
+  const result = await c.env.PLATFORM_DB.prepare(`UPDATE usage_events SET charge_micros=?,provider_cost_micros=?,price_status=?,metadata_json=json_set(json_set(COALESCE(metadata_json,'{}'),'$.price_reconciled',json('true')),'$.price_capped',json(?))
+    WHERE id=? AND org_id=? AND run_id=? AND event_type IN ('llm_tokens','project_llm_tokens') AND price_status='missing' AND charge_micros IS NULL`)
+    .bind(chargeMicros, providerCostMicros ?? null, body.price_status, body.price_capped === true ? "true" : "false", prior.id, orgId, body.run_id).run();
   return result.meta.changes === 1 ? c.json({ repriced: true, deduplicated: false, charge_micros: chargeMicros, price_status: body.price_status })
     : c.json({ error_code: "missing_price_row_not_found" }, 409);
 });

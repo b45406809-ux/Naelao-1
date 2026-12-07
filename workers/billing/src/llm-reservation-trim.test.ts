@@ -9,7 +9,8 @@ const SECRET = "test-secret";
 const migration = (name: string) => readFileSync(join(__dirname, "../../../infra/migrations", name), "utf8");
 const USAGE_EVENTS = `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL DEFAULT (datetime('now')),
   event_hash TEXT,schema_version INTEGER NOT NULL DEFAULT 1,unit TEXT,rate_card_version TEXT,cost_credits INTEGER,project_id TEXT,run_id TEXT,provider TEXT,model_id TEXT,payer_kind TEXT,decision TEXT,metadata_json TEXT,
-  service_identity_id TEXT,service_authorization_revision TEXT,charge_micros INTEGER,provider_cost_micros INTEGER,price_status TEXT)`;
+  service_identity_id TEXT,service_authorization_revision TEXT,installation_id TEXT,connector_provider TEXT,runtime_tier INTEGER,subject_hash TEXT,seed_batch_id TEXT,
+  charge_micros INTEGER,provider_cost_micros INTEGER,price_status TEXT)`;
 
 function makeDb() {
   const d1 = createFakeD1([USAGE_EVENTS, migration("0098_llm_token_reservations.sql"), migration("0328_llm_token_reservations_max_charge_micros.sql"), migration("0312_usage_events_token_split.sql"), migration("0152_decision_call_reservations.sql"),
@@ -143,6 +144,23 @@ describe("llm reservation trim", () => {
     })).status).toBe(409);
     expect(db.db.prepare("SELECT charge_micros,provider_cost_micros,price_status FROM usage_events WHERE run_id='deferred'").get())
       .toEqual({ charge_micros: 1_150, provider_cost_micros: 1_000, price_status: "priced" });
+  });
+
+  it("reprices a project service LLM row using its persisted event ceiling", async () => {
+    const db = makeDb();
+    expect((await post(db, "/billing/usage", { schema_version: 2, event_type: "project_llm_tokens", quantity: 100, unit: "tokens",
+      idempotency_key: "project-run:llm", space_id: "s", project_id: "project-1", run_id: "project-run",
+      provider: "openrouter", model_id: "openrouter/example/model", rate_card_version: "test-card",
+      price_missing: true, price_cap_micros: 2_000 })).status).toBe(201);
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/reprice", {
+      run_id: "project-run", provider_cost_usd: 0.001, charge_micros: 1_150, price_status: "priced",
+    })).body).toMatchObject({ repriced: true, charge_micros: 1_150 });
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/reprice", {
+      run_id: "project-run", provider_cost_usd: 0.003, charge_micros: 3_450, price_status: "priced",
+    })).status).toBe(409);
+    expect(db.db.prepare("SELECT event_type,charge_micros,provider_cost_micros,price_status,metadata_json FROM usage_events WHERE run_id='project-run'").get())
+      .toEqual({ event_type: "project_llm_tokens", charge_micros: 1_150, provider_cost_micros: 1_000,
+        price_status: "priced", metadata_json: '{"price_missing":true,"price_cap_micros":2000,"price_reconciled":true,"price_capped":false}' });
   });
 
   it("rejects group attribution without both its payer and bot owner", async () => {

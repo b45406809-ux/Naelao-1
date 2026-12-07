@@ -3,7 +3,7 @@ export const OPENROUTER_PRICE_MAX_LOOKUP_ATTEMPTS = 12;
 
 export interface DeferredOpenRouterPriceJob {
   version: 1;
-  status: "awaiting_settlement" | "pending" | "retry" | "fallback_due" | "estimated" | "review" | "settled";
+  status: "awaiting_settlement" | "awaiting_ledger" | "pending" | "retry" | "fallback_due" | "estimated" | "review" | "settled";
   tenantId: string;
   runId: string;
   reservationId: string;
