@@ -9767,6 +9767,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         tokensUsed: result.result?.tokens_used ?? 0,
         inputTokens: result.result?.input_tokens ?? 0,
         outputTokens: result.result?.output_tokens ?? 0,
+        cachedInputTokens: result.result?.cached_input_tokens ?? 0,
         ...(typeof result.result?.cost_usd === "number" && !result.result.cost_unknown ? { providerCostUsd: result.result.cost_usd } : {}),
         model: body.model,
         modelPricing,
@@ -12818,7 +12819,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
   private async settleRunBilling(params: {
     spaceId: string; tenantId: string; projectId?: string | undefined; userId?: string | undefined; callerRole?: string | undefined;
     hasSpendCap: boolean;
-    tokensUsed: number; inputTokens: number; outputTokens: number;
+    tokensUsed: number; inputTokens: number; outputTokens: number; cachedInputTokens?: number;
     model?: string | undefined; notes: string[]; runId: string;
     modelPricing?: { inputUsdPerToken: number; outputUsdPerToken: number; rateCardVersion?: string } | undefined;
     projectSpendReserved?: boolean | undefined;
@@ -12841,7 +12842,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     providerCostUsd?: number | undefined;
   }): Promise<void> {
     const { providerCostUsd } = params;
-    const { spaceId, tenantId, projectId, userId, callerRole, hasSpendCap, tokensUsed, inputTokens, outputTokens, model, modelPricing, notes, runId, tier, durationMs, sessionId, sessionCreditCeiling, projectSpendReserved, llmQuotaReserved, chargeInfraToProject, serviceIdentityId, serviceAuthorizationRevision } = params;
+    const { spaceId, tenantId, projectId, userId, callerRole, hasSpendCap, tokensUsed, inputTokens, outputTokens, cachedInputTokens, model, modelPricing, notes, runId, tier, durationMs, sessionId, sessionCreditCeiling, projectSpendReserved, llmQuotaReserved, chargeInfraToProject, serviceIdentityId, serviceAuthorizationRevision } = params;
     const serviceAttribution = serviceIdentityId && /^scheduled_job:[A-Za-z0-9_-]{1,128}$/.test(serviceIdentityId)
       && serviceAuthorizationRevision && serviceAuthorizationRevision.length <= 128
       ? { service_identity_id: serviceIdentityId, service_authorization_revision: serviceAuthorizationRevision } : {};
@@ -12891,6 +12892,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         // Ledger-only row: not_billable rows never reach subscription metering or quota counters.
         await this.recordCanonicalUsageEvent(tenantId, {
           schema_version: 2, event_type: "llm_tokens_byok", quantity: tokensUsed, unit: "tokens", cost_credits: 0,
+          input_tokens: inputTokens, output_tokens: outputTokens, ...(cachedInputTokens ? { cached_input_tokens: cachedInputTokens } : {}),
           rate_card_version: BILLING_CORE_RATE_CARD_VERSION, space_id: spaceId, ...(projectId ? { project_id: projectId } : {}),
           run_id: runId, model_id: model, provider: "openrouter", payer_kind: "unknown", decision: "not_billable",
           idempotency_key: `run:${runId}:byok-llm`, ...serviceAttribution,
@@ -12930,7 +12932,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       priced_by: billedFromProviderCost ? "provider_cost" : modelPricing ? "token_fallback" : "price_missing",
       ...(billedFromProviderCost ? { cost_usd: providerCostUsd } : {}), tokens: tokensUsed, credits: tokenCredits }));
     // B2: provider-reported split recorded beside the summed quantity (only when the provider gave one).
-    const tokenSplit = inputTokens || outputTokens ? { input_tokens: inputTokens, output_tokens: outputTokens } : {};
+    const tokenSplit = inputTokens || outputTokens ? { input_tokens: inputTokens, output_tokens: outputTokens,
+      ...(cachedInputTokens ? { cached_input_tokens: cachedInputTokens } : {}) } : {};
 
     if (userId && BUILDER_CALLER_ROLES.has(callerRole ?? "") && this.env.SPACES_WORKER) {
       const dailyDebit = await this.debitUserDailyBudget(spaceId, tenantId, userId, tokenCredits);
@@ -12970,7 +12973,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (tokensUsed > 0) {
         const modelId = model ?? DEFAULT_WORKING_MODEL;
         await this.recordCanonicalUsageEvent(tenantId, { ...projectLlmUsageEvent({
-          spaceId, projectId, runId, modelId, tokens: tokensUsed, costCredits: tokenCredits,
+          spaceId, projectId, runId, modelId, tokens: tokensUsed, inputTokens, outputTokens,
+          ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}), costCredits: tokenCredits,
           rateCardVersion: runRateCard,
           payer: "platform",
         }), ...tokenSplit, ...(priceMissing ? { price_missing: true } : {}), ...serviceAttribution });

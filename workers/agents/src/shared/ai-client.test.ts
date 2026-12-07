@@ -66,6 +66,12 @@ describe("OpenRouter usage normalization", () => {
       prompt_tokens: 100, completion_tokens: 10, prompt_tokens_details: { cached_tokens: 75 }, cost: 0.00002,
     } }).usage).toEqual({ input_tokens: 100, output_tokens: 10, cached_input_tokens: 75, cost_usd: 0.00002 });
   });
+
+  it("drops impossible cached token counts", () => {
+    expect(normalizeUniversalResponse({ choices: [{ message: { content: "ok" } }], usage: {
+      prompt_tokens: 5, completion_tokens: 1, prompt_tokens_details: { cached_tokens: 6 },
+    } }).usage).toEqual({ input_tokens: 5, output_tokens: 1 });
+  });
 });
 
 describe("speed tiers and GLM thinking in the request body", () => {

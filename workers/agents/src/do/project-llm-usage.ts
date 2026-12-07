@@ -6,6 +6,9 @@ function llmUsageEvent(eventType: "project_llm_tokens" | "llm_tokens", input: {
   runId: string;
   modelId: string;
   tokens: number;
+  inputTokens?: number;
+  outputTokens?: number;
+  cachedInputTokens?: number;
   costCredits: number;
   rateCardVersion: string;
   payer: ProjectLlmPayer;
@@ -18,12 +21,16 @@ function llmUsageEvent(eventType: "project_llm_tokens" | "llm_tokens", input: {
     idempotency_key: `run:${input.runId}:project-llm`,
     space_id: input.spaceId, ...(input.projectId ? { project_id: input.projectId } : {}), run_id: input.runId,
     provider, model_id: input.modelId, cost_credits: input.costCredits,
+    ...(input.inputTokens !== undefined ? { input_tokens: input.inputTokens } : {}),
+    ...(input.outputTokens !== undefined ? { output_tokens: input.outputTokens } : {}),
+    ...(input.cachedInputTokens ? { cached_input_tokens: input.cachedInputTokens } : {}),
     rate_card_version: input.rateCardVersion, payer_kind: input.payer, decision: "allowed",
   };
 }
 
 export function projectLlmUsageEvent(input: {
   spaceId: string; projectId: string; runId: string; modelId: string; tokens: number;
+  inputTokens?: number; outputTokens?: number; cachedInputTokens?: number;
   costCredits: number; rateCardVersion: string; payer: ProjectLlmPayer;
 }): Record<string, unknown> {
   return llmUsageEvent("project_llm_tokens", input);

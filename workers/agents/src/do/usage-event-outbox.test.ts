@@ -6,7 +6,8 @@ describe("billing usage event outbox", () => {
   it("retries failed delivery and marks an idempotent event delivered once accepted", async () => {
     const storage = createDOStorage();
     initUsageEventOutbox(storage.sql as never);
-    const event = { event_type: "llm_tokens", schema_version: 2, idempotency_key: "run:one", quantity: 4 };
+    const event = { event_type: "llm_tokens", schema_version: 2, idempotency_key: "run:one", quantity: 4,
+      input_tokens: 3, output_tokens: 1, cached_input_tokens: 2, cost_usd: 0.00001 };
     enqueueUsageEvent(storage.sql as never, "tenant-a", event, 1_000);
     enqueueUsageEvent(storage.sql as never, "tenant-a", event, 1_000);
     let calls = 0;

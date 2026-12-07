@@ -5,7 +5,7 @@ describe("per-call hold trim", () => {
   it("reports the provider usage of each reserved call to the host", async () => {
     const fetcher = vi.fn(async () => Response.json({
       choices: [{ message: { role: "assistant", content: JSON.stringify({ action: "answer", text: "ok" }) }, finish_reason: "stop" }],
-      usage: { prompt_tokens: 900, completion_tokens: 40 },
+      usage: { prompt_tokens: 900, completion_tokens: 40, prompt_tokens_details: { cached_tokens: 600 }, cost: 0.00001 },
     }));
     const order: string[] = [];
     const inferenceCompleted = vi.fn(async () => { order.push("completed"); });
@@ -19,7 +19,7 @@ describe("per-call hold trim", () => {
       inferenceCompleted,
     } as never);
     await reasoner.decide({ goal: "answer", level: "L2", snapshot: {}, candidates: [], availableOperations: [] } as never);
-    expect(inferenceCompleted).toHaveBeenCalledWith(expect.objectContaining({ input_tokens: 900, output_tokens: 40 }));
+    expect(inferenceCompleted).toHaveBeenCalledWith({ input_tokens: 900, output_tokens: 40, cached_input_tokens: 600, cost_usd: 0.00001 });
     expect(order).toEqual(["reserved", "completed"]);
   });
 });

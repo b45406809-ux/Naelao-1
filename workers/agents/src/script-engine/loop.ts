@@ -405,6 +405,7 @@ export type ReasonDecision =
 export interface ReasonerUsage {
   input_tokens: number;
   output_tokens: number;
+  cached_input_tokens?: number;
   /** Provider-reported USD charge for this call (OpenRouter usage.cost), when reported. */
   cost_usd?: number;
 }
@@ -1248,7 +1249,7 @@ export async function runScriptLoop(
         name: top?.name,
         detail: decision.action,
         tokens: usage.input + usage.output,
-        ...(validProviderUsage(reasoner.lastUsage) ? { input_tokens: usage.input, output_tokens: usage.output, usage_source: "provider" as const } : {}),
+        ...(validProviderUsage(reasoner.lastUsage) ? { input_tokens: usage.input, output_tokens: usage.output, cached_input_tokens: usage.cachedInput, usage_source: "provider" as const } : {}),
         duration_ms: Date.now() - reasonStart,
         ...(thinkingOf(reasoner) ? { thinking: thinkingOf(reasoner) } : {}),
         ...(narrationOf(reasoner) ? { narration: narrationOf(reasoner) } : {}),
@@ -1309,7 +1310,7 @@ export async function runScriptLoop(
       /** Why the loop stopped taking steps, for the message the user eventually reads. */
       let exhaustionReason = "";
       let lastDecision: ReasonDecision | null = null;
-      const usageAcc: { input: number; output: number; cost?: number; costUnknown?: boolean } = { input: 0, output: 0 };
+      const usageAcc: { input: number; output: number; cachedInput: number; cost?: number; costUnknown?: boolean } = { input: 0, output: 0, cachedInput: 0 };
       // What this run has already done, fed back into every subsequent decide() call. Seeded from
       // a suspended pass's completed steps on resume, so an approval that arrives an hour later
       // continues the work rather than starting it over.
@@ -1552,7 +1553,7 @@ export async function runScriptLoop(
           name: decision.action === "run" || decision.action === "patch" || decision.action === "distill" ? decision.name : undefined,
           detail: decision.action,
           tokens: stepUsage.input + stepUsage.output,
-          ...(validProviderUsage(reasoner.lastUsage) ? { input_tokens: stepUsage.input, output_tokens: stepUsage.output, usage_source: "provider" as const } : {}),
+          ...(validProviderUsage(reasoner.lastUsage) ? { input_tokens: stepUsage.input, output_tokens: stepUsage.output, cached_input_tokens: stepUsage.cachedInput, usage_source: "provider" as const } : {}),
           duration_ms: Date.now() - reasonStart,
           ...(thinkingOf(reasoner) ? { thinking: thinkingOf(reasoner) } : {}),
           ...(narrationOf(reasoner) ? { narration: narrationOf(reasoner) } : {}),
@@ -2037,19 +2038,20 @@ export function approvalPolicyFingerprint(mode: ApprovalMode, actionNames: reado
 }
 
 /** Reads the reasoner's most recently reported usage; zeros when unreported. */
-function usageOf(reasoner: Reasoner): { input: number; output: number; cost?: number } {
+function usageOf(reasoner: Reasoner): { input: number; output: number; cachedInput: number; cost?: number } {
   const u = validProviderUsage(reasoner.lastUsage);
-  if (!u) return { input: 0, output: 0 };
+  if (!u) return { input: 0, output: 0, cachedInput: 0 };
   const cost = reasoner.lastUsage?.cost_usd;
-  return { input: u.input_tokens, output: u.output_tokens,
+  return { input: u.input_tokens, output: u.output_tokens, cachedInput: u.cached_input_tokens ?? 0,
     ...(typeof cost === "number" && Number.isFinite(cost) && cost >= 0 ? { cost } : {}) };
 }
 
 /** Adds one call's usage into a run total. A run's cost is known only while every billed call
  *  reported one; a single unreported call makes the total unknown (billing then uses token prices). */
-function addUsage(total: { input: number; output: number; cost?: number; costUnknown?: boolean }, step: { input: number; output: number; cost?: number }): void {
+function addUsage(total: { input: number; output: number; cachedInput: number; cost?: number; costUnknown?: boolean }, step: { input: number; output: number; cachedInput: number; cost?: number }): void {
   total.input += step.input;
   total.output += step.output;
+  total.cachedInput += step.cachedInput;
   if (step.input + step.output === 0) return;
   if (step.cost === undefined) total.costUnknown = true;
   else total.cost = (total.cost ?? 0) + step.cost;
@@ -2075,7 +2077,7 @@ function messageOf(reasoner: Reasoner): string | undefined {
  * input/output breakdown (not just the combined total) so the host can price it per-model —
  * input and output tokens are billed at different rates (spec §15 / billing-core pricing).
  */
-function withTokenUsage(loopResult: LoopResultCore, usage: { input: number; output: number; cost?: number; costUnknown?: boolean }): LoopResultCore {
+function withTokenUsage(loopResult: LoopResultCore, usage: { input: number; output: number; cachedInput: number; cost?: number; costUnknown?: boolean }): LoopResultCore {
   const total = usage.input + usage.output;
   if (!loopResult.result || total === 0) return loopResult;
   const known = !usage.costUnknown && usage.cost !== undefined && loopResult.result.cost_unknown !== true;
@@ -2086,6 +2088,7 @@ function withTokenUsage(loopResult: LoopResultCore, usage: { input: number; outp
       tokens_used: loopResult.result.tokens_used + total,
       input_tokens: (loopResult.result.input_tokens ?? 0) + usage.input,
       output_tokens: (loopResult.result.output_tokens ?? 0) + usage.output,
+      cached_input_tokens: (loopResult.result.cached_input_tokens ?? 0) + usage.cachedInput,
       ...(known ? { cost_usd: (loopResult.result.cost_usd ?? 0) + usage.cost! } : { cost_unknown: true, cost_usd: undefined }),
     },
   };

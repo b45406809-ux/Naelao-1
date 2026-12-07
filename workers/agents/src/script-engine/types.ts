@@ -228,6 +228,7 @@ export interface ScriptRunResult {
    *  Absent for pure script execution, where tokens_used is already 0. */
   input_tokens?: number;
   output_tokens?: number;
+  cached_input_tokens?: number;
   /** Sum of provider-reported USD charges for those tokens; absent when any call did not report one. */
   cost_usd?: number | undefined;
   /** Set when at least one billed call reported no cost, so token prices must be used instead. */
@@ -301,6 +302,7 @@ export interface TraceStep {
   tokens?: number | undefined;
   input_tokens?: number | undefined;
   output_tokens?: number | undefined;
+  cached_input_tokens?: number | undefined;
   usage_source?: "provider" | undefined;
   ok?: boolean | undefined;
   detail?: string | undefined;

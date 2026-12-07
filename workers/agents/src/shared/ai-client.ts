@@ -343,10 +343,12 @@ export interface ProviderUsage { input_tokens: number; output_tokens: number; ca
 function providerCachedInputTokens(u: unknown): { cached_input_tokens?: number } {
   if (!u || typeof u !== "object") return {};
   const usage = u as Record<string, unknown>;
+  const inputTokens = typeof usage.prompt_tokens === "number" ? usage.prompt_tokens : usage.input_tokens;
   for (const detail of [usage.prompt_tokens_details, usage.input_tokens_details]) {
     if (!detail || typeof detail !== "object" || Array.isArray(detail)) continue;
     const cached = (detail as Record<string, unknown>).cached_tokens;
-    if (typeof cached === "number" && Number.isSafeInteger(cached) && cached >= 0) return { cached_input_tokens: cached };
+    if (typeof cached === "number" && Number.isSafeInteger(cached) && cached >= 0
+      && typeof inputTokens === "number" && cached <= inputTokens) return { cached_input_tokens: cached };
   }
   return {};
 }

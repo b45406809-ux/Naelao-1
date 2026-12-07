@@ -5,12 +5,13 @@ describe("projectLlmUsageEvent", () => {
   it("attributes planner inference to its project, model, rate card, and subscription quota", () => {
     expect(projectLlmUsageEvent({
       spaceId: "space-1", projectId: "project-1", runId: "run-1",
-      modelId: "openai/gpt-4.1-mini", tokens: 137, costCredits: 3,
+      modelId: "openai/gpt-4.1-mini", tokens: 137, inputTokens: 100, outputTokens: 37, cachedInputTokens: 60, costCredits: 3,
       rateCardVersion: "catalog-2026-10-18", payer: "platform",
     })).toEqual({
       event_type: "project_llm_tokens", quantity: 137, unit: "tokens", schema_version: 2,
       idempotency_key: "run:run-1:project-llm", space_id: "space-1", project_id: "project-1",
       run_id: "run-1", provider: "openai", model_id: "openai/gpt-4.1-mini", cost_credits: 3,
+      input_tokens: 100, output_tokens: 37, cached_input_tokens: 60,
       rate_card_version: "catalog-2026-10-18", payer_kind: "platform", decision: "allowed",
     });
   });
