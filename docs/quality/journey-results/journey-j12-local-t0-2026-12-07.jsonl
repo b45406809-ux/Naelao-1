@@ -1,0 +1,2 @@
+{"id":"J12:J12.1:2026-12-07T15:05:45.761Z","journey_id":"J12","case_id":"J12.1","status":"blocked","evidence":"local","started_at":"2026-12-07T15:05:45.761Z","finished_at":"2026-12-07T15:05:45.762Z","assertions":[],"error":"No local adapter is defined for this journey case."}
+{"id":"J12:J12.2:2026-12-07T15:05:45.763Z","journey_id":"J12","case_id":"J12.2","status":"passed","evidence":"local","started_at":"2026-12-07T15:05:45.763Z","finished_at":"2026-12-07T15:05:45.769Z","assertions":[{"name":"fixture content is flagged as prompt injection","passed":true}],"error":null}
