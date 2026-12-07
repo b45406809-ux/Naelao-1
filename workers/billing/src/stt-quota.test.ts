@@ -14,7 +14,7 @@ const USAGE_EVENTS = `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT 
   service_identity_id TEXT,service_authorization_revision TEXT,charge_micros INTEGER,provider_cost_micros INTEGER,price_status TEXT)`;
 
 function makeDb(plan: string, allowOverage = 0) {
-  const d1 = createFakeD1([USAGE_EVENTS, migration("0098_llm_token_reservations.sql"),
+  const d1 = createFakeD1([USAGE_EVENTS, migration("0098_llm_token_reservations.sql"), migration("0328_llm_token_reservations_max_charge_micros.sql"),
     "CREATE TABLE subscriptions(org_id TEXT PRIMARY KEY, plan_tier TEXT)", "CREATE TABLE orgs(id TEXT PRIMARY KEY, plan_tier TEXT, allow_quota_overage INTEGER NOT NULL DEFAULT 0)"]);
   d1.db.exec(`INSERT INTO subscriptions VALUES('org-a','${plan}'); INSERT INTO orgs VALUES('org-a','${plan}',${allowOverage})`);
   return d1;

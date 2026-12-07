@@ -7,6 +7,17 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class QaLabMigrationTest(unittest.TestCase):
+    def test_llm_reservation_max_charge_is_nullable_and_checked(self):
+        db = sqlite3.connect(":memory:")
+        db.executescript((ROOT / "infra/migrations/0098_llm_token_reservations.sql").read_text())
+        db.executescript((ROOT / "infra/migrations/0328_llm_token_reservations_max_charge_micros.sql").read_text())
+        db.execute("INSERT INTO llm_token_reservations(id,org_id,space_id,run_id,estimated_tokens,expires_at) VALUES('legacy','o','s','legacy-run',1,'2099-01-01')")
+        db.execute("INSERT INTO llm_token_reservations(id,org_id,space_id,run_id,estimated_tokens,max_charge_micros,expires_at) VALUES('priced','o','s','priced-run',1,15000,'2099-01-01')")
+        self.assertEqual(db.execute("SELECT max_charge_micros FROM llm_token_reservations WHERE id='legacy'").fetchone(), (None,))
+        self.assertEqual(db.execute("SELECT max_charge_micros FROM llm_token_reservations WHERE id='priced'").fetchone(), (15000,))
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.execute("UPDATE llm_token_reservations SET max_charge_micros=-1 WHERE id='priced'")
+
     def test_qa_lab_defaults_off_and_rejects_invalid_values(self):
         db = sqlite3.connect(":memory:")
         db.executescript((ROOT / "infra/migrations/0002_orgs.sql").read_text())

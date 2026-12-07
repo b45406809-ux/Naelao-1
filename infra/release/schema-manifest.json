@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0327_usage_events_price_status",
+  "requiredSchemaVersion": "0328_llm_token_reservations_max_charge_micros",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1311,6 +1311,10 @@
     {
       "filename": "0327_usage_events_price_status.sql",
       "sha256": "ed9070886275bd75c8a06eb1e01044890683383bd39554dc0ad9fb411ab9a1c4"
+    },
+    {
+      "filename": "0328_llm_token_reservations_max_charge_micros.sql",
+      "sha256": "147ab5e53e2e200dfa97c222f6f04e6ff27afc21f1d8a29fa16621e4202cabfd"
     }
   ]
 }

@@ -12709,9 +12709,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (BUILDER_CALLER_ROLES.has(args.callerRole ?? "") || args.callerRole === "product_end_user") {
       if (!this.env.BILLING_WORKER) throw new Error("monthly_llm_quota_reservation_unavailable");
       const estimate = estimateRequestCostCredits(args.serializedRequestBytes, args.maxOutputTokens, args.model, args.modelPricing);
+      const maxChargeMicros = estimate.estimatedCredits * 10_000;
+      if (!Number.isSafeInteger(maxChargeMicros) || maxChargeMicros < 1) throw new Error("monthly_llm_price_reservation_invalid");
       const response = await this.env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/reserve", {
         method: "POST", headers: await this.internalHeaders(args.tenantId, { "content-type": "application/json" }),
         body: JSON.stringify({ reservation_id: `${args.runId}:${args.sequence}`, run_id: args.runId, space_id: args.spaceId, estimated_tokens: estimate.estimatedInputTokens + estimate.reservedOutputTokens,
+          max_charge_micros: maxChargeMicros,
           ...(args.payerUserId ? { payer_user_id: args.payerUserId } : {}),
           ...(args.botOwnerId && args.groupId ? { bot_owner_id: args.botOwnerId, group_id: args.groupId } : {}) }),
       }));

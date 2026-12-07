@@ -12,7 +12,7 @@ const USAGE_EVENTS = `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT 
   service_identity_id TEXT,service_authorization_revision TEXT,charge_micros INTEGER,provider_cost_micros INTEGER,price_status TEXT)`;
 
 function makeDb() {
-  const d1 = createFakeD1([USAGE_EVENTS, migration("0098_llm_token_reservations.sql"), migration("0312_usage_events_token_split.sql"), migration("0152_decision_call_reservations.sql"),
+  const d1 = createFakeD1([USAGE_EVENTS, migration("0098_llm_token_reservations.sql"), migration("0328_llm_token_reservations_max_charge_micros.sql"), migration("0312_usage_events_token_split.sql"), migration("0152_decision_call_reservations.sql"),
     "ALTER TABLE llm_token_reservations ADD COLUMN service_identity_id TEXT", "ALTER TABLE llm_token_reservations ADD COLUMN service_authorization_revision TEXT",
     migration("0315_group_llm_billing_attribution.sql"),
     "CREATE TABLE subscriptions(org_id TEXT PRIMARY KEY, plan_tier TEXT)", "CREATE TABLE orgs(id TEXT PRIMARY KEY, plan_tier TEXT, allow_quota_overage INTEGER NOT NULL DEFAULT 0)"]);
@@ -96,6 +96,20 @@ describe("llm reservation trim", () => {
     expect(db.db.prepare("SELECT cost_credits,provider_cost_micros,charge_micros,rate_card_version FROM usage_events WHERE run_id='micros'").get())
       .toEqual({ cost_credits: null, provider_cost_micros: 5_000, charge_micros: 5_750,
         rate_card_version: "naelao-rate-ebe44805abb76ef8fc391a03f52237ccb642fe307c0cd8f8373d28986a358869" });
+  });
+
+  it("caps anomalous provider receipts at the amount reserved before dispatch", async () => {
+    const db = makeDb();
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/reserve", {
+      reservation_id: "capped:1", run_id: "capped", space_id: "s", estimated_tokens: 500, max_charge_micros: 15_000,
+    })).status).toBe(201);
+    const settled = await post(db, "/internal/usage/llm-tokens/reservations/settle", {
+      run_id: "capped", actual_tokens: 10, model_id: "openrouter/example/model", provider_cost_usd: 999,
+    });
+    expect(settled.body).toMatchObject({ settled: true, charge_micros: 15_000, provider_cost_micros: 999_000_000,
+      price_status: "estimated", price_capped: true });
+    expect(db.db.prepare("SELECT charge_micros,provider_cost_micros,price_status,metadata_json FROM usage_events WHERE run_id='capped'").get())
+      .toEqual({ charge_micros: 15_000, provider_cost_micros: 999_000_000, price_status: "estimated", metadata_json: '{"price_capped":true}' });
   });
 
   it("rejects group attribution without both its payer and bot owner", async () => {

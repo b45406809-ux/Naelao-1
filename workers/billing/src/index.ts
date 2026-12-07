@@ -899,10 +899,11 @@ app.post("/internal/decisions/reservations/status", async (c) => {
 });
 app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";
-  const body = await c.req.json<{ reservation_id?: string; run_id?: string; space_id?: string; estimated_tokens?: number; expires_in_seconds?: number; service_identity_id?: string; service_authorization_revision?: string; payer_user_id?: string; bot_owner_id?: string; group_id?: string }>().catch(() => null);
+  const body = await c.req.json<{ reservation_id?: string; run_id?: string; space_id?: string; estimated_tokens?: number; max_charge_micros?: number; expires_in_seconds?: number; service_identity_id?: string; service_authorization_revision?: string; payer_user_id?: string; bot_owner_id?: string; group_id?: string }>().catch(() => null);
   const id = body?.reservation_id ?? "", runId = body?.run_id ?? "", spaceId = body?.space_id ?? "", tokens = body?.estimated_tokens ?? 0;
   const expiresInSeconds = body?.expires_in_seconds ?? 15 * 60;
   if (!orgId || !id || id.length > 200 || !runId || runId.length > 128 || !spaceId || !Number.isSafeInteger(tokens) || tokens <= 0 || tokens > 10_000_000
+    || (body?.max_charge_micros !== undefined && (!Number.isSafeInteger(body.max_charge_micros) || body.max_charge_micros < 1))
     || !Number.isSafeInteger(expiresInSeconds) || expiresInSeconds < 60 || expiresInSeconds > 30 * 86400
     || (body?.service_identity_id === undefined) !== (body?.service_authorization_revision === undefined)
     || (body?.service_identity_id !== undefined && (!/^scheduled_job:[A-Za-z0-9_-]{1,128}$/.test(body.service_identity_id)
@@ -912,8 +913,9 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
     || (body?.group_id !== undefined && (typeof body.group_id !== "string" || body.group_id.length < 1 || body.group_id.length > 160))
     || ((body?.bot_owner_id === undefined) !== (body?.group_id === undefined))
     || (body?.group_id !== undefined && body.payer_user_id === undefined)) return c.json({ error_code: "bad_request" }, 400);
-  const existing = await c.env.PLATFORM_DB.prepare("SELECT run_id,estimated_tokens,status,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id FROM llm_token_reservations WHERE id=? AND org_id=?").bind(id, orgId).first<{ run_id: string; estimated_tokens: number; status: string; service_identity_id: string | null; service_authorization_revision: string | null; payer_user_id: string | null; bot_owner_id: string | null; group_id: string | null }>();
+  const existing = await c.env.PLATFORM_DB.prepare("SELECT run_id,estimated_tokens,max_charge_micros,status,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id FROM llm_token_reservations WHERE id=? AND org_id=?").bind(id, orgId).first<{ run_id: string; estimated_tokens: number; max_charge_micros: number | null; status: string; service_identity_id: string | null; service_authorization_revision: string | null; payer_user_id: string | null; bot_owner_id: string | null; group_id: string | null }>();
   if (existing) return existing.run_id === runId && existing.estimated_tokens === tokens && existing.status === "held"
+    && existing.max_charge_micros === (body?.max_charge_micros ?? null)
     && existing.service_identity_id === (body?.service_identity_id ?? null)
     && existing.service_authorization_revision === (body?.service_authorization_revision ?? null)
     && existing.payer_user_id === (body?.payer_user_id ?? null)
@@ -931,14 +933,14 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
   const allowOverage = await resolveAllowOverage(c.env.PLATFORM_DB, orgId);
   const limits = PLAN_LIMITS[planTier] ?? PLAN_LIMITS.free!;
   const admission = llmReservationAdmission(orgId, tokens, limits, allowOverage);
-  const binds: unknown[] = [id, orgId, spaceId, runId, tokens, new Date(Date.now() + expiresInSeconds * 1000).toISOString(),
+  const binds: unknown[] = [id, orgId, spaceId, runId, tokens, body?.max_charge_micros ?? null, new Date(Date.now() + expiresInSeconds * 1000).toISOString(),
     body?.service_identity_id ?? null, body?.service_authorization_revision ?? null,
     body?.payer_user_id ?? null, body?.bot_owner_id ?? null, body?.group_id ?? null];
   binds.push(...admission.bindings);
-  const result = await c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO llm_token_reservations(id,org_id,space_id,run_id,estimated_tokens,status,expires_at,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,created_at,updated_at)
-    SELECT ?,?,?,?,?, 'held', ?,?,?,?,?,?,datetime('now'),datetime('now') WHERE ${admission.predicate}`).bind(...binds).run();
+  const result = await c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO llm_token_reservations(id,org_id,space_id,run_id,estimated_tokens,max_charge_micros,status,expires_at,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,created_at,updated_at)
+    SELECT ?,?,?,?,?,?,'held',?,?,?,?,?, ?,datetime('now'),datetime('now') WHERE ${admission.predicate}`).bind(...binds).run();
   if (!result.meta.changes) return c.json({ error_code: "quota_exceeded", message: "Estimated LLM request would exceed the daily, weekly, or monthly token quota" }, 402);
-  return c.json({ reserved: true, reservation_id: id, estimated_tokens: tokens }, 201);
+  return c.json({ reserved: true, reservation_id: id, estimated_tokens: tokens, max_charge_micros: body?.max_charge_micros ?? null }, 201);
 });
 // Lower one call's hold to the tokens the call actually used, once the provider has answered. A
 // hold is a worst-case estimate (one token per byte plus the full output cap), and holds are only
@@ -999,18 +1001,26 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
         : body.model_id?.includes("/") ? body.model_id.split("/")[0] ?? "unknown" : "unknown";
   const providerCostMicros = body.provider_cost_usd === undefined ? undefined : providerCostMicrosFromUsd(body.provider_cost_usd);
   const rateCardVersion = body.rate_card_version ?? RATE_CARD_VERSION;
-  const chargeMicros = body.provider_cost_usd !== undefined ? chargeMicrosFromProviderCost(body.provider_cost_usd)
+  const rawChargeMicros = body.provider_cost_usd !== undefined ? chargeMicrosFromProviderCost(body.provider_cost_usd)
     : body.charge_micros ?? (body.price_missing === true || body.cost_credits === undefined ? undefined : body.cost_credits * 10_000);
+  const capRow = await c.env.PLATFORM_DB.prepare("SELECT SUM(max_charge_micros) AS max_charge_micros FROM llm_token_reservations WHERE org_id=? AND run_id=? AND status='held' AND max_charge_micros IS NOT NULL")
+    .bind(orgId, body.run_id).first<{ max_charge_micros: number | null }>();
+  const maxChargeMicros = capRow?.max_charge_micros ?? undefined;
+  const priceCapped = rawChargeMicros !== undefined && maxChargeMicros !== undefined && rawChargeMicros > maxChargeMicros;
+  const chargeMicros = priceCapped ? maxChargeMicros : rawChargeMicros;
+  const priceStatus = body.price_missing === true ? "missing" : priceCapped ? "estimated" : chargeMicros !== undefined ? "priced" : undefined;
   // Migration 0312 (token split) and 0309 (metadata_json) columns are named only when the caller supplied values.
   const extraColumns: string[] = [];
   const extraValues: Array<string | number> = [];
   if (body.input_tokens !== undefined) { extraColumns.push("input_tokens"); extraValues.push(body.input_tokens); }
   if (body.output_tokens !== undefined) { extraColumns.push("output_tokens"); extraValues.push(body.output_tokens); }
-  if (body.price_missing === true) { extraColumns.push("metadata_json"); extraValues.push(JSON.stringify({ price_missing: true })); }
+  if (body.price_missing === true || priceCapped) {
+    extraColumns.push("metadata_json");
+    extraValues.push(JSON.stringify({ ...(body.price_missing === true ? { price_missing: true } : {}), ...(priceCapped ? { price_capped: true } : {}) }));
+  }
   if (providerCostMicros !== undefined) { extraColumns.push("provider_cost_micros"); extraValues.push(providerCostMicros); }
   if (chargeMicros !== undefined) { extraColumns.push("charge_micros"); extraValues.push(chargeMicros); }
-  if (body.price_missing === true) { extraColumns.push("price_status"); extraValues.push("missing"); }
-  else if (chargeMicros !== undefined) { extraColumns.push("price_status"); extraValues.push("priced"); }
+  if (priceStatus !== undefined) { extraColumns.push("price_status"); extraValues.push(priceStatus); }
   const batch = await c.env.PLATFORM_DB.batch([
     c.env.PLATFORM_DB.prepare("UPDATE llm_token_reservations SET status='settled',updated_at=? WHERE org_id=? AND run_id=? AND status='held'").bind(now, orgId, body.run_id),
     c.env.PLATFORM_DB.prepare("INSERT OR IGNORE INTO llm_token_run_settlements(org_id,run_id,actual_tokens,settled_at) VALUES(?,?,?,?)").bind(orgId, body.run_id, body.actual_tokens, now),
@@ -1031,14 +1041,17 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
       ...(body.cost_credits !== undefined && chargeMicros === undefined && body.price_missing !== true ? { cost_credits: body.cost_credits } : {}),
       ...(providerCostMicros !== undefined ? { provider_cost_micros: providerCostMicros } : {}),
       ...(chargeMicros !== undefined ? { charge_micros: chargeMicros } : {}),
-      ...(body.price_missing === true ? { price_status: "missing" } : chargeMicros !== undefined ? { price_status: "priced" } : {}),
+      ...(priceStatus ? { price_status: priceStatus } : {}),
       ...(body.input_tokens !== undefined ? { input_tokens: body.input_tokens } : {}),
       ...(body.output_tokens !== undefined ? { output_tokens: body.output_tokens } : {}),
       ...(body.price_missing === true ? { price_missing: true } : {}),
+      ...(priceCapped ? { price_capped: true } : {}),
       ...(body.model_id ? { model_id: body.model_id, provider } : {}),
     });
   }
-  return c.json({ settled: true, actual_tokens: body.actual_tokens, deduplicated: (batch[2]?.meta.changes ?? 0) === 0 });
+  return c.json({ settled: true, actual_tokens: body.actual_tokens, charge_micros: chargeMicros ?? null,
+    provider_cost_micros: providerCostMicros ?? null, price_status: priceStatus ?? null, price_capped: priceCapped,
+    deduplicated: (batch[2]?.meta.changes ?? 0) === 0 });
 });
 
 // Dictation (speech-to-text) metering. Holds ride the existing llm_token_reservations table (run_id 'stt:...',
