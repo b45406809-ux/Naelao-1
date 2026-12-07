@@ -37,6 +37,12 @@ export function assertBrowserUrl(scope: BrowserRuntimeScope, url: string): void 
   const destination = new URL(url);
   if (!["http:", "https:"].includes(destination.protocol) || !scope.authorizedOrigins.includes(destination.origin) || destination.username || destination.password) throw new Error("browser_origin_not_authorized");
 }
+/** Fast, deterministic gate for each intercepted frame/resource before DNS-backed SSRF validation. */
+export function browserSubrequestAllowed(scope: BrowserRuntimeScope, url: string, requestNumber: number, maxRequests = 128): boolean {
+  if (!Number.isSafeInteger(requestNumber) || requestNumber < 1 || requestNumber > maxRequests) return false;
+  try { assertBrowserUrl(scope, url); return true; }
+  catch { return false; }
+}
 export function assertBrowserAction(scope: BrowserRuntimeScope, observation: BrowserObservation, action: BrowserScopedAction, now = Date.now()): BrowserObservedElement | undefined {
   validateBrowserScope(scope, now);
   if (observation.schema !== 1 || observation.untrusted !== true || observation.sessionId !== scope.sessionId || !Number.isSafeInteger(observation.expiresAt) || observation.expiresAt <= now || action.observationRevision !== observation.revision) throw new Error("browser_observation_stale");

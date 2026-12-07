@@ -18,6 +18,8 @@
 
 **W1 D08b.M3.b checkpoint (2026-12-07):** added a browser engine matrix proving read-only defaults to Kitesurf and visual, WebGL or persistent login selects Chromium subject to the Tier 5 ceiling. Extracted the session continuity rule and verified an open Chromium session cannot downgrade when a later request needs less. Added the open Component Record. **Evidence: local** — Browser state + DO suites pass 11/11; engine matrix 1/1; Browser and Agent SDK typechecks and `git diff --check` pass. Vite emitted the known missing SDK source map warning. **Outside changes seen:** none since `8bea9f41`. **Next action:** D08b.M3.c, inspect per-navigation and subrequest origin/SSRF enforcement and request-count behavior; add redirected-origin and request-limit local fixtures.
 
+**W1 D08b.M3.c checkpoint (2026-12-07):** extracted and applied the deterministic browser subrequest gate before DNS-backed SSRF validation. Each request now must be HTTP(S), credential-free, within the immutable scope origin list and at or below request 128; request 129 and disallowed targets abort and mark policy denial. **Evidence: local** — Agent SDK browser-runtime suite 2/2; Browser Session DO suite 6/6; Agent SDK and Browser worker typechecks and `git diff --check` pass. Vite emitted the known missing source map warning. Added the open Component Record. **Limit:** request interception and live redirects still lack a browser-provider integration run. **Outside changes seen:** none since `fa8c3fdc`. **Next action:** D08b.M3.d, verify observation text cap, stable handles/revision, untrusted marker and 30-second expiry; add boundary and stale-revision tests.
+
 
 
 

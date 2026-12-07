@@ -3,7 +3,7 @@ import puppeteer from "@cloudflare/puppeteer";
 import type { Browser, Page } from "@cloudflare/puppeteer";
 import { mintInternalToken, readBoundedRequestBytes, RequestBodyTooLargeError } from "@naelao/http";
 import { checkSsrf } from "@naelao/security";
-import { assertBrowserAction, assertBrowserUrl, browserEngineFor, validateBrowserScope,
+import { assertBrowserAction, assertBrowserUrl, browserEngineFor, browserSubrequestAllowed, validateBrowserScope,
   type BrowserObservation, type BrowserRuntimeScope, type BrowserScopedAction } from "@naelao/agent-sdk";
 import { BrowserActionJournal, browserErasureScope, browserSessionId, discardScreenshotWithCleanupIntent, sameBrowserOwner, selectBrowserEngineForSession,
   uploadScreenshotWithCleanupIntent, type BrowserSessionRecord } from "./browser-session-state.js";
@@ -223,9 +223,12 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
       page.removeAllListeners("request");
       page.on("request", request => {
         void (async () => {
-          let allowed = !this.cancelled && ++requests <= 128;
-          try { assertBrowserUrl(body.scope, request.url()); allowed = allowed && !(await checkSsrf(request.url())).blocked; }
-          catch { allowed = false; }
+          const requestNumber = ++requests;
+          let allowed = !this.cancelled && browserSubrequestAllowed(body.scope, request.url(), requestNumber);
+          if (allowed) {
+            try { allowed = !(await checkSsrf(request.url())).blocked; }
+            catch { allowed = false; }
+          }
           if (allowed) await request.continue();
           else { denied = true; await request.abort("blockedbyclient"); }
         })().catch(() => { denied = true; void request.abort("blockedbyclient").catch(() => undefined); });
