@@ -174,17 +174,18 @@ export async function run(args, ctx) {
       child.once("close", code => code === 0 ? resolve({ stdout, stderr }) : reject(Object.assign(new Error("Command failed"), { code, stdout, stderr })));
     });
     const cleanOut = (stdout || "").trim();
+    const tailStderr = value => String(value || "").split(/\\r?\\n/).slice(-15).join("\\n");
     // A genuinely silent success (no stdout, no stderr) — give the model something to read
     // rather than an empty string that reads as "did this even run?".
     if (!cleanOut && !stderr) {
       return { exit_code: 0, stdout: "(command produced no output — exit code 0)" };
     }
-    return { exit_code: 0, stdout: cleanOut, stderr: (stderr || "").trim() };
+    return { exit_code: 0, stdout: cleanOut, stderr: tailStderr(stderr).trim() };
   } catch (err) {
     // Deliberately still THROWS (never returns normally) — see this file's own header on why a
     // failed command must resolve to ok:false at the ScriptToolSurface level, not a normally-
     // returned "failure-shaped" object the outer wrapper would read as a success.
-    const stderrText = String((err && (err.stderr || err.message)) || "Command failed");
+    const stderrText = String((err && (err.stderr || err.message)) || "Command failed").split(/\\r?\\n/).slice(-15).join("\\n");
     const fullLog = String(err && err.stdout || "") + "\\n" + stderrText;
     const exitCode = (err && err.code) || 1;
     throw new Error(\`Command failed with exit code \${exitCode}:\\n\${fullLog}\`);

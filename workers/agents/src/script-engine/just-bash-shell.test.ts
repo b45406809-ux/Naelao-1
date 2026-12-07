@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { codeExec } from "./prebuilt/code-exec.js";
+import { BASH_HARNESS } from "./prebuilt/code-exec.js";
 import { analyzeJustBashCommand, executeJustBash, justBashEnabled, StagedWorkspaceFs } from "./just-bash-shell.js";
 import { virtualFsRead, virtualFsWrite } from "./r2-workspace.js";
 import { workspacePrefix } from "./types.js";
@@ -193,6 +194,15 @@ describe("just-bash Tier 1 shell", () => {
     const result = await executeJustBash("seq 1 5000", { read: async () => undefined, list: async () => [] }, { maxOutputBytes: 100 });
     expect(result?.stdout.length).toBeLessThanOrEqual(100);
     expect(result?.events).toContainEqual(expect.objectContaining({ type: "output_limit" }));
+  });
+
+  it("bounds stderr and preserves nonzero shell status as a Bash failure", async () => {
+    const result = await executeJustBash("seq 1 5000 >&2", { read: async () => undefined, list: async () => [] }, { maxOutputBytes: 100 });
+    expect(result?.stderr?.length).toBeLessThanOrEqual(100);
+    expect(result?.events).toContainEqual(expect.objectContaining({ type: "output_limit" }));
+    const { env } = createEnv();
+    await expect(bash(env, "false")).rejects.toThrow();
+    expect(BASH_HARNESS.match(/slice\(-15\)/g)).toHaveLength(2);
   });
 
   it("has no network or native runtimes and reports them as not runnable so the caller escalates", async () => {
