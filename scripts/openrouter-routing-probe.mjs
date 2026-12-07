@@ -4,28 +4,31 @@
 // Usage: OPENROUTER_API_KEY=... node scripts/openrouter-routing-probe.mjs [trials]
 
 const key = process.env.OPENROUTER_API_KEY;
+if (process.env.NAELAO_ROUTING_PROBE_ADMITTED !== "yes") { console.error("routing probe requires scripts/qa/run-openrouter-routing-probe.mjs and a pushed spend reservation"); process.exit(1); }
 if (!key) { console.error("OPENROUTER_API_KEY missing"); process.exit(1); }
 const trials = Number(process.argv[2] ?? 3);
+if (!Number.isSafeInteger(trials) || trials < 1 || trials > 10) { console.error("routing probe trials must be between 1 and 10"); process.exit(1); }
 // "routing" compares provider-routing variants; "tiers" measures the product's speed tiers and
 // thinking levels (cost, latency, reasoning tokens) so the UI's cost multipliers are evidence-based.
 const mode = process.argv[3] ?? "routing";
 const MODEL = "z-ai/glm-5.3-flash";
 
 const NO_4BIT = ["fp8", "fp16", "bf16", "unknown"];
+const PRICE_CEILING = { prompt: 0.15, completion: 0.50 };
 const STANDARD = { sort: "price", require_parameters: true, quantizations: NO_4BIT, preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } };
 const TIER_VARIANTS = {
-  speed_standard: { provider: STANDARD },
+  speed_standard: { provider: { ...STANDARD, max_price: PRICE_CEILING } },
   speed_fast: { provider: { sort: "throughput", require_parameters: true, quantizations: NO_4BIT, max_price: { prompt: 0.13, completion: 0.45 } } },
-  speed_very_fast: { provider: { sort: "throughput", require_parameters: true, quantizations: NO_4BIT, max_price: { prompt: 0.16, completion: 0.55 } } },
-  speed_ultra: { provider: { sort: "throughput", require_parameters: true, quantizations: NO_4BIT } },
-  think_light_ultra: { provider: { sort: "throughput", require_parameters: true, quantizations: NO_4BIT }, reasoning: { effort: "low" } },
+  speed_very_fast: { provider: { sort: "throughput", require_parameters: true, quantizations: NO_4BIT, max_price: PRICE_CEILING } },
+  speed_ultra: { provider: { sort: "throughput", require_parameters: true, quantizations: NO_4BIT, max_price: PRICE_CEILING } },
+  think_light_ultra: { provider: { sort: "throughput", require_parameters: true, quantizations: NO_4BIT, max_price: PRICE_CEILING }, reasoning: { effort: "low" } },
 };
 const ROUTING_VARIANTS = {
-  current_price: { sort: "price", require_parameters: true },
-  price_no_fp4: { sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"] },
-  price_fast_pref: { sort: "price", require_parameters: true, preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } },
-  price_no_fp4_fast_pref: { sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } },
-  throughput: { sort: "throughput", require_parameters: true },
+  current_price: { sort: "price", require_parameters: true, max_price: PRICE_CEILING },
+  price_no_fp4: { sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], max_price: PRICE_CEILING },
+  price_fast_pref: { sort: "price", require_parameters: true, preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 }, max_price: PRICE_CEILING },
+  price_no_fp4_fast_pref: { sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 }, max_price: PRICE_CEILING },
+  throughput: { sort: "throughput", require_parameters: true, max_price: PRICE_CEILING },
 };
 const VARIANTS = mode === "tiers" ? TIER_VARIANTS : Object.fromEntries(Object.entries(ROUTING_VARIANTS).map(([k, provider]) => [k, { provider }]));
 
@@ -61,11 +64,13 @@ function judge(call) {
 async function once(name, extra) {
   const started = Date.now();
   let firstByte = 0, providerName = "?", usage = {}, text = "", calls = {};
+  const requestBody = JSON.stringify({ model: MODEL, stream: true, max_tokens: 12000, tool_choice: "required", tools, ...extra,
+    usage: { include: true }, messages: [{ role: "system", content: system }, { role: "user", content: user }] });
+  if (Buffer.byteLength(requestBody) > 30_000) throw new Error("routing_probe_prompt_exceeds_reserved_input_bound");
   const res = await fetch("https://openrouter.ai/api/v1/chat/completions", {
     method: "POST",
     headers: { authorization: `Bearer ${key}`, "content-type": "application/json", "x-title": "naelao-routing-probe" },
-    body: JSON.stringify({ model: MODEL, stream: true, max_tokens: 12000, tool_choice: "required", tools, ...extra,
-      usage: { include: true }, messages: [{ role: "system", content: system }, { role: "user", content: user }] }),
+    body: requestBody,
     signal: AbortSignal.timeout(120_000),
   }).catch((e) => ({ ok: false, status: 0, text: async () => String(e) }));
   if (!res.ok) return { name, ok: false, status: res.status, ms: Date.now() - started, err: (await res.text()).slice(0, 200) };
