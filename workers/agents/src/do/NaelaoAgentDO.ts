@@ -10186,6 +10186,26 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       return Response.json(result);
     } catch (err) {
       const errMessage = err instanceof Error ? err.message : String(err);
+      // Exceptions can terminate a run before runScriptLoop has a chance to return its ordinary
+      // `{ ok:false }` result. Preserve the same continuation offer in that path, including only
+      // actions recorded as having executed; the current in-flight action is never guessed done.
+      if (!continuation?.rehearsal && sessionId && body.goal && classifyFailure(errMessage).kind !== "user_cancelled") {
+        const steps = (this.liveRuns.get(runId)?.steps ?? [])
+          .filter(step => step.phase === "run" && typeof step.name === "string" && typeof step.ok === "boolean"
+            && !!step.params && typeof step.params === "object" && !Array.isArray(step.params))
+          .map(step => ({ name: step.name!, params: step.params as Record<string, unknown>, ok: step.ok!,
+            ...(step.ok && step.output !== undefined ? { output: step.output } : {}),
+            ...(!step.ok && step.detail ? { error: step.detail } : {}) }));
+        this.persistInterruptedRun({
+          runId, spaceId, tenantId, agentId, sessionId,
+          ...(projectId ? { projectId } : {}), ...(userId ? { userId } : {}),
+          ...(request.headers.get("x-naelao-role") ? { callerRole: request.headers.get("x-naelao-role")! } : {}),
+          ...(body.model ? { model: body.model } : {}), goal: body.goal, reason: errMessage,
+          ...(continuation?.deliberationRound !== undefined ? { deliberationRound: continuation.deliberationRound } : {}),
+          steps,
+          payerEvidence: body.openRouterCapabilityEvidence,
+        });
+      }
       void this.logAgentActivity(spaceId, tenantId, agentId, "run_failed", {
         projectId: projectId ?? null, threadId: sessionId, summary: errMessage.slice(0, 500),
         sessionId, runId,
