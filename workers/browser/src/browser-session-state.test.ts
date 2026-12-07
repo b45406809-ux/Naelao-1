@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { BrowserRuntimeScope } from "@naelao/agent-sdk";
 import {
   BrowserActionJournal,
+  browserActionLimitReached,
   browserErasureScope,
   browserSessionId,
   browserScreenshotPath,
@@ -60,6 +61,10 @@ function session(): BrowserSessionRecord {
 }
 
 describe("browser screenshot cleanup intent", () => {
+  it("stops after 32 browser actions", () => {
+    expect(browserActionLimitReached(31)).toBe(false);
+    expect(browserActionLimitReached(32)).toBe(true);
+  });
   it("stores screenshots under the exact tenant, Space, run and session prefix", () => {
     expect(browserScreenshotPath({ ...scope, tenantId: "tenant/a", sessionId: "session 1" }, "revision-a"))
       .toBe(".perception/tenant%2Fa/space-a/run-a/session%201/revision-a.png");

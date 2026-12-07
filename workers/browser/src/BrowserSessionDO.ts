@@ -5,7 +5,7 @@ import { mintInternalToken, readBoundedRequestBytes, RequestBodyTooLargeError } 
 import { checkSsrf } from "@naelao/security";
 import { assertBrowserAction, assertBrowserUrl, browserEngineFor, browserSubrequestAllowed, validateBrowserScope,
   type BrowserObservation, type BrowserRuntimeScope, type BrowserScopedAction } from "@naelao/agent-sdk";
-import { BrowserActionJournal, browserErasureScope, browserSessionId, browserScreenshotPath, discardScreenshotWithCleanupIntent, sameBrowserOwner, selectBrowserEngineForSession,
+import { BrowserActionJournal, browserActionLimitReached, browserErasureScope, browserSessionId, browserScreenshotPath, discardScreenshotWithCleanupIntent, sameBrowserOwner, selectBrowserEngineForSession,
   uploadScreenshotWithCleanupIntent, type BrowserSessionRecord } from "./browser-session-state.js";
 import { cookiesForAuthorizedOrigins, localStorageForOrigin, profileOwner, sealProfile, openProfile, type WebsiteState } from "./website-profile.js";
 import { boundedObservationText, boundedValues, collectBoundedFrameIds, redactObservationText } from "./browser-observation-bounds.js";
@@ -119,7 +119,8 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
         const record = await this.ctx.storage.get<BrowserSessionRecord>(RECORD);
         if (record) await this.closeSession(record).catch(() => undefined);
       }
-      return Response.json({ ok: false, error_code: safe, message: safe.replaceAll("_", " ") }, { status: safe.includes("revoked") || safe.includes("authorized") || safe === "SSRF_blocked" ? 403 : safe.includes("reconciliation") || safe.includes("stale") || safe.includes("conflict") ? 409 : safe.includes("unavailable") ? 503 : 422 });
+      const status = safe.includes("revoked") || safe.includes("authorized") || safe === "SSRF_blocked" ? 403 : safe.includes("reconciliation") || safe.includes("stale") || safe.includes("conflict") ? 409 : safe.includes("unavailable") ? 503 : 422;
+      return Response.json({ ok: false, error_code: safe, message: safe.replaceAll("_", " ") }, { status, ...(status === 503 ? { headers: { "retry-after": "5" } } : {}) });
     } finally { unlock(); }
   }
 
@@ -182,7 +183,7 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
       }
       claimed = true;
       assertBrowserAction(body.scope, record.observation!, body.action);
-      if (record.actions >= 32) throw new Error("browser_action_limit");
+      if (browserActionLimitReached(record.actions, 32)) throw new Error("browser_action_limit");
       record = { ...record, actions: record.actions + 1 };
     }
     // Persist ownership before allocating provider resources; alarms repair partial cleanup.

@@ -40,6 +40,15 @@ function request(path: string, requestScope: typeof scope) {
 const projectScope = { ...scope, projectId: "project-a" };
 
 describe("BrowserSessionDO authorization edge cases", () => {
+  it("reports provider unavailability with a bounded retry hint", async () => {
+    const spacesWorker = { fetch: async () => Response.json({ data: [{ user_id: scope.actorId, role: "member" }] }) };
+    const { instance } = harness(undefined, false, spacesWorker);
+    const response = await instance.fetch(request("navigate", scope));
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBe("5");
+    expect(await response.json()).toMatchObject({ error_code: "browser_provider_unavailable" });
+  });
+
   it("closes an idle session when its durable alarm fires", async () => {
     const record: BrowserSessionRecord = { scope, status: "open", engine: "kitesurf", url: "https://example.com", actions: 0, screenshots: [], lastUsedAt: Date.now() };
     const { instance, values } = harness(record);
