@@ -3,7 +3,7 @@ import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { markSpendUncertain, releaseSpend, reserveSpend, settleSpend, summarizeSpend } from "./spend-ledger.mjs";
+import { ALLOCATIONS_USD, markSpendUncertain, releaseSpend, reserveSpend, settleSpend, summarizeSpend } from "./spend-ledger.mjs";
 
 async function withLedger(run) {
   const dir = await mkdtemp(path.join(os.tmpdir(), "naelao-spend-ledger-"));
@@ -16,6 +16,9 @@ const request = (ledgerPath, id, maxUsd = 0.1) => reserveSpend({ ledgerPath, id,
   provider: "local", model: "fixture", operation: "unit test", maxUsd, allocation: "glm" });
 
 test("ledger counts historical charges and reserves against global and allocation caps", async () => {
+  assert.equal(Math.round(Object.values(ALLOCATIONS_USD).reduce((sum, amount) => sum + amount, 0) * 100), 200);
+  assert.equal(ALLOCATIONS_USD.decisions, 0.1);
+  assert.equal(ALLOCATIONS_USD.reserve, 0.15);
   const summary = summarizeSpend([{ type: "charge", amount_usd: 0.00003068, allocation: "glm" }]);
   assert.equal(summary.charged_usd, 0.00003068);
   assert.ok(summary.remaining_usd < 2);

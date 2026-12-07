@@ -5,7 +5,7 @@ import { dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 export const CAMPAIGN_CAP_USD = 2;
-export const ALLOCATIONS_USD = Object.freeze({ glm: 0.85, stt: 0.15, tts: 0.20, audio: 0.20, native_sts: 0.30, retrieval: 0.05, reserve: 0.25 });
+export const ALLOCATIONS_USD = Object.freeze({ glm: 0.85, decisions: 0.10, stt: 0.15, tts: 0.20, audio: 0.20, native_sts: 0.30, retrieval: 0.05, reserve: 0.15 });
 const SCALE = 100_000_000;
 const DEFAULT_LEDGER = "docs/quality/spend-ledger.jsonl";
 
