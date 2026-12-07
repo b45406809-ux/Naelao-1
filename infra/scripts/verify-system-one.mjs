@@ -1,4 +1,6 @@
 import { performance } from "node:perf_hooks";
+import { randomUUID } from "node:crypto";
+import { markSpendUncertain, reserveSpend, settleSpend } from "../../scripts/qa/spend-ledger.mjs";
 
 const DEFAULT_ENDPOINT = "https://openrouter.ai/api/alpha/decisions";
 const DEFAULT_MODEL = "cloudflare/clef-flash";
@@ -44,17 +46,36 @@ export function validateResponse(payload) {
   return { model: payload.model, choice: answer.choice, confidence: answer.confidence, usage: payload.usage };
 }
 
-export async function runSmoke({ apiKey = process.env.OPENROUTER_API_KEY, model = resolveSmokeModel(process.env.SYSTEM_ONE_MODEL || DEFAULT_MODEL), fetcher = globalThis.fetch } = {}) {
+export async function runSmoke({ apiKey = process.env.OPENROUTER_API_KEY, model = resolveSmokeModel(process.env.SYSTEM_ONE_MODEL || DEFAULT_MODEL), fetcher = globalThis.fetch,
+  ledgerPath, maxUsd = Number(process.env.SYSTEM_ONE_MAX_USD), taskId = `system-one:${randomUUID()}` } = {}) {
   if (!apiKey) throw new Error("OPENROUTER_API_KEY is required for OpenRouter Decisions API");
+  if (!Number.isFinite(maxUsd) || maxUsd <= 0) throw new Error("SYSTEM_ONE_MAX_USD must bound this Decisions attempt before dispatch");
   const selectedModel = resolveSmokeModel(model);
+  const admission = await reserveSpend({ ledgerPath, id: taskId, suite: "Part 16 Decisions API smoke", costClass: "T3",
+    provider: "OpenRouter", model: selectedModel, operation: "typed decision smoke", maxUsd, allocation: "decisions", evidence: "provider-live" });
   const started = performance.now();
-  const response = await fetcher(DEFAULT_ENDPOINT, {
-    method: "POST",
-    headers: { "content-type": "application/json", ...(apiKey ? { authorization: `Bearer ${apiKey}` } : {}) },
-    body: JSON.stringify(buildRequest(selectedModel)),
-  });
-  if (!response.ok) throw new Error(`system_one_http_${response.status}:${(await response.text()).slice(0, 200)}`);
-  const result = validateResponse(await response.json());
+  let response;
+  let payload;
+  try {
+    response = await fetcher(DEFAULT_ENDPOINT, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+      body: JSON.stringify(buildRequest(selectedModel)),
+    });
+    if (!response.ok) throw new Error(`system_one_http_${response.status}:${(await response.text()).slice(0, 200)}`);
+    payload = await response.json();
+  } catch (error) {
+    await markSpendUncertain({ ledgerPath, reservationId: admission.entry.id, reason: "provider outcome or billing receipt is unresolved" });
+    throw error;
+  }
+  const actualUsd = payload?.usage?.cost;
+  if (typeof actualUsd !== "number" || !Number.isFinite(actualUsd) || actualUsd < 0) {
+    await markSpendUncertain({ ledgerPath, reservationId: admission.entry.id, reason: "Decisions response omitted measured usage.cost" });
+    throw new Error("system_one_usage_cost_unavailable; reservation retained for reconciliation");
+  }
+  await settleSpend({ ledgerPath, reservationId: admission.entry.id, actualUsd,
+    tokens: (payload.usage.input_tokens ?? 0) + (payload.usage.output_tokens ?? 0), receiptRef: payload.id ?? null });
+  const result = validateResponse(payload);
   return { endpoint: DEFAULT_ENDPOINT, provider: "openrouter", latencyMs: Math.round(performance.now() - started), ...result };
 }
 

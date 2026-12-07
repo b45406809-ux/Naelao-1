@@ -105,7 +105,7 @@ export async function reserveSpend({ ledgerPath = DEFAULT_LEDGER, id, suite, cos
     || typeof operation !== "string" || !operation.trim() || !Number.isSafeInteger(attempt) || attempt < 1
     || !Object.hasOwn(ALLOCATIONS_USD, allocation)
     || !["T0", "T1", "T2", "T3", "T4"].includes(costClass)
-    || !["mock", "local", "staging-live", "production-live"].includes(evidence)) throw new Error("spend_reservation_invalid");
+    || !["mock", "local", "provider-live", "staging-live", "production-live"].includes(evidence)) throw new Error("spend_reservation_invalid");
   const max = usdUnits(maxUsd, "reservation");
   return withLedgerLock(ledgerPath, async () => {
     const entries = await readLedger(ledgerPath);
