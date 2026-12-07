@@ -4044,11 +4044,11 @@ app.post("/internal/web-search/search", async (c) => {
     }
     const data = await readBoundedResponseJson<{ answer?: string; results?: TavilyResult[] }>(resp, 4 * 1024 * 1024);
     const results = (data.results ?? []).slice(0, Number(maxResults)).flatMap((r) => {
-      const url = body.snippets_only === true ? webSearchSourceUrl(r.url) : r.url ?? "";
-      if (url === null) return [];
+      const sourceUrl = webSearchSourceUrl(r.url);
+      if (!sourceUrl) return [];
       return [{
         title: (r.title ?? "").slice(0, body.snippets_only === true ? 300 : undefined),
-        url,
+        url: sourceUrl,
         content: (r.content ?? "").slice(0, body.snippets_only === true ? 2_000 : WEB_SEARCH_CONTENT_CAP),
         score: r.score ?? 0,
       }];

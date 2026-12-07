@@ -126,6 +126,33 @@ describe("Cloudflare web search", () => {
     expect(fetch).toHaveBeenCalledOnce();
   });
 
+  it("drops invalid Tavily source URLs even when full answer snippets are requested", async () => {
+    const fetch = vi.fn(async () => Response.json({ answer: "Answer", results: [
+      { url: "javascript:alert(1)", title: "Invalid", content: "Unsafe citation" },
+      { url: "https://user:pass@example.com/private", title: "Credential URL", content: "Unsafe citation" },
+      { url: "https://example.com/docs", title: "Docs", content: "Safe citation" },
+    ] }));
+    vi.stubGlobal("fetch", fetch);
+    const response = await searchRequest({ TAVILY_API_KEY: "test" }, 3, false);
+    await expect(response.json()).resolves.toMatchObject({
+      configured: true, provider: "tavily", results: [{ url: "https://example.com/docs", title: "Docs" }],
+    });
+  });
+
+  it("does not silently fall back to Tavily after the selected Cloudflare provider fails", async () => {
+    const websearch = vi.fn(async () => new Response("unavailable", { status: 503 }));
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const response = await searchRequest({
+      AI: { websearch }, CLOUDFLARE_WEB_SEARCH_GATEWAY_ID: "search-gateway",
+      CLOUDFLARE_WEB_SEARCH_BYOK_ALIAS: "naelao-search", TAVILY_API_KEY: "test",
+    });
+    expect(response.status).toBe(502);
+    await expect(response.json()).resolves.toMatchObject({ configured: true, results: [], error: "Cloudflare web search provider failed" });
+    expect(websearch).toHaveBeenCalledOnce();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
   it("blocks Cloudflare requests in an air-gapped Space", async () => {
     const websearch = vi.fn();
     const response = await searchRequest({
