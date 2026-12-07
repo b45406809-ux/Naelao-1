@@ -72,12 +72,14 @@ export default function DiscoverPage() {
   }, [pathname, router]);
 
   const placeName = activeSpaceName?.trim() || product.product_name;
-  const openCount = catalog.extensions.length + catalog.templates.length + (catalog.skills ?? []).filter((skill) => !skill.installed).length;
+  const newWorkflows = catalog.workflows.filter((template) => !template.added_job_ids.length).length;
+  const openCount = catalog.extensions.length + catalog.templates.length + newWorkflows + (catalog.skills ?? []).filter((skill) => !skill.installed).length;
   const heroSub = catalog.loading
     ? "Looking through what’s published for this Space…"
     : openCount
       ? `From the catalogue published for this Space: ${[
         catalog.templates.length ? `${catalog.templates.length} Space template${catalog.templates.length === 1 ? "" : "s"}` : null,
+        newWorkflows ? `${newWorkflows} workflow${newWorkflows === 1 ? "" : "s"}` : null,
         catalog.extensions.length ? `${catalog.extensions.length} extension${catalog.extensions.length === 1 ? "" : "s"}` : null,
         (catalog.skills ?? []).some((skill) => !skill.installed) ? `${(catalog.skills ?? []).filter((skill) => !skill.installed).length} skill${(catalog.skills ?? []).filter((skill) => !skill.installed).length === 1 ? "" : "s"}` : null,
       ].filter(Boolean).join(", ")} you haven’t added yet.`
@@ -143,7 +145,7 @@ export default function DiscoverPage() {
             {!legacySpacesTemplates && <WorkerTemplateCards catalog={catalog} {...actions} />}
             {!legacySpacesTemplates && <BotTemplatesDiscover onShowSpaceTemplates={() => open("space-templates")} />}
           </>}
-          {tab === "workflows" && <WorkflowsDiscover />}
+          {tab === "workflows" && <WorkflowsDiscover catalog={catalog} {...actions} />}
           {tab === "extensions" && <ExtensionsDiscover embedded query={query} />}
           {tab === "skills" && <SkillsDiscover catalog={catalog} {...actions} />}
           {tab === "spaces" && <SpacesDiscover view="spaces" />}

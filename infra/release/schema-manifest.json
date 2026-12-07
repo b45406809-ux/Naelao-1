@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0319_scheduled_job_manual_runs",
+  "requiredSchemaVersion": "0320_workflow_templates",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1279,6 +1279,10 @@
     {
       "filename": "0319_scheduled_job_manual_runs.sql",
       "sha256": "2faf1082168c7e907798ed0bf6b43cdc7ae21b73d922aaa81c095f11a7d93616"
+    },
+    {
+      "filename": "0320_workflow_templates.sql",
+      "sha256": "6a079bbcbf7a51c31ba0d60168a8c1965df6ae73af323c8cb9bd0f15fdb43fc8"
     }
   ]
 }

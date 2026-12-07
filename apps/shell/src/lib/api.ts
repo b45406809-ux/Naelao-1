@@ -3193,6 +3193,32 @@ export async function listScheduledJobs(
 // /spaces/:spaceId/scheduled-jobs[/:jobId]) have existed since scheduled jobs shipped; only a
 // read wrapper existed here, so the Crons panel could show a job but never create, edit, or
 // remove one.
+/** Discover → Workflows: a published workflow template with this Space's app readiness and credit
+ *  figure (measured from this Space's runs when there are any, else the author's estimate). */
+export interface WorkflowTemplate {
+  id: string;
+  name: string;
+  description: string;
+  suits_roles: string[];
+  required_apps: Array<{ key: string; connected: boolean }>;
+  cron_expression: string;
+  goal: string;
+  approved_actions: string[];
+  max_run_credits: number;
+  credits: { per_run: number | null; measured: boolean; runs_measured: number };
+  added_job_ids: string[];
+}
+
+export async function listWorkflowTemplates(spaceId: string, session: SessionCredentials): Promise<WorkflowTemplate[]> {
+  const res = await apiFetch<{ templates?: WorkflowTemplate[] }>(`/v1/spaces/${encodeURIComponent(spaceId)}/workflow-templates`, { session });
+  return res.templates ?? [];
+}
+
+/** "Add to Space": creates an ordinary scheduled job for one bot from the template. */
+export async function addWorkflowTemplate(spaceId: string, session: SessionCredentials, input: { workflow_template_id: string; project_id: string }): Promise<ScheduledJob> {
+  return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/scheduled-jobs`, { method: "POST", body: JSON.stringify(input), session });
+}
+
 export async function createScheduledJob(
   spaceId: string,
   session: SessionCredentials,

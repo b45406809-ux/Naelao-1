@@ -272,6 +272,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
 }
 .ldv-card-cost {
   flex: 1;
@@ -421,4 +422,29 @@
   .ldv-seg-tab {
     min-height: 34px;
   }
+}
+
+/* Workflow template cards: the fitting bot's avatar and the "Add to" bot picker. */
+.ldv-card-av {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  color: #fff;
+  font-size: 9px;
+  font-weight: 600;
+  flex: none;
+}
+.ldv-select {
+  min-height: 34px;
+  max-width: 140px;
+  padding: 0 10px;
+  border: 1px solid #dcdcd6;
+  border-radius: 999px;
+  background: #fff;
+  color: var(--lp-ink, #17181c);
+  font: inherit;
+  font-size: 12px;
+  text-overflow: ellipsis;
 }

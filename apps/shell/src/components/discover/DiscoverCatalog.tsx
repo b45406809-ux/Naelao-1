@@ -2,17 +2,25 @@
 
 // Discover (V1 board): the catalogue cards behind For you, Templates, Workflows and Skills.
 // Every card is built from a real catalogue row — extension catalogue entries, published Space
-// Templates, the Space's shared skills directory and worker archetypes. Fields the catalogue does
-// not carry (fit reasons, which bots use an item, prices for extensions) are left out rather than
-// invented; the "what it can touch" line comes from the entry's own declared access.
+// Templates, workflow templates, the Space's shared skills directory and worker archetypes.
+// Workflow cards say which of your bots a template fits (a bot whose own name or description
+// names the template's area), which apps it needs and whether they are connected, and what a run
+// costs (measured from this Space's runs when there are any, otherwise the author's estimate).
+// Fields the catalogue does not carry (prices for extensions) are left out rather than invented.
 
 import * as React from "react";
 import Link from "next/link";
 import { useProduct } from "@/lib/product-context";
 import { useSessionCredentials } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
+import { botColor, initialOf } from "@/lib/bot-color";
+import { describeCron } from "@/lib/cron-label";
+import { creditLabel, fitBotFor } from "@/lib/workflow-fit";
 import {
+  addWorkflowTemplate,
   getSkillsDirectory,
+  listProjects,
+  listWorkflowTemplates,
   inheritSkills,
   installSpaceSharedExtension,
   listArchetypes,
@@ -21,6 +29,8 @@ import {
   listSpaceTemplates,
   type ArchetypePreset,
   type DirectorySkill,
+  type Project,
+  type WorkflowTemplate,
   type SpaceSharedExtensionApp,
   type SpaceSharedExtensionCatalogEntry,
   type SpaceTemplateListing,
@@ -36,6 +46,9 @@ export interface DiscoverCatalog {
   /** null when the Space has no shared skills library (a real, distinct state). */
   skills: DirectorySkill[] | null;
   archetypes: ArchetypePreset[];
+  workflows: WorkflowTemplate[];
+  /** The Space's active bots, for fit reasons and the "Add to" choice. */
+  bots: Project[];
   refresh: () => void;
 }
 
@@ -45,7 +58,7 @@ export function useDiscoverCatalog(): DiscoverCatalog {
   const creds = useSessionCredentials();
   const { activeSpaceId } = useActiveSpace();
   const [state, setState] = React.useState<Omit<DiscoverCatalog, "refresh">>({
-    loading: true, error: false, apps: [], extensions: [], templates: [], skills: null, archetypes: [],
+    loading: true, error: false, apps: [], extensions: [], templates: [], skills: null, archetypes: [], workflows: [], bots: [],
   });
   const [attempt, setAttempt] = React.useState(0);
   // biome-ignore lint/correctness/useExhaustiveDependencies: attempt drives explicit reloads.
@@ -61,17 +74,21 @@ export function useDiscoverCatalog(): DiscoverCatalog {
       soft(listSpaceTemplates(creds), [] as SpaceTemplateListing[]),
       soft(getSkillsDirectory(activeSpaceId, creds).then((result) => result?.skills ?? null), null as DirectorySkill[] | null),
       soft(listArchetypes(activeSpaceId, creds), [] as ArchetypePreset[]),
-    ]).then(([apps, catalog, templates, skills, archetypes]) => {
+      soft(listWorkflowTemplates(activeSpaceId, creds), [] as WorkflowTemplate[]),
+      soft(listProjects(activeSpaceId, creds), [] as Project[]),
+    ]).then(([apps, catalog, templates, skills, archetypes, workflows, bots]) => {
       if (!live) return;
       const installed = new Set(apps.map((app) => app.extension_id));
       setState({
         loading: false,
-        error: failed === 5,
+        error: failed >= 6,
         apps,
         extensions: catalog.filter((entry) => !installed.has(entry.id)),
         templates,
         skills,
         archetypes,
+        workflows,
+        bots: bots.filter((bot) => bot.status === "active"),
       });
     });
     return () => { live = false; };
@@ -82,9 +99,11 @@ export function useDiscoverCatalog(): DiscoverCatalog {
 type Kind = "workflow" | "template" | "extension" | "skill" | "worker";
 
 function DiscoverCard({
-  kind, title, description, check, note, foot, children,
+  kind, title, description, check, note, foot, children, avatar,
 }: {
   kind: Kind;
+  /** The bot a fit reason names, shown as its avatar beside the check line. */
+  avatar?: { id: string; name: string } | null;
   title: string;
   description?: string | null;
   /** A true statement about what the item touches or why it fits, shown with a green check. */
@@ -103,6 +122,9 @@ function DiscoverCard({
       {description ? <p className="ldv-card-desc">{description}</p> : null}
       {check ? (
         <p className="ldv-card-check">
+          {avatar ? (
+            <span className="ldv-card-av" aria-hidden="true" style={{ background: botColor(avatar.id).hex }}>{initialOf(avatar.name)}</span>
+          ) : null}
           <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 6.2 5 8.5l4.5-5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></svg>
           {check}
         </p>
@@ -258,10 +280,14 @@ export function ForYouDiscover({ catalog, query, open }: { catalog: DiscoverCata
   const extensions = catalog.extensions.filter((entry) => matches(query, entry.name, entry.id, entry.publisher_id));
   const templates = catalog.templates.filter((template) => matches(query, template.name, template.description, template.author_name));
   const skills = (catalog.skills ?? []).filter((skill) => !skill.installed && matches(query, skill.name, skill.description, skill.domain));
+  const workflows = catalog.workflows.filter((template) => !template.added_job_ids.length
+    && fitBotFor(template.suits_roles, catalog.bots) && matches(query, template.name, template.description));
   // Interleave the sources so the first row shows a bit of everything, like the board.
   const cards: React.ReactNode[] = [];
-  const longest = Math.max(extensions.length, templates.length, skills.length);
+  const longest = Math.max(extensions.length, templates.length, skills.length, workflows.length);
   for (let index = 0; index < longest; index++) {
+    const workflow = workflows[index];
+    if (workflow) cards.push(<WorkflowTemplateCard key={`w:${workflow.id}`} template={workflow} bots={catalog.bots} onAdded={catalog.refresh} />);
     const template = templates[index];
     const extension = extensions[index];
     const skill = skills[index];
@@ -295,19 +321,90 @@ export function WorkerTemplateCards({ catalog, query, open }: { catalog: Discove
   );
 }
 
-export function WorkflowsDiscover() {
+function appName(key: string): string {
+  const known: Record<string, string> = { gmail: "Gmail", hubspot: "HubSpot", xero: "Xero" };
+  return known[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
+}
+
+function WorkflowTemplateCard({ template, bots, onAdded }: { template: WorkflowTemplate; bots: Project[]; onAdded: () => void }) {
+  const creds = useSessionCredentials();
+  const { activeSpaceId } = useActiveSpace();
   const product = useProduct();
+  const fit = fitBotFor(template.suits_roles, bots);
+  const [botId, setBotId] = React.useState<string>(fit?.bot.id ?? bots[0]?.id ?? "");
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+  const [added, setAdded] = React.useState(template.added_job_ids.length > 0);
+  React.useEffect(() => { if (!botId && (fit?.bot.id ?? bots[0]?.id)) setBotId(fit?.bot.id ?? bots[0]?.id ?? ""); }, [botId, fit?.bot.id, bots]);
+  const missing = template.required_apps.filter((app) => !app.connected);
+  const connected = template.required_apps.filter((app) => app.connected);
+  const check = fit
+    ? `Fits your ${fit.bot.name} bot`
+    : connected.length && !missing.length ? `Uses ${connected.map((app) => appName(app.key)).join(", ")}, already connected` : null;
+  const note = error
+    ?? (missing.length ? `Connect ${missing.map((app) => appName(app.key)).join(", ")} first`
+      : `${describeCron(template.cron_expression)} · reports only to you`);
+  async function add() {
+    if (!creds || !botId) return;
+    setBusy(true); setError(null);
+    try { await addWorkflowTemplate(activeSpaceId, creds, { workflow_template_id: template.id, project_id: botId }); setAdded(true); onAdded(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : "Could not add this workflow."); }
+    finally { setBusy(false); }
+  }
+  return (
+    <DiscoverCard
+      kind="workflow"
+      title={template.name}
+      description={template.description}
+      check={check}
+      avatar={fit ? { id: fit.bot.id, name: fit.bot.name } : null}
+      note={note}
+      foot={creditLabel(template.credits, template.max_run_credits)}
+    >
+      {added ? (
+        <Link className="ldv-btn" href={`/p/${product.slug}/workflows`}>Added · open</Link>
+      ) : bots.length === 0 ? (
+        <Link className="ldv-btn ldv-btn-dark" href={`/p/${product.slug}/new`}>Create a bot first</Link>
+      ) : (
+        <>
+          {bots.length > 1 ? (
+            <select className="ldv-select" aria-label={`Bot for ${template.name}`} value={botId} onChange={(event) => setBotId(event.target.value)}>
+              {bots.map((bot) => <option key={bot.id} value={bot.id}>{bot.name}</option>)}
+            </select>
+          ) : null}
+          <button type="button" className="ldv-btn ldv-btn-dark" disabled={busy || !botId} onClick={() => void add()} aria-label={`Add ${template.name} to this Space`}>
+            {busy ? "Adding…" : "Add to Space"}
+          </button>
+        </>
+      )}
+    </DiscoverCard>
+  );
+}
+
+export function WorkflowsDiscover({ catalog, query }: { catalog: DiscoverCatalog } & DiscoverActions) {
+  const product = useProduct();
+  const state = <CatalogState catalog={catalog} />;
+  if (catalog.loading || catalog.error) return state;
+  const items = catalog.workflows
+    .filter((template) => matches(query, template.name, template.description, ...template.suits_roles))
+    // Templates that fit one of your bots first, then the catalogue order.
+    .map((template, index) => ({ template, index, fits: fitBotFor(template.suits_roles, catalog.bots) ? 0 : 1 }))
+    .sort((a, b) => a.fits - b.fits || a.index - b.index)
+    .map((item) => item.template);
   return (
     <div className="ldv-grid">
+      {items.map((template) => <WorkflowTemplateCard key={template.id} template={template} bots={catalog.bots} onAdded={catalog.refresh} />)}
       <DiscoverCard
         kind="workflow"
-        title="Build a routine"
-        description="Give a bot a job that runs on a schedule, such as a daily stock count or a weekly report."
+        title="Build your own routine"
+        description="Give a bot a job that runs on a schedule in your own words, such as a daily stock count or a weekly report."
         foot="Uses the bot's own apps and limits"
       >
         <Link className="ldv-btn ldv-btn-dark" href={`/p/${product.slug}/workflows`}>Open Workflows</Link>
       </DiscoverCard>
-      <p className="ldv-empty ldv-empty-inline">No workflow templates are published yet. When they are, they’ll be listed here with what each one touches.</p>
+      {!items.length ? (
+        <p className="ldv-empty ldv-empty-inline">{query.trim() ? `No workflow templates match “${query.trim()}”.` : "No workflow templates are published yet."}</p>
+      ) : null}
     </div>
   );
 }

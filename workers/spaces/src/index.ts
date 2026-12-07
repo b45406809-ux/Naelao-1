@@ -61,6 +61,7 @@ import { loadPlanCatalog } from "./plan-catalog.js";
 import { registerPlanClassRoutes } from "./routes/plan-classes.js";
 import { registerNotificationPreferenceRoutes } from "./routes/notification-preferences.js";
 import { registerBotAppGrantRoutes } from "./routes/bot-app-grants.js";
+import { registerWorkflowTemplateRoutes, resolveWorkflowTemplateJob } from "./routes/workflow-templates.js";
 import { registerSpacePlanRoutes, readPlanSubscription, initialPlanSubscription, parseConfig, enforcePlanGate, gateSettingsChange, shellPlanProjection, computerSettingsError } from "./routes/space-plan.js";
 import { registerDeskDropRoutes } from "./routes/desk-drop.js";
 import { conformanceDigest, type BlueprintConformanceParams } from "./BlueprintConformanceWorkflow.js";
@@ -8555,6 +8556,7 @@ app.use("/spaces/:spaceId/connectors/status", requireSpaceMembership({ GET: "mem
 app.use("/spaces/:spaceId/connectors/connect", requireSpaceMembership({ POST: "member" }));
 // Per-bot app permissions ("Who can touch what"): after the connectors/* internal-HMAC gate above.
 registerBotAppGrantRoutes(app);
+registerWorkflowTemplateRoutes(app);
 
 // Generic authenticated proxy to the agents worker (connectors) — mints a real internal token
 // for the Space's owning tenant.
@@ -9655,7 +9657,23 @@ app.post("/spaces/:spaceId/scheduled-jobs", async (c) => {
     quiet_hours_timezone?: string;
     approved_actions?: unknown;
     max_run_credits?: unknown;
+    /** Discover → Workflows "Add to Space": the template supplies the schedule, goal, approved
+     *  actions and per-run ceiling; the caller chooses only the bot (project) and may rename it. */
+    workflow_template_id?: string;
   }>().catch(() => ({}) as Record<string, never>);
+  let workflowTemplateId: string | null = null;
+  if (body.workflow_template_id !== undefined) {
+    const template = typeof body.workflow_template_id === "string"
+      ? await resolveWorkflowTemplateJob(c.env.PLATFORM_DB, body.workflow_template_id) : null;
+    if (!template) return c.json({ error_code: "workflow_template_not_found", message: "That workflow template is not available" }, 404);
+    workflowTemplateId = template.id;
+    body.name = typeof body.name === "string" && body.name.trim() ? body.name.trim().slice(0, 120) : template.name;
+    body.cron_expression = template.cron_expression;
+    body.goal = template.goal;
+    delete body.script_name;
+    body.approved_actions = template.approved_actions;
+    body.max_run_credits = template.max_run_credits;
+  }
   if (!body.name || !body.project_id || !body.cron_expression || (!body.script_name && !body.goal)) {
     return c.json({ error_code: "bad_request", message: "name, project_id, cron_expression, and either script_name or goal are required" }, 400);
   }
@@ -9679,14 +9697,14 @@ app.post("/spaces/:spaceId/scheduled-jobs", async (c) => {
   const now = new Date().toISOString();
   // created_by_user_id (migration 0319) lets the creator start their own job by hand later.
   await c.env.PLATFORM_DB.prepare(
-    `INSERT INTO scheduled_jobs (id, space_id, tenant_id, project_id, name, cron_expression, script_name, params, agent_id, goal, quiet_hours_start, quiet_hours_end, quiet_hours_timezone, approved_actions_json, max_run_credits, enabled, created_at, updated_at, created_by_user_id)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`
+    `INSERT INTO scheduled_jobs (id, space_id, tenant_id, project_id, name, cron_expression, script_name, params, agent_id, goal, quiet_hours_start, quiet_hours_end, quiet_hours_timezone, approved_actions_json, max_run_credits, enabled, created_at, updated_at, created_by_user_id, workflow_template_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`
   ).bind(
     id, spaceId, owned.tenantId, body.project_id, body.name, body.cron_expression,
     body.script_name ?? "", JSON.stringify(body.params ?? {}), body.agent_id ?? null, body.goal ?? null,
     body.quiet_hours_start || null, body.quiet_hours_end || null, body.quiet_hours_timezone ?? "UTC",
     JSON.stringify(grantConfig.approvedActions), grantConfig.maxRunCredits, now, now,
-    getCallerIdentity(c).userId || null
+    getCallerIdentity(c).userId || null, workflowTemplateId
   ).run();
 
   await fireScheduledJobEvent(c.env, spaceId, owned.tenantId, "scheduled_job.created", id, body.project_id, {
@@ -9699,7 +9717,7 @@ app.post("/spaces/:spaceId/scheduled-jobs", async (c) => {
     quiet_hours_start: body.quiet_hours_start || null, quiet_hours_end: body.quiet_hours_end || null, quiet_hours_timezone: body.quiet_hours_timezone ?? "UTC",
     project_id: body.project_id, agent_id: body.agent_id ?? null, goal: body.goal ?? null,
     approved_actions: grantConfig.approvedActions, max_run_credits: grantConfig.maxRunCredits,
-    enabled: true, last_run_at: null, created_at: now,
+    enabled: true, last_run_at: null, created_at: now, workflow_template_id: workflowTemplateId,
   }, 201);
 });
 
