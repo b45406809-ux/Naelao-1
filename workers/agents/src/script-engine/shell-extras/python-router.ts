@@ -36,9 +36,12 @@ const CONTAINER_ONLY_DOTTED: readonly string[] = ["urllib.request", "http.client
 
 export const MAX_ISOLATE_SOURCE_BYTES = 256 * 1024;
 
-const IMPORT_RE = /(?:^|[;:])[ \t]*(?:import[ \t]+([^\n#;]+)|from[ \t]+(\.*[\w.]*)[ \t]+import\b)/gm;
+const IMPORT_RE = /(?:^|[;:])[ \t]*(?:import[ \t]+([^\n#;]+)|from[ \t]+(\.*[\w.]*)[ \t]+import\b(?:[ \t]+([A-Za-z_]\w*))?)/gm;
 const DYNAMIC_IMPORT_RE = /(?:__import__|import_module)\s*\(\s*(["'])([\w.]+)\1/g;
 const OS_PROCESS_RE = /\bos\s*\.\s*(?:system|popen|fork|forkpty|exec\w*|spawn\w*|startfile|kill|killpg)\b|\bfrom\s+os\s+import\b[^\n]*\b(?:system|popen|fork|forkpty|exec\w*|spawn\w*)\b/;
+const DYNAMIC_OS_PROCESS_RE = /(?:__import__|import_module)\s*\(\s*(["'])os\1\s*\)\s*\.\s*(?:system|popen|fork|forkpty|exec\w*|spawn\w*|startfile|kill|killpg)\b/;
+const DYNAMIC_CODE_RE = /\b(?:exec|eval|compile)\s*\(/;
+const OS_MODULE_ALIAS_RE = /^\s*import\s+os\s+as\s+([A-Za-z_]\w*)/gm;
 const PIP_RE = /\bpip\s+install\b|\bpip\.main\b|^[ \t]*(?:import|from)[ \t]+pip\b|-m[ \t]+pip\b|\bensurepip\b/m;
 
 /** Dotted module names the source imports (statements and `__import__('x')` / `import_module('x')`). */
@@ -50,7 +53,9 @@ export function pythonImports(source: string): string[] {
         const name = part.trim().split(/\s+as\s+/)[0]?.trim() ?? "";
         if (/^[A-Za-z_][\w.]*$/.test(name)) found.push(name);
       }
-    } else if (match[2] && !match[2].startsWith(".")) found.push(match[2]);
+    } else if (match[2] && !match[2].startsWith(".")) {
+      found.push(match[3] ? `${match[2]}.${match[3]}` : match[2]);
+    }
   }
   for (const match of source.matchAll(DYNAMIC_IMPORT_RE)) if (match[2]) found.push(match[2]);
   return found;
@@ -82,7 +87,12 @@ export function classifyPython(source: string, argv: string[], localModules?: Re
     const verdict = moduleVerdict(name, localModules);
     if (verdict) return { tier: "container", reason: verdict };
   }
-  if (OS_PROCESS_RE.test(source)) return { tier: "container", reason: "spawns an OS process" };
+  const aliasedOsProcess = [...source.matchAll(OS_MODULE_ALIAS_RE)].some((match) => {
+    const alias = match[1];
+    return Boolean(alias && new RegExp(`\\b${alias}\\s*\\.\\s*(?:system|popen|fork|forkpty|exec\\w*|spawn\\w*|startfile|kill|killpg)\\b`).test(source));
+  });
+  if (OS_PROCESS_RE.test(source) || DYNAMIC_OS_PROCESS_RE.test(source) || aliasedOsProcess) return { tier: "container", reason: "spawns an OS process" };
+  if (DYNAMIC_CODE_RE.test(source)) return { tier: "container", reason: "dynamic code cannot be analyzed safely" };
   if (PIP_RE.test(source)) return { tier: "container", reason: "uses pip" };
   if (/\b(?:ThreadPoolExecutor|ProcessPoolExecutor)\b/.test(source) || (source.match(/\bThread\s*\(/g)?.length ?? 0) >= 3)
     return { tier: "container", reason: "heavy threading" };

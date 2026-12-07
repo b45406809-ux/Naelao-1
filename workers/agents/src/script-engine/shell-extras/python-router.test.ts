@@ -20,7 +20,14 @@ describe("classifyPython", () => {
     "import os\nos.popen('ls')", "from os import fork", "import os\nos.execvp('a', [])", "import urllib.request", "import pip",
     "import threading\nThread(a)\nThread(b)\nThread(c)",
     "from concurrent.futures import ThreadPoolExecutor", "import ssl",
+    "from urllib import request\nrequest.urlopen('https://example.com')", "from http import client\nclient.HTTPSConnection('example.com')",
   ])("sends process, network or native use to the container: %s", (source) => {
+    expect(classifyPython(source, []).tier).toBe("container");
+  });
+  it.each([
+    "__import__('os').system('id')", "import os as operating_system\noperating_system.system('id')",
+    "exec(__import__('base64').b64decode('cHJpbnQoMSk='))", "eval('1 + 1')", "compile('x = 1', '<dynamic>', 'exec')",
+  ])("routes dynamically selected code or process execution to the container: %s", (source) => {
     expect(classifyPython(source, []).tier).toBe("container");
   });
   it("judges -m modules and size", () => {
@@ -29,7 +36,7 @@ describe("classifyPython", () => {
     expect(classifyPython("x = 1\n" + "#".repeat(300 * 1024), []).reason).toMatch(/256 KB/);
   });
   it("lists top-level imports", () => {
-    expect(pythonImports("import a.b as c, d\nfrom e.f import g\nfrom . import h\nimport_module('i.j')")).toEqual(["a.b", "d", "e.f", "i.j"]);
+    expect(pythonImports("import a.b as c, d\nfrom e.f import g\nfrom . import h\nimport_module('i.j')")).toEqual(["a.b", "d", "e.f.g", "i.j"]);
   });
 });
 
