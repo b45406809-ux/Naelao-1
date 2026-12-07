@@ -825,11 +825,12 @@ export function decisionFromToolCall(call: ToolCall): ReasonDecision | null {
  * per minute and the loop simply died on the second one. A 503 "experiencing high demand" is the
  * same shape of problem: transient, and worse if hammered.
  *
- * Deliberately narrow — only 429/503, only a bounded wait. Anything else (a bad model name, a
- * schema complaint, an auth failure) does not get better by waiting and must surface immediately.
+ * Only retry transient HTTP failures. Permanent quota exhaustion, a bad model name, a schema
+ * complaint, and auth failures do not get better by waiting and must surface immediately.
  */
-export function retryDelayMs(status: number, headers: Headers, body: string, attempt: number): number | undefined {
-  if (status !== 429 && status !== 503) return undefined;
+export function retryDelayMs(status: number, headers: Headers, body: string, attempt: number, random = Math.random()): number | undefined {
+  if (![429, 500, 502, 503, 504].includes(status)) return undefined;
+  if (/daily|per day|quota exceeded for metric|free_tier_requests|allocation/i.test(body)) return undefined;
 
   // The provider's own number first — it knows its window better than any guess we could make.
   const retryAfter = headers.get("retry-after");
@@ -839,12 +840,10 @@ export function retryDelayMs(status: number, headers: Headers, body: string, att
     const stated = body.match(/try again in ([\d.]+)\s*s/i);
     if (stated?.[1]) seconds = Number(stated[1]);
   }
-  if (!Number.isFinite(seconds) || seconds <= 0) seconds = Math.min(2 ** (attempt + 1), 8); // 2s, 4s, 8s
-
-  // A daily/monthly allowance does not come back inside a run, so waiting for it burns the run's
-  // wall clock for nothing. Those say so in words rather than in a short retry-after.
-  if (/daily|per day|quota exceeded for metric|free_tier_requests|allocation/i.test(body) && !retryAfter) {
-    return undefined;
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    const baseMs = Math.min(2 ** (attempt + 1) * 500, 8_000);
+    const jitter = 0.5 + Math.max(0, Math.min(1, random)) ;
+    return Math.min(MAX_RETRY_WAIT_MS, Math.ceil(baseMs * jitter));
   }
   const ms = Math.ceil(seconds * 1000) + 500; // a little past the boundary, not exactly on it
   return ms <= MAX_RETRY_WAIT_MS ? ms : undefined;
@@ -1352,7 +1351,7 @@ export class GatewayReasoner implements Reasoner {
     const sessionUser = await providerSessionUser(input.sessionId ?? this.deps.ctx.sessionId ?? this.fallbackSessionId);
     let resp: Response;
     let transientRetries = 0;
-    let networkRetries = 0;
+    let retryWaitMs = 0;
     let compatibilityRetries = 0;
     for (;;) {
     try {
@@ -1389,13 +1388,17 @@ export class GatewayReasoner implements Reasoner {
       if (isByok && byokCandidateIndex < byokCandidateKeys.length - 1) {
         byokCandidateIndex++;
         transientRetries = 0;
-        networkRetries = 0;
         compatibilityRetries = 0;
         continue;
       }
-      if (networkRetries < MAX_TRANSIENT_RETRIES) {
-        const waitMs = Math.min(2 ** (networkRetries + 1) * 500, MAX_RETRY_WAIT_MS);
-        networkRetries++;
+      if (transientRetries < MAX_TRANSIENT_RETRIES) {
+        const waitMs = Math.ceil(Math.min(2 ** (transientRetries + 1) * 500, 8_000) * (0.5 + Math.random()));
+        if (retryWaitMs + waitMs > MAX_RETRY_WAIT_MS) {
+          if (isLocalModel) return { action: "give_up", reason: message.includes("air_gapped_runner_offline") ? message : `air_gapped_runner_offline: ${message}` };
+          return { action: "give_up", reason: `reasoner gateway network error: ${message}` };
+        }
+        transientRetries++;
+        retryWaitMs += waitMs;
         await new Promise((resolve) => setTimeout(resolve, waitMs));
         continue;
       }
@@ -1415,7 +1418,6 @@ export class GatewayReasoner implements Reasoner {
       if (isByok && byokCandidateIndex < byokCandidateKeys.length - 1 && isByokRotationFailure(resp.status, detail)) {
         byokCandidateIndex++;
         transientRetries = 0;
-        networkRetries = 0;
         compatibilityRetries = 0;
         continue;
       }
@@ -1424,8 +1426,9 @@ export class GatewayReasoner implements Reasoner {
       const wait = transientRetries < MAX_TRANSIENT_RETRIES
         ? retryDelayMs(resp.status, resp.headers, detail, transientRetries)
         : undefined;
-      if (wait !== undefined) {
+      if (wait !== undefined && retryWaitMs + wait <= MAX_RETRY_WAIT_MS) {
         transientRetries++;
+        retryWaitMs += wait;
         await new Promise((r) => setTimeout(r, wait));
         continue;
       }
