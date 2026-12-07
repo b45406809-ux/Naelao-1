@@ -195,6 +195,23 @@ describe("unpriced scheduled Knowledge refresh usage receipts", () => {
 });
 
 describe("generic micro-USD usage receipt", () => {
+  it("binds tenant identity to HMAC and deduplicates ten concurrent v2 retries", async () => {
+    const h = harness();
+    const unauthorized = await worker.fetch(new Request("https://billing.test/billing/usage", { method: "POST",
+      headers: { "content-type": "application/json", "x-naelao-tenant-id": "org-a", "x-naelao-internal-token": "bad" },
+      body: JSON.stringify({ schema_version: 2, event_type: "storage_bytes_written", quantity: 10, unit: "bytes",
+        space_id: "space-a", payer_kind: "unknown", org_id: "org-b", idempotency_key: "concurrent-retry" }),
+    }), h.env as never, {} as never);
+    expect(unauthorized.status).toBe(403);
+    const body = { schema_version: 2, event_type: "storage_bytes_written", quantity: 10, unit: "bytes",
+      space_id: "space-a", payer_kind: "unknown", org_id: "org-b", idempotency_key: "concurrent-retry" };
+    const responses = await Promise.all(Array.from({ length: 10 }, () => h.post("/billing/usage", body)));
+    expect(responses.every((response) => response.status === 200 || response.status === 201)).toBe(true);
+    expect(h.db.db.prepare("SELECT org_id,COUNT(*) AS count FROM usage_events GROUP BY org_id").all()).toEqual([{ org_id: "org-a", count: 1 }]);
+    expect(h.queueState.messages).toHaveLength(1);
+    expect((await Promise.all(responses.map((response) => response.json()))).filter((result) => result.recorded === true)).toHaveLength(1);
+  });
+
   it("records every approved-unpriced event type at zero and reports recorded-not-charged totals", async () => {
     const h = harness();
     const eventTypes = ["storage_bytes_written", "storage_bytes_deleted", "connector_calls", "browser_minutes", "browser_snapshots",
