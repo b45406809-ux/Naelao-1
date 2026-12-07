@@ -3,6 +3,7 @@ import { codeExec } from "./prebuilt/code-exec.js";
 import { analyzeJustBashCommand, executeJustBash, justBashEnabled, StagedWorkspaceFs } from "./just-bash-shell.js";
 import { virtualFsRead, virtualFsWrite } from "./r2-workspace.js";
 import { workspacePrefix } from "./types.js";
+import { normalizeWorkspacePath } from "./workspace-paths.js";
 
 function createEnv(extra: Record<string, unknown> = {}) {
   const store = new Map<string, Uint8Array>();
@@ -126,6 +127,18 @@ describe("just-bash Tier 1 shell", () => {
     expect(await virtualFsRead({ ...env, workspaceFileScope: undefined } as never, "src/new.ts")).toBeNull();
     await expect(bash(env, "echo hi > src/allowed.ts")).resolves.toMatchObject({ virtual: true });
     expect(await virtualFsRead(env as never, "src/allowed.ts")).toBe("hi\n");
+  });
+
+  it("normalizes or rejects adversarial workspace paths without crossing project boundaries", () => {
+    for (const path of ["../../other-project/x", "/spaces/OTHER/projects/p/workspace/secret", "bad\0path", "/etc/passwd"]) {
+      expect(() => normalizeWorkspacePath(path)).toThrow();
+    }
+    expect(normalizeWorkspacePath("src/%2e%2e/secret")).toBe("src/%2e%2e/secret");
+    const long = `src/${"a".repeat(4_096)}`;
+    expect(normalizeWorkspacePath(long)).toBe(long);
+    expect(normalizeWorkspacePath("assets/🪷.png")).toBe("assets/🪷.png");
+    expect(normalizeWorkspacePath("docs/rtl-\u202e-name.txt")).toBe("docs/rtl-\u202e-name.txt");
+    expect(normalizeWorkspacePath("src\\nested\\file.ts")).toBe("src/nested/file.ts");
   });
 
   it("conflicts when another writer changed a file after the script first read it", async () => {
