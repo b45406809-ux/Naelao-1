@@ -749,7 +749,7 @@ export function decisionFromToolCall(call: ToolCall): ReasonDecision | null {
       // The intent is unambiguous, so accept those instead of giving up the whole turn.
       const pick = (obj: Record<string, unknown> | undefined): string | undefined => {
         if (!obj) return undefined;
-        for (const key of ["command", "commands", "cmd", "script", "code", "input", "shell"]) {
+        for (const key of ["command", "commands", "cmd", "script", "code", "input", "line", "shell"]) {
           const value = obj[key];
           if (typeof value === "string" && value.trim()) return value;
           if (Array.isArray(value) && value.length && value.every((line) => typeof line === "string")) return (value as string[]).join("\n");
