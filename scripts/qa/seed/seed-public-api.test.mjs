@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createPublicApiClient, resolveApiBaseUrl, seedFreshSpace, seedPrivateBot, seedOwnerChat, seedFreshBotAndOwnerChat, unseedFreshSpace } from "./seed-public-api.mjs";
+import { createPublicApiClient, resolveApiBaseUrl, seedFreshSpace, seedPrivateBot, seedOwnerChat, seedFreshBotAndOwnerChat, seedPublicFile, unseedFreshSpace } from "./seed-public-api.mjs";
 
 test("public seed API only accepts staging or loopback targets", () => {
   assert.equal(resolveApiBaseUrl(undefined), "http://127.0.0.1:8787");
@@ -113,6 +113,41 @@ test("uncertain owner chat creation reconciles its private primary chat without 
   const result = await seedOwnerChat({ client, spaceId: "space-9", botId: "bot-9", batchId: "batch-9" });
   assert.equal(result.reconciled, true);
   assert.equal(creates, 1);
+});
+
+test("public file seed is idempotent and reconciles a lost create response", async () => {
+  let listed = 0;
+  let created = 0;
+  const file = { artifact_id: "artifact-1", filename: "naelao-qa-file-1.txt" };
+  const client = {
+    async listArtifacts() { listed += 1; return listed < 2 ? [] : [file]; },
+    async createArtifact() { created += 1; throw new Error("qa_seed_request_outcome_unknown"); },
+  };
+  const result = await seedPublicFile({ client, spaceId: "space-1", batchId: "file-1" });
+  assert.equal(result.reconciled, true);
+  assert.equal(result.file.artifact_id, "artifact-1");
+  assert.equal(created, 1);
+  assert.equal((await seedPublicFile({ client: { ...client, async listArtifacts() { return [file]; } }, spaceId: "space-1", batchId: "file-1" })).created, false);
+});
+
+test("public seed client lists and creates text artifacts through Product API routes", async () => {
+  const calls = [];
+  const fetcher = async (url, init) => {
+    calls.push({ url: String(url), init });
+    const path = new URL(url).pathname;
+    if (path.endsWith("/end-users/login")) return Response.json({ end_user_id: "owner-1", session_token: "nps_test" });
+    if (path.endsWith("/artifacts")) return init.method === "POST"
+      ? Response.json({ artifact_id: "artifact-2", filename: "naelao-qa-file-2.txt" }, { status: 201 })
+      : Response.json({ data: [] });
+    return Response.json({});
+  };
+  const client = createPublicApiClient({ baseUrl: "http://127.0.0.1:8787", productId: "product-1", fetcher });
+  await client.login("qa@example.test", "secret");
+  assert.deepEqual(await client.listArtifacts("space-2"), []);
+  await client.createArtifact("space-2", "naelao-qa-file-2.txt", "synthetic");
+  const create = calls[2];
+  assert.equal(new URL(create.url).pathname, "/v1/spaces/space-2/artifacts");
+  assert.deepEqual(JSON.parse(create.init.body), { filename: "naelao-qa-file-2.txt", content_type: "text/plain; charset=utf-8", content: "synthetic" });
 });
 
 test("public seed client uses Product routes and explicitly creates a private Bot and owner Chat", async () => {

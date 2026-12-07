@@ -127,6 +127,18 @@ export function createPublicApiClient({ baseUrl, productId, fetcher = fetch }) {
         body: { project_id: bot, title, thread_tier: "tier_4_scratchpad", thread_kind: "primary" },
       });
     },
+    async listArtifacts(spaceId) {
+      const id = safeId(spaceId, "space_id");
+      const result = await request(`/spaces/${id}/artifacts?limit=200`, { productScoped: false });
+      if (!Array.isArray(result.data)) throw new Error("qa_seed_artifacts_response_invalid");
+      if (result.has_more) throw new Error("qa_seed_artifacts_pagination_unsupported");
+      return result.data;
+    },
+    async createArtifact(spaceId, filename, content) {
+      const id = safeId(spaceId, "space_id");
+      return request(`/spaces/${id}/artifacts`, { method: "POST", productScoped: false,
+        body: { filename, content_type: "text/plain; charset=utf-8", content } });
+    },
     async deleteSpace(spaceId) {
       const id = safeId(spaceId, "space_id");
       return request(`/spaces/${id}`, { method: "DELETE", productScoped: false });
@@ -145,6 +157,32 @@ export function qaBotName(batchId) {
 
 export function qaOwnerChatTitle(batchId) {
   return `${qaSpaceName(batchId)} Owner Chat`;
+}
+
+export function qaFileName(batchId) {
+  // Batch IDs are restricted to a filename-safe alphabet by qaSpaceName.
+  return `naelao-qa-${batchId}.txt`;
+}
+
+export function qaFileContent(batchId) {
+  return `Naelao QA fixture ${batchId}\nSynthetic public API seed file.\n`;
+}
+
+export async function seedPublicFile({ client, spaceId, batchId }) {
+  const filename = qaFileName(batchId);
+  const matches = (await client.listArtifacts(spaceId)).filter((item) => item?.filename === filename);
+  if (matches.length > 1) throw new Error("qa_seed_duplicate_batch_files");
+  if (matches.length === 1) return { file: matches[0], created: false };
+  try {
+    const file = await client.createArtifact(spaceId, filename, qaFileContent(batchId));
+    if (typeof file.artifact_id !== "string" || file.filename !== filename) throw new Error("qa_seed_file_create_response_invalid");
+    return { file, created: true };
+  } catch (error) {
+    const reconciled = (await client.listArtifacts(spaceId)).filter((item) => item?.filename === filename);
+    if (reconciled.length === 1) return { file: reconciled[0], created: false, reconciled: true };
+    if (reconciled.length > 1) throw new Error("qa_seed_duplicate_batch_files");
+    throw error;
+  }
 }
 
 async function reconcileNamedResource(list, name, label) {
@@ -253,10 +291,12 @@ export async function runCli(env = process.env, argv = process.argv.slice(2), fe
   if (args.command === "seed") {
     const result = await seedFreshSpace({ client, batchId });
     const botSeed = await seedFreshBotAndOwnerChat({ client, space: result.space, batchId });
+    const fileSeed = await seedPublicFile({ client, spaceId: result.space.id, batchId });
     return JSON.stringify({ batch_id: batchId, space_created: result.created,
       space: { id: result.space.id, name: result.space.name, status: result.space.space_status ?? result.space.status },
       bot: { id: botSeed.bot.id, name: botSeed.bot.name, created: botSeed.botCreated },
-      owner_chat: { id: botSeed.chat.id, title: botSeed.chat.title, created: botSeed.chatCreated } });
+      owner_chat: { id: botSeed.chat.id, title: botSeed.chat.title, created: botSeed.chatCreated },
+      file: { id: fileSeed.file.artifact_id, filename: fileSeed.file.filename, created: fileSeed.created } });
   }
   return JSON.stringify({ batch_id: batchId, ...(await unseedFreshSpace({ client, batchId })) });
 }
