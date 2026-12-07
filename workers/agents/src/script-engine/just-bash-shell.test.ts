@@ -188,6 +188,38 @@ describe("just-bash Tier 1 shell", () => {
     expect(await virtualFsRead(env as never, "a.txt")).toBeNull();
   });
 
+  it("preflights the whole script before one container fallback and never commits Tier 1 writes", async () => {
+    const calls: Array<{ tier: number; args: Record<string, unknown> }> = [];
+    const command = "echo staged > before-escalation.txt; git status";
+    const run = vi.fn(async (request: { tier: number; args: Record<string, unknown> }) => {
+      calls.push(request);
+      return { ok: true, output: { exit_code: 0, stdout: "container completed", stderr: "" }, actual_tier: 6, tier: 6 };
+    });
+    const { env } = createEnv({ codeRunner: { run }, maxTier: 6 });
+
+    await expect(bash(env, command)).resolves.toMatchObject({ actual_tier: 6 });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.tier).toBe(6);
+    expect(calls[0]?.args).toMatchObject({ commands: command });
+    expect(await virtualFsRead(env as never, "before-escalation.txt")).toBeNull();
+  });
+
+  it("does not retry a failed container fallback or publish staged Tier 1 writes", async () => {
+    const calls: Array<{ tier: number; args: Record<string, unknown> }> = [];
+    const command = "echo staged > before-failure.txt; git status";
+    const run = vi.fn(async (request: { tier: number; args: Record<string, unknown> }) => {
+      calls.push(request);
+      return { ok: false, error: "container_failed", tier: 6, actual_tier: 6 };
+    });
+    const { env } = createEnv({ codeRunner: { run }, maxTier: 6 });
+
+    await expect(bash(env, command)).rejects.toThrow();
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.tier).toBe(6);
+    expect(calls[0]?.args).toMatchObject({ commands: command });
+    expect(await virtualFsRead(env as never, "before-failure.txt")).toBeNull();
+  });
+
   it("routes platform CLI words through resolve/cli first and refuses further re-runs", async () => {
     const { env } = createEnv();
     const fetchMarkdown = vi.fn(async () => ({ url: "https://example.com/g", status: 200, content: "# Guide", content_type: "text/markdown", format: "markdown" }));
