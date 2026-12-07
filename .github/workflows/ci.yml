@@ -111,6 +111,10 @@ jobs:
         if: always()
         run: node infra/scripts/quality-inventory.mjs --check
 
+      - name: Check capability scoreboard is current
+        if: always()
+        run: node scripts/qa/generate-scoreboard.mjs --check
+
   lint:
     name: Lint
     runs-on: ubuntu-latest
