@@ -9,7 +9,7 @@ const SECRET = "test-secret";
 const migration = (name: string) => readFileSync(join(__dirname, "../../../infra/migrations", name), "utf8");
 const USAGE_EVENTS = `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL DEFAULT (datetime('now')),
   event_hash TEXT,schema_version INTEGER NOT NULL DEFAULT 1,unit TEXT,rate_card_version TEXT,cost_credits INTEGER,project_id TEXT,run_id TEXT,provider TEXT,model_id TEXT,payer_kind TEXT,decision TEXT,metadata_json TEXT,
-  service_identity_id TEXT,service_authorization_revision TEXT)`;
+  service_identity_id TEXT,service_authorization_revision TEXT,charge_micros INTEGER,provider_cost_micros INTEGER)`;
 
 function makeDb() {
   const d1 = createFakeD1([USAGE_EVENTS, migration("0098_llm_token_reservations.sql"), migration("0312_usage_events_token_split.sql"), migration("0152_decision_call_reservations.sql"),
@@ -82,6 +82,19 @@ describe("llm reservation trim", () => {
     }
     expect(db.db.prepare("SELECT COUNT(*) AS n FROM usage_events WHERE run_id='group-run' AND event_type='llm_tokens'").get())
       .toEqual({ n: 1 });
+  });
+
+  it("stores provider priced LLM settlement in micro-USD and leaves integer credits unset", async () => {
+    const db = makeDb();
+    await post(db, "/internal/usage/llm-tokens/reservations/reserve", {
+      reservation_id: "micros:1", run_id: "micros", space_id: "s", estimated_tokens: 500,
+    });
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/settle", {
+      run_id: "micros", actual_tokens: 100, model_id: "openrouter/example/model", cost_credits: 1,
+      provider_cost_usd: 0.005,
+    })).status).toBe(200);
+    expect(db.db.prepare("SELECT cost_credits,provider_cost_micros,charge_micros FROM usage_events WHERE run_id='micros'").get())
+      .toEqual({ cost_credits: null, provider_cost_micros: 5_000, charge_micros: 5_750 });
   });
 
   it("rejects group attribution without both its payer and bot owner", async () => {

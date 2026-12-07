@@ -20,7 +20,7 @@ import { usageSummaryHandler } from "./usage-summary.js";
 import { Hono } from "hono";
 import { checkQuota, checkWindowedQuota, recordUsageEvent, getUsageSummary, PLAN_LIMITS, llmReservationAdmission, sttReservationAdmission, getSttUsageSummary } from "./quota.js";
 import { handleLemonSqueezyWebhook, markEventProcessedOnce, recordPlatformPlanSubscription, recordProductUserPlanSubscription, sha256Hex, unmarkEventProcessed } from "./lemon-squeezy.js";
-import { normalizePlanTier, PLANS, BILLING_CORE_RATE_CARD_VERSION, RATE_CARD_VERSION } from "@naelao/billing-core";
+import { normalizePlanTier, PLANS, BILLING_CORE_RATE_CARD_VERSION, RATE_CARD_VERSION, chargeMicrosFromProviderCost, providerCostMicrosFromUsd } from "@naelao/billing-core";
 import { registerPartnerPortalRoutes } from "./partner-portal.js";
 import { reconcileDeveloperPayouts } from "./payout-reconciliation.js";
 import { dispatchDunningOutbox } from "./dunning-outbox.js";
@@ -941,7 +941,7 @@ app.post("/internal/usage/llm-tokens/reservations/release", async (c) => {
 app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";
   const body = await c.req.json<{
-    run_id?: string; actual_tokens?: number; model_id?: string; cost_credits?: number; rate_card_version?: string;
+    run_id?: string; actual_tokens?: number; model_id?: string; cost_credits?: number; rate_card_version?: string; provider_cost_usd?: number;
     /** B2: provider-reported split; actual_tokens stays the total. */
     input_tokens?: number; output_tokens?: number;
     /** B2: dynamic price evidence was missing so cost_credits is 0; recorded as metadata only. */
@@ -953,6 +953,7 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
     || (body.price_missing !== undefined && typeof body.price_missing !== "boolean") || (body.actual_tokens ?? -1) < 0
     || (body.model_id !== undefined && (typeof body.model_id !== "string" || body.model_id.length < 1 || body.model_id.length > 160))
     || (body.cost_credits !== undefined && (!Number.isSafeInteger(body.cost_credits) || body.cost_credits < 0))
+    || (body.provider_cost_usd !== undefined && (!Number.isFinite(body.provider_cost_usd) || body.provider_cost_usd < 0 || body.provider_cost_usd > 1_000_000))
     || (body.rate_card_version !== undefined && (typeof body.rate_card_version !== "string" || body.rate_card_version.length < 1 || body.rate_card_version.length > 80))) return c.json({ error_code: "bad_request" }, 400);
   const prior = await c.env.PLATFORM_DB.prepare("SELECT actual_tokens FROM llm_token_run_settlements WHERE org_id=? AND run_id=?").bind(orgId, body.run_id).first<{ actual_tokens: number }>();
   if (prior) return c.json({ settled: true, deduplicated: true, actual_tokens: prior.actual_tokens });
@@ -972,12 +973,15 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
     : body.model_id?.startsWith("@cf/") ? "cloudflare"
       : body.model_id?.startsWith("claude-") ? "anthropic" : body.model_id?.startsWith("gemini") ? "google"
         : body.model_id?.includes("/") ? body.model_id.split("/")[0] ?? "unknown" : "unknown";
+  const providerCostMicros = body.provider_cost_usd === undefined ? undefined : providerCostMicrosFromUsd(body.provider_cost_usd);
+  const chargeMicros = body.provider_cost_usd === undefined ? undefined : chargeMicrosFromProviderCost(body.provider_cost_usd);
   // Migration 0312 (token split) and 0309 (metadata_json) columns are named only when the caller supplied values.
   const extraColumns: string[] = [];
   const extraValues: Array<string | number> = [];
   if (body.input_tokens !== undefined) { extraColumns.push("input_tokens"); extraValues.push(body.input_tokens); }
   if (body.output_tokens !== undefined) { extraColumns.push("output_tokens"); extraValues.push(body.output_tokens); }
   if (body.price_missing === true) { extraColumns.push("metadata_json"); extraValues.push(JSON.stringify({ price_missing: true })); }
+  if (providerCostMicros !== undefined) { extraColumns.push("provider_cost_micros", "charge_micros"); extraValues.push(providerCostMicros, chargeMicros!); }
   const batch = await c.env.PLATFORM_DB.batch([
     c.env.PLATFORM_DB.prepare("UPDATE llm_token_reservations SET status='settled',updated_at=? WHERE org_id=? AND run_id=? AND status='held'").bind(now, orgId, body.run_id),
     c.env.PLATFORM_DB.prepare("INSERT OR IGNORE INTO llm_token_run_settlements(org_id,run_id,actual_tokens,settled_at) VALUES(?,?,?,?)").bind(orgId, body.run_id, body.actual_tokens, now),
@@ -985,7 +989,7 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
       (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id${extraColumns.map(c => `,${c}`).join("")})
       VALUES(?,?,?,'llm_tokens',?,?,?,2,'tokens',?,?,?,?,?,'plan_quota','charged',?,?,?,?,?${extraColumns.map(() => ",?").join("")})`)
       .bind(eventId, orgId, held.space_id, body.actual_tokens, now, eventHash,
-        body.rate_card_version ?? null, body.cost_credits ?? null, body.model_id ? provider : null, body.model_id ?? null,
+        body.rate_card_version ?? null, providerCostMicros === undefined ? body.cost_credits ?? null : null, body.model_id ? provider : null, body.model_id ?? null,
         body.run_id, held.service_identity_id, held.service_authorization_revision, held.payer_user_id, held.bot_owner_id, held.group_id, ...extraValues),
   ]);
   if ((batch[2]?.meta.changes ?? 0) > 0 && (body.actual_tokens ?? 0) > 0) {
@@ -995,7 +999,8 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
       event_id: eventId, event_hash: eventHash, recorded_at: now, schema_version: 2, unit: "tokens",
       payer_kind: "plan_quota", decision: "charged",
       ...(body.rate_card_version ? { rate_card_version: body.rate_card_version } : {}),
-      ...(body.cost_credits !== undefined ? { cost_credits: body.cost_credits } : {}),
+      ...(body.cost_credits !== undefined && providerCostMicros === undefined ? { cost_credits: body.cost_credits } : {}),
+      ...(body.provider_cost_usd !== undefined ? { provider_cost_micros: providerCostMicros, charge_micros: chargeMicros } : {}),
       ...(body.input_tokens !== undefined ? { input_tokens: body.input_tokens } : {}),
       ...(body.output_tokens !== undefined ? { output_tokens: body.output_tokens } : {}),
       ...(body.price_missing === true ? { price_missing: true } : {}),

@@ -12467,6 +12467,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         await this.settleLlmTokenReservation(tenantId, runId, tokensUsed, notes, {
           model_id: model ?? DEFAULT_WORKING_MODEL, cost_credits: tokenCredits,
           rate_card_version: runRateCard,
+          ...(billedFromProviderCost && providerCostUsd !== undefined ? { provider_cost_usd: providerCostUsd } : {}),
           ...tokenSplit, ...(priceMissing ? { price_missing: true } : {}),
         });
       } else if (tokensUsed && this.env.BILLING_WORKER) {
@@ -12757,7 +12758,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   private async settleLlmTokenReservation(
     tenantId: string, runId: string, actualTokens: number, notes: string[],
-    usage?: { model_id: string; cost_credits: number; rate_card_version: string; input_tokens?: number; output_tokens?: number; price_missing?: boolean },
+    usage?: { model_id: string; cost_credits: number; rate_card_version: string; input_tokens?: number; output_tokens?: number; price_missing?: boolean; provider_cost_usd?: number },
   ): Promise<void> {
     if (!this.env.BILLING_WORKER) { notes.push("Billing: monthly LLM quota reservation service is unavailable."); return; }
     try {
