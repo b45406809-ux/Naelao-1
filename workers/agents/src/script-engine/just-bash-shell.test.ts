@@ -180,6 +180,32 @@ describe("just-bash Tier 1 shell", () => {
     expect(await analyzeJustBashCommand("naelao project agents list")).toMatchObject({ runnable: true });
   });
 
+  it("rejects unknown commands hidden by wrappers across a deterministic 1,000-script corpus", async () => {
+    const wrappers = [
+      (cmd: string) => `xargs ${cmd}`,
+      (cmd: string) => `xargs -I{} ${cmd} {}`,
+      (cmd: string) => `timeout 2 ${cmd}`,
+      (cmd: string) => `env MODE=test ${cmd}`,
+      (cmd: string) => `command ${cmd}`,
+      (cmd: string) => `nohup ${cmd}`,
+      (cmd: string) => `echo $( ${cmd} )`,
+      (cmd: string) => `run() { ${cmd}; }; run`,
+    ];
+    const allowed = new Set(["cat", "echo", "true", "false", "grep", "head", "pwd", "mkdir"]);
+    let seed = 0x12ab34cd;
+    const next = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed; };
+    for (let index = 0; index < 1_000; index++) {
+      const unknown = `naelao_fuzz_${index}`;
+      const shape = next() % (wrappers.length + 1);
+      const command = shape === 0 ? `${unknown} arg` : wrappers[shape - 1]!(unknown);
+      const analysis = await analyzeJustBashCommand(command);
+      expect(analysis.runnable, `${command} must not reach the interpreter's command lookup`).toBe(false);
+      expect(analysis.commands).toContain(unknown);
+      const safe = [...allowed][next() % allowed.size]!;
+      await expect(analyzeJustBashCommand(`${safe} ${index}`)).resolves.toMatchObject({ runnable: true });
+    }
+  });
+
   it("escalates a native command through the normal container path instead of running it here", async () => {
     const run = vi.fn(async () => ({ ok: true, output: "from container", tier: 6, duration_ms: 1, tokens_used: 0 }));
     const { env } = createEnv({ codeRunner: { run }, maxTier: 6 });

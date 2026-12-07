@@ -58,7 +58,31 @@ const SHELL_BUILTINS = new Set([
 const NOT_ANALYZABLE = new Set(["eval", "source", ".", "bash", "sh", "exec"]);
 /** Commands whose arguments may name further commands; those names are authorized and checked too. */
 const COMMAND_WRAPPERS = new Set(["xargs", "timeout", "env", "time", "command", "builtin", "nohup", "find"]);
+const WRAPPER_VALUE_OPTIONS = new Set(["-I", "-d", "-n", "-P", "-s", "-E", "--delimiter", "--max-args", "--max-procs", "--replace", "--signal", "--kill-after"]);
 const MAX_STAGED_BYTES = 8 * 1024 * 1024;
+
+/** Find the executable hidden in a supported wrapper invocation; unknown literal words must fail closed. */
+function wrappedExecutable(name: string, args: Array<string | null>): string | null {
+  if (name === "find") return null;
+  let index = 0;
+  if (name === "timeout") {
+    while (args[index]?.startsWith("-") && args[index] !== "-") {
+      const option = args[index++]!;
+      if (WRAPPER_VALUE_OPTIONS.has(option)) index++;
+    }
+    if (args[index] && !args[index]!.startsWith("-")) index++; // duration
+  } else {
+    while (args[index]?.startsWith("-") && args[index] !== "-") {
+      const option = args[index++]!;
+      if (WRAPPER_VALUE_OPTIONS.has(option)) index++;
+    }
+    if (name === "env") {
+      while (args[index] && /^[A-Za-z_][A-Za-z0-9_]*=/.test(args[index]!)) index++;
+    }
+  }
+  const executable = args[index];
+  return executable && !executable.startsWith("-") ? executable : null;
+}
 
 const justBashNames = (mod: JustBashModule) => new Set(mod.getCommandNames().filter((name) => !NOT_ANALYZABLE.has(name)));
 type DefineCommand = JustBashModule["defineCommand"];
@@ -136,9 +160,8 @@ export async function analyzeJustBashCommand(command: string, isPlatform: (name:
           if (entry.name === "find" && entry.args.some((arg) => arg === "-exec" || arg === "-execdir")) {
             failure ??= "find_exec_not_analyzable";
           }
-          if (entry.name !== "find") {
-            for (const arg of entry.args) if (arg && (known.has(arg) || SHELL_BUILTINS.has(arg) || isPlatform(arg) || NOT_ANALYZABLE.has(arg) || NATIVE_HINTS.has(arg))) names.push(arg);
-          }
+          const executable = wrappedExecutable(entry.name, entry.args);
+          if (executable) names.push(executable);
         }
         for (const name of names) if (!commands.includes(name)) commands.push(name);
       }
