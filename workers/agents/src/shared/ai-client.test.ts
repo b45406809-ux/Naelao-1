@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OPENROUTER_CHEAPEST_PROVIDER_ROUTING } from "@naelao/billing-core";
+import { OPENROUTER_CHEAPEST_PROVIDER_ROUTING, openRouterRoutingForSpeed } from "@naelao/billing-core";
 import {
   buildUniversalBody,
   byokKeyFieldForModel,
@@ -66,6 +66,14 @@ describe("speed tiers and GLM thinking in the request body", () => {
     const body = JSON.parse(buildUniversalBody({ ctx: {} as never, query,
       providerRouting: { provider: { sort: "throughput", require_parameters: true, quantizations: ["fp8"] } } }));
     expect(body.provider).toEqual({ sort: "throughput", require_parameters: true, quantizations: ["fp8"] });
+  });
+  it("serializes each product speed tier's routing without dropping provider caps", () => {
+    for (const tier of ["standard", "fast", "very_fast", "ultra"] as const) {
+      const routing = openRouterRoutingForSpeed(tier);
+      const body = JSON.parse(buildUniversalBody({ ctx: {} as never, query,
+        providerRouting: routing }));
+      expect(body.provider).toEqual(routing.provider);
+    }
   });
   it("maps light thinking to a low effort and deep thinking to enabled reasoning", () => {
     const light = JSON.parse(buildUniversalBody({ ctx: {} as never, query, reasoning: { param: "openrouter_reasoning", level: "light" } }));

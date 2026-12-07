@@ -9423,6 +9423,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       contextWindowTokens: contextWindowForModel(body.model ?? DEFAULT_WORKING_MODEL),
       fallbacks: authorizedFailoversForModel(body.model ?? DEFAULT_WORKING_MODEL, this.resolveFailoverChain(body.model ?? DEFAULT_WORKING_MODEL, body.apiKey ?? "")),
       ...(reasoningRequest ? { reasoning: reasoningRequest } : {}),
+      ...(runSpeed ? { speedLevel: runSpeed } : {}),
       ...(runSpeed ? { providerRouting: openRouterRoutingForSpeed(runSpeed) } : {}),
       // The agent's OWN identity and instructions. Loaded from R2 on every run since the script
       // engine was built, and never once handed to the model — see ReasonerDeps.agentPrompt.

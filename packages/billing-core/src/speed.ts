@@ -76,6 +76,18 @@ export function speedBadge(multiplier: number): string {
   return multiplier === 1 ? "" : `×${multiplier}`;
 }
 
+const SPEED_LABELS: Record<Exclude<SpeedLevel, "standard">, string> = {
+  fast: "Fast",
+  very_fast: "Very fast",
+  ultra: "Ultra",
+};
+
+/** Explain OpenRouter's empty-endpoint response with the selected tier and a safe fallback. */
+export function speedNoEndpointAdvice(level: SpeedLevel | undefined, status: number, detail: string): string | undefined {
+  if (!level || level === "standard" || status !== 404 || !/no\s+(?:available\s+)?endpoints?/i.test(detail)) return undefined;
+  return `OpenRouter has no endpoints for ${SPEED_LABELS[level]} speed right now. Choose Standard speed and retry.`;
+}
+
 export function speedOptions(): SpeedOption[] {
   return SPEED_LEVELS.map((level) => {
     const row = SPEED_TABLE[level];

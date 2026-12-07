@@ -18,7 +18,7 @@ import type { UniversalAgentManifest } from "@naelao/agent-sdk";
 import { composeUniversalPrompt } from "./prompt-assembly.js";
 import type { PlannerQuestion, Reasoner, ReasonDecision, ReasonerUsage } from "./loop.js";
 import type { Embedder } from "./types.js";
-import { contextWindowForModel, estimateRequestCostCredits, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, type OpenRouterProviderRouting } from "@naelao/billing-core";
+import { contextWindowForModel, estimateRequestCostCredits, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, speedNoEndpointAdvice, type OpenRouterProviderRouting, type SpeedLevel } from "@naelao/billing-core";
 import type { MediaClient } from "../shared/openrouter-media.js";
 import { auditPayloadHash, type AuditDispatchGate } from "../shared/audit-gate.js";
 import { boundReasonerRequestContext } from "./request-context-budget.js";
@@ -92,6 +92,8 @@ export interface ReasonerDeps {
   reasoning?: ReasoningRequest;
   /** Speed-tier provider routing (billing-core's openRouterRoutingForSpeed); absent = standard. */
   providerRouting?: { provider: OpenRouterProviderRouting };
+  /** Selected non-standard speed tier, used to explain an OpenRouter 404 with no endpoints. */
+  speedLevel?: SpeedLevel;
   /** Authenticated product end user's saved language preference; explicit turn language wins. */
   preferredLanguage?: string;
   /**
@@ -1395,7 +1397,8 @@ export class GatewayReasoner implements Reasoner {
       }
       return {
         action: "give_up",
-        reason: `reasoner gateway error ${resp.status}${detail ? `: ${detail.slice(0, 400)}` : ""}`,
+        reason: speedNoEndpointAdvice(this.deps.speedLevel, resp.status, detail)
+          ?? `reasoner gateway error ${resp.status}${detail ? `: ${detail.slice(0, 400)}` : ""}`,
       };
     }
     break;
