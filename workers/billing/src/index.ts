@@ -9,6 +9,8 @@ import {
   readBoundedResponseJson,
   RequestBodyTooLargeError,
   requireInternalHmac,
+  verifyQaSeedRequest,
+  isQaLabTenant,
 } from "@naelao/http";
 import { usageSummaryHandler } from "./usage-summary.js";
 // G-D05: Billing worker — Lemon Squeezy webhooks, checkout, subscription sync.
@@ -29,7 +31,7 @@ import { isDevelopmentCheckoutAllowed } from "./checkout-policy.js";
 import { diagnoseBindingLimit, externalLimitAdmission, parseExternalLimits, type BindingLimit, type ExternalLimit } from "./composed-limits.js";
 import { legacyReserveQuoteRules, offeringReserveRules, resolveOfferingReserveRules } from "./managed-reserve-policy.js";
 import { isDunningEventMessage } from "@naelao/types";
-import { insertUsageEventRow } from "./usage-event-dao.js";
+import { insertUsageEventRow, insertUsageEventRows } from "./usage-event-dao.js";
 export { settleTemplateSubscriptionPayment } from "./settlement.js";
 
 export interface BillingEnv {
@@ -46,6 +48,8 @@ export interface BillingEnv {
   /** Shared inter-worker HMAC secret (mintInternalToken/requireInternalHmac, @naelao/http) —
    *  needed to call spaces worker's internal routes directly (bypassing naelao-router). */
   PLATFORM_SECRET: string;
+  QA_SEED_ENABLED?: string;
+  QA_SEED_SECRET?: string;
   PLATFORM_DB: D1Database;
   QUOTA_CACHE: KVNamespace;
   BILLING_EVENTS: Queue;
@@ -524,6 +528,91 @@ app.post("/billing/portal", async (c) => {
 // against is now the VERIFIED x-naelao-tenant-id header (the only field the HMAC signature
 // actually covers), never the request body.
 app.use("/billing/usage", requireInternalHmac((c) => (c as unknown as { env: BillingEnv }).env.PLATFORM_SECRET));
+
+async function billingQaSeedAllowed(c: { req: { raw: Request; header: (name: string) => string | undefined }; env: BillingEnv }, tenantId: string): Promise<boolean> {
+  return await verifyQaSeedRequest(c.req.raw, tenantId, {
+    environment: c.env.ENVIRONMENT,
+    enabled: c.env.QA_SEED_ENABLED,
+    secret: c.env.QA_SEED_SECRET,
+    platformSecret: c.env.PLATFORM_SECRET,
+  }) && await isQaLabTenant(c.env.PLATFORM_DB, tenantId);
+}
+
+const QA_SEED_BATCH_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
+const QA_SEED_ROW_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+
+app.post("/internal/qa/seed/usage-rows", async (c) => {
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!await billingQaSeedAllowed(c, tenantId)) return c.json({ error_code: "not_found" }, 404);
+  const body = await c.req.json().catch(() => null) as {
+    seed_batch_id?: unknown;
+    space_id?: unknown;
+    rows?: unknown;
+  } | null;
+  if (!body || typeof body.seed_batch_id !== "string" || !QA_SEED_BATCH_ID.test(body.seed_batch_id)
+    || typeof body.space_id !== "string" || !Array.isArray(body.rows) || body.rows.length < 1 || body.rows.length > 500) {
+    return c.json({ error_code: "invalid_qa_seed_batch" }, 400);
+  }
+  const seedBatchId = body.seed_batch_id;
+  const spaceId = body.space_id;
+  const space = await c.env.PLATFORM_DB.prepare("SELECT id FROM spaces WHERE id=? AND tenant_id=? AND status='active'")
+    .bind(spaceId, tenantId).first<{ id: string }>();
+  if (!space) return c.json({ error_code: "qa_seed_space_not_found" }, 404);
+  const now = Date.now();
+  const seen = new Set<string>();
+  const rows: Array<{ row_id: string; event_type: "api_call" | "llm_tokens"; quantity: number; recorded_at: string }> = [];
+  for (const raw of body.rows) {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return c.json({ error_code: "invalid_qa_seed_row" }, 400);
+    const row = raw as Record<string, unknown>;
+    if (typeof row.row_id !== "string" || !QA_SEED_ROW_ID.test(row.row_id) || seen.has(row.row_id)
+      || (row.event_type !== "api_call" && row.event_type !== "llm_tokens")
+      || !Number.isSafeInteger(row.quantity) || (row.quantity as number) < 1 || (row.quantity as number) > 5000
+      || typeof row.recorded_at !== "string") return c.json({ error_code: "invalid_qa_seed_row" }, 400);
+    const recorded = Date.parse(row.recorded_at);
+    if (!Number.isFinite(recorded) || recorded > now || new Date(recorded).toISOString() !== row.recorded_at) {
+      return c.json({ error_code: "invalid_qa_seed_timestamp" }, 400);
+    }
+    seen.add(row.row_id);
+    rows.push({ row_id: row.row_id, event_type: row.event_type, quantity: row.quantity as number, recorded_at: row.recorded_at });
+  }
+  const events = await Promise.all(rows.map(async (row) => {
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${tenantId}:qa:${seedBatchId}:${row.row_id}`));
+    const eventHash = Array.from(new Uint8Array(digest)).map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    return {
+      id: `qa:${eventHash}`,
+      orgId: tenantId,
+      spaceId,
+      eventType: row.event_type,
+      quantity: row.quantity,
+      recordedAt: row.recorded_at,
+      eventHash,
+      schemaVersion: 2,
+      unit: row.event_type === "api_call" ? "invocations" : "tokens",
+      payerKind: "unknown",
+      decision: "not_billable",
+      seedBatchId,
+    };
+  }));
+  const result = await insertUsageEventRows(c.env.PLATFORM_DB, events);
+  if (result.inserted && rows.some((row) => row.event_type === "api_call")) {
+    await recordUsageEvent(c.env.QUOTA_CACHE, tenantId, "api_calls");
+  }
+  return c.json({ seed_batch_id: seedBatchId, ...result });
+});
+
+app.post("/internal/qa/unseed", async (c) => {
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!await billingQaSeedAllowed(c, tenantId)) return c.json({ error_code: "not_found" }, 404);
+  const body = await c.req.json().catch(() => null) as { seed_batch_id?: unknown } | null;
+  if (!body || typeof body.seed_batch_id !== "string" || !QA_SEED_BATCH_ID.test(body.seed_batch_id)) {
+    return c.json({ error_code: "invalid_qa_seed_batch" }, 400);
+  }
+  const result = await c.env.PLATFORM_DB.prepare("DELETE FROM usage_events WHERE org_id=? AND seed_batch_id=?")
+    .bind(tenantId, body.seed_batch_id).run();
+  if (result.meta.changes > 0) await recordUsageEvent(c.env.QUOTA_CACHE, tenantId, "api_calls");
+  return c.json({ seed_batch_id: body.seed_batch_id, deleted: result.meta.changes });
+});
+
 /** B2: meters that are recorded today but have no approved price (rate card `priced: false`, or no entry at all). They are stamped
  *  with the rate card version and cost_credits = 0 so the ledger shows "recorded, not charged" instead of a null cost. */
 const UNPRICED_RECORDED_EVENT_TYPES = new Set([

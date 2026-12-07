@@ -28,8 +28,7 @@ export interface UsageEventRowInput {
   seedBatchId?: string | null | undefined;
 }
 
-/** Product and QA event rows share this insert path; only the controlled QA caller supplies backdated timestamps/batch IDs. */
-export async function insertUsageEventRow(database: D1Database, event: UsageEventRowInput): Promise<{ inserted: boolean }> {
+function prepareUsageEventRow(database: D1Database, event: UsageEventRowInput): D1PreparedStatement {
   const columns = [
     "id", "org_id", "space_id", "event_type", "quantity", "recorded_at", "event_hash", "schema_version", "unit",
     "rate_card_version", "cost_credits", "project_id", "installation_id", "run_id", "provider", "model_id",
@@ -58,8 +57,21 @@ export async function insertUsageEventRow(database: D1Database, event: UsageEven
     columns.push("seed_batch_id");
     values.push(event.seedBatchId);
   }
-  const result = await database.prepare(
+  return database.prepare(
     `INSERT OR IGNORE INTO usage_events (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})`
-  ).bind(...values).run();
+  ).bind(...values);
+}
+
+/** Product and QA event rows share this insert path; only the controlled QA caller supplies backdated timestamps/batch IDs. */
+export async function insertUsageEventRow(database: D1Database, event: UsageEventRowInput): Promise<{ inserted: boolean }> {
+  const result = await prepareUsageEventRow(database, event).run();
   return { inserted: result.meta.changes > 0 };
+}
+
+/** Submit one bounded tenant-batch atomically and preserve per-row INSERT OR IGNORE idempotency. */
+export async function insertUsageEventRows(database: D1Database, events: UsageEventRowInput[]): Promise<{ inserted: number; deduplicated: number }> {
+  if (!events.length || events.length > 500) throw new Error("usage_event_batch_size_invalid");
+  const results = await database.batch(events.map(event => prepareUsageEventRow(database, event)));
+  const inserted = results.reduce((total, result) => total + Number(result.meta.changes > 0), 0);
+  return { inserted, deduplicated: results.length - inserted };
 }
