@@ -8,6 +8,8 @@
 
 **W1 D08b.M1.d checkpoint (2026-12-07):** confirmed the D06.M8.2 removal is still complete: no `grounded_answer` or `callWithNativeWebSearch` reference remains in the Agents or Knowledge workers. Added the closed Component Record. **Evidence: local source audit** — active native grounded-answer references = 0. **Ruling:** keep synthesis on normal web search/fetch results and ordinary inference billing; no separate provider answer path — cost if wrong: no standalone grounded-answer operation. **Outside changes seen:** none since `c3a9abfd`. **Next action:** D08b.M2.a, test fetch-page redirects (public→private, loop limit) and oversized compressed response handling.
 
+**W1 D08b.M2.a checkpoint (2026-12-07):** added coverage that a public redirect loop stops at the configured five-hop limit. Existing tests prove redirects are rechecked through SSRF before each request, private redirect targets are denied, unsupported schemes and long URLs are rejected, and streamed response text is cancelled and marked truncated at 100 KiB. Added the open Component Record. **Evidence: local** — Knowledge web-fetch suite passes 17/17; Knowledge typecheck and `git diff --check` pass. The text reader caps bytes after Fetch exposes its decoded body; no live network request was made. **Ruling:** keep the current 100 KiB content cap under the spec’s 4 MiB maximum — cost if wrong: large pages return shorter excerpts. **Blocked:** licensed 50-page snapshot set and T1 real-page comparison are absent. **Outside changes seen:** none since `9d3d7991`. **Next action:** D08b.M2.b, verify markdown conversion cap and honest truncation flag through the fetch-md path.
+
 
 
 

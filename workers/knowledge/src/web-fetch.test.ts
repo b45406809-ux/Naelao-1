@@ -261,6 +261,19 @@ describe("guarded Markdown web fetch", () => {
     expect(outbound).toHaveBeenCalledOnce();
   });
 
+  it("stops a public redirect loop after five hops", async () => {
+    const outbound = vi.fn(async () => new Response(null, {
+      status: 302,
+      headers: { location: "/again" },
+    }));
+    vi.stubGlobal("fetch", outbound);
+    const response = await request("https://loop.example/start");
+    expect(response.status).toBe(502);
+    await expect(response.json()).resolves.toMatchObject({ error_code: "bad_gateway", message: "redirect limit exceeded" });
+    expect(outbound).toHaveBeenCalledTimes(6);
+    expect(checkSsrf).toHaveBeenCalledTimes(6);
+  });
+
   it("bounds streamed body size and rejects unsupported URL schemes", async () => {
     vi.stubGlobal(
       "fetch",
