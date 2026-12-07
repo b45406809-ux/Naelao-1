@@ -94,6 +94,20 @@ describe("just-bash Tier 1 shell", () => {
     expect(await executeJustBash("curl -s https://example.com/ping", io)).toBeNull();
   });
 
+  it("scopes sqlite Durable Objects by tenant, project and database path", async () => {
+    const names: string[] = [];
+    const namespace = {
+      idFromName: (name: string) => { names.push(name); return name; },
+      get: () => ({ exec: async () => ({ ok: true, output: "1\n" }) }),
+    };
+    await bash(createEnv({ shellSqlite: namespace, tenantId: "tenant-a" }).env, "sqlite3 data.db 'select 1'");
+    await bash(createEnv({ shellSqlite: namespace, tenantId: "tenant-b" }).env, "sqlite3 data.db 'select 1'");
+    expect(names).toHaveLength(2);
+    expect(names[0]).toContain("tenant-a:project:proj-1:/workspace/data.db");
+    expect(names[1]).toContain("tenant-b:project:proj-1:/workspace/data.db");
+    expect(names[0]).not.toBe(names[1]);
+  });
+
   it("runs the owner's heredoc + mkdir -p + redirection example against the virtual FS", async () => {
     const { env } = createEnv();
     const out = await bash(env, "mkdir -p /workspace/artifacts && cat > /workspace/artifacts/x.md << 'EOF'\n# Title\n\nbody $HOME `date`\nEOF\ncat /workspace/artifacts/x.md | wc -l");
