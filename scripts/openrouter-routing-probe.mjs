@@ -34,9 +34,9 @@ const TIER_VARIANTS = {
 };
 const ROUTING_VARIANTS = {
   current_price: { sort: "price", require_parameters: true, max_price: PRICE_CEILING },
-  price_no_fp4: { sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], max_price: PRICE_CEILING },
+  price_no_fp4: { sort: "price", require_parameters: true, quantizations: NO_4BIT, max_price: PRICE_CEILING },
   price_fast_pref: { sort: "price", require_parameters: true, preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 }, max_price: PRICE_CEILING },
-  price_no_fp4_fast_pref: { sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 }, max_price: PRICE_CEILING },
+  price_no_fp4_fast_pref: { sort: "price", require_parameters: true, quantizations: NO_4BIT, preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 }, max_price: PRICE_CEILING },
   throughput: { sort: "throughput", require_parameters: true, max_price: PRICE_CEILING },
 };
 const VARIANTS = mode === "tiers" ? TIER_VARIANTS : Object.fromEntries(Object.entries(ROUTING_VARIANTS).map(([k, provider]) => [k, { provider }]));

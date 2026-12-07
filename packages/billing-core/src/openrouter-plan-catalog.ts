@@ -76,7 +76,7 @@ export type OpenRouterProviderRouting = { sort: string; require_parameters: bool
   max_price?: { prompt: number; completion: number } };
 
 export function openRouterProviderRouting(model: string): { provider: OpenRouterProviderRouting } | undefined {
-  return model.startsWith(OPENROUTER_MODEL_PREFIX) && isPlanCatalogModel(model)
+  return model.startsWith(OPENROUTER_MODEL_PREFIX)
     ? { provider: { ...OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider,
         quantizations: [...OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider.quantizations],
         preferred_min_throughput: { ...OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider.preferred_min_throughput },

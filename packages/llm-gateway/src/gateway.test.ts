@@ -10,6 +10,7 @@ import {
   streamLlm,
 } from "./gateway.js";
 import type { LlmRequest } from "./types.js";
+import { DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_OPENROUTER_ID, OPENROUTER_CHEAPEST_PROVIDER_ROUTING } from "@naelao/billing-core";
 
 afterEach(() => {
   resetLlmCircuitBreakers();
@@ -17,8 +18,12 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+it("keeps the legacy gateway default aligned with billing-core", () => {
+  expect(DEFAULT_LLM_MODEL).toBe(DEFAULT_WORKING_MODEL);
+});
+
 const request: LlmRequest = {
-  model: "openrouter/z-ai/glm-5.3-flash",
+  model: DEFAULT_LLM_MODEL,
   max_tokens: 128,
   messages: [{ role: "user", content: "hello" }],
 };
@@ -61,8 +66,8 @@ describe("LLM gateway (OpenRouter direct)", () => {
     expect(headers.has("x-api-key")).toBe(false);
     expect(headers.has("cf-aig-authorization")).toBe(false);
     const body = JSON.parse(String(init?.body));
-    expect(body.model).toBe("z-ai/glm-5.3-flash");
-    expect(body.provider).toEqual({ sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } });
+    expect(body.model).toBe(GLM_5_3_FLASH_OPENROUTER_ID);
+    expect(body.provider).toEqual(OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider);
     expect(body.messages[0]).toMatchObject({ role: "system" });
     expect(result).toMatchObject({
       id: "resp-1",

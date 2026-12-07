@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { repairPayloadSchema } from "./schema-repair.js";
+import { OPENROUTER_CHEAPEST_PROVIDER_ROUTING } from "@naelao/billing-core";
 
 function chat(content: string): Response {
   return Response.json({ choices: [{ message: { role: "assistant", content } }] });
@@ -20,6 +21,17 @@ describe("AI schema repair boundaries", () => {
         envWith(run)
       )
     ).rejects.toMatchObject({ name: "ZodError" });
+  });
+
+  it("uses the shared provider routing for schema-repair inference", async () => {
+    let requestBody: Record<string, unknown> | undefined;
+    const run = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
+      requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return chat('{"customerId":"fixed"}');
+    });
+    await expect(repairPayloadSchema({ customer_id: "cus_1" }, z.object({ customerId: z.string() }), envWith(run)))
+      .resolves.toEqual({ customerId: "fixed" });
+    expect(requestBody?.provider).toEqual(OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider);
   });
 
   it("does not call the model for already-valid input", async () => {

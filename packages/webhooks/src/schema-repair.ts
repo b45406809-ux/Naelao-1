@@ -1,4 +1,5 @@
 import type { ZodType } from "zod";
+import { GLM_5_3_FLASH_OPENROUTER_ID, OPENROUTER_CHEAPEST_PROVIDER_ROUTING } from "@naelao/billing-core";
 
 /**
  * Repair runs on OpenRouter GLM 5.3 Flash (cheapest provider) only when an OpenRouter key is
@@ -12,8 +13,8 @@ export interface SchemaRepairEnv {
 }
 const OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions";
 /** `GLM_5_3_FLASH_OPENROUTER_ID` / `OPENROUTER_CHEAPEST_PROVIDER_ROUTING` in @naelao/billing-core. */
-const REPAIR_MODEL = "z-ai/glm-5.3-flash";
-const REPAIR_PROVIDER_ROUTING = { sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } } as const;
+const REPAIR_MODEL = GLM_5_3_FLASH_OPENROUTER_ID;
+const REPAIR_PROVIDER_ROUTING = OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider;
 const MAX_REPAIR_JSON_BYTES = 65_536;
 
 function extractResponse(result: unknown): unknown {
@@ -68,7 +69,9 @@ export async function repairPayloadSchema<T>(
     },
     body: JSON.stringify({
       model: REPAIR_MODEL,
-      provider: { ...REPAIR_PROVIDER_ROUTING },
+      provider: { ...REPAIR_PROVIDER_ROUTING, quantizations: [...REPAIR_PROVIDER_ROUTING.quantizations],
+        preferred_min_throughput: { ...REPAIR_PROVIDER_ROUTING.preferred_min_throughput },
+        preferred_max_latency: { ...REPAIR_PROVIDER_ROUTING.preferred_max_latency } },
       max_tokens: 2048,
       messages: [
         {

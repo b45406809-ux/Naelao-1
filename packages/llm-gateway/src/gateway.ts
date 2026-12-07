@@ -17,19 +17,17 @@ import type {
   LlmResponse,
   SystemBlock,
 } from "./types.js";
+import { DEFAULT_WORKING_MODEL, OPENROUTER_CHEAPEST_PROVIDER_ROUTING } from "@naelao/billing-core";
 
 export type { LlmMessage, LlmRequest, LlmResponse, ContentBlock, SystemBlock };
 export type { LlmTool, TokenBudget } from "./types.js";
 
 export const OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions";
 const OPENROUTER_MODEL_PREFIX = "openrouter/";
-/** Stored id of the default model, `GLM_5_3_FLASH_MODEL` in @naelao/billing-core (duplicated here:
- *  this package has no billing-core dependency). */
-export const DEFAULT_LLM_MODEL = "openrouter/z-ai/glm-5.3-flash";
-/** Mirror of `OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider` in @naelao/billing-core: cheapest
- *  endpoint first, and only endpoints that support every parameter in the request (the cheapest
- *  GLM 5.3 Flash endpoint does not support `tool_choice: required`). */
-const OPENROUTER_PROVIDER_ROUTING = { sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } } as const;
+/** Legacy API name, now aliases the shared billing-core default. */
+export const DEFAULT_LLM_MODEL = DEFAULT_WORKING_MODEL;
+/** Use the shared cheapest non-4-bit route for all OpenRouter models. */
+const OPENROUTER_PROVIDER_ROUTING = OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider;
 const MAX_REQUEST_BYTES = 16 * 1024 * 1024;
 const MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
 const MAX_ERROR_BODY_BYTES = 8 * 1024;
@@ -271,7 +269,9 @@ function buildRequestBody(request: LlmRequest): Record<string, unknown> {
     model: toOpenRouterModelId(request.model),
     max_tokens: request.max_tokens,
     messages,
-    provider: { ...OPENROUTER_PROVIDER_ROUTING },
+    provider: { ...OPENROUTER_PROVIDER_ROUTING, quantizations: [...OPENROUTER_PROVIDER_ROUTING.quantizations],
+      preferred_min_throughput: { ...OPENROUTER_PROVIDER_ROUTING.preferred_min_throughput },
+      preferred_max_latency: { ...OPENROUTER_PROVIDER_ROUTING.preferred_max_latency } },
   };
 
   if (request.stream) {

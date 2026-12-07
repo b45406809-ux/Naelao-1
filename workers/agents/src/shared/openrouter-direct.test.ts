@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { OPENROUTER_CHEAPEST_PROVIDER_ROUTING } from "@naelao/billing-core";
 import {
   OPENROUTER_CHAT_COMPLETIONS_URL, buildUniversalBody, openRouterChatHeaders, openRouterChatRouting, openRouterComplete,
   openRouterModelId, canAuthenticateLlm, authorizedFailoversForModel,
@@ -10,6 +11,7 @@ import { GatewayReasoner } from "../script-engine/reasoner.js";
 import { synthesizeVoicePcm } from "../voice/pcm-speech.js";
 import { runModalityTask } from "../media/modality-task.js";
 import { mediaModelsFromConfigJson } from "./media-models.js";
+import { OPENROUTER_CHEAPEST_PROVIDER_ROUTING } from "@naelao/billing-core";
 
 const GLM = "openrouter/z-ai/glm-5.3-flash";
 const EVIDENCE = { id: "z-ai/glm-5.3-flash", model: GLM, name: "GLM", contextLength: 1_000_000, promptPriceUsdPerToken: 1e-7, completionPriceUsdPerToken: 3e-7,
@@ -22,8 +24,8 @@ describe("direct OpenRouter chat", () => {
   it("builds the cheapest-provider body with the stripped model id", () => {
     const body = JSON.parse(buildUniversalBody({ ctx: { spaceId: "s" }, query: { model: openRouterModelId(GLM), max_tokens: 10, system: "sys", messages: [{ role: "user", content: "hi" }] } }));
     expect(body.model).toBe("z-ai/glm-5.3-flash");
-    expect(body.provider).toEqual({ sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } });
-    expect(openRouterChatRouting().provider).toEqual({ sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } });
+    expect(body.provider).toEqual(OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider);
+    expect(openRouterChatRouting().provider).toEqual(OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider);
     expect(openRouterChatHeaders({ openRouterApiKey: "k" }).authorization).toBe("Bearer k");
   });
 
@@ -46,7 +48,7 @@ describe("direct OpenRouter chat", () => {
       expect((init.headers as Record<string, string>).authorization).toBe("Bearer or-key");
       const body = JSON.parse(init.body as string);
       expect(body.model).toBe("z-ai/glm-5.3-flash");
-      expect(body.provider).toEqual({ sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } });
+      expect(body.provider).toEqual(OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider);
     }
   });
 

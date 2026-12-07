@@ -25,7 +25,7 @@ export interface SpeedOption {
   description: string;
 }
 
-const NON_4BIT = ["fp8", "fp16", "bf16", "unknown"];
+const NON_4BIT = OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider.quantizations;
 
 const SPEED_TABLE: Record<SpeedLevel, { label: string; multiplier: number; description: string; routing: () => OpenRouterProviderRouting }> = {
   standard: {

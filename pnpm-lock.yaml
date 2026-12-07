@@ -453,6 +453,9 @@ importers:
 
   packages/llm-gateway:
     dependencies:
+      '@naelao/billing-core':
+        specifier: workspace:*
+        version: link:../billing-core
       '@naelao/types':
         specifier: workspace:*
         version: link:../types
@@ -657,6 +660,9 @@ importers:
 
   packages/webhooks:
     dependencies:
+      '@naelao/billing-core':
+        specifier: workspace:*
+        version: link:../billing-core
       '@naelao/security':
         specifier: workspace:*
         version: link:../security
