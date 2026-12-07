@@ -192,4 +192,30 @@ describe("deferred OpenRouter price reconciliation", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ items: [{ run_id: "run-review", reason: "generation_id_missing", status: "review" }] });
   });
+
+  it("persists and retries a lost Billing reprice acknowledgement", async () => {
+    const now = Date.now();
+    const job = createDeferredOpenRouterPriceJob({ tenantId: "tenant-1", runId: "run-network", reservationId: "run-network",
+      model: "openrouter/vendor/unlisted", generationIds: ["gen-net-123"], inputTokens: 10, outputTokens: 10, maxChargeMicros: 50_000,
+      fallbackInputUsdPerToken: 0.000002, fallbackOutputUsdPerToken: 0.000004 }, now - 24 * 60 * 60_000);
+    const jobs = new Map<string, unknown>([["llm-deferred-price:run-network", { ...job, status: "fallback_due", nextAttemptAt: 0 }]]);
+    let calls = 0;
+    const { agent, billing } = agentWithJobs(jobs, async () => {
+      calls++;
+      if (calls === 1) throw new Error("simulated lost response after server commit");
+      return Response.json({ repriced: true, deduplicated: true });
+    });
+
+    await (agent as unknown as { reconcileDeferredOpenRouterPrices(): Promise<void> }).reconcileDeferredOpenRouterPrices();
+    expect(jobs.get("llm-deferred-price:run-network")).toMatchObject({ status: "fallback_due", failure: "deferred_reconciliation_network_error" });
+    const retryJob = jobs.get("llm-deferred-price:run-network") as { nextAttemptAt: number };
+    jobs.set("llm-deferred-price:run-network", { ...retryJob, nextAttemptAt: 0 });
+    await (agentWithJobs(jobs, async () => { calls++; return Response.json({ repriced: true, deduplicated: true }); }).agent as unknown as {
+      reconcileDeferredOpenRouterPrices(): Promise<void>;
+    }).reconcileDeferredOpenRouterPrices();
+
+    expect(calls).toBe(2);
+    expect(billing.fetch).toHaveBeenCalledOnce();
+    expect(jobs.get("llm-deferred-price:run-network")).toMatchObject({ status: "estimated", settledChargeMicros: 60 });
+  });
 });

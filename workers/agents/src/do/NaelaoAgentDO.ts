@@ -138,7 +138,7 @@ import { REHEARSAL_TOOL_OUTPUT, type RehearsalRecorder } from "../script-engine/
 const REHEARSAL_MAX_STEPS = 12;
 import { fetchOpenRouterCatalog, findFreshOpenRouterPriceCandidate, isCheaperCompatiblePlannerFallback, isOpenRouterPlannerCandidate, type OpenRouterModelCandidate } from "../shared/openrouter-model-catalog.js";
 import { fetchOpenRouterGenerationUsage, retryDelayMs } from "../shared/openrouter-usage.js";
-import { createDeferredOpenRouterPriceJob, type DeferredOpenRouterPriceJob } from "../shared/deferred-openrouter-price.js";
+import { createDeferredOpenRouterPriceJob, OPENROUTER_PRICE_MAX_LOOKUP_ATTEMPTS, type DeferredOpenRouterPriceJob } from "../shared/deferred-openrouter-price.js";
 import {
   ScriptToolSurface,
   privacyBridgeCard,
@@ -12774,6 +12774,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const jobs = await this.ctx.storage.list<DeferredOpenRouterPriceJob>({ prefix: "llm-deferred-price:", limit: 1000 });
     for (const [key, job] of jobs) {
       if (!job || job.status === "settled" || job.status === "estimated" || job.status === "review" || job.nextAttemptAt > now) continue;
+      try {
       if (job.status === "awaiting_settlement") {
         const retryNotes: string[] = [];
         const settlement = await this.settleLlmTokenReservation(job.tenantId, job.runId, job.actualTokens ?? job.inputTokens + job.outputTokens, retryNotes, {
@@ -12884,6 +12885,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       await this.ctx.storage.put(key, { ...job, status: resolved.priceStatus === "estimated" ? "estimated" : "settled",
         ...(usageCostUsd !== undefined ? { providerCostUsd: usageCostUsd } : {}), settledChargeMicros: resolved.chargeMicros,
         nextAttemptAt: 0, attempts: job.attempts + 1 });
+      } catch {
+        const attempts = job.attempts + 1;
+        const keepForListFallback = job.status !== "awaiting_settlement" && now >= job.deadlineAt;
+        const status: DeferredOpenRouterPriceJob["status"] = keepForListFallback ? "fallback_due" : attempts >= OPENROUTER_PRICE_MAX_LOOKUP_ATTEMPTS ? "review"
+          : job.status === "awaiting_settlement" ? "awaiting_settlement" : "retry";
+        await this.ctx.storage.put(key, { ...job, status, attempts,
+          nextAttemptAt: status === "review" || status === "fallback_due" ? 0 : Math.min(job.deadlineAt, now + retryDelayMs(null, attempts)),
+          failure: "deferred_reconciliation_network_error" });
+      }
     }
   }
 
