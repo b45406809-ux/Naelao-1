@@ -240,7 +240,10 @@ jobs:
           if-no-files-found: warn
   free-provider-evaluation:
     name: Opt-in free-tier provider smoke comparison
-    if: github.event_name == 'workflow_dispatch' && inputs.run_live_free_providers
+    # Part 22.4 supersedes direct Gemini/Groq model evaluation for this campaign.
+    # Keep the fixture harness and report code for later OpenRouter migration, but never
+    # dispatch live inference through these provider-specific endpoints.
+    if: false
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
