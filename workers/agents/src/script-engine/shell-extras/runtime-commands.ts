@@ -345,6 +345,10 @@ async function runSpec(spec: RunSpec, stdin: string, ctx: ResolvedCommandContext
   if (tier === "isolate" && hooks.container && shouldEscalate(result.stderr, result.exit_code)) {
     memory.set(key, "container");
     result = await attempt("container", true);
+  } else if (tier === "isolate" && !hooks.container && shouldEscalate(result.stderr, result.exit_code)) {
+    // Explain the supported recovery path without claiming that a package install or a
+    // container allocation happened. Keep the interpreter's original diagnostic intact.
+    result.stderr += "This Python command needs the project container; enable Tier 6 for this Project, then retry the same command.\n";
   } else if (result.exit_code === 0) memory.set(key, tier);
   const warnings = await writeBack(ctx.fs, ctx.cwd, result.files);
   return done(result.stdout, result.stderr + warnings, result.exit_code);

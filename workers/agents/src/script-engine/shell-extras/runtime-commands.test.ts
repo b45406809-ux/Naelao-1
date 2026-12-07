@@ -78,6 +78,18 @@ describe("python3 routing", () => {
     expect((await t.bash.exec(`python3 -c 'import numpy'`)).stdout).toBe("iso\n");
   });
 
+  it("teaches the exact recovery when an isolate-only Python command needs an unavailable container", async () => {
+    const t = setup({
+      container: null,
+      isolate: async () => ({ exit_code: 1, stdout: "", stderr: "ModuleNotFoundError: No module named 'pandas'\n" }),
+    });
+    const result = await t.bash.exec(`python3 -c 'import pandas'`);
+    expect(result).toMatchObject({
+      exitCode: 1,
+      stderr: "ModuleNotFoundError: No module named 'pandas'\nThis Python command needs the project container; enable Tier 6 for this Project, then retry the same command.\n",
+    });
+  });
+
   it("passes heredoc and pipe stdin as code", async () => {
     const t = setup();
     await t.bash.exec(`python3 << 'EOF'\nprint("hi")\nEOF`);
