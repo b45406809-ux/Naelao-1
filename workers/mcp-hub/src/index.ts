@@ -61,7 +61,7 @@ async function addManagedConnectorBoundaryHeaders(
  *  credential — that case is the builder's own provider billing, not ours). Reuses the existing
  *  generic POST /billing/usage sink (same one llm_tokens/infra_credits already use), so this
  *  needs no new billing-worker route. Best-effort: never blocks or fails the tool call itself. */
-async function recordPlatformKeyUsage(env: Env, tenantId: string, spaceId: string, connectorProvider: string): Promise<void> {
+export async function recordPlatformKeyUsage(env: Env, tenantId: string, spaceId: string, connectorProvider: string): Promise<void> {
   if (!env.BILLING_WORKER) return;
   try {
     await env.BILLING_WORKER.fetch(
@@ -72,7 +72,9 @@ async function recordPlatformKeyUsage(env: Env, tenantId: string, spaceId: strin
           "x-naelao-tenant-id": tenantId,
           "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, tenantId),
         },
-        body: JSON.stringify({ space_id: spaceId, event_type: "platform_connector_key", quantity: 1 }),
+        body: JSON.stringify({ schema_version: 2, space_id: spaceId, event_type: "platform_connector_key", quantity: 1,
+          unit: "invocations", connector_provider: connectorProvider, payer_kind: "unknown", decision: "allowed",
+          idempotency_key: `platform-connector-key:${crypto.randomUUID()}` }),
       })
     );
   } catch {
