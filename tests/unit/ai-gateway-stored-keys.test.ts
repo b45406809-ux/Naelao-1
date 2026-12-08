@@ -1,129 +1,92 @@
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { GatewayReasoner } from "../../workers/agents/src/script-engine/reasoner.js";
 import {
   buildUniversalBody,
-  universalGatewayUrl,
-  universalGatewayHeaders,
+  openRouterChatHeaders,
+  openRouterChatUrl,
   canAuthenticateLlm,
 } from "../../workers/agents/src/shared/ai-client.js";
-import type { ObserveSnapshot } from "../../workers/agents/src/script-engine/types.js";
 
-// Vendor cutover: the CF AI Gateway can hold the Anthropic key itself (Authenticated Gateway /
-// BYOK). A deployment sets NAELAO_AIG_TOKEN instead of ANTHROPIC_API_KEY; the gateway token
-// travels as the cf-aig-authorization header and the gateway injects the real provider key, so
-// the worker never sends one. These tests lock in: (1) the token becomes a header, not body;
-// (2) an empty provider apiKey omits the x-api-key/Authorization header rather than blanking it;
-// (3) the callLlm path routes through the gateway URL; (4) honest failure when neither is set.
+const TEST_KEY = "synthetic-openrouter-key";
+const MODEL = "openrouter/test/planner";
+const EVIDENCE = {
+  id: "test/planner",
+  model: MODEL,
+  name: "Synthetic planner candidate",
+  contextLength: 200_000,
+  promptPriceUsdPerToken: 0,
+  completionPriceUsdPerToken: 0,
+  inputModalities: ["text"],
+  outputModalities: ["text"],
+  supportedParameters: ["tools"],
+  catalogObservedAt: new Date().toISOString(),
+};
 
-const AIG = "aig-token-abc";
-
-describe("universalGatewayHeaders — gateway auth travels as a header", () => {
-  it("adds cf-aig-authorization when aigToken is set", () => {
-    const h = universalGatewayHeaders({ accountId: "acct", gatewayId: "gw", aigToken: AIG });
-    expect(h["cf-aig-authorization"]).toBe(`Bearer ${AIG}`);
-    expect(h["content-type"]).toBe("application/json");
-  });
-  it("omits it when no aigToken", () => {
-    const h = universalGatewayHeaders({ accountId: "acct", gatewayId: "gw" });
-    expect(h["cf-aig-authorization"]).toBeUndefined();
-  });
-});
-
-describe("canAuthenticateLlm", () => {
-  it("true when the gateway holds the key (aigToken), even with no provider apiKey", () => {
-    expect(canAuthenticateLlm({ accountId: "a", gatewayId: "g", aigToken: AIG }, "")).toBe(true);
-  });
-  it("true when a provider apiKey is supplied directly", () => {
-    expect(canAuthenticateLlm({ accountId: "a", gatewayId: "g" }, "sk-ant-real")).toBe(true);
-  });
-  it("true when only the CF API token is set (the AI REST API's own credential)", () => {
-    expect(canAuthenticateLlm({ accountId: "a", gatewayId: "g", cfApiToken: "cf-token" }, "")).toBe(true);
-  });
-  it("false when none is configured", () => {
-    expect(canAuthenticateLlm({ accountId: "a", gatewayId: "g" }, "")).toBe(false);
-  });
-});
-
-// AI Gateway migrated (2026-05-21) to the AI REST API: one flat, OpenAI-shaped body against
-// /ai/v1/chat/completions, with the Cloudflare API token as the credential. The per-provider
-// request translation these tests used to assert (an ordered `providers` array with an
-// Anthropic-style x-api-key header per entry) no longer exists — the old endpoint returns 401 and
-// the old body shape returns {"code":2008,"message":"Invalid provider"}, both confirmed live.
-describe("buildUniversalBody — flat OpenAI-shaped body for the AI REST API", () => {
-  const base = {
-    gatewayOpts: { accountId: "a", gatewayId: "g", aigToken: AIG },
-    ctx: { spaceId: "s1" },
-    query: { model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", max_tokens: 100, system: "sys", messages: [{ role: "user", content: "hi" }] },
-  };
-
-  it("sends model/messages/max_tokens flat — never a providers array", () => {
-    const body = JSON.parse(buildUniversalBody({ apiKey: "", ...base }));
-    expect(body.providers).toBeUndefined();
-    expect(body.model).toBe("@cf/meta/llama-3.3-70b-instruct-fp8-fast");
-    expect(body.max_tokens).toBe(100);
-  });
-
-  it("prepends the system prompt as a system message", () => {
-    const body = JSON.parse(buildUniversalBody({ apiKey: "", ...base }));
-    expect(body.messages[0]).toEqual({ role: "system", content: "sys" });
-    expect(body.messages[1]).toEqual({ role: "user", content: "hi" });
-  });
-
-  it("never puts any credential in the BODY — auth is header-only", () => {
-    const body = JSON.parse(buildUniversalBody({ apiKey: "sk-ant-real", cfApiToken: "cf-token", ...base }));
-    const serialized = JSON.stringify(body);
-    expect(serialized).not.toContain("sk-ant-real");
-    expect(serialized).not.toContain("cf-token");
-    expect(serialized).not.toContain(AIG);
-  });
-});
-
-describe("universalGatewayUrl / headers — the AI REST API contract", () => {
-  it("targets the account's /ai/v1/chat/completions endpoint", () => {
-    expect(universalGatewayUrl({ accountId: "acct-1", gatewayId: "gw" })).toBe(
-      "https://api.cloudflare.com/client/v4/accounts/acct-1/ai/v1/chat/completions"
-    );
-  });
-
-  it("authenticates with the CF API token and routes through OUR named gateway", () => {
-    const h = universalGatewayHeaders({ accountId: "a", gatewayId: "naelao-gateway", cfApiToken: "cf-token" });
-    expect(h["authorization"]).toBe("Bearer cf-token");
-    // Without this the call silently uses the account's DEFAULT gateway, losing our logging,
-    // caching and rate-limiting config.
-    expect(h["cf-aig-gateway-id"]).toBe("naelao-gateway");
-  });
-});
-
-describe("GatewayReasoner — gives up honestly when it cannot authenticate", () => {
-  const SNAPSHOT: ObserveSnapshot = { type: "compute", timestamp: Date.now(), fingerprint: "fp1" };
-  const input = { goal: "g", level: "L2" as const, snapshot: SNAPSHOT, candidates: [], availableOperations: ["script.run"] };
-
-  it("no provider key AND no gateway token → give_up without firing a request", async () => {
-    const fetchSpy = vi.fn();
-    vi.stubGlobal("fetch", fetchSpy);
-    const reasoner = new GatewayReasoner({
-      apiKey: "",
-      gateway: { accountId: "acct", gatewayId: "gw" }, // no aigToken
-      ctx: { spaceId: "s1" },
+describe("OpenRouter chat contract", () => {
+  it("uses the single OpenRouter endpoint and bearer key", () => {
+    expect(openRouterChatUrl()).toBe("https://openrouter.ai/api/v1/chat/completions");
+    expect(openRouterChatHeaders({ openRouterApiKey: TEST_KEY })).toEqual({
+      "content-type": "application/json",
+      authorization: `Bearer ${TEST_KEY}`,
     });
-    const decision = await reasoner.decide(input);
-    expect(decision.action).toBe("give_up");
-    expect(fetchSpy).not.toHaveBeenCalled();
-    vi.restoreAllMocks();
   });
 
-  it("gateway token present → proceeds to fire the request (no local key needed)", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({
-      content: [{ type: "text", text: JSON.stringify({ action: "answer", text: "done" }) }],
-      usage: { input_tokens: 5, output_tokens: 5 },
-    }), { status: 200 })));
+  it("requires an OpenRouter key; obsolete Cloudflare gateway fields do not authorize chat", () => {
+    expect(canAuthenticateLlm({ openRouterApiKey: TEST_KEY })).toBe(true);
+    expect(canAuthenticateLlm({})).toBe(false);
+    expect(canAuthenticateLlm({ cfApiToken: "synthetic-cf-token", aigToken: "synthetic-aig-token" } as never)).toBe(false);
+  });
+
+  it("builds the OpenRouter body without putting credentials in it", () => {
+    const body = JSON.parse(buildUniversalBody({
+      ctx: { spaceId: "synthetic-space" },
+      query: { model: "test/planner", max_tokens: 64, system: "system prompt", messages: [{ role: "user", content: "hello" }] },
+    }));
+    expect(body.model).toBe("test/planner");
+    expect(body.messages).toEqual([
+      { role: "system", content: "system prompt" },
+      { role: "user", content: "hello" },
+    ]);
+    expect(JSON.stringify(body)).not.toContain(TEST_KEY);
+    expect(body.provider).toBeDefined();
+  });
+});
+
+describe("GatewayReasoner external answer authentication", () => {
+  const answerInput = { question: "What is published?", sources: [{ title: "Fixture", content: "Synthetic public text." }] };
+
+  it("fails closed without a key and sends no request", async () => {
+    const fetcher = vi.fn();
     const reasoner = new GatewayReasoner({
-      apiKey: "",
-      gateway: { accountId: "acct", gatewayId: "gw", aigToken: AIG },
-      ctx: { spaceId: "s1" },
+      ctx: { spaceId: "synthetic-space" },
+      model: MODEL,
+      gateway: {},
+      openRouterCapabilityEvidence: EVIDENCE,
+      fetcher,
     });
-    const decision = await reasoner.decide(input);
-    expect(decision).toEqual({ action: "answer", text: "done" });
-    vi.restoreAllMocks();
+    await expect(reasoner.answerExternal(answerInput)).rejects.toThrow("openrouter_key_missing");
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("uses the keyed OpenRouter path with fresh synthetic capability evidence", async () => {
+    const fetcher = vi.fn(async () => Response.json({
+      choices: [{ message: { content: "The published fixture says hello." } }],
+      usage: { prompt_tokens: 5, completion_tokens: 5 },
+    }));
+    const reasoner = new GatewayReasoner({
+      ctx: { spaceId: "synthetic-space" },
+      model: MODEL,
+      gateway: { openRouterApiKey: TEST_KEY },
+      openRouterCapabilityEvidence: EVIDENCE,
+      fetcher,
+    });
+    const result = await reasoner.answerExternal(answerInput);
+    expect(result.text).toBe("The published fixture says hello.");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const [url, init] = fetcher.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://openrouter.ai/api/v1/chat/completions");
+    expect(new Headers(init.headers).get("authorization")).toBe(`Bearer ${TEST_KEY}`);
+    expect(String(init.body)).not.toContain(TEST_KEY);
+    expect(JSON.parse(String(init.body)).model).toBe("test/planner");
   });
 });
