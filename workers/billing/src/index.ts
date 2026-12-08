@@ -36,6 +36,7 @@ import { insertUsageEventRow, insertUsageEventRows } from "./usage-event-dao.js"
 import { evaluatePlanCreditWindowShadow } from "./credit-window-shadow.js";
 import { appendCreditLedgerEntry, getCreditLedgerBalance, releaseCreditLedgerReservation, reserveCreditLedgerCredits,
   grantPlanCycleAllowance, settleCreditLedgerReservation, type CreditEntryType, type CreditPayerKind } from "./credit-ledger-dao.js";
+import { runCreditWalletDayCloseSchedule } from "./credit-wallet-day-close.js";
 export { settleTemplateSubscriptionPayment } from "./settlement.js";
 
 export interface BillingEnv {
@@ -49,6 +50,8 @@ export interface BillingEnv {
   MANAGED_OFFERINGS_ENABLED?: string;
   /** MS-39: "true" composes every applicable spending limit into the managed reserve admission (default off). */
   MANAGED_LIMITS_COMPOSED_ENABLED?: string;
+  /** B8 wallet settlement gate. Keep false through B7 shadow measurement. */
+  CREDIT_WALLET_ENABLED?: string;
   /** Shared inter-worker HMAC secret (mintInternalToken/requireInternalHmac, @naelao/http) —
    *  needed to call spaces worker's internal routes directly (bypassing naelao-router). */
   PLATFORM_SECRET: string;
@@ -2536,11 +2539,17 @@ export default {
     }
   },
   async scheduled(event: ScheduledController, env: BillingEnv, ctx: ExecutionContext) {
+    const dailyWalletClose = event.cron === "0 0 * * *"
+      ? runCreditWalletDayCloseSchedule(env.PLATFORM_DB, event.scheduledTime, env.CREDIT_WALLET_ENABLED === "true")
+        .then((report) => console.info("billing_credit_wallet_day_close", report))
+        .catch((error: unknown) => console.error("billing_credit_wallet_day_close_failed", error instanceof Error ? error.message : "unknown"))
+      : Promise.resolve();
     ctx.waitUntil(Promise.allSettled([
       reconcileDeveloperPayouts(env, Date.now(), event.cron === "0 0 * * *"),
       dispatchManagedServiceMeterOutbox(env),
       dispatchDunningOutbox(env),
       expireLlmTokenReservations(env.PLATFORM_DB),
+      dailyWalletClose,
     ]));
   },
   queue: handleQueue as unknown as ExportedHandlerQueueHandler<BillingEnv>,
