@@ -38,8 +38,11 @@ describe("Step 10 universal shell", () => {
     });
     expect((await pending).exit_code).toBe(130);
   });
-  it("keeps echo local and unknown binaries out of paid runtime routing", () => {
+  it("keeps echo local and reserves unknown binaries for explicit capability discovery", () => {
     expect(classifyExecutionRoute("echo hello").tier).toBe(1);
-    expect(classifyExecutionRoute("unknown_unsupported_binary").reason).toBe("command_not_found");
+    expect(classifyExecutionRoute("unknown_unsupported_binary")).toMatchObject({
+      tier: 6,
+      reason: "command_capability_discovery_required",
+    });
   });
 });
