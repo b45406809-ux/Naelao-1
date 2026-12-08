@@ -1139,18 +1139,30 @@ app.post("/internal/usage/llm-tokens/reservations/reprice", async (c) => {
 app.use("/internal/usage/stt/*", requireInternalHmac((c) => (c as unknown as { env: BillingEnv }).env.PLATFORM_SECRET));
 app.post("/internal/usage/stt/reserve", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";
-  const body = await c.req.json<{ run_id?: string; space_id?: string; seconds?: number }>().catch(() => null);
+  const body = await c.req.json<{ run_id?: string; space_id?: string; project_id?: string; chat_id?: string; originator_user_id?: string; payer_id?: string; service_identity_id?: string; service_authorization_revision?: string; seconds?: number }>().catch(() => null);
   const runId = body?.run_id ?? "", spaceId = body?.space_id ?? "", seconds = body?.seconds ?? 0;
-  if (!orgId || !/^stt:[A-Za-z0-9._:-]{1,120}$/.test(runId) || !spaceId || spaceId.length > 160 || !Number.isSafeInteger(seconds) || seconds < 1 || seconds > 3600) return c.json({ error_code: "bad_request" }, 400);
-  const existing = await c.env.PLATFORM_DB.prepare("SELECT estimated_tokens,status FROM llm_token_reservations WHERE id=? AND org_id=?").bind(runId, orgId).first<{ estimated_tokens: number; status: string }>();
-  if (existing) return existing.estimated_tokens === seconds && existing.status === "held" ? c.json({ reserved: true, deduplicated: true, run_id: runId }) : c.json({ error_code: "reservation_id_conflict" }, 409);
+  if (!orgId || !body || !/^stt:[A-Za-z0-9._:-]{1,120}$/.test(runId) || !spaceId || spaceId.length > 160 || (body.project_id !== undefined && (typeof body.project_id !== "string" || !body.project_id || body.project_id.length > 128))
+    || (body.chat_id !== undefined && (typeof body.chat_id !== "string" || !body.chat_id || body.chat_id.length > 160))
+    || (body.payer_id !== undefined && body.payer_id !== orgId)
+    || (body.originator_user_id !== undefined && (typeof body.originator_user_id !== "string" || !body.originator_user_id || body.originator_user_id.length > 160))
+    || ((body.service_identity_id === undefined) !== (body.service_authorization_revision === undefined))
+    || (body.service_identity_id !== undefined && (!/^scheduled_job:[A-Za-z0-9_-]{1,128}$/.test(body.service_identity_id)
+      || typeof body.service_authorization_revision !== "string" || !body.service_authorization_revision || body.service_authorization_revision.length > 128))
+    || !Number.isSafeInteger(seconds) || seconds < 1 || seconds > 3600) return c.json({ error_code: "bad_request" }, 400);
+  const existing = await c.env.PLATFORM_DB.prepare("SELECT estimated_tokens,status,space_id,project_id,chat_id,payer_id,originator_user_id,service_identity_id,service_authorization_revision FROM llm_token_reservations WHERE id=? AND org_id=?").bind(runId, orgId).first<{ estimated_tokens: number; status: string; space_id: string; project_id: string | null; chat_id: string | null; payer_id: string | null; originator_user_id: string | null; service_identity_id: string | null; service_authorization_revision: string | null }>();
+  if (existing) return existing.estimated_tokens === seconds && existing.status === "held" && existing.space_id === spaceId
+    && existing.project_id === (body.project_id ?? null) && existing.chat_id === (body.chat_id ?? null)
+    && existing.payer_id === orgId && existing.originator_user_id === (body.originator_user_id ?? null)
+    && existing.service_identity_id === (body.service_identity_id ?? null)
+    && existing.service_authorization_revision === (body.service_authorization_revision ?? null)
+    ? c.json({ reserved: true, deduplicated: true, run_id: runId }) : c.json({ error_code: "reservation_id_conflict" }, 409);
   const planTier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
   const allowOverage = await resolveAllowOverage(c.env.PLATFORM_DB, orgId);
   const limits = PLAN_LIMITS[planTier] ?? PLAN_LIMITS.free!;
   const admission = sttReservationAdmission(orgId, seconds, limits, allowOverage);
-  const result = await c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO llm_token_reservations(id,org_id,space_id,run_id,estimated_tokens,status,expires_at,created_at,updated_at)
-    SELECT ?,?,?,?,?,'held',?,datetime('now'),datetime('now') WHERE ${admission.predicate}`)
-    .bind(runId, orgId, spaceId, runId, seconds, new Date(Date.now() + 15 * 60_000).toISOString(), ...admission.bindings).run();
+  const result = await c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO llm_token_reservations(id,org_id,space_id,run_id,estimated_tokens,project_id,chat_id,payer_id,originator_user_id,service_identity_id,service_authorization_revision,status,expires_at,created_at,updated_at)
+    SELECT ?,?,?,?,?,?,?,?,?,?,?,'held',?,datetime('now'),datetime('now') WHERE ${admission.predicate}`)
+    .bind(runId, orgId, spaceId, runId, seconds, body.project_id ?? null, body.chat_id ?? null, orgId, body.originator_user_id ?? null, body.service_identity_id ?? null, body.service_authorization_revision ?? null, new Date(Date.now() + 15 * 60_000).toISOString(), ...admission.bindings).run();
   if (!result.meta.changes) {
     const summary = await getSttUsageSummary(c.env.PLATFORM_DB, orgId, planTier);
     const hit = summary.find((row) => row.used + seconds > row.limit) ?? summary[0]!;
@@ -1177,7 +1189,7 @@ app.post("/internal/usage/stt/settle", async (c) => {
     || (body.price_source !== undefined && !["provider_usage", "model_estimate"].includes(body.price_source))) return c.json({ error_code: "bad_request" }, 400);
   const prior = await c.env.PLATFORM_DB.prepare("SELECT actual_tokens FROM llm_token_run_settlements WHERE org_id=? AND run_id=?").bind(orgId, body.run_id).first<{ actual_tokens: number }>();
   if (prior) return c.json({ settled: true, deduplicated: true, seconds: prior.actual_tokens });
-  const held = await c.env.PLATFORM_DB.prepare("SELECT space_id FROM llm_token_reservations WHERE org_id=? AND run_id=? AND status='held' LIMIT 1").bind(orgId, body.run_id).first<{ space_id: string }>();
+  const held = await c.env.PLATFORM_DB.prepare("SELECT space_id,project_id,chat_id,payer_id,originator_user_id,service_identity_id,service_authorization_revision FROM llm_token_reservations WHERE org_id=? AND run_id=? AND status='held' LIMIT 1").bind(orgId, body.run_id).first<{ space_id: string; project_id: string | null; chat_id: string | null; payer_id: string | null; originator_user_id: string | null; service_identity_id: string | null; service_authorization_revision: string | null }>();
   if (!held) return c.json({ settled: false, error_code: "reservation_not_found" }, 409);
   const seconds = Math.ceil(body.seconds);
   const providerCostMicros = body.cost_usd === undefined ? undefined : providerCostMicrosFromUsd(body.cost_usd);
@@ -1190,12 +1202,13 @@ app.post("/internal/usage/stt/settle", async (c) => {
     c.env.PLATFORM_DB.prepare("UPDATE llm_token_reservations SET status='settled',updated_at=? WHERE org_id=? AND run_id=? AND status='held'").bind(now, orgId, body.run_id),
     c.env.PLATFORM_DB.prepare("INSERT OR IGNORE INTO llm_token_run_settlements(org_id,run_id,actual_tokens,settled_at) VALUES(?,?,?,?)").bind(orgId, body.run_id, seconds, now),
     c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events
-      (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,metadata_json,provider_cost_micros,charge_micros,price_status)
-      VALUES(?,?,?,'stt_seconds',?,?,?,2,'seconds',?,?,?,?,?,'plan_quota','charged',?,?,?,?)`)
-      .bind(`stt-run:${body.run_id}`, orgId, held.space_id, seconds, now, eventHash, rateCardVersion, null,
+      (id,org_id,space_id,project_id,chat_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,metadata_json,provider_cost_micros,charge_micros,price_status,payer_id,originator_user_id,service_identity_id,service_authorization_revision)
+      VALUES(?,?,?,?,?,'stt_seconds',?,?,?,2,'seconds',?,?,?,?,?,'plan_quota','charged',?,?,?,?,?,?,?,?)`)
+      .bind(`stt-run:${body.run_id}`, orgId, held.space_id, held.project_id, held.chat_id, seconds, now, eventHash, rateCardVersion, null,
         body.model_id.split("/")[0] ?? "unknown", body.model_id, body.run_id,
         JSON.stringify({ cost_usd: typeof body.cost_usd === "number" ? body.cost_usd : null, price_source: body.cost_usd === undefined ? "legacy_credits" : body.price_source ?? "unspecified_usd", generation_id: body.generation_id ?? null, billed_seconds: body.seconds }),
-        providerCostMicros ?? null, chargeMicros ?? null, body.cost_usd === undefined ? "priced" : body.price_source === "model_estimate" ? "estimated" : "priced"),
+        providerCostMicros ?? null, chargeMicros ?? null, body.cost_usd === undefined ? "priced" : body.price_source === "model_estimate" ? "estimated" : "priced",
+        held.payer_id ?? orgId, held.originator_user_id, held.service_identity_id, held.service_authorization_revision),
   ]);
   return c.json({ settled: true, seconds, ...(providerCostMicros !== undefined ? { provider_cost_micros: providerCostMicros } : {}), charge_micros: chargeMicros, deduplicated: (batch[2]?.meta.changes ?? 0) === 0 });
 });

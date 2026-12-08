@@ -11,10 +11,10 @@ const SECRET = "test-secret";
 const migration = (name: string) => readFileSync(join(__dirname, "../../../infra/migrations", name), "utf8");
 const USAGE_EVENTS = `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL DEFAULT (datetime('now')),
   event_hash TEXT,schema_version INTEGER NOT NULL DEFAULT 1,unit TEXT,rate_card_version TEXT,cost_credits INTEGER,project_id TEXT,run_id TEXT,provider TEXT,model_id TEXT,payer_kind TEXT,decision TEXT,metadata_json TEXT,
-  service_identity_id TEXT,service_authorization_revision TEXT,charge_micros INTEGER,provider_cost_micros INTEGER,price_status TEXT)`;
+  charge_micros INTEGER,provider_cost_micros INTEGER,price_status TEXT)`;
 
 function makeDb(plan: string, allowOverage = 0) {
-  const d1 = createFakeD1([USAGE_EVENTS, migration("0098_llm_token_reservations.sql"), migration("0328_llm_token_reservations_max_charge_micros.sql"), migration("0329_llm_token_reservations_project_attribution.sql"), migration("0330_llm_reservations_payer_attribution.sql"),
+  const d1 = createFakeD1([USAGE_EVENTS, migration("0098_llm_token_reservations.sql"), migration("0281_scheduled_service_billing_attribution.sql"), migration("0315_group_llm_billing_attribution.sql"), migration("0328_llm_token_reservations_max_charge_micros.sql"), migration("0329_llm_token_reservations_project_attribution.sql"), migration("0330_llm_reservations_payer_attribution.sql"),
     "CREATE TABLE subscriptions(org_id TEXT PRIMARY KEY, plan_tier TEXT)", "CREATE TABLE orgs(id TEXT PRIMARY KEY, plan_tier TEXT, allow_quota_overage INTEGER NOT NULL DEFAULT 0)"]);
   d1.db.exec(`INSERT INTO subscriptions VALUES('org-a','${plan}'); INSERT INTO orgs VALUES('org-a','${plan}',${allowOverage})`);
   return d1;
@@ -95,13 +95,16 @@ describe("dictation caps per plan", () => {
 describe("billing STT routes", () => {
   it("reserve -> settle writes an stt_seconds usage event with credits and is idempotent", async () => {
     const db = makeDb("growth");
-    expect((await call(db, "/internal/usage/stt/reserve", { run_id: "stt:r1", space_id: "space-1", seconds: 12 })).status).toBe(201);
-    expect((await call(db, "/internal/usage/stt/reserve", { run_id: "stt:r1", space_id: "space-1", seconds: 12 })).body.deduplicated).toBe(true);
+    expect((await call(db, "/internal/usage/stt/reserve", { run_id: "stt:r1", space_id: "space-1", project_id: "bot-1", chat_id: "chat-1", originator_user_id: "user-a",
+      service_identity_id: "scheduled_job:job-1", service_authorization_revision: "revision-1", seconds: 12 })).status).toBe(201);
+    expect((await call(db, "/internal/usage/stt/reserve", { run_id: "stt:r1", space_id: "space-1", project_id: "bot-1", chat_id: "chat-1", originator_user_id: "user-a",
+      service_identity_id: "scheduled_job:job-1", service_authorization_revision: "revision-1", seconds: 12 })).body.deduplicated).toBe(true);
     const settled = await call(db, "/internal/usage/stt/settle", { run_id: "stt:r1", seconds: 3.4, model_id: "x-ai/grok-stt-2.0", cost_credits: 1, cost_usd: 0.0000944, price_source: "provider_usage", generation_id: "gen-1" });
     expect(settled.body).toMatchObject({ settled: true, seconds: 4, provider_cost_micros: 95, charge_micros: 109 });
-    const row = db.db.prepare("SELECT event_type,quantity,unit,cost_credits,provider_cost_micros,charge_micros,rate_card_version,provider,model_id,payer_kind FROM usage_events").get() as Record<string, unknown>;
+    const row = db.db.prepare("SELECT event_type,quantity,unit,cost_credits,provider_cost_micros,charge_micros,rate_card_version,provider,model_id,payer_kind,project_id,chat_id,payer_id,originator_user_id,service_identity_id,service_authorization_revision FROM usage_events").get() as Record<string, unknown>;
     expect(row).toEqual({ event_type: "stt_seconds", quantity: 4, unit: "seconds", cost_credits: null, provider_cost_micros: 95, charge_micros: 109,
-      rate_card_version: "naelao-rate-ebe44805abb76ef8fc391a03f52237ccb642fe307c0cd8f8373d28986a358869", provider: "x-ai", model_id: "x-ai/grok-stt-2.0", payer_kind: "plan_quota" });
+      rate_card_version: "naelao-rate-ebe44805abb76ef8fc391a03f52237ccb642fe307c0cd8f8373d28986a358869", provider: "x-ai", model_id: "x-ai/grok-stt-2.0", payer_kind: "plan_quota",
+      project_id: "bot-1", chat_id: "chat-1", payer_id: "org-a", originator_user_id: "user-a", service_identity_id: "scheduled_job:job-1", service_authorization_revision: "revision-1" });
     expect((await call(db, "/internal/usage/stt/settle", { run_id: "stt:r1", seconds: 3.4, model_id: "x-ai/grok-stt-2.0", cost_credits: 1 })).body.deduplicated).toBe(true);
     expect(db.db.prepare("SELECT COUNT(*) AS n FROM usage_events").get()).toEqual({ n: 1 });
     const summary = await call(db, "/internal/usage/stt/summary");

@@ -27,7 +27,7 @@ function harness(opts: { reserve?: Response; provider?: (body: Record<string, un
 describe("dictation via OpenRouter STT", () => {
   it("default plan model, webm sent unmodified as input_audio, platform key, reserve then settle with the receipt", async () => {
     const h = harness();
-    const result = await transcribeDictation(h.env, h.input());
+    const result = await transcribeDictation(h.env, h.input({ projectId: "bot-1", chatId: "chat-1", originatorUserId: "user-a" }));
     expect(result).toMatchObject({ ok: true, status: 200, body: { text: "add milk", model: DEFAULT_STT_MODEL, payer: "platform", seconds: 3.5, generation_id: "gen-abc" } });
     const [call] = h.providerCalls;
     expect(call).toMatchObject({ url: "https://openrouter.ai/api/v1/audio/transcriptions", auth: "Bearer platform-key" });
@@ -35,7 +35,7 @@ describe("dictation via OpenRouter STT", () => {
     expect(Buffer.from((call!.body.input_audio as { data: string }).data, "base64").equals(Buffer.from(audio))).toBe(true);
     expect(call!.body).not.toHaveProperty("language");
     expect(h.billingCalls.map((c) => c.path)).toEqual(["reserve", "settle"]);
-    expect(h.billingCalls[0]!.body).toMatchObject({ run_id: "stt:test-1", space_id: "sp1", seconds: 1 });
+    expect(h.billingCalls[0]!.body).toMatchObject({ run_id: "stt:test-1", space_id: "sp1", project_id: "bot-1", chat_id: "chat-1", originator_user_id: "user-a", seconds: 1 });
     expect(h.billingCalls[1]!.body).toMatchObject({ seconds: 3.5, model_id: DEFAULT_STT_MODEL, cost_usd: 0.000011655, cost_credits: 1, generation_id: "gen-abc" });
   });
 

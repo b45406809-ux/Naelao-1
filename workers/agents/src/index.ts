@@ -6538,7 +6538,8 @@ app.post("/spaces/:spaceId/voice/transcribe", async (c) => {
   const durationMs = Number(c.req.query("duration_ms") ?? "");
   const result = await transcribeDictation(c.env, {
     tenantId, spaceId, plan, configJson, bytes, contentType: c.req.header("content-type") ?? "",
-    projectId: c.req.query("project_id") ?? null, language: c.req.query("language") ?? null,
+    projectId: c.req.query("project_id") ?? null, chatId: c.req.query("chat_id") ?? null, originatorUserId: c.req.header("x-naelao-end-user-id") ?? null,
+    language: c.req.query("language") ?? null,
     declaredSeconds: Number.isFinite(durationMs) && durationMs > 0 ? durationMs / 1000 : null,
     loadByokKey: () => activeOpenRouterByokKey(c.env, tenantId, spaceId),
   });

@@ -235,7 +235,7 @@ export function ComposerDock({
         if (!blob.size || durationMs < MIN_DICTATION_MS) return;
         setTranscribing(true);
         try {
-          const result = await transcribeVoice(spaceId, blob, session, { ...(projectId ? { projectId } : {}), durationMs });
+          const result = await transcribeVoice(spaceId, blob, session, { ...(projectId ? { projectId } : {}), ...(sessionId ? { chatId: sessionId } : {}), durationMs });
           if (result.text) { onDictation?.(result.text); setPanel("compose"); }
           else onNotice?.("No speech was heard. Try again, closer to the microphone.");
         } catch (error) { onNotice?.(userFacingErrorMessage(error, undefined, "Voice transcription failed")); }

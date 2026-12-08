@@ -46,7 +46,7 @@ export function effectiveSttModel(plan: string | null | undefined, config: Dicta
 export interface DictationEnv { BILLING_WORKER?: Fetcher; PLATFORM_SECRET: string; OPENROUTER_API_KEY?: string; AUDIT_SPEND_ENABLED?: string; AUDIT_SPEND_CONFIG?: string; AUDIT_BUDGET?: DurableObjectNamespace }
 export interface DictationInput {
   tenantId: string; spaceId: string; plan: string | null | undefined; configJson: string | null | undefined;
-  projectId?: string | null; bytes: Uint8Array; contentType: string; language?: string | null; declaredSeconds?: number | null;
+  projectId?: string | null; chatId?: string | null; originatorUserId?: string | null; bytes: Uint8Array; contentType: string; language?: string | null; declaredSeconds?: number | null;
   /** Active BYOK key lookup; called only when the payer decision may need it. */
   loadByokKey(): Promise<string | null>;
   fetchImpl?: typeof fetch; runId?: string;
@@ -108,7 +108,8 @@ export async function transcribeDictation(env: DictationEnv, input: DictationInp
 
   if (payer.payer === "platform") {
     let reserve: Response;
-    try { reserve = await billing("reserve", { run_id: runId, space_id: input.spaceId, seconds }); }
+    try { reserve = await billing("reserve", { run_id: runId, space_id: input.spaceId, ...(input.projectId ? { project_id: input.projectId } : {}),
+      ...(input.chatId ? { chat_id: input.chatId } : {}), ...(input.originatorUserId ? { originator_user_id: input.originatorUserId } : {}), seconds }); }
     catch { return fail(503, "billing_unavailable", "Dictation metering is unavailable. Try again shortly."); }
     if (reserve.status === 402) {
       const detail = await readBoundedResponseJson<Record<string, unknown>>(reserve, 16 * 1024).catch(() => ({} as Record<string, unknown>));

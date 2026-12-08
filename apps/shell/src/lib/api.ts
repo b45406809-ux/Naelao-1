@@ -44,10 +44,11 @@ export async function transcribeVoice(
   spaceId: string,
   audio: Blob,
   session: SessionCredentials,
-  options: { projectId?: string; durationMs?: number; language?: string } = {},
+  options: { projectId?: string; chatId?: string; durationMs?: number; language?: string } = {},
 ): Promise<DictationResult> {
   const query = new URLSearchParams();
   if (options.projectId) query.set("project_id", options.projectId);
+  if (options.chatId) query.set("chat_id", options.chatId);
   if (options.durationMs && options.durationMs > 0) query.set("duration_ms", String(Math.round(options.durationMs)));
   if (options.language) query.set("language", options.language);
   const headers = new Headers({ "content-type": audio.type || "audio/webm" });
