@@ -85,6 +85,7 @@ describe("admission: payer selection", () => {
 // ── metering ───────────────────────────────────────────────────────────────────────────────
 function makeDo(opts: { reserveStatus?: number } = {}) {
   const billing: Array<{ path: string; body: Record<string, unknown> }> = [];
+  const values = new Map<string, unknown>();
   const BILLING_WORKER = { fetch: async (input: RequestInfo) => {
     const req = input as Request;
     const url = new URL(req.url);
@@ -93,7 +94,8 @@ function makeDo(opts: { reserveStatus?: number } = {}) {
     if (url.pathname.endsWith("/reservations/reserve")) return opts.reserveStatus === 402 ? Response.json({ error_code: "quota_exceeded" }, { status: 402 }) : Response.json({ reserved: true }, { status: 201 });
     return Response.json({ recorded: true, settled: true }, { status: 201 });
   } } as unknown as Fetcher;
-  const ctx = { storage: { sql: createDOSqlStorage(), getAlarm: async () => null, setAlarm: async () => {}, deleteAlarm: async () => {}, list: async () => new Map() } };
+  const ctx = { storage: { sql: createDOSqlStorage(), getAlarm: async () => null, setAlarm: async () => {}, deleteAlarm: async () => {}, list: async () => new Map(),
+    get: async (key: string) => values.get(key), put: async (key: string, value: unknown) => { values.set(key, value); } } };
   const env = { PLATFORM_SECRET: SECRET, OPENROUTER_API_KEY: "or-platform", BILLING_WORKER, SPACES_WORKER: { fetch: async () => Response.json({}) } };
   const dobj = new NaelaoAgentDO(ctx as never, env as never) as unknown as Record<string, (...a: unknown[]) => Promise<unknown>> & { openRouterPayerFor: (m: string, e?: unknown) => unknown };
   (dobj as unknown as { ensureInit: () => void }).ensureInit();
@@ -178,6 +180,6 @@ describe("DO: reservation and settlement", () => {
     await dobj.settleRunBilling({ ...base, tokensUsed: 900, inputTokens: 600, outputTokens: 300, notes: [], openRouterPayer: "byok" });
     expect(billing.some((b) => b.path.endsWith("/reservations/settle"))).toBe(false);
     expect(billing.find((b) => b.body.event_type === "llm_tokens_byok")!.body).toMatchObject({
-      event_type: "llm_tokens_byok", quantity: 900, payer_kind: "unknown", decision: "not_billable", cost_credits: 0, provider: "openrouter", model_id: GLM_5_3_FLASH_MODEL });
+      event_type: "llm_tokens_byok", quantity: 900, payer_kind: "unknown", decision: "not_billable", charge_micros: 0, provider: "openrouter", model_id: GLM_5_3_FLASH_MODEL });
   });
 });
