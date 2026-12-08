@@ -48,6 +48,13 @@ export function normalizeUsage(raw: unknown): UsageSummary {
   };
 }
 
+/** Recent average charge per recorded run for the selected model, when the summary has data. */
+export function recentAverageCreditsForModel(u: UsageSummary, modelId: string): number | null {
+  const model = u.by_model.find((row) => row.model_id === modelId);
+  if (!model || !Number.isFinite(model.cost_credits) || !Number.isFinite(model.events) || model.events < 1) return null;
+  return model.cost_credits / model.events;
+}
+
 export function isUsageEmpty(u: UsageSummary): boolean {
   return u.totals.events === 0 && u.totals.cost_credits === 0;
 }

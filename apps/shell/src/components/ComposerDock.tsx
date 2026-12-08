@@ -100,6 +100,7 @@ export function ComposerDock({
   sessionId,
   session,
   model,
+  recentAverageCredits,
   reasoningLevel,
   onModelChange,
   effort,
@@ -129,6 +130,8 @@ export function ComposerDock({
   sessionId?: string;
   session: SessionCredentials;
   model: string;
+  /** Recent 30-day actual average for this model; absent when usage is private or unavailable. */
+  recentAverageCredits?: number | null;
   reasoningLevel: string | null;
   /** Switching model no longer carries a reasoning level — Effort (below) is the sole source of
    *  truth for the active model's reasoning depth, re-derived automatically by the caller
@@ -404,7 +407,8 @@ export function ComposerDock({
         <div className="dock-panel">
           <div className="dock-panel-head">
             <span className="dock-panel-title">Change model</span>
-            <span className="dock-panel-note">{modelLabel(model)}</span>
+            <span className="dock-panel-note">{modelLabel(model)}{recentAverageCredits !== null && recentAverageCredits !== undefined
+              ? ` · recent average ≈ ${recentAverageCredits.toFixed(2)} credits/run` : ""}</span>
           </div>
           <div className="dock-panel-body">
             {planCatalog && <PlanModelList catalog={planCatalog} selectedModel={model} onSelect={onModelChange} />}

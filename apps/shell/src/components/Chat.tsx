@@ -108,6 +108,8 @@ import { canShowGroupFilePublisher } from "@/lib/group-publish-access";
 import { GroupExtensions } from "./GroupExtensions";
 import { useIsMobile } from "./live/MobileChrome";
 import { CANVAS_MENU_EVENT } from "./live/ChatCanvas";
+import { getSpaceUsage } from "@/lib/usage-api";
+import { recentAverageCreditsForModel, type UsageSummary } from "@/lib/usage-format";
 import { MobileChatTabs, MobilePlanStrip, MobileTabsSheet, mobileTabLabel, type MobilePlanStep } from "./live/MobileChatTabs";
 import { useBotCanvasPrefs } from "@/lib/bot-canvas-prefs";
 import { botColor, initialOf } from "@/lib/bot-color";
@@ -624,6 +626,14 @@ export function Chat({
   // updateModelConfig/the Dashboard tab). Lazily read from localStorage so it survives reloads;
   // falls back to the platform default the very first time this space is ever opened.
   const [selectedModel, setSelectedModel] = React.useState<string>(() => getPreferredModel(spaceId) ?? DEFAULT_WORKING_MODEL);
+  const [recentUsage, setRecentUsage] = React.useState<UsageSummary | null>(null);
+  React.useEffect(() => {
+    let cancelled = false;
+    getSpaceUsage(spaceId, session, "30d").then((usage) => { if (!cancelled) setRecentUsage(usage); })
+      .catch(() => { if (!cancelled) setRecentUsage(null); });
+    return () => { cancelled = true; };
+  }, [spaceId, session]);
+  const recentModelAverageCredits = recentUsage ? recentAverageCreditsForModel(recentUsage, selectedModel) : null;
   // Whether the person has actually PICKED a model for this space, as opposed to the placeholder
   // above. This distinction is load-bearing: the run request used to send `selectedModel`
   // unconditionally, and /agent/run treats an explicit model as an override of the business's own
@@ -2903,6 +2913,7 @@ export function Chat({
             {...(chatSessionId ? { sessionId: chatSessionId } : {})}
             session={session}
             model={selectedModel}
+            recentAverageCredits={recentModelAverageCredits}
             reasoningLevel={selectedReasoningLevel}
             onModelChange={handleModelChange}
             effort={selectedEffort}

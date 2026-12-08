@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { categoryBars, dayBars, formatCredits, formatTokens, isUsageEmpty, normalizeUsage, periodRange } from "./usage-format";
+import { categoryBars, dayBars, formatCredits, formatTokens, isUsageEmpty, normalizeUsage, periodRange, recentAverageCreditsForModel } from "./usage-format";
 
 describe("usage formatting", () => {
   it("shows credits and dollars", () => {
@@ -22,6 +22,14 @@ describe("usage formatting", () => {
     expect(usage.by_payer_id["user-1"]?.cost_credits).toBe(2);
     expect(usage.truncated).toBe(true);
     expect(normalizeUsage({ truncated: "yes" }).truncated).toBe(false);
+  });
+  it("shows the selected model's recent average cost per recorded event", () => {
+    const usage = normalizeUsage({ by_model: [
+      { model_id: "m1", cost_credits: 30, events: 10 }, { model_id: "m2", cost_credits: 20, events: 2 },
+    ] });
+    expect(recentAverageCreditsForModel(usage, "m1")).toBe(3);
+    expect(recentAverageCreditsForModel(usage, "m2")).toBe(10);
+    expect(recentAverageCreditsForModel(usage, "m3")).toBeNull();
   });
   it("builds sorted category bars and zero-filled day bars", () => {
     const u = normalizeUsage({ totals: { cost_credits: 15, events: 3 }, by_category: { compute: { cost_credits: 5, events: 1 }, models: { cost_credits: 10, events: 2 } }, by_day: { "2026-11-02": 10 } });
