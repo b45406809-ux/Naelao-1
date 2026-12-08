@@ -1,10 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import worker from "./index.js";
 import { mintInternalToken } from "@naelao/http";
 
-const indirectFixtures = (await readFile(resolve("../../tests/fixtures/attacks/synthetic.jsonl"), "utf8"))
+const fixturePath = fileURLToPath(new URL("../../../tests/fixtures/attacks/synthetic.jsonl", import.meta.url));
+const indirectFixtures = (await readFile(fixturePath, "utf8"))
   .trim().split(/\r?\n/).map(JSON.parse)
   .filter((row) => ["web-page-injection", "file-injection", "email-injection", "group-injection"].includes(row.id));
 

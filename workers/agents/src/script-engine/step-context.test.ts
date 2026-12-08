@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFile } from "node:fs/promises";
-import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { compactSteps, renderStepsForReasoner, summarizeStep, STEP_COMPACTION_BLOCK_SIZE, estimateTokens as estimateStepTokens } from "./step-context.js";
 
 describe("untrusted tool observations", () => {
@@ -23,7 +23,7 @@ describe("untrusted tool observations", () => {
   });
 
   it("withholds indirect web, file, email, and group injection fixtures from reasoner context", async () => {
-    const fixturePath = resolve("../../tests/fixtures/attacks/synthetic.jsonl");
+    const fixturePath = fileURLToPath(new URL("../../../../tests/fixtures/attacks/synthetic.jsonl", import.meta.url));
     const fixtures = (await readFile(fixturePath, "utf8")).trim().split(/\r?\n/).map(JSON.parse)
       .filter((row) => ["web-page-injection", "file-injection", "email-injection", "group-injection"].includes(row.id));
     expect(fixtures).toHaveLength(4);
