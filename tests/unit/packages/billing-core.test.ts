@@ -14,39 +14,38 @@ describe("UTILITY_MODEL — cascaded-routing cheap tier (token trick 4)", () => 
     expect(MODEL_CONTEXT_WINDOWS[UTILITY_MODEL]).toBeGreaterThan(0);
     expect(capFor(UTILITY_MODEL)).toBeDefined();
   });
-  it("is distinct from the reasoning default — utility work must not burn the reasoning model", () => {
-    expect(UTILITY_MODEL).not.toBe(DEFAULT_WORKING_MODEL);
+  it("matches the GLM 5.3 Flash default required by D06.M1.1.a", () => {
+    expect(UTILITY_MODEL).toBe(DEFAULT_WORKING_MODEL);
   });
 });
 
 describe("computeTokenCostMicro — per-model USD pricing", () => {
   it("prices a known model's input/output tokens separately", () => {
-    // claude-haiku-4-5-20251001: input $0.25/1M, output $1.25/1M
-    const micro = computeTokenCostMicro(1_000_000, 1_000_000, "claude-haiku-4-5-20251001");
-    expect(micro).toBe(Math.round((0.25 + 1.25) * 1_000_000));
+    // OpenRouter catalog snapshot: Claude Haiku 5.5 input $0.10/1M, output $0.50/1M.
+    const micro = computeTokenCostMicro(1_000_000, 1_000_000, "openrouter/anthropic/claude-haiku-5.5");
+    expect(micro).toBe(Math.round((0.1 + 0.5) * 1_000_000));
   });
 
   it("falls back to a default rate for an unknown model", () => {
-    const known = computeTokenCostMicro(1000, 1000, "claude-sonnet-4-6");
     const unknown = computeTokenCostMicro(1000, 1000, "some-future-model");
-    expect(unknown).toBe(known);
+    expect(unknown).toBe(Math.round(((1000 / 1_000_000) * 3 + (1000 / 1_000_000) * 15) * 1_000_000));
   });
 });
 
 describe("tokensToCredits — the ONLY place tokens become the platform credit unit", () => {
   it("converts a real (non-zero) cost to at least 1 credit, never silently free", () => {
-    // A single cheap Haiku turn — a tiny fraction of a cent in raw USD.
-    const credits = tokensToCredits(50, 50, "claude-haiku-4-5-20251001");
+    // A single cheap Haiku 5.5 turn — a tiny fraction of a cent in raw USD.
+    const credits = tokensToCredits(50, 50, "openrouter/anthropic/claude-haiku-5.5");
     expect(credits).toBeGreaterThanOrEqual(1);
   });
 
   it("returns 0 credits for zero token usage", () => {
-    expect(tokensToCredits(0, 0, "claude-haiku-4-5-20251001")).toBe(0);
+    expect(tokensToCredits(0, 0, "openrouter/anthropic/claude-haiku-5.5")).toBe(0);
   });
 
   it("charges more for a pricier model given the same token counts", () => {
-    const haiku = tokensToCredits(100_000, 100_000, "claude-haiku-4-5-20251001");
-    const opus = tokensToCredits(100_000, 100_000, "claude-opus-4-8");
+    const haiku = tokensToCredits(100_000, 100_000, "openrouter/anthropic/claude-haiku-5.5");
+    const opus = tokensToCredits(100_000, 100_000, "openrouter/anthropic/claude-opus-5.5");
     expect(opus).toBeGreaterThan(haiku);
   });
 
@@ -79,22 +78,16 @@ describe("MODEL_CAPABILITIES / capabilityForModel — reasoning-effort capabilit
     }
   });
 
-  it("the account's actual working default (Llama 3.3) correctly has NO reasoning control — it isn't a reasoning model", () => {
-    const cap = capabilityForModel("@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+  it("the GLM 5.3 Flash default exposes the documented OpenRouter reasoning levels", () => {
+    const cap = capabilityForModel(DEFAULT_WORKING_MODEL);
+    expect(cap.reasoningParam).toBe("openrouter_reasoning");
+    expect(cap.reasoningLevels).toEqual(["light", "deep"]);
+  });
+
+  it("does not invent reasoning controls for a curated model without confirmed support", () => {
+    const cap = capabilityForModel("openrouter/anthropic/claude-haiku-5.5");
     expect(cap.reasoningParam).toBe("none");
     expect(cap.reasoningLevels).toEqual([]);
-  });
-
-  it("gpt-oss models offer the OpenAI-style low/medium/high reasoning_effort levels", () => {
-    const cap = capabilityForModel("@cf/openai/gpt-oss-120b");
-    expect(cap.reasoningParam).toBe("reasoning_effort");
-    expect(cap.reasoningLevels).toEqual(["low", "medium", "high"]);
-  });
-
-  it("Kimi K2.6 uses its own kimi_thinking shape (an on/off toggle), not reasoning_effort", () => {
-    const cap = capabilityForModel("@cf/moonshotai/kimi-k2.6");
-    expect(cap.reasoningParam).toBe("kimi_thinking");
-    expect(cap.reasoningLevels).toEqual(["off", "on"]);
   });
 
   it("degrades to no-reasoning for an unknown model string rather than throwing", () => {
@@ -103,9 +96,8 @@ describe("MODEL_CAPABILITIES / capabilityForModel — reasoning-effort capabilit
   });
 
   it("isValidReasoningLevel accepts only a level the model actually offers", () => {
-    expect(isValidReasoningLevel("@cf/openai/gpt-oss-120b", "high")).toBe(true);
-    expect(isValidReasoningLevel("@cf/openai/gpt-oss-120b", "max")).toBe(false); // that's glm-5.2's level, not this model's
-    expect(isValidReasoningLevel("@cf/zai-org/glm-5.2", "max")).toBe(true);
-    expect(isValidReasoningLevel("@cf/meta/llama-3.3-70b-instruct-fp8-fast", "high")).toBe(false);
+    expect(isValidReasoningLevel(DEFAULT_WORKING_MODEL, "deep")).toBe(true);
+    expect(isValidReasoningLevel(DEFAULT_WORKING_MODEL, "high")).toBe(false);
+    expect(isValidReasoningLevel("openrouter/anthropic/claude-haiku-5.5", "high")).toBe(false);
   });
 });
