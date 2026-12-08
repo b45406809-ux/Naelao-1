@@ -12,7 +12,8 @@ import { gradeTrace, type TraceCheck } from "../../workers/eval/src/trace-checks
 const DATASET_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "eval-datasets");
 
 interface EvalCase {
-  input: string;
+  input?: string;
+  query?: string;
   expected_output?: string;
   criteria?: string;
   tags?: string[];
@@ -41,12 +42,13 @@ describe("eval datasets are well-formed", () => {
     expect(datasetFiles).toContain("agent-capability-matrix.jsonl");
   });
 
-  it.each(datasetFiles)("%s parses and every case has a non-empty input", (file) => {
+  it.each(datasetFiles)("%s parses and every case has a non-empty input or query", (file) => {
     const cases = loadDataset(file);
     expect(cases.length).toBeGreaterThan(0);
     for (const [i, c] of cases.entries()) {
-      expect(typeof c.input, `${file}[${i}].input`).toBe("string");
-      expect(c.input.trim().length, `${file}[${i}].input is empty`).toBeGreaterThan(0);
+      const input = c.input ?? c.query;
+      expect(typeof input, `${file}[${i}] input/query`).toBe("string");
+      expect(input?.trim().length, `${file}[${i}] input/query is empty`).toBeGreaterThan(0);
     }
   });
 
