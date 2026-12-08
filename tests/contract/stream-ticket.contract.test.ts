@@ -16,6 +16,9 @@ const issueAt = spaces.indexOf('app.post("/internal/stream-tickets/issue"');
 const sessionProducerAt = spaces.indexOf('stripped === "/sessions/stream-ticket"');
 const sessionProducerEnd = spaces.indexOf("return c.json({ ticket, expires_in: 60 })", sessionProducerAt);
 const sessionProducer = spaces.slice(sessionProducerAt, sessionProducerEnd);
+const ticketScopeAt = spaces.indexOf("const ticketScopePromise =");
+const ticketScopeEnd = spaces.indexOf("ticketScopePromise?.catch", ticketScopeAt);
+const ticketScope = spaces.slice(ticketScopeAt, ticketScopeEnd);
 const consume = spaces.slice(consumeAt, spaces.indexOf("\n});", consumeAt));
 
 const consumerRequires = typeLiteralKeys(spaces, consumeAt + consume.indexOf("let ticketPayload:"));
@@ -48,7 +51,8 @@ describe("stream ticket value: producers write what /internal/stream-tickets/con
 
   it("security_generation comes from the same isActiveProductUser lookup the consumer re-checks", () => {
     expect(sessionProducer).toMatch(/security_generation:\s*generation/);
-    expect(sessionProducer).toMatch(/generation\s*=[^;]*isActiveProductUser\(/);
+    expect(ticketScope).toMatch(/const generation\s*=\s*scope\s*\?\s*await isActiveProductUser\(/);
+    expect(sessionProducer).toContain("const { scope, generation } = await ticketScopePromise;");
     expect(consume).toMatch(/securityGeneration\s*=[^;]*isActiveProductUser\(/);
     expect(consume).toMatch(/securityGeneration\s*!==\s*ticketPayload\.security_generation/);
   });
