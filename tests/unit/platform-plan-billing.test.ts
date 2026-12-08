@@ -458,6 +458,21 @@ describe("LS webhook — kind=platform_plan upserts the ORG's plan (no space dis
     expect(sub).toMatchObject({ plan_tier: "growth", status: "active", ls_subscription_id: "sub_stable" });
   });
 
+  it("keeps the newer subscription.updated state when subscription.created arrives out of order", async () => {
+    const { handleLemonSqueezyWebhook } = await import("../../workers/billing/src/lemon-squeezy.js");
+    const fakeDb = await loadDb();
+    const env = await webhookEnv(fakeDb);
+    const updated = await handleLemonSqueezyWebhook(
+      await signedWebhook(planEventBody("subscription_updated", { subId: "sub_ordered", status: "past_due", updatedAt: "2026-05-02T00:00:00Z" }), "whsec_test"), env as never);
+    expect(updated.status).toBe(200);
+    const created = await handleLemonSqueezyWebhook(
+      await signedWebhook(planEventBody("subscription_created", { subId: "sub_ordered", status: "active", updatedAt: "2026-05-01T00:00:00Z" }), "whsec_test"), env as never);
+    expect(created.status).toBe(200);
+    expect(await fakeDb.prepare("SELECT plan_tier,status,ls_subscription_id,provider_event_at FROM subscriptions WHERE org_id=?").bind(ORG_ID).first())
+      .toMatchObject({ plan_tier: "growth", status: "past_due", ls_subscription_id: "sub_ordered", provider_event_at: "2026-05-02T00:00:00.000Z" });
+    expect(await fakeDb.prepare("SELECT plan_tier FROM orgs WHERE id=?").bind(ORG_ID).first()).toMatchObject({ plan_tier: "growth" });
+  });
+
   it("does not reactivate a platform plan when the payment is refunded", async () => {
     const { handleLemonSqueezyWebhook } = await import("../../workers/billing/src/lemon-squeezy.js");
     const fakeDb = await loadDb();
