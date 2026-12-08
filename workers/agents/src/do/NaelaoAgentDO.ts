@@ -2427,7 +2427,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             } else if (projectId) throw new Error("system_one_project_budget_unavailable");
             const response = await this.env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/decisions/reservations/reserve", {
               method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
-              body: JSON.stringify({ reservation_id: reservationId, run_id: runId, space_id: spaceId, project_id: projectId ?? null, model_id: model, price_snapshot: priceTimestamp, input_usd_per_token: inputPrice, output_usd_per_token: outputPrice, max_tokens: estimate, max_credits: maxCredits }),
+              body: JSON.stringify({ reservation_id: reservationId, run_id: runId, space_id: spaceId, project_id: projectId ?? null, payer_id: tenantId, ...(userId ? { originator_user_id: userId } : {}), model_id: model, price_snapshot: priceTimestamp, input_usd_per_token: inputPrice, output_usd_per_token: outputPrice, max_tokens: estimate, max_credits: maxCredits }),
             }));
             if (!response.ok) {
               if (projectId && this.env.SPACES_WORKER) {
@@ -2541,7 +2541,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             }
             const response = await this.env.BILLING_WORKER!.fetch(new Request("http://billing-worker/internal/decisions/reservations/reserve", {
               method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
-              body: JSON.stringify({ reservation_id: reservationId, run_id: runId, space_id: spaceId, project_id: projectId ?? null, model_id: model, request_bytes: requestBytes, idempotency_key: idempotencyKey, max_tokens: 256, max_credits: maxCredits }),
+              body: JSON.stringify({ reservation_id: reservationId, run_id: runId, space_id: spaceId, project_id: projectId ?? null, payer_id: tenantId, ...(userId ? { originator_user_id: userId } : {}), model_id: model, request_bytes: requestBytes, idempotency_key: idempotencyKey, max_tokens: 256, max_credits: maxCredits }),
             }));
             if (!response.ok) {
               if (projectId && this.env.SPACES_WORKER) await this.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/spend`, {
