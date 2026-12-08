@@ -1,16 +1,37 @@
 import { describe, it, expect, afterEach } from "vitest";
 import { partialJsonString, parseUniversalStream } from "../../workers/agents/src/shared/ai-client.js";
 import { GatewayReasoner } from "../../workers/agents/src/script-engine/reasoner.js";
+import { DEFAULT_WORKING_MODEL } from "../../packages/billing-core/src/index.js";
 
-/**
- * Real streaming of the reasoning call — the difference between a chat that sits silent for eight
- * seconds and one you can watch think.
- *
- * Two things are being proven here, and they are separable:
+const TEST_MODEL_EVIDENCE = {
+  id: DEFAULT_WORKING_MODEL.slice("openrouter/".length),
+  model: DEFAULT_WORKING_MODEL,
+  name: "Synthetic streaming candidate",
+  contextLength: 200_000,
+  promptPriceUsdPerToken: 0,
+  completionPriceUsdPerToken: 0,
+  inputModalities: ["text"],
+  outputModalities: ["text"],
+  supportedParameters: ["tools"],
+  catalogObservedAt: new Date().toISOString(),
+};
+
+function testReasoner(): GatewayReasoner {
+  return new GatewayReasoner({
+    ctx: { spaceId: "synthetic-space", model: DEFAULT_WORKING_MODEL },
+    model: DEFAULT_WORKING_MODEL,
+    gateway: { openRouterApiKey: "synthetic-openrouter-key" },
+    openRouterCapabilityEvidence: TEST_MODEL_EVIDENCE,
+    reserveInferenceCost: async () => true,
+  });
+}
+
+/** These tests use synthetic fetch responses to prove the reasoner streaming contract locally.
+ * They cover two separable behaviors:
  *   1. The model's user-visible text arrives WHILE it is being generated (partialJsonString +
  *      parseUniversalStream), rather than only once the whole call has returned.
  *   2. The streaming path degrades honestly. Asking for a stream is a request, not a guarantee —
- *      a provider or gateway may answer with an ordinary JSON body, and reading that as SSE would
+ *      a provider may answer with an ordinary JSON body, and reading that as SSE would
  *      find no frames and report an empty turn. That would silently break every interactive run
  *      against such a provider, so it is tested as carefully as the happy path.
  */
@@ -250,11 +271,7 @@ describe("GatewayReasoner — streaming is opt-in per call", () => {
       JSON.stringify({ choices: [{ message: { content: "hi" } }] }),
       { status: 200, headers: { "content-type": "application/json" } }
     ));
-    const reasoner = new GatewayReasoner({
-      apiKey: "k",
-      gateway: { accountId: "a", gatewayId: "g" },
-      ctx: { tenantId: "t", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" } as never,
-    });
+    const reasoner = testReasoner();
     const decision = await reasoner.decide(baseInput);
     expect(decision).toEqual({ action: "answer", text: "hi" });
     expect(JSON.parse(bodies[0]!).stream).toBeUndefined();
@@ -265,11 +282,7 @@ describe("GatewayReasoner — streaming is opt-in per call", () => {
       JSON.stringify({ choices: [{ delta: { content: "You sell " } }] }),
       JSON.stringify({ choices: [{ delta: { content: "websites." } }] }),
     ]));
-    const reasoner = new GatewayReasoner({
-      apiKey: "k",
-      gateway: { accountId: "a", gatewayId: "g" },
-      ctx: { tenantId: "t", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" } as never,
-    });
+    const reasoner = testReasoner();
     const answers: string[] = [];
     const decision = await reasoner.decide({
       ...baseInput,
@@ -287,11 +300,7 @@ describe("GatewayReasoner — streaming is opt-in per call", () => {
       argFrame('{"doing":"Checking your '),
       argFrame('store","say":"Let me see what you already sell.","params":{}}'),
     ]));
-    const reasoner = new GatewayReasoner({
-      apiKey: "k",
-      gateway: { accountId: "a", gatewayId: "g" },
-      ctx: { tenantId: "t", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" } as never,
-    });
+    const reasoner = testReasoner();
     const doings: string[] = [];
     const says: string[] = [];
     const decision = await reasoner.decide({
@@ -317,11 +326,7 @@ describe("GatewayReasoner — streaming is opt-in per call", () => {
       JSON.stringify({ choices: [{ delta: { tool_calls: [{ index: 0, function: { name: "commerce.list_products", arguments: "" } }] } }] }),
       argFrame('{"doing":"Reading the order list","params":{}}'),
     ]));
-    const reasoner = new GatewayReasoner({
-      apiKey: "k",
-      gateway: { accountId: "a", gatewayId: "g" },
-      ctx: { tenantId: "t", model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" } as never,
-    });
+    const reasoner = testReasoner();
     await reasoner.decide({ ...baseInput, onDelta: () => {} });
     expect(reasoner.lastNarration).toBe("Reading the order list");
     // `say` is optional by design: most actions describe themselves and warrant no message. A
@@ -342,21 +347,11 @@ describe("a stream that comes back unusable never reaches a person as their answ
   };
 
   function reasoner(): GatewayReasoner {
-    // A Gemini model on purpose — this is the provider the corruption was observed on — which
-    // means the Google credential has to be present or the call is refused before it is made.
-    return new GatewayReasoner({
-      apiKey: "k",
-      gateway: { accountId: "a", gatewayId: "g", googleAiStudioApiKey: "gkey" },
-      ctx: { tenantId: "t", model: "google-ai-studio/gemini-flash-latest" } as never,
-    });
+    return testReasoner();
   }
 
   it("retries without streaming when the stream yields a truncated decision", async () => {
-    // The exact live failure: Gemini through the compat endpoint sends a tool-call entry carrying
-    // only a thought signature, then streams the decision itself as ordinary content — and what
-    // came back was the single token `{"`. That was handed to the user AS THEIR REPLY. A message
-    // beginning with `{` is a decision the model was midway through writing, never prose, so it
-    // is never a legitimate answer.
+    // Synthetic provider stream: an incomplete decision fragment must never be surfaced as prose.
     const bodies: string[] = [];
     globalThis.fetch = (async (_url: string, init?: RequestInit) => {
       bodies.push(String(init?.body ?? ""));
@@ -386,14 +381,18 @@ describe("a stream that comes back unusable never reaches a person as their answ
     expect(JSON.stringify(decision)).not.toContain('"text":"{');
   });
 
-  it("does not retry a non-streamed call, so it can never recurse", async () => {
+  it("repairs a malformed non-streamed reply once, without recursing", async () => {
     let calls = 0;
-    globalThis.fetch = (async () => {
+    const bodies: string[] = [];
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
       calls += 1;
+      bodies.push(String(init?.body ?? ""));
       return new Response(JSON.stringify({ choices: [{ message: { content: '{"' } }] }), { status: 200, headers: { "content-type": "application/json" } });
     }) as unknown as typeof fetch;
     const decision = await reasoner().decide(baseInput);
-    expect(calls).toBe(1);
+    expect(calls).toBe(2);
+    expect(bodies).toHaveLength(2);
+    expect(bodies.every(body => JSON.parse(body).stream === undefined)).toBe(true);
     expect(decision.action).toBe("give_up");
   });
 
@@ -416,19 +415,13 @@ describe("a provider that fails part way through a 200 stream", () => {
   };
 
   function reasoner(): GatewayReasoner {
-    return new GatewayReasoner({
-      apiKey: "k",
-      gateway: { accountId: "a", gatewayId: "g", googleAiStudioApiKey: "gkey" },
-      ctx: { tenantId: "t", model: "google-ai-studio/gemini-flash-latest" } as never,
-    });
+    return testReasoner();
   }
 
   it("surfaces a mid-stream error instead of returning the truncated text as an answer", async () => {
-    // The literal production failure. One token arrived, the provider sent an error frame, and the
-    // fragment `{"` was delivered to a person as their reply. Proven against the real captured
-    // wire shape: a tool-call entry carrying only a thought signature, then content, then error.
+    // A provider can send a content fragment and then an error frame; preserve the parser result.
     const result = await parseUniversalStream(sseResponse([
-      JSON.stringify({ choices: [{ delta: { role: "assistant", tool_calls: [{ extra_content: { google: { thought_signature: "EtMU" } } }] } }] }),
+      JSON.stringify({ choices: [{ delta: { role: "assistant", tool_calls: [{ index: 0, function: { name: "commerce.list_products", arguments: "" } }] } }] }),
       JSON.stringify({ choices: [{ delta: { content: '{"' } }] }),
       JSON.stringify({ error: { message: "RESOURCE_EXHAUSTED: quota exceeded", code: 429 } }),
     ]));
@@ -493,11 +486,7 @@ describe("an empty stream is a turn that never happened, not an answer", () => {
       );
     }) as unknown as typeof fetch;
 
-    const reasoner = new GatewayReasoner({
-      apiKey: "k",
-      gateway: { accountId: "a", gatewayId: "g", googleAiStudioApiKey: "gkey" },
-      ctx: { tenantId: "t", model: "google-ai-studio/gemini-flash-latest" } as never,
-    });
+    const reasoner = testReasoner();
     const decision = await reasoner.decide({
       goal: "hello", level: "L4", snapshot: { type: "none" } as never,
       candidates: [], availableOperations: [], onDelta: () => {},
