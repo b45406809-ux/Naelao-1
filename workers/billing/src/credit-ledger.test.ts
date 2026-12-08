@@ -86,4 +86,12 @@ describe("credit ledger internal API", () => {
     expect((await request(db, "GET", "/internal/credits/ledger/space_wallet/owner-a/balance")).body.balance_credits).toBe(10);
     expect(db.db.prepare("SELECT COUNT(*) AS n FROM credit_ledger_reservation_allocations").get()).toEqual({ n: 10 });
   });
+
+  it("preserves negative balances only when the trusted ledger row sets overdraft_allowed", async () => {
+    const db = makeDb();
+    db.db.prepare(`INSERT INTO credit_ledger(id,payer_kind,payer_id,entry_type,delta_credits,idempotency_key,overdraft_allowed,created_at)
+      VALUES('adjustment-debit','space_wallet','owner-overdraft','debit',-3,'operator-adjustment:1',1,datetime('now'))`).run();
+    expect(await request(db, "GET", "/internal/credits/ledger/space_wallet/owner-overdraft/balance"))
+      .toMatchObject({ status: 200, body: { balance_credits: -3 } });
+  });
 });

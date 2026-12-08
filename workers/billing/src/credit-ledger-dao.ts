@@ -33,7 +33,8 @@ function validateEntry(entry: CreditLedgerEntryInput): void {
   if (entry.entryType === "debit" && entry.deltaCredits > 0) throw new Error("credit_ledger_delta_invalid");
   if (["grant", "adjustment", "pool_transfer"].includes(entry.entryType) && entry.deltaCredits > 0 && !entry.sourceKind) throw new Error("credit_ledger_source_required");
   if (entry.sourceKind !== undefined && entry.sourceKind !== null && entry.sourceKind !== "plan" && entry.sourceKind !== "topup") throw new Error("credit_ledger_source_kind_invalid");
-  if (["debit", "refund", "adjustment", "pool_transfer"].includes(entry.entryType) && entry.deltaCredits < 0 && !entry.relatedEntryId) throw new Error("credit_ledger_source_required");
+  if (["debit", "refund", "adjustment", "pool_transfer"].includes(entry.entryType) && entry.deltaCredits < 0
+    && !entry.relatedEntryId && !(entry.entryType === "debit" && entry.overdraftAllowed === true)) throw new Error("credit_ledger_source_required");
   if (entry.entryType === "refund" && !entry.relatedEntryId) throw new Error("credit_ledger_source_required");
   if (entry.overdraftAllowed !== undefined && typeof entry.overdraftAllowed !== "boolean") throw new Error("credit_ledger_overdraft_invalid");
   if (entry.usageEventId != null && !validId(entry.usageEventId, 200)) throw new Error("credit_ledger_usage_event_invalid");

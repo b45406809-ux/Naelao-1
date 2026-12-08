@@ -43,8 +43,9 @@ BEGIN
   SELECT CASE WHEN NEW.entry_type='grant' AND (NEW.delta_credits<=0 OR NEW.source_kind IS NULL)
     THEN RAISE(ABORT,'credit_ledger_source_required') END;
   SELECT CASE WHEN NEW.entry_type IN ('debit','refund') AND NEW.related_entry_id IS NULL
+      AND NOT (NEW.entry_type='debit' AND NEW.overdraft_allowed=1)
     THEN RAISE(ABORT,'credit_ledger_source_required') END;
-  SELECT CASE WHEN NEW.entry_type IN ('debit','refund') AND NOT EXISTS (
+  SELECT CASE WHEN NEW.entry_type IN ('debit','refund') AND NEW.related_entry_id IS NOT NULL AND NOT EXISTS (
     SELECT 1 FROM credit_ledger_buckets WHERE source_entry_id=NEW.related_entry_id
       AND payer_kind=NEW.payer_kind AND payer_id=NEW.payer_id)
     THEN RAISE(ABORT,'credit_ledger_source_not_found') END;
@@ -52,7 +53,8 @@ BEGIN
     THEN RAISE(ABORT,'credit_ledger_source_required') END;
   SELECT CASE WHEN NEW.entry_type IN ('adjustment','pool_transfer') AND NEW.delta_credits<0 AND NEW.related_entry_id IS NULL
     THEN RAISE(ABORT,'credit_ledger_source_required') END;
-  SELECT CASE WHEN NEW.entry_type IN ('debit','adjustment','pool_transfer') AND NEW.delta_credits<0 AND
+  SELECT CASE WHEN NEW.entry_type IN ('debit','adjustment','pool_transfer') AND NEW.delta_credits<0
+    AND (NEW.overdraft_allowed=0 OR NEW.related_entry_id IS NOT NULL) AND
     (SELECT balance_credits FROM credit_ledger_buckets WHERE source_entry_id=NEW.related_entry_id) + NEW.delta_credits < 0
     THEN RAISE(ABORT,'credit_bucket_insufficient') END;
 END;
