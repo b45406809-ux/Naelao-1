@@ -109,7 +109,7 @@ import { GroupExtensions } from "./GroupExtensions";
 import { useIsMobile } from "./live/MobileChrome";
 import { CANVAS_MENU_EVENT } from "./live/ChatCanvas";
 import { getSpaceUsage } from "@/lib/usage-api";
-import { recentAverageCreditsForModel, type UsageSummary } from "@/lib/usage-format";
+import { estimateRequestCreditsFromCatalog, recentAverageCreditsForModel, type UsageSummary } from "@/lib/usage-format";
 import { MobileChatTabs, MobilePlanStrip, MobileTabsSheet, mobileTabLabel, type MobilePlanStep } from "./live/MobileChatTabs";
 import { useBotCanvasPrefs } from "@/lib/bot-canvas-prefs";
 import { botColor, initialOf } from "@/lib/bot-color";
@@ -634,6 +634,10 @@ export function Chat({
     return () => { cancelled = true; };
   }, [spaceId, session]);
   const recentModelAverageCredits = recentUsage ? recentAverageCreditsForModel(recentUsage, selectedModel) : null;
+  const selectedCatalogPrice = !planCatalog?.catalog_stale ? planCatalog?.models.find((entry) => entry.model === selectedModel) : undefined;
+  const estimatedRequestCredits = selectedCatalogPrice?.inUsdPer1M !== null && selectedCatalogPrice?.outUsdPer1M !== null
+    && selectedCatalogPrice?.inUsdPer1M !== undefined && selectedCatalogPrice?.outUsdPer1M !== undefined
+    ? estimateRequestCreditsFromCatalog(input.length, selectedCatalogPrice.inUsdPer1M, selectedCatalogPrice.outUsdPer1M) : null;
   // Whether the person has actually PICKED a model for this space, as opposed to the placeholder
   // above. This distinction is load-bearing: the run request used to send `selectedModel`
   // unconditionally, and /agent/run treats an explicit model as an override of the business's own
@@ -2914,6 +2918,7 @@ export function Chat({
             session={session}
             model={selectedModel}
             recentAverageCredits={recentModelAverageCredits}
+            estimatedRequestCredits={estimatedRequestCredits}
             reasoningLevel={selectedReasoningLevel}
             onModelChange={handleModelChange}
             effort={selectedEffort}

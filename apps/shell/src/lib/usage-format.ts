@@ -1,3 +1,5 @@
+import { DEFAULT_MARGIN } from "@naelao/billing-core";
+
 // Pure helpers for the Usage page (B3). 1 credit = $0.01.
 
 export interface UsageSummary {
@@ -55,6 +57,17 @@ export function recentAverageCreditsForModel(u: UsageSummary, modelId: string): 
   return model.cost_credits / model.events;
 }
 
+/** Estimate a typed prompt plus a standard 1,000-token response from the current model catalog. */
+export function estimateRequestCreditsFromCatalog(inputCharacters: number, inputUsdPer1M: number, outputUsdPer1M: number,
+  outputTokens = 1_000, margin = DEFAULT_MARGIN): number | null {
+  if (!Number.isSafeInteger(inputCharacters) || inputCharacters < 0 || !Number.isFinite(inputUsdPer1M) || inputUsdPer1M < 0
+    || !Number.isFinite(outputUsdPer1M) || outputUsdPer1M < 0 || !Number.isSafeInteger(outputTokens) || outputTokens < 0
+    || !Number.isFinite(margin) || margin < 1 || margin > 10) return null;
+  const inputTokens = Math.ceil(inputCharacters / 4);
+  const chargeMicros = Math.ceil(((inputTokens * inputUsdPer1M + outputTokens * outputUsdPer1M) / 1_000_000) * margin * 1_000_000 - 1e-9);
+  return Number.isSafeInteger(chargeMicros) && chargeMicros >= 0 ? chargeMicros / 10_000 : null;
+}
+
 export function isUsageEmpty(u: UsageSummary): boolean {
   return u.totals.events === 0 && u.totals.cost_credits === 0;
 }
@@ -82,3 +95,4 @@ export function periodRange(period: UsagePeriod, now = new Date()): { from: stri
   const from = period === "month" ? new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)) : new Date(now.getTime() - 30 * 86_400_000);
   return { from: from.toISOString(), to: to.toISOString() };
 }
+

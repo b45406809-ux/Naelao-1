@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { categoryBars, dayBars, formatCredits, formatTokens, isUsageEmpty, normalizeUsage, periodRange, recentAverageCreditsForModel } from "./usage-format";
+import { categoryBars, dayBars, estimateRequestCreditsFromCatalog, formatCredits, formatTokens, isUsageEmpty, normalizeUsage,
+  periodRange, recentAverageCreditsForModel } from "./usage-format";
 
 describe("usage formatting", () => {
   it("shows credits and dollars", () => {
@@ -30,6 +31,18 @@ describe("usage formatting", () => {
     expect(recentAverageCreditsForModel(usage, "m1")).toBe(3);
     expect(recentAverageCreditsForModel(usage, "m2")).toBe(10);
     expect(recentAverageCreditsForModel(usage, "m3")).toBeNull();
+  });
+  it("keeps the catalog estimate within 50 percent of 100 representative price fixtures", () => {
+    for (let index = 0; index < 100; index++) {
+      const inputTokens = 100 + ((index * 17) % 901);
+      const outputTokens = 700 + ((index * 37) % 601);
+      const estimate = estimateRequestCreditsFromCatalog(inputTokens * 4, 0.5, 8)!;
+      const actualMicros = Math.ceil(((inputTokens * 0.5 + outputTokens * 8) / 1_000_000) * 1.15 * 1_000_000 - 1e-9);
+      const actualCredits = actualMicros / 10_000;
+      expect(Math.abs(estimate - actualCredits) / actualCredits).toBeLessThanOrEqual(0.5);
+    }
+    expect(estimateRequestCreditsFromCatalog(10, 2, 8)).toBeGreaterThan(0);
+    expect(estimateRequestCreditsFromCatalog(-1, 2, 8)).toBeNull();
   });
   it("builds sorted category bars and zero-filled day bars", () => {
     const u = normalizeUsage({ totals: { cost_credits: 15, events: 3 }, by_category: { compute: { cost_credits: 5, events: 1 }, models: { cost_credits: 10, events: 2 } }, by_day: { "2026-11-02": 10 } });

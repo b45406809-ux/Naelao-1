@@ -101,6 +101,7 @@ export function ComposerDock({
   session,
   model,
   recentAverageCredits,
+  estimatedRequestCredits,
   reasoningLevel,
   onModelChange,
   effort,
@@ -132,6 +133,8 @@ export function ComposerDock({
   model: string;
   /** Recent 30-day actual average for this model; absent when usage is private or unavailable. */
   recentAverageCredits?: number | null;
+  /** Catalog-price estimate for the current text and a standard 1,000-token response. */
+  estimatedRequestCredits?: number | null;
   reasoningLevel: string | null;
   /** Switching model no longer carries a reasoning level — Effort (below) is the sole source of
    *  truth for the active model's reasoning depth, re-derived automatically by the caller
@@ -407,8 +410,11 @@ export function ComposerDock({
         <div className="dock-panel">
           <div className="dock-panel-head">
             <span className="dock-panel-title">Change model</span>
-            <span className="dock-panel-note">{modelLabel(model)}{recentAverageCredits !== null && recentAverageCredits !== undefined
-              ? ` · recent average ≈ ${recentAverageCredits.toFixed(2)} credits/run` : ""}</span>
+            <span className="dock-panel-note">{modelLabel(model)}
+              {estimatedRequestCredits !== null && estimatedRequestCredits !== undefined
+                ? ` · this prompt ≈ ${estimatedRequestCredits.toFixed(4)} credits (plus ~1k response tokens)` : ""}
+              {recentAverageCredits !== null && recentAverageCredits !== undefined
+                ? ` · recent average ≈ ${recentAverageCredits.toFixed(2)} credits/run` : ""}</span>
           </div>
           <div className="dock-panel-body">
             {planCatalog && <PlanModelList catalog={planCatalog} selectedModel={model} onSelect={onModelChange} />}
