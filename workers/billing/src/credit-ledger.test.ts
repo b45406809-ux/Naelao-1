@@ -232,11 +232,19 @@ describe("credit ledger internal API", () => {
       .toEqual({ returned: false, deduplicated: true, creditsReturned: 0 });
   });
 
-  it("preserves negative balances only when the trusted ledger row sets overdraft_allowed", async () => {
+  it("keeps trusted negative adjustments read-only for balance and reservation admission", async () => {
     const db = makeDb();
     db.db.prepare(`INSERT INTO credit_ledger(id,payer_kind,payer_id,entry_type,delta_credits,idempotency_key,overdraft_allowed,created_at)
       VALUES('adjustment-debit','space_wallet','owner-overdraft','debit',-3,'operator-adjustment:1',1,datetime('now'))`).run();
     expect(await request(db, "GET", "/internal/credits/ledger/space_wallet/owner-overdraft/balance"))
       .toMatchObject({ status: 200, body: { balance_credits: -3 } });
+    expect(await request(db, "POST", "/internal/credits/ledger/reservations", { reservation_id: "negative-balance-run",
+      payer_kind: "space_wallet", payer_id: "owner-overdraft", credits: 1, expires_at: new Date(Date.now() + 60_000).toISOString() }))
+      .toMatchObject({ status: 402, body: { error_code: "credit_balance_insufficient" } });
+    expect(await request(db, "POST", "/internal/credits/ledger/entries", { id: "untrusted-adjustment", payer_kind: "space_wallet",
+      payer_id: "owner-overdraft", entry_type: "adjustment", delta_credits: -1, idempotency_key: "untrusted-adjustment" }))
+      .toMatchObject({ status: 400, body: { error_code: "credit_ledger_source_required" } });
+    expect(db.db.prepare("SELECT COUNT(*) AS n FROM credit_ledger WHERE payer_id='owner-overdraft'").get()).toEqual({ n: 1 });
+    expect(db.db.prepare("SELECT COUNT(*) AS n FROM credit_ledger_reservations WHERE reservation_id='negative-balance-run'").get()).toEqual({ n: 0 });
   });
 });
