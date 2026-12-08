@@ -1607,8 +1607,9 @@ app.post("/internal/managed-services/credits/reserve", async (c) => {
     && body.payer_type === "organization" && body.payer_id === orgId && Number.isSafeInteger(credits)) {
     const replay = await c.env.PLATFORM_DB.prepare(`SELECT id,status,credits,expires_at FROM managed_service_credit_reservations
       WHERE org_id=? AND operation_id=? AND id=? AND space_id=? AND provider=? AND service_id=? AND operation_name=? AND payer_type=? AND payer_id=? AND credits=?
+        AND originator_user_id IS ?
         AND status IN ('held','settled','uncertain')`)
-      .bind(orgId, operationId, reservationId, body.space_id, body.provider, body.service_id, body.operation_name, body.payer_type, body.payer_id, credits)
+      .bind(orgId, operationId, reservationId, body.space_id, body.provider, body.service_id, body.operation_name, body.payer_type, body.payer_id, credits, body.requester_user_id ?? null)
       .first<{ id: string; status: string; credits: number; expires_at: string | null }>();
     if (replay && replay.status !== "held") return c.json({ reserved: true, reservation_id: replay.id, status: replay.status, credits, deduplicated: true });
     // A live hold is still rechecked below against the mandate, entitlement, capability and quota (as flag off); only offering
@@ -1636,6 +1637,7 @@ app.post("/internal/managed-services/credits/reserve", async (c) => {
     || (body.model_id !== undefined && !/^@?[A-Za-z0-9][A-Za-z0-9@._:/-]{0,198}$/.test(body.model_id))
     || (body.quote_id !== undefined && !/^msq_[A-Fa-f0-9]{32}$/.test(body.quote_id))
     || (operationRequiresQuote && body.quote_id === undefined)
+    || (body.requester_user_id !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/.test(body.requester_user_id))
     || (operationRequiresQuote && (!/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/.test(body.requester_user_id ?? "")))
     || (body.agentport_agent_id !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,159}$/.test(body.agentport_agent_id))
     || (body.payer_mandate_id !== undefined && !/^[A-Za-z0-9._:-]{1,200}$/.test(body.payer_mandate_id))
@@ -1649,9 +1651,9 @@ app.post("/internal/managed-services/credits/reserve", async (c) => {
   if (!parsedLimits.ok) return c.json({ error_code: "bad_request" }, 400);
   const externalLimits = parsedLimits.limits;
   const composedLimitsJson = composed ? JSON.stringify(externalLimits) : null;
-  const existing = await c.env.PLATFORM_DB.prepare(`SELECT id,space_id,project_id,provider,service_id,operation_name,model_id,quote_id,region,payer_type,payer_id,agentport_agent_id,payer_mandate_id,credits,price_version,status,expires_at
+  const existing = await c.env.PLATFORM_DB.prepare(`SELECT id,space_id,project_id,provider,service_id,operation_name,model_id,quote_id,region,payer_type,payer_id,agentport_agent_id,payer_mandate_id,credits,price_version,status,expires_at,originator_user_id
     FROM managed_service_credit_reservations WHERE org_id=? AND operation_id=?`).bind(orgId, operationId)
-    .first<{ id:string;space_id:string;project_id:string|null;provider:string;service_id:string;operation_name:string;model_id:string|null;quote_id:string|null;region:string;payer_type:string;payer_id:string;agentport_agent_id:string|null;payer_mandate_id:string|null;credits:number;price_version:string;status:string;expires_at:string|null }>();
+    .first<{ id:string;space_id:string;project_id:string|null;provider:string;service_id:string;operation_name:string;model_id:string|null;quote_id:string|null;region:string;payer_type:string;payer_id:string;agentport_agent_id:string|null;payer_mandate_id:string|null;credits:number;price_version:string;status:string;expires_at:string|null;originator_user_id:string|null }>();
   let existingHeld = false;
   if (existing) {
     const priorMandate = existing.payer_mandate_id
@@ -1667,6 +1669,7 @@ app.post("/internal/managed-services/credits/reserve", async (c) => {
       && existing.region === body.region
       && existing.payer_type === body.payer_type && existing.payer_id === body.payer_id
       && existing.agentport_agent_id === (body.agentport_agent_id ?? null)
+      && existing.originator_user_id === (body.requester_user_id ?? null)
       && (body.payer_mandate_id === undefined || existing.payer_mandate_id === body.payer_mandate_id)
       && priorMandate?.id === existing.payer_mandate_id
       && existing.credits === credits && existing.price_version === body.price_version;
@@ -1836,8 +1839,8 @@ app.post("/internal/managed-services/credits/reserve", async (c) => {
   }
   const insertLimits = externalLimitAdmission(externalLimits, orgId, credits);
   const inserted = await c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO managed_service_credit_reservations
-    (id,org_id,space_id,project_id,region,operation_id,provider,service_id,operation_name,model_id,payer_type,payer_id,credits,price_version,agentport_agent_id,payer_mandate_id,quote_id,status,expires_at,created_at,updated_at${composed?",composed_limits_json":""})
-    SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'held',?,?,?${composed?",?":""}
+    (id,org_id,space_id,project_id,region,operation_id,provider,service_id,operation_name,model_id,payer_type,payer_id,credits,price_version,agentport_agent_id,payer_mandate_id,quote_id,originator_user_id,status,expires_at,created_at,updated_at${composed?",composed_limits_json":""})
+    SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'held',?,?,?${composed?",?":""}
     WHERE (? IS NULL OR COALESCE((SELECT SUM(CASE WHEN status='settled' THEN COALESCE(settled_credits,credits) ELSE credits END)
       FROM managed_service_credit_reservations WHERE org_id=? AND agentport_agent_id IS ? AND payer_mandate_id=?
         AND created_at>=datetime('now','-' || ? || ' days')
@@ -1850,20 +1853,20 @@ app.post("/internal/managed-services/credits/reserve", async (c) => {
       (SELECT COALESCE(SUM(credits),0) FROM workflow_budget_reservations WHERE org_id=? AND status='held' AND julianday(expires_at)>julianday('now')) +
       (SELECT COALESCE(SUM(credits),0) FROM managed_service_credit_reservations WHERE org_id=? AND (status='uncertain' OR (status='held' AND (expires_at IS NULL OR julianday(expires_at)>julianday('now'))))) <= ?${insertLimits.sql}`)
     .bind(reservationId,orgId,body.space_id,body.project_id??null,body.region,operationId,body.provider,body.service_id,body.operation_name,body.model_id??null,
-      body.payer_type,body.payer_id,credits,body.price_version,body.agentport_agent_id??null,mandate.id,body.quote_id??null,expiresAt,new Date().toISOString(),new Date().toISOString(),...(composed?[composedLimitsJson]:[]),
+      body.payer_type,body.payer_id,credits,body.price_version,body.agentport_agent_id??null,mandate.id,body.quote_id??null,body.requester_user_id??null,expiresAt,new Date().toISOString(),new Date().toISOString(),...(composed?[composedLimitsJson]:[]),
       mandate.max_credits_per_period,orgId,body.agentport_agent_id??null,mandate.id,mandate.period_days,credits,mandate.max_credits_per_period,
       entitlement.max_operations_per_period,orgId,body.provider,body.service_id,body.operation_name,body.model_id??null,body.model_id??null,
       body.region,operationId,entitlement.max_operations_per_period,
       credits,orgId,orgId,orgId,quota.limit,...insertLimits.binds).run();
   if (!inserted.meta.changes) {
-    const raced = await c.env.PLATFORM_DB.prepare(`SELECT id,status,credits,space_id,project_id,region,provider,service_id,operation_name,model_id,payer_type,payer_id,agentport_agent_id,payer_mandate_id,price_version,quote_id
+    const raced = await c.env.PLATFORM_DB.prepare(`SELECT id,status,credits,space_id,project_id,region,provider,service_id,operation_name,model_id,payer_type,payer_id,agentport_agent_id,payer_mandate_id,price_version,quote_id,originator_user_id
       FROM managed_service_credit_reservations WHERE org_id=? AND operation_id=?`)
-      .bind(orgId,operationId).first<{id:string;status:string;credits:number;space_id:string;project_id:string|null;region:string;provider:string;service_id:string;operation_name:string;model_id:string|null;payer_type:string;payer_id:string;agentport_agent_id:string|null;payer_mandate_id:string|null;price_version:string;quote_id:string|null}>();
+      .bind(orgId,operationId).first<{id:string;status:string;credits:number;space_id:string;project_id:string|null;region:string;provider:string;service_id:string;operation_name:string;model_id:string|null;payer_type:string;payer_id:string;agentport_agent_id:string|null;payer_mandate_id:string|null;price_version:string;quote_id:string|null;originator_user_id:string|null}>();
     if (raced) {
       const same=raced.id===reservationId&&raced.space_id===body.space_id&&raced.project_id===(body.project_id??null)&&raced.region===body.region
         &&raced.provider===body.provider&&raced.service_id===body.service_id&&raced.operation_name===body.operation_name&&raced.model_id===(body.model_id??null)
         &&raced.payer_type===body.payer_type&&raced.payer_id===body.payer_id
-        &&raced.agentport_agent_id===(body.agentport_agent_id??null)&&raced.payer_mandate_id===mandate.id
+        &&raced.agentport_agent_id===(body.agentport_agent_id??null)&&raced.payer_mandate_id===mandate.id&&raced.originator_user_id===(body.requester_user_id??null)
         &&raced.credits===credits&&raced.price_version===body.price_version&&raced.quote_id===(body.quote_id??null);
       return same&&["held","uncertain","settled"].includes(raced.status)
         ? c.json({reserved:true,reservation_id:raced.id,status:raced.status,credits,deduplicated:true})
@@ -1932,7 +1935,7 @@ app.post("/internal/managed-services/credits/settle", async (c) => {
   if (!orgId || !body?.reservation_id || body.reservation_id.length>200 || !Number.isSafeInteger(body.credits) || (body.credits??-1)<0)
     return c.json({error_code:"bad_request"},400);
   const reservation = await c.env.PLATFORM_DB.prepare(`SELECT * FROM managed_service_credit_reservations WHERE id=? AND org_id=?`)
-    .bind(body.reservation_id,orgId).first<{space_id:string;project_id:string|null;operation_id:string;provider:string;service_id:string;operation_name:string;model_id:string|null;credits:number;price_version:string;status:string;settled_credits:number|null}>();
+    .bind(body.reservation_id,orgId).first<{space_id:string;project_id:string|null;operation_id:string;provider:string;service_id:string;operation_name:string;model_id:string|null;credits:number;price_version:string;status:string;settled_credits:number|null;payer_id:string;originator_user_id:string|null}>();
   if (!reservation) return c.json({error_code:"reservation_not_found"},404);
   if (reservation.model_id && body.credits !== reservation.credits) return c.json({error_code:"managed_service_model_price_conflict"},409);
   if (reservation.status==="settled") return reservation.settled_credits===body.credits
@@ -1947,15 +1950,15 @@ app.post("/internal/managed-services/credits/settle", async (c) => {
     WHERE id=? AND org_id=? AND status IN ('held','uncertain') AND credits>=?`).bind(body.credits,now,now,body.reservation_id,orgId,body.credits)];
   if (body.credits!>0) {
     statements.push(c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events
-    (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,project_id,run_id,provider,model_id,payer_kind,decision,charge_micros,price_status)
-    SELECT ?,?,?,'infra_credits',?,?,?,2,'credits',?,?,?,?,?,?,'plan_quota','charged',?,'priced'
+    (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,project_id,run_id,provider,model_id,payer_kind,decision,charge_micros,price_status,payer_id,originator_user_id)
+    SELECT ?,?,?,'infra_credits',?,?,?,2,'credits',?,?,?,?,?,?,'plan_quota','charged',?,'priced',?,?
     WHERE EXISTS(SELECT 1 FROM managed_service_credit_reservations WHERE id=? AND org_id=? AND status='settled' AND settled_credits=?)`)
-    .bind(eventId,orgId,reservation.space_id,body.credits,now,eventHash,reservation.price_version,null,reservation.project_id,reservation.operation_id,reservation.provider,reservation.model_id,body.credits!*10_000,body.reservation_id,orgId,body.credits));
+    .bind(eventId,orgId,reservation.space_id,body.credits,now,eventHash,reservation.price_version,null,reservation.project_id,reservation.operation_id,reservation.provider,reservation.model_id,body.credits!*10_000,reservation.payer_id,reservation.originator_user_id,body.reservation_id,orgId,body.credits));
     statements.push(c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO managed_service_meter_outbox(event_id,org_id,payload_json,status,next_attempt_at,created_at,updated_at)
       SELECT id,org_id,json_object('type','meter','org_id',org_id,'space_id',space_id,'event_type',event_type,'quantity',quantity,
         'event_id',id,'event_hash',event_hash,'recorded_at',recorded_at,'schema_version',schema_version,'unit',unit,
       'rate_card_version',rate_card_version,'charge_micros',charge_micros,'price_status',price_status,'run_id',run_id,'provider',provider,'model_id',model_id,
-        'project_id',project_id,'payer_kind',payer_kind,'decision',decision),'pending',?,?,?
+        'project_id',project_id,'payer_kind',payer_kind,'decision',decision,'payer_id',payer_id,'originator_user_id',originator_user_id),'pending',?,?,?
       FROM usage_events WHERE id=? AND org_id=? AND event_type='infra_credits'`)
       .bind(now,now,now,eventId,orgId));
   }

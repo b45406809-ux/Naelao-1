@@ -114,7 +114,7 @@ export async function reserveManagedServiceCredits(
     credits: request.credits,
     price_version: request.priceVersion,
     ...(request.quoteId ? { quote_id: request.quoteId } : {}),
-    ...(request.quoteId ? { requester_user_id: scope.userId } : {}),
+    requester_user_id: scope.userId,
     ...(request.payerMandateId?{payer_mandate_id:request.payerMandateId}:{}),
     expires_in_seconds: 172_800,
   });

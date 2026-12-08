@@ -44,6 +44,7 @@ describe("MS-41 composed limits caller", () => {
     await reserveManagedServiceCredits(off.env, scope, request);
     expect(off.spaces).not.toHaveBeenCalled();
     expect(off.billing[0]).not.toHaveProperty("composed_limits");
+    expect(off.billing[0]).toMatchObject({ requester_user_id: "user_1", payer_id: "org_1" });
     const renewal = env("true", { day: "2026-11-26", cap: 100, spent_plus_reserved: 1 });
     await reserveManagedServiceCredits(renewal.env, scope, { ...request, enforceProjectSpend: false });
     expect(renewal.spaces).not.toHaveBeenCalled();

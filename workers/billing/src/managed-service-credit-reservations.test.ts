@@ -61,6 +61,7 @@ function harness(planTier = "free", composed?: boolean) {
     readFileSync(join(__dirname, "../../../infra/migrations/0327_usage_events_price_status.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0330_llm_reservations_payer_attribution.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0180_managed_service_credit_reservations.sql"), "utf8"),
+    readFileSync(join(__dirname, "../../../infra/migrations/0332_managed_service_reservation_originator.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0181_managed_service_ownership_and_audit.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0182_managed_service_plan_entitlements.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0188_managed_service_model_entitlements.sql"), "utf8"),
@@ -389,6 +390,7 @@ const reservation = {
   region: "us",
   payer_type: "organization",
   payer_id: "org-a",
+  requester_user_id: "user-a",
   agentport_agent_id: "agent-a",
   credits: 300,
   price_version: "agentmail-rental-v1",
@@ -424,13 +426,15 @@ describe.each([false, true])("managed service credit reservations (MANAGED_OFFER
     const resumedSettlement = await h.post("/internal/managed-services/credits/settle", { reservation_id: reservation.reservation_id, credits: 175 });
     expect(await resumedSettlement.json()).toMatchObject({ settled: true, deduplicated: true });
     expect(h.db.db.prepare("SELECT COUNT(*) AS count FROM usage_events WHERE event_type='infra_credits'").get()).toEqual({ count: 1 });
-    expect(h.db.db.prepare("SELECT quantity,provider,model_id,run_id,payer_kind,decision FROM usage_events WHERE id=?").get(`managed-service:org-a:${reservation.reservation_id}`)).toEqual({
+    expect(h.db.db.prepare("SELECT quantity,provider,model_id,run_id,payer_kind,decision,payer_id,originator_user_id FROM usage_events WHERE id=?").get(`managed-service:org-a:${reservation.reservation_id}`)).toEqual({
       quantity: 175,
       provider: "agentmail",
       model_id: null,
       run_id: "agentmail-op-a",
       payer_kind: "plan_quota",
       decision: "charged",
+      payer_id: "org-a",
+      originator_user_id: "user-a",
     });
     expect(h.db.db.prepare("SELECT status,attempt_count FROM managed_service_meter_outbox WHERE event_id=?").get(`managed-service:org-a:${reservation.reservation_id}`))
       .toEqual({ status: "sent", attempt_count: 1 });

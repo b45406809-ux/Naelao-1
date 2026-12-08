@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0331_decision_reservation_payer_attribution",
+  "requiredSchemaVersion": "0332_managed_service_reservation_originator",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1327,6 +1327,10 @@
     {
       "filename": "0331_decision_reservation_payer_attribution.sql",
       "sha256": "ffe41dfda6dc6c8e7e7b8fc3043065b8e9bf02e91439c9b671786eb185808251"
+    },
+    {
+      "filename": "0332_managed_service_reservation_originator.sql",
+      "sha256": "16e3d7628324db2e69487332bab37ef146fb10f74958e657fc5b5d3422fdb1e6"
     }
   ]
 }
