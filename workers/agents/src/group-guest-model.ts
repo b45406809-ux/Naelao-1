@@ -13,12 +13,13 @@ export function selectGroupGuestModel(requestedModel: unknown, ownerGuestModel?:
   if (ownerGuestModel) return ownerGuestModel;
   return typeof requestedModel === "string" && requestedModel.trim() ? requestedModel : undefined;
 }
-/** A quota denial or provider error is not grounds to switch models. */
+/** Retry an affordability denial on a validated, cheaper owner fallback; never mask provider errors. */
 export function mayRetryGroupGuestFallback(
   denial: boolean | string,
   primary: OpenRouterModelCandidate | undefined,
   fallback: { model: string; evidence: OpenRouterModelCandidate } | undefined,
 ): fallback is { model: string; evidence: OpenRouterModelCandidate } {
-  if (denial !== "project_spend_cap_reached" || !fallback || fallback.model !== fallback.evidence.model) return false;
+  if ((denial !== "project_spend_cap_reached" && denial !== "plan_token_quota_reached")
+    || !fallback || fallback.model !== fallback.evidence.model) return false;
   return isCheaperCompatiblePlannerFallback(primary, fallback.evidence);
 }

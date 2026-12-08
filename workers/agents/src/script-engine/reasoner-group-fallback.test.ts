@@ -14,9 +14,9 @@ describe("group guest fallback admission", () => {
       promptPriceUsdPerToken: 0.000001, completionPriceUsdPerToken: 0.000003 },
   };
 
-  it("retries only for a project spend cap denial", () => {
+  it("retries a cheaper fallback for caller quota or Project spend denial only", () => {
     expect(mayRetryGroupGuestFallback("project_spend_cap_reached", primary, fallback)).toBe(true);
-    expect(mayRetryGroupGuestFallback("plan_token_quota_reached", primary, fallback)).toBe(false);
+    expect(mayRetryGroupGuestFallback("plan_token_quota_reached", primary, fallback)).toBe(true);
     expect(mayRetryGroupGuestFallback("provider_error", primary, fallback)).toBe(false);
     expect(mayRetryGroupGuestFallback(false, primary, fallback)).toBe(false);
   });
