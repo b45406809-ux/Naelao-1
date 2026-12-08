@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { deleteBytesCas, putBytesCas, readBytesWithHash } from "../../workers/agents/src/script-engine/r2-cas.js";
+import { verifyInternalToken } from "../../packages/http/src/middleware.js";
 import { r2Workspace } from "../../workers/agents/src/script-engine/prebuilt/r2-workspace.js";
 import { workspace } from "../../workers/agents/src/script-engine/prebuilt/workspace.js";
 import { ConcurrencyDO } from "../../workers/agents/src/do/ConcurrencyDO.js";
@@ -114,7 +115,10 @@ describe("Step 08 versioned workspace publication", () => {
 
   it("routes the specialized workspace writer through the same expected-hash boundary", async () => {
     const { bucket } = casBucket();
-    const ctx = { env: { scriptsBucket: bucket, spaceId: "s", projectId: "p", agentId: "a", tenantId: "t" } };
+    const ctx = { env: {
+      scriptsBucket: bucket, spaceId: "s", projectId: "p", agentId: "a", tenantId: "t",
+      withProjectWorkspaceMutation: async <T>(operation: () => Promise<T>) => operation(),
+    } };
     const write = r2Workspace.operations.write_file!;
     await expect(write({ path: "same.txt", content: "without revision" }, ctx as never)).rejects.toThrow("expectedHash");
     await expect(write({ path: "same.txt", content: "stale", expectedHash: "0".repeat(64) }, ctx as never)).rejects.toThrow("Conflict Error");
@@ -126,15 +130,33 @@ describe("Step 08 versioned workspace publication", () => {
     const { bucket } = casBucket();
     const key = "spaces/s/projects/p/workspace/readme.md";
     await putBytesCas(bucket, key, new TextEncoder().encode("before"), null);
-    const app = new Hono<{ Bindings: { SCRIPTS_R2: R2Bucket } }>();
+    const app = new Hono<{ Bindings: { SCRIPTS_R2: R2Bucket; AGENTS_WORKER: Fetcher; PLATFORM_SECRET: string } }>();
     registerProjectMcpRoutes(app, async () => null);
+    const agentsWorker = { fetch: async (request: Request) => {
+      const tenantId = request.headers.get("x-naelao-tenant-id") ?? "";
+      if (new URL(request.url).pathname === "/internal/workspaces/compat-read") return Response.json({ canonical: false });
+      if (new URL(request.url).pathname !== "/internal/workspaces/legacy-write"
+        || !tenantId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, tenantId, "test-secret")) {
+        return Response.json({ error_code: "forbidden" }, { status: 403 });
+      }
+      const body = await request.json() as { scope: { tenantId: string; spaceId: string; projectId: string }; path: string; expectedHash: string | null; contentBase64: string; contentType?: string };
+      if (body.scope.tenantId !== tenantId) return Response.json({ error_code: "tenant_mismatch" }, { status: 403 });
+      try {
+        const bytes = Uint8Array.from(atob(body.contentBase64), (character) => character.charCodeAt(0));
+        const key = `spaces/${body.scope.spaceId}/projects/${body.scope.projectId}/workspace/${body.path}`;
+        const written = await putBytesCas(bucket, key, bytes, body.expectedHash);
+        return Response.json({ written: true, hash: written.hash });
+      } catch {
+        return Response.json({ error_code: "workspace_write_conflict" }, { status: 409 });
+      }
+    } } as unknown as Fetcher;
     const invoke = () => app.request("/spaces/s/projects/p/mcp", {
-      method: "POST", headers: { "content-type": "application/json" },
+      method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant" },
       body: JSON.stringify({ jsonrpc: "2.0", id: "patch", method: "tools/call", params: { name: "runAstPatch", arguments: { path: "readme.md", oldText: "before", newText: "after" } } }),
-    }, { SCRIPTS_R2: bucket });
+    }, { SCRIPTS_R2: bucket, AGENTS_WORKER: agentsWorker, PLATFORM_SECRET: "test-secret" });
     const responses = await Promise.all([invoke(), invoke()]);
     const outcomes = await Promise.all(responses.map((response) => response.json() as Promise<{ result?: { content?: Array<{ text: string }> } }>));
-    expect(outcomes.filter((outcome) => outcome.result?.content?.[0]?.text.includes('"patched":true'))).toHaveLength(1);
+    expect(outcomes.filter((outcome) => outcome.result?.content?.[0]?.text.includes('"patched":true')), JSON.stringify(outcomes)).toHaveLength(1);
     expect(await (await readBytesWithHash(bucket, key))?.bytes).toEqual(new TextEncoder().encode("after"));
   });
 
@@ -165,6 +187,7 @@ describe("Step 08 versioned workspace publication", () => {
     const ctx = { env: {
       scriptsBucket: bucket, spaceId: "s", projectId: "p", agentId: "a", tenantId: "t",
       containerWorkspace: { read: async () => ({ files: { "z.txt": "z", "a.txt": "a", "m.txt": "m" } }) },
+      withProjectWorkspaceMutation: async <T>(operation: () => Promise<T>) => operation(),
     } };
     await workspace.operations["workspace.sync_from_container"]!({}, ctx as never);
     expect(writes.map((key) => key.split("/").at(-1))).toEqual(["a.txt", "m.txt", "z.txt"]);
