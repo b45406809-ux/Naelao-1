@@ -23,6 +23,7 @@ function harness() {
       charge_micros INTEGER,provider_cost_micros INTEGER,payer_id TEXT,originator_user_id TEXT)`,
     `CREATE TABLE llm_token_reservations(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT NOT NULL,run_id TEXT NOT NULL,estimated_tokens INTEGER NOT NULL,status TEXT NOT NULL,
       max_charge_micros INTEGER,created_at TEXT NOT NULL,expires_at TEXT NOT NULL)`,
+    readFileSync(join(__dirname, "../../../infra/migrations/0340_credit_wallet_usage_micros.sql"), "utf8"),
   ]);
   return db;
 }
@@ -73,6 +74,9 @@ describe("decision settlement micro-USD recording", () => {
     });
     await expect(db.prepare("SELECT cost_credits,charge_micros,provider_cost_micros,payer_id,originator_user_id FROM usage_events WHERE id='decision:org-a:res-1'").first()).resolves.toEqual({
       cost_credits: null, charge_micros: 5_750, provider_cost_micros: 5_000, payer_id: tenant, originator_user_id: "user-a",
+    });
+    await expect(db.prepare("SELECT usage_event_id,payer_kind,payer_id,charge_micros,provider_cost_micros FROM credit_wallet_usage_ledger").first()).resolves.toEqual({
+      usage_event_id: "decision:org-a:res-1", payer_kind: "space_wallet", payer_id: tenant, charge_micros: 5_750, provider_cost_micros: 5_000,
     });
     const repeated = await worker.fetch!(request(), env, {} as never);
     await expect(repeated.json()).resolves.toMatchObject({ settled: true, deduplicated: true, charge_micros: 5_750, provider_cost_micros: 5_000 });

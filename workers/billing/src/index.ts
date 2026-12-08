@@ -37,7 +37,7 @@ import { evaluatePlanCreditWindowShadow } from "./credit-window-shadow.js";
 import { appendCreditLedgerEntry, getCreditLedgerBalance, releaseCreditLedgerReservation, reserveCreditLedgerCredits,
   grantPlanCycleAllowance, settleCreditLedgerReservation, type CreditEntryType, type CreditPayerKind } from "./credit-ledger-dao.js";
 import { runCreditWalletDayCloseSchedule } from "./credit-wallet-day-close.js";
-import { journalFinalPlanQuotaLlmEvent } from "./credit-wallet-usage-dao.js";
+import { journalFinalPlanQuotaUsageEvent } from "./credit-wallet-usage-dao.js";
 export { settleTemplateSubscriptionPayment } from "./settlement.js";
 
 export interface BillingEnv {
@@ -1008,6 +1008,7 @@ app.post("/internal/decisions/reservations/settle", async (c) => {
   if (!prior) return c.json({ error_code: "reservation_not_found" }, 404);
   if (prior.status === "settled") {
     if (body.generation_id && prior.provider_generation_id !== body.generation_id) return c.json({ error_code: "decision_generation_receipt_conflict" }, 409);
+    await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `decision:${orgId}:${body.reservation_id}`);
     return c.json({ settled: true, deduplicated: true, reservation_id: body.reservation_id, cost_credits: prior.cost_credits,
       charge_micros: prior.charge_micros ?? null, provider_cost_micros: prior.provider_cost_micros ?? null });
   }
@@ -1035,6 +1036,7 @@ app.post("/internal/decisions/reservations/settle", async (c) => {
     c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events(id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,project_id,run_id,provider,model_id,payer_kind,decision,charge_micros,provider_cost_micros,price_status,payer_id,originator_user_id) VALUES(?,?,?,'decision_tokens',?,?,?,2,'tokens',?,?,?,?,?,'plan_quota','charged',?,?,'priced',?,?)`).bind(`decision:${orgId}:${body.reservation_id}`, orgId, prior.space_id, tokens, now, eventHash, rateCardVersion, prior.project_id, prior.run_id, "openrouter", prior.model_id, chargeMicros, providerCostMicros, payerId, originatorUserId),
   ]);
   if (!result[0]?.meta.changes && prior.status !== "settled") return c.json({ error_code: "decision_settlement_race" }, 409);
+  await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `decision:${orgId}:${body.reservation_id}`);
   await recordUsageEvent(c.env.QUOTA_CACHE, orgId, "llm_tokens");
   return c.json({ settled: true, reservation_id: body.reservation_id, cost_credits: costCredits,
     charge_micros: chargeMicros, provider_cost_micros: providerCostMicros, generation_id: generationId });
@@ -1225,7 +1227,7 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
     || (body.rate_card_version !== undefined && (typeof body.rate_card_version !== "string" || body.rate_card_version.length < 1 || body.rate_card_version.length > 80))) return c.json({ error_code: "bad_request" }, 400);
   const prior = await c.env.PLATFORM_DB.prepare("SELECT actual_tokens FROM llm_token_run_settlements WHERE org_id=? AND run_id=?").bind(orgId, body.run_id).first<{ actual_tokens: number }>();
   if (prior) {
-    await journalFinalPlanQuotaLlmEvent(c.env.PLATFORM_DB, orgId, `llm-run:${body.run_id}`);
+    await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `llm-run:${body.run_id}`);
     const cap = await c.env.PLATFORM_DB.prepare("SELECT SUM(max_charge_micros) AS max_charge_micros FROM llm_token_reservations WHERE org_id=? AND run_id=? AND max_charge_micros IS NOT NULL")
       .bind(orgId, body.run_id).first<{ max_charge_micros: number | null }>();
     return c.json({ settled: true, deduplicated: true, actual_tokens: prior.actual_tokens, max_charge_micros: cap?.max_charge_micros ?? null });
@@ -1309,7 +1311,7 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
       ...(body.model_id ? { model_id: body.model_id, provider } : {}),
     });
   }
-  if ((body.actual_tokens ?? 0) > 0) await journalFinalPlanQuotaLlmEvent(c.env.PLATFORM_DB, orgId, eventId);
+  if ((body.actual_tokens ?? 0) > 0) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, eventId);
   return c.json({ settled: true, actual_tokens: body.actual_tokens, charge_micros: chargeMicros ?? null,
     provider_cost_micros: providerCostMicros ?? null, price_status: priceStatus ?? null, price_capped: priceCapped,
     max_charge_micros: maxChargeMicros ?? null,
@@ -1341,14 +1343,14 @@ app.post("/internal/usage/llm-tokens/reservations/reprice", async (c) => {
   const maxChargeMicros = capRow?.max_charge_micros ?? metadataCap;
   if (!Number.isSafeInteger(maxChargeMicros) || (maxChargeMicros ?? 0) < 1 || chargeMicros > maxChargeMicros!) return c.json({ error_code: "charge_exceeds_reservation" }, 409);
   if (prior && prior.price_status === body.price_status && prior.charge_micros === chargeMicros && prior.provider_cost_micros === (providerCostMicros ?? null)) {
-    await journalFinalPlanQuotaLlmEvent(c.env.PLATFORM_DB, orgId, prior.id);
+    await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, prior.id);
     return c.json({ repriced: true, deduplicated: true, charge_micros: chargeMicros, price_status: body.price_status });
   }
   if (!prior || !["llm_tokens", "project_llm_tokens"].includes(prior.event_type) || prior.price_status !== "missing" || prior.charge_micros !== null) return c.json({ error_code: "missing_price_row_not_found" }, 409);
   const result = await c.env.PLATFORM_DB.prepare(`UPDATE usage_events SET charge_micros=?,provider_cost_micros=?,price_status=?,metadata_json=json_set(json_set(COALESCE(metadata_json,'{}'),'$.price_reconciled',json('true')),'$.price_capped',json(?))
     WHERE id=? AND org_id=? AND run_id=? AND event_type IN ('llm_tokens','project_llm_tokens') AND price_status='missing' AND charge_micros IS NULL`)
     .bind(chargeMicros, providerCostMicros ?? null, body.price_status, body.price_capped === true ? "true" : "false", prior.id, orgId, body.run_id).run();
-  if (result.meta.changes === 1) await journalFinalPlanQuotaLlmEvent(c.env.PLATFORM_DB, orgId, prior.id);
+  if (result.meta.changes === 1) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, prior.id);
   return result.meta.changes === 1 ? c.json({ repriced: true, deduplicated: false, charge_micros: chargeMicros, price_status: body.price_status })
     : c.json({ error_code: "missing_price_row_not_found" }, 409);
 });
