@@ -980,6 +980,11 @@ app.post("/internal/decisions/reservations/reserve", async (c) => {
     .bind(body.reservation_id, orgId, body.space_id, body.project_id ?? null, body.run_id, body.model_id, body.price_snapshot, body.input_usd_per_token, body.output_usd_per_token, body.max_tokens, body.max_credits, body.payer_id ?? orgId, body.originator_user_id ?? null).run();
   if (!inserted.meta.changes) return c.json({ error_code: "reservation_conflict" }, 409);
   await recordUsageEvent(c.env.QUOTA_CACHE, orgId, "llm_tokens");
+  if (c.env.SPACES_WORKER) {
+    c.executionCtx.waitUntil(recordPlanCreditWindowShadow(c.env, orgId, body.space_id, body.reservation_id, body.run_id,
+      body.max_credits! * 10_000).catch((error) => console.warn(JSON.stringify({ event: "plan_credit_window_shadow_failed",
+        tenant_id: orgId, space_id: body.space_id, reason: error instanceof Error ? error.message : "unknown" }))));
+  }
   return c.json({ reserved: true, reservation_id: body.reservation_id }, 201);
 });
 app.post("/internal/decisions/reservations/settle", async (c) => {

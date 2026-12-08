@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { mintInternalToken } from "@naelao/http";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createFakeD1 } from "../../../tests/stubs/d1-sqlite.js";
 import worker from "./index.js";
 
@@ -8,6 +10,7 @@ const secret = "decision-settlement-test-secret";
 
 function harness() {
   const db = createFakeD1([
+    readFileSync(join(__dirname, "../../../infra/migrations/0336_billing_shadow_decisions.sql"), "utf8"),
     "CREATE TABLE orgs(id TEXT PRIMARY KEY)",
     "CREATE TABLE spaces(id TEXT PRIMARY KEY)",
     `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL,
@@ -18,11 +21,35 @@ function harness() {
       max_credits INTEGER NOT NULL,status TEXT NOT NULL,actual_tokens INTEGER,cost_credits INTEGER,rate_card_version TEXT,created_at TEXT NOT NULL DEFAULT(datetime('now')),
       updated_at TEXT NOT NULL DEFAULT(datetime('now')),provider_generation_id TEXT,provider_cost_usd REAL,usage_evidence_source TEXT,
       charge_micros INTEGER,provider_cost_micros INTEGER,payer_id TEXT,originator_user_id TEXT)`,
+    `CREATE TABLE llm_token_reservations(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT NOT NULL,run_id TEXT NOT NULL,estimated_tokens INTEGER NOT NULL,status TEXT NOT NULL,
+      max_charge_micros INTEGER,created_at TEXT NOT NULL,expires_at TEXT NOT NULL)`,
   ]);
   return db;
 }
 
 describe("decision settlement micro-USD recording", () => {
+  it("logs Decision reservation window refusals in non-blocking shadow mode", async () => {
+    const db = harness();
+    const tasks: Promise<unknown>[] = [];
+    const token = await mintInternalToken(secret, tenant);
+    const response = await worker.fetch!(new Request("https://billing.test/internal/decisions/reservations/reserve", {
+      method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenant, "x-naelao-internal-token": token },
+      body: JSON.stringify({ reservation_id: "shadow-res-1", run_id: "shadow-run-1", space_id: "space-1", model_id: "openrouter/vendor/model",
+        price_snapshot: new Date().toISOString(), input_usd_per_token: 0.000001, output_usd_per_token: 0.000001, max_tokens: 10, max_credits: 5 }),
+    }), {
+      ENVIRONMENT: "test", PLATFORM_SECRET: secret, PLATFORM_DB: db,
+      QUOTA_CACHE: { get: async () => null, put: async () => undefined, delete: async () => undefined },
+      SPACES_WORKER: { fetch: async () => Response.json({ plan: { cycle_start: "2026-12-01T00:00:00.000Z", cycle_end: "2027-01-01T00:00:00.000Z",
+        included_credits: 1, window_credits: { per5h: 1, perDay: 1, perWeek: 1 } } }) },
+    } as never, { waitUntil: (task: Promise<unknown>) => tasks.push(task) } as never);
+
+    expect(response.status).toBe(201);
+    await Promise.all(tasks);
+    expect(db.db.prepare("SELECT reservation_id,run_id,would_refuse FROM billing_shadow_decisions").get())
+      .toEqual({ reservation_id: "shadow-res-1", run_id: "shadow-run-1", would_refuse: 1 });
+    expect(db.db.prepare("SELECT status FROM decision_call_reservations WHERE id='shadow-res-1'").get()).toEqual({ status: "held" });
+  });
+
   it("stores provider cost and margin-adjusted charge in the reservation and usage row", async () => {
     const db = harness();
     await db.prepare(`INSERT INTO decision_call_reservations(id,org_id,space_id,project_id,run_id,model_id,price_snapshot,input_usd_per_token,
