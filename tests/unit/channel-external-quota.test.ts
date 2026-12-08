@@ -4,6 +4,8 @@ import { opaqueExternalSubject } from "../../workers/agents/src/channel-external
 import { recordExternalMessage } from "../../workers/spaces/src/project-external-quota.js";
 
 const { DatabaseSync } = createRequire(import.meta.url)("node:sqlite") as typeof import("node:sqlite");
+const todayUtc = new Date().toISOString().slice(0, 10);
+const tomorrowUtc = new Date(Date.now() + 24 * 60 * 60 * 1_000).toISOString().slice(0, 10);
 
 function quotaDb() {
   const db = new DatabaseSync(":memory:");
@@ -44,7 +46,7 @@ describe("external channel message quotas", () => {
   it("enforces the daily limit across a sender's project extension instances", async () => {
     const sql = quotaDb();
     const subject = await opaqueExternalSubject("test-secret", ["tenant", "space", "project", "install", "whatsapp", "+15550001"]);
-    const input = { eventId: "event-1", projectId: "project", installationId: "install", provider: "whatsapp", subjectHash: subject, day: "2026-10-17", dailyCap: 2 };
+    const input = { eventId: "event-1", projectId: "project", installationId: "install", provider: "whatsapp", subjectHash: subject, day: todayUtc, dailyCap: 2 };
     expect(recordExternalMessage(sql, input)).toEqual({ allowed: true, count: 1, deduplicated: false, notifyOwner: false });
     expect(recordExternalMessage(sql, input)).toEqual({ allowed: true, count: 1, deduplicated: true, notifyOwner: false });
     expect(recordExternalMessage(sql, { ...input, eventId: "event-2" })).toEqual({ allowed: true, count: 2, deduplicated: false, notifyOwner: false });
@@ -54,7 +56,7 @@ describe("external channel message quotas", () => {
     expect(recordExternalMessage(sql, { ...input, installationId: "other-install" })).toMatchObject({ allowed: false, count: 2, deduplicated: false });
     expect(recordExternalMessage(sql, { ...input, eventId: "other-person", subjectHash: await opaqueExternalSubject("test-secret", ["tenant", "space", "project", "install", "whatsapp", "+15550002"]) })).toMatchObject({ allowed: true, count: 1 });
     expect(recordExternalMessage(sql, { ...input, eventId: "other-install", installationId: "other-install" })).toMatchObject({ allowed: false, count: 2 });
-    expect(recordExternalMessage(sql, { ...input, eventId: "other-day", day: "2026-10-18" })).toMatchObject({ allowed: true, count: 1 });
+    expect(recordExternalMessage(sql, { ...input, eventId: "other-day", day: tomorrowUtc })).toMatchObject({ allowed: true, count: 1 });
   });
 
   it("stores only a keyed opaque sender identifier", async () => {
@@ -70,15 +72,15 @@ describe("external channel message quotas", () => {
     const sql = quotaDb();
     const legacyHash = "a".repeat(64);
     sql.exec("INSERT INTO project_external_quota_usage(project_id,installation_id,provider,subject_hash,day,message_count,updated_at) VALUES(?,?,?,?,?,?,?)",
-      "p", "install-a", "whatsapp", legacyHash, "2026-10-17", 2, Date.now());
-    const input = { eventId: "first-global", projectId: "p", installationId: "install-a", provider: "whatsapp", subjectHash: "b".repeat(64), legacySubjectHash: legacyHash, day: "2026-10-17", dailyCap: 3 };
+      "p", "install-a", "whatsapp", legacyHash, todayUtc, 2, Date.now());
+    const input = { eventId: "first-global", projectId: "p", installationId: "install-a", provider: "whatsapp", subjectHash: "b".repeat(64), legacySubjectHash: legacyHash, day: todayUtc, dailyCap: 3 };
     expect(recordExternalMessage(sql, input)).toMatchObject({ allowed: true, count: 3 });
     expect(recordExternalMessage(sql, { ...input, eventId: "next-install", installationId: "install-b", legacySubjectHash: undefined })).toMatchObject({ allowed: false, count: 3 });
   });
 
   it("treats a zero cap as unlimited", () => {
     const sql = quotaDb();
-    const input = { eventId: "event-1", projectId: "p", installationId: "i", provider: "telegram", subjectHash: "opaque", day: "2026-10-17", dailyCap: 0 };
+    const input = { eventId: "event-1", projectId: "p", installationId: "i", provider: "telegram", subjectHash: "opaque", day: todayUtc, dailyCap: 0 };
     expect(recordExternalMessage(sql, input).allowed).toBe(true);
     expect(recordExternalMessage(sql, { ...input, eventId: "event-2" }).allowed).toBe(true);
     expect(recordExternalMessage(sql, { ...input, eventId: "event-3" })).toMatchObject({ allowed: true, count: 3, notifyOwner: false });
