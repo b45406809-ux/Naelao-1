@@ -29,3 +29,5 @@ The current guarded Billing QA seed endpoint requires the staging QA secret and 
 ## Evidence level
 
 Local unit/build evidence only. Real D1, staging route, mobile/browser, full CI, and T2-3 latency evidence remain open. Do not mark D10.M9.2 or Wave 1 closed until the staging criteria and the other §12 closure gates pass or are explicitly blocked under §12.1.
+
+Checkpoint `68df7de2`: [staging deployment 48025012967 succeeded](https://github.com/b45406809-ux/Naelao-1/actions/runs/48025012967), [CI 48025012971 failed outside this component](https://github.com/b45406809-ux/Naelao-1/actions/runs/48025012971), and [general browser-plan 48025013207 failed outside this Usage journey](https://github.com/b45406809-ux/Naelao-1/actions/runs/48025013207). Staging Pages deployment: https://1fb8b4c0.naelao-shell-staging.pages.dev. These links do not constitute T2-3/T2-4 evidence.

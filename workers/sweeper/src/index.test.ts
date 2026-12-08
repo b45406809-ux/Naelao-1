@@ -36,23 +36,22 @@ describe("fair cleanup pagination", () => {
 });
 
 describe("sweeper cursor migration deployment", () => {
-  it("requires the idempotent cursor migration in staging and production deploys", () => {
+  it("includes the cursor migration in the checked release manifest and uses the ordered runner", () => {
     const testDirectory = dirname(fileURLToPath(import.meta.url));
-    for (const workflow of ["deploy-staging.yml", "deploy-prod.yml"]) {
+    const manifest = readFileSync(resolve(testDirectory, "../../../infra/release/schema-manifest.json"), "utf8");
+    for (const migration of [
+      "0115_sweeper_fairness_cursors.sql",
+      "0122_platform_assistant_sessions.sql",
+      "0123_builder_reset_token_expiry_index.sql",
+      "0128_space_workspace_cleanup_marker.sql",
+    ]) expect(manifest).toContain(migration);
+
+    for (const workflow of ["deploy-staging.yml", "deploy.yml"]) {
       const text = readFileSync(
         resolve(testDirectory, `../../../.github/workflows/${workflow}`),
         "utf8"
       );
-      expect(text).toContain("--file=infra/migrations/0115_sweeper_fairness_cursors.sql");
-      expect(text).toContain("npx wrangler d1 execute \"$DB_ID\"");
-      expect(text).toContain('--command="SELECT suspension_reason FROM spaces LIMIT 0"');
-      expect(text).toContain("--file=infra/migrations/0122_platform_assistant_sessions.sql");
-      expect(text).toContain('--command="SELECT session_id FROM assistant_messages LIMIT 0"');
-      expect(text).toContain('--command="SELECT id FROM assistant_sessions LIMIT 0"');
-      expect(text).toContain("--file=infra/migrations/0123_builder_reset_token_expiry_index.sql");
-      expect(text).toContain('--command="SELECT rowid FROM builder_password_reset_tokens INDEXED BY idx_builder_password_reset_tokens_expiry WHERE julianday(expires_at) < julianday(\'now\') LIMIT 0"');
-      expect(text).toContain("--file=infra/migrations/0128_space_workspace_cleanup_marker.sql");
-      expect(text).toContain('--command="SELECT cleanup_completed_at FROM spaces LIMIT 0"');
+      expect(text).toContain("infra/scripts/release_migrations.py");
     }
   });
 });
