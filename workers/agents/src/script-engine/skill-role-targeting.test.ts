@@ -33,10 +33,14 @@ describe("role-targeted skill discovery", () => {
     await expect(planner.run("Bash", { commands: "skill list" })).resolves.toMatchObject({
       ok: true, output: { skills: expect.arrayContaining([expect.objectContaining({ name: "attachment-routing", role_target: "PLANNER_ORCHESTRATION" })]) },
     });
-    await expect(planner.run("Bash", { commands: "skill read conversation-research-routing --section \"Keep the planner's context bounded\"" })).resolves.toMatchObject({
+    const plannerCatalog = await planner.activeCatalog();
+    expect(plannerCatalog).toContain("Preconfigured skills: conversation-research-routing");
+    expect(plannerCatalog).not.toContain("The planner coordinates and synthesizes");
+    const plannerManual = await planner.run("Bash", { commands: "skill read conversation-research-routing --section \"Keep the planner's context bounded\"" });
+    expect(plannerManual).toMatchObject({
       ok: true, output: { source: "builtin_manual", content: expect.stringContaining("next_cursor") },
     });
-    expect(await planner.activeCatalog()).toContain("The planner coordinates and synthesizes");
+    expect((plannerManual as { output: { content: string } }).output.content).toContain("The planner coordinates and synthesizes");
     await expect(planner.run("Bash", { commands: "skill list" })).resolves.toMatchObject({
       output: { skills: expect.not.arrayContaining([expect.objectContaining({ name: "attachment-readers" })]) },
     });
