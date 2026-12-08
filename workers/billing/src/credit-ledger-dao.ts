@@ -103,6 +103,8 @@ export interface CreditLedgerReservationInput {
   credits: number;
   expiresAt: string;
   now?: string;
+  groupId?: string;
+  callerId?: string;
 }
 
 export async function reserveCreditLedgerCredits(db: D1Database, input: CreditLedgerReservationInput): Promise<{
@@ -110,19 +112,23 @@ export async function reserveCreditLedgerCredits(db: D1Database, input: CreditLe
 }> {
   if (!validId(input.reservationId) || !validId(input.payerId) || !(["space_wallet", "group_pool", "consumer_credits"] as unknown[]).includes(input.payerKind)
     || !Number.isSafeInteger(input.credits) || input.credits < 1 || !Number.isFinite(Date.parse(input.expiresAt))) throw new Error("credit_reservation_invalid");
+  if ((input.payerKind === "group_pool" && (!validId(input.groupId) || !validId(input.callerId)))
+    || (input.payerKind !== "group_pool" && (input.groupId !== undefined || input.callerId !== undefined))) throw new Error("credit_group_pool_caller_required");
   const now = input.now ?? new Date().toISOString();
   if (Date.parse(input.expiresAt) <= Date.parse(now) || Date.parse(input.expiresAt) > Date.parse(now) + 2 * 60 * 60_000) throw new Error("credit_reservation_expiry_invalid");
-  const existing = await db.prepare("SELECT payer_kind,payer_id,credits,status,expires_at FROM credit_ledger_reservations WHERE reservation_id=?")
-    .bind(input.reservationId).first<{ payer_kind: CreditPayerKind; payer_id: string; credits: number; status: string; expires_at: string }>();
+  const existing = await db.prepare("SELECT payer_kind,payer_id,credits,status,expires_at,group_id,caller_id FROM credit_ledger_reservations WHERE reservation_id=?")
+    .bind(input.reservationId).first<{ payer_kind: CreditPayerKind; payer_id: string; credits: number; status: string; expires_at: string; group_id: string | null; caller_id: string | null }>();
   let deduplicated = false;
   if (existing) {
-    if (existing.payer_kind !== input.payerKind || existing.payer_id !== input.payerId || existing.credits !== input.credits || existing.expires_at !== input.expiresAt)
+    if (existing.payer_kind !== input.payerKind || existing.payer_id !== input.payerId || existing.credits !== input.credits || existing.expires_at !== input.expiresAt
+      || existing.group_id !== (input.groupId ?? null) || existing.caller_id !== (input.callerId ?? null))
       throw new Error("credit_reservation_conflict");
     if (existing.status !== "held" || Date.parse(existing.expires_at) <= Date.parse(now)) throw new Error("credit_reservation_not_held");
     deduplicated = true;
   } else {
-    await db.prepare(`INSERT INTO credit_ledger_reservations(reservation_id,payer_kind,payer_id,credits,status,expires_at,created_at,updated_at)
-      VALUES(?,?,?,?,'held',?,?,?)`).bind(input.reservationId, input.payerKind, input.payerId, input.credits, input.expiresAt, now, now).run();
+    await db.prepare(`INSERT INTO credit_ledger_reservations(reservation_id,payer_kind,payer_id,credits,status,expires_at,created_at,updated_at,group_id,caller_id)
+      VALUES(?,?,?,?,'held',?,?,?,?,?)`).bind(input.reservationId, input.payerKind, input.payerId, input.credits, input.expiresAt, now, now,
+      input.groupId ?? null, input.callerId ?? null).run();
   }
   const rows = await db.prepare(`SELECT a.source_entry_id,b.source_kind,a.credits FROM credit_ledger_reservation_allocations a
     JOIN credit_ledger_buckets b ON b.source_entry_id=a.source_entry_id WHERE a.reservation_id=? ORDER BY a.position`)
@@ -178,4 +184,128 @@ export async function releaseCreditLedgerReservation(db: D1Database, reservation
   const result = await db.prepare("UPDATE credit_ledger_reservations SET status='released',updated_at=? WHERE reservation_id=? AND status='held'")
     .bind(now, reservationId).run();
   return result.meta.changes > 0;
+}
+
+export async function transferWalletCreditsToGroupPool(db: D1Database, input: {
+  transferId: string; poolId: string; groupId: string; hostPayerId: string; credits: number;
+  perCallerCap: number; expiresAt: string; now?: string;
+}): Promise<{ transferred: boolean; deduplicated: boolean; poolBalance: number }> {
+  const now = input.now ?? new Date().toISOString();
+  if (![input.transferId, input.poolId, input.groupId, input.hostPayerId].every(value => validId(value))
+    || !Number.isSafeInteger(input.credits) || input.credits < 1 || !Number.isSafeInteger(input.perCallerCap)
+    || input.perCallerCap < 1 || !Number.isFinite(Date.parse(input.expiresAt)) || Date.parse(input.expiresAt) <= Date.parse(now))
+    throw new Error("credit_group_pool_transfer_invalid");
+  const payload = `${input.poolId}:${input.groupId}:${input.hostPayerId}:${input.credits}:${input.perCallerCap}:${input.expiresAt}`;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(payload));
+  const payloadHash = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, "0")).join("");
+  const prior = await db.prepare(`SELECT pool_id,credits,payload_hash FROM credit_group_pool_transfers WHERE transfer_id=?`)
+    .bind(input.transferId).first<{ pool_id: string; credits: number; payload_hash: string }>();
+  if (prior) {
+    if (prior.pool_id !== input.poolId || prior.credits !== input.credits || prior.payload_hash !== payloadHash) throw new Error("credit_group_pool_transfer_conflict");
+    return { transferred: false, deduplicated: true, poolBalance: await getCreditLedgerBalance(db, "group_pool", input.poolId) };
+  }
+  const pool = await db.prepare("SELECT group_id,host_payer_id,per_caller_cap,expires_at,status FROM credit_group_pools WHERE pool_id=?")
+    .bind(input.poolId).first<{ group_id: string; host_payer_id: string; per_caller_cap: number; expires_at: string; status: string }>();
+  if (pool && (pool.group_id !== input.groupId || pool.host_payer_id !== input.hostPayerId || pool.per_caller_cap !== input.perCallerCap
+    || pool.expires_at !== input.expiresAt || pool.status !== "active")) throw new Error("credit_group_pool_policy_conflict");
+  const sources = await db.prepare(`SELECT b.source_entry_id,b.source_kind,b.expires_at,
+      b.balance_credits-COALESCE(h.held_credits,0) AS available
+    FROM credit_ledger_buckets b LEFT JOIN (
+      SELECT a.source_entry_id,SUM(a.credits) held_credits FROM credit_ledger_reservation_allocations a
+      JOIN credit_ledger_reservations r USING(reservation_id) WHERE r.status='held' AND julianday(r.expires_at)>julianday(?)
+      GROUP BY a.source_entry_id
+    ) h ON h.source_entry_id=b.source_entry_id
+    WHERE b.payer_kind='space_wallet' AND b.payer_id=? AND b.balance_credits>0
+      AND b.expires_at IS NOT NULL AND julianday(b.expires_at)>julianday(?)
+    ORDER BY CASE b.source_kind WHEN 'plan' THEN 0 ELSE 1 END,b.expires_at,b.source_entry_id`)
+    .bind(now, input.hostPayerId, input.expiresAt).all<{ source_entry_id: string; source_kind: "plan" | "topup"; expires_at: string; available: number }>();
+  let remaining = input.credits;
+  const allocations: Array<{ source: typeof sources.results[number]; credits: number }> = [];
+  for (const source of sources.results ?? []) {
+    const take = Math.min(Math.max(0, source.available), remaining);
+    if (take) { allocations.push({ source, credits: take }); remaining -= take; }
+    if (!remaining) break;
+  }
+  if (remaining) throw new Error("credit_group_pool_insufficient");
+  const statements: D1PreparedStatement[] = [];
+  statements.push(db.prepare(`INSERT OR IGNORE INTO credit_group_pools(pool_id,group_id,host_payer_id,per_caller_cap,expires_at,status,created_at)
+    VALUES(?,?,?,?,?,'active',?)`).bind(input.poolId, input.groupId, input.hostPayerId, input.perCallerCap, input.expiresAt, now));
+  statements.push(db.prepare(`INSERT INTO credit_group_pool_transfers(transfer_id,pool_id,credits,payload_hash,created_at) VALUES(?,?,?,?,?)`)
+    .bind(input.transferId, input.poolId, input.credits, payloadHash, now));
+  for (const [index, allocation] of allocations.entries()) {
+    const hostId = `pool-host:${input.transferId}:${index}`;
+    const poolEntryId = `pool-credit:${input.transferId}:${index}`;
+    statements.push(db.prepare(`INSERT INTO credit_ledger(id,payer_kind,payer_id,entry_type,delta_credits,idempotency_key,related_entry_id,expires_at,created_at,source_kind)
+      VALUES(?,'space_wallet',?,'pool_transfer',?,?,?,NULL,?,NULL)`)
+      .bind(hostId, input.hostPayerId, -allocation.credits, `pool-host:${input.transferId}:${index}`, allocation.source.source_entry_id, now));
+    statements.push(db.prepare(`INSERT INTO credit_ledger(id,payer_kind,payer_id,entry_type,delta_credits,idempotency_key,related_entry_id,expires_at,created_at,source_kind)
+      VALUES(?,'group_pool',?,'pool_transfer',?,?,?,?,?,?)`)
+      .bind(poolEntryId, input.poolId, allocation.credits, `pool-credit:${input.transferId}:${index}`, allocation.source.source_entry_id,
+        allocation.source.expires_at, now, allocation.source.source_kind));
+  }
+  try { await db.batch(statements); }
+  catch (error) {
+    const replay = await db.prepare("SELECT pool_id,credits,payload_hash FROM credit_group_pool_transfers WHERE transfer_id=?")
+      .bind(input.transferId).first<{ pool_id: string; credits: number; payload_hash: string }>();
+    if (replay?.pool_id === input.poolId && replay.credits === input.credits && replay.payload_hash === payloadHash)
+      return { transferred: false, deduplicated: true, poolBalance: await getCreditLedgerBalance(db, "group_pool", input.poolId) };
+    throw error;
+  }
+  return { transferred: true, deduplicated: false, poolBalance: await getCreditLedgerBalance(db, "group_pool", input.poolId) };
+}
+
+export async function returnExpiredGroupPoolCredits(db: D1Database, poolId: string, now = new Date().toISOString()): Promise<{
+  returned: boolean; deduplicated: boolean; creditsReturned: number;
+}> {
+  if (!validId(poolId) || !Number.isFinite(Date.parse(now))) throw new Error("credit_group_pool_identity_invalid");
+  const pool = await db.prepare("SELECT host_payer_id,expires_at,status FROM credit_group_pools WHERE pool_id=?")
+    .bind(poolId).first<{ host_payer_id: string; expires_at: string; status: string }>();
+  if (!pool) throw new Error("credit_group_pool_not_found");
+  if (pool.status === "returned") return { returned: false, deduplicated: true, creditsReturned: 0 };
+  if (Date.parse(pool.expires_at) > Date.parse(now)) throw new Error("credit_group_pool_not_expired");
+  const held = await db.prepare(`SELECT COUNT(*) AS n FROM credit_ledger_reservations
+    WHERE payer_kind='group_pool' AND payer_id=? AND status='held' AND julianday(expires_at)>julianday(?)`).bind(poolId, now).first<{ n: number }>();
+  if ((held?.n ?? 0) > 0) throw new Error("credit_group_pool_reservations_active");
+  const buckets = await db.prepare(`SELECT b.source_entry_id,b.source_kind,b.expires_at,b.balance_credits
+    FROM credit_ledger_buckets b WHERE b.payer_kind='group_pool' AND b.payer_id=? AND b.balance_credits>0
+      AND b.expires_at IS NOT NULL AND julianday(b.expires_at)>julianday(?) ORDER BY b.source_entry_id`)
+    .bind(poolId, now).all<{ source_entry_id: string; source_kind: "plan" | "topup"; expires_at: string; balance_credits: number }>();
+  const statements: D1PreparedStatement[] = [db.prepare("UPDATE credit_group_pools SET status='returning' WHERE pool_id=? AND status='active'").bind(poolId)];
+  for (const bucket of buckets.results ?? []) {
+    const amount = bucket.balance_credits;
+    const debitId = `pool-return-debit:${poolId}:${bucket.source_entry_id}`;
+    const returnId = `pool-return-credit:${poolId}:${bucket.source_entry_id}`;
+    statements.push(db.prepare(`INSERT OR IGNORE INTO credit_ledger(id,payer_kind,payer_id,entry_type,delta_credits,idempotency_key,related_entry_id,created_at)
+      SELECT ?,'group_pool',?,'pool_transfer',?,?,?,? WHERE EXISTS(SELECT 1 FROM credit_group_pools WHERE pool_id=? AND status='returning')`)
+      .bind(debitId, poolId, -amount, debitId, bucket.source_entry_id, now, poolId));
+    statements.push(db.prepare(`INSERT OR IGNORE INTO credit_ledger(id,payer_kind,payer_id,entry_type,delta_credits,idempotency_key,related_entry_id,expires_at,created_at,source_kind)
+      SELECT ?,'space_wallet',?,'pool_transfer',?,?,?,?,?,? WHERE EXISTS(SELECT 1 FROM credit_group_pools WHERE pool_id=? AND status='returning')`)
+      .bind(returnId, pool.host_payer_id, amount, returnId, bucket.source_entry_id, bucket.expires_at, now, bucket.source_kind, poolId));
+  }
+  statements.push(db.prepare("UPDATE credit_group_pools SET status='returned',returned_at=? WHERE pool_id=? AND status='returning'").bind(now, poolId));
+  const results = await db.batch(statements);
+  const final = await db.prepare("SELECT status FROM credit_group_pools WHERE pool_id=?").bind(poolId).first<{ status: string }>();
+  const amount = (buckets.results ?? []).reduce((sum, row) => sum + row.balance_credits, 0);
+  return { returned: final?.status === "returned", deduplicated: (results[0]?.meta.changes ?? 0) === 0,
+    creditsReturned: amount };
+}
+
+export async function expireGroupCreditPools(db: D1Database, now = new Date().toISOString(), limit = 100): Promise<{
+  scanned: number; returned: number; deferred: number;
+}> {
+  if (!Number.isFinite(Date.parse(now)) || !Number.isSafeInteger(limit) || limit < 1 || limit > 500) throw new Error("credit_group_pool_sweep_invalid");
+  const rows = await db.prepare(`SELECT pool_id FROM credit_group_pools WHERE status='active' AND julianday(expires_at)<=julianday(?)
+    ORDER BY expires_at,pool_id LIMIT ?`).bind(now, limit).all<{ pool_id: string }>();
+  let returned = 0;
+  let deferred = 0;
+  for (const row of rows.results ?? []) {
+    try {
+      const result = await returnExpiredGroupPoolCredits(db, row.pool_id, now);
+      if (result.returned) returned += 1;
+    } catch (error) {
+      if (error instanceof Error && error.message === "credit_group_pool_reservations_active") deferred += 1;
+      else throw error;
+    }
+  }
+  return { scanned: rows.results?.length ?? 0, returned, deferred };
 }

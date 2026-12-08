@@ -35,7 +35,7 @@ import { isDunningEventMessage } from "@naelao/types";
 import { insertUsageEventRow, insertUsageEventRows } from "./usage-event-dao.js";
 import { evaluatePlanCreditWindowShadow } from "./credit-window-shadow.js";
 import { appendCreditLedgerEntry, getCreditLedgerBalance, releaseCreditLedgerReservation, reserveCreditLedgerCredits,
-  grantPlanCycleAllowance, settleCreditLedgerReservation, type CreditEntryType, type CreditPayerKind } from "./credit-ledger-dao.js";
+  grantPlanCycleAllowance, settleCreditLedgerReservation, expireGroupCreditPools, type CreditEntryType, type CreditPayerKind } from "./credit-ledger-dao.js";
 import { runCreditWalletDayCloseSchedule } from "./credit-wallet-day-close.js";
 import { journalFinalPlanQuotaUsageEvent } from "./credit-wallet-usage-dao.js";
 export { settleTemplateSubscriptionPayment } from "./settlement.js";
@@ -931,17 +931,23 @@ app.post("/internal/credits/ledger/entries", async (c) => {
 
 app.post("/internal/credits/ledger/reservations", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";
-  const body = await c.req.json<{ reservation_id?: string; payer_kind?: CreditPayerKind; payer_id?: string; credits?: number; expires_at?: string }>().catch(() => null);
+  const body = await c.req.json<{ reservation_id?: string; payer_kind?: CreditPayerKind; payer_id?: string; credits?: number; expires_at?: string;
+    group_id?: string; caller_id?: string }>().catch(() => null);
   if (!orgId || !body?.reservation_id || !body.payer_kind || !body.payer_id || body.credits === undefined || !body.expires_at)
     return c.json({ error_code: "bad_request" }, 400);
   try {
     const result = await reserveCreditLedgerCredits(c.env.PLATFORM_DB, { reservationId: body.reservation_id, payerKind: body.payer_kind,
-      payerId: body.payer_id, credits: body.credits, expiresAt: body.expires_at });
+      payerId: body.payer_id, credits: body.credits, expiresAt: body.expires_at,
+      ...(body.group_id !== undefined ? { groupId: body.group_id } : {}), ...(body.caller_id !== undefined ? { callerId: body.caller_id } : {}) });
     return c.json(result, result.deduplicated ? 200 : 201);
   } catch (error) {
     const code = error instanceof Error ? error.message : "credit_reservation_failed";
     if (code.includes("credit_balance_insufficient")) return c.json({ error_code: code }, 402);
+    if (code.includes("credit_group_pool_caller_cap")) return c.json({ error_code: code }, 402);
+    if (code.includes("credit_group_pool_unavailable")) return c.json({ error_code: code }, 402);
+    if (code.includes("credit_bucket_insufficient")) return c.json({ error_code: code }, 402);
     if (code.includes("conflict") || code.includes("not_held")) return c.json({ error_code: code }, 409);
+    if (code.startsWith("credit_group_pool_")) return c.json({ error_code: code }, 400);
     if (code.startsWith("credit_reservation_")) return c.json({ error_code: code }, 400);
     throw error;
   }
@@ -2570,11 +2576,15 @@ export default {
         .then((report) => console.info("billing_credit_wallet_day_close", report))
         .catch((error: unknown) => console.error("billing_credit_wallet_day_close_failed", error instanceof Error ? error.message : "unknown"))
       : Promise.resolve();
+    const expiredGroupPools = expireGroupCreditPools(env.PLATFORM_DB, new Date(event.scheduledTime).toISOString())
+      .then((report) => console.info("billing_group_pool_expiry", report))
+      .catch((error: unknown) => console.error("billing_group_pool_expiry_failed", error instanceof Error ? error.message : "unknown"));
     ctx.waitUntil(Promise.allSettled([
       reconcileDeveloperPayouts(env, Date.now(), event.cron === "0 0 * * *"),
       dispatchManagedServiceMeterOutbox(env),
       dispatchDunningOutbox(env),
       expireLlmTokenReservations(env.PLATFORM_DB),
+      expiredGroupPools,
       dailyWalletClose,
     ]));
   },

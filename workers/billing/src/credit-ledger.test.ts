@@ -3,14 +3,15 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { mintInternalToken } from "@naelao/http";
 import { createFakeD1 } from "../../../tests/stubs/d1-sqlite";
-import { grantPlanCycleAllowance } from "./credit-ledger-dao.js";
+import { grantPlanCycleAllowance, reserveCreditLedgerCredits, returnExpiredGroupPoolCredits, settleCreditLedgerReservation,
+  transferWalletCreditsToGroupPool, getCreditLedgerBalance, releaseCreditLedgerReservation, expireGroupCreditPools } from "./credit-ledger-dao.js";
 import { closeCreditWalletUsageDay } from "./credit-wallet-day-close-dao.js";
 import { loadCreditWalletUsageDayTotals, recordCreditWalletUsage } from "./credit-wallet-usage-dao.js";
 import billing from "./index.js";
 
 const SECRET = "credit-ledger-test-secret";
 const MIGRATIONS = ["0335_credit_ledger.sql", "0337_credit_ledger_draw_reservations.sql", "0338_credit_ledger_refund_guards.sql",
-  "0340_credit_wallet_usage_micros.sql", "0341_credit_wallet_daily_draw_receipts.sql"]
+  "0340_credit_wallet_usage_micros.sql", "0341_credit_wallet_daily_draw_receipts.sql", "0342_group_credit_pools.sql"]
   .map((name) => readFileSync(join(__dirname, "../../../infra/migrations", name), "utf8"));
 
 function makeDb() { return createFakeD1(MIGRATIONS); }
@@ -176,6 +177,51 @@ describe("credit ledger internal API", () => {
     expect(results.filter((result) => result.status === 402)).toHaveLength(90);
     expect((await request(db, "GET", "/internal/credits/ledger/space_wallet/owner-a/balance")).body.balance_credits).toBe(10);
     expect(db.db.prepare("SELECT COUNT(*) AS n FROM credit_ledger_reservation_allocations").get()).toEqual({ n: 10 });
+  });
+
+  it("funds a group pool from host buckets, caps each caller atomically, and returns unexpired remainder", async () => {
+    const db = makeDb();
+    await request(db, "POST", "/internal/credits/ledger/entries", { id: "host-grant", payer_kind: "space_wallet", payer_id: "host-a",
+      entry_type: "grant", delta_credits: 12, idempotency_key: "host-grant", source_kind: "topup", expires_at: "2027-01-01T00:00:00.000Z" });
+    const transfer = { transferId: "fund-1", poolId: "pool-1", groupId: "group-1", hostPayerId: "host-a", credits: 10,
+      perCallerCap: 3, expiresAt: "2026-12-11T00:00:00.000Z", now: "2026-12-10T00:00:00.000Z" };
+    expect(await transferWalletCreditsToGroupPool(db, transfer)).toEqual({ transferred: true, deduplicated: false, poolBalance: 10 });
+    expect(await transferWalletCreditsToGroupPool(db, transfer)).toEqual({ transferred: false, deduplicated: true, poolBalance: 10 });
+    await expect(transferWalletCreditsToGroupPool(db, { ...transfer, credits: 9 })).rejects.toThrow("credit_group_pool_transfer_conflict");
+    expect(await getCreditLedgerBalance(db, "space_wallet", "host-a")).toBe(2);
+
+    const reservation = (reservationId: string, callerId: string, credits: number) => reserveCreditLedgerCredits(db, {
+      reservationId, payerKind: "group_pool", payerId: "pool-1", groupId: "group-1", callerId, credits,
+      expiresAt: "2026-12-10T01:00:00.000Z", now: "2026-12-10T00:00:00.000Z",
+    });
+    const admits = await Promise.all(Array.from({ length: 10 }, (_, i) => reservation(`caller-a-${i}`, "caller-a", 1).then(() => true, () => false)));
+    expect(admits.filter(Boolean)).toHaveLength(3);
+    const otherCaller = await reservation("caller-b-1", "caller-b", 3);
+    expect(otherCaller.reserved).toBe(true);
+    await settleCreditLedgerReservation(db, { reservationId: "caller-a-0", actualCredits: 1, now: "2026-12-10T00:30:00.000Z" });
+    await releaseCreditLedgerReservation(db, "caller-a-1", "2026-12-10T00:30:00.000Z");
+    await releaseCreditLedgerReservation(db, "caller-a-2", "2026-12-10T00:30:00.000Z");
+    expect((await reservation("caller-a-4", "caller-a", 2)).reserved).toBe(true);
+    await expect(reservation("caller-a-5", "caller-a", 1)).rejects.toThrow("credit_group_pool_caller_cap");
+    expect((await reservation("caller-c-1", "caller-c", 3)).reserved).toBe(true);
+    await expect(reservation("caller-d-1", "caller-d", 2)).rejects.toThrow(/insufficient/);
+
+    await request(db, "POST", "/internal/credits/ledger/entries", { id: "host-grant-2", payer_kind: "space_wallet", payer_id: "host-a",
+      entry_type: "grant", delta_credits: 10, idempotency_key: "host-grant-2", source_kind: "plan", expires_at: "2027-01-01T00:00:00.000Z" });
+    await transferWalletCreditsToGroupPool(db, { ...transfer, transferId: "fund-2", poolId: "pool-2", groupId: "group-2", credits: 10, perCallerCap: 10 });
+    const finalCreditRace = await Promise.all(Array.from({ length: 100 }, (_, i) => reserveCreditLedgerCredits(db, {
+      reservationId: `pool2-caller-${i}`, payerKind: "group_pool", payerId: "pool-2", groupId: "group-2", callerId: `caller-${i}`,
+      credits: 1, expiresAt: "2026-12-10T01:00:00.000Z", now: "2026-12-10T00:00:00.000Z",
+    }).then(() => true, () => false)));
+    expect(finalCreditRace.filter(Boolean)).toHaveLength(10);
+    expect(finalCreditRace.filter(value => !value)).toHaveLength(90);
+
+    expect(await expireGroupCreditPools(db, "2026-12-12T00:00:00.000Z")).toEqual({ scanned: 2, returned: 2, deferred: 0 });
+    expect(await getCreditLedgerBalance(db, "group_pool", "pool-1")).toBe(0);
+    expect(await getCreditLedgerBalance(db, "group_pool", "pool-2")).toBe(0);
+    expect(await getCreditLedgerBalance(db, "space_wallet", "host-a")).toBe(21);
+    expect(await returnExpiredGroupPoolCredits(db, "pool-1", "2026-12-12T00:00:00.000Z"))
+      .toEqual({ returned: false, deduplicated: true, creditsReturned: 0 });
   });
 
   it("preserves negative balances only when the trusted ledger row sets overdraft_allowed", async () => {

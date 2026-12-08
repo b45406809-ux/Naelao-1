@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0341_credit_wallet_daily_draw_receipts",
+  "requiredSchemaVersion": "0342_group_credit_pools",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1367,6 +1367,10 @@
     {
       "filename": "0341_credit_wallet_daily_draw_receipts.sql",
       "sha256": "f687c95382bdf1a19bfb69aa77bca7c8e966c1a90edbfa50895976dceb808e11"
+    },
+    {
+      "filename": "0342_group_credit_pools.sql",
+      "sha256": "e1d28a06102c268c2c6450038d9babfcf57a91c19b1d090b1aade6d1bb0ba2b2"
     }
   ]
 }
