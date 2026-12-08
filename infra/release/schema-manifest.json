@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0339_openrouter_generation_receipts",
+  "requiredSchemaVersion": "0340_credit_wallet_usage_micros",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1359,6 +1359,10 @@
     {
       "filename": "0339_openrouter_generation_receipts.sql",
       "sha256": "fc86bcd4696b5e0916fd02a540ee225537e6a1be5a134b3e5772321a281c5041"
+    },
+    {
+      "filename": "0340_credit_wallet_usage_micros.sql",
+      "sha256": "80c488f07d90b9635c9a593ec27cd7cc35513c709d14ace1ce5db047ab134925"
     }
   ]
 }

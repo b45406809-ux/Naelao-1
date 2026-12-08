@@ -4,10 +4,11 @@ import { describe, expect, it } from "vitest";
 import { mintInternalToken } from "@naelao/http";
 import { createFakeD1 } from "../../../tests/stubs/d1-sqlite";
 import { grantPlanCycleAllowance } from "./credit-ledger-dao.js";
+import { loadCreditWalletUsageDayTotals, recordCreditWalletUsage } from "./credit-wallet-usage-dao.js";
 import billing from "./index.js";
 
 const SECRET = "credit-ledger-test-secret";
-const MIGRATIONS = ["0335_credit_ledger.sql", "0337_credit_ledger_draw_reservations.sql", "0338_credit_ledger_refund_guards.sql"]
+const MIGRATIONS = ["0335_credit_ledger.sql", "0337_credit_ledger_draw_reservations.sql", "0338_credit_ledger_refund_guards.sql", "0340_credit_wallet_usage_micros.sql"]
   .map((name) => readFileSync(join(__dirname, "../../../infra/migrations", name), "utf8"));
 
 function makeDb() { return createFakeD1(MIGRATIONS); }
@@ -24,6 +25,30 @@ async function request(db: ReturnType<typeof makeDb>, method: "GET" | "POST", pa
 }
 
 describe("credit ledger internal API", () => {
+  it("records usage in micro-USD once and rounds only the payer's daily aggregate", async () => {
+    const db = makeDb();
+    const charge = { payerKind: "space_wallet" as const, payerId: "owner-a", providerCostMicros: 8_696,
+      recordedAt: "2026-12-07T23:59:59.000Z" };
+    expect(await recordCreditWalletUsage(db, { ...charge, id: "usage-a", usageEventId: "event-a", chargeMicros: 10_001 })).toEqual({ inserted: true });
+    expect(await recordCreditWalletUsage(db, { ...charge, id: "usage-b", usageEventId: "event-b", chargeMicros: 10_000 })).toEqual({ inserted: true });
+    expect(await recordCreditWalletUsage(db, { ...charge, id: "usage-a", usageEventId: "event-a", chargeMicros: 10_001 })).toEqual({ inserted: false });
+    expect(await loadCreditWalletUsageDayTotals(db, "2026-12-07")).toEqual([{
+      payerKind: "space_wallet", payerId: "owner-a", usageCount: 2, chargeMicros: 20_001, walletDebitCredits: 3,
+    }]);
+    expect(await loadCreditWalletUsageDayTotals(db, "2026-12-08")).toEqual([]);
+    await expect(recordCreditWalletUsage(db, { ...charge, id: "usage-a", usageEventId: "event-a", chargeMicros: 10_002 }))
+      .rejects.toThrow("credit_wallet_usage_idempotency_conflict");
+    expect(() => db.db.prepare("DELETE FROM credit_wallet_usage_ledger WHERE usage_event_id='event-a'").run()).toThrow("credit_wallet_usage_ledger_append_only");
+  });
+
+  it("rejects unsafe micro amounts and invalid UTC day keys", async () => {
+    const db = makeDb();
+    await expect(recordCreditWalletUsage(db, { id: "usage-a", usageEventId: "event-a", payerKind: "space_wallet", payerId: "owner-a",
+      chargeMicros: Number.MAX_SAFE_INTEGER + 1, providerCostMicros: null, recordedAt: "2026-12-07T00:00:00.000Z" }))
+      .rejects.toThrow("credit_wallet_usage_charge_invalid");
+    await expect(loadCreditWalletUsageDayTotals(db, "2026-02-30")).rejects.toThrow("credit_wallet_usage_day_invalid");
+  });
+
   it("grants one plan allowance per payer and cycle with cycle-end expiry", async () => {
     const db = makeDb();
     const first = await grantPlanCycleAllowance(db, "owner-a", "2026-12-01T00:00:00.000Z", "2027-01-01T00:00:00.000Z", 120, "2026-12-08T00:00:00.000Z");
