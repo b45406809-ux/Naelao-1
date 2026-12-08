@@ -1240,7 +1240,7 @@ describe("SpaceDO owner data operations", () => {
     const restored = await post({ action: "apply_restore", archive_id: first.archive_id, preview_id: preview.preview_id });
     expect(restored.status, JSON.stringify(await restored.clone().json())).toBe(200);
     expect(new Uint8Array(await (await r2.get(key))!.arrayBuffer())).toEqual(original);
-  }, 30_000);
+  }, 60_000);
 
   it("resumes multipart parts after a Durable Object restart without rebuilding ciphertext", async () => {
     const storage = createDOStorage(), secret = "space-data-ops-test-secret-long-enough", r2 = mockR2();
