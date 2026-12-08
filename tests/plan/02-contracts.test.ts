@@ -55,8 +55,8 @@ describe("Step 02 versioned extension contracts", () => {
   });
 
   it("retains the contract state across a restart/replay probe", async () => {
-    const seeded = await seedSpace();
-    await restartLocalWorkers();
-    expect(await retrieveSeededSpace()).toEqual(seeded);
+    const seeded = await seedSpace("plan-02");
+    await restartLocalWorkers("plan-02");
+    expect(await retrieveSeededSpace("plan-02")).toEqual(seeded);
   });
 });

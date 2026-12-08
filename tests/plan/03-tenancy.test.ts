@@ -47,8 +47,8 @@ describe("Step 03 tenancy and installation lifetimes", () => {
 
   it("validates additive migration plans and survives restart/replay", async () => {
     expect(() => validateMigrationSequence([{ version: 62, description: "new", up: "CREATE TABLE x(id TEXT);" }, { version: 62, description: "duplicate", up: "CREATE TABLE y(id TEXT);" }])).toThrow(/duplicate_migration_version/);
-    const seeded = await seedSpace();
-    await restartLocalWorkers();
-    expect(await retrieveSeededSpace()).toEqual(seeded);
+    const seeded = await seedSpace("plan-03");
+    await restartLocalWorkers("plan-03");
+    expect(await retrieveSeededSpace("plan-03")).toEqual(seeded);
   });
 });

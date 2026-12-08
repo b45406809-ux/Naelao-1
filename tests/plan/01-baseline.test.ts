@@ -11,8 +11,8 @@ describe("Step 01 local baseline", () => {
   }, 20_000);
 
   it("seeds a disposable space and retrieves the same state after a restart probe", async () => {
-    const seeded = await seedSpace();
-    await restartLocalWorkers();
-    await expect(retrieveSeededSpace()).resolves.toEqual(seeded);
+    const seeded = await seedSpace("plan-01");
+    await restartLocalWorkers("plan-01");
+    await expect(retrieveSeededSpace("plan-01")).resolves.toEqual(seeded);
   });
 });
