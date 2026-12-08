@@ -4,11 +4,13 @@ import { describe, expect, it } from "vitest";
 import { mintInternalToken } from "@naelao/http";
 import { createFakeD1 } from "../../../tests/stubs/d1-sqlite";
 import { grantPlanCycleAllowance } from "./credit-ledger-dao.js";
+import { closeCreditWalletUsageDay } from "./credit-wallet-day-close-dao.js";
 import { loadCreditWalletUsageDayTotals, recordCreditWalletUsage } from "./credit-wallet-usage-dao.js";
 import billing from "./index.js";
 
 const SECRET = "credit-ledger-test-secret";
-const MIGRATIONS = ["0335_credit_ledger.sql", "0337_credit_ledger_draw_reservations.sql", "0338_credit_ledger_refund_guards.sql", "0340_credit_wallet_usage_micros.sql"]
+const MIGRATIONS = ["0335_credit_ledger.sql", "0337_credit_ledger_draw_reservations.sql", "0338_credit_ledger_refund_guards.sql",
+  "0340_credit_wallet_usage_micros.sql", "0341_credit_wallet_daily_draw_receipts.sql"]
   .map((name) => readFileSync(join(__dirname, "../../../infra/migrations", name), "utf8"));
 
 function makeDb() { return createFakeD1(MIGRATIONS); }
@@ -47,6 +49,42 @@ describe("credit ledger internal API", () => {
       chargeMicros: Number.MAX_SAFE_INTEGER + 1, providerCostMicros: null, recordedAt: "2026-12-07T00:00:00.000Z" }))
       .rejects.toThrow("credit_wallet_usage_charge_invalid");
     await expect(loadCreditWalletUsageDayTotals(db, "2026-02-30")).rejects.toThrow("credit_wallet_usage_day_invalid");
+  });
+
+  it("rounds after the full day, draws plan allowance before FIFO top-ups, and closes once", async () => {
+    const db = makeDb();
+    const now = "2026-12-08T00:05:00.000Z";
+    for (const [id, source_kind, delta_credits, expires_at] of [
+      ["plan", "plan", 2, "2027-01-01T00:00:00.000Z"],
+      ["topup-late", "topup", 2, "2027-12-01T00:00:00.000Z"],
+      ["topup-soon", "topup", 2, "2027-06-01T00:00:00.000Z"],
+    ] as const) await request(db, "POST", "/internal/credits/ledger/entries", { id, payer_kind: "space_wallet", payer_id: "owner-a",
+      entry_type: "grant", delta_credits, idempotency_key: `grant:${id}`, source_kind, expires_at });
+    for (const [id, event, chargeMicros] of [["u1", "e1", 10_001], ["u2", "e2", 10_000]] as const) {
+      await recordCreditWalletUsage(db, { id, usageEventId: event, payerKind: "space_wallet", payerId: "owner-a", chargeMicros,
+        providerCostMicros: 8_000, recordedAt: "2026-12-07T23:59:59.000Z" });
+    }
+    const calls = await Promise.all(Array.from({ length: 5 }, () => closeCreditWalletUsageDay(db, "2026-12-07", now)));
+    expect(calls.reduce((sum, result) => sum + result.settled, 0)).toBe(1);
+    expect(db.db.prepare("SELECT entry_type,delta_credits,related_entry_id FROM credit_ledger WHERE entry_type='debit' ORDER BY related_entry_id").all())
+      .toEqual([{ entry_type: "debit", delta_credits: -2, related_entry_id: "plan" },
+        { entry_type: "debit", delta_credits: -1, related_entry_id: "topup-soon" }]);
+    expect(db.db.prepare("SELECT charge_micros,wallet_debit_credits,status FROM credit_wallet_daily_draw_receipts").get())
+      .toEqual({ charge_micros: 20_001, wallet_debit_credits: 3, status: "settled" });
+    expect(await closeCreditWalletUsageDay(db, "2026-12-07", now)).toEqual({ settled: 0, insufficient: 0, deduplicated: 1 });
+    await expect(closeCreditWalletUsageDay(db, "2026-12-08", now)).rejects.toThrow("credit_wallet_day_close_not_finalized");
+  });
+
+  it("retries an insufficient day-close after a wallet grant arrives", async () => {
+    const db = makeDb();
+    await recordCreditWalletUsage(db, { id: "u1", usageEventId: "e1", payerKind: "space_wallet", payerId: "owner-a",
+      chargeMicros: 20_000, providerCostMicros: 17_391, recordedAt: "2026-12-07T10:00:00.000Z" });
+    const now = "2026-12-08T00:05:00.000Z";
+    expect(await closeCreditWalletUsageDay(db, "2026-12-07", now)).toMatchObject({ insufficient: 1 });
+    await request(db, "POST", "/internal/credits/ledger/entries", { id: "plan", payer_kind: "space_wallet", payer_id: "owner-a",
+      entry_type: "grant", delta_credits: 2, idempotency_key: "grant:plan", source_kind: "plan", expires_at: "2027-01-01T00:00:00.000Z" });
+    expect(await closeCreditWalletUsageDay(db, "2026-12-07", now)).toMatchObject({ settled: 1 });
+    expect(db.db.prepare("SELECT status FROM credit_wallet_daily_draw_receipts").get()).toEqual({ status: "settled" });
   });
 
   it("grants one plan allowance per payer and cycle with cycle-end expiry", async () => {

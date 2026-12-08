@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0340_credit_wallet_usage_micros",
+  "requiredSchemaVersion": "0341_credit_wallet_daily_draw_receipts",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1363,6 +1363,10 @@
     {
       "filename": "0340_credit_wallet_usage_micros.sql",
       "sha256": "80c488f07d90b9635c9a593ec27cd7cc35513c709d14ace1ce5db047ab134925"
+    },
+    {
+      "filename": "0341_credit_wallet_daily_draw_receipts.sql",
+      "sha256": "f687c95382bdf1a19bfb69aa77bca7c8e966c1a90edbfa50895976dceb808e11"
     }
   ]
 }
