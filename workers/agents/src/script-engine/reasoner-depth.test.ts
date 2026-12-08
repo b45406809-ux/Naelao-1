@@ -212,10 +212,11 @@ describe("host-injected model transport", () => {
       expect(fetcher).toHaveBeenCalledOnce();
       expect(String(fetcher.mock.calls[0]?.[0])).toBe("https://openrouter.ai/api/v1/chat/completions");
       const messages = Array.isArray(sentPayload?.messages) ? sentPayload.messages as Array<Record<string, unknown>> : [];
-      const message = messages.find((candidate) => candidate.role === "user");
-      const decisionPayload = typeof message?.content === "string" ? JSON.parse(message.content) as Record<string, unknown> : {};
-      expect(decisionPayload.space_coordination_context).toContain("official.website");
-      expect(decisionPayload.space_coordination_context_rule).toContain("host must independently authorize");
+      const userPayloads = messages.filter((candidate) => candidate.role === "user").map((message) =>
+        typeof message.content === "string" ? JSON.parse(message.content) as Record<string, unknown> : {});
+      const coordinationPayload = userPayloads.find((payload) => "space_coordination_context" in payload);
+      expect(coordinationPayload?.space_coordination_context).toContain("official.website");
+      expect(coordinationPayload?.space_coordination_context_rule).toContain("host must independently authorize");
       expect(globalFetch).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
