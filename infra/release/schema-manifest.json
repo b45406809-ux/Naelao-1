@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0334_usage_events_quota_window_index",
+  "requiredSchemaVersion": "0335_credit_ledger",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1339,6 +1339,10 @@
     {
       "filename": "0334_usage_events_quota_window_index.sql",
       "sha256": "6cfe38cd9cbb83638c18d678c251b2c5dd9ff3d01eb8bebec3e1cf9d881429c5"
+    },
+    {
+      "filename": "0335_credit_ledger.sql",
+      "sha256": "5975da1a874c5d9679b5ade1fa4f8566845294957d20248f5b420b5f19a40ccc"
     }
   ]
 }
