@@ -34,6 +34,7 @@ import { legacyReserveQuoteRules, offeringReserveRules, resolveOfferingReserveRu
 import { isDunningEventMessage } from "@naelao/types";
 import { insertUsageEventRow, insertUsageEventRows } from "./usage-event-dao.js";
 import { evaluatePlanCreditWindowShadow } from "./credit-window-shadow.js";
+import { appendCreditLedgerEntry, getCreditLedgerBalance, type CreditEntryType, type CreditPayerKind } from "./credit-ledger-dao.js";
 export { settleTemplateSubscriptionPayment } from "./settlement.js";
 
 export interface BillingEnv {
@@ -875,6 +876,46 @@ app.use("/internal/managed-services/credits/*", requireInternalHmac((c) => (c as
 // only actual post-run token counts become billable usage.
 app.use("/internal/usage/llm-tokens/reservations/*", requireInternalHmac((c) => (c as unknown as { env: BillingEnv }).env.PLATFORM_SECRET));
 app.use("/internal/decisions/reservations/*", requireInternalHmac((c) => (c as unknown as { env: BillingEnv }).env.PLATFORM_SECRET));
+app.use("/internal/credits/ledger/*", requireInternalHmac((c) => (c as unknown as { env: BillingEnv }).env.PLATFORM_SECRET));
+
+app.post("/internal/credits/ledger/entries", async (c) => {
+  const orgId = c.req.header("x-naelao-tenant-id") ?? "";
+  const body = await c.req.json<{
+    id?: string; payer_kind?: CreditPayerKind; payer_id?: string; entry_type?: CreditEntryType; delta_credits?: number;
+    idempotency_key?: string; usage_event_id?: string; related_entry_id?: string;
+    expires_at?: string; created_at?: string;
+  }>().catch(() => null);
+  if (!orgId || !body?.id || !body.payer_kind || !body.payer_id || !body.entry_type || body.delta_credits === undefined || !body.idempotency_key)
+    return c.json({ error_code: "bad_request" }, 400);
+  try {
+    const result = await appendCreditLedgerEntry(c.env.PLATFORM_DB, {
+      id: body.id, payerKind: body.payer_kind, payerId: body.payer_id, entryType: body.entry_type,
+      deltaCredits: body.delta_credits, idempotencyKey: body.idempotency_key, usageEventId: body.usage_event_id,
+      relatedEntryId: body.related_entry_id, overdraftAllowed: false, expiresAt: body.expires_at,
+      createdAt: body.created_at,
+    });
+    return c.json(result, result.inserted ? 201 : 200);
+  } catch (error) {
+    const code = error instanceof Error ? error.message : "credit_ledger_write_failed";
+    if (code === "credit_ledger_idempotency_conflict") return c.json({ error_code: code }, 409);
+    if (code === "credit_ledger_identity_invalid" || code.startsWith("credit_ledger_") && code.endsWith("_invalid"))
+      return c.json({ error_code: code }, 400);
+    if (code.includes("credit_balance_insufficient")) return c.json({ error_code: code }, 402);
+    throw error;
+  }
+});
+
+app.get("/internal/credits/ledger/:payerKind/:payerId/balance", async (c) => {
+  const orgId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!orgId) return c.json({ error_code: "tenant_required" }, 400);
+  const payerKind = c.req.param("payerKind") as CreditPayerKind;
+  const payerId = c.req.param("payerId");
+  try {
+    return c.json({ payer_kind: payerKind, payer_id: payerId, balance_credits: await getCreditLedgerBalance(c.env.PLATFORM_DB, payerKind, payerId) });
+  } catch {
+    return c.json({ error_code: "credit_ledger_identity_invalid" }, 400);
+  }
+});
 app.post("/internal/decisions/reservations/reserve", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";
   const body = await c.req.json<{ reservation_id?: string; run_id?: string; space_id?: string; project_id?: string | null; model_id?: string; price_snapshot?: string; input_usd_per_token?: number; output_usd_per_token?: number; max_tokens?: number; max_credits?: number; payer_id?: string; originator_user_id?: string }>().catch(() => null);
