@@ -37,6 +37,7 @@ import { evaluatePlanCreditWindowShadow } from "./credit-window-shadow.js";
 import { appendCreditLedgerEntry, getCreditLedgerBalance, releaseCreditLedgerReservation, reserveCreditLedgerCredits,
   grantPlanCycleAllowance, settleCreditLedgerReservation, type CreditEntryType, type CreditPayerKind } from "./credit-ledger-dao.js";
 import { runCreditWalletDayCloseSchedule } from "./credit-wallet-day-close.js";
+import { journalFinalPlanQuotaLlmEvent } from "./credit-wallet-usage-dao.js";
 export { settleTemplateSubscriptionPayment } from "./settlement.js";
 
 export interface BillingEnv {
@@ -1224,6 +1225,7 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
     || (body.rate_card_version !== undefined && (typeof body.rate_card_version !== "string" || body.rate_card_version.length < 1 || body.rate_card_version.length > 80))) return c.json({ error_code: "bad_request" }, 400);
   const prior = await c.env.PLATFORM_DB.prepare("SELECT actual_tokens FROM llm_token_run_settlements WHERE org_id=? AND run_id=?").bind(orgId, body.run_id).first<{ actual_tokens: number }>();
   if (prior) {
+    await journalFinalPlanQuotaLlmEvent(c.env.PLATFORM_DB, orgId, `llm-run:${body.run_id}`);
     const cap = await c.env.PLATFORM_DB.prepare("SELECT SUM(max_charge_micros) AS max_charge_micros FROM llm_token_reservations WHERE org_id=? AND run_id=? AND max_charge_micros IS NOT NULL")
       .bind(orgId, body.run_id).first<{ max_charge_micros: number | null }>();
     return c.json({ settled: true, deduplicated: true, actual_tokens: prior.actual_tokens, max_charge_micros: cap?.max_charge_micros ?? null });
@@ -1307,6 +1309,7 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
       ...(body.model_id ? { model_id: body.model_id, provider } : {}),
     });
   }
+  if ((body.actual_tokens ?? 0) > 0) await journalFinalPlanQuotaLlmEvent(c.env.PLATFORM_DB, orgId, eventId);
   return c.json({ settled: true, actual_tokens: body.actual_tokens, charge_micros: chargeMicros ?? null,
     provider_cost_micros: providerCostMicros ?? null, price_status: priceStatus ?? null, price_capped: priceCapped,
     max_charge_micros: maxChargeMicros ?? null,
@@ -1338,12 +1341,14 @@ app.post("/internal/usage/llm-tokens/reservations/reprice", async (c) => {
   const maxChargeMicros = capRow?.max_charge_micros ?? metadataCap;
   if (!Number.isSafeInteger(maxChargeMicros) || (maxChargeMicros ?? 0) < 1 || chargeMicros > maxChargeMicros!) return c.json({ error_code: "charge_exceeds_reservation" }, 409);
   if (prior && prior.price_status === body.price_status && prior.charge_micros === chargeMicros && prior.provider_cost_micros === (providerCostMicros ?? null)) {
+    await journalFinalPlanQuotaLlmEvent(c.env.PLATFORM_DB, orgId, prior.id);
     return c.json({ repriced: true, deduplicated: true, charge_micros: chargeMicros, price_status: body.price_status });
   }
   if (!prior || !["llm_tokens", "project_llm_tokens"].includes(prior.event_type) || prior.price_status !== "missing" || prior.charge_micros !== null) return c.json({ error_code: "missing_price_row_not_found" }, 409);
   const result = await c.env.PLATFORM_DB.prepare(`UPDATE usage_events SET charge_micros=?,provider_cost_micros=?,price_status=?,metadata_json=json_set(json_set(COALESCE(metadata_json,'{}'),'$.price_reconciled',json('true')),'$.price_capped',json(?))
     WHERE id=? AND org_id=? AND run_id=? AND event_type IN ('llm_tokens','project_llm_tokens') AND price_status='missing' AND charge_micros IS NULL`)
     .bind(chargeMicros, providerCostMicros ?? null, body.price_status, body.price_capped === true ? "true" : "false", prior.id, orgId, body.run_id).run();
+  if (result.meta.changes === 1) await journalFinalPlanQuotaLlmEvent(c.env.PLATFORM_DB, orgId, prior.id);
   return result.meta.changes === 1 ? c.json({ repriced: true, deduplicated: false, charge_micros: chargeMicros, price_status: body.price_status })
     : c.json({ error_code: "missing_price_row_not_found" }, 409);
 });

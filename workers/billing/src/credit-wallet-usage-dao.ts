@@ -12,7 +12,7 @@ export interface CreditWalletUsageInput {
   recordedAt: string;
 }
 
-const validId = (value: unknown, max = 200): value is string => typeof value === "string" && value.length > 0 && value.length <= max;
+const validId = (value: unknown, max = 512): value is string => typeof value === "string" && value.length > 0 && value.length <= max;
 
 function validate(input: CreditWalletUsageInput): void {
   if (!validId(input.id, 160) || !validId(input.usageEventId) || !validId(input.payerId, 160)) throw new Error("credit_wallet_usage_identity_invalid");
@@ -37,6 +37,22 @@ export async function recordCreditWalletUsage(db: D1Database, input: CreditWalle
     throw new Error("credit_wallet_usage_idempotency_conflict");
   }
   return { inserted: result.meta.changes > 0 };
+}
+
+/** Journal only a final-price tenant-plan LLM row. Caller/group payer resolution remains separate. */
+export async function journalFinalPlanQuotaLlmEvent(db: D1Database, orgId: string, usageEventId: string): Promise<boolean> {
+  if (!validId(orgId, 160) || !validId(usageEventId)) throw new Error("credit_wallet_usage_identity_invalid");
+  const row = await db.prepare(`SELECT id,payer_kind,payer_id,charge_micros,provider_cost_micros,price_status,decision,recorded_at
+    FROM usage_events WHERE id=? AND org_id=? AND event_type IN ('llm_tokens','project_llm_tokens')`)
+    .bind(usageEventId, orgId).first<{ id: string; payer_kind: string | null; payer_id: string | null; charge_micros: number | null;
+      provider_cost_micros: number | null; price_status: string | null; decision: string | null; recorded_at: string }>();
+  if (!row || row.payer_kind !== "plan_quota" || !row.payer_id || !["charged", "charged_after_release"].includes(row.decision ?? "")
+    || row.price_status !== "priced" || row.charge_micros === null) return false;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`credit-wallet-usage:${row.id}`));
+  const hash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  await recordCreditWalletUsage(db, { id: `wallet-usage:${hash}`, usageEventId: row.id, payerKind: "space_wallet", payerId: row.payer_id,
+    chargeMicros: row.charge_micros, providerCostMicros: row.provider_cost_micros, recordedAt: row.recorded_at });
+  return true;
 }
 
 export interface CreditWalletUsageDayTotal {

@@ -13,7 +13,7 @@ const USAGE_EVENTS = `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT 
   charge_micros INTEGER,provider_cost_micros INTEGER,price_status TEXT)`;
 
 function makeDb() {
-  const d1 = createFakeD1([USAGE_EVENTS, migration("0334_usage_events_quota_window_index.sql"), migration("0335_credit_ledger.sql"), migration("0336_billing_shadow_decisions.sql"), migration("0337_credit_ledger_draw_reservations.sql"), migration("0339_openrouter_generation_receipts.sql"), migration("0098_llm_token_reservations.sql"), migration("0328_llm_token_reservations_max_charge_micros.sql"), migration("0329_llm_token_reservations_project_attribution.sql"), migration("0312_usage_events_token_split.sql"), migration("0152_decision_call_reservations.sql"),
+  const d1 = createFakeD1([USAGE_EVENTS, migration("0334_usage_events_quota_window_index.sql"), migration("0335_credit_ledger.sql"), migration("0336_billing_shadow_decisions.sql"), migration("0337_credit_ledger_draw_reservations.sql"), migration("0339_openrouter_generation_receipts.sql"), migration("0340_credit_wallet_usage_micros.sql"), migration("0098_llm_token_reservations.sql"), migration("0328_llm_token_reservations_max_charge_micros.sql"), migration("0329_llm_token_reservations_project_attribution.sql"), migration("0312_usage_events_token_split.sql"), migration("0152_decision_call_reservations.sql"),
     "ALTER TABLE llm_token_reservations ADD COLUMN service_identity_id TEXT", "ALTER TABLE llm_token_reservations ADD COLUMN service_authorization_revision TEXT",
     migration("0315_group_llm_billing_attribution.sql"), migration("0330_llm_reservations_payer_attribution.sql"),
     "CREATE TABLE subscriptions(org_id TEXT PRIMARY KEY, plan_tier TEXT)", "CREATE TABLE orgs(id TEXT PRIMARY KEY, plan_tier TEXT, allow_quota_overage INTEGER NOT NULL DEFAULT 0)"]);
@@ -269,6 +269,12 @@ describe("llm reservation trim", () => {
     expect(db.db.prepare("SELECT cost_credits,provider_cost_micros,charge_micros,rate_card_version FROM usage_events WHERE run_id='micros'").get())
       .toEqual({ cost_credits: null, provider_cost_micros: 5_000, charge_micros: 5_750,
         rate_card_version: "naelao-rate-ebe44805abb76ef8fc391a03f52237ccb642fe307c0cd8f8373d28986a358869" });
+    expect(db.db.prepare("SELECT usage_event_id,payer_kind,payer_id,charge_micros,provider_cost_micros FROM credit_wallet_usage_ledger").get())
+      .toEqual({ usage_event_id: "llm-run:micros", payer_kind: "space_wallet", payer_id: "org-a", charge_micros: 5_750, provider_cost_micros: 5_000 });
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/settle", {
+      run_id: "micros", actual_tokens: 100, model_id: "openrouter/example/model", provider_cost_usd: 0.005,
+    })).body).toMatchObject({ settled: true, deduplicated: true });
+    expect(db.db.prepare("SELECT COUNT(*) AS n FROM credit_wallet_usage_ledger").get()).toEqual({ n: 1 });
   });
 
   it("persists bounded OpenRouter generation IDs for daily reconciliation", async () => {
@@ -322,6 +328,7 @@ describe("llm reservation trim", () => {
       run_id: "deferred", actual_tokens: 100, input_tokens: 80, output_tokens: 20,
       model_id: "openrouter/example/model", price_missing: true,
     })).body).toMatchObject({ settled: true, charge_micros: null, price_status: "missing", max_charge_micros: 15_000 });
+    expect(db.db.prepare("SELECT COUNT(*) AS n FROM credit_wallet_usage_ledger").get()).toEqual({ n: 0 });
     expect((await post(db, "/internal/usage/llm-tokens/reservations/reprice", {
       run_id: "deferred", provider_cost_usd: 0.001, charge_micros: 11_500, price_status: "priced",
     })).body).toMatchObject({ repriced: true, deduplicated: false, charge_micros: 1_150 });
@@ -333,6 +340,8 @@ describe("llm reservation trim", () => {
     })).status).toBe(409);
     expect(db.db.prepare("SELECT charge_micros,provider_cost_micros,price_status FROM usage_events WHERE run_id='deferred'").get())
       .toEqual({ charge_micros: 1_150, provider_cost_micros: 1_000, price_status: "priced" });
+    expect(db.db.prepare("SELECT usage_event_id,payer_kind,payer_id,charge_micros FROM credit_wallet_usage_ledger").get())
+      .toEqual({ usage_event_id: "llm-run:deferred", payer_kind: "space_wallet", payer_id: "org-a", charge_micros: 1_150 });
   });
 
   it("reprices a project service LLM row using its persisted event ceiling", async () => {
