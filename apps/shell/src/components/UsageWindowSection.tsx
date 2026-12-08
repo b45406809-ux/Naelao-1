@@ -8,8 +8,8 @@ const LABELS: Record<UsageWindow["window"], string> = {
   cycle: "Billing cycle",
 };
 
-function amount(micros: number): string {
-  return formatCredits(micros / 10_000);
+function amount(micros: number, locale: string): string {
+  return formatCredits(micros / 10_000, locale);
 }
 
 function resetLabel(value: string | null): string {
@@ -21,12 +21,12 @@ function resetLabel(value: string | null): string {
   }).format(date)}.`;
 }
 
-function WindowRow({ row }: { row: UsageWindow }) {
+function WindowRow({ row, locale }: { row: UsageWindow; locale: string }) {
   const label = LABELS[row.window];
   const headingId = `usage-window-${row.window}`;
-  const used = row.used_micros === null ? null : amount(row.used_micros);
-  const held = row.held_micros === null ? null : amount(row.held_micros);
-  const limit = row.limit_micros === null ? null : amount(row.limit_micros);
+  const used = row.used_micros === null ? null : amount(row.used_micros, locale);
+  const held = row.held_micros === null ? null : amount(row.held_micros, locale);
+  const limit = row.limit_micros === null ? null : amount(row.limit_micros, locale);
   const unavailableMessage = row.window === "cycle" && row.reason === "cycle_source_attribution_unavailable"
     ? "Cycle usage is unavailable because allowance and top-up sources cannot yet be separated."
     : "Usage data is unavailable for this window.";
@@ -56,13 +56,13 @@ function WindowRow({ row }: { row: UsageWindow }) {
   );
 }
 
-export function UsageWindowSection({ windows }: { windows: UsageWindow[] }) {
+export function UsageWindowSection({ windows, locale = "en-US" }: { windows: UsageWindow[]; locale?: string }) {
   return (
     <section className="lpa-card usage-window-card" aria-labelledby="usage-window-title">
       <h2 id="usage-window-title" className="lpa-card-title">Usage windows</h2>
       <p className="lpa-card-sub">Recorded plan usage and active holds. Holds are already included in used totals; reset times show the next expiry or reset that can restore room.</p>
       <div className="usage-window-list">
-        {windows.map((row) => <WindowRow key={row.window} row={row} />)}
+        {windows.map((row) => <WindowRow key={row.window} row={row} locale={locale} />)}
       </div>
     </section>
   );

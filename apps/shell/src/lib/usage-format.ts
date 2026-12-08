@@ -64,11 +64,11 @@ export const CATEGORY_LABELS: Record<string, string> = {
   models: "Models", compute: "Compute", workflows: "Workflows", phone: "Phone", transcription: "Transcription", storage: "Storage", other: "Other",
 };
 
-export function formatCredits(credits: number): string {
+export function formatCredits(credits: number, locale = "en-US"): string {
   const n = Number.isFinite(credits) ? Math.max(0, credits) : 0;
-  const creditLabel = Number(n.toFixed(4)).toLocaleString("en-US", { maximumFractionDigits: 4 });
-  const usdLabel = (n / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 6 });
-  return `${creditLabel} credits ($${usdLabel})`;
+  const creditLabel = new Intl.NumberFormat(locale, { maximumFractionDigits: 4 }).format(Number(n.toFixed(4)));
+  const usdLabel = new Intl.NumberFormat(locale, { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(n / 100);
+  return `${creditLabel} credits (${usdLabel})`;
 }
 
 export function formatTokens(n: number): string {

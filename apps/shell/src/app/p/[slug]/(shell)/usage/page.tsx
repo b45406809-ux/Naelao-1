@@ -55,6 +55,7 @@ export default function UsagePage() {
   const [data, setData] = React.useState<UsageSummary | null>(null);
   const [recent, setRecent] = React.useState<UsageSummary | null>(null);
   const [plan, setPlan] = React.useState<SpacePlanResponse | null>(null);
+  const [numberLocale, setNumberLocale] = React.useState("en-US");
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<"forbidden" | "failed" | null>(null);
 
@@ -76,6 +77,9 @@ export default function UsagePage() {
   React.useEffect(() => {
     load();
   }, [load]);
+  React.useEffect(() => {
+    if (typeof navigator !== "undefined" && navigator.language) setNumberLocale(navigator.language);
+  }, []);
 
   const cats = data ? categoryBars(data) : [];
   const used = data?.totals.cost_credits ?? 0;
@@ -162,7 +166,7 @@ export default function UsagePage() {
             <section className="lpa-card" aria-label="Credits used">
               <div className="lpa-meter-head">
                 <strong>
-                  {allowance > 0 ? `${formatCredits(used)} of ${formatCredits(allowance)}` : formatCredits(used)}
+                  {allowance > 0 ? `${formatCredits(used, numberLocale)} of ${formatCredits(allowance, numberLocale)}` : formatCredits(used, numberLocale)}
                 </strong>
                 <span className="lpa-muted">
                   {allowance > 0 && share !== null ? `credits used · ${Math.round(share * 100)}%` : `credits used ${period === "month" ? "this month" : "in the last 30 days"}`}
@@ -207,11 +211,11 @@ export default function UsagePage() {
                 </>
               )}
               <p className="lpa-note" style={{ marginTop: 12 }}>
-                {forecast ?? (plan?.plan ? `Your ${plan.plan.name} plan includes ${formatCredits(allowance)} credits each month.` : "No plan allowance is set for this Space.")}
+                {forecast ?? (plan?.plan ? `Your ${plan.plan.name} plan includes ${formatCredits(allowance, numberLocale)} credits each month.` : "No plan allowance is set for this Space.")}
               </p>
             </section>
 
-            <UsageWindowSection windows={data.window_usage.windows} />
+            <UsageWindowSection windows={data.window_usage.windows} locale={numberLocale} />
 
             <div className="lpa-grid lpa-grid-12">
               <section className="lpa-card" aria-labelledby="lpa-days-title">
@@ -291,7 +295,7 @@ export default function UsagePage() {
                   <strong>Plan windows</strong>
                   <span>
                     {plan?.plan
-                      ? `Up to ${formatCredits(plan.plan.window_credits.per5h)} per 5 hours, ${formatCredits(plan.plan.window_credits.perDay)} per day and ${formatCredits(plan.plan.window_credits.perWeek)} per week.`
+                      ? `Up to ${formatCredits(plan.plan.window_credits.per5h, numberLocale)} per 5 hours, ${formatCredits(plan.plan.window_credits.perDay, numberLocale)} per day and ${formatCredits(plan.plan.window_credits.perWeek, numberLocale)} per week.`
                       : "Plan windows appear once this Space has a plan."}
                   </span>
                 </span>

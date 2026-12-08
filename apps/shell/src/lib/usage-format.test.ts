@@ -11,6 +11,16 @@ describe("usage formatting", () => {
     expect(formatTokens(1_500_000)).toBe("1.5M");
     expect(formatTokens(2500)).toBe("2.5K");
   });
+  it("formats credits and USD with pt-BR and Arabic number conventions while retaining four credit decimals", () => {
+    const credits = 1_234.5678;
+    const ptBr = formatCredits(credits, "pt-BR");
+    expect(ptBr).toContain("1.234,5678 credits");
+    expect(ptBr).toContain(new Intl.NumberFormat("pt-BR", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(credits / 100));
+    const arabic = formatCredits(credits, "ar-EG");
+    expect(arabic).toContain("credits");
+    expect(arabic).toMatch(/[٠-٩]/);
+    expect(arabic).toContain(new Intl.NumberFormat("ar-EG", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(credits / 100));
+  });
   it("treats empty or malformed responses as empty", () => {
     for (const raw of [undefined, null, {}, "x"]) expect(isUsageEmpty(normalizeUsage(raw))).toBe(true);
     expect(isUsageEmpty(normalizeUsage({ totals: { cost_credits: 3, events: 1 } }))).toBe(false);
