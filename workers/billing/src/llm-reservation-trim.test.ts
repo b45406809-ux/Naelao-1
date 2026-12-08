@@ -68,6 +68,19 @@ describe("llm reservation trim", () => {
     } finally { warn.mockRestore(); }
   });
 
+  it("releases a single plan hold when a composed Project cap refuses that provider call", async () => {
+    const db = makeDb();
+    for (const [id, runId] of [["composed:1", "composed-run"], ["composed:2", "composed-run"]]) {
+      expect((await post(db, "/internal/usage/llm-tokens/reservations/reserve", {
+        reservation_id: id, run_id: runId, space_id: "s", estimated_tokens: 100,
+      })).status).toBe(201);
+    }
+    expect(await post(db, "/internal/usage/llm-tokens/reservations/release", { reservation_id: "composed:2" }))
+      .toMatchObject({ status: 200, body: { released: true } });
+    expect(db.db.prepare("SELECT id,status FROM llm_token_reservations WHERE run_id='composed-run' ORDER BY id").all())
+      .toEqual([{ id: "composed:1", status: "held" }, { id: "composed:2", status: "released" }]);
+  });
+
   it("indexes the tenant, meter kind and time range used by token quota admission", () => {
     const db = makeDb();
     const plan = db.db.prepare(`EXPLAIN QUERY PLAN SELECT SUM(quantity) FROM usage_events

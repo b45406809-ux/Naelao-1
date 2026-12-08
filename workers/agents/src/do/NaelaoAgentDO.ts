@@ -8806,6 +8806,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         return false;
       }
     };
+    const releaseCurrentPlanReservation = async (): Promise<void> => {
+      const reservationId = lastPlanReservationId;
+      lastPlanReservationId = undefined;
+      if (!reservationId || !this.env.BILLING_WORKER) return;
+      await this.env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/usage/llm-tokens/reservations/release", {
+        method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
+        body: JSON.stringify({ reservation_id: reservationId }),
+      })).catch(() => undefined);
+    };
     const planMetered = callerRole === "product_end_user" || BUILDER_CALLER_ROLES.has(callerRole ?? "");
     if (verifiedGroupExecution?.host_pool_enabled && !planMetered) throw new Error("group_pool_caller_plan_required");
     if (!engineEnv.airGappedOnly && !engineEnv.localModelMachine && !requestedModel.startsWith("local/") && !requestedModel.startsWith("custom/")) {
@@ -8992,15 +9001,32 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           applyGuestFallback();
           return true;
         }
-        const response = await this.env.SPACES_WORKER.fetch(new Request(
-          `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId!)}/spend`,
-          { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
-            body: JSON.stringify({ action: "reserve", reservation_id: `${runId}:${++reservationSequence}`, run_id: runId, credits: estimate.estimatedCredits,
-              ...(scheduledServiceContext ? { service_identity_id: scheduledServiceContext.service_identity_id,
-                service_authorization_revision: scheduledServiceContext.authorization_revision } : {}) }) }
-        ));
-        if (response.status === 402) return "project_spend_cap_reached";
-        if (!response.ok) throw new Error("project_spend_reservation_unavailable");
+        const projectReservationId = `${runId}:${++reservationSequence}`;
+        let response: Response;
+        try {
+          if (!this.env.SPACES_WORKER) throw new Error("project_spend_reservation_unavailable");
+          response = await this.env.SPACES_WORKER.fetch(new Request(
+            `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId!)}/spend`,
+            { method: "POST", headers: await this.internalHeaders(tenantId, { "content-type": "application/json" }),
+              body: JSON.stringify({ action: "reserve", reservation_id: projectReservationId, run_id: runId, credits: estimate.estimatedCredits,
+                ...(scheduledServiceContext ? { service_identity_id: scheduledServiceContext.service_identity_id,
+                  service_authorization_revision: scheduledServiceContext.authorization_revision } : {}) }) }
+          ));
+        } catch (error) {
+          await Promise.all([releaseCurrentPlanReservation(), releaseGroupPoolReservation(projectReservationId, projectId!)]);
+          throw error;
+        }
+        if (response.status === 402) {
+          // The composed project cap refused this provider call after the tenant plan hold
+          // succeeded. Release only this call's hold; earlier completed calls in the run still
+          // need their quota reservations for final settlement.
+          await releaseCurrentPlanReservation();
+          return "project_spend_cap_reached";
+        }
+        if (!response.ok) {
+          await Promise.all([releaseCurrentPlanReservation(), releaseGroupPoolReservation(projectReservationId, projectId!)]);
+          throw new Error("project_spend_reservation_unavailable");
+        }
         projectSpendReserved = true;
         applyGuestFallback();
         return true;

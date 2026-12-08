@@ -8719,6 +8719,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   /** Install a validated blueprint locally; hashing and writes complete before returning. */
   async instantiateBlueprint(blueprint: SpaceBlueprint, targetSpaceId: string, tenantId = ""): Promise<{ projectIds: string[]; projectIdsByBlueprintId: Record<string, string>; taskCount: number; fileCount: number }> {
     this.ensureInit();
+    const dailySpendCapCredits = await this.defaultProjectDailySpendCap(tenantId);
     const compiled = compileBlueprint(blueprint, targetSpaceId);
     const ids = new Map<string, string>();
     for (const project of compiled.projects) ids.set(project.id ?? project.name, crypto.randomUUID());
@@ -8796,10 +8797,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       this.ctx.storage.transactionSync(() => {
         for (const project of compiled.projects) {
           const projectId = ids.get(project.id ?? project.name)!;
+          const projectDailySpendCap = getBusinessFeatureKind(project.kind) ? 0 : dailySpendCapCredits;
           execute(this.ctx.storage.sql as never,
-            `INSERT INTO projects (id, space_id, name, description, status, kind, created_at, template_mode, viewport_config)
-             VALUES (?, ?, ?, '', 'active', ?, ?, ?, ?)`,
-            projectId, targetSpaceId, project.name, project.kind, new Date().toISOString(), project.templateMode, JSON.stringify(project.viewports));
+            `INSERT INTO projects (id, space_id, name, description, status, kind, created_at, template_mode, viewport_config, daily_spend_cap_credits)
+             VALUES (?, ?, ?, '', 'active', ?, ?, ?, ?, ?)`,
+            projectId, targetSpaceId, project.name, project.kind, new Date().toISOString(), project.templateMode,
+            JSON.stringify(project.viewports), projectDailySpendCap);
           const hydrationSeed = validateProjectHydrationSeed(project.configuration?.hydrationSeed, new Set(project.starterFiles.map(file => file.path)));
           const artifactLinters = parseArtifactLinters(project.configuration?.artifactLinters);
           execute(this.ctx.storage.sql as never,"UPDATE projects SET artifact_linter_policy=? WHERE id=? AND space_id=?",JSON.stringify(artifactLinters),projectId,targetSpaceId);
@@ -10390,9 +10393,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
    * provisioner seed, or creates a new "Space" project.
    */
   private async ensureSpaceBot(request: Request): Promise<Response> {
-    const body = await request.json<{ space_id?: string }>().catch(() => ({} as { space_id?: string }));
+    const body = await request.json<{ space_id?: string; tenant_id?: string }>().catch(() => ({} as { space_id?: string; tenant_id?: string }));
     const spaceId = body.space_id ?? "";
     if (!spaceId) return Response.json({ error_code: "bad_request", message: "space_id is required" }, { status: 400 });
+    const dailySpendCapCredits = await this.defaultProjectDailySpendCap(body.tenant_id);
     const sql = this.ctx.storage.sql as never;
     const description = "Your Space assistant. Chats are private to you.";
     const find = () => queryOne<{ id: string }>(sql, "SELECT id FROM projects WHERE space_id = ? AND role = 'space'", spaceId);
@@ -10412,16 +10416,27 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         }
         const now = new Date().toISOString();
         execute(sql,
-          `INSERT INTO projects (id, space_id, subspace_id, name, description, status, kind, is_singleton_kind, default_agent_id, max_threads, allowed_agent_ids, visibility, created_by, created_at, lifecycle, execution_ceiling, template_mode, viewport_config, role)
-           VALUES (?, ?, NULL, 'Space', ?, 'active', 'DualPane', 0, 'naelao-agent', 0, NULL, 'public', NULL, ?, 'continuous', 5, 'cowork_studio', ?, 'space')`,
+          `INSERT INTO projects (id, space_id, subspace_id, name, description, status, kind, is_singleton_kind, default_agent_id, max_threads, allowed_agent_ids, visibility, created_by, created_at, lifecycle, execution_ceiling, template_mode, viewport_config, role, daily_spend_cap_credits)
+           VALUES (?, ?, NULL, 'Space', ?, 'active', 'DualPane', 0, 'naelao-agent', 0, NULL, 'public', NULL, ?, 'continuous', 5, 'cowork_studio', ?, 'space', ?)`,
           crypto.randomUUID(), spaceId,
           description,
-          now, JSON.stringify({ component: "WorkspaceViewport", copilotPlacement: "side_panel", canvasPrimary: true }));
+          now, JSON.stringify({ component: "WorkspaceViewport", copilotPlacement: "side_panel", canvasPrimary: true }), dailySpendCapCredits);
       });
       existing = find();
     }
     if (!existing) return Response.json({ error_code: "space_bot_unavailable" }, { status: 503 });
     return this.getProject(existing.id);
+  }
+
+  private async defaultProjectDailySpendCap(tenantId?: string): Promise<number> {
+    try {
+      const tier = tenantId && this.env.PLATFORM_DB
+        ? await new EntitlementsChecker(this.env.PLATFORM_DB).getTenantTier(tenantId)
+        : "free";
+      return tier === "free" ? 100 : 0;
+    } catch {
+      return 100;
+    }
   }
 
   private async createProject(request: Request): Promise<Response> {
@@ -10541,6 +10556,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const templateMode = body.template_mode ?? "cowork_studio";
     const viewportConfig = { component: "WorkspaceViewport", copilotPlacement: "side_panel", canvasPrimary: true };
     const featureKind = getBusinessFeatureKind(kind);
+    // R-D10-5 is applied to new user and template bots. Feature projects do not run agent work.
+    const dailySpendCapCredits = featureKind ? 0 : await this.defaultProjectDailySpendCap(body.tenant_id);
     let isSingletonKind = 0;
     if (featureKind) {
       // Role check BEFORE the singleton check, so a non-privileged member gets "not allowed"
@@ -10646,8 +10663,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     try {
       execute(
         this.ctx.storage.sql as never,
-        `INSERT INTO projects (id, space_id, subspace_id, name, description, status, kind, is_singleton_kind, default_agent_id, max_threads, allowed_agent_ids, visibility, created_by, created_at, lifecycle, execution_ceiling, template_mode, viewport_config)
-         VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO projects (id, space_id, subspace_id, name, description, status, kind, is_singleton_kind, default_agent_id, max_threads, allowed_agent_ids, visibility, created_by, created_at, lifecycle, execution_ceiling, template_mode, viewport_config, daily_spend_cap_credits)
+         VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT DO NOTHING`,
         id,
         body.space_id,
@@ -10665,7 +10682,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         body.lifecycle ?? "finite",
         requestedTier,
         templateMode,
-        JSON.stringify(viewportConfig)
+        JSON.stringify(viewportConfig),
+        dailySpendCapCredits
       );
     } catch (err) {
       // F-32: the partial unique index (space_id, kind) WHERE is_singleton_kind=1 fired — a

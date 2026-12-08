@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim";
+import { createFakeD1 } from "../../../../tests/stubs/d1-sqlite";
 import { SpaceDO } from "./SpaceDO.js";
 
 describe("SpaceDO project model-cost reservations", () => {
@@ -46,6 +47,48 @@ describe("SpaceDO project model-cost reservations", () => {
     expect(afterRelease).toMatchObject({ spent_today: 55, reserved_today: 0 });
     expect((await post({ action: "settle_run", run_id: "run-a", credits: 999 })).status).toBe(200);
     expect(storage.sql.exec<{ credits: number }>("SELECT credits FROM project_spend WHERE project_id='p'").toArray()).toEqual([{ credits: 55 }]);
+  });
+
+  it("admits only five of ten parallel 20-credit runs at a 100-credit daily cap", async () => {
+    const storage = createDOStorage();
+    const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "reservation-test-secret" } as never);
+    await space.fetch(new Request("https://space/projects/p/spend"));
+    storage.sql.exec("INSERT INTO projects (id,space_id,name,daily_spend_cap_credits) VALUES (?,?,?,?)", "p", "s", "Test", 100);
+    const results = await Promise.all(Array.from({ length: 10 }, (_, index) => space.fetch(new Request("https://space/projects/p/spend", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "reserve", reservation_id: `parallel:${index}`, run_id: `parallel-run:${index}`, credits: 20 }),
+    }))));
+    expect(results.filter((result) => result.status === 200)).toHaveLength(5);
+    expect(results.filter((result) => result.status === 402)).toHaveLength(5);
+    const gate = await (await space.fetch(new Request("https://space/projects/p/spend"))).json() as { spent_today: number; reserved_today: number; cap: number };
+    expect(gate).toMatchObject({ spent_today: 0, reserved_today: 100, cap: 100 });
+  });
+
+  it("sets the R-D10-5 default cap for newly created free bots while leaving paid bots uncapped", async () => {
+    const create = async (tier: "free" | "growth", spaceId: string) => {
+      const storage = createDOStorage();
+      const platformDb = createFakeD1(["CREATE TABLE orgs(id TEXT PRIMARY KEY,plan_tier TEXT NOT NULL)"]);
+      platformDb.db.prepare("INSERT INTO orgs(id,plan_tier) VALUES(?,?)").run(`org-${tier}`, tier);
+      const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "reservation-test-secret", PLATFORM_DB: platformDb } as never);
+      await space.fetch(new Request("https://space/projects/p/spend"));
+      const response = await space.fetch(new Request("https://space/projects", { method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ space_id: spaceId, tenant_id: `org-${tier}`, name: "New bot", system_caller: true }) }));
+      expect(response.status).toBe(201);
+      return storage.sql.exec<{ daily_spend_cap_credits: number }>("SELECT daily_spend_cap_credits FROM projects WHERE name='New bot'").toArray()[0]!.daily_spend_cap_credits;
+    };
+    expect(await create("free", "space-free")).toBe(100);
+    expect(await create("growth", "space-growth")).toBe(0);
+
+    const storage = createDOStorage();
+    const platformDb = createFakeD1(["CREATE TABLE orgs(id TEXT PRIMARY KEY,plan_tier TEXT NOT NULL)"]);
+    platformDb.db.prepare("INSERT INTO orgs(id,plan_tier) VALUES(?,?)").run("org-space-bot", "free");
+    const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "reservation-test-secret", PLATFORM_DB: platformDb } as never);
+    await space.fetch(new Request("https://space/projects/p/spend"));
+    const response = await space.fetch(new Request("https://space/projects/space-bot", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ space_id: "space-bot", tenant_id: "org-space-bot" }) }));
+    expect(response.status).toBe(200);
+    expect(storage.sql.exec<{ daily_spend_cap_credits: number }>("SELECT daily_spend_cap_credits FROM projects WHERE role='space'").toArray())
+      .toEqual([{ daily_spend_cap_credits: 100 }]);
   });
 
   it("pins scheduled identity and authorization revision across retries, uncertain holds and settlement", async () => {

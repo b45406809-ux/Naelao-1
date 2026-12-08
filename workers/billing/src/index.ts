@@ -1086,9 +1086,13 @@ app.post("/internal/usage/llm-tokens/reservations/trim", async (c) => {
 });
 app.post("/internal/usage/llm-tokens/reservations/release", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";
-  const body = await c.req.json<{ run_id?: string }>().catch(() => null);
-  if (!orgId || !body?.run_id) return c.json({ error_code: "bad_request" }, 400);
-  const result = await c.env.PLATFORM_DB.prepare("UPDATE llm_token_reservations SET status='released',updated_at=datetime('now') WHERE org_id=? AND run_id=? AND status='held'").bind(orgId, body.run_id).run();
+  const body = await c.req.json<{ run_id?: string; reservation_id?: string }>().catch(() => null);
+  if (!orgId || !body || (body.run_id === undefined) === (body.reservation_id === undefined)
+    || (body.run_id !== undefined && (!body.run_id || body.run_id.length > 128))
+    || (body.reservation_id !== undefined && (!body.reservation_id || body.reservation_id.length > 200))) return c.json({ error_code: "bad_request" }, 400);
+  const result = body.reservation_id !== undefined
+    ? await c.env.PLATFORM_DB.prepare("UPDATE llm_token_reservations SET status='released',updated_at=datetime('now') WHERE org_id=? AND id=? AND status='held'").bind(orgId, body.reservation_id).run()
+    : await c.env.PLATFORM_DB.prepare("UPDATE llm_token_reservations SET status='released',updated_at=datetime('now') WHERE org_id=? AND run_id=? AND status='held'").bind(orgId, body.run_id).run();
   return c.json({ released: result.meta.changes > 0 });
 });
 app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
