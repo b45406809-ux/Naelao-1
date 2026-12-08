@@ -6,9 +6,10 @@ import { createFakeD1 } from "../../../tests/stubs/d1-sqlite";
 import billing from "./index.js";
 
 const SECRET = "credit-ledger-test-secret";
-const MIGRATION = readFileSync(join(__dirname, "../../../infra/migrations/0335_credit_ledger.sql"), "utf8");
+const MIGRATIONS = ["0335_credit_ledger.sql", "0337_credit_ledger_draw_reservations.sql"]
+  .map((name) => readFileSync(join(__dirname, "../../../infra/migrations", name), "utf8"));
 
-function makeDb() { return createFakeD1([MIGRATION]); }
+function makeDb() { return createFakeD1(MIGRATIONS); }
 
 async function request(db: ReturnType<typeof makeDb>, method: "GET" | "POST", path: string, body?: unknown, token = true) {
   const env = { PLATFORM_DB: db, PLATFORM_SECRET: SECRET };
@@ -24,12 +25,14 @@ async function request(db: ReturnType<typeof makeDb>, method: "GET" | "POST", pa
 describe("credit ledger internal API", () => {
   it("writes idempotently, returns the snapshot balance, and refuses overdraft", async () => {
     const db = makeDb();
-    const entry = { id: "grant-1", payer_kind: "space_wallet", payer_id: "owner-a", entry_type: "grant", delta_credits: 10, idempotency_key: "grant:event-1" };
+    const entry = { id: "grant-1", payer_kind: "space_wallet", payer_id: "owner-a", entry_type: "grant", delta_credits: 10,
+      idempotency_key: "grant:event-1", source_kind: "plan", expires_at: "2099-01-01T00:00:00.000Z" };
     expect(await request(db, "POST", "/internal/credits/ledger/entries", entry)).toMatchObject({ status: 201, body: { inserted: true, balanceCredits: 10 } });
     expect(await request(db, "POST", "/internal/credits/ledger/entries", entry)).toMatchObject({ status: 200, body: { inserted: false, deduplicated: true, balanceCredits: 10 } });
     expect(await request(db, "POST", "/internal/credits/ledger/entries", { ...entry, delta_credits: 11 })).toMatchObject({ status: 409, body: { error_code: "credit_ledger_idempotency_conflict" } });
-    expect(await request(db, "POST", "/internal/credits/ledger/entries", { ...entry, id: "debit-1", entry_type: "debit", delta_credits: -11, idempotency_key: "debit:1" }))
-      .toMatchObject({ status: 402, body: { error_code: "credit_balance_insufficient" } });
+    expect(await request(db, "POST", "/internal/credits/ledger/entries", { ...entry, id: "debit-1", entry_type: "debit", delta_credits: -11,
+      idempotency_key: "debit:1", related_entry_id: "grant-1", source_kind: undefined }))
+      .toMatchObject({ status: 402, body: { error_code: "credit_bucket_insufficient" } });
     expect(await request(db, "GET", "/internal/credits/ledger/space_wallet/owner-a/balance"))
       .toMatchObject({ status: 200, body: { balance_credits: 10 } });
   });
@@ -40,5 +43,47 @@ describe("credit ledger internal API", () => {
     expect(await request(db, "POST", "/internal/credits/ledger/entries", entry, false)).toMatchObject({ status: 403 });
     expect(await request(db, "GET", "/internal/credits/ledger/space_wallet/owner-a/balance", undefined, false)).toMatchObject({ status: 403 });
     expect(db.db.prepare("SELECT COUNT(*) AS n FROM credit_ledger").get()).toEqual({ n: 0 });
+  });
+
+  it("reserves plan credits before FIFO top-ups and settles only actual use once", async () => {
+    const db = makeDb();
+    const grant = async (id: string, source_kind: "plan" | "topup", delta_credits: number, expires_at: string) => request(db, "POST", "/internal/credits/ledger/entries", {
+      id, payer_kind: "space_wallet", payer_id: "owner-a", entry_type: "grant", delta_credits,
+      idempotency_key: `grant:${id}`, source_kind, expires_at,
+    });
+    await grant("plan-1", "plan", 10, "2099-01-01T00:00:00.000Z");
+    await grant("topup-later", "topup", 20, "2027-12-01T00:00:00.000Z");
+    await grant("topup-sooner", "topup", 5, "2027-06-01T00:00:00.000Z");
+    const reservation = { reservation_id: "run-1", payer_kind: "space_wallet", payer_id: "owner-a", credits: 12,
+      expires_at: new Date(Date.now() + 60_000).toISOString() };
+    const held = await request(db, "POST", "/internal/credits/ledger/reservations", reservation);
+    expect(held).toMatchObject({ status: 201, body: { allocations: [
+      { sourceEntryId: "plan-1", sourceKind: "plan", credits: 10 },
+      { sourceEntryId: "topup-sooner", sourceKind: "topup", credits: 2 },
+    ] } });
+    expect(await request(db, "POST", "/internal/credits/ledger/reservations", reservation)).toMatchObject({ status: 200, body: { deduplicated: true } });
+    const settled = await request(db, "POST", "/internal/credits/ledger/reservations/run-1/settle", { actual_credits: 7, usage_event_id: "usage-1" });
+    expect(settled).toMatchObject({ status: 201, body: { settled: true, deduplicated: false, balanceCredits: 28 } });
+    expect(await request(db, "POST", "/internal/credits/ledger/reservations/run-1/settle", { actual_credits: 7, usage_event_id: "usage-1" }))
+      .toMatchObject({ status: 200, body: { deduplicated: true, balanceCredits: 28 } });
+    expect(await request(db, "POST", "/internal/credits/ledger/reservations/run-1/settle", { actual_credits: 8 }))
+      .toMatchObject({ status: 409, body: { error_code: "credit_settlement_conflict" } });
+    expect(db.db.prepare("SELECT source_entry_id,balance_credits FROM credit_ledger_buckets ORDER BY source_entry_id").all())
+      .toEqual([{ source_entry_id: "plan-1", balance_credits: 3 }, { source_entry_id: "topup-later", balance_credits: 20 },
+        { source_entry_id: "topup-sooner", balance_credits: 5 }]);
+  });
+
+  it("atomically admits only the final 10 credits across 100 concurrent reservations", async () => {
+    const db = makeDb();
+    await request(db, "POST", "/internal/credits/ledger/entries", { id: "grant-10", payer_kind: "space_wallet", payer_id: "owner-a",
+      entry_type: "grant", delta_credits: 10, idempotency_key: "grant:10", source_kind: "topup", expires_at: "2027-06-01T00:00:00.000Z" });
+    const results = await Promise.all(Array.from({ length: 100 }, (_, index) => request(db, "POST", "/internal/credits/ledger/reservations", {
+      reservation_id: `r-${index}`, payer_kind: "space_wallet", payer_id: "owner-a", credits: 1,
+      expires_at: new Date(Date.now() + 60_000).toISOString(),
+    })));
+    expect(results.filter((result) => result.status === 201)).toHaveLength(10);
+    expect(results.filter((result) => result.status === 402)).toHaveLength(90);
+    expect((await request(db, "GET", "/internal/credits/ledger/space_wallet/owner-a/balance")).body.balance_credits).toBe(10);
+    expect(db.db.prepare("SELECT COUNT(*) AS n FROM credit_ledger_reservation_allocations").get()).toEqual({ n: 10 });
   });
 });

@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0336_billing_shadow_decisions",
+  "requiredSchemaVersion": "0337_credit_ledger_draw_reservations",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1347,6 +1347,10 @@
     {
       "filename": "0336_billing_shadow_decisions.sql",
       "sha256": "88687295501a2cef9cf7fc5c90126fcead8c7bb463202cf2ffdc90a17f4ab073"
+    },
+    {
+      "filename": "0337_credit_ledger_draw_reservations.sql",
+      "sha256": "1924a25905ddec4aeba12ff2b1278cac10e01ef5c3882c984d6f4c02e8d274b4"
     }
   ]
 }
