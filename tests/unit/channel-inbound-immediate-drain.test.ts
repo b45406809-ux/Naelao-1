@@ -1,7 +1,15 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { NaelaoAgentDO } from "../../workers/agents/src/do/NaelaoAgentDO.js";
 import { writeAgentConfig } from "../../workers/agents/src/script-engine/agent-config.js";
 import { createDOSqlStorage } from "./helpers/sqlite-do-shim.js";
+import { GLM_5_3_FLASH_MODEL, platformModelPricing } from "@naelao/billing-core";
+import { platformCandidateForModel } from "../../workers/agents/src/shared/openrouter-model-catalog.js";
+
+// The direct-DO heartbeat fixture models the platform-paid plan evidence attached by the Agents
+// edge. The global fetch trap keeps any unexpected inference/provider dispatch local and fails it.
+const platformEvidence = platformCandidateForModel(GLM_5_3_FLASH_MODEL, "free", {
+  ...platformModelPricing(GLM_5_3_FLASH_MODEL)!, label: "GLM 5.3 Flash",
+});
 
 // P0-1: a WhatsApp/Discord/email customer used to wait up to an hour for a reply — inbound
 // messages were only ever drained by the hourly cron heartbeat. handleChannelInbound now kicks
@@ -69,6 +77,8 @@ function makeSpacesWorker(projects: Record<string, FakeProject>) {
 }
 
 async function makeDO(projects: Record<string, FakeProject> = {}) {
+  const providerFetch = vi.fn(async () => { throw new Error("unexpected provider dispatch in channel heartbeat fixture"); });
+  vi.stubGlobal("fetch", providerFetch);
   const r2 = makeR2();
   const waitUntilPromises: Promise<unknown>[] = [];
   const ctx = {
@@ -77,6 +87,7 @@ async function makeDO(projects: Record<string, FakeProject> = {}) {
   };
   const env = {
     PLATFORM_SECRET: "test",
+    OPENROUTER_API_KEY: "synthetic-openrouter-key",
     KNOWLEDGE_WORKER: { fetch: async () => new Response("{}") } as unknown as Fetcher,
     SPACES_WORKER: makeSpacesWorker(projects),
     SCRIPTS_R2: r2,
@@ -90,14 +101,18 @@ async function makeDO(projects: Record<string, FakeProject> = {}) {
     skills: { skills: [] },
   });
 
-  return { spaceDO, waitUntilPromises };
+  return { spaceDO, waitUntilPromises, providerFetch };
 }
+
+afterEach(() => { vi.unstubAllGlobals(); });
 
 function inbound(doInstance: NaelaoAgentDO, raw: Record<string, unknown>, opts: { projectId?: string; spaceId?: string; tenantId?: string } = {}) {
   return doInstance.fetch(new Request("http://agent-do/channels/whatsapp/inbound", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ raw, ...opts }),
+    body: JSON.stringify({ raw, ...opts, ...(opts.spaceId && opts.tenantId ? {
+      model: GLM_5_3_FLASH_MODEL, openRouterCapabilityEvidence: platformEvidence,
+    } : {}) }),
   }));
 }
 
@@ -112,7 +127,8 @@ function heartbeat(doInstance: NaelaoAgentDO, spaceId = "space1") {
   return doInstance.fetch(new Request("http://agent-do/channels/heartbeat", {
     method: "POST",
     headers: { "content-type": "application/json" },
-    body: JSON.stringify({ spaceId, agentId: "naelao-agent", tenantId: "tenant1", apiKey: "" }),
+    body: JSON.stringify({ spaceId, agentId: "naelao-agent", tenantId: "tenant1", apiKey: "", model: GLM_5_3_FLASH_MODEL,
+      openRouterCapabilityEvidence: platformEvidence }),
   })).then((r) => r.json() as Promise<{ drained: number; answered: number; escalated: number }>);
 }
 
@@ -132,7 +148,7 @@ describe("handleChannelInbound — immediate drain (P0-1)", () => {
   });
 
   it("an unbound channel message is immediately held for a human without a built-in responder", async () => {
-    const { spaceDO, waitUntilPromises } = await makeDO({
+    const { spaceDO, waitUntilPromises, providerFetch } = await makeDO({
       proj1: { execution_ceiling: 2, daily_spend_cap_credits: 0 },
     });
     const res = await inbound(spaceDO, whatsappMsg("165", "w1", "what are your hours"), { projectId: "proj1", spaceId: "space1", tenantId: "tenant1" });
@@ -146,6 +162,7 @@ describe("handleChannelInbound — immediate drain (P0-1)", () => {
     expect(again.drained).toBe(0); // already escalated by the immediate drain, nothing left queued
     const sessions = await spaceDO.fetch(new Request("http://agent-do/channels/unanswered"));
     expect(sessions.status).toBe(200);
+    expect(providerFetch).not.toHaveBeenCalled();
   });
 
   it("does not attempt an immediate drain when spaceId/tenantId are absent (unaffected legacy call shape)", async () => {

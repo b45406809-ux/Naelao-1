@@ -10211,7 +10211,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const rows = this.ctx.storage.sql
       .exec(`SELECT id FROM channel_sessions WHERE channel = ? AND channel_user_id = ?
         AND COALESCE(channel_extension_instance_id,'')=COALESCE(?,'')
-        AND COALESCE(provider_connection_id,'')=COALESCE(?)
+        AND COALESCE(provider_connection_id,'')=COALESCE(?,'')
         AND COALESCE(customer_test_session_id,'')=COALESCE(?,'')`, norm.channel, norm.channel_user_id,
         body.extensionInstanceId ?? null, body.providerConnectionId ?? null, body.customerTestSessionId ?? null)
       .toArray() as Array<{ id: string }>;
