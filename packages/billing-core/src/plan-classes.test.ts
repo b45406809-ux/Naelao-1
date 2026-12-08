@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   ACCOUNTS_PER_PROFILE, DEFAULT_PLAN_CATALOG, PLAN_CLASSES, sharedComputerAccountLimit, PLAN_LEVELS, SANDBOX_PROFILE_ORDER, buildPlanCatalog, validatePlanClass, BUILDER_MARKUP_RANGE, classPlan, drawCredits, evaluateSpaceUsage,
-  quotePlanChange, retailMonthlyUsd, templatePlanOffers, validateTemplateBilling, windowCredits,
+  quotePlanChange, retailMonthlyUsd, templatePlanOffers, validateTemplateBilling, windowCredits, windowsApplyTo,
 } from "./plan-classes.js";
 
 describe("plan classes catalog", () => {
@@ -75,15 +75,21 @@ describe("plan changes and credits", () => {
     const q = quotePlanChange({ classId: "personal_assistant", from: "C", to: "A", markupPct: 10, cycle, at: new Date("2026-12-10T00:00:00Z") });
     expect(q).toMatchObject({ kind: "downgrade", dueNowUsd: 0, creditsNow: 0, nextRenewalUsd: 9.9, effectiveAt: cycle.end });
   });
-  it("spends plan credits first, then bought; reports a shortfall; skips expired", () => {
+  it("spends cycle allowance before FIFO top-ups; reports a shortfall and skips expired buckets", () => {
     const at = new Date("2026-12-15T00:00:00Z");
     const buckets = [
-      { id: "topup", kind: "topup" as const, remaining: 1000, expiresAt: new Date("2027-12-01T00:00:00Z") },
+      { id: "topup-later", kind: "topup" as const, remaining: 960, expiresAt: new Date("2027-12-01T00:00:00Z") },
+      { id: "topup-sooner", kind: "topup" as const, remaining: 40, expiresAt: new Date("2027-06-01T00:00:00Z") },
       { id: "plan", kind: "plan" as const, remaining: 50, expiresAt: cycle.end },
       { id: "old", kind: "plan" as const, remaining: 500, expiresAt: new Date("2026-12-01T00:00:00Z") },
     ];
-    expect(drawCredits(buckets, 80, at)).toEqual({ draws: [{ id: "plan", credits: 50 }, { id: "topup", credits: 30 }], shortfall: 0 });
+    expect(drawCredits(buckets, 80, at)).toEqual({ draws: [{ id: "plan", credits: 50 }, { id: "topup-sooner", credits: 30 }], shortfall: 0 });
+    expect(drawCredits(buckets, 120, at)).toEqual({ draws: [
+      { id: "plan", credits: 50 }, { id: "topup-sooner", credits: 40 }, { id: "topup-later", credits: 30 },
+    ], shortfall: 0 });
     expect(drawCredits(buckets, 2000, at).shortfall).toBe(950);
+    expect(windowsApplyTo("plan")).toBe(true);
+    expect(windowsApplyTo("topup")).toBe(false);
   });
 });
 

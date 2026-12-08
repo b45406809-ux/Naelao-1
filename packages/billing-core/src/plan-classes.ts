@@ -410,18 +410,18 @@ export function quotePlanChange(input: { classId: string; from: PlanLevel; to: P
 
 export interface CreditBucket {
   id: string;
-  kind: "plan" | "topup" | "promo";
+  kind: "plan" | "topup";
   remaining: number;
   expiresAt: Date;
 }
 
 /**
- * Spend order: plan credits first, then promo, then bought (top-up) credits; within a kind the soonest to
- * expire first. Expired buckets are skipped. Returns the draws and any shortfall (never negative balances).
+ * Spend order: cycle allowance first, then bought top-ups; within a kind the soonest to expire first.
+ * Expired buckets are skipped. Returns the draws and any shortfall (never negative balances).
  */
 export function drawCredits(buckets: readonly CreditBucket[], amount: number, at: Date): { draws: { id: string; credits: number }[]; shortfall: number } {
   if (!Number.isFinite(amount) || amount < 0) throw new Error("credit_amount_invalid");
-  const order = { plan: 0, promo: 1, topup: 2 } as const;
+  const order = { plan: 0, topup: 1 } as const;
   const usable = buckets
     .filter((b) => b.remaining > 0 && b.expiresAt.getTime() > at.getTime())
     .sort((a, b) => order[a.kind] - order[b.kind] || a.expiresAt.getTime() - b.expiresAt.getTime());
@@ -438,7 +438,7 @@ export function drawCredits(buckets: readonly CreditBucket[], amount: number, at
 
 /** Limit windows apply to plan credits only; bought credits are limited only per minute, by concurrency and per run. */
 export function windowsApplyTo(kind: CreditBucket["kind"]): boolean {
-  return kind === "plan" || kind === "promo";
+  return kind === "plan";
 }
 
 // ---- Operator editing (dashboard) ----------------------------------------------------------------
