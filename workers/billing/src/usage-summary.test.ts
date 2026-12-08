@@ -6,7 +6,7 @@ import { aggregateUsage, usageCategory } from "./usage-summary.js";
 
 const SECRET = "usage-summary-secret";
 const USAGE_EVENTS = `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,
-  cost_credits INTEGER,charge_micros INTEGER,model_id TEXT,payer_kind TEXT,price_status TEXT)`;
+  cost_credits INTEGER,charge_micros INTEGER,model_id TEXT,payer_kind TEXT,price_status TEXT,project_id TEXT,chat_id TEXT,payer_id TEXT)`;
 async function get(db: unknown, query: string, tenant = "org-a", signed = true) {
   const response = await billing.fetch(new Request(`http://billing/internal/usage/summary?${query}`, {
     headers: { "x-naelao-tenant-id": tenant, "x-naelao-internal-token": signed ? await mintInternalToken(SECRET, tenant) : "bad" },
@@ -21,7 +21,7 @@ describe("usage summary", () => {
   });
   it("aggregates rows", () => {
     const s = aggregateUsage([
-      { event_type: "llm_tokens", model_id: "m1", payer_kind: "plan_quota", day: "2026-11-01", quantity: 100, cost_credits: 5, events: 2 },
+      { event_type: "llm_tokens", model_id: "m1", payer_kind: "plan_quota", project_id: "bot-1", chat_id: "chat-1", payer_id: "user-1", day: "2026-11-01", quantity: 100, cost_credits: 5, events: 2 },
       { event_type: "llm_tokens", model_id: "m2", payer_kind: null, day: "2026-11-02", quantity: 900, cost_credits: 9, events: 1 },
       { event_type: "stt_seconds", model_id: "stt", payer_kind: "plan_quota", day: "2026-11-02", quantity: 30, cost_credits: 1, events: 1 },
       { event_type: "storage_bytes_written", model_id: null, payer_kind: "unknown", day: "2026-11-02", quantity: 30, cost_credits: 0, events: 1, unpriced_events: 1 },
@@ -31,6 +31,10 @@ describe("usage summary", () => {
     expect(s.by_model.map((m) => m.model_id)).toEqual(["m2", "m1"]);
     expect(s.by_day).toEqual({ "2026-11-01": 5, "2026-11-02": 10 });
     expect(s.by_payer_kind.unknown!.cost_credits).toBe(9);
+    expect(s.by_project["bot-1"]?.cost_credits).toBe(5);
+    expect(s.by_chat["chat-1"]?.events).toBe(2);
+    expect(s.by_payer_id["user-1"]?.cost_credits).toBe(5);
+    expect(s.truncated).toBe(false);
   });
   it("scopes by tenant and space, bounds the range, requires HMAC", async () => {
     const d1 = createFakeD1([USAGE_EVENTS]);
@@ -47,5 +51,16 @@ describe("usage summary", () => {
     expect((await get(d1, "tenant_id=org-b&space_id=s1&from=2026-11-01&to=2026-11-30")).status).toBe(400);
     expect((await get(d1, "space_id=s1&from=2026-01-01&to=2026-11-30")).status).toBe(400);
     expect((await get(d1, "space_id=s1", "org-a", false)).status).toBe(403);
+  });
+
+  it("returns the first 5,000 aggregate rows and explicitly marks truncation", async () => {
+    const d1 = createFakeD1([USAGE_EVENTS]);
+    const insert = d1.db.prepare(`INSERT INTO usage_events(id,org_id,space_id,event_type,quantity,recorded_at,cost_credits)
+      VALUES(?, 'org-a','s1',?,1,'2026-11-05 10:00:00',1)`);
+    for (let i = 0; i < 5_001; i++) insert.run(`row-${i}`, `meter-${i}`);
+    const result = await get(d1, "space_id=s1&from=2026-11-01&to=2026-11-30");
+    expect(result.status).toBe(200);
+    expect(result.body.truncated).toBe(true);
+    expect(result.body.totals.events).toBe(5_000);
   });
 });
