@@ -45,6 +45,17 @@ describe("D10.M5.1 payer resolver", () => {
     expect(resolvePayer(ctx)).toEqual(result("space_wallet", "caller-real", "caller_funds_run"));
   });
 
+  it("D10.4 quota farming: callers sharing a bot remain charged to their own wallets", () => {
+    const sharedBot = { botOwnerId: "host-a", groupPool: undefined };
+    const callerA = resolvePayer(base("group", { ...sharedBot, callerId: "free-account-a" }));
+    const callerB = resolvePayer(base("group", { ...sharedBot, callerId: "free-account-b" }));
+
+    expect(callerA).toMatchObject({ payer_kind: "space_wallet", payer_id: "free-account-a", reason: "caller_funds_run" });
+    expect(callerB).toMatchObject({ payer_kind: "space_wallet", payer_id: "free-account-b", reason: "caller_funds_run" });
+    expect(callerA.payer_id).not.toBe(callerB.payer_id);
+    expect([callerA.payer_id, callerB.payer_id]).not.toContain(sharedBot.botOwnerId);
+  });
+
   it("fails closed when a required payer identity or model is absent", () => {
     expect(() => resolvePayer(base("owner_chat", { botOwnerId: undefined }))).toThrow("payer_bot_owner_required");
     expect(() => resolvePayer(base("group", { callerId: undefined }))).toThrow("payer_caller_required");
