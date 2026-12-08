@@ -150,7 +150,7 @@ describe("project extension lifecycle route", () => {
     const read = await projectSettings(readOnly.env, "editor");
     expect(await read.json()).toMatchObject({ revision: 0, can_configure: false });
     expect(readOnly.forwarded.map(request => new URL(request.url).pathname)).toEqual([
-      "/projects/project-a/automation-access", "/projects/project-a/automation-access", "/extension-settings",
+      "/projects/project-a/automation-access", "/projects/project-a/automation-access", "/projects/project-a", "/extension-settings",
     ]);
     expect(readOnly.forwarded.at(-1)?.headers.get("x-naelao-project-read")).toBe("1");
     expect(readOnly.forwarded.at(-1)?.headers.get("x-naelao-project-manage")).toBeNull();
