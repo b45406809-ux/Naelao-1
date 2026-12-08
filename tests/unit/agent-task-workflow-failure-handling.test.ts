@@ -97,9 +97,10 @@ function makeEnv(opts: { taskDoStub: ReturnType<typeof makeFakeTaskDO>["stub"]; 
         const userId = request.headers.get("x-naelao-user-id") ?? "user-1";
         return Response.json({ data: [{ user_id: userId, role: "owner" }] });
       }
-      if (path === "/spaces/space-1/projects/proj-1/members") {
+      if (path === "/spaces/space-1/projects/proj-1/assistant-access") {
         const userId = request.headers.get("x-naelao-user-id") ?? "user-1";
-        return Response.json({ data: [{ user_id: userId, role: "owner" }] });
+        if (new URL(request.url).searchParams.get("user_id") !== userId) return new Response("scope mismatch", { status: 403 });
+        return Response.json({ effective_role: "owner", authorization_revision: 1 });
       }
       return new Response("not found", { status: 404 });
     },
