@@ -22,9 +22,9 @@ describe("worker preference limits (DO)", () => {
   it("admin sets and reads Space limits and a Project override, one audit row each", async () => {
     const { call, auditCount } = await setup();
     expect((await call("/worker-preference-limits")).json.limits).toBeNull();
-    const put = await call("/worker-preference-limits?actor_id=admin-1", "PUT", { max_workers: 5, allowed_model_tiers: ["economy", "standard", "economy"], goal_credit_ceiling: 500 });
+    const put = await call("/worker-preference-limits?actor_id=admin-1", "PUT", { max_workers: 5, allowed_model_tiers: ["economy", "standard", "economy"], goal_credit_ceiling: 500, member_daily_credit_limit: 40 });
     expect(put.status).toBe(200);
-    expect(put.json).toMatchObject({ scope: "space", changed: true, limits: { max_workers: 5, allowed_model_tiers: ["economy", "standard"], goal_credit_ceiling: 500, updated_by: "admin-1" } });
+    expect(put.json).toMatchObject({ scope: "space", changed: true, limits: { max_workers: 5, allowed_model_tiers: ["economy", "standard"], goal_credit_ceiling: 500, member_daily_credit_limit: 40, updated_by: "admin-1" } });
     expect(auditCount()).toBe(1);
     const proj = await call("/worker-preference-limits?project_id=p1&actor_id=admin-1", "PUT", { max_workers: 2 });
     expect(proj.json).toMatchObject({ scope: "project", project_id: "p1", limits: { max_workers: 2, allowed_model_tiers: null } });
@@ -51,11 +51,12 @@ describe("worker preference limits (DO)", () => {
     const { call, auditCount } = await setup();
     const bad: unknown[] = [{ max_workers: 0 }, { max_workers: 11 }, { max_workers: 2.5 }, { max_workers: "3" },
       { goal_credit_ceiling: 0 }, { goal_credit_ceiling: 10_000_001 }, { goal_credit_ceiling: -5 }, { goal_credit_ceiling: 1.5 },
+      { member_daily_credit_limit: 0 }, { member_daily_credit_limit: 10_000_001 }, { member_daily_credit_limit: 1.5 },
       { allowed_model_tiers: [] }, { allowed_model_tiers: [""] }, { allowed_model_tiers: ["  "] }, { allowed_model_tiers: [1] },
       { allowed_model_tiers: Array.from({ length: 11 }, (_, i) => `t${i}`) }, { allowed_model_tiers: ["x".repeat(65)] },
       { allowed_model_tiers: "economy" }, { surprise: 1 }, [], null];
     for (const body of bad) expect((await call("/worker-preference-limits?actor_id=a", "PUT", body)).status).toBe(400);
-    expect((await call("/worker-preference-limits?actor_id=a", "PUT", { max_workers: 10, goal_credit_ceiling: 10_000_000, allowed_model_tiers: ["x".repeat(64)] })).status).toBe(200);
+    expect((await call("/worker-preference-limits?actor_id=a", "PUT", { max_workers: 10, goal_credit_ceiling: 10_000_000, member_daily_credit_limit: 10_000_000, allowed_model_tiers: ["x".repeat(64)] })).status).toBe(200);
     expect(auditCount()).toBe(1);
   });
 
@@ -180,11 +181,27 @@ describe("worker preferences effective rows (DO)", () => {
     await call("/worker-user-preferences?user_id=u1", "PUT", { worker_count: 2, preferred_model_tier: "economy" });
     await call("/worker-user-preferences?user_id=u2", "PUT", { worker_count: 4 });
     expect((await call("/worker-preferences-effective?project_id=p1&user_id=u1")).json).toEqual({
-      space_limits: { max_workers: 5, allowed_model_tiers: ["economy"], goal_credit_ceiling: null },
-      project_limits: { max_workers: null, allowed_model_tiers: null, goal_credit_ceiling: 50 },
+      space_limits: { max_workers: 5, allowed_model_tiers: ["economy"], goal_credit_ceiling: null, member_daily_credit_limit: null },
+      project_limits: { max_workers: null, allowed_model_tiers: null, goal_credit_ceiling: 50, member_daily_credit_limit: null },
       user_preferences: { worker_count: 2, preferred_model_tier: "economy", goal_credit_ceiling: null },
     });
     expect((await call("/worker-preferences-effective?user_id=u3")).json.user_preferences).toBeNull();
     expect((await call("/worker-preferences-effective?project_id=a%2Fb")).status).toBe(404);
+  });
+});
+
+describe("Space member daily credit cap (D10.M4.4)", () => {
+  it("enforces the configured daily limit independently for each member", async () => {
+    const { call } = await setup();
+    await call("/worker-preference-limits?actor_id=admin", "PUT", { member_daily_credit_limit: 20 });
+    const debit = async (user_id: string, credits: number) => call("/internal/user-budget/debit", "POST", { space_id: "space", user_id, credits });
+    expect((await debit("member-a", 15)).status).toBe(200);
+    expect((await debit("member-a", 6)).json).toMatchObject({ ok: true, over_limit: true });
+    expect((await debit("member-b", 20)).status).toBe(200);
+    const rejected = await debit("member-a", 0);
+    expect(rejected.json).toMatchObject({ error_code: "daily_user_budget_exhausted", envelope: { daily_credit_limit: 20, credits_spent_today: 21 } });
+    const overrun = await debit("member-c", 25);
+    expect(overrun.json).toMatchObject({ ok: true, over_limit: true, envelope: { daily_credit_limit: 20, credits_spent_today: 25 } });
+    expect((await debit("member-c", 0)).status).toBe(402);
   });
 });

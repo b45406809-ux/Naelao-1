@@ -15,6 +15,7 @@ export const WORKER_COUNT_MIN = 1; // MS-23 ADMIN_WORKER_COUNT_MIN
 export const WORKER_COUNT_MAX = 10; // MS-23 ADMIN_WORKER_COUNT_MAX
 export const GOAL_CREDIT_CEILING_MIN = 1;
 export const GOAL_CREDIT_CEILING_MAX = 10_000_000;
+export const MEMBER_DAILY_CREDIT_LIMIT_MAX = 10_000_000;
 export const MODEL_TIERS_MAX = 10;
 export const MODEL_TIER_MAX_LENGTH = 64;
 export const AUDIT_LIST_DEFAULT = 50;
@@ -24,6 +25,7 @@ export interface WorkerPreferenceLimitValues {
   max_workers: number | null;
   allowed_model_tiers: string[] | null;
   goal_credit_ceiling: number | null;
+  member_daily_credit_limit: number | null;
 }
 export interface WorkerUserPreferenceValues {
   worker_count: number | null;
@@ -50,7 +52,7 @@ function tierName(v: unknown): string | null {
 export function validateLimitsBody(body: unknown): ValidationResult<WorkerPreferenceLimitValues> {
   if (!body || typeof body !== "object" || Array.isArray(body)) return { ok: false };
   const b = body as Record<string, unknown>;
-  if (Object.keys(b).some(k => !["max_workers", "allowed_model_tiers", "goal_credit_ceiling"].includes(k))) return { ok: false };
+  if (Object.keys(b).some(k => !["max_workers", "allowed_model_tiers", "goal_credit_ceiling", "member_daily_credit_limit"].includes(k))) return { ok: false };
   let maxWorkers: number | null = null;
   if (b.max_workers !== undefined && b.max_workers !== null) {
     if (!isInt(b.max_workers, WORKER_COUNT_MIN, WORKER_COUNT_MAX)) return { ok: false };
@@ -65,7 +67,11 @@ export function validateLimitsBody(body: unknown): ValidationResult<WorkerPrefer
   }
   const ceiling = optionalCeiling(b.goal_credit_ceiling);
   if (!ceiling.ok) return { ok: false };
-  return { ok: true, value: { max_workers: maxWorkers, allowed_model_tiers: tiers, goal_credit_ceiling: ceiling.value } };
+  const memberLimit = b.member_daily_credit_limit === undefined || b.member_daily_credit_limit === null ? { ok: true as const, value: null }
+    : isInt(b.member_daily_credit_limit, 1, MEMBER_DAILY_CREDIT_LIMIT_MAX) ? { ok: true as const, value: b.member_daily_credit_limit }
+      : { ok: false as const };
+  if (!memberLimit.ok) return { ok: false };
+  return { ok: true, value: { max_workers: maxWorkers, allowed_model_tiers: tiers, goal_credit_ceiling: ceiling.value, member_daily_credit_limit: memberLimit.value } };
 }
 
 export function validateUserPreferencesBody(body: unknown): ValidationResult<WorkerUserPreferenceValues> {
@@ -91,11 +97,11 @@ const allNull = (v: object) => Object.values(v).every(x => x === null);
 
 /** `project_id` is '' for the Space-level row (a NOT NULL sentinel, so the primary key is unambiguous). */
 export function getLimits(sql: Sql, projectId: string): (WorkerPreferenceLimitValues & { updated_by: string; updated_at: string }) | null {
-  const row = queryOne<{ max_workers: number | null; allowed_model_tiers_json: string | null; goal_credit_ceiling: number | null; updated_by: string; updated_at: string }>(
-    sql, "SELECT max_workers,allowed_model_tiers_json,goal_credit_ceiling,updated_by,updated_at FROM worker_preference_limits WHERE project_id=?", projectId);
+  const row = queryOne<{ max_workers: number | null; allowed_model_tiers_json: string | null; goal_credit_ceiling: number | null; member_daily_credit_limit: number | null; updated_by: string; updated_at: string }>(
+    sql, "SELECT max_workers,allowed_model_tiers_json,goal_credit_ceiling,member_daily_credit_limit,updated_by,updated_at FROM worker_preference_limits WHERE project_id=?", projectId);
   if (!row) return null;
   return { max_workers: row.max_workers, allowed_model_tiers: row.allowed_model_tiers_json ? JSON.parse(row.allowed_model_tiers_json) as string[] : null,
-    goal_credit_ceiling: row.goal_credit_ceiling, updated_by: row.updated_by, updated_at: row.updated_at };
+    goal_credit_ceiling: row.goal_credit_ceiling, member_daily_credit_limit: row.member_daily_credit_limit, updated_by: row.updated_by, updated_at: row.updated_at };
 }
 
 export function getUserPreferences(sql: Sql, userId: string): (WorkerUserPreferenceValues & { updated_at: string }) | null {
@@ -111,14 +117,14 @@ function writeAudit(sql: Sql, scope: string, actorId: string, before: unknown, a
 /** Must run inside one DO transaction. Returns whether anything changed (a no-op writes no audit row). */
 export function putLimits(sql: Sql, projectId: string, next: WorkerPreferenceLimitValues, actorId: string, now: string): { changed: boolean } {
   const prev = getLimits(sql, projectId);
-  const before = prev ? { max_workers: prev.max_workers, allowed_model_tiers: prev.allowed_model_tiers, goal_credit_ceiling: prev.goal_credit_ceiling } : null;
+  const before = prev ? { max_workers: prev.max_workers, allowed_model_tiers: prev.allowed_model_tiers, goal_credit_ceiling: prev.goal_credit_ceiling, member_daily_credit_limit: prev.member_daily_credit_limit } : null;
   const after = allNull(next) ? null : next;
   if (JSON.stringify(before) === JSON.stringify(after)) return { changed: false };
   if (after === null) execute(sql, "DELETE FROM worker_preference_limits WHERE project_id=?", projectId);
-  else execute(sql, `INSERT INTO worker_preference_limits(project_id,max_workers,allowed_model_tiers_json,goal_credit_ceiling,updated_by,updated_at) VALUES(?,?,?,?,?,?)
+  else execute(sql, `INSERT INTO worker_preference_limits(project_id,max_workers,allowed_model_tiers_json,goal_credit_ceiling,member_daily_credit_limit,updated_by,updated_at) VALUES(?,?,?,?,?,?,?)
     ON CONFLICT(project_id) DO UPDATE SET max_workers=excluded.max_workers,allowed_model_tiers_json=excluded.allowed_model_tiers_json,
-      goal_credit_ceiling=excluded.goal_credit_ceiling,updated_by=excluded.updated_by,updated_at=excluded.updated_at`,
-    projectId, next.max_workers, next.allowed_model_tiers ? JSON.stringify(next.allowed_model_tiers) : null, next.goal_credit_ceiling, actorId, now);
+      goal_credit_ceiling=excluded.goal_credit_ceiling,member_daily_credit_limit=excluded.member_daily_credit_limit,updated_by=excluded.updated_by,updated_at=excluded.updated_at`,
+    projectId, next.max_workers, next.allowed_model_tiers ? JSON.stringify(next.allowed_model_tiers) : null, next.goal_credit_ceiling, next.member_daily_credit_limit, actorId, now);
   writeAudit(sql, projectId ? `project_limits:${projectId}` : "space_limits", actorId, before, after, now);
   return { changed: true };
 }

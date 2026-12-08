@@ -12462,6 +12462,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (userId && BUILDER_CALLER_ROLES.has(callerRole ?? "") && this.env.SPACES_WORKER) {
       const dailyDebit = await this.debitUserDailyBudget(spaceId, tenantId, userId, tokenCredits);
       if (!dailyDebit.ok) notes.push("Billing: daily_user_budget_exhausted; subsequent personal runs are blocked until UTC reset.");
+      else if (dailyDebit.overLimit) notes.push("Billing: daily_user_budget_exceeded_by_this_completed_run; actual usage was recorded and subsequent personal runs are blocked until UTC reset.");
     }
 
     // §A1 Harness Excellence Phase HX2: post-run tally increment — only when this space actually
@@ -13053,7 +13054,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   private async debitUserDailyBudget(
     spaceId: string, tenantId: string, userId: string, credits: number
-  ): Promise<{ ok: true } | { ok: false; response: Response }> {
+  ): Promise<{ ok: true; overLimit?: boolean } | { ok: false; response: Response }> {
     try {
       const response = await this.env.SPACES_WORKER.fetch(new Request("http://spaces-worker/internal/user-budget/debit", {
         method: "POST",
@@ -13064,7 +13065,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         { error: "daily user budget exhausted", error_code: "daily_user_budget_exhausted" }, { status: 402 }) };
       if (!response.ok) return { ok: false, response: Response.json(
         { error: "unable to verify daily user budget", error_code: "daily_user_budget_unavailable" }, { status: 503 }) };
-      return { ok: true };
+      const result = await readBoundedResponseJson<{ over_limit?: boolean }>(response, 16 * 1024);
+      return { ok: true, ...(result.over_limit ? { overLimit: true } : {}) };
     } catch {
       return { ok: false, response: Response.json(
         { error: "unable to verify daily user budget", error_code: "daily_user_budget_unavailable" }, { status: 503 }) };

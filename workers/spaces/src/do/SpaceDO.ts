@@ -4032,6 +4032,11 @@ const MIGRATIONS: Migration[] = [
       );
       CREATE INDEX idx_project_spend_adjustments_run ON project_spend_settlement_adjustments(project_id,run_id);`,
   },
+  {
+    version: 186,
+    description: "optional Space-admin daily credit cap per member",
+    up: "ALTER TABLE worker_preference_limits ADD COLUMN member_daily_credit_limit INTEGER",
+  },
 ];
 
 interface TemplateResourceProposalRow { id: string; blueprint_id: string; requirement_key: string; resource_type: string; required: number;
@@ -13053,6 +13058,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (!actorId || actorId.length > 128) return Response.json({ error_code: "invalid_worker_preference_limits" }, { status: 400 });
     const parsed = validateLimitsBody(await request.json().catch(() => null));
     if (!parsed.ok) return Response.json({ error_code: "invalid_worker_preference_limits" }, { status: 400 });
+    if (projectId && parsed.value.member_daily_credit_limit !== null)
+      return Response.json({ error_code: "invalid_worker_preference_limits" }, { status: 400 });
     if (typeof this.ctx.storage.transactionSync !== "function") return Response.json({ error_code: "worker_preferences_storage_unavailable" }, { status: 503 });
     const changed = this.ctx.storage.transactionSync(() => putWorkerLimits(sql, projectId, parsed.value, actorId, new Date().toISOString())).changed;
     return Response.json({ scope: projectId ? "project" : "space", project_id: projectId || null, limits: getWorkerLimits(sql, projectId), changed });
@@ -13067,7 +13074,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     if (userId.length > 128) return Response.json({ error_code: "not_found" }, { status: 404 });
     const sql = this.ctx.storage.sql as never;
     const limits = (row: ReturnType<typeof getWorkerLimits>) => row === null ? null
-      : { max_workers: row.max_workers, allowed_model_tiers: row.allowed_model_tiers, goal_credit_ceiling: row.goal_credit_ceiling };
+      : { max_workers: row.max_workers, allowed_model_tiers: row.allowed_model_tiers, goal_credit_ceiling: row.goal_credit_ceiling,
+        member_daily_credit_limit: row.member_daily_credit_limit };
     const own = userId ? getWorkerUserPreferences(sql, userId) : null;
     return Response.json({
       space_limits: limits(getWorkerLimits(sql, "")),
@@ -14544,7 +14552,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     const spaceId = body.space_id ?? "";
     const userId = body.user_id ?? "";
     const credits = Number.isFinite(body.credits) ? Math.ceil(body.credits!) : -1;
-    const limit = Number.isFinite(body.daily_credit_limit) ? Math.max(0, Math.floor(body.daily_credit_limit!)) : 500;
+    const configuredMemberLimit = getWorkerLimits(this.ctx.storage.sql as never, "")?.member_daily_credit_limit;
+    const limit = configuredMemberLimit ?? (Number.isFinite(body.daily_credit_limit) ? Math.max(0, Math.floor(body.daily_credit_limit!)) : 500);
     if (!spaceId || !userId || credits < 0) return Response.json({ error_code: "bad_request" }, { status: 400 });
 
     execute(this.ctx.storage.sql as never,
@@ -14555,15 +14564,15 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       `UPDATE space_user_budget_envelopes SET credits_spent_today = 0,
        reset_at = datetime('now', 'start of day', '+1 day')
        WHERE space_id = ? AND user_id = ? AND datetime('now') >= reset_at`, spaceId, userId);
-    const updated = this.ctx.storage.sql.exec(
-      `UPDATE space_user_budget_envelopes SET credits_spent_today = credits_spent_today + ?
-       WHERE space_id = ? AND user_id = ? AND credits_spent_today + ? <= daily_credit_limit
-         AND (? > 0 OR credits_spent_today < daily_credit_limit)`,
-      credits, spaceId, userId, credits, credits);
+    execute(this.ctx.storage.sql as never,
+      "UPDATE space_user_budget_envelopes SET daily_credit_limit=? WHERE space_id=? AND user_id=?", limit, spaceId, userId);
+    const updated = credits > 0
+      ? this.ctx.storage.sql.exec("UPDATE space_user_budget_envelopes SET credits_spent_today=credits_spent_today+? WHERE space_id=? AND user_id=?", credits, spaceId, userId)
+      : this.ctx.storage.sql.exec("UPDATE space_user_budget_envelopes SET credits_spent_today=credits_spent_today WHERE space_id=? AND user_id=? AND credits_spent_today<daily_credit_limit", spaceId, userId);
     const envelope = queryOne<{ space_id: string; user_id: string; daily_credit_limit: number; credits_spent_today: number; reset_at: string }>(
       this.ctx.storage.sql as never, "SELECT * FROM space_user_budget_envelopes WHERE space_id = ? AND user_id = ?", spaceId, userId)!;
     if (updated.rowsWritten === 0) return Response.json({ ok: false, error_code: "daily_user_budget_exhausted", envelope }, { status: 402 });
-    return Response.json({ ok: true, envelope });
+    return Response.json({ ok: true, envelope, ...(credits > 0 && envelope.credits_spent_today > limit ? { over_limit: true } : {}) });
   }
 
   // Stored-value wallet and external-revenue ledger operations were removed from the host API.
