@@ -54,11 +54,11 @@ describe("monthly LLM quota reservations", () => {
     expect(storage.sql.exec("SELECT total_quantity FROM usage_quota_hourly WHERE org_id='org-a' AND event_type='llm_tokens' AND usage_hour=strftime('%Y-%m-%d %H:00:00',datetime('now'))").toArray())
       .toEqual([{ total_quantity: 10 }]);
 
-    const today = new Date().toISOString().slice(0, 10);
-    storage.sql.exec("INSERT INTO usage_events(id,org_id,event_type,quantity,recorded_at,schema_version,payer_kind) VALUES('new','org-a','llm_tokens',7,?,2,'plan_quota')", `${today}T12:00:00.000Z`);
+    storage.sql.exec("INSERT INTO usage_events(id,org_id,event_type,quantity,recorded_at,schema_version,payer_kind) VALUES('new','org-a','llm_tokens',7,datetime('now'),2,'plan_quota')");
+    const today = storage.sql.exec("SELECT date('now') AS usage_day").toArray()[0]?.usage_day;
     expect(storage.sql.exec("SELECT total_quantity FROM usage_quota_daily WHERE org_id='org-a' AND event_type='llm_tokens' AND usage_day=?", today).toArray())
       .toEqual([{ total_quantity: 17 }]);
-    expect(storage.sql.exec("SELECT total_quantity FROM usage_quota_hourly WHERE org_id='org-a' AND event_type='llm_tokens' AND usage_hour=strftime('%Y-%m-%d %H:00:00',?)", `${today}T12:00:00.000Z`).toArray())
+    expect(storage.sql.exec("SELECT total_quantity FROM usage_quota_hourly WHERE org_id='org-a' AND event_type='llm_tokens' AND usage_hour=strftime('%Y-%m-%d %H:00:00',datetime('now'))").toArray())
       .toEqual([{ total_quantity: 17 }]);
     storage.sql.exec("UPDATE usage_events SET quantity=9,payer_kind='platform' WHERE id='new'");
     expect(storage.sql.exec("SELECT total_quantity FROM usage_quota_daily WHERE org_id='org-a' AND event_type='llm_tokens' AND usage_day=?", today).toArray())
