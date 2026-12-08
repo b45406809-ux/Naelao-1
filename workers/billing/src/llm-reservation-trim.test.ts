@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { mintInternalToken } from "@naelao/http";
@@ -33,6 +33,41 @@ async function post(db: ReturnType<typeof makeDb>, path: string, body: unknown, 
 const held = (db: ReturnType<typeof makeDb>) => (db.db.prepare("SELECT estimated_tokens FROM llm_token_reservations WHERE id='r:1'").get() as { estimated_tokens: number }).estimated_tokens;
 
 describe("llm reservation trim", () => {
+  it("keeps plan-credit window evaluation non-blocking and internal to the tenant Space", async () => {
+    const db = makeDb();
+    db.db.prepare(`INSERT INTO usage_events(id,org_id,space_id,event_type,quantity,recorded_at,charge_micros,payer_kind)
+      VALUES('shadow-usage','org-a','s','llm_tokens',1,datetime('now'),20000,'plan_quota')`).run();
+    const tasks: Promise<unknown>[] = [];
+    let requestedPath = "";
+    let requestedTenant = "";
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const response = await billing.fetch(new Request("http://billing/internal/usage/llm-tokens/reservations/reserve", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-naelao-tenant-id": "org-a",
+          "x-naelao-internal-token": await mintInternalToken(SECRET, "org-a") },
+        body: JSON.stringify({ reservation_id: "shadow:1", run_id: "shadow-run", space_id: "s", estimated_tokens: 100, max_charge_micros: 5000 }),
+      }), {
+        PLATFORM_DB: db, PLATFORM_SECRET: SECRET,
+        QUOTA_CACHE: { get: async () => null, put: async () => {}, delete: async () => {} },
+        BILLING_EVENTS: { send: async () => {} },
+        SPACES_WORKER: { fetch: async (request: Request) => {
+          requestedPath = new URL(request.url).pathname;
+          requestedTenant = request.headers.get("x-naelao-tenant-id") ?? "";
+          return Response.json({ plan: { cycle_start: "2020-01-01T00:00:00.000Z", cycle_end: "2030-01-01T00:00:00.000Z",
+            included_credits: 100, window_credits: { per5h: 1, perDay: 1, perWeek: 1 } } });
+        } } as never,
+      } as never, { waitUntil: (task: Promise<unknown>) => { tasks.push(task); } } as never);
+      expect(response.status).toBe(201);
+      expect(tasks).toHaveLength(1);
+      await Promise.all(tasks);
+      expect(requestedPath).toBe("/spaces/s/plan");
+      expect(requestedTenant).toBe("org-a");
+      expect(warn.mock.calls.some(([line]) => String(line).includes('"event":"plan_credit_window_shadow"'))).toBe(true);
+      expect(db.db.prepare("SELECT status FROM llm_token_reservations WHERE id='shadow:1'").get()).toEqual({ status: "held" });
+    } finally { warn.mockRestore(); }
+  });
+
   it("indexes the tenant, meter kind and time range used by token quota admission", () => {
     const db = makeDb();
     const plan = db.db.prepare(`EXPLAIN QUERY PLAN SELECT SUM(quantity) FROM usage_events

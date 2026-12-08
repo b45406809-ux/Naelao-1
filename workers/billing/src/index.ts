@@ -11,6 +11,7 @@ import {
   requireInternalHmac,
   verifyQaSeedRequest,
   isQaLabTenant,
+  mintInternalToken,
 } from "@naelao/http";
 import { usageSummaryHandler } from "./usage-summary.js";
 // G-D05: Billing worker — Lemon Squeezy webhooks, checkout, subscription sync.
@@ -32,6 +33,7 @@ import { diagnoseBindingLimit, externalLimitAdmission, parseExternalLimits, type
 import { legacyReserveQuoteRules, offeringReserveRules, resolveOfferingReserveRules } from "./managed-reserve-policy.js";
 import { isDunningEventMessage } from "@naelao/types";
 import { insertUsageEventRow, insertUsageEventRows } from "./usage-event-dao.js";
+import { evaluatePlanCreditWindowShadow } from "./credit-window-shadow.js";
 export { settleTemplateSubscriptionPayment } from "./settlement.js";
 
 export interface BillingEnv {
@@ -51,6 +53,8 @@ export interface BillingEnv {
   QA_SEED_ENABLED?: string;
   QA_SEED_SECRET?: string;
   PLATFORM_DB: D1Database;
+  /** Space plan projection used only by the non-blocking, records-only plan-window shadow. */
+  SPACES_WORKER?: Fetcher;
   QUOTA_CACHE: KVNamespace;
   BILLING_EVENTS: Queue;
   DUNNING_EVENTS: Queue;
@@ -140,6 +144,28 @@ function isOrgBillingAdmin(role: string | undefined): boolean {
 // ── App setup ─────────────────────────────────────────────────────────────────
 
 const app = new Hono<{ Bindings: BillingEnv }>();
+
+async function recordPlanCreditWindowShadow(
+  env: BillingEnv,
+  orgId: string,
+  spaceId: string,
+  runId: string,
+  requestedMicros: number,
+): Promise<void> {
+  if (!env.SPACES_WORKER || !Number.isSafeInteger(requestedMicros) || requestedMicros < 0) return;
+  const response = await env.SPACES_WORKER.fetch(new Request(
+    `http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/plan`,
+    { headers: { "x-naelao-tenant-id": orgId, "x-naelao-internal-token": await mintInternalToken(env.PLATFORM_SECRET, orgId) } },
+  ));
+  if (!response.ok) {
+    console.warn(JSON.stringify({ event: "plan_credit_window_shadow_unavailable", tenant_id: orgId, space_id: spaceId, status: response.status }));
+    return;
+  }
+  const projection = await readBoundedResponseJson<{ plan?: unknown }>(response, 16 * 1024);
+  if (!projection || !projection.plan) return;
+  await evaluatePlanCreditWindowShadow(env.PLATFORM_DB, orgId, spaceId, runId, requestedMicros,
+    projection as Parameters<typeof evaluatePlanCreditWindowShadow>[5]);
+}
 app.use("*", requestId);
 app.use("*", async (c, next) => { validateEnv(c.env); await next(); });
 app.get("/health", c => c.json({ status: "ok", service: "billing", env: c.env.ENVIRONMENT }));
@@ -1037,6 +1063,11 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
     }
     return c.json({ error_code: "quota_exceeded", message: "Estimated LLM request would exceed the daily, weekly, or monthly token quota",
       window: "unknown", used: null, requested: tokens, limit: null, resets_at: null, price_estimate: body?.max_charge_micros ?? null }, 402);
+  }
+  if (body?.max_charge_micros !== undefined && c.env.SPACES_WORKER) {
+    c.executionCtx.waitUntil(recordPlanCreditWindowShadow(c.env, orgId, spaceId, runId, body.max_charge_micros)
+      .catch((error) => console.warn(JSON.stringify({ event: "plan_credit_window_shadow_failed", tenant_id: orgId, space_id: spaceId,
+        reason: error instanceof Error ? error.message : "unknown" }))));
   }
   return c.json({ reserved: true, reservation_id: id, estimated_tokens: tokens, max_charge_micros: body?.max_charge_micros ?? null }, 201);
 });
