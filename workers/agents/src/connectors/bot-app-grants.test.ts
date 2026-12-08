@@ -30,6 +30,7 @@ describe("connector action metadata", () => {
   it("uses the catalogue's declared kind and treats anything unknown as a write", () => {
     expect(connectorActionKind("whop", "list_memberships")).toBe("read");
     expect(connectorActionKind("whop", "send_message")).toBe("write");
+    expect(connectorActionKind("whop", "post_announcement")).toBe("write");
     expect(connectorActionKind("whop", "not_declared")).toBe("write");
     expect(connectorActionKind("some_directory_app", "LIST_THINGS")).toBe("write");
   });
@@ -77,6 +78,7 @@ describe("mcp-connector enforcement", () => {
   it("lets a read bot read and blocks writes before the hub", async () => {
     const t = ctx([row("whop", "read")]);
     await expect(mcpConnector.operations.call!({ server: "whop", tool: "send_message", params: {} }, t.ctx)).rejects.toThrow(/only read/);
+    await expect(mcpConnector.operations.call!({ server: "whop", tool: "post_announcement", params: {} }, t.ctx)).rejects.toThrow(/only read/);
     expect(t.hub.calls).toHaveLength(0);
     await mcpConnector.operations.call!({ server: "whop", tool: "list_memberships", params: {} }, t.ctx);
     expect(t.hub.calls[0]!.headers.get("x-naelao-connector-action-kind")).toBe("read");

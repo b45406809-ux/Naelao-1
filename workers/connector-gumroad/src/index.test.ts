@@ -4,13 +4,13 @@ import worker from "./index";
 
 afterEach(() => vi.unstubAllGlobals());
 
-async function mcpRequest(body: unknown): Promise<Request> {
+async function mcpRequest(body: unknown, bearer: string | null = "gumroad-token"): Promise<Request> {
   const token = await mintInternalToken("secret", "tenant");
   return new Request("https://gumroad/connectors/gumroad/mcp", {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      authorization: "Bearer gumroad-token",
+      ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
       "x-naelao-space-id": "space",
       "x-naelao-tenant-id": "tenant",
       "x-naelao-internal-token": token,
@@ -22,6 +22,25 @@ async function mcpRequest(body: unknown): Promise<Request> {
 const env = { PLATFORM_SECRET: "secret", ENVIRONMENT: "test" } as never;
 
 describe("Gumroad MCP shim boundaries", () => {
+  it("keeps tools/list stable and returns a JSON-RPC error when a call lacks a bearer", async () => {
+    const listed = await worker.fetch(await mcpRequest({ jsonrpc: "2.0", id: 1, method: "tools/list" }, null), env, {} as ExecutionContext);
+    const listedAgain = await worker.fetch(await mcpRequest({ jsonrpc: "2.0", id: 2, method: "tools/list" }, null), env, {} as ExecutionContext);
+    expect((await listed.json() as any).result).toEqual((await listedAgain.json() as any).result);
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    const missing = await worker.fetch(await mcpRequest({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "list_products", arguments: {} } }, null), env, {} as ExecutionContext);
+    expect(await missing.json()).toMatchObject({ jsonrpc: "2.0", id: 3, error: { code: -32602, message: expect.stringContaining("Missing Authorization") } });
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it("maps upstream 429 once without retrying", async () => {
+    const fetch = vi.fn(async () => Response.json({ error: "rate limited" }, { status: 429 }));
+    vi.stubGlobal("fetch", fetch);
+    const response = await worker.fetch(await mcpRequest({ jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "list_products", arguments: {} } }), env, {} as ExecutionContext);
+    expect(await response.json()).toMatchObject({ error: { code: -32000, message: expect.stringContaining("429") } });
+    expect(fetch).toHaveBeenCalledOnce();
+  });
+
   it("rejects product path traversal before making a provider request", async () => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
