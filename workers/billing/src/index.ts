@@ -1098,7 +1098,7 @@ app.post("/internal/usage/llm-tokens/reservations/renew", async (c) => {
 
 app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";
-  const body = await c.req.json<{ reservation_id?: string; run_id?: string; space_id?: string; project_id?: string; chat_id?: string; payer_id?: string; originator_user_id?: string; estimated_tokens?: number; max_charge_micros?: number; expires_in_seconds?: number; service_identity_id?: string; service_authorization_revision?: string; payer_user_id?: string; bot_owner_id?: string; group_id?: string }>().catch(() => null);
+  const body = await c.req.json<{ reservation_id?: string; run_id?: string; space_id?: string; project_id?: string; chat_id?: string; payer_id?: string; originator_user_id?: string; chain_id?: string; estimated_tokens?: number; max_charge_micros?: number; expires_in_seconds?: number; service_identity_id?: string; service_authorization_revision?: string; payer_user_id?: string; bot_owner_id?: string; group_id?: string }>().catch(() => null);
   const id = body?.reservation_id ?? "", runId = body?.run_id ?? "", spaceId = body?.space_id ?? "", tokens = body?.estimated_tokens ?? 0;
   const expiresInSeconds = body?.expires_in_seconds ?? 15 * 60;
   if (!orgId || !id || id.length > 200 || !runId || runId.length > 128 || !spaceId || !Number.isSafeInteger(tokens) || tokens <= 0 || tokens > 10_000_000
@@ -1107,6 +1107,8 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
     || (body?.chat_id !== undefined && (typeof body.chat_id !== "string" || !body.chat_id || body.chat_id.length > 160))
     || (body?.payer_id !== undefined && (typeof body.payer_id !== "string" || !body.payer_id || body.payer_id.length > 160 || body.payer_id !== orgId))
     || (body?.originator_user_id !== undefined && (typeof body.originator_user_id !== "string" || !body.originator_user_id || body.originator_user_id.length > 160))
+    || (body?.chain_id !== undefined && (typeof body.chain_id !== "string" || !/^[A-Za-z0-9._:-]{1,100}$/.test(body.chain_id)))
+    || (body?.chain_id !== undefined && body.group_id === undefined)
     || !Number.isSafeInteger(expiresInSeconds) || expiresInSeconds < 60 || expiresInSeconds > 2 * 60 * 60
     || (body?.service_identity_id === undefined) !== (body?.service_authorization_revision === undefined)
     || (body?.service_identity_id !== undefined && (!/^scheduled_job:[A-Za-z0-9_-]{1,128}$/.test(body.service_identity_id)
@@ -1116,7 +1118,7 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
     || (body?.group_id !== undefined && (typeof body.group_id !== "string" || body.group_id.length < 1 || body.group_id.length > 160))
     || ((body?.bot_owner_id === undefined) !== (body?.group_id === undefined))
     || (body?.group_id !== undefined && body.payer_user_id === undefined)) return c.json({ error_code: "bad_request" }, 400);
-  const existing = await c.env.PLATFORM_DB.prepare("SELECT run_id,estimated_tokens,max_charge_micros,status,expires_at,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,project_id,chat_id,payer_id,originator_user_id FROM llm_token_reservations WHERE id=? AND org_id=?").bind(id, orgId).first<{ run_id: string; estimated_tokens: number; max_charge_micros: number | null; status: string; expires_at: string; service_identity_id: string | null; service_authorization_revision: string | null; payer_user_id: string | null; bot_owner_id: string | null; group_id: string | null; project_id: string | null; chat_id: string | null; payer_id: string | null; originator_user_id: string | null }>();
+  const existing = await c.env.PLATFORM_DB.prepare("SELECT run_id,estimated_tokens,max_charge_micros,status,expires_at,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,project_id,chat_id,payer_id,originator_user_id,chain_id FROM llm_token_reservations WHERE id=? AND org_id=?").bind(id, orgId).first<{ run_id: string; estimated_tokens: number; max_charge_micros: number | null; status: string; expires_at: string; service_identity_id: string | null; service_authorization_revision: string | null; payer_user_id: string | null; bot_owner_id: string | null; group_id: string | null; project_id: string | null; chat_id: string | null; payer_id: string | null; originator_user_id: string | null; chain_id: string | null }>();
   if (existing?.status === "held" && Date.parse(existing.expires_at) <= Date.now()) return c.json({ error_code: "reservation_expired" }, 409);
   if (existing) return existing.run_id === runId && existing.estimated_tokens === tokens && existing.status === "held"
     && existing.max_charge_micros === (body?.max_charge_micros ?? null)
@@ -1129,14 +1131,16 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
     && existing.chat_id === (body?.chat_id ?? null)
     && existing.payer_id === (body?.payer_id ?? orgId)
     && existing.originator_user_id === (body?.originator_user_id ?? null)
+    && existing.chain_id === (body?.chain_id ?? null)
     ? c.json({ reserved: true, deduplicated: true, reservation_id: id })
     : c.json({ error_code: "reservation_id_conflict" }, 409);
-  const runAttribution = await c.env.PLATFORM_DB.prepare("SELECT DISTINCT payer_user_id,bot_owner_id,group_id,project_id,chat_id,payer_id,originator_user_id FROM llm_token_reservations WHERE org_id=? AND run_id=? LIMIT 2")
-    .bind(orgId, runId).all<{ payer_user_id: string | null; bot_owner_id: string | null; group_id: string | null; project_id: string | null; chat_id: string | null; payer_id: string | null; originator_user_id: string | null }>();
+  const runAttribution = await c.env.PLATFORM_DB.prepare("SELECT DISTINCT payer_user_id,bot_owner_id,group_id,project_id,chat_id,payer_id,originator_user_id,chain_id FROM llm_token_reservations WHERE org_id=? AND run_id=? LIMIT 2")
+    .bind(orgId, runId).all<{ payer_user_id: string | null; bot_owner_id: string | null; group_id: string | null; project_id: string | null; chat_id: string | null; payer_id: string | null; originator_user_id: string | null; chain_id: string | null }>();
   if (runAttribution.results?.some(row => row.payer_user_id !== (body?.payer_user_id ?? null)
     || row.bot_owner_id !== (body?.bot_owner_id ?? null) || row.group_id !== (body?.group_id ?? null)
     || row.project_id !== (body?.project_id ?? null) || row.chat_id !== (body?.chat_id ?? null)
-    || row.payer_id !== (body?.payer_id ?? orgId) || row.originator_user_id !== (body?.originator_user_id ?? null))) {
+    || row.payer_id !== (body?.payer_id ?? orgId) || row.originator_user_id !== (body?.originator_user_id ?? null)
+    || row.chain_id !== (body?.chain_id ?? null))) {
     return c.json({ error_code: "reservation_attribution_conflict" }, 409);
   }
   const planTier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
@@ -1145,23 +1149,24 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
   const admission = llmReservationAdmission(orgId, tokens, limits, allowOverage);
   const binds: unknown[] = [id, orgId, spaceId, runId, tokens, body?.max_charge_micros ?? null, body?.project_id ?? null, body?.chat_id ?? null, new Date(Date.now() + expiresInSeconds * 1000).toISOString(),
     body?.service_identity_id ?? null, body?.service_authorization_revision ?? null,
-    body?.payer_user_id ?? null, body?.bot_owner_id ?? null, body?.group_id ?? null, body?.payer_id ?? orgId, body?.originator_user_id ?? null];
+    body?.payer_user_id ?? null, body?.bot_owner_id ?? null, body?.group_id ?? null, body?.payer_id ?? orgId, body?.originator_user_id ?? null, body?.chain_id ?? null];
   binds.push(...admission.bindings);
-  const result = await c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO llm_token_reservations(id,org_id,space_id,run_id,estimated_tokens,max_charge_micros,project_id,chat_id,status,expires_at,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,payer_id,originator_user_id,created_at,updated_at)
-    SELECT ?,?,?,?,?,?,?,?,'held',?,?,?,?,?,?,?, ?,datetime('now'),datetime('now') WHERE ${admission.predicate}`).bind(...binds).run();
+  const result = await c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO llm_token_reservations(id,org_id,space_id,run_id,estimated_tokens,max_charge_micros,project_id,chat_id,status,expires_at,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,payer_id,originator_user_id,chain_id,created_at,updated_at)
+    SELECT ?,?,?,?,?,?,?,?,'held',?,?,?,?,?,?,?,?,?,datetime('now'),datetime('now') WHERE ${admission.predicate}`).bind(...binds).run();
   if (!result.meta.changes) {
     const raced = await c.env.PLATFORM_DB.prepare(`SELECT run_id,estimated_tokens,max_charge_micros,status,space_id,service_identity_id,service_authorization_revision,
-      payer_user_id,bot_owner_id,group_id,project_id,chat_id,payer_id,originator_user_id FROM llm_token_reservations WHERE id=? AND org_id=?`)
+      payer_user_id,bot_owner_id,group_id,project_id,chat_id,payer_id,originator_user_id,chain_id FROM llm_token_reservations WHERE id=? AND org_id=?`)
       .bind(id, orgId).first<{ run_id: string; estimated_tokens: number; max_charge_micros: number | null; status: string; space_id: string;
         service_identity_id: string | null; service_authorization_revision: string | null; payer_user_id: string | null; bot_owner_id: string | null; group_id: string | null;
-        project_id: string | null; chat_id: string | null; payer_id: string | null; originator_user_id: string | null }>();
+        project_id: string | null; chat_id: string | null; payer_id: string | null; originator_user_id: string | null; chain_id: string | null }>();
     if (raced) {
       const same = raced.run_id === runId && raced.estimated_tokens === tokens && raced.status === "held" && raced.space_id === spaceId
         && raced.max_charge_micros === (body?.max_charge_micros ?? null)
         && raced.service_identity_id === (body?.service_identity_id ?? null) && raced.service_authorization_revision === (body?.service_authorization_revision ?? null)
         && raced.payer_user_id === (body?.payer_user_id ?? null) && raced.bot_owner_id === (body?.bot_owner_id ?? null) && raced.group_id === (body?.group_id ?? null)
         && raced.project_id === (body?.project_id ?? null) && raced.chat_id === (body?.chat_id ?? null)
-        && raced.payer_id === (body?.payer_id ?? orgId) && raced.originator_user_id === (body?.originator_user_id ?? null);
+        && raced.payer_id === (body?.payer_id ?? orgId) && raced.originator_user_id === (body?.originator_user_id ?? null)
+        && raced.chain_id === (body?.chain_id ?? null);
       return same ? c.json({ reserved: true, deduplicated: true, reservation_id: id }) : c.json({ error_code: "reservation_id_conflict" }, 409);
     }
     const windows = [
@@ -1246,9 +1251,9 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
       .bind(orgId, body.run_id).first<{ max_charge_micros: number | null }>();
     return c.json({ settled: true, deduplicated: true, actual_tokens: prior.actual_tokens, max_charge_micros: cap?.max_charge_micros ?? null });
   }
-  const heldRows = await c.env.PLATFORM_DB.prepare(`SELECT DISTINCT space_id,project_id,chat_id,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,payer_id,originator_user_id,status
+  const heldRows = await c.env.PLATFORM_DB.prepare(`SELECT DISTINCT space_id,project_id,chat_id,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,payer_id,originator_user_id,chain_id,status
     FROM llm_token_reservations WHERE org_id=? AND run_id=? AND status IN ('held','released','expired') LIMIT 2`).bind(orgId, body.run_id)
-    .all<{ space_id: string; project_id: string | null; chat_id: string | null; service_identity_id: string | null; service_authorization_revision: string | null; payer_user_id: string | null; bot_owner_id: string | null; group_id: string | null; payer_id: string; originator_user_id: string | null; status: string }>();
+    .all<{ space_id: string; project_id: string | null; chat_id: string | null; service_identity_id: string | null; service_authorization_revision: string | null; payer_user_id: string | null; bot_owner_id: string | null; group_id: string | null; payer_id: string; originator_user_id: string | null; chain_id: string | null; status: string }>();
   if ((heldRows.results?.length ?? 0) > 1) return c.json({ error_code: "reservation_attribution_conflict" }, 409);
   const held = heldRows.results?.[0];
   if (!held) return c.json({ settled: false, error_code: "reservation_not_found" }, 409);
@@ -1292,11 +1297,11 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
     c.env.PLATFORM_DB.prepare("UPDATE llm_token_reservations SET status='settled',updated_at=? WHERE org_id=? AND run_id=? AND status IN ('held','released','expired')").bind(now, orgId, body.run_id),
     c.env.PLATFORM_DB.prepare("INSERT OR IGNORE INTO llm_token_run_settlements(org_id,run_id,actual_tokens,settled_at) VALUES(?,?,?,?)").bind(orgId, body.run_id, body.actual_tokens, now),
     c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events
-      (id,org_id,space_id,project_id,chat_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,payer_id,originator_user_id${extraColumns.map(c => `,${c}`).join("")})
-      SELECT ?,?,?,?,?,'llm_tokens',?,?,?,2,'tokens',?,?,?,?,?,'plan_quota',?,?,?,?,?,?,?,?${extraColumns.map(() => ",?").join("")} WHERE ? > 0`)
+      (id,org_id,space_id,project_id,chat_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,payer_id,originator_user_id,chain_id${extraColumns.map(c => `,${c}`).join("")})
+      SELECT ?,?,?,?,?,'llm_tokens',?,?,?,2,'tokens',?,?,?,?,?,'plan_quota',?,?,?,?,?,?,?,?,?${extraColumns.map(() => ",?").join("")} WHERE ? > 0`)
       .bind(eventId, orgId, held.space_id, held.project_id, held.chat_id, body.actual_tokens, now, eventHash,
         rateCardVersion, chargeMicros === undefined && body.price_missing !== true ? body.cost_credits ?? null : null, body.model_id ? provider : null, body.model_id ?? null,
-        body.run_id, settlementDecision, held.service_identity_id, held.service_authorization_revision, held.payer_user_id, held.bot_owner_id, held.group_id, held.payer_id, held.originator_user_id,
+        body.run_id, settlementDecision, held.service_identity_id, held.service_authorization_revision, held.payer_user_id, held.bot_owner_id, held.group_id, held.payer_id, held.originator_user_id, held.chain_id,
         ...extraValues, body.actual_tokens),
   ]);
   if ((batch[2]?.meta.changes ?? 0) > 0 && (body.actual_tokens ?? 0) > 0) {

@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0342_group_credit_pools",
+  "requiredSchemaVersion": "0343_llm_usage_chain_attribution",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1371,6 +1371,10 @@
     {
       "filename": "0342_group_credit_pools.sql",
       "sha256": "e1d28a06102c268c2c6450038d9babfcf57a91c19b1d090b1aade6d1bb0ba2b2"
+    },
+    {
+      "filename": "0343_llm_usage_chain_attribution.sql",
+      "sha256": "f841545f98960d88fb6e852455ac393feb8b879ff1485b23a2af27b1aedbc226"
     }
   ]
 }

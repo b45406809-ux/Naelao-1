@@ -8978,6 +8978,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
               body: JSON.stringify({ reservation_id: `${runId}:${++reservationSequence}`, run_id: runId, space_id: spaceId,
                 ...(projectId ? { project_id: projectId } : {}), ...(sessionId ? { chat_id: sessionId } : {}),
                 payer_id: tenantId, ...(userId ? { originator_user_id: userId } : {}),
+                ...(body.groupChainContext ? { chain_id: body.groupChainContext.chainId } : {}),
                 estimated_tokens: estimate.estimatedInputTokens + estimate.reservedOutputTokens,
                 ...(userId ? { payer_user_id: userId } : {}),
                 ...(groupBillingAttribution ? { bot_owner_id: groupBillingAttribution.botOwnerId, group_id: groupBillingAttribution.groupId } : {}),
