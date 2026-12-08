@@ -79,25 +79,18 @@ describe("effort — every model gets at least low + medium", () => {
     const ladder = effortLadderForModel(NO_THINKING_MODEL);
     expect(ladder.every((o) => /no adjustable thinking depth/i.test(o.description))).toBe(true);
     // A model that DOES think keeps the plain description, with no such caveat.
-    const thinking = effortLadderForModel("@cf/openai/gpt-oss-120b");
+    const thinking = effortLadderForModel(DEFAULT_WORKING_MODEL);
     expect(thinking.some((o) => /no adjustable thinking depth/i.test(o.description))).toBe(false);
   });
 
-  it("a model with a 3-level native reasoning ladder offers the full low..ultra range", () => {
-    const ladder = effortLadderForModel("@cf/openai/gpt-oss-120b"); // low/medium/high
+  it("a model with a two-level native reasoning ladder offers the full low..ultra range", () => {
+    const ladder = effortLadderForModel(DEFAULT_WORKING_MODEL); // OpenRouter GLM: light/deep
     expect(ladder.map((o) => o.level)).toEqual(["low", "medium", "high", "ultra"]);
-  });
-
-  it("a model with a 2-level native reasoning ladder also offers all four", () => {
-    const glm = effortLadderForModel("@cf/zai-org/glm-5.2"); // high/max
-    expect(glm.map((o) => o.level)).toEqual(["low", "medium", "high", "ultra"]);
-    const kimi = effortLadderForModel("@cf/moonshotai/kimi-k2.6"); // off/on
-    expect(kimi.map((o) => o.level)).toEqual(["low", "medium", "high", "ultra"]);
   });
 
   it("every effort option carries a non-empty description", () => {
     for (const level of EFFORT_LEVELS) {
-      const opt = effortOptionsForModel("@cf/openai/gpt-oss-120b").find((o) => o.level === level);
+      const opt = effortOptionsForModel(DEFAULT_WORKING_MODEL).find((o) => o.level === level);
       expect(opt?.description.length).toBeGreaterThan(20);
     }
   });
@@ -107,7 +100,7 @@ describe("effort — every model gets at least low + medium", () => {
     expect(isValidEffortLevel(NO_THINKING_MODEL, "low")).toBe(true);
     expect(isValidEffortLevel(NO_THINKING_MODEL, "high")).toBe(true);
     expect(isValidEffortLevel(NO_THINKING_MODEL, "ultra")).toBe(true);
-    expect(isValidEffortLevel("@cf/openai/gpt-oss-120b", "ultra")).toBe(true);
+    expect(isValidEffortLevel(DEFAULT_WORKING_MODEL, "ultra")).toBe(true);
     expect(isValidEffortLevel(NO_THINKING_MODEL, "turbo")).toBe(false);
     expect(isValidEffortLevel(NO_THINKING_MODEL, "")).toBe(false);
   });
@@ -128,19 +121,10 @@ describe("effort — every model gets at least low + medium", () => {
   });
 
   it("nativeReasoningForEffort spreads effort levels across a model's real native levels", () => {
-    expect(nativeReasoningForEffort("@cf/openai/gpt-oss-120b", "low")).toBe("low");
-    expect(nativeReasoningForEffort("@cf/openai/gpt-oss-120b", "medium")).toBe("medium");
-    expect(nativeReasoningForEffort("@cf/openai/gpt-oss-120b", "high")).toBe("high");
-    expect(nativeReasoningForEffort("@cf/openai/gpt-oss-120b", "ultra")).toBe("high"); // clamped, no 4th native level
-  });
-
-  it("nativeReasoningForEffort saturates at a 2-level model's own top once Effort reaches medium", () => {
-    expect(nativeReasoningForEffort("@cf/zai-org/glm-5.2", "low")).toBe("high"); // glm's OWN lowest is called "high"
-    expect(nativeReasoningForEffort("@cf/zai-org/glm-5.2", "medium")).toBe("max");
-    expect(nativeReasoningForEffort("@cf/zai-org/glm-5.2", "high")).toBe("max");
-    expect(nativeReasoningForEffort("@cf/moonshotai/kimi-k2.6", "low")).toBe("off");
-    expect(nativeReasoningForEffort("@cf/moonshotai/kimi-k2.6", "medium")).toBe("on");
-    expect(nativeReasoningForEffort("@cf/moonshotai/kimi-k2.6", "high")).toBe("on");
+    expect(nativeReasoningForEffort(DEFAULT_WORKING_MODEL, "low")).toBe("light");
+    expect(nativeReasoningForEffort(DEFAULT_WORKING_MODEL, "medium")).toBe("deep");
+    expect(nativeReasoningForEffort(DEFAULT_WORKING_MODEL, "high")).toBe("deep");
+    expect(nativeReasoningForEffort(DEFAULT_WORKING_MODEL, "ultra")).toBe("deep"); // saturates at the model's top native level
   });
 });
 
@@ -169,16 +153,11 @@ describe("escalation ceiling and resolveEscalationModel — the actual cost-cont
     expect(costRankForModel(res.model)).toBe(1);
   });
 
-  // Live: a parent running happily on Gemini spawned every sub-agent onto DEFAULT_WORKING_MODEL
-  // (Workers AI), whose daily neuron allowance was exhausted — so delegation failed 100% of the
-  // time while the parent itself kept working. Both are the same cost tier, so the swap bought
-  // nothing and cost everything. The parent's model is the one this run has evidence is reachable.
-  it("keeps the PARENT's own model when it is already in the top affordable tier", () => {
-    const parent = "google-ai-studio/gemini-3.6-flash";
+  it("keeps the parent model when it is already in the top affordable tier", () => {
+    const parent = DEFAULT_WORKING_MODEL;
     const res = resolveEscalationModel(parent, "low");
     expect(res.downgraded).toBe(false);
     expect(res.model).toBe(parent);
-    expect(res.model).not.toBe(DEFAULT_WORKING_MODEL);
   });
 
   it("still ESCALATES when the parent is below the ceiling — preferring the parent must not disable escalation", () => {
@@ -188,19 +167,19 @@ describe("escalation ceiling and resolveEscalationModel — the actual cost-cont
   });
 
   it("still DOWNGRADES an expensive parent when Effort is low", () => {
-    const res = resolveEscalationModel("@cf/zai-org/glm-5.2" /* premium */, "low");
+    const res = resolveEscalationModel("openrouter/anthropic/claude-opus-5.5", "low");
     expect(costRankForModel(res.model)).toBe(1);
-    expect(res.model).not.toBe("@cf/zai-org/glm-5.2");
+    expect(res.model).not.toBe("openrouter/anthropic/claude-opus-5.5");
   });
 
   it("a preferred model within budget is used unchanged, no downgrade", () => {
-    const res = resolveEscalationModel(DEFAULT_WORKING_MODEL, "ultra", { preferModel: "@cf/zai-org/glm-5.2" });
+    const res = resolveEscalationModel(DEFAULT_WORKING_MODEL, "ultra", { preferModel: "openrouter/anthropic/claude-opus-5.5" });
     expect(res.downgraded).toBe(false);
-    expect(res.model).toBe("@cf/zai-org/glm-5.2");
+    expect(res.model).toBe("openrouter/anthropic/claude-opus-5.5");
   });
 
   it("REPRODUCES THE REPORTED SCENARIO: effort=low, an expensive model is requested -> downgraded with an honest reason, never silently run", () => {
-    const res = resolveEscalationModel(DEFAULT_WORKING_MODEL, "low", { preferModel: "@cf/zai-org/glm-5.2" /* premium */ });
+    const res = resolveEscalationModel(DEFAULT_WORKING_MODEL, "low", { preferModel: "openrouter/anthropic/claude-opus-5.5" });
     expect(res.downgraded).toBe(true);
     expect(res.reason).toBeTruthy();
     expect(res.reason).toContain("Effort setting");
@@ -270,21 +249,14 @@ describe("agent.list_models — model discovery for ops that take a model", () =
     }
   });
 
-  it("includes the pinned free-tier Gemini generations, and 3.7 Flash reports a thinking budget", async () => {
+  it("reports only current curated OpenRouter IDs and their current thinking capability", async () => {
     const { subAgent } = await import("../../../workers/agents/src/script-engine/prebuilt/sub-agent.js");
     const out = (await subAgent.operations["agent.list_models"]!({}, { env: {} as never, run: async () => ({}) })) as {
       models: Array<{ id: string; supports_thinking: boolean }>;
     };
     const byId = new Map(out.models.map((m) => [m.id, m]));
-    for (const id of [
-      "google-ai-studio/gemini-3.7-flash",
-      "google-ai-studio/gemini-3.6-flash",
-      "google-ai-studio/gemini-3.5-flash",
-      "google-ai-studio/gemini-3.5-flash-lite",
-    ]) {
-      expect(byId.has(id)).toBe(true);
-    }
-    // Controllable thinking is the whole reason to pin 3.7 rather than ride an alias.
-    expect(byId.get("google-ai-studio/gemini-3.7-flash")!.supports_thinking).toBe(true);
+    expect([...byId.keys()]).toEqual(ALLOWED_MODELS);
+    expect(byId.get(DEFAULT_WORKING_MODEL)!.supports_thinking).toBe(true);
+    expect(byId.get(NO_THINKING_MODEL)!.supports_thinking).toBe(false);
   });
 });
