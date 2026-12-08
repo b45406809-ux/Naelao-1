@@ -39,6 +39,7 @@ describe("intermediate terminal output", () => {
         expect(request.headers.get("x-naelao-internal-token")).toBeTruthy();
         return Response.json({ stdout: "first\n", stderr: "" });
       }
+      if (new URL(request.url).pathname === "/prewarm") return Response.json({ ok: true, result: { prewarmed: true } });
       scope = request.headers.get("x-naelao-container-scope");
       return new Promise<Response>(resolve => { finish = resolve; });
     } }) } as unknown as DurableObjectNamespace;
