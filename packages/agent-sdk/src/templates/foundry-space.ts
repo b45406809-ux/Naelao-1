@@ -18,8 +18,8 @@ export const FOUNDRY_SPACE_TEMPLATE = Object.freeze({
   }),
   templateCategory: "developer-tools",
   requiredExtensions: Object.freeze(["ext_foundry_catalog"]),
-  requiredExtensionVersions: Object.freeze({ ext_foundry_catalog: "1.3.0" }),
-  requiredExtensionDigests: Object.freeze({ ext_foundry_catalog: "80572d68c57932dc8fa11b0ea0893aeb4dda49777ff39d7f55281f1729502d8a" }),
+  requiredExtensionVersions: Object.freeze({ ext_foundry_catalog: "1.4.0" }),
+  requiredExtensionDigests: Object.freeze({ ext_foundry_catalog: "d78243b0a8d932823573f24495df62fdc3dc9ad71e3924489dadc2915d0dcfa1" }),
   requiredCredentials: Object.freeze([]),
   projects: Object.freeze([Object.freeze({
     id: "template-studio",
