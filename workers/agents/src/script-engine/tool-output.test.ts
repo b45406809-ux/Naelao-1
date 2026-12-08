@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { estimateTokens, offloadToolOutput, toolOutputReadBucket, TOOL_OUTPUT_TOKEN_LIMIT } from "./tool-output.js";
+import { ScriptToolSurface } from "./tool-surface.js";
 
 describe("tool output context estimate", () => {
   it("uses a conservative estimate for multibyte text instead of counting UTF-16 units", () => {
@@ -71,5 +72,25 @@ describe("tool output context estimate", () => {
     stored.metadata.expiresAt = String(Date.now() - 1);
     await expect(toolOutputReadBucket(env).get(storageKey)).rejects.toThrow("tool_output_expired");
     expect(result.output_path).toContain("/.avos/tmp/tool_out_");
+  });
+
+  it("shows a clear expiry error to the model when Read opens an expired spilled result", async () => {
+    const values = new Map<string, { value: string; metadata: Record<string, string> }>();
+    const bucket = {
+      put: async (key: string, value: string, options: { customMetadata: Record<string, string> }) => { values.set(key, { value, metadata: options.customMetadata }); },
+      get: async (key: string) => { const value = values.get(key); return value ? { customMetadata: value.metadata, text: async () => value.value } : null; },
+      head: async (key: string) => { const value = values.get(key); return value ? { size: value.value.length, customMetadata: value.metadata } : null; },
+      list: async () => ({ objects: [], truncated: false }),
+    } as unknown as R2Bucket;
+    const env = { tenantId: "tenant-a", spaceId: "space-a", projectId: "project-a", agentId: "agent", runId: "run", outputSessionId: "session-a", platformSecret: "test-secret", scriptsBucket: bucket, scheduleToolOutputExpiry: async () => undefined } as never;
+    const spilled = await offloadToolOutput(env, "x".repeat(20_000)) as { output_path: string };
+    const [storageKey, stored] = [...values.entries()][0]!;
+    stored.metadata.expiresAt = String(Date.now() - 1);
+
+    const result = await new ScriptToolSurface(env, ["r2-workspace"]).run("Read", { path: spilled.output_path });
+
+    expect(result.ok).toBe(false);
+    expect(result.error).toContain("tool_output_expired");
+    expect(storageKey).toContain("private/tool-output/tenant-a/space-a/project-a/agent/session-a/");
   });
 });
