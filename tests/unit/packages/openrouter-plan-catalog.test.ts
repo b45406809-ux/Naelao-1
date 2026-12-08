@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   CATALOG_PLANS, GLM_5_3_FLASH_MODEL, OPENROUTER_CHEAPEST_PROVIDER_ROUTING, PLAN_CATALOG_SNAPSHOT,
-  blendedUsdPer1M, defaultModelForPlan, evaluatePlanModelAccess, isInPlanCatalog, normalizeCatalogPlan,
+  defaultModelForPlan, evaluatePlanModelAccess, isInPlanCatalog, normalizeCatalogPlan,
   openRouterProviderRouting, planModelCatalog, validatePlanCatalog,
 } from "../../../packages/billing-core/src/index";
 
@@ -31,11 +31,9 @@ describe("default model per plan", () => {
     expect(defaultModelForPlan("free")).toBe(GLM_5_3_FLASH_MODEL);
     expect(isInPlanCatalog("free", GLM_5_3_FLASH_MODEL)).toBe(true);
   });
-  it("paid plans default to the cheapest of their ten (floor price blend)", () => {
+  it("every plan defaults to the owner-selected GLM 5.3 Flash model", () => {
     for (const plan of ["growth", "business", "enterprise"] as const) {
-      const list = planModelCatalog(plan);
-      const cheapest = [...list].sort((a, b) => blendedUsdPer1M(a.floorInUsdPer1M, a.floorOutUsdPer1M) - blendedUsdPer1M(b.floorInUsdPer1M, b.floorOutUsdPer1M))[0]!;
-      expect(defaultModelForPlan(plan)).toBe(cheapest.model);
+      expect(defaultModelForPlan(plan)).toBe(GLM_5_3_FLASH_MODEL);
     }
   });
   it("unknown plans fall back to free; legacy names map to growth", () => {
@@ -46,11 +44,11 @@ describe("default model per plan", () => {
 });
 
 describe("cheapest-provider routing", () => {
-  it("sorts by price and requires parameter support for catalog models only", () => {
+  it("sorts all OpenRouter models by price with safe quantization limits", () => {
     expect(OPENROUTER_CHEAPEST_PROVIDER_ROUTING.provider).toEqual({ sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } });
     expect(openRouterProviderRouting(GLM_5_3_FLASH_MODEL)).toEqual({ provider: { sort: "price", require_parameters: true, quantizations: ["fp8", "fp16", "bf16", "unknown"], preferred_min_throughput: { p90: 50 }, preferred_max_latency: { p90: 3 } } });
     expect(openRouterProviderRouting("@cf/meta/llama-3.3-70b-instruct-fp8-fast")).toBeUndefined();
-    expect(openRouterProviderRouting("openrouter/someone/not-in-catalog")).toBeUndefined();
+    expect(openRouterProviderRouting("openrouter/someone/not-in-catalog")).toEqual(openRouterProviderRouting(GLM_5_3_FLASH_MODEL));
   });
 });
 
