@@ -39,7 +39,7 @@ export function seedOfferingsForCapabilities(db: ReturnType<typeof createFakeD1>
     VALUES(?,?,'standard_terms',?,1,1,0,0,'["*"]',0,NULL,'approved','test-operator',1,1,1)`).run(`agreement-${provider}`, provider, JSON.stringify(offeringIds));
 }
 
-function harness(planTier = "free", composed?: boolean) {
+function harness(planTier = "free", composed?: boolean, shadow = false) {
   const db = createFakeD1([
     `CREATE TABLE orgs(id TEXT PRIMARY KEY,plan_tier TEXT); INSERT INTO orgs VALUES('org-a','${planTier}'); CREATE TABLE subscriptions(org_id TEXT PRIMARY KEY); CREATE TABLE invoices(stripe_invoice_id TEXT);`,
     `CREATE TABLE assistant_agentmail_accounts(id TEXT PRIMARY KEY,tenant_id TEXT,space_id TEXT,project_id TEXT,mode TEXT,inbox_id TEXT,pod_id TEXT,agentport_agent_id TEXT,agentport_account_id TEXT,owner_user_id TEXT,status TEXT,email_address TEXT,created_at TEXT,updated_at TEXT);`,
@@ -61,6 +61,7 @@ function harness(planTier = "free", composed?: boolean) {
     readFileSync(join(__dirname, "../../../infra/migrations/0325_usage_events_micro_usd.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0327_usage_events_price_status.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0330_llm_reservations_payer_attribution.sql"), "utf8"),
+    readFileSync(join(__dirname, "../../../infra/migrations/0336_billing_shadow_decisions.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0180_managed_service_credit_reservations.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0332_managed_service_reservation_originator.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0181_managed_service_ownership_and_audit.sql"), "utf8"),
@@ -80,6 +81,7 @@ function harness(planTier = "free", composed?: boolean) {
   ]);
   const quotaValues = new Map<string, string>();
   const queueState: { messages: Array<Record<string, unknown>>; failNext: boolean } = { messages: [], failNext: false };
+  const tasks: Promise<unknown>[] = [];
   const env = {
     ENVIRONMENT: "test",
     ...(offeringsMode ? { MANAGED_OFFERINGS_ENABLED: "true" } : {}),
@@ -87,6 +89,9 @@ function harness(planTier = "free", composed?: boolean) {
     PLATFORM_SECRET: secret,
     MANAGED_SERVICES_OPERATOR_SECRET: "operator-test-secret",
     PLATFORM_DB: db,
+    ...(shadow ? { SPACES_WORKER: { fetch: async () => Response.json({ plan: { cycle_start: "2026-12-01T00:00:00.000Z",
+      cycle_end: "2027-01-01T00:00:00.000Z", included_credits: 1,
+      window_credits: { per5h: 1, perDay: 1, perWeek: 1 } } }) } } : {}),
     QUOTA_CACHE: {
       get: async (key: string) => quotaValues.get(key) ?? null,
       put: async (key: string, value: string) => quotaValues.set(key, value),
@@ -108,13 +113,13 @@ function harness(planTier = "free", composed?: boolean) {
         "x-naelao-internal-token": token,
       },
       body: JSON.stringify(body),
-    }), env as never, {} as never);
+    }), env as never, { waitUntil: (task: Promise<unknown>) => tasks.push(task) } as never);
   };
   const operator = async (path: string, body: Record<string, unknown>, key = "operator-test-secret") => worker.fetch(new Request(`https://billing.test${path}`, {
     method: "POST", headers: { "content-type": "application/json", "x-managed-services-operator-key": key, "x-managed-services-operator-id": "operator-1" },
     body: JSON.stringify(body),
   }), env as never, {} as never);
-  return { db, post, operator, queueState, env };
+  return { db, post, operator, queueState, env, tasks };
 }
 
 function enableAgentMailEntitlement(db: ReturnType<typeof createFakeD1>["db"], planTier = "free") {
@@ -399,6 +404,19 @@ const reservation = {
 
 describe.each([false, true])("managed service credit reservations (MANAGED_OFFERINGS_ENABLED=%s)", (flag) => {
   beforeEach(() => { offeringsMode = flag; });
+  it("persists a non-blocking plan-window shadow decision for each paid reservation", async () => {
+    const h = harness("free", undefined, true);
+    allowAgentMailPayer(h.db.db);
+    createOperation(h.db.db, reservation);
+    const held = await h.post("/internal/managed-services/credits/reserve", reservation);
+    expect(held.status).toBe(201);
+    await Promise.all(h.tasks);
+    expect(h.db.db.prepare("SELECT reservation_id,run_id,would_refuse FROM billing_shadow_decisions").get())
+      .toEqual({ reservation_id: reservation.reservation_id, run_id: reservation.operation_id, would_refuse: 1 });
+    expect(h.db.db.prepare("SELECT status FROM managed_service_credit_reservations WHERE id=?").get(reservation.reservation_id))
+      .toEqual({ status: "held" });
+  });
+
   it("authorizes internal calls, deduplicates holds, retains uncertain outcomes, and settles once", async () => {
     const h = harness();
     allowAgentMailPayer(h.db.db);

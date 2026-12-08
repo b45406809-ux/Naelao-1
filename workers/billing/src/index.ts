@@ -2094,6 +2094,11 @@ app.post("/internal/managed-services/credits/reserve", async (c) => {
     }
     return c.json({error_code:"infra_quota_exceeded",message:"Managed service credit allowance is unavailable",limit:quota.limit},402);
   }
+  if (c.env.SPACES_WORKER) {
+    c.executionCtx.waitUntil(recordPlanCreditWindowShadow(c.env, orgId, body.space_id, reservationId, operationId,
+      credits * 10_000).catch((error) => console.warn(JSON.stringify({ event: "plan_credit_window_shadow_failed", tenant_id: orgId,
+        space_id: body.space_id, reason: error instanceof Error ? error.message : "unknown" }))));
+  }
   return c.json({reserved:true,reservation_id:reservationId,status:"held",credits},201);
 });
 
