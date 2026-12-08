@@ -85,7 +85,7 @@ export function createVoiceAudioAdmission(scope: VoiceUsageScope): Pick<OpenRout
       if (record.state === "reserving") {
         try {
           const response = await send("reserve", { reservation_id: runId, run_id: runId, space_id: scope.spaceId,
-            estimated_tokens: input.estimatedTokens, max_charge_micros: record.maxChargeMicros, expires_in_seconds: 30 * 86400 });
+            estimated_tokens: input.estimatedTokens, max_charge_micros: record.maxChargeMicros, expires_in_seconds: 2 * 60 * 60 });
           if (!response.reserved) throw new Error("voice_usage_reservation_unconfirmed");
         } catch (error) {
           if (error instanceof Error && error.message.endsWith("_402"))
@@ -116,7 +116,7 @@ export function createVoiceAudioAdmission(scope: VoiceUsageScope): Pick<OpenRout
         if (record.state === "reserving") {
           try {
             await send("reserve", { reservation_id: record.runId, run_id: record.runId, space_id: scope.spaceId,
-              estimated_tokens: record.estimatedTokens, max_charge_micros: record.maxChargeMicros, expires_in_seconds: 30 * 86400 });
+              estimated_tokens: record.estimatedTokens, max_charge_micros: record.maxChargeMicros, expires_in_seconds: 2 * 60 * 60 });
             await send("release", { run_id: record.runId });
             await scope.journal.put(key, { ...record, state: "released", updatedAt: Date.now() });
           } catch { unresolved++; }

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { mintInternalToken } from "@naelao/http";
 import { createFakeD1 } from "../../../tests/stubs/d1-sqlite";
-import billing from "./index.js";
+import billing, { expireLlmTokenReservations } from "./index.js";
 
 const SECRET = "test-secret";
 const migration = (name: string) => readFileSync(join(__dirname, "../../../infra/migrations", name), "utf8");
@@ -124,6 +124,39 @@ describe("llm reservation trim", () => {
     expect(db.db.prepare("SELECT status FROM llm_token_reservations WHERE id='zero:1'").get()).toEqual({ status: "settled" });
     expect(db.db.prepare("SELECT COUNT(*) AS n FROM usage_events WHERE run_id='zero'").get()).toEqual({ n: 0 });
     expect(db.db.prepare("SELECT actual_tokens FROM llm_token_run_settlements WHERE run_id='zero'").get()).toEqual({ actual_tokens: 0 });
+  });
+
+  it("caps holds at two hours and renews only active run leases", async () => {
+    const db = makeDb();
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/reserve", {
+      reservation_id: "lease:bad", run_id: "lease-bad", space_id: "s", estimated_tokens: 20, expires_in_seconds: 7201,
+    })).status).toBe(400);
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/reserve", {
+      reservation_id: "lease:1", run_id: "lease", space_id: "s", estimated_tokens: 20, expires_in_seconds: 60,
+    })).status).toBe(201);
+    const renewed = await post(db, "/internal/usage/llm-tokens/reservations/renew", { run_id: "lease", lease_seconds: 120 });
+    expect(renewed.body).toMatchObject({ renewed: true, reservations: 1 });
+    expect(Date.parse(String(renewed.body.expires_at))).toBeGreaterThan(Date.now() + 100_000);
+    db.db.prepare("UPDATE llm_token_reservations SET expires_at=? WHERE id='lease:1'").run(new Date(Date.now() - 1_000).toISOString());
+    expect(await post(db, "/internal/usage/llm-tokens/reservations/renew", { run_id: "lease", lease_seconds: 120 }))
+      .toMatchObject({ status: 409, body: { error_code: "reservation_not_renewable" } });
+  });
+
+  it("sweeps expired holds, excludes them from admission, and still settles late provider usage", async () => {
+    const db = makeDb();
+    await post(db, "/internal/usage/llm-tokens/reservations/reserve", { reservation_id: "expiry:1", run_id: "expiry", space_id: "s", estimated_tokens: 500 });
+    db.db.prepare("UPDATE llm_token_reservations SET expires_at=? WHERE id='expiry:1'").run(new Date(Date.now() - 1_000).toISOString());
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/reserve", {
+      reservation_id: "after-expiry:1", run_id: "after-expiry", space_id: "s", estimated_tokens: 1_000_000,
+    })).status).toBe(201);
+    expect(await expireLlmTokenReservations(db as never)).toBe(1);
+    expect(db.db.prepare("SELECT status FROM llm_token_reservations WHERE id='expiry:1'").get()).toEqual({ status: "expired" });
+    const settled = await post(db, "/internal/usage/llm-tokens/reservations/settle", {
+      run_id: "expiry", actual_tokens: 25, model_id: "openrouter/example/model", cost_credits: 1,
+    });
+    expect(settled.body).toMatchObject({ settled: true, actual_tokens: 25 });
+    expect(db.db.prepare("SELECT decision FROM usage_events WHERE run_id='expiry'").get()).toEqual({ decision: "charged_after_release" });
+    expect(db.db.prepare("SELECT status FROM llm_token_reservations WHERE id='expiry:1'").get()).toEqual({ status: "settled" });
   });
 
   it("persists caller, guest-owner and group attribution through reservation settlement", async () => {

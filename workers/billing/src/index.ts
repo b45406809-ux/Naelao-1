@@ -927,6 +927,30 @@ function nextUtcMonthReset(): string {
   return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString();
 }
 
+export async function expireLlmTokenReservations(db: D1Database, now = new Date().toISOString(), limit = 1_000): Promise<number> {
+  const result = await db.prepare(`UPDATE llm_token_reservations SET status='expired',updated_at=?
+    WHERE status='held' AND julianday(expires_at)<=julianday(?) AND id IN (
+      SELECT id FROM llm_token_reservations WHERE status='held' AND julianday(expires_at)<=julianday(?) ORDER BY expires_at LIMIT ?
+    )`).bind(now, now, now, limit).run();
+  return result.meta.changes;
+}
+
+app.post("/internal/usage/llm-tokens/reservations/renew", async (c) => {
+  const orgId = c.req.header("x-naelao-tenant-id") ?? "";
+  const body = await c.req.json<{ run_id?: string; lease_seconds?: number }>().catch(() => null);
+  const leaseSeconds = body?.lease_seconds ?? 15 * 60;
+  if (!orgId || !body?.run_id || body.run_id.length > 128 || !Number.isSafeInteger(leaseSeconds) || leaseSeconds < 60 || leaseSeconds > 2 * 60 * 60)
+    return c.json({ error_code: "bad_request" }, 400);
+  const now = new Date().toISOString();
+  const expiresAt = new Date(Date.now() + leaseSeconds * 1000).toISOString();
+  const result = await c.env.PLATFORM_DB.prepare(`UPDATE llm_token_reservations SET expires_at=?,updated_at=?
+    WHERE org_id=? AND run_id=? AND status='held' AND julianday(expires_at)>julianday(?)`)
+    .bind(expiresAt, now, orgId, body.run_id, now).run();
+  return result.meta.changes > 0
+    ? c.json({ renewed: true, run_id: body.run_id, reservations: result.meta.changes, expires_at: expiresAt })
+    : c.json({ renewed: false, error_code: "reservation_not_renewable" }, 409);
+});
+
 app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";
   const body = await c.req.json<{ reservation_id?: string; run_id?: string; space_id?: string; project_id?: string; chat_id?: string; payer_id?: string; originator_user_id?: string; estimated_tokens?: number; max_charge_micros?: number; expires_in_seconds?: number; service_identity_id?: string; service_authorization_revision?: string; payer_user_id?: string; bot_owner_id?: string; group_id?: string }>().catch(() => null);
@@ -938,7 +962,7 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
     || (body?.chat_id !== undefined && (typeof body.chat_id !== "string" || !body.chat_id || body.chat_id.length > 160))
     || (body?.payer_id !== undefined && (typeof body.payer_id !== "string" || !body.payer_id || body.payer_id.length > 160 || body.payer_id !== orgId))
     || (body?.originator_user_id !== undefined && (typeof body.originator_user_id !== "string" || !body.originator_user_id || body.originator_user_id.length > 160))
-    || !Number.isSafeInteger(expiresInSeconds) || expiresInSeconds < 60 || expiresInSeconds > 30 * 86400
+    || !Number.isSafeInteger(expiresInSeconds) || expiresInSeconds < 60 || expiresInSeconds > 2 * 60 * 60
     || (body?.service_identity_id === undefined) !== (body?.service_authorization_revision === undefined)
     || (body?.service_identity_id !== undefined && (!/^scheduled_job:[A-Za-z0-9_-]{1,128}$/.test(body.service_identity_id)
       || typeof body.service_authorization_revision !== "string" || body.service_authorization_revision.length < 1 || body.service_authorization_revision.length > 128))
@@ -947,7 +971,8 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
     || (body?.group_id !== undefined && (typeof body.group_id !== "string" || body.group_id.length < 1 || body.group_id.length > 160))
     || ((body?.bot_owner_id === undefined) !== (body?.group_id === undefined))
     || (body?.group_id !== undefined && body.payer_user_id === undefined)) return c.json({ error_code: "bad_request" }, 400);
-  const existing = await c.env.PLATFORM_DB.prepare("SELECT run_id,estimated_tokens,max_charge_micros,status,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,project_id,chat_id,payer_id,originator_user_id FROM llm_token_reservations WHERE id=? AND org_id=?").bind(id, orgId).first<{ run_id: string; estimated_tokens: number; max_charge_micros: number | null; status: string; service_identity_id: string | null; service_authorization_revision: string | null; payer_user_id: string | null; bot_owner_id: string | null; group_id: string | null; project_id: string | null; chat_id: string | null; payer_id: string | null; originator_user_id: string | null }>();
+  const existing = await c.env.PLATFORM_DB.prepare("SELECT run_id,estimated_tokens,max_charge_micros,status,expires_at,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,project_id,chat_id,payer_id,originator_user_id FROM llm_token_reservations WHERE id=? AND org_id=?").bind(id, orgId).first<{ run_id: string; estimated_tokens: number; max_charge_micros: number | null; status: string; expires_at: string; service_identity_id: string | null; service_authorization_revision: string | null; payer_user_id: string | null; bot_owner_id: string | null; group_id: string | null; project_id: string | null; chat_id: string | null; payer_id: string | null; originator_user_id: string | null }>();
+  if (existing?.status === "held" && Date.parse(existing.expires_at) <= Date.now()) return c.json({ error_code: "reservation_expired" }, 409);
   if (existing) return existing.run_id === runId && existing.estimated_tokens === tokens && existing.status === "held"
     && existing.max_charge_micros === (body?.max_charge_micros ?? null)
     && existing.service_identity_id === (body?.service_identity_id ?? null)
@@ -1063,12 +1088,12 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
     return c.json({ settled: true, deduplicated: true, actual_tokens: prior.actual_tokens, max_charge_micros: cap?.max_charge_micros ?? null });
   }
   const heldRows = await c.env.PLATFORM_DB.prepare(`SELECT DISTINCT space_id,project_id,chat_id,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,payer_id,originator_user_id,status
-    FROM llm_token_reservations WHERE org_id=? AND run_id=? AND status IN ('held','released') LIMIT 2`).bind(orgId, body.run_id)
+    FROM llm_token_reservations WHERE org_id=? AND run_id=? AND status IN ('held','released','expired') LIMIT 2`).bind(orgId, body.run_id)
     .all<{ space_id: string; project_id: string | null; chat_id: string | null; service_identity_id: string | null; service_authorization_revision: string | null; payer_user_id: string | null; bot_owner_id: string | null; group_id: string | null; payer_id: string; originator_user_id: string | null; status: string }>();
   if ((heldRows.results?.length ?? 0) > 1) return c.json({ error_code: "reservation_attribution_conflict" }, 409);
   const held = heldRows.results?.[0];
   if (!held) return c.json({ settled: false, error_code: "reservation_not_found" }, 409);
-  const chargedAfterRelease = heldRows.results!.every(row => row.status === "released");
+  const chargedAfterRelease = heldRows.results!.every(row => row.status !== "held");
   const settlementDecision = chargedAfterRelease ? "charged_after_release" : "charged";
   const now = new Date().toISOString();
   const hashBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`llm-token-reservation:${orgId}:${body.run_id}`));
@@ -1105,7 +1130,7 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
   if (chargeMicros !== undefined) { extraColumns.push("charge_micros"); extraValues.push(chargeMicros); }
   if (priceStatus !== undefined) { extraColumns.push("price_status"); extraValues.push(priceStatus); }
   const batch = await c.env.PLATFORM_DB.batch([
-    c.env.PLATFORM_DB.prepare("UPDATE llm_token_reservations SET status='settled',updated_at=? WHERE org_id=? AND run_id=? AND status IN ('held','released')").bind(now, orgId, body.run_id),
+    c.env.PLATFORM_DB.prepare("UPDATE llm_token_reservations SET status='settled',updated_at=? WHERE org_id=? AND run_id=? AND status IN ('held','released','expired')").bind(now, orgId, body.run_id),
     c.env.PLATFORM_DB.prepare("INSERT OR IGNORE INTO llm_token_run_settlements(org_id,run_id,actual_tokens,settled_at) VALUES(?,?,?,?)").bind(orgId, body.run_id, body.actual_tokens, now),
     c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events
       (id,org_id,space_id,project_id,chat_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,payer_id,originator_user_id${extraColumns.map(c => `,${c}`).join("")})
@@ -2367,6 +2392,7 @@ export default {
       reconcileDeveloperPayouts(env, Date.now(), event.cron === "0 0 * * *"),
       dispatchManagedServiceMeterOutbox(env),
       dispatchDunningOutbox(env),
+      expireLlmTokenReservations(env.PLATFORM_DB),
     ]));
   },
   queue: handleQueue as unknown as ExportedHandlerQueueHandler<BillingEnv>,
