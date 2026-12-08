@@ -24,15 +24,16 @@ function makeAgentDoStub() {
 function makeEnv(opts: { spacesOk: boolean; withR2?: boolean }): AgentsEnv & { __calls: string[] } {
   const { agentDoStub, calls } = makeAgentDoStub();
   const membershipDb = createFakeD1([
-    `CREATE TABLE spaces (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL DEFAULT 'tenant-1', status TEXT NOT NULL DEFAULT 'active')`,
+    `CREATE TABLE spaces (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL DEFAULT 'tenant-1', product_id TEXT, status TEXT NOT NULL DEFAULT 'active')`,
     `CREATE TABLE space_members (space_id TEXT NOT NULL, end_user_id TEXT NOT NULL, role TEXT NOT NULL, suspended_at TEXT, PRIMARY KEY (space_id, end_user_id))`,
-    `CREATE TABLE channel_links (space_id TEXT NOT NULL, channel TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT, project_id TEXT, model_override TEXT, extension_instance_id TEXT)`,
+    "CREATE TABLE product_end_users (product_space_id TEXT NOT NULL, end_user_id TEXT NOT NULL, erasure_started_at TEXT, deleted_at TEXT, PRIMARY KEY (product_space_id, end_user_id))",
+    `CREATE TABLE channel_links (space_id TEXT NOT NULL, tenant_id TEXT NOT NULL DEFAULT 'tenant-1', channel TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, created_at TEXT, project_id TEXT, model_override TEXT, extension_instance_id TEXT, member_routing_mode TEXT NOT NULL DEFAULT 'staff_and_customers', member_routing_revision INTEGER NOT NULL DEFAULT 1)`,
   ]);
   membershipDb.db.exec("INSERT INTO spaces (id, status) VALUES ('space1', 'active')");
   if (opts.spacesOk) {
     membershipDb.db.exec("INSERT INTO space_members (space_id, end_user_id, role) VALUES ('space1', 'user-allowed', 'member')");
   }
-  membershipDb.db.exec("INSERT INTO channel_links (space_id, channel, enabled, created_at) VALUES ('space1', 'slack', 1, '2026-01-01')");
+  membershipDb.db.exec("INSERT INTO channel_links (space_id, tenant_id, channel, enabled, created_at) VALUES ('space1', 'tenant-1', 'slack', 1, '2026-01-01')");
   const r2Objects = [
     { key: "spaces/space1/workspace/.keep", size: 0, uploaded: new Date() },
     { key: "spaces/space1/workspace/notes.txt", size: new TextEncoder().encode("hello from R2").byteLength, uploaded: new Date() },
@@ -333,7 +334,7 @@ describe("assistant/channels — project scoping", () => {
         bind: (...args: unknown[]) => ({
           all: async () => {
             calls.push({ sql, args });
-            if (/project_id = \?/.test(sql)) return { results: rows.filter((r) => r.project_id === args[1]) };
+            if (/project_id = \?/.test(sql)) return { results: rows.filter((r) => r.project_id === args[2]) };
             if (/project_id IS NULL/.test(sql)) return { results: rows.filter((r) => r.project_id === null) };
             return { results: rows };
           },
