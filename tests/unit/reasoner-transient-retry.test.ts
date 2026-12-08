@@ -26,8 +26,9 @@ describe("retryDelayMs — wait when waiting actually fixes it", () => {
 
   it("backs off on an overloaded provider that gives no number", () => {
     const body = "This model is currently experiencing high demand. Please try again later.";
-    expect(retryDelayMs(503, H(), body, 0)).toBe(2_500);
-    expect(retryDelayMs(503, H(), body, 1)).toBe(4_500);
+    // Fix the jitter source so the contract assertion does not depend on Math.random().
+    expect(retryDelayMs(503, H(), body, 0, 0.5)).toBe(1_000);
+    expect(retryDelayMs(503, H(), body, 1, 0.5)).toBe(2_000);
   });
 
   it("does NOT wait for a daily allowance — it cannot come back inside this run", () => {
@@ -39,9 +40,9 @@ describe("retryDelayMs — wait when waiting actually fixes it", () => {
       .toBeUndefined();
   });
 
-  it("still waits on a daily-sounding body when the provider sent a real Retry-After", () => {
-    // The header is the provider speaking precisely; prose heuristics must not override it.
-    expect(retryDelayMs(429, H({ "retry-after": "5" }), "daily limit reached", 0)).toBe(5_500);
+  it("does not retry a daily quota exhaustion even when Retry-After is present", () => {
+    // A short header cannot make a daily quota recover during the current run.
+    expect(retryDelayMs(429, H({ "retry-after": "5" }), "daily limit reached", 0)).toBeUndefined();
   });
 
   it("never holds a run open for an unbounded wait", () => {
@@ -49,8 +50,14 @@ describe("retryDelayMs — wait when waiting actually fixes it", () => {
   });
 
   it("does not retry anything that waiting cannot fix", () => {
-    for (const status of [400, 401, 403, 404, 500]) {
+    for (const status of [400, 401, 403, 404]) {
       expect(retryDelayMs(status, H(), "Model not found", 0)).toBeUndefined();
+    }
+  });
+
+  it("retries transient 5xx responses with deterministic bounded jitter", () => {
+    for (const status of [500, 502, 504]) {
+      expect(retryDelayMs(status, H(), "upstream failure", 0, 0.5)).toBe(1_000);
     }
   });
 });
