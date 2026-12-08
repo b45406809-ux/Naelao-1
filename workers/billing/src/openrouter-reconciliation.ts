@@ -27,6 +27,8 @@ export interface OpenRouterReconciliationJobDependencies {
   verifyGenerationIds(ids: string[]): Promise<ReadonlySet<string>>;
 }
 
+export interface OpenRouterReconciliationReceiptResult { inserted: boolean; replayed: boolean }
+
 function sampleHash(value: string): number {
   let hash = 2166136261;
   for (let index = 0; index < value.length; index++) hash = Math.imul(hash ^ value.charCodeAt(index), 16777619) >>> 0;
@@ -91,6 +93,52 @@ export async function runOpenRouterReconciliationJob(input: {
   const verifiedGenerationIds = await input.dependencies.verifyGenerationIds(generationIds);
   return reconcileOpenRouterDay({ usage, activityCostMicros, verifiedGenerationIds, samplePercent,
     ...(input.alertThreshold !== undefined ? { alertThreshold: input.alertThreshold } : {}) });
+}
+
+/** Persist the report as bounded append-only evidence; replay IDs must preserve the original result. */
+export async function persistOpenRouterReconciliationReport(input: {
+  db: D1Database;
+  reportId: string;
+  reportDay: string;
+  report: OpenRouterReconciliationReport;
+  createdAt?: string;
+}): Promise<OpenRouterReconciliationReceiptResult> {
+  if (!input.reportId || input.reportId.length > 160 || !/^\d{4}-\d{2}-\d{2}$/.test(input.reportDay)
+    || new Date(`${input.reportDay}T00:00:00.000Z`).toISOString().slice(0, 10) !== input.reportDay)
+    throw new RangeError("openrouter_reconciliation_receipt_identity_invalid");
+  const { report } = input;
+  if (!Number.isSafeInteger(report.usageCount) || report.usageCount < 0 || !Number.isSafeInteger(report.providerCostMicros)
+    || report.providerCostMicros < 0 || (report.activityCostMicros !== null && (!Number.isSafeInteger(report.activityCostMicros) || report.activityCostMicros < 0))
+    || (report.mismatchMicros !== null && (!Number.isSafeInteger(report.mismatchMicros) || report.mismatchMicros < 0))
+    || (report.mismatchRate !== null && (!Number.isFinite(report.mismatchRate) || report.mismatchRate < 0)))
+    throw new RangeError("openrouter_reconciliation_report_invalid");
+  const missing = [...new Set(report.missingGenerations)].sort();
+  if (missing.some((id) => typeof id !== "string" || id.length === 0 || id.length > 256))
+    throw new RangeError("openrouter_reconciliation_generation_id_invalid");
+  const retainedMissing = missing.slice(0, 100);
+  const missingJson = JSON.stringify(retainedMissing);
+  const createdAt = input.createdAt ?? new Date().toISOString();
+  if (!Number.isFinite(Date.parse(createdAt))) throw new RangeError("openrouter_reconciliation_created_at_invalid");
+  const result = await input.db.prepare(`INSERT OR IGNORE INTO openrouter_reconciliation_reports
+    (id,report_day,usage_count,provider_cost_micros,activity_cost_micros,mismatch_micros,mismatch_rate,
+      missing_generation_count,missing_generations_json,missing_generations_truncated,alert,created_at)
+    VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`)
+    .bind(input.reportId,input.reportDay,report.usageCount,report.providerCostMicros,report.activityCostMicros,
+      report.mismatchMicros,report.mismatchRate,missing.length,missingJson,missing.length>retainedMissing.length?1:0,
+      report.alert?1:0,createdAt).run();
+  if ((result.meta?.changes ?? 0) > 0) return { inserted: true, replayed: false };
+  const existing = await input.db.prepare(`SELECT report_day,usage_count,provider_cost_micros,activity_cost_micros,mismatch_micros,
+    mismatch_rate,missing_generation_count,missing_generations_json,missing_generations_truncated,alert
+    FROM openrouter_reconciliation_reports WHERE id=?`).bind(input.reportId)
+    .first<{report_day:string;usage_count:number;provider_cost_micros:number;activity_cost_micros:number|null;mismatch_micros:number|null;
+      mismatch_rate:number|null;missing_generation_count:number;missing_generations_json:string;missing_generations_truncated:number;alert:number}>();
+  if (!existing || existing.report_day!==input.reportDay || existing.usage_count!==report.usageCount
+    || existing.provider_cost_micros!==report.providerCostMicros || existing.activity_cost_micros!==report.activityCostMicros
+    || existing.mismatch_micros!==report.mismatchMicros || existing.mismatch_rate!==report.mismatchRate
+    || existing.missing_generation_count!==missing.length || existing.missing_generations_json!==missingJson
+    || existing.missing_generations_truncated!==(missing.length>retainedMissing.length?1:0) || existing.alert!==(report.alert?1:0))
+    throw new Error("openrouter_reconciliation_report_replay_conflict");
+  return { inserted: false, replayed: true };
 }
 
 /** Load the platform-paid OpenRouter rows and their persisted generation IDs for a UTC day. */

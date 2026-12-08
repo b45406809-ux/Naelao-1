@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createFakeD1 } from "../../../tests/stubs/d1-sqlite.js";
-import { loadOpenRouterDayUsage, reconcileOpenRouterDay, runOpenRouterReconciliationJob } from "./openrouter-reconciliation.js";
+import { loadOpenRouterDayUsage, persistOpenRouterReconciliationReport, reconcileOpenRouterDay, runOpenRouterReconciliationJob } from "./openrouter-reconciliation.js";
 
 describe("OpenRouter daily reconciliation", () => {
   it("alerts with each sampled generation missing from verified receipts", () => {
@@ -74,5 +74,21 @@ describe("OpenRouter daily reconciliation", () => {
     await expect(runOpenRouterReconciliationJob({ day: "2026-02-30", dependencies: {
       loadUsage: load, loadActivityCostMicros: async () => null, verifyGenerationIds: async () => new Set(),
     } })).rejects.toThrow("openrouter_reconciliation_day_invalid");
+  });
+
+  it("persists bounded append-only report receipts and detects changed replays", async () => {
+    const migration = readFileSync(join(__dirname, "../../../infra/migrations/0344_openrouter_reconciliation_reports.sql"), "utf8");
+    const db = createFakeD1([migration]);
+    const report = { usageCount: 4, providerCostMicros: 10_000, activityCostMicros: 10_000, mismatchMicros: 0,
+      mismatchRate: 0, missingGenerations: Array.from({ length: 105 }, (_, index) => `gen-${index}`), alert: true };
+    await expect(persistOpenRouterReconciliationReport({ db, reportId: "run:2026-12-08", reportDay: "2026-12-08", report,
+      createdAt: "2026-12-09T00:00:00.000Z" })).resolves.toEqual({ inserted: true, replayed: false });
+    await expect(persistOpenRouterReconciliationReport({ db, reportId: "run:2026-12-08", reportDay: "2026-12-08", report,
+      createdAt: "2026-12-10T00:00:00.000Z" })).resolves.toEqual({ inserted: false, replayed: true });
+    expect(db.db.prepare("SELECT missing_generation_count,missing_generations_truncated,json_array_length(missing_generations_json) AS retained FROM openrouter_reconciliation_reports").get())
+      .toEqual({ missing_generation_count: 105, missing_generations_truncated: 1, retained: 100 });
+    await expect(persistOpenRouterReconciliationReport({ db, reportId: "run:2026-12-08", reportDay: "2026-12-08",
+      report: { ...report, providerCostMicros: 10_001 } })).rejects.toThrow("openrouter_reconciliation_report_replay_conflict");
+    expect(() => db.db.prepare("UPDATE openrouter_reconciliation_reports SET alert=0 WHERE id='run:2026-12-08'").run()).toThrow("append_only");
   });
 });
