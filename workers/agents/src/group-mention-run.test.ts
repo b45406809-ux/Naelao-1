@@ -136,6 +136,12 @@ describe("mention-run in a group thread", () => {
       expect(nestedSources).toEqual(["pB"]);
       expect(runProjects).toEqual(["pB", "pA"]);
       expect(runUsers).toEqual(["owner-pB", "owner-pB"]);
+      nestedFollowupMention = "@m3 one more nested hop";
+      runProjects.length = 0;
+      const depthLimited = await post("@m2 start a deeper handoff");
+      expect(((await depthLimited.json()) as { dispatched: Array<{ agent_id: string }> }).dispatched.map((item) => item.agent_id))
+        .toEqual(["m2", "m1"]);
+      expect(runProjects).toEqual(["pB", "pA"]);
       nestedTargetMention = "@m1 continue";
       nestedFollowupMention = "@m2 cycle";
       runProjects.length = 0;
