@@ -19,6 +19,14 @@ export interface OpenRouterReconciliationReport {
   alert: boolean;
 }
 
+export interface OpenRouterReconciliationJobDependencies {
+  loadUsage(start: string, end: string): Promise<OpenRouterReconciliationUsage[]>;
+  /** Supplies an authenticated account total; null means the endpoint is unavailable. */
+  loadActivityCostMicros(start: string, end: string): Promise<number | null>;
+  /** Verify only the deterministic sample selected by the reconciliation core. */
+  verifyGenerationIds(ids: string[]): Promise<ReadonlySet<string>>;
+}
+
 function sampleHash(value: string): number {
   let hash = 2166136261;
   for (let index = 0; index < value.length; index++) hash = Math.imul(hash ^ value.charCodeAt(index), 16777619) >>> 0;
@@ -55,6 +63,34 @@ export function reconcileOpenRouterDay(input: {
   return { usageCount: rows.length, providerCostMicros, activityCostMicros: input.activityCostMicros,
     mismatchMicros, mismatchRate, missingGenerations,
     alert: missingGenerations.length > 0 || (mismatchRate !== null && mismatchRate > threshold) };
+}
+
+/** Fixture-friendly orchestration boundary. Provider endpoint/authentication stays injected and unconfigured. */
+export async function runOpenRouterReconciliationJob(input: {
+  day: string;
+  dependencies: OpenRouterReconciliationJobDependencies;
+  samplePercent?: number;
+  alertThreshold?: number;
+}): Promise<OpenRouterReconciliationReport> {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(input.day)) throw new RangeError("openrouter_reconciliation_day_invalid");
+  const dayStart = new Date(`${input.day}T00:00:00.000Z`);
+  if (!Number.isFinite(dayStart.getTime()) || dayStart.toISOString().slice(0, 10) !== input.day)
+    throw new RangeError("openrouter_reconciliation_day_invalid");
+  const start = dayStart.toISOString();
+  const end = new Date(dayStart.getTime() + 86_400_000).toISOString();
+  const samplePercent = input.samplePercent ?? 1;
+  if (!Number.isFinite(samplePercent) || samplePercent < 0 || samplePercent > 100)
+    throw new RangeError("openrouter_reconciliation_threshold_invalid");
+  const [usage, activityCostMicros] = await Promise.all([
+    input.dependencies.loadUsage(start, end),
+    input.dependencies.loadActivityCostMicros(start, end),
+  ]);
+  const sample = usage.filter((row) => row.provider?.toLowerCase() === "openrouter" && row.payerKind === "platform"
+    && row.providerCostMicros !== null && sampleHash(row.id) % 10_000 < samplePercent * 100);
+  const generationIds = [...new Set(sample.flatMap((row) => row.generationIds ?? (row.generationId ? [row.generationId] : [])))].sort();
+  const verifiedGenerationIds = await input.dependencies.verifyGenerationIds(generationIds);
+  return reconcileOpenRouterDay({ usage, activityCostMicros, verifiedGenerationIds, samplePercent,
+    ...(input.alertThreshold !== undefined ? { alertThreshold: input.alertThreshold } : {}) });
 }
 
 /** Load the platform-paid OpenRouter rows and their persisted generation IDs for a UTC day. */

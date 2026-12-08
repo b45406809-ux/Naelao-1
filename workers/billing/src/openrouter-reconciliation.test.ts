@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createFakeD1 } from "../../../tests/stubs/d1-sqlite.js";
-import { loadOpenRouterDayUsage, reconcileOpenRouterDay } from "./openrouter-reconciliation.js";
+import { loadOpenRouterDayUsage, reconcileOpenRouterDay, runOpenRouterReconciliationJob } from "./openrouter-reconciliation.js";
 
 describe("OpenRouter daily reconciliation", () => {
   it("alerts with each sampled generation missing from verified receipts", () => {
@@ -42,5 +42,37 @@ describe("OpenRouter daily reconciliation", () => {
     await expect(loadOpenRouterDayUsage(db, "2026-12-08T00:00:00.000Z", "2026-12-09T00:00:00.000Z"))
       .resolves.toEqual([{ id: "run-a", provider: "openrouter", payerKind: "platform", providerCostMicros: 1000,
         generationIds: ["gen-alpha", "gen-beta"] }]);
+  });
+
+  it("orchestrates recorded account and generation fixtures for one UTC day", async () => {
+    const calls: string[] = [];
+    const report = await runOpenRouterReconciliationJob({ day: "2026-12-08", dependencies: {
+      loadUsage: async (start, end) => {
+        calls.push(`usage:${start}:${end}`);
+        return [{ id: "usage-a", provider: "openrouter", payerKind: "platform", providerCostMicros: 100_000, generationId: "gen-a" },
+          { id: "usage-b", provider: "openrouter", payerKind: "platform", providerCostMicros: 10_000, generationId: "gen-b" },
+          { id: "usage-byok", provider: "openrouter", payerKind: "byok", providerCostMicros: 50_000, generationId: "gen-byok" }];
+      },
+      loadActivityCostMicros: async (start, end) => {
+        calls.push(`activity:${start}:${end}`);
+        return 110_000;
+      },
+      verifyGenerationIds: async (ids) => {
+        calls.push(`generations:${ids.join(",")}`);
+        return new Set(["gen-a"]);
+      },
+    }, samplePercent: 100 });
+    expect(report).toMatchObject({ usageCount: 2, providerCostMicros: 110_000, activityCostMicros: 110_000, alert: true });
+    expect(report.missingGenerations).toContain("gen-b");
+    expect(calls).toContain("usage:2026-12-08T00:00:00.000Z:2026-12-09T00:00:00.000Z");
+    expect(calls).toContain("activity:2026-12-08T00:00:00.000Z:2026-12-09T00:00:00.000Z");
+    expect(calls.some((call) => call.startsWith("generations:"))).toBe(true);
+  });
+
+  it("rejects malformed dates before invoking any fixture dependency", async () => {
+    const load = async () => [];
+    await expect(runOpenRouterReconciliationJob({ day: "2026-02-30", dependencies: {
+      loadUsage: load, loadActivityCostMicros: async () => null, verifyGenerationIds: async () => new Set(),
+    } })).rejects.toThrow("openrouter_reconciliation_day_invalid");
   });
 });
