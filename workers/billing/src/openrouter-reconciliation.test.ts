@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createFakeD1 } from "../../../tests/stubs/d1-sqlite.js";
-import { loadOpenRouterDayUsage, persistOpenRouterReconciliationReport, reconcileOpenRouterDay, runOpenRouterReconciliationJob } from "./openrouter-reconciliation.js";
+import { loadOpenRouterDayUsage, loadOpenRouterReconciliationAlerts, persistOpenRouterReconciliationReport, reconcileOpenRouterDay, runOpenRouterReconciliationJob } from "./openrouter-reconciliation.js";
 
 describe("OpenRouter daily reconciliation", () => {
   it("alerts with each sampled generation missing from verified receipts", () => {
@@ -90,5 +90,23 @@ describe("OpenRouter daily reconciliation", () => {
     await expect(persistOpenRouterReconciliationReport({ db, reportId: "run:2026-12-08", reportDay: "2026-12-08",
       report: { ...report, providerCostMicros: 10_001 } })).rejects.toThrow("openrouter_reconciliation_report_replay_conflict");
     expect(() => db.db.prepare("UPDATE openrouter_reconciliation_reports SET alert=0 WHERE id='run:2026-12-08'").run()).toThrow("append_only");
+  });
+
+  it("returns a bounded, read-only alert payload for persisted reports", async () => {
+    const migration = readFileSync(join(__dirname, "../../../infra/migrations/0344_openrouter_reconciliation_reports.sql"), "utf8");
+    const db = createFakeD1([migration]);
+    const report = { usageCount: 1, providerCostMicros: 100_000, activityCostMicros: 90_000, mismatchMicros: 10_000,
+      mismatchRate: 0.1, missingGenerations: ["gen-missing"], alert: true };
+    await persistOpenRouterReconciliationReport({ db, reportId: "alert-run", reportDay: "2026-12-08", report,
+      createdAt: "2026-12-09T00:00:00.000Z" });
+    await persistOpenRouterReconciliationReport({ db, reportId: "quiet-run", reportDay: "2026-12-07",
+      report: { ...report, activityCostMicros: 100_000, mismatchMicros: 0, mismatchRate: 0, missingGenerations: [], alert: false } });
+    await expect(loadOpenRouterReconciliationAlerts({ db, reportDay: "2026-12-08", limit: 1 })).resolves.toEqual([{
+      reportId: "alert-run", reportDay: "2026-12-08", usageCount: 1, providerCostMicros: 100_000,
+      activityCostMicros: 90_000, mismatchRate: 0.1, missingGenerationCount: 1, missingGenerations: ["gen-missing"],
+      missingGenerationsTruncated: false, reasons: ["missing_generations", "account_activity_mismatch"],
+      createdAt: "2026-12-09T00:00:00.000Z",
+    }]);
+    await expect(loadOpenRouterReconciliationAlerts({ db, limit: 101 })).rejects.toThrow("alert_limit_invalid");
   });
 });

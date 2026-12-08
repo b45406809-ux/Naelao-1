@@ -28,6 +28,19 @@ export interface OpenRouterReconciliationJobDependencies {
 }
 
 export interface OpenRouterReconciliationReceiptResult { inserted: boolean; replayed: boolean }
+export interface OpenRouterReconciliationAlertPayload {
+  reportId: string;
+  reportDay: string;
+  usageCount: number;
+  providerCostMicros: number;
+  activityCostMicros: number | null;
+  mismatchRate: number | null;
+  missingGenerationCount: number;
+  missingGenerations: string[];
+  missingGenerationsTruncated: boolean;
+  reasons: Array<"missing_generations" | "account_activity_mismatch">;
+  createdAt: string;
+}
 
 function sampleHash(value: string): number {
   let hash = 2166136261;
@@ -139,6 +152,43 @@ export async function persistOpenRouterReconciliationReport(input: {
     || existing.missing_generations_truncated!==(missing.length>retainedMissing.length?1:0) || existing.alert!==(report.alert?1:0))
     throw new Error("openrouter_reconciliation_report_replay_conflict");
   return { inserted: false, replayed: true };
+}
+
+/** Build bounded, read-only alert payloads from durable reports; delivery belongs to an approved sink. */
+export async function loadOpenRouterReconciliationAlerts(input: {
+  db: D1Database;
+  reportDay?: string;
+  limit?: number;
+}): Promise<OpenRouterReconciliationAlertPayload[]> {
+  if (input.reportDay !== undefined && (!/^\d{4}-\d{2}-\d{2}$/.test(input.reportDay)
+    || new Date(`${input.reportDay}T00:00:00.000Z`).toISOString().slice(0, 10) !== input.reportDay))
+    throw new RangeError("openrouter_reconciliation_day_invalid");
+  const limit = input.limit ?? 100;
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new RangeError("openrouter_reconciliation_alert_limit_invalid");
+  const statement = input.reportDay === undefined
+    ? input.db.prepare(`SELECT id,report_day,usage_count,provider_cost_micros,activity_cost_micros,mismatch_rate,
+        missing_generation_count,missing_generations_json,missing_generations_truncated,created_at
+      FROM openrouter_reconciliation_reports WHERE alert=1 ORDER BY created_at DESC,id LIMIT ?`).bind(limit)
+    : input.db.prepare(`SELECT id,report_day,usage_count,provider_cost_micros,activity_cost_micros,mismatch_rate,
+        missing_generation_count,missing_generations_json,missing_generations_truncated,created_at
+      FROM openrouter_reconciliation_reports WHERE alert=1 AND report_day=? ORDER BY created_at DESC,id LIMIT ?`).bind(input.reportDay,limit);
+  const rows = await statement.all<{id:string;report_day:string;usage_count:number;provider_cost_micros:number;activity_cost_micros:number|null;
+    mismatch_rate:number|null;missing_generation_count:number;missing_generations_json:string;missing_generations_truncated:number;created_at:string}>();
+  return (rows.results ?? []).map((row) => {
+    let missingGenerations: unknown;
+    try { missingGenerations = JSON.parse(row.missing_generations_json); }
+    catch { throw new Error("openrouter_reconciliation_report_payload_invalid"); }
+    if (!Array.isArray(missingGenerations) || missingGenerations.length > 100
+      || missingGenerations.some((id) => typeof id !== "string" || id.length > 256))
+      throw new Error("openrouter_reconciliation_report_payload_invalid");
+    const reasons: OpenRouterReconciliationAlertPayload["reasons"] = [];
+    if (row.missing_generation_count > 0) reasons.push("missing_generations");
+    if (row.mismatch_rate !== null && row.mismatch_rate > 0.005) reasons.push("account_activity_mismatch");
+    return { reportId:row.id,reportDay:row.report_day,usageCount:row.usage_count,providerCostMicros:row.provider_cost_micros,
+      activityCostMicros:row.activity_cost_micros,mismatchRate:row.mismatch_rate,missingGenerationCount:row.missing_generation_count,
+      missingGenerations,missingGenerationsTruncated:row.missing_generations_truncated===1,
+      reasons,createdAt:row.created_at };
+  });
 }
 
 /** Load the platform-paid OpenRouter rows and their persisted generation IDs for a UTC day. */
