@@ -34,7 +34,14 @@ function makeEnv(files: Record<string, string>) {
       return path.startsWith("/projects/p1") ? Response.json({ id: "p1", visibility: "public" }) : new Response("not found", { status: 404 });
     } }),
   };
-  return { PLATFORM_SECRET, ENVIRONMENT: "test", SPACE_DO: spaceDo, SCRIPTS_R2: makeR2(files) };
+  const agentsWorker = {
+    async fetch() {
+      // This project has not initialized a canonical workspace manifest; the production route
+      // checks that state before reading the legacy R2 compatibility view.
+      return Response.json({ canonical: false });
+    },
+  };
+  return { PLATFORM_SECRET, ENVIRONMENT: "test", SPACE_DO: spaceDo, SCRIPTS_R2: makeR2(files), AGENTS_WORKER: agentsWorker };
 }
 async function h(): Promise<Record<string, string>> {
   return { "content-type": "application/json", "x-naelao-tenant-id": "t1", "x-naelao-internal-token": await mintInternalToken(PLATFORM_SECRET, "t1") };
