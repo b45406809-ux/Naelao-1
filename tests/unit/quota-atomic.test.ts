@@ -1,5 +1,10 @@
-import { describe, it, expect } from "vitest";
-import { checkQuota, recordUsageEvent, invalidateQuotaCache } from "../../workers/billing/src/quota.js";
+import { getPlanLimits } from "@naelao/entitlements";
+import { describe, expect, it } from "vitest";
+import {
+  checkQuota,
+  invalidateQuotaCache,
+  recordUsageEvent,
+} from "../../workers/billing/src/quota.js";
 
 // F12: incrementUsage used to be a KV read-modify-write (get -> parseInt -> put(value+delta)),
 // which is not atomic — concurrent calls for the same org/metric can race and lose increments,
@@ -14,7 +19,7 @@ function makeKv() {
   const store = new Map<string, string>();
   const kv = {
     async get(key: string) {
-      return store.has(key) ? store.get(key)! : null;
+      return store.get(key) ?? null;
     },
     async put(key: string, value: string) {
       store.set(key, value);
@@ -45,7 +50,7 @@ function makeDb(counts: { spaces: number }) {
   return { db, getCallCount: () => callCount };
 }
 
-const LIMITS = { spaces: 10 };
+const LIMITS = { spaces: getPlanLimits("growth").spaces };
 
 describe("billing quota — atomic usage accounting (F12)", () => {
   it("recordUsageEvent invalidates the cache instead of incrementing it", async () => {
@@ -135,6 +140,10 @@ describe("billing quota — atomic usage accounting (F12)", () => {
     const { db } = makeDb(counts);
 
     const atLimit = await checkQuota(kv, db, "org1", "spaces", "growth");
-    expect(atLimit).toMatchObject({ current: 10, limit: 10, allowed: false });
+    expect(atLimit).toMatchObject({
+      current: LIMITS.spaces,
+      limit: LIMITS.spaces,
+      allowed: false,
+    });
   });
 });
