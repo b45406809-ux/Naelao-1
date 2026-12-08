@@ -30,7 +30,7 @@ function setup(options: { projectOwner?: string; readable?: boolean; publisherAc
     fetch: vi.fn(async (request: Request) => {
       forwarded.push(request);
       const url = new URL(request.url);
-      if (url.pathname === "/projects/project-a/members") return Response.json({ data: options.projectOwner ? [{ user_id: options.projectOwner, role: "owner" }] : [] });
+      if (url.pathname === "/projects/project-a") return Response.json({ project_id: "project-a", created_by: options.projectOwner ?? "owner-a" });
       if (url.pathname === "/projects/project-a/automation-access") return options.readable === false
         ? Response.json({ error_code: "forbidden" }, { status: 403 }) : Response.json({ project_id: "project-a", can_read: true });
       if (url.pathname === "/extension-resource-grants") return Response.json({ installation: { instance_id: "instance-a", extension_id: "ext_project_voice",
