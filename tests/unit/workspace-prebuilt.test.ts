@@ -79,6 +79,7 @@ function makeCtx(opts: { r2?: ReturnType<typeof makeFakeR2>; container?: ReturnT
     spaceId: "space-1",
     agentId: "agent-1",
     tenantId: "tenant-1",
+    withProjectWorkspaceMutation: async <T>(operation: () => Promise<T>) => operation(),
     ...(opts.projectId ? { projectId: opts.projectId } : {}),
     ...(opts.container ? { containerWorkspace: opts.container } : {}),
   };
