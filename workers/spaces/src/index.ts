@@ -6010,6 +6010,20 @@ app.put(botGuestModelPolicyPath, async (c) => {
   return new Response(response.body, { status: response.status,
     headers: { "content-type": response.headers.get("content-type") ?? "application/json", "cache-control": "no-store" } });
 });
+app.use("/spaces/:spaceId/projects/:projectId/avatar", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use("/spaces/:spaceId/projects/:projectId/avatar", requireSpaceMembership({ PUT: "admin" }));
+app.put("/spaces/:spaceId/projects/:projectId/avatar", async (c) => {
+  const { spaceId, projectId } = c.req.param();
+  const identity = getCallerIdentity(c);
+  if (!identity.tenantId || !identity.userId) return c.json({ error_code: "unauthorized" }, 401);
+  let body: { avatar_key?: unknown };
+  try { body = await c.req.json(); } catch { return c.json({ error_code: "bad_request" }, 400); }
+  const stub = await spaceDoStub(c.env, spaceId, identity.tenantId);
+  const response = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(projectId)}/avatar`, "PUT",
+    JSON.stringify({ avatar_key: body.avatar_key, actor_user_id: identity.userId }));
+  return new Response(response.body, { status: response.status,
+    headers: { "content-type": response.headers.get("content-type") ?? "application/json", "cache-control": "no-store" } });
+});
 const botMentionPolicyPath = "/spaces/:spaceId/projects/:projectId/mention-policy";
 app.use(botMentionPolicyPath, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
 app.use(botMentionPolicyPath, requireSpaceMembership({ GET: "member", PUT: "member" }));

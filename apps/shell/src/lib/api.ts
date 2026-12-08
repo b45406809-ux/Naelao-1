@@ -1481,6 +1481,14 @@ export interface Project {
   external_daily_message_cap?: number;
   channel_config?: Record<string, unknown>;
   visibility?: "public" | "private";
+  /** Stable optional per-Bot avatar selection; absent/null keeps the legacy initials avatar. */
+  avatar_key?: string | null;
+}
+
+export async function setProjectAvatar(spaceId: string, projectId: string, avatarKey: string, session: SessionCredentials): Promise<{ project_id: string; avatar_key: string }> {
+  return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/avatar`, {
+    method: "PUT", session, body: JSON.stringify({ avatar_key: avatarKey }),
+  });
 }
 
 export async function listProjects(spaceId: string, session: SessionCredentials, options?: { includeSubspaces?: boolean }): Promise<Project[]> {

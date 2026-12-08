@@ -533,7 +533,7 @@ export default function ProjectBotsPage() {
                       title={owner ?? undefined}
                     >
                       <div className="lp-bx-bot-head">
-                        <LiveBotAvatar id={project.id} name={name} size={48} />
+                        <LiveBotAvatar id={project.id} name={name} avatarKey={project.avatar_key} size={48} />
                         <span className="lp-bx-bot-name">
                           <strong>{name}</strong>
                           <span>{role} · {status}</span>
@@ -769,7 +769,7 @@ export default function ProjectBotsPage() {
                     return (
                       <div key={project.id} className="lp-bx-line lp-bx-line-wrap">
                         <span className="lp-bx-line-bot">
-                          <LiveBotAvatar id={project.id} name={project.name} size={24} />
+                          <LiveBotAvatar id={project.id} name={project.name} avatarKey={project.avatar_key} size={24} />
                           <span>
                             <strong>{project.name}</strong>
                             <small>{nextRoutine

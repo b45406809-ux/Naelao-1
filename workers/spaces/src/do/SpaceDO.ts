@@ -4037,6 +4037,11 @@ const MIGRATIONS: Migration[] = [
     description: "optional Space-admin daily credit cap per member",
     up: "ALTER TABLE worker_preference_limits ADD COLUMN member_daily_credit_limit INTEGER",
   },
+  {
+    version: 187,
+    description: "optional stable per-bot Origami Drop avatar selection",
+    up: "ALTER TABLE projects ADD COLUMN avatar_key TEXT",
+  },
 ];
 
 interface TemplateResourceProposalRow { id: string; blueprint_id: string; requirement_key: string; resource_type: string; required: number;
@@ -7598,6 +7603,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (method === "GET" && projectIdMatch?.[1]) {
         return this.getProject(projectIdMatch[1], url.searchParams);
       }
+      const projectAvatarMatch = url.pathname.match(/^\/projects\/([^/]+)\/avatar$/);
+      if (method === "PUT" && projectAvatarMatch?.[1]) return this.putProjectAvatar(projectAvatarMatch[1], request);
       if (method === "GET" && url.pathname === "/bot-ownership-transfers") {
         return this.listBotOwnershipTransfers(url.searchParams.get("viewer_id") ?? "");
       }
@@ -10303,6 +10310,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       is_singleton_kind: number;
       template_mode: TemplateMode;
       viewport_config: string;
+      avatar_key: string | null;
     }>(
       this.ctx.storage.sql as never,
       // The generic `kind` field selects one of the supported project layout primitives.
@@ -10318,7 +10326,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       // appendMessage on every thread-linked message write — ordinary project chat AND consult
       // subthreads alike) now takes precedence over created_at, so a project an assistant just
       // consulted an agent about really does come back to the top, not just one a human typed in.
-      `SELECT id, space_id, subspace_id, name, description, status, default_agent_id, max_threads, allowed_agent_ids, visibility, created_by, created_at, last_activity_at, kind, is_singleton_kind, template_mode, viewport_config, role
+      `SELECT id, space_id, subspace_id, name, description, status, default_agent_id, max_threads, allowed_agent_ids, visibility, created_by, created_at, last_activity_at, kind, is_singleton_kind, template_mode, viewport_config, role, avatar_key
        FROM projects WHERE space_id = ? AND (? = 1 OR status != 'archived') AND (
          (? IS NULL AND subspace_id IS NULL) OR
          (? IS NOT NULL AND EXISTS (SELECT 1 FROM project_subspaces ps WHERE ps.project_id=projects.id AND ps.subspace_id=?))
@@ -11181,6 +11189,25 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       "SELECT bot_paused,bot_paused_at,bot_paused_by FROM projects WHERE id=? AND space_id=?", projectId, project.space_id);
     return Response.json({ project_id: projectId, bot_paused: saved?.bot_paused === 1,
       bot_paused_at: saved?.bot_paused_at ?? null, bot_paused_by: saved?.bot_paused_by ?? null });
+  }
+
+  private async putProjectAvatar(projectId: string, request: Request): Promise<Response> {
+    const body = await request.json<{ actor_user_id?: string; avatar_key?: unknown }>().catch(() => ({} as { actor_user_id?: string; avatar_key?: unknown }));
+    const actorId = body.actor_user_id?.trim() ?? "";
+    const valid = typeof body.avatar_key === "string" && /^origami-drop:(drop|pebble|flame|cloud):(blue|violet|teal|pink)$/.test(body.avatar_key);
+    if (!actorId || !valid) return Response.json({ error_code: "bad_request", message: "Choose a supported Origami Drop avatar" }, { status: 400 });
+    const project = queryOne<{ space_id: string; created_by: string | null; status: string }>(this.ctx.storage.sql as never,
+      "SELECT space_id,created_by,status FROM projects WHERE id=?", projectId);
+    if (!project || project.status !== "active" || !this.hasLiveSpaceMembership(project.space_id, actorId)) {
+      return Response.json({ error_code: "not_found" }, { status: 404 });
+    }
+    const projectOwner = queryOne<{ role: string }>(this.ctx.storage.sql as never,
+      "SELECT role FROM project_members WHERE project_id=? AND user_id=?", projectId, actorId)?.role === "owner";
+    if (!projectOwner && !this.isSpaceOwnerOrAdmin(actorId, project.space_id)) {
+      return Response.json({ error_code: "forbidden", message: "Only this Bot's owner or a Space owner/admin can change its avatar" }, { status: 403 });
+    }
+    execute(this.ctx.storage.sql as never, "UPDATE projects SET avatar_key=? WHERE id=? AND space_id=? AND status='active'", body.avatar_key, projectId, project.space_id);
+    return Response.json({ project_id: projectId, avatar_key: body.avatar_key });
   }
 
   private listSpaceManagedGroupMemberships(params: URLSearchParams): Response {

@@ -7,6 +7,7 @@
 import "@/app/live-pages.css";
 import * as React from "react";
 import { botColor, initialOf } from "@/lib/bot-color";
+import { OrigamiDropAvatar } from "@/lib/origamiDrop";
 
 function cx(...parts: Array<string | false | null | undefined>): string {
   return parts.filter(Boolean).join(" ");
@@ -133,12 +134,15 @@ export function LiveChips<K extends string>({
 export function LiveBotAvatar({
   id,
   name,
+  avatarKey,
   size = 28,
 }: {
   id: string | null | undefined;
   name: string | null | undefined;
+  avatarKey?: string | null | undefined;
   size?: number;
 }) {
+  if (avatarKey?.startsWith("origami-drop:")) return <OrigamiDropAvatar id={id ?? name ?? "bot"} name={name ?? "Bot"} avatarKey={avatarKey} size={size} />;
   const color = botColor(id ?? name ?? "");
   return (
     <span
