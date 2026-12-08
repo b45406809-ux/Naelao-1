@@ -208,6 +208,7 @@ export type { ResourceType, ResourceMetadata } from "./credits.js";
 export { infraTimeToCredits } from "./credits.js";
 export type { InfraResourceType } from "./credits.js";
 export * from "./rate-card.js";
+export * from "./credit-window-admission.js";
 export { EXTENSION_RESOURCE_UNIT_PRICES, priceExtensionResourceUnits } from "./credits.js";
 export type { ExtensionResourceUnits, ExtensionResourceUnitPrice } from "./credits.js";
 
