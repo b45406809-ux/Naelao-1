@@ -43,7 +43,7 @@ export async function recordCreditWalletUsage(db: D1Database, input: CreditWalle
 export async function journalFinalPlanQuotaUsageEvent(db: D1Database, orgId: string, usageEventId: string): Promise<boolean> {
   if (!validId(orgId, 160) || !validId(usageEventId)) throw new Error("credit_wallet_usage_identity_invalid");
   const row = await db.prepare(`SELECT id,payer_kind,payer_id,charge_micros,provider_cost_micros,price_status,decision,recorded_at
-    FROM usage_events WHERE id=? AND org_id=? AND event_type IN ('llm_tokens','project_llm_tokens','decision_tokens')`)
+    FROM usage_events WHERE id=? AND org_id=? AND event_type IN ('llm_tokens','project_llm_tokens','decision_tokens','stt_seconds','infra_credits')`)
     .bind(usageEventId, orgId).first<{ id: string; payer_kind: string | null; payer_id: string | null; charge_micros: number | null;
       provider_cost_micros: number | null; price_status: string | null; decision: string | null; recorded_at: string }>();
   if (!row || row.payer_kind !== "plan_quota" || !row.payer_id || !["charged", "charged_after_release"].includes(row.decision ?? "")

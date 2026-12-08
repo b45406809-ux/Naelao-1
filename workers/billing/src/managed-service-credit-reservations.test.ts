@@ -61,6 +61,7 @@ function harness(planTier = "free", composed?: boolean, shadow = false) {
     readFileSync(join(__dirname, "../../../infra/migrations/0325_usage_events_micro_usd.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0327_usage_events_price_status.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0330_llm_reservations_payer_attribution.sql"), "utf8"),
+    readFileSync(join(__dirname, "../../../infra/migrations/0340_credit_wallet_usage_micros.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0336_billing_shadow_decisions.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0180_managed_service_credit_reservations.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0332_managed_service_reservation_originator.sql"), "utf8"),
@@ -445,6 +446,9 @@ describe.each([false, true])("managed service credit reservations (MANAGED_OFFER
     const resumedSettlement = await h.post("/internal/managed-services/credits/settle", { reservation_id: reservation.reservation_id, credits: 175 });
     expect(await resumedSettlement.json()).toMatchObject({ settled: true, deduplicated: true });
     expect(h.db.db.prepare("SELECT COUNT(*) AS count FROM usage_events WHERE event_type='infra_credits'").get()).toEqual({ count: 1 });
+    expect(h.db.db.prepare("SELECT usage_event_id,payer_kind,payer_id,charge_micros,provider_cost_micros FROM credit_wallet_usage_ledger").get())
+      .toEqual({ usage_event_id: `managed-service:org-a:${reservation.reservation_id}`, payer_kind: "space_wallet", payer_id: "org-a", charge_micros: 1_750_000, provider_cost_micros: null });
+    expect(h.db.db.prepare("SELECT COUNT(*) AS count FROM credit_wallet_usage_ledger").get()).toEqual({ count: 1 });
     expect(h.db.db.prepare("SELECT quantity,provider,model_id,run_id,payer_kind,decision,payer_id,originator_user_id FROM usage_events WHERE id=?").get(`managed-service:org-a:${reservation.reservation_id}`)).toEqual({
       quantity: 175,
       provider: "agentmail",

@@ -14,7 +14,7 @@ const USAGE_EVENTS = `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT 
   charge_micros INTEGER,provider_cost_micros INTEGER,price_status TEXT)`;
 
 function makeDb(plan: string, allowOverage = 0) {
-  const d1 = createFakeD1([USAGE_EVENTS, migration("0098_llm_token_reservations.sql"), migration("0281_scheduled_service_billing_attribution.sql"), migration("0315_group_llm_billing_attribution.sql"), migration("0328_llm_token_reservations_max_charge_micros.sql"), migration("0329_llm_token_reservations_project_attribution.sql"), migration("0330_llm_reservations_payer_attribution.sql"),
+  const d1 = createFakeD1([USAGE_EVENTS, migration("0098_llm_token_reservations.sql"), migration("0281_scheduled_service_billing_attribution.sql"), migration("0315_group_llm_billing_attribution.sql"), migration("0328_llm_token_reservations_max_charge_micros.sql"), migration("0329_llm_token_reservations_project_attribution.sql"), migration("0330_llm_reservations_payer_attribution.sql"), migration("0340_credit_wallet_usage_micros.sql"),
     "CREATE TABLE subscriptions(org_id TEXT PRIMARY KEY, plan_tier TEXT)", "CREATE TABLE orgs(id TEXT PRIMARY KEY, plan_tier TEXT, allow_quota_overage INTEGER NOT NULL DEFAULT 0)"]);
   d1.db.exec(`INSERT INTO subscriptions VALUES('org-a','${plan}'); INSERT INTO orgs VALUES('org-a','${plan}',${allowOverage})`);
   return d1;
@@ -105,8 +105,11 @@ describe("billing STT routes", () => {
     expect(row).toEqual({ event_type: "stt_seconds", quantity: 4, unit: "seconds", cost_credits: null, provider_cost_micros: 95, charge_micros: 109,
       rate_card_version: "naelao-rate-ebe44805abb76ef8fc391a03f52237ccb642fe307c0cd8f8373d28986a358869", provider: "x-ai", model_id: "x-ai/grok-stt-2.0", payer_kind: "plan_quota",
       project_id: "bot-1", chat_id: "chat-1", payer_id: "org-a", originator_user_id: "user-a", service_identity_id: "scheduled_job:job-1", service_authorization_revision: "revision-1" });
+    expect(db.db.prepare("SELECT usage_event_id,payer_id,charge_micros,provider_cost_micros FROM credit_wallet_usage_ledger").get())
+      .toEqual({ usage_event_id: "stt-run:stt:r1", payer_id: "org-a", charge_micros: 109, provider_cost_micros: 95 });
     expect((await call(db, "/internal/usage/stt/settle", { run_id: "stt:r1", seconds: 3.4, model_id: "x-ai/grok-stt-2.0", cost_credits: 1 })).body.deduplicated).toBe(true);
     expect(db.db.prepare("SELECT COUNT(*) AS n FROM usage_events").get()).toEqual({ n: 1 });
+    expect(db.db.prepare("SELECT COUNT(*) AS n FROM credit_wallet_usage_ledger").get()).toEqual({ n: 1 });
     const summary = await call(db, "/internal/usage/stt/summary");
     expect(summary.body).toMatchObject({ plan_tier: "growth", overage: false });
     expect((summary.body.usage as Array<{ window: string; used: number; limit: number }>).find((row) => row.window === "hour")).toMatchObject({ used: 4, limit: 1800 });

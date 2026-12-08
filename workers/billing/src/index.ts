@@ -1411,7 +1411,10 @@ app.post("/internal/usage/stt/settle", async (c) => {
     || (body.cost_usd !== undefined && (!Number.isFinite(body.cost_usd) || body.cost_usd < 0 || body.cost_usd > 1_000_000))
     || (body.price_source !== undefined && !["provider_usage", "model_estimate"].includes(body.price_source))) return c.json({ error_code: "bad_request" }, 400);
   const prior = await c.env.PLATFORM_DB.prepare("SELECT actual_tokens FROM llm_token_run_settlements WHERE org_id=? AND run_id=?").bind(orgId, body.run_id).first<{ actual_tokens: number }>();
-  if (prior) return c.json({ settled: true, deduplicated: true, seconds: prior.actual_tokens });
+  if (prior) {
+    await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `stt-run:${body.run_id}`);
+    return c.json({ settled: true, deduplicated: true, seconds: prior.actual_tokens });
+  }
   const held = await c.env.PLATFORM_DB.prepare("SELECT space_id,project_id,chat_id,payer_id,originator_user_id,service_identity_id,service_authorization_revision FROM llm_token_reservations WHERE org_id=? AND run_id=? AND status='held' LIMIT 1").bind(orgId, body.run_id).first<{ space_id: string; project_id: string | null; chat_id: string | null; payer_id: string | null; originator_user_id: string | null; service_identity_id: string | null; service_authorization_revision: string | null }>();
   if (!held) return c.json({ settled: false, error_code: "reservation_not_found" }, 409);
   const seconds = Math.ceil(body.seconds);
@@ -1433,6 +1436,7 @@ app.post("/internal/usage/stt/settle", async (c) => {
         providerCostMicros ?? null, chargeMicros ?? null, body.cost_usd === undefined ? "priced" : body.price_source === "model_estimate" ? "estimated" : "priced",
         held.payer_id ?? orgId, held.originator_user_id, held.service_identity_id, held.service_authorization_revision),
   ]);
+  if (seconds > 0) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `stt-run:${body.run_id}`);
   return c.json({ settled: true, seconds, ...(providerCostMicros !== undefined ? { provider_cost_micros: providerCostMicros } : {}), charge_micros: chargeMicros, deduplicated: (batch[2]?.meta.changes ?? 0) === 0 });
 });
 app.get("/internal/usage/stt/summary", async (c) => {
@@ -2170,9 +2174,11 @@ app.post("/internal/managed-services/credits/settle", async (c) => {
     .bind(body.reservation_id,orgId).first<{space_id:string;project_id:string|null;operation_id:string;provider:string;service_id:string;operation_name:string;model_id:string|null;credits:number;price_version:string;status:string;settled_credits:number|null;payer_id:string;originator_user_id:string|null}>();
   if (!reservation) return c.json({error_code:"reservation_not_found"},404);
   if (reservation.model_id && body.credits !== reservation.credits) return c.json({error_code:"managed_service_model_price_conflict"},409);
-  if (reservation.status==="settled") return reservation.settled_credits===body.credits
-    ? c.json({settled:true,reservation_id:body.reservation_id,credits:body.credits,deduplicated:true})
-    : c.json({error_code:"settlement_identity_conflict"},409);
+  if (reservation.status==="settled") {
+    if (reservation.settled_credits!==body.credits) return c.json({error_code:"settlement_identity_conflict"},409);
+    if (body.credits>0) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `managed-service:${orgId}:${body.reservation_id}`);
+    return c.json({settled:true,reservation_id:body.reservation_id,credits:body.credits,deduplicated:true});
+  }
   if (!["held","uncertain"].includes(reservation.status) || body.credits!>reservation.credits)
     return c.json({error_code:"reservation_not_settleable"},409);
   const now=new Date().toISOString();
@@ -2201,6 +2207,7 @@ app.post("/internal/managed-services/credits/settle", async (c) => {
   const final=await c.env.PLATFORM_DB.prepare("SELECT status,settled_credits FROM managed_service_credit_reservations WHERE id=? AND org_id=?")
     .bind(body.reservation_id,orgId).first<{status:string;settled_credits:number|null}>();
   if(final?.status!=="settled" || final.settled_credits!==body.credits) return c.json({error_code:"settlement_identity_conflict"},409);
+  if(body.credits!>0) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, eventId);
   if(body.credits!>0) await dispatchManagedServiceMeterOutbox(c.env).catch(()=>undefined);
   return c.json({settled:true,reservation_id:body.reservation_id,credits:body.credits,deduplicated:(batch[1]?.meta.changes??0)===0});
 });
