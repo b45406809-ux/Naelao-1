@@ -16,6 +16,7 @@ export async function evaluatePlanCreditWindowShadow(
   db: D1Database,
   orgId: string,
   spaceId: string,
+  reservationId: string,
   runId: string,
   requestedMicros: number,
   projection: PlanWindowProjection,
@@ -76,6 +77,10 @@ export async function evaluatePlanCreditWindowShadow(
       limit: decision.limitMicros, resetsAt });
   }
   const refused = decisions.filter((decision) => !decision.allowed);
+  await db.prepare(`INSERT OR IGNORE INTO billing_shadow_decisions
+    (id,org_id,space_id,reservation_id,run_id,decision_set_json,would_refuse,evaluated_at)
+    VALUES(?,?,?,?,?,?,?,?)`).bind(`plan-window:${orgId}:${spaceId}:${reservationId}`, orgId, spaceId, reservationId, runId,
+    JSON.stringify(decisions), refused.length > 0 ? 1 : 0, now.toISOString()).run();
   if (refused.length) console.warn(JSON.stringify({ event: "plan_credit_window_shadow", tenant_id: orgId, space_id: spaceId,
     run_id: runId, mode: "shadow", would_refuse: refused }));
   return decisions;

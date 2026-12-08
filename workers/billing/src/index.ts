@@ -150,6 +150,7 @@ async function recordPlanCreditWindowShadow(
   env: BillingEnv,
   orgId: string,
   spaceId: string,
+  reservationId: string,
   runId: string,
   requestedMicros: number,
 ): Promise<void> {
@@ -164,8 +165,8 @@ async function recordPlanCreditWindowShadow(
   }
   const projection = await readBoundedResponseJson<{ plan?: unknown }>(response, 16 * 1024);
   if (!projection || !projection.plan) return;
-  await evaluatePlanCreditWindowShadow(env.PLATFORM_DB, orgId, spaceId, runId, requestedMicros,
-    projection as Parameters<typeof evaluatePlanCreditWindowShadow>[5]);
+  await evaluatePlanCreditWindowShadow(env.PLATFORM_DB, orgId, spaceId, reservationId, runId, requestedMicros,
+    projection as Parameters<typeof evaluatePlanCreditWindowShadow>[6]);
 }
 app.use("*", requestId);
 app.use("*", async (c, next) => { validateEnv(c.env); await next(); });
@@ -1106,7 +1107,7 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
       window: "unknown", used: null, requested: tokens, limit: null, resets_at: null, price_estimate: body?.max_charge_micros ?? null }, 402);
   }
   if (body?.max_charge_micros !== undefined && c.env.SPACES_WORKER) {
-    c.executionCtx.waitUntil(recordPlanCreditWindowShadow(c.env, orgId, spaceId, runId, body.max_charge_micros)
+    c.executionCtx.waitUntil(recordPlanCreditWindowShadow(c.env, orgId, spaceId, id, runId, body.max_charge_micros)
       .catch((error) => console.warn(JSON.stringify({ event: "plan_credit_window_shadow_failed", tenant_id: orgId, space_id: spaceId,
         reason: error instanceof Error ? error.message : "unknown" }))));
   }

@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0335_credit_ledger",
+  "requiredSchemaVersion": "0336_billing_shadow_decisions",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1343,6 +1343,10 @@
     {
       "filename": "0335_credit_ledger.sql",
       "sha256": "5975da1a874c5d9679b5ade1fa4f8566845294957d20248f5b420b5f19a40ccc"
+    },
+    {
+      "filename": "0336_billing_shadow_decisions.sql",
+      "sha256": "88687295501a2cef9cf7fc5c90126fcead8c7bb463202cf2ffdc90a17f4ab073"
     }
   ]
 }
