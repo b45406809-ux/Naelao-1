@@ -47,6 +47,12 @@ Contents
 3. For each leaf component in Part 10 run the **component method** (Part 2) to completion and record it.
 4. Never skip the recording step. An undocumented pass is a fail.
 
+#### Supporting proposal and scope
+
+The [Extension Signals enhanced proposal](naelao-extension-signals.md) is supporting research for
+future extension work. This master spec remains the governing implementation plan and wave order;
+the proposal does not authorize Signals implementation or resolve its open owner decisions.
+
 ### 0.2 Non-negotiables
 
 | # | Rule | Why |
