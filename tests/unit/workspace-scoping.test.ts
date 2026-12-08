@@ -61,7 +61,14 @@ describe("workspacePrefix — space vs project scoping", () => {
 
 describe("r2-workspace prebuilt honors the run's workspace scope", () => {
   function makeEnv(overrides: Partial<ScriptEngineEnv> = {}): ScriptEngineEnv {
-    return { scriptsBucket: makeR2(), spaceId: "space1", agentId: "agent-1", tenantId: "tenant-1", ...overrides };
+    return {
+      scriptsBucket: makeR2(),
+      spaceId: "space1",
+      agentId: "agent-1",
+      tenantId: "tenant-1",
+      withProjectWorkspaceMutation: async <T>(operation: () => Promise<T>) => operation(),
+      ...overrides,
+    };
   }
 
   it("a Space Assistant run (no projectId) writes under the space-wide workspace", async () => {
