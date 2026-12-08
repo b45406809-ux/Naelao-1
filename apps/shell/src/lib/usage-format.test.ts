@@ -14,6 +14,15 @@ describe("usage formatting", () => {
     for (const raw of [undefined, null, {}, "x"]) expect(isUsageEmpty(normalizeUsage(raw))).toBe(true);
     expect(isUsageEmpty(normalizeUsage({ totals: { cost_credits: 3, events: 1 } }))).toBe(false);
   });
+  it("normalizes detailed breakdowns and truncation state", () => {
+    const usage = normalizeUsage({ by_project: { "bot-1": { cost_credits: 2, events: 1 } },
+      by_chat: { "chat-1": { cost_credits: 2, events: 1 } }, by_payer_id: { "user-1": { cost_credits: 2, events: 1 } }, truncated: true });
+    expect(usage.by_project["bot-1"]?.cost_credits).toBe(2);
+    expect(usage.by_chat["chat-1"]?.events).toBe(1);
+    expect(usage.by_payer_id["user-1"]?.cost_credits).toBe(2);
+    expect(usage.truncated).toBe(true);
+    expect(normalizeUsage({ truncated: "yes" }).truncated).toBe(false);
+  });
   it("builds sorted category bars and zero-filled day bars", () => {
     const u = normalizeUsage({ totals: { cost_credits: 15, events: 3 }, by_category: { compute: { cost_credits: 5, events: 1 }, models: { cost_credits: 10, events: 2 } }, by_day: { "2026-11-02": 10 } });
     expect(categoryBars(u).map((r) => [r.label, r.share])).toEqual([["Models", 1], ["Compute", 0.5]]);

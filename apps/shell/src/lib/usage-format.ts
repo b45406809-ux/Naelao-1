@@ -7,6 +7,10 @@ export interface UsageSummary {
   by_model: Array<{ model_id: string; tokens: number; cost_credits: number; events: number; unpriced_events: number }>;
   by_day: Record<string, number>;
   by_payer_kind: Record<string, { cost_credits: number; events: number; unpriced_events: number }>;
+  by_payer_id: Record<string, { cost_credits: number; events: number; unpriced_events: number }>;
+  by_project: Record<string, { cost_credits: number; events: number; unpriced_events: number }>;
+  by_chat: Record<string, { cost_credits: number; events: number; unpriced_events: number }>;
+  truncated: boolean;
 }
 
 export const CATEGORY_LABELS: Record<string, string> = {
@@ -37,6 +41,10 @@ export function normalizeUsage(raw: unknown): UsageSummary {
     by_model: Array.isArray(r.by_model) ? r.by_model : [],
     by_day: r.by_day ?? {},
     by_payer_kind: r.by_payer_kind ?? {},
+    by_payer_id: r.by_payer_id ?? {},
+    by_project: r.by_project ?? {},
+    by_chat: r.by_chat ?? {},
+    truncated: r.truncated === true,
   };
 }
 

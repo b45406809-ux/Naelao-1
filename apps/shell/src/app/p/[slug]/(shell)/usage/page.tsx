@@ -4,9 +4,8 @@
 // meter, a pace forecast, the last 14 days as bars, "who paid for what" and limits.
 //
 // Data: GET /v1/spaces/:id/usage (owner/admin only; records only, reading it never charges
-// anything) and the Space plan (GET /plan) for the monthly allowance. Usage is recorded by
-// category and payer, not by bot, so the meter splits by category. Per-bot caps live in each
-// bot's settings, so the Limits card links there instead of showing switches with no backend.
+// anything) and the Space plan (GET /plan) for the monthly allowance. Billing returns category,
+// bot, chat, model, and payer breakdowns; per-bot caps remain in each bot's settings.
 
 import * as React from "react";
 import Link from "next/link";
@@ -145,6 +144,9 @@ export default function UsagePage() {
 
         {data ? (
           <>
+            {data.truncated ? <div className="lpa-note" role="status" style={{ marginBottom: 12 }}>
+              This summary is limited to 5,000 groups. Narrow the time period to see more detail.
+            </div> : null}
             <section className="lpa-card" aria-label="Credits used">
               <div className="lpa-meter-head">
                 <strong>
@@ -317,6 +319,34 @@ export default function UsagePage() {
                 </div>
               </details>
             ) : null}
+            {Object.keys(data.by_project).length > 0 ? <details className="lpa-more">
+              <summary>Usage by bot</summary>
+              <div className="lpa-more-body">
+                {Object.entries(data.by_project).sort((a, b) => b[1].cost_credits - a[1].cost_credits).slice(0, 50).map(([id, value]) => (
+                  <div key={id} className="lpa-table-row" style={{ gridTemplateColumns: "minmax(0,1fr) 90px 90px" }}>
+                    <span className="lpa-code">{id}</span><span className="lpa-r">{value.events.toLocaleString("en-US")} events</span>
+                    <span className="lpa-r">{value.cost_credits.toLocaleString("en-US")}</span>
+                  </div>
+                ))}
+              </div>
+            </details> : null}
+            {Object.keys(data.by_chat).length > 0 || Object.keys(data.by_payer_id).length > 0 ? <details className="lpa-more">
+              <summary>Usage by chat and payer</summary>
+              <div className="lpa-more-body">
+                {Object.entries(data.by_chat).sort((a, b) => b[1].cost_credits - a[1].cost_credits).slice(0, 50).map(([id, value]) => (
+                  <div key={`chat:${id}`} className="lpa-table-row" style={{ gridTemplateColumns: "minmax(0,1fr) 90px 90px" }}>
+                    <span className="lpa-code">Chat {id}</span><span className="lpa-r">{value.events.toLocaleString("en-US")} events</span>
+                    <span className="lpa-r">{value.cost_credits.toLocaleString("en-US")}</span>
+                  </div>
+                ))}
+                {Object.entries(data.by_payer_id).sort((a, b) => b[1].cost_credits - a[1].cost_credits).slice(0, 50).map(([id, value]) => (
+                  <div key={`payer:${id}`} className="lpa-table-row" style={{ gridTemplateColumns: "minmax(0,1fr) 90px 90px" }}>
+                    <span className="lpa-code">Payer {id}</span><span className="lpa-r">{value.events.toLocaleString("en-US")} events</span>
+                    <span className="lpa-r">{value.cost_credits.toLocaleString("en-US")}</span>
+                  </div>
+                ))}
+              </div>
+            </details> : null}
           </>
         ) : null}
       </div>
