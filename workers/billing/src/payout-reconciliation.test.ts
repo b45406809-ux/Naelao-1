@@ -49,6 +49,17 @@ function oversizedTransferResponse(): Response {
 describe("Stripe payout provider response boundaries", () => {
   afterEach(() => vi.unstubAllGlobals());
 
+  it("defers queued payouts without provider authorization and performs no request", async () => {
+    const { db, writes } = databaseStub();
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+
+    expect(await reconcileDeveloperPayouts({ PLATFORM_DB: db }, Date.now(), false))
+      .toEqual({ queued: 0, paid: 0, deferred: 1 });
+    expect(fetch).not.toHaveBeenCalled();
+    expect(writes.some((write) => write.sql.includes("status = 'paid'"))).toBe(false);
+  });
+
   it("keeps an oversized transfer response deferred instead of marking the payout paid", async () => {
     const { db, writes } = databaseStub();
     vi.stubGlobal("fetch", vi.fn()
