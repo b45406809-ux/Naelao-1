@@ -65,17 +65,26 @@ export const PLAN_LIMITS: Record<string, QuotaLimits> = {
 
 /** SQL gate fragments for atomically admitting an estimated LLM request beside real usage and
  * unexpired holds. Values are returned separately so the caller can append them to the D1 INSERT. */
-export function llmReservationAdmission(orgId: string, estimatedTokens: number, limits: QuotaLimits, allowOverage: boolean): { predicate: string; bindings: Array<string | number> } {
+export function llmReservationAdmission(orgId: string, estimatedTokens: number, limits: QuotaLimits, allowOverage: boolean, useDailyRollup = false): { predicate: string; bindings: Array<string | number> } {
   if (allowOverage) return { predicate: "1=1", bindings: [] };
-  const windows = [
-    { start: "datetime('now','start of day')", limit: limits.maxDailyTokens },
-    { start: "datetime('now','-7 days')", limit: limits.maxWeeklyTokens },
-    { start: "datetime('now','start of month')", limit: limits.maxMonthlyTokens },
-  ].filter((window): window is { start: string; limit: number } => typeof window.limit === "number" && window.limit > 0);
+  const windows: Array<{ kind: "day" | "week" | "month"; start: string; limit: number | undefined }> = [
+    { kind: "day", start: "datetime('now','start of day')", limit: limits.maxDailyTokens },
+    { kind: "week", start: "datetime('now','-7 days')", limit: limits.maxWeeklyTokens },
+    { kind: "month", start: "datetime('now','start of month')", limit: limits.maxMonthlyTokens },
+  ].filter((window): window is { kind: "day" | "week" | "month"; start: string; limit: number } => typeof window.limit === "number" && window.limit > 0);
   const bindings: Array<string | number> = [];
   const predicates = windows.map(window => {
-    bindings.push(estimatedTokens, orgId, orgId, orgId, window.limit);
-    return `? + COALESCE((SELECT SUM(quantity) FROM usage_events WHERE org_id=? AND event_type IN ('llm_tokens','decision_tokens') AND recorded_at>=${window.start} AND (schema_version<2 OR payer_kind='plan_quota')),0) + COALESCE((SELECT SUM(estimated_tokens) FROM llm_token_reservations WHERE org_id=? AND status='held' AND julianday(expires_at)>julianday('now') AND created_at>=${window.start}),0) + COALESCE((SELECT SUM(max_tokens) FROM decision_call_reservations WHERE org_id=? AND status IN ('held','uncertain') AND created_at>=${window.start}),0) <= ?`;
+    bindings.push(estimatedTokens);
+    const weekHourEnd = "CASE WHEN strftime('%M:%S',datetime('now','-7 days'))='00:00' THEN strftime('%Y-%m-%d %H:00:00',datetime('now','-7 days')) ELSE strftime('%Y-%m-%d %H:00:00',datetime('now','-7 days','+1 hour')) END";
+    const usage = useDailyRollup
+      ? window.kind === "week"
+        ? `COALESCE((SELECT SUM(total_quantity) FROM usage_quota_hourly WHERE org_id=? AND event_type IN ('llm_tokens','decision_tokens') AND usage_hour>=(${weekHourEnd})),0) + COALESCE((SELECT SUM(quantity) FROM usage_events WHERE org_id=? AND event_type IN ('llm_tokens','decision_tokens') AND recorded_at>=strftime('%Y-%m-%dT%H:%M:%fZ',${window.start}) AND recorded_at<strftime('%Y-%m-%dT%H:00:00.000Z',${weekHourEnd}) AND (schema_version<2 OR payer_kind='plan_quota')),0) + COALESCE((SELECT SUM(quantity) FROM usage_events WHERE org_id=? AND event_type IN ('llm_tokens','decision_tokens') AND recorded_at>=${window.start} AND recorded_at<(${weekHourEnd}) AND (schema_version<2 OR payer_kind='plan_quota')),0)`
+        : `COALESCE((SELECT SUM(total_quantity) FROM usage_quota_daily WHERE org_id=? AND event_type IN ('llm_tokens','decision_tokens') AND usage_day>=date('now',${window.kind === "day" ? "'start of day'" : "'start of month'"})),0)`
+      : `COALESCE((SELECT SUM(quantity) FROM usage_events WHERE org_id=? AND event_type IN ('llm_tokens','decision_tokens') AND recorded_at>=${window.start} AND (schema_version<2 OR payer_kind='plan_quota')),0)`;
+    bindings.push(orgId);
+    if (useDailyRollup && window.kind === "week") bindings.push(orgId, orgId);
+    bindings.push(orgId, orgId, window.limit as number);
+    return `? + ${usage} + COALESCE((SELECT SUM(estimated_tokens) FROM llm_token_reservations WHERE org_id=? AND status='held' AND julianday(expires_at)>julianday('now') AND created_at>=${window.start}),0) + COALESCE((SELECT SUM(max_tokens) FROM decision_call_reservations WHERE org_id=? AND status IN ('held','uncertain') AND created_at>=${window.start}),0) <= ?`;
   });
   return { predicate: predicates.length ? predicates.join(" AND ") : "1=1", bindings };
 }

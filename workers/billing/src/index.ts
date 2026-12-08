@@ -1000,12 +1000,27 @@ app.post("/internal/decisions/reservations/reserve", async (c) => {
   }
   const tier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
   const limits = PLAN_LIMITS[tier] ?? PLAN_LIMITS.free!;
-  const admission = llmReservationAdmission(orgId, body.max_tokens!, limits, await resolveAllowOverage(c.env.PLATFORM_DB, orgId));
-  const withinQuota = await c.env.PLATFORM_DB.prepare(`SELECT 1 WHERE ${admission.predicate}`).bind(...admission.bindings).first();
-  if (!withinQuota) return c.json({ error_code: "quota_exceeded" }, 402);
-  const inserted = await c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO decision_call_reservations(id,org_id,space_id,project_id,run_id,model_id,price_snapshot,input_usd_per_token,output_usd_per_token,max_tokens,max_credits,status,payer_id,originator_user_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,'held',?,?)`)
-    .bind(body.reservation_id, orgId, body.space_id, body.project_id ?? null, body.run_id, body.model_id, body.price_snapshot, body.input_usd_per_token, body.output_usd_per_token, body.max_tokens, body.max_credits, body.payer_id ?? orgId, body.originator_user_id ?? null).run();
-  if (!inserted.meta.changes) return c.json({ error_code: "reservation_conflict" }, 409);
+  const admission = llmReservationAdmission(orgId, body.max_tokens!, limits, await resolveAllowOverage(c.env.PLATFORM_DB, orgId), true);
+  const inserted = await c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO decision_call_reservations
+    (id,org_id,space_id,project_id,run_id,model_id,price_snapshot,input_usd_per_token,output_usd_per_token,max_tokens,max_credits,status,payer_id,originator_user_id)
+    SELECT ?,?,?,?,?,?,?,?,?,?,?,'held',?,? WHERE ${admission.predicate}`)
+    .bind(body.reservation_id, orgId, body.space_id, body.project_id ?? null, body.run_id, body.model_id, body.price_snapshot,
+      body.input_usd_per_token, body.output_usd_per_token, body.max_tokens, body.max_credits, body.payer_id ?? orgId,
+      body.originator_user_id ?? null, ...admission.bindings).run();
+  if (!inserted.meta.changes) {
+    const raced = await c.env.PLATFORM_DB.prepare("SELECT * FROM decision_call_reservations WHERE id=? AND org_id=?")
+      .bind(body.reservation_id, orgId).first<Record<string, unknown>>();
+    if (raced) {
+      const same = raced.run_id === body.run_id && raced.space_id === body.space_id && raced.project_id === (body.project_id ?? null)
+        && raced.model_id === body.model_id && raced.price_snapshot === body.price_snapshot && raced.max_tokens === body.max_tokens
+        && raced.max_credits === body.max_credits && raced.payer_id === (body.payer_id ?? orgId)
+        && raced.originator_user_id === (body.originator_user_id ?? null);
+      return same && raced.status === "held"
+        ? c.json({ reserved: true, reservation_id: body.reservation_id, status: raced.status, deduplicated: true })
+        : c.json({ error_code: raced.status === "uncertain" ? "reservation_outcome_uncertain" : "reservation_identity_conflict" }, 409);
+    }
+    return c.json({ error_code: "quota_exceeded" }, 402);
+  }
   await recordUsageEvent(c.env.QUOTA_CACHE, orgId, "llm_tokens");
   if (c.env.SPACES_WORKER) {
     c.executionCtx.waitUntil(recordPlanCreditWindowShadow(c.env, orgId, body.space_id, body.reservation_id, body.run_id,
@@ -1146,7 +1161,7 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
   const planTier = await resolvePlanTier(c.env.PLATFORM_DB, orgId);
   const allowOverage = await resolveAllowOverage(c.env.PLATFORM_DB, orgId);
   const limits = PLAN_LIMITS[planTier] ?? PLAN_LIMITS.free!;
-  const admission = llmReservationAdmission(orgId, tokens, limits, allowOverage);
+  const admission = llmReservationAdmission(orgId, tokens, limits, allowOverage, true);
   const binds: unknown[] = [id, orgId, spaceId, runId, tokens, body?.max_charge_micros ?? null, body?.project_id ?? null, body?.chat_id ?? null, new Date(Date.now() + expiresInSeconds * 1000).toISOString(),
     body?.service_identity_id ?? null, body?.service_authorization_revision ?? null,
     body?.payer_user_id ?? null, body?.bot_owner_id ?? null, body?.group_id ?? null, body?.payer_id ?? orgId, body?.originator_user_id ?? null, body?.chain_id ?? null];

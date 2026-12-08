@@ -24,11 +24,30 @@ function harness() {
     `CREATE TABLE llm_token_reservations(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT NOT NULL,run_id TEXT NOT NULL,estimated_tokens INTEGER NOT NULL,status TEXT NOT NULL,
       max_charge_micros INTEGER,created_at TEXT NOT NULL,expires_at TEXT NOT NULL)`,
     readFileSync(join(__dirname, "../../../infra/migrations/0340_credit_wallet_usage_micros.sql"), "utf8"),
+    readFileSync(join(__dirname, "../../../infra/migrations/0345_usage_quota_daily_rollups.sql"), "utf8"),
   ]);
   return db;
 }
 
 describe("decision settlement micro-USD recording", () => {
+  it("atomically admits only one concurrent Decision hold at the free daily limit", async () => {
+    const db = harness();
+    const token = await mintInternalToken(secret, tenant);
+    const priceSnapshot = new Date().toISOString();
+    const reserve = (id: string) => worker.fetch!(new Request("https://billing.test/internal/decisions/reservations/reserve", {
+      method: "POST", headers: { "content-type": "application/json", "x-naelao-tenant-id": tenant, "x-naelao-internal-token": token },
+      body: JSON.stringify({ reservation_id: id, run_id: id, space_id: "space-1", model_id: "openrouter/vendor/model",
+        price_snapshot: priceSnapshot, input_usd_per_token: 0.000001, output_usd_per_token: 0.000001, max_tokens: 600_000, max_credits: 5 }),
+    }), {
+      ENVIRONMENT: "test", PLATFORM_SECRET: secret, PLATFORM_DB: db,
+      QUOTA_CACHE: { get: async () => null, put: async () => undefined, delete: async () => undefined },
+    } as never, {} as never);
+    const responses = await Promise.all([reserve("race-a"), reserve("race-b")]);
+    expect(responses.map(response => response.status).sort()).toEqual([201, 402]);
+    expect(db.db.prepare("SELECT COALESCE(SUM(max_tokens),0) AS held FROM decision_call_reservations WHERE status='held'").get())
+      .toEqual({ held: 600_000 });
+  });
+
   it("logs Decision reservation window refusals in non-blocking shadow mode", async () => {
     const db = harness();
     const tasks: Promise<unknown>[] = [];

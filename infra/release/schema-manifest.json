@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0344_openrouter_reconciliation_reports",
+  "requiredSchemaVersion": "0345_usage_quota_daily_rollups",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1379,6 +1379,10 @@
     {
       "filename": "0344_openrouter_reconciliation_reports.sql",
       "sha256": "271ac818af3440f3ccda3f2ac7295a8465f4300068d9e3a2e43563618d7043d6"
+    },
+    {
+      "filename": "0345_usage_quota_daily_rollups.sql",
+      "sha256": "9f04679d71fe42fd7547c6fa70959603fdd5e44ee380518315d1534a4fdd9e3e"
     }
   ]
 }

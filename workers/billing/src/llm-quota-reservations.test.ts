@@ -34,4 +34,70 @@ describe("monthly LLM quota reservations", () => {
     const admission = llmReservationAdmission("org-a", 90, limits, false);
     expect(storage.sql.exec(`SELECT 1 WHERE ${admission.predicate}`, ...admission.bindings).toArray()).toHaveLength(1);
   });
+
+  it("rolls up eligible usage, tracks insert/update/delete, and matches raw window decisions", () => {
+    const storage = createDOStorage();
+    storage.sql.exec(`CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT,event_type TEXT,quantity INTEGER,recorded_at TEXT,
+      schema_version INTEGER NOT NULL DEFAULT 1,payer_kind TEXT);
+      CREATE TABLE llm_token_reservations(id TEXT PRIMARY KEY,org_id TEXT,status TEXT,expires_at TEXT,estimated_tokens INTEGER,created_at TEXT DEFAULT(datetime('now')));
+      CREATE TABLE decision_call_reservations(org_id TEXT,status TEXT,created_at TEXT,max_tokens INTEGER);`);
+    storage.sql.exec(`INSERT INTO usage_events(id,org_id,event_type,quantity,recorded_at,schema_version,payer_kind) VALUES
+      ('today-plan','org-a','llm_tokens',10,datetime('now'),2,'plan_quota'),
+      ('today-legacy','org-a','decision_tokens',5,datetime('now'),1,NULL),
+      ('today-platform','org-a','llm_tokens',900,datetime('now'),2,'platform'),
+      ('week-plan','org-a','llm_tokens',20,datetime('now','-2 days'),2,'plan_quota'),
+      ('older-plan','org-a','llm_tokens',30,datetime('now','-8 days'),2,'plan_quota'),
+      ('other-org','org-b','llm_tokens',700,datetime('now'),2,'plan_quota');`);
+    storage.sql.exec(readFileSync(join(__dirname, "../../../infra/migrations/0345_usage_quota_daily_rollups.sql"), "utf8"));
+    expect(storage.sql.exec("SELECT event_type,usage_day,total_quantity FROM usage_quota_daily WHERE org_id='org-a' ORDER BY usage_day,event_type").toArray())
+      .toHaveLength(4);
+    expect(storage.sql.exec("SELECT total_quantity FROM usage_quota_hourly WHERE org_id='org-a' AND event_type='llm_tokens' AND usage_hour=strftime('%Y-%m-%d %H:00:00',datetime('now'))").toArray())
+      .toEqual([{ total_quantity: 10 }]);
+
+    const today = new Date().toISOString().slice(0, 10);
+    storage.sql.exec("INSERT INTO usage_events(id,org_id,event_type,quantity,recorded_at,schema_version,payer_kind) VALUES('new','org-a','llm_tokens',7,?,2,'plan_quota')", `${today}T12:00:00.000Z`);
+    expect(storage.sql.exec("SELECT total_quantity FROM usage_quota_daily WHERE org_id='org-a' AND event_type='llm_tokens' AND usage_day=?", today).toArray())
+      .toEqual([{ total_quantity: 17 }]);
+    expect(storage.sql.exec("SELECT total_quantity FROM usage_quota_hourly WHERE org_id='org-a' AND event_type='llm_tokens' AND usage_hour=strftime('%Y-%m-%d %H:00:00',?)", `${today}T12:00:00.000Z`).toArray())
+      .toEqual([{ total_quantity: 7 }]);
+    storage.sql.exec("UPDATE usage_events SET quantity=9,payer_kind='platform' WHERE id='new'");
+    expect(storage.sql.exec("SELECT total_quantity FROM usage_quota_daily WHERE org_id='org-a' AND event_type='llm_tokens' AND usage_day=?", today).toArray())
+      .toEqual([{ total_quantity: 10 }]);
+    storage.sql.exec("UPDATE usage_events SET payer_kind='plan_quota' WHERE id='new'");
+    storage.sql.exec("DELETE FROM usage_events WHERE id='new'");
+    expect(storage.sql.exec("SELECT total_quantity FROM usage_quota_daily WHERE org_id='org-a' AND event_type='llm_tokens' AND usage_day=?", today).toArray())
+      .toEqual([{ total_quantity: 10 }]);
+
+    const limits: QuotaLimits = { maxSpaces: 0, maxKbDocs: 0, maxApiCallsPerMonth: 0, maxMonthlyTokens: 100,
+      maxMonthlyInfraCredits: 0, maxDailyTokens: 20, maxWeeklyTokens: 40 };
+    for (const estimate of [5, 6, 15, 16, 40]) {
+      const raw = llmReservationAdmission("org-a", estimate, limits, false);
+      const rollup = llmReservationAdmission("org-a", estimate, limits, false, true);
+      expect(storage.sql.exec(`SELECT 1 WHERE ${rollup.predicate}`, ...rollup.bindings).toArray().length)
+        .toBe(storage.sql.exec(`SELECT 1 WHERE ${raw.predicate}`, ...raw.bindings).toArray().length);
+    }
+  });
+
+  it("preserves the rolling week boundary across ISO and SQLite timestamps", () => {
+    const storage = createDOStorage();
+    storage.sql.exec(`CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT,event_type TEXT,quantity INTEGER,recorded_at TEXT,
+      schema_version INTEGER NOT NULL DEFAULT 1,payer_kind TEXT);
+      CREATE TABLE llm_token_reservations(id TEXT PRIMARY KEY,org_id TEXT,status TEXT,expires_at TEXT,estimated_tokens INTEGER,created_at TEXT DEFAULT(datetime('now')));
+      CREATE TABLE decision_call_reservations(org_id TEXT,status TEXT,created_at TEXT,max_tokens INTEGER);`);
+    storage.sql.exec(`INSERT INTO usage_events(id,org_id,event_type,quantity,recorded_at,schema_version,payer_kind) VALUES
+      ('before-sql','org-a','llm_tokens',100,datetime('now','-7 days','-1 second'),2,'plan_quota'),
+      ('edge-sql','org-a','llm_tokens',10,datetime('now','-7 days'),2,'plan_quota'),
+      ('after-sql','org-a','llm_tokens',20,datetime('now','-7 days','+1 second'),2,'plan_quota'),
+      ('edge-iso','org-a','decision_tokens',30,strftime('%Y-%m-%dT%H:%M:%fZ',datetime('now','-7 days')),2,'plan_quota'),
+      ('after-iso','org-a','decision_tokens',40,strftime('%Y-%m-%dT%H:%M:%fZ',datetime('now','-7 days','+1 second')),2,'plan_quota');`);
+    storage.sql.exec(readFileSync(join(__dirname, "../../../infra/migrations/0345_usage_quota_daily_rollups.sql"), "utf8"));
+    const limits: QuotaLimits = { maxSpaces: 0, maxKbDocs: 0, maxApiCallsPerMonth: 0, maxMonthlyTokens: 10_000,
+      maxMonthlyInfraCredits: 0, maxDailyTokens: 10_000, maxWeeklyTokens: 1_000 };
+    for (const estimate of [1, 9, 10, 11, 59, 60, 61, 100]) {
+      const raw = llmReservationAdmission("org-a", estimate, limits, false);
+      const rollup = llmReservationAdmission("org-a", estimate, limits, false, true);
+      expect(storage.sql.exec(`SELECT 1 WHERE ${rollup.predicate}`, ...rollup.bindings).toArray().length)
+        .toBe(storage.sql.exec(`SELECT 1 WHERE ${raw.predicate}`, ...raw.bindings).toArray().length);
+    }
+  });
 });
