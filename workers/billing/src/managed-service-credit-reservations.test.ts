@@ -300,6 +300,20 @@ describe("generic micro-USD usage receipt", () => {
   });
 });
 
+describe("generic final-price plan usage wallet journal", () => {
+  it("journals canonical plan-quota infra rows once across event-hash replay", async () => {
+    const h = harness();
+    const body = { schema_version: 2, event_type: "infra_credits", quantity: 3, unit: "credits", space_id: "space-a",
+      run_id: "agent-run-a", charge_micros: 30_000, provider_cost_micros: 12_000, price_status: "priced",
+      payer_kind: "plan_quota", decision: "charged", idempotency_key: "agent-run-a:infra" };
+    expect((await h.post("/billing/usage", body)).status).toBe(201);
+    expect((await h.post("/billing/usage", body)).status).toBe(200);
+    expect(h.db.db.prepare("SELECT usage_event_id,payer_id,charge_micros,provider_cost_micros FROM credit_wallet_usage_ledger").get())
+      .toMatchObject({ payer_id: "org-a", charge_micros: 30_000, provider_cost_micros: 12_000 });
+    expect(h.db.db.prepare("SELECT COUNT(*) AS count FROM credit_wallet_usage_ledger").get()).toEqual({ count: 1 });
+  });
+});
+
 describe("owner-scoped delegated worker usage summary", () => {
   it("uses micro-USD charges in project and worker credit displays", async () => {
     const h = harness();

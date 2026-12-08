@@ -822,6 +822,14 @@ app.post("/billing/usage", async (c) => {
     outputTokens: body.output_tokens,
   });
 
+  // Resolve the canonical row by tenant-scoped event hash so retries repair the wallet journal
+  // even though this generic ingestion route assigns a fresh candidate row ID on each attempt.
+  if (["llm_tokens", "project_llm_tokens", "decision_tokens", "stt_seconds", "infra_credits"].includes(body.event_type)) {
+    const canonical = await c.env.PLATFORM_DB.prepare("SELECT id FROM usage_events WHERE org_id=? AND event_hash=?")
+      .bind(orgId, eventHash).first<{ id: string }>();
+    if (canonical) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, canonical.id);
+  }
+
   // If INSERT was ignored (duplicate), return success without re-enqueuing
   if (!result.inserted) {
     return c.json({ recorded: false, deduplicated: true, id }, 200);
