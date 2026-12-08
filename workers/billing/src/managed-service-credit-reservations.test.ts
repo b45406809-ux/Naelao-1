@@ -47,6 +47,7 @@ function harness(planTier = "free", composed?: boolean) {
     readFileSync(join(__dirname, "../../../infra/migrations/0007_billing_meters.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0032_usage_events_idempotency.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0081_workflow_budget_reservations.sql"), "utf8"),
+    readFileSync(join(__dirname, "../../../infra/migrations/0333_workflow_reservation_originator.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0098_llm_token_reservations.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0328_llm_token_reservations_max_charge_micros.sql"), "utf8"),
     readFileSync(join(__dirname, "../../../infra/migrations/0329_llm_token_reservations_project_attribution.sql"), "utf8"),
@@ -489,7 +490,7 @@ describe.each([false, true])("managed service credit reservations (MANAGED_OFFER
   it("enforces owner-pinned installation monthly ceilings across holds, settlement, replay, and uncertainty", async () => {
     const h = harness();
     const base = { reservation_id: "extension-run-a", workflow_id: "extension-run-a", space_id: "space-a", budget_key: "extension:install-a",
-      project_id: "project-a", installation_id: "install-a", installation_budget_credits: 10, installation_budget_revision: 3, credits: 6 };
+      project_id: "project-a", installation_id: "install-a", installation_budget_credits: 10, installation_budget_revision: 3, originator_user_id: "user-a", credits: 6 };
     const held = await h.post("/internal/workflows/budget/reserve", base);
     expect(held.status).toBe(201);
     expect(await held.json()).toMatchObject({ reserved: true, status: "held", credits: 6,
@@ -505,8 +506,9 @@ describe.each([false, true])("managed service credit reservations (MANAGED_OFFER
     // as settled installation usage, rather than reusing the same capacity.
     const settled = await h.post("/internal/workflows/budget/settle", { reservation_id: base.reservation_id, quantity: 6 });
     expect(settled.status).toBe(200);
-    expect(await h.db.prepare("SELECT installation_id,quantity,cost_credits,charge_micros,provider_cost_micros FROM usage_events WHERE run_id=? AND event_type='infra_credits'")
-      .bind(base.workflow_id).first()).toMatchObject({ installation_id: "install-a", quantity: 6, cost_credits: null, charge_micros: 60_000, provider_cost_micros: null });
+    expect(await h.db.prepare("SELECT installation_id,quantity,cost_credits,charge_micros,provider_cost_micros,payer_id,originator_user_id FROM usage_events WHERE run_id=? AND event_type='infra_credits'")
+      .bind(base.workflow_id).first()).toMatchObject({ installation_id: "install-a", quantity: 6, cost_credits: null, charge_micros: 60_000, provider_cost_micros: null,
+        payer_id: "org-a", originator_user_id: "user-a" });
     const blockedBySettled = await h.post("/internal/workflows/budget/reserve", { ...base,
       reservation_id: "extension-run-c", workflow_id: "extension-run-c", credits: 5 });
     expect(blockedBySettled.status).toBe(402);

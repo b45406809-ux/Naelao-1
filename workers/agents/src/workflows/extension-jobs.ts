@@ -116,7 +116,7 @@ export async function enqueueExtensionJob(env: ExtensionJobEnvironment, input: {
     reserved = true;
     await reserveWorkflowBudget(env as never, input.identity.tenantId, input.identity.spaceId, workflowRunId, undefined,
       budget.runCredits, deadlineAt, { projectId: input.identity.projectId, installationId: input.identity.installationId,
-        installationBudgetCredits: budget.monthlyCredits, installationBudgetRevision: budget.revision });
+        installationBudgetCredits: budget.monthlyCredits, installationBudgetRevision: budget.revision, originatorUserId: input.identity.actorId });
     const now = Date.now();
     const manifestSha256 = input.grant.manifest_sha256;
     const resourceSha256 = input.grant.resource_sha256;

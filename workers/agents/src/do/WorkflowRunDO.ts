@@ -67,7 +67,8 @@ export class WorkflowRunDO extends DurableObject<DurableWorkflowHostEnv> {
     await reserveWorkflowBudget(this.env as Env, record.identity.tenantId, record.identity.spaceId, record.identity.runId, record.budgetKey, record.budgetCredits, record.identity.expiresAt,
       { ...(record.identity.projectId ? { projectId: record.identity.projectId } : {}), ...(record.identity.installationId ? { installationId: record.identity.installationId } : {}),
         ...(record.installationBudgetCredits !== undefined ? { installationBudgetCredits: record.installationBudgetCredits } : {}),
-        ...(record.installationBudgetRevision !== undefined ? { installationBudgetRevision: record.installationBudgetRevision } : {}) });
+        ...(record.installationBudgetRevision !== undefined ? { installationBudgetRevision: record.installationBudgetRevision } : {}),
+        originatorUserId: record.identity.actorId });
     try { await this.authorize(record.identity.runId, true); }
     catch (error) {
       await finalizeWorkflowBudget(this.env as Env, record.identity.tenantId, record.identity.runId, "release");
@@ -263,7 +264,7 @@ export class WorkflowRunDO extends DurableObject<DurableWorkflowHostEnv> {
       catch { throw new Error("workflow_effect_result_invalid_or_too_large"); }
       const pointer = await this.putArtifact(runId, result);
       const credits = await reportWorkflowStepInfraUsage(this.env as Env, identity.tenantId, identity.spaceId, Date.now() - started, runId + ":" + key, false,
-        { ...(identity.projectId ? { projectId: identity.projectId } : {}), ...(identity.installationId ? { installationId: identity.installationId } : {}), runId });
+        { ...(identity.projectId ? { projectId: identity.projectId } : {}), ...(identity.installationId ? { installationId: identity.installationId } : {}), runId, originatorUserId: identity.actorId });
       let pricedUnits: { unit: "request" | "job" | "byte"; units: number } | undefined;
       if (resourceReceipt && identity.projectId && identity.installationId) {
         const responseBytes = new TextEncoder().encode(JSON.stringify(result)).byteLength;
@@ -329,7 +330,8 @@ export class WorkflowRunDO extends DurableObject<DurableWorkflowHostEnv> {
     await reserveWorkflowBudget(this.env as Env, record.identity.tenantId, record.identity.spaceId, record.identity.runId, record.budgetKey, record.budgetCredits, record.identity.expiresAt,
       { ...(record.identity.projectId ? { projectId: record.identity.projectId } : {}), ...(record.identity.installationId ? { installationId: record.identity.installationId } : {}),
         ...(record.installationBudgetCredits !== undefined ? { installationBudgetCredits: record.installationBudgetCredits } : {}),
-        ...(record.installationBudgetRevision !== undefined ? { installationBudgetRevision: record.installationBudgetRevision } : {}) });
+        ...(record.installationBudgetRevision !== undefined ? { installationBudgetRevision: record.installationBudgetRevision } : {}),
+        originatorUserId: record.identity.actorId });
     try { await this.authorize(record.identity.runId, true); }
     catch (error) {
       await finalizeWorkflowBudget(this.env as Env, record.identity.tenantId, record.identity.runId, "release");

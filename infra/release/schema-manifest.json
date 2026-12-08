@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0332_managed_service_reservation_originator",
+  "requiredSchemaVersion": "0333_workflow_reservation_originator",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1331,6 +1331,10 @@
     {
       "filename": "0332_managed_service_reservation_originator.sql",
       "sha256": "16e3d7628324db2e69487332bab37ef146fb10f74958e657fc5b5d3422fdb1e6"
+    },
+    {
+      "filename": "0333_workflow_reservation_originator.sql",
+      "sha256": "7e9464111444af6997e2f30a5c86e339d017d182b077115d793cf2d16dee0844"
     }
   ]
 }

@@ -17,6 +17,7 @@ export interface WorkflowUsageDimensions {
   installationBudgetRevision?: number;
   runtimeTier?: number;
   runId?: string;
+  originatorUserId?: string;
 }
 
 /** Persist resource units separately from the flat Workflow-step credit charge. These rows are
@@ -75,6 +76,7 @@ export async function reportWorkflowStepInfraUsage(
         ...(dimensions.installationId ? { installation_id: dimensions.installationId } : {}),
         ...(dimensions.runtimeTier ? { runtime_tier: dimensions.runtimeTier } : {}),
         ...(dimensions.runId ? { run_id: dimensions.runId } : {}),
+        ...(dimensions.originatorUserId ? { originator_user_id: dimensions.originatorUserId } : {}),
         payer_kind: "plan_quota", decision: "charged", idempotency_key: idempotencyKey }),
     }));
   } catch {
@@ -105,6 +107,7 @@ export async function reserveWorkflowBudget(
       ...(dimensions.installationBudgetCredits !== undefined ? { installation_budget_credits: dimensions.installationBudgetCredits } : {}),
       ...(dimensions.installationBudgetRevision !== undefined ? { installation_budget_revision: dimensions.installationBudgetRevision } : {}),
       ...(dimensions.runtimeTier ? { runtime_tier: dimensions.runtimeTier } : {}),
+      ...(dimensions.originatorUserId ? { originator_user_id: dimensions.originatorUserId } : {}),
       ...(expiresAt ? { expires_at: new Date(expiresAt).toISOString() } : {}) }),
   }));
   if (!response.ok) throw new Error(`workflow budget reservation failed (${response.status})`);

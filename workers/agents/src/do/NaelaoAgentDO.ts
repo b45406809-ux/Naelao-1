@@ -3457,7 +3457,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (!this.env.BILLING_WORKER || !userId || !env.runId || !await nativeGrantActive({ tenantId, spaceId, projectId, userId, agentId, runId: env.runId })) throw new Error("external_environment_admission_denied");
       await reserveWorkflowBudget(this.env as unknown as import("../env.js").Env, tenantId, spaceId, reservationId,
         `external-environment:${projectId ?? "assistant"}:${agentId}`, 1, Date.now() + 10 * 60_000,
-        { ...(projectId ? { projectId } : {}), runtimeTier: 6, runId: reservationId });
+        { ...(projectId ? { projectId } : {}), runtimeTier: 6, runId: reservationId, originatorUserId: userId });
     };
     env.finalizeExternalEnvironment = async (reservationId, action, usedCredits) => {
       if (!this.env.BILLING_WORKER) throw new Error("external_environment_billing_unavailable");
@@ -5098,7 +5098,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           const billingHeaders = await this.internalHeaders(tenantId, { "content-type": "application/json" });
           const reserve = await this.env.BILLING_WORKER.fetch(new Request("http://billing-worker/internal/workflows/budget/reserve", {
             method: "POST", headers: billingHeaders,
-            body: JSON.stringify({ reservation_id: reservationId, workflow_id: reservationId, space_id: spaceId, budget_key: "model_race", credits: Math.ceil(credits) }),
+            body: JSON.stringify({ reservation_id: reservationId, workflow_id: reservationId, space_id: spaceId, budget_key: "model_race", credits: Math.ceil(credits), originator_user_id: userId }),
           }));
           if (!reserve.ok) throw new Error(`model race credit escrow unavailable (${reserve.status})`);
           return {
