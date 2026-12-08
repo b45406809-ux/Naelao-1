@@ -11,6 +11,7 @@
  */
 import { z } from "zod";
 import { isDunningEventMessage } from "./managed-billing-events.js";
+import { NOTIFICATION_ALERT_KINDS } from "./notification-preferences.js";
 
 /** `{ [K]?: T | undefined }` -> `{ [K]?: T }` so the inferred type is usable under `exactOptionalPropertyTypes`. */
 export type Normalize<T> = { [K in keyof T]: Exclude<T[K], undefined> };
@@ -39,6 +40,7 @@ export const NotifyRequestSchema = z.object({
   message: z.string().optional(),
   actions: z.array(z.object({ id: z.string(), label: z.string() })).optional(),
   user_id: z.string().optional(),
+  alert_kind: z.enum(NOTIFICATION_ALERT_KINDS).optional(),
   notification_id: z.string().regex(/^[A-Za-z0-9._:-]{1,200}$/).optional(),
   installation_id: z.string().optional(),
   provider_connection_id: z.string().optional(),

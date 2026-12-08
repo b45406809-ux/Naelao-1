@@ -103,6 +103,8 @@ describe("NotifyRequestSchema: every /internal/notify producer sends only declar
 
   it("accepts a representative real request and rejects an invented field or bad notification_id", () => {
     expect(NotifyRequestSchema.safeParse({ channel: "email", to: "a@b.co", subject: "s", body: "b", notification_id: "n:1" }).success).toBe(true);
+    expect(NotifyRequestSchema.safeParse({ channel: "web_push", space_id: "s1", user_id: "u1", alert_kind: "failure", notification_id: "x:f1" }).success).toBe(true);
+    expect(NotifyRequestSchema.safeParse({ channel: "web_push", alert_kind: "urgent" }).success).toBe(false);
     expect(NotifyRequestSchema.safeParse({ channel: "email", spaceId: "x" }).success).toBe(false);
     expect(NotifyRequestSchema.safeParse({ notification_id: "bad id!" }).success).toBe(false);
   });
