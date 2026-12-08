@@ -9,6 +9,7 @@ import { makeStatefulDoNamespace } from "./helpers/fake-do-namespace.js";
 import { app as agentsApp } from "../../workers/agents/src/index.js";
 import type { AgentsEnv } from "../../workers/agents/src/index.js";
 import { mintInternalToken } from "@naelao/http";
+import { DEFAULT_WORKING_MODEL } from "@naelao/billing-core";
 
 // §A1.28: the model switcher. `productConfig.modelConfig.model` is a per-space config_json
 // override (the same convention memberBilling/pricingConfig/catalog already use), validated
@@ -88,12 +89,12 @@ describe("PATCH /spaces/:spaceId/model-config — model allowlist", () => {
     const env = makeSpacesEnv();
     const spaceId = seedModelConfigSpace(env);
     const ok = await spacesWorker.fetch(
-      await req(`/spaces/${spaceId}/model-config`, { method: "PATCH", tenant: "tenant-1", body: { model: "claude-opus-4-8" } }),
+      await req(`/spaces/${spaceId}/model-config`, { method: "PATCH", tenant: "tenant-1", body: { model: "openrouter/anthropic/claude-opus-5.5" } }),
       env as never, execCtx
     );
     expect(ok.status).toBe(200);
     const fetched = env.fakeDb.db.prepare("SELECT config_json FROM spaces WHERE id=?").get(spaceId) as { config_json: string };
-    expect(JSON.parse(fetched.config_json).productConfig.modelConfig.model).toBe("claude-opus-4-8");
+    expect(JSON.parse(fetched.config_json).productConfig.modelConfig.model).toBe("openrouter/anthropic/claude-opus-5.5");
   });
 });
 
@@ -130,6 +131,7 @@ describe("POST /agent/run — resolves the configured model, not the dead spacet
       },
     };
     const env = {
+      OPENROUTER_API_KEY: "test-only-key-never-dispatched",
       ANTHROPIC_API_KEY: "test-key",
       PLATFORM_SECRET: SECRET,
       NAELAO_AGENT_DO: { idFromName: (name: string) => ({ toString: () => name }), get: () => agentDoStub },
@@ -165,25 +167,22 @@ describe("POST /agent/run — resolves the configured model, not the dead spacet
   }
 
   it("uses the builder-configured model from productConfig.modelConfig.model", async () => {
-    const { env, calls } = makeAgentsEnv(JSON.stringify({ productConfig: { modelConfig: { model: "claude-opus-4-8" } } }));
+    const { env, calls } = makeAgentsEnv(JSON.stringify({ productConfig: { modelConfig: { model: "openrouter/deepseek/deepseek-v4.1-flash-1017" } } }));
     await runReq(env, "hello");
-    expect((calls[0]!.body as { model?: string }).model).toBe("claude-opus-4-8");
+    expect((calls[0]!.body as { model?: string }).model).toBe("openrouter/deepseek/deepseek-v4.1-flash-1017");
   });
 
-  // item 79: this used to be a bare "claude-sonnet-4-6" literal at each fallback site — on an
-  // account with no Anthropic provider on its AI Gateway (Workers AI only, item 68), that string
-  // 404'd with "Model not found" on every product that never explicitly configured a model.
-  // DEFAULT_WORKING_MODEL (@naelao/billing-core) is the one guaranteed to resolve everywhere.
+  // The fallback tracks the active curated default so this fixture catches stale model IDs.
   it("falls back to DEFAULT_WORKING_MODEL when no model is configured", async () => {
     const { env, calls } = makeAgentsEnv("{}");
     await runReq(env, "hello");
-    expect((calls[0]!.body as { model?: string }).model).toBe("@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+    expect((calls[0]!.body as { model?: string }).model).toBe(DEFAULT_WORKING_MODEL);
   });
 
   it("falls back to DEFAULT_WORKING_MODEL when config_json is malformed", async () => {
     const { env, calls } = makeAgentsEnv("{not valid json");
     await runReq(env, "hello");
-    expect((calls[0]!.body as { model?: string }).model).toBe("@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+    expect((calls[0]!.body as { model?: string }).model).toBe(DEFAULT_WORKING_MODEL);
   });
 
   // §A1 Harness Excellence (chat UI parity): the model switcher's capability-config card lets a
@@ -191,24 +190,23 @@ describe("POST /agent/run — resolves the configured model, not the dead spacet
   // model actually runs, not just the raw request body's own model field.
   describe("reasoning_effort — validated against the model that actually runs", () => {
     it("rejects a level the resolved model doesn't offer", async () => {
-      const { env } = makeAgentsEnv("{}"); // resolves to DEFAULT_WORKING_MODEL (Llama — no reasoning at all)
+      const { env } = makeAgentsEnv("{}"); // GLM 5.3 Flash supports light/deep, not high.
       const res = await runReq(env, "hello", { reasoning_effort: "high" });
       expect(res.status).toBe(400);
     });
 
     it("rejects a level valid for a DIFFERENT model than the one this run actually resolves to", async () => {
-      const { env } = makeAgentsEnv(JSON.stringify({ productConfig: { modelConfig: { model: "@cf/openai/gpt-oss-120b" } } }));
-      // "max" is glm-5.2's level, not gpt-oss-120b's (low/medium/high) — must be rejected even
-      // though it's a real level for SOME model in the registry.
+      const { env } = makeAgentsEnv(JSON.stringify({ productConfig: { modelConfig: { model: "openrouter/deepseek/deepseek-v4.1-flash-1017" } } }));
+      // This curated model has no native reasoning-effort levels, so "max" must be rejected.
       const res = await runReq(env, "hello", { reasoning_effort: "max" });
       expect(res.status).toBe(400);
     });
 
     it("accepts and forwards a level the resolved model genuinely offers", async () => {
-      const { env, calls } = makeAgentsEnv(JSON.stringify({ productConfig: { modelConfig: { model: "@cf/openai/gpt-oss-120b" } } }));
-      const res = await runReq(env, "hello", { reasoning_effort: "medium" });
+      const { env, calls } = makeAgentsEnv(JSON.stringify({ productConfig: { modelConfig: { model: "openrouter/z-ai/glm-5.3-flash" } } }));
+      const res = await runReq(env, "hello", { reasoning_effort: "deep" });
       expect(res.status).toBe(200);
-      expect((calls[0]!.body as { reasoningEffort?: string }).reasoningEffort).toBe("medium");
+      expect((calls[0]!.body as { reasoningEffort?: string }).reasoningEffort).toBe("deep");
     });
 
     it("omitting reasoning_effort entirely is unaffected (the common case — most runs don't set one)", async () => {
@@ -226,7 +224,7 @@ describe("POST /agent/run — resolves the configured model, not the dead spacet
     // unlike `reasoning_effort` above, which is the model's own native wire param and correctly
     // stays model-specific.
     it("accepts ultra even on a model with no native thinking mode", async () => {
-      const { env, calls } = makeAgentsEnv("{}"); // DEFAULT_WORKING_MODEL, NO_REASONING
+      const { env, calls } = makeAgentsEnv(JSON.stringify({ productConfig: { modelConfig: { model: "openrouter/deepseek/deepseek-v4.1-flash-1017" } } }));
       const res = await runReq(env, "hello", { effort: "ultra" });
       expect(res.status).toBe(200);
       expect((calls[0]!.body as { effort?: string }).effort).toBe("ultra");
@@ -246,7 +244,7 @@ describe("POST /agent/run — resolves the configured model, not the dead spacet
     });
 
     it("defaults to the business's own stored effort when the request omits one", async () => {
-      const { env, calls } = makeAgentsEnv(JSON.stringify({ productConfig: { modelConfig: { model: "@cf/openai/gpt-oss-120b", effort: "high" } } }));
+      const { env, calls } = makeAgentsEnv(JSON.stringify({ productConfig: { modelConfig: { model: "openrouter/deepseek/deepseek-v4.1-flash-1017", effort: "high" } } }));
       const res = await runReq(env, "hello");
       expect(res.status).toBe(200);
       expect((calls[0]!.body as { effort?: string }).effort).toBe("high");
@@ -260,7 +258,7 @@ describe("POST /agent/run — resolves the configured model, not the dead spacet
     });
 
     it("an explicit request-level effort overrides the business's stored default", async () => {
-      const { env, calls } = makeAgentsEnv(JSON.stringify({ productConfig: { modelConfig: { model: "@cf/openai/gpt-oss-120b", effort: "high" } } }));
+      const { env, calls } = makeAgentsEnv(JSON.stringify({ productConfig: { modelConfig: { model: "openrouter/deepseek/deepseek-v4.1-flash-1017", effort: "high" } } }));
       const res = await runReq(env, "hello", { effort: "low" });
       expect(res.status).toBe(200);
       expect((calls[0]!.body as { effort?: string }).effort).toBe("low");
@@ -269,16 +267,14 @@ describe("POST /agent/run — resolves the configured model, not the dead spacet
 });
 
 describe("PATCH /spaces/:spaceId/model-config — effort validated alongside model", () => {
-  // Regression: this pair used to 400 ("effort 'ultra' is not offered by model ..."), which is the
-  // reported bug — Effort's delegation ceiling applies to every model, including one with no
-  // thinking mode of its own, so ultra must be settable here.
+  // Effort's delegation ceiling applies independently of native reasoning support.
   it("accepts ultra on a model with no native thinking mode", async () => {
     const env = makeSpacesEnv();
     const spaceId = seedModelConfigSpace(env);
     const res = await spacesWorker.fetch(
       await req(`/spaces/${spaceId}/model-config`, {
         method: "PATCH", tenant: "tenant-1",
-        body: { model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", effort: "ultra" },
+        body: { model: "openrouter/deepseek/deepseek-v4.1-flash-1017", effort: "ultra" },
       }),
       env as never, execCtx
     );
@@ -291,7 +287,7 @@ describe("PATCH /spaces/:spaceId/model-config — effort validated alongside mod
     const res = await spacesWorker.fetch(
       await req(`/spaces/${spaceId}/model-config`, {
         method: "PATCH", tenant: "tenant-1",
-        body: { model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", effort: "turbo" },
+        body: { model: "openrouter/deepseek/deepseek-v4.1-flash-1017", effort: "turbo" },
       }),
       env as never, execCtx
     );
@@ -304,15 +300,15 @@ describe("PATCH /spaces/:spaceId/model-config — effort validated alongside mod
     const ok = await spacesWorker.fetch(
       await req(`/spaces/${spaceId}/model-config`, {
         method: "PATCH", tenant: "tenant-1",
-        body: { model: "@cf/openai/gpt-oss-120b", effort: "high" },
+        body: { model: "openrouter/deepseek/deepseek-v4.1-flash-1017", effort: "high" },
       }),
       env as never, execCtx
     );
     expect(ok.status).toBe(200);
     const body = await ok.json() as { model: string; effort?: string };
-    expect(body.model).toBe("@cf/openai/gpt-oss-120b");
+    expect(body.model).toBe("openrouter/deepseek/deepseek-v4.1-flash-1017");
     expect(body.effort).toBe("high");
     const saved = env.fakeDb.db.prepare("SELECT config_json FROM spaces WHERE id=?").get(spaceId) as { config_json: string };
-    expect(JSON.parse(saved.config_json).productConfig.modelConfig).toEqual({ model: "@cf/openai/gpt-oss-120b", effort: "high" });
+    expect(JSON.parse(saved.config_json).productConfig.modelConfig).toEqual({ model: "openrouter/deepseek/deepseek-v4.1-flash-1017", effort: "high" });
   });
 });
