@@ -42,7 +42,7 @@ function makeEnv(opts: {
           total_content_chars: messages.reduce((sum, message) => sum + message.content.length, 0) });
       }
       if (url.pathname.endsWith("/compact-scope")) return Response.json({ project_id: null, owned_by_caller: false, private_scratchpad: false });
-      if (url.pathname.endsWith("/projects/project-private/members")) return Response.json({ data: [] });
+      if (url.pathname.endsWith("/projects/project-private/assistant-access")) return Response.json({ effective_role: null });
       if (url.pathname.endsWith("/members")) return Response.json({ data: [{ user_id: "user-1", role: "owner" }] });
       return new Response("not found", { status: 404 });
     },
@@ -96,7 +96,7 @@ describe("GET .../sessions/:sessionId/context-usage", () => {
     worker.fetch = async (input) => {
       const path = new URL((input as Request).url).pathname;
       if (path.endsWith("/compact-scope")) return Response.json({ project_id: "project-private", owned_by_caller: false });
-      if (path.endsWith("/projects/project-private/members")) return Response.json({ data: [] });
+      if (path.endsWith("/projects/project-private/assistant-access")) return Response.json({ effective_role: null });
       if (path.endsWith("/members")) return Response.json({ data: [{ user_id: "user-1", role: "editor" }] });
       return new Response("not found", { status: 404 });
     };
