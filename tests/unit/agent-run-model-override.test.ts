@@ -10,7 +10,7 @@
 // silently ignored, on an unknown string: quietly running a different model than the caller named
 // would make every number an eval produces a lie, which is worse than a failed run.
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { app } from "../../workers/agents/src/index.js";
 import type { AgentsEnv } from "../../workers/agents/src/index.js";
 import { mintInternalToken } from "@naelao/http";
@@ -29,6 +29,7 @@ function makePlatformDb(configJson: string): D1Database {
             if (sql.includes("FROM spaces")) {
               return { id: "space-1", tenant_id: "tenant-a", status: "active", spacetype_id: "st-1", config_json: configJson };
             }
+            if (sql.includes("FROM orgs")) return { plan_tier: "enterprise" };
             if (sql.includes("usage_events")) return { total: 0 };
             return null;
           },
@@ -51,6 +52,7 @@ function makeEnv(configJson = "{}") {
   };
   const env = {
     ANTHROPIC_API_KEY: "k",
+    OPENROUTER_API_KEY: "synthetic-openrouter-key",
     PLATFORM_SECRET: SECRET,
     NAELAO_AGENT_DO: { idFromName: (n: string) => ({ toString: () => n }), get: () => agentDoStub },
     ANALYTICS: { writeDataPoint() {} },
@@ -90,18 +92,19 @@ async function runReq(env: AgentsEnv, body: Record<string, unknown>) {
 
 describe("POST /agent/run — per-run model override", () => {
   it("uses the requested model over the space's stored one", async () => {
-    const stored = JSON.stringify({ productConfig: { modelConfig: { model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" } } });
+    const stored = JSON.stringify({ productConfig: { modelConfig: { model: ALLOWED_MODELS[1] } } });
     const { env, calls } = makeEnv(stored);
-    const res = await runReq(env, { goal: "hello", model: "@cf/qwen/qwen3-30b-a3b-fp8" });
+    const res = await runReq(env, { goal: "hello", model: ALLOWED_MODELS[0] });
     expect(res.status).toBe(200);
-    expect(calls[0]!.body["model"]).toBe("@cf/qwen/qwen3-30b-a3b-fp8");
+    expect(calls[0]!.body["model"]).toBe(ALLOWED_MODELS[0]);
   });
 
   it("falls back to the space's stored model when none is requested", async () => {
-    const stored = JSON.stringify({ productConfig: { modelConfig: { model: "@cf/openai/gpt-oss-120b" } } });
+    const stored = JSON.stringify({ productConfig: { modelConfig: { model: ALLOWED_MODELS[0] } } });
     const { env, calls } = makeEnv(stored);
-    await runReq(env, { goal: "hello" });
-    expect(calls[0]!.body["model"]).toBe("@cf/openai/gpt-oss-120b");
+    const res = await runReq(env, { goal: "hello" });
+    expect(res.status).toBe(200);
+    expect(calls[0]!.body["model"]).toBe(ALLOWED_MODELS[0]);
   });
 
   it("rejects a model outside the allowlist rather than silently substituting one", async () => {
@@ -112,24 +115,41 @@ describe("POST /agent/run — per-run model override", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("accepts every model on the shared allowlist", async () => {
-    // OpenRouter candidates also need fresh provider-catalog evidence; a shared static slug alone
-    // is deliberately insufficient to authorize the dynamic route.
-    for (const model of ALLOWED_MODELS.filter((candidate) => !candidate.startsWith("openrouter/"))) {
-      const { env, calls } = makeEnv();
-      const res = await runReq(env, { goal: "hello", model });
-      expect(res.status, `model ${model} should be accepted`).toBe(200);
-      expect(calls[0]!.body["model"]).toBe(model);
+  it("accepts every curated OpenRouter plan model without a provider request", async () => {
+    const fetchMock = vi.fn(async () => Response.json({ data: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      for (const model of ALLOWED_MODELS) {
+        const { env, calls } = makeEnv();
+        const res = await runReq(env, { goal: "hello", model });
+        expect(res.status, `model ${model} should be accepted`).toBe(200);
+        expect(calls[0]!.body["model"]).toBe(model);
+      }
+      expect(fetchMock).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
     }
   });
 
-  it("requires fresh catalog evidence before accepting a shared OpenRouter slug", async () => {
-    const model = ALLOWED_MODELS.find((candidate) => candidate.startsWith("openrouter/"));
-    if (!model) return;
-    const { env, calls } = makeEnv();
-    const res = await runReq(env, { goal: "hello", model });
-    expect(res.status).toBe(400);
-    expect(calls).toHaveLength(0);
+  it("requires catalog presence before admitting an unlisted OpenRouter model", async () => {
+    const model = "openrouter/example/not-in-the-synthetic-catalog";
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const path = new URL(String(input)).pathname;
+      return Response.json(path.endsWith("/auth/key") ? { data: { label: "local-test-key" } } : { data: [] });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const { env, calls } = makeEnv();
+      const res = await runReq(env, { goal: "hello", model });
+      expect(res.status).toBe(400);
+      expect(calls).toHaveLength(0);
+      expect(fetchMock.mock.calls.map(([input]) => new URL(String(input)).pathname)).toEqual([
+        "/api/v1/auth/key",
+        "/api/v1/models",
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
 
@@ -150,10 +170,9 @@ describe("the shared model catalogue is internally consistent", () => {
     expect(isAllowedModel("")).toBe(false);
   });
 
-  it("includes real Workers AI models, since Claude does not resolve on every account", () => {
-    // CLAUDE.md item 68: this account's AI Gateway has zero Claude models. An allowlist that was
-    // Claude-only would leave a builder here with nothing selectable that actually works.
-    expect(ALLOWED_MODELS.filter((m) => m.startsWith("@cf/")).length).toBeGreaterThan(5);
+  it("keeps the curated inference allowlist on the active OpenRouter route", () => {
+    expect(ALLOWED_MODELS.length).toBeGreaterThan(0);
+    expect(ALLOWED_MODELS.every((model) => model.startsWith("openrouter/"))).toBe(true);
   });
 });
 
