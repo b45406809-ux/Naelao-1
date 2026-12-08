@@ -1377,6 +1377,9 @@ importers:
 
   workers/provisioner:
     dependencies:
+      '@naelao/billing-core':
+        specifier: workspace:*
+        version: link:../../packages/billing-core
       '@naelao/http':
         specifier: workspace:*
         version: link:../../packages/http

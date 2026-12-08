@@ -531,6 +531,10 @@ describe.each([false, true])("managed service credit reservations (MANAGED_OFFER
     expect(await h.db.prepare("SELECT installation_id,quantity,cost_credits,charge_micros,provider_cost_micros,payer_id,originator_user_id FROM usage_events WHERE run_id=? AND event_type='infra_credits'")
       .bind(base.workflow_id).first()).toMatchObject({ installation_id: "install-a", quantity: 6, cost_credits: null, charge_micros: 60_000, provider_cost_micros: null,
         payer_id: "org-a", originator_user_id: "user-a" });
+    expect(await h.db.prepare("SELECT usage_event_id,payer_id,charge_micros,provider_cost_micros FROM credit_wallet_usage_ledger")
+      .first()).toEqual({ usage_event_id: `workflow-run:org-a:${base.reservation_id}`, payer_id: "org-a", charge_micros: 60_000, provider_cost_micros: null });
+    expect((await h.post("/internal/workflows/budget/settle", { reservation_id: base.reservation_id, quantity: 6 })).status).toBe(200);
+    expect(await h.db.prepare("SELECT COUNT(*) AS count FROM credit_wallet_usage_ledger").first()).toEqual({ count: 1 });
     const blockedBySettled = await h.post("/internal/workflows/budget/reserve", { ...base,
       reservation_id: "extension-run-c", workflow_id: "extension-run-c", credits: 5 });
     expect(blockedBySettled.status).toBe(402);

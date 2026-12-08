@@ -1570,7 +1570,10 @@ app.post("/internal/workflows/budget/settle", async (c) => {
   if (!reservation) {
     const prior = await c.env.PLATFORM_DB.prepare("SELECT r.status,u.quantity FROM workflow_budget_reservations r LEFT JOIN usage_events u ON u.org_id=r.org_id AND u.run_id=r.workflow_id AND u.event_type='infra_credits' WHERE r.id=? AND r.org_id=?")
       .bind(body.reservation_id, orgId).first<{ status: string; quantity: number | null }>();
-    if (prior?.status === "settled") return c.json({ settled: true, reservation_id: body.reservation_id, charged: prior.quantity ?? 0, deduplicated: true });
+    if (prior?.status === "settled") {
+      if ((prior.quantity ?? 0) > 0) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `workflow-run:${orgId}:${body.reservation_id}`);
+      return c.json({ settled: true, reservation_id: body.reservation_id, charged: prior.quantity ?? 0, deduplicated: true });
+    }
     return c.json({ settled: false, reservation_id: body.reservation_id });
   }
   const charged = Math.min(quantity, reservation.credits);
@@ -1602,6 +1605,7 @@ app.post("/internal/workflows/budget/settle", async (c) => {
       .bind(body.reservation_id, orgId).first<{ status: string }>();
     if (state?.status !== "settled") return c.json({ settled: false, reservation_id: body.reservation_id });
   }
+  if (charged > 0) await journalFinalPlanQuotaUsageEvent(c.env.PLATFORM_DB, orgId, `workflow-run:${orgId}:${body.reservation_id}`);
   return c.json({ settled: true, reservation_id: body.reservation_id, charged, deduplicated: (batch[1]?.meta.changes ?? 0) === 0 });
 });
 
