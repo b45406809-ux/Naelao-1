@@ -5,7 +5,8 @@ import worker from "./index.js";
 const secret = "space-usage-test";
 function env(role: string | null) {
   const db = { prepare() { return { bind() { return { async first() { return role ? { role } : null; } }; } }; } } as unknown as D1Database;
-  const billing = { fetch: vi.fn(async (_request: Request) => Response.json({ totals: { cost_credits: 1, events: 1 } })) };
+  const billing = { fetch: vi.fn(async (_request: Request) => Response.json({ totals: { cost_credits: 1, events: 1 },
+    window_usage: { as_of: "2026-12-09T00:00:00.000Z", windows: [{ window: "day", status: "unavailable", used_micros: null, limit_micros: null, resets_at: null }] } })) };
   return { PLATFORM_DB: db, PLATFORM_SECRET: secret, BILLING_WORKER: billing };
 }
 async function get(e: ReturnType<typeof env>, spaceId = "space-1") {
@@ -26,5 +27,9 @@ describe("GET /spaces/:spaceId/usage", () => {
     const url = new URL(e.BILLING_WORKER.fetch.mock.calls[0]![0].url);
     expect(url.searchParams.get("tenant_id")).toBe("tenant-1");
     expect(url.searchParams.get("space_id")).toBe("space-1");
+    const result = await (await get(env("admin"), "space-1")).json() as { window_usage?: unknown };
+    expect(result.window_usage).toEqual({ as_of: "2026-12-09T00:00:00.000Z", windows: [
+      { window: "day", status: "unavailable", used_micros: null, limit_micros: null, resets_at: null },
+    ] });
   });
 });

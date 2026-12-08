@@ -13,6 +13,51 @@ export interface UsageSummary {
   by_project: Record<string, { cost_credits: number; events: number; unpriced_events: number }>;
   by_chat: Record<string, { cost_credits: number; events: number; unpriced_events: number }>;
   truncated: boolean;
+  window_usage: UsageWindowSummary;
+}
+
+export type UsageWindowKey = "5h" | "day" | "week" | "cycle";
+export interface UsageWindow {
+  window: UsageWindowKey;
+  status: "available" | "partial" | "unavailable";
+  used_micros: number | null;
+  held_micros: number | null;
+  limit_micros: number | null;
+  resets_at: string | null;
+  reason?: string;
+}
+export interface UsageWindowSummary {
+  as_of: string | null;
+  windows: UsageWindow[];
+}
+
+const WINDOW_KEYS: UsageWindowKey[] = ["5h", "day", "week", "cycle"];
+
+function normalizeWindowUsage(raw: unknown): UsageWindowSummary {
+  const unavailable = (window: UsageWindowKey): UsageWindow => ({
+    window, status: "unavailable", used_micros: null, held_micros: null,
+    limit_micros: null, resets_at: null, reason: "usage_data_unavailable",
+  });
+  if (!raw || typeof raw !== "object") return { as_of: null, windows: WINDOW_KEYS.map(unavailable) };
+  const source = raw as { as_of?: unknown; windows?: unknown };
+  const rows = Array.isArray(source.windows) ? source.windows : [];
+  return {
+    as_of: typeof source.as_of === "string" ? source.as_of : null,
+    windows: WINDOW_KEYS.map((key) => {
+      const row = rows.find((item) => item && typeof item === "object" && (item as { window?: unknown }).window === key) as Partial<UsageWindow> | undefined;
+      if (!row || !["available", "partial", "unavailable"].includes(String(row.status))) return unavailable(key);
+      const validMicros = (value: unknown): number | null => Number.isSafeInteger(value) && Number(value) >= 0 ? Number(value) : null;
+      return {
+        window: key,
+        status: row.status as UsageWindow["status"],
+        used_micros: validMicros(row.used_micros),
+        held_micros: validMicros(row.held_micros),
+        limit_micros: validMicros(row.limit_micros),
+        resets_at: typeof row.resets_at === "string" && Number.isFinite(Date.parse(row.resets_at)) ? row.resets_at : null,
+        ...(typeof row.reason === "string" ? { reason: row.reason } : {}),
+      };
+    }),
+  };
 }
 
 export const CATEGORY_LABELS: Record<string, string> = {
@@ -47,6 +92,7 @@ export function normalizeUsage(raw: unknown): UsageSummary {
     by_project: r.by_project ?? {},
     by_chat: r.by_chat ?? {},
     truncated: r.truncated === true,
+    window_usage: normalizeWindowUsage((raw as { window_usage?: unknown } | null)?.window_usage),
   };
 }
 

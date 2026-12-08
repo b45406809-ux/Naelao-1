@@ -24,6 +24,21 @@ describe("usage formatting", () => {
     expect(usage.truncated).toBe(true);
     expect(normalizeUsage({ truncated: "yes" }).truncated).toBe(false);
   });
+  it("keeps window usage literal and marks absent or malformed sources unavailable", () => {
+    const usage = normalizeUsage({ window_usage: { as_of: "2026-12-08T10:00:00Z", windows: [
+      { window: "5h", status: "available", used_micros: 750_000, held_micros: 100_000, limit_micros: 1_000_000, resets_at: "2026-12-08T11:00:00Z" },
+      { window: "day", status: "partial", used_micros: 900_000, held_micros: 0, limit_micros: null, resets_at: "2026-12-09T00:00:00Z" },
+      { window: "cycle", status: "unavailable", used_micros: null, held_micros: null, limit_micros: null, resets_at: null, reason: "cycle_source_attribution_unavailable" },
+    ] } });
+    expect(usage.window_usage.windows).toEqual([
+      { window: "5h", status: "available", used_micros: 750_000, held_micros: 100_000, limit_micros: 1_000_000, resets_at: "2026-12-08T11:00:00Z" },
+      { window: "day", status: "partial", used_micros: 900_000, held_micros: 0, limit_micros: null, resets_at: "2026-12-09T00:00:00Z" },
+      { window: "week", status: "unavailable", used_micros: null, held_micros: null, limit_micros: null, resets_at: null, reason: "usage_data_unavailable" },
+      { window: "cycle", status: "unavailable", used_micros: null, held_micros: null, limit_micros: null, resets_at: null, reason: "cycle_source_attribution_unavailable" },
+    ]);
+    expect(normalizeUsage({}).window_usage.windows.every((row) => row.status === "unavailable" && row.used_micros === null)).toBe(true);
+    expect(normalizeUsage({ window_usage: { windows: [{ window: "day", status: "available", used_micros: "10" }] } }).window_usage.windows[1]?.used_micros).toBeNull();
+  });
   it("exports summary dimensions with CSV escaping and formula guards", () => {
     const usage = normalizeUsage({ totals: { cost_credits: 2, events: 1, unpriced_events: 0 },
       by_model: [{ model_id: '=HYPERLINK("x")', tokens: 12, cost_credits: 2, events: 1, unpriced_events: 0 }],

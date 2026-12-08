@@ -2,6 +2,8 @@
 // Scope: strictly org_id (tenant) AND space_id. usage_events has no per-row input/output token columns
 // (only `quantity` + unit), so by_model reports `tokens` = SUM(quantity) for token-unit rows.
 // Events recorded without a space_id are not attributable to a Space and are excluded.
+import { mintInternalToken } from "@naelao/http";
+import { readUsageWindowSummary, type UsageWindowProjection } from "./usage-window-summary.js";
 
 export const USAGE_MAX_DAYS = 93;
 
@@ -67,7 +69,8 @@ const ISO = /^\d{4}-\d{2}-\d{2}(?:[T ][0-9:.]+Z?)?$/;
 const toSql = (d: Date) => d.toISOString().slice(0, 19).replace("T", " ");
 
 // Minimal structural context so tests and Hono share the handler.
-interface Ctx { env: { PLATFORM_DB: D1Database }; req: { header(n: string): string | undefined; query(n: string): string | undefined }; json(body: unknown, status?: number): Response }
+interface Ctx { env: { PLATFORM_DB: D1Database; PLATFORM_SECRET?: string; SPACES_WORKER?: Fetcher };
+  req: { header(n: string): string | undefined; query(n: string): string | undefined }; json(body: unknown, status?: number): Response }
 
 export async function usageSummaryHandler(c: Ctx): Promise<Response> {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
@@ -89,6 +92,16 @@ export async function usageSummaryHandler(c: Ctx): Promise<Response> {
     GROUP BY event_type, model_id, payer_kind, project_id, chat_id, payer_id, substr(recorded_at,1,10) LIMIT 5001`)
     .bind(tenantId, spaceId, toSql(from), toSql(to)).all<Row>();
   const rows = result.results ?? [];
-  return c.json(aggregateUsage(rows.slice(0, 5000), { tenant_id: tenantId, space_id: spaceId, from: from.toISOString(), to: to.toISOString(),
-    truncated: rows.length > 5000 }));
+  let projection: UsageWindowProjection | null = null;
+  if (c.env.SPACES_WORKER && c.env.PLATFORM_SECRET) {
+    try {
+      const response = await c.env.SPACES_WORKER.fetch(new Request(`http://spaces-worker/spaces/${encodeURIComponent(spaceId)}/plan`, {
+        headers: { "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
+      }));
+      if (response.ok) projection = await response.json<UsageWindowProjection>();
+    } catch { /* plan data is optional for the read-only summary; values stay explicitly unavailable */ }
+  }
+  const windowUsage = await readUsageWindowSummary(c.env.PLATFORM_DB, tenantId, spaceId, projection);
+  return c.json({ ...aggregateUsage(rows.slice(0, 5000), { tenant_id: tenantId, space_id: spaceId, from: from.toISOString(), to: to.toISOString(),
+    truncated: rows.length > 5000 }), window_usage: windowUsage });
 }

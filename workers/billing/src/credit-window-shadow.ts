@@ -59,7 +59,7 @@ export async function evaluatePlanCreditWindowShadow(
     }).sort((a, b) => a.endsAt - b.endsAt);
     const used = contributions.reduce((sum, row) => sum + row.amount, 0);
     let resetsAt: string | null = definition.resetsAt || null;
-    if (definition.seconds && used + requestedMicros > definition.limitCredits * MICROS_PER_CREDIT) {
+    if (used + requestedMicros > definition.limitCredits * MICROS_PER_CREDIT) {
       let afterExpiry = used;
       resetsAt = null;
       for (const row of contributions) {

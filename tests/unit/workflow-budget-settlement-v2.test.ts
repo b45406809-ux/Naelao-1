@@ -19,6 +19,9 @@ describe("workflow budget v2 settlement", () => {
       readFileSync(join(__dirname, "../../infra/migrations/0110_workflow_usage_dimensions.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0180_managed_service_credit_reservations.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0266_extension_installation_workflow_budgets.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0333_workflow_reservation_originator.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0340_credit_wallet_usage_micros.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0345_usage_quota_daily_rollups.sql"), "utf8"),
     ]);
     const metered: Array<Record<string, unknown>> = [];
     const token = await mintInternalToken(SECRET, "tenant-a");

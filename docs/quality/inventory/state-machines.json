@@ -2,9 +2,9 @@
   "_meta": {
     "source": "infra/migrations/*.sql CREATE TABLE / ALTER TABLE ADD COLUMN",
     "counts": {
-      "tables_with_state_columns": 193,
+      "tables_with_state_columns": 197,
       "outbox_tables": 9,
-      "with_check_values": 155
+      "with_check_values": 158
     },
     "limitations": ["allowed_values is null when no inline CHECK(col IN (...)) exists (enforced in code only)","later table rebuilds may change CHECK lists; the first definition seen in migration order is overwritten by later ones","transitions, triggers and reconcilers are not derived (NQA09)"]
   },
@@ -80,6 +80,9 @@
     {"table":"business_memberships","outbox":false,"state_columns":[{"column":"status","allowed_values":["active","suspended"],"default":"active","defined_in":"0047_business_memberships.sql"}],"migrations":["0047_business_memberships.sql"]},
     {"table":"business_services","outbox":false,"state_columns":[{"column":"status","allowed_values":["provisioning","active","pending_dns","suspended","deleted"],"default":"active","defined_in":"0035_commerce.sql"}],"migrations":["0035_commerce.sql"]},
     {"table":"business_subscriptions","outbox":false,"state_columns":[{"column":"status","allowed_values":["active","past_due","paused","cancelled","expired"],"default":"active","defined_in":"0049_business_subscriptions.sql"}],"migrations":["0049_business_subscriptions.sql"]},
+    {"table":"credit_group_pools","outbox":false,"state_columns":[{"column":"status","allowed_values":["active","returning","returned"],"default":null,"defined_in":"0342_group_credit_pools.sql"}],"migrations":["0342_group_credit_pools.sql"]},
+    {"table":"credit_ledger_reservations","outbox":false,"state_columns":[{"column":"status","allowed_values":["held","settled","released","expired"],"default":null,"defined_in":"0337_credit_ledger_draw_reservations.sql"}],"migrations":["0337_credit_ledger_draw_reservations.sql"]},
+    {"table":"credit_wallet_daily_draw_receipts","outbox":false,"state_columns":[{"column":"status","allowed_values":["insufficient","settled"],"default":null,"defined_in":"0341_credit_wallet_daily_draw_receipts.sql"}],"migrations":["0341_credit_wallet_daily_draw_receipts.sql"]},
     {"table":"customer_voice_call_admissions","outbox":false,"state_columns":[{"column":"status","allowed_values":["issued","connected","completed","blocked","failed"],"default":null,"defined_in":"0097_customer_voice_telephony.sql"}],"migrations":["0097_customer_voice_telephony.sql"]},
     {"table":"customer_voice_number_bindings","outbox":false,"state_columns":[{"column":"status","allowed_values":["active","disabled","released"],"default":"active","defined_in":"0097_customer_voice_telephony.sql"}],"migrations":["0097_customer_voice_telephony.sql"]},
     {"table":"customer_voice_purchase_quotes","outbox":false,"state_columns":[{"column":"status","allowed_values":["quoted","processing","completed","failed"],"default":"quoted","defined_in":"0101_customer_voice_purchase_quotes.sql"}],"migrations":["0101_customer_voice_purchase_quotes.sql"]},
@@ -192,6 +195,7 @@
     {"table":"template_subscriptions","outbox":false,"state_columns":[{"column":"status","allowed_values":["active","cancelled","paused"],"default":"active","defined_in":"0078_template_subscriptions.sql"}],"migrations":["0078_template_subscriptions.sql"]},
     {"table":"tenant_hierarchy","outbox":false,"state_columns":[{"column":"status","allowed_values":["active","suspended","terminated"],"default":"active","defined_in":"0033_reseller_accounts.sql"}],"migrations":["0033_reseller_accounts.sql"]},
     {"table":"thread_sessions","outbox":false,"state_columns":[{"column":"status","allowed_values":null,"default":"active","defined_in":"0029_thread_sessions.sql"}],"migrations":["0029_thread_sessions.sql"]},
+    {"table":"usage_events","outbox":false,"state_columns":[{"column":"price_status","allowed_values":null,"default":null,"defined_in":"0327_usage_events_price_status.sql"}],"migrations":["0007_billing_meters.sql","0327_usage_events_price_status.sql"]},
     {"table":"users","outbox":false,"state_columns":[{"column":"status","allowed_values":null,"default":"active","defined_in":"0001_users.sql"}],"migrations":["0001_users.sql"]},
     {"table":"webhook_deliveries","outbox":false,"state_columns":[{"column":"last_response_status","allowed_values":null,"default":null,"defined_in":"0016_webhook_subscriptions.sql"},{"column":"status","allowed_values":null,"default":"pending","defined_in":"0016_webhook_subscriptions.sql"}],"migrations":["0016_webhook_subscriptions.sql"]},
     {"table":"website_connections","outbox":false,"state_columns":[{"column":"status","allowed_values":["active","revoked"],"default":"active","defined_in":"0129_website_connections.sql"}],"migrations":["0129_website_connections.sql"]},

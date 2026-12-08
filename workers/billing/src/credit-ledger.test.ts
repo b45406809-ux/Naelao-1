@@ -16,9 +16,9 @@ const MIGRATIONS = ["0335_credit_ledger.sql", "0337_credit_ledger_draw_reservati
 
 function makeDb() { return createFakeD1(MIGRATIONS); }
 
-async function request(db: ReturnType<typeof makeDb>, method: "GET" | "POST", path: string, body?: unknown, token = true) {
+async function request(db: ReturnType<typeof makeDb>, method: "GET" | "POST", path: string, body?: unknown, token = true, tenantHeader = "org-a") {
   const env = { PLATFORM_DB: db, PLATFORM_SECRET: SECRET };
-  const headers = new Headers({ "x-naelao-tenant-id": "org-a" });
+  const headers = new Headers({ "x-naelao-tenant-id": tenantHeader });
   if (body !== undefined) headers.set("content-type", "application/json");
   if (token) headers.set("x-naelao-internal-token", await mintInternalToken(SECRET, "org-a"));
   const response = await billing.fetch(new Request(`http://billing${path}`, {
@@ -28,6 +28,14 @@ async function request(db: ReturnType<typeof makeDb>, method: "GET" | "POST", pa
 }
 
 describe("credit ledger internal API", () => {
+  it("rejects a forged tenant header when the internal token is scoped to another tenant", async () => {
+    const db = makeDb();
+    const denied = await request(db, "GET", "/internal/credits/ledger/space_wallet/owner-a/balance", undefined, true, "org-b");
+    expect(denied.status).toBe(403);
+    expect(denied.body).toMatchObject({ error_code: "forbidden" });
+    expect(db.db.prepare("SELECT COUNT(*) AS n FROM credit_ledger").get()).toEqual({ n: 0 });
+  });
+
   it("records usage in micro-USD once and rounds only the payer's daily aggregate", async () => {
     const db = makeDb();
     const charge = { payerKind: "space_wallet" as const, payerId: "owner-a", providerCostMicros: 8_696,

@@ -17,6 +17,7 @@ import { getSpaceUsage } from "@/lib/usage-api";
 import { getSpacePlan, type SpacePlanResponse } from "@/lib/plan-api";
 import { categoryBars, formatCredits, formatTokens, isUsageEmpty, type UsagePeriod, type UsageSummary, usageSummaryCsv } from "@/lib/usage-format";
 import { BOT_COLORS } from "@/lib/bot-color";
+import { UsageWindowSection } from "@/components/UsageWindowSection";
 import "@/app/live-admin.css";
 
 const PERIODS: ReadonlyArray<{ key: UsagePeriod; label: string }> = [
@@ -209,6 +210,8 @@ export default function UsagePage() {
                 {forecast ?? (plan?.plan ? `Your ${plan.plan.name} plan includes ${formatCredits(allowance)} credits each month.` : "No plan allowance is set for this Space.")}
               </p>
             </section>
+
+            <UsageWindowSection windows={data.window_usage.windows} />
 
             <div className="lpa-grid lpa-grid-12">
               <section className="lpa-card" aria-labelledby="lpa-days-title">

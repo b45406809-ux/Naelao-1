@@ -172,7 +172,7 @@ describe("redelivery idempotency", () => {
     expect(dispatch).toHaveBeenCalledTimes(2);
     expect(Object.keys(b.state()!.reservations)).toHaveLength(2);
     // Same key, different payload: conflict, no dispatch.
-    const conflict = await call(1, { payloadHash: "other" });
+    const conflict = await call(1, { body: body({ messages: [{ role: "user", content: "different payload" }] }) });
     expect(conflict.status).toBe(402);
     expect((await conflict.json() as { error: { reason: string } }).error.reason).toBe("idempotency_conflict");
     expect(dispatch).toHaveBeenCalledTimes(2);

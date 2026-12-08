@@ -41,16 +41,16 @@ describe("SpaceDO — /projects/:id/spend (F9 authoritative per-project daily sp
     expect(res.status).toBe(404);
   });
 
-  it("a fresh project (cap=0, no cap configured) is never capped regardless of debits", async () => {
+  it("a fresh free-plan project uses the spec's 100-credit daily cap", async () => {
     const created = await call(spaceDO, "/projects", "POST", { space_id: "space1", name: "Uncapped" });
     const projectId = created.json.id;
 
     const check = await call(spaceDO, `/projects/${projectId}/spend`, "GET");
-    expect(check.json).toMatchObject({ spent_today: 0, cap: 0, capped: false });
+    expect(check.json).toMatchObject({ spent_today: 0, cap: 100, capped: false });
 
-    await call(spaceDO, `/projects/${projectId}/spend`, "POST", { credits: 1_000_000 });
+    await call(spaceDO, `/projects/${projectId}/spend`, "POST", { credits: 101 });
     const after = await call(spaceDO, `/projects/${projectId}/spend`, "GET");
-    expect(after.json.capped).toBe(false);
+    expect(after.json).toMatchObject({ spent_today: 101, cap: 100, capped: true });
   });
 
   it("two separate 'threads' (independent debit calls) against the same project share ONE authoritative tally", async () => {

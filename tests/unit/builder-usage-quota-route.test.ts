@@ -31,6 +31,10 @@ function makeEnv(opts: { planTier?: string; orgPlanTier?: string; monthlyTokensU
           if (/allow_quota_overage FROM orgs/.test(sql)) return { allow_quota_overage: allowOverage ? 1 : 0 };
           if (/FROM orgs WHERE/.test(sql)) return orgPlanTier ? { plan_tier: orgPlanTier } : null;
           if (/FROM subscriptions WHERE/.test(sql)) return { plan_tier: planTier };
+          // The fixture records insert attempts but does not persist usage_events rows; preserve
+          // the post-insert event-hash lookup's real "not found" result so no wallet journal
+          // attempt is made without a canonical, tenant-scoped row.
+          if (/SELECT id FROM usage_events WHERE org_id=\? AND event_hash=\?/.test(sql)) return null;
           if (/SUM\(quantity\).*usage_events/s.test(sql) || /FROM\s+usage_events/.test(sql)) {
             if (usageRows) {
               const args = (stmt as unknown as { _args: unknown[] })._args ?? [];
@@ -47,7 +51,7 @@ function makeEnv(opts: { planTier?: string; orgPlanTier?: string; monthlyTokensU
           // INSERT OR IGNORE INTO usage_events (id, org_id, space_id, event_type, quantity, recorded_at, event_hash)
           if (/INSERT OR IGNORE INTO usage_events/.test(sql)) {
             inserts.push({ org_id: args[1] as string, event_type: args[3] as string, quantity: args[4] as number,
-              ...(args[7] === 2 ? { schema_version: args[7], unit: args[8], cost_credits: args[10], project_id: args[11], installation_id: args[12], run_id: args[13], provider: args[14], model_id: args[15], connector_provider: args[16], runtime_tier: args[17], subject_hash: args[18], payer_kind: args[19], decision: args[20] } : {}) });
+              ...(args[7] === 2 ? { schema_version: args[7], unit: args[8], cost_credits: args[10], project_id: args[11], installation_id: args[12], run_id: args[13], provider: args[14], model_id: args[15], connector_provider: args[16], runtime_tier: args[17], subject_hash: args[18], payer_kind: args[19], decision: args[20], charge_micros: args[23], price_status: args[24] } : {}) });
           }
           return { meta: { changes: 1 } };
         },
@@ -113,7 +117,7 @@ describe("billing worker — POST /billing/usage requires a verified internal to
         payer_kind: "space_wallet", decision: "allowed", rate_card_version: "openrouter:2026-10-18T00:00:00.000Z", idempotency_key: "usage:event-a" }),
     }), env as never, execCtx);
     expect(res.status).toBe(201);
-    expect(inserts[0]).toMatchObject({ org_id: "tenant-1", schema_version: 2, unit: "tokens", cost_credits: 3,
+    expect(inserts[0]).toMatchObject({ org_id: "tenant-1", schema_version: 2, unit: "tokens", cost_credits: null, charge_micros: 30_000, price_status: "priced",
       project_id: "project-a", installation_id: "install-a", run_id: "channel:event-a", provider: "openrouter",
       model_id: "openrouter/vendor/model", connector_provider: "whatsapp", runtime_tier: 2,
       subject_hash: "a".repeat(64), payer_kind: "space_wallet", decision: "allowed" });
