@@ -78,7 +78,23 @@ function durableFixture(withWorkspace = false) {
     put: async (key: string, value: unknown) => { kv.set(key, structuredClone(value)); },
     delete: async (key: string) => kv.delete(key),
   };
-  const makeRepo = () => new RepositoryDO({ storage, blockConcurrencyWhile: (fn: () => Promise<Response>) => fn() } as never, { REPOSITORY_OBJECTS: bucket, ...(withWorkspace ? { WORKSPACE_R2: bucket } : {}) } as never);
+  const makeRepo = () => new RepositoryDO({ storage, blockConcurrencyWhile: (fn: () => Promise<Response>) => fn() } as never, {
+    REPOSITORY_OBJECTS: bucket,
+    ...(withWorkspace ? {
+      PLATFORM_SECRET: "test-secret",
+      CONCURRENCY_DO: {
+        idFromName: (name: string) => name,
+        get: () => ({ fetch: async (request: Request) => new URL(request.url).pathname.endsWith("/acquire")
+          ? Response.json({ acquired: true, fencingToken: 1 }) : Response.json({ released: true }) }),
+      },
+      WORKSPACE_COORDINATOR: {
+        idFromName: (name: string) => name,
+        get: () => ({ fetch: async (request: Request) => new URL(request.url).pathname === "/v1/read-policy"
+          ? Response.json({ mode: "legacy" }) : Response.json({ migration: null, readPolicy: { mode: "legacy" } }) }),
+      },
+      WORKSPACE_R2: bucket,
+    } : {}),
+  } as never);
   return { makeRepo, objects, bucket, kv };
 }
 
@@ -211,7 +227,8 @@ describe("canonical workspace branch publication", () => {
     await request(repo, "init");
     const committed = await request(repo, "commit", "POST", { expected_head: null, metadata });
     expect(committed.status, await committed.clone().text()).toBe(201);
-    expect((await request(repo, "branch", "POST", { name: "task/first", from: "main" })).status).toBe(201);
+    const firstBranch = await request(repo, "branch", "POST", { name: "task/first", from: "main" });
+    expect(firstBranch.status, await firstBranch.clone().text()).toBe(201);
     const key = `spaces/${scope.spaceId}/projects/${scope.projectId}/workspace/branches/task/first/first.txt`;
     await f.bucket.put(key, "first", { customMetadata: { sha256: hash("first") } });
     expect((await request(repo, "reconcile", "POST", { branch: "task/first", metadata })).status).toBe(200);
@@ -226,7 +243,8 @@ describe("canonical workspace branch publication", () => {
     const base = await (await request(repo, "commit", "POST", { expected_head: null, metadata })).json() as { commit_id: string };
     const root = `spaces/${scope.spaceId}/projects/${scope.projectId}/workspace/`;
     await f.bucket.put(root + "source.ts", "base", { customMetadata: { sha256: hash("base") } });
-    expect((await request(repo, "branch", "POST", { name: "task/change", from: base.commit_id })).status).toBe(201);
+    const branch = await request(repo, "branch", "POST", { name: "task/change", from: base.commit_id });
+    expect(branch.status, await branch.clone().text()).toBe(201);
     expect(new TextDecoder().decode(f.objects.get(root + "branches/task/change/source.ts"))).toBe("base");
     await f.bucket.put(root + "branches/task/change/source.ts", "new", { customMetadata: { sha256: hash("new") } });
     const reconciled = await request(repo, "reconcile", "POST", { branch: "task/change", metadata });
@@ -256,7 +274,7 @@ it("replays a partial branch publication after reconstruction without writing th
     return originalPut(key, value, options);
   };
   const interrupted = await request(repo, "branch", "POST", { name: "task/replay", from: base.commit_id });
-  expect(interrupted.status).toBe(503); expect(f.kv.has("workspace_publication")).toBe(true);
+  expect(interrupted.status, await interrupted.clone().text()).toBe(503); expect(f.kv.has("workspace_publication")).toBe(true);
   failing = false;
   const recovered = await request(f.makeRepo(), "tree", "GET", undefined, "?branch=task%2Freplay");
   expect(recovered.status, await recovered.clone().text()).toBe(200);
@@ -275,7 +293,8 @@ it("preserves a competing workspace writer during publication recovery", async (
     if (failing && key.endsWith("branches/task/conflict/b.txt")) throw new Error("storage interrupted");
     return originalPut(key, value, options);
   };
-  expect((await request(repo, "branch", "POST", { name: "task/conflict", from: base.commit_id })).status).toBe(503);
+  const interrupted = await request(repo, "branch", "POST", { name: "task/conflict", from: base.commit_id });
+  expect(interrupted.status, await interrupted.clone().text()).toBe(503);
   failing = false;
   const key = `spaces/${scope.spaceId}/projects/${scope.projectId}/workspace/branches/task/conflict/b.txt`;
   await f.bucket.put(key, "competing", { customMetadata: { sha256: hash("competing") } });
