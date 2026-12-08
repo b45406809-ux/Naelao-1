@@ -45,6 +45,17 @@ describe("goal credit ceiling accounting (MS-18)", () => {
     expect(reserve("b", 6)).toMatchObject({ ok: false, reason: expect.stringContaining("goal_credit_ceiling_would_be_exceeded") });
     expect(readGoalCreditState(sql, KEY)).toMatchObject({ ceiling: 25, held: 20, state: "awaiting_budget_approval" });
   });
+  it("keeps the run ceiling hard even when quota overage is enabled", () => {
+    const sql = sqlWithJournal();
+    const allowQuotaOverage = true; // Billing may allow plan overage; it is not an input to this gate.
+    expect(allowQuotaOverage).toBe(true);
+    expect(admitGoalTaskDispatch(sql, { journalKey: KEY, parentRunId: PARENT, taskId: "a", reservationId: "overage:a", estimatedCredits: 20,
+      defaultCeiling: 25 })).toEqual({ ok: true });
+    const next = admitGoalTaskDispatch(sql, { journalKey: KEY, parentRunId: PARENT, taskId: "b", reservationId: "overage:b", estimatedCredits: 6,
+      defaultCeiling: 25 });
+    expect(next.ok).toBe(false);
+    expect(readGoalCreditState(sql, KEY)).toMatchObject({ ceiling: 25, held: 20, state: "awaiting_budget_approval" });
+  });
   it("re-admitting an existing reservation never double counts", () => {
     const sql = sqlWithJournal();
     admit(sql, "a", 150);

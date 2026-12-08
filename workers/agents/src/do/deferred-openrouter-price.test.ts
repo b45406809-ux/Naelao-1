@@ -23,6 +23,25 @@ function agentWithJobs(jobs: Map<string, unknown>, billingFetch: (request: Reque
 afterEach(() => vi.unstubAllGlobals());
 
 describe("deferred OpenRouter price reconciliation", () => {
+  it("does not let plan overage admission bypass a Project spend cap", async () => {
+    const jobs = new Map<string, unknown>();
+    const { agent, billing, spaces } = agentWithJobs(jobs, async () => Response.json({ reserved: true, overage: true }, { status: 201 }), async (request) => {
+      expect(new URL(request.url).pathname).toBe("/spaces/space-1/projects/project-1/spend");
+      expect(await request.json()).toMatchObject({ action: "reserve", run_id: "run-overage", credits: expect.any(Number) });
+      return Response.json({ error_code: "spend_capped" }, { status: 402 });
+    });
+    const reservedKinds: string[] = [];
+    const allowed = await (agent as unknown as { reserveRunInferenceCost(args: Record<string, unknown>): Promise<boolean> }).reserveRunInferenceCost({
+      spaceId: "space-1", tenantId: "tenant-1", projectId: "project-1", userId: "member-1", callerRole: "owner", hasSpendCap: true,
+      runId: "run-overage", model: "openrouter/vendor/model", serializedRequestBytes: 100, maxOutputTokens: 100, sequence: 1,
+      modelPricing: { inputUsdPerToken: 0.000001, outputUsdPerToken: 0.000001 }, onReserved: (kind: string) => reservedKinds.push(kind),
+    });
+    expect(allowed).toBe(false);
+    expect(billing.fetch).toHaveBeenCalledOnce();
+    expect(spaces?.fetch).toHaveBeenCalledOnce();
+    expect(reservedKinds).toEqual(["plan"]);
+  });
+
   it("persists the admission cap alongside each successful plan reservation", async () => {
     const jobs = new Map<string, unknown>();
     let admittedBody: Record<string, unknown> = {};
