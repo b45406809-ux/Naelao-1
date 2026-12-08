@@ -23,11 +23,13 @@ describe("recipient-scoped Space notifications", () => {
     storage.sql.exec("UPDATE notifications SET created_at=datetime('now','-1 hour')");
 
     const caller = await (await space.fetch(new Request("http://space/notifications?viewer_user_id=caller-a"))).json() as { data: Array<{ recipient_user_id: string | null }> };
-    expect(caller.data).toEqual([{ recipient_user_id: null }]);
+    expect(caller.data).toHaveLength(1);
+    expect(caller.data).toMatchObject([{ recipient_user_id: null }]);
     const owner = await (await space.fetch(new Request("http://space/notifications?viewer_user_id=owner-b"))).json() as { data: Array<{ recipient_user_id: string | null }> };
     expect(owner.data).toHaveLength(2);
     const escalations = await (await space.fetch(new Request("http://space/notifications?undelivered_only=true&stale_after_minutes=15"))).json() as { data: Array<{ recipient_user_id: string | null }> };
-    expect(escalations.data).toEqual([{ recipient_user_id: null }]);
+    expect(escalations.data).toHaveLength(1);
+    expect(escalations.data).toMatchObject([{ recipient_user_id: null }]);
 
     const markRead = (actor_user_id: string) => space.fetch(new Request("http://space/notifications", {
       method: "POST", headers: { "content-type": "application/json" },

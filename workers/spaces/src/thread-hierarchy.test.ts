@@ -81,7 +81,7 @@ describe("four-tier thread persistence and visibility", () => {
     expect(team).toMatchObject({ thread_tier: "tier_1_team" });
   });
 
-  it("filters private Project threads from a broad Space listing for ordinary members", async () => {
+  it("filters private Project threads and ignores an unverified manager query flag", async () => {
     const h = makeThreadJourney();
     h.threads.set("public-thread", { id: "public-thread", space_id: "space-1", project_id: "project-1",
       title: "Public", status: "active", thread_kind: "primary", thread_tier: "tier_1_team", system_internal: 0 });
@@ -91,6 +91,7 @@ describe("four-tier thread persistence and visibility", () => {
     const ordinary = await h.instance.fetch(new Request("https://space/threads?space_id=space-1&viewer_id=member-1"));
     expect(((await ordinary.json()) as { data: ThreadRow[] }).data.map(row => row.id)).toEqual(["public-thread"]);
     const manager = await h.instance.fetch(new Request("https://space/threads?space_id=space-1&space_manager=1"));
-    expect(((await manager.json()) as { data: ThreadRow[] }).data.map(row => row.id)).toEqual(expect.arrayContaining(["public-thread", "private-thread"]));
+    // A query parameter without a verified viewer identity is not a manager authorization.
+    expect(((await manager.json()) as { data: ThreadRow[] }).data.map(row => row.id)).toEqual(["public-thread"]);
   });
 });
