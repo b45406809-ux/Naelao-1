@@ -115,6 +115,16 @@ describe("billing STT routes", () => {
     expect((summary.body.usage as Array<{ window: string; used: number; limit: number }>).find((row) => row.window === "hour")).toMatchObject({ used: 4, limit: 1800 });
   });
 
+  it("keeps model-estimated STT price out of the wallet usage journal", async () => {
+    const db = makeDb("growth");
+    expect((await call(db, "/internal/usage/stt/reserve", { run_id: "stt:estimate", space_id: "space-1", seconds: 12 })).status).toBe(201);
+    const settled = await call(db, "/internal/usage/stt/settle", { run_id: "stt:estimate", seconds: 5,
+      model_id: "x-ai/grok-stt-2.0", cost_credits: 0, cost_usd: 0.001, price_source: "model_estimate" });
+    expect(settled.body).toMatchObject({ settled: true, charge_micros: 1_150 });
+    expect(db.db.prepare("SELECT price_status FROM usage_events WHERE id='stt-run:stt:estimate'").get()).toEqual({ price_status: "estimated" });
+    expect(db.db.prepare("SELECT COUNT(*) AS count FROM credit_wallet_usage_ledger").get()).toEqual({ count: 0 });
+  });
+
   it("converts compatibility credit input to canonical micros", async () => {
     const db = makeDb("growth");
     expect((await call(db, "/internal/usage/stt/reserve", { run_id: "stt:legacy", space_id: "space-1", seconds: 12 })).status).toBe(201);
