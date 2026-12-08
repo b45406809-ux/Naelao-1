@@ -4,6 +4,7 @@ import { SpaceDO } from "../../workers/spaces/src/do/SpaceDO.js";
 import { mintInternalToken } from "@naelao/http";
 import { makeStatefulDoNamespace } from "./helpers/fake-do-namespace.js";
 import { createFakeD1 } from "../stubs/d1-sqlite.js";
+import { DEFAULT_WORKING_MODEL } from "@naelao/billing-core";
 
 // item 79: closes two reachability gaps in the exact spirit of "the assistant can do everything
 // on the user's behalf, if given approval or yolo mode" — the CONTROL for that (the guided/yolo
@@ -116,13 +117,13 @@ describe("model-config PATCH — Space membership gate + model validation", () =
     const res = await spacesWorker.fetch(
       req("/spaces/space-1/model-config", headers, {
         method: "PATCH",
-        body: JSON.stringify({ model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" }),
+        body: JSON.stringify({ model: DEFAULT_WORKING_MODEL }),
       }),
       env as never, execCtx
     );
     expect(res.status).toBe(200);
     const body = await res.json<{ model: string }>();
-    expect(body.model).toBe("@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+    expect(body.model).toBe(DEFAULT_WORKING_MODEL);
   });
 
   it("rejects a model not on the curated allowlist", async () => {
@@ -141,7 +142,7 @@ describe("model-config PATCH — Space membership gate + model validation", () =
     const res = await spacesWorker.fetch(
       req("/spaces/space-1/model-config", headers, {
         method: "PATCH",
-        body: JSON.stringify({ model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" }),
+        body: JSON.stringify({ model: DEFAULT_WORKING_MODEL }),
       }),
       env as never, execCtx
     );
@@ -155,14 +156,14 @@ describe("model-config PATCH — Space membership gate + model validation", () =
     await spacesWorker.fetch(
       req("/spaces/space-1/model-config", headers, {
         method: "PATCH",
-        body: JSON.stringify({ model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" }),
+        body: JSON.stringify({ model: DEFAULT_WORKING_MODEL }),
       }),
       env as never, execCtx
     );
     const row = env.PLATFORM_DB.db.prepare("SELECT config_json FROM spaces WHERE id = 'space-1'").get() as { config_json: string };
     const parsed = JSON.parse(row.config_json);
     expect(parsed.productConfig.assistantMode).toBe("per-user");
-    expect(parsed.productConfig.modelConfig.model).toBe("@cf/meta/llama-3.3-70b-instruct-fp8-fast");
+    expect(parsed.productConfig.modelConfig.model).toBe(DEFAULT_WORKING_MODEL);
   });
 });
 
@@ -174,22 +175,22 @@ describe("model-config PATCH — Use my own OpenRouter key (BYOK) toggle", () =>
 
   it("defaults off and persists a toggle-only update without touching the selected model", async () => {
     const env = makeEnv();
-    expect(await (await patch(env, "alice", { model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" })).json()).not.toHaveProperty("use_own_openrouter_key");
+    expect(await (await patch(env, "alice", { model: DEFAULT_WORKING_MODEL })).json()).not.toHaveProperty("use_own_openrouter_key");
     const res = await patch(env, "alice", { use_own_openrouter_key: true });
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", use_own_openrouter_key: true });
-    expect(stored(env)).toEqual({ model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast", useOwnOpenRouterKey: true });
+    expect(await res.json()).toMatchObject({ model: DEFAULT_WORKING_MODEL, use_own_openrouter_key: true });
+    expect(stored(env)).toEqual({ model: DEFAULT_WORKING_MODEL, useOwnOpenRouterKey: true });
   });
 
   it("keeps the toggle when the model is changed later, and clears it when turned off", async () => {
     const env = makeEnv();
     await patch(env, "alice", { use_own_openrouter_key: true });
-    await patch(env, "alice", { model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" });
+    await patch(env, "alice", { model: DEFAULT_WORKING_MODEL });
     expect(stored(env).useOwnOpenRouterKey).toBe(true);
     await patch(env, "alice", { use_own_openrouter_key: false });
     expect(stored(env).useOwnOpenRouterKey).toBe(false);
-    await patch(env, "alice", { model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" });
-    expect(stored(env)).toEqual({ model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" });
+    await patch(env, "alice", { model: DEFAULT_WORKING_MODEL });
+    expect(stored(env)).toEqual({ model: DEFAULT_WORKING_MODEL });
   });
 
   it("is owner/admin only and rejects a non-boolean value", async () => {
