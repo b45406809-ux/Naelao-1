@@ -180,7 +180,7 @@ describe("Space coordination registry gateway", () => {
     expect(await expiredPreview.json()).toMatchObject({ error_code: "coordination_expiry_must_be_future" });
     expect(member.calls).toHaveLength(1);
 
-    const expiresAt = "2026-12-01T23:59:59.999Z";
+    const expiresAt = new Date(Date.now() + 86_400_000).toISOString();
     const draft = { schema_version: 2, capability_key: "official.website", label: "Company site", audience: "space_admins", expires_at: expiresAt };
     const unconfirmed = await app.fetch(await request("/spaces/space/coordination-registry/v2", "product_end_user", "POST", { ...draft, confirm_disclosure: false }), owner.bindings);
     expect(await unconfirmed.json()).toMatchObject({ error_code: "coordination_disclosure_confirmation_required", disclosure: { audience: "Space owners and administrators" } });
