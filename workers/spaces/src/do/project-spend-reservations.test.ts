@@ -64,6 +64,22 @@ describe("SpaceDO project model-cost reservations", () => {
     expect(gate).toMatchObject({ spent_today: 0, reserved_today: 100, cap: 100 });
   });
 
+  it("does not draw more than the final 10 credits when 100 group callers race", async () => {
+    const storage = createDOStorage();
+    const space = new SpaceDO({ storage } as never, { PLATFORM_SECRET: "reservation-test-secret" } as never);
+    await space.fetch(new Request("https://space/projects/host-bot/spend"));
+    storage.sql.exec("INSERT INTO projects (id,space_id,name,daily_spend_cap_credits) VALUES (?,?,?,?)", "host-bot", "s", "Host", 10);
+    const results = await Promise.all(Array.from({ length: 100 }, (_, index) => space.fetch(new Request("https://space/projects/host-bot/spend", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "reserve", reservation_id: `group-race:${index}`, run_id: `group-run:${index}`, credits: 1 }),
+    }))));
+
+    expect(results.filter((result) => result.status === 200)).toHaveLength(10);
+    expect(results.filter((result) => result.status === 402)).toHaveLength(90);
+    const gate = await (await space.fetch(new Request("https://space/projects/host-bot/spend"))).json() as { reserved_today: number; cap: number };
+    expect(gate).toMatchObject({ reserved_today: 10, cap: 10 });
+  });
+
   it("sets the R-D10-5 default cap for newly created free bots while leaving paid bots uncapped", async () => {
     const create = async (tier: "free" | "growth", spaceId: string) => {
       const storage = createDOStorage();
