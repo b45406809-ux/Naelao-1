@@ -35,7 +35,7 @@ import { isDunningEventMessage } from "@naelao/types";
 import { insertUsageEventRow, insertUsageEventRows } from "./usage-event-dao.js";
 import { evaluatePlanCreditWindowShadow } from "./credit-window-shadow.js";
 import { appendCreditLedgerEntry, getCreditLedgerBalance, releaseCreditLedgerReservation, reserveCreditLedgerCredits,
-  settleCreditLedgerReservation, type CreditEntryType, type CreditPayerKind } from "./credit-ledger-dao.js";
+  grantPlanCycleAllowance, settleCreditLedgerReservation, type CreditEntryType, type CreditPayerKind } from "./credit-ledger-dao.js";
 export { settleTemplateSubscriptionPayment } from "./settlement.js";
 
 export interface BillingEnv {
@@ -166,6 +166,14 @@ async function recordPlanCreditWindowShadow(
   }
   const projection = await readBoundedResponseJson<{ plan?: unknown }>(response, 16 * 1024);
   if (!projection || !projection.plan) return;
+  const plan = projection.plan as { cycle_start?: unknown; cycle_end?: unknown; included_credits?: unknown };
+  if (typeof plan.cycle_start === "string" && typeof plan.cycle_end === "string" && Number.isSafeInteger(plan.included_credits)
+    && (plan.included_credits as number) >= 0) {
+    await grantPlanCycleAllowance(env.PLATFORM_DB, orgId, plan.cycle_start, plan.cycle_end, plan.included_credits as number).catch((error) => {
+      console.warn(JSON.stringify({ event: "plan_credit_ledger_grant_failed", tenant_id: orgId, space_id: spaceId,
+        reason: error instanceof Error ? error.message : "unknown" }));
+    });
+  }
   await evaluatePlanCreditWindowShadow(env.PLATFORM_DB, orgId, spaceId, reservationId, runId, requestedMicros,
     projection as Parameters<typeof evaluatePlanCreditWindowShadow>[6]);
 }

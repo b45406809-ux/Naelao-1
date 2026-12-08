@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { mintInternalToken } from "@naelao/http";
 import { createFakeD1 } from "../../../tests/stubs/d1-sqlite";
+import { grantPlanCycleAllowance } from "./credit-ledger-dao.js";
 import billing from "./index.js";
 
 const SECRET = "credit-ledger-test-secret";
@@ -23,6 +24,17 @@ async function request(db: ReturnType<typeof makeDb>, method: "GET" | "POST", pa
 }
 
 describe("credit ledger internal API", () => {
+  it("grants one plan allowance per payer and cycle with cycle-end expiry", async () => {
+    const db = makeDb();
+    const first = await grantPlanCycleAllowance(db, "owner-a", "2026-12-01T00:00:00.000Z", "2027-01-01T00:00:00.000Z", 120, "2026-12-08T00:00:00.000Z");
+    const replay = await grantPlanCycleAllowance(db, "owner-a", "2026-12-01T00:00:00.000Z", "2027-01-01T00:00:00.000Z", 120, "2026-12-08T00:00:00.000Z");
+    expect(first).toMatchObject({ inserted: true, balanceCredits: 120 });
+    expect(replay).toMatchObject({ inserted: false, deduplicated: true, balanceCredits: 120 });
+    expect(db.db.prepare("SELECT COUNT(*) AS n FROM credit_ledger WHERE payer_id='owner-a'").get()).toEqual({ n: 1 });
+    expect(db.db.prepare("SELECT source_kind,expires_at FROM credit_ledger WHERE payer_id='owner-a'").get())
+      .toEqual({ source_kind: "plan", expires_at: "2027-01-01T00:00:00.000Z" });
+  });
+
   it("writes idempotently, returns the snapshot balance, and refuses overdraft", async () => {
     const db = makeDb();
     const entry = { id: "grant-1", payer_kind: "space_wallet", payer_id: "owner-a", entry_type: "grant", delta_credits: 10,

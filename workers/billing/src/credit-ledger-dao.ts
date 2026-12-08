@@ -82,6 +82,20 @@ export async function getCreditLedgerBalance(db: D1Database, payerKind: CreditPa
   return row?.balance_credits ?? 0;
 }
 
+/** Idempotently issue the verified plan projection's allowance for one billing cycle. */
+export async function grantPlanCycleAllowance(db: D1Database, payerId: string, cycleStart: string, cycleEnd: string,
+  credits: number, now = new Date().toISOString()): Promise<CreditLedgerEntryResult | null> {
+  if (!validId(payerId) || !Number.isFinite(Date.parse(cycleStart)) || !Number.isFinite(Date.parse(cycleEnd))
+    || Date.parse(cycleEnd) <= Date.parse(cycleStart) || Date.parse(cycleEnd) <= Date.parse(now)
+    || !Number.isSafeInteger(credits) || credits < 0) throw new Error("credit_plan_allowance_invalid");
+  if (credits === 0) return null;
+  const idempotencyKey = `plan-allowance:${cycleStart}:${cycleEnd}`;
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${payerId}:${idempotencyKey}`));
+  const hash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  return appendCreditLedgerEntry(db, { id: `plan-grant:${hash}`, payerKind: "space_wallet", payerId, entryType: "grant",
+    deltaCredits: credits, idempotencyKey, sourceKind: "plan", expiresAt: cycleEnd, createdAt: now });
+}
+
 export interface CreditLedgerReservationInput {
   reservationId: string;
   payerKind: CreditPayerKind;
