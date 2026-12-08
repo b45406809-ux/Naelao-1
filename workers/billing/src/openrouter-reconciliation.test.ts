@@ -1,5 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { reconcileOpenRouterDay } from "./openrouter-reconciliation.js";
+import { createFakeD1 } from "../../../tests/stubs/d1-sqlite.js";
+import { loadOpenRouterDayUsage, reconcileOpenRouterDay } from "./openrouter-reconciliation.js";
 
 describe("OpenRouter daily reconciliation", () => {
   it("alerts with each sampled generation missing from verified receipts", () => {
@@ -25,5 +28,19 @@ describe("OpenRouter daily reconciliation", () => {
     expect(reconcileOpenRouterDay({ ...base, activityCostMicros: 99_000 }).alert).toBe(true);
     expect(reconcileOpenRouterDay({ ...base, activityCostMicros: 99_900 }).alert).toBe(false);
     expect(() => reconcileOpenRouterDay({ ...base, activityCostMicros: -1 })).toThrow(RangeError);
+  });
+
+  it("loads each usage row once and aggregates its durable generation IDs for the UTC window", async () => {
+    const migration = readFileSync(join(__dirname, "../../../infra/migrations/0339_openrouter_generation_receipts.sql"), "utf8");
+    const db = createFakeD1([migration, `CREATE TABLE usage_events(id TEXT PRIMARY KEY,provider TEXT,payer_kind TEXT,
+      provider_cost_micros INTEGER,recorded_at TEXT);`]);
+    db.db.exec(`INSERT INTO usage_events VALUES('run-a','openrouter','platform',1000,'2026-12-08T12:00:00.000Z');
+      INSERT INTO usage_events VALUES('run-b','openrouter','byok',2000,'2026-12-08T12:00:00.000Z');
+      INSERT INTO usage_events VALUES('run-old','openrouter','platform',4000,'2026-12-07T23:00:00.000Z');
+      INSERT INTO openrouter_generation_receipts(usage_event_id,generation_id,model_id) VALUES
+        ('run-a','gen-alpha','openrouter/example/model'),('run-a','gen-beta','openrouter/example/model');`);
+    await expect(loadOpenRouterDayUsage(db, "2026-12-08T00:00:00.000Z", "2026-12-09T00:00:00.000Z"))
+      .resolves.toEqual([{ id: "run-a", provider: "openrouter", payerKind: "platform", providerCostMicros: 1000,
+        generationIds: ["gen-alpha", "gen-beta"] }]);
   });
 });

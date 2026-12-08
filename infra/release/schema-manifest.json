@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0338_credit_ledger_refund_guards",
+  "requiredSchemaVersion": "0339_openrouter_generation_receipts",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1355,6 +1355,10 @@
     {
       "filename": "0338_credit_ledger_refund_guards.sql",
       "sha256": "382f7ffc029d6ec971cf8b886c29bfcaf3bc7cbfc95bf0e85f60add8bdd9367e"
+    },
+    {
+      "filename": "0339_openrouter_generation_receipts.sql",
+      "sha256": "fc86bcd4696b5e0916fd02a540ee225537e6a1be5a134b3e5772321a281c5041"
     }
   ]
 }

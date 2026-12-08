@@ -1200,6 +1200,7 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
     run_id?: string; actual_tokens?: number; model_id?: string; cost_credits?: number; rate_card_version?: string; provider_cost_usd?: number; charge_micros?: number;
     /** B2: provider-reported split; actual_tokens stays the total. */
     input_tokens?: number; output_tokens?: number;
+    provider_generation_ids?: string[];
     /** B2: dynamic price evidence was missing so cost_credits is 0; recorded as metadata only. */
     price_missing?: boolean;
     price_status?: "priced" | "estimated";
@@ -1207,6 +1208,9 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
   if (!orgId || !body?.run_id || !Number.isSafeInteger(body.actual_tokens)
     || (body.input_tokens !== undefined && (!Number.isSafeInteger(body.input_tokens) || body.input_tokens < 0))
     || (body.output_tokens !== undefined && (!Number.isSafeInteger(body.output_tokens) || body.output_tokens < 0))
+    || (body.provider_generation_ids !== undefined && (!Array.isArray(body.provider_generation_ids) || body.provider_generation_ids.length > 128
+      || body.provider_generation_ids.some(id => typeof id !== "string" || !/^gen-[A-Za-z0-9-]{1,124}$/.test(id))
+      || new Set(body.provider_generation_ids).size !== body.provider_generation_ids.length))
     || (body.price_missing !== undefined && typeof body.price_missing !== "boolean")
     || (body.price_status !== undefined && !["priced", "estimated"].includes(body.price_status)) || (body.actual_tokens ?? -1) < 0
     || (body.model_id !== undefined && (typeof body.model_id !== "string" || body.model_id.length < 1 || body.model_id.length > 160))
@@ -1275,6 +1279,11 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
         ...extraValues, body.actual_tokens),
   ]);
   if ((batch[2]?.meta.changes ?? 0) > 0 && (body.actual_tokens ?? 0) > 0) {
+    if (provider === "openrouter" && body.model_id && body.provider_generation_ids?.length) {
+      await c.env.PLATFORM_DB.batch(body.provider_generation_ids.map(generationId => c.env.PLATFORM_DB.prepare(
+        "INSERT OR IGNORE INTO openrouter_generation_receipts(usage_event_id,generation_id,model_id,created_at) VALUES(?,?,?,?)")
+        .bind(eventId, generationId, body.model_id, now)));
+    }
     await recordUsageEvent(c.env.QUOTA_CACHE, orgId, "llm_tokens");
     await c.env.BILLING_EVENTS.send({
       type: "meter", org_id: orgId, space_id: held.space_id, event_type: "llm_tokens", quantity: body.actual_tokens!,

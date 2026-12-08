@@ -12545,6 +12545,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           model_id: model ?? DEFAULT_WORKING_MODEL, cost_credits: tokenCredits,
           rate_card_version: runRateCard,
           ...(billedFromProviderCost && providerCostUsd !== undefined ? { provider_cost_usd: providerCostUsd } : {}),
+          ...(model?.startsWith("openrouter/") && params.providerGenerationIds?.length ? { provider_generation_ids: params.providerGenerationIds } : {}),
           ...tokenSplit, ...(priceMissing ? { price_missing: true } : {}),
         });
         if (settledReservation) await this.deleteDeferredPriceReservationMetadata(runId);
@@ -12814,7 +12815,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         const retryNotes: string[] = [];
         const settlement = await this.settleLlmTokenReservation(job.tenantId, job.runId, job.actualTokens ?? job.inputTokens + job.outputTokens, retryNotes, {
           model_id: job.model, cost_credits: 0, rate_card_version: job.rateCardVersion ?? BILLING_CORE_RATE_CARD_VERSION,
-          input_tokens: job.inputTokens, output_tokens: job.outputTokens, price_missing: true,
+          input_tokens: job.inputTokens, output_tokens: job.outputTokens, provider_generation_ids: job.generationIds, price_missing: true,
         });
         if (settlement?.max_charge_micros === job.maxChargeMicros) {
           const { failure: _failure, ...pendingJob } = job;
@@ -13075,7 +13076,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
 
   private async settleLlmTokenReservation(
     tenantId: string, runId: string, actualTokens: number, notes: string[],
-    usage?: { model_id: string; cost_credits: number; rate_card_version: string; input_tokens?: number; output_tokens?: number; price_missing?: boolean; provider_cost_usd?: number },
+    usage?: { model_id: string; cost_credits: number; rate_card_version: string; input_tokens?: number; output_tokens?: number;
+      provider_generation_ids?: string[]; price_missing?: boolean; provider_cost_usd?: number },
   ): Promise<{ max_charge_micros?: number } | undefined> {
     if (!this.env.BILLING_WORKER) { notes.push("Billing: monthly LLM quota reservation service is unavailable."); return undefined; }
     try {

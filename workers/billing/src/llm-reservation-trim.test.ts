@@ -13,7 +13,7 @@ const USAGE_EVENTS = `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT 
   charge_micros INTEGER,provider_cost_micros INTEGER,price_status TEXT)`;
 
 function makeDb() {
-  const d1 = createFakeD1([USAGE_EVENTS, migration("0334_usage_events_quota_window_index.sql"), migration("0335_credit_ledger.sql"), migration("0336_billing_shadow_decisions.sql"), migration("0337_credit_ledger_draw_reservations.sql"), migration("0098_llm_token_reservations.sql"), migration("0328_llm_token_reservations_max_charge_micros.sql"), migration("0329_llm_token_reservations_project_attribution.sql"), migration("0312_usage_events_token_split.sql"), migration("0152_decision_call_reservations.sql"),
+  const d1 = createFakeD1([USAGE_EVENTS, migration("0334_usage_events_quota_window_index.sql"), migration("0335_credit_ledger.sql"), migration("0336_billing_shadow_decisions.sql"), migration("0337_credit_ledger_draw_reservations.sql"), migration("0339_openrouter_generation_receipts.sql"), migration("0098_llm_token_reservations.sql"), migration("0328_llm_token_reservations_max_charge_micros.sql"), migration("0329_llm_token_reservations_project_attribution.sql"), migration("0312_usage_events_token_split.sql"), migration("0152_decision_call_reservations.sql"),
     "ALTER TABLE llm_token_reservations ADD COLUMN service_identity_id TEXT", "ALTER TABLE llm_token_reservations ADD COLUMN service_authorization_revision TEXT",
     migration("0315_group_llm_billing_attribution.sql"), migration("0330_llm_reservations_payer_attribution.sql"),
     "CREATE TABLE subscriptions(org_id TEXT PRIMARY KEY, plan_tier TEXT)", "CREATE TABLE orgs(id TEXT PRIMARY KEY, plan_tier TEXT, allow_quota_overage INTEGER NOT NULL DEFAULT 0)"]);
@@ -269,6 +269,23 @@ describe("llm reservation trim", () => {
     expect(db.db.prepare("SELECT cost_credits,provider_cost_micros,charge_micros,rate_card_version FROM usage_events WHERE run_id='micros'").get())
       .toEqual({ cost_credits: null, provider_cost_micros: 5_000, charge_micros: 5_750,
         rate_card_version: "naelao-rate-ebe44805abb76ef8fc391a03f52237ccb642fe307c0cd8f8373d28986a358869" });
+  });
+
+  it("persists bounded OpenRouter generation IDs for daily reconciliation", async () => {
+    const db = makeDb();
+    await post(db, "/internal/usage/llm-tokens/reservations/reserve", {
+      reservation_id: "generation:1", run_id: "generation-run", space_id: "s", estimated_tokens: 500,
+    });
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/settle", {
+      run_id: "generation-run", actual_tokens: 10, model_id: "openrouter/example/model", provider_cost_usd: 0.001,
+      provider_generation_ids: ["gen-alpha", "gen-beta"],
+    })).status).toBe(200);
+    expect(db.db.prepare("SELECT usage_event_id,generation_id,model_id FROM openrouter_generation_receipts ORDER BY generation_id").all())
+      .toEqual([{ usage_event_id: "llm-run:generation-run", generation_id: "gen-alpha", model_id: "openrouter/example/model" },
+        { usage_event_id: "llm-run:generation-run", generation_id: "gen-beta", model_id: "openrouter/example/model" }]);
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/settle", {
+      run_id: "invalid-generation", actual_tokens: 10, model_id: "openrouter/example/model", provider_generation_ids: ["bad-id"],
+    })).status).toBe(400);
   });
 
   it("never turns positive platform token usage into a zero charge", async () => {
