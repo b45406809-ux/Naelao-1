@@ -20,8 +20,9 @@ function makeDb() {
   d1.db.exec("INSERT INTO subscriptions VALUES('org-a','free'); INSERT INTO orgs VALUES('org-a','free',0)");
   return d1;
 }
-async function post(db: ReturnType<typeof makeDb>, path: string, body: unknown) {
-  const env = { PLATFORM_DB: db, PLATFORM_SECRET: SECRET, QUOTA_CACHE: { get: async () => null, put: async () => {}, delete: async () => {} }, BILLING_EVENTS: { send: async () => {} } };
+async function post(db: ReturnType<typeof makeDb>, path: string, body: unknown, events?: Record<string, unknown>[]) {
+  const env = { PLATFORM_DB: db, PLATFORM_SECRET: SECRET, QUOTA_CACHE: { get: async () => null, put: async () => {}, delete: async () => {} },
+    BILLING_EVENTS: { send: async (message: Record<string, unknown>) => { events?.push(message); } } };
   const response = await billing.fetch(new Request(`http://billing${path}`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-naelao-tenant-id": "org-a", "x-naelao-internal-token": await mintInternalToken(SECRET, "org-a") },
@@ -100,6 +101,29 @@ describe("llm reservation trim", () => {
     expect(db.db.prepare("SELECT status FROM llm_token_reservations WHERE id='released:1'").get()).toEqual({ status: "settled" });
     expect(db.db.prepare("SELECT quantity,decision FROM usage_events WHERE run_id='released' AND event_type='llm_tokens'").get())
       .toEqual({ quantity: 37, decision: "charged_after_release" });
+  });
+
+  it("settles concurrent duplicate receipts once and sends one meter event", async () => {
+    const db = makeDb();
+    await post(db, "/internal/usage/llm-tokens/reservations/reserve", { reservation_id: "parallel-settle:1", run_id: "parallel-settle", space_id: "s", estimated_tokens: 500 });
+    const events: Record<string, unknown>[] = [];
+    const results = await Promise.all(Array.from({ length: 5 }, () => post(db, "/internal/usage/llm-tokens/reservations/settle", {
+      run_id: "parallel-settle", actual_tokens: 73, model_id: "openrouter/example/model", cost_credits: 1,
+    }, events)));
+    expect(results.every(result => result.status === 200 && result.body.settled === true)).toBe(true);
+    expect(db.db.prepare("SELECT COUNT(*) AS n FROM usage_events WHERE run_id='parallel-settle' AND event_type='llm_tokens'").get()).toEqual({ n: 1 });
+    expect(db.db.prepare("SELECT COUNT(*) AS n FROM llm_token_run_settlements WHERE run_id='parallel-settle' AND actual_tokens=73").get()).toEqual({ n: 1 });
+    expect(events).toHaveLength(1);
+  });
+
+  it("settles a zero-token run and releases its hold without creating a usage event", async () => {
+    const db = makeDb();
+    await post(db, "/internal/usage/llm-tokens/reservations/reserve", { reservation_id: "zero:1", run_id: "zero", space_id: "s", estimated_tokens: 500 });
+    const settled = await post(db, "/internal/usage/llm-tokens/reservations/settle", { run_id: "zero", actual_tokens: 0 });
+    expect(settled.body).toMatchObject({ settled: true, actual_tokens: 0, deduplicated: false });
+    expect(db.db.prepare("SELECT status FROM llm_token_reservations WHERE id='zero:1'").get()).toEqual({ status: "settled" });
+    expect(db.db.prepare("SELECT COUNT(*) AS n FROM usage_events WHERE run_id='zero'").get()).toEqual({ n: 0 });
+    expect(db.db.prepare("SELECT actual_tokens FROM llm_token_run_settlements WHERE run_id='zero'").get()).toEqual({ actual_tokens: 0 });
   });
 
   it("persists caller, guest-owner and group attribution through reservation settlement", async () => {

@@ -1109,10 +1109,11 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
     c.env.PLATFORM_DB.prepare("INSERT OR IGNORE INTO llm_token_run_settlements(org_id,run_id,actual_tokens,settled_at) VALUES(?,?,?,?)").bind(orgId, body.run_id, body.actual_tokens, now),
     c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events
       (id,org_id,space_id,project_id,chat_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,payer_id,originator_user_id${extraColumns.map(c => `,${c}`).join("")})
-      VALUES(?,?,?,?,?,'llm_tokens',?,?,?,2,'tokens',?,?,?,?,?,'plan_quota',?,?,?,?,?,?,?,?${extraColumns.map(() => ",?").join("")})`)
+      SELECT ?,?,?,?,?,'llm_tokens',?,?,?,2,'tokens',?,?,?,?,?,'plan_quota',?,?,?,?,?,?,?,?${extraColumns.map(() => ",?").join("")} WHERE ? > 0`)
       .bind(eventId, orgId, held.space_id, held.project_id, held.chat_id, body.actual_tokens, now, eventHash,
         rateCardVersion, chargeMicros === undefined && body.price_missing !== true ? body.cost_credits ?? null : null, body.model_id ? provider : null, body.model_id ?? null,
-        body.run_id, settlementDecision, held.service_identity_id, held.service_authorization_revision, held.payer_user_id, held.bot_owner_id, held.group_id, held.payer_id, held.originator_user_id, ...extraValues),
+        body.run_id, settlementDecision, held.service_identity_id, held.service_authorization_revision, held.payer_user_id, held.bot_owner_id, held.group_id, held.payer_id, held.originator_user_id,
+        ...extraValues, body.actual_tokens),
   ]);
   if ((batch[2]?.meta.changes ?? 0) > 0 && (body.actual_tokens ?? 0) > 0) {
     await recordUsageEvent(c.env.QUOTA_CACHE, orgId, "llm_tokens");
@@ -1138,7 +1139,7 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
   return c.json({ settled: true, actual_tokens: body.actual_tokens, charge_micros: chargeMicros ?? null,
     provider_cost_micros: providerCostMicros ?? null, price_status: priceStatus ?? null, price_capped: priceCapped,
     max_charge_micros: maxChargeMicros ?? null,
-    deduplicated: (batch[2]?.meta.changes ?? 0) === 0 });
+    deduplicated: (batch[1]?.meta.changes ?? 0) === 0 });
 });
 
 // Complete a previously recorded missing-price LLM row after authenticated generation evidence
