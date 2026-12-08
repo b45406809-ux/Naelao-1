@@ -37,6 +37,7 @@ describe("agent-ticks queue: enqueueAgentTicks / extension-jobs producers <-> ha
     scheduled_job: ["jobId"],
     extension_job: ["jobId"],
     connector_poll: ["connectorName", "connectorId", "connectorAuthorizationRevision"],
+    user_daily_digest: ["userId", "localDate"],
     heartbeat: [], daily_digest: [], project_steward_review: [],
   };
 
@@ -99,17 +100,30 @@ describe("agent-ticks queue: enqueueAgentTicks / extension-jobs producers <-> ha
   });
 
   it("the static producer literals (all five roster builders) only use declared fields and kinds", () => {
-    const pushes = [...agents.matchAll(/messages\.push\(\{ body: \{/g)].map((m) => (m.index as number) + m[0].length - 1);
+    const producerStart = agents.indexOf("async function enqueueAgentTicks(");
+    const producerEnd = agents.indexOf("async function handleAgentTick(", producerStart);
+    expect(producerStart).toBeGreaterThan(-1);
+    expect(producerEnd).toBeGreaterThan(producerStart);
+    const producer = agents.slice(producerStart, producerEnd);
+    const pushes = [...producer.matchAll(/messages\.push\(\{ body: \{/g)]
+      .map((m) => (m.index as number) + m[0].length - 1)
+      .filter((at) => /kind:\s*"[a-z_]+"/.test(balancedGroup(producer, at)));
     expect(pushes.length).toBeGreaterThanOrEqual(5);
     const kinds = new Set<string>();
     for (const at of pushes) {
-      const keys = objectLiteralKeys(agents, at);
+      const keys = objectLiteralKeys(producer, at);
       expect(keys.filter((k) => !declared.includes(k)), `push at offset ${at}`).toEqual([]);
-      kinds.add(/kind:\s*"([a-z_]+)"/.exec(balancedGroup(agents, at))?.[1] as string);
-      const required = REQUIRED[/kind:\s*"([a-z_]+)"/.exec(balancedGroup(agents, at))?.[1] as string] ?? [];
+      kinds.add(/kind:\s*"([a-z_]+)"/.exec(balancedGroup(producer, at))?.[1] as string);
+      const required = REQUIRED[/kind:\s*"([a-z_]+)"/.exec(balancedGroup(producer, at))?.[1] as string] ?? [];
       expect(keys, `push at offset ${at}`).toEqual(expect.arrayContaining(["spaceId", "tenantId", ...required]));
     }
-    expect([...kinds].sort()).toEqual(declaredKinds.filter((k) => k !== "extension_job"));
+    expect([...kinds].sort()).toEqual(declaredKinds.filter((k) => !["extension_job", "user_daily_digest"].includes(k)));
+
+    const userDigest = read("workers/agents/src/user-daily-digest.ts");
+    const userDigestType = typeLiteralKeys(userDigest, userDigest.indexOf("export interface UserDigestMessage"));
+    expect(userDigestType).toEqual(expect.arrayContaining(["kind", "spaceId", "tenantId", "userId", "localDate", "request_id"]));
+    expect(userDigest).toContain('kind: "user_daily_digest", spaceId: row.space_id, tenantId: row.tenant_id, userId: row.user_id, localDate: due.localDate');
+    expect(producer).toContain("enqueueUserDailyDigests(env)");
   });
 
   it("extension-jobs queueJob sends an `extension_job` the consumer accepts (fields declared + jobId present)", () => {
@@ -238,21 +252,44 @@ describe("billing-events queue: `meter` producers <-> billing queue consumer", (
 
   it("the real consumer acks `meter` and valid `dunning`, and retries unknown types to the DLQ", async () => {
     const dunningSent: unknown[] = [];
-    const env = { DUNNING_EVENTS: { send: async (m: unknown) => { dunningSent.push(m); } }, PLATFORM_DB: {} };
+    const meterDeliveries = new Set<string>();
+    const env = {
+      DUNNING_EVENTS: { send: async (m: unknown) => { dunningSent.push(m); } },
+      PLATFORM_DB: {
+        prepare(sql: string) {
+          let values: unknown[] = [];
+          const statement = {
+            bind(...args: unknown[]) { values = args; return statement; },
+            async first() { return sql.includes("FROM usage_events") ? { present: 1 } : null; },
+            async run() {
+              if (sql.includes("INSERT OR IGNORE INTO managed_service_meter_deliveries")) {
+                const eventId = String(values[0]);
+                const before = meterDeliveries.size;
+                meterDeliveries.add(eventId);
+                return { meta: { changes: meterDeliveries.size - before } };
+              }
+              return { meta: { changes: 1 } };
+            },
+          };
+          return statement;
+        },
+      },
+    };
     const dunning = {
       type: "dunning", version: 1, workflow_id: `dunning-${"a".repeat(64)}`, provider: "lemon_squeezy", subscriptionId: "sub_1",
       providerEventId: "evt_1", providerUpdatedAt: null, scope: "platform_subscription", orgId: "org_1",
     };
     const meter = { type: "meter", org_id: "org_1", space_id: "sp1", event_type: "llm_tokens", quantity: 5, event_id: "evt-1", schema_version: 2 };
-    const { batch, acked, retried } = execQueue("naelao-billing-events", [meter, dunning, { type: "invoice.paid" }, { ...dunning, workflow_id: "bad" }]);
+    const { batch, acked, retried } = execQueue("naelao-billing-events", [meter, { ...meter }, dunning, { type: "invoice.paid" }, { ...dunning, workflow_id: "bad" }]);
     const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     await (billingWorker as unknown as { queue: (b: unknown, e: unknown) => Promise<void> }).queue(batch, env);
     log.mockRestore(); warn.mockRestore(); error.mockRestore();
-    expect(acked).toEqual([0, 1]);
-    expect(retried).toEqual([2, 3]);
+    expect(acked).toEqual([0, 1, 2]);
+    expect(retried).toEqual([3, 4]);
     expect(dunningSent).toEqual([dunning]);
+    expect([...meterDeliveries]).toEqual(["evt-1"]);
   });
 });
 
