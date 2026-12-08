@@ -37,12 +37,19 @@ function makeDb() {
 
 function makeJudgeResponse(correctness: number, semanticValidity: number, reason = "ok") {
   return {
-    id: "msg_1",
-    model: "claude-haiku-4-5-20251001",
-    role: "assistant",
-    content: [{ type: "text", text: JSON.stringify({ correctness, semantic_validity: semanticValidity, reason }) }],
-    stop_reason: "end_turn",
-    usage: { input_tokens: 10, output_tokens: 10 },
+    id: "resp_1",
+    model: "z-ai/glm-5.3-flash",
+    choices: [{ message: { role: "assistant", content: JSON.stringify({ correctness, semantic_validity: semanticValidity, reason }) }, finish_reason: "stop" }],
+    usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 },
+  };
+}
+
+function makeOpenRouterResponse(content: string) {
+  return {
+    id: "resp_1",
+    model: "z-ai/glm-5.3-flash",
+    choices: [{ message: { role: "assistant", content }, finish_reason: "stop" }],
+    usage: { prompt_tokens: 10, completion_tokens: 10, total_tokens: 20 },
   };
 }
 
@@ -50,13 +57,8 @@ function makeEnv(db: ReturnType<typeof makeDb>, opts: { agentsWorker?: { fetch: 
   return {
     ENVIRONMENT: "test",
     PLATFORM_SECRET: "test-secret",
-    // The judge now calls the AI REST API (api.cloudflare.com/.../ai/v1/chat/completions), which
-    // needs a gateway + a CF API token — it no longer goes through the Anthropic-only
-    // @naelao/llm-gateway path, which could never have worked on an account with no Anthropic
-    // provider wired (see the worker's own comment).
-    NAELAO_ACCOUNT_ID: "acct-1",
-    NAELAO_GATEWAY_ID: "naelao-gateway",
-    CF_API_TOKEN: "cf-token-test",
+    // This synthetic key is consumed only by the fetch stub below; tests never reach OpenRouter.
+    OPENROUTER_API_KEY: "synthetic-openrouter-key",
     PLATFORM_DB: db as unknown as D1Database,
     ...(opts.agentsWorker ? { AGENTS_WORKER: opts.agentsWorker as unknown as Fetcher } : {}),
   } as Env;
@@ -73,7 +75,7 @@ let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-    if (url.includes("api.cloudflare.com") || url.includes("anthropic.com") || url.includes("gateway.ai.cloudflare.com")) {
+    if (url === "https://openrouter.ai/api/v1/chat/completions") {
       return new Response(JSON.stringify(makeJudgeResponse(8, 8)), { status: 200 });
     }
     return new Response(JSON.stringify({ error: "unhandled" }), { status: 404 });
@@ -107,9 +109,7 @@ describe("eval worker — synthetic fixture generation", () => {
   it("returns bounded model-generated fixtures for human review without creating a suite", async () => {
     const db = makeDb();
     const cases = Array.from({ length: 2 }, (_, i) => ({ input: `task ${i}`, expected_output: `answer ${i}`, criteria: "accurate" }));
-    fetchMock.mockImplementation(async () => new Response(JSON.stringify({
-      content: [{ type: "text", text: JSON.stringify(cases) }],
-    }), { status: 200 }));
+    fetchMock.mockImplementation(async () => Response.json(makeOpenRouterResponse(JSON.stringify(cases))));
     const res = await req("/evals/fixtures/generate", { method: "POST", body: JSON.stringify({ description: "demo", count: 2 }) }, makeEnv(db));
     expect(res.status).toBe(200);
     const body = await res.json<{ cases: typeof cases; requires_review: boolean; count: number }>();
@@ -124,7 +124,7 @@ describe("eval worker — synthetic fixture generation", () => {
     const env = makeEnv(db);
     const invalid = await req("/evals/fixtures/generate", { method: "POST", body: JSON.stringify({ description: "demo", count: 51 }) }, env);
     expect(invalid.status).toBe(400);
-    fetchMock.mockImplementation(async () => new Response(JSON.stringify({ content: [{ type: "text", text: "[]" }] }), { status: 200 }));
+    fetchMock.mockImplementation(async () => Response.json(makeOpenRouterResponse("[]")));
     const malformed = await req("/evals/fixtures/generate", { method: "POST", body: JSON.stringify({ description: "demo", count: 1 }) }, env);
     expect(malformed.status).toBe(502);
     expect((await malformed.json<{ error_code: string }>()).error_code).toBe("invalid_model_output");
@@ -260,8 +260,8 @@ describe("eval worker — judge scores semantic validity separately (anti-reward
   });
 });
 
-describe("eval worker — the judge runs on the AI REST API, not the Anthropic-only path", () => {
-  it("posts to the AI REST API endpoint carrying the CF API token", async () => {
+describe("eval worker — the judge uses the shared OpenRouter gateway", () => {
+  it("posts to OpenRouter with the synthetic test key", async () => {
     const db = makeDb();
     const env = makeEnv(db);
     const createRes = await req("/evals", { method: "POST", body: JSON.stringify({ name: "s7", space_id: "space-1", cases: [{ input: "task" }] }) }, env);
@@ -271,34 +271,28 @@ describe("eval worker — the judge runs on the AI REST API, not the Anthropic-o
 
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [calledUrl, calledInit] = fetchMock.mock.calls[0] as [string, RequestInit];
-    // The 2026-05-21 migration endpoint — the old gateway.ai.cloudflare.com Universal Endpoint
-    // this test used to assert is gone, and on an account with no Anthropic provider the old
-    // path could never have produced a verdict at all.
-    expect(calledUrl).toBe("https://api.cloudflare.com/client/v4/accounts/acct-1/ai/v1/chat/completions");
+    expect(calledUrl).toBe("https://openrouter.ai/api/v1/chat/completions");
     const headers = calledInit.headers as Record<string, string>;
-    expect(headers["authorization"]).toBe("Bearer cf-token-test");
-    expect(headers["cf-aig-gateway-id"]).toBe("naelao-gateway");
+    expect(headers["authorization"]).toBe("Bearer synthetic-openrouter-key");
   });
 
   it("runs the judge on EVAL_JUDGE_MODEL rather than a hardcoded Claude id", async () => {
     const db = makeDb();
-    const env = { ...makeEnv(db), EVAL_JUDGE_MODEL: "@cf/openai/gpt-oss-120b" } as Env;
+    const env = { ...makeEnv(db), EVAL_JUDGE_MODEL: "openrouter/z-ai/glm-5.3-flash" } as Env;
     const createRes = await req("/evals", { method: "POST", body: JSON.stringify({ name: "s8", space_id: "space-1", cases: [{ input: "task" }] }) }, env);
     const { id } = await createRes.json<{ id: string }>();
 
     const runRes = await req(`/evals/${id}/run`, { method: "POST", body: JSON.stringify({}) }, env);
     const body = await runRes.json<{ judge_model: string }>();
-    expect(body.judge_model).toBe("@cf/openai/gpt-oss-120b");
+    expect(body.judge_model).toBe("openrouter/z-ai/glm-5.3-flash");
 
     const [, calledInit] = fetchMock.mock.calls[0] as [string, RequestInit];
-    expect(JSON.parse(calledInit.body as string).model).toBe("@cf/openai/gpt-oss-120b");
+    expect(JSON.parse(calledInit.body as string).model).toBe("z-ai/glm-5.3-flash");
   });
 
   it("parses a verdict a model wrapped in a markdown fence instead of discarding it", async () => {
     const db = makeDb();
-    fetchMock.mockImplementation(async () => new Response(JSON.stringify({
-      result: { response: '```json\n{"correctness": 9, "semantic_validity": 8, "reason": "fine"}\n```' },
-    }), { status: 200 }));
+    fetchMock.mockImplementation(async () => Response.json(makeOpenRouterResponse('```json\n{"correctness": 9, "semantic_validity": 8, "reason": "fine"}\n```')));
     const env = makeEnv(db);
     const createRes = await req("/evals", { method: "POST", body: JSON.stringify({ name: "s9", space_id: "space-1", cases: [{ input: "task" }] }) }, env);
     const { id } = await createRes.json<{ id: string }>();
@@ -363,11 +357,11 @@ describe("eval worker — per-run model override (the model comparison matrix)",
     const createRes = await req("/evals", { method: "POST", body: JSON.stringify({ name: "s12", space_id: "space-1", cases: [{ input: "a" }] }) }, env);
     const { id } = await createRes.json<{ id: string }>();
 
-    const runRes = await req(`/evals/${id}/run`, { method: "POST", body: JSON.stringify({ mode: "agent", session_id: "sess-1", model: "@cf/qwen/qwen3-30b-a3b-fp8" }) }, env);
+    const runRes = await req(`/evals/${id}/run`, { method: "POST", body: JSON.stringify({ mode: "agent", session_id: "sess-1", model: "openrouter/deepseek/deepseek-v4.1-flash-1017" }) }, env);
     const body = await runRes.json<{ model: string; avg_latency_ms: number | null }>();
 
-    expect(seen[0]!["model"]).toBe("@cf/qwen/qwen3-30b-a3b-fp8");
-    expect(body.model).toBe("@cf/qwen/qwen3-30b-a3b-fp8");
+    expect(seen[0]!["model"]).toBe("openrouter/deepseek/deepseek-v4.1-flash-1017");
+    expect(body.model).toBe("openrouter/deepseek/deepseek-v4.1-flash-1017");
     expect(typeof body.avg_latency_ms).toBe("number");
   });
 
@@ -437,11 +431,11 @@ describe("eval worker — persistence against the REAL eval schema", () => {
     const createRes = await req("/evals", { method: "POST", body: JSON.stringify({ name: "s16", space_id: "space-1", cases: [{ input: "a" }] }) }, env);
     const { id } = await createRes.json<{ id: string }>();
 
-    await req(`/evals/${id}/run`, { method: "POST", body: JSON.stringify({ mode: "agent", session_id: "sess-1", model: "@cf/openai/gpt-oss-120b" }) }, env);
-    await req(`/evals/${id}/run`, { method: "POST", body: JSON.stringify({ mode: "agent", session_id: "sess-1", model: "@cf/qwen/qwen3-30b-a3b-fp8" }) }, env);
+    await req(`/evals/${id}/run`, { method: "POST", body: JSON.stringify({ mode: "agent", session_id: "sess-1", model: "openrouter/z-ai/glm-5.3-flash" }) }, env);
+    await req(`/evals/${id}/run`, { method: "POST", body: JSON.stringify({ mode: "agent", session_id: "sess-1", model: "openrouter/deepseek/deepseek-v4.1-flash-1017" }) }, env);
 
     const models = (db.db.prepare("SELECT model FROM eval_runs WHERE suite_id = ? ORDER BY started_at").all(id) as Array<{ model: string }>).map((r) => r.model);
-    expect(models).toEqual(["@cf/openai/gpt-oss-120b", "@cf/qwen/qwen3-30b-a3b-fp8"]);
+    expect(models).toEqual(["openrouter/z-ai/glm-5.3-flash", "openrouter/deepseek/deepseek-v4.1-flash-1017"]);
   });
 
   it("GET /evals/:id/results reads back real runs with a computed avg_score", async () => {
