@@ -28,6 +28,10 @@ name = "CONCURRENCY_DO"
 class_name = "ConcurrencyDO"
 
 [[durable_objects.bindings]]
+name = "NAELAO_AGENT_DO"
+class_name = "NaelaoAgentDO"
+
+[[durable_objects.bindings]]
 name = "HITL_APPROVAL_DO"
 class_name = "HITLApprovalDO"
 
@@ -66,6 +70,10 @@ new_sqlite_classes = ["LockDO"]
 [[migrations]]
 tag = "v8"
 new_sqlite_classes = ["HITLApprovalDO"]
+
+[[migrations]]
+tag = "v9"
+new_sqlite_classes = ["NaelaoAgentDO"]
 
 [[kv_namespaces]]
 binding = "NAELAO_CONFIG_KV"
