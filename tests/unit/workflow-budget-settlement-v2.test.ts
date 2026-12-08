@@ -11,9 +11,11 @@ const ctx = { waitUntil() {}, passThroughOnException() {} } as unknown as Execut
 describe("workflow budget v2 settlement", () => {
   it("retains project, installation and tier scope through one plan quota settlement", async () => {
     const db = createFakeD1([
-      `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE);`,
+      `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL,event_hash TEXT UNIQUE,payer_id TEXT,originator_user_id TEXT);`,
       readFileSync(join(__dirname, "../../infra/migrations/0081_workflow_budget_reservations.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0109_usage_events_v2.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0325_usage_events_micro_usd.sql"), "utf8"),
+      readFileSync(join(__dirname, "../../infra/migrations/0327_usage_events_price_status.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0110_workflow_usage_dimensions.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0180_managed_service_credit_reservations.sql"), "utf8"),
       readFileSync(join(__dirname, "../../infra/migrations/0266_extension_installation_workflow_budgets.sql"), "utf8"),
@@ -62,11 +64,12 @@ describe("workflow budget v2 settlement", () => {
       method: "POST", headers, body: JSON.stringify({ reservation_id: "run-a", quantity: 6 }),
     }), env, ctx);
     expect(settled.status).toBe(200);
-    expect(db.db.prepare("SELECT schema_version,unit,quantity,cost_credits,project_id,installation_id,run_id,runtime_tier,payer_kind,decision FROM usage_events").get())
-      .toEqual({ schema_version: 2, unit: "credits", quantity: 6, cost_credits: 6, project_id: "project-a",
+    expect(db.db.prepare("SELECT schema_version,unit,quantity,cost_credits,charge_micros,payer_id,originator_user_id,project_id,installation_id,run_id,runtime_tier,payer_kind,decision FROM usage_events").get())
+      .toEqual({ schema_version: 2, unit: "credits", quantity: 6, cost_credits: null, charge_micros: 60_000, payer_id: "tenant-a", originator_user_id: null, project_id: "project-a",
         installation_id: "install-a", run_id: "run-a", runtime_tier: 5, payer_kind: "plan_quota", decision: "charged" });
     expect(metered).toHaveLength(1);
-    expect(metered[0]).toMatchObject({ schema_version: 2, unit: "credits", project_id: "project-a", installation_id: "install-a", runtime_tier: 5 });
+    expect(db.db.prepare("SELECT id,payer_id,originator_user_id FROM usage_events WHERE run_id='run-a'").get()).toEqual({ id: "workflow-run:tenant-a:run-a", payer_id: "tenant-a", originator_user_id: null });
+    expect(metered[0]).toMatchObject({ event_id: "workflow-run:tenant-a:run-a", payer_id: "tenant-a", schema_version: 2, unit: "credits", project_id: "project-a", installation_id: "install-a", runtime_tier: 5 });
 
     await billingWorker.fetch(new Request("https://billing.naelao.com/internal/workflows/budget/reserve", {
       method: "POST", headers, body: JSON.stringify({ reservation_id: "run-release", workflow_id: "run-release", space_id: "space-a", budget_key: "release", credits: 2,
@@ -91,7 +94,7 @@ describe("workflow budget v2 settlement", () => {
         method: "POST", headers, body: JSON.stringify({ reservation_id: "run-priced", quantity: 10 }),
       }), env, ctx);
     }
-    expect(db.db.prepare("SELECT COUNT(*) AS count, SUM(cost_credits) AS credits FROM usage_events WHERE run_id='run-priced'").get()).toEqual({ count: 1, credits: 3 });
+    expect(db.db.prepare("SELECT COUNT(*) AS count, SUM(charge_micros) AS charge_micros FROM usage_events WHERE run_id='run-priced'").get()).toEqual({ count: 1, charge_micros: 30_000 });
     db.db.close();
   });
 });

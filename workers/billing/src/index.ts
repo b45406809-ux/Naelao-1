@@ -1331,17 +1331,17 @@ app.post("/internal/workflows/budget/settle", async (c) => {
   const batch = await c.env.PLATFORM_DB.batch([
     c.env.PLATFORM_DB.prepare("UPDATE workflow_budget_reservations SET status = 'settled', updated_at = ? WHERE id = ? AND org_id = ? AND status = 'held'").bind(now, body.reservation_id, orgId),
     c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events
-      (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,project_id,installation_id,run_id,runtime_tier,payer_kind,decision,charge_micros,price_status)
-      SELECT ?,?,?,'infra_credits',?,?,?,2,'credits',?,?,?,?,?,?,'plan_quota','charged',?,'priced'
+      (id,org_id,space_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,project_id,installation_id,run_id,runtime_tier,payer_kind,decision,charge_micros,price_status,payer_id,originator_user_id)
+      SELECT ?,?,?,'infra_credits',?,?,?,2,'credits',?,?,?,?,?,?,'plan_quota','charged',?,'priced',?,NULL
       WHERE EXISTS (SELECT 1 FROM workflow_budget_reservations WHERE id=? AND org_id=? AND status='settled')`)
       .bind(`workflow-run:${orgId}:${body.reservation_id}`, orgId, reservation.space_id, charged, now, eventHash,
-        BILLING_CORE_RATE_CARD_VERSION, null, reservation.project_id, reservation.installation_id, reservation.workflow_id, reservation.runtime_tier, chargeMicros, body.reservation_id, orgId),
+        BILLING_CORE_RATE_CARD_VERSION, null, reservation.project_id, reservation.installation_id, reservation.workflow_id, reservation.runtime_tier, chargeMicros, orgId, body.reservation_id, orgId),
   ]);
   if (charged > 0 && (batch[1]?.meta.changes ?? 0) > 0) {
     await recordUsageEvent(c.env.QUOTA_CACHE, orgId, "infra_credits");
     await c.env.BILLING_EVENTS.send({
       type: "meter", org_id: orgId, space_id: reservation.space_id, event_type: "infra_credits", quantity: charged,
-      event_id: body.reservation_id, event_hash: eventHash, recorded_at: now, schema_version: 2, unit: "credits",
+      event_id: `workflow-run:${orgId}:${body.reservation_id}`, payer_id: orgId, event_hash: eventHash, recorded_at: now, schema_version: 2, unit: "credits",
       rate_card_version: BILLING_CORE_RATE_CARD_VERSION, charge_micros: chargeMicros, price_status: "priced", run_id: reservation.workflow_id,
       ...(reservation.project_id ? { project_id: reservation.project_id } : {}),
       ...(reservation.installation_id ? { installation_id: reservation.installation_id } : {}),
@@ -2234,18 +2234,31 @@ async function handleQueue(
         }
 
         case "meter": {
-          if (typeof msg.event_id === "string" && msg.event_id.startsWith("managed-service:")) {
-            const inserted = await _env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO managed_service_meter_deliveries(event_id,org_id,delivered_at)
-              VALUES(?,?,?)`).bind(msg.event_id,msg.org_id ?? "",new Date().toISOString()).run();
-            if (!inserted.meta.changes) { message.ack(); break; }
+          if (typeof msg.event_id !== "string" || !msg.event_id || typeof msg.org_id !== "string" || !msg.org_id) {
+            throw new Error("billing_meter_event_identity_missing");
           }
+          let canonicalEventId = msg.event_id;
+          let canonical = await _env.PLATFORM_DB.prepare("SELECT 1 AS present FROM usage_events WHERE id=? AND org_id=?")
+            .bind(canonicalEventId, msg.org_id).first<{ present: number }>();
+          // Older workflow-budget meter messages used reservation_id while the ledger row has
+          // the stable workflow-run prefix. Accept those already in-flight messages safely.
+          if (!canonical && msg.event_type === "infra_credits") {
+            const legacyWorkflowId = `workflow-run:${msg.org_id}:${msg.event_id}`;
+            canonical = await _env.PLATFORM_DB.prepare("SELECT 1 AS present FROM usage_events WHERE id=? AND org_id=?")
+              .bind(legacyWorkflowId, msg.org_id).first<{ present: number }>();
+            if (canonical) canonicalEventId = legacyWorkflowId;
+          }
+          if (!canonical) throw new Error("billing_meter_event_not_found");
+          const inserted = await _env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO managed_service_meter_deliveries(event_id,org_id,delivered_at)
+            VALUES(?,?,?)`).bind(canonicalEventId,msg.org_id,new Date().toISOString()).run();
+          if (!inserted.meta.changes) { message.ack(); break; }
           // G-D07: usage-metering stub. Vendor cutover note: this used to be a planned Stripe
           // Billing Meters call; with Lemon Squeezy as the only provider, usage-based add-on
           // billing (if ever needed beyond plan tiers) would go through LS usage records
           // instead. Today real enforcement runs on @naelao/entitlements' D1 aggregates, so
           // this remains a log-only intent record.
           console.log(
-            `[billing/meter] org=${msg.org_id} event=${msg.event_type} qty=${msg.quantity} id=${msg.event_id} — metering intent logged`
+            `[billing/meter] org=${msg.org_id} event=${msg.event_type} qty=${msg.quantity} id=${canonicalEventId} — metering intent logged`
           );
           message.ack();
           break;
