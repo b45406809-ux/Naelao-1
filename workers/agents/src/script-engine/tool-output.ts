@@ -134,7 +134,7 @@ export function toolOutputReadBucket(env: ScriptEngineEnv): R2Bucket {
       if (!storageKey.startsWith(toolOutputScopePrefix(env))) throw new Error("tool_output_scope_denied");
       const obj = await target.head(storageKey);
       if (!obj) return null;
-      if (Number(obj.customMetadata?.expiresAt ?? 0) <= Date.now()) throw new Error("tool_output_expired");
+      if (Number(obj.customMetadata?.expiresAt ?? 0) <= Date.now()) return null;
       const size = Number(obj.customMetadata?.plaintextBytes);
       if (obj.customMetadata?.sealed !== "space-aes-gcm-v1" || !Number.isSafeInteger(size) || size < 0) throw new Error("tool_output_metadata_invalid");
       return { ...obj, size };
