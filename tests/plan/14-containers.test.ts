@@ -58,13 +58,14 @@ describe("Step 14 bounded general and extension containers", () => {
     expect(() => validateContainerScope({ ...scope(), actorId: "system" })).toThrow("actor");
     expect(() => validateContainerScope({ ...scope(), timeoutMs: NaN })).toThrow("deadline");
   });
-  it("routes a sidecar through the real runner with task ownership and observed output", async () => {
+  it("routes a Project extension runtime through the real runner with ownership and observed output", async () => {
     const requests: Request[] = [];
     const namespace = { idFromName: vi.fn((key: string) => key), get: () => ({ fetch: async (request: Request) => { requests.push(request); return Response.json({ ok: true, result: { stdout: "clip.mp4", exit_code: 0 }, workspace_sync: { persisted: ["clip.mp4"] } }); } }) } as unknown as DurableObjectNamespace;
-    const result = await buildCodeRunner({ authorizeContainer: async () => true, platformSecret: "secret", resolveSidecar: async () => ({ installation: installed(), namespace }) }).run({ ...invocation(), containerImage: image, installationId: "install-one" });
+    const result = await buildCodeRunner({ authorizeContainer: async () => true, platformSecret: "secret",
+      resolveProjectRuntimeExtension: async () => installed(), toolSandbox: namespace }).run({ ...invocation(), projectRuntimeInstallationId: "install-one", projectRuntimeImage: image });
     expect(result.output).toMatchObject({ stdout: "clip.mp4", workspace_sync: { persisted: ["clip.mp4"] } });
-    expect(namespace.idFromName).toHaveBeenCalledWith(expect.stringContaining("install-one"));
-    expect(JSON.parse(requests[0]!.headers.get("x-naelao-container-scope")!)).toMatchObject({ image, installationId: "install-one", actorId: "user", runId: "run" });
+    expect(namespace.idFromName).toHaveBeenCalledWith("sandbox:space:project");
+    expect(JSON.parse(requests[0]!.headers.get("x-naelao-container-scope")!)).toMatchObject({ requiredImage: image, actorId: "user", runId: "run" });
     expect(requests).toHaveLength(1);
   });
   it("sends cancellation to the owning instance without retrying on a different backend", async () => {
@@ -75,7 +76,7 @@ describe("Step 14 bounded general and extension containers", () => {
       if (new URL(request.url).pathname === "/cancel") return Response.json({ ok: true });
       return new Promise<Response>((_, reject) => { request.signal.addEventListener("abort", () => reject(new DOMException("cancelled", "AbortError")), { once: true }); controller.abort(); });
     } }) } as unknown as DurableObjectNamespace;
-    const result = await buildCodeRunner({ toolSandbox: namespace, authorizeContainer: async () => true, platformSecret: "secret" }).run({ ...invocation(), signal: controller.signal });
+    const result = await buildCodeRunner({ toolSandbox: namespace, authorizeContainer: async () => true, platformSecret: "secret" }).run({ ...invocation(), name: "container.exec", projectId: undefined, signal: controller.signal });
     expect(result.ok).toBe(false); expect(result.error).toBe("container_cancelled");
     expect(requests.filter(request => new URL(request.url).pathname === "/exec")).toHaveLength(1);
     expect(requests.some(request => new URL(request.url).pathname === "/cancel")).toBe(true);
@@ -88,7 +89,7 @@ describe("production container lifecycle", () => {
     const requests: Request[] = [], billing: Request[] = [];
     const runtime = { get running() { return running; }, start: vi.fn(() => { running = true; }), destroy: vi.fn(async () => { running = false; }), inspect: vi.fn(async () => ({ image })), interceptOutboundHttps: vi.fn(async () => undefined),
       getTcpPort: () => ({ fetch: async (request: Request) => { requests.push(request); return Response.json({ ok: true, result: { stdout: "built" } }); } }) };
-    const ctx = { container: runtime, exports: { PackageEgress: () => ({ fetch: async () => Response.json({ ok: true }) }) }, storage: { get: async (key: string) => records.get(key), put: async (key: string, value: unknown) => { records.set(key, structuredClone(value)); }, delete: async (key: string) => records.delete(key), setAlarm: vi.fn(async () => undefined) } };
+    const ctx = { container: runtime, exports: { PackageEgress: () => ({ fetch: async () => Response.json({ ok: true }) }) }, storage: { get: async (key: string) => records.get(key), put: async (key: string, value: unknown) => { records.set(key, structuredClone(value)); }, delete: async (key: string) => records.delete(key), list: async ({ prefix = "" }: { prefix?: string } = {}) => new Map([...records.entries()].filter(([key]) => key.startsWith(prefix))), setAlarm: vi.fn(async () => undefined) } };
     const env = { PLATFORM_SECRET: "secret", BILLING_WORKER: { fetch: async (request: Request) => { billing.push(request); return Response.json({ reservation_id: (await request.clone().json()).reservation_id }); } } };
     return { sandbox: new BaseHarness(ctx as never, env as never), runtime, records, requests, billing, ctx, env };
   }
@@ -96,7 +97,7 @@ describe("production container lifecycle", () => {
     return new Request("http://sandbox" + path, { method: "POST", headers: { "content-type": "application/json", "x-naelao-container-scope": JSON.stringify(identity), "x-naelao-internal-token": await mintInternalToken("secret", "tenant") }, body: JSON.stringify(body) });
   }
   it("prewarms without executing/hydrating artifacts and charges unused capacity on idle shutdown", async () => {
-    const f = fixture(); const identity = scope();
+    const f = fixture(); const identity = { ...scope(), projectId: undefined };
     expect((await f.sandbox.fetch(await request("/prewarm", identity))).ok).toBe(true);
     expect(f.runtime.start).toHaveBeenCalledWith({ enableInternet: false });
     expect(f.requests.map(request => new URL(request.url).pathname)).toEqual(["/control/init"]);
@@ -109,7 +110,7 @@ describe("production container lifecycle", () => {
     expect(f.records.get("last_container_gas")).toMatchObject({ credits: expect.any(Number) });
   });
   it("recovers a committed execution receipt after recreation without repeating a mutation", async () => {
-    const f = fixture(); const identity = scope();
+    const f = fixture(); const identity = { ...scope(), projectId: undefined };
     await f.sandbox.fetch(await request("/prewarm", identity));
     const count = f.requests.length;
     const recovered = new BaseHarness(f.ctx as never, f.env as never);
@@ -122,7 +123,7 @@ describe("production container lifecycle", () => {
   });
   it("fails a deployed image mismatch before running guest code and releases the reservation", async () => {
     const f = fixture(); f.runtime.inspect.mockResolvedValue({ image: "registry.example/other@sha256:" + "b".repeat(64) });
-    const result = await f.sandbox.fetch(await request("/prewarm", { ...scope(), image, installationId: "install-one" }));
+    const result = await f.sandbox.fetch(await request("/prewarm", { ...scope(), projectId: undefined, image, installationId: "install-one" }));
     expect(result.status).toBe(409); expect(await result.json()).toMatchObject({ error: expect.stringContaining("digest_mismatch") });
     expect(f.runtime.destroy).toHaveBeenCalledOnce(); expect(f.records.has("container_meter")).toBe(false);
   });
