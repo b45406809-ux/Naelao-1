@@ -2002,20 +2002,30 @@ export function isGroupSessionRouteAllowed(method: string, pathname: string, sig
 }
 
 const GROUP_MENTION_DISPATCH_TTL_MS = 60_000;
-async function mintGroupMentionDispatchToken(secret: string, tenantId: string, spaceId: string, sessionId: string, userId: string): Promise<string> {
+interface GroupMentionChainContext { chainId: string; depth: number; replyCount: number; originatorUserId: string }
+async function mintGroupMentionDispatchToken(secret: string, tenantId: string, spaceId: string, sessionId: string, userId: string,
+  chain: GroupMentionChainContext): Promise<string> {
   const timestamp = Date.now().toString();
-  const payload = `group-mention-dispatch:${tenantId}:${spaceId}:${sessionId}:${userId}:${timestamp}`;
-  return `t=${timestamp},v1=${await signHmac(payload, secret)}`;
+  const encodedOriginator = encodeURIComponent(chain.originatorUserId);
+  const payload = `group-mention-dispatch:${tenantId}:${spaceId}:${sessionId}:${userId}:${chain.chainId}:${chain.depth}:${chain.replyCount}:${encodedOriginator}:${timestamp}`;
+  return `t=${timestamp},c=${chain.chainId},d=${chain.depth},r=${chain.replyCount},o=${encodedOriginator},v1=${await signHmac(payload, secret)}`;
 }
 
-async function verifyGroupMentionDispatch(request: Request, secret: string, tenantId: string, spaceId: string, sessionId: string, userId: string): Promise<boolean> {
+async function verifyGroupMentionDispatch(request: Request, secret: string, tenantId: string, spaceId: string, sessionId: string,
+  userId: string): Promise<GroupMentionChainContext | null> {
   const token = request.headers.get("x-naelao-group-mention-dispatch") ?? "";
-  const match = token.match(/^t=(\d{13}),v1=([0-9a-f]{64})$/);
-  if (!match?.[1] || !match[2]) return false;
+  const match = token.match(/^t=(\d{13}),c=([A-Za-z0-9._:-]{1,100}),d=([1-3]),r=(\d{1,2}),o=([A-Za-z0-9._~%!-]{1,480}),v1=([0-9a-f]{64})$/);
+  if (!match?.[1] || !match[2] || !match[3] || !match[4] || !match[5] || !match[6]) return null;
   const timestamp = Number(match[1]);
-  if (!Number.isSafeInteger(timestamp) || Math.abs(Date.now() - timestamp) > GROUP_MENTION_DISPATCH_TTL_MS) return false;
-  const payload = `group-mention-dispatch:${tenantId}:${spaceId}:${sessionId}:${userId}:${match[1]}`;
-  return verifyHmac(payload, match[2], secret);
+  const depth = Number(match[3]);
+  const replyCount = Number(match[4]);
+  let originatorUserId: string;
+  try { originatorUserId = decodeURIComponent(match[5]); } catch { return null; }
+  if (!Number.isSafeInteger(timestamp) || Math.abs(Date.now() - timestamp) > GROUP_MENTION_DISPATCH_TTL_MS
+    || depth < 1 || depth > 3 || replyCount < 1 || replyCount > 10 || originatorUserId !== userId) return null;
+  const payload = `group-mention-dispatch:${tenantId}:${spaceId}:${sessionId}:${userId}:${match[2]}:${depth}:${replyCount}:${match[5]}:${match[1]}`;
+  if (!await verifyHmac(payload, match[6], secret)) return null;
+  return { chainId: match[2], depth, replyCount, originatorUserId };
 }
 
 app.use("/spaces/:spaceId/sessions/:sessionId/*", async (c, next) => {
@@ -2054,7 +2064,7 @@ app.use("/spaces/:spaceId/sessions/:sessionId/*", async (c, next) => {
   if (!scope) return c.json({ error_code: "session_scope_unavailable" }, 503);
   const groupDispatch = scope.group_member_access === true && c.req.method === "POST" &&
     new URL(c.req.url).pathname.endsWith("/agent/run") &&
-    await verifyGroupMentionDispatch(c.req.raw, c.env.PLATFORM_SECRET, tenantId, spaceId, sessionId, userId);
+    Boolean(await verifyGroupMentionDispatch(c.req.raw, c.env.PLATFORM_SECRET, tenantId, spaceId, sessionId, userId));
   const groupMessageRoute = scope.group_member_access === true &&
     isGroupSessionRouteAllowed(c.req.method, new URL(c.req.url).pathname, groupDispatch);
   if (scope.owned_by_caller !== true && !groupMessageRoute) return c.json({ error_code: "session_unavailable" }, 404);
@@ -2444,7 +2454,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   const body = { ...rawBody, goal: resolvedGoal };
   // Re-verify at the run route so only the in-process mention dispatcher can propagate this
   // server-derived marker to NaelaoAgentDO. Public request JSON never grants group workflow scope.
-  const signedGroupMentionDispatch = await verifyGroupMentionDispatch(c.req.raw, c.env.PLATFORM_SECRET, tenantId, spaceId, sessionId, userId);
+  const groupChainContext = await verifyGroupMentionDispatch(c.req.raw, c.env.PLATFORM_SECRET, tenantId, spaceId, sessionId, userId);
+  const signedGroupMentionDispatch = groupChainContext !== null;
 
   let groupExecution: GroupGuestExecutionAuthority | undefined;
   if (rawBody.project_id !== undefined && rawBody.project_id !== verifiedProjectId) {
@@ -2990,7 +3001,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         progressiveToolDisclosure: effectiveProgressiveToolDisclosure,
         ...appToolFields,
         ...(groupExecution ? { groupExecution } : {}),
-        ...(signedGroupMentionDispatch ? { signedGroupMentionDispatch: true } : {}),
+        ...(signedGroupMentionDispatch ? { signedGroupMentionDispatch: true, groupChainContext } : {}),
         // The id returned to the client below. Without sending it, the DO minted its own and
         // persisted the run trace under that instead — so GET .../runs/:runId/trace (HX1's
         // builder-facing observability) could never find a trace for any id a caller actually had.
@@ -3021,11 +3032,10 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
 // reply must be persisted into the thread's shared message transcript, attributed to the
 // replying agent, before this endpoint returns — the async Workflow path has no such
 // callback-to-messages wiring today (a separate, real follow-up, not solved here).
-// One human message may produce at most four bot replies across initial fanout and nested group
-// mentions. Group chains are limited to two bot executions (one nested hop); a five-bot group
-// cannot produce five replies to one human message.
+// A group mention chain has independent depth and total-reply bounds from its signed originator.
 const MAX_MENTION_DISPATCH = 4;
-const MAX_GROUP_MENTION_DEPTH = 2;
+const MAX_GROUP_MENTION_DEPTH = 3;
+const MAX_GROUP_MENTION_REPLIES = 10;
 
 /** Resolves the project's @mentionable agent roster (id+name, filtered to allowed_agent_ids) and
  *  its default_agent_id fallback. Degrades to an empty roster/no default (never throws) when
@@ -3168,7 +3178,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => 
     }
     const chosen = (mentionedProjects.length > 0 ? groupMembers.filter((m) => mentionedProjects.includes(m.projectId)) : groupMembers)
       .filter((member) => allowedBotIds.has(member.projectId));
-    targets = chosen.slice(0, MAX_MENTION_DISPATCH).map((m) => ({ agentId: m.agentId, projectId: m.projectId }));
+    targets = chosen.slice(0, MAX_GROUP_MENTION_REPLIES).map((m) => ({ agentId: m.agentId, projectId: m.projectId }));
   } else {
     const { roster, defaultAgentId } = await resolveMentionRoster(c.env, tenantId, spaceId, body.project_id);
     mentioned = parseMentions(body.text, roster);
@@ -3176,7 +3186,9 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => 
       .map((agentId) => ({ agentId, projectId: body.project_id }));
   }
 
-  const runOne = async ({ agentId, projectId }: { agentId: string; projectId: string | undefined }, goalText: string) => {
+  const groupChainId = groupMembers ? crypto.randomUUID() : undefined;
+  const runOne = async ({ agentId, projectId }: { agentId: string; projectId: string | undefined }, goalText: string,
+    chain?: GroupMentionChainContext) => {
     // S0.2 follow-up: /agent/run now requires the internal token — mint a fresh one for this
     // in-process dispatch (this handler already verified the OUTER caller above).
     const dispatchToken = await mintInternalToken(c.env.PLATFORM_SECRET, tenantId);
@@ -3191,7 +3203,8 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => 
           "x-naelao-user-id": c.req.header("x-naelao-user-id") ?? "",
           "x-naelao-role": c.req.header("x-naelao-role") ?? "",
           "x-naelao-internal-token": dispatchToken,
-          "x-naelao-group-mention-dispatch": await mintGroupMentionDispatchToken(c.env.PLATFORM_SECRET, tenantId, spaceId, sessionId, userId),
+          ...(chain ? { "x-naelao-group-mention-dispatch": await mintGroupMentionDispatchToken(c.env.PLATFORM_SECRET,
+            tenantId, spaceId, sessionId, userId, chain) } : {}),
           prefer: "respond-sync",
         },
         body: JSON.stringify({ goal: goalText, agent_definition_id: agentId, project_id: projectId }),
@@ -3251,22 +3264,29 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/mention-run", async (c) => 
   let dispatched: Awaited<ReturnType<typeof runOne>>[];
   if (groupMembers) {
     dispatched = [];
-    const visited = new Set<string>();
     const pending = targets.map((target) => ({ target, goalText: body.text!, depth: 1 }));
-    while (pending.length > 0 && dispatched.length < MAX_MENTION_DISPATCH) {
+    let chainLimitReached = false;
+    while (pending.length > 0 && dispatched.length < MAX_GROUP_MENTION_REPLIES) {
       const current = pending.shift()!;
       const currentProjectId = current.target.projectId;
-      if (currentProjectId && visited.has(currentProjectId)) continue;
-      if (currentProjectId) visited.add(currentProjectId);
-      const result = await runOne(current.target, current.goalText);
+      if (!groupChainId) break;
+      const chain = { chainId: groupChainId, depth: current.depth, replyCount: dispatched.length + 1, originatorUserId: userId };
+      const result = await runOne(current.target, current.goalText, chain);
       dispatched.push(result);
-      if (current.depth >= MAX_GROUP_MENTION_DEPTH || !currentProjectId || !result.final_answer) continue;
+      if (!currentProjectId || !result.final_answer) continue;
       const nestedTargets = await nestedGroupTargets(result.final_answer, currentProjectId);
+      if (current.depth >= MAX_GROUP_MENTION_DEPTH) {
+        if (nestedTargets.length > 0) chainLimitReached = true;
+        continue;
+      }
       for (const target of nestedTargets) {
-        if (!target.projectId || visited.has(target.projectId)) continue;
+        if (!target.projectId) continue;
         pending.push({ target, goalText: result.final_answer, depth: current.depth + 1 });
       }
     }
+    if (pending.length > 0 && dispatched.length >= MAX_GROUP_MENTION_REPLIES) chainLimitReached = true;
+    return c.json({ dispatched, mentioned_count: mentioned.length, group_chain_id: groupChainId, originator_user_id: userId,
+      reply_count: dispatched.length, ...(chainLimitReached ? { message: "chain limit reached", chain_limit_reached: true } : {}) });
   } else {
     dispatched = await Promise.all(targets.map((target) => runOne(target, body.text!)));
   }

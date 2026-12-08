@@ -7893,6 +7893,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       projectId?: string;
       /** Added only by the Agents mention dispatcher after its HMAC-bound group route check. */
       signedGroupMentionDispatch?: boolean;
+      /** HMAC-bound depth/reply/chain origin from the group mention dispatcher. */
+      groupChainContext?: { chainId: string; depth: number; replyCount: number; originatorUserId: string };
       groupExecution?: {
         group_thread_id: string; space_id: string; host_bot_id: string; guest_bot_id: string;
         guest_owner_user_id: string; guest_agent_id: string;

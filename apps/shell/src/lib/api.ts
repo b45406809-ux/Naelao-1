@@ -968,6 +968,11 @@ export async function postUserMessage(spaceId: string, sessionId: string, conten
 export interface MentionRunResult {
   dispatched: Array<{ agent_id: string; final_answer: string | null; error?: string; status: number }>;
   mentioned_count: number;
+  group_chain_id?: string;
+  originator_user_id?: string;
+  reply_count?: number;
+  chain_limit_reached?: boolean;
+  message?: string;
 }
 
 /** Group threads: mentioned members reply; with no mention every member replies in turn.

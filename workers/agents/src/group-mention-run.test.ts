@@ -19,10 +19,12 @@ describe("mention-run in a group thread", () => {
     let rejectReplyAppend = false;
     let mentionAllowedBotIds: string[] | null = null;
     let nestedMode = false;
+    let chainFanoutMode = false;
     let nestedTargetMention = "@m1 continue";
     let nestedFollowupMention = "@m3 third";
     const nestedSources: string[] = [];
     const runUsers: string[] = [];
+    const chainTokens: string[] = [];
     let running = 0;
     let maxRunning = 0;
     const spaces = fetcherOf(async (req) => {
@@ -67,11 +69,13 @@ describe("mention-run in a group thread", () => {
     (spy as { request: unknown }).request = async (path: string, init: RequestInit, ...rest: unknown[]) => {
       if (String(path).endsWith("/agent/run")) {
         const parsed = JSON.parse(String(init.body)); const id = parsed.agent_definition_id as string; runProjects.push(parsed.project_id);
+        chainTokens.push(new Headers(init.headers).get("x-naelao-group-mention-dispatch") ?? "");
         runUsers.push(new Headers(init.headers).get("x-naelao-user-id") ?? "");
         running++; maxRunning = Math.max(maxRunning, running);
         await new Promise((r) => setTimeout(r, 5));
         order.push(id); running--;
-        return Response.json({ finalAnswer: nestedMode ? (id === "m2" ? nestedTargetMention : nestedFollowupMention) : `reply ${id}` });
+        return Response.json({ finalAnswer: nestedMode ? (id === "m2" ? nestedTargetMention : nestedFollowupMention)
+          : chainFanoutMode ? "@m1 continue" : `reply ${id}` });
       }
       return (origRequest as (...a: unknown[]) => Promise<Response>)(path, init, ...rest);
     };
@@ -123,7 +127,7 @@ describe("mention-run in a group thread", () => {
       crowdedGroup = true;
       const capped = await post("hello everyone");
       expect(((await capped.json()) as { dispatched: Array<{ agent_id: string }> }).dispatched.map((d) => d.agent_id))
-        .toEqual(["m2", "m1", "m3", "m4"]);
+        .toEqual(["m2", "m1", "m3", "m4", "m5"]);
       nestedMode = true;
       modernGroup = true;
       crowdedGroup = false;
@@ -145,10 +149,20 @@ describe("mention-run in a group thread", () => {
       nestedTargetMention = "@m1 continue";
       nestedFollowupMention = "@m2 cycle";
       runProjects.length = 0;
+      chainTokens.length = 0;
       const cycle = await post("@m2 start the handoff");
       expect(((await cycle.json()) as { dispatched: Array<{ agent_id: string }> }).dispatched.map((item) => item.agent_id))
-        .toEqual(["m2", "m1"]);
-      expect(runProjects).toEqual(["pB", "pA"]);
+        .toEqual(["m2", "m1", "m2"]);
+      expect(runProjects).toEqual(["pB", "pA", "pB"]);
+      expect(chainTokens.map(token => {
+        const match = token.match(/^t=\d{13},c=([^,]+),d=(\d),r=(\d+),o=([^,]+),v1=[0-9a-f]{64}$/);
+        return match ? { chainId: match[1], depth: Number(match[2]), replyCount: Number(match[3]), originator: decodeURIComponent(match[4]!) } : null;
+      })).toEqual([
+        { chainId: expect.any(String), depth: 1, replyCount: 1, originator: "owner-pB" },
+        { chainId: expect.any(String), depth: 2, replyCount: 2, originator: "owner-pB" },
+        { chainId: expect.any(String), depth: 3, replyCount: 3, originator: "owner-pB" },
+      ]);
+      expect(new Set(chainTokens.map(token => token.match(/,c=([^,]+)/)?.[1])).size).toBe(1);
       mentionAllowedBotIds = ["pB"];
       runProjects.length = 0;
       nestedSources.length = 0;
@@ -165,9 +179,16 @@ describe("mention-run in a group thread", () => {
       runProjects.length = 0;
       const fanout = await post("hello everyone");
       expect(((await fanout.json()) as { dispatched: Array<{ agent_id: string }> }).dispatched.map((item) => item.agent_id))
-        .toEqual(["m2", "m1", "m3", "m4"]);
-      expect(runProjects).toEqual(["pB", "pA", "pC", "pD"]);
+        .toEqual(["m2", "m1", "m3", "m4", "m5", "m5"]);
+      expect(runProjects).toEqual(["pB", "pA", "pC", "pD", "pE", "pE"]);
       expect(nestedSources).toEqual(["pB"]);
+      nestedMode = false;
+      chainFanoutMode = true;
+      runProjects.length = 0;
+      const cappedChain = await post("hello everyone");
+      expect(await cappedChain.json()).toMatchObject({ reply_count: 10, chain_limit_reached: true, message: "chain limit reached",
+        originator_user_id: "owner-pB" });
+      expect(runProjects).toHaveLength(10);
     } finally {
       (spy as { request: unknown }).request = origRequest;
     }
