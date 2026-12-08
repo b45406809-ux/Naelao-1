@@ -24,7 +24,7 @@ describe("verified executive contact lookup", () => {
     let params: unknown[] = [];
     const exec = vi.fn((sql: string, ...values: unknown[]) => {
       query = sql; params = values;
-      return { toArray: () => [{ user_id: "owner-1", role: "owner" }], rowsWritten: 1 };
+      return { toArray: () => sql.includes("FROM executive_contacts ec") ? [{ user_id: "owner-1", role: "owner" }] : [], rowsWritten: 1 };
     });
     const instance = new SpaceDO({ storage: { sql: { exec }, transactionSync: (fn: () => unknown) => fn(), deleteAlarm: async () => undefined, setAlarm: async () => undefined } } as never, {} as never);
     const response = await instance.fetch(new Request("https://space/internal/executive/verify", {
