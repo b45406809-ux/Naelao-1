@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createDOStorage } from "../../../../tests/unit/helpers/sqlite-do-shim.js";
+import { applyMigrations, type SqlStorage } from "../../../../packages/db/src/index.js";
 import { writeAgentConfig } from "../script-engine/agent-config.js";
 import { goalPlanner } from "../script-engine/prebuilt/goal-planner.js";
 import { normalizeScriptRunResult } from "../index.js";
 import { DEFAULT_WORKING_MODEL, platformModelPricing } from "@naelao/billing-core";
 import { platformCandidateForModel } from "../shared/openrouter-model-catalog.js";
+import { SpaceDO, SPACE_DO_MIGRATIONS } from "../../../spaces/src/do/SpaceDO.js";
+import spacesWorker from "../../../spaces/src/index.js";
 
 // The default model is an OpenRouter model, so a direct run needs the admitted platform-payer evidence
 // (as the Agents worker attaches at admission) instead of a Space BYOK key.
@@ -52,7 +55,7 @@ function makeR2(): R2Bucket {
   } as unknown as R2Bucket;
 }
 
-async function build(flagOn: boolean) {
+async function build(flagOn: boolean, authorityBridge?: (request: Request) => Promise<Response>) {
   const r2 = makeR2();
   const kv = new Map<string, unknown>();
   const kvApi = { get: async (k: string) => kv.get(k), put: async (k: string, v: unknown) => { kv.set(k, v); }, delete: async (k: string) => kv.delete(k),
@@ -61,8 +64,13 @@ async function build(flagOn: boolean) {
   const waiting: Promise<unknown>[] = [];
   const activity: Array<Record<string, unknown>> = [];
   const messages: Array<Record<string, unknown>> = [];
+  const authorityRequests: Request[] = [];
   const spaces = { fetch: async (input: RequestInfo) => {
     const req = input as Request; const url = new URL(req.url);
+    if (url.pathname.endsWith("/group-workspace-authority") && req.method === "POST") {
+      authorityRequests.push(req.clone());
+      return authorityBridge ? authorityBridge(req) : Response.json({ data: { is_group: false } });
+    }
     if (/\/agent-activity$/.test(url.pathname) && req.method === "POST") { activity.push(await req.json()); return Response.json({ ok: true }, { status: 201 }); }
     if (/\/messages/.test(url.pathname) && req.method === "POST") { messages.push(await req.json()); return Response.json({ ok: true }, { status: 201 }); }
     if (/^\/spaces\/[^/]+\/projects\/[^/]+$/.test(url.pathname)) return Response.json({ execution_ceiling: 2, daily_spend_cap_credits: 0 });
@@ -109,7 +117,7 @@ async function build(flagOn: boolean) {
   };
   const settleResumes = async () => { await Promise.all(waiting.splice(0)); };
   const resumeRows = () => storage.sql.exec("SELECT status FROM goal_budget_resumes").toArray() as Array<{ status: string }>;
-  return { instance, run, raise, settleResumes, dispatched, journals, credit, resumeRows, activity, storage };
+  return { instance, run, raise, settleResumes, dispatched, journals, credit, resumeRows, activity, storage, authorityRequests };
 }
 
 // Each 20k-token task (150k tokens) is estimated at 6 credits on the default GLM model; the MS-25 snapshot sets the goal ceiling to 1, so task a is
@@ -182,5 +190,63 @@ describe("MS-26 budget-held goal resumes after the ceiling is raised (mock/local
     expect(f.dispatched.map(id => id.split(":").at(-1))).toEqual(["a", "b"]);
     expect(await f.raise(500).then(r => r.status)).toBe(404);
     expect(f.resumeRows()).toEqual([]);
+  });
+
+  it("forwards an ordinary owner session through Agents, Spaces Hono, and SpaceDO, then continues the run", async () => {
+    const secret = "ms26";
+    const spaceStorage = createDOStorage();
+    applyMigrations(spaceStorage as unknown as { sql: SqlStorage; transactionSync<T>(closure: () => T): T }, SPACE_DO_MIGRATIONS);
+    const spaceDo = new SpaceDO({ storage: spaceStorage } as never, { PLATFORM_SECRET: secret } as never);
+    spaceStorage.sql.exec("INSERT INTO projects(id,space_id,name,visibility,status,default_agent_id,created_by) VALUES('project-a','space1','Owner bot','private','active','naelao-agent','user-a')");
+    spaceStorage.sql.exec("INSERT INTO space_members(space_id,user_id,role) VALUES('space1','user-a','owner')");
+    spaceStorage.sql.exec("INSERT INTO project_members(project_id,user_id,role) VALUES('project-a','user-a','owner')");
+    const createThread = await spaceDo.fetch(new Request("http://space-do/threads", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: "owner-thread", space_id: "space1", project_id: "project-a", created_by: "user-a" }) }));
+    expect(createThread.status).toBe(201);
+    const createSession = await spaceDo.fetch(new Request("http://space-do/sessions", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id: "sess-1", space_id: "space1", tenant_id: "tenant1", thread_id: "owner-thread" }) }));
+    expect(createSession.status).toBe(201);
+
+    const forwardedToDo: Request[] = [];
+    const namespace = {
+      idFromName: (name: string) => name,
+      get: () => ({ fetch: async (request: Request) => { forwardedToDo.push(request.clone()); return spaceDo.fetch(request); } }),
+    };
+    const spacesEnv = { PLATFORM_SECRET: secret, SPACE_DO: namespace } as never;
+    const authorityResults: Array<{ status: number; stage: string | null; body: unknown }> = [];
+    const f = await build(false, async request => {
+      const response = await spacesWorker.fetch(request, spacesEnv, { waitUntil() {}, passThroughOnException() {} } as never);
+      authorityResults.push({ status: response.status, stage: response.headers.get("x-naelao-authority-stage"), body: await response.clone().json() });
+      return response;
+    });
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+
+    try {
+      const result = await f.run();
+      expect(result.response.status).toBe(200);
+      expect(result.body).toMatchObject({ result: { ok: true, output: "All done! The goal is complete." } });
+      expect(loop.calls).toBe(1);
+      expect(f.authorityRequests).toHaveLength(1);
+      expect(f.authorityRequests[0]!.method).toBe("POST");
+      expect(new URL(f.authorityRequests[0]!.url).pathname)
+        .toBe("/internal/spaces/space1/sessions/sess-1/group-workspace-authority");
+      expect(await f.authorityRequests[0]!.json()).toEqual({ actor_user_id: "user-a", bot_id: "project-a" });
+      expect(authorityResults).toEqual([{ status: 200, stage: "space_do_route_matched", body: { data: { is_group: false } } }]);
+      expect(forwardedToDo).toHaveLength(1);
+      expect(forwardedToDo[0]!.method).toBe("POST");
+      expect(new URL(forwardedToDo[0]!.url).pathname).toBe("/sessions/sess-1/group-workspace-authority");
+      expect(await forwardedToDo[0]!.json()).toEqual({ actor_user_id: "user-a", bot_id: "project-a" });
+      const authorityEvents = info.mock.calls.flatMap(([message]) => {
+        if (typeof message !== "string") return [];
+        try {
+          const event = JSON.parse(message) as Record<string, unknown>;
+          return event.event === "space_do_group_workspace_authority_finished" ? [event] : [];
+        } catch { return []; }
+      });
+      expect(authorityEvents).toHaveLength(1);
+      expect(authorityEvents[0]).toMatchObject({ event: "space_do_group_workspace_authority_finished", response_status: 200 });
+    } finally {
+      info.mockRestore();
+    }
   });
 });
