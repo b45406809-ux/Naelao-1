@@ -22,6 +22,7 @@ function makePlatformDb(): D1Database {
             if (sql.includes("FROM spaces")) {
               return { id: "space-1", tenant_id: "tenant-a", status: "active", spacetype_id: "st-1" };
             }
+            if (sql.includes("FROM orgs")) return { plan_tier: "enterprise" };
             if (sql.includes("FROM spacetypes")) {
               return { id: "st-1", model_config: "{}", tools_config: "[]", system_prompt_template: null };
             }
@@ -54,6 +55,7 @@ function makeEnv(scriptRunResponse: { status: number; body: unknown }) {
   const { agentDoStub, calls } = makeAgentDoStub(scriptRunResponse);
   const env = {
     ANTHROPIC_API_KEY: "test-anthropic-key",
+    OPENROUTER_API_KEY: "synthetic-openrouter-key",
     PLATFORM_SECRET: SECRET,
     NAELAO_AGENT_DO: { idFromName: (name: string) => ({ toString: () => name }), get: () => agentDoStub },
     ANALYTICS: { writeDataPoint() {} },
