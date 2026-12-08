@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0337_credit_ledger_draw_reservations",
+  "requiredSchemaVersion": "0338_credit_ledger_refund_guards",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1351,6 +1351,10 @@
     {
       "filename": "0337_credit_ledger_draw_reservations.sql",
       "sha256": "e7c292ec8a2e2284cc0d93d0bad035713a6fdd2d8e1d9b560a005a1472faf92e"
+    },
+    {
+      "filename": "0338_credit_ledger_refund_guards.sql",
+      "sha256": "382f7ffc029d6ec971cf8b886c29bfcaf3bc7cbfc95bf0e85f60add8bdd9367e"
     }
   ]
 }

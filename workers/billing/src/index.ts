@@ -908,6 +908,7 @@ app.post("/internal/credits/ledger/entries", async (c) => {
   } catch (error) {
     const code = error instanceof Error ? error.message : "credit_ledger_write_failed";
     if (code === "credit_ledger_idempotency_conflict") return c.json({ error_code: code }, 409);
+    if (code === "credit_refund_invalid") return c.json({ error_code: code }, 400);
     if (code.startsWith("credit_ledger_") && !code.includes("insufficient"))
       return c.json({ error_code: code }, 400);
     if (code.includes("credit_balance_insufficient")) return c.json({ error_code: code }, 402);

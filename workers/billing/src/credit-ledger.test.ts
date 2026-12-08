@@ -7,7 +7,7 @@ import { grantPlanCycleAllowance } from "./credit-ledger-dao.js";
 import billing from "./index.js";
 
 const SECRET = "credit-ledger-test-secret";
-const MIGRATIONS = ["0335_credit_ledger.sql", "0337_credit_ledger_draw_reservations.sql"]
+const MIGRATIONS = ["0335_credit_ledger.sql", "0337_credit_ledger_draw_reservations.sql", "0338_credit_ledger_refund_guards.sql"]
   .map((name) => readFileSync(join(__dirname, "../../../infra/migrations", name), "utf8"));
 
 function makeDb() { return createFakeD1(MIGRATIONS); }
@@ -33,6 +33,22 @@ describe("credit ledger internal API", () => {
     expect(db.db.prepare("SELECT COUNT(*) AS n FROM credit_ledger WHERE payer_id='owner-a'").get()).toEqual({ n: 1 });
     expect(db.db.prepare("SELECT source_kind,expires_at FROM credit_ledger WHERE payer_id='owner-a'").get())
       .toEqual({ source_kind: "plan", expires_at: "2027-01-01T00:00:00.000Z" });
+  });
+
+  it("caps refunds at the original debit and accepts exact idempotent replay", async () => {
+    const db = makeDb();
+    await request(db, "POST", "/internal/credits/ledger/entries", { id: "grant", payer_kind: "space_wallet", payer_id: "owner-a",
+      entry_type: "grant", delta_credits: 10, idempotency_key: "grant", source_kind: "plan", expires_at: "2099-01-01T00:00:00.000Z" });
+    await request(db, "POST", "/internal/credits/ledger/entries", { id: "debit", payer_kind: "space_wallet", payer_id: "owner-a",
+      entry_type: "debit", delta_credits: -6, idempotency_key: "debit", related_entry_id: "grant", usage_event_id: "usage-1" });
+    const refund = { id: "refund", payer_kind: "space_wallet", payer_id: "owner-a", entry_type: "refund", delta_credits: 6,
+      idempotency_key: "refund:usage-1", related_entry_id: "grant" };
+    expect(await request(db, "POST", "/internal/credits/ledger/entries", refund)).toMatchObject({ status: 201, body: { balanceCredits: 10 } });
+    expect(await request(db, "POST", "/internal/credits/ledger/entries", refund)).toMatchObject({ status: 200, body: { deduplicated: true, balanceCredits: 10 } });
+    expect(await request(db, "POST", "/internal/credits/ledger/entries", { ...refund, id: "refund-extra", idempotency_key: "refund:extra", delta_credits: 1 }))
+      .toMatchObject({ status: 400, body: { error_code: "credit_refund_invalid" } });
+    expect(await request(db, "POST", "/internal/credits/ledger/entries", { ...refund, id: "refund-other", payer_id: "owner-b", idempotency_key: "refund:other" }))
+      .toMatchObject({ status: 400, body: { error_code: "credit_refund_invalid" } });
   });
 
   it("writes idempotently, returns the snapshot balance, and refuses overdraft", async () => {
