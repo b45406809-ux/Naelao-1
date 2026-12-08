@@ -13,7 +13,7 @@ const USAGE_EVENTS = `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT 
   charge_micros INTEGER,provider_cost_micros INTEGER,price_status TEXT)`;
 
 function makeDb() {
-  const d1 = createFakeD1([USAGE_EVENTS, migration("0098_llm_token_reservations.sql"), migration("0328_llm_token_reservations_max_charge_micros.sql"), migration("0329_llm_token_reservations_project_attribution.sql"), migration("0312_usage_events_token_split.sql"), migration("0152_decision_call_reservations.sql"),
+  const d1 = createFakeD1([USAGE_EVENTS, migration("0334_usage_events_quota_window_index.sql"), migration("0098_llm_token_reservations.sql"), migration("0328_llm_token_reservations_max_charge_micros.sql"), migration("0329_llm_token_reservations_project_attribution.sql"), migration("0312_usage_events_token_split.sql"), migration("0152_decision_call_reservations.sql"),
     "ALTER TABLE llm_token_reservations ADD COLUMN service_identity_id TEXT", "ALTER TABLE llm_token_reservations ADD COLUMN service_authorization_revision TEXT",
     migration("0315_group_llm_billing_attribution.sql"), migration("0330_llm_reservations_payer_attribution.sql"),
     "CREATE TABLE subscriptions(org_id TEXT PRIMARY KEY, plan_tier TEXT)", "CREATE TABLE orgs(id TEXT PRIMARY KEY, plan_tier TEXT, allow_quota_overage INTEGER NOT NULL DEFAULT 0)"]);
@@ -32,6 +32,13 @@ async function post(db: ReturnType<typeof makeDb>, path: string, body: unknown) 
 const held = (db: ReturnType<typeof makeDb>) => (db.db.prepare("SELECT estimated_tokens FROM llm_token_reservations WHERE id='r:1'").get() as { estimated_tokens: number }).estimated_tokens;
 
 describe("llm reservation trim", () => {
+  it("indexes the tenant, meter kind and time range used by token quota admission", () => {
+    const db = makeDb();
+    const plan = db.db.prepare(`EXPLAIN QUERY PLAN SELECT SUM(quantity) FROM usage_events
+      WHERE org_id=? AND event_type IN ('llm_tokens','decision_tokens') AND recorded_at>=datetime('now','start of day')
+        AND (schema_version<2 OR payer_kind='plan_quota')`).all("org-a") as Array<{ detail: string }>;
+    expect(plan.some(row => row.detail.includes("idx_usage_org_event_window"))).toBe(true);
+  });
   it("lowers a held call to its actual tokens, never raises it, and frees quota for the next call", async () => {
     const db = makeDb();
     expect((await post(db, "/internal/usage/llm-tokens/reservations/reserve", { reservation_id: "r:1", run_id: "r", space_id: "s", estimated_tokens: 900_000 })).status).toBe(201);

@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0333_workflow_reservation_originator",
+  "requiredSchemaVersion": "0334_usage_events_quota_window_index",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1335,6 +1335,10 @@
     {
       "filename": "0333_workflow_reservation_originator.sql",
       "sha256": "7e9464111444af6997e2f30a5c86e339d017d182b077115d793cf2d16dee0844"
+    },
+    {
+      "filename": "0334_usage_events_quota_window_index.sql",
+      "sha256": "6cfe38cd9cbb83638c18d678c251b2c5dd9ff3d01eb8bebec3e1cf9d881429c5"
     }
   ]
 }
