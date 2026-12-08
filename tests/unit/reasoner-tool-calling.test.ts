@@ -4,10 +4,40 @@
 import { describe, it, expect } from "vitest";
 import { buildUniversalBody, normalizeUniversalResponse } from "../../workers/agents/src/shared/ai-client.js";
 import { GatewayReasoner, decisionTools } from "../../workers/agents/src/script-engine/reasoner.js";
-import { contextWindowForModel, computeTokenCostMicro } from "../../packages/billing-core/src/index.js";
+import { contextWindowForModel, computeTokenCostMicro, DEFAULT_WORKING_MODEL } from "../../packages/billing-core/src/index.js";
 
 const GATEWAY = { accountId: "acct", gatewayId: "gw", aigToken: "aig-token" };
 const CTX = { spaceId: "space-1" };
+
+// decide() now correctly requires fresh model capability evidence and a successful spend
+// reservation before its provider fetch. These tests exercise parsing against locally stubbed
+// responses, so supply a synthetic GLM catalog candidate and a test-only reservation admission;
+// no provider endpoint or account is used.
+const TEST_MODEL_EVIDENCE = {
+  id: "z-ai/glm-5.3-flash",
+  model: DEFAULT_WORKING_MODEL,
+  name: "Synthetic GLM test candidate",
+  contextLength: 1_000_000,
+  promptPriceUsdPerToken: 1e-7,
+  completionPriceUsdPerToken: 3e-7,
+  inputModalities: ["text"],
+  outputModalities: ["text"],
+  supportedParameters: ["tools"],
+  catalogObservedAt: new Date().toISOString(),
+};
+
+type TestReasonerDeps = ConstructorParameters<typeof GatewayReasoner>[0];
+function testReasoner(overrides: Partial<TestReasonerDeps> = {}) {
+  return new GatewayReasoner({
+    apiKey: "k",
+    gateway: { ...GATEWAY, openRouterApiKey: "test-only" },
+    ctx: CTX,
+    model: DEFAULT_WORKING_MODEL,
+    openRouterCapabilityEvidence: TEST_MODEL_EVIDENCE,
+    reserveInferenceCost: async () => true,
+    ...overrides,
+  });
+}
 
 function bodyFor(model: string) {
   return JSON.parse(
@@ -197,7 +227,7 @@ async function decideWith(payload: unknown) {
   const original = globalThis.fetch;
   globalThis.fetch = (async () => new Response(JSON.stringify(payload), { status: 200 })) as typeof fetch;
   try {
-    const reasoner = new GatewayReasoner({ apiKey: "k", gateway: GATEWAY, ctx: CTX });
+    const reasoner = testReasoner();
     return await reasoner.decide({
       goal: "g", level: 2, snapshot: {}, candidates: [], availableOperations: ["Bash"],
     } as never);
@@ -284,10 +314,19 @@ describe("GatewayReasoner — grouped available_operations reach the actual requ
       return new Response(JSON.stringify({ content: [{ type: "tool_use", name: "answer", input: { text: "ok" } }] }), { status: 200 });
     }) as typeof fetch;
     try {
-      const reasoner = new GatewayReasoner({ apiKey: "k", gateway: GATEWAY, ctx: CTX });
+      const reasoner = testReasoner();
       await reasoner.decide(input as never);
       const body = JSON.parse(capturedBody!) as { messages: Array<{ role: string; content: string }> };
-      const userMsg = body.messages.find((m) => m.role === "user")!;
+      // Static run context is emitted in its own first user message. Find the turn payload by
+      // its required field so this contract survives that prompt-layout split.
+      const userMsg = body.messages.find((m) => {
+        if (m.role !== "user") return false;
+        try {
+          return Object.hasOwn(JSON.parse(m.content), "available_operations");
+        } catch {
+          return false;
+        }
+      })!;
       return JSON.parse(userMsg.content) as Record<string, unknown>;
     } finally {
       globalThis.fetch = original;
@@ -361,8 +400,7 @@ describe("GatewayReasoner — reasoning-effort request + lastThinking capture", 
       return new Response(JSON.stringify({ choices: [{ message: { content: '{"action":"answer","text":"ok"}' } }] }), { status: 200 });
     }) as typeof fetch;
     try {
-      const reasoner = new GatewayReasoner({
-        apiKey: "k", gateway: GATEWAY, ctx: CTX,
+      const reasoner = testReasoner({
         reasoning: { param: "reasoning_effort", level: "high" },
       });
       await reasoner.decide({ goal: "g", level: 2, snapshot: {}, candidates: [], availableOperations: [] } as never);
@@ -373,7 +411,7 @@ describe("GatewayReasoner — reasoning-effort request + lastThinking capture", 
   });
 
   it("captures the model's own chain-of-thought onto lastThinking, mirroring lastUsage's contract", async () => {
-    const reasoner = new GatewayReasoner({ apiKey: "k", gateway: GATEWAY, ctx: CTX });
+    const reasoner = testReasoner();
     const original = globalThis.fetch;
     globalThis.fetch = (async () => new Response(JSON.stringify({
       choices: [{ message: { content: null, reasoning: "thinking about it", tool_calls: [{ function: { name: "answer", arguments: '{"text":"ok"}' } }] } }],
@@ -388,7 +426,7 @@ describe("GatewayReasoner — reasoning-effort request + lastThinking capture", 
   });
 
   it("resets lastThinking to undefined at the start of a new decide() call that reports none", async () => {
-    const reasoner = new GatewayReasoner({ apiKey: "k", gateway: GATEWAY, ctx: CTX });
+    const reasoner = testReasoner();
     const original = globalThis.fetch;
     let call = 0;
     globalThis.fetch = (async () => {
@@ -417,7 +455,7 @@ describe("GatewayReasoner — reasoning-effort request + lastThinking capture", 
 // read, shown as a real reply line at the point it happened.
 describe("GatewayReasoner — lastNarration capture (mid-run reply alongside a tool call)", () => {
   it("captures prose alongside a non-terminal (run) tool call", async () => {
-    const reasoner = new GatewayReasoner({ apiKey: "k", gateway: GATEWAY, ctx: CTX });
+    const reasoner = testReasoner();
     const original = globalThis.fetch;
     globalThis.fetch = (async () => new Response(JSON.stringify({
       content: [
@@ -436,7 +474,7 @@ describe("GatewayReasoner — lastNarration capture (mid-run reply alongside a t
   });
 
   it("also captures narration on the coerced-operation near-miss path (a direct op call, not wrapped in run)", async () => {
-    const reasoner = new GatewayReasoner({ apiKey: "k", gateway: GATEWAY, ctx: CTX });
+    const reasoner = testReasoner();
     const original = globalThis.fetch;
     globalThis.fetch = (async () => new Response(JSON.stringify({
       content: [
@@ -454,7 +492,7 @@ describe("GatewayReasoner — lastNarration capture (mid-run reply alongside a t
   });
 
   it("does NOT capture narration alongside a terminal answer — the answer text itself already covers that turn", async () => {
-    const reasoner = new GatewayReasoner({ apiKey: "k", gateway: GATEWAY, ctx: CTX });
+    const reasoner = testReasoner();
     const original = globalThis.fetch;
     globalThis.fetch = (async () => new Response(JSON.stringify({
       content: [
@@ -471,7 +509,7 @@ describe("GatewayReasoner — lastNarration capture (mid-run reply alongside a t
   });
 
   it("does NOT capture narration alongside give_up either", async () => {
-    const reasoner = new GatewayReasoner({ apiKey: "k", gateway: GATEWAY, ctx: CTX });
+    const reasoner = testReasoner();
     const original = globalThis.fetch;
     globalThis.fetch = (async () => new Response(JSON.stringify({
       content: [
@@ -487,7 +525,7 @@ describe("GatewayReasoner — lastNarration capture (mid-run reply alongside a t
   });
 
   it("resets to undefined at the start of a decide() call whose response carries no accompanying text", async () => {
-    const reasoner = new GatewayReasoner({ apiKey: "k", gateway: GATEWAY, ctx: CTX });
+    const reasoner = testReasoner();
     const original = globalThis.fetch;
     let call = 0;
     globalThis.fetch = (async () => {
@@ -515,7 +553,7 @@ describe("GatewayReasoner — lastNarration capture (mid-run reply alongside a t
 // of them was a message anyone wanted to keep.
 describe("GatewayReasoner — `doing` is a status, `say` is a message, and they stay separate", () => {
   const runWith = async (input: Record<string, unknown>) => {
-    const reasoner = new GatewayReasoner({ apiKey: "k", gateway: GATEWAY, ctx: CTX });
+    const reasoner = testReasoner();
     const original = globalThis.fetch;
     globalThis.fetch = (async () => new Response(JSON.stringify({
       content: [{ type: "tool_use", name: "Bash", input: { command: "naelao commerce list-orders", ...input } }],
@@ -541,7 +579,7 @@ describe("GatewayReasoner — `doing` is a status, `say` is a message, and they 
   });
 
   it("prefers the declared `doing` over prose the model attached beside the call", async () => {
-    const reasoner = new GatewayReasoner({ apiKey: "k", gateway: GATEWAY, ctx: CTX });
+    const reasoner = testReasoner();
     const original = globalThis.fetch;
     globalThis.fetch = (async () => new Response(JSON.stringify({
       content: [
@@ -560,7 +598,7 @@ describe("GatewayReasoner — `doing` is a status, `say` is a message, and they 
   });
 
   it("does not carry a message across turns — a later status-only turn must not re-show it", async () => {
-    const reasoner = new GatewayReasoner({ apiKey: "k", gateway: GATEWAY, ctx: CTX });
+    const reasoner = testReasoner();
     const original = globalThis.fetch;
     let call = 0;
     globalThis.fetch = (async () => {
@@ -584,26 +622,22 @@ describe("GatewayReasoner — `doing` is a status, `say` is a message, and they 
   });
 });
 
-describe("Workers AI as a selectable model — pricing and context are real, not defaults", () => {
+describe("legacy Workers AI inference ID — no model-specific budget evidence", () => {
   const M = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 
-  it("carries its own REAL 24k context window, not the 200k default", () => {
-    expect(contextWindowForModel(M)).toBe(24_000);
-    expect(contextWindowForModel(M)).not.toBe(contextWindowForModel("claude-sonnet-4-6"));
+  it("does not claim a model-specific context window for an unconfigured ID", () => {
+    expect(contextWindowForModel(M)).toBe(contextWindowForModel("totally-unknown-model"));
   });
 
-  it("is priced from its measured neuron cost, not the generic fallback", () => {
-    const cost = computeTokenCostMicro(1_000_000, 0, M);
-    const fallback = computeTokenCostMicro(1_000_000, 0, "totally-unknown-model");
-    expect(cost).not.toBe(fallback);
-    // ~$0.293 per 1M input tokens, in USD micros.
-    expect(cost).toBeGreaterThan(280_000);
-    expect(cost).toBeLessThan(310_000);
+  it("uses the same generic reservation fallback as any other unconfigured ID", () => {
+    expect(computeTokenCostMicro(1_000_000, 0, M)).toBe(
+      computeTokenCostMicro(1_000_000, 0, "totally-unknown-model"),
+    );
   });
 
-  it("costs MORE than Haiku on output — a long-answer workload is not automatically cheaper", () => {
-    expect(computeTokenCostMicro(0, 1_000_000, M)).toBeGreaterThan(
-      computeTokenCostMicro(0, 1_000_000, "claude-haiku-4-5-20251001")
+  it("does not claim an output price relative to another model without configured evidence", () => {
+    expect(computeTokenCostMicro(0, 1_000_000, M)).toBe(
+      computeTokenCostMicro(0, 1_000_000, "totally-unknown-model"),
     );
   });
 });
