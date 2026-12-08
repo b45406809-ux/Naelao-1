@@ -918,6 +918,15 @@ app.post("/internal/decisions/reservations/status", async (c) => {
   if (!row || row.run_id !== body.run_id || row.space_id !== body.space_id) return c.json({ error_code: "reservation_not_found" }, 404);
   return c.json({ status: row.status, model_id: row.model_id, rate_card_version: row.rate_card_version, actual_tokens: row.actual_tokens, cost_credits: row.cost_credits, generation_id: row.provider_generation_id, cost_usd: row.provider_cost_usd, evidence_source: row.usage_evidence_source, max_tokens: row.max_tokens, max_credits: row.max_credits, created_at: row.created_at });
 });
+function nextUtcDayReset(): string {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1)).toISOString();
+}
+function nextUtcMonthReset(): string {
+  const now = new Date();
+  return new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString();
+}
+
 app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
   const orgId = c.req.header("x-naelao-tenant-id") ?? "";
   const body = await c.req.json<{ reservation_id?: string; run_id?: string; space_id?: string; project_id?: string; chat_id?: string; payer_id?: string; originator_user_id?: string; estimated_tokens?: number; max_charge_micros?: number; expires_in_seconds?: number; service_identity_id?: string; service_authorization_revision?: string; payer_user_id?: string; bot_owner_id?: string; group_id?: string }>().catch(() => null);
@@ -970,7 +979,40 @@ app.post("/internal/usage/llm-tokens/reservations/reserve", async (c) => {
   binds.push(...admission.bindings);
   const result = await c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO llm_token_reservations(id,org_id,space_id,run_id,estimated_tokens,max_charge_micros,project_id,chat_id,status,expires_at,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,payer_id,originator_user_id,created_at,updated_at)
     SELECT ?,?,?,?,?,?,?,?,'held',?,?,?,?,?,?,?, ?,datetime('now'),datetime('now') WHERE ${admission.predicate}`).bind(...binds).run();
-  if (!result.meta.changes) return c.json({ error_code: "quota_exceeded", message: "Estimated LLM request would exceed the daily, weekly, or monthly token quota" }, 402);
+  if (!result.meta.changes) {
+    const raced = await c.env.PLATFORM_DB.prepare(`SELECT run_id,estimated_tokens,max_charge_micros,status,space_id,service_identity_id,service_authorization_revision,
+      payer_user_id,bot_owner_id,group_id,project_id,chat_id,payer_id,originator_user_id FROM llm_token_reservations WHERE id=? AND org_id=?`)
+      .bind(id, orgId).first<{ run_id: string; estimated_tokens: number; max_charge_micros: number | null; status: string; space_id: string;
+        service_identity_id: string | null; service_authorization_revision: string | null; payer_user_id: string | null; bot_owner_id: string | null; group_id: string | null;
+        project_id: string | null; chat_id: string | null; payer_id: string | null; originator_user_id: string | null }>();
+    if (raced) {
+      const same = raced.run_id === runId && raced.estimated_tokens === tokens && raced.status === "held" && raced.space_id === spaceId
+        && raced.max_charge_micros === (body?.max_charge_micros ?? null)
+        && raced.service_identity_id === (body?.service_identity_id ?? null) && raced.service_authorization_revision === (body?.service_authorization_revision ?? null)
+        && raced.payer_user_id === (body?.payer_user_id ?? null) && raced.bot_owner_id === (body?.bot_owner_id ?? null) && raced.group_id === (body?.group_id ?? null)
+        && raced.project_id === (body?.project_id ?? null) && raced.chat_id === (body?.chat_id ?? null)
+        && raced.payer_id === (body?.payer_id ?? orgId) && raced.originator_user_id === (body?.originator_user_id ?? null);
+      return same ? c.json({ reserved: true, deduplicated: true, reservation_id: id }) : c.json({ error_code: "reservation_id_conflict" }, 409);
+    }
+    const windows = [
+      { name: "day", start: "datetime('now','start of day')", limit: limits.maxDailyTokens ?? limits.maxMonthlyTokens, reset: nextUtcDayReset() },
+      { name: "week", start: "datetime('now','-7 days')", limit: limits.maxWeeklyTokens ?? limits.maxMonthlyTokens, reset: new Date(Date.now() + 7 * 86400_000).toISOString() },
+      { name: "month", start: "datetime('now','start of month')", limit: limits.maxMonthlyTokens, reset: nextUtcMonthReset() },
+    ];
+    for (const window of windows) {
+      if (!(window.limit > 0)) continue;
+      const counts = await c.env.PLATFORM_DB.prepare(`SELECT
+        COALESCE((SELECT SUM(quantity) FROM usage_events WHERE org_id=? AND event_type IN ('llm_tokens','decision_tokens') AND recorded_at>=${window.start} AND (schema_version<2 OR payer_kind='plan_quota')),0)
+        + COALESCE((SELECT SUM(estimated_tokens) FROM llm_token_reservations WHERE org_id=? AND status='held' AND julianday(expires_at)>julianday('now') AND created_at>=${window.start}),0)
+        + COALESCE((SELECT SUM(max_tokens) FROM decision_call_reservations WHERE org_id=? AND status IN ('held','uncertain') AND created_at>=${window.start}),0) AS used`)
+        .bind(orgId, orgId, orgId).first<{ used: number }>();
+      const used = counts?.used ?? 0;
+      if (used + tokens > window.limit) return c.json({ error_code: "quota_exceeded", message: "Estimated LLM request would exceed the daily, weekly, or monthly token quota",
+        window: window.name, used, requested: tokens, limit: window.limit, resets_at: window.reset, price_estimate: body?.max_charge_micros ?? null }, 402);
+    }
+    return c.json({ error_code: "quota_exceeded", message: "Estimated LLM request would exceed the daily, weekly, or monthly token quota",
+      window: "unknown", used: null, requested: tokens, limit: null, resets_at: null, price_estimate: body?.max_charge_micros ?? null }, 402);
+  }
   return c.json({ reserved: true, reservation_id: id, estimated_tokens: tokens, max_charge_micros: body?.max_charge_micros ?? null }, 201);
 });
 // Lower one call's hold to the tokens the call actually used, once the provider has answered. A

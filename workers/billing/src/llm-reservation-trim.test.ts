@@ -46,6 +46,29 @@ describe("llm reservation trim", () => {
     expect((await post(db, "/internal/usage/llm-tokens/reservations/trim", { reservation_id: "r:1", actual_tokens: -1 })).status).toBe(400);
   });
 
+  it("admits concurrent reservations only within the daily limit and returns structured denial details", async () => {
+    const db = makeDb();
+    const results = await Promise.all(Array.from({ length: 100 }, (_, i) => post(db, "/internal/usage/llm-tokens/reservations/reserve", {
+      reservation_id: `parallel:${i}`, run_id: `parallel-run:${i}`, space_id: "s", estimated_tokens: 10_000,
+    })));
+    expect(results.filter(result => result.status === 201)).toHaveLength(100);
+    expect(db.db.prepare("SELECT SUM(estimated_tokens) AS held FROM llm_token_reservations WHERE status='held'").get()).toEqual({ held: 1_000_000 });
+    const denied = await post(db, "/internal/usage/llm-tokens/reservations/reserve", {
+      reservation_id: "parallel:over", run_id: "parallel-run:over", space_id: "s", estimated_tokens: 1, max_charge_micros: 1500,
+    });
+    expect(denied.status).toBe(402);
+    expect(denied.body).toMatchObject({ error_code: "quota_exceeded", window: "day", used: 1_000_000, limit: 1_000_000, price_estimate: 1500 });
+    expect(Date.parse(String(denied.body.resets_at))).toBeGreaterThan(Date.now());
+  });
+
+  it("rejects reuse of a reservation ID with a different token estimate", async () => {
+    const db = makeDb();
+    const original = { reservation_id: "identity:1", run_id: "identity", space_id: "s", estimated_tokens: 100 };
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/reserve", original)).status).toBe(201);
+    expect(await post(db, "/internal/usage/llm-tokens/reservations/reserve", { ...original, estimated_tokens: 101 }))
+      .toMatchObject({ status: 409, body: { error_code: "reservation_id_conflict" } });
+  });
+
   it("does not trim a reservation after the run has settled", async () => {
     const db = makeDb();
     await post(db, "/internal/usage/llm-tokens/reservations/reserve", { reservation_id: "r:1", run_id: "r", space_id: "s", estimated_tokens: 500 });
