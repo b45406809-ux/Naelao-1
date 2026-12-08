@@ -33,15 +33,15 @@ function makeEnv(responder?: (call: Call) => unknown, orchestration?: Orchestrat
 
 describe("suggestModels — did-you-mean over the model allowlist", () => {
   it("suggests real ids for a provider-prefix-less / partial guess", () => {
-    const s = suggestModels("gemini-flash");
+    const s = suggestModels("deepseek-flash");
     expect(s.length).toBeGreaterThan(0);
     expect(s.every((m) => isAllowedModel(m))).toBe(true);
-    expect(s.some((m) => m.includes("gemini") && m.includes("flash"))).toBe(true);
+    expect(s.some((m) => m.includes("deepseek") && m.includes("flash"))).toBe(true);
   });
 
-  it("matches llama-70b to the real llama 3.3 70b id", () => {
-    const s = suggestModels("llama-70b");
-    expect(s[0]).toContain("llama-3.3-70b");
+  it("matches glm-5.3 to the current default model", () => {
+    const s = suggestModels("glm-5.3");
+    expect(s[0]).toBe("openrouter/z-ai/glm-5.3-flash");
   });
 
   it("returns nothing for an empty or gibberish guess", () => {
