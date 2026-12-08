@@ -441,7 +441,7 @@ describe("private durable tool output", () => {
     const bucket = makeR2(), ctx = makeCtx(bucket, { platformSecret: "test-only-encryption-secret", outputSessionId: "session-a" });
     const result = await offloadToolOutput(ctx.env, "x".repeat(7000)) as { output_path: string };
     vi.useFakeTimers(); vi.setSystemTime(Date.now() + 25 * 3600_000);
-    try { await expect(Read({ path: result.output_path }, ctx)).resolves.toMatchObject({ exists: false }); }
+    try { await expect(Read({ path: result.output_path }, ctx)).rejects.toThrow("tool_output_expired"); }
     finally { vi.useRealTimers(); }
   });
 });
