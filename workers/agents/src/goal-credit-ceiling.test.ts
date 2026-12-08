@@ -36,6 +36,15 @@ describe("goal credit ceiling accounting (MS-18)", () => {
     expect(readGoalCreditState(sql, KEY)).toMatchObject({ ceiling: 200, held: 200, settled: 0, state: "awaiting_budget_approval" });
     expect(readGoalCreditState(sql, KEY)?.reason).toContain("goal_credit_ceiling_would_be_exceeded");
   });
+  it("uses a scheduled job's stricter per-run ceiling before dispatch", () => {
+    const sql = sqlWithJournal();
+    const reserve = (taskId: string, credits: number) => admitGoalTaskDispatch(sql, {
+      journalKey: KEY, parentRunId: PARENT, taskId, reservationId: `scheduled:${taskId}`, estimatedCredits: credits, defaultCeiling: 25,
+    });
+    expect(reserve("a", 20)).toEqual({ ok: true });
+    expect(reserve("b", 6)).toMatchObject({ ok: false, reason: expect.stringContaining("goal_credit_ceiling_would_be_exceeded") });
+    expect(readGoalCreditState(sql, KEY)).toMatchObject({ ceiling: 25, held: 20, state: "awaiting_budget_approval" });
+  });
   it("re-admitting an existing reservation never double counts", () => {
     const sql = sqlWithJournal();
     admit(sql, "a", 150);

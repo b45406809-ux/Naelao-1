@@ -10,7 +10,7 @@ import { childFanout, issueDelegationContract, verifyDelegationContract, type De
 import { BASH_HARNESS } from "../script-engine/prebuilt/code-exec.js";
 import { fetchStoredWorkerPreferences, resolveGoalPreferencesSnapshot, unavailableGoalPreferences, usableGoalPreferences, type GoalPreferencesSnapshot } from "../goal-worker-preferences.js";
 import { applyWorkerModelTierPolicy } from "../script-engine/worker-model-tier-policy.js";
-import { admitGoalTaskDispatch, claimGoalBudgetResume, ensureGoalCreditSchema, estimateGoalTaskCredits, finishGoalBudgetResume, raiseGoalCreditCeiling, readGoalCreditState, recordGoalBudgetHold, settleGoalCreditReservation, type GoalBudgetResumeRecord } from "../goal-credit-ceiling.js";
+import { admitGoalTaskDispatch, claimGoalBudgetResume, DEFAULT_GOAL_CREDIT_CEILING, ensureGoalCreditSchema, estimateGoalTaskCredits, finishGoalBudgetResume, raiseGoalCreditCeiling, readGoalCreditState, recordGoalBudgetHold, settleGoalCreditReservation, type GoalBudgetResumeRecord } from "../goal-credit-ceiling.js";
 import { executeGoalDag, MAX_GOAL_ROUTING_ADJUSTMENTS, type GoalDagJournal, type GoalRoutingAdjustment } from "../script-engine/goal-dag.js";
 import { persistGoalExpansionAdmission } from "../script-engine/goal-expansion-admission.js";
 import { createPlannerExcerptBudget } from "../script-engine/planner-excerpt-budget.js";
@@ -3544,7 +3544,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     currentModel?: string,
     effort?: string,
     runtimeEnv?: ScriptEngineEnv,
-    groupTrigger?: { threadId: string; sessionId: string; botId: string; ownerId: string }
+    groupTrigger?: { threadId: string; sessionId: string; botId: string; ownerId: string },
+    scheduledGoalCreditCeiling?: number
   ): import("../script-engine/types.js").OrchestrationHooks {
     const hooks: import("../script-engine/types.js").OrchestrationHooks = {};
     const workspaceBindings = this.env as unknown as {
@@ -4891,11 +4892,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             },
             ...(goalCreditCeilingEnabled ? { admitDispatch: async (task: GoalTask) => {
               // MS-18: hold the task's estimated reservation (budget_tokens priced as output tokens)
-              // against the per-goal ceiling before the dispatch intent is committed.
+              // against the per-goal ceiling before the dispatch intent is committed. A scheduled
+              // job's authorized max_run_credits also constrains this run; retain the lower limit.
               const admission = admitGoalTaskDispatch(this.ctx.storage.sql, {
                 journalKey: key, parentRunId, taskId: task.id, reservationId: `goal-credit:${key}:${task.id}`,
                 estimatedCredits: estimateGoalTaskCredits(task.budget_tokens, DEFAULT_WORKING_MODEL),
-                ...(appliedPreferences ? { defaultCeiling: appliedPreferences.goalCreditCeiling } : {}),
+                ...((appliedPreferences || scheduledGoalCreditCeiling !== undefined) ? {
+                  defaultCeiling: Math.min(appliedPreferences?.goalCreditCeiling ?? DEFAULT_GOAL_CREDIT_CEILING,
+                    scheduledGoalCreditCeiling ?? Number.MAX_SAFE_INTEGER),
+                } : {}),
               });
               return admission;
             } } : {}),
@@ -8693,7 +8698,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     engineEnv.orchestration = this.buildOrchestrationHooks(spaceId, agentId, tenantId, body.apiKey ?? "", continuation?.goalResume?.parentRunId ?? runId, sessionId, projectId, tools, userId, consultLog, body.model, body.effort, engineEnv,
       body.signedGroupMentionDispatch === true && verifiedGroupWorkspaceId && projectId && verifiedGroupBotOwnerId
         ? { threadId: verifiedGroupWorkspaceId, sessionId, botId: projectId, ownerId: verifiedGroupBotOwnerId }
-        : undefined);
+        : undefined, scheduledRunCreditCeiling);
     if (delegation && this.env.TASK_BLACKBOARD_ENABLED === "true" && this.env.NAELAO_AGENT_DO && /^[a-f0-9]{64}:/.test(delegation.workerId)) {
       const parent = this.env.NAELAO_AGENT_DO.get(this.env.NAELAO_AGENT_DO.idFromString(delegation.parentDoId));
       engineEnv.orchestration.taskBlackboard = async (action, input) => {
