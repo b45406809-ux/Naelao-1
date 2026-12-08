@@ -3,16 +3,16 @@
     "defect": "D-028",
     "generated_by": "tests/contract/helpers/d028-triage.ts (static analysis; regenerate with UPDATE_D028=1)",
     "note": "Heuristic. `likely_bug` = downstream spaces/agents declares an end-user member floor but the router allowlist (PRODUCT_END_USER_PATH_PATTERNS) does not list the path. `likely_owner_only` = admin/owner floor, explicit router gate, or no end-user floor at all. Verify against the shell UI that calls it before changing the allowlist.",
-    "unique_paths": 107,
-    "call_sites": 133,
+    "unique_paths": 91,
+    "call_sites": 112,
     "by_triage": {
-      "likely_owner_only": 84,
-      "unknown": 23
+      "likely_owner_only": 73,
+      "unknown": 18
     },
     "by_principal": {
-      "owner_jwt_default": 65,
-      "unknown": 23,
-      "end_user_admin": 19
+      "owner_jwt_default": 59,
+      "unknown": 18,
+      "end_user_admin": 14
     }
   },
   "paths": {
@@ -26,13 +26,10 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:76",
-        "apps/shell/src/components/ProjectComputersPanel.tsx:118"
+        "apps/shell/src/components/ProjectComputersPanel.tsx:78",
+        "apps/shell/src/components/ProjectComputersPanel.tsx:127"
       ],
-      "shell_functions": [
-        "ProjectComputersPanel",
-        "createConfiguration"
-      ],
+      "shell_functions": ["ProjectComputersPanel", "createConfiguration"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -46,11 +43,9 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:218"
+        "apps/shell/src/components/ProjectComputersPanel.tsx:227"
       ],
-      "shell_functions": [
-        "remove"
-      ],
+      "shell_functions": ["remove"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -64,11 +59,9 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:180"
+        "apps/shell/src/components/ProjectComputersPanel.tsx:189"
       ],
-      "shell_functions": [
-        "revokeAgentPortShare"
-      ],
+      "shell_functions": ["revokeAgentPortShare"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -82,11 +75,9 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:161"
+        "apps/shell/src/components/ProjectComputersPanel.tsx:170"
       ],
-      "shell_functions": [
-        "shareWithAgentPort"
-      ],
+      "shell_functions": ["shareWithAgentPort"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -100,11 +91,9 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:201"
+        "apps/shell/src/components/ProjectComputersPanel.tsx:210"
       ],
-      "shell_functions": [
-        "reconcileTransition"
-      ],
+      "shell_functions": ["reconcileTransition"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -118,13 +107,10 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:83",
-        "apps/shell/src/components/ProjectComputersPanel.tsx:237"
+        "apps/shell/src/components/ProjectComputersPanel.tsx:85",
+        "apps/shell/src/components/ProjectComputersPanel.tsx:246"
       ],
-      "shell_functions": [
-        "ProjectComputersPanel",
-        "connectAgent37"
-      ],
+      "shell_functions": ["ProjectComputersPanel", "connectAgent37"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -138,11 +124,9 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:311"
+        "apps/shell/src/components/ProjectComputersPanel.tsx:320"
       ],
-      "shell_functions": [
-        "revokeConnection"
-      ],
+      "shell_functions": ["revokeConnection"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -156,11 +140,9 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:282"
+        "apps/shell/src/components/ProjectComputersPanel.tsx:291"
       ],
-      "shell_functions": [
-        "fetchProviderUsage"
-      ],
+      "shell_functions": ["fetchProviderUsage"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -174,11 +156,9 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:263"
+        "apps/shell/src/components/ProjectComputersPanel.tsx:272"
       ],
-      "shell_functions": [
-        "verifyConnection"
-      ],
+      "shell_functions": ["verifyConnection"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -191,12 +171,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:3959"
-      ],
-      "shell_functions": [
-        "listSpaceTemplates"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:4503"],
+      "shell_functions": ["listSpaceTemplates"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -209,12 +185,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/model-catalog.ts:36"
-      ],
-      "shell_functions": [
-        "getModelCatalog"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/model-catalog.ts:36"],
+      "shell_functions": ["getModelCatalog"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -228,11 +200,9 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:82"
+        "apps/shell/src/components/ProjectComputersPanel.tsx:84"
       ],
-      "shell_functions": [
-        "ProjectComputersPanel"
-      ],
+      "shell_functions": ["ProjectComputersPanel"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -245,12 +215,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:3876"
-      ],
-      "shell_functions": [
-        "getSkillsDirectory"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:4407"],
+      "shell_functions": ["getSkillsDirectory"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -263,12 +229,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:3892"
-      ],
-      "shell_functions": [
-        "inheritSkills"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:4423"],
+      "shell_functions": ["inheritSkills"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -282,12 +244,12 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:257",
-        "apps/shell/src/lib/api.ts:1859",
-        "apps/shell/src/lib/api.ts:1934",
-        "apps/shell/src/lib/api.ts:1947",
-        "apps/shell/src/lib/api.ts:2744",
-        "apps/shell/src/lib/api.ts:4418"
+        "apps/shell/src/lib/api.ts:260",
+        "apps/shell/src/lib/api.ts:2062",
+        "apps/shell/src/lib/api.ts:2344",
+        "apps/shell/src/lib/api.ts:2357",
+        "apps/shell/src/lib/api.ts:3194",
+        "apps/shell/src/lib/api.ts:4995"
       ],
       "shell_functions": [
         "listSpaceCoordinationProposalQueue",
@@ -314,12 +276,8 @@
           "POST": "admin"
         }
       },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:1918"
-      ],
-      "shell_functions": [
-        "createCustomAgent"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2328"],
+      "shell_functions": ["createCustomAgent"],
       "triage": "likely_owner_only",
       "basis": "spaces requireSpaceMembership floors {\"POST\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
     },
@@ -332,12 +290,8 @@
       },
       "principal_required": "unknown",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2505"
-      ],
-      "shell_functions": [
-        "callSpaceSharedExtensionBusinessAction"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2922"],
+      "shell_functions": ["callSpaceSharedExtensionBusinessAction"],
       "triage": "unknown",
       "basis": "the path contains a genuinely dynamic suffix that cannot be resolved from the source literal"
     },
@@ -350,12 +304,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2469"
-      ],
-      "shell_functions": [
-        "callSpaceSharedExtensionApi"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2886"],
+      "shell_functions": ["callSpaceSharedExtensionApi"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -368,12 +318,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2469"
-      ],
-      "shell_functions": [
-        "callSpaceSharedExtensionApi"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2886"],
+      "shell_functions": ["callSpaceSharedExtensionApi"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -387,8 +333,8 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2477",
-        "apps/shell/src/lib/api.ts:2482"
+        "apps/shell/src/lib/api.ts:2894",
+        "apps/shell/src/lib/api.ts:2899"
       ],
       "shell_functions": [
         "listSpaceSharedDynamicPages",
@@ -406,12 +352,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2493"
-      ],
-      "shell_functions": [
-        "unpublishSpaceSharedDynamicPage"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2910"],
+      "shell_functions": ["unpublishSpaceSharedDynamicPage"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -424,12 +366,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2488"
-      ],
-      "shell_functions": [
-        "publishReviewedSpaceSharedDynamicPage"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2905"],
+      "shell_functions": ["publishReviewedSpaceSharedDynamicPage"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -443,13 +381,10 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2902",
-        "apps/shell/src/lib/api.ts:3851"
+        "apps/shell/src/lib/api.ts:3438",
+        "apps/shell/src/lib/api.ts:4382"
       ],
-      "shell_functions": [
-        "listAssistantChannels",
-        "getAssistantCapabilities"
-      ],
+      "shell_functions": ["listAssistantChannels", "getAssistantCapabilities"],
       "triage": "unknown",
       "basis": "the path contains a genuinely dynamic suffix that cannot be resolved from the source literal"
     },
@@ -462,12 +397,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:3807"
-      ],
-      "shell_functions": [
-        "listArtifactsPage"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:4338"],
+      "shell_functions": ["listArtifactsPage"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -481,8 +412,8 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2635",
-        "apps/shell/src/lib/api.ts:2639"
+        "apps/shell/src/lib/api.ts:3056",
+        "apps/shell/src/lib/api.ts:3060"
       ],
       "shell_functions": [
         "getAttachmentOcrSettings",
@@ -501,13 +432,10 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:3715",
-        "apps/shell/src/lib/api.ts:3723"
+        "apps/shell/src/lib/api.ts:4246",
+        "apps/shell/src/lib/api.ts:4254"
       ],
-      "shell_functions": [
-        "listGoalActivity",
-        "listConversationGoalActivity"
-      ],
+      "shell_functions": ["listGoalActivity", "listConversationGoalActivity"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -520,12 +448,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2707"
-      ],
-      "shell_functions": [
-        "deleteAssistantMemory"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:3157"],
+      "shell_functions": ["deleteAssistantMemory"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -539,8 +463,8 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2643",
-        "apps/shell/src/lib/api.ts:2647"
+        "apps/shell/src/lib/api.ts:3064",
+        "apps/shell/src/lib/api.ts:3068"
       ],
       "shell_functions": [
         "getVideoFrameAnalysisSettings",
@@ -558,12 +482,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:3538"
-      ],
-      "shell_functions": [
-        "getSubAgentUsage"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:4069"],
+      "shell_functions": ["getSubAgentUsage"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -576,12 +496,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2454"
-      ],
-      "shell_functions": [
-        "callSpaceSharedExtensionOperation"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2871"],
+      "shell_functions": ["callSpaceSharedExtensionOperation"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -594,12 +510,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2451"
-      ],
-      "shell_functions": [
-        "callSpaceSharedExtensionOperation"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2868"],
+      "shell_functions": ["callSpaceSharedExtensionOperation"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -612,12 +524,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2445"
-      ],
-      "shell_functions": [
-        "callSpaceSharedExtensionOperation"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2862"],
+      "shell_functions": ["callSpaceSharedExtensionOperation"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -630,12 +538,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2440"
-      ],
-      "shell_functions": [
-        "callSpaceSharedExtensionOperation"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2857"],
+      "shell_functions": ["callSpaceSharedExtensionOperation"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -648,12 +552,8 @@
       },
       "principal_required": "unknown",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:4233"
-      ],
-      "shell_functions": [
-        "previewSpaceTemplateActivation"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:4782"],
+      "shell_functions": ["previewSpaceTemplateActivation"],
       "triage": "unknown",
       "basis": "the path contains a genuinely dynamic suffix that cannot be resolved from the source literal"
     },
@@ -666,12 +566,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:4116"
-      ],
-      "shell_functions": [
-        "applySpaceTemplateInstallationLifecycle"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:4664"],
+      "shell_functions": ["applySpaceTemplateInstallationLifecycle"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -684,12 +580,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:4105"
-      ],
-      "shell_functions": [
-        "previewSpaceTemplateInstallationLifecycle"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:4653"],
+      "shell_functions": ["previewSpaceTemplateInstallationLifecycle"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -707,12 +599,8 @@
           "GET": "admin"
         }
       },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:5117"
-      ],
-      "shell_functions": [
-        "getTenantCustomOAuthRedirectUri"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:5734"],
+      "shell_functions": ["getTenantCustomOAuthRedirectUri"],
       "triage": "likely_owner_only",
       "basis": "spaces requireSpaceMembership floors {\"GET\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
     },
@@ -730,12 +618,8 @@
           "POST": "admin"
         }
       },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:5107"
-      ],
-      "shell_functions": [
-        "startTenantCustomOAuth"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:5724"],
+      "shell_functions": ["startTenantCustomOAuth"],
       "triage": "likely_owner_only",
       "basis": "spaces requireSpaceMembership floors {\"POST\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
     },
@@ -748,12 +632,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:5067"
-      ],
-      "shell_functions": [
-        "getConnectorDirectory"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:5684"],
+      "shell_functions": ["getConnectorDirectory"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -766,12 +646,8 @@
       },
       "principal_required": "unknown",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:215"
-      ],
-      "shell_functions": [
-        "listSpaceCoordinationAuditHistory"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:218"],
+      "shell_functions": ["listSpaceCoordinationAuditHistory"],
       "triage": "unknown",
       "basis": "the path contains a genuinely dynamic suffix that cannot be resolved from the source literal"
     },
@@ -784,12 +660,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:247"
-      ],
-      "shell_functions": [
-        "requestSpaceCoordinationCollaboration"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:250"],
+      "shell_functions": ["requestSpaceCoordinationCollaboration"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -802,12 +674,8 @@
       },
       "principal_required": "unknown",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:222"
-      ],
-      "shell_functions": [
-        "listSpaceCoordinationPolicyHistory"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:225"],
+      "shell_functions": ["listSpaceCoordinationPolicyHistory"],
       "triage": "unknown",
       "basis": "the path contains a genuinely dynamic suffix that cannot be resolved from the source literal"
     },
@@ -820,12 +688,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:252"
-      ],
-      "shell_functions": [
-        "resolveSpaceCoordinationRequest"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:255"],
+      "shell_functions": ["resolveSpaceCoordinationRequest"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -838,12 +702,8 @@
       },
       "principal_required": "unknown",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:234"
-      ],
-      "shell_functions": [
-        "listSpaceCoordinationSingletonPolicyHistory"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:237"],
+      "shell_functions": ["listSpaceCoordinationSingletonPolicyHistory"],
       "triage": "unknown",
       "basis": "the path contains a genuinely dynamic suffix that cannot be resolved from the source literal"
     },
@@ -857,13 +717,10 @@
       "principal_required": "unknown",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2294",
-        "apps/shell/src/lib/api.ts:2297"
+        "apps/shell/src/lib/api.ts:2705",
+        "apps/shell/src/lib/api.ts:2708"
       ],
-      "shell_functions": [
-        "createCrossSpaceGrant",
-        "listCrossSpaceGrants"
-      ],
+      "shell_functions": ["createCrossSpaceGrant", "listCrossSpaceGrants"],
       "triage": "unknown",
       "basis": "exported API wrapper createCrossSpaceGrant has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
     },
@@ -876,12 +733,8 @@
       },
       "principal_required": "unknown",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2300"
-      ],
-      "shell_functions": [
-        "revokeCrossSpaceGrant"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2711"],
+      "shell_functions": ["revokeCrossSpaceGrant"],
       "triage": "unknown",
       "basis": "exported API wrapper revokeCrossSpaceGrant has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
     },
@@ -895,8 +748,8 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:310",
-        "apps/shell/src/lib/api.ts:313"
+        "apps/shell/src/lib/api.ts:313",
+        "apps/shell/src/lib/api.ts:316"
       ],
       "shell_functions": [
         "getCustomModelLifecycle",
@@ -915,10 +768,10 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:317",
         "apps/shell/src/lib/api.ts:320",
         "apps/shell/src/lib/api.ts:323",
-        "apps/shell/src/lib/api.ts:326"
+        "apps/shell/src/lib/api.ts:326",
+        "apps/shell/src/lib/api.ts:329"
       ],
       "shell_functions": [
         "listCustomModelTestSets",
@@ -928,40 +781,6 @@
       ],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
-    },
-    "/v1/spaces/:p/data-ops": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "end_user_admin",
-      "downstream": {
-        "worker": "spaces",
-        "floors": {
-          "GET": "admin",
-          "POST": "admin"
-        }
-      },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:152",
-        "apps/shell/src/lib/api.ts:155",
-        "apps/shell/src/lib/api.ts:160",
-        "apps/shell/src/lib/api.ts:163",
-        "apps/shell/src/lib/api.ts:201",
-        "apps/shell/src/lib/api.ts:205"
-      ],
-      "shell_functions": [
-        "getSpaceDataOps",
-        "exportSpaceArchive",
-        "startArchiveRewrap",
-        "resumeArchiveRewrap",
-        "previewSpaceArchiveRestore",
-        "applySpaceArchiveRestore"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "spaces requireSpaceMembership floors {\"GET\":\"admin\",\"POST\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
     },
     "/v1/spaces/:p/domain-glossary": {
       "router_route_exists": true,
@@ -973,9 +792,9 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:1752",
-        "apps/shell/src/lib/api.ts:1756",
-        "apps/shell/src/lib/api.ts:1759"
+        "apps/shell/src/lib/api.ts:1880",
+        "apps/shell/src/lib/api.ts:1884",
+        "apps/shell/src/lib/api.ts:1887"
       ],
       "shell_functions": [
         "getDomainGlossary",
@@ -995,12 +814,10 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2456",
-        "apps/shell/src/lib/api.ts:2462"
+        "apps/shell/src/lib/api.ts:2873",
+        "apps/shell/src/lib/api.ts:2879"
       ],
-      "shell_functions": [
-        "callSpaceSharedExtensionOperation"
-      ],
+      "shell_functions": ["callSpaceSharedExtensionOperation"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -1013,12 +830,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2460"
-      ],
-      "shell_functions": [
-        "callSpaceSharedExtensionOperation"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2877"],
+      "shell_functions": ["callSpaceSharedExtensionOperation"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -1036,12 +849,8 @@
           "GET": "admin"
         }
       },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2571"
-      ],
-      "shell_functions": [
-        "callSpaceExtensionSettingsAudit"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2988"],
+      "shell_functions": ["callSpaceExtensionSettingsAudit"],
       "triage": "likely_owner_only",
       "basis": "spaces requireSpaceMembership floors {\"GET\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
     },
@@ -1059,12 +868,8 @@
           "GET": "admin"
         }
       },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:3026"
-      ],
-      "shell_functions": [
-        "getExtensionPublisherRevocation"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:3562"],
+      "shell_functions": ["getExtensionPublisherRevocation"],
       "triage": "likely_owner_only",
       "basis": "spaces requireSpaceMembership floors {\"GET\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
     },
@@ -1077,12 +882,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2465"
-      ],
-      "shell_functions": [
-        "callSpaceSharedExtensionOperation"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2882"],
+      "shell_functions": ["callSpaceSharedExtensionOperation"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -1095,32 +896,10 @@
       },
       "principal_required": "unknown",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:4506"
-      ],
-      "shell_functions": [
-        "listKbDocuments"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:5083"],
+      "shell_functions": ["listKbDocuments"],
       "triage": "unknown",
       "basis": "the path contains a genuinely dynamic suffix that cannot be resolved from the source literal"
-    },
-    "/v1/spaces/:p/kb/projects/:p/external-publications": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/:spaceId/kb/*",
-        "concrete": false
-      },
-      "principal_required": "owner_jwt_default",
-      "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:4789"
-      ],
-      "shell_functions": [
-        "listExternalKnowledgePublications"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
     "/v1/spaces/:p/kb/projects/:p/external-publications/:p": {
       "router_route_exists": true,
@@ -1132,8 +911,8 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:4826",
-        "apps/shell/src/lib/api.ts:4834"
+        "apps/shell/src/lib/api.ts:5403",
+        "apps/shell/src/lib/api.ts:5411"
       ],
       "shell_functions": [
         "publishExternalKnowledge",
@@ -1151,12 +930,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:4843"
-      ],
-      "shell_functions": [
-        "setExternalKnowledgePublicationArchived"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:5420"],
+      "shell_functions": ["setExternalKnowledgePublicationArchived"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -1169,12 +944,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:4816"
-      ],
-      "shell_functions": [
-        "listExternalKnowledgePublicationEvents"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:5393"],
+      "shell_functions": ["listExternalKnowledgePublicationEvents"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -1187,30 +958,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:4807"
-      ],
-      "shell_functions": [
-        "searchExternalKnowledgePublication"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
-    },
-    "/v1/spaces/:p/kb/projects/:p/external-publications/:p/sources": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/:spaceId/kb/*",
-        "concrete": false
-      },
-      "principal_required": "owner_jwt_default",
-      "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:4797"
-      ],
-      "shell_functions": [
-        "getExternalKnowledgePublicationSources"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:5384"],
+      "shell_functions": ["searchExternalKnowledgePublication"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -1223,30 +972,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:4616"
-      ],
-      "shell_functions": [
-        "setWebsiteKnowledgeRefreshSchedule"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
-    },
-    "/v1/spaces/:p/kb/projects/:p/sources/website/crawl/capability": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/:spaceId/kb/*",
-        "concrete": false
-      },
-      "principal_required": "owner_jwt_default",
-      "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:4540"
-      ],
-      "shell_functions": [
-        "getWebsiteKnowledgeCrawlCapability"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:5193"],
+      "shell_functions": ["setWebsiteKnowledgeRefreshSchedule"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -1260,8 +987,8 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:4558",
-        "apps/shell/src/lib/api.ts:4566"
+        "apps/shell/src/lib/api.ts:5135",
+        "apps/shell/src/lib/api.ts:5143"
       ],
       "shell_functions": [
         "getWebsiteKnowledgeCrawlStatus",
@@ -1279,12 +1006,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:4550"
-      ],
-      "shell_functions": [
-        "previewWebsiteKnowledgeCrawl"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:5127"],
+      "shell_functions": ["previewWebsiteKnowledgeCrawl"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -1297,12 +1020,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:4578"
-      ],
-      "shell_functions": [
-        "previewWebsiteKnowledgeSource"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:5155"],
+      "shell_functions": ["previewWebsiteKnowledgeSource"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -1315,12 +1034,8 @@
       },
       "principal_required": "unknown",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:261"
-      ],
-      "shell_functions": [
-        "listProjectCoordinationProposals"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:264"],
+      "shell_functions": ["listProjectCoordinationProposals"],
       "triage": "unknown",
       "basis": "the path contains a genuinely dynamic suffix that cannot be resolved from the source literal"
     },
@@ -1333,12 +1048,8 @@
       },
       "principal_required": "unknown",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2513"
-      ],
-      "shell_functions": [
-        "callProjectExtensionBusinessAction"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2930"],
+      "shell_functions": ["callProjectExtensionBusinessAction"],
       "triage": "unknown",
       "basis": "the path contains a genuinely dynamic suffix that cannot be resolved from the source literal"
     },
@@ -1351,12 +1062,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2498"
-      ],
-      "shell_functions": [
-        "callProjectExtensionStorageUsage"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2915"],
+      "shell_functions": ["callProjectExtensionStorageUsage"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -1369,12 +1076,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:3537"
-      ],
-      "shell_functions": [
-        "getSubAgentUsage"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:4068"],
+      "shell_functions": ["getSubAgentUsage"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -1387,12 +1090,8 @@
       },
       "principal_required": "unknown",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:3173"
-      ],
-      "shell_functions": [
-        "listChannelExtensionInbox"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:3704"],
+      "shell_functions": ["listChannelExtensionInbox"],
       "triage": "unknown",
       "basis": "the path contains a genuinely dynamic suffix that cannot be resolved from the source literal"
     },
@@ -1405,12 +1104,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:673"
-      ],
-      "shell_functions": [
-        "resolveCitation"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:685"],
+      "shell_functions": ["resolveCitation"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -1423,12 +1118,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2575"
-      ],
-      "shell_functions": [
-        "callProjectExtensionSettingsAudit"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2992"],
+      "shell_functions": ["callProjectExtensionSettingsAudit"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -1446,12 +1137,8 @@
           "GET": "admin"
         }
       },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:3095"
-      ],
-      "shell_functions": [
-        "recoverStagedProjectExtensionUpdate"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:3631"],
+      "shell_functions": ["recoverStagedProjectExtensionUpdate"],
       "triage": "likely_owner_only",
       "basis": "spaces requireSpaceMembership floors {\"GET\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
     },
@@ -1469,12 +1156,8 @@
           "GET": "admin"
         }
       },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:3086"
-      ],
-      "shell_functions": [
-        "getProjectExtensionUpdateReceipt"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:3622"],
+      "shell_functions": ["getProjectExtensionUpdateReceipt"],
       "triage": "likely_owner_only",
       "basis": "spaces requireSpaceMembership floors {\"GET\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
     },
@@ -1492,12 +1175,8 @@
           "POST": "admin"
         }
       },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:3068"
-      ],
-      "shell_functions": [
-        "reviewProjectExtensionUpdate"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:3604"],
+      "shell_functions": ["reviewProjectExtensionUpdate"],
       "triage": "likely_owner_only",
       "basis": "spaces requireSpaceMembership floors {\"POST\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
     },
@@ -1510,84 +1189,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2583"
-      ],
-      "shell_functions": [
-        "callProjectExtensionCanvasGadgetRead"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
-    },
-    "/v1/spaces/:p/projects/:p/main-runtime-private-state": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/:spaceId/projects/:projectId/main-runtime-private-state",
-        "concrete": true
-      },
-      "principal_required": "unknown",
-      "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2123"
-      ],
-      "shell_functions": [
-        "projectMainPrivateStatePath"
-      ],
-      "triage": "unknown",
-      "basis": "exported API wrapper projectMainPrivateStatePath has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
-    },
-    "/v1/spaces/:p/projects/:p/main-runtime-profile": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/:spaceId/projects/:projectId/main-runtime-profile",
-        "concrete": true
-      },
-      "principal_required": "unknown",
-      "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2097"
-      ],
-      "shell_functions": [
-        "projectMainRuntimeProfilePath"
-      ],
-      "triage": "unknown",
-      "basis": "exported API wrapper projectMainRuntimeProfilePath has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
-    },
-    "/v1/spaces/:p/projects/:p/main-runtime-restart-recipes": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/:spaceId/projects/:projectId/main-runtime-restart-recipes",
-        "concrete": true
-      },
-      "principal_required": "unknown",
-      "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2164"
-      ],
-      "shell_functions": [
-        "projectMainRestartRecipesPath"
-      ],
-      "triage": "unknown",
-      "basis": "exported API wrapper projectMainRestartRecipesPath has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
-    },
-    "/v1/spaces/:p/projects/:p/modal-operations": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/:spaceId/projects/:projectId/modal-operations",
-        "concrete": true
-      },
-      "principal_required": "owner_jwt_default",
-      "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2078"
-      ],
-      "shell_functions": [
-        "getModalSandboxOperationStatus"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:3000"],
+      "shell_functions": ["callProjectExtensionCanvasGadgetRead"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -1600,30 +1203,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:650"
-      ],
-      "shell_functions": [
-        "decidePullRequestCard"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
-    },
-    "/v1/spaces/:p/projects/:p/runtime-budget-reservations": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/:spaceId/projects/:projectId/runtime-budget-reservations",
-        "concrete": true
-      },
-      "principal_required": "owner_jwt_default",
-      "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2094"
-      ],
-      "shell_functions": [
-        "listProjectRuntimeBudgetReservations"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:662"],
+      "shell_functions": ["decidePullRequestCard"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -1636,12 +1217,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:1967"
-      ],
-      "shell_functions": [
-        "getSidecarArtifactTransfers"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2377"],
+      "shell_functions": ["getSidecarArtifactTransfers"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -1654,12 +1231,8 @@
       },
       "principal_required": "unknown",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:1990"
-      ],
-      "shell_functions": [
-        "sidecarRuntimeExecutionProfilePath"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2400"],
+      "shell_functions": ["sidecarRuntimeExecutionProfilePath"],
       "triage": "unknown",
       "basis": "exported API wrapper sidecarRuntimeExecutionProfilePath has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
     },
@@ -1672,121 +1245,10 @@
       },
       "principal_required": "unknown",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:1972"
-      ],
-      "shell_functions": [
-        "managedRuntimeProfilePath"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2382"],
+      "shell_functions": ["managedRuntimeProfilePath"],
       "triage": "unknown",
       "basis": "exported API wrapper managedRuntimeProfilePath has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
-    },
-    "/v1/spaces/:p/projects/:p/runtime/compute-admissions": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "unknown",
-      "downstream": {
-        "worker": "spaces",
-        "floors": {
-          "GET": "admin",
-          "POST": "admin"
-        }
-      },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2066"
-      ],
-      "shell_functions": [
-        "projectComputeAdmissionsPath"
-      ],
-      "triage": "unknown",
-      "basis": "exported API wrapper projectComputeAdmissionsPath has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
-    },
-    "/v1/spaces/:p/projects/:p/space-shared-channel-knowledge": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "end_user_admin",
-      "downstream": {
-        "worker": "spaces",
-        "floors": {
-          "GET": "admin",
-          "PUT": "admin"
-        }
-      },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:4769"
-      ],
-      "shell_functions": [
-        "listSpaceSharedChannelKnowledge"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "spaces requireSpaceMembership floors {\"GET\":\"admin\",\"PUT\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
-    },
-    "/v1/spaces/:p/projects/:p/space-shared-channel-knowledge/:p/knowledge-grants": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "owner_jwt_default",
-      "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:4780"
-      ],
-      "shell_functions": [
-        "setSpaceSharedChannelKnowledge"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
-    },
-    "/v1/spaces/:p/projects/:p/usage": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "end_user_admin",
-      "downstream": {
-        "worker": "spaces",
-        "floors": {
-          "GET": "admin"
-        }
-      },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:1621"
-      ],
-      "shell_functions": [
-        "getProjectUsageSummary"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "spaces requireSpaceMembership floors {\"GET\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
-    },
-    "/v1/spaces/:p/projects/:p/workspace-retention": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/:spaceId/projects/:projectId/workspace-retention",
-        "concrete": true
-      },
-      "principal_required": "unknown",
-      "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2184"
-      ],
-      "shell_functions": [
-        "workspaceRetentionPath"
-      ],
-      "triage": "unknown",
-      "basis": "exported API wrapper workspaceRetentionPath has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
     },
     "/v1/spaces/:p/scheduled-job-run-reconciliations": {
       "router_route_exists": true,
@@ -1802,12 +1264,8 @@
           "POST": "admin"
         }
       },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2849"
-      ],
-      "shell_functions": [
-        "reconcileScheduledJobRun"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:3385"],
+      "shell_functions": ["reconcileScheduledJobRun"],
       "triage": "likely_owner_only",
       "basis": "spaces requireSpaceMembership floors {\"POST\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
     },
@@ -1820,12 +1278,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2419"
-      ],
-      "shell_functions": [
-        "importSpaceSharedExtension"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2836"],
+      "shell_functions": ["importSpaceSharedExtension"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -1838,12 +1292,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2411"
-      ],
-      "shell_functions": [
-        "previewSpaceSharedExtensionImport"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2828"],
+      "shell_functions": ["previewSpaceSharedExtensionImport"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -1861,12 +1311,8 @@
           "GET": "admin"
         }
       },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2378"
-      ],
-      "shell_functions": [
-        "listSpaceSharedExtensionReleases"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2789"],
+      "shell_functions": ["listSpaceSharedExtensionReleases"],
       "triage": "likely_owner_only",
       "basis": "spaces requireSpaceMembership floors {\"GET\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
     },
@@ -1884,12 +1330,8 @@
           "POST": "admin"
         }
       },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2391"
-      ],
-      "shell_functions": [
-        "applySpaceSharedExtensionUpdate"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2802"],
+      "shell_functions": ["applySpaceSharedExtensionUpdate"],
       "triage": "likely_owner_only",
       "basis": "spaces requireSpaceMembership floors {\"POST\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
     },
@@ -1907,37 +1349,10 @@
           "POST": "admin"
         }
       },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2384"
-      ],
-      "shell_functions": [
-        "previewSpaceSharedExtensionUpdate"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2795"],
+      "shell_functions": ["previewSpaceSharedExtensionUpdate"],
       "triage": "likely_owner_only",
       "basis": "spaces requireSpaceMembership floors {\"POST\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
-    },
-    "/v1/spaces/:p/shared-extension-update-receipts": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "end_user_admin",
-      "downstream": {
-        "worker": "spaces",
-        "floors": {
-          "GET": "admin"
-        }
-      },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2398"
-      ],
-      "shell_functions": [
-        "listSpaceSharedExtensionUpdateReceipts"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "spaces requireSpaceMembership floors {\"GET\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
     },
     "/v1/spaces/:p/shared-extensions/:p/install": {
       "router_route_exists": true,
@@ -1953,12 +1368,8 @@
           "POST": "admin"
         }
       },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2407"
-      ],
-      "shell_functions": [
-        "installSpaceSharedExtension"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2824"],
+      "shell_functions": ["installSpaceSharedExtension"],
       "triage": "likely_owner_only",
       "basis": "spaces requireSpaceMembership floors {\"POST\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
     },
@@ -1976,12 +1387,8 @@
           "POST": "admin"
         }
       },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2402"
-      ],
-      "shell_functions": [
-        "previewSpaceSharedExtensionInstall"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2819"],
+      "shell_functions": ["previewSpaceSharedExtensionInstall"],
       "triage": "likely_owner_only",
       "basis": "spaces requireSpaceMembership floors {\"POST\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
     },
@@ -1994,12 +1401,8 @@
       },
       "principal_required": "owner_jwt_default",
       "downstream": null,
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:2436"
-      ],
-      "shell_functions": [
-        "callSpaceSharedExtensionOperation"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:2853"],
+      "shell_functions": ["callSpaceSharedExtensionOperation"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     },
@@ -2017,12 +1420,8 @@
           "GET": "member"
         }
       },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:4461"
-      ],
-      "shell_functions": [
-        "listNamedTunnels"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:5038"],
+      "shell_functions": ["listNamedTunnels"],
       "triage": "unknown",
       "basis": "exported API wrapper listNamedTunnels has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
     },
@@ -2042,12 +1441,8 @@
           "DELETE": "admin"
         }
       },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:4468"
-      ],
-      "shell_functions": [
-        "updateNamedTunnel"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:5045"],
+      "shell_functions": ["updateNamedTunnel"],
       "triage": "unknown",
       "basis": "exported API wrapper updateNamedTunnel has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
     },
@@ -2067,37 +1462,10 @@
           "DELETE": "admin"
         }
       },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:4465"
-      ],
-      "shell_functions": [
-        "createTunnelEnrollment"
-      ],
+      "shell_caller_file": ["apps/shell/src/lib/api.ts:5042"],
+      "shell_functions": ["createTunnelEnrollment"],
       "triage": "unknown",
       "basis": "exported API wrapper createTunnelEnrollment has no caller elsewhere under apps/shell/src; there is no verified end-user UI flow"
-    },
-    "/v1/spaces/:p/workspace-cleanup-status": {
-      "router_route_exists": true,
-      "router_match": {
-        "method": "ALL",
-        "path": "/v1/spaces/*",
-        "concrete": false
-      },
-      "principal_required": "end_user_admin",
-      "downstream": {
-        "worker": "spaces",
-        "floors": {
-          "POST": "admin"
-        }
-      },
-      "shell_caller_file": [
-        "apps/shell/src/lib/api.ts:1693"
-      ],
-      "shell_functions": [
-        "getProjectWorkspaceCleanupStatus"
-      ],
-      "triage": "likely_owner_only",
-      "basis": "spaces requireSpaceMembership floors {\"POST\":\"admin\"}: admin/owner only (a Space-admin end user would still be blocked by the router allowlist)"
     },
     "/v1/usage": {
       "router_route_exists": true,
@@ -2109,11 +1477,9 @@
       "principal_required": "owner_jwt_default",
       "downstream": null,
       "shell_caller_file": [
-        "apps/shell/src/components/ProjectComputersPanel.tsx:298"
+        "apps/shell/src/components/ProjectComputersPanel.tsx:307"
       ],
-      "shell_functions": [
-        "fetchRuntimeCredits"
-      ],
+      "shell_functions": ["fetchRuntimeCredits"],
       "triage": "likely_owner_only",
       "basis": "no requireSpaceMembership floor downstream and no explicit router gate: only a platform JWT passes the router, so builder/owner surface by construction"
     }
