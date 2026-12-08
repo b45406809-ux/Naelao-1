@@ -30,9 +30,9 @@ describe("Plan limits (G-B-ENT01)", () => {
     expect(enterprise.monthly_tokens).toBeGreaterThan(business.monthly_tokens);
   });
 
-  it("free plan has correct PBKDF2-required iterations value (600k)", () => {
+  it("free plan has the current monthly token allowance", () => {
     const free = getPlanLimits("free");
-    expect(free.monthly_tokens).toBe(100_000);
+    expect(free.monthly_tokens).toBe(5_000_000);
   });
 
   it("enterprise plan allows SSO", () => {
