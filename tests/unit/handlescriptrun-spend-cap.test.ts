@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { NaelaoAgentDO } from "../../workers/agents/src/do/NaelaoAgentDO.js";
 import { writeAgentConfig } from "../../workers/agents/src/script-engine/agent-config.js";
 import { createDOSqlStorage } from "./helpers/sqlite-do-shim.js";
@@ -55,6 +55,11 @@ function makeSpacesWorker(project: { execution_ceiling: number; daily_spend_cap_
     async fetch(input: RequestInfo) {
       const req = input as Request;
       const url = new URL(typeof input === "string" ? input : req.url);
+      if (url.pathname.endsWith("/group-workspace-authority")) {
+        return new Response(JSON.stringify({ data: { is_group: false } }), {
+          headers: { "content-type": "application/json", "x-naelao-authority-stage": "spaces_worker_route_matched" },
+        });
+      }
       const spendMatch = url.pathname.match(/^\/spaces\/[^/]+\/projects\/([^/]+)\/spend$/);
       if (spendMatch?.[1]) {
         const projectId = spendMatch[1];
@@ -78,6 +83,8 @@ function makeSpacesWorker(project: { execution_ceiling: number; daily_spend_cap_
 }
 
 async function makeDO(project: { execution_ceiling: number; daily_spend_cap_credits: number }) {
+  const providerFetch = vi.fn(async () => { throw new Error("unexpected provider dispatch in spend-cap fixture"); });
+  vi.stubGlobal("fetch", providerFetch);
   const r2 = makeR2();
   const ctx = { storage: { sql: createDOSqlStorage(), async setAlarm() {}, async deleteAlarm() {} } };
   const { fetcher: spacesWorker, spend } = makeSpacesWorker(project);
@@ -96,8 +103,10 @@ async function makeDO(project: { execution_ceiling: number; daily_spend_cap_cred
     skills: { skills: [] },
   });
 
-  return { spaceDO, spend };
+  return { spaceDO, spend, providerFetch };
 }
+
+afterEach(() => { vi.unstubAllGlobals(); });
 
 async function scriptRun(doInstance: NaelaoAgentDO, projectId: string) {
   return doInstance.fetch(new Request("http://agent-do/script/run", {
@@ -109,7 +118,7 @@ async function scriptRun(doInstance: NaelaoAgentDO, projectId: string) {
 
 describe("NaelaoAgentDO /script/run — customer-bot daily spend cap", () => {
   it("rejects with 429 when the project is already at its daily spend cap, before any reasoning runs", async () => {
-    const { spaceDO, spend } = await makeDO({ execution_ceiling: 2, daily_spend_cap_credits: 100 });
+    const { spaceDO, spend, providerFetch } = await makeDO({ execution_ceiling: 2, daily_spend_cap_credits: 100 });
 
     // Push the project over its cap via the same SpaceDO-backed store the gate itself reads —
     // mirrors prior spend recorded via the heartbeat path or a previous /script/run.
@@ -119,19 +128,21 @@ describe("NaelaoAgentDO /script/run — customer-bot daily spend cap", () => {
     expect(res.status).toBe(429);
     const body = await res.json() as { error_code?: string };
     expect(body.error_code).toBe("spend_capped");
+    expect(providerFetch).not.toHaveBeenCalled();
   });
 
   it("does not gate a project with no configured spend cap (daily_spend_cap_credits = 0)", async () => {
-    const { spaceDO } = await makeDO({ execution_ceiling: 2, daily_spend_cap_credits: 0 });
+    const { spaceDO, providerFetch } = await makeDO({ execution_ceiling: 2, daily_spend_cap_credits: 0 });
     const res = await scriptRun(spaceDO, "proj1");
     // Not 429 — falls through to the reasoning loop (which will itself fail/500 in this
     // minimal test env with no real LLM gateway configured, which is fine — the point is the
     // spend-cap gate specifically did not short-circuit it).
     expect(res.status).not.toBe(429);
+    expect(providerFetch).not.toHaveBeenCalled();
   });
 
   it("does not gate a run with no projectId (Space Assistant runs are never customer-bot-capped)", async () => {
-    const { spaceDO, spend } = await makeDO({ execution_ceiling: 2, daily_spend_cap_credits: 100 });
+    const { spaceDO, spend, providerFetch } = await makeDO({ execution_ceiling: 2, daily_spend_cap_credits: 100 });
     spend.set("proj1", 500);
 
     const res = await spaceDO.fetch(new Request("http://agent-do/script/run", {
@@ -140,9 +151,12 @@ describe("NaelaoAgentDO /script/run — customer-bot daily spend cap", () => {
       body: JSON.stringify({ goal: "help the customer", spaceId: "space1", agentId: "naelao-agent", tenantId: "tenant1", apiKey: "" }),
     }));
     expect(res.status).not.toBe(429);
+    expect(providerFetch).not.toHaveBeenCalled();
   });
 
   it("fails CLOSED (429) when the SpaceDO spend endpoint is unreachable — never fails open", async () => {
+    const providerFetch = vi.fn(async () => { throw new Error("unexpected provider dispatch in spend-cap fixture"); });
+    vi.stubGlobal("fetch", providerFetch);
     const r2 = makeR2();
     const ctx = { storage: { sql: createDOSqlStorage(), async setAlarm() {}, async deleteAlarm() {} } };
     const env = {
@@ -151,6 +165,11 @@ describe("NaelaoAgentDO /script/run — customer-bot daily spend cap", () => {
       SPACES_WORKER: {
         async fetch(input: RequestInfo) {
           const url = new URL(typeof input === "string" ? input : (input as Request).url);
+          if (url.pathname.endsWith("/group-workspace-authority")) {
+            return new Response(JSON.stringify({ data: { is_group: false } }), {
+              headers: { "content-type": "application/json", "x-naelao-authority-stage": "spaces_worker_route_matched" },
+            });
+          }
           if (/\/spend$/.test(url.pathname)) throw new Error("network down");
           if (/^\/spaces\/[^/]+\/projects\/[^/]+$/.test(url.pathname)) {
             return Response.json({ execution_ceiling: 2, daily_spend_cap_credits: 100 });
@@ -175,5 +194,6 @@ describe("NaelaoAgentDO /script/run — customer-bot daily spend cap", () => {
     expect(res.status).toBe(429);
     const body = await res.json() as { error_code?: string };
     expect(body.error_code).toBe("spend_capped");
+    expect(providerFetch).not.toHaveBeenCalled();
   });
 });
