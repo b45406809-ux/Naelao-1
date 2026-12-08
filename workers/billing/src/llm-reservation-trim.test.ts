@@ -87,6 +87,21 @@ describe("llm reservation trim", () => {
       .toEqual({ status: "settled", estimated_tokens: 500 });
   });
 
+  it("records a late provider result after release as charged_after_release", async () => {
+    const db = makeDb();
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/reserve", {
+      reservation_id: "released:1", run_id: "released", space_id: "s", estimated_tokens: 500,
+    })).status).toBe(201);
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/release", { run_id: "released" })).body).toMatchObject({ released: true });
+    const settled = await post(db, "/internal/usage/llm-tokens/reservations/settle", {
+      run_id: "released", actual_tokens: 37, model_id: "openrouter/example/model", cost_credits: 1,
+    });
+    expect(settled).toMatchObject({ status: 200, body: { settled: true, actual_tokens: 37 } });
+    expect(db.db.prepare("SELECT status FROM llm_token_reservations WHERE id='released:1'").get()).toEqual({ status: "settled" });
+    expect(db.db.prepare("SELECT quantity,decision FROM usage_events WHERE run_id='released' AND event_type='llm_tokens'").get())
+      .toEqual({ quantity: 37, decision: "charged_after_release" });
+  });
+
   it("persists caller, guest-owner and group attribution through reservation settlement", async () => {
     const db = makeDb();
     const attribution = { payer_user_id: "caller-a", bot_owner_id: "owner-b", group_id: "group-1", project_id: "project-a", chat_id: "chat-a", payer_id: "org-a", originator_user_id: "caller-a" };

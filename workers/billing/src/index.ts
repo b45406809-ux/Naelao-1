@@ -1062,12 +1062,14 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
       .bind(orgId, body.run_id).first<{ max_charge_micros: number | null }>();
     return c.json({ settled: true, deduplicated: true, actual_tokens: prior.actual_tokens, max_charge_micros: cap?.max_charge_micros ?? null });
   }
-  const heldRows = await c.env.PLATFORM_DB.prepare(`SELECT DISTINCT space_id,project_id,chat_id,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,payer_id,originator_user_id
-    FROM llm_token_reservations WHERE org_id=? AND run_id=? AND status='held' LIMIT 2`).bind(orgId, body.run_id)
-    .all<{ space_id: string; project_id: string | null; chat_id: string | null; service_identity_id: string | null; service_authorization_revision: string | null; payer_user_id: string | null; bot_owner_id: string | null; group_id: string | null; payer_id: string; originator_user_id: string | null }>();
+  const heldRows = await c.env.PLATFORM_DB.prepare(`SELECT DISTINCT space_id,project_id,chat_id,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,payer_id,originator_user_id,status
+    FROM llm_token_reservations WHERE org_id=? AND run_id=? AND status IN ('held','released') LIMIT 2`).bind(orgId, body.run_id)
+    .all<{ space_id: string; project_id: string | null; chat_id: string | null; service_identity_id: string | null; service_authorization_revision: string | null; payer_user_id: string | null; bot_owner_id: string | null; group_id: string | null; payer_id: string; originator_user_id: string | null; status: string }>();
   if ((heldRows.results?.length ?? 0) > 1) return c.json({ error_code: "reservation_attribution_conflict" }, 409);
   const held = heldRows.results?.[0];
   if (!held) return c.json({ settled: false, error_code: "reservation_not_found" }, 409);
+  const chargedAfterRelease = heldRows.results!.every(row => row.status === "released");
+  const settlementDecision = chargedAfterRelease ? "charged_after_release" : "charged";
   const now = new Date().toISOString();
   const hashBytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`llm-token-reservation:${orgId}:${body.run_id}`));
   const eventHash = Array.from(new Uint8Array(hashBytes)).map(byte => byte.toString(16).padStart(2, "0")).join("");
@@ -1083,7 +1085,7 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
   const rawChargeMicros = body.provider_cost_usd !== undefined ? chargeMicrosFromProviderCost(body.provider_cost_usd)
     : body.charge_micros ?? (body.price_missing === true || body.cost_credits === undefined ? undefined : body.cost_credits * 10_000);
   const nonzeroUsageChargeMicros = (body.actual_tokens ?? 0) > 0 && rawChargeMicros === 0 ? 1 : rawChargeMicros;
-  const capRow = await c.env.PLATFORM_DB.prepare("SELECT SUM(max_charge_micros) AS max_charge_micros FROM llm_token_reservations WHERE org_id=? AND run_id=? AND status='held' AND max_charge_micros IS NOT NULL")
+  const capRow = await c.env.PLATFORM_DB.prepare("SELECT SUM(max_charge_micros) AS max_charge_micros FROM llm_token_reservations WHERE org_id=? AND run_id=? AND max_charge_micros IS NOT NULL")
     .bind(orgId, body.run_id).first<{ max_charge_micros: number | null }>();
   const maxChargeMicros = capRow?.max_charge_micros ?? undefined;
   const priceCapped = nonzeroUsageChargeMicros !== undefined && maxChargeMicros !== undefined && nonzeroUsageChargeMicros > maxChargeMicros;
@@ -1103,14 +1105,14 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
   if (chargeMicros !== undefined) { extraColumns.push("charge_micros"); extraValues.push(chargeMicros); }
   if (priceStatus !== undefined) { extraColumns.push("price_status"); extraValues.push(priceStatus); }
   const batch = await c.env.PLATFORM_DB.batch([
-    c.env.PLATFORM_DB.prepare("UPDATE llm_token_reservations SET status='settled',updated_at=? WHERE org_id=? AND run_id=? AND status='held'").bind(now, orgId, body.run_id),
+    c.env.PLATFORM_DB.prepare("UPDATE llm_token_reservations SET status='settled',updated_at=? WHERE org_id=? AND run_id=? AND status IN ('held','released')").bind(now, orgId, body.run_id),
     c.env.PLATFORM_DB.prepare("INSERT OR IGNORE INTO llm_token_run_settlements(org_id,run_id,actual_tokens,settled_at) VALUES(?,?,?,?)").bind(orgId, body.run_id, body.actual_tokens, now),
     c.env.PLATFORM_DB.prepare(`INSERT OR IGNORE INTO usage_events
       (id,org_id,space_id,project_id,chat_id,event_type,quantity,recorded_at,event_hash,schema_version,unit,rate_card_version,cost_credits,provider,model_id,run_id,payer_kind,decision,service_identity_id,service_authorization_revision,payer_user_id,bot_owner_id,group_id,payer_id,originator_user_id${extraColumns.map(c => `,${c}`).join("")})
-      VALUES(?,?,?,?,?,'llm_tokens',?,?,?,2,'tokens',?,?,?,?,?,'plan_quota','charged',?,?,?,?,?,?,?${extraColumns.map(() => ",?").join("")})`)
+      VALUES(?,?,?,?,?,'llm_tokens',?,?,?,2,'tokens',?,?,?,?,?,'plan_quota',?,?,?,?,?,?,?,?${extraColumns.map(() => ",?").join("")})`)
       .bind(eventId, orgId, held.space_id, held.project_id, held.chat_id, body.actual_tokens, now, eventHash,
         rateCardVersion, chargeMicros === undefined && body.price_missing !== true ? body.cost_credits ?? null : null, body.model_id ? provider : null, body.model_id ?? null,
-        body.run_id, held.service_identity_id, held.service_authorization_revision, held.payer_user_id, held.bot_owner_id, held.group_id, held.payer_id, held.originator_user_id, ...extraValues),
+        body.run_id, settlementDecision, held.service_identity_id, held.service_authorization_revision, held.payer_user_id, held.bot_owner_id, held.group_id, held.payer_id, held.originator_user_id, ...extraValues),
   ]);
   if ((batch[2]?.meta.changes ?? 0) > 0 && (body.actual_tokens ?? 0) > 0) {
     await recordUsageEvent(c.env.QUOTA_CACHE, orgId, "llm_tokens");
@@ -1119,7 +1121,7 @@ app.post("/internal/usage/llm-tokens/reservations/settle", async (c) => {
       ...(held.project_id ? { project_id: held.project_id } : {}), ...(held.chat_id ? { chat_id: held.chat_id } : {}), payer_id: held.payer_id,
       ...(held.originator_user_id ? { originator_user_id: held.originator_user_id } : {}),
       event_id: eventId, event_hash: eventHash, recorded_at: now, schema_version: 2, unit: "tokens",
-      payer_kind: "plan_quota", decision: "charged",
+      payer_kind: "plan_quota", decision: settlementDecision,
       rate_card_version: rateCardVersion,
       ...(body.cost_credits !== undefined && chargeMicros === undefined && body.price_missing !== true ? { cost_credits: body.cost_credits } : {}),
       ...(providerCostMicros !== undefined ? { provider_cost_micros: providerCostMicros } : {}),
