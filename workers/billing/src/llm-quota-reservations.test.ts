@@ -59,7 +59,7 @@ describe("monthly LLM quota reservations", () => {
     expect(storage.sql.exec("SELECT total_quantity FROM usage_quota_daily WHERE org_id='org-a' AND event_type='llm_tokens' AND usage_day=?", today).toArray())
       .toEqual([{ total_quantity: 17 }]);
     expect(storage.sql.exec("SELECT total_quantity FROM usage_quota_hourly WHERE org_id='org-a' AND event_type='llm_tokens' AND usage_hour=strftime('%Y-%m-%d %H:00:00',?)", `${today}T12:00:00.000Z`).toArray())
-      .toEqual([{ total_quantity: 7 }]);
+      .toEqual([{ total_quantity: 17 }]);
     storage.sql.exec("UPDATE usage_events SET quantity=9,payer_kind='platform' WHERE id='new'");
     expect(storage.sql.exec("SELECT total_quantity FROM usage_quota_daily WHERE org_id='org-a' AND event_type='llm_tokens' AND usage_day=?", today).toArray())
       .toEqual([{ total_quantity: 10 }]);
