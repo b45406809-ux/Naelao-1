@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { categoryBars, dayBars, estimateRequestCreditsFromCatalog, formatCredits, formatTokens, isUsageEmpty, normalizeUsage,
-  periodRange, recentAverageCreditsForModel } from "./usage-format";
+  periodRange, recentAverageCreditsForModel, usageSummaryCsv } from "./usage-format";
 
 describe("usage formatting", () => {
   it("shows credits and dollars", () => {
@@ -23,6 +23,16 @@ describe("usage formatting", () => {
     expect(usage.by_payer_id["user-1"]?.cost_credits).toBe(2);
     expect(usage.truncated).toBe(true);
     expect(normalizeUsage({ truncated: "yes" }).truncated).toBe(false);
+  });
+  it("exports summary dimensions with CSV escaping and formula guards", () => {
+    const usage = normalizeUsage({ totals: { cost_credits: 2, events: 1, unpriced_events: 0 },
+      by_model: [{ model_id: '=HYPERLINK("x")', tokens: 12, cost_credits: 2, events: 1, unpriced_events: 0 }],
+      by_project: { "bot,one": { cost_credits: 2, events: 1, unpriced_events: 0 } }, by_day: { "2026-12-08": 2 } });
+    const csv = usageSummaryCsv(usage);
+    expect(csv).toContain('"model","\'=HYPERLINK(""x"")","1","12","2","0"');
+    expect(csv).toContain('"bot","bot,one","1","","2","0"');
+    expect(csv).toContain('"day","2026-12-08","","","2",""');
+    expect(csv).toContain("\r\n");
   });
   it("shows the selected model's recent average cost per recorded event", () => {
     const usage = normalizeUsage({ by_model: [

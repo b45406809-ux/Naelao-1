@@ -63,4 +63,19 @@ describe("usage summary", () => {
     expect(result.body.truncated).toBe(true);
     expect(result.body.totals.events).toBe(5_000);
   });
+
+  it("summarizes a synthetic 100k-row Space ledger within the local 2s query budget", async () => {
+    const d1 = createFakeD1([USAGE_EVENTS, "CREATE INDEX usage_summary_scope_time ON usage_events(org_id,space_id,recorded_at)"]);
+    d1.db.exec(`WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<100000)
+      INSERT INTO usage_events(id,org_id,space_id,event_type,quantity,recorded_at,cost_credits,model_id,payer_kind,project_id,chat_id,payer_id)
+      SELECT 'perf-'||n,'org-a','s1','llm_tokens',100,'2026-11-05 10:00:00',1,'model-'||(n%10),'plan_quota',
+        'bot-'||(n%20),'chat-'||(n%50),'payer-'||(n%5) FROM seq`);
+    const started = performance.now();
+    const result = await get(d1, "space_id=s1&from=2026-11-01&to=2026-11-30");
+    const elapsedMs = performance.now() - started;
+    expect(result.status).toBe(200);
+    expect(result.body.totals.events).toBe(100_000);
+    expect(result.body.by_model.reduce((sum: number, row: { tokens: number }) => sum + row.tokens, 0)).toBe(10_000_000);
+    expect(elapsedMs).toBeLessThan(2_000);
+  });
 });

@@ -72,6 +72,27 @@ export function isUsageEmpty(u: UsageSummary): boolean {
   return u.totals.events === 0 && u.totals.cost_credits === 0;
 }
 
+/** Export the same bounded Space summary shown on the page; text cells are escaped and formula guarded. */
+export function usageSummaryCsv(u: UsageSummary): string {
+  const cell = (value: string | number) => {
+    let text = String(value);
+    if (typeof value === "string" && /^[\s\t\r]*[=+@-]/.test(text)) text = `'${text}`;
+    return `"${text.replaceAll('"', '""')}"`;
+  };
+  const rows: Array<Array<string | number>> = [
+    ["section", "key", "events", "tokens", "cost_credits", "unpriced_events"],
+    ["total", "all", u.totals.events, "", u.totals.cost_credits, u.totals.unpriced_events],
+  ];
+  for (const [key, value] of Object.entries(u.by_category)) rows.push(["category", key, value.events, "", value.cost_credits, value.unpriced_events]);
+  for (const model of u.by_model) rows.push(["model", model.model_id, model.events, model.tokens, model.cost_credits, model.unpriced_events]);
+  for (const [key, value] of Object.entries(u.by_project)) rows.push(["bot", key, value.events, "", value.cost_credits, value.unpriced_events]);
+  for (const [key, value] of Object.entries(u.by_chat)) rows.push(["chat", key, value.events, "", value.cost_credits, value.unpriced_events]);
+  for (const [key, value] of Object.entries(u.by_payer_kind)) rows.push(["payer_kind", key, value.events, "", value.cost_credits, value.unpriced_events]);
+  for (const [key, value] of Object.entries(u.by_payer_id)) rows.push(["payer", key, value.events, "", value.cost_credits, value.unpriced_events]);
+  for (const [day, credits] of Object.entries(u.by_day)) rows.push(["day", day, "", "", credits, ""]);
+  return rows.map((row) => row.map(cell).join(",")).join("\r\n");
+}
+
 /** Category rows sorted by cost, each with a 0..1 share of the largest row for bar width. */
 export function categoryBars(u: UsageSummary): Array<{ key: string; label: string; cost_credits: number; share: number }> {
   const rows = Object.entries(u.by_category).map(([key, v]) => ({ key, label: CATEGORY_LABELS[key] ?? key, cost_credits: v.cost_credits }));

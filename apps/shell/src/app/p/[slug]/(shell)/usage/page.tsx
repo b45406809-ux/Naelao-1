@@ -15,7 +15,7 @@ import { useActiveSpace } from "@/lib/active-space-context";
 import { ApiError } from "@/lib/api";
 import { getSpaceUsage } from "@/lib/usage-api";
 import { getSpacePlan, type SpacePlanResponse } from "@/lib/plan-api";
-import { categoryBars, formatCredits, formatTokens, isUsageEmpty, type UsagePeriod, type UsageSummary } from "@/lib/usage-format";
+import { categoryBars, formatCredits, formatTokens, isUsageEmpty, type UsagePeriod, type UsageSummary, usageSummaryCsv } from "@/lib/usage-format";
 import { BOT_COLORS } from "@/lib/bot-color";
 import "@/app/live-admin.css";
 
@@ -104,6 +104,16 @@ export default function UsagePage() {
 
   const payers = data ? Object.entries(data.by_payer_kind).sort((a, b) => b[1].cost_credits - a[1].cost_credits) : [];
 
+  const downloadCsv = () => {
+    if (!data) return;
+    const url = URL.createObjectURL(new Blob([usageSummaryCsv(data)], { type: "text/csv;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `space-usage-${new Date().toISOString().slice(0, 10)}.csv`;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="lpa-page usage-page">
       <div className="lpa-wrap">
@@ -124,6 +134,7 @@ export default function UsagePage() {
             <Link className="lpa-btn lpa-btn-dark" href={`/p/${product.slug}/plan#credits`}>
               Buy credits
             </Link>
+            {data ? <button className="lpa-btn" type="button" onClick={downloadCsv}>Export CSV</button> : null}
           </div>
         </header>
 
