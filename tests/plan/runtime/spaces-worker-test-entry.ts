@@ -4,7 +4,7 @@ import { decryptProductAuthEmailPayload } from "../../../workers/spaces/src/prod
 import spacesWorker, { LockDO, ProductUserDO, SpaceTypeRegistryDO, SpaceDO as BaseSpaceDO } from "../../../workers/spaces/src/index.js";
 import routerWorker, { RateLimitDO } from "../../../workers/router/src/index.js";
 import authWorker from "../../../workers/auth/src/index.js";
-import agentsWorker, { ConcurrencyDO, WorkspaceCoordinatorDO } from "../../../workers/agents/src/index.js";
+import agentsWorker, { ConcurrencyDO, HITLApprovalDO, WorkspaceCoordinatorDO } from "../../../workers/agents/src/index.js";
 
 const builderResetMessages = new Map<string, { body: string; subject: string; receiptId: string }>();
 const spaceInvitationMessages = new Map<string, { body: string; subject: string; receiptId: string }>();
@@ -50,7 +50,7 @@ class RuntimeTestSpaceDO extends BaseSpaceDO {
   }
 }
 
-export { RuntimeTestSpaceDO as SpaceDO, LockDO, ProductUserDO, RateLimitDO, SpaceTypeRegistryDO, ConcurrencyDO, WorkspaceCoordinatorDO };
+export { RuntimeTestSpaceDO as SpaceDO, LockDO, ProductUserDO, RateLimitDO, SpaceTypeRegistryDO, ConcurrencyDO, HITLApprovalDO, WorkspaceCoordinatorDO };
 
 export default {
   async fetch(request: Request, env: Record<string, unknown>, ctx: ExecutionContext) {
