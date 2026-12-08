@@ -170,12 +170,12 @@ def validate_data(
         else:
             primary = _components_for(phases, "primary_workers")
             primary_calls = re.findall(r"--config=workers/([a-z0-9-]+)/wrangler\.toml", workflow)
-            # The agents step has two mutually exclusive invocations depending on whether
-            # EMAIL_INGRESS_DOMAIN is configured, so the same component appears twice.
-            actual_primary = [
-                component for index, component in enumerate(primary_calls)
-                if index == 0 or component != primary_calls[index - 1]
-            ]
+            actual_primary: list[str] = []
+            for index, component in enumerate(primary_calls):
+                if index == 0 or component != primary_calls[index - 1]:
+                    actual_primary.append(component)
+                if component == "agentport" and "infra/scripts/deploy-agents.sh staging" in workflow:
+                    actual_primary.append("agents")
             if primary != actual_primary:
                 errors.append("staging primary worker order differs from deploy-staging.yml")
             remaining = _components_for(phases, "remaining_workers")
@@ -301,7 +301,7 @@ def validate_health_probe_sources(manifest: object, root: Path = ROOT) -> list[s
         if binding_names != set(expected_router_bindings.values()):
             errors.append(f"{environment} router service binding inventory differs from the health check inventory")
         for service, binding in expected_router_bindings.items():
-            if f'["{service}", c.env.{binding}]' not in router_source:
+            if not re.search(rf'\["{re.escape(service)}", (?:c\.)?env\.{re.escape(binding)}\]', router_source):
                 errors.append(f"router dependency health route does not check {service}")
             worker_entry = root / "workers" / service / "src" / "index.ts"
             worker_source = worker_entry.read_text(encoding="utf-8") if worker_entry.is_file() else ""
