@@ -1,13 +1,18 @@
-import { describe, it, expect } from "vitest";
-import { ScriptToolSurface } from "../../workers/agents/src/script-engine/tool-surface.js";
-import {
-  resolveAssistantApprovalPlan,
-  READ_SAFE_PREBUILT_OPS,
-} from "../../workers/agents/src/script-engine/assistant-access.js";
-import type { ScriptEngineEnv } from "../../workers/agents/src/script-engine/types.js";
+import { describe, expect, it } from "vitest";
 import { NaelaoAgentDO } from "../../workers/agents/src/do/NaelaoAgentDO.js";
 import { writeAgentConfig } from "../../workers/agents/src/script-engine/agent-config.js";
+import {
+  DEFAULT_TRUSTED_ACTIONS,
+  READ_SAFE_PREBUILT_OPS,
+  resolveAssistantApprovalPlan,
+} from "../../workers/agents/src/script-engine/assistant-access.js";
+import { ScriptToolSurface } from "../../workers/agents/src/script-engine/tool-surface.js";
+import type { ScriptEngineEnv } from "../../workers/agents/src/script-engine/types.js";
 import { createDOSqlStorage } from "./helpers/sqlite-do-shim.js";
+
+const expectedPreapproved = (autoApproved: string[], askBefore: string[] = []) =>
+  [...new Set([...autoApproved, ...DEFAULT_TRUSTED_ACTIONS, ...READ_SAFE_PREBUILT_OPS])]
+    .filter((action) => !askBefore.includes(action));
 
 // F-36 enforcement (assistant per-user clamp was defined but never called): SpaceDO's
 // `resolveAssistantEffectiveRole` + the `/projects/:id/assistant-access` endpoint have existed
@@ -138,7 +143,6 @@ describe("ScriptToolSurface — F-36 viewer clamp makes the six-op surface read-
 describe("resolveAssistantApprovalPlan — yolo intersected with the acting caller's role", () => {
   const yolo = { approval_mode: "yolo" as const, auto_approved_actions: ["notify.email"] };
   const ask = { approval_mode: "always_ask" as const, auto_approved_actions: ["knowledge.search"] };
-
   it("yolo applies fully for owner/admin callers and system wakes (no role header)", () => {
     for (const role of ["owner", "admin", undefined]) {
       const plan = resolveAssistantApprovalPlan(yolo, role);
@@ -151,20 +155,23 @@ describe("resolveAssistantApprovalPlan — yolo intersected with the acting call
     for (const role of ["editor", "viewer", "product_end_user", "agent", "something-new"]) {
       const plan = resolveAssistantApprovalPlan(yolo, role);
       expect(plan.approvalMode).toBe("gate_unless_listed");
-      expect(plan.requiresApprovalFor).toEqual(["notify.email", "Bash"]);
+      expect(plan.requiresApprovalFor).toEqual(expectedPreapproved(yolo.auto_approved_actions));
     }
   });
 
   it("always_ask keeps its allowlist for everyone; a null policy gates everything", () => {
-    expect(resolveAssistantApprovalPlan(ask, "owner")).toEqual({ approvalMode: "gate_unless_listed", requiresApprovalFor: ["knowledge.search", "Bash"] });
-    expect(resolveAssistantApprovalPlan(null, "owner")).toEqual({ approvalMode: "gate_unless_listed", requiresApprovalFor: ["Bash"] });
-    expect(resolveAssistantApprovalPlan(null, undefined)).toEqual({ approvalMode: "gate_unless_listed", requiresApprovalFor: ["Bash"] });
+    expect(resolveAssistantApprovalPlan(ask, "owner")).toEqual({ approvalMode: "gate_unless_listed", requiresApprovalFor: expectedPreapproved(ask.auto_approved_actions) });
+    expect(resolveAssistantApprovalPlan(null, "owner")).toEqual({ approvalMode: "gate_unless_listed", requiresApprovalFor: expectedPreapproved([]) });
+    expect(resolveAssistantApprovalPlan(null, undefined)).toEqual({ approvalMode: "gate_unless_listed", requiresApprovalFor: expectedPreapproved([]) });
   });
 
   it("ask_before_actions removes Bash from the allowlist and wins over auto_approved_actions", () => {
     const p = { approval_mode: "always_ask" as const, auto_approved_actions: ["notify.email", "Bash"], ask_before_actions: ["Bash", "notify.email"] };
-    expect(resolveAssistantApprovalPlan(p, "owner")).toEqual({ approvalMode: "gate_unless_listed", requiresApprovalFor: [] });
-    expect(resolveAssistantApprovalPlan(p, "viewer").requiresApprovalFor).toEqual([]);
+    const expected = expectedPreapproved(p.auto_approved_actions, p.ask_before_actions);
+    expect(resolveAssistantApprovalPlan(p, "owner")).toEqual({ approvalMode: "gate_unless_listed", requiresApprovalFor: expected });
+    expect(expected).not.toContain("Bash");
+    expect(expected).not.toContain("notify.email");
+    expect(resolveAssistantApprovalPlan(p, "viewer").requiresApprovalFor).toEqual(expected);
   });
 
   it("yolo still asks for ask_before_actions", () => {
@@ -187,6 +194,11 @@ function makeSpacesWorker(access: AccessBehavior) {
       if (/\/projects\/[^/]+\/assistant-access$/.test(url.pathname)) {
         if (access === "http_error") return new Response("boom", { status: 500 });
         return Response.json({ project_id: "proj1", user_id: url.searchParams.get("user_id"), effective_role: access.effective_role });
+      }
+      if (/\/sessions\/[^/]+\/group-workspace-authority$/.test(url.pathname)) {
+        // This fixture is an ordinary private session with no group membership row. SpaceDO's
+        // authoritative response for that case is explicitly is_group=false.
+        return Response.json({ data: { is_group: false } });
       }
       if (/\/agents\/[^/]+\/policy$/.test(url.pathname)) {
         return Response.json({ approval_mode: "yolo", auto_approved_actions: [], updated_at: "2026-10-20T00:00:00.000Z" });
@@ -310,7 +322,7 @@ describe("yolo and the business owner", () => {
   it("still downgrades a plain member — yolo is the owner's choice about their own business", () => {
     const plan = resolveAssistantApprovalPlan(yolo, "product_end_user", "member");
     expect(plan.approvalMode).toBe("gate_unless_listed");
-    expect(plan.requiresApprovalFor).toEqual(["project.list", "Bash"]);
+    expect(plan.requiresApprovalFor).toEqual(expectedPreapproved(yolo.auto_approved_actions));
   });
 
   it("downgrades when the business role could not be resolved at all", () => {
