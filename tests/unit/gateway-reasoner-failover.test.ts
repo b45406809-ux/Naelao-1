@@ -3,10 +3,8 @@ import { GatewayReasoner } from "../../workers/agents/src/script-engine/reasoner
 import { normalizeUniversalResponse, buildUniversalBody } from "../../workers/agents/src/shared/ai-client.js";
 import type { ObserveSnapshot } from "../../workers/agents/src/script-engine/types.js";
 
-// CF AI Gateway Universal Endpoint — model-driven provider routing (spec §15).
-// The caller picks a model; inferProvider() maps it to the correct CF AI Gateway provider;
-// buildUniversalBody() builds one provider entry; the gateway handles routing + retries.
-// No hardcoded provider preference — Anthropic, Workers AI, and OpenAI are all supported.
+// Model-free compatibility fixtures for response normalization and the active OpenRouter
+// reasoner path. Fetch is always stubbed below; these tests never call a provider.
 
 const SNAPSHOT: ObserveSnapshot = { type: "compute", timestamp: Date.now(), fingerprint: "fp1" };
 const DECIDE_INPUT = {
@@ -17,10 +15,10 @@ const DECIDE_INPUT = {
   availableOperations: ["script.run"],
 };
 
-function anthropicGatewayResponse(): Response {
+function openRouterResponse(): Response {
   return new Response(JSON.stringify({
-    content: [{ type: "text", text: JSON.stringify({ action: "answer", text: "anthropic answered" }) }],
-    usage: { input_tokens: 120, output_tokens: 30 },
+    choices: [{ message: { role: "assistant", content: JSON.stringify({ action: "answer", text: "OpenRouter answered" }) }, finish_reason: "stop" }],
+    usage: { prompt_tokens: 120, completion_tokens: 30 },
   }), { status: 200 });
 }
 
@@ -37,6 +35,19 @@ function openAiGatewayResponse(): Response {
     usage: { prompt_tokens: 50, completion_tokens: 20 },
   }), { status: 200 });
 }
+
+const MODEL = "openrouter/z-ai/glm-5.3-flash";
+const CAPABILITY = {
+  id: "z-ai/glm-5.3-flash", model: MODEL, name: "GLM 5.3 Flash", contextLength: 262_144,
+  promptPriceUsdPerToken: 1e-7, completionPriceUsdPerToken: 3e-7,
+  inputModalities: ["text"], outputModalities: ["text"], supportedParameters: ["tools"],
+  catalogObservedAt: new Date().toISOString(),
+};
+const reasoner = (model = MODEL) => new GatewayReasoner({
+  apiKey: "test-only", gateway: { openRouterApiKey: "test-only" },
+  ctx: { spaceId: "s1", model }, model,
+  openRouterCapabilityEvidence: model === MODEL ? CAPABILITY : undefined,
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -138,71 +149,46 @@ describe("buildUniversalBody — AI REST API shape", () => {
   });
 });
 
-describe("GatewayReasoner — AI REST API endpoint", () => {
-  it("posts to the account's /ai/v1/chat/completions endpoint regardless of model", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(anthropicGatewayResponse());
-    const reasoner = new GatewayReasoner({
-      apiKey: "key",
-      gateway: { accountId: "real-account", gatewayId: "gw" },
-      ctx: { spaceId: "s1" },
-    });
-    await reasoner.decide(DECIDE_INPUT);
+describe("GatewayReasoner — OpenRouter endpoint", () => {
+  it("posts to the OpenRouter chat-completions endpoint", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(openRouterResponse());
+    await reasoner().decide(DECIDE_INPUT);
     const calledUrl = String(fetchSpy.mock.calls[0]![0] as string);
-    expect(calledUrl).toBe("https://api.cloudflare.com/client/v4/accounts/real-account/ai/v1/chat/completions");
-    // The dead gateway.ai.cloudflare.com host returns 401 now — it must never be used again.
-    expect(calledUrl).not.toContain("gateway.ai.cloudflare.com");
+    expect(calledUrl).toBe("https://openrouter.ai/api/v1/chat/completions");
     fetchSpy.mockRestore();
   });
 
   it("sends a flat body with the model, not a providers array", async () => {
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(anthropicGatewayResponse());
-    const reasoner = new GatewayReasoner({
-      apiKey: "key",
-      gateway: { accountId: "acc", gatewayId: "gw" },
-      ctx: { spaceId: "s1" },
-    });
-    await reasoner.decide(DECIDE_INPUT);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(openRouterResponse());
+    await reasoner().decide(DECIDE_INPUT);
     const bodyStr = (fetchSpy.mock.calls[0]![1] as RequestInit).body as string;
     const body = JSON.parse(bodyStr) as { providers?: unknown; model: string };
     expect(body.providers).toBeUndefined();
-    expect(typeof body.model).toBe("string");
+    expect(body.model).toBe("z-ai/glm-5.3-flash");
     fetchSpy.mockRestore();
   });
 
-  it("parses an Anthropic-format response and sets lastUsage", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(anthropicGatewayResponse());
-    const reasoner = new GatewayReasoner({
-      apiKey: "key",
-      gateway: { accountId: "acc", gatewayId: "gw" },
-      ctx: { spaceId: "s1" },
-    });
-    const decision = await reasoner.decide(DECIDE_INPUT);
-    expect(decision).toEqual({ action: "answer", text: "anthropic answered" });
-    expect(reasoner.lastUsage).toEqual({ input_tokens: 120, output_tokens: 30 });
+  it("parses the OpenRouter response and sets lastUsage", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(openRouterResponse());
+    const client = reasoner();
+    const decision = await client.decide(DECIDE_INPUT);
+    expect(decision).toEqual({ action: "answer", text: "OpenRouter answered" });
+    expect(client.lastUsage).toEqual({ input_tokens: 120, output_tokens: 30 });
   });
 
-  it("parses a Workers AI-format response when a @cf/ model is used", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(workersAiGatewayResponse());
-    const reasoner = new GatewayReasoner({
-      apiKey: "key",
-      gateway: { accountId: "acc", gatewayId: "gw", cfApiToken: "cf-tok" },
-      ctx: { spaceId: "s1", model: "@cf/meta/llama-3.1-8b-instruct" },
-    });
-    const decision = await reasoner.decide(DECIDE_INPUT);
-    expect(decision).toEqual({ action: "answer", text: "workers-ai answered" });
-    expect(reasoner.lastUsage).toEqual({ input_tokens: 80, output_tokens: 25 });
+  it("refuses a retired Workers AI chat model before fetch", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(workersAiGatewayResponse());
+    const decision = await reasoner("@cf/meta/llama-3.1-8b-instruct").decide(DECIDE_INPUT);
+    expect(decision).toMatchObject({ action: "give_up", reason: expect.stringContaining("model_unsupported") });
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("parses an OpenAI-format response when a gpt- model is used", async () => {
+  it("refuses an unscoped OpenAI model before fetch", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(openAiGatewayResponse());
-    const reasoner = new GatewayReasoner({
-      apiKey: "key",
-      gateway: { accountId: "acc", gatewayId: "gw" },
-      ctx: { spaceId: "s1", model: "gpt-4o" },
-    });
-    const decision = await reasoner.decide(DECIDE_INPUT);
-    expect(decision).toEqual({ action: "answer", text: "openai answered" });
-    expect(reasoner.lastUsage).toEqual({ input_tokens: 50, output_tokens: 20 });
+    const fetchSpy = vi.mocked(globalThis.fetch);
+    const decision = await reasoner("gpt-4o").decide(DECIDE_INPUT);
+    expect(decision).toMatchObject({ action: "give_up", reason: expect.stringContaining("model_unsupported") });
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   // 503 is transient, so the reasoner now waits and retries before giving up (see retryDelayMs) —
@@ -215,12 +201,8 @@ describe("GatewayReasoner — AI REST API endpoint", () => {
     const spy = vi.spyOn(globalThis, "fetch").mockImplementation(
       async () => new Response("upstream unavailable", { status: 503 })
     );
-    const reasoner = new GatewayReasoner({
-      apiKey: "key",
-      gateway: { accountId: "acc", gatewayId: "gw" },
-      ctx: { spaceId: "s1" },
-    });
-    const decision = await reasoner.decide(DECIDE_INPUT);
+    const client = reasoner();
+    const decision = await client.decide(DECIDE_INPUT);
     // The gateway's own explanation is included — a bare status code is nearly undebuggable.
     expect(decision).toMatchObject({ action: "give_up" });
     expect((decision as { reason: string }).reason).toContain("503");
@@ -230,12 +212,7 @@ describe("GatewayReasoner — AI REST API endpoint", () => {
 
   it("gives up on a network error to the gateway", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("gateway unreachable"));
-    const reasoner = new GatewayReasoner({
-      apiKey: "key",
-      gateway: { accountId: "acc", gatewayId: "gw" },
-      ctx: { spaceId: "s1" },
-    });
-    const decision = await reasoner.decide(DECIDE_INPUT);
+    const decision = await reasoner().decide(DECIDE_INPUT);
     expect(decision).toEqual({ action: "give_up", reason: "reasoner gateway network error: gateway unreachable" });
   });
 });
