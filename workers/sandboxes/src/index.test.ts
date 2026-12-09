@@ -29,15 +29,24 @@ class FakeD1 {
   >();
   filesystems = new Map<string, Record<string, unknown>>();
   filesystemRows: Record<string, unknown>[] = [];
+  computerRows: Record<string, unknown>[] = [];
   computers = new Map<string, Record<string, unknown>>();
   deletionOperation: Record<string, unknown> | null = null;
   manualDeletionReceipt: Record<string, unknown> | null = null;
   writes: Array<{ sql: string; values: unknown[] }> = [];
   reads: Array<{ sql: string; values: unknown[] }> = [];
+  computerReads: Array<{ sql: string; values: unknown[] }> = [];
   prepare(sql: string) {
     return new FakeD1Statement(sql, this);
   }
   async first<T>(sql: string, values: unknown[]): Promise<T | null> {
+    if (sql.includes("FROM sandbox_computers c") && sql.includes("WHERE id=? AND tenant_id=? AND owner_id=?")) {
+      this.computerReads.push({ sql, values });
+      const row = this.computerRows.find(candidate => candidate.id === values[0]
+        && candidate.tenant_id === values[1] && candidate.owner_id === values[2]
+        && candidate.deleted_at == null && candidate.erased !== true);
+      return (row ? { ...row } : null) as T | null;
+    }
     if (sql.includes("FROM sandbox_provider_deletion_manual_receipts"))
       return this.manualDeletionReceipt as T | null;
     if (sql.includes("FROM sandbox_provider_deletion_operations o"))
@@ -215,6 +224,51 @@ describe("sandbox control plane boundary", () => {
     expect(db.reads[0]?.sql).toContain("WHERE tenant_id=? AND owner_id=? AND status!='retired'");
     expect(db.reads[0]?.sql).toContain("workspace_erasure_tombstones");
     expect(db.reads[0]?.values).toEqual(["tenant_1", "user_1"]);
+  });
+
+  it("returns a computer only to its current tenant owner and hides deleted or erased rows", async () => {
+    const secret = "sandbox-test-platform-secret";
+    const token = await mintInternalToken(secret, "tenant_1");
+    const db = new FakeD1();
+    const row = (id: string, tenant_id: string, owner_id: string, flags: Record<string, unknown> = {}) => ({
+      id, tenant_id, owner_id, space_id: "space_1", project_id: "project_1", branch: "main",
+      template_id: "node", template_version: "1", ownership: "naelao_managed", filesystem_id: "fs_1",
+      filesystem_mode: "snapshot_diff", provider_preference: "auto", state: "configured",
+      resources_json: JSON.stringify({ cpu: 1, memoryMiB: 1024, diskGiB: 10 }), idle_timeout_seconds: 900,
+      allocation_generation: 0, ...flags,
+    });
+    db.computerRows = [
+      row("cmp_owned", "tenant_1", "user_1"),
+      row("cmp_other_tenant", "tenant_2", "user_1"),
+      row("cmp_other_owner", "tenant_1", "user_2"),
+      row("cmp_deleted", "tenant_1", "user_1", { deleted_at: "2026-01-01T00:00:00.000Z" }),
+      row("cmp_erased", "tenant_1", "user_1", { erased: true }),
+    ];
+    const env = { PLATFORM_DB: db as unknown as D1Database, PLATFORM_SECRET: secret };
+    const send = (id: string, userId = "user_1", withToken = true) => app.fetch(new Request(`http://sandbox/computers/${id}`, {
+      headers: {
+        "x-naelao-tenant-id": "tenant_1", "x-naelao-user-id": userId, "x-naelao-role": "owner",
+        ...(withToken ? { "x-naelao-internal-token": token } : {}),
+      },
+    }), env);
+
+    expect((await send("cmp_owned", "user_1", false)).status).toBe(403);
+    expect(db.computerReads).toHaveLength(0);
+    const accepted = await send("cmp_owned");
+    expect(accepted.status).toBe(200);
+    expect(await accepted.json()).toMatchObject({ computer: { id: "cmp_owned", scope: { tenantId: "tenant_1", ownerId: "user_1" } } });
+    for (const id of ["cmp_other_tenant", "cmp_deleted", "cmp_erased"]) expect((await send(id)).status).toBe(404);
+    expect((await send("cmp_owned", "user_2")).status).toBe(404);
+    expect(db.computerReads).toHaveLength(5);
+    expect(db.computerReads.every(read => read.sql.includes("workspace_erasure_tombstones"))).toBe(true);
+    expect(db.computerReads.every(read => read.values[1] === "tenant_1")).toBe(true);
+    expect(db.computerReads.map(read => read.values)).toEqual([
+      ["cmp_owned", "tenant_1", "user_1"],
+      ["cmp_other_tenant", "tenant_1", "user_1"],
+      ["cmp_deleted", "tenant_1", "user_1"],
+      ["cmp_erased", "tenant_1", "user_1"],
+      ["cmp_owned", "tenant_1", "user_2"],
+    ]);
   });
 
   it("limits manual provider deletion evidence to owners and admins and stores a hashed receipt", async () => {
