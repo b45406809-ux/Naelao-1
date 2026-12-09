@@ -99,6 +99,8 @@ describe("Modal Node host boundary", () => {
     expect((await handler(request("POST", "/v1/sandboxes", { scope, spec: { ...spec, gpu: "H100" } }))).status).toBe(400);
     expect((await handler(request("POST", "/v1/sandboxes", { scope, spec: { ...spec, image: `registry.example/sandbox:latest@sha256:${"a".repeat(64)}` } }))).status).toBe(400);
     expect((await handler(request("POST", "/v1/sandboxes", { scope, spec: { ...spec, cpu: 64 } }))).status).toBe(400);
+    expect((await handler(request("POST", "/v1/sandboxes", { scope, spec: { ...spec, memoryMb: config.maxMemoryMb + 1 } }))).status).toBe(400);
+    expect((await handler(request("POST", "/v1/sandboxes", { scope, spec: { ...spec, timeoutSeconds: config.maxTimeoutSeconds + 1 } }))).status).toBe(400);
     expect(modal.create).not.toHaveBeenCalled();
   });
 
