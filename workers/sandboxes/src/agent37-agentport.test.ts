@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { D1Database, Fetcher } from "@cloudflare/workers-types";
+import { mintInternalToken } from "@naelao/http";
 import {
   AGENT37_AGENTPORT_CAPABILITIES,
   authorizeAgent37AgentPortAction,
@@ -7,6 +8,7 @@ import {
   shareAgent37ComputerWithAgentPort,
 } from "./agent37-agentport.js";
 import { sweepAgent37AgentPortRevocations } from "./agent37-agentport-reconciliation.js";
+import app from "./index.js";
 
 class Db {
   share: Record<string, unknown> | null = null;
@@ -25,6 +27,13 @@ class Db {
     return statement;
   }
   first<T>(sql: string, values: unknown[]): T | null {
+    if (sql.includes("FROM sandbox_computers c LEFT JOIN sandbox_connections")) {
+      return (values[0] === computer.id && values[1] === computer.tenant_id && values[2] === computer.owner_id
+        ? { ...computer, provider_preference: "agent37", ownership: "customer_owned", connection_provider: "agent37",
+          connection_ownership: "customer_owned", connection_status: "verified", credential_check_status: "verified",
+          control_plane_verified_at: new Date().toISOString() }
+        : null) as T | null;
+    }
     if (sql.includes("FROM sandbox_agentport_operations")) {
       if(sql.includes("json_extract(request_json")){
         const accountId=sql.includes("idempotency_key<>")?values[4]:values[3];
@@ -197,7 +206,8 @@ function fixture() {
     }
     return Response.json({ error_code: "unexpected_request" }, { status: 404 });
   });
-  const env = { PLATFORM_DB: db as unknown as D1Database, PLATFORM_SECRET: "platform-secret", AGENTPORT_WORKER: { fetch } as unknown as Fetcher };
+  const env = { PLATFORM_DB: db as unknown as D1Database, PLATFORM_SECRET: "platform-secret", AGENTPORT_WORKER: { fetch } as unknown as Fetcher,
+    AGENTS_WORKER: { async fetch() { return Response.json({ erased: false }); } } };
   return { db, env, requests, fetch, get account() { return account; }, get grant() { return grant; }, failNextGrant() { failGrant = true; },failNextRevoke(){failRevoke=true;} };
 }
 
@@ -266,5 +276,36 @@ describe("Agent37 AgentPort account share", () => {
     expect(operation?.status).toBe("complete");
     expect(f.requests.filter(item=>item.path.endsWith("/revoke")).map(item=>item.path))
       .toEqual(["/accounts/acct-agent37-a/revoke","/accounts/acct-agent37-a/revoke"]);
+  });
+});
+
+describe("Agent37 AgentPort share route idempotency", () => {
+  it("replays the same selected grant and rejects changed capabilities for a reused key", async () => {
+    const f = fixture();
+    const token = await mintInternalToken("platform-secret", "tenant-a");
+    const send = (capabilities: string[]) => app.fetch(new Request("https://sandbox.test/computers/computer-a/agentport-share", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json", "idempotency-key": "route-share-idempotency",
+        "x-naelao-tenant-id": "tenant-a", "x-naelao-user-id": "user-a", "x-naelao-role": "owner",
+        "x-naelao-internal-token": token,
+      },
+      body: JSON.stringify({ capabilities }),
+    }), f.env as never);
+
+    const first = await send(["agent37.exec"]);
+    expect(first.status).toBe(200);
+    expect(await first.json()).toMatchObject({ share: { shared: true, status: "active", capabilities: ["agent37.exec"] } });
+    const dispatched = f.requests.length;
+
+    const replay = await send(["agent37.exec"]);
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toMatchObject({ share: { shared: true, status: "active", idempotent: true } });
+    expect(f.requests).toHaveLength(dispatched);
+
+    const conflict = await send(["agent37.artifacts.read"]);
+    expect(conflict.status).toBe(409);
+    expect(await conflict.json()).toMatchObject({ error_code: "agentport_operation_idempotency_conflict" });
+    expect(f.requests).toHaveLength(dispatched);
   });
 });
