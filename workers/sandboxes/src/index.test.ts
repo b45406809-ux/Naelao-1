@@ -571,6 +571,13 @@ describe("sandbox control plane boundary", () => {
     });
     expect(JSON.stringify(db.manualDeletionReceipt)).not.toContain("provider-ticket-9031");
     expect(JSON.stringify(db.manualDeletionReceipt)).not.toContain("operator_1");
+    const receiptBeforeReplay = { ...db.manualDeletionReceipt };
+    const receiptInsertCount = db.writes.filter(write => write.sql.includes("INSERT OR IGNORE INTO sandbox_provider_deletion_manual_receipts")).length;
+    const replay = await send("admin");
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toMatchObject({ operationId, status: "confirmed_deleted", replay: true, evidenceRecorded: true });
+    expect(db.manualDeletionReceipt).toEqual(receiptBeforeReplay);
+    expect(db.writes.filter(write => write.sql.includes("INSERT OR IGNORE INTO sandbox_provider_deletion_manual_receipts"))).toHaveLength(receiptInsertCount);
   });
 
   it("requires the separate operator secret to admit an evidence-pinned Agent37 template", async () => {
