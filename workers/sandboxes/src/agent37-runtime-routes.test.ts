@@ -481,6 +481,21 @@ describe("Agent37 runtime caller",()=>{
     expect(f.workspaceOperations).toEqual(["stage"]);
   });
 
+  it("replays a completed artifact reconciliation from its receipt without workspace or provider access",async()=>{
+    const f=await setup();
+    f.db.transfers.set("xfer-complete",{id:"xfer-complete",tenant_id:"tenant-a",owner_id:"user-a",computer_id:"computer-a",
+      direction:"import",status:"complete",receipt_json:JSON.stringify({sourceRevision:12,files:[{path:"input.txt",sha256:"a".repeat(64)}]}),error_code:null});
+    const dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});
+    vi.stubGlobal("fetch",dispatch as typeof fetch);
+
+    const response=await f.send("/computers/computer-a/artifact-transfers/xfer-complete/reconcile","POST");
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({transfer:{id:"xfer-complete",status:"complete",receipt:{sourceRevision:12}}});
+    expect(f.workspaceOperations).toEqual([]);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
   it("replays a staged artifact transfer without another workspace or provider dispatch",async()=>{
     const f=await setup({state:"running",workspace:true});
     const body=JSON.stringify({direction:"stage_output",paths:["artifact.txt"],publish:false});
