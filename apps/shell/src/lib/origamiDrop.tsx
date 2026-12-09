@@ -109,7 +109,7 @@ export function OrigamiDropAvatar({
     >
       <style>
         {
-          "@keyframes naelao-drop-bob{0%,100%{transform:translateY(1.5px)}50%{transform:translateY(-2px)}}@keyframes naelao-drop-blink{0%,44%,52%,100%{transform:scaleY(1)}48%{transform:scaleY(.12)}}.naelao-drop-bob{animation:naelao-drop-bob 3.4s ease-in-out infinite}.naelao-drop-blink{transform-box:fill-box;transform-origin:center;animation:naelao-drop-blink 5.2s linear infinite}@media(prefers-reduced-motion:reduce){.naelao-drop-bob,.naelao-drop-blink{animation:none!important}}"
+          "@keyframes naelao-drop-bob{0%,100%{transform:translateY(1.5px)}50%{transform:translateY(-2px)}}@keyframes naelao-drop-blink{0%,44%,52%,100%{transform:scaleY(1)}48%{transform:scaleY(.12)}}.naelao-drop-bob{animation:naelao-drop-bob 3s ease-in-out infinite}.naelao-drop-blink{transform-box:fill-box;transform-origin:center;animation:naelao-drop-blink 3.4s linear infinite}@media(prefers-reduced-motion:reduce){.naelao-drop-bob,.naelao-drop-blink{animation:none!important}}"
         }
       </style>
       <defs>
@@ -133,7 +133,11 @@ export function OrigamiDropAvatar({
       <g className="naelao-drop-bob">
         <path d={v.path} fill={c.color} />
         <g clipPath={`url(#cp-${uid})`}>
-          <polygon points={v.shade[0]} fill="#fff" opacity=".2" />
+          <polygon
+            points={v.shade[0]}
+            fill="#fff"
+            opacity={variantKey === "pebble" ? ".22" : ".2"}
+          />
           <polygon
             points={v.shade[1]}
             fill="#000"
@@ -142,6 +146,7 @@ export function OrigamiDropAvatar({
         </g>
         <path
           d={v.fold}
+          clipPath={variantKey === "pebble" ? `url(#cp-${uid})` : undefined}
           stroke="#fff"
           strokeOpacity=".55"
           strokeWidth="1.6"
