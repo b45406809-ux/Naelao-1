@@ -30,16 +30,27 @@ class FakeD1 {
   filesystems = new Map<string, Record<string, unknown>>();
   filesystemRows: Record<string, unknown>[] = [];
   computerRows: Record<string, unknown>[] = [];
+  artifactTransferRows: Record<string, unknown>[] = [];
   computers = new Map<string, Record<string, unknown>>();
   deletionOperation: Record<string, unknown> | null = null;
   manualDeletionReceipt: Record<string, unknown> | null = null;
   writes: Array<{ sql: string; values: unknown[] }> = [];
   reads: Array<{ sql: string; values: unknown[] }> = [];
   computerReads: Array<{ sql: string; values: unknown[] }> = [];
+  artifactTransferReads: Array<{ sql: string; values: unknown[] }> = [];
   prepare(sql: string) {
     return new FakeD1Statement(sql, this);
   }
   async first<T>(sql: string, values: unknown[]): Promise<T | null> {
+    if (sql.includes("FROM sandbox_artifact_transfers a") && sql.includes("JOIN sandbox_computers c")) {
+      this.artifactTransferReads.push({ sql, values });
+      const transfer = this.artifactTransferRows.find(candidate => candidate.id === values[0]
+        && candidate.tenant_id === values[1] && candidate.owner_id === values[2] && candidate.computer_id === values[3]);
+      const computer = this.computerRows.find(candidate => candidate.id === values[3]
+        && candidate.tenant_id === values[1] && candidate.owner_id === values[2]
+        && candidate.deleted_at == null && candidate.erased !== true);
+      return (transfer && computer ? { ...transfer } : null) as T | null;
+    }
     if (sql.includes("FROM sandbox_computers c") && sql.includes("WHERE id=? AND tenant_id=? AND owner_id=?")) {
       this.computerReads.push({ sql, values });
       const row = this.computerRows.find(candidate => candidate.id === values[0]
@@ -316,6 +327,65 @@ describe("sandbox control plane boundary", () => {
     expect(db.reads[0]?.sql).toContain("FROM sandbox_computers c WHERE tenant_id=? AND owner_id=? AND deleted_at IS NULL");
     expect(db.reads[0]?.sql).toContain("workspace_erasure_tombstones");
     expect(db.reads[0]?.values).toEqual(["tenant_1", "user_1"]);
+  });
+
+  it("reads an artifact transfer only through its live computer and matching tenant and owner", async () => {
+    const secret = "sandbox-test-platform-secret";
+    const token = await mintInternalToken(secret, "tenant_1");
+    const otherTenantToken = await mintInternalToken(secret, "tenant_2");
+    const db = new FakeD1();
+    const computer = (id: string, tenant_id: string, owner_id: string, flags: Record<string, unknown> = {}) => ({
+      id, tenant_id, owner_id, space_id: "space_1", project_id: "project_1", deleted_at: null, ...flags,
+    });
+    db.computerRows = [
+      computer("cmp_owned", "tenant_1", "user_1"),
+      computer("cmp_other_tenant", "tenant_2", "user_1"),
+      computer("cmp_other_owner", "tenant_1", "user_2"),
+      computer("cmp_deleted", "tenant_1", "user_1", { deleted_at: "2026-01-01T00:00:00.000Z" }),
+      computer("cmp_erased", "tenant_1", "user_1", { erased: true }),
+    ];
+    const receipt = { status: "staged", sourceHash: "a".repeat(64), fileCount: 1 };
+    db.artifactTransferRows = [
+      { id: "xfer_owned", tenant_id: "tenant_1", owner_id: "user_1", computer_id: "cmp_owned", status: "staged", direction: "stage_output",
+        receipt_json: JSON.stringify(receipt), error_code: null, created_at: "2026-12-09T00:00:00.000Z", updated_at: "2026-12-09T00:01:00.000Z" },
+      { id: "xfer_other_tenant", tenant_id: "tenant_2", owner_id: "user_1", computer_id: "cmp_other_tenant", status: "staged", direction: "stage_output" },
+      { id: "xfer_other_owner", tenant_id: "tenant_1", owner_id: "user_2", computer_id: "cmp_other_owner", status: "staged", direction: "stage_output" },
+      { id: "xfer_deleted", tenant_id: "tenant_1", owner_id: "user_1", computer_id: "cmp_deleted", status: "staged", direction: "stage_output" },
+      { id: "xfer_erased", tenant_id: "tenant_1", owner_id: "user_1", computer_id: "cmp_erased", status: "staged", direction: "stage_output" },
+    ];
+    const env = { PLATFORM_DB: db as unknown as D1Database, PLATFORM_SECRET: secret };
+    const request = (computerId: string, transferId: string, tenantId: string, userId: string, internalToken: string | null) => app.fetch(
+      new Request(`http://sandbox/computers/${computerId}/artifact-transfers/${transferId}`, {
+        headers: {
+          "x-naelao-tenant-id": tenantId,
+          "x-naelao-user-id": userId,
+          "x-naelao-role": "owner",
+          ...(internalToken ? { "x-naelao-internal-token": internalToken } : {}),
+        },
+      }), env,
+    );
+
+    expect((await request("cmp_owned", "xfer_owned", "tenant_1", "user_1", null)).status).toBe(403);
+    expect(db.artifactTransferReads).toHaveLength(0);
+    const accepted = await request("cmp_owned", "xfer_owned", "tenant_1", "user_1", token);
+    expect(accepted.status).toBe(200);
+    expect(await accepted.json()).toMatchObject({ transfer: { id: "xfer_owned", status: "staged", direction: "stage_output", receipt } });
+
+    for (const [computerId, transferId, tenantId, userId, routeToken] of [
+      ["cmp_owned", "xfer_owned", "tenant_2", "user_1", otherTenantToken],
+      ["cmp_owned", "xfer_owned", "tenant_1", "user_2", token],
+      ["cmp_other_tenant", "xfer_other_tenant", "tenant_1", "user_1", token],
+      ["cmp_other_owner", "xfer_other_owner", "tenant_1", "user_1", token],
+      ["cmp_deleted", "xfer_deleted", "tenant_1", "user_1", token],
+      ["cmp_erased", "xfer_erased", "tenant_1", "user_1", token],
+      ["cmp_unrelated", "xfer_owned", "tenant_1", "user_1", token],
+    ] as const) {
+      expect((await request(computerId, transferId, tenantId, userId, routeToken)).status).toBe(404);
+    }
+    expect(db.artifactTransferReads).toHaveLength(8);
+    expect(db.artifactTransferReads.every(read => read.sql.includes("workspace_erasure_tombstones"))).toBe(true);
+    expect(db.artifactTransferReads.every(read => read.sql.includes("a.tenant_id=? AND a.owner_id=? AND a.computer_id=?"))).toBe(true);
+    expect(db.artifactTransferReads[0]?.values).toEqual(["xfer_owned", "tenant_1", "user_1", "cmp_owned"]);
   });
 
   it("limits manual provider deletion evidence to owners and admins and stores a hashed receipt", async () => {
