@@ -72,6 +72,10 @@ class FakeD1 {
     )
       return (this.operations.get(`${values[0]}:${values[1]}`) ??
         null) as T | null;
+    if (sql.includes("FROM usage_events")) {
+      this.reads.push({ sql, values });
+      return { event_count: 0, credits: 0, cost_credits: 0, unpriced_event_count: 0 } as T;
+    }
     if (sql.includes("FROM sandbox_filesystems") && sql.includes("WHERE id=?"))
       return (this.filesystems.get(String(values[0])) ?? null) as T | null;
     if (sql.includes("FROM spaces")) return null;
@@ -212,6 +216,7 @@ describe("sandbox control plane boundary", () => {
     }), env);
 
     expect((await send("member")).status).toBe(403);
+    expect(db.reads).toHaveLength(0);
     const accepted = await send("owner");
     expect(accepted.status).toBe(200);
     const body = await accepted.json();
@@ -220,6 +225,15 @@ describe("sandbox control plane boundary", () => {
       credits: 0, eventCount: 0,
     });
     expect(JSON.stringify(body)).toContain("not provider cost");
+
+    const admin = await send("admin");
+    expect(admin.status).toBe(200);
+    expect(await admin.json()).toMatchObject({ provenance: "naelao_credit_ledger", unit: "credits", credits: 0 });
+    expect(db.reads).toHaveLength(4);
+    for (const read of db.reads) {
+      expect(read.sql).toContain("org_id=?");
+      expect(read.values).toEqual(["tenant_1", "-30 days", "space_1", "project_1"]);
+    }
   });
 
   it("lists active connections only for the authenticated tenant and owner", async () => {
