@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import shellCompatCorpus from "../../../../tests/fixtures/shell-compat/cases.json";
 import { codeExec } from "./prebuilt/code-exec.js";
 import { BASH_HARNESS, shellEgress } from "./prebuilt/code-exec.js";
 import { analyzeJustBashCommand, executeJustBash, justBashEnabled, StagedWorkspaceFs } from "./just-bash-shell.js";
@@ -82,6 +83,74 @@ describe("just-bash Tier 1 shell", () => {
       expect([...modernFs.files.entries()], command).toContainEqual(["input.txt", "one\ntwo\n"]);
     }
     expect(knownDiffs).toEqual([]);
+  });
+
+  it("reports the full GNU Bash 5.2 compatibility corpus for both shell engines", async () => {
+    type CompatCase = { id: string; category: string; command: string; files: Record<string, string>; stdout: string; exitCode: number };
+    const corpus = shellCompatCorpus as { count: number; cases: CompatCase[] };
+    expect(corpus.cases).toHaveLength(300);
+    const totals = {
+      justBash: { passed: 0, total: corpus.cases.length, mismatches: [] as Array<{ id: string; expected: { stdout: string; exit_code: number }; actual: { stdout?: string; exit_code?: number } | null }> },
+      virtualPosix: { passed: 0, total: corpus.cases.length, mismatches: [] as string[] },
+      categories: {} as Record<string, { total: number; justBashPassed: number; virtualPosixPassed: number }>,
+    };
+
+    const makeIo = (initial: Record<string, string>) => {
+      const files = new Map<string, string | Uint8Array>(Object.entries(initial));
+      return {
+        io: {
+          read: async (filePath: string) => {
+            const value = files.get(filePath);
+            return typeof value === "string" ? value : value ? new TextDecoder().decode(value) : undefined;
+          },
+          readBytes: async (filePath: string) => {
+            const value = files.get(filePath);
+            return value === undefined ? undefined : typeof value === "string" ? new TextEncoder().encode(value) : value;
+          },
+          list: async () => [...files.keys()],
+          write: async (filePath: string, text: string) => { files.set(filePath, text); },
+          writeBytes: async (filePath: string, bytes: Uint8Array) => { files.set(filePath, bytes); },
+          remove: async (filePath: string) => { files.delete(filePath); },
+        },
+      };
+    };
+
+    for (const item of corpus.cases) {
+      const category = totals.categories[item.category] ??= { total: 0, justBashPassed: 0, virtualPosixPassed: 0 };
+      category.total++;
+      const expected = { stdout: item.stdout, exit_code: item.exitCode };
+      const modernFs = makeIo(item.files);
+      try {
+        const result = await executeJustBash(item.command, modernFs.io);
+        if (result && result.stdout === expected.stdout && result.exit_code === expected.exit_code) {
+          totals.justBash.passed++;
+          category.justBashPassed++;
+        } else {
+          totals.justBash.mismatches.push({ id: item.id, expected, actual: result ? { stdout: result.stdout, exit_code: result.exit_code } : null });
+        }
+      } catch {
+        totals.justBash.mismatches.push({ id: item.id, expected, actual: null });
+      }
+
+      const legacyFs = makeIo(item.files);
+      try {
+        const result = await executeVirtualPosix(item.command, legacyFs.io);
+        if (result.stdout === expected.stdout && result.exit_code === expected.exit_code) {
+          totals.virtualPosix.passed++;
+          category.virtualPosixPassed++;
+        } else {
+          totals.virtualPosix.mismatches.push(item.id);
+        }
+      } catch {
+        totals.virtualPosix.mismatches.push(item.id);
+      }
+    }
+
+    console.info("[shell-compat]", JSON.stringify({
+      ...totals,
+      virtualPosix: { ...totals.virtualPosix, mismatchCount: totals.virtualPosix.mismatches.length, mismatchSample: totals.virtualPosix.mismatches.slice(0, 20), mismatches: undefined },
+    }));
+    expect(corpus.count).toBe(300);
   });
 
   it("runs python3/node in an isolate and escalates package scripts to the container without the model choosing", async () => {

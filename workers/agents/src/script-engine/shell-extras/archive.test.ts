@@ -61,6 +61,17 @@ describe("zip / unzip", () => {
     expect(again.stderr).toContain("not replacing");
     expect((await sh.exec("unzip -o a.zip -d out")).stderr).toBe("");
   });
+  it("supports Info-ZIP name-only listing without inflating entries", async () => {
+    const { sh, fs } = setup();
+    const result = await sh.exec("zip -q names.zip dir/a.txt && unzip -Z1 names.zip");
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe("dir/a.txt\n");
+    await sh.exec("rm /w/dir/a.txt");
+    const listing = await sh.exec("unzip -Z1 names.zip");
+    expect(listing.stdout).toBe("dir/a.txt\n");
+    expect(await fs.exists("/w/dir/a.txt")).toBe(false);
+    expect(await fs.exists("/w/names.zip")).toBe(true);
+  });
   it("rejects traversal entries", async () => {
     const { fs, sh } = setup();
     await fs.writeFile("/w/evil.zip", zipSync({ "../evil.txt": new Uint8Array([1]) }));

@@ -320,18 +320,19 @@ async function runZip(args: string[], ctx: CommandContext): Promise<ExecResult> 
 }
 
 async function runUnzip(args: string[], ctx: CommandContext): Promise<ExecResult> {
-  let list = false, overwrite = false, quiet = false, dir: string | undefined;
+  let list = false, listNames = false, overwrite = false, quiet = false, dir: string | undefined;
   const operands: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i] ?? "";
     if (arg === "-d") { dir = args[++i]; if (dir === undefined) throw new ArchiveError("option -d requires a directory"); }
     else if (arg.startsWith("-d") && arg.length > 2) dir = arg.slice(2);
+    else if (arg === "-Z1") listNames = true;
     else if (/^-[loqn]+$/.test(arg)) {
       for (const flag of arg.slice(1)) { if (flag === "l") list = true; else if (flag === "o") overwrite = true; else if (flag === "q") quiet = true; }
     } else operands.push(arg);
   }
   const [archive, ...patterns] = operands;
-  if (!archive) throw new ArchiveError("Usage: unzip [-l] [-o] [-q] [-d DIR] ARCHIVE.zip [FILE...]");
+  if (!archive) throw new ArchiveError("Usage: unzip [-l|-Z1] [-o] [-q] [-d DIR] ARCHIVE.zip [FILE...]");
   const { fs } = ctx;
   const archivePath = fs.resolvePath(ctx.cwd, archive);
   const data = await fs.readFileBuffer(archivePath);
@@ -344,9 +345,10 @@ async function runUnzip(args: string[], ctx: CommandContext): Promise<ExecResult
       budget.add(file.originalSize); // checked from central directory before inflating
       safeRelativePath(file.name);
       names.push({ name: file.name, size: file.originalSize });
-      return !list;
+      return !list && !listNames;
     },
   });
+  if (listNames) return ok(names.map((n) => n.name).join("\n") + (names.length ? "\n" : ""));
   if (list) {
     const rows = names.map((n) => `${String(n.size).padStart(9)}  ${n.name}`);
     const total = names.reduce((sum, n) => sum + n.size, 0);
