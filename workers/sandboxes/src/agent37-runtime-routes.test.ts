@@ -167,6 +167,30 @@ describe("Agent37 runtime caller",()=>{
     expect(f.db.computer.execution_key_check_status).toBe("verified");
   });
 
+  it("rejects reuse of a start idempotency key for sleep without another provider call",async()=>{
+    const f=await setup(),requests:string[]=[];
+    const fetcher=vi.fn(async(input:URL|RequestInfo,init?:RequestInit)=>{
+      const url=String(input),method=init?.method??"GET";requests.push(`${method} ${url}`);
+      if(url==="https://api.agent37.com/v1/instances"&&method==="POST")return Response.json({id:"ab12cd34ef",image_digest:digest},{status:201});
+      if(url==="https://api.agent37.com/v1/instances/ab12cd34ef")return Response.json({id:"ab12cd34ef",status:"running",image_digest:digest});
+      if(url==="https://ab12cd34ef.agent37.app/v1/files")return Response.json({path:"/home/node",entries:[],truncated:false});
+      return Response.json({}, {status:404});
+    }) as typeof fetch;
+    vi.stubGlobal("fetch",fetcher);
+    const headers={"idempotency-key":"start-reused-for-sleep"};
+    const started=await f.send("/computers/computer-a/start","POST",JSON.stringify({providerBillingConsent:true}),headers);
+    expect(started.status).toBe(201);
+    const callsAfterStart=requests.length;
+
+    const sleep=await f.send("/computers/computer-a/sleep","POST","{}",headers);
+
+    expect(sleep.status).toBe(409);
+    expect(await sleep.json()).toMatchObject({error_code:"idempotency_conflict"});
+    expect(requests).toHaveLength(callsAfterStart);
+    expect(f.db.operations.size).toBe(1);
+    expect(f.db.computer.state).toBe("running");
+  });
+
   it.each([
     {action:"start",priorAllocationStatus:"sleeping",observedState:"running",targetState:"running"},
     {action:"sleep",priorAllocationStatus:"active",observedState:"sleeping",targetState:"sleeping"},
