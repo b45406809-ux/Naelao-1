@@ -336,6 +336,20 @@ describe("Agent37 runtime caller",()=>{
     expect(f.workspaceOperations).toEqual(["stage"]);
   });
 
+  it("refuses artifact publication when the staged transfer is bound to an older allocation",async()=>{
+    const f=await setup({state:"running",workspace:true});
+    f.db.transfers.set("xfer-stale",{id:"xfer-stale",tenant_id:"tenant-a",owner_id:"user-a",computer_id:"computer-a",
+      allocation_id:"allocation-old",allocation_generation:0,direction:"stage_output",status:"staged",workspace_session_id:"ws_12345678-1234-1234-1234-123456789012",
+      workspace_fence:2,base_revision:9,stage_id:"agent37-stage-stale",receipt_json:null});
+
+    const response=await f.send("/computers/computer-a/artifact-transfers/xfer-stale/publish","POST");
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"artifact_transfer_allocation_changed"});
+    expect(f.workspaceOperations).toEqual([]);
+    expect(f.db.transfers.get("xfer-stale")).toMatchObject({status:"staged",allocation_id:"allocation-old"});
+  });
+
   it("stops a selected-file import when the owner revokes Agent37 during transfer",async()=>{
     const bytes=new TextEncoder().encode("selected input"),hash=[...new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))].map(value=>value.toString(16).padStart(2,"0")).join("");
     const f=await setup({state:"running",workspace:true,workspaceHandler:async(body)=>{
