@@ -1,4 +1,4 @@
-import { mintInternalToken } from "@naelao/http";
+import { mintInternalToken, verifyInternalToken } from "@naelao/http";
 import { describe, expect, it } from "vitest";
 import app from "./index.js";
 
@@ -386,6 +386,53 @@ describe("sandbox control plane boundary", () => {
     expect(db.artifactTransferReads.every(read => read.sql.includes("workspace_erasure_tombstones"))).toBe(true);
     expect(db.artifactTransferReads.every(read => read.sql.includes("a.tenant_id=? AND a.owner_id=? AND a.computer_id=?"))).toBe(true);
     expect(db.artifactTransferReads[0]?.values).toEqual(["xfer_owned", "tenant_1", "user_1", "cmp_owned"]);
+  });
+
+  it("proxies workspace blob reads through the authenticated Agents binding without caching", async () => {
+    const secret = "sandbox-test-platform-secret";
+    const token = await mintInternalToken(secret, "tenant_1");
+    const calls: Request[] = [];
+    const bytes = new TextEncoder().encode("synthetic workspace blob");
+    const env = {
+      PLATFORM_SECRET: secret,
+      AGENTS_WORKER: {
+        async fetch(request: Request) {
+          calls.push(request);
+          return new Response(bytes, { status: 200, headers: {
+            "content-type": "application/octet-stream",
+            "content-length": String(bytes.byteLength),
+            "x-content-sha256": "b".repeat(64),
+          } });
+        },
+      } as unknown as Fetcher,
+    };
+    const send = (withToken: boolean, withAgents = true) => app.fetch(new Request("http://sandbox/sandbox-workspace-blobs/blob%2Fid", {
+      headers: {
+        "x-naelao-tenant-id": "tenant_1",
+        "x-naelao-user-id": "user_1",
+        "x-naelao-role": "owner",
+        ...(withToken ? { "x-naelao-internal-token": token } : {}),
+      },
+    }), withAgents ? env : { PLATFORM_SECRET: secret });
+
+    expect((await send(false)).status).toBe(403);
+    expect(calls).toHaveLength(0);
+    const response = await send(true);
+    expect(response.status).toBe(200);
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+    expect(response.headers.get("content-type")).toBe("application/octet-stream");
+    expect(response.headers.get("content-length")).toBe(String(bytes.byteLength));
+    expect(response.headers.get("x-content-sha256")).toBe("b".repeat(64));
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe("http://agents-worker/internal/sandbox-workspaces/blobs/blob%2Fid");
+    expect(calls[0]?.headers.get("x-naelao-tenant-id")).toBe("tenant_1");
+    expect(calls[0]?.headers.get("x-naelao-user-id")).toBe("user_1");
+    expect(await verifyInternalToken(calls[0]?.headers.get("x-naelao-internal-token") ?? undefined, "tenant_1", secret)).toBe(true);
+
+    const unavailable = await send(true, false);
+    expect(unavailable.status).toBe(503);
+    expect(calls).toHaveLength(1);
   });
 
   it("limits manual provider deletion evidence to owners and admins and stores a hashed receipt", async () => {
