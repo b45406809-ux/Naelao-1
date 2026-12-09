@@ -172,7 +172,9 @@ class ReconciliationD1 {
 class ConnectionD1 {
   readonly rows = new Map<string, { id: string; payload_hash: string }>();
   readonly writes: unknown[][] = [];
+  prepareCalls = 0;
   prepare(sql: string) {
+    this.prepareCalls += 1;
     let values: unknown[] = [];
     const db = this;
     const statement = {
@@ -703,6 +705,37 @@ describe("Sandboxes provider connection create route", () => {
     expect(conflict.status).toBe(409);
     expect(await conflict.json()).toMatchObject({ error_code: "idempotency_conflict" });
     expect(db.writes).toHaveLength(1);
+  });
+
+  it("allows an editor to create a user-owned connection and denies a viewer before database access", async () => {
+    const secret = "sandbox-connection-test-secret";
+    const token = await mintInternalToken(secret, "tenant_1");
+    const db = new ConnectionD1();
+    const env = { PLATFORM_DB: db as unknown as D1Database, PLATFORM_SECRET: secret };
+    const send = (role: string, userId: string) => app.fetch(new Request("https://sandbox/connections", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "idempotency-key": `synthetic-connection-${role}`,
+        "x-naelao-tenant-id": "tenant_1",
+        "x-naelao-user-id": userId,
+        "x-naelao-role": role,
+        "x-naelao-internal-token": token,
+      },
+      body: JSON.stringify({ provider: "agent37", credentials: { apiKey: "synthetic-api-key", instanceKey: "synthetic-instance-key" } }),
+    }), env);
+
+    const denied = await send("viewer", "viewer-user");
+    expect(denied.status).toBe(403);
+    expect(db.prepareCalls).toBe(0);
+    expect(db.writes).toHaveLength(0);
+
+    const accepted = await send("editor", "editor-user");
+    expect(accepted.status).toBe(201);
+    expect(db.prepareCalls).toBe(2);
+    expect(db.writes).toHaveLength(1);
+    expect(db.writes[0]?.slice(1, 3)).toEqual(["tenant_1", "editor-user"]);
+    expect(db.writes[0]?.[10]).toBe("synthetic-connection-editor");
   });
 });
 
