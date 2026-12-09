@@ -1136,10 +1136,11 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
       || !projectBound && this.gadgetTier() !== 3)
       return Response.json({ error_code: "gadget_schema_update_actor_mismatch" }, { status: 409 });
 
-    const prior = [...this.ctx.storage.sql.exec<{ operationKey: string; tenantId: string; spaceId: string; installationId: string;
+    type SchemaUpdateReceipt = { operationKey: string; tenantId: string; spaceId: string; installationId: string;
       extensionId: string; appId: string; fromVersion: string; toVersion: string; sourceManifestSha256: string;
       candidateManifestSha256: string; sourceArtifactSha256: string; artifactSha256: string; publisherKeyId: string; migrationsSha256: string;
-      projectId: string; installationGeneration: number; scope: string }>(
+      projectId: string; installationGeneration: number; scope: string };
+    const readReceipt = () => [...this.ctx.storage.sql.exec<SchemaUpdateReceipt>(
       `SELECT operation_key AS operationKey,tenant_id AS tenantId,space_id AS spaceId,installation_id AS installationId,
        extension_id AS extensionId,app_id AS appId,from_version AS fromVersion,to_version AS toVersion,
        source_manifest_sha256 AS sourceManifestSha256,candidate_manifest_sha256 AS candidateManifestSha256,
@@ -1147,15 +1148,17 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
        publisher_key_id AS publisherKeyId,migrations_sha256 AS migrationsSha256,project_id AS projectId,
        installation_generation AS installationGeneration,scope
        FROM gadget_extension_schema_update_receipts WHERE operation_key=?`, operationKey)][0];
+    const priorMatches = (prior: SchemaUpdateReceipt) => prior.tenantId === claims.tenantId && prior.spaceId === claims.spaceId
+      && prior.installationId === claims.installationId && prior.extensionId === claims.extensionId && prior.appId === claims.appId
+      && prior.fromVersion === claims.fromVersion && prior.toVersion === claims.toVersion
+      && prior.sourceManifestSha256 === claims.sourceManifestSha256 && prior.candidateManifestSha256 === claims.candidateManifestSha256
+      && prior.sourceArtifactSha256 === claims.sourceArtifactSha256 && prior.artifactSha256 === claims.artifactSha256
+      && prior.publisherKeyId === claims.publisherKeyId && prior.migrationsSha256 === claims.migrationsSha256
+      && prior.projectId === (claims.projectId ?? "") && prior.installationGeneration === (claims.installationGeneration ?? 0)
+      && prior.scope === (projectBound ? "PROJECT_BOUND" : "SPACE_SHARED");
+    const prior = readReceipt();
     if (prior) {
-      if (prior.tenantId !== claims.tenantId || prior.spaceId !== claims.spaceId || prior.installationId !== claims.installationId
-        || prior.extensionId !== claims.extensionId || prior.appId !== claims.appId || prior.fromVersion !== claims.fromVersion
-        || prior.toVersion !== claims.toVersion || prior.sourceManifestSha256 !== claims.sourceManifestSha256
-        || prior.candidateManifestSha256 !== claims.candidateManifestSha256 || prior.sourceArtifactSha256 !== claims.sourceArtifactSha256
-        || prior.artifactSha256 !== claims.artifactSha256
-        || prior.publisherKeyId !== claims.publisherKeyId || prior.migrationsSha256 !== claims.migrationsSha256
-        || prior.projectId !== (claims.projectId ?? "") || prior.installationGeneration !== (claims.installationGeneration ?? 0)
-        || prior.scope !== (projectBound ? "PROJECT_BOUND" : "SPACE_SHARED"))
+      if (!priorMatches(prior))
         return Response.json({ error_code: "gadget_schema_update_operation_conflict" }, { status: 409 });
       return Response.json({ applied: true, replayed: true, operation_key: operationKey }, { headers: { "cache-control": "private, no-store" } });
     }
@@ -1178,8 +1181,16 @@ export class MicroAppDO extends DurableObject<MicroAppDOEnv> {
       ?? await sha256(sourceProof.manifestJson).catch(() => "");
     const storedSourceArtifact = this.metadata("schema_artifact_sha256") ?? sourceProof.artifactSha256;
     if (storedSourceVersion !== claims.fromVersion || storedSourceManifest !== claims.sourceManifestSha256
-      || storedSourceArtifact !== claims.sourceArtifactSha256)
+      || storedSourceArtifact !== claims.sourceArtifactSha256) {
+      // A concurrent identical retry may have committed after the initial receipt lookup but
+      // before this source-pin check. Replay only if the complete signed identity matches.
+      const raced = readReceipt();
+      if (raced && !priorMatches(raced))
+        return Response.json({ error_code: "gadget_schema_update_operation_conflict" }, { status: 409 });
+      if (raced)
+        return Response.json({ applied: true, replayed: true, operation_key: operationKey }, { headers: { "cache-control": "private, no-store" } });
       return Response.json({ error_code: "gadget_schema_update_source_pin_conflict" }, { status: 409 });
+    }
 
     const migrationHashes = new Map(await Promise.all(migrations.map(async (migration: { version: number; description: string; up: string }) => [migration.version,
       await sha256(JSON.stringify(migration))] as const)));
