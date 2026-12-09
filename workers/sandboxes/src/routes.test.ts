@@ -285,7 +285,7 @@ describe("Sandboxes computer sync route", () => {
       PLATFORM_SECRET: secret,
       AGENTS_WORKER: { async fetch(request: Request) { forwarded.push(request); return Response.json({ snapshotId: "snap_1" }); } },
     };
-    const request = (userId: string, operation = "snapshot") => app.fetch(new Request("https://sandbox/computers/cmp_owned/sync", {
+    const request = (userId: string, body: Record<string, unknown> = { operation: "snapshot" }) => app.fetch(new Request("https://sandbox/computers/cmp_owned/sync", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -294,12 +294,12 @@ describe("Sandboxes computer sync route", () => {
         "x-naelao-role": "owner",
         "x-naelao-internal-token": token,
       },
-      body: JSON.stringify({ operation }),
+      body: JSON.stringify(body),
     }), env);
 
     expect((await request("user_2")).status).toBe(404);
     expect(forwarded).toHaveLength(0);
-    const unsupported = await request("user_1", "unsupported");
+    const unsupported = await request("user_1", { operation: "unsupported" });
     expect(unsupported.status).toBe(400);
     expect(await unsupported.json()).toMatchObject({ error_code: "invalid_sync_operation" });
     expect(forwarded).toHaveLength(0);
@@ -320,6 +320,55 @@ describe("Sandboxes computer sync route", () => {
     expect(sent?.headers.get("x-naelao-tenant-id")).toBe("tenant_1");
     expect(sent?.headers.get("x-naelao-user-id")).toBe("user_1");
     expect(await sent?.json()).toEqual({ filesystemId: "fs_1", computerId: "cmp_owned" });
+  });
+
+  it("maps stageBlob and publish requests to their canonical workspace bridge operations", async () => {
+    const secret = "sandbox-sync-operation-test-secret";
+    const token = await mintInternalToken(secret, "tenant_1");
+    const db = new SyncD1();
+    const forwarded: Request[] = [];
+    const env = {
+      PLATFORM_DB: db as unknown as D1Database,
+      PLATFORM_SECRET: secret,
+      AGENTS_WORKER: { async fetch(request: Request) {
+        forwarded.push(request);
+        return Response.json({ accepted: true });
+      } },
+    };
+    const request = (body: Record<string, unknown>) => app.fetch(new Request("https://sandbox/computers/cmp_owned/sync", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-naelao-tenant-id": "tenant_1",
+        "x-naelao-user-id": "user_1",
+        "x-naelao-role": "owner",
+        "x-naelao-internal-token": token,
+      },
+      body: JSON.stringify(body),
+    }), env);
+
+    const staged = await request({ operation: "stageBlob", snapshotId: "snap_1", sha256: "a".repeat(64), contentBase64: "YmxvYg==" });
+    expect(staged.status).toBe(200);
+    expect(await staged.json()).toEqual({ accepted: true });
+    const published = await request({
+      operation: "publish", snapshotId: "snap_1", idempotencyKey: "publish_1", changes: [{ path: "src/main.ts", blobId: "swb_1", expectedHash: "b".repeat(64) }],
+    });
+    expect(published.status).toBe(200);
+    expect(await published.json()).toEqual({ accepted: true });
+
+    expect(forwarded.map(item => new URL(item.url).pathname)).toEqual([
+      "/internal/sandbox-workspaces/blobs",
+      "/internal/sandbox-workspaces/publish",
+    ]);
+    expect(await forwarded[0]?.json()).toEqual({
+      filesystemId: "fs_1", computerId: "cmp_owned", snapshotId: "snap_1", sha256: "a".repeat(64), contentBase64: "YmxvYg==",
+    });
+    expect(await forwarded[1]?.json()).toEqual({
+      filesystemId: "fs_1", computerId: "cmp_owned", snapshotId: "snap_1", idempotencyKey: "publish_1",
+      changes: [{ path: "src/main.ts", blobId: "swb_1", expectedHash: "b".repeat(64) }],
+    });
+    expect(forwarded.every(item => item.headers.get("x-naelao-tenant-id") === "tenant_1"
+      && item.headers.get("x-naelao-user-id") === "user_1")).toBe(true);
   });
 });
 
