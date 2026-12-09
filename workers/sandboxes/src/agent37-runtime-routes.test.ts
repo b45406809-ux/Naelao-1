@@ -398,6 +398,18 @@ describe("Agent37 runtime caller",()=>{
     expect(dispatch).not.toHaveBeenCalled();
   });
 
+  it("refuses sleep for a computer without an active allocation before provider dispatch",async()=>{
+    const f=await setup(),dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});
+    vi.stubGlobal("fetch",dispatch as typeof fetch);
+
+    const response=await f.send("/computers/computer-a/sleep","POST","{}",{"idempotency-key":"sleep-not-running"});
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"computer_not_running"});
+    expect(f.db.operations.size).toBe(0);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
   it("rejects transition reconciliation if allocation generation changes during inspection",async()=>{
     const f=await setup({state:"running"}),operationId="op-transition-sleep";
     f.db.computer={...f.db.computer,state:"recovery_required",active_operation_id:operationId};
