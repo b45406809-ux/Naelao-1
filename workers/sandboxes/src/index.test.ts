@@ -177,7 +177,7 @@ describe("sandbox control plane boundary", () => {
       filesystemId: "fs_1",
       resources: { cpu: 1, memoryMiB: 1024, diskGiB: 10 },
     });
-    const request = () =>
+    const request = (role = "owner") =>
       app.fetch(
         new Request("http://sandbox/computers", {
           method: "POST",
@@ -186,13 +186,15 @@ describe("sandbox control plane boundary", () => {
             "idempotency-key": "create-1",
             "x-naelao-tenant-id": "tenant_1",
             "x-naelao-user-id": "user_1",
-            "x-naelao-role": "owner",
+            "x-naelao-role": role,
             "x-naelao-internal-token": token,
           },
           body,
         }),
         env
       );
+    expect((await request("viewer")).status).toBe(403);
+    expect(db.writes).toHaveLength(0);
     const first = await request();
     const second = await request();
     expect(first.status).toBe(201);
