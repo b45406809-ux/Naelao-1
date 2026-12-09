@@ -127,6 +127,27 @@ describe("Agent37 connection verification", () => {
     expect(f.writes[0]?.values).not.toContain("connection-a");
   });
 
+  it("rejects invalid provider usage periods before any upstream read or snapshot write", async () => {
+    const f = await setup();
+    f.connection.credential_check_status = "verified";
+    f.connection.control_plane_verified_at = new Date().toISOString();
+    const fetcher = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetcher);
+
+    for (const [from, to] of [
+      ["2026-02-30", "2026-03-02"],
+      ["2026-03-02", "2026-03-01"],
+      ["2026-01-01", "2026-04-01"],
+    ]) {
+      const response = await f.getUsage(from!, to!);
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error_code: "agent37_usage_period_invalid" });
+    }
+
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(f.writes).toHaveLength(0);
+  });
+
   it("does not return or persist usage if the owner revokes the connection during the provider read", async () => {
     const f = await setup();
     f.connection.credential_check_status = "verified";
