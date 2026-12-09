@@ -373,6 +373,28 @@ describe("Sandboxes estimate route", () => {
   });
 });
 
+describe("Sandboxes provider catalog route", () => {
+  it("requires the internal router signature and keeps runtime rollout gated", async () => {
+    const secret = "sandbox-provider-catalog-route-secret";
+    const token = await mintInternalToken(secret, "tenant_1");
+    const env = { PLATFORM_SECRET: secret, AGENT37_RUNTIME_ENABLED: "false" };
+    const request = (withToken: boolean) => app.fetch(new Request("https://sandbox/providers", {
+      headers: {
+        "x-naelao-tenant-id": "tenant_1", "x-naelao-user-id": "user_1", "x-naelao-role": "owner",
+        ...(withToken ? { "x-naelao-internal-token": token } : {}),
+      },
+    }), env);
+
+    expect((await request(false)).status).toBe(403);
+    const response = await request(true);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      providers: expect.arrayContaining([expect.objectContaining({ id: "agent37", status: "gated", reasonCode: "agent37_runtime_rollout_disabled" })]),
+      autoSchedulingEnabled: false,
+    });
+  });
+});
+
 describe("Sandboxes provider cost receipt operator routes", () => {
   it("denies missing billing-operator proof before receipt database access", async () => {
     const secret = "sandbox-receipt-route-test-secret";
