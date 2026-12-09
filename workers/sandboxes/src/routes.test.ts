@@ -38,6 +38,24 @@ class OperationD1 {
   }
 }
 
+class SyncD1 {
+  reads: Array<{ sql: string; values: unknown[] }> = [];
+  prepare(sql: string) {
+    let values: unknown[] = [];
+    const db = this;
+    const statement = {
+      bind(...bound: unknown[]) { values = bound; return statement; },
+      async first<T>() {
+        db.reads.push({ sql, values });
+        return (values[0] === "cmp_owned" && values[1] === "tenant_1" && values[2] === "user_1"
+          ? { id: "cmp_owned", filesystem_id: "fs_1", state: "running", tenant_id: "tenant_1", space_id: "space_1", project_id: "project_1" }
+          : null) as T | null;
+      },
+    };
+    return statement;
+  }
+}
+
 describe("Sandboxes operation status route", () => {
   it("returns only the current owner's operation and hides foreign, deleted, and erased rows", async () => {
     const secret = "sandbox-operation-test-secret";
@@ -74,5 +92,47 @@ describe("Sandboxes operation status route", () => {
     expect(db.reads.every(read => read.sql.includes("workspace_erasure_tombstones"))).toBe(true);
     expect(db.reads.every(read => read.sql.includes("o.tenant_id=? AND c.owner_id=? AND c.deleted_at IS NULL"))).toBe(true);
     expect(db.reads[0]?.values).toEqual(["op_owned", "tenant_1", "user_1"]);
+  });
+});
+
+describe("Sandboxes computer sync route", () => {
+  it("scopes the computer lookup to its current owner and only then forwards to the workspace bridge", async () => {
+    const secret = "sandbox-sync-test-secret";
+    const token = await mintInternalToken(secret, "tenant_1");
+    const db = new SyncD1();
+    const forwarded: Request[] = [];
+    const env = {
+      PLATFORM_DB: db as unknown as D1Database,
+      PLATFORM_SECRET: secret,
+      AGENTS_WORKER: { async fetch(request: Request) { forwarded.push(request); return Response.json({ snapshotId: "snap_1" }); } },
+    };
+    const request = (userId: string) => app.fetch(new Request("https://sandbox/computers/cmp_owned/sync", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-naelao-tenant-id": "tenant_1",
+        "x-naelao-user-id": userId,
+        "x-naelao-role": "owner",
+        "x-naelao-internal-token": token,
+      },
+      body: JSON.stringify({ operation: "snapshot" }),
+    }), env);
+
+    expect((await request("user_2")).status).toBe(404);
+    expect(forwarded).toHaveLength(0);
+    const response = await request("user_1");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ snapshotId: "snap_1" });
+    expect(db.reads).toHaveLength(2);
+    expect(db.reads.every(read => read.sql.includes("id=? AND tenant_id=? AND owner_id=?")
+      && read.sql.includes("filesystem_mode='snapshot_diff'")
+      && read.sql.includes("workspace_erasure_tombstones"))).toBe(true);
+    expect(db.reads[0]?.values).toEqual(["cmp_owned", "tenant_1", "user_2"]);
+    expect(db.reads[1]?.values).toEqual(["cmp_owned", "tenant_1", "user_1"]);
+    const sent = forwarded[0];
+    expect(sent?.url).toBe("http://agents-worker/internal/sandbox-workspaces/snapshot");
+    expect(sent?.headers.get("x-naelao-tenant-id")).toBe("tenant_1");
+    expect(sent?.headers.get("x-naelao-user-id")).toBe("user_1");
+    expect(await sent?.json()).toEqual({ filesystemId: "fs_1", computerId: "cmp_owned" });
   });
 });
