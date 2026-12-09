@@ -53,6 +53,30 @@ The [Extension Signals enhanced proposal](naelao-extension-signals.md) is suppor
 future extension work. This master spec remains the governing implementation plan and wave order;
 the proposal does not authorize Signals implementation or resolve its open owner decisions.
 
+#### Execution ladder addendum and precedence
+
+The [Naelao Execution Ladder specification](naelao-execution-ladder-spec.md) is the approved
+architecture target for the D08 browser/computer ladder and its D10 metering, admission and
+resource-gate dependencies. This master spec continues to govern approvals, security, billing
+authorization, evidence requirements and Wave 1 order. The attached ladder is byte-exact source
+material; references to past alternatives do not reinstate them. Where older normative text conflicts
+with the target clauses identified below, this precedence statement and the addendum govern. Existing
+code maps and inventory report current or legacy implementation; they do not preserve a replaced
+architecture or authorize code deletion. The addendum alone does not authorize implementation,
+provider provisioning, deployment or spend.
+
+The target is Kitesurf → Browser Run Chromium → Cloudflare Containers CLI/Desktop per project Bot.
+Browser-only work does not wake a container. Container workspace handoffs use checked R2 artifacts;
+credentials use scoped vaults and never backups or snapshots. Container control is fenced and subject
+to resource and usage admission. Notte, managed Agent37, and the shared external Space computer
+proposal are superseded as targets. AgentPort/BYO and existing external-computer components remain
+historical/current-state code and are not deleted by this decision.
+
+The attachment references `naelao-browser-runtime-spec-review-v2.md` as a companion for Notte,
+policy classes and login-vault questions. That file is absent from `docs/specs/` at this checkout.
+Record it as a missing dependency; do not infer its contents or import a replacement. The attachment
+remains unchanged, including its relative reference.
+
 ### 0.2 Non-negotiables
 
 | # | Rule | Why |
@@ -2847,10 +2871,17 @@ de), 6 with injected distractor text in a file. Pass bar: per-tool accuracy ≥ 
 
 **D08.0 Purpose and user promise**
 
+**Approved target (supersedes conflicting older computer-tier wording):** use the ladder and
+security/resource requirements in [Naelao Execution Ladder](naelao-execution-ladder-spec.md).
+The numbered tier map below describes existing code only. Cloudflare Containers CLI and Desktop
+are the target computer rungs; Agent37/OpenSandbox/Modal and shared external Space computers are
+not target managed rungs. Preserve their code and records as history/current state.
+
 - A worker can run ordinary shell work (files, pipes, grep/sed/awk/jq/yq, archives, sqlite, python, node) quickly and
   cheaply, without the user ever choosing a "tier".
-- Heavy or native work (pip packages, compilers, git, ffmpeg) escalates automatically to a project container, and
-  external computers (Agent37, OpenSandbox, Modal, tunnels) are used only when the owner allowed them.
+- Heavy or native work may escalate to the per-project-Bot Cloudflare Container rung after the
+  ladder's capability, resource, usage and approval checks. The external providers listed in the
+  legacy code map below are current-state/history, not the managed execution target.
 - Nothing escapes the bot's workspace, tenant or project; writes are staged and committed atomically; a cancelled or
   failed command leaves no half-written files.
 - Results come back bounded, honest (non-zero exit = failure) and fast enough for chat.
@@ -2861,7 +2892,7 @@ de), 6 with injected distractor text in a file. Pass bar: per-tool accuracy ≥ 
 
 | Concern | Files | Notes |
 |---|---|---|
-| Execution ladder | `script-engine/execution-ladder.ts` (275) tiers 1 sqlite_fs, 2 isolate, 3 workflow, 4 kitesurf, 5 chromium, 6 container; `classifyExecutionRoute`, `requiresNativeCompilation` (regex over command) | Regex lists (`NATIVE_PACKAGES` includes numpy/pandas) force container for common data work. |
+| Execution ladder (current code) | `script-engine/execution-ladder.ts` (275) legacy tiers 1 sqlite_fs, 2 isolate, 3 workflow, 4 kitesurf, 5 chromium, 6 container; `classifyExecutionRoute`, `requiresNativeCompilation` (regex over command) | This is a code snapshot, not the target taxonomy. Regex lists (`NATIVE_PACKAGES` includes numpy/pandas) force container for common data work. Target is capability-based Kitesurf → Browser Run Chromium → Cloudflare Containers CLI/Desktop per Bot. |
 | Tier-1 shell (new) | `just-bash-shell.ts` (533): `analyzeJustBashCommand` static AST check, `StagedWorkspaceFs` (writes staged, SHA-256 optimistic hashes, `MAX_STAGED_BYTES` 8 MiB), `executeJustBash` | Behind `JUST_BASH_ENABLED`: staging `"true"` (`workers/agents/wrangler.toml:452`), other envs `"false"` (`:377`, `:522`). NPR6 live proof open; production flip waits on it. |
 | Tier-1 shell (old) | `virtual-posix.ts` (298), `r2-workspace.ts` `executeVirtualShell` | Still the production path. Two shells = two behaviours. |
 | Shell extras | `shell-extras/archive.ts` (tar/zip/unzip), `yq.ts`, `sqlite3.ts` (DO SQLite backend, 424), `curl-network.ts` (SSRF-guarded), `python-router.ts` (isolate vs container by imports, `TierMemory`), `runtime-commands.ts` (800; JS/Python harnesses) | |
@@ -2907,19 +2938,27 @@ D08.M3 Isolate runtimes
 - D08.M3.b `code.execute_python` (Wasm)
 - D08.M3.c Synthesized commands (`/.avos/bin`)
 
-D08.M4 Container (Tier 6)
+D08.M4 Existing container implementation (legacy Tier 6; target Cloudflare CLI/Desktop)
 - D08.M4.a Allocation, prewarm, capacity reservation
 - D08.M4.b `/exec` harness (exit codes, stderr tail, timeout)
 - D08.M4.c Workspace sync (`/workspace/*`, publication to R2)
 - D08.M4.d Dependency install
 - D08.M4.e Erasure
 
-D08.M5 External computers
+D08.M5 Existing external-computer integrations (historical/current code; superseded as managed target)
 - D08.M5.a Sandboxes worker computers/executions/reconcile
 - D08.M5.b Agent37 provider
 - D08.M5.c OpenSandbox provider
 - D08.M5.d Modal host
 - D08.M5.e Cost receipts and deletion reconciliation
+
+**Target interpretation:** D08.M4's existing container routes are the baseline for the ladder's
+Cloudflare Containers CLI/Desktop per-project-Bot rungs; replace Tier 6 as a user-facing
+classification with the capability-based ladder in the addendum. D08.M5 provider leaves and any
+shared external Space-computer proposal are superseded as target architecture, but remain
+historical/current-code audit records. Do not remove code as part of this spec update. Checked R2
+workspace handoff, scoped credentials, secret-free backup/snapshot paths, fenced control, and D10
+resource/usage admission are required before a managed rung is eligible.
 
 D08.M6 Tool exposure to the model
 - D08.M6.a Roster tool names vs native tools
@@ -3181,6 +3220,10 @@ Leaves:
 
 **D08b.1 Current implementation map**
 
+The map below reports current implementation. Target engine selection, browser-only no-wake behavior,
+and the transition from Browser Run Chromium to Cloudflare Containers are governed by the
+[Execution Ladder addendum](naelao-execution-ladder-spec.md), not by legacy engine descriptions.
+
 | Concern | Files | Notes |
 |---|---|---|
 | Web search | `prebuilt/web-search.ts` (188): `search`, `fetch_page`, `extract_content`, `grounded_answer`, download → workspace | Proxies to knowledge worker `/internal/web-search/search` (HMAC). |
@@ -3261,8 +3304,9 @@ Leaves:
 - *Tests*: T0 (add `index.test.ts`) tenant mismatch → 403; unknown op → 404; 33 KiB body → 413; missing token → 401.
 
 **D08b.M3.b Engine choice**
-- *Contract*: kitesurf for read-only observe; chromium when interactive/visual/login; never downgrade an open
-  chromium session.
+- *Contract*: Kitesurf / Browser Run for read-only observe; Browser Run Chromium when interactive/visual/login;
+  never downgrade an open Chromium session. Browser-only work never wakes a container; climbing to a
+  Cloudflare Containers CLI/Desktop rung is a separately admitted session under the Execution Ladder addendum.
 - *Tests*: T0 `browserEngineFor` matrix.
 
 **D08b.M3.c Navigation/network policy**
@@ -3818,12 +3862,21 @@ D10.M10 Commerce connectors (Whop, Gumroad)
 
 **D10.M2 Metering**
 
+For the execution ladder, metering must attribute browser and container usage to the project Bot and
+its tenant, and support the ladder's resource gates. This target does not change the existing wallet
+shadow-only gate or authorize debits; D10.M2's accounting and attribution requirements remain.
+
 - **D10.M2.1 Usage event ingest** — *Contract*: `POST /billing/usage` HMAC-only, tenant from header, v2 requires unit + idempotency key; duplicate key → same row (no new charge). *Code*: `index.ts:525-600+`. *Tests*: T0-9 same idempotency key ×10 concurrently → 1 row. T0-10 adversarial: body `org_id` of another tenant → ignored. T0-11 quantity `2^53` → 400.
 - **D10.M2.2 Attribution** — *Contract*: every platform-paid row carries `space_id`, `project_id` (bot), `chat_id` (new), `run_id`, `payer_kind`, `payer_id`, `originator_user_id`, `service_identity_id` for schedules. *Code*: plan-quota settle lacks `project_id` (`index.ts:887-892`). *Tests*: T0-12 settle includes project_id. T1-2 per-bot daily totals equal sum of runs.
 - **D10.M2.3 Outbox reliability** — *Contract*: DO-local outbox (`usage-event-outbox.ts`, `billing_usage_event_outbox`) flushes with retries; at-least-once + idempotency = exactly-once charge. *Tests*: T0-13 flush fails 3×, succeeds 4th → 1 row. T0-14 DO eviction between enqueue and flush → row flushed on next wake.
 - **D10.M2.4 Meter queue (`BILLING_EVENTS`)** — *Contract*: `type:"meter"` messages are informational duplicates of D1 rows; consumer must be idempotent by `event_id`. *Tests*: T0-15 redelivery → no second downstream effect.
 
 **D10.M3 Admission and reservations**
+
+The ladder's container admission is subject to this reservation contract plus per-tenant/resource
+limits and concurrency controls in the [Execution Ladder addendum](naelao-execution-ladder-spec.md).
+No browser-only request may allocate or wake a container. Existing spend caps and wallet-off status
+remain controlling until their separate authorization gates close.
 
 - **D10.M3.1 Reserve** — *Contract*: one atomic statement checks all windows + holds; returns 402 with `{window, used, limit, resets_at, price_estimate}`; idempotent by `reservation_id`. *Code*: `index.ts:795-825`. *Failure modes*: 402 body lacks reset time; subquery SUMs over `usage_events` per request (index `idx_usage_org_month(org_id, recorded_at)` exists, but `event_type` filter is not indexed). *Tests*: T0-16 100 parallel reserves at the edge of the daily limit → admitted sum ≤ limit. T0-17 adversarial: same id, different tokens → 409. T1-3 org with 1M usage rows: reserve p95 < 30 ms (miniflare D1, proposed). *Levers*: per-org rolling counters in a Billing DO (spec §7) instead of SUM; compare latency.
 - **D10.M3.2 Trim** — *Contract*: lower a hold to actual after each provider answer; never raise. *Code*: `index.ts:827-834`. *Tests*: T0-18 trim to higher → no change. T0-19 trim after settle → no change.
@@ -3854,6 +3907,10 @@ D10.M10 Commerce connectors (Whop, Gumroad)
 - **D10.M5.4 Bot→bot chains** — *Contract*: chain id, depth cap 3, reply cap 10 per chain (Ruling R-D10-6); originator pays all hops; chain stops with "chain limit reached". *Tests*: T0-35 depth 4 refused; T0-36 two bots ping-pong → stops at 10 replies; T3-2 (n=10) two bots in a group mention each other on GLM → stops ≤ cap.
 
 **D10.M6 Wallet and ledger** (billing spec §10; B7 shadow mode first)
+
+The Execution Ladder's usage gates depend on authoritative metering and reservations; they do not
+enable wallet debits. Preserve B7 shadow mode, source attribution, ledger integrity and the Part 15.5 /
+22.4 admission gates.
 
 - **D10.M6.1 Ledger** — append-only `credit_ledger` (grant, debit, refund, adjustment, pool_transfer) with `usage_event_id`; balance = SUM. *Tests*: T0-37 property: balance never negative unless overdraft flag; T0-38 replay 1 year synthetic ledger (1M rows) → balance query < 50 ms with snapshot rows.
 - **D10.M6.2 Draw order** — plan allowance (expires cycle end) → top-ups (12 months, FIFO by expiry). *Code*: `drawCredits` in billing-core per spec (not re-read). *Tests*: T0-39.
@@ -5077,6 +5134,11 @@ D16.M1 Enrollment and identity · D16.M2 Connect and session · D16.M3 Grants an
 - *Tests*: T1 MCP Inspector CLI against local AgentPort → initialize + list + call ok; T0 requested `2025-06-18` → response version is one the server actually implements (decide list).
 
 **D16.M10 Computer use (Tier 6)**
+- **Target interpretation:** the legacy “Tier 6” label describes current code only. Future Naelao-managed
+  computer use belongs to the per-project-Bot Cloudflare Containers Desktop rung in the
+  [Execution Ladder addendum](naelao-execution-ladder-spec.md), behind its fencing, vault, R2 handoff,
+  resource and usage gates and the existing D14 per-effect approval contract. AgentPort/BYO remains a
+  separate current-state/history path; this update does not delete or expand its permissions.
 - *Contract*: `computer.see` returns PNG + optional accessibility tree; actions verified by a follow-up screenshot diff; per-step approval for purchases/sends (D14); session recording available to owner.
 - *Code*: `prebuilt/computer-use.ts`.
 - *Tests*: T3 n=10 per task on 10 small OSWorld-style tasks in the Tier-6 image (open file, edit text, save) with GLM 5.3 Flash (vision default) → record success; T0 action outside screen bounds → rejected.
@@ -5189,6 +5251,10 @@ Test cost classes: T0 pure code · T1 fixtures · T2 staging no model judgement 
 #### D14 Security, safety, approvals and policy
 
 **D14.0 Purpose and user promise**
+
+The Execution Ladder changes runtime architecture only. D14 remains authoritative for actor scope,
+owner consent, exact-effect approvals, untrusted inputs, secret handling, and refusal behavior on
+every browser and container rung; ladder admission is not an approval or a substitute for D14.
 - A bot does only what its owner allowed. Anything that spends money, sends messages, publishes, deletes or
   reaches outside the bot's own files asks the **bot owner** first, unless the owner has trusted that action.
 - Content the bot reads (web pages, email, files, tool output, other bots in a group) cannot take control of it.
@@ -6233,6 +6299,10 @@ to break the top 10 journeys for 4 hours and files nothing S0–S1. Results go t
 
 ## Part 11 — Missing features (what users would leave for)
 
+For computer/browser capability gaps, use the Execution Ladder addendum as the architecture target;
+do not treat legacy external-computer options elsewhere in Part 11 or code maps as a renewed target.
+This does not move work between waves or satisfy any Wave 1 gate.
+
 ### 11.1 Cross-product gaps not owned by one domain
 
 Build these in wave W9 unless a domain section schedules them earlier. Each: why · design · default (and who can change it).
@@ -6484,6 +6554,9 @@ Build these in wave W9 unless a domain section schedules them earlier. Each: why
 ## Part 12 — Execution order, checkpoints and the definition of done
 
 ### 12.1 Waves
+
+The Execution Ladder addendum does not reorder this table or close any leaf. D10 metering/admission
+and the existing Part 15.5/22.4 gates remain prerequisites for eligible live ladder work.
 
 Work in waves. Inside a wave, domains run in parallel when their file sets are disjoint (Part 8).
 A wave ends when every leaf in it is **closed** (Part 2.10) or explicitly `Blocked:` with a resume
@@ -9716,7 +9789,7 @@ credit. Quota exhaustion cannot start a paid route, top-up or subscription.
 | Tavily | `TAVILY_API_KEY` on the staging Knowledge Worker. | Public free plan is 1,000 credits/month. A basic search uses one and an advanced search two. Check current extraction/research units before use. Verify a bounded search and one independently checked extraction through the normal Knowledge caller. Use fixtures for bulk and limit/error cases. [Tavily limits](https://help.tavily.com/articles/8298987937-billing-credits-usage-limits) |
 | AgentMail | Use the owner's dedicated AgentMail account connection through Naelao. Use the organization key only in the approved staging vault when the applicable flow needs it. Verify any `AGENTMAIL_API_KEY` Worker configuration against the specific caller. | Confirm the actual inbox and message quota. Public docs list three inboxes and 100 emails/day on Free. Reuse the owner's designated QA inbox where supported. Exercise a controlled inbound/outbound round trip, event receipt and revocation. Use isolated recipients or fixtures for any send that is not authorized. [AgentMail free tier](https://docs.agentmail.to/welcome) |
 | Composio | The repository expects `COMPOSIO_API_KEY` on MCP Hub. Use it for UserPort's supported connected-account path with QA identities and least-privilege grants. | Verify actual Hobby tool and toolkit allowances and downstream app entitlements. Confirm discovery, one eligible read and revocation through the normal caller. Free connected-account tool calls are not evidence of free Instant execution. Keep Part 21's Instant route simulated unless the exact tool is covered by verified zero-cost entitlement. [Composio platform pricing](https://composio.dev/pricing/platform) · [Instant](https://docs.composio.dev/docs/instant-tools) |
-| Agent37 | Connect through Project Computers with the control-plane API key and the required instance credential for the applicable lifecycle path. Preserve the existing rollout gate. | Confirm the remaining starter credit or other account-specific free allowance. The advertised $5 starter credit is one-time. Use an approved disposable small sandbox for an admitted create/start/exec/artifact/cleanup check. Include retained disk in the budget. Verify verified deletion or cleanup and provider usage. [Agent37 pricing](https://www.agent37.com/pricing) |
+| Agent37 | Historical/current-state only; managed Agent37 is superseded as the Naelao execution-ladder target by Cloudflare Containers CLI/Desktop. Preserve existing code and rollout records. | Do not provision or spend under this former proposal. Any separate AgentPort/BYO evaluation needs its own current authorization and gates. |
 
 ### 22.2 Twilio and WhatsApp acceptance ladder
 
