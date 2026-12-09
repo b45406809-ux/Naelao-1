@@ -587,7 +587,9 @@ describe("Knowledge document lifecycle boundaries", () => {
     const responses = await Promise.all(requests.map((req) => worker.fetch(req, f.env, {} as ExecutionContext)));
     const results = await Promise.all(responses.map(async (response) => ({ status: response.status, body: await response.json() as { id: string } })));
     expect(new Set(results.map((result) => result.body.id)).size).toBe(1);
-    expect(results.map((result) => result.status).sort()).toEqual([201, 202]);
+    // The replay sees 202 while indexing is pending or 200 after the first request indexes it.
+    expect(results.filter((result) => result.status === 201)).toHaveLength(1);
+    expect(results.filter((result) => result.status === 200 || result.status === 202)).toHaveLength(1);
     expect(f.documents.size).toBe(1);
     expect((f.env as unknown as { AI: { run: ReturnType<typeof vi.fn> } }).AI.run).toHaveBeenCalledTimes(1);
     expect(f.vectorUpserts).toHaveLength(1);
