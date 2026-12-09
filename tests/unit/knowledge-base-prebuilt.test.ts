@@ -24,7 +24,8 @@ function fakeKnowledgeWorker(): { fetcher: Fetcher; calls: Array<{ method: strin
         return Response.json({ id: "doc-new", title: (body as { title?: string })?.title, status: "indexed" }, { status: 201 });
       }
       if (req.method === "DELETE" && url.pathname === "/spaces/space1/kb/documents/doc-new") {
-        return Response.json({ deleted: true });
+        // The active route returns 204 when the durable deletion operation completes.
+        return new Response(null, { status: 204 });
       }
       // Any other path — including the OLD, wrong ones — 404s, exactly like the real worker does.
       return new Response("not found", { status: 404 });
@@ -105,7 +106,7 @@ describe("knowledge-base prebuilt — real route contract", () => {
     const call = calls.find((c) => c.method === "DELETE");
     expect(call).toBeDefined();
     expect(call!.path).toBe("/spaces/space1/kb/documents/doc-new");
-    expect(result).toEqual({ ok: true });
+    expect(result).toEqual({ ok: true, deleted: true, state: "complete" });
   });
 
   it("knowledge.delete requires an id", async () => {
