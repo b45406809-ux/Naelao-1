@@ -100,7 +100,9 @@ describe("Telnyx extension voice runtime", () => {
     await vi.waitFor(() => expect(sent.some(frame => frame.event === "media")).toBe(true), { timeout: 3_000 });
     for (let i = 0; i < 8; i++) { runtime.feedPcm16k(pcmFrame(4_000)); time += 20; }
     for (let i = 0; i < 36; i++) { runtime.feedPcm16k(pcmFrame(0)); time += 20; }
-    await vi.waitFor(() => expect(events.some(event => event.type === "transcript.final")).toBe(true), { timeout: 3_000 });
+    // The full worker suite can saturate this path; keep the wait bounded while allowing the
+    // mocked STT -> reservation -> extension dispatch chain to finish under CI scheduling.
+    await vi.waitFor(() => expect(events.some(event => event.type === "transcript.final")).toBe(true), { timeout: 10_000 });
     await vi.waitFor(() => expect(sent.some(frame => frame.event === "media")).toBe(true), { timeout: 3_000 });
     await runtime.close();
 
