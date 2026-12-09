@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mintInternalToken } from "@naelao/http";
 import { sealConnection } from "./connection-crypto.js";
+import { projectAccountName } from "@naelao/sandboxes-core";
 import app from "./index.js";
 
 const secret="runtime-route-secret",digest=`sha256:${"a".repeat(64)}`;
@@ -358,6 +359,25 @@ describe("Agent37 runtime caller",()=>{
 
     expect(response.status).toBe(403);
     expect(await response.json()).toMatchObject({error_code:"forbidden"});
+    expect(f.db.operations.size).toBe(0);
+    expect(f.db.computer.state).toBe("running");
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("does not sleep a shared Space computer while another bot account has an active command",async()=>{
+    const f=await setup({state:"running",shared:true});
+    f.db.spaceConfig={productConfig:{computer:{accounts:2}}};
+    f.db.executions.set("execution-other-bot",{id:"execution-other-bot",computer_id:"computer-a",status:"running",
+      account:await projectAccountName("tenant-a","space-a","project-busy"),recovery_after:new Date(Date.now()+60_000).toISOString()});
+    const dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});
+    vi.stubGlobal("fetch",dispatch as typeof fetch);
+
+    const response=await f.send("/computers/computer-a/sleep","POST","{}",{
+      "idempotency-key":"shared-sleep-busy","x-naelao-project-id":"project-sleeper",
+    });
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"shared_computer_in_use"});
     expect(f.db.operations.size).toBe(0);
     expect(f.db.computer.state).toBe("running");
     expect(dispatch).not.toHaveBeenCalled();
