@@ -29,6 +29,7 @@ class FakeD1 {
   >();
   filesystems = new Map<string, Record<string, unknown>>();
   filesystemRows: Record<string, unknown>[] = [];
+  connectionRows: Record<string, unknown>[] = [];
   computerRows: Record<string, unknown>[] = [];
   artifactTransferRows: Record<string, unknown>[] = [];
   computers = new Map<string, Record<string, unknown>>();
@@ -77,6 +78,12 @@ class FakeD1 {
   }
   async all<T>(sql: string, values: unknown[]) {
     this.reads.push({ sql, values });
+    if (sql.includes("FROM sandbox_connections")) {
+      const results = this.connectionRows
+        .filter(row => row.tenant_id === values[0] && row.owner_id === values[1] && row.status !== "revoked")
+        .map(({ tenant_id: _tenantId, owner_id: _ownerId, ...row }) => ({ ...row }));
+      return { results: results as T[], success: true, meta: { changes: 0 } };
+    }
     if (sql.includes("FROM sandbox_computers c WHERE tenant_id=? AND owner_id=?")) {
       const results = this.computerRows
         .filter(row => row.tenant_id === values[0] && row.owner_id === values[1]
@@ -206,6 +213,45 @@ describe("sandbox control plane boundary", () => {
       credits: 0, eventCount: 0,
     });
     expect(JSON.stringify(body)).toContain("not provider cost");
+  });
+
+  it("lists active connections only for the authenticated tenant and owner", async () => {
+    const secret = "sandbox-test-platform-secret";
+    const token = await mintInternalToken(secret, "tenant_1");
+    const db = new FakeD1();
+    const connection = (id: string, tenant_id: string, owner_id: string, status = "active") => ({
+      id, provider: "cloudflare", ownership: "naelao_managed", status, region: "weur",
+      capabilities_json: '["browser"]', last_verified_at: null, control_plane_verified_at: null,
+      credential_check_status: "verified", credential_check_error_code: null,
+      created_at: "2026-12-09T00:00:00.000Z", updated_at: "2026-12-09T00:00:00.000Z", tenant_id, owner_id,
+    });
+    db.connectionRows = [
+      connection("conn_owned", "tenant_1", "user_1"),
+      connection("conn_other_tenant", "tenant_2", "user_1"),
+      connection("conn_other_owner", "tenant_1", "user_2"),
+      connection("conn_revoked", "tenant_1", "user_1", "revoked"),
+    ];
+    const env = { PLATFORM_DB: db as unknown as D1Database, PLATFORM_SECRET: secret };
+    const request = (withToken: boolean) => app.fetch(new Request("http://sandbox/connections", {
+      headers: {
+        "x-naelao-tenant-id": "tenant_1", "x-naelao-user-id": "user_1", "x-naelao-role": "owner",
+        ...(withToken ? { "x-naelao-internal-token": token } : {}),
+      },
+    }), env);
+
+    expect((await request(false)).status).toBe(403);
+    expect(db.reads).toHaveLength(0);
+    const response = await request(true);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ connections: [{
+      id: "conn_owned", provider: "cloudflare", ownership: "naelao_managed", status: "active", region: "weur",
+      capabilities: ["browser"], lastVerifiedAt: null, controlPlaneVerifiedAt: null,
+      credentialCheckStatus: "verified", credentialCheckErrorCode: null,
+      createdAt: "2026-12-09T00:00:00.000Z", updatedAt: "2026-12-09T00:00:00.000Z",
+    }] });
+    expect(db.reads).toHaveLength(1);
+    expect(db.reads[0]?.sql).toContain("FROM sandbox_connections WHERE tenant_id=? AND owner_id=? AND status!='revoked'");
+    expect(db.reads[0]?.values).toEqual(["tenant_1", "user_1"]);
   });
 
   it("lists only active filesystems for the authenticated tenant and owner", async () => {
