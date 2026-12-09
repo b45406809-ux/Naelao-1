@@ -66,6 +66,14 @@ class FakeD1 {
   }
   async all<T>(sql: string, values: unknown[]) {
     this.reads.push({ sql, values });
+    if (sql.includes("FROM sandbox_computers c WHERE tenant_id=? AND owner_id=?")) {
+      const results = this.computerRows
+        .filter(row => row.tenant_id === values[0] && row.owner_id === values[1]
+          && row.deleted_at == null && row.erased !== true)
+        .map(row => ({ ...row, agentport_link_status: null, agentport_capabilities_json: null,
+          active_operation_type: null, active_operation_status: null }));
+      return { results: results as T[], success: true, meta: { changes: 0 } };
+    }
     if (sql.includes("FROM sandbox_filesystems f")) {
       const results = this.filesystemRows
         .filter(row => row.tenant_id === values[0] && row.owner_id === values[1]
@@ -269,6 +277,45 @@ describe("sandbox control plane boundary", () => {
       ["cmp_erased", "tenant_1", "user_1"],
       ["cmp_owned", "tenant_1", "user_2"],
     ]);
+  });
+
+  it("lists only non-deleted computers scoped to the authenticated tenant and owner", async () => {
+    const secret = "sandbox-test-platform-secret";
+    const token = await mintInternalToken(secret, "tenant_1");
+    const db = new FakeD1();
+    const computer = (id: string, tenant_id: string, owner_id: string, flags: Record<string, unknown> = {}) => ({
+      id, tenant_id, owner_id, space_id: "space_1", project_id: "project_1", branch: "main",
+      template_id: "node", template_version: "1", ownership: "naelao_managed", filesystem_id: "fs_1",
+      filesystem_mode: "snapshot_diff", provider_preference: "auto", state: "configured",
+      resources_json: JSON.stringify({ cpu: 1, memoryMiB: 1024, diskGiB: 10 }), idle_timeout_seconds: 900,
+      allocation_generation: 0, ...flags,
+    });
+    db.computerRows = [
+      computer("cmp_owned", "tenant_1", "user_1"),
+      computer("cmp_other_tenant", "tenant_2", "user_1"),
+      computer("cmp_other_owner", "tenant_1", "user_2"),
+      computer("cmp_deleted", "tenant_1", "user_1", { deleted_at: "2026-01-01T00:00:00.000Z" }),
+      computer("cmp_erased", "tenant_1", "user_1", { erased: true }),
+    ];
+    const env = { PLATFORM_DB: db as unknown as D1Database, PLATFORM_SECRET: secret };
+    const request = (withToken: boolean) => app.fetch(new Request("http://sandbox/computers", {
+      headers: {
+        "x-naelao-tenant-id": "tenant_1", "x-naelao-user-id": "user_1", "x-naelao-role": "owner",
+        ...(withToken ? { "x-naelao-internal-token": token } : {}),
+      },
+    }), env);
+
+    expect((await request(false)).status).toBe(403);
+    expect(db.reads).toHaveLength(0);
+    const response = await request(true);
+    expect(response.status).toBe(200);
+    const body = await response.json() as { computers: Array<{ id: string; scope: { tenantId: string; ownerId: string } }> };
+    expect(body.computers).toHaveLength(1);
+    expect(body.computers[0]).toMatchObject({ id: "cmp_owned", scope: { tenantId: "tenant_1", ownerId: "user_1" } });
+    expect(db.reads).toHaveLength(1);
+    expect(db.reads[0]?.sql).toContain("FROM sandbox_computers c WHERE tenant_id=? AND owner_id=? AND deleted_at IS NULL");
+    expect(db.reads[0]?.sql).toContain("workspace_erasure_tombstones");
+    expect(db.reads[0]?.values).toEqual(["tenant_1", "user_1"]);
   });
 
   it("limits manual provider deletion evidence to owners and admins and stores a hashed receipt", async () => {
