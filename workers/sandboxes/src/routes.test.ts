@@ -369,3 +369,27 @@ describe("Sandboxes provider connection delete route", () => {
     expect(db.writes).toBe(0);
   });
 });
+
+describe("Sandboxes billing reconciliation route", () => {
+  it("denies ordinary members and rejects malformed input before ledger access", async () => {
+    const secret = "sandbox-billing-route-test-secret";
+    const token = await mintInternalToken(secret, "tenant_1");
+    const db = new NoAccessD1();
+    const env = { PLATFORM_DB: db as unknown as D1Database, PLATFORM_SECRET: secret };
+    const request = (role: string) => app.fetch(new Request("https://sandbox/billing/reconcile", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-naelao-tenant-id": "tenant_1",
+        "x-naelao-user-id": "user_1",
+        "x-naelao-role": role,
+        "x-naelao-internal-token": token,
+      },
+      body: "{",
+    }), env);
+
+    expect((await request("viewer")).status).toBe(403);
+    expect((await request("admin")).status).toBe(400);
+    expect(db.calls).toBe(0);
+  });
+});
