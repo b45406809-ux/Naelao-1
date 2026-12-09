@@ -76,6 +76,33 @@ class NoAccessD1 {
   prepare() { this.calls += 1; throw new Error("unexpected_database_access"); }
 }
 
+class ConnectionD1 {
+  readonly rows = new Map<string, { id: string; payload_hash: string }>();
+  readonly writes: unknown[][] = [];
+  prepare(sql: string) {
+    let values: unknown[] = [];
+    const db = this;
+    const statement = {
+      bind(...bound: unknown[]) { values = bound; return statement; },
+      async first<T>() {
+        if (!sql.includes("SELECT id,payload_hash FROM sandbox_connections")) return null as T | null;
+        const row = db.rows.get(`${values[0]}:${values[1]}:${values[2]}`);
+        return (row ? { ...row } : null) as T | null;
+      },
+      async run() {
+        db.writes.push([...values]);
+        if (sql.includes("INSERT INTO sandbox_connections")) {
+          db.rows.set(`${values[1]}:${values[2]}:${values[10]}`, {
+            id: String(values[0]), payload_hash: String(values[11]),
+          });
+        }
+        return { success: true, meta: { changes: 1 } };
+      },
+    };
+    return statement;
+  }
+}
+
 describe("Sandboxes operation status route", () => {
   it("returns only the current owner's operation and hides foreign, deleted, and erased rows", async () => {
     const secret = "sandbox-operation-test-secret";
@@ -266,5 +293,38 @@ describe("Sandboxes template disable operator route", () => {
 
     expect(response.status).toBe(403);
     expect(db.calls).toBe(0);
+  });
+});
+
+describe("Sandboxes provider connection create route", () => {
+  it("replays an identical idempotency key without a second insert", async () => {
+    const secret = "sandbox-connection-test-secret";
+    const token = await mintInternalToken(secret, "tenant_1");
+    const db = new ConnectionD1();
+    const env = { PLATFORM_DB: db as unknown as D1Database, PLATFORM_SECRET: secret };
+    const request = () => app.fetch(new Request("https://sandbox/connections", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "idempotency-key": "synthetic-connection-create-1",
+        "x-naelao-tenant-id": "tenant_1",
+        "x-naelao-user-id": "user_1",
+        "x-naelao-role": "owner",
+        "x-naelao-internal-token": token,
+      },
+      body: JSON.stringify({ provider: "agent37", credentials: { apiKey: "synthetic-api-key", instanceKey: "synthetic-instance-key" }, region: "test-region" }),
+    }), env);
+
+    const created = await request();
+    expect(created.status).toBe(201);
+    const first = await created.json() as { connection: { id: string; status: string } };
+    const replay = await request();
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toEqual({ connection: { id: first.connection.id, provider: "agent37", status: "configured_unverified" } });
+    expect(db.writes).toHaveLength(1);
+    expect(db.writes[0]?.slice(1, 3)).toEqual(["tenant_1", "user_1"]);
+    expect(db.writes[0]?.[10]).toBe("synthetic-connection-create-1");
+    expect(db.writes[0]?.[8]).not.toBe("synthetic-api-key");
+    expect(db.writes[0]?.[8]).not.toBe("synthetic-instance-key");
   });
 });
