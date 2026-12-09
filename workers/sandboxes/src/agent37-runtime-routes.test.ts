@@ -547,6 +547,31 @@ describe("Agent37 runtime caller",()=>{
     expect(dispatch).not.toHaveBeenCalled();
   });
 
+  it("publishes a staged artifact through the scoped workspace binding and persists its receipt",async()=>{
+    const workspaceRequests:Record<string,unknown>[]=[];
+    const f=await setup({state:"running",workspace:true,workspaceHandler:async body=>{
+      workspaceRequests.push(body);
+      if(body.operation==="publish")return Response.json({publication:{id:"publication-new",status:"published"}});
+      return Response.json({status:"closed"});
+    }});
+    f.db.transfers.set("xfer-staged-publish",{id:"xfer-staged-publish",tenant_id:"tenant-a",owner_id:"user-a",computer_id:"computer-a",
+      allocation_id:"allocation-a",allocation_generation:1,direction:"stage_output",status:"staged",
+      workspace_session_id:"ws_12345678-1234-1234-1234-123456789012",workspace_fence:2,base_revision:9,stage_id:"stage-a",
+      receipt_json:JSON.stringify({direction:"stage_output",stageId:"stage-a"})});
+    const network=vi.fn(async()=>{throw new Error("unexpected external fetch");});
+    vi.stubGlobal("fetch",network as typeof fetch);
+
+    const response=await f.send("/computers/computer-a/artifact-transfers/xfer-staged-publish/publish","POST");
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({transfer:{id:"xfer-staged-publish",status:"published",receipt:{stageId:"stage-a",publicationId:"publication-new"}}});
+    expect(f.db.transfers.get("xfer-staged-publish")).toMatchObject({status:"published"});
+    expect(workspaceRequests.map(request=>request.operation)).toEqual(["publish","close"]);
+    expect(workspaceRequests[0]).toMatchObject({sessionId:"ws_12345678-1234-1234-1234-123456789012",stageId:"stage-a",
+      baseRevision:9,fence:2,allocationGeneration:1,idempotencyKey:"agent37-artifact:xfer-staged-publish"});
+    expect(network).not.toHaveBeenCalled();
+  });
+
   it("refuses artifact publication when the staged transfer is bound to an older allocation",async()=>{
     const f=await setup({state:"running",workspace:true});
     f.db.transfers.set("xfer-stale",{id:"xfer-stale",tenant_id:"tenant-a",owner_id:"user-a",computer_id:"computer-a",
