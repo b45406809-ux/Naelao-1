@@ -162,6 +162,37 @@ describe("sandbox control plane boundary", () => {
     );
     expect(response.status).toBe(403);
   });
+
+  it("rejects missing idempotency keys and malformed create JSON before D1 access", async () => {
+    const secret = "sandbox-test-platform-secret";
+    const token = await mintInternalToken(secret, "tenant_1");
+    let dbCalls = 0;
+    const db = { prepare: () => { dbCalls += 1; throw new Error("unexpected_database_access"); } } as unknown as D1Database;
+    const env = { PLATFORM_DB: db, PLATFORM_SECRET: secret };
+    const send = (body: string, withKey: boolean) => app.fetch(new Request("http://sandbox/computers", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-naelao-tenant-id": "tenant_1",
+        "x-naelao-user-id": "user_1",
+        "x-naelao-role": "owner",
+        "x-naelao-internal-token": token,
+        ...(withKey ? { "idempotency-key": "synthetic-create-input" } : {}),
+      },
+      body,
+    }), env);
+
+    const missingKey = await send(JSON.stringify({ scope: {} }), false);
+    expect(missingKey.status).toBe(400);
+    expect(await missingKey.json()).toMatchObject({ error_code: "idempotency_key_required" });
+    expect(dbCalls).toBe(0);
+
+    const malformed = await send("{", true);
+    expect(malformed.status).toBe(400);
+    expect(await malformed.json()).toMatchObject({ error_code: "invalid_json" });
+    expect(dbCalls).toBe(0);
+  });
+
   it("stores only a scoped config and replays identical creates idempotently", async () => {
     const secret = "sandbox-test-platform-secret";
     const token = await mintInternalToken(secret, "tenant_1");
