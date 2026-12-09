@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import knowledgeWorker from "../../workers/knowledge/src/index.js";
 import { mintInternalToken } from "@naelao/http";
 
@@ -11,6 +11,17 @@ import { mintInternalToken } from "@naelao/http";
 
 const SECRET = "test-platform-secret";
 const execCtx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
+
+let originalFetch: typeof fetch;
+beforeEach(() => {
+  originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    throw new Error(`Unexpected external fetch in synthetic KB tenant fixture: ${String(input)}`);
+  };
+});
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
 
 function makeEnv(opts: { ownerTenantId: string; vectorizeQuery: ReturnType<typeof vi.fn> }) {
   const db = {
@@ -36,7 +47,6 @@ function makeEnv(opts: { ownerTenantId: string; vectorizeQuery: ReturnType<typeo
     },
   };
   const kv = { async get() { return null; }, async put() {}, async delete() {} };
-  const ai = { async run() { return { data: [{ embedding: new Array(8).fill(0.1) }] }; } };
   const vectors = { query: opts.vectorizeQuery };
   return {
     PLATFORM_SECRET: SECRET,
@@ -45,7 +55,17 @@ function makeEnv(opts: { ownerTenantId: string; vectorizeQuery: ReturnType<typeo
     KB_CACHE: kv,
     KB_VECTORS: vectors,
     KB_BUCKET: { async get() { return null; } },
-    AI: ai,
+    OPENROUTER_API_KEY: "synthetic-kb-tenant-isolation-key",
+    OPENROUTER_FETCH: async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) !== "https://openrouter.ai/api/v1/embeddings" || init?.method !== "POST") {
+        throw new Error(`Unexpected synthetic embedding request: ${String(input)}`);
+      }
+      const body = JSON.parse(String(init.body)) as { model?: string; input?: string[] };
+      if (body.model !== "baai/bge-large-en-v1.5" || !Array.isArray(body.input)) {
+        throw new Error("Unexpected model or input in synthetic embedding fixture");
+      }
+      return Response.json({ data: body.input.map((_, index) => ({ index, embedding: new Array(1024).fill(0.1) })) });
+    },
   };
 }
 
