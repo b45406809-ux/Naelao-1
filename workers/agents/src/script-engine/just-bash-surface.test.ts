@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import shellCompatCorpus from "../../../../tests/fixtures/shell-compat/cases.json";
 import { ScriptToolSurface, workerAnswers } from "./tool-surface.js";
 import { workspacePrefix } from "./types.js";
 import type { ScriptEngineEnv } from "./types.js";
@@ -19,6 +20,43 @@ function memoryBucket() {
 }
 
 describe("Bash tool with just-bash enabled", () => {
+  it("keeps supported corpus commands on the active Tier 1 route without fallback receipts", async () => {
+    type CompatCase = { id: string; command: string; files: Record<string, string>; stdout: string; exitCode: number };
+    const cases = (shellCompatCorpus as { cases: CompatCase[] }).cases;
+    const fallbackReceipts: string[] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => {
+      const receipt = args.map(String).join(" ");
+      if (receipt.startsWith("[shell] just-bash fallback")) fallbackReceipts.push(receipt);
+    };
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () => { throw new Error("unexpected network access in shell corpus fixture"); }) as typeof fetch;
+    try {
+      for (const item of cases) {
+        const bucket = memoryBucket();
+        const env = {
+          scriptsBucket: bucket, spaceId: "space", agentId: "agent", tenantId: "tenant",
+          justBashEnabled: true, airGappedOnly: true,
+          withProjectWorkspaceMutation: async <T>(operation: () => Promise<T>) => operation(),
+        } as unknown as ScriptEngineEnv;
+        const prefix = workspacePrefix(env);
+        for (const [path, contents] of Object.entries(item.files)) {
+          await bucket.put(`${prefix}${path}`, new TextEncoder().encode(contents));
+        }
+        const result = await new ScriptToolSurface(env, ["code-exec"]).run("Bash", { commands: item.command });
+        if (item.exitCode === 0) {
+          expect(result, item.id).toMatchObject({ ok: true, output: { stdout: item.stdout, shell: "just-bash" } });
+        } else {
+          expect(result, item.id).toMatchObject({ ok: false, tier: 1, actual_tier: 1 });
+        }
+      }
+    } finally {
+      console.warn = originalWarn;
+      globalThis.fetch = originalFetch;
+    }
+    expect(fallbackReceipts).toEqual([]);
+  });
+
   it("lets heredocs through the legacy pre-checks to the interpreter", async () => {
     const env = { scriptsBucket: memoryBucket(), spaceId: "space", agentId: "agent", tenantId: "tenant", justBashEnabled: true,
       withProjectWorkspaceMutation: async <T>(operation: () => Promise<T>) => operation() } as unknown as ScriptEngineEnv;
