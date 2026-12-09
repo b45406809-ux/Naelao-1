@@ -308,4 +308,29 @@ describe("Agent37 AgentPort share route idempotency", () => {
     expect(await conflict.json()).toMatchObject({ error_code: "agentport_operation_idempotency_conflict" });
     expect(f.requests).toHaveLength(dispatched);
   });
+
+  it("replays a revoked route without another AgentPort request", async () => {
+    const f = fixture();
+    const token = await mintInternalToken("platform-secret", "tenant-a");
+    const send = (path: string, key: string, body?: string) => app.fetch(new Request(`https://sandbox.test${path}`, {
+      method: "POST",
+      headers: {
+        ...(body === undefined ? {} : { "content-type": "application/json" }), "idempotency-key": key,
+        "x-naelao-tenant-id": "tenant-a", "x-naelao-user-id": "user-a", "x-naelao-role": "owner",
+        "x-naelao-internal-token": token,
+      },
+      ...(body === undefined ? {} : { body }),
+    }), f.env as never);
+
+    expect((await send("/computers/computer-a/agentport-share", "route-revoke-setup", JSON.stringify({ capabilities: ["agent37.exec"] }))).status).toBe(200);
+    const first = await send("/computers/computer-a/agentport-revoke", "route-revoke-idempotency");
+    expect(first.status).toBe(200);
+    expect(await first.json()).toMatchObject({ share: { revoked: true, alreadyUnlinked: false } });
+    const dispatched = f.requests.length;
+
+    const replay = await send("/computers/computer-a/agentport-revoke", "route-revoke-idempotency");
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toMatchObject({ share: { revoked: true, alreadyUnlinked: true } });
+    expect(f.requests).toHaveLength(dispatched);
+  });
 });
