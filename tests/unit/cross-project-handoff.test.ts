@@ -38,6 +38,10 @@ function ctxWith(changes: Array<{ path: string; operation: string; created?: boo
     env: {
       scriptsBucket: makeR2(), spaceId: "space-1", agentId: "naelao-agent", tenantId: "tenant-1",
       projectId: "project-1",
+      // The active project writer requires this dependency before it publishes
+      // workspace bytes. Event behavior is the subject of this fixture, so use
+      // a deterministic local barrier around the synthetic R2 operation.
+      withProjectWorkspaceMutation: async <T>(operation: () => Promise<T>) => operation(),
       onWorkspaceChange: (change: { path: string; operation: "write" | "delete"; created?: boolean }) => { changes.push(change); },
     },
   } as never;
