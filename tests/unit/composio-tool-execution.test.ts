@@ -26,6 +26,11 @@ const MIGRATIONS = [
   readFileSync(join(__dirname, "../../infra/migrations/0092_mcp_connector_provider_pin.sql"), "utf8"),
   readFileSync(join(__dirname, "../../infra/migrations/0075_phase1_runtime_security.sql"), "utf8"),
   readFileSync(join(__dirname, "../../infra/migrations/0076_connector_alias_hardening.sql"), "utf8"),
+  readFileSync(join(__dirname, "../../infra/migrations/0172_assistant_agentmail_accounts.sql"), "utf8"),
+  readFileSync(join(__dirname, "../../infra/migrations/0179_managed_services_control_plane.sql"), "utf8"),
+  readFileSync(join(__dirname, "../../infra/migrations/0181_managed_service_ownership_and_audit.sql"), "utf8"),
+  readFileSync(join(__dirname, "../../infra/migrations/0183_managed_service_reconciliation_schedule.sql"), "utf8"),
+  readFileSync(join(__dirname, "../../infra/migrations/0212_userport_agentport_connector_sync.sql"), "utf8"),
 ];
 
 function makeEnv(overrides: Record<string, unknown> = {}) {
@@ -93,7 +98,8 @@ describe("composio tool execution — real v3 API shape", () => {
     expect(await missing.json()).toMatchObject({ error_code: "scope_upgrade_required", card: { missing_scopes: ["email.send"] } });
     const listed = await aliasRequest(env, "");
     expect((await listed.json() as { data: unknown[] }).data).toHaveLength(1);
-    expect((await aliasRequest(env, `/${row.id}`, { method: "DELETE" })).status).toBe(200);
+    const deleted = await aliasRequest(env, `/${row.id}`, { method: "DELETE" });
+    expect({ status: deleted.status, body: await deleted.json() }).toEqual({ status: 200, body: { deleted: true } });
   });
 
   it("blocks nested sensitive data before any provider request", async () => {
