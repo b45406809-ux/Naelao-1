@@ -71,6 +71,11 @@ class DeleteD1 {
   }
 }
 
+class NoBillingDb {
+  calls = 0;
+  prepare() { this.calls += 1; throw new Error("unexpected_database_access"); }
+}
+
 describe("Sandboxes operation status route", () => {
   it("returns only the current owner's operation and hides foreign, deleted, and erased rows", async () => {
     const secret = "sandbox-operation-test-secret";
@@ -206,5 +211,35 @@ describe("Sandboxes estimate route", () => {
     });
     expect(payload.estimate.observedAt).toEqual(expect.stringMatching(/^\d{4}-\d\d-\d\dT/));
     expect((await request({ provider: "unknown", resources: { cpu: 2, memoryMiB: 4096, diskGiB: 4 }, allocatedPercent: 0.5 })).status).toBe(400);
+  });
+});
+
+describe("Sandboxes provider cost receipt operator routes", () => {
+  it("denies missing billing-operator proof before receipt database access", async () => {
+    const secret = "sandbox-receipt-route-test-secret";
+    const token = await mintInternalToken(secret, "tenant_1");
+    const db = new NoBillingDb();
+    const env = {
+      PLATFORM_DB: db as unknown as D1Database,
+      PLATFORM_SECRET: secret,
+      SANDBOX_BILLING_OPERATOR_SECRET: "synthetic-billing-operator-secret",
+    };
+    const headers = {
+      "x-naelao-tenant-id": "tenant_1",
+      "x-naelao-user-id": "user_1",
+      "x-naelao-role": "owner",
+      "x-naelao-internal-token": token,
+    };
+
+    const imported = await app.fetch(new Request("https://sandbox/ops/provider-cost-receipts", {
+      method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ receipts: [] }),
+    }), env);
+    const summarized = await app.fetch(new Request("https://sandbox/ops/provider-cost-receipts?provider=agent37&periodStart=2026-12-01&periodEnd=2027-01-01", {
+      headers,
+    }), env);
+
+    expect(imported.status).toBe(403);
+    expect(summarized.status).toBe(403);
+    expect(db.calls).toBe(0);
   });
 });
