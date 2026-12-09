@@ -76,6 +76,33 @@ class NoAccessD1 {
   prepare() { this.calls += 1; throw new Error("unexpected_database_access"); }
 }
 
+class ReconciliationD1 {
+  rows = new Map<string, Record<string, unknown>>();
+  writes = 0;
+  prepare(sql: string) {
+    let values: unknown[] = [];
+    const db = this;
+    const statement = {
+      bind(...bound: unknown[]) { values = bound; return statement; },
+      async run() {
+        if (!sql.includes("INSERT OR IGNORE INTO sandbox_billing_reconciliations")) throw new Error("unexpected_write");
+        db.writes += 1;
+        const key = values.slice(1, 6).join(":");
+        if (db.rows.has(key)) return { success: true, meta: { changes: 0 } };
+        db.rows.set(key, {
+          id: values[0], measured_micros: values[6], provider_micros: values[7], variance_micros: values[8], status: values[9],
+        });
+        return { success: true, meta: { changes: 1 } };
+      },
+      async first<T>() {
+        if (!sql.includes("FROM sandbox_billing_reconciliations")) throw new Error("unexpected_read");
+        return (db.rows.get(values.join(":")) ?? null) as T | null;
+      },
+    };
+    return statement;
+  }
+}
+
 class ConnectionD1 {
   readonly rows = new Map<string, { id: string; payload_hash: string }>();
   readonly writes: unknown[][] = [];
@@ -443,5 +470,45 @@ describe("Sandboxes billing reconciliation route", () => {
     expect((await request("viewer")).status).toBe(403);
     expect((await request("admin")).status).toBe(400);
     expect(db.calls).toBe(0);
+  });
+
+  it("keeps synthetic statement replays tenant-scoped and records no charge or settlement", async () => {
+    const secret = "sandbox-billing-route-test-secret";
+    const tokenA = await mintInternalToken(secret, "tenant_1");
+    const tokenB = await mintInternalToken(secret, "tenant_2");
+    const db = new ReconciliationD1();
+    const env = { PLATFORM_DB: db as unknown as D1Database, PLATFORM_SECRET: secret };
+    const body = JSON.stringify({
+      provider: "agent37", periodStart: "2026-11-01T00:00:00.000Z", periodEnd: "2026-12-01T00:00:00.000Z",
+      statementRef: "invoice-2026-11", measuredMicros: 1_000_000, providerMicros: 1_050_000,
+    });
+    const request = (tenantId: string, token: string, input = body) => app.fetch(new Request("https://sandbox/billing/reconcile", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-user-id": "user_1",
+        "x-naelao-role": "owner", "x-naelao-internal-token": token,
+      },
+      body: input,
+    }), env);
+
+    const first = await request("tenant_1", tokenA);
+    const firstResult = await first.json() as { id: string; status: string; varianceMicros: number; replay: boolean; requiresManualReview: boolean; autoSettlement: boolean };
+    expect(first.status).toBe(200);
+    expect(firstResult).toMatchObject({ status: "variance", varianceMicros: 50_000, replay: false, requiresManualReview: true, autoSettlement: false });
+    const replay = await request("tenant_1", tokenA);
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toMatchObject({ id: firstResult.id, status: "variance", varianceMicros: 50_000, replay: true, autoSettlement: false });
+
+    const otherTenant = await request("tenant_2", tokenB);
+    expect(otherTenant.status).toBe(200);
+    expect(await otherTenant.json()).toMatchObject({ status: "variance", replay: false, autoSettlement: false });
+    const changedAmount = await request("tenant_1", tokenA, JSON.stringify({
+      provider: "agent37", periodStart: "2026-11-01T00:00:00.000Z", periodEnd: "2026-12-01T00:00:00.000Z",
+      statementRef: "invoice-2026-11", measuredMicros: 1_000_000, providerMicros: 1_075_000,
+    }));
+    expect(changedAmount.status).toBe(409);
+    expect(await changedAmount.json()).toMatchObject({ error_code: "sandbox_billing_statement_conflict" });
+    expect(db.rows.size).toBe(2);
+    expect(db.writes).toBe(4);
   });
 });
