@@ -346,7 +346,7 @@ describe("Sandboxes provider connection create route", () => {
     const token = await mintInternalToken(secret, "tenant_1");
     const db = new ConnectionD1();
     const env = { PLATFORM_DB: db as unknown as D1Database, PLATFORM_SECRET: secret };
-    const request = () => app.fetch(new Request("https://sandbox/connections", {
+    const request = (apiKey = "synthetic-api-key") => app.fetch(new Request("https://sandbox/connections", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -356,7 +356,7 @@ describe("Sandboxes provider connection create route", () => {
         "x-naelao-role": "owner",
         "x-naelao-internal-token": token,
       },
-      body: JSON.stringify({ provider: "agent37", credentials: { apiKey: "synthetic-api-key", instanceKey: "synthetic-instance-key" }, region: "test-region" }),
+      body: JSON.stringify({ provider: "agent37", credentials: { apiKey, instanceKey: "synthetic-instance-key" }, region: "test-region" }),
     }), env);
 
     const created = await request();
@@ -370,6 +370,11 @@ describe("Sandboxes provider connection create route", () => {
     expect(db.writes[0]?.[10]).toBe("synthetic-connection-create-1");
     expect(db.writes[0]?.[8]).not.toBe("synthetic-api-key");
     expect(db.writes[0]?.[8]).not.toBe("synthetic-instance-key");
+
+    const conflict = await request("changed-synthetic-api-key");
+    expect(conflict.status).toBe(409);
+    expect(await conflict.json()).toMatchObject({ error_code: "idempotency_conflict" });
+    expect(db.writes).toHaveLength(1);
   });
 });
 
