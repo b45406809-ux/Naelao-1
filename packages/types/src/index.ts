@@ -351,3 +351,5 @@ export interface ManagedServiceOperationReceipt {
   resultRef?: string | null;
   errorCode?: string | null;
 }
+
+export * from "./bot-avatar.js";

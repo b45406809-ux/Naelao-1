@@ -1,4 +1,5 @@
 "use client";
+import { resolveOrigamiDropKey } from "@naelao/types";
 
 // Hire a bot creates one Bot/Project after its name, job, safe access defaults and review are set.
 
@@ -91,7 +92,7 @@ export default function ProjectsAllPage() {
 
           <section className="lp-bx-card lp-hire-main" aria-label={hired ? "Bot created" : STEPS[currentStep]}>
             <div className="lp-hire-who">
-              <LiveBotAvatar id={previewId} name={previewName} size={44} />
+              <LiveBotAvatar id={previewId} name={previewName} avatarKey={resolveOrigamiDropKey(previewId, hired?.avatar_key)} size={44} />
               <span>
                 <strong>{previewName}</strong>
                 <span>{(hired?.description ?? description.trim()) ? `“${hired?.description ?? description.trim()}”` : "Describe the job and it will draft its own plan in its first chat."}</span>

@@ -3,6 +3,7 @@
 import { botColor, initialOf } from "@/lib/bot-color";
 import { NaelaoBrand } from "@naelao/ui";
 import * as React from "react";
+import { LiveBotAvatar } from "./LivePage";
 import { LiveIcon, type LiveIconName } from "./icons";
 
 export interface LiveNavEntry {
@@ -16,6 +17,7 @@ export interface LiveBotEntry {
   id: string;
   name: string;
   status?: string;
+  avatarKey?: string | null | undefined;
   /** Status dot: "working" (green), "needs" (orange) or idle (grey). */
   tone?: "working" | "needs" | "idle";
   active?: boolean;
@@ -71,24 +73,10 @@ export interface LiveSidebarProps {
 
 const BOTS_SHOWN = 6;
 
-function Avatar({
-  id,
-  name,
-  size = 24,
-  tone,
-}: { id: string; name: string; size?: number; tone?: LiveBotEntry["tone"] }) {
-  const color = botColor(id);
+function Avatar({ id, name, avatarKey, tone }: { id: string; name: string; avatarKey?: string | null | undefined; tone?: LiveBotEntry["tone"] }) {
   return (
-    <span
-      className="lp-avatar"
-      style={{
-        width: size,
-        height: size,
-        background: color.hex,
-        fontSize: Math.max(10, Math.round(size * 0.45)),
-      }}
-    >
-      {initialOf(name)}
+    <span className="lp-avatar" style={{ width: 24, height: 24, background: "transparent" }}>
+      <LiveBotAvatar id={id} name={name} avatarKey={avatarKey} size={24} />
       {tone ? <span className={`lp-avatar-dot lp-dot-${tone}`} /> : null}
     </span>
   );
@@ -249,7 +237,7 @@ export function LiveSidebar(props: LiveSidebarProps) {
                     title={subtitle ? `${bot.name} · ${subtitle}` : bot.name}
                     aria-label={bot.name}
                   >
-                    <Avatar id={bot.id} name={bot.name} tone={bot.tone} />
+                    <Avatar id={bot.id} name={bot.name} avatarKey={bot.avatarKey} tone={bot.tone} />
                     <span className="lp-bot-text lp-text">
                       <strong>{bot.name}</strong>
                       {subtitle ? <span>{subtitle}</span> : null}

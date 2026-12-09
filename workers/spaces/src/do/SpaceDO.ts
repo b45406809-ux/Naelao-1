@@ -1,3 +1,4 @@
+import { isOrigamiDropKey, pickOrigamiDropKey } from "@naelao/types";
 import { assistantVoiceSettings } from "../assistant-voice-settings.js";
 import { buildBotTotals, buildDailyBotSeries, parseAnalyticsWindowDays, type BotTotalsRow, type DailyBotRow } from "./analytics-rollup.js";
 import { previewLegacyGroup, previewLegacySharedProject, type LegacyShareBotCandidate, type LegacyShareIssueCode } from "../bot-sharing-migration-preview.js";
@@ -10474,6 +10475,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       lifecycle?: "finite" | "continuous";
       template_mode?: TemplateMode;
       execution_ceiling?: number;
+      assign_default_avatar?: boolean;
     }>();
     if (!body.space_id || !body.name) {
       return Response.json(
@@ -10662,6 +10664,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         activeProjects
       );
     }
+    const avatarKey = body.assign_default_avatar && body.created_by && !featureKind && !alreadyExisted ? pickOrigamiDropKey() : null;
     const id = crypto.randomUUID();
     const now = new Date().toISOString();
     const allowedAgentIdsJson =
@@ -10676,8 +10679,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     try {
       execute(
         this.ctx.storage.sql as never,
-        `INSERT INTO projects (id, space_id, subspace_id, name, description, status, kind, is_singleton_kind, default_agent_id, max_threads, allowed_agent_ids, visibility, created_by, created_at, lifecycle, execution_ceiling, template_mode, viewport_config, daily_spend_cap_credits)
-         VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO projects (id, space_id, subspace_id, name, description, status, kind, is_singleton_kind, default_agent_id, max_threads, allowed_agent_ids, visibility, created_by, created_at, lifecycle, execution_ceiling, template_mode, viewport_config, daily_spend_cap_credits, avatar_key)
+         VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT DO NOTHING`,
         id,
         body.space_id,
@@ -10696,7 +10699,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         requestedTier,
         templateMode,
         JSON.stringify(viewportConfig),
-        dailySpendCapCredits
+        dailySpendCapCredits,
+        avatarKey
       );
     } catch (err) {
       // F-32: the partial unique index (space_id, kind) WHERE is_singleton_kind=1 fired — a
@@ -10738,9 +10742,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       execution_ceiling: number;
       template_mode: TemplateMode;
       viewport_config: string;
+      avatar_key: string | null;
     }>(
       this.ctx.storage.sql as never,
-      "SELECT id, name, status, default_agent_id, max_threads, allowed_agent_ids, visibility, created_by, created_at, kind, execution_ceiling, template_mode, viewport_config FROM projects WHERE space_id = ? AND subspace_id IS ? AND name = ?",
+      "SELECT id, name, status, default_agent_id, max_threads, allowed_agent_ids, visibility, created_by, created_at, kind, execution_ceiling, template_mode, viewport_config, avatar_key FROM projects WHERE space_id = ? AND subspace_id IS ? AND name = ?",
       body.space_id,
       subspaceId,
       body.name
@@ -10823,6 +10828,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           execution_ceiling: requestedTier,
           template_mode: templateMode,
           viewport_config: viewportConfig,
+          avatar_key: avatarKey,
         };
     return Response.json(
       // `created` distinguishes a genuine insert from the `ON CONFLICT(space_id, name) DO NOTHING`
@@ -11198,7 +11204,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   private async putProjectAvatar(projectId: string, request: Request): Promise<Response> {
     const body = await request.json<{ actor_user_id?: string; avatar_key?: unknown }>().catch(() => ({} as { actor_user_id?: string; avatar_key?: unknown }));
     const actorId = body.actor_user_id?.trim() ?? "";
-    const valid = typeof body.avatar_key === "string" && /^origami-drop:(drop|pebble|flame|cloud):(blue|violet|teal|pink)$/.test(body.avatar_key);
+    const valid = isOrigamiDropKey(body.avatar_key);
     if (!actorId || !valid) return Response.json({ error_code: "bad_request", message: "Choose a supported Origami Drop avatar" }, { status: 400 });
     const project = queryOne<{ space_id: string; created_by: string | null; status: string }>(this.ctx.storage.sql as never,
       "SELECT space_id,created_by,status FROM projects WHERE id=?", projectId);

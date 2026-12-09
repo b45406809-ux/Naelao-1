@@ -7602,7 +7602,7 @@ app.post("/spaces/:spaceId/projects", async (c) => {
   // never does) — see SpaceDO.createProject's fail-closed feature-kind gate.
   const res = await forwardToSpaceDO(
     stub, "/projects", "POST",
-    JSON.stringify({ ...createInput, space_id: spaceId, tenant_id: tenantId, created_by: identity.userId || undefined, system_caller: !identity.userId })
+    JSON.stringify({ ...createInput, space_id: spaceId, tenant_id: tenantId, created_by: identity.userId || undefined, system_caller: !identity.userId, assign_default_avatar: identity.role === "product_end_user" })
   );
   if(res.ok&&identity.userId&&c.env.AGENTS_WORKER){
     const created=await res.clone().json<{id:string}>();
