@@ -7,6 +7,8 @@ class OperationD1 {
   operations = [
     { id: "op_owned", tenant_id: "tenant_1", computer_id: "cmp_owned", operation: "start", status: "complete",
       error_code: null, result_json: '{"state":"running"}', updated_at: "2026-12-09T00:00:00.000Z" },
+    { id: "op_pending", tenant_id: "tenant_1", computer_id: "cmp_owned", operation: "start", status: "running",
+      error_code: null, result_json: null, updated_at: "2026-12-09T00:01:00.000Z" },
     { id: "op_other_tenant", tenant_id: "tenant_2", computer_id: "cmp_other_tenant", operation: "start", status: "complete" },
     { id: "op_other_owner", tenant_id: "tenant_1", computer_id: "cmp_other_owner", operation: "sleep", status: "complete" },
     { id: "op_deleted", tenant_id: "tenant_1", computer_id: "cmp_deleted", operation: "start", status: "complete" },
@@ -196,6 +198,29 @@ describe("Sandboxes operation status route", () => {
     expect(db.reads.every(read => read.sql.includes("workspace_erasure_tombstones"))).toBe(true);
     expect(db.reads.every(read => read.sql.includes("o.tenant_id=? AND c.owner_id=? AND c.deleted_at IS NULL"))).toBe(true);
     expect(db.reads[0]?.values).toEqual(["op_owned", "tenant_1", "user_1"]);
+  });
+
+  it("returns an in-flight operation as accepted with its current status", async () => {
+    const secret = "sandbox-operation-test-secret";
+    const token = await mintInternalToken(secret, "tenant_1");
+    const db = new OperationD1();
+    const env = { PLATFORM_DB: db as unknown as D1Database, PLATFORM_SECRET: secret };
+    const response = await app.fetch(new Request("https://sandbox/operations/op_pending", {
+      headers: {
+        "x-naelao-tenant-id": "tenant_1",
+        "x-naelao-user-id": "user_1",
+        "x-naelao-role": "owner",
+        "x-naelao-internal-token": token,
+      },
+    }), env);
+
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({ operation: {
+      id: "op_pending", type: "start", status: "running", errorCode: null, result: null,
+      updatedAt: "2026-12-09T00:01:00.000Z",
+    } });
+    expect(db.reads).toHaveLength(1);
+    expect(db.reads[0]?.values).toEqual(["op_pending", "tenant_1", "user_1"]);
   });
 });
 
