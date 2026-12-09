@@ -238,6 +238,35 @@ describe("sandbox control plane boundary", () => {
     }
   });
 
+  it("maps invalid usage windows before D1 and reports an unavailable ledger without estimates", async () => {
+    const secret = "sandbox-test-platform-secret";
+    const token = await mintInternalToken(secret, "tenant_1");
+    let dbCalls = 0;
+    const db = { prepare: () => { dbCalls += 1; throw new Error("synthetic_d1_unavailable"); } } as unknown as D1Database;
+    const env = { PLATFORM_DB: db, PLATFORM_SECRET: secret };
+    const send = (days: number) => app.fetch(new Request(`http://sandbox/usage?days=${days}`, {
+      headers: {
+        "x-naelao-tenant-id": "tenant_1",
+        "x-naelao-user-id": "user_1",
+        "x-naelao-role": "owner",
+        "x-naelao-internal-token": token,
+      },
+    }), env);
+
+    const invalid = await send(365);
+    expect(invalid.status).toBe(400);
+    expect(await invalid.json()).toMatchObject({ error_code: "sandbox_runtime_usage_invalid", message: "sandbox_runtime_usage_invalid" });
+    expect(dbCalls).toBe(0);
+
+    const unavailable = await send(30);
+    expect(unavailable.status).toBe(503);
+    const body = await unavailable.json() as Record<string, unknown>;
+    expect(body).toMatchObject({ error_code: "sandbox_runtime_usage_unavailable", message: "sandbox_runtime_usage_unavailable" });
+    expect(body).not.toHaveProperty("credits");
+    expect(body).not.toHaveProperty("allowance");
+    expect(dbCalls).toBe(1);
+  });
+
   it("lists active connections only for the authenticated tenant and owner", async () => {
     const secret = "sandbox-test-platform-secret";
     const token = await mintInternalToken(secret, "tenant_1");
