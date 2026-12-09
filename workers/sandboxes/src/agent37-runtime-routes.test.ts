@@ -24,6 +24,7 @@ class RuntimeDb {
   computer:Record<string,unknown>;
   connectionStatus="configured_unverified";
   failNextBatch=false;
+  workspaceErased=false;
   constructor(row:Record<string,unknown>){this.computer=row;}
   prepare(sql:string){return new Statement(this,sql);}
   first<T>(sql:string,values:unknown[]):T|null{
@@ -37,7 +38,7 @@ class RuntimeDb {
     if(sql.includes("FROM sandbox_executions")&&sql.includes("idempotency_key"))return ([...this.executions.values()].find(row=>row.computer_id===values[0]&&row.idempotency_key===values[1])??null) as T|null;
     if(sql.includes("FROM sandbox_artifact_transfers a")&&sql.includes("JOIN sandbox_computers c")){
       const row=this.transfers.get(String(values[0]));
-      return row&&row.tenant_id===values[1]&&row.owner_id===values[2]&&row.computer_id===values[3]&&this.computer.deleted_at==null
+      return row&&row.tenant_id===values[1]&&row.owner_id===values[2]&&row.computer_id===values[3]&&this.computer.deleted_at==null&&!this.workspaceErased
         ?{...row,created_at:row.created_at??"2026-12-09T00:00:00.000Z",updated_at:row.updated_at??"2026-12-09T00:00:00.000Z"} as T:null;
     }
     if(sql.includes("FROM sandbox_artifact_transfers")&&sql.includes("WHERE id=? AND tenant_id=? AND owner_id=? AND computer_id=?")){
@@ -526,6 +527,8 @@ describe("Agent37 runtime caller",()=>{
     expect(await owned.json()).toMatchObject({transfer:{id:"xfer-read",status:"staged",receipt:{stageId:"agent37-xfer-read"}}});
     expect(await f.send("/computers/computer-a/artifact-transfers/xfer-read","GET",undefined,{"x-naelao-user-id":"user-b"})).toMatchObject({status:404});
     expect(await f.send("/computers/computer-b/artifact-transfers/xfer-read","GET")).toMatchObject({status:404});
+    f.db.workspaceErased=true;
+    expect(await f.send("/computers/computer-a/artifact-transfers/xfer-read","GET")).toMatchObject({status:404});
   });
 
   it("replays a published artifact receipt without another workspace or provider dispatch",async()=>{
