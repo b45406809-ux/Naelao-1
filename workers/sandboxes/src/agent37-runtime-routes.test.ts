@@ -426,6 +426,11 @@ describe("Agent37 runtime caller",()=>{
     expect(reconciled.status).toBe(200);
     expect(await reconciled.json()).toMatchObject({execution:{id:result.execution.id,status:"succeeded",stdout:"done"}});
     expect(execCalls).toBe(2);expect(names[0]).toBe(names[1]);
+
+    const replay=await f.send(`/computers/computer-a/executions/${result.execution.id}/reconcile`,"POST");
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toMatchObject({execution:{id:result.execution.id,status:"succeeded",stdout:"done"}});
+    expect(execCalls).toBe(2);
   });
 
   it("denies viewer execution before recording or dispatching a command",async()=>{
