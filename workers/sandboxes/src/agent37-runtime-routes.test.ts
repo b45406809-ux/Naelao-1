@@ -215,6 +215,12 @@ describe("Agent37 runtime caller",()=>{
     expect(f.db.computer).toMatchObject({state:targetState,active_operation_id:null});
     expect(f.db.allocation).toMatchObject({status:targetState==="running"?"active":"sleeping"});
     expect([...f.db.operations.values()].find(row=>row.id===operationId)).toMatchObject({status:"complete"});
+
+    const replay=await f.send(`/computers/computer-a/operations/${operationId}/reconcile`,"POST",JSON.stringify({confirm:true}));
+    expect(replay.status).toBe(409);
+    expect(await replay.json()).toMatchObject({error_code:"transition_not_reconcilable"});
+    expect(requests).toHaveLength(1);
+    expect(f.db.computer).toMatchObject({state:targetState,active_operation_id:null});
   });
 
   it("keeps an indeterminate transition unresolved when provider state does not match",async()=>{
