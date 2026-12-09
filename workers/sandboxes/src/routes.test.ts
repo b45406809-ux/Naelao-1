@@ -71,7 +71,7 @@ class DeleteD1 {
   }
 }
 
-class NoBillingDb {
+class NoAccessD1 {
   calls = 0;
   prepare() { this.calls += 1; throw new Error("unexpected_database_access"); }
 }
@@ -218,7 +218,7 @@ describe("Sandboxes provider cost receipt operator routes", () => {
   it("denies missing billing-operator proof before receipt database access", async () => {
     const secret = "sandbox-receipt-route-test-secret";
     const token = await mintInternalToken(secret, "tenant_1");
-    const db = new NoBillingDb();
+    const db = new NoAccessD1();
     const env = {
       PLATFORM_DB: db as unknown as D1Database,
       PLATFORM_SECRET: secret,
@@ -240,6 +240,31 @@ describe("Sandboxes provider cost receipt operator routes", () => {
 
     expect(imported.status).toBe(403);
     expect(summarized.status).toBe(403);
+    expect(db.calls).toBe(0);
+  });
+});
+
+describe("Sandboxes template disable operator route", () => {
+  it("denies missing runtime-operator proof before any template mutation", async () => {
+    const secret = "sandbox-template-route-test-secret";
+    const token = await mintInternalToken(secret, "tenant_1");
+    const db = new NoAccessD1();
+    const response = await app.fetch(new Request("https://sandbox/operator/templates/node/2026-11/disable", {
+      method: "POST",
+      headers: {
+        "x-naelao-tenant-id": "tenant_1",
+        "x-naelao-user-id": "user_1",
+        "x-naelao-role": "owner",
+        "x-naelao-internal-token": token,
+        "x-runtime-operator-id": "synthetic-operator",
+      },
+    }), {
+      PLATFORM_DB: db as unknown as D1Database,
+      PLATFORM_SECRET: secret,
+      SANDBOX_RUNTIME_OPERATOR_SECRET: "synthetic-runtime-operator-secret",
+    });
+
+    expect(response.status).toBe(403);
     expect(db.calls).toBe(0);
   });
 });
