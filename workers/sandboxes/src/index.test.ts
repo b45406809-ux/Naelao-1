@@ -589,11 +589,14 @@ describe("sandbox control plane boundary", () => {
     const body = JSON.stringify({ digest: `sha256:${"a".repeat(64)}`, constraints: { provider: "agent37", region: "us", instanceType: "default",
       capabilities: ["exec", "files"], resources: [{ cpu: 2, memoryMiB: 4096, minDiskGiB: 2, maxDiskGiB: 12 }] },
       evidenceUrls: ["https://www.agent37.com/docs/agents-api/instances/create"], validUntil: new Date(Date.now()+24*60*60_000).toISOString(), reason: "Reviewed current provider contract." });
-    const send = (operator: string) => app.fetch(new Request("http://sandbox/operator/templates/node/2026-11/verify", { method: "POST", headers: {
+    const send = (operator: string, withToken = true) => app.fetch(new Request("http://sandbox/operator/templates/node/2026-11/verify", { method: "POST", headers: {
       "content-type":"application/json", "x-naelao-tenant-id":"tenant_1", "x-naelao-user-id":"operator_1", "x-naelao-role":"member",
-      "x-naelao-internal-token":token, "x-runtime-operator-secret":operator, "x-runtime-operator-id":"ops_1",
+      ...(withToken ? { "x-naelao-internal-token":token } : {}), "x-runtime-operator-secret":operator, "x-runtime-operator-id":"ops_1",
     }, body }), env);
+    expect((await send(operatorSecret, false)).status).toBe(403);
+    expect(db.writes).toHaveLength(0);
     expect((await send("wrong-secret")).status).toBe(403);
+    expect(db.writes).toHaveLength(0);
     const accepted = await send(operatorSecret);
     expect(accepted.status).toBe(201);
     expect(await accepted.json()).toMatchObject({ templateId:"node", version:"2026-11", status:"verified" });
