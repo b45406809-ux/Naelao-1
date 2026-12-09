@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import knowledgeWorker from "../../workers/knowledge/src/index.js";
 import { mintInternalToken } from "@naelao/http";
 
@@ -14,6 +14,17 @@ import { mintInternalToken } from "@naelao/http";
 
 const SECRET = "test-platform-secret";
 const execCtx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
+
+let originalFetch: typeof fetch;
+beforeEach(() => {
+  originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => {
+    throw new Error(`Unexpected external fetch in synthetic KB tenant fixture: ${String(input)}`);
+  };
+});
+afterEach(() => {
+  globalThis.fetch = originalFetch;
+});
 
 function makeEnv(opts: {
   ownerTenantId: string;
@@ -32,6 +43,7 @@ function makeEnv(opts: {
         },
         async first() {
           if (/SELECT config_json FROM spaces/.test(sql)) return { config_json: "{}" };
+          if (/SELECT generation FROM kb_search_cache_freshness/.test(sql)) return { generation: 1 };
           if (/FROM spaces s JOIN orgs o/.test(sql) || /FROM spaces WHERE/.test(sql)) {
             const args = (stmt as unknown as { _args: unknown[] })._args;
             const [, tenantId] = args;
@@ -70,7 +82,6 @@ function makeEnv(opts: {
   // The shape CF's embedding model REALLY returns: a flat number[][], not Array<{embedding}>.
   // This double used to assert the object form, which agreed with the code rather than with
   // Cloudflare and is precisely why a broken ingestion path went unnoticed.
-  const ai = { async run() { return { data: [new Array(8).fill(0.1)], shape: [1, 8] }; } };
   // One real match, so search actually produces a result and the caching path this test is
   // about is genuinely exercised (an empty result is deliberately not cached).
   const vectors = {
@@ -83,6 +94,7 @@ function makeEnv(opts: {
     ENVIRONMENT: "test",
     PLATFORM_DB: db,
     KB_CACHE: kv,
+    SEMANTIC_CACHE_KV: kv,
     KB_VECTORS: vectors,
     KB_BUCKET: {
       async get(key: string) {
@@ -98,7 +110,18 @@ function makeEnv(opts: {
       async list() { return { objects: [], truncated: false }; },
       async delete() {},
     },
-    AI: ai,
+    OPENROUTER_API_KEY: "synthetic-kb-tenant-routes-key",
+    KNOWLEDGE_RESPONSE_CACHE_ENABLED: "true",
+    OPENROUTER_FETCH: async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) !== "https://openrouter.ai/api/v1/embeddings" || init?.method !== "POST") {
+        throw new Error(`Unexpected synthetic embedding request: ${String(input)}`);
+      }
+      const body = JSON.parse(String(init.body)) as { model?: string; input?: string[] };
+      if (body.model !== "baai/bge-large-en-v1.5" || !Array.isArray(body.input)) {
+        throw new Error("Unexpected model or input in synthetic embedding fixture");
+      }
+      return Response.json({ data: body.input.map((_, index) => ({ index, embedding: new Array(1024).fill(0.1) })) });
+    },
   };
 }
 
