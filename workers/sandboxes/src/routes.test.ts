@@ -215,6 +215,37 @@ class DeniedConnectionD1 {
   }
 }
 
+class OwnedConnectionDeleteD1 {
+  readonly reads: Array<{ sql: string; values: unknown[] }> = [];
+  readonly writes: Array<{ sql: string; values: unknown[] }> = [];
+  prepare(sql: string) {
+    let values: unknown[] = [];
+    const db = this;
+    const statement = {
+      bind(...bound: unknown[]) { values = bound; return statement; },
+      async first<T>() {
+        db.reads.push({ sql, values });
+        if (sql.includes("FROM sandbox_connections") && sql.includes("WHERE id=? AND tenant_id=? AND owner_id=?")
+          && values[0] === "conn_owned" && values[1] === "tenant_1" && values[2] === "user_1")
+          return { id: "conn_owned", status: "active" } as T;
+        if (sql.includes("FROM sandbox_provider_deletion_operations") && sql.includes("WHERE connection_id=?")) return null as T | null;
+        throw new Error("unexpected_read");
+      },
+      async all<T>() {
+        db.reads.push({ sql, values });
+        if ((sql.includes("FROM sandbox_computers") && sql.includes("WHERE connection_id=?"))
+          || sql.includes("FROM sandbox_agentport_shares s JOIN sandbox_computers c")) return { results: [] as T[] };
+        throw new Error("unexpected_scan");
+      },
+      async run() {
+        db.writes.push({ sql, values });
+        return { success: true, meta: { changes: 1 } };
+      },
+    };
+    return statement;
+  }
+}
+
 describe("Sandboxes operation status route", () => {
   it("returns only the current owner's operation and hides foreign, deleted, and erased rows", async () => {
     const secret = "sandbox-operation-test-secret";
@@ -760,6 +791,41 @@ describe("Sandboxes provider connection delete route", () => {
     expect(db.reads[0]?.values).toEqual(["conn_private", "tenant_1", "user_2"]);
     expect(db.scans).toBe(0);
     expect(db.writes).toBe(0);
+  });
+
+  it("revokes the current owner's unused connection and clears credentials without provider dispatch", async () => {
+    const secret = "sandbox-connection-delete-test-secret";
+    const token = await mintInternalToken(secret, "tenant_1");
+    const db = new OwnedConnectionDeleteD1();
+    const providerCalls: Request[] = [];
+    const response = await app.fetch(new Request("https://sandbox/connections/conn_owned", {
+      method: "DELETE",
+      headers: {
+        "x-naelao-tenant-id": "tenant_1",
+        "x-naelao-user-id": "user_1",
+        "x-naelao-role": "owner",
+        "x-naelao-internal-token": token,
+      },
+    }), {
+      PLATFORM_DB: db as unknown as D1Database,
+      PLATFORM_SECRET: secret,
+      AGENTPORT_WORKER: { fetch: async (request: Request) => { providerCalls.push(request); return new Response("{}", { status: 200 }); } } as unknown as Fetcher,
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ revoked: true, cleanup: "complete", credentialsRetainedForCleanup: false });
+    expect(db.reads[0]).toMatchObject({
+      sql: expect.stringContaining("WHERE id=? AND tenant_id=? AND owner_id=?"),
+      values: ["conn_owned", "tenant_1", "user_1"],
+    });
+    expect(db.reads.some(read => read.sql.includes("FROM sandbox_computers") && read.sql.includes("WHERE connection_id=?"))).toBe(true);
+    expect(db.reads.some(read => read.sql.includes("FROM sandbox_agentport_shares s JOIN sandbox_computers c"))).toBe(true);
+    expect(db.writes.map(write => write.sql)).toEqual(expect.arrayContaining([
+      expect.stringContaining("UPDATE sandbox_connections SET status='revoked'"),
+      expect.stringContaining("UPDATE sandbox_connections SET credential_ciphertext=NULL,credential_iv=NULL"),
+    ]));
+    expect(db.writes.some(write => write.values.includes("tenant_1") && write.values.includes("conn_owned"))).toBe(true);
+    expect(providerCalls).toHaveLength(0);
   });
 });
 
