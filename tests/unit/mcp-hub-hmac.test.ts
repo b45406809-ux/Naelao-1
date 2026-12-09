@@ -16,6 +16,14 @@ const MIGRATIONS = [
   readFileSync(join(__dirname, "../../infra/migrations/0012_mcp_servers.sql"), "utf8"),
   readFileSync(join(__dirname, "../../infra/migrations/0037_mcp_servers_auth.sql"), "utf8"),
   readFileSync(join(__dirname, "../../infra/migrations/0060_mcp_server_connector_provider.sql"), "utf8"),
+  readFileSync(join(__dirname, "../../infra/migrations/0092_mcp_connector_provider_pin.sql"), "utf8"),
+  readFileSync(join(__dirname, "../../infra/migrations/0075_phase1_runtime_security.sql"), "utf8"),
+  readFileSync(join(__dirname, "../../infra/migrations/0076_connector_alias_hardening.sql"), "utf8"),
+  readFileSync(join(__dirname, "../../infra/migrations/0172_assistant_agentmail_accounts.sql"), "utf8"),
+  readFileSync(join(__dirname, "../../infra/migrations/0179_managed_services_control_plane.sql"), "utf8"),
+  readFileSync(join(__dirname, "../../infra/migrations/0181_managed_service_ownership_and_audit.sql"), "utf8"),
+  readFileSync(join(__dirname, "../../infra/migrations/0183_managed_service_reconciliation_schedule.sql"), "utf8"),
+  readFileSync(join(__dirname, "../../infra/migrations/0212_userport_agentport_connector_sync.sql"), "utf8"),
 ];
 
 function makeEnv(overrides: Record<string, unknown> = {}) {
