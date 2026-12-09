@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { Sidebar, TopBar, useTheme, type SidebarNavEntry } from "@naelao/ui";
+import { NaelaoBrandMark } from "@naelao/ui";
 import { useAuth } from "@/lib/auth-provider";
 import { listApiKeys, withErrorRef } from "@/lib/api";
 import { listPlanClasses } from "@/lib/plan-classes-api";
@@ -95,7 +96,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         primaryNav={canEditPlans ? [...NAV_ITEMS.slice(0, 3), PLAN_CLASSES_NAV, ...NAV_ITEMS.slice(3)] : NAV_ITEMS}
       />
       <div id="main">
-        <TopBar left={<span style={{ fontSize: 13, color: "var(--text2)" }}>Naelao Dashboard</span>}>
+        <TopBar left={<span style={{ display: "inline-flex", alignItems: "center", gap: 7, fontSize: 13, color: "var(--text2)" }}><NaelaoBrandMark size={24} />Naelao Dashboard</span>}>
           <span style={{ fontSize: 13, color: "var(--text2)" }}>{claims?.email ?? ""}</span>
           <button type="button" disabled={loggingOut} onClick={() => void handleLogout()} className="btn btn-secondary">{loggingOut ? "Logging out…" : "Logout"}</button>
         </TopBar>

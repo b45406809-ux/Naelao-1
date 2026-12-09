@@ -3,6 +3,7 @@ import { NavItem, HistoryItem } from "./NavItem";
 import { SpaceSwitcher, type SpaceSwitcherEntry } from "./SpaceSwitcher";
 import { PlusIcon, ChevronRightIcon, MoreIcon } from "./icons";
 import type { IconName } from "./icons";
+import { NaelaoBrand } from "./NaelaoBrand";
 
 export interface SidebarNavEntry {
   key: string;
@@ -109,17 +110,7 @@ export function Sidebar({
   return (
     <nav id="sidebar" className={[iconOnly ? "icon-only" : "", mobileOpen ? "mobile-open" : ""].filter(Boolean).join(" ") || undefined}>
       <div className="sidebar-logo">
-        <div className="logo-mark">
-          <svg viewBox="0 0 14 14">
-            <path d="M7 1L12.5 4.25V10.75L7 14L1.5 10.75V4.25L7 1Z" />
-          </svg>
-        </div>
-        <span
-          className="sidebar-text"
-          style={{ fontFamily: "'DM Sans',sans-serif", fontSize: 15, fontWeight: 600, letterSpacing: "-0.01em" }}
-        >
-          {brandName}
-        </span>
+        <NaelaoBrand wordmark={brandName} size={28} />
       </div>
 
       {onToggleCollapse && (

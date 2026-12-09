@@ -9,6 +9,7 @@
 import { useEffect, useState, FormEvent, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { NaelaoBrandMark } from "@naelao/ui";
 import { requestPasswordReset, resetPassword, withErrorRef } from "@/lib/api";
 
 function ResetPasswordInner() {
@@ -73,9 +74,7 @@ function ResetPasswordInner() {
     <div className="min-h-screen bg-gradient-to-br from-brand-50 to-brand-100 flex items-center justify-center px-4">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-brand-600 mb-4">
-            <span className="text-white text-2xl font-bold">N</span>
-          </div>
+          <div className="inline-flex items-center justify-center w-16 h-16 mb-4"><NaelaoBrandMark size={64} /></div>
           <h1 className="text-3xl font-bold text-gray-900">Reset your password</h1>
         </div>
 

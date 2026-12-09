@@ -1,3 +1,5 @@
+import { NaelaoBrand } from "@naelao/ui";
+
 export default function IndexPage() {
   return (
     <div
@@ -12,7 +14,7 @@ export default function IndexPage() {
         padding: 24,
       }}
     >
-      <h1 style={{ fontFamily: "'DM Sans',sans-serif", fontWeight: 600, fontSize: 28 }}>Naelao</h1>
+      <h1 style={{ margin: 0 }}><NaelaoBrand size={40} wordmark="Naelao" /></h1>
       <p style={{ color: "var(--text2)" }}>Visit your product at /p/&lt;your-product-slug&gt;.</p>
     </div>
   );

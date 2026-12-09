@@ -1,6 +1,7 @@
 "use client";
 
 import { botColor, initialOf } from "@/lib/bot-color";
+import { NaelaoBrand } from "@naelao/ui";
 import * as React from "react";
 import { LiveIcon, type LiveIconName } from "./icons";
 
@@ -115,11 +116,11 @@ export function LiveSidebar(props: LiveSidebarProps) {
             title="Open sidebar"
             onClick={props.onToggleCollapse}
           >
-            {initialOf(props.brandName).toLowerCase()}
+            <NaelaoBrand wordmark="" size={30} />
           </button>
         ) : (
           <>
-            <span className="lp-brand lp-wordmark">{props.brandName.toLowerCase()}</span>
+            <NaelaoBrand className="lp-brand lp-wordmark" wordmark={props.brandName.toLowerCase()} size={30} />
             <span className="lp-head-tools">
               <button
                 type="button"

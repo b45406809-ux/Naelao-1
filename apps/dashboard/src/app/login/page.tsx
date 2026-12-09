@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-provider";
 import { withErrorRef } from "@/lib/api";
+import { NaelaoBrandMark } from "@naelao/ui";
 
 export default function LoginPage() {
   const { login, isAuthenticated } = useAuth();
@@ -37,9 +38,7 @@ export default function LoginPage() {
     <div className="min-h-screen bg-gradient-to-br from-brand-50 to-brand-100 flex items-center justify-center px-4">
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-brand-600 mb-4">
-            <span className="text-white text-2xl font-bold">N</span>
-          </div>
+          <div className="inline-flex items-center justify-center w-16 h-16 mb-4"><NaelaoBrandMark size={64} /></div>
           <h1 className="text-3xl font-bold text-gray-900">Naelao</h1>
           <p className="text-gray-500 mt-1">Naelao team console</p>
         </div>
