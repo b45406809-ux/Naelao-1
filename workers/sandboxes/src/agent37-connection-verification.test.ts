@@ -148,6 +148,21 @@ describe("Agent37 connection verification", () => {
     expect(f.writes).toHaveLength(0);
   });
 
+  it("requires fresh control-plane verification before reading provider usage", async () => {
+    const f = await setup();
+    f.connection.credential_check_status = "verified";
+    f.connection.control_plane_verified_at = new Date(Date.now() - 25 * 60 * 60_000).toISOString();
+    const fetcher = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", fetcher);
+
+    const response = await f.getUsage("2026-11-01", "2026-11-02");
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error_code: "agent37_control_plane_credentials_need_verification" });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(f.writes).toHaveLength(0);
+  });
+
   it("accepts the maximum 89-day provider usage period and records only its scoped snapshot", async () => {
     const f = await setup();
     f.connection.credential_check_status = "verified";
