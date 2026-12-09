@@ -35,6 +35,11 @@ class RuntimeDb {
     if(sql.includes("FROM sandbox_operations")&&sql.includes("WHERE id=?"))return ([...this.operations.values()].find(row=>row.id===values[0])??null) as T|null;
     if(sql.includes("FROM sandbox_operations")&&sql.includes("idempotency_key"))return (this.operations.get(`${values[0]}:${values[1]}`)??null) as T|null;
     if(sql.includes("FROM sandbox_executions")&&sql.includes("idempotency_key"))return ([...this.executions.values()].find(row=>row.computer_id===values[0]&&row.idempotency_key===values[1])??null) as T|null;
+    if(sql.includes("FROM sandbox_artifact_transfers a")&&sql.includes("JOIN sandbox_computers c")){
+      const row=this.transfers.get(String(values[0]));
+      return row&&row.tenant_id===values[1]&&row.owner_id===values[2]&&row.computer_id===values[3]&&this.computer.deleted_at==null
+        ?{...row,created_at:row.created_at??"2026-12-09T00:00:00.000Z",updated_at:row.updated_at??"2026-12-09T00:00:00.000Z"} as T:null;
+    }
     if(sql.includes("FROM sandbox_artifact_transfers")&&sql.includes("WHERE computer_id=? AND idempotency_key=?"))return ([...this.transfers.values()].find(row=>row.computer_id===values[0]&&row.idempotency_key===values[1])??null) as T|null;
     if(sql.includes("FROM sandbox_executions")&&sql.includes("WHERE id=?"))return this.executions.get(String(values[0])) as T|null;
     if(sql.includes("FROM sandbox_artifact_transfers")&&sql.includes("WHERE id=?"))return this.transfers.get(String(values[0])) as T|null;
@@ -489,6 +494,19 @@ describe("Agent37 runtime caller",()=>{
     expect(await response.json()).toMatchObject({transfer:{id:"xfer-replay",status:"staged",receipt:{stageId:"agent37-xfer-replay"}}});
     expect(f.workspaceOperations).toEqual([]);
     expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("reads an artifact-transfer receipt only through its matching tenant owner and computer",async()=>{
+    const f=await setup();
+    f.db.transfers.set("xfer-read",{id:"xfer-read",tenant_id:"tenant-a",owner_id:"user-a",computer_id:"computer-a",direction:"stage_output",
+      status:"staged",receipt_json:JSON.stringify({stageId:"agent37-xfer-read"}),error_code:null});
+
+    const owned=await f.send("/computers/computer-a/artifact-transfers/xfer-read","GET");
+
+    expect(owned.status).toBe(200);
+    expect(await owned.json()).toMatchObject({transfer:{id:"xfer-read",status:"staged",receipt:{stageId:"agent37-xfer-read"}}});
+    expect(await f.send("/computers/computer-a/artifact-transfers/xfer-read","GET",undefined,{"x-naelao-user-id":"user-b"})).toMatchObject({status:404});
+    expect(await f.send("/computers/computer-b/artifact-transfers/xfer-read","GET")).toMatchObject({status:404});
   });
 
   it("refuses artifact publication when the staged transfer is bound to an older allocation",async()=>{
