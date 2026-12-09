@@ -568,7 +568,11 @@ app.post("/estimates", async (c) => {
   if (
     body?.provider !== "agent37" ||
     !body.resources ||
-    typeof body.allocatedPercent !== "number"
+    typeof body.allocatedPercent !== "number" ||
+    (body.instanceType !== undefined &&
+      body.instanceType !== "default" &&
+      body.instanceType !== "performance" &&
+      body.instanceType !== "vm")
   )
     return fail("invalid_estimate_request", 400);
   try {

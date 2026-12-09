@@ -443,6 +443,14 @@ describe("Sandboxes estimate route", () => {
       expect(variant.assumptions).toContain(`instance_type=${instanceType}`);
       expect(variant.assumptions).toContain(`compute_multiplier=${multiplier}`);
     }
+    const unsupported = await request({
+      provider: "agent37",
+      resources: { cpu: 2, memoryMiB: 4096, diskGiB: 4 },
+      allocatedPercent: 0.5,
+      instanceType: "unsupported",
+    });
+    expect(unsupported.status).toBe(400);
+    expect(await unsupported.json()).toMatchObject({ error_code: "invalid_estimate_request" });
   });
 });
 
