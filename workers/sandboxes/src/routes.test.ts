@@ -103,6 +103,23 @@ class ConnectionD1 {
   }
 }
 
+class DeniedConnectionD1 {
+  readonly reads: Array<{ sql: string; values: unknown[] }> = [];
+  writes = 0;
+  scans = 0;
+  prepare(sql: string) {
+    let values: unknown[] = [];
+    const db = this;
+    const statement = {
+      bind(...bound: unknown[]) { values = bound; return statement; },
+      async first<T>() { db.reads.push({ sql, values }); return null as T | null; },
+      async all<T>() { db.scans += 1; return { results: [] as T[] }; },
+      async run() { db.writes += 1; return { success: true, meta: { changes: 1 } }; },
+    };
+    return statement;
+  }
+}
+
 describe("Sandboxes operation status route", () => {
   it("returns only the current owner's operation and hides foreign, deleted, and erased rows", async () => {
     const secret = "sandbox-operation-test-secret";
@@ -326,5 +343,29 @@ describe("Sandboxes provider connection create route", () => {
     expect(db.writes[0]?.[10]).toBe("synthetic-connection-create-1");
     expect(db.writes[0]?.[8]).not.toBe("synthetic-api-key");
     expect(db.writes[0]?.[8]).not.toBe("synthetic-instance-key");
+  });
+});
+
+describe("Sandboxes provider connection delete route", () => {
+  it("hides another owner's connection before listing computers or revoking anything", async () => {
+    const secret = "sandbox-connection-delete-test-secret";
+    const token = await mintInternalToken(secret, "tenant_1");
+    const db = new DeniedConnectionD1();
+    const response = await app.fetch(new Request("https://sandbox/connections/conn_private", {
+      method: "DELETE",
+      headers: {
+        "x-naelao-tenant-id": "tenant_1",
+        "x-naelao-user-id": "user_2",
+        "x-naelao-role": "owner",
+        "x-naelao-internal-token": token,
+      },
+    }), { PLATFORM_DB: db as unknown as D1Database, PLATFORM_SECRET: secret });
+
+    expect(response.status).toBe(404);
+    expect(db.reads).toHaveLength(1);
+    expect(db.reads[0]?.sql).toContain("WHERE id=? AND tenant_id=? AND owner_id=?");
+    expect(db.reads[0]?.values).toEqual(["conn_private", "tenant_1", "user_2"]);
+    expect(db.scans).toBe(0);
+    expect(db.writes).toBe(0);
   });
 });
