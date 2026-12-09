@@ -12,7 +12,7 @@
 import * as React from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Toast, useToast, useTheme } from "@naelao/ui";
-import { NaelaoBrand } from "@naelao/ui";
+import { NaelaoLoadingSplash } from "@naelao/ui";
 import { LiveSidebar, type LiveNavEntry } from "@/components/live/LiveSidebar";
 import { CommandPalette, type PaletteItem } from "@/components/live/CommandPalette";
 import { MobileTabBar, MobileTopBar, useIsMobile } from "@/components/live/MobileChrome";
@@ -336,14 +336,7 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
   );
 
   if (!isHydrated || !isAuthenticated || !activeSpaceHydrated || !spacesLoaded) {
-    return (
-      <div style={{ minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
-        <div style={{ display: "grid", justifyItems: "center", gap: 10, color: "var(--text3)", fontSize: 13 }}>
-          <NaelaoBrand wordmark="" size={48} />
-          <span role="status">Loading…</span>
-        </div>
-      </div>
-    );
+    return <NaelaoLoadingSplash />;
   }
 
   if (spacesError) return <div role="alert" style={{ padding: 24 }}>Could not load your Spaces. <button onClick={() => window.location.reload()}>Try again</button></div>;

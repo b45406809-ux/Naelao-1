@@ -8,6 +8,7 @@
 import * as React from "react";
 import { useRouter } from "next/navigation";
 import { useProduct } from "@/lib/product-context";
+import { NaelaoLoadingSplash } from "@naelao/ui";
 
 export default function ShellRootRedirect() {
   const product = useProduct();
@@ -17,9 +18,5 @@ export default function ShellRootRedirect() {
     router.replace(`/p/${product.slug}/new`);
   }, [router, product.slug]);
 
-  return (
-    <div style={{ minHeight: "60vh", display: "flex", alignItems: "center", justifyContent: "center" }}>
-      <span style={{ color: "var(--text3)", fontSize: 13 }}>Loading…</span>
-    </div>
-  );
+  return <NaelaoLoadingSplash />;
 }

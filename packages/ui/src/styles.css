@@ -871,3 +871,9 @@
 .pending-upload-chip{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:4px 6px 4px 10px;border-radius:999px;background:var(--surface2,#f6f7f9);border:1px solid var(--border);color:var(--text2)}
 .pending-upload-chip button{border:none;background:none;color:var(--text3);cursor:pointer;font-size:15px;line-height:1;padding:0 2px}
 .pending-upload-chip button:hover{color:var(--text)}
+.naelao-loading-splash{min-height:100svh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:24px;background:#fafaf7;color:#17181c}
+.naelao-loading-progress{width:112px;height:3px;overflow:hidden;border-radius:999px;background:#e8e9f0}
+.naelao-loading-progress span{display:block;width:42%;height:100%;border-radius:inherit;background:#2f55e8;animation:naelao-loading-progress 1.3s ease-in-out infinite alternate}
+.naelao-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+@keyframes naelao-loading-progress{from{transform:translateX(-30%)}to{transform:translateX(170%)}}
+@media(prefers-reduced-motion:reduce){.naelao-loading-progress span{animation:none;width:58%;transform:none}}

@@ -8,6 +8,7 @@ import "@/app/live-auth.css";
 import * as React from "react";
 import { BOT_COLORS } from "@/lib/bot-color";
 import { useProduct } from "@/lib/product-context";
+import { NaelaoBrand } from "@naelao/ui";
 
 function Dot({ index, letter, size = 22 }: { index: number; letter: string; size?: number }) {
   const color = BOT_COLORS[index % BOT_COLORS.length] ?? BOT_COLORS[0];
@@ -33,10 +34,13 @@ export function AuthFrame({
   wide?: boolean;
 }) {
   const product = useProduct();
+  const isNaelao = product.slug.toLowerCase() === "naelao" || product.product_name.trim().toLowerCase() === "naelao";
   return (
     <div className="lau">
       <div className="lau-main">
-        {product.logo_url ? (
+        {isNaelao ? (
+          <NaelaoBrand className="lau-brand" wordmark="Naelao" size={34} />
+        ) : product.logo_url ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img className="lau-logo" src={product.logo_url} alt={product.product_name} />
         ) : (
