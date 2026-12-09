@@ -2212,7 +2212,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       ...(userId ? { userId } : {}),
       ...(callerRole ? { callerRole } : {}),
       ...(commitContext?.taskId ? { taskId: commitContext.taskId } : {}),
-      ...(commitContext?.taskId ? { runId: commitContext.taskId } : {}),
+      ...(commitContext?.taskId ? {
+        runId: commitContext.taskId,
+        tierOneShellState: { runId: commitContext.taskId, cwd: "/workspace", environment: {} },
+      } : {}),
       // Project-scoped workspace (every thread's agent in a project shares one R2 filesystem)
       // vs. the Space Assistant's space-wide workspace — see workspacePrefix() in types.ts.
       ...(projectId ? { projectId } : {}),

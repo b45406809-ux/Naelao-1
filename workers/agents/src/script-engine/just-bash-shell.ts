@@ -424,6 +424,8 @@ export class StagedWorkspaceFs implements IFileSystem {
 // ---------------------------------------------------------------------------------------------
 
 export interface JustBashOptions extends Pick<VirtualPosixOptions, "cli" | "environment" | "signal" | "deadline" | "maxOutputBytes" | "authorize" | "resolve"> {
+  cwd?: string;
+  onState?: (state: { cwd: string; environment: Record<string, string> }) => void;
   writeGuard?: WriteGuardOptions;
   /** Extra first words handled by `resolve` (e.g. registered capability commands). */
   isPlatformCommand?: (name: string) => boolean;
@@ -515,7 +517,7 @@ export async function executeJustBash(command: string, io: VirtualFileSystem, op
     const egress = options.egress;
     const bash = new mod.Bash({
       fs,
-      cwd: "/workspace",
+      cwd: options.cwd ?? "/workspace",
       env: { ...(options.environment ?? {}), HOME: "/workspace" },
       customCommands: [...extras, ...custom],
       ...(egress ? { network: createCurlNetwork(async (request) => { markExternal(); return egress(request); }) } : {}),
@@ -531,6 +533,9 @@ export async function executeJustBash(command: string, io: VirtualFileSystem, op
     // nothing was committed and no external effect happened yet, so the container tier can take over safely.
     if (denial) throw denial;
     if (!external && NOT_FOUND.test(result.stderr)) { options.onFallback?.(`runtime_${NOT_FOUND.exec(result.stderr)?.[0] ?? "not_found"}`); return null; }
+
+    const resultEnvironment = result.env ?? bash.getEnv();
+    options.onState?.({ cwd: resultEnvironment.PWD ?? bash.getCwd(), environment: resultEnvironment });
 
     // A normal nonzero shell result is a failed mutation too. Return the bounded error for the
     // caller, but keep the staged overlay private so it cannot publish partial work.

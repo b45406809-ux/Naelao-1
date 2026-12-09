@@ -1265,6 +1265,8 @@ export interface ScriptEngineEnv {
   rootRunId?: string;
   /** Unique attempt identity used as the holder for automatic multi-file workspace locks. */
   runId?: string;
+  /** Ephemeral Tier 1 Bash cwd/exported environment, scoped to this host-created run ID. */
+  tierOneShellState?: { runId: string; cwd: string; environment: Record<string, string> };
   /** Server-verified group thread. When set, workspace operations use an isolated group R2 prefix instead of the bot's private project workspace. */
   groupWorkspaceId?: string;
   /** Cross-owner invocations are limited to the shared transcript/group workspace and public web reads. */

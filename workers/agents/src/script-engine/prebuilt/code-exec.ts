@@ -41,7 +41,7 @@ import { VirtualCliDispatcher } from "../virtual-cli.js";
 import { createVaultProxy } from "../vault-proxy.js";
 import { checkSsrf, inspectMutation } from "@naelao/security";
 import { isDeclaredNativeCommand } from "../execution-ladder.js";
-import { assertWorkspaceFileAllowed } from "../workspace-paths.js";
+import { assertWorkspaceFileAllowed, normalizeWorkspacePath } from "../workspace-paths.js";
 import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
 import type { MarkdownFetchResult } from "../virtual-cli.js";
 
@@ -193,6 +193,29 @@ export async function run(args, ctx) {
 }
 `;
 
+const MAX_TIER_ONE_ENV_ENTRIES = 64;
+const MAX_TIER_ONE_ENV_VALUE_CHARS = 2048;
+const MAX_TIER_ONE_ENV_TOTAL_CHARS = 8192;
+
+function boundedTierOneEnvironment(value: Record<string, string>): Record<string, string> {
+  const result: Record<string, string> = {};
+  let total = 0;
+  for (const [name, content] of Object.entries(value)) {
+    if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(name) || typeof content !== "string" || content.length > MAX_TIER_ONE_ENV_VALUE_CHARS) continue;
+    if (Object.keys(result).length >= MAX_TIER_ONE_ENV_ENTRIES || total + content.length > MAX_TIER_ONE_ENV_TOTAL_CHARS) break;
+    result[name] = content;
+    total += content.length;
+  }
+  return result;
+}
+
+function resolveTierOneShellCwd(value: string, current: string, scope: readonly string[] | undefined): string {
+  const requested = value === "/workspace" ? "/workspace" : value.startsWith("/") ? value : `${current.replace(/\/$/, "")}/${value}`;
+  if (requested === "/workspace") return requested;
+  const scoped = assertWorkspaceFileAllowed(scope, normalizeWorkspacePath(requested));
+  return `/workspace/${scoped}`;
+}
+
 async function runTier(
   ctx: PrebuiltOpContext,
   name: string,
@@ -332,6 +355,14 @@ async function runBash(
   // just-bash parses heredocs and command substitution itself, so with the flag on the legacy admission
   // parse (which rejects both) only runs if the script has to leave Tier 1.
   const useJustBash = justBashEnabled(ctx.env.justBashEnabled);
+  const shellRunState = ctx.env.runId && ctx.env.tierOneShellState?.runId === ctx.env.runId
+    ? ctx.env.tierOneShellState
+    : undefined;
+  const shellCwd = resolveTierOneShellCwd(
+    typeof args["working_dir"] === "string" ? args["working_dir"] : shellRunState?.cwd ?? "/workspace",
+    shellRunState?.cwd ?? "/workspace",
+    ctx.env.workspaceFileScope,
+  );
   const earlyShell = useJustBash ? undefined : parseAdmittedShell(command);
   await inspectMutation(command, {
     kind: "shell",
@@ -402,6 +433,7 @@ async function runBash(
       },
     };
     const shellOptions: NonNullable<Parameters<typeof executeVirtualPosix>[2]> = {
+      ...(shellRunState ? { environment: shellRunState.environment } : {}),
       ...(cli ? { cli } : {}),
       ...(ctx.authorizeShell ? { authorize: ctx.authorizeShell } : {}),
       deadline: Date.now() + Math.max(1, Math.min(120, Number(args["timeout"]) || 30)) * 1000,
@@ -437,6 +469,11 @@ async function runBash(
       // fall through to the legacy path and then the container tiers, exactly as with the flag off.
       result = await executeJustBash(command, fileCallbacks, {
         ...shellOptions,
+        cwd: shellCwd,
+        ...(shellRunState ? { onState: state => {
+          shellRunState.cwd = resolveTierOneShellCwd(state.cwd, shellCwd, ctx.env.workspaceFileScope);
+          shellRunState.environment = boundedTierOneEnvironment(state.environment);
+        } } : {}),
         isPlatformCommand: (name) => ctx.commands?.has(name) ?? false,
         guard: async (path) => { assertWorkspaceFileAllowed(ctx.env.workspaceFileScope, path); },
         ...(ctx.env.airGappedOnly ? {} : { egress: shellEgress }),

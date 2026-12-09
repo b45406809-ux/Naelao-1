@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ScriptToolSurface, workerAnswers } from "./tool-surface.js";
+import { workspacePrefix } from "./types.js";
 import type { ScriptEngineEnv } from "./types.js";
 
 function memoryBucket() {
@@ -24,6 +25,29 @@ describe("Bash tool with just-bash enabled", () => {
     const surface = new ScriptToolSurface(env, ["code-exec"]);
     const result = await surface.run("Bash", { commands: "mkdir -p artifacts && cat > artifacts/c.yaml << 'EOF'\napp:\n  port: 8080\nEOF\nyq '.app.port' artifacts/c.yaml" });
     expect(result).toMatchObject({ ok: true, output: { stdout: "8080\n", shell: "just-bash" } });
+  });
+
+  it("keeps cwd and exported variables within one host-created run", async () => {
+    const bucket = memoryBucket();
+    const runId = "run-shell-state-a";
+    const env = { scriptsBucket: bucket, spaceId: "space", projectId: "project", agentId: "agent", tenantId: "tenant",
+      runId, tierOneShellState: { runId, cwd: "/workspace", environment: {} }, justBashEnabled: true,
+      withProjectWorkspaceMutation: async <T>(operation: () => Promise<T>) => operation() } as unknown as ScriptEngineEnv;
+    const prefix = workspacePrefix(env);
+    await bucket.put(`${prefix}sub/.keep`, new TextEncoder().encode("seed"));
+    const surface = new ScriptToolSurface(env, ["code-exec"]);
+
+    await expect(surface.run("Bash", { commands: "cd sub && export NAELAO_RUN_VALUE=continued" })).resolves.toMatchObject({ ok: true });
+    await expect(surface.run("Bash", { commands: "pwd && printf '%s\\n' \"$NAELAO_RUN_VALUE\"" }))
+      .resolves.toMatchObject({ ok: true, output: { stdout: "/workspace/sub\ncontinued\n" } });
+
+    const otherRunId = "run-shell-state-b";
+    const otherEnv = { scriptsBucket: memoryBucket(), spaceId: "space", projectId: "project", agentId: "agent", tenantId: "tenant",
+      runId: otherRunId, tierOneShellState: { runId: otherRunId, cwd: "/workspace", environment: {} }, justBashEnabled: true,
+      withProjectWorkspaceMutation: async <T>(operation: () => Promise<T>) => operation() } as unknown as ScriptEngineEnv;
+    await expect(new ScriptToolSurface(otherEnv, ["code-exec"]).run("Bash", {
+      commands: "pwd && printf '%s\\n' \"$NAELAO_RUN_VALUE\"",
+    })).resolves.toMatchObject({ ok: true, output: { stdout: "/workspace\n\n" } });
   });
 
   it("keeps rejecting heredocs with the flag off", async () => {
