@@ -310,6 +310,18 @@ describe("Agent37 runtime caller",()=>{
     expect(execCalls).toBe(2);expect(names[0]).toBe(names[1]);
   });
 
+  it("denies viewer execution before recording or dispatching a command",async()=>{
+    const f=await setup({state:"running"});
+    const dispatch=vi.fn(async()=>{throw new Error("unexpected Agent37 dispatch");});
+    vi.stubGlobal("fetch",dispatch as typeof fetch);
+    const response=await f.send("/computers/computer-a/executions","POST",JSON.stringify({command:"printf",args:["safe"],timeoutMs:1000}),
+      {"idempotency-key":"viewer-execution","x-naelao-role":"viewer"});
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({error_code:"forbidden"});
+    expect(f.db.executions.size).toBe(0);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
   it("reconciles a lost artifact stage response through its durable stage id and source hash",async()=>{
     const f=await setup({state:"running",workspace:true}),bytes=new TextEncoder().encode("data");
     const hash=[...new Uint8Array(await crypto.subtle.digest("SHA-256",bytes))].map(value=>value.toString(16).padStart(2,"0")).join("");
