@@ -1,3 +1,5 @@
+import { isOrigamiDropKey, type OrigamiDropKey } from "@naelao/types";
+export { isOrigamiDropKey, ORIGAMI_DROP_KEYS, type OrigamiDropKey } from "@naelao/types";
 import { botColor, botInitials } from "@/lib/botAvatar";
 import * as React from "react";
 
@@ -48,20 +50,6 @@ export const ORIGAMI_DROP_COLORS = [
   { key: "teal", label: "Teal", color: "#0FA39A" },
   { key: "pink", label: "Pink", color: "#E04A82" },
 ] as const;
-export type OrigamiDropKey =
-  `origami-drop:${(typeof ORIGAMI_DROP_VARIANTS)[number]["key"]}:${(typeof ORIGAMI_DROP_COLORS)[number]["key"]}`;
-export const ORIGAMI_DROP_KEYS: OrigamiDropKey[] =
-  ORIGAMI_DROP_VARIANTS.flatMap((v) =>
-    ORIGAMI_DROP_COLORS.map(
-      (c) => `origami-drop:${v.key}:${c.key}` as OrigamiDropKey
-    )
-  );
-export function isOrigamiDropKey(key: unknown): key is OrigamiDropKey {
-  return (
-    typeof key === "string" && (ORIGAMI_DROP_KEYS as string[]).includes(key)
-  );
-}
-
 export function OrigamiDropAvatar({
   id,
   name,

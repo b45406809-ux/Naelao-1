@@ -1,3 +1,4 @@
+import { notifyBotListChanged } from "./bot-list-events";
 import { ApiError, readRequestId, requestJson } from "./request";
 import type { ExtensionBusinessAction, ProjectKind } from "@naelao/agent-sdk";
 import { activeAppTools, type AppToolResult } from "./app-tools";
@@ -1487,9 +1488,11 @@ export interface Project {
 }
 
 export async function setProjectAvatar(spaceId: string, projectId: string, avatarKey: string, session: SessionCredentials): Promise<{ project_id: string; avatar_key: string }> {
-  return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/avatar`, {
+  const saved = await apiFetch<{ project_id: string; avatar_key: string }>(`/v1/spaces/${encodeURIComponent(spaceId)}/projects/${encodeURIComponent(projectId)}/avatar`, {
     method: "PUT", session, body: JSON.stringify({ avatar_key: avatarKey }),
   });
+  notifyBotListChanged({ spaceId, viewerId: session.endUserId, avatar: { botId: saved.project_id, key: saved.avatar_key } });
+  return saved;
 }
 
 export async function listProjects(spaceId: string, session: SessionCredentials, options?: { includeSubspaces?: boolean }): Promise<Project[]> {
@@ -1718,11 +1721,13 @@ export async function createBotProject(
   name: string,
   description?: string,
 ): Promise<Project> {
-  return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/projects`, {
+  const bot = await apiFetch<Project & { created?: boolean }>(`/v1/spaces/${encodeURIComponent(spaceId)}/projects`, {
     method: "POST",
     body: JSON.stringify({ name, ...(description ? { description } : {}) }),
     session,
   });
+  notifyBotListChanged({ spaceId, viewerId: session.endUserId, ...(bot.created ? { created: { ...bot, ...(description ? { description } : {}) } } : {}) });
+  return bot;
 }
 
 /** One call, fully configured — the project row (kind, execution ceiling, spend cap, agent

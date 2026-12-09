@@ -1,4 +1,5 @@
 "use client";
+import { resolveOrigamiDropKey } from "@naelao/types";
 
 // The manifest-driven Product Shell chrome (sidebar + top bar), reused by every view under
 // /p/[slug]/(shell)/*. Shell v1 scope (per the phased plan): core views (Home, Spaces, Assistant,
@@ -13,6 +14,7 @@ import * as React from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Toast, useToast, useTheme } from "@naelao/ui";
 import { NaelaoLoadingSplash } from "@naelao/ui";
+import { subscribeToBotListChanges } from "@/lib/bot-list-events";
 import { LiveSidebar, type LiveNavEntry } from "@/components/live/LiveSidebar";
 import { CommandPalette, type PaletteItem } from "@/components/live/CommandPalette";
 import { MobileTabBar, MobileTopBar, useIsMobile } from "@/components/live/MobileChrome";
@@ -120,7 +122,7 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
 
   const [manifest, setManifest] = React.useState<ShellManifest | null>(null);
   const [me, setMe] = React.useState<ProductUserMe | null>(null);
-  const [projects, setProjects] = React.useState<Project[]>([]);
+  const [botList, setBotList] = React.useState<{ spaceId: string; viewerId: string; items: Project[] } | null>(null);
   // "Sessions" in the sidebar are this person's Space bot threads (the Space bot replaced the
   // projectless Space Assistant); other projects' threads stay under "Project threads".
   const [sessions, setSessions] = React.useState<ThreadSummary[]>([]);
@@ -129,6 +131,8 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
   const [spaces, setSpaces] = React.useState<SpaceSummary[]>([]);
   const [spacesLoaded, setSpacesLoaded] = React.useState(false);
   const [spacesError, setSpacesError] = React.useState(false);
+  const canListBots = spacesLoaded && !spacesError && spaces.some((space) => space.id === activeSpaceId);
+  const projects = canListBots && botList && botList.spaceId === activeSpaceId && botList.viewerId === session?.end_user_id ? botList.items : [];
   // How many actions an agent has paused on, waiting for this person. A parked action is
   // invisible otherwise — the agent carries on with the rest of the task, which is exactly what
   // makes it easy to miss that something needs a decision.
@@ -241,7 +245,6 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
     let cancelled = false;
     setManifest(null);
     setSupportContact(null);
-    setProjects([]);
     getMe(product.space_id, creds).then(setMe).catch(() => {});
     if (!spacesLoaded || spacesError || !spaces.some((space) => space.id === activeSpaceId)) return () => { cancelled = true; };
     getShellManifest(activeSpaceId, creds).then((m) => {
@@ -251,10 +254,39 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
     }).catch(() => { if (!cancelled) show("Couldn't load workspace"); });
     // …with one deliberate exception: `me` is the PERSON, not the workspace. A ProductUserDO is
     // one instance per (root Space × endUserId), so profile lookup stays on the product root.
-    listProjects(activeSpaceId, creds).then((items) => { if (!cancelled) setProjects(items); }).catch(() => {});
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session, activeSpaceId, product.space_id, product.slug, spacesLoaded, spacesError, spaces]);
+
+  React.useEffect(() => {
+    if (!session || !canListBots) return;
+    const viewerId = session.end_user_id;
+    const sidebarCreds = { sessionToken: session.session_token, endUserId: viewerId };
+    let request = 0;
+    let disposed = false;
+    const refresh = () => {
+      const revision = ++request;
+      void listProjects(activeSpaceId, sidebarCreds).then((items) => {
+        if (!disposed && revision === request) setBotList({ spaceId: activeSpaceId, viewerId, items });
+      }).catch(() => {});
+    };
+    const unsubscribe = subscribeToBotListChanges(activeSpaceId, viewerId, ({ avatar, created }) => {
+      if (created) setBotList((current) => {
+        const items = current?.spaceId === activeSpaceId && current.viewerId === viewerId ? current.items : [];
+        if (items.some((bot) => bot.id === created.id)) return current;
+        return { spaceId: activeSpaceId, viewerId, items: [...items, created] };
+      });
+      if (avatar) setBotList((current) =>
+        current?.spaceId === activeSpaceId && current.viewerId === viewerId
+          ? { ...current, items: current.items.map((bot) => bot.id === avatar.botId ? { ...bot, avatar_key: avatar.key } : bot) }
+          : current,
+      );
+      refresh();
+    });
+    refresh();
+    return () => { disposed = true; unsubscribe(); };
+  }, [session, activeSpaceId, canListBots]);
+
 
   // Keep both recent conversation groups live while the shell stays mounted. Ignore late results
   // from a Space after switching; clear the prior Space's sidebar data as the new requests start.
@@ -507,6 +539,7 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
         bots={sortedBots.map((bot) => ({
           id: bot.id,
           name: bot.name,
+          avatarKey: bot.role === "space" ? bot.avatar_key : resolveOrigamiDropKey(bot.id, bot.avatar_key),
           status: bot.bot_paused
             ? "Paused"
             : bot.role === "space"
