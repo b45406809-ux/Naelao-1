@@ -82,6 +82,53 @@ class NoAccessD1 {
   prepare() { this.calls += 1; throw new Error("unexpected_database_access"); }
 }
 
+class ProviderCostReceiptRouteD1 {
+  readonly rows = new Map<string, Record<string, unknown>>();
+  private prepareCalls = 0;
+  prepare(sql: string) {
+    let values: unknown[] = [];
+    const db = this;
+    const statement = {
+      bind(...bound: unknown[]) { values = bound; return statement; },
+      async run() {
+        if (!sql.includes("INSERT OR IGNORE INTO sandbox_provider_cost_receipts")) throw new Error("unexpected_write");
+        const row = {
+          id: values[0], tenant_id: values[1], provider: values[2], statement_ref_hash: values[3], receipt_ref_hash: values[4],
+          account_ref_hash: values[5], allocation_ref_hash: values[6], usage_kind: values[7], period_start: values[8], period_end: values[9],
+          quantity_micros: values[10], provider_cost_micros: values[11], currency: values[12], evidence_sha256: values[13],
+          provenance: "operator_imported", imported_by: values[14], imported_at: values[15],
+        };
+        if (db.rows.has(String(row.id))) return { success: true, meta: { changes: 0 } };
+        db.rows.set(String(row.id), row);
+        return { success: true, meta: { changes: 1 } };
+      },
+      async first<T>() {
+        if (!sql.includes("FROM sandbox_provider_cost_receipts WHERE id=? AND tenant_id=?")) throw new Error("unexpected_read");
+        const row = db.rows.get(String(values[0]));
+        return (row?.tenant_id === values[1] ? row : null) as T | null;
+      },
+      async all<T>() {
+        if (!sql.includes("FROM sandbox_provider_cost_receipts WHERE tenant_id=?")) throw new Error("unexpected_summary");
+        const [tenantId, provider, currency, periodStart, periodEnd] = values;
+        const rows = [...db.rows.values()].filter(row => row.tenant_id === tenantId && row.provider === provider && row.currency === currency
+          && String(row.period_start) >= String(periodStart) && String(row.period_end) <= String(periodEnd));
+        const kinds = [...new Set(rows.map(row => row.usage_kind))];
+        return { results: kinds.map(kind => {
+          const group = rows.filter(row => row.usage_kind === kind);
+          return { usage_kind: kind, receipt_count: group.length,
+            quantity_micros: group.reduce((total, row) => total + Number(row.quantity_micros), 0),
+            provider_cost_micros: group.reduce((total, row) => total + Number(row.provider_cost_micros), 0),
+            statement_count: new Set(group.map(row => row.statement_ref_hash)).size };
+        }) } as T;
+      },
+    };
+    db.prepareCalls += 1;
+    return statement;
+  }
+  async batch(statements: Array<{ run: () => Promise<unknown> }>) { return Promise.all(statements.map(statement => statement.run())); }
+  get preparedStatements() { return this.prepareCalls; }
+}
+
 class TemplateDisableD1 {
   readonly batchCalls: Array<{sql:string;values:unknown[]}> = [];
   prepare(sql:string) {
@@ -503,6 +550,64 @@ describe("Sandboxes provider cost receipt operator routes", () => {
     expect(imported.status).toBe(403);
     expect(summarized.status).toBe(403);
     expect(db.calls).toBe(0);
+  });
+
+  it("imports, replays, and summarizes an authorized synthetic receipt within its tenant", async () => {
+    const secret = "sandbox-receipt-route-test-secret";
+    const operatorSecret = "synthetic-billing-operator-secret";
+    const tokenA = await mintInternalToken(secret, "tenant_1");
+    const tokenB = await mintInternalToken(secret, "tenant_2");
+    const db = new ProviderCostReceiptRouteD1();
+    const env = {
+      PLATFORM_DB: db as unknown as D1Database,
+      PLATFORM_SECRET: secret,
+      SANDBOX_BILLING_OPERATOR_SECRET: operatorSecret,
+    };
+    const receipt = {
+      provider: "agent37", statementRef: "synthetic-statement-nov", receiptRef: "synthetic-receipt-1",
+      accountRef: "synthetic-provider-account", allocationRef: "synthetic-allocation", usageKind: "compute",
+      periodStart: "2026-11-01T00:00:00.000Z", periodEnd: "2026-12-01T00:00:00.000Z",
+      quantityMicros: 3_600_000_000, providerCostMicros: 225_000, currency: "USD", evidenceSha256: "a".repeat(64),
+    };
+    const send = (tenantId: string, token: string, method: "POST" | "GET", body?: unknown) => app.fetch(new Request(
+      `https://sandbox/ops/provider-cost-receipts${method === "GET" ? "?provider=agent37&periodStart=2026-11-01T00%3A00%3A00.000Z&periodEnd=2026-12-01T00%3A00%3A00.000Z" : ""}`,
+      {
+        method,
+        headers: {
+          "x-naelao-tenant-id": tenantId,
+          "x-naelao-user-id": "synthetic-owner",
+          "x-naelao-role": "owner",
+          "x-naelao-internal-token": token,
+          "x-sandbox-billing-operator-key": operatorSecret,
+          "x-sandbox-billing-operator-id": "synthetic-operator",
+          ...(body ? { "content-type": "application/json" } : {}),
+        },
+        ...(body ? { body: JSON.stringify(body) } : {}),
+      },
+    ), env);
+
+    const first = await send("tenant_1", tokenA, "POST", { receipts: [receipt] });
+    expect(first.status).toBe(200);
+    expect(await first.json()).toEqual({ inserted: 1, replayed: 0, provenance: "operator_imported" });
+    const replay = await send("tenant_1", tokenA, "POST", { receipts: [receipt] });
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toEqual({ inserted: 0, replayed: 1, provenance: "operator_imported" });
+
+    const summary = await send("tenant_1", tokenA, "GET");
+    expect(summary.status).toBe(200);
+    expect(await summary.json()).toMatchObject({
+      provider: "agent37", provenance: "operator_imported",
+      usage: [{ kind: "compute", receiptCount: 1, quantityMicros: 3_600_000_000, providerCostMicros: 225_000, statementCount: 1 }],
+    });
+    const otherTenantSummary = await send("tenant_2", tokenB, "GET");
+    expect(otherTenantSummary.status).toBe(200);
+    expect(await otherTenantSummary.json()).toMatchObject({ provider: "agent37", usage: [] });
+
+    expect(db.rows.size).toBe(1);
+    const stored = [...db.rows.values()][0]!;
+    expect(stored).toMatchObject({ tenant_id: "tenant_1", imported_by: "synthetic-operator", provenance: "operator_imported" });
+    expect(JSON.stringify(stored)).not.toContain("synthetic-provider-account");
+    expect(JSON.stringify(stored)).not.toContain("synthetic-allocation");
   });
 });
 
