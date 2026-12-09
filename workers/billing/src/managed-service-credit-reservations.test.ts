@@ -246,7 +246,10 @@ describe("generic micro-USD usage receipt", () => {
     expect(h.db.db.prepare("SELECT COUNT(*) AS count FROM usage_events WHERE price_status='unpriced' AND charge_micros=0 AND cost_credits IS NULL")
       .get()).toEqual({ count: eventTypes.length });
     const token = await mintInternalToken(secret, "org-a");
-    const summary = await worker.fetch(new Request("https://billing.test/internal/usage/summary?space_id=space-a&from=2026-12-01&to=2026-12-09", {
+    const now = Date.now();
+    const from = new Date(now - 86_400_000).toISOString().slice(0, 10);
+    const to = new Date(now + 86_400_000).toISOString().slice(0, 10);
+    const summary = await worker.fetch(new Request(`https://billing.test/internal/usage/summary?space_id=space-a&from=${from}&to=${to}`, {
       headers: { "x-naelao-tenant-id": "org-a", "x-naelao-internal-token": token },
     }), h.env as never, {} as never);
     expect(summary.status).toBe(200);
