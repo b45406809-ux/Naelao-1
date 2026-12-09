@@ -176,3 +176,35 @@ describe("Sandboxes computer deletion route", () => {
     expect(db.writes).toBe(0);
   });
 });
+
+describe("Sandboxes estimate route", () => {
+  it("returns the existing deterministic estimate contract without external dispatch", async () => {
+    const secret = "sandbox-estimate-test-secret";
+    const token = await mintInternalToken(secret, "tenant_1");
+    const env = { PLATFORM_SECRET: secret };
+    const request = (body: unknown) => app.fetch(new Request("https://sandbox/estimates", {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-naelao-tenant-id": "tenant_1",
+        "x-naelao-user-id": "user_1",
+        "x-naelao-role": "owner",
+        "x-naelao-internal-token": token,
+      },
+      body: JSON.stringify(body),
+    }), env);
+
+    const estimate = await request({ provider: "agent37", resources: { cpu: 2, memoryMiB: 4096, diskGiB: 4 }, allocatedPercent: 0.5 });
+    expect(estimate.status).toBe(200);
+    const payload = await estimate.json() as { estimate: Record<string, unknown> };
+    expect(payload.estimate).toMatchObject({
+      provider: "agent37",
+      currency: "USD",
+      micros: 3_960_000,
+      assumptions: ["allocated_cpu_percent=0.5", "instance_type=default", "compute_multiplier=1x", "RAM and disk charged while allocated"],
+      source: "https://www.agent37.com/docs/agents-api/billing",
+    });
+    expect(payload.estimate.observedAt).toEqual(expect.stringMatching(/^\d{4}-\d\d-\d\dT/));
+    expect((await request({ provider: "unknown", resources: { cpu: 2, memoryMiB: 4096, diskGiB: 4 }, allocatedPercent: 0.5 })).status).toBe(400);
+  });
+});
