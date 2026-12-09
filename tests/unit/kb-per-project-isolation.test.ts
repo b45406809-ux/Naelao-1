@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import knowledgeWorker from "../../workers/knowledge/src/index.js";
@@ -21,9 +21,36 @@ const SPACES_TABLE_SQL = `
 const KB_DOCUMENTS_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0006_kb_documents.sql"), "utf8");
 const KB_PROJECT_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0051_kb_documents_project.sql"), "utf8");
 const KB_SECURITY_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0074_items_45_87_security_models.sql"), "utf8");
+const KB_DELETION_TOMBSTONES_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0228_kb_document_deletion_tombstones.sql"), "utf8");
+const KB_SEMANTIC_CACHE_CLEANUP_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0232_semantic_cache_cleanup_operations.sql"), "utf8");
+const GDPR_REQUESTS_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0025_gdpr_requests.sql"), "utf8");
+const KB_EXTERNAL_PUBLICATIONS_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0104_kb_external_publications.sql"), "utf8");
+const KB_PUBLICATION_REVISIONS_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0265_knowledge_publication_revisions.sql"), "utf8");
+const KB_ARCHIVE_ACL_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0259_kb_archive_acl_source.sql"), "utf8");
+const KB_SOURCE_PREVIEW_LINEAGE_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0263_knowledge_pdf_preview_lineage.sql"), "utf8");
+const KB_INGESTION_IDEMPOTENCY_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0264_knowledge_ingestion_idempotency.sql"), "utf8");
+const WEBSITE_CONNECTIONS_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0129_website_connections.sql"), "utf8");
+const KB_SOURCE_LINEAGE_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0270_knowledge_source_lineage.sql"), "utf8");
+const WEBSITE_SOURCE_GRANTS_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0271_website_knowledge_source_grants.sql"), "utf8");
+const WEBSITE_REFRESH_LEDGER_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0272_website_source_refresh_ledger.sql"), "utf8");
+const WEBSITE_REFRESH_SCHEDULE_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0275_website_refresh_schedule_opt_in.sql"), "utf8");
+
+let originalFetch: typeof fetch;
+beforeEach(() => {
+  originalFetch = globalThis.fetch;
+  globalThis.fetch = async (input) => { throw new Error(`Unexpected external fetch in synthetic KB fixture: ${String(input)}`); };
+});
+afterEach(() => { globalThis.fetch = originalFetch; });
 
 function makeEnv() {
-  const fakeDb = createFakeD1([SPACES_TABLE_SQL, KB_DOCUMENTS_MIGRATION, KB_PROJECT_MIGRATION, KB_SECURITY_MIGRATION]);
+  const fakeDb = createFakeD1([SPACES_TABLE_SQL, KB_DOCUMENTS_MIGRATION, KB_PROJECT_MIGRATION, KB_SECURITY_MIGRATION,
+    KB_EXTERNAL_PUBLICATIONS_MIGRATION, KB_PUBLICATION_REVISIONS_MIGRATION, GDPR_REQUESTS_MIGRATION,
+    KB_DELETION_TOMBSTONES_MIGRATION,
+    KB_SEMANTIC_CACHE_CLEANUP_MIGRATION,
+    KB_ARCHIVE_ACL_MIGRATION, KB_SOURCE_PREVIEW_LINEAGE_MIGRATION,
+    KB_INGESTION_IDEMPOTENCY_MIGRATION,
+    WEBSITE_CONNECTIONS_MIGRATION, KB_SOURCE_LINEAGE_MIGRATION, WEBSITE_SOURCE_GRANTS_MIGRATION,
+    WEBSITE_REFRESH_LEDGER_MIGRATION, WEBSITE_REFRESH_SCHEDULE_MIGRATION]);
   fakeDb.db.exec(`INSERT INTO spaces (id, tenant_id, status) VALUES ('space-1', 'tenant-1', 'active')`);
   fakeDb.db.exec(`INSERT INTO orgs (id, status) VALUES ('tenant-1', 'active')`);
   for (const projectId of ["proj-1", "proj-a", "proj-b"]) {
@@ -63,11 +90,14 @@ function makeEnv() {
       const objects = [...r2Store.keys()].filter((k) => k.startsWith(prefix)).map((k) => ({ key: k }));
       return { objects, truncated: false };
     },
-    async delete(key: string) { r2Store.delete(key); },
+    async head(key: string) { return r2Store.has(key) ? ({ key } as R2Object) : null; },
+    async delete(keys: string | string[]) {
+      for (const key of Array.isArray(keys) ? keys : [keys]) r2Store.delete(key);
+    },
   };
 
-  const ai = { async run() { return { data: [{ embedding: new Array(8).fill(0.1) }] }; } };
   const kv = { async get() { return null; }, async put() {}, async delete() {} };
+  const semanticCacheVectors = { async query() { return { matches: [] }; }, async deleteByIds() {} };
 
   return {
     env: {
@@ -76,8 +106,20 @@ function makeEnv() {
       PLATFORM_DB: fakeDb,
       KB_CACHE: kv,
       KB_VECTORS: vectors,
+      SEMANTIC_CACHE_VECTORS: semanticCacheVectors,
+      SEMANTIC_CACHE_KV: kv,
       KB_BUCKET: bucket,
-      AI: ai,
+      OPENROUTER_API_KEY: "synthetic-kb-isolation-key",
+      OPENROUTER_FETCH: async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input) !== "https://openrouter.ai/api/v1/embeddings" || init?.method !== "POST") {
+          throw new Error(`Unexpected synthetic embedding request: ${String(input)}`);
+        }
+        const body = JSON.parse(String(init.body)) as { model?: string; input?: string[] };
+        if (body.model !== "baai/bge-large-en-v1.5" || !Array.isArray(body.input)) {
+          throw new Error("Unexpected model or input in synthetic embedding fixture");
+        }
+        return Response.json({ data: body.input.map((_, index) => ({ index, embedding: new Array(1024).fill(0.1) })) });
+      },
     },
     r2Store,
   };
@@ -98,7 +140,7 @@ describe("knowledge worker — per-project KB isolation (WS-4)", () => {
   it("a project-scoped document is invisible in the default (space-wide) list", async () => {
     const { env } = makeEnv();
     await knowledgeWorker.fetch(
-      await req("/spaces/space-1/kb/documents", { method: "POST", body: { title: "Project Doc", content: "hello world", project_id: "proj-1" } }),
+      await req("/spaces/space-1/kb/documents", { method: "POST", body: { idempotency_key: "kb-project-isolation-0001", title: "Project Doc", content: "hello world", project_id: "proj-1" } }),
       env as never, execCtx
     );
     const listRes = await knowledgeWorker.fetch(await req("/spaces/space-1/kb/documents"), env as never, execCtx);
@@ -109,7 +151,7 @@ describe("knowledge worker — per-project KB isolation (WS-4)", () => {
   it("a project-scoped document IS visible when listing that project", async () => {
     const { env } = makeEnv();
     await knowledgeWorker.fetch(
-      await req("/spaces/space-1/kb/documents", { method: "POST", body: { title: "Project Doc", content: "hello world", project_id: "proj-1" } }),
+      await req("/spaces/space-1/kb/documents", { method: "POST", body: { idempotency_key: "kb-project-isolation-0002", title: "Project Doc", content: "hello world", project_id: "proj-1" } }),
       env as never, execCtx
     );
     const listRes = await knowledgeWorker.fetch(await req("/spaces/space-1/kb/documents?project_id=proj-1"), env as never, execCtx);
@@ -121,11 +163,11 @@ describe("knowledge worker — per-project KB isolation (WS-4)", () => {
   it("two different projects' documents never mix in either project's own list", async () => {
     const { env } = makeEnv();
     await knowledgeWorker.fetch(
-      await req("/spaces/space-1/kb/documents", { method: "POST", body: { title: "Proj A Doc", content: "content a", project_id: "proj-a" } }),
+      await req("/spaces/space-1/kb/documents", { method: "POST", body: { idempotency_key: "kb-project-isolation-0003", title: "Proj A Doc", content: "content a", project_id: "proj-a" } }),
       env as never, execCtx
     );
     await knowledgeWorker.fetch(
-      await req("/spaces/space-1/kb/documents", { method: "POST", body: { title: "Proj B Doc", content: "content b", project_id: "proj-b" } }),
+      await req("/spaces/space-1/kb/documents", { method: "POST", body: { idempotency_key: "kb-project-isolation-0004", title: "Proj B Doc", content: "content b", project_id: "proj-b" } }),
       env as never, execCtx
     );
     const listA = await (await knowledgeWorker.fetch(await req("/spaces/space-1/kb/documents?project_id=proj-a"), env as never, execCtx)).json() as { data: Array<{ title: string }> };
@@ -137,11 +179,11 @@ describe("knowledge worker — per-project KB isolation (WS-4)", () => {
   it("kb/search on a project never returns space-wide document chunks, and vice versa", async () => {
     const { env } = makeEnv();
     await knowledgeWorker.fetch(
-      await req("/spaces/space-1/kb/documents", { method: "POST", body: { title: "Space-wide Doc", content: "general knowledge" } }),
+      await req("/spaces/space-1/kb/documents", { method: "POST", body: { idempotency_key: "kb-project-isolation-0005", title: "Space-wide Doc", content: "general knowledge" } }),
       env as never, execCtx
     );
     await knowledgeWorker.fetch(
-      await req("/spaces/space-1/kb/documents", { method: "POST", body: { title: "Project Doc", content: "project-specific knowledge", project_id: "proj-1" } }),
+      await req("/spaces/space-1/kb/documents", { method: "POST", body: { idempotency_key: "kb-project-isolation-0006", title: "Project Doc", content: "project-specific knowledge", project_id: "proj-1" } }),
       env as never, execCtx
     );
 
@@ -158,7 +200,7 @@ describe("knowledge worker — per-project KB isolation (WS-4)", () => {
   it("deleting a project-scoped document removes its R2 chunks under the project's own prefix", async () => {
     const { env, r2Store } = makeEnv();
     const created = await (await knowledgeWorker.fetch(
-      await req("/spaces/space-1/kb/documents", { method: "POST", body: { title: "Proj Doc", content: "some content", project_id: "proj-1" } }),
+      await req("/spaces/space-1/kb/documents", { method: "POST", body: { idempotency_key: "kb-project-isolation-0007", title: "Proj Doc", content: "some content", project_id: "proj-1" } }),
       env as never, execCtx
     )).json() as { id: string };
 
