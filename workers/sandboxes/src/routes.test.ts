@@ -56,6 +56,21 @@ class SyncD1 {
   }
 }
 
+class DeleteD1 {
+  reads: Array<{ sql: string; values: unknown[] }> = [];
+  writes = 0;
+  prepare(sql: string) {
+    let values: unknown[] = [];
+    const db = this;
+    const statement = {
+      bind(...bound: unknown[]) { values = bound; return statement; },
+      async first<T>() { db.reads.push({ sql, values }); return null as T | null; },
+      async run() { db.writes += 1; return { success: true, meta: { changes: 1 } }; },
+    };
+    return statement;
+  }
+}
+
 describe("Sandboxes operation status route", () => {
   it("returns only the current owner's operation and hides foreign, deleted, and erased rows", async () => {
     const secret = "sandbox-operation-test-secret";
@@ -134,5 +149,30 @@ describe("Sandboxes computer sync route", () => {
     expect(sent?.headers.get("x-naelao-tenant-id")).toBe("tenant_1");
     expect(sent?.headers.get("x-naelao-user-id")).toBe("user_1");
     expect(await sent?.json()).toEqual({ filesystemId: "fs_1", computerId: "cmp_owned" });
+  });
+});
+
+describe("Sandboxes computer deletion route", () => {
+  it("hides another owner's computer before any deletion or provider-revocation write", async () => {
+    const secret = "sandbox-delete-test-secret";
+    const token = await mintInternalToken(secret, "tenant_1");
+    const db = new DeleteD1();
+    const env = { PLATFORM_DB: db as unknown as D1Database, PLATFORM_SECRET: secret };
+    const response = await app.fetch(new Request("https://sandbox/computers/cmp_private", {
+      method: "DELETE",
+      headers: {
+        "x-naelao-tenant-id": "tenant_1",
+        "x-naelao-user-id": "user_2",
+        "x-naelao-role": "owner",
+        "x-naelao-internal-token": token,
+      },
+    }), env);
+
+    expect(response.status).toBe(404);
+    expect(db.reads).toHaveLength(1);
+    expect(db.reads[0]?.sql).toContain("id=? AND tenant_id=? AND owner_id=? AND deleted_at IS NULL");
+    expect(db.reads[0]?.sql).toContain("workspace_erasure_tombstones");
+    expect(db.reads[0]?.values).toEqual(["cmp_private", "tenant_1", "user_2"]);
+    expect(db.writes).toBe(0);
   });
 });
