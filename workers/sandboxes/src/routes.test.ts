@@ -76,6 +76,19 @@ class NoAccessD1 {
   prepare() { this.calls += 1; throw new Error("unexpected_database_access"); }
 }
 
+class TemplateDisableD1 {
+  readonly batchCalls: Array<{sql:string;values:unknown[]}> = [];
+  prepare(sql:string) {
+    let values:unknown[]=[];
+    const statement={sql,get values(){return values;},bind(...bound:unknown[]){values=bound;return statement;}};
+    return statement;
+  }
+  async batch(statements:unknown[]) {
+    for(const statement of statements as Array<{sql:string;values:unknown[]}>)this.batchCalls.push({sql:statement.sql,values:[...statement.values]});
+    return statements.map(()=>({success:true,meta:{changes:1}}));
+  }
+}
+
 class ReconciliationD1 {
   rows = new Map<string, Record<string, unknown>>();
   writes = 0;
@@ -337,6 +350,35 @@ describe("Sandboxes template disable operator route", () => {
 
     expect(response.status).toBe(403);
     expect(db.calls).toBe(0);
+  });
+
+  it("records an authorized synthetic disable and its operator audit together", async () => {
+    const secret = "sandbox-template-route-test-secret";
+    const operatorSecret = "synthetic-runtime-operator-secret";
+    const token = await mintInternalToken(secret, "tenant_1");
+    const db = new TemplateDisableD1();
+    const response = await app.fetch(new Request("https://sandbox/operator/templates/node/2026-11/disable", {
+      method: "POST",
+      headers: {
+        "x-naelao-tenant-id": "tenant_1",
+        "x-naelao-user-id": "user_1",
+        "x-naelao-role": "member",
+        "x-naelao-internal-token": token,
+        "x-runtime-operator-secret": operatorSecret,
+        "x-runtime-operator-id": "synthetic-operator",
+      },
+    }), {
+      PLATFORM_DB: db as never,
+      PLATFORM_SECRET: secret,
+      SANDBOX_RUNTIME_OPERATOR_SECRET: operatorSecret,
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({templateId:"node",version:"2026-11",status:"disabled"});
+    expect(db.batchCalls).toHaveLength(2);
+    expect(db.batchCalls[0]).toMatchObject({sql:expect.stringContaining("UPDATE sandbox_template_versions SET status='disabled'"),values:["node","2026-11"]});
+    expect(db.batchCalls[1]?.sql).toContain("INSERT INTO sandbox_template_audit");
+    expect(db.batchCalls[1]?.values.slice(1,4)).toEqual(["node","2026-11","synthetic-operator"]);
   });
 });
 
