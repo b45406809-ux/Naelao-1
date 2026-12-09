@@ -285,7 +285,7 @@ describe("Sandboxes computer sync route", () => {
       PLATFORM_SECRET: secret,
       AGENTS_WORKER: { async fetch(request: Request) { forwarded.push(request); return Response.json({ snapshotId: "snap_1" }); } },
     };
-    const request = (userId: string) => app.fetch(new Request("https://sandbox/computers/cmp_owned/sync", {
+    const request = (userId: string, operation = "snapshot") => app.fetch(new Request("https://sandbox/computers/cmp_owned/sync", {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -294,20 +294,27 @@ describe("Sandboxes computer sync route", () => {
         "x-naelao-role": "owner",
         "x-naelao-internal-token": token,
       },
-      body: JSON.stringify({ operation: "snapshot" }),
+      body: JSON.stringify({ operation }),
     }), env);
 
     expect((await request("user_2")).status).toBe(404);
     expect(forwarded).toHaveLength(0);
+    const unsupported = await request("user_1", "unsupported");
+    expect(unsupported.status).toBe(400);
+    expect(await unsupported.json()).toMatchObject({ error_code: "invalid_sync_operation" });
+    expect(forwarded).toHaveLength(0);
     const response = await request("user_1");
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ snapshotId: "snap_1" });
-    expect(db.reads).toHaveLength(2);
+    expect(db.reads).toHaveLength(3);
     expect(db.reads.every(read => read.sql.includes("id=? AND tenant_id=? AND owner_id=?")
       && read.sql.includes("filesystem_mode='snapshot_diff'")
       && read.sql.includes("workspace_erasure_tombstones"))).toBe(true);
     expect(db.reads[0]?.values).toEqual(["cmp_owned", "tenant_1", "user_2"]);
-    expect(db.reads[1]?.values).toEqual(["cmp_owned", "tenant_1", "user_1"]);
+    expect(db.reads.slice(1).map(read => read.values)).toEqual([
+      ["cmp_owned", "tenant_1", "user_1"],
+      ["cmp_owned", "tenant_1", "user_1"],
+    ]);
     const sent = forwarded[0];
     expect(sent?.url).toBe("http://agents-worker/internal/sandbox-workspaces/snapshot");
     expect(sent?.headers.get("x-naelao-tenant-id")).toBe("tenant_1");
