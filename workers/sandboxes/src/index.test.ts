@@ -30,6 +30,7 @@ class FakeD1 {
   filesystems = new Map<string, Record<string, unknown>>();
   filesystemRows: Record<string, unknown>[] = [];
   connectionRows: Record<string, unknown>[] = [];
+  templateRows: Record<string, unknown>[] = [];
   computerRows: Record<string, unknown>[] = [];
   artifactTransferRows: Record<string, unknown>[] = [];
   computers = new Map<string, Record<string, unknown>>();
@@ -78,6 +79,12 @@ class FakeD1 {
   }
   async all<T>(sql: string, values: unknown[]) {
     this.reads.push({ sql, values });
+    if (sql.includes("FROM sandbox_template_versions")) {
+      const results = this.templateRows
+        .filter(row => row.status === "verified")
+        .map(({ status: _status, ...row }) => ({ ...row, status: "verified" }));
+      return { results: results as T[], success: true, meta: { changes: 0 } };
+    }
     if (sql.includes("FROM sandbox_connections")) {
       const results = this.connectionRows
         .filter(row => row.tenant_id === values[0] && row.owner_id === values[1] && row.status !== "revoked")
@@ -252,6 +259,42 @@ describe("sandbox control plane boundary", () => {
     expect(db.reads).toHaveLength(1);
     expect(db.reads[0]?.sql).toContain("FROM sandbox_connections WHERE tenant_id=? AND owner_id=? AND status!='revoked'");
     expect(db.reads[0]?.values).toEqual(["tenant_1", "user_1"]);
+  });
+
+  it("lists only verified templates and marks expired catalog entries honestly", async () => {
+    const secret = "sandbox-test-platform-secret";
+    const token = await mintInternalToken(secret, "tenant_1");
+    const db = new FakeD1();
+    const template = (template_id: string, version: string, status: string, valid_until: string) => ({
+      template_id, version, status, valid_until, digest: `${template_id}-${version}`,
+      provider_constraints_json: '["agent37"]', capabilities_json: '["node"]',
+    });
+    db.templateRows = [
+      template("node", "3", "verified", "2030-01-01T00:00:00.000Z"),
+      template("python", "2", "verified", "2020-01-01T00:00:00.000Z"),
+      template("unverified", "1", "pending", "2030-01-01T00:00:00.000Z"),
+    ];
+    const env = { PLATFORM_DB: db as unknown as D1Database, PLATFORM_SECRET: secret, AGENT37_RUNTIME_ENABLED: "false" };
+    const request = (withToken: boolean) => app.fetch(new Request("http://sandbox/templates", {
+      headers: {
+        "x-naelao-tenant-id": "tenant_1", "x-naelao-user-id": "user_1", "x-naelao-role": "owner",
+        ...(withToken ? { "x-naelao-internal-token": token } : {}),
+      },
+    }), env);
+
+    expect((await request(false)).status).toBe(403);
+    expect(db.reads).toHaveLength(0);
+    const response = await request(true);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      templates: [
+        { id: "node", version: "3", digest: "node-3", constraints: ["agent37"], capabilities: ["node"], verified: true, availability: "operator_verified", validUntil: "2030-01-01T00:00:00.000Z" },
+        { id: "python", version: "2", digest: "python-2", constraints: ["agent37"], capabilities: ["node"], verified: true, availability: "expired", validUntil: "2020-01-01T00:00:00.000Z" },
+      ],
+      rolloutEnabled: false,
+    });
+    expect(db.reads).toHaveLength(1);
+    expect(db.reads[0]?.sql).toContain("FROM sandbox_template_versions WHERE status='verified'");
   });
 
   it("lists only active filesystems for the authenticated tenant and owner", async () => {
