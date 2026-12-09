@@ -426,6 +426,23 @@ describe("Sandboxes estimate route", () => {
     });
     expect(payload.estimate.observedAt).toEqual(expect.stringMatching(/^\d{4}-\d\d-\d\dT/));
     expect((await request({ provider: "unknown", resources: { cpu: 2, memoryMiB: 4096, diskGiB: 4 }, allocatedPercent: 0.5 })).status).toBe(400);
+
+    for (const [instanceType, micros, multiplier] of [
+      ["performance", 6_360_000, "4x"],
+      ["vm", 5_160_000, "2.5x"],
+    ] as const) {
+      const response = await request({
+        provider: "agent37",
+        resources: { cpu: 2, memoryMiB: 4096, diskGiB: 4 },
+        allocatedPercent: 0.5,
+        instanceType,
+      });
+      expect(response.status).toBe(200);
+      const { estimate: variant } = await response.json() as { estimate: Record<string, unknown> };
+      expect(variant.micros).toBe(micros);
+      expect(variant.assumptions).toContain(`instance_type=${instanceType}`);
+      expect(variant.assumptions).toContain(`compute_multiplier=${multiplier}`);
+    }
   });
 });
 
