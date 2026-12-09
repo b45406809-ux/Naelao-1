@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import knowledgeWorker from "../../workers/knowledge/src/index.js";
@@ -12,6 +12,12 @@ const SPACES_TABLE_SQL = `
 const KB_DOCUMENTS_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0006_kb_documents.sql"), "utf8");
 const KB_PROJECT_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0051_kb_documents_project.sql"), "utf8");
 const KB_SECURITY_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0074_items_45_87_security_models.sql"), "utf8");
+const KB_DELETION_TOMBSTONES_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0228_kb_document_deletion_tombstones.sql"), "utf8");
+const KB_ARCHIVE_ACL_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0259_kb_archive_acl_source.sql"), "utf8");
+const KB_SOURCE_LINEAGE_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0263_knowledge_pdf_preview_lineage.sql"), "utf8");
+const KB_INGESTION_IDEMPOTENCY_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0264_knowledge_ingestion_idempotency.sql"), "utf8");
+const KB_SOURCE_ADAPTER_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0270_knowledge_source_lineage.sql"), "utf8");
+const KB_SOURCE_REFRESH_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0272_website_source_refresh_ledger.sql"), "utf8");
 
 // §A1.19: AutoRAG as an opt-in retrieval_mode alongside the existing hand-built dense+BM25+RRF
 // hybrid pipeline (default, unchanged). Config-gated per request (the caller decides), honest
@@ -26,8 +32,20 @@ function makeEnv(opts: {
   autoragSearch?: ReturnType<typeof vi.fn>;
   vectorizeQuery?: ReturnType<typeof vi.fn>;
   r2Put?: ReturnType<typeof vi.fn>;
+  openrouterFetch?: typeof fetch;
 }) {
-  const fakeDb = createFakeD1([SPACES_TABLE_SQL, KB_DOCUMENTS_MIGRATION, KB_PROJECT_MIGRATION, KB_SECURITY_MIGRATION]);
+  const fakeDb = createFakeD1([
+    SPACES_TABLE_SQL,
+    KB_DOCUMENTS_MIGRATION,
+    KB_PROJECT_MIGRATION,
+    KB_SECURITY_MIGRATION,
+    KB_DELETION_TOMBSTONES_MIGRATION,
+    KB_ARCHIVE_ACL_MIGRATION,
+    KB_SOURCE_LINEAGE_MIGRATION,
+    KB_INGESTION_IDEMPOTENCY_MIGRATION,
+    KB_SOURCE_ADAPTER_MIGRATION,
+    KB_SOURCE_REFRESH_MIGRATION,
+  ]);
   fakeDb.db.exec(`INSERT INTO spaces (id, tenant_id, status, config_json) VALUES ('space-1', 'tenant-a', 'active', '{}')`);
   fakeDb.db.exec(`INSERT INTO orgs (id, status) VALUES ('tenant-a', 'active')`);
 
@@ -40,10 +58,24 @@ function makeEnv(opts: {
       return { search: opts.autoragSearch ?? vi.fn().mockResolvedValue({ data: [] }) };
     },
   };
+  const openrouterFetch = opts.openrouterFetch ?? (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+    expect(url).toBe("https://openrouter.ai/api/v1/embeddings");
+    expect(init?.method).toBe("POST");
+    const body = JSON.parse(String(init?.body)) as { model?: string; input?: unknown[] };
+    expect(body.model).toBe("baai/bge-large-en-v1.5");
+    const count = Array.isArray(body.input) ? body.input.length : 0;
+    return Response.json({ data: Array.from({ length: count }, (_, index) => ({
+      index,
+      embedding: new Array(1024).fill(0.1),
+    })) });
+  }) as typeof fetch;
   const r2Store = new Map<string, string>();
   return {
     PLATFORM_SECRET: SECRET,
     ENVIRONMENT: "test",
+    OPENROUTER_API_KEY: "synthetic-openrouter-test-key",
+    OPENROUTER_FETCH: openrouterFetch,
     PLATFORM_DB: fakeDb,
     KB_CACHE: kv,
     KB_VECTORS: { query: opts.vectorizeQuery ?? vi.fn().mockResolvedValue({ matches: [] }), upsert: vi.fn() },
@@ -57,6 +89,11 @@ function makeEnv(opts: {
     ...(opts.autoragInstance ? { AUTORAG_KB_INSTANCE: opts.autoragInstance } : {}),
   };
 }
+
+beforeEach(() => {
+  vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("unexpected_external_fetch"); }));
+});
+afterEach(() => vi.unstubAllGlobals());
 
 async function search(env: ReturnType<typeof makeEnv>, qs: string) {
   const token = await mintInternalToken(SECRET, "tenant-a");
@@ -127,7 +164,7 @@ describe("POST /spaces/:spaceId/kb/documents — AutoRAG mirror", () => {
       new Request("https://knowledge.naelao.com/spaces/space-1/kb/documents", {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a", "x-naelao-internal-token": token, "x-naelao-role": "owner", "x-naelao-user-id": "owner" },
-        body: JSON.stringify({ title: "Refund Policy", content: "Refunds are accepted within 30 days of purchase." }),
+        body: JSON.stringify({ idempotency_key: "autorag-mirror-test-0001", title: "Refund Policy", content: "Refunds are accepted within 30 days of purchase." }),
       }),
       env as never,
       execCtx
@@ -146,7 +183,7 @@ describe("POST /spaces/:spaceId/kb/documents — AutoRAG mirror", () => {
       new Request("https://knowledge.naelao.com/spaces/space-1/kb/documents", {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a", "x-naelao-internal-token": token, "x-naelao-role": "owner", "x-naelao-user-id": "owner" },
-        body: JSON.stringify({ title: "Refund Policy", content: "Refunds are accepted within 30 days of purchase." }),
+        body: JSON.stringify({ idempotency_key: "autorag-no-mirror-test-0001", title: "Refund Policy", content: "Refunds are accepted within 30 days of purchase." }),
       }),
       env as never,
       execCtx
