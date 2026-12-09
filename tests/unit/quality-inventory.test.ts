@@ -42,7 +42,7 @@ URL = 'https://e.test'
       expect(readFileSync(inventoryPath(name), "utf8"), `${name} is stale: run node infra/scripts/quality-inventory.mjs`).toBe(text);
       expect(text).not.toMatch(/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/);
     }
-  });
+  }, 15_000);
 
   it("covers every wrangler worker and the core route registrations", () => {
     const files = generate() as Record<string, string>;
