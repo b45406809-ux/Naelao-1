@@ -397,6 +397,31 @@ describe("Sandboxes AgentPort share route", () => {
   });
 });
 
+describe("Sandboxes AgentPort revoke route", () => {
+  it("denies a viewer before loading the computer or contacting AgentPort", async () => {
+    const secret = "sandbox-agentport-revoke-test-secret";
+    const token = await mintInternalToken(secret, "tenant_1");
+    const db = new NoAccessD1();
+    const response = await app.fetch(new Request("https://sandbox/computers/computer_1/agentport-revoke", {
+      method: "POST",
+      headers: {
+        "idempotency-key": "synthetic-agentport-revoke-1",
+        "x-naelao-tenant-id": "tenant_1",
+        "x-naelao-user-id": "user_1",
+        "x-naelao-role": "viewer",
+        "x-naelao-internal-token": token,
+      },
+    }), {
+      PLATFORM_DB: db as unknown as D1Database,
+      PLATFORM_SECRET: secret,
+    });
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error_code: "forbidden" });
+    expect(db.calls).toBe(0);
+  });
+});
+
 describe("Sandboxes billing reconciliation route", () => {
   it("denies ordinary members and rejects malformed input before ledger access", async () => {
     const secret = "sandbox-billing-route-test-secret";
