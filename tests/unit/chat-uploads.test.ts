@@ -60,14 +60,39 @@ function makeR2Stub() {
 
 function makeEnv(opts: { spacesOk: boolean; withR2?: boolean; projectId?: string }) {
   const { bucket, store } = makeR2Stub();
+  const projectMutationLockRequests: Array<{ path: string; body: Record<string, unknown> }> = [];
+  const workspaceStatusRequests: string[] = [];
+  const projectMutationBarrier = opts.projectId ? {
+    CONCURRENCY_DO: {
+      idFromName: (name: string) => name,
+      get: () => ({ async fetch(request: Request) {
+        const path = new URL(request.url).pathname;
+        const body = await request.json() as Record<string, unknown>;
+        projectMutationLockRequests.push({ path, body });
+        return path === "/locks/acquire" ? Response.json({ acquired: true, fencingToken: 7 }) : Response.json({ released: true });
+      } }),
+    },
+    WORKSPACE_COORDINATOR: {
+      idFromName: (name: string) => name,
+      get: () => ({ async fetch(request: Request) {
+        const path = new URL(request.url).pathname;
+        workspaceStatusRequests.push(path);
+        return path === "/v1/migration/status" ? Response.json({ migration: null, readPolicy: { mode: "legacy" } }) : Response.json({ error_code: "not_found" }, { status: 404 });
+      } }),
+    },
+    PLATFORM_DB: { prepare: () => ({ bind() { return this; }, async first() { return null; } }) },
+  } : {};
   const env: AgentsEnv & { __store: typeof store } = {
     ANTHROPIC_API_KEY: "test-anthropic-key",
     PLATFORM_SECRET: SECRET,
     SPACES_WORKER: makeSpacesWorkerStub(opts.spacesOk, opts.projectId),
     PLATFORM_DB: {} as unknown as D1Database,
     ...(opts.withR2 !== false ? { SCRIPTS_R2: bucket } : {}),
+    ...projectMutationBarrier,
     ANALYTICS: { writeDataPoint() {} },
     __store: store,
+    __projectMutationLockRequests: projectMutationLockRequests,
+    __workspaceStatusRequests: workspaceStatusRequests,
   } as unknown as AgentsEnv & { __store: typeof store };
   return env;
 }
@@ -118,6 +143,11 @@ describe("chat uploads — POST /spaces/:spaceId/sessions/:sessionId/uploads", (
     const res = await app.fetch(req, env);
     expect(res.status).toBe(201);
     expect(env.__store.has("spaces/space1/projects/proj1/workspace/uploads/sess1/notes.txt")).toBe(true);
+    expect((env as typeof env & { __projectMutationLockRequests: Array<{ path: string; body: Record<string, unknown> }>; __workspaceStatusRequests: string[] }).__projectMutationLockRequests.map(request => request.path))
+      .toEqual(["/locks/acquire", "/locks/release"]);
+    expect((env as typeof env & { __projectMutationLockRequests: Array<{ path: string; body: Record<string, unknown> }> }).__projectMutationLockRequests[0]?.body)
+      .toMatchObject({ key: "lock:space1:proj1:workspace-migration-barrier", ttlMs: 600_000 });
+    expect((env as typeof env & { __workspaceStatusRequests: string[] }).__workspaceStatusRequests).toEqual(["/v1/migration/status"]);
   });
 
   it("rejects more than 6 files in one call", async () => {
