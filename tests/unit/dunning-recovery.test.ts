@@ -108,13 +108,18 @@ describe("Product user subscription dunning notification", () => {
       PLATFORM_DB: db,
       NOTIFICATIONS_QUEUE: { send: async (message: unknown) => { sent.push(message); } },
     }, productEvent);
-    expect(result).toEqual({ notified: 1 });
-    expect(sent).toHaveLength(1);
+    expect(result).toEqual({ notified: 1, emailQueued: true });
+    expect(sent).toHaveLength(2);
     expect(sent[0]).toMatchObject({
+      type: "in_app", tenantId: "owner-org", productId: "product-1", endUserId: "end-user-1",
+      notificationId: expect.stringMatching(/^dunning-[a-f0-9]{64}$/),
+    });
+    expect(sent[1]).toMatchObject({
       type: "email", tenantId: "owner-org", email: "customer@example.test",
       notificationId: expect.stringMatching(/^dunning-[a-f0-9]{64}$/),
     });
-    expect(sent[0]).not.toHaveProperty("userId");
+    expect(sent[0]).not.toHaveProperty("email");
+    expect(sent[1]).not.toHaveProperty("userId");
   });
 
   it("does not notify after payment recovery", async () => {
@@ -130,16 +135,19 @@ describe("Product user subscription dunning notification", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("does not send an unverified or stale Product account failure notice", async () => {
+  it("skips stale notices and keeps an unverified Product email out of the mail queue", async () => {
     const send = vi.fn(async () => undefined);
     const account = { tenant_id: "owner-org", email: "customer@example.test", email_verified_at: null,
       status: "past_due", provider_event_at: "2026-11-13T14:00:00.000Z" };
     const db = { prepare() { return { bind() { return { first: async () => account }; } }; } } as unknown as D1Database;
     await expect(notifyCurrentProductPaymentFailure({ PLATFORM_DB: db, NOTIFICATIONS_QUEUE: { send } }, productEvent))
       .resolves.toMatchObject({ skipped: "stale_provider_event", notified: 0 });
+    expect(send).not.toHaveBeenCalled();
     account.provider_event_at = productEvent.providerUpdatedAt!;
     await expect(notifyCurrentProductPaymentFailure({ PLATFORM_DB: db, NOTIFICATIONS_QUEUE: { send } }, productEvent))
-      .resolves.toMatchObject({ skipped: "no_verified_account_email", notified: 0 });
-    expect(send).not.toHaveBeenCalled();
+      .resolves.toEqual({ notified: 1, emailQueued: false });
+    expect(send).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ type: "in_app", endUserId: "end-user-1" }));
+    expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: "email" }));
   });
 });
