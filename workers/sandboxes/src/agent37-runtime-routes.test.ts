@@ -35,6 +35,7 @@ class RuntimeDb {
     if(sql.includes("FROM sandbox_operations")&&sql.includes("WHERE id=?"))return ([...this.operations.values()].find(row=>row.id===values[0])??null) as T|null;
     if(sql.includes("FROM sandbox_operations")&&sql.includes("idempotency_key"))return (this.operations.get(`${values[0]}:${values[1]}`)??null) as T|null;
     if(sql.includes("FROM sandbox_executions")&&sql.includes("idempotency_key"))return ([...this.executions.values()].find(row=>row.computer_id===values[0]&&row.idempotency_key===values[1])??null) as T|null;
+    if(sql.includes("FROM sandbox_artifact_transfers")&&sql.includes("WHERE computer_id=? AND idempotency_key=?"))return ([...this.transfers.values()].find(row=>row.computer_id===values[0]&&row.idempotency_key===values[1])??null) as T|null;
     if(sql.includes("FROM sandbox_executions")&&sql.includes("WHERE id=?"))return this.executions.get(String(values[0])) as T|null;
     if(sql.includes("FROM sandbox_artifact_transfers")&&sql.includes("WHERE id=?"))return this.transfers.get(String(values[0])) as T|null;
     return null;
@@ -469,6 +470,25 @@ describe("Agent37 runtime caller",()=>{
     expect(await response.json()).toMatchObject({transfer:{id:"xfer-a",status:"staged",receipt:{stageId:"agent37-xfer-a"}}});
     expect(f.db.transfers.get("xfer-a")!.status).toBe("staged");
     expect(f.workspaceOperations).toEqual(["stage"]);
+  });
+
+  it("replays a staged artifact transfer without another workspace or provider dispatch",async()=>{
+    const f=await setup({state:"running",workspace:true});
+    const body=JSON.stringify({direction:"stage_output",paths:["artifact.txt"],publish:false});
+    const payloadHash=[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(body)))]
+      .map(value=>value.toString(16).padStart(2,"0")).join("");
+    f.db.transfers.set("xfer-replay",{id:"xfer-replay",tenant_id:"tenant-a",owner_id:"user-a",computer_id:"computer-a",
+      allocation_id:"allocation-a",allocation_generation:1,direction:"stage_output",idempotency_key:"artifact-replay",payload_hash:payloadHash,
+      status:"staged",receipt_json:JSON.stringify({direction:"stage_output",stageId:"agent37-xfer-replay"}),error_code:null});
+    const dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});
+    vi.stubGlobal("fetch",dispatch as typeof fetch);
+
+    const response=await f.send("/computers/computer-a/artifacts","POST",body,{"idempotency-key":"artifact-replay"});
+
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({transfer:{id:"xfer-replay",status:"staged",receipt:{stageId:"agent37-xfer-replay"}}});
+    expect(f.workspaceOperations).toEqual([]);
+    expect(dispatch).not.toHaveBeenCalled();
   });
 
   it("refuses artifact publication when the staged transfer is bound to an older allocation",async()=>{
