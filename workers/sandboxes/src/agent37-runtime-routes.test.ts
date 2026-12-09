@@ -158,6 +158,21 @@ describe("Agent37 runtime caller",()=>{
     expect((await admitted.send("/computers/computer-a/start","POST","{}",{"idempotency-key":"start-no-consent"})).status).toBe(428);
   });
 
+  it("rejects a missing start idempotency key and malformed start JSON before any provider call",async()=>{
+    const f=await setup(),dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});
+    vi.stubGlobal("fetch",dispatch as typeof fetch);
+
+    const missingKey=await f.send("/computers/computer-a/start","POST","{}");
+    const malformed=await f.send("/computers/computer-a/start","POST","{",{"idempotency-key":"start-invalid-json"});
+
+    expect(missingKey.status).toBe(400);
+    expect(await missingKey.json()).toMatchObject({error_code:"idempotency_key_required"});
+    expect(malformed.status).toBe(400);
+    expect(await malformed.json()).toMatchObject({error_code:"invalid_start_request"});
+    expect(f.db.operations.size).toBe(0);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
   it("journals an allocation, verifies both credential planes and deduplicates create",async()=>{
     const f=await setup(),requests:string[]=[];
     const fetcher=vi.fn(async(input:URL|RequestInfo,init?:RequestInit)=>{
