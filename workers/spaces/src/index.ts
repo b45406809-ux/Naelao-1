@@ -7584,7 +7584,15 @@ app.post("/spaces/:spaceId/projects", async (c) => {
   const identity = getCallerIdentity(c);
   const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
   if (!tenantId) return c.json({ error_code: "unauthorized", message: "Missing tenant" }, 401);
-  const body = await c.req.json<{ name: string; description?: string; visibility?: "public" | "private" }>().catch(() => ({ name: "" }));
+  const body: Record<string, unknown> = await c.req.json<Record<string, unknown>>()
+    .catch(() => ({ name: "" }));
+  // The ordinary Product-session Hire-a-bot path always gets the current server-selected Live
+  // Plan kind/layout. Builder, template and verified internal callers retain their audited inputs.
+  const createInput = { ...body };
+  if (identity.role === "product_end_user") {
+    delete createInput.kind;
+    delete createInput.layout;
+  }
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   // system_caller is computed from the verified absence of an authenticated identity (no
   // x-naelao-user-id) — NOT read from the client's own JSON body — and placed after `...body` so
@@ -7594,7 +7602,7 @@ app.post("/spaces/:spaceId/projects", async (c) => {
   // never does) — see SpaceDO.createProject's fail-closed feature-kind gate.
   const res = await forwardToSpaceDO(
     stub, "/projects", "POST",
-    JSON.stringify({ ...body, space_id: spaceId, tenant_id: tenantId, created_by: identity.userId || undefined, system_caller: !identity.userId })
+    JSON.stringify({ ...createInput, space_id: spaceId, tenant_id: tenantId, created_by: identity.userId || undefined, system_caller: !identity.userId })
   );
   if(res.ok&&identity.userId&&c.env.AGENTS_WORKER){
     const created=await res.clone().json<{id:string}>();

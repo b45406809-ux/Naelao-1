@@ -1710,6 +1710,21 @@ export async function createProject(
   });
 }
 
+/** Ordinary Hire-a-bot flow. Its Project kind and Live Plan canvas configuration are selected by
+ *  the Spaces worker, never by this public Product-session request. */
+export async function createBotProject(
+  spaceId: string,
+  session: SessionCredentials,
+  name: string,
+  description?: string,
+): Promise<Project> {
+  return apiFetch(`/v1/spaces/${encodeURIComponent(spaceId)}/projects`, {
+    method: "POST",
+    body: JSON.stringify({ name, ...(description ? { description } : {}) }),
+    session,
+  });
+}
+
 /** One call, fully configured — the project row (kind, execution ceiling, spend cap, agent
  *  binding) plus its starter rules/scheduled jobs, from any entry in the manifest's
  *  `project_template_catalog`. The same mechanism a business's own onboarding already uses. */

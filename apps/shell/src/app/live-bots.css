@@ -972,7 +972,7 @@
 /* ── Hire a bot (LPCreate / MCreate) ── */
 .lp-hire-grid {
   display: grid;
-  grid-template-columns: 240px minmax(0, 1fr) 320px;
+  grid-template-columns: 220px minmax(0, 760px);
   gap: 16px;
   align-items: start;
 }
@@ -1101,6 +1101,15 @@
   gap: 10px;
   flex-wrap: wrap;
 }
+.lp-hire-review {
+  display: grid;
+  grid-template-columns: 110px minmax(0, 1fr);
+  gap: 10px 14px;
+  margin: 16px 0 0;
+  line-height: 1.5;
+}
+.lp-hire-review dt { color: var(--lp-muted, #5f636b); }
+.lp-hire-review dd { margin: 0; overflow-wrap: anywhere; }
 .lp-hire-side {
   display: flex;
   flex-direction: column;
@@ -1146,7 +1155,7 @@
 
 @media (max-width: 1180px) {
   .lp-hire-grid {
-    grid-template-columns: minmax(0, 1fr) 300px;
+    grid-template-columns: 200px minmax(0, 1fr);
   }
   .lp-hire-steps {
     grid-column: 1 / -1;
