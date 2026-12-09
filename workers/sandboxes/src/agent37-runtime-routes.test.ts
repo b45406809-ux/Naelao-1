@@ -234,6 +234,22 @@ describe("Agent37 runtime caller",()=>{
     expect(f.db.computer).toMatchObject({state:"recovery_required",active_operation_id:operationId});
   });
 
+  it("denies viewer access to artifact-transfer reconciliation without dispatch",async()=>{
+    const f=await setup({state:"running",workspace:true});
+    f.db.transfers.set("xfer-viewer-reconcile",{id:"xfer-viewer-reconcile",tenant_id:"tenant-a",owner_id:"user-a",computer_id:"computer-a",
+      allocation_id:"allocation-a",allocation_generation:1,direction:"stage_output",status:"indeterminate",request_json:JSON.stringify({paths:["artifact.txt"]})});
+    const dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});
+    vi.stubGlobal("fetch",dispatch as typeof fetch);
+
+    const response=await f.send("/computers/computer-a/artifact-transfers/xfer-viewer-reconcile/reconcile","POST",undefined,{"x-naelao-role":"viewer"});
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({error_code:"forbidden"});
+    expect(f.db.transfers.get("xfer-viewer-reconcile")?.status).toBe("indeterminate");
+    expect(f.workspaceOperations).toEqual([]);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
   it("rejects transition reconciliation if allocation generation changes during inspection",async()=>{
     const f=await setup({state:"running"}),operationId="op-transition-sleep";
     f.db.computer={...f.db.computer,state:"recovery_required",active_operation_id:operationId};
