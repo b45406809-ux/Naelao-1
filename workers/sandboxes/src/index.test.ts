@@ -28,10 +28,12 @@ class FakeD1 {
     { payload_hash: string; result_json: string | null }
   >();
   filesystems = new Map<string, Record<string, unknown>>();
+  filesystemRows: Record<string, unknown>[] = [];
   computers = new Map<string, Record<string, unknown>>();
   deletionOperation: Record<string, unknown> | null = null;
   manualDeletionReceipt: Record<string, unknown> | null = null;
   writes: Array<{ sql: string; values: unknown[] }> = [];
+  reads: Array<{ sql: string; values: unknown[] }> = [];
   prepare(sql: string) {
     return new FakeD1Statement(sql, this);
   }
@@ -53,7 +55,15 @@ class FakeD1 {
     if (sql.includes("FROM spaces")) return null;
     return null;
   }
-  async all<T>(_sql: string, _values: unknown[]) {
+  async all<T>(sql: string, values: unknown[]) {
+    this.reads.push({ sql, values });
+    if (sql.includes("FROM sandbox_filesystems f")) {
+      const results = this.filesystemRows
+        .filter(row => row.tenant_id === values[0] && row.owner_id === values[1]
+          && row.status !== "retired" && row.erased !== true)
+        .map(({ tenant_id: _tenantId, owner_id: _ownerId, erased: _erased, ...row }) => row);
+      return { results: results as T[], success: true, meta: { changes: 0 } };
+    }
     return { results: [] as T[], success: true, meta: { changes: 0 } };
   }
   async run(sql: string, values: unknown[]) {
@@ -168,6 +178,43 @@ describe("sandbox control plane boundary", () => {
       credits: 0, eventCount: 0,
     });
     expect(JSON.stringify(body)).toContain("not provider cost");
+  });
+
+  it("lists only active filesystems for the authenticated tenant and owner", async () => {
+    const secret = "sandbox-test-platform-secret";
+    const token = await mintInternalToken(secret, "tenant_1");
+    const db = new FakeD1();
+    db.filesystemRows = [
+      { id: "fs_owned", tenant_id: "tenant_1", owner_id: "user_1", status: "active", space_id: "space_1", project_id: "project_1", branch: "main", mode: "snapshot_diff", consistency: "file_cas" },
+      { id: "fs_other_tenant", tenant_id: "tenant_2", owner_id: "user_1", status: "active", space_id: "space_2", project_id: "project_2", branch: "main", mode: "snapshot_diff", consistency: "file_cas" },
+      { id: "fs_other_owner", tenant_id: "tenant_1", owner_id: "user_2", status: "active", space_id: "space_1", project_id: "project_2", branch: "main", mode: "snapshot_diff", consistency: "file_cas" },
+      { id: "fs_retired", tenant_id: "tenant_1", owner_id: "user_1", status: "retired", space_id: "space_1", project_id: "project_3", branch: "main", mode: "snapshot_diff", consistency: "file_cas" },
+      { id: "fs_erased", tenant_id: "tenant_1", owner_id: "user_1", status: "active", erased: true, space_id: "space_1", project_id: "project_4", branch: "main", mode: "snapshot_diff", consistency: "file_cas" },
+    ];
+    const env = { PLATFORM_DB: db as unknown as D1Database, PLATFORM_SECRET: secret };
+
+    const denied = await app.fetch(new Request("http://sandbox/filesystems", {
+      headers: { "x-naelao-tenant-id": "tenant_1", "x-naelao-user-id": "user_1", "x-naelao-role": "owner" },
+    }), env);
+    expect(denied.status).toBe(403);
+    expect(db.reads).toHaveLength(0);
+
+    const response = await app.fetch(new Request("http://sandbox/filesystems", {
+      headers: {
+        "x-naelao-tenant-id": "tenant_1", "x-naelao-user-id": "user_1", "x-naelao-role": "owner",
+        "x-naelao-internal-token": token,
+      },
+    }), env);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      filesystems: [{ id: "fs_owned", space_id: "space_1", project_id: "project_1", branch: "main", mode: "snapshot_diff", consistency: "file_cas", status: "active" }],
+      dataPlane: "r2_publication_bridge_unavailable",
+    });
+    expect(db.reads).toHaveLength(1);
+    expect(db.reads[0]?.sql).toContain("WHERE tenant_id=? AND owner_id=? AND status!='retired'");
+    expect(db.reads[0]?.sql).toContain("workspace_erasure_tombstones");
+    expect(db.reads[0]?.values).toEqual(["tenant_1", "user_1"]);
   });
 
   it("limits manual provider deletion evidence to owners and admins and stores a hashed receipt", async () => {
