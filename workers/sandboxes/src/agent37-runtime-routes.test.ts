@@ -263,6 +263,21 @@ describe("Agent37 runtime caller",()=>{
     expect(dispatch).not.toHaveBeenCalled();
   });
 
+  it("denies viewer access to artifact transfer creation before journaling",async()=>{
+    const f=await setup({state:"running",workspace:true});
+    const dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});
+    vi.stubGlobal("fetch",dispatch as typeof fetch);
+
+    const response=await f.send("/computers/computer-a/artifacts","POST",JSON.stringify({direction:"import",paths:["input.txt"]}),
+      {"idempotency-key":"viewer-artifact-import","x-naelao-role":"viewer"});
+
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({error_code:"forbidden"});
+    expect(f.db.transfers.size).toBe(0);
+    expect(f.workspaceOperations).toEqual([]);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
   it("rejects transition reconciliation if allocation generation changes during inspection",async()=>{
     const f=await setup({state:"running"}),operationId="op-transition-sleep";
     f.db.computer={...f.db.computer,state:"recovery_required",active_operation_id:operationId};
