@@ -776,6 +776,9 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // owner/Space authorization as their deprecated project routes. Keep the match exact so a
   // Product session cannot reach arbitrary bot subresources through this alias.
   /^\/spaces\/([^/]+)\/bots(?:\/[^/]+)?$/,
+  // Product sessions may set a bot avatar; the Spaces route requires active Space membership
+  // and SpaceDO rechecks the current bot owner or Space owner/admin on every write.
+  /^\/spaces\/([^/]+)\/projects\/[^/]+\/avatar$/,
   // Product sessions may read only a bot's workspace file listing and individual files. The
   // Spaces handlers retain membership and workspace-policy checks; migration/repair/write paths
   // are intentionally not part of this alias.
