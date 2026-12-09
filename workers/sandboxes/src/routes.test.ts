@@ -11,6 +11,8 @@ class OperationD1 {
       error_code: null, result_json: null, updated_at: "2026-12-09T00:01:00.000Z" },
     { id: "op_failed", tenant_id: "tenant_1", computer_id: "cmp_owned", operation: "start", status: "failed",
       error_code: "agent37_execution_key_check_failed", result_json: null, updated_at: "2026-12-09T00:02:00.000Z" },
+    { id: "op_indeterminate", tenant_id: "tenant_1", computer_id: "cmp_owned", operation: "sleep", status: "indeterminate",
+      error_code: "agent37_transition_outcome_unknown", result_json: null, updated_at: "2026-12-09T00:03:00.000Z" },
     { id: "op_other_tenant", tenant_id: "tenant_2", computer_id: "cmp_other_tenant", operation: "start", status: "complete" },
     { id: "op_other_owner", tenant_id: "tenant_1", computer_id: "cmp_other_owner", operation: "sleep", status: "complete" },
     { id: "op_deleted", tenant_id: "tenant_1", computer_id: "cmp_deleted", operation: "start", status: "complete" },
@@ -246,6 +248,29 @@ describe("Sandboxes operation status route", () => {
     } });
     expect(db.reads).toHaveLength(1);
     expect(db.reads[0]?.values).toEqual(["op_failed", "tenant_1", "user_1"]);
+  });
+
+  it("keeps an indeterminate operation accepted with its stored error code", async () => {
+    const secret = "sandbox-operation-test-secret";
+    const token = await mintInternalToken(secret, "tenant_1");
+    const db = new OperationD1();
+    const env = { PLATFORM_DB: db as unknown as D1Database, PLATFORM_SECRET: secret };
+    const response = await app.fetch(new Request("https://sandbox/operations/op_indeterminate", {
+      headers: {
+        "x-naelao-tenant-id": "tenant_1",
+        "x-naelao-user-id": "user_1",
+        "x-naelao-role": "owner",
+        "x-naelao-internal-token": token,
+      },
+    }), env);
+
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({ operation: {
+      id: "op_indeterminate", type: "sleep", status: "indeterminate", errorCode: "agent37_transition_outcome_unknown",
+      result: null, updatedAt: "2026-12-09T00:03:00.000Z",
+    } });
+    expect(db.reads).toHaveLength(1);
+    expect(db.reads[0]?.values).toEqual(["op_indeterminate", "tenant_1", "user_1"]);
   });
 });
 
