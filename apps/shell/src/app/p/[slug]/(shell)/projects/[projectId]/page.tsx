@@ -1306,9 +1306,9 @@ export default function ProjectDetailPage() {
               <span className={`lsb-status lsb-status-${statusTone}`}><span aria-hidden="true" />{statusLabel}</span>
             </div>
             <div style={{ padding: 16, borderTop: "1px solid var(--border, #e5e7eb)" }}>
-              <OrigamiDropPicker value={project.avatar_key} onChange={(key) => void handleAvatarChange(key)} disabled={avatarBusy || !project.viewer_can_pause} />
+              <OrigamiDropPicker value={project.avatar_key} onChange={(key) => void handleAvatarChange(key)} disabled={avatarBusy || !project.viewer_can_change_avatar} />
               <output aria-live="polite" style={{ display: "block", margin: "8px 0 0", fontSize: 12, color: "var(--muted, #666)" }}>
-                {avatarBusy ? "Saving Bot avatar…" : project.viewer_can_pause ? "Choose an avatar for this Bot. Your choice is saved automatically." : "Only this Bot’s owner or a Space admin can change its avatar."}
+                {avatarBusy ? "Saving Bot avatar…" : project.viewer_can_change_avatar ? "Choose an avatar for this Bot. Your choice is saved automatically." : "Only this Bot’s owner or a Space admin can change its avatar."}
               </output>
             </div>
             <nav className="lsb-nav" aria-label="Bot settings sections">

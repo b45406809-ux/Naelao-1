@@ -11154,8 +11154,12 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       ...row,
       channel_config: safeJsonParseObj(row.channel_config),
       allowed_agent_ids: safeJsonParseAgentIds(row.allowed_agent_ids),
-      ...(params !== undefined ? { viewer_can_pause: Boolean(viewerId &&
-        (row.created_by === viewerId || this.isSpaceOwnerOrAdmin(viewerId, row.space_id))) } : {}),
+      ...(params !== undefined ? {
+        viewer_can_pause: Boolean(viewerId &&
+          (row.created_by === viewerId || this.isSpaceOwnerOrAdmin(viewerId, row.space_id))),
+        viewer_can_change_avatar: Boolean(viewerId &&
+          (this.getProjectMemberRole(projectId, viewerId) === "owner" || this.isSpaceOwnerOrAdmin(viewerId, row.space_id))),
+      } : {}),
     });
   }
 

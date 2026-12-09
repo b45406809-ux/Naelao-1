@@ -1472,6 +1472,7 @@ export interface Project {
   bot_paused_at?: string | null;
   bot_paused_by?: string | null;
   viewer_can_pause?: boolean;
+  viewer_can_change_avatar?: boolean;
   // Project kinds select interaction layout; domain capabilities come from templates/extensions.
   kind?: ProjectKind;
   external_channel_profile?: number | boolean;

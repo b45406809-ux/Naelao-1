@@ -14,9 +14,12 @@ const persist = await mkdtemp(join(tmpdir(), "naelao-browser-space-do-"));
 const port = Number(process.env.NAELAO_BROWSER_SPACE_PORT ?? 8788);
 const childEnv = { ...process.env, WRANGLER_SEND_METRICS: "false", WRANGLER_WRITE_LOGS: "false" };
 const migration = spawnSync(process.execPath, [wrangler, "d1", "migrations", "apply", "naelao-blackboard-test", "--local", "--config", config, "--persist-to", persist], {
-  cwd: root, env: childEnv, stdio: "inherit",
+  cwd: root, env: childEnv, encoding: "utf8", maxBuffer: 64 * 1024 * 1024,
 });
 if (migration.status !== 0) {
+  if (migration.error) console.error(`Local D1 migration setup failed: ${migration.error.message}`);
+  const detail = `${migration.stderr ?? ""}\n${migration.stdout ?? ""}`.trim();
+  if (detail) console.error(detail.slice(-8_000));
   await rm(persist, { recursive: true, force: true });
   process.exit(migration.status ?? 1);
 }

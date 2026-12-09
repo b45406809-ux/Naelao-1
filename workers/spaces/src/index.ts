@@ -6011,7 +6011,9 @@ app.put(botGuestModelPolicyPath, async (c) => {
     headers: { "content-type": response.headers.get("content-type") ?? "application/json", "cache-control": "no-store" } });
 });
 app.use("/spaces/:spaceId/projects/:projectId/avatar", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
-app.use("/spaces/:spaceId/projects/:projectId/avatar", requireSpaceMembership({ PUT: "admin" }));
+// The SpaceDO rechecks the current Bot owner or Space owner/admin. The outer membership gate
+// only establishes active membership; requiring Space admin here incorrectly denied Bot owners.
+app.use("/spaces/:spaceId/projects/:projectId/avatar", requireSpaceMembership({ PUT: "member" }));
 app.put("/spaces/:spaceId/projects/:projectId/avatar", async (c) => {
   const { spaceId, projectId } = c.req.param();
   const identity = getCallerIdentity(c);

@@ -31,7 +31,9 @@ export default defineConfig({
       cwd: repoRoot,
       url: "http://127.0.0.1:8788/__runtime_ready",
       reuseExistingServer: !process.env.CI,
-      timeout: 180_000,
+      // The synthetic Spaces worker applies the full additive migration history before serving.
+      // Keep this above cold-start time without changing any journey assertion or test timeout.
+      timeout: 360_000,
     },
     {
       command: "NAELAO_REAL_SPACE_BACKEND=http://127.0.0.1:8788 node tests/plan/support/assistant-journey-api.mjs",

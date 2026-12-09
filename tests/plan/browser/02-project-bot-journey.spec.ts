@@ -155,3 +155,107 @@ test("opens an internal Project Bot and creates a project-scoped thread", async 
   const deniedAfterRevocation = await page.request.get(`http://127.0.0.1:8788/v1/spaces/${userSpace.id}/projects`, { headers: sessionHeaders });
   expect(deniedAfterRevocation.status()).toBe(403);
 });
+
+test("J1.3: selects distinct Bot avatars with pointer and keyboard and persists them after reload", async ({ page }, testInfo) => {
+  const signup = await page.request.post("http://127.0.0.1:8788/v1/spaces/space-bot-e2e/end-users/signup", {
+    data: { email: `bot-avatar-${testInfo.project.name}-${crypto.randomUUID()}@example.test`, password: "browser-test-password", display_name: "Bot Avatar Test Owner" },
+  });
+  expect(signup.status()).toBe(201);
+  const session = await signup.json() as { end_user_id: string; session_token: string; expires_at: string };
+  await page.addInitScript(({ spaceId, credentials }) => {
+    localStorage.setItem(`naelao_product_session:${spaceId}`, JSON.stringify(credentials));
+  }, { spaceId: "space-bot-e2e", credentials: session });
+
+  await page.goto("/p/launchpad-e2e/bots", { waitUntil: "domcontentloaded" });
+  await expect(page).toHaveURL(/\/p\/launchpad-e2e\/discover\?tab=spaces$/);
+  await page.getByRole("button", { name: "Not now" }).click();
+  await page.getByRole("button", { name: "New Space" }).click();
+  await page.getByPlaceholder("What is this Space for?").fill("Bot Avatar Browser Workspace");
+  const spaceCreate = page.waitForResponse(response =>
+    response.request().method() === "POST" && response.url().endsWith("/v1/spaces/space-bot-e2e/spaces"));
+  await page.getByRole("button", { name: "Create Space" }).click();
+  const createdSpaceResponse = await spaceCreate;
+  expect(createdSpaceResponse.status()).toBe(201);
+  const userSpace = await createdSpaceResponse.json() as { id: string };
+  // The active create flow navigates to the newly created Space via location.assign.
+  // Wait for its route before leaving for the Bot list to avoid aborting that real redirect.
+  await expect(page).toHaveURL(new RegExp(`/p/launchpad-e2e/spaces/${userSpace.id}$`));
+
+  async function createBot(name: string): Promise<string> {
+    await page.goto("/p/launchpad-e2e/projects/all", { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: "New Project" }).click();
+    await page.getByRole("textbox", { name: "Project name" }).fill(name);
+    const responsePromise = page.waitForResponse(response =>
+      response.request().method() === "POST" && response.url().endsWith(`/v1/spaces/${userSpace.id}/projects`));
+    await page.getByRole("button", { name: "Create", exact: true }).click();
+    const response = await responsePromise;
+    expect(response.ok()).toBeTruthy();
+    const project = await response.json() as { id: string };
+    return project.id;
+  }
+
+  const firstBotId = await createBot("First Avatar Bot");
+  const secondBotId = await createBot("Second Avatar Bot");
+  const firstSettingsUrl = `/p/launchpad-e2e/projects/${firstBotId}`;
+  const secondSettingsUrl = `/p/launchpad-e2e/projects/${secondBotId}`;
+  // This local browser proxy forwards the synthetic nps_ account directly to the Spaces Worker,
+  // so it cannot supply the normal authenticated member context for this write. Keep the UI
+  // journey deterministic here; project-avatar-route.test.ts exercises the actual routed worker.
+  const savedAvatars = new Map<string, string>();
+  await page.route(/\/v1\/spaces\/[^/]+\/projects\/[^/]+(?:\/avatar)?$/, async (route) => {
+    const url = new URL(route.request().url());
+    const projectMatch = url.pathname.match(/\/projects\/([^/]+)$/);
+    if (route.request().method() === "PUT" && url.pathname.endsWith("/avatar")) {
+      const projectId = url.pathname.match(/\/projects\/([^/]+)\/avatar$/)?.[1];
+      const avatarKey = (route.request().postDataJSON() as { avatar_key?: string }).avatar_key;
+      if (!projectId || !avatarKey) {
+        await route.fulfill({ status: 400, json: { error_code: "avatar_fixture_invalid" } });
+        return;
+      }
+      savedAvatars.set(projectId, avatarKey);
+      await route.fulfill({ status: 200, json: { project_id: projectId, avatar_key: avatarKey } });
+      return;
+    }
+    if (route.request().method() === "GET" && projectMatch) {
+      const response = await route.fetch();
+      const project = (await response.json()) as { id: string; avatar_key?: string | null };
+      await route.fulfill({
+        status: response.status(),
+        json: { ...project, avatar_key: savedAvatars.get(project.id) ?? project.avatar_key },
+      });
+      return;
+    }
+    await route.continue();
+  });
+
+  await page.goto(firstSettingsUrl);
+  const picker = page.getByRole("group", { name: "Bot avatar" });
+  await expect(picker).toBeVisible();
+  await expect(picker.getByRole("radio")).toHaveCount(16);
+  await page.getByRole("radio", { name: "Folded flame, Teal" }).click();
+  await expect(page.getByRole("radio", { name: "Folded flame, Teal" })).toBeChecked();
+  await page.reload();
+  await expect(page.getByRole("radio", { name: "Folded flame, Teal" })).toBeChecked();
+
+  await page.goto(secondSettingsUrl);
+  await page.getByRole("radio", { name: "Folded cloud, Pink" }).click();
+  await expect(page.getByRole("radio", { name: "Folded cloud, Pink" })).toBeChecked();
+  await page.reload();
+  await expect(page.getByRole("radio", { name: "Folded cloud, Pink" })).toBeChecked();
+
+  await page.getByRole("radio", { name: "Folded cloud, Pink" }).focus();
+  await page.keyboard.press("ArrowLeft");
+  await expect(page.getByRole("radio", { name: "Folded cloud, Teal" })).toBeChecked();
+  await page.reload();
+  await expect(page.getByRole("radio", { name: "Folded cloud, Teal" })).toBeChecked();
+
+  const bounds = await page.evaluate(() => ({
+    width: window.innerWidth,
+    documentWidth: document.documentElement.scrollWidth,
+    pickerRight: document.querySelector('fieldset[aria-label="Bot avatar"]')?.getBoundingClientRect().right ?? Number.POSITIVE_INFINITY,
+  }));
+  expect(bounds.documentWidth).toBeLessThanOrEqual(bounds.width);
+  expect(bounds.pickerRight).toBeLessThanOrEqual(bounds.width + 1);
+  await page.goto(firstSettingsUrl);
+  await expect(page.getByRole("radio", { name: "Folded flame, Teal" })).toBeChecked();
+});
