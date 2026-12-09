@@ -40,6 +40,10 @@ class RuntimeDb {
       return row&&row.tenant_id===values[1]&&row.owner_id===values[2]&&row.computer_id===values[3]&&this.computer.deleted_at==null
         ?{...row,created_at:row.created_at??"2026-12-09T00:00:00.000Z",updated_at:row.updated_at??"2026-12-09T00:00:00.000Z"} as T:null;
     }
+    if(sql.includes("FROM sandbox_artifact_transfers")&&sql.includes("WHERE id=? AND tenant_id=? AND owner_id=? AND computer_id=?")){
+      const row=this.transfers.get(String(values[0]));
+      return row&&row.tenant_id===values[1]&&row.owner_id===values[2]&&row.computer_id===values[3]?row as T:null;
+    }
     if(sql.includes("FROM sandbox_artifact_transfers")&&sql.includes("WHERE computer_id=? AND idempotency_key=?"))return ([...this.transfers.values()].find(row=>row.computer_id===values[0]&&row.idempotency_key===values[1])??null) as T|null;
     if(sql.includes("FROM sandbox_executions")&&sql.includes("WHERE id=?"))return this.executions.get(String(values[0])) as T|null;
     if(sql.includes("FROM sandbox_artifact_transfers")&&sql.includes("WHERE id=?"))return this.transfers.get(String(values[0])) as T|null;
@@ -507,6 +511,22 @@ describe("Agent37 runtime caller",()=>{
     expect(await owned.json()).toMatchObject({transfer:{id:"xfer-read",status:"staged",receipt:{stageId:"agent37-xfer-read"}}});
     expect(await f.send("/computers/computer-a/artifact-transfers/xfer-read","GET",undefined,{"x-naelao-user-id":"user-b"})).toMatchObject({status:404});
     expect(await f.send("/computers/computer-b/artifact-transfers/xfer-read","GET")).toMatchObject({status:404});
+  });
+
+  it("replays a published artifact receipt without another workspace or provider dispatch",async()=>{
+    const f=await setup({state:"running",workspace:true});
+    f.db.transfers.set("xfer-published",{id:"xfer-published",tenant_id:"tenant-a",owner_id:"user-a",computer_id:"computer-a",
+      allocation_id:"allocation-a",allocation_generation:1,direction:"stage_output",status:"published",
+      receipt_json:JSON.stringify({stageId:"agent37-xfer-published",publicationId:"publication-a",status:"published"})});
+    const dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});
+    vi.stubGlobal("fetch",dispatch as typeof fetch);
+
+    const response=await f.send("/computers/computer-a/artifact-transfers/xfer-published/publish","POST");
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({transfer:{id:"xfer-published",status:"published",receipt:{publicationId:"publication-a"}}});
+    expect(f.workspaceOperations).toEqual([]);
+    expect(dispatch).not.toHaveBeenCalled();
   });
 
   it("refuses artifact publication when the staged transfer is bound to an older allocation",async()=>{
