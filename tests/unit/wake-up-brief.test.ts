@@ -25,18 +25,33 @@ function makeEnv(opts: {
   jobHasGoal?: boolean;
 }) {
   const jobRow = {
-    id: "job-1", space_id: "space-1", tenant_id: "tenant-1", project_id: null,
+    id: "job-1", space_id: "space-1", tenant_id: "tenant-1", project_id: "project-1", enabled: 1,
+    quiet_hours_start: null, quiet_hours_end: null, quiet_hours_timezone: "UTC",
     cron_expression: "* * * * *", script_name: "", params: "{}",
     agent_id: "naelao-agent", goal: "Review active work and report anything that needs attention.",
-    last_run_at: null, created_at: Date.now() - 86_400_000, consecutive_failures: 0,
+    last_run_at: null, created_at: Date.now() - 86_400_000, updated_at: "2026-12-08T00:00:00.000Z", consecutive_failures: 0,
   };
 
   return {
     PLATFORM_SECRET: "test-secret",
     PLATFORM_DB: {
       prepare: (sql: string) => ({
-        bind: () => ({
+        bind: (...values: unknown[]) => ({
           first: async () => {
+            if (sql.includes("FROM mcp_servers")) {
+              const [connectorId, tenantId, spaceId, name, authorizationRevision] = values;
+              return connectorId === "connector-1" && tenantId === "tenant-1" && spaceId === "space-1"
+                && name === "whop" && authorizationRevision === "revision-1" ? { current: 1 } : null;
+            }
+            if (sql.includes("SELECT 1 AS current FROM scheduled_jobs")) {
+              const [jobId, spaceId, tenantId, updatedAt, projectId, cronExpression, scriptName, params, agentId, goal,
+                quietHoursStart, quietHoursEnd, quietHoursTimezone] = values;
+              return jobRow.id === jobId && jobRow.space_id === spaceId && jobRow.tenant_id === tenantId
+                && jobRow.updated_at === updatedAt && jobRow.project_id === projectId
+                && jobRow.cron_expression === cronExpression && jobRow.script_name === scriptName && jobRow.params === params
+                && jobRow.agent_id === agentId && jobRow.goal === goal && null === quietHoursStart && null === quietHoursEnd
+                && "UTC" === quietHoursTimezone ? { current: 1 } : null;
+            }
             if (sql.includes("INSERT INTO scheduled_job_dispatches")) return { claim_token: "claim-1" };
             if (sql.includes("FROM scheduled_jobs")) return jobRow;
             if (sql.includes("FROM spaces")) return { id: "space-1", status: "active" };
@@ -51,8 +66,10 @@ function makeEnv(opts: {
       fetch: async (req: Request) => {
         const path = new URL(req.url).pathname;
         if (path.endsWith("/sessions") && req.method === "POST") return Response.json({ id: "heartbeat-1" }, { status: 201 });
-          if (path === "/active-run") return Response.json({ active: false });
-          if (path === "/memory/maintenance") return Response.json({ ok: true });
+        if (path.endsWith("/threads") && req.method === "POST") return Response.json({ id: "thread-1" }, { status: 201 });
+        if (path === "/active-run") return Response.json({ active: false });
+        if (path === "/memory/maintenance") return Response.json({ ok: true });
+        if (path === "/internal/project-lifecycle") return Response.json({ active: true });
           if (path === "/channels/heartbeat") {
             if (opts.doStatus && opts.doStatus >= 400) return new Response(opts.doBody ?? "boom", { status: opts.doStatus });
             return Response.json({ ok: true });
@@ -74,7 +91,9 @@ function makeEnv(opts: {
     NAELAO_AGENT_DO: {
       idFromName: () => ({ toString: () => "do-id" }),
       get: () => ({
-        fetch: async (req: Request) => {
+        fetch: async (request: RequestInfo | URL) => {
+          const req = request instanceof Request ? request : new Request(request);
+          if (new URL(req.url).pathname === "/active-run") return Response.json({ active: false });
           const body = await req.json<Captured>();
           opts.captured.push(body);
           if (opts.doStatus && opts.doStatus >= 400) {
@@ -230,6 +249,7 @@ describe("wake-up brief", () => {
     const captured: Captured[] = [];
     await handleAgentTick(makeEnv({ diagnostics: TROUBLE, captured }), {
       kind: "connector_poll", spaceId: "space-1", tenantId: "tenant-1", connectorName: "whop",
+      connectorId: "connector-1", connectorAuthorizationRevision: "revision-1",
     } as never);
 
     expect(captured).toHaveLength(1);
