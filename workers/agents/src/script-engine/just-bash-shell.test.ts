@@ -92,6 +92,7 @@ describe("just-bash Tier 1 shell", () => {
     const totals = {
       justBash: { passed: 0, total: corpus.cases.length, mismatches: [] as Array<{ id: string; expected: { stdout: string; exit_code: number }; actual: { stdout?: string; exit_code?: number } | null }> },
       virtualPosix: { passed: 0, total: corpus.cases.length, mismatches: [] as string[] },
+      preflight: { runnable: 0, total: corpus.cases.length, escalations: [] as Array<{ id: string; reason?: string }> },
       categories: {} as Record<string, { total: number; justBashPassed: number; virtualPosixPassed: number }>,
     };
 
@@ -119,6 +120,9 @@ describe("just-bash Tier 1 shell", () => {
       const category = totals.categories[item.category] ??= { total: 0, justBashPassed: 0, virtualPosixPassed: 0 };
       category.total++;
       const expected = { stdout: item.stdout, exit_code: item.exitCode };
+      const analysis = await analyzeJustBashCommand(item.command);
+      if (analysis.runnable) totals.preflight.runnable++;
+      else totals.preflight.escalations.push({ id: item.id, reason: analysis.reason });
       const modernFs = makeIo(item.files);
       try {
         const result = await executeJustBash(item.command, modernFs.io);
@@ -148,9 +152,11 @@ describe("just-bash Tier 1 shell", () => {
 
     console.info("[shell-compat]", JSON.stringify({
       ...totals,
+      preflight: { ...totals.preflight, falseEscalationRate: (totals.preflight.escalations.length / totals.preflight.total) * 100 },
       virtualPosix: { ...totals.virtualPosix, mismatchCount: totals.virtualPosix.mismatches.length, mismatchSample: totals.virtualPosix.mismatches.slice(0, 20), mismatches: undefined },
     }));
     expect(corpus.count).toBe(300);
+    expect(totals.preflight.runnable).toBe(300);
   });
 
   it("runs python3/node in an isolate and escalates package scripts to the container without the model choosing", async () => {
