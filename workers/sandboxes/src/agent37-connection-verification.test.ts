@@ -148,6 +148,29 @@ describe("Agent37 connection verification", () => {
     expect(f.writes).toHaveLength(0);
   });
 
+  it("accepts the maximum 89-day provider usage period and records only its scoped snapshot", async () => {
+    const f = await setup();
+    f.connection.credential_check_status = "verified";
+    f.connection.control_plane_verified_at = new Date().toISOString();
+    const fetcher = vi.fn(async (input: URL | RequestInfo) => {
+      expect(String(input)).toBe("https://api.agent37.com/v1/usage?from=2026-01-01&to=2026-03-31");
+      return Response.json({ from: "2026-01-01", to: "2026-03-31", total_micros: 1,
+        by_integration: { compute: { cost_micros: 1 } } });
+    });
+    vi.stubGlobal("fetch", fetcher);
+
+    const response = await f.getUsage("2026-01-01", "2026-03-31");
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      usage: { from: "2026-01-01", to: "2026-03-31", totalMicros: 1 },
+      scope: "agent37_workspace_account", provenance: "provider_api_observed",
+    });
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(f.writes).toHaveLength(1);
+    expect(f.writes[0]?.sql).toContain("sandbox_agent37_usage_snapshots");
+  });
+
   it("does not return or persist usage if the owner revokes the connection during the provider read", async () => {
     const f = await setup();
     f.connection.credential_check_status = "verified";
