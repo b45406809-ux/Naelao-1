@@ -3207,3 +3207,10 @@ Rulings: keep the already-staged Phase 1 commit as ancestor; current remote defa
 Outside changes seen: current default `4c293bce8907ea2a3919e1c552af5c66243208ff` includes sidebar/avatars and SOC 2 additions, all in candidate history.
 Remains: full route acceptance, D06 run-loop evidence and signed-in Phase 2 staging gate. No live inference unless approved admission and budget are verified.
 Next action: compare the already-active allocation/no-op start replay branch against the route fixture; verify exact-SHA CI before any staging deploy.
+
+### 2026-12-10 — W1/D08.8 item 7, Phase 2: running computer start replay
+Commit: this checkpoint, parent `17f2d73322160197e9331ac1559d17fb6d4931ad`. Evidence: local synthetic HTTP.
+Passed: 142/142 Sandboxes tests in 19 files, typecheck and diff check.
+Metrics: 2 identical requests, one stored completed operation, zero provider dispatches; the allocation ID and generation stay unchanged. This fixture requires no provider billing consent because it verifies the already-running no-op only.
+Remains: exact CI and open W1 acceptance, including full route matrix and D06/D-047. No deploy for this test-only checkpoint.
+Next action: verify the remaining start/sleep successful transition and replay contracts against the active worker inventory without live provider dispatch.

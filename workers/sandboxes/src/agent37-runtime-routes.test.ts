@@ -67,7 +67,8 @@ class RuntimeDb {
   run(sql:string,v:unknown[]){
     let changes=1;
     if(sql.includes("INSERT INTO sandbox_operations")){
-      const row={id:v[0],tenant_id:v[1],computer_id:v[2],operation:"start",idempotency_key:v[3],payload_hash:v[4],status:"pending",generation:v[5],result_json:null,error_code:null};
+      const completed=sql.includes("'complete'");
+      const row={id:v[0],tenant_id:v[1],computer_id:v[2],operation:"start",idempotency_key:v[3],payload_hash:v[4],status:completed?"complete":"pending",generation:v[5],result_json:completed?v[6]:null,error_code:null};
       this.operations.set(`${v[1]}:${v[3]}`,row);
     }else if(sql.includes("UPDATE sandbox_operations SET status='running'")){
       const row=[...this.operations.values()].find(item=>item.id===v[2]);if(row)row.status="running";else changes=0;
@@ -216,6 +217,28 @@ describe("Agent37 runtime caller",()=>{
     expect(f.db.allocation?.status).toBe(status);
     expect(f.db.operations.size).toBe(0);
     expect(write).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("returns the same completed receipt when an already-running computer is started twice",async()=>{
+    const f=await setup({state:"running"}), dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});
+    vi.stubGlobal("fetch",dispatch as typeof fetch);
+    const write=vi.spyOn(f.db,"run"), batch=vi.spyOn(f.db,"batch");
+    const headers={"idempotency-key":"active-start-replay"};
+    // No billing consent is needed: this request must not start or wake another allocation.
+    const first=await f.send("/computers/computer-a/start","POST","{}",headers);
+    const receipt=await first.json();
+    const repeated=await f.send("/computers/computer-a/start","POST","{}",headers);
+
+    expect(first.status).toBe(200);
+    expect(receipt).toMatchObject({operation:{id:expect.any(String),type:"start",status:"complete",
+      result:{computerId:"computer-a",state:"running",allocationGeneration:1}}});
+    expect(repeated.status).toBe(200);
+    expect(await repeated.json()).toEqual({operation:{...(receipt as {operation: Record<string,unknown>}).operation,errorCode:null}});
+    expect(f.db.operations.size).toBe(1);
+    expect(f.db.allocation).toMatchObject({id:"allocation-a",generation:1,status:"active"});
+    expect(write).toHaveBeenCalledTimes(1);
     expect(batch).not.toHaveBeenCalled();
     expect(dispatch).not.toHaveBeenCalled();
   });
