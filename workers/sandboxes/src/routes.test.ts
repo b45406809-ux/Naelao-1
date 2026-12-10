@@ -1,5 +1,5 @@
 import { mintInternalToken } from "@naelao/http";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./index.js";
 
 class OperationD1 {
@@ -942,5 +942,77 @@ describe("Sandboxes billing reconciliation route", () => {
     expect(await changedAmount.json()).toMatchObject({ error_code: "sandbox_billing_statement_conflict" });
     expect(db.rows.size).toBe(2);
     expect(db.writes).toBe(4);
+  });
+});
+
+// Both lifecycle actions are registered at runtime; the generated inventory represents
+// their single registration statement as /computers/:id/${action}. Health is public.
+const routerProtectedRoutes = [
+  ["POST", "/ops/provider-cost-receipts"],
+  ["GET", "/ops/provider-cost-receipts"],
+  ["GET", "/providers"],
+  ["GET", "/templates"],
+  ["POST", "/operator/templates/node/v1/verify"],
+  ["POST", "/operator/templates/node/v1/disable"],
+  ["GET", "/connections"],
+  ["POST", "/connections/connection-a/verify"],
+  ["GET", "/connections/connection-a/usage"],
+  ["POST", "/connections"],
+  ["DELETE", "/connections/connection-a"],
+  ["GET", "/usage"],
+  ["POST", "/billing/reconcile"],
+  ["POST", "/provider-deletions/operation-a/receipt"],
+  ["POST", "/estimates"],
+  ["POST", "/computers"],
+  ["GET", "/computers"],
+  ["GET", "/filesystems"],
+  ["GET", "/computers/computer-a"],
+  ["POST", "/computers/computer-a/start"],
+  ["POST", "/computers/computer-a/sleep"],
+  ["POST", "/computers/computer-a/operations/operation-a/reconcile"],
+  ["POST", "/computers/computer-a/agentport-share"],
+  ["POST", "/computers/computer-a/agentport-revoke"],
+  ["POST", "/computers/computer-a/executions"],
+  ["POST", "/computers/computer-a/executions/execution-a/reconcile"],
+  ["POST", "/computers/computer-a/artifacts"],
+  ["GET", "/computers/computer-a/artifact-transfers/transfer-a"],
+  ["POST", "/computers/computer-a/artifact-transfers/transfer-a/reconcile"],
+  ["POST", "/computers/computer-a/artifact-transfers/transfer-a/publish"],
+  ["GET", "/operations/operation-a"],
+  ["POST", "/computers/computer-a/sync"],
+  ["GET", "/sandbox-workspace-blobs/blob-a"],
+  ["DELETE", "/computers/computer-a"],
+] as const;
+
+describe("Sandboxes router authentication matrix", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each(routerProtectedRoutes)("%s %s denies missing and wrong-tenant router proof without effects", async (method, path) => {
+    const secret = "synthetic-router-matrix-key";
+    const foreignProof = await mintInternalToken(secret, "tenant-b");
+    const db = new NoAccessD1();
+    const dispatch = vi.fn(async () => {
+      throw new Error("unexpected binding or fetch");
+    });
+    vi.stubGlobal("fetch", dispatch);
+    const env = {
+      PLATFORM_DB: db as unknown as D1Database,
+      PLATFORM_SECRET: secret,
+      AGENTS_WORKER: { fetch: dispatch } as unknown as Fetcher,
+      AGENTPORT_WORKER: { fetch: dispatch } as unknown as Fetcher,
+    };
+    for (const token of [undefined, foreignProof]) {
+      const headers = new Headers({
+        "x-naelao-tenant-id": "tenant-a",
+        "x-naelao-user-id": "owner-a",
+        "x-naelao-role": "owner",
+      });
+      if (token) headers.set("x-naelao-internal-token", token);
+      const response = await app.fetch(new Request(`https://sandbox.test${path}`, { method, headers }), env);
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ error_code: "forbidden" });
+    }
+    expect(db.calls).toBe(0);
+    expect(dispatch).not.toHaveBeenCalled();
   });
 });
