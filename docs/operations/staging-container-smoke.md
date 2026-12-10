@@ -1,0 +1,63 @@
+# Naelao staging: first live Cloudflare Container smoke
+
+**Status: not run.** [Deploy #809](https://github.com/b45406809-ux/Naelao-1/actions/runs/48509881598)
+published the image and bound `DYNAMIC_SANDBOX` in staging. That is deployment
+evidence, not proof that a Cloudflare allocation executed a command. A local
+Docker run is also not live evidence.
+
+## Admission
+
+Use an isolated staging QA Bot, the owner-authorized product entry point and
+approved staging credentials. Before invoking it, verify the exact deployed
+Worker revision, Bot scope, effective native-tool permission, one available
+capacity slot, and confirmed staging compute headroom for the full reservation
+window. The current runtime reserves up to six minutes before startup; the
+command deadline below does not cap the total allocation cost. Collect the
+authoritative holds and limits for the intended payer without creating a charge
+or uploading a credential. If the required amount, headroom, dispatch
+authority or teardown path cannot be verified, do not start. No production
+credentials, plan changes, new resources, or inference are needed for this
+probe.
+
+Use a model-free, authenticated one-shot script entry point that passes the
+normal Bot grants and billing gate. The repository has an internal direct-script
+path behind existing workflow authority. Do not call it directly with a minted
+operator token or expose a new unauthenticated start endpoint. The existing QA
+workspace was open in the browser, but no suitable one-shot native fixture or
+budget evidence was verified there.
+
+## Test and closeout
+
+1. Record the cold/no-allocation state and pre-run holds for the fixture. Do not
+   reuse a Bot whose computer or workflow is serving unrelated work.
+2. On that fixture, run the fixed command below with a ten-second command
+   timeout, no network access and no external writes. Plain `printf` alone
+   deliberately runs in the virtual shell and is not a live Container test.
+
+   ```sh
+   bash -c 'printf %s naelao-container-smoke-v1'
+   ```
+
+3. Require exit code 0 and exact stdout `naelao-container-smoke-v1`. Correlate
+   the run/execution ID with actual Tier 6 dispatch, provider
+   `cloudflare_container`, the scoped Cloudflare allocation, and the usage
+   reservation. A label alone does not count. If the outcome is unknown, find
+   the original receipt before retrying.
+4. Replay only with the same execution identity through its documented
+   idempotency surface. Require the original result, no second allocation, and
+   no additional reservation. If the staged entry point cannot replay the
+   identity, keep replay open separately. A fresh workflow invocation is not a
+   replay.
+5. Stop only the fixture allocation through its existing lifecycle path, or
+   follow its configured expiry and verify the actual stopped state. Record
+   settled measured usage and no outstanding hold for that reservation. Check
+   teardown on failure too; an unconfirmed stop or settlement is not a pass.
+
+Record the staging revision and exact run link, redacted correlated receipt
+references, elapsed start/command times, stop confirmation and measured usage.
+This first pass would cover native command execution only. Browser-only no-wake,
+desktop, R2 persistence and concurrency remain separate phase gates.
+
+Local preflight: `code-exec-container-smoke.test.ts` checks virtual vs native
+dispatch and denial at the lower execution ceiling with a mock runner; it does
+not contact Cloudflare.
