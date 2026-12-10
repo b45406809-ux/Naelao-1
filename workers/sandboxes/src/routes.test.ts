@@ -1,5 +1,5 @@
 import { mintInternalToken } from "@naelao/http";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import app from "./index.js";
 
 class OperationD1 {
@@ -450,6 +450,42 @@ describe("Sandboxes computer sync route", () => {
     expect(forwarded.every(item => item.headers.get("x-naelao-tenant-id") === "tenant_1"
       && item.headers.get("x-naelao-user-id") === "user_1")).toBe(true);
   });
+});
+
+describe("Sandboxes workspace sync early errors", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    { code: "computer_not_writable", state: "recovery_required", body: "{}", status: 409 },
+    { code: "filesystem_bridge_unavailable", state: "running", noBridge: true, body: "{}", status: 503 },
+    { code: "invalid_sync_request", state: "running", body: "{", status: 400 },
+    { code: "request_body_too_large", state: "running", body: " ".repeat(6 * 1024 * 1024 + 1), status: 413 },
+  ] satisfies Array<{ code: string; state: string; noBridge?: boolean; body: string; status: number }>)(
+    "rejects $code without publishing or changing storage",
+    async ({ code, state, noBridge, body, status }) => {
+      const secret = "synthetic-workspace-sync";
+      const dispatch = vi.fn(async () => { throw new Error("unexpected bridge request"); });
+      vi.stubGlobal("fetch", dispatch);
+      const row = { id: "cmp_owned", filesystem_id: "fs_1", state, tenant_id: "tenant_1", space_id: "space_1", project_id: "project_1" };
+      const write = vi.fn();
+      const batch = vi.fn();
+      const bind = vi.fn(() => ({ first: async () => ({ ...row }), run: write }));
+      const response = await app.fetch(new Request("https://sandbox.test/computers/cmp_owned/sync", {
+        method: "POST", body, headers: { "x-naelao-tenant-id": "tenant_1", "x-naelao-user-id": "user_1", "x-naelao-role": "owner",
+          "x-naelao-internal-token": await mintInternalToken(secret, "tenant_1") },
+      }), {
+        PLATFORM_SECRET: secret,
+        PLATFORM_DB: { prepare: () => ({ bind }), batch } as unknown as D1Database,
+        ...(noBridge ? {} : { AGENTS_WORKER: { fetch: dispatch } as unknown as Fetcher }),
+      });
+      expect(response.status).toBe(status);
+      expect(await response.json()).toMatchObject({ error_code: code });
+      expect(bind.mock.calls).toEqual([["cmp_owned", "tenant_1", "user_1"]]);
+      expect(write).not.toHaveBeenCalled();
+      expect(batch).not.toHaveBeenCalled();
+      expect(dispatch).not.toHaveBeenCalled();
+    },
+  );
 });
 
 describe("Sandboxes computer deletion route", () => {
@@ -942,5 +978,174 @@ describe("Sandboxes billing reconciliation route", () => {
     expect(await changedAmount.json()).toMatchObject({ error_code: "sandbox_billing_statement_conflict" });
     expect(db.rows.size).toBe(2);
     expect(db.writes).toBe(4);
+  });
+});
+
+// Both lifecycle actions are registered at runtime; the generated inventory represents
+// their single registration statement as /computers/:id/${action}. Health is public.
+const routerProtectedRoutes = [
+  ["POST", "/ops/provider-cost-receipts"],
+  ["GET", "/ops/provider-cost-receipts"],
+  ["GET", "/providers"],
+  ["GET", "/templates"],
+  ["POST", "/operator/templates/node/v1/verify"],
+  ["POST", "/operator/templates/node/v1/disable"],
+  ["GET", "/connections"],
+  ["POST", "/connections/connection-a/verify"],
+  ["GET", "/connections/connection-a/usage"],
+  ["POST", "/connections"],
+  ["DELETE", "/connections/connection-a"],
+  ["GET", "/usage"],
+  ["POST", "/billing/reconcile"],
+  ["POST", "/provider-deletions/operation-a/receipt"],
+  ["POST", "/estimates"],
+  ["POST", "/computers"],
+  ["GET", "/computers"],
+  ["GET", "/filesystems"],
+  ["GET", "/computers/computer-a"],
+  ["POST", "/computers/computer-a/start"],
+  ["POST", "/computers/computer-a/sleep"],
+  ["POST", "/computers/computer-a/operations/operation-a/reconcile"],
+  ["POST", "/computers/computer-a/agentport-share"],
+  ["POST", "/computers/computer-a/agentport-revoke"],
+  ["POST", "/computers/computer-a/executions"],
+  ["POST", "/computers/computer-a/executions/execution-a/reconcile"],
+  ["POST", "/computers/computer-a/artifacts"],
+  ["GET", "/computers/computer-a/artifact-transfers/transfer-a"],
+  ["POST", "/computers/computer-a/artifact-transfers/transfer-a/reconcile"],
+  ["POST", "/computers/computer-a/artifact-transfers/transfer-a/publish"],
+  ["GET", "/operations/operation-a"],
+  ["POST", "/computers/computer-a/sync"],
+  ["GET", "/sandbox-workspace-blobs/blob-a"],
+  ["DELETE", "/computers/computer-a"],
+] as const;
+
+const routerProofAbsenceAlreadyCovered = new Set([
+  "GET /computers", "GET /computers/computer-a", "GET /connections", "GET /filesystems",
+  "GET /providers", "GET /sandbox-workspace-blobs/blob-a", "GET /templates",
+  "POST /operator/templates/node/v1/disable", "POST /operator/templates/node/v1/verify",
+]);
+
+describe("Sandboxes router authentication matrix", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each(routerProtectedRoutes)("%s %s denies wrong-tenant router proof and any previously untested missing proof", async (method, path) => {
+    const secret = "synthetic-router-matrix-key";
+    const foreignProof = await mintInternalToken(secret, "tenant-b");
+    const db = new NoAccessD1();
+    const dispatch = vi.fn(async () => {
+      throw new Error("unexpected binding or fetch");
+    });
+    vi.stubGlobal("fetch", dispatch);
+    const env = {
+      PLATFORM_DB: db as unknown as D1Database,
+      PLATFORM_SECRET: secret,
+      AGENTS_WORKER: { fetch: dispatch } as unknown as Fetcher,
+      AGENTPORT_WORKER: { fetch: dispatch } as unknown as Fetcher,
+    };
+    const tokens = routerProofAbsenceAlreadyCovered.has(`${method} ${path}`) ? [foreignProof] : [undefined, foreignProof];
+    for (const token of tokens) {
+      const headers = new Headers({
+        "x-naelao-tenant-id": "tenant-a",
+        "x-naelao-user-id": "owner-a",
+        "x-naelao-role": "owner",
+      });
+      if (token) headers.set("x-naelao-internal-token", token);
+      const response = await app.fetch(new Request(`https://sandbox.test${path}`, { method, headers }), env);
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ error_code: "forbidden" });
+    }
+    expect(db.calls).toBe(0);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+});
+
+describe("Sandboxes pre-dispatch validation", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const operator = {
+    "x-runtime-operator-secret": "synthetic-runtime-operator",
+    "x-runtime-operator-id": "operator-a",
+    "x-sandbox-billing-operator-key": "synthetic-billing-operator",
+    "x-sandbox-billing-operator-id": "operator-a",
+  };
+  const templateEvidence = JSON.stringify({
+    digest: `sha256:${"a".repeat(64)}`,
+    constraints: {
+      provider: "agent37", region: "us", instanceType: "default", capabilities: ["exec", "files"],
+      resources: [{ cpu: 2, memoryMiB: 4096, minDiskGiB: 2, maxDiskGiB: 12 }],
+    },
+    evidenceUrls: ["https://www.agent37.com/docs/agents-api/instances/create"],
+    validUntil: new Date(Date.now() + 60_000).toISOString(),
+  });
+  const checks = [
+    { method: "GET", path: "/ops/provider-cost-receipts", code: "provider_cost_import_unavailable", status: 503, noBilling: true },
+    { method: "POST", path: "/ops/provider-cost-receipts", code: "provider_cost_import_unavailable", status: 503, noBilling: true },
+    { method: "GET", path: "/ops/provider-cost-receipts", code: "provider_cost_summary_invalid" },
+    { method: "POST", path: "/ops/provider-cost-receipts", code: "provider_cost_receipts_invalid", body: "{" },
+    { method: "POST", path: "/ops/provider-cost-receipts", code: "provider_cost_receipts_invalid", body: "{}" },
+    { method: "POST", path: "/operator/templates/node/v1/verify", code: "operator_identity_required", noOperator: true },
+    { method: "POST", path: "/operator/templates/node/v1/disable", code: "operator_identity_required", noOperator: true },
+    { method: "POST", path: "/operator/templates/node/v1/verify", code: "invalid_template_evidence", body: "{" },
+    { method: "POST", path: "/operator/templates/node/v1/verify", code: "invalid_template_evidence", body: "{}" },
+    { method: "POST", path: "/operator/templates/%21/v1/verify", code: "invalid_template_identity", body: templateEvidence },
+    { method: "POST", path: "/operator/templates/%21/v1/disable", code: "invalid_template_identity" },
+    { method: "POST", path: "/provider-deletions/not-an-id/receipt", code: "sandbox_provider_deletion_operation_unavailable", status: 404 },
+    { method: "POST", path: `/provider-deletions/spdel_${"a".repeat(64)}/receipt`, code: "invalid_provider_deletion_receipt", body: "{" },
+    { method: "POST", path: `/provider-deletions/spdel_${"a".repeat(64)}/receipt`, code: "invalid_provider_deletion_receipt", body: "{}" },
+    { method: "POST", path: "/computers/computer-a/agentport-share", code: "idempotency_key_required", noKey: true },
+    { method: "POST", path: "/computers/computer-a/agentport-share", code: "agentport_share_request_invalid", body: "{" },
+    { method: "POST", path: "/computers/computer-a/agentport-share", code: "agentport_share_selection_invalid", body: '{"capabilities":[]}' },
+    { method: "POST", path: "/computers/computer-a/agentport-revoke", code: "idempotency_key_required", noKey: true },
+    { method: "POST", path: "/computers/computer-a/sleep", code: "idempotency_key_required", noKey: true },
+    { method: "POST", path: "/computers/computer-a/artifacts", code: "idempotency_key_required", noKey: true },
+    { method: "POST", path: "/computers/computer-a/executions", code: "idempotency_key_required", noKey: true },
+    { method: "GET", path: "/sandbox-workspace-blobs/blob-a", code: "filesystem_bridge_unavailable", status: 503 },
+    { method: "POST", path: "/connections", code: "idempotency_key_required", noKey: true },
+    { method: "POST", path: "/connections", code: "invalid_connection_request", body: "{" },
+    { method: "POST", path: "/connections", code: "unsupported_provider_connection", body: '{"provider":"unsupported"}' },
+    { method: "POST", path: "/connections", code: "provider_credentials_required", body: '{"provider":"agent37"}' },
+    { method: "POST", path: "/connections", code: "invalid_provider_credentials",
+      body: '{"provider":"agent37","credentials":{"apiKey":"","instanceKey":"y"}}' },
+    { method: "POST", path: "/connections", code: "invalid_provider_region",
+      body: '{"provider":"agent37","region":"invalid region","credentials":{"apiKey":"fixture-api-key","instanceKey":"fixture-instance-key"}}' },
+    { method: "POST", path: "/connections", code: "invalid_provider_endpoint",
+      body: '{"provider":"opensandbox","credentials":{"baseUrl":"http://example.test","apiKey":"fixture-api-key","template":"fixture"}}' },
+    { method: "POST", path: "/computers", code: "invalid_scope", body: '{"scope":[]}' },
+    { method: "POST", path: "/computers", code: "request_too_large", status: 413, body: " ".repeat(32_769) },
+    { method: "POST", path: "/computers", code: "invalid_resources", body: '{"scope":{},"resources":{"cpu":0}}' },
+    { method: "POST", path: "/estimates", code: "invalid_estimate_request", body: "{" },
+  ] satisfies Array<{ method: string; path: string; code: string; status?: number; body?: string; noBilling?: boolean;
+                       noOperator?: boolean; noKey?: boolean }>;
+
+  it.each(checks)("$method $path returns $code before database or provider access", async (test) => {
+    const secret = "synthetic-validation-key";
+    const db = new NoAccessD1();
+    const dispatch = vi.fn(async () => {
+      throw new Error("unexpected provider dispatch");
+    });
+    vi.stubGlobal("fetch", dispatch);
+    const headers = new Headers({
+      ...operator,
+      "content-type": "application/json",
+      "x-naelao-tenant-id": "tenant-a",
+      "x-naelao-user-id": "owner-a",
+      "x-naelao-role": "owner",
+      "x-naelao-internal-token": await mintInternalToken(secret, "tenant-a"),
+    });
+    if (!test.noKey) headers.set("idempotency-key", "validation-key");
+    if (test.noOperator) headers.delete("x-runtime-operator-id");
+    const response = await app.fetch(new Request(`https://sandbox.test${test.path}`, {
+      method: test.method, headers, ...(test.body === undefined ? {} : { body: test.body }),
+    }), {
+      PLATFORM_DB: db as unknown as D1Database,
+      PLATFORM_SECRET: secret,
+      SANDBOX_RUNTIME_OPERATOR_SECRET: "synthetic-runtime-operator",
+      ...(test.noBilling ? {} : { SANDBOX_BILLING_OPERATOR_SECRET: "synthetic-billing-operator" }),
+    });
+    expect(response.status).toBe(test.status ?? 400);
+    expect(await response.json()).toMatchObject({ error_code: test.code });
+    expect(db.calls).toBe(0);
+    expect(dispatch).not.toHaveBeenCalled();
   });
 });
