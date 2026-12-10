@@ -58,7 +58,7 @@ function capacityService() {
 function runtime(options: { tier?: string; cpu?: number; memory?: number; profile?: string; capacity?: ReturnType<typeof capacityService>;
   capacityServiceUnavailable?: boolean;
   snapshots?: boolean; erased?: boolean; writerAdmissionFails?: boolean; loseMainClaimAck?: boolean; omitBudgetReservationReceipt?: boolean;
-  budgetProjectId?: string; recoveryStore?: boolean; projectRuntime?: { id: string; capabilities: string[] }; projectRuntimeDeployed?: boolean;
+  budgetProjectId?: string; budgetReserveStatus?: 402 | 503; recoveryStore?: boolean; projectRuntime?: { id: string; capabilities: string[] }; projectRuntimeDeployed?: boolean;
   imageProfileId?: string; destroyFailures?: number } = {}) {
   const records = new Map<string, any>();
   const projectMainRegistry = new Map<string, { runtimeObjectName: string; allocationGeneration: number; allocationToken?: string;
@@ -223,6 +223,9 @@ function runtime(options: { tier?: string; cpu?: number; memory?: number; profil
         const path = new URL(request.url).pathname;
         const body = await request.json() as any;
         billing.push({ path, ...body });
+        if (path.endsWith("/reserve") && options.budgetReserveStatus !== undefined) {
+          return Response.json({ error_code: "test_budget_denied" }, { status: options.budgetReserveStatus });
+        }
         if (path.endsWith("/reserve") && !options.omitBudgetReservationReceipt) budgetReservations.set(body.reservation_id, { id: body.reservation_id,
           tenantId: request.headers.get("x-naelao-tenant-id") ?? "", spaceId: body.space_id,
           projectId: options.budgetProjectId ?? body.project_id, status: "held", expiresAt: body.expires_at });
@@ -568,6 +571,34 @@ describe("Cloudflare dynamic execution", () => {
     expect(r.workspaceWrites.at(-1)).toMatchObject({ image: projectProfileImage, files: { "README.md": "canonical-project-workspace" } });
     expect(branchHeads.has("main")).toBe(true);
   });
+
+  it.each([402, 503] as const)(
+    "does not start the managed Cloudflare container when reserving compute returns %s",
+    async (budgetReserveStatus) => {
+      const r = runtime({ budgetReserveStatus });
+      const response = await r.invoke("/shell", {
+        mainComputer: true,
+        executionId: `qa-smoke-reserve-${budgetReserveStatus}`,
+      });
+
+      expect(response.ok).toBe(false);
+      expect(r.transport.start).not.toHaveBeenCalled();
+      expect(r.transport.running).toBe(false);
+      expect(r.projectMainRegistry.get("tenant:space:project")).toMatchObject({
+        allocationGeneration: 0,
+        state: "registered",
+      });
+      expect(r.billing.filter((entry) => entry.path.endsWith("/reserve"))).toEqual([
+        expect.objectContaining({
+          space_id: "space",
+          project_id: "project",
+          credits: Math.ceil(dynamicCreditsPerHour("standard-1") / 10),
+        }),
+      ]);
+      expect(r.billing.some((entry) => entry.path.endsWith("/settle"))).toBe(false);
+      expect(r.budgetReservations.size).toBe(0);
+    }
+  );
 
   it("does not claim a project-main allocation when the authoritative budget hold is absent", async () => {
     const r = runtime({ omitBudgetReservationReceipt: true });
