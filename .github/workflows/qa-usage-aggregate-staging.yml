@@ -99,7 +99,7 @@ jobs:
           retention-days: 3
 
   cloudflare-container-preflight:
-    if: ${{ inputs.confirm == 'check-container-compute-headroom' && github.ref == 'refs/heads/dot/naelao-phase2-dec10' }}
+    if: ${{ inputs.confirm == 'check-container-compute-headroom' && github.ref == 'refs/heads/dot/naelao-staging-smoke-receipts' }}
     runs-on: ubuntu-latest
     environment: staging
     timeout-minutes: 5
@@ -124,7 +124,7 @@ jobs:
           const responses = JSON.parse(readFileSync(process.argv[2], 'utf8'));
           const rows = responses.flatMap(response => response.results ?? []);
           if (responses.length !== 1 || responses[0].success !== true || rows.length !== 1) throw Error('Expected one active staging QA budget row');
-          const {checked_utc, plan_tier, plan_limit, settled, workflow_holds, service_holds, infra_headroom_credits} = rows[0];
+          const {checked_utc, plan_tier, plan_limit, settled, workflow_holds, service_holds, infra_headroom_credits, runtime_state, allocation_generation, project_profile, project_held, project_settled_count, latest_reservation_status, latest_reservation_updated, latest_charge_credits} = rows[0];
           if (!['free','growth','business','enterprise'].includes(plan_tier) || ![plan_limit, settled, workflow_holds, service_holds, infra_headroom_credits].every(value => Number.isSafeInteger(value) && value >= 0)) throw Error('Invalid budget preflight result');
-          console.log(JSON.stringify({scope:'staging-synthetic-qa', read_only:true, checked_utc, plan_tier, plan_limit, settled, workflow_holds, service_holds, infra_headroom_credits}));
+          console.log(JSON.stringify({scope:'staging-synthetic-qa', read_only:true, checked_utc, plan_tier, plan_limit, settled, workflow_holds, service_holds, infra_headroom_credits, runtime_state, allocation_generation, project_profile, project_held, project_settled_count, latest_reservation_status, latest_reservation_updated, latest_charge_credits}));
           NODE
