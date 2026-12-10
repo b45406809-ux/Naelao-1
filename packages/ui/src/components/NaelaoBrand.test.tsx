@@ -11,11 +11,14 @@ describe("Naelao brand and shell loading splash", () => {
     expect(markup).toContain("Naelao");
   });
 
-  it("shows a light-shell mark and indeterminate progress with a screen-reader status", () => {
+  it("shows only the blue cloud and wordmark visually while announcing loading", () => {
     const markup = renderToStaticMarkup(<NaelaoLoadingSplash />);
     expect(markup).toContain('class="naelao-loading-splash"');
-    expect(markup).toContain('class="naelao-loading-progress" aria-hidden="true"');
-    expect(markup).toContain('role="status" aria-live="polite">Loading Naelao</span>');
+    expect(markup).toContain('fill="#2F55E8"');
+    expect(markup).toContain('class="naelao-brand-wordmark">Naelao</span>');
+    expect(markup).not.toContain('naelao-loading-progress');
+    expect(markup).not.toContain('role="progressbar"');
+    expect(markup).toContain('class="naelao-sr-only" role="status" aria-live="polite">Loading Naelao</span>');
     expect(markup).not.toContain("Loading…");
   });
 });
