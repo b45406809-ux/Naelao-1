@@ -526,3 +526,155 @@ describe("Agent37 AgentPort share and revoke route failure branches", () => {
     expect(r.requests).toHaveLength(dispatched);
   });
 });
+
+/** Adds the computer/connection deletion queries to the AgentPort double, and fences share reads by computer id. */
+class DeleteDb extends Db {
+  allocations: Array<Record<string, unknown>> = [];
+  connection: Record<string, unknown> | null = { id: "connection-secret-id", status: "active" };
+  readonly deletionWrites: Array<{ sql: string; values: unknown[] }> = [];
+  failQueue = false;
+  pendingProviderDeletion = false;
+  override first<T>(sql: string, values: unknown[]): T | null {
+    if (sql.includes("FROM sandbox_agentport_shares") && sql.includes("computer_id=?")) {
+      const computerId = sql.includes("WHERE tenant_id=? AND computer_id=?") ? values[1] : null;
+      return (this.share && this.share.tenant_id === values[0] && this.share.computer_id === computerId ? this.share : null) as T | null;
+    }
+    if (sql.includes("SELECT id,tenant_id,owner_id,space_id,project_id,connection_id FROM sandbox_computers c"))
+      return (values[0] === computer.id && values[1] === computer.tenant_id && values[2] === computer.owner_id ? computer : null) as T | null;
+    if (sql.includes("SELECT id,space_id,project_id FROM sandbox_computers")) {
+      if (this.failQueue) throw new Error("simulated D1 unavailable");
+      return (values[0] === computer.id ? { id: computer.id, space_id: computer.space_id, project_id: computer.project_id } : null) as T | null;
+    }
+    if (sql.includes("SELECT id,status FROM sandbox_connections"))
+      return (this.connection && values[0] === this.connection.id && values[1] === computer.tenant_id && values[2] === computer.owner_id ? this.connection : null) as T | null;
+    if (sql.includes("FROM sandbox_provider_deletion_operations") && sql.includes("WHERE connection_id=?"))
+      return (this.pendingProviderDeletion ? { pending: 1 } : null) as T | null;
+    return super.first<T>(sql, values);
+  }
+  override async all<T>(sql: string, values: unknown[]) {
+    if (sql.includes("FROM sandbox_allocations"))
+      return { results: this.allocations as T[], success: true, meta: { duration: 0, changes: 0 } };
+    if (sql.includes("SELECT id FROM sandbox_computers") && sql.includes("WHERE connection_id=?"))
+      return { results: [{ id: computer.id }] as T[], success: true, meta: { duration: 0, changes: 0 } };
+    if (sql.includes("FROM sandbox_agentport_shares s JOIN sandbox_computers c")) {
+      const rows = this.share && this.share.status !== "revoked" ? [{ id: this.share.id, tenant_id: computer.tenant_id, owner_id: computer.owner_id,
+        space_id: computer.space_id, project_id: computer.project_id, connection_id: computer.connection_id, computer_id: computer.id }] : [];
+      // Report the columns the route's SELECT list actually names, as D1 would.
+      const named = rows.map(row => sql.includes("SELECT c.id AS id") ? { ...row, id: row.computer_id } : row);
+      return { results: named as T[], success: true, meta: { duration: 0, changes: 0 } };
+    }
+    return super.all<T>(sql, values);
+  }
+  override async run(sql: string, values: unknown[]) {
+    if (sql.includes("sandbox_provider_deletion_operations") || sql.includes("UPDATE sandbox_grants") || sql.includes("UPDATE sandbox_computers SET state=CASE")
+      || sql.includes("UPDATE sandbox_connections")) {
+      if (this.failQueue && sql.includes("sandbox_provider_deletion_operations")) throw new Error("simulated D1 unavailable");
+      this.deletionWrites.push({ sql, values });
+      if (sql.includes("UPDATE sandbox_connections SET status='revoked'") && this.connection) this.connection = { ...this.connection, status: "revoked" };
+      return { success: true, meta: { changes: 1 } };
+    }
+    return super.run(sql, values);
+  }
+}
+
+describe("Agent37 computer and connection deletion with a linked AgentPort share", () => {
+  async function deletionFixture(options: { share?: boolean } = {}) {
+    const f = fixture();
+    const db = new DeleteDb();
+    (f.env as { PLATFORM_DB: D1Database }).PLATFORM_DB = db as unknown as D1Database;
+    if (options.share !== false) {
+      // Build the linked share through the real share path against the deletion double.
+      await shareAgent37ComputerWithAgentPort(f.env, computer, "share-before-delete", ["agent37.exec"]);
+      expect(db.share).toMatchObject({ status: "active", computer_id: computer.id });
+    }
+    const token = await mintInternalToken("platform-secret", "tenant-a");
+    const remove = (path: string) => app.fetch(new Request(`https://sandbox.test${path}`, { method: "DELETE",
+      headers: { "x-naelao-tenant-id": "tenant-a", "x-naelao-user-id": "user-a", "x-naelao-role": "owner", "x-naelao-internal-token": token } }), f.env as never);
+    const revokes = () => f.requests.filter(item => item.path.endsWith("/revoke"));
+    return { f, db, remove, revokes };
+  }
+
+  it("revokes the linked AgentPort grant before queueing the computer deletion", async () => {
+    const { db, remove, revokes } = await deletionFixture();
+    const response = await remove("/computers/computer-a");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ deleted: true, providerDeletion: { queued: 0, pending: 0, unresolved: 0 } });
+    expect(revokes().map(item => item.path)).toEqual(["/accounts/acct-agent37-a/revoke"]);
+    expect(db.share).toMatchObject({ status: "revoked" });
+    expect(db.deletionWrites.some(write => write.sql.includes("UPDATE sandbox_computers SET state=CASE"))).toBe(true);
+  });
+
+  it("stops before queueing deletion when AgentPort cannot revoke the linked grant", async () => {
+    const { f, db, remove, revokes } = await deletionFixture();
+    f.failNextRevoke();
+    const response = await remove("/computers/computer-a");
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error_code: "agentport_share_revocation_required" });
+    expect(revokes()).toHaveLength(1);
+    expect(db.share).toMatchObject({ status: "unknown" });
+    expect(db.deletionWrites).toHaveLength(0);
+  });
+
+  it("returns computer_deletion_retry_required when the deletion queue is unavailable after revocation", async () => {
+    const { db, remove } = await deletionFixture();
+    db.failQueue = true;
+    const response = await remove("/computers/computer-a");
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error_code: "computer_deletion_retry_required" });
+    expect(db.share).toMatchObject({ status: "revoked" });
+    expect(db.deletionWrites.some(write => write.sql.includes("UPDATE sandbox_computers SET state=CASE"))).toBe(false);
+  });
+
+  it.each([
+    { name: "a provider allocation awaiting deletion", external_id: "ab12cd34ef", state: "deleting", key: "pending" },
+    { name: "an allocation with no provider identity", external_id: null, state: "recovery_required", key: "unresolved" },
+  ])("accepts deletion of a computer with $name without claiming it is deleted", async ({ external_id, state, key }) => {
+    const { db, remove } = await deletionFixture({ share: false });
+    db.allocations = [{ allocation_id: "allocation-a", connection_id: computer.connection_id, provider: "agent37", external_id, generation: 1 }];
+    const response = await remove("/computers/computer-a");
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ deleted: false, state, providerDeletion: { queued: 1, [key]: 1 } });
+    const inserted = db.deletionWrites.find(write => write.sql.includes("INSERT OR IGNORE INTO sandbox_provider_deletion_operations"));
+    expect(inserted?.values.slice(11, 13)).toEqual(external_id ? ["pending", null] : ["retained", "allocation_identity_unknown"]);
+  });
+
+  it("revokes the computer's AgentPort grant when its provider connection is deleted", async () => {
+    const { db, remove, revokes } = await deletionFixture();
+    const response = await remove("/connections/connection-secret-id");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ revoked: true, cleanup: "complete", credentialsRetainedForCleanup: false });
+    expect(revokes().map(item => item.path)).toEqual(["/accounts/acct-agent37-a/revoke"]);
+    expect(db.share).toMatchObject({ status: "revoked" });
+    expect(db.connection).toMatchObject({ status: "revoked" });
+  });
+
+  it("keeps the connection active when AgentPort cannot revoke a linked grant", async () => {
+    const { f, db, remove } = await deletionFixture();
+    f.failNextRevoke();
+    const response = await remove("/connections/connection-secret-id");
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error_code: "agentport_share_revocation_required" });
+    expect(db.connection).toMatchObject({ status: "active" });
+    expect(db.deletionWrites).toHaveLength(0);
+  });
+
+  it("keeps the connection active when its computers' cleanup cannot be queued", async () => {
+    const { db, remove } = await deletionFixture({ share: false });
+    db.failQueue = true;
+    const response = await remove("/connections/connection-secret-id");
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error_code: "connection_cleanup_queue_failed" });
+    expect(db.connection).toMatchObject({ status: "active" });
+    expect(db.deletionWrites.some(write => write.sql.includes("UPDATE sandbox_connections"))).toBe(false);
+  });
+
+  it("retains credentials for pending provider cleanup after revoking the connection", async () => {
+    const { db, remove } = await deletionFixture({ share: false });
+    db.pendingProviderDeletion = true;
+    const response = await remove("/connections/connection-secret-id");
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({ revoked: true, cleanup: "pending", credentialsRetainedForCleanup: true });
+    expect(db.connection).toMatchObject({ status: "revoked" });
+    expect(db.deletionWrites.some(write => write.sql.includes("credential_ciphertext=NULL"))).toBe(false);
+  });
+});
