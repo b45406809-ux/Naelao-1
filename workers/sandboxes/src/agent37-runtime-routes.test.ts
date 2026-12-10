@@ -173,6 +173,53 @@ describe("Agent37 runtime caller",()=>{
     expect(dispatch).not.toHaveBeenCalled();
   });
 
+  it.each([
+    {connectionId: "invalid connection", status: 400, code: "invalid_provider_connection"},
+    {connectionId: "connection-b", status: 409, code: "provider_connection_conflict"},
+  ])("rejects $code without changing the bound connection or dispatching", async ({connectionId,status,code})=>{
+    const f=await setup(), dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});
+    vi.stubGlobal("fetch",dispatch as typeof fetch);
+    const write=vi.spyOn(f.db,"run"), batch=vi.spyOn(f.db,"batch");
+
+    const response=await f.send("/computers/computer-a/start","POST",JSON.stringify({connectionId,providerBillingConsent:true}),
+      {"idempotency-key":"start-connection-validation"});
+
+    expect(response.status).toBe(status);
+    expect(await response.json()).toMatchObject({error_code:code});
+    expect(f.db.computer.connection_id).toBe("connection-a");
+    expect(f.db.operations.size).toBe(0);
+    expect(write).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {status: "intent", executionKey: "verified", state: "running", code: "allocation_reconciliation_required"},
+    {status: "unknown", executionKey: "verified", state: "running", code: "allocation_reconciliation_required"},
+    {status: "error", executionKey: "verified", state: "running", code: "allocation_reconciliation_required"},
+    {status: "active", executionKey: "not_checked", state: "running", code: "allocation_recovery_required"},
+    {status: "active", executionKey: "verified", state: "recovery_required", code: "allocation_recovery_required"},
+    {status: "sleeping", executionKey: "not_checked", state: "sleeping", code: "agent37_execution_key_not_verified"},
+  ])("does not start a $status allocation in $state with $executionKey",async({status,executionKey,state,code})=>{
+    const f=await setup({state:"running",executionKey}), dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});
+    f.db.computer={...f.db.computer,state};
+    f.db.allocation={...f.db.allocation!,status};
+    vi.stubGlobal("fetch",dispatch as typeof fetch);
+    const write=vi.spyOn(f.db,"run"), batch=vi.spyOn(f.db,"batch");
+
+    const response=await f.send("/computers/computer-a/start","POST",JSON.stringify({providerBillingConsent:true}),
+      {"idempotency-key":"start-allocation-guard"});
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:code});
+    expect(f.db.computer.state).toBe(state);
+    expect(f.db.allocation?.status).toBe(status);
+    expect(f.db.operations.size).toBe(0);
+    expect(write).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
   it("journals an allocation, verifies both credential planes and deduplicates create",async()=>{
     const f=await setup(),requests:string[]=[];
     const fetcher=vi.fn(async(input:URL|RequestInfo,init?:RequestInit)=>{

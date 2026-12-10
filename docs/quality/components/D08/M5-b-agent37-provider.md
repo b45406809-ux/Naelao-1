@@ -11,3 +11,14 @@ competitors read: none yet; required D08 component-method research remains open.
 claims: none recorded.
 optimizations tried: read-only credential verification and stable operation metadata support reconciliation without duplicate create.
 status: open — local contract/admission fixtures and typecheck pass; approved disposable live Agent37 create/start/exec/artifact/cleanup, retained-disk budget and verified deletion/provider usage remain unverified pending an admitted staging binding, verified free allowance and spend ceiling.
+
+## Phase 2: retained BYO start-route admission (2026-12-10)
+
+Local, synthetic HTTP handler evidence: eight cases pin malformed or conflicting proposed
+connection IDs, unreconciled allocation states (intent, unknown, error), an active allocation
+requiring recovery, and a sleeping allocation with unverified execution credentials. Each
+asserts no journal entry, D1 write, batch, or provider dispatch. The modeled computer and
+allocation state stay unchanged. Sandboxes suite: 141 tests across 19 files; typecheck passed.
+The active worker inventory still contains 34 registered routes. This is eight branch cases
+on one route, not complete inventory coverage or a staging-live claim. No runtime code,
+production settings, or Cloudflare managed computer routing changed. No provider was called.

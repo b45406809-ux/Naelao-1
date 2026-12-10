@@ -3197,3 +3197,13 @@ For D08.8 item 9, compared the active host-created run context, `runBash` Tier 1
 **Baseline and resume:** 26 package builds and `git diff --check` passed locally. Finish the scoped browser regression and exact CI/review checks, then verify the staged signed-in UI where authorized. Do not requeue the already verified sidebar/avatar patch, claim Cloudflare runtime integration from the SDK matrix, or claim full CI green.
 
 **Phase 1 active UI checkpoint (2026-12-10):** Owner authorized explicit paused creation and dictation on the active composer, not Phase 2 or production. See [Component Record](../quality/components/Phase1/paused-workflow-live-dictation.md). Parent regression checkpoint `ca39788c`; observed default `4c293bce` unchanged. Confirm same-SHA CI and staging UI evidence separately; no automated workflow or speech provider run as part of local QA.
+
+### 2026-12-10 — W1/D08.8 item 7, Phase 2: start route admission matrix
+Commit: this checkpoint, parent `bacb6cfd7cb7abb0ae27a14f032c2eb5b50fdcf7`. Evidence: local synthetic HTTP.
+Passed: 141 tests across 19 Sandboxes files; Sandboxes typecheck; diff check. Source and reviewed inventory both contain 34 Sandboxes routes.
+Metrics: eight additional branch cases, zero D1 writes, batches or provider dispatches on rejection. [Component Record](../quality/components/D08/M5-b-agent37-provider.md).
+Defects: no new defect; D-047 and the exact-SHA CI comparison remain open.
+Rulings: keep the already-staged Phase 1 commit as ancestor; current remote default was verified as its ancestor. Carry Phase 1 phone/role gates separately. Agent37 fixtures cover legacy customer-owned compatibility only; managed computers remain Cloudflare Containers.
+Outside changes seen: current default `4c293bce8907ea2a3919e1c552af5c66243208ff` includes sidebar/avatars and SOC 2 additions, all in candidate history.
+Remains: full route acceptance, D06 run-loop evidence and signed-in Phase 2 staging gate. No live inference unless approved admission and budget are verified.
+Next action: compare the already-active allocation/no-op start replay branch against the route fixture; verify exact-SHA CI before any staging deploy.
