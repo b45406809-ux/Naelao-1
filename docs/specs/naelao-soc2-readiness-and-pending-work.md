@@ -12,6 +12,8 @@ Status: owner-directed documentation, 2026-12-10. The [master spec](naelao-maste
 
 ### Control evidence and acceptance
 
+The [evidence inventory](../quality/soc2-evidence-inventory.md) records the source-backed baseline and gaps.
+
 1. **Inventory and data flows:** document where tenant files, chat and prompts, connector credentials, usage and audit records are processed and stored, including subprocessors and inference routing. Record owner, sensitivity, access, retention and deletion responsibilities. Capture deletion/restore evidence with synthetic records; handle backup retention and deletion limitations explicitly.
 2. **Access and tenant isolation:** make staff and production access individual, MFA-protected, least-privilege and reviewable. Prove Space/tenant isolation, scoped bot and worker actions, revocable connector grants and approvals on sensitive effects. For each approved fixture, show the principal, bot, Space, operation, decision and outcome; prove a denied or revoked operation made no downstream change. Never log credentials, full customer prompts or other unnecessary private payloads.
 3. **Change and incident management:** preserve reviewed commits, required check outcomes, exact deploy revisions and rollback evidence. Define an incident owner, triage, escalation and customer-communication procedures; run a tabletop. Demonstrate a controlled backup restore and record elapsed time and what was recovered. Inventory vendors and retain their applicable assurance documents and responsibility notes.

@@ -99,28 +99,79 @@ test("J3.5: reject more than six pending chat attachments without uploading or s
   expect(modelRequests).toEqual([]);
 });
 
-test("J3.6: model and effort preferences persist in the chat without making a provider request", async ({ page }, testInfo) => {
-  const { spaceId, productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Model preference");
+test("J3.6: the Live Plan model panel is outside tabs, updates estimates and preserves the draft", async ({ page }, testInfo) => {
+  const priorMessage = "Earlier saved conversation message";
+  const { spaceId, productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Model preference", true, priorMessage);
   const providerRequests: string[] = [];
   page.on("request", (request) => {
     const pathname = new URL(request.url()).pathname;
     if (/\/sessions\/[^/]+\/agent\/(run|mention-run)$/.test(pathname)) providerRequests.push(request.url());
   });
 
-  await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
-  const openModelSettings = page.getByRole("button", { name: "Choose model and effort" });
-  await expect(openModelSettings).toBeVisible();
+  const original = "openrouter/z-ai/glm-5.3-flash";
+  const alternative = "openrouter/test/demo-model";
+  const toCatalog = (model: string, label: string) => ({ model, name: label, id: model, tools: true, inUsdPer1M: 0.1, outUsdPer1M: 0.4 });
+  await page.route("**/models/catalog", (route) => route.fulfill({
+    headers: { "access-control-allow-origin": "*" },
+    json: {
+      plan_tier: "free", default_model: original, plan_snapshot_date: "2026-12-10", catalog_stale: false,
+      catalog_available: true, models: [toCatalog(original, "GLM 5.3 Flash")],
+      plan_models: [
+        { model: original, label: "GLM 5.3 Flash", listInUsdPer1M: 0.1, listOutUsdPer1M: 0.4, bestFor: "General" },
+        { model: alternative, label: "Fixture alternative", listInUsdPer1M: null, listOutUsdPer1M: null, bestFor: "No live price" },
+      ],
+    },
+  }));
+  await page.route("**/usage?*", (route) => route.fulfill({
+    headers: { "access-control-allow-origin": "*" },
+    json: { by_model: [{ model_id: original, tokens: 2000, cost_credits: 1.25, events: 5, unpriced_events: 0 }] },
+  }));
+
+  const url = `/p/${productSlug}/projects/${projectId}/threads/${threadId}`;
+  await page.goto(url, { waitUntil: "domcontentloaded" });
+  const draft = "Do not send this draft";
+  const composer = page.locator(".lpc-compose textarea");
+  await composer.fill(draft);
+  await expect(page.getByText(priorMessage, { exact: true })).toBeVisible();
+  const openModelSettings = page.getByRole("button", { name: "Choose model and effort", exact: true });
+  await expect(openModelSettings).toHaveCount(1);
+  await expect(page.locator(".lpc-compose").getByRole("button", { name: "Choose model and effort", exact: true })).toBeVisible();
   await openModelSettings.click();
-  const modelPicker = page.getByRole("dialog", { name: "Choose model and effort" });
+  const modelPicker = page.getByRole("dialog", { name: "Model & effort", exact: true });
   await expect(modelPicker).toBeVisible();
+  await expect(page.locator(".lp-cv-canvas > [data-testid='canvas-model-host']").getByRole("dialog", { name: "Model & effort" })).toBeVisible();
+  await expect(page.locator(".lp-cv-tabsrow").getByRole("dialog", { name: "Model & effort" })).toHaveCount(0);
   await expect(page.getByText("Planner model", { exact: true })).not.toBeVisible();
+  await expect(modelPicker.getByText("0.2500 credits per run (30 days)")).toBeVisible();
+  await expect(modelPicker.getByText(/≈ [0-9.]+ credits/)).toBeVisible();
+
+  const bounds = await modelPicker.evaluate((panel) => ({ left: panel.getBoundingClientRect().left, right: panel.getBoundingClientRect().right, width: window.innerWidth }));
+  expect(bounds.left).toBeGreaterThanOrEqual(0);
+  expect(bounds.right).toBeLessThanOrEqual(bounds.width + 1);
+
+  await modelPicker.getByRole("button", { name: /Fixture alternative/ }).click();
+  await expect(openModelSettings).toContainText("Fixture alternative");
+  await expect(modelPicker.getByRole("button", { name: /Fixture alternative/ })).toHaveAttribute("aria-pressed", "true");
+  await expect(modelPicker.getByText("No recent usage data")).toBeVisible();
+  await expect(modelPicker.getByText("Current estimate unavailable")).toBeVisible();
+  await expect.poll(() => page.evaluate((id) => localStorage.getItem(`naelao_preferred_model:${id}`), spaceId)).toBe(alternative);
+  await expect(composer).toHaveValue(draft);
+
+  await modelPicker.getByRole("button", { name: /GLM 5.3 Flash/ }).click();
   const highEffort = modelPicker.getByRole("button", { name: "High", exact: true });
-  await expect(highEffort).toBeVisible();
   await highEffort.click();
   await expect.poll(() => page.evaluate((id) => localStorage.getItem(`naelao_preferred_effort:${id}:openrouter/z-ai/glm-5.3-flash`), spaceId)).toBe("high");
+  await highEffort.focus();
   await page.keyboard.press("Escape");
   await expect(modelPicker).not.toBeVisible();
   await expect(openModelSettings).toBeFocused();
+  await expect(composer).toHaveValue(draft);
+  await expect(page.getByText(priorMessage, { exact: true })).toBeVisible();
+  await expect(page).toHaveURL(url);
+  await openModelSettings.click();
+  await modelPicker.getByRole("button", { name: "Close model selector" }).click();
+  await expect(composer).toHaveValue(draft);
+
   await page.reload();
   await openModelSettings.click();
   await expect(highEffort).toHaveAttribute("aria-pressed", "true");

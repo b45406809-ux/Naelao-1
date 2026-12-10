@@ -39,6 +39,7 @@ import {
 import { readBotCanvasPrefs, useBotCanvasPrefs } from "@/lib/bot-canvas-prefs";
 import { useIsMobile } from "./MobileChrome";
 import { MobileChatTabs, MobileTabsSheet } from "./MobileChatTabs";
+import { LiveCanvasModelHost } from "./LiveCanvasModelSelector";
 
 /** Colour and layout live in the shared per-bot canvas prefs record (the phone tabs read the same
  *  one, so a colour picked on one screen size shows on the other). A group uses its thread id. */
@@ -150,6 +151,7 @@ export function ChatCanvas({ kind, ownerId, colorSeedId, title, subtitle, header
   const [dropTarget, setDropTarget] = React.useState<string | null>(null);
   const canvasRef = React.useRef<HTMLDivElement | null>(null);
   const pickerRef = React.useRef<HTMLDivElement | null>(null);
+  const [modelHost, setModelHost] = React.useState<HTMLDivElement | null>(null);
   const unlocked = !layout.locked && !isMobile;
   const hosts = React.useRef<Partial<Record<CanvasSlot, HTMLDivElement>>>({});
   const [hostsReady, setHostsReady] = React.useState(false);
@@ -568,10 +570,13 @@ export function ChatCanvas({ kind, ownerId, colorSeedId, title, subtitle, header
           />
         </MobileTabsSheet>
       )}
-      {hostsReady && (Object.entries(cards) as Array<[CanvasSlot, CanvasCard]>).map(([slot, card]) => (
-        <React.Fragment key={slot}>{createPortal(card.body, hostFor(slot))}</React.Fragment>
-      ))}
+      <LiveCanvasModelHost.Provider value={modelHost}>
+        {hostsReady && (Object.entries(cards) as Array<[CanvasSlot, CanvasCard]>).map(([slot, card]) => (
+          <React.Fragment key={slot}>{createPortal(card.body, hostFor(slot))}</React.Fragment>
+        ))}
+      </LiveCanvasModelHost.Provider>
       <div ref={canvasRef} className="lp-cv-canvas" aria-label={`${title} canvas`}>
+        <div ref={setModelHost} className="lp-cv-model-host" data-testid="canvas-model-host" />
         <div
           className="lp-cv-col left"
           style={right.length === 0 ? { flex: "1 1 0" } : undefined}

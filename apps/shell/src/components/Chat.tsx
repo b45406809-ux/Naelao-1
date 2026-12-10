@@ -117,6 +117,7 @@ import { LiveAttachment, LiveAvatar, LiveChatHeader, LiveHandoff, LiveMessageRow
 import { LiveApprovalCard, LiveFileCard, LiveQuestionCard } from "./live/chat/LiveCards";
 import { highlightMentions, splitMentionText, type MentionTarget } from "./live/chat/mention-highlight";
 import { LiveComposerSlot } from "./live/chat/LiveComposerSlot";
+import { LiveCanvasModelSelector } from "./live/LiveCanvasModelSelector";
 
 const POLL_INTERVAL_MS = 1500;
 // A STALL deadline, not a total cap. It used to be a flat 60s ceiling on the whole run, which
@@ -129,7 +130,7 @@ const POLL_INTERVAL_MS = 1500;
 // reload/interaction) rather than a red error.
 const STALL_TIMEOUT_MS = 120_000;
 
-/** Compact Live header control backed by the same curated catalog picker as the composer. */
+/** Existing header control for non-canvas conversation routes only. */
 function LiveHeaderModelPicker({
   model, effort, catalog, onModelChange, onEffortChange,
 }: {
@@ -2238,9 +2239,6 @@ export function Chat({
   };
   const liveHeader = (
     <LiveChatHeader title={group ? "Group chat" : "Chat"} aside={visibleMessages.length && new Date(visibleMessages[0]!.created_at).toDateString() === new Date().toDateString() ? "Today" : undefined}>
-      {conversationMode && (
-        <LiveHeaderModelPicker model={selectedModel} effort={selectedEffort} catalog={planCatalog} onModelChange={handleModelChange} onEffortChange={handleEffortChange} />
-      )}
       {canPublishGroupFile && (
         <button type="button" className="lpc-iconbtn" onClick={() => void openGroupPublishDialog()} disabled={publishLoading}>Share a bot file</button>
       )}
@@ -2372,6 +2370,20 @@ export function Chat({
           </div>
         )}
         <input ref={liveFileRef} type="file" multiple hidden onChange={(event) => void liveAttach(event.target.files)} />
+        {conversationMode && (
+          <div className="lp-cv-model-actions">
+            <LiveCanvasModelSelector
+              key={threadId ?? sessionKey}
+              model={selectedModel}
+              effort={selectedEffort}
+              catalog={planCatalog}
+              recentAverageCredits={recentModelAverageCredits}
+              estimatedRequestCredits={estimatedRequestCredits}
+              onModelChange={handleModelChange}
+              onEffortChange={handleEffortChange}
+            />
+          </div>
+        )}
         <LiveComposerSlot
           value={input}
           onChange={(value) => { setInput(value); setComposerCaret(inputRef.current?.selectionStart ?? value.length); setMentionPickerFocused(true); }}
@@ -2431,7 +2443,7 @@ export function Chat({
               ) : null}
               {title}
             </div>
-            {conversationMode && (
+            {conversationMode && !liveUi && (
               <div className="thread-model-summary">
                 <LiveHeaderModelPicker model={selectedModel} effort={selectedEffort} catalog={planCatalog} onModelChange={handleModelChange} onEffortChange={handleEffortChange} />
               </div>

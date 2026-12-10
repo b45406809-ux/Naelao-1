@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertBrowserAction, browserEngineFor, browserSubrequestAllowed, type BrowserObservation, type BrowserRuntimeScope } from "./browser-runtime.js";
+import { assertBrowserAction, browserEngineFor, browserSubrequestAllowed, executionRungFor, type BrowserObservation, type BrowserRuntimeScope } from "./browser-runtime.js";
 
 const scope: BrowserRuntimeScope = {
   tenantId: "tenant-a", spaceId: "space-a", actorId: "member-a", agentId: "agent-a", runId: "run-a", sessionId: "session-a",
@@ -58,5 +58,44 @@ describe("browser observation validity", () => {
     }
     expect(() => assertBrowserAction(pressScope, observation, { actionId: "action-bad", observationRevision: "rev-press", type: "press", key: "Delete" as never }, now)).toThrow("browser_key_not_allowed");
     expect(() => assertBrowserAction(scope, observation, { actionId: "action-denied", observationRevision: "rev-press", type: "press", key: "Enter" }, now)).toThrow("browser_action_not_authorized");
+  });
+});
+
+describe("Cloudflare execution rung selection", () => {
+  const full = { maxRung: "R4", maxContainerSize: "standard-4" } as const;
+  const flags = ["read", "interact", "visual", "login", "files", "terminal", "gui", "takeover", "computer_use"] as const;
+  const sizes = [undefined, "standard-1", "standard-2", "standard-3", "standard-4"] as const;
+
+  it("chooses the lowest capable rung for all 2,560 capability and size combinations", () => {
+    for (let combination = 0; combination < 2 ** flags.length; combination++) {
+      for (const size of sizes) {
+        const enabled = flags.filter((_, i) => (combination & (1 << i)) !== 0);
+        const caps = { ...Object.fromEntries(enabled.map((key) => [key, true])), ...(size ? { size } : {}) };
+        const any = (...keys: (typeof flags)[number][]) => keys.some((key) => enabled.includes(key));
+        const browser = any("read", "interact", "visual", "login");
+        const local = size !== undefined || any("terminal", "files");
+        const desktop = any("gui", "takeover", "computer_use") || (browser && local);
+        const expected = desktop ? "R4" : local ? "R3" : any("interact", "visual", "login") ? "R2" : browser ? "R1" : "R0";
+        const expectedSize = desktop ? (size === "standard-4" ? size : "standard-3") : local ? size ?? "standard-1" : null;
+        expect(executionRungFor(caps, full)).toMatchObject({ rung: expected, size: expectedSize, reason: expect.any(String) });
+      }
+    }
+  });
+
+  it("keeps browser-only work out of containers even with a desktop grant", () => {
+    expect(executionRungFor({ read: true }, full)).toEqual({ rung: "R1", size: null, reason: "rendered_read_required" });
+    expect(executionRungFor({ interact: true }, full)).toEqual({ rung: "R2", size: null, reason: "interaction_required" });
+    expect(() => executionRungFor({ login: true }, { ...full, maxRung: "R1" })).toThrow("execution_capability_unavailable");
+    expect(() => executionRungFor({ read: true }, { maxRung: "R0" })).toThrow("execution_capability_unavailable");
+  });
+
+  it("rejects unavailable container modes and sizes instead of switching provider or downscoping", () => {
+    expect(executionRungFor({ gui: true }, { ...full, maxContainerSize: "standard-2" })).toMatchObject({ rung: "R4", size: "standard-2" });
+    expect(executionRungFor({ files: true }, { maxRung: "R3", maxContainerSize: "standard-1" })).toMatchObject({ rung: "R3", size: "standard-1" });
+    expect(() => executionRungFor({ gui: true }, { ...full, maxContainerSize: "standard-1" })).toThrow("execution_capability_unavailable");
+    expect(() => executionRungFor({ gui: true }, { ...full, maxRung: "R3" })).toThrow("execution_capability_unavailable");
+    expect(() => executionRungFor({ terminal: true }, { maxRung: "R4" })).toThrow("execution_capability_unavailable");
+    expect(() => executionRungFor({ terminal: true, size: "standard-4" }, { ...full, maxContainerSize: "standard-3" })).toThrow("execution_capability_unavailable");
+    expect(() => executionRungFor({ size: "unsupported" as never }, full)).toThrow("execution_capability_unavailable");
   });
 });

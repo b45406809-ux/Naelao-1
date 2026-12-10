@@ -66,3 +66,70 @@ export function browserEngineFor(scope: BrowserRuntimeScope, needs: { visual?: b
   if (reason && scope.maxTier < 5) throw new Error("browser_escalation_exceeds_ceiling");
   return { engine: reason ? "chromium" : "kitesurf", ...(reason ? { reason } : {}) };
 }
+
+export type ExecutionRung = "R0" | "R1" | "R2" | "R3" | "R4";
+export type ExecutionContainerSize = "standard-1" | "standard-2" | "standard-3" | "standard-4";
+
+export interface ExecutionCapabilities {
+  /** Rendered read-only page/DOM; plain fetch/search needs no special capability. */
+  read?: boolean;
+  interact?: boolean;
+  visual?: boolean;
+  login?: boolean;
+  files?: boolean;
+  terminal?: boolean;
+  gui?: boolean;
+  takeover?: boolean;
+  computer_use?: boolean;
+  /** Explicit minimum container class; this is not a budget or grant. */
+  size?: ExecutionContainerSize;
+}
+
+export interface ExecutionRungContext {
+  /** Ceiling from the caller's authorization, not the requested capabilities. */
+  maxRung: ExecutionRung;
+  /** Granted container size ceiling; omit when no container is authorized. */
+  maxContainerSize?: ExecutionContainerSize;
+}
+
+const executionRungs = ["R0", "R1", "R2", "R3", "R4"] as const;
+const executionSizes = ["standard-1", "standard-2", "standard-3", "standard-4"] as const;
+
+/**
+ * Choose once, at session open (Execution Ladder §2). This pure decision neither starts
+ * anything nor authorizes a session. A denied browser rung never falls through to a container.
+ */
+export function executionRungFor(
+  capabilities: ExecutionCapabilities,
+  context: ExecutionRungContext,
+): { rung: ExecutionRung; size: ExecutionContainerSize | null; reason: string } {
+  const { computer_use, takeover, gui, files, terminal, login, interact, visual, read, size } = capabilities;
+  const browserNeeded = read || login || interact || visual;
+  const [rung, reason]: [ExecutionRung, string] =
+    computer_use ? ["R4", "computer_use_required"] :
+    takeover ? ["R4", "takeover_required"] :
+    gui ? ["R4", "gui_required"] :
+    browserNeeded && (terminal || files || size !== undefined) ? ["R4", "browser_with_container_required"] :
+    terminal ? ["R3", "terminal_required"] :
+    files ? ["R3", "files_required"] :
+    size !== undefined ? ["R3", "container_size_required"] :
+    login ? ["R2", "login_required"] :
+    interact ? ["R2", "interaction_required"] :
+    visual ? ["R2", "pixel_accuracy_required"] :
+    read ? ["R1", "rendered_read_required"] :
+    ["R0", "fetch_or_search_sufficient"];
+  if (executionRungs.indexOf(rung) > executionRungs.indexOf(context.maxRung)) {
+    throw new Error("execution_capability_unavailable");
+  }
+  if (rung !== "R3" && rung !== "R4") return { rung, size: null, reason };
+
+  const maximum = context.maxContainerSize === undefined ? -1 : executionSizes.indexOf(context.maxContainerSize);
+  const requested = size === undefined ? 0 : executionSizes.indexOf(size);
+  const minimum = Math.max(requested, rung === "R4" ? 1 : 0);
+  if (requested < 0 || minimum > maximum) throw new Error("execution_capability_unavailable");
+  // Desktop prefers standard-3 but may use standard-2 when the plan permits only light desktop.
+  const sized = Math.min(maximum, Math.max(minimum, rung === "R4" ? 2 : 0));
+  const selected = executionSizes[sized];
+  if (selected === undefined) throw new Error("execution_capability_unavailable");
+  return { rung, size: selected, reason };
+}

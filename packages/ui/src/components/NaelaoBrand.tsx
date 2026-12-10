@@ -108,15 +108,11 @@ export function NaelaoBrand({
   );
 }
 
-/** Full-screen shell boot/route fallback. The visual label stays iconographic while assistive
- * technology receives a concise status; the bar is indeterminate because no percentage exists. */
+/** Full-screen boot/route fallback: show the brand and announce loading to assistive technology. */
 export function NaelaoLoadingSplash() {
   return (
     <main className="naelao-loading-splash">
       <NaelaoBrand size={48} wordmark="Naelao" />
-      <div className="naelao-loading-progress" aria-hidden="true">
-        <span />
-      </div>
       <span className="naelao-sr-only" role="status" aria-live="polite">Loading Naelao</span>
     </main>
   );

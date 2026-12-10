@@ -48,32 +48,36 @@ test("Naelao brand mark stays centered and reduced-motion safe during delayed sh
   await page.goto("/p/launchpad-e2e/bots", { waitUntil: "domcontentloaded" });
   await spacesRequest;
 
-  const status = page.getByRole("status").filter({ hasText: "Loading…" });
-  await expect(status).toBeVisible();
-  const mark = page.locator('svg[viewBox="0 0 100 100"]');
-  await expect(mark).toBeVisible();
-  expect(
-    await mark.locator("g.naelao-brand-bob > path").first().getAttribute("fill")
-  ).toBe("#2F55E8");
-  const bounds = await status.locator("..").evaluate((element) => {
-    const rect = element.getBoundingClientRect();
-    const brandBob = element.querySelector(".naelao-brand-bob");
-    return {
-      x: rect.x + rect.width / 2,
-      y: rect.y + rect.height / 2,
-      width: document.documentElement.scrollWidth,
-      viewportWidth: window.innerWidth,
-      viewportHeight: window.innerHeight,
-      animation: brandBob
-        ? getComputedStyle(brandBob).animationName
-        : "missing",
-    };
-  });
-  expect(Math.abs(bounds.x - bounds.viewportWidth / 2)).toBeLessThanOrEqual(1);
-  expect(Math.abs(bounds.y - bounds.viewportHeight / 2)).toBeLessThanOrEqual(1);
-  expect(bounds.width).toBeLessThanOrEqual(bounds.viewportWidth);
-  expect(bounds.animation).toBe("none");
-
-  releaseSpaces();
-  await expect(status).toBeHidden();
+  const splash = page.locator("main.naelao-loading-splash");
+  try {
+    await expect(splash).toBeVisible();
+    await expect(splash).toHaveCSS("background-color", "rgb(250, 250, 247)");
+    const status = splash.getByRole("status");
+    await expect(status).toHaveText("Loading Naelao");
+    await expect(status).toHaveClass("naelao-sr-only");
+    const mark = splash.locator('svg[viewBox="0 0 100 100"]');
+    await expect(mark).toBeVisible();
+    await expect(splash.getByText("Naelao", { exact: true })).toBeVisible();
+    await expect(splash.locator(".naelao-loading-progress, [role=progressbar]")).toHaveCount(0);
+    await expect(mark.locator("g.naelao-brand-bob > path").first()).toHaveAttribute("fill", "#2F55E8");
+    const bounds = await mark.locator("..").evaluate((element) => {
+      const rect = element.getBoundingClientRect();
+      const brandBob = element.querySelector(".naelao-brand-bob");
+      return {
+        x: rect.x + rect.width / 2,
+        y: rect.y + rect.height / 2,
+        width: document.documentElement.scrollWidth,
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        animation: brandBob ? getComputedStyle(brandBob).animationName : "missing",
+      };
+    });
+    expect(Math.abs(bounds.x - bounds.viewportWidth / 2)).toBeLessThanOrEqual(1);
+    expect(Math.abs(bounds.y - bounds.viewportHeight / 2)).toBeLessThanOrEqual(1);
+    expect(bounds.width).toBeLessThanOrEqual(bounds.viewportWidth);
+    expect(bounds.animation).toBe("none");
+  } finally {
+    releaseSpaces();
+  }
+  await expect(splash).toBeHidden();
 });
