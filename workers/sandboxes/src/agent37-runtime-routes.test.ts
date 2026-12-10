@@ -1505,3 +1505,275 @@ describe("Agent37 execution allocation, journal and receipt branches",()=>{
     expect(dispatch).not.toHaveBeenCalled();
   });
 });
+
+describe("Agent37 artifact transfer allocation, receipt and publication branches",()=>{
+  afterEach(()=>vi.unstubAllGlobals());
+  const sessionId="ws_12345678-1234-1234-1234-123456789012";
+  const importBody=JSON.stringify({direction:"import",paths:["report.txt"]});
+  const sha=async(text:string)=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text)))].map(value=>value.toString(16).padStart(2,"0")).join("");
+  const noDispatch=()=>{const dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});vi.stubGlobal("fetch",dispatch as typeof fetch);return dispatch;};
+
+  it.each([
+    {name:"no current allocation",allocation:null,state:"running",code:"computer_not_running"},
+    {name:"a sleeping allocation",allocation:{status:"sleeping"},state:"running",code:"computer_not_running"},
+    {name:"a computer in recovery",allocation:{},state:"recovery_required",code:"computer_not_running"},
+    {name:"an allocation without an observed image digest",allocation:{image_digest:null},state:"running",code:"allocation_image_digest_unverified"},
+    {name:"an allocation running a different image",allocation:{image_digest:`sha256:${"e".repeat(64)}`},state:"running",code:"allocation_image_digest_unverified"},
+  ])("refuses a transfer on $name before journaling or workspace access",async({allocation,state,code})=>{
+    const f=await setup({state:"running",workspace:true}),dispatch=noDispatch();
+    f.db.allocation=allocation===null?null:{...f.db.allocation!,...allocation};
+    f.db.computer={...f.db.computer,state};
+    const response=await f.send("/computers/computer-a/artifacts","POST",importBody,{"idempotency-key":"xfer-guard"});
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:code});
+    expect(f.db.transfers.size).toBe(0);
+    expect(f.workspaceOperations).toEqual([]);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("returns workspace_coordinator_unavailable before journaling when the workspace binding is absent",async()=>{
+    const f=await setup({state:"running"}),dispatch=noDispatch();
+    const response=await f.send("/computers/computer-a/artifacts","POST",importBody,{"idempotency-key":"xfer-no-workspace"});
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({error_code:"workspace_coordinator_unavailable"});
+    expect(f.db.transfers.size).toBe(0);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("returns artifact_transfer_journal_failed without workspace or provider access when the journal is unavailable",async()=>{
+    const f=await setup({state:"running",workspace:true}),dispatch=noDispatch();
+    const original=f.db.run.bind(f.db);
+    vi.spyOn(f.db,"run").mockImplementation((sql:string,values:unknown[])=>{
+      if(sql.includes("INSERT INTO sandbox_artifact_transfers"))throw new Error("simulated D1 unavailable");
+      return original(sql,values);
+    });
+    const response=await f.send("/computers/computer-a/artifacts","POST",importBody,{"idempotency-key":"xfer-journal-down"});
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({error_code:"artifact_transfer_journal_failed"});
+    expect(f.db.transfers.size).toBe(0);
+    expect(f.workspaceOperations).toEqual([]);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  async function seedOutput(f:Awaited<ReturnType<typeof setup>>,patch:Record<string,unknown>={},receiptPatch:Record<string,unknown>={}){
+    const hash=await sha("data");
+    f.db.transfers.set("xfer-r",{id:"xfer-r",tenant_id:"tenant-a",owner_id:"user-a",computer_id:"computer-a",allocation_id:"allocation-a",allocation_generation:1,
+      direction:"stage_output",idempotency_key:"artifact-r",status:"indeterminate",workspace_session_id:sessionId,workspace_fence:2,base_revision:9,stage_id:"agent37-xfer-r",
+      request_json:JSON.stringify({paths:["artifact.txt"],publish:false}),
+      receipt_json:JSON.stringify({direction:"stage_output",sourceRevision:9,allocationId:"allocation-a",allocationGeneration:1,imageDigest:digest,stageId:"agent37-xfer-r",
+        files:[{path:"artifact.txt",sha256:hash,size:4,contentType:"text/plain; charset=utf-8",expectedHash:null,executable:false}],...receiptPatch}),
+      error_code:"artifact_stage_response_lost",...patch});
+  }
+  const reconcile=(f:Awaited<ReturnType<typeof setup>>,id="xfer-r")=>f.send(`/computers/computer-a/artifact-transfers/${id}/reconcile`,"POST");
+  const providerFile=(text:string)=>vi.fn(async(input:URL|RequestInfo,init?:RequestInit)=>{
+    const url=new URL(String(input)),method=init?.method??"GET";
+    if(url.hostname==="ab12cd34ef.agent37.app"&&url.pathname==="/v1/files/content"&&method==="GET"){
+      const bytes=new TextEncoder().encode(text);return new Response(bytes,{headers:{"content-length":String(bytes.byteLength)}});
+    }
+    if(url.hostname==="ab12cd34ef.agent37.app"&&url.pathname==="/v1/files")return Response.json({path:url.searchParams.get("path"),entries:[],truncated:false});
+    return Response.json({error:"unexpected_provider_request"},{status:404});
+  });
+
+  it("returns artifact_transfer_not_found for an unknown transfer",async()=>{
+    const f=await setup({state:"running",workspace:true}),dispatch=noDispatch();
+    const response=await reconcile(f,"xfer-missing");
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({error_code:"artifact_transfer_not_found"});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each(["staged","pending","cancelled"])("refuses a %s transfer as artifact_transfer_not_reconcilable",async(status)=>{
+    const f=await setup({state:"running",workspace:true}),dispatch=noDispatch();
+    await seedOutput(f,{status});
+    const response=await reconcile(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"artifact_transfer_not_reconcilable"});
+    expect(f.workspaceOperations).toEqual([]);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {name:"a stale image digest",allocation:{image_digest:`sha256:${"f".repeat(64)}`},transfer:{}},
+    {name:"a missing image digest",allocation:{image_digest:null},transfer:{}},
+    {name:"a replaced allocation",allocation:{},transfer:{allocation_id:"allocation-old"}},
+    {name:"an older allocation generation",allocation:{},transfer:{allocation_generation:0}},
+  ])("refuses reconciliation on $name",async({allocation,transfer})=>{
+    const f=await setup({state:"running",workspace:true}),dispatch=noDispatch();
+    await seedOutput(f,transfer);
+    f.db.allocation={...f.db.allocation!,...allocation};
+    const response=await reconcile(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"artifact_transfer_allocation_changed"});
+    expect(f.db.transfers.get("xfer-r")).toMatchObject({status:"indeterminate"});
+    expect(f.workspaceOperations).toEqual([]);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {name:"malformed request JSON",request:"{"},
+    {name:"an empty path list",request:JSON.stringify({paths:[]})},
+    {name:"a missing path list",request:JSON.stringify({publish:false})},
+    {name:"a path outside the workspace",request:JSON.stringify({paths:["../secrets.txt"]})},
+  ])("returns artifact_transfer_request_corrupt for $name before provider access",async({request})=>{
+    const f=await setup({state:"running",workspace:true}),dispatch=noDispatch();
+    await seedOutput(f,{request_json:request});
+    const response=await reconcile(f);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({error_code:"artifact_transfer_request_corrupt"});
+    expect(f.db.transfers.get("xfer-r")).toMatchObject({status:"indeterminate"});
+    expect(f.workspaceOperations).toEqual([]);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {name:"no workspace session",patch:{workspace_session_id:null}},
+    {name:"no stage id",patch:{stage_id:null}},
+    {name:"a non-integer fence",patch:{workspace_fence:"2"}},
+    {name:"no base revision",patch:{base_revision:null}},
+  ])("returns artifact_transfer_journal_incomplete for a saved receipt with $name",async({patch})=>{
+    const f=await setup({state:"running",workspace:true}),dispatch=noDispatch();
+    await seedOutput(f,patch);
+    const response=await reconcile(f);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({error_code:"artifact_transfer_journal_incomplete"});
+    expect(f.workspaceOperations).toEqual([]);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {name:"a receipt covering a different number of files",receipt:{files:[]}},
+    {name:"a receipt file without a hash",receipt:{files:[{path:"artifact.txt",size:4,contentType:"text/plain; charset=utf-8"}]}},
+    {name:"a receipt file without a content type",receipt:{files:[{path:"artifact.txt",sha256:"a".repeat(64),size:4}]}},
+    {name:"a receipt for a different path",receipt:{files:[{path:"other.txt",sha256:"a".repeat(64),size:4,contentType:"text/plain"}]}},
+    {name:"a receipt whose files field is not a list",receipt:{files:"artifact.txt"}},
+  ])("returns artifact_transfer_receipt_corrupt for $name without staging",async({receipt})=>{
+    const f=await setup({state:"running",workspace:true}),dispatch=noDispatch();
+    await seedOutput(f,{},receipt);
+    const response=await reconcile(f);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({error_code:"artifact_transfer_receipt_corrupt"});
+    expect(f.workspaceOperations).toEqual([]);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("keeps a transfer indeterminate when its saved receipt JSON cannot be parsed",async()=>{
+    const f=await setup({state:"running",workspace:true}),dispatch=noDispatch();
+    await seedOutput(f,{receipt_json:"{not json"});
+    const response=await reconcile(f);
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({transfer:{id:"xfer-r",status:"indeterminate",errorCode:"artifact_transfer_outcome_unknown",
+      reconcileUrl:"/computers/computer-a/artifact-transfers/xfer-r/reconcile"}});
+    expect(f.db.transfers.get("xfer-r")).toMatchObject({status:"indeterminate",error_code:"artifact_transfer_outcome_unknown"});
+    expect(f.workspaceOperations).toEqual([]);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("returns artifact_transfer_direction_invalid for a saved transfer with an unknown direction",async()=>{
+    const f=await setup({state:"running",workspace:true}),dispatch=noDispatch();
+    await seedOutput(f,{direction:"export"});
+    const response=await reconcile(f);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({error_code:"artifact_transfer_direction_invalid"});
+    expect(f.workspaceOperations).toEqual([]);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("marks the transfer conflicted when the computer's output changed since the saved receipt",async()=>{
+    const f=await setup({state:"running",workspace:true});
+    await seedOutput(f);
+    const fetcher=providerFile("DATA, edited later");
+    vi.stubGlobal("fetch",fetcher as typeof fetch);
+    const response=await reconcile(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"artifact_output_changed_since_transfer"});
+    expect(f.db.transfers.get("xfer-r")).toMatchObject({status:"conflicted",error_code:"artifact_output_changed_since_transfer"});
+    expect(f.workspaceOperations).toEqual([]);
+    expect(fetcher.mock.calls.every(([,init])=>(init?.method??"GET")==="GET")).toBe(true);
+  });
+
+  it("marks an import conflicted and closes the workspace session when the committed source changed",async()=>{
+    const bytes=new TextEncoder().encode("input v2"),hash=await sha("input v2");
+    const f=await setup({state:"running",workspace:true,workspaceHandler:async(body)=>{
+      if(body.operation==="open")return Response.json({session:{id:sessionId,fence:3}});
+      if(body.operation==="snapshot")return Response.json({session:{baseRevision:10,allocationGeneration:1},entries:[{path:"input.txt",sha256:hash,size:bytes.byteLength,executable:false,contentType:"text/plain; charset=utf-8"}]});
+      if(body.operation==="content")return new Response(bytes,{headers:{"content-length":String(bytes.byteLength),"x-content-sha256":hash,"x-executable":"false","content-type":"text/plain; charset=utf-8"}});
+      return Response.json({status:"closed"});
+    }});
+    f.db.transfers.set("xfer-i",{id:"xfer-i",tenant_id:"tenant-a",owner_id:"user-a",computer_id:"computer-a",allocation_id:"allocation-a",allocation_generation:1,
+      direction:"import",idempotency_key:"import-i",status:"indeterminate",request_json:JSON.stringify({paths:["input.txt"],publish:false}),
+      receipt_json:JSON.stringify({direction:"import",sourceRevision:9,files:[{path:"input.txt",sha256:await sha("input v1"),size:8,contentType:"text/plain; charset=utf-8"}]})});
+    const dispatch=noDispatch();
+
+    const response=await reconcile(f,"xfer-i");
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"artifact_source_revision_changed"});
+    expect(f.db.transfers.get("xfer-i")).toMatchObject({status:"conflicted",error_code:"artifact_source_revision_changed"});
+    expect(f.workspaceOperations).toEqual(["open","snapshot","content","close"]);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  async function seedStaged(f:Awaited<ReturnType<typeof setup>>,patch:Record<string,unknown>={}){
+    f.db.transfers.set("xfer-p",{id:"xfer-p",tenant_id:"tenant-a",owner_id:"user-a",computer_id:"computer-a",allocation_id:"allocation-a",allocation_generation:1,
+      direction:"stage_output",status:"staged",workspace_session_id:sessionId,workspace_fence:2,base_revision:9,stage_id:"stage-p",
+      receipt_json:JSON.stringify({direction:"stage_output",stageId:"stage-p"}),...patch});
+  }
+  const publish=(f:Awaited<ReturnType<typeof setup>>)=>f.send("/computers/computer-a/artifact-transfers/xfer-p/publish","POST");
+
+  it("keeps a staged transfer retryable when the publication outcome is unknown and retries under the same key",async()=>{
+    const requests:Record<string,unknown>[]=[];let attempt=0;
+    const f=await setup({state:"running",workspace:true,workspaceHandler:async body=>{
+      requests.push(body);
+      if(body.operation==="publish"){attempt++;return attempt===1?Response.json({error:"timeout"},{status:504}):Response.json({publication:{id:"publication-p",status:"published"}});}
+      return Response.json({status:"closed"});
+    }});
+    await seedStaged(f);
+    const dispatch=noDispatch();
+
+    const uncertain=await publish(f);
+    expect(uncertain.status).toBe(202);
+    expect(await uncertain.json()).toMatchObject({error_code:"artifact_publication_outcome_unknown"});
+    expect(f.db.transfers.get("xfer-p")).toMatchObject({status:"staged"});
+
+    const retried=await publish(f);
+    expect(retried.status).toBe(200);
+    expect(await retried.json()).toMatchObject({transfer:{id:"xfer-p",status:"published",receipt:{publicationId:"publication-p"}}});
+    const publishes=requests.filter(request=>request.operation==="publish");
+    expect(publishes).toHaveLength(2);
+    expect(publishes.map(request=>request.idempotencyKey)).toEqual(["agent37-artifact:xfer-p","agent37-artifact:xfer-p"]);
+    expect(f.db.transfers.get("xfer-p")).toMatchObject({status:"published"});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("records a conflicted publication without closing the workspace session",async()=>{
+    const requests:Record<string,unknown>[]=[];
+    const f=await setup({state:"running",workspace:true,workspaceHandler:async body=>{
+      requests.push(body);
+      if(body.operation==="publish")return Response.json({publication:{id:"publication-c",status:"conflicted"}});
+      return Response.json({status:"closed"});
+    }});
+    await seedStaged(f);
+    noDispatch();
+    const response=await publish(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({transfer:{status:"conflicted",receipt:{publicationId:"publication-c",status:"conflicted"}}});
+    expect(f.db.transfers.get("xfer-p")).toMatchObject({status:"conflicted"});
+    expect(requests.map(request=>request.operation)).toEqual(["publish"]);
+  });
+
+  it.each([
+    {name:"an import transfer",patch:{direction:"import"}},
+    {name:"an indeterminate transfer",patch:{status:"indeterminate"}},
+    {name:"a transfer without a stage id",patch:{stage_id:null}},
+    {name:"a transfer without a workspace session",patch:{workspace_session_id:null}},
+    {name:"a transfer with a non-integer fence",patch:{workspace_fence:null}},
+  ])("refuses to publish $name",async({patch})=>{
+    const f=await setup({state:"running",workspace:true});
+    await seedStaged(f,patch);
+    noDispatch();
+    const response=await publish(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"artifact_transfer_not_publishable"});
+    expect(f.workspaceOperations).toEqual([]);
+  });
+});
