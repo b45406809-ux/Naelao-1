@@ -74,6 +74,43 @@ async function createConversationFixture(page: import("@playwright/test").Page, 
   return { spaceId: userSpace.id, productSlug, projectId: project.id, threadId: thread.id, projectName: project.name, avatarKey: project.avatar_key };
 }
 
+test("Phase 1: a signed-in Spaces retry recovers without a page reload", async ({ page }, testInfo) => {
+  const { productSlug } = await createConversationFixture(page, testInfo, "Spaces recovery");
+  let requests = 0;
+  let outage = true;
+  let mainFrameNavigations = 0;
+  page.on("framenavigated", (frame) => {
+    if (frame === page.mainFrame()) mainFrameNavigations++;
+  });
+  await page.route((url) => url.origin === "http://127.0.0.1:8787"
+    && /^\/v1\/spaces\/[^/]+\/my-spaces$/.test(url.pathname), async (route) => {
+    if (route.request().method() !== "GET") return route.continue();
+    requests++;
+    if (!outage) return route.continue();
+    return route.fulfill({
+      status: 503,
+      headers: { "access-control-allow-origin": "*" },
+      json: { request_id: "phase1-spaces-qa-503", message: "Synthetic internal diagnostic must not be shown" },
+    });
+  });
+  await page.goto(`/p/${productSlug}/workflows`, { waitUntil: "domcontentloaded" });
+  const notice = page.getByRole("alert").filter({ hasText: "Could not load your Spaces" });
+  await expect(notice).toBeVisible();
+  await expect(notice).toContainText("The Spaces service didn’t respond successfully.");
+  await expect(notice).toContainText("Support reference: phase1-spaces-qa-503");
+  await expect(notice).not.toContainText("Synthetic internal diagnostic");
+  const urlAfterBoot = page.url();
+  const navigationsBeforeRetry = mainFrameNavigations;
+  const requestsBeforeRetry = requests;
+  outage = false;
+  await notice.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByRole("heading", { name: "Workflows", exact: true })).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  expect(requests).toBeGreaterThan(requestsBeforeRetry);
+  expect(page.url()).toBe(urlAfterBoot);
+  expect(mainFrameNavigations).toBe(navigationsBeforeRetry);
+});
+
 test("J3.6: a paused Workflow Plan uses the saved Bot avatar after reload", async ({ page }, testInfo) => {
   const { spaceId, productSlug, projectId, projectName, avatarKey } = await createConversationFixture(page, testInfo, "Workflow avatar");
   // The local product API assigns and persists the avatar when the fixture Bot is created.
