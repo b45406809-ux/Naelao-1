@@ -117,6 +117,7 @@ import { LiveAttachment, LiveAvatar, LiveChatHeader, LiveHandoff, LiveMessageRow
 import { LiveApprovalCard, LiveFileCard, LiveQuestionCard } from "./live/chat/LiveCards";
 import { highlightMentions, splitMentionText, type MentionTarget } from "./live/chat/mention-highlight";
 import { LiveComposerSlot } from "./live/chat/LiveComposerSlot";
+import { LiveDictationButton } from "./live/chat/LiveDictationButton";
 import { LiveCanvasModelSelector } from "./live/LiveCanvasModelSelector";
 import { LiveProjectAvatar } from "./live/LivePage";
 
@@ -2400,7 +2401,20 @@ export function Chat({
           onSelectionChange={setComposerCaret}
           onFocus={() => setMentionPickerFocused(true)}
           onBlur={() => setMentionPickerFocused(false)}
-          trailing={chatSessionId ? <OwnerVoiceCall spaceId={spaceId} sessionId={chatSessionId} session={session} {...(projectId ? { projectId } : {})} /> : null}
+          trailing={(
+            <>
+              <LiveDictationButton
+                key={JSON.stringify([spaceId, projectId, threadId, sessionKey, chatSessionId, session.endUserId])}
+                spaceId={spaceId}
+                session={session}
+                {...(projectId ? { projectId } : {})}
+                {...(chatSessionId ? { chatId: chatSessionId } : {})}
+                onTranscript={(text) => setInput((current) => `${current}${current && !/\s$/.test(current) ? " " : ""}${text}`)}
+                onNotice={setUploadNotice}
+              />
+              {chatSessionId ? <OwnerVoiceCall spaceId={spaceId} sessionId={chatSessionId} session={session} {...(projectId ? { projectId } : {})} /> : null}
+            </>
+          )}
         />
         {queued.length > 0 && (
           <p className="lpc-compose-note">
