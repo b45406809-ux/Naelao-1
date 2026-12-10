@@ -710,3 +710,181 @@ describe("sandbox control plane boundary", () => {
     expect(db.writes.some(write => write.sql.includes("INSERT INTO sandbox_template_audit"))).toBe(true);
   });
 });
+
+describe("computer create admission, configuration, filesystem and persistence branches", () => {
+  const secret = "sandbox-create-branches-secret";
+  class CreateD1 extends FakeD1 {
+    erasedProject = false;
+    space: Record<string, unknown> | null = { id: "space_1" };
+    membershipRole: string | null = null;
+    connection: Record<string, unknown> | null = null;
+    ownFilesystem: Record<string, unknown> | null = null;
+    filesystemOwnedElsewhere = false;
+    batchMode: "ok" | "throw" | "unsuccessful" = "ok";
+    racedOperation: { payload_hash: string; result_json: string | null } | null = null;
+    override async first<T>(sql: string, values: unknown[]): Promise<T | null> {
+      if (sql.includes("FROM workspace_erasure_tombstones")) return (this.erasedProject ? { erased: 1 } : null) as T | null;
+      if (sql.includes("SELECT id FROM spaces")) return (this.space && values[0] === this.space.id ? this.space : null) as T | null;
+      if (sql.includes("FROM space_members")) return (this.membershipRole ? { role: this.membershipRole } : null) as T | null;
+      if (sql.includes("FROM sandbox_connections")) return this.connection as T | null;
+      if (sql.includes("FROM sandbox_filesystems WHERE id=? AND tenant_id=? AND owner_id=?")) return this.ownFilesystem as T | null;
+      if (sql.includes("SELECT id FROM sandbox_filesystems WHERE id=?"))
+        return (this.filesystemOwnedElsewhere || this.ownFilesystem ? { id: values[0] } : null) as T | null;
+      if (sql.includes("SELECT payload_hash,result_json FROM sandbox_operations")) return this.racedOperation as T | null;
+      return super.first<T>(sql, values);
+    }
+    override async batch(statements: FakeD1Statement[]) {
+      if (this.batchMode === "throw") throw new Error("simulated D1 unavailable");
+      const results = await super.batch(statements);
+      return this.batchMode === "unsuccessful" ? results.map((result, index) => ({ ...result, success: index !== 0 })) : results;
+    }
+  }
+  const baseBody = { scope: {}, templateId: "node", templateVersion: "1", filesystemId: "fs_1", resources: { cpu: 1, memoryMiB: 1024, diskGiB: 10 } };
+  async function create(db: CreateD1, body: Record<string, unknown>, options: { role?: string; key?: string; agents?: Fetcher | undefined } = {}) {
+    return app.fetch(new Request("http://sandbox/computers", { method: "POST", headers: {
+      "content-type": "application/json", "idempotency-key": options.key ?? "create-branch",
+      "x-naelao-tenant-id": "tenant_1", "x-naelao-user-id": "user_1", "x-naelao-role": options.role ?? "owner",
+      "x-naelao-internal-token": await mintInternalToken(secret, "tenant_1"),
+    }, body: JSON.stringify(body) }), { PLATFORM_DB: db as unknown as D1Database, PLATFORM_SECRET: secret, ...(options.agents ? { AGENTS_WORKER: options.agents } : {}) });
+  }
+  const projectScope = { scope: { spaceId: "space_1", projectId: "project_1" } };
+  const notErased = { fetch: async () => Response.json({ erased: false }) } as unknown as Fetcher;
+
+  it.each([
+    { name: "an erasure tombstone", setup: (db: CreateD1) => { db.erasedProject = true; }, agents: undefined, status: 410, code: "workspace_erased" },
+    { name: "an erasure reported by the workspace service", setup: () => undefined,
+      agents: { fetch: async () => Response.json({ erased: true }) } as unknown as Fetcher, status: 410, code: "workspace_erased" },
+    { name: "an unreachable erasure check", setup: () => undefined, agents: undefined, status: 503, code: "workspace_erasure_check_unavailable" },
+    { name: "a failing erasure check", setup: () => undefined,
+      agents: { fetch: async () => Response.json({}, { status: 500 }) } as unknown as Fetcher, status: 503, code: "workspace_erasure_check_unavailable" },
+  ])("refuses a Project computer behind $name before any write", async ({ setup, agents, status, code }) => {
+    const db = new CreateD1();
+    setup(db);
+    const response = await create(db, { ...baseBody, ...projectScope }, { agents });
+    expect(response.status).toBe(status);
+    expect(await response.json()).toMatchObject({ error_code: code });
+    expect(db.writes).toHaveLength(0);
+  });
+
+  it.each([
+    { name: "a missing Space", space: null, role: "owner", membership: null, status: 404, code: "space_not_found" },
+    { name: "a product end user without Space membership", space: { id: "space_1" }, role: "product_end_user", membership: null, status: 403, code: "forbidden" },
+    { name: "a product end user who is only a Space member", space: { id: "space_1" }, role: "product_end_user", membership: "member", status: 403, code: "forbidden" },
+  ])("refuses $name before any write", async ({ space, role, membership, status, code }) => {
+    const db = new CreateD1();
+    db.space = space; db.membershipRole = membership;
+    const response = await create(db, { ...baseBody, ...projectScope }, { role, agents: notErased });
+    expect(response.status).toBe(status);
+    expect(await response.json()).toMatchObject({ error_code: code });
+    expect(db.writes).toHaveLength(0);
+  });
+
+  it("admits a product end user who administers the Space and binds the computer to the caller", async () => {
+    const db = new CreateD1();
+    db.membershipRole = "admin";
+    const response = await create(db, { ...baseBody, ...projectScope, scope: { ...projectScope.scope, tenantId: "tenant_other", ownerId: "user_other" } },
+      { role: "product_end_user", agents: notErased });
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ computer: { scope: { tenantId: "tenant_1", ownerId: "user_1", spaceId: "space_1", projectId: "project_1" } } });
+    const insert = db.writes.find(write => write.sql.includes("INSERT INTO sandbox_computers"));
+    expect(insert?.values.slice(1, 5)).toEqual(["tenant_1", "user_1", "space_1", "project_1"]);
+  });
+
+  it.each([
+    { name: "a Project without its Space", patch: { scope: { projectId: "project_1" } }, code: "invalid_scope" },
+    { name: "a malformed scope value", patch: { scope: { spaceId: "space 1" } }, code: "invalid_scope" },
+    { name: "a scope that is a list", patch: { scope: [] }, code: "invalid_scope" },
+    { name: "zero CPUs", patch: { resources: { cpu: 0, memoryMiB: 1024, diskGiB: 10 } }, code: "invalid_resources" },
+    { name: "fractional memory", patch: { resources: { cpu: 1, memoryMiB: 1024.5, diskGiB: 10 } }, code: "invalid_resources" },
+    { name: "a malformed template id", patch: { templateId: "node/../x" }, code: "invalid_computer_config" },
+    { name: "a missing filesystem id", patch: { filesystemId: undefined }, code: "invalid_computer_config" },
+    { name: "an unknown provider", patch: { provider: "unknown-cloud" }, code: "invalid_provider" },
+    { name: "a malformed connection id", patch: { provider: "agent37", connectionId: "bad id" }, code: "invalid_provider_connection" },
+    { name: "an Agent37 computer without a connection", patch: { provider: "agent37" }, code: "provider_connection_required" },
+    { name: "a connection on a non-Agent37 provider", patch: { provider: "cloudflare", connectionId: "conn_1" }, code: "provider_connection_mismatch" },
+  ])("rejects $name with $code before any write", async ({ patch, code }) => {
+    const db = new CreateD1();
+    const response = await create(db, { ...baseBody, ...patch });
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error_code: code });
+    expect(db.writes).toHaveLength(0);
+  });
+
+  it("returns provider_connection_not_found for a connection the caller does not own", async () => {
+    const db = new CreateD1();
+    const response = await create(db, { ...baseBody, provider: "agent37", connectionId: "conn_foreign" });
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ error_code: "provider_connection_not_found" });
+    expect(db.writes).toHaveLength(0);
+  });
+
+  it.each([
+    { name: "a filesystem id owned by another tenant or owner", own: null, elsewhere: true },
+    { name: "the caller's filesystem from another Project", own: { id: "fs_1", space_id: "space_1", project_id: "project_2", branch: "main" }, elsewhere: false },
+    { name: "the caller's filesystem on another branch", own: { id: "fs_1", space_id: "space_1", project_id: "project_1", branch: "feature" }, elsewhere: false },
+  ])("refuses $name as filesystem_scope_mismatch before any write", async ({ own, elsewhere }) => {
+    const db = new CreateD1();
+    db.ownFilesystem = own; db.filesystemOwnedElsewhere = elsewhere;
+    const response = await create(db, { ...baseBody, ...projectScope }, { agents: notErased });
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error_code: "filesystem_scope_mismatch" });
+    expect(db.writes).toHaveLength(0);
+  });
+
+  it("reuses the caller's matching filesystem without inserting another", async () => {
+    const db = new CreateD1();
+    db.ownFilesystem = { id: "fs_1", space_id: "space_1", project_id: "project_1", branch: "main" };
+    const response = await create(db, { ...baseBody, ...projectScope }, { agents: notErased });
+    expect(response.status).toBe(201);
+    expect(db.writes.some(write => write.sql.includes("INSERT INTO sandbox_filesystems"))).toBe(false);
+    expect(db.writes.map(write => write.sql)).toEqual([expect.stringContaining("INSERT INTO sandbox_computers"), expect.stringContaining("INSERT INTO sandbox_operations")]);
+  });
+
+  it("reports operation_indeterminate for a journaled create that has no stored result", async () => {
+    const db = new CreateD1();
+    const first = await create(db, baseBody);
+    expect(first.status).toBe(201);
+    db.operations.set("tenant_1:create-branch", { ...db.operations.get("tenant_1:create-branch")!, result_json: null });
+    const replay = await create(db, baseBody);
+    expect(replay.status).toBe(409);
+    expect(await replay.json()).toMatchObject({ error_code: "operation_indeterminate" });
+  });
+
+  it.each([
+    { name: "no concurrent create", raced: "none", status: 503, code: "computer_create_failed" },
+    { name: "a concurrent create with a different payload", raced: "different", status: 409, code: "idempotency_conflict" },
+    { name: "a concurrent create without a stored result", raced: "pending", status: 409, code: "operation_indeterminate" },
+  ] as const)("resolves a failed create batch with $name", async ({ raced, status, code }) => {
+    const db = new CreateD1();
+    db.batchMode = "throw";
+    if (raced === "different") db.racedOperation = { payload_hash: "other-payload", result_json: null };
+    if (raced === "pending") db.racedOperation = { payload_hash: await sha256Hex(JSON.stringify(baseBody)), result_json: null };
+    const response = await create(db, baseBody);
+    expect(response.status).toBe(status);
+    expect(await response.json()).toMatchObject({ error_code: code });
+    expect(db.computers.size).toBe(0);
+  });
+
+  it("replays the stored result when a concurrent identical create won the batch", async () => {
+    const db = new CreateD1();
+    db.batchMode = "throw";
+    const stored = { computer: { id: "cmp_winner" }, operation: { id: "op_winner", status: "complete" } };
+    db.racedOperation = { payload_hash: await sha256Hex(JSON.stringify(baseBody)), result_json: JSON.stringify(stored) };
+    const response = await create(db, baseBody);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(stored);
+  });
+
+  it("returns computer_create_failed when D1 reports an unsuccessful statement", async () => {
+    const db = new CreateD1();
+    db.batchMode = "unsuccessful";
+    const response = await create(db, baseBody);
+    expect(response.status).toBe(500);
+    expect(await response.json()).toMatchObject({ error_code: "computer_create_failed" });
+  });
+});
+
+async function sha256Hex(text: string): Promise<string> {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(bytes)].map(value => value.toString(16).padStart(2, "0")).join("");
+}

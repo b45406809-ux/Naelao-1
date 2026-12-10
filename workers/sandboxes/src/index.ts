@@ -841,7 +841,9 @@ app.post("/computers", async (c) => {
     )
       .bind(tenantId, key)
       .first<{ payload_hash: string; result_json: string | null }>();
-    if (raced?.payload_hash !== payloadHash)
+    // No journaled row means nothing was stored: report a retryable failure, not a key conflict.
+    if (!raced) return fail("computer_create_failed", 503);
+    if (raced.payload_hash !== payloadHash)
       return fail("idempotency_conflict", 409);
     if (raced.result_json) return json(JSON.parse(raced.result_json), 200);
     return fail("operation_indeterminate", 409);
