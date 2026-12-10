@@ -243,6 +243,33 @@ describe("sandbox control plane boundary", () => {
     ).toBe("configured");
   });
 
+  it("persists the same customer ownership it returns for a connected computer", async () => {
+    const secret = "synthetic-computer-ownership";
+    const db = new FakeD1();
+    const originalFirst = db.first.bind(db);
+    db.first = async <T>(sql: string, values: unknown[]) => {
+      if (sql.includes("FROM sandbox_connections") && sql.includes("provider='agent37'")) {
+        expect(sql).toContain("id=? AND tenant_id=? AND owner_id=?");
+        expect(values).toEqual(["connection-a", "tenant_1", "user_1"]);
+        return { id: "connection-a" } as T;
+      }
+      return originalFirst<T>(sql, values);
+    };
+    const response = await app.fetch(new Request("http://sandbox/computers", {
+      method: "POST",
+      headers: { "content-type": "application/json", "idempotency-key": "customer-owned-create",
+        "x-naelao-tenant-id": "tenant_1", "x-naelao-user-id": "user_1", "x-naelao-role": "owner",
+        "x-naelao-internal-token": await mintInternalToken(secret, "tenant_1") },
+      body: JSON.stringify({ scope: {}, templateId: "node", templateVersion: "1", filesystemId: "fs_owned",
+        resources: { cpu: 1, memoryMiB: 1024, diskGiB: 10 }, provider: "agent37", connectionId: "connection-a" }),
+    }), { PLATFORM_SECRET: secret, PLATFORM_DB: db as unknown as D1Database });
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ computer: { ownership: "customer_owned", providerPreference: "agent37", state: "configured" } });
+    const write = db.writes.find(entry => entry.sql.includes("INSERT INTO sandbox_computers"));
+    expect(write?.values[8]).toBe("customer_owned");
+    expect(write?.values.at(-1)).toBe("connection-a");
+  });
+
   it("exposes settled runtime credits only to owners/admins and labels them as Naelao credits", async () => {
     const secret = "sandbox-test-platform-secret";
     const token = await mintInternalToken(secret, "tenant_1");
