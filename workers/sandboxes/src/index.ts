@@ -785,7 +785,7 @@ app.post("/computers", async (c) => {
       scope.branch ?? "main",
       templateId,
       templateVersion,
-      "naelao_managed",
+      computer.ownership,
       filesystemId,
       filesystemMode,
       provider,

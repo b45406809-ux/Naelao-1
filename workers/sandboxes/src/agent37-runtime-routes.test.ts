@@ -31,7 +31,11 @@ class RuntimeDb {
   first<T>(sql:string,values:unknown[]):T|null{
     if(sql.includes("SELECT config_json FROM spaces"))return {config_json:JSON.stringify(this.spaceConfig)} as T;
     if(sql.startsWith("SELECT id,space_id,project_id FROM sandbox_computers"))return {id:this.computer.id,space_id:this.computer.space_id,project_id:this.computer.project_id} as T;
-    if(sql.includes("FROM sandbox_computers c LEFT JOIN sandbox_connections"))return {...this.computer,connection_status:this.connectionStatus} as T;
+    if (sql.includes("FROM sandbox_computers c LEFT JOIN sandbox_connections")) {
+      if (values[0] !== this.computer.id || values[1] !== this.computer.tenant_id ||
+        values[2] !== this.computer.owner_id || this.computer.deleted_at != null) return null;
+      return { ...this.computer, connection_status: this.connectionStatus } as T;
+    }
     if(sql.includes("FROM sandbox_computers c")&&sql.includes("JOIN sandbox_connections conn"))return {connection_status:this.connectionStatus,deleted_at:null} as T;
     if(sql.includes("FROM sandbox_allocations")&&sql.includes("WHERE computer_id=?"))return this.allocation as T|null;
     if(sql.includes("FROM sandbox_operations")&&sql.includes("WHERE id=?"))return ([...this.operations.values()].find(row=>row.id===values[0])??null) as T|null;
@@ -67,8 +71,14 @@ class RuntimeDb {
   run(sql:string,v:unknown[]){
     let changes=1;
     if(sql.includes("INSERT INTO sandbox_operations")){
-      const row={id:v[0],tenant_id:v[1],computer_id:v[2],operation:"start",idempotency_key:v[3],payload_hash:v[4],status:"pending",generation:v[5],result_json:null,error_code:null};
-      this.operations.set(`${v[1]}:${v[3]}`,row);
+      const completed = sql.includes("'complete'");
+      const transition = sql.includes("VALUES (?,?,?, ?,?,?");
+      const offset=transition?1:0;
+      const row={id:v[0],tenant_id:v[1],computer_id:v[2],operation:transition?v[3]:"start",idempotency_key:v[3+offset],
+        payload_hash:v[4+offset],status:completed?"complete":"pending",generation:v[5+offset],result_json:completed?v[6]:null,error_code:null};
+      const key=`${row.tenant_id}:${row.idempotency_key}`;
+      if(this.operations.has(key))throw new Error("duplicate operation key");
+      this.operations.set(key,row);
     }else if(sql.includes("UPDATE sandbox_operations SET status='running'")){
       const row=[...this.operations.values()].find(item=>item.id===v[2]);if(row)row.status="running";else changes=0;
     }else if(sql.includes("UPDATE sandbox_operations SET status='complete'")){
@@ -77,6 +87,9 @@ class RuntimeDb {
       const row=[...this.operations.values()].find(item=>item.id===v[v.length-1]);if(row){row.status="failed";row.error_code=sql.match(/error_code='([^']+)'/)?.[1]??v[0];}
     }else if(sql.includes("UPDATE sandbox_operations SET status='indeterminate'")){
       const row=[...this.operations.values()].find(item=>item.id===v[v.length-1]);if(row){row.status="indeterminate";row.error_code=v[0];}
+    }else if(sql.includes("UPDATE sandbox_computers SET state=?,active_operation_id=?,updated_at=?")){
+      if(this.computer.id!==v[3]||this.computer.state!==v[4]||this.computer.active_operation_id!=null||this.computer.deleted_at!=null)changes=0;
+      else this.computer={...this.computer,state:v[0],active_operation_id:v[1]};
     }else if(sql.includes("UPDATE sandbox_computers SET state='provisioning'")){
       this.computer={...this.computer,allocation_generation:v[0],active_operation_id:v[1],state:"provisioning"};
     }else if(sql.includes("INSERT INTO sandbox_allocations")){
@@ -173,6 +186,231 @@ describe("Agent37 runtime caller",()=>{
     expect(dispatch).not.toHaveBeenCalled();
   });
 
+  it.each([
+    {connectionId: "invalid connection", status: 400, code: "invalid_provider_connection"},
+    {connectionId: "connection-b", status: 409, code: "provider_connection_conflict"},
+  ])("rejects $code without changing the bound connection or dispatching", async ({connectionId,status,code})=>{
+    const f=await setup();
+    const dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});
+    vi.stubGlobal("fetch",dispatch as typeof fetch);
+    const write=vi.spyOn(f.db,"run");
+    const batch=vi.spyOn(f.db,"batch");
+
+    const response=await f.send("/computers/computer-a/start","POST",JSON.stringify({connectionId,providerBillingConsent:true}),
+      {"idempotency-key":"start-connection-validation"});
+
+    expect(response.status).toBe(status);
+    expect(await response.json()).toMatchObject({error_code:code});
+    expect(f.db.computer.connection_id).toBe("connection-a");
+    expect(f.db.operations.size).toBe(0);
+    expect(write).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {status: "intent", executionKey: "verified", state: "running", code: "allocation_reconciliation_required"},
+    {status: "unknown", executionKey: "verified", state: "running", code: "allocation_reconciliation_required"},
+    {status: "error", executionKey: "verified", state: "running", code: "allocation_reconciliation_required"},
+    {status: "active", executionKey: "not_checked", state: "running", code: "allocation_recovery_required"},
+    {status: "active", executionKey: "verified", state: "recovery_required", code: "allocation_recovery_required"},
+    {status: "sleeping", executionKey: "not_checked", state: "sleeping", code: "agent37_execution_key_not_verified"},
+  ])("does not start a $status allocation in $state with $executionKey",async({status,executionKey,state,code})=>{
+    const f=await setup({state:"running",executionKey});
+    const dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});
+    f.db.computer={...f.db.computer,state};
+    if (!f.db.allocation) throw new Error("expected synthetic running allocation");
+    f.db.allocation = { ...f.db.allocation, status };
+    vi.stubGlobal("fetch",dispatch as typeof fetch);
+    const write=vi.spyOn(f.db,"run");
+    const batch=vi.spyOn(f.db,"batch");
+
+    const response=await f.send("/computers/computer-a/start","POST",JSON.stringify({providerBillingConsent:true}),
+      {"idempotency-key":"start-allocation-guard"});
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:code});
+    expect(f.db.computer.state).toBe(state);
+    expect(f.db.allocation?.status).toBe(status);
+    expect(f.db.operations.size).toBe(0);
+    expect(write).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("returns the same completed receipt when an already-running computer is started twice",async()=>{
+    const f=await setup({state:"running"});
+    const dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});
+    vi.stubGlobal("fetch",dispatch as typeof fetch);
+    const write=vi.spyOn(f.db,"run");
+    const batch=vi.spyOn(f.db,"batch");
+    const headers={"idempotency-key":"active-start-replay"};
+    // No billing consent is needed: this request must not start or wake another allocation.
+    const first=await f.send("/computers/computer-a/start","POST","{}",headers);
+    const receipt=await first.json();
+    const repeated=await f.send("/computers/computer-a/start","POST","{}",headers);
+
+    expect(first.status).toBe(200);
+    expect(receipt).toMatchObject({operation:{id:expect.any(String),type:"start",status:"complete",
+      result:{computerId:"computer-a",state:"running",allocationGeneration:1}}});
+    expect(repeated.status).toBe(200);
+    expect(await repeated.json()).toEqual({operation:{...(receipt as {operation: Record<string,unknown>}).operation,errorCode:null}});
+    expect(f.db.operations.size).toBe(1);
+    expect(f.db.allocation).toMatchObject({id:"allocation-a",generation:1,status:"active"});
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(batch).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  const scopedRuntimeRoutes = [
+    ["start", "{}", "computer_not_found"],
+    ["sleep", "{}", "computer_not_found"],
+    ["operations/operation-a/reconcile", '{"confirm":true}', "computer_not_found"],
+    ["agentport-share", '{"capabilities":["agent37.exec"]}', "agent37_verified_customer_connection_required"],
+    ["agentport-revoke", "{}", "agent37_verified_customer_connection_required"],
+    ["executions", '{"command":"printf ok"}', "computer_not_found"],
+    ["executions/execution-a/reconcile", "{}", "computer_not_found"],
+    ["artifacts", '{"direction":"import","paths":["report.txt"]}', "computer_not_found"],
+    ["artifact-transfers/transfer-a/reconcile", "{}", "computer_not_found"],
+    ["artifact-transfers/transfer-a/publish", "{}", "computer_not_found"],
+  ] as const;
+
+  it.each(scopedRuntimeRoutes)("%s denies a different signed tenant and owner before runtime side effects", async (suffix, body, code) => {
+    const f = await setup();
+    const write = vi.spyOn(f.db, "run");
+    const batch = vi.spyOn(f.db, "batch");
+    const read = vi.spyOn(f.db, "first");
+    const dispatch = vi.fn(async () => { throw new Error("unexpected runtime dispatch"); });
+    vi.stubGlobal("fetch", dispatch);
+    const initial = structuredClone(f.db.computer);
+    for (const [tenant, owner] of [["tenant-b", "user-a"], ["tenant-a", "user-b"]] as const) {
+      const response = await f.send(`/computers/computer-a/${suffix}`, "POST", body, {
+        "idempotency-key": "foreign-computer",
+        "x-naelao-tenant-id": tenant,
+        "x-naelao-user-id": owner,
+        "x-naelao-internal-token": await mintInternalToken(secret, tenant),
+      });
+      expect(response.status).toBe(code === "computer_not_found" ? 404 : 409);
+      expect(await response.json()).toMatchObject({ error_code: code });
+    }
+    expect(read.mock.calls.map(([sql, values]) => {
+      expect(sql).toContain("c.id=? AND c.tenant_id=? AND c.owner_id=?");
+      return values;
+    })).toEqual([["computer-a", "tenant-b", "user-a"], ["computer-a", "tenant-a", "user-b"]]);
+    expect(f.db.computer).toEqual(initial);
+    expect(f.db.operations.size + f.db.executions.size + f.db.transfers.size + f.db.deletions.size).toBe(0);
+    expect(f.db.allocation).toBeNull();
+    expect(write).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { path: "executions", record: "executions" as const, valid: { command: "printf ok" }, changed: { command: "printf other" } },
+    { path: "artifacts", record: "transfers" as const, valid: { direction: "import", paths: ["report.txt"] }, changed: { direction: "import", paths: ["other.txt"] } },
+  ])("$path rejects a changed payload under a previously journaled key without effects", async ({ path, record, valid, changed }) => {
+    const f = await setup({ state: "running", workspace: true });
+    const bytes = new TextEncoder().encode(JSON.stringify(valid));
+    const payloadHash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
+      .map(b => b.toString(16).padStart(2, "0")).join("");
+    const saved = { id: "previous", computer_id: "computer-a", idempotency_key: "prior-key", payload_hash: payloadHash, status: "running" };
+    f.db[record].set(saved.id, { ...saved });
+    const write = vi.spyOn(f.db, "run");
+    const batch = vi.spyOn(f.db, "batch");
+    const dispatch = vi.fn(async () => { throw new Error("unexpected runtime dispatch"); });
+    vi.stubGlobal("fetch", dispatch);
+    const response = await f.send(`/computers/computer-a/${path}`, "POST", JSON.stringify(changed), { "idempotency-key": "prior-key" });
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error_code: "idempotency_conflict" });
+    expect([...f.db[record].values()]).toEqual([saved]);
+    expect(f.workspaceOperations).toEqual([]);
+    expect(write).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { path: "start", body: "{}", patch: { connection_region: "eu" }, status: 409, code: "agent37_connection_region_mismatch" },
+    { path: "sleep", body: "{}", patch: { resources_json: '{"cpu":40,"memoryMiB":4096,"diskGiB":10}' }, status: 409, code: "agent37_resource_profile_not_admitted" },
+    { path: "start", body: "{}", patch: { template_status: "disabled" }, status: 409, code: "agent37_template_not_currently_verified" },
+    { path: "sleep", body: "{}", patch: { template_capabilities_json: '["exec"]' }, status: 409, code: "agent37_template_capability_mismatch" },
+    { path: "start", body: "{}", patch: { template_constraints_json: "{" }, status: 409, code: "agent37_template_constraints_invalid" },
+    { path: "sleep", body: "{}", patch: { credential_ciphertext: null }, status: 409, code: "agent37_customer_connection_required" },
+    { path: "sleep", body: "{}", patch: { control_plane_verified_at: null }, status: 409, code: "agent37_control_plane_credentials_need_verification" },
+    { path: "start", body: "{}", patch: { ownership: "managed" }, status: 409, code: "agent37_customer_owned_computer_required" },
+    { path: "executions", body: "{", status: 400, code: "invalid_execution_request" },
+    { path: "executions", body: '{"command":"printf ok","timeoutMs":100}', status: 400, code: "invalid_execution_timeout" },
+    { path: "executions", body: '{"command":"printf ok","environment":{"1":"bad"}}', status: 400, code: "invalid_execution_environment" },
+    { path: "executions/execution-a/reconcile", body: "{}", status: 404, code: "execution_not_found" },
+    { path: "operations/operation-a/reconcile", body: "{", status: 400, code: "invalid_reconciliation_request" },
+    { path: "operations/operation-a/reconcile", body: '{"confirm":true}', status: 404, code: "operation_not_found" },
+    { path: "artifacts", body: "{", status: 400, code: "invalid_artifact_transfer", workspace: true },
+    { path: "artifacts", body: '{"direction":"import","paths":[""]}', status: 400, code: "invalid_artifact_path", workspace: true },
+    { path: "artifacts", body: '{"direction":"import","paths":["notes.txt","notes.txt"]}', status: 400, code: "invalid_artifact_path_set", workspace: true },
+    { path: "artifacts", body: '{"direction":"import","paths":["notes.txt"]}', status: 503, code: "workspace_coordinator_unavailable" },
+    { path: "artifact-transfers/transfer-a/reconcile", body: "{}", status: 404, code: "artifact_transfer_not_found" },
+    { path: "artifact-transfers/transfer-a/publish", body: "{}", status: 404, code: "artifact_transfer_not_found" },
+  ] satisfies Array<{ path: string; body: string; status: number; code: string; workspace?: boolean; patch?: Record<string, unknown> }>)(
+    "$path rejects $code before a provider or write",
+    async ({ path, body, status, code, workspace, patch }) => {
+      const f = await setup(workspace ? { state: "running", workspace } : { state: "running" });
+      Object.assign(f.db.computer, patch);
+      const initial = { computer: structuredClone(f.db.computer), allocation: structuredClone(f.db.allocation) };
+      const dispatch = vi.fn(async () => { throw new Error("unexpected runtime dispatch"); });
+      const write = vi.spyOn(f.db, "run");
+      const batch = vi.spyOn(f.db, "batch");
+      vi.stubGlobal("fetch", dispatch);
+      const response = await f.send(`/computers/computer-a/${path}`, "POST", body, { "idempotency-key": "input-validation" });
+      expect(response.status).toBe(status);
+      expect(await response.json()).toMatchObject({ error_code: code });
+      expect({ computer: f.db.computer, allocation: f.db.allocation }).toEqual(initial);
+      expect(f.db.operations.size + f.db.executions.size + f.db.transfers.size + f.db.deletions.size).toBe(0);
+      expect(f.workspaceOperations).toEqual([]);
+      expect(write).not.toHaveBeenCalled();
+      expect(batch).not.toHaveBeenCalled();
+      expect(dispatch).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    { suffix: "executions/execution-a/reconcile", record: "executions", seed: { status: "pending" }, code: "execution_not_reconcilable" },
+    { suffix: "executions/execution-a/reconcile", record: "executions",
+      seed: { status: "running", request_ciphertext: "fixture", request_iv: "fixture", recovery_after: "2000-01-01T00:00:00.000Z" },
+      code: "agent37_named_execution_replay_window_expired" },
+    { suffix: "executions/execution-a/reconcile", record: "executions",
+      seed: { status: "running", request_ciphertext: "fixture", request_iv: "fixture", recovery_after: new Date(Date.now() + 60_000).toISOString(),
+        allocation_id: "old-allocation", allocation_generation: 0 },
+      code: "execution_allocation_changed" },
+    { suffix: "artifact-transfers/transfer-a/reconcile", record: "transfers", seed: { status: "pending" },
+      code: "artifact_transfer_not_reconcilable" },
+    { suffix: "artifact-transfers/transfer-a/reconcile", record: "transfers",
+      seed: { status: "indeterminate", allocation_id: "old-allocation", allocation_generation: 0 },
+      code: "artifact_transfer_allocation_changed" },
+    { suffix: "artifact-transfers/transfer-a/publish", record: "transfers",
+      seed: { status: "running", direction: "stage_output" },
+      code: "artifact_transfer_not_publishable" },
+  ] as const)("$suffix leaves its existing journal unchanged on $code", async ({ suffix, record, seed, code }) => {
+    const f = await setup({ state: "running" });
+    const id = record === "executions" ? "execution-a" : "transfer-a";
+    const receipt = { id, tenant_id: "tenant-a", owner_id: "user-a", computer_id: "computer-a", ...seed };
+    f.db[record].set(id, { ...receipt });
+    const dispatch = vi.fn(async () => { throw new Error("unexpected runtime dispatch"); });
+    vi.stubGlobal("fetch", dispatch);
+    const write = vi.spyOn(f.db, "run");
+    const batch = vi.spyOn(f.db, "batch");
+    const originalComputer = structuredClone(f.db.computer);
+    const originalAllocation = structuredClone(f.db.allocation);
+    const response = await f.send(`/computers/computer-a/${suffix}`, "POST", "{}");
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error_code: code });
+    expect([...f.db[record].values()]).toEqual([receipt]);
+    expect(f.db.computer).toEqual(originalComputer);
+    expect(f.db.allocation).toEqual(originalAllocation);
+    expect(write).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
   it("journals an allocation, verifies both credential planes and deduplicates create",async()=>{
     const f=await setup(),requests:string[]=[];
     const fetcher=vi.fn(async(input:URL|RequestInfo,init?:RequestInit)=>{
@@ -192,6 +430,45 @@ describe("Agent37 runtime caller",()=>{
     expect(requests.filter(value=>value.startsWith("POST https://api.agent37.com/v1/instances"))).toHaveLength(1);
     expect(f.db.computer.state).toBe("running");
     expect(f.db.computer.execution_key_check_status).toBe("verified");
+  });
+
+  it.each([
+    {action:"start",state:"sleeping",beforeAllocation:"sleeping",observed:"running",terminal:"active"},
+    {action:"sleep",state:"running",beforeAllocation:"active",observed:"sleeping",terminal:"sleeping"},
+  ] as const)("completes $action and replays without another provider request",async({action,state,beforeAllocation,observed,terminal})=>{
+    const f=await setup({state:"running"});
+    f.db.computer={...f.db.computer,state};
+    if (!f.db.allocation) throw new Error("expected synthetic running allocation");
+    f.db.allocation = { ...f.db.allocation, status: beforeAllocation };
+    const requests:string[]=[];
+    const instance="https://api.agent37.com/v1/instances/ab12cd34ef";
+    vi.stubGlobal("fetch",vi.fn(async (input:URL|RequestInfo,init?:RequestInit)=>{
+      const method=init?.method??"GET";
+      const url=String(input);
+      requests.push(`${method} ${url}`);
+      if(method==="POST"&&url===`${instance}/${action}`)return Response.json({});
+      if(method==="GET"&&url===instance)return Response.json({status:observed});
+      throw new Error("unexpected provider dispatch");
+    }));
+    const path=`/computers/computer-a/${action}`;
+    const headers={"idempotency-key":`terminal-${action}`};
+    const first=await f.send(path,"POST","{}",headers);
+    expect(first.status).toBe(200);
+    const {operation}=await first.json() as {operation:Record<string,unknown>};
+    expect(operation).toMatchObject({id:expect.any(String),type:action,status:"complete",
+      result:{computerId:"computer-a",state:observed,allocationGeneration:1}});
+    const write=vi.spyOn(f.db,"run");
+    const batch=vi.spyOn(f.db,"batch");
+    const replay=await f.send(path,"POST","{}",headers);
+
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toEqual({operation:{...operation,errorCode:null}});
+    expect(f.db.computer).toMatchObject({state:observed,active_operation_id:null});
+    expect(f.db.allocation).toMatchObject({id:"allocation-a",generation:1,status:terminal});
+    expect(f.db.operations.size).toBe(1);
+    expect(requests).toEqual([`POST ${instance}/${action}`,`GET ${instance}`]);
+    expect(write).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
   });
 
   it("rejects reuse of a start idempotency key for sleep without another provider call",async()=>{
