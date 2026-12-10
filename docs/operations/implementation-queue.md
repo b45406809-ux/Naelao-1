@@ -3214,3 +3214,10 @@ Passed: 142/142 Sandboxes tests in 19 files, typecheck and diff check.
 Metrics: 2 identical requests, one stored completed operation, zero provider dispatches; the allocation ID and generation stay unchanged. This fixture requires no provider billing consent because it verifies the already-running no-op only.
 Remains: exact CI and open W1 acceptance, including full route matrix and D06/D-047. No deploy for this test-only checkpoint.
 Next action: verify the remaining start/sleep successful transition and replay contracts against the active worker inventory without live provider dispatch.
+
+### 2026-12-10 — W1/D08.8 item 7, Phase 2: terminal start/sleep and uncertain sleep replay
+Commit: this checkpoint, parent `5f0d24fcf0e64419d57f7dad819a9ce0cdc02d53`. Evidence: local synthetic HTTP.
+Passed: 145/145 Sandboxes tests across 19 files; typecheck; diff check.
+Metrics: three new cases; two completed transitions and one uncertain response; each replays a single receipt with zero additional database writes or provider requests. Mocked provider transport only.
+Remains: not whole-route closure; 35 concrete endpoint contracts and exact CI/staging acceptance still need reconciliation. No deployment for this test-only checkpoint.
+Next action: continue queue order, confirm transition conflict/claim rejection before dispatch and cross-check remaining route acceptance; reconcile D06 tests without paid calls.

@@ -19,6 +19,16 @@ connection IDs, unreconciled allocation states (intent, unknown, error), an acti
 requiring recovery, and a sleeping allocation with unverified execution credentials. Each
 asserts no journal entry, D1 write, batch, or provider dispatch. The modeled computer and
 allocation state stay unchanged. Sandboxes suite: 141 tests across 19 files; typecheck passed.
-The active worker inventory still contains 34 registered routes. This is eight branch cases
+The inventory has 34 declarations and 35 concrete method/path pairs because start and sleep share one declaration. This is eight branch cases
 on one route, not complete inventory coverage or a staging-live claim. No runtime code,
 production settings, or Cloudflare managed computer routing changed. No provider was called.
+
+### Start/sleep completion and uncertain response
+
+Local, synthetic HTTP: the start of a sleeping allocation and sleep of an active allocation
+each produce one provider transition and one inspection in a mocked transport. The same
+request then returns the saved completed receipt with no second dispatch or database write.
+When inspection does not confirm sleep, both responses are 202, the allocation stays
+unchanged, and the computer remains in recovery-required. No retry is sent to the provider.
+Sandboxes: 145/145 tests across 19 files; typecheck and diff check pass. No runtime change,
+live provider, or staging deployment was needed to verify these cases.

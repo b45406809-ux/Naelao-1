@@ -67,9 +67,13 @@ class RuntimeDb {
   run(sql:string,v:unknown[]){
     let changes=1;
     if(sql.includes("INSERT INTO sandbox_operations")){
-      const completed=sql.includes("'complete'");
-      const row={id:v[0],tenant_id:v[1],computer_id:v[2],operation:"start",idempotency_key:v[3],payload_hash:v[4],status:completed?"complete":"pending",generation:v[5],result_json:completed?v[6]:null,error_code:null};
-      this.operations.set(`${v[1]}:${v[3]}`,row);
+      const completed=sql.includes("'complete'"), transition=sql.includes("VALUES (?,?,?, ?,?,?");
+      const offset=transition?1:0;
+      const row={id:v[0],tenant_id:v[1],computer_id:v[2],operation:transition?v[3]:"start",idempotency_key:v[3+offset],
+        payload_hash:v[4+offset],status:completed?"complete":"pending",generation:v[5+offset],result_json:completed?v[6]:null,error_code:null};
+      const key=`${row.tenant_id}:${row.idempotency_key}`;
+      if(this.operations.has(key))throw new Error("duplicate operation key");
+      this.operations.set(key,row);
     }else if(sql.includes("UPDATE sandbox_operations SET status='running'")){
       const row=[...this.operations.values()].find(item=>item.id===v[2]);if(row)row.status="running";else changes=0;
     }else if(sql.includes("UPDATE sandbox_operations SET status='complete'")){
@@ -78,6 +82,9 @@ class RuntimeDb {
       const row=[...this.operations.values()].find(item=>item.id===v[v.length-1]);if(row){row.status="failed";row.error_code=sql.match(/error_code='([^']+)'/)?.[1]??v[0];}
     }else if(sql.includes("UPDATE sandbox_operations SET status='indeterminate'")){
       const row=[...this.operations.values()].find(item=>item.id===v[v.length-1]);if(row){row.status="indeterminate";row.error_code=v[0];}
+    }else if(sql.includes("UPDATE sandbox_computers SET state=?,active_operation_id=?,updated_at=?")){
+      if(this.computer.id!==v[3]||this.computer.state!==v[4]||this.computer.active_operation_id!=null||this.computer.deleted_at!=null)changes=0;
+      else this.computer={...this.computer,state:v[0],active_operation_id:v[1]};
     }else if(sql.includes("UPDATE sandbox_computers SET state='provisioning'")){
       this.computer={...this.computer,allocation_generation:v[0],active_operation_id:v[1],state:"provisioning"};
     }else if(sql.includes("INSERT INTO sandbox_allocations")){
@@ -262,6 +269,68 @@ describe("Agent37 runtime caller",()=>{
     expect(requests.filter(value=>value.startsWith("POST https://api.agent37.com/v1/instances"))).toHaveLength(1);
     expect(f.db.computer.state).toBe("running");
     expect(f.db.computer.execution_key_check_status).toBe("verified");
+  });
+
+  it.each([
+    {action:"start",state:"sleeping",beforeAllocation:"sleeping",observed:"running",terminal:"active"},
+    {action:"sleep",state:"running",beforeAllocation:"active",observed:"sleeping",terminal:"sleeping"},
+  ] as const)("completes $action and replays without another provider request",async({action,state,beforeAllocation,observed,terminal})=>{
+    const f=await setup({state:"running"});
+    f.db.computer={...f.db.computer,state};
+    f.db.allocation={...f.db.allocation!,status:beforeAllocation};
+    const requests:string[]=[],instance="https://api.agent37.com/v1/instances/ab12cd34ef";
+    vi.stubGlobal("fetch",vi.fn(async (input:URL|RequestInfo,init?:RequestInit)=>{
+      const method=init?.method??"GET",url=String(input);
+      requests.push(`${method} ${url}`);
+      if(method==="POST"&&url===`${instance}/${action}`)return Response.json({});
+      if(method==="GET"&&url===instance)return Response.json({status:observed});
+      throw new Error("unexpected provider dispatch");
+    }));
+    const path=`/computers/computer-a/${action}`,headers={"idempotency-key":`terminal-${action}`};
+    const first=await f.send(path,"POST","{}",headers);
+    expect(first.status).toBe(200);
+    const {operation}=await first.json() as {operation:Record<string,unknown>};
+    expect(operation).toMatchObject({id:expect.any(String),type:action,status:"complete",
+      result:{computerId:"computer-a",state:observed,allocationGeneration:1}});
+    const write=vi.spyOn(f.db,"run"), batch=vi.spyOn(f.db,"batch");
+    const replay=await f.send(path,"POST","{}",headers);
+
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).toEqual({operation:{...operation,errorCode:null}});
+    expect(f.db.computer).toMatchObject({state:observed,active_operation_id:null});
+    expect(f.db.allocation).toMatchObject({id:"allocation-a",generation:1,status:terminal});
+    expect(f.db.operations.size).toBe(1);
+    expect(requests).toEqual([`POST ${instance}/${action}`,`GET ${instance}`]);
+    expect(write).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
+  });
+
+  it("does not replay a sleep request when provider inspection cannot confirm it completed",async()=>{
+    const f=await setup({state:"running"}),requests:string[]=[];
+    const instance="https://api.agent37.com/v1/instances/ab12cd34ef";
+    vi.stubGlobal("fetch",vi.fn(async(input:URL|RequestInfo,init?:RequestInit)=>{
+      const method=init?.method??"GET",url=String(input);
+      requests.push(`${method} ${url}`);
+      if(method==="POST"&&url===`${instance}/sleep`)return Response.json({});
+      if(method==="GET"&&url===instance)return Response.json({status:"running"});
+      throw new Error("unexpected provider dispatch");
+    }));
+    const path="/computers/computer-a/sleep",headers={"idempotency-key":"sleep-unconfirmed"};
+    const first=await f.send(path,"POST","{}",headers);
+    expect(first.status).toBe(202);
+    const {operation}=await first.json() as {operation:Record<string,unknown>};
+    expect(operation).toMatchObject({type:"sleep",status:"indeterminate",errorCode:"agent37_transition_outcome_unknown"});
+    const write=vi.spyOn(f.db,"run"),batch=vi.spyOn(f.db,"batch");
+    const replay=await f.send(path,"POST","{}",headers);
+
+    expect(replay.status).toBe(202);
+    expect(await replay.json()).toEqual({operation:{...operation,result:null}});
+    expect(f.db.computer.state).toBe("recovery_required");
+    expect(f.db.allocation).toMatchObject({id:"allocation-a",generation:1,status:"active"});
+    expect(f.db.operations.size).toBe(1);
+    expect(requests).toEqual([`POST ${instance}/sleep`,`GET ${instance}`]);
+    expect(write).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
   });
 
   it("rejects reuse of a start idempotency key for sleep without another provider call",async()=>{
