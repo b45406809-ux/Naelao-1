@@ -31,7 +31,7 @@ import {
 } from "@/lib/api";
 import { botHref } from "@/lib/bot-routes";
 import { HHMM, browserTimeZone, mergePreferences, preferenceErrorText, timeZoneOptions } from "@/lib/notification-preferences";
-import { LiveBotAvatar, liveDayBucket, liveTime } from "@/components/live/LivePage";
+import { LiveProjectAvatar, liveDayBucket, liveTime } from "@/components/live/LivePage";
 import { LiveIcon } from "@/components/live/icons";
 import "@/app/live-activity.css";
 
@@ -355,7 +355,7 @@ export default function NotificationsPage() {
                         className={`lact-row${unread && tone === "needs" ? " is-needs" : ""}${unread ? " is-unread" : ""}`}
                       >
                         {n.project_id ? (
-                          <LiveBotAvatar id={n.project_id} name={bot?.name ?? n.title} size={30} />
+                          <LiveProjectAvatar project={bot} id={n.project_id} name={bot?.name ?? n.title} size={30} />
                         ) : (
                           <span className="lact-sys" aria-hidden="true">
                             <LiveIcon name={tone === "problem" ? "close" : "bell"} size={14} />

@@ -189,10 +189,22 @@ describe("credit ledger internal API", () => {
 
   it("funds a group pool from host buckets, caps each caller atomically, and returns unexpired remainder", async () => {
     const db = makeDb();
+    // SQLite admission triggers use their real wall clock. Keep the fixture's holds live
+    // relative to that clock, then explicitly advance only the expiration/reclaim calls.
+    const startedAt = Date.now();
+    const minute = 60_000;
+    const day = 24 * 60 * minute;
+    const isoAfter = (ms: number) => new Date(startedAt + ms).toISOString();
+    const atStart = isoAfter(0);
+    const halfHourLater = isoAfter(30 * minute);
+    const holdUntil = isoAfter(60 * minute);
+    const poolUntil = isoAfter(day);
+    const afterPoolExpiry = isoAfter(2 * day);
+    const hostGrantUntil = isoAfter(3 * day);
     await request(db, "POST", "/internal/credits/ledger/entries", { id: "host-grant", payer_kind: "space_wallet", payer_id: "host-a",
-      entry_type: "grant", delta_credits: 12, idempotency_key: "host-grant", source_kind: "topup", expires_at: "2027-01-01T00:00:00.000Z" });
+      entry_type: "grant", delta_credits: 12, idempotency_key: "host-grant", source_kind: "topup", expires_at: hostGrantUntil });
     const transfer = { transferId: "fund-1", poolId: "pool-1", groupId: "group-1", hostPayerId: "host-a", credits: 10,
-      perCallerCap: 3, expiresAt: "2026-12-11T00:00:00.000Z", now: "2026-12-10T00:00:00.000Z" };
+      perCallerCap: 3, expiresAt: poolUntil, now: atStart };
     expect(await transferWalletCreditsToGroupPool(db, transfer)).toEqual({ transferred: true, deduplicated: false, poolBalance: 10 });
     expect(await transferWalletCreditsToGroupPool(db, transfer)).toEqual({ transferred: false, deduplicated: true, poolBalance: 10 });
     await expect(transferWalletCreditsToGroupPool(db, { ...transfer, credits: 9 })).rejects.toThrow("credit_group_pool_transfer_conflict");
@@ -200,35 +212,35 @@ describe("credit ledger internal API", () => {
 
     const reservation = (reservationId: string, callerId: string, credits: number) => reserveCreditLedgerCredits(db, {
       reservationId, payerKind: "group_pool", payerId: "pool-1", groupId: "group-1", callerId, credits,
-      expiresAt: "2026-12-10T01:00:00.000Z", now: "2026-12-10T00:00:00.000Z",
+      expiresAt: holdUntil, now: atStart,
     });
     const admits = await Promise.all(Array.from({ length: 10 }, (_, i) => reservation(`caller-a-${i}`, "caller-a", 1).then(() => true, () => false)));
     expect(admits.filter(Boolean)).toHaveLength(3);
     const otherCaller = await reservation("caller-b-1", "caller-b", 3);
     expect(otherCaller.reserved).toBe(true);
-    await settleCreditLedgerReservation(db, { reservationId: "caller-a-0", actualCredits: 1, now: "2026-12-10T00:30:00.000Z" });
-    await releaseCreditLedgerReservation(db, "caller-a-1", "2026-12-10T00:30:00.000Z");
-    await releaseCreditLedgerReservation(db, "caller-a-2", "2026-12-10T00:30:00.000Z");
+    await settleCreditLedgerReservation(db, { reservationId: "caller-a-0", actualCredits: 1, now: halfHourLater });
+    await releaseCreditLedgerReservation(db, "caller-a-1", halfHourLater);
+    await releaseCreditLedgerReservation(db, "caller-a-2", halfHourLater);
     expect((await reservation("caller-a-4", "caller-a", 2)).reserved).toBe(true);
     await expect(reservation("caller-a-5", "caller-a", 1)).rejects.toThrow("credit_group_pool_caller_cap");
     expect((await reservation("caller-c-1", "caller-c", 3)).reserved).toBe(true);
     await expect(reservation("caller-d-1", "caller-d", 2)).rejects.toThrow(/insufficient/);
 
     await request(db, "POST", "/internal/credits/ledger/entries", { id: "host-grant-2", payer_kind: "space_wallet", payer_id: "host-a",
-      entry_type: "grant", delta_credits: 10, idempotency_key: "host-grant-2", source_kind: "plan", expires_at: "2027-01-01T00:00:00.000Z" });
+      entry_type: "grant", delta_credits: 10, idempotency_key: "host-grant-2", source_kind: "plan", expires_at: hostGrantUntil });
     await transferWalletCreditsToGroupPool(db, { ...transfer, transferId: "fund-2", poolId: "pool-2", groupId: "group-2", credits: 10, perCallerCap: 10 });
     const finalCreditRace = await Promise.all(Array.from({ length: 100 }, (_, i) => reserveCreditLedgerCredits(db, {
       reservationId: `pool2-caller-${i}`, payerKind: "group_pool", payerId: "pool-2", groupId: "group-2", callerId: `caller-${i}`,
-      credits: 1, expiresAt: "2026-12-10T01:00:00.000Z", now: "2026-12-10T00:00:00.000Z",
+      credits: 1, expiresAt: holdUntil, now: atStart,
     }).then(() => true, () => false)));
     expect(finalCreditRace.filter(Boolean)).toHaveLength(10);
     expect(finalCreditRace.filter(value => !value)).toHaveLength(90);
 
-    expect(await expireGroupCreditPools(db, "2026-12-12T00:00:00.000Z")).toEqual({ scanned: 2, returned: 2, deferred: 0 });
+    expect(await expireGroupCreditPools(db, afterPoolExpiry)).toEqual({ scanned: 2, returned: 2, deferred: 0 });
     expect(await getCreditLedgerBalance(db, "group_pool", "pool-1")).toBe(0);
     expect(await getCreditLedgerBalance(db, "group_pool", "pool-2")).toBe(0);
     expect(await getCreditLedgerBalance(db, "space_wallet", "host-a")).toBe(21);
-    expect(await returnExpiredGroupPoolCredits(db, "pool-1", "2026-12-12T00:00:00.000Z"))
+    expect(await returnExpiredGroupPoolCredits(db, "pool-1", afterPoolExpiry))
       .toEqual({ returned: false, deduplicated: true, creditsReturned: 0 });
   });
 

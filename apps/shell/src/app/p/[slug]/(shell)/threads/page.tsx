@@ -14,25 +14,12 @@ import { useToast, Toast } from "@naelao/ui";
 import { GroupThreadMark } from "@/lib/botAvatar";
 import { useProduct } from "@/lib/product-context";
 import { botChatHref } from "@/lib/bot-routes";
-import { botColor, initialOf } from "@/lib/bot-color";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { createThread, listApprovals, listProjects, listThreads, startSession, type Project, type ThreadSummary } from "@/lib/api";
-import { liveDayBucket, liveTime } from "@/components/live/LivePage";
+import { LiveProjectAvatar, liveDayBucket, liveTime } from "@/components/live/LivePage";
 import { LiveIcon } from "@/components/live/icons";
 import "@/app/live-lists.css";
-
-function Avatar({ id, name, size = 28 }: { id: string; name: string | null | undefined; size?: number }) {
-  return (
-    <span
-      className="lpl-av"
-      aria-hidden="true"
-      style={{ width: size, height: size, background: botColor(id).hex, fontSize: Math.max(10, Math.round(size * 0.43)) }}
-    >
-      {initialOf(name)}
-    </span>
-  );
-}
 
 function isGroupThread(t: ThreadSummary): boolean {
   return (t.group_project_ids?.length ?? 0) > 1 || (t.bot_group_members?.length ?? 0) > 1;
@@ -159,7 +146,7 @@ export default function ThreadsPage() {
             ) : null}
             {chipBots.map((bot) => (
               <button key={bot.id} type="button" className="lpl-chip" aria-pressed={filter === bot.id} onClick={() => setFilter(bot.id)}>
-                <Avatar id={bot.id} name={bot.name} size={16} />
+                <LiveProjectAvatar project={botById.get(bot.id)} id={bot.id} name={bot.name} size={16} />
                 {bot.name}
               </button>
             ))}
@@ -214,11 +201,11 @@ export default function ThreadsPage() {
                       >
                         {group && members[0] && members[1] ? (
                           <span className="lpl-av-pair" aria-hidden="true">
-                            <Avatar id={members[0].bot_id} name={members[0].bot_name ?? "Bot"} size={20} />
-                            <Avatar id={members[1].bot_id} name={members[1].bot_name ?? "Bot"} size={20} />
+                            <LiveProjectAvatar project={botById.get(members[0].bot_id)} id={members[0].bot_id} name={members[0].bot_name ?? "Bot"} size={20} />
+                            <LiveProjectAvatar project={botById.get(members[1].bot_id)} id={members[1].bot_id} name={members[1].bot_name ?? "Bot"} size={20} />
                           </span>
                         ) : botId ? (
-                          <Avatar id={botId} name={bot?.name ?? members[0]?.bot_name ?? t.title ?? "Session"} />
+                          <LiveProjectAvatar project={bot} id={botId} name={bot?.name ?? members[0]?.bot_name ?? t.title ?? "Session"} />
                         ) : (
                           <span className="lpl-av lpl-av-muted" style={{ width: 28, height: 28 }} aria-hidden="true">
                             <LiveIcon name="chat" size={14} />

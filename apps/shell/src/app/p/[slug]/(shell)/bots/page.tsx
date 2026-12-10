@@ -1,5 +1,4 @@
 "use client";
-import { resolveOrigamiDropKey } from "@naelao/types";
 
 import * as React from "react";
 import { useRouter } from "next/navigation";
@@ -13,7 +12,7 @@ import { botChatHref, botHref } from "@/lib/bot-routes";
 import { botColor } from "@/lib/bot-color";
 import "@/app/live-pages.css";
 import "@/app/live-bots.css";
-import { LiveBotAvatar } from "@/components/live/LivePage";
+import { LiveProjectAvatar } from "@/components/live/LivePage";
 import { LiveIcon } from "@/components/live/icons";
 import { subscribeLiveRun } from "@/lib/live-run-bus";
 
@@ -174,6 +173,7 @@ export default function ProjectBotsPage() {
   // Every active Project is a bot (the sidebar lists them all); a bot without a default agent still
   // chats through its Project, so it must not be hidden here.
   const botProjects = projects;
+  const projectById = React.useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
   const ownedBotIds = React.useMemo(() => new Set(groupCandidates.filter((candidate) => candidate.owned_by_viewer).map((candidate) => candidate.id)), [groupCandidates]);
   const matchesFilter = React.useCallback((project: Project) => {
     if (filter === "mine") return ownedBotIds.has(project.id) || (!!session && project.created_by === session.endUserId);
@@ -482,7 +482,7 @@ export default function ProjectBotsPage() {
                       style={{ ["--lp-bot" as string]: botColor(spaceBot.id).hex, ["--lp-bot-rgb" as string]: botColor(spaceBot.id).rgb }}
                     >
                       <div className="lp-bx-bot-head">
-                        <LiveBotAvatar id={spaceBot.id} name={name} size={48} />
+                        <LiveProjectAvatar project={spaceBot} name={name} size={48} />
                         <span className="lp-bx-bot-name">
                           <strong>{name}</strong>
                           <span>Space bot · private chats for everyone</span>
@@ -534,7 +534,7 @@ export default function ProjectBotsPage() {
                       title={owner ?? undefined}
                     >
                       <div className="lp-bx-bot-head">
-                        <LiveBotAvatar id={project.id} name={name} avatarKey={resolveOrigamiDropKey(project.id, project.avatar_key)} size={48} />
+                        <LiveProjectAvatar project={project} name={name} size={48} />
                         <span className="lp-bx-bot-name">
                           <strong>{name}</strong>
                           <span>{role} · {status}</span>
@@ -612,7 +612,7 @@ export default function ProjectBotsPage() {
                       {groupCandidates.filter((candidate) => candidate.id !== groupHostBotId).map((candidate) => (
                         <label key={candidate.id} className="lp-bx-check">
                           <input type="checkbox" checked={groupMembers.includes(candidate.id)} disabled={!groupMembers.includes(candidate.id) && groupMembers.length >= 4} onChange={() => toggleMember(candidate.id)} />
-                          <LiveBotAvatar id={candidate.id} name={candidate.name} size={22} />
+                          <LiveProjectAvatar project={projectById.get(candidate.id)} id={candidate.id} name={candidate.name} size={22} />
                           <span>{candidate.name}{candidate.owned_by_viewer && <small className="lp-bx-inline"> · Yours</small>}</span>
                         </label>
                       ))}
@@ -652,7 +652,7 @@ export default function ProjectBotsPage() {
                         <div key={thread.id} className="lp-bx-group">
                           <button type="button" className="lp-bx-group-open" onClick={() => openThread(thread.viewer_group_bot_ids?.[0] ?? thread.group_host_bot_id ?? thread.project_id ?? undefined, thread.id)} aria-label={`Open group ${thread.title ?? "Bot group"}`}>
                             <span className="lp-bx-stack">
-                              {members.slice(0, 3).map((member) => <LiveBotAvatar key={member.bot_id} id={member.bot_id} name={memberName(member.bot_id)} size={24} />)}
+                              {members.slice(0, 3).map((member) => <LiveProjectAvatar key={member.bot_id} project={projectById.get(member.bot_id)} id={member.bot_id} name={memberName(member.bot_id)} size={24} />)}
                             </span>
                             <span className="lp-bx-group-text">
                               <strong>{thread.title ?? "Bot group"}</strong>
@@ -770,7 +770,7 @@ export default function ProjectBotsPage() {
                     return (
                       <div key={project.id} className="lp-bx-line lp-bx-line-wrap">
                         <span className="lp-bx-line-bot">
-                          <LiveBotAvatar id={project.id} name={project.name} avatarKey={resolveOrigamiDropKey(project.id, project.avatar_key)} size={24} />
+                          <LiveProjectAvatar project={project} size={24} />
                           <span>
                             <strong>{project.name}</strong>
                             <small>{nextRoutine

@@ -50,7 +50,7 @@ import { ManagedServicesPanel } from "@/components/ManagedServicesPanel";
 import { UnifiedInboxSearchPanel } from "@/components/UnifiedInboxSearchPanel";
 import { WebsiteConnections } from "@/components/WebsiteConnections";
 import { ConnectorAliases } from "@/components/ConnectorAliases";
-import { LiveBotAvatar, LiveChips, LivePage } from "@/components/live/LivePage";
+import { LiveProjectAvatar, LiveChips, LivePage } from "@/components/live/LivePage";
 import "@/app/live-content.css";
 import "@/app/live-apps.css";
 
@@ -478,7 +478,7 @@ export default function ConnectorsPage() {
                   <span role="columnheader" className="lca-sr">App</span>
                   {matrixColumns.map((b) => (
                     <span key={b.id} role="columnheader" className="lca-mbot" title={b.name}>
-                      <LiveBotAvatar id={b.id} name={b.name} size={18} />
+                      <LiveProjectAvatar project={b} size={18} />
                       <span>{b.name}</span>
                     </span>
                   ))}

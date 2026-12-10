@@ -170,12 +170,12 @@
   height: 28px;
   flex: none;
 }
-.lpl-av-pair .lpl-av:first-child {
+.lpl-av-pair > :first-child {
   position: absolute;
   left: 0;
   top: 0;
 }
-.lpl-av-pair .lpl-av:last-child {
+.lpl-av-pair > :last-child {
   position: absolute;
   right: 0;
   bottom: 0;

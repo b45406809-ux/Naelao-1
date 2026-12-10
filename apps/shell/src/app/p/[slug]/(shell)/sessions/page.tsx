@@ -16,7 +16,7 @@ import { useProduct } from "@/lib/product-context";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { listApprovals, listProjects, listSessions, listThreads, type Project, type SessionSummary, type ThreadSummary } from "@/lib/api";
-import { LiveBotAvatar, liveDayBucket, liveTime } from "@/components/live/LivePage";
+import { LiveProjectAvatar, liveDayBucket, liveTime } from "@/components/live/LivePage";
 import { botChatHref } from "@/lib/bot-routes";
 import { LiveIcon } from "@/components/live/icons";
 import "@/app/live-lists.css";
@@ -92,6 +92,7 @@ export default function SessionsPage() {
     return () => window.removeEventListener("focus", refresh);
   }, [refresh]);
 
+  const projectsById = React.useMemo(() => new Map(projects.map((project) => [project.id, project])), [projects]);
   const projectName = React.useMemo(() => new Map(projects.map((project) => [project.id, project.name])), [projects]);
   const rows = React.useMemo<Row[]>(() => {
     const out: Row[] = [];
@@ -243,8 +244,8 @@ export default function SessionsPage() {
                       <Link key={`${s.kind}:${s.id}`} href={s.href} className="lpl-cols lpl-row">
                         {s.avatarId ? (
                           <span className={s.kind === "group" ? "lpl-av-stack" : undefined} aria-hidden="true">
-                            <LiveBotAvatar id={s.avatarId} name={s.avatarName} size={28} />
-                            {s.kind === "group" && s.botIds[1] && <LiveBotAvatar id={s.botIds[1]} name={projectName.get(s.botIds[1]) ?? "Bot"} size={20} />}
+                            <LiveProjectAvatar project={projectsById.get(s.avatarId)} id={s.avatarId} name={s.avatarName} size={28} />
+                            {s.kind === "group" && s.botIds[1] && <LiveProjectAvatar project={projectsById.get(s.botIds[1])} id={s.botIds[1]} name={projectName.get(s.botIds[1]) ?? "Bot"} size={20} />}
                           </span>
                         ) : (
                           <span className="lpl-av lpl-av-muted" style={{ width: 28, height: 28 }} aria-hidden="true">
