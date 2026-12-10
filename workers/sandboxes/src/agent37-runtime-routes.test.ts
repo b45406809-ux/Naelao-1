@@ -1220,3 +1220,125 @@ describe("Agent37 first start provider failure branches",()=>{
     expect(fetcher).not.toHaveBeenCalled();
   });
 });
+
+describe("Agent37 transition reconciliation refusal and race branches",()=>{
+  afterEach(()=>vi.unstubAllGlobals());
+  const operationId="op-transition-x";
+  async function reconcileFixture(input:{operation?:string;status?:string;allocationStatus?:string}={}){
+    const operation=input.operation??"sleep";
+    const f=await setup({state:"running"});
+    f.db.computer={...f.db.computer,state:"recovery_required",active_operation_id:operationId};
+    f.db.allocation={...f.db.allocation!,status:input.allocationStatus??(operation==="start"?"sleeping":"active"),operation_id:"op-original-create"};
+    f.db.operations.set("tenant-a:transition-x",{id:operationId,tenant_id:"tenant-a",computer_id:"computer-a",operation,
+      idempotency_key:"transition-x",payload_hash:"hash",status:input.status??"indeterminate",generation:1,error_code:"agent37_transition_outcome_unknown"});
+    return f;
+  }
+  const reconcile=(f:Awaited<ReturnType<typeof setup>>,id=operationId)=>
+    f.send(`/computers/computer-a/operations/${id}/reconcile`,"POST",JSON.stringify({confirm:true}));
+  const noDispatch=()=>{const dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});vi.stubGlobal("fetch",dispatch as typeof fetch);return dispatch;};
+
+  it("returns operation_not_found for an unknown operation id without inspecting the provider",async()=>{
+    const f=await reconcileFixture(),dispatch=noDispatch();
+    const response=await reconcile(f,"op-missing");
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({error_code:"operation_not_found"});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {operation:"sleep",status:"complete"},
+    {operation:"sleep",status:"failed"},
+    {operation:"sleep",status:"pending"},
+    {operation:"sleep",status:"running"},
+    {operation:"sleep",status:"conflicted"},
+    {operation:"start",status:"complete"},
+    {operation:"delete",status:"indeterminate"},
+    {operation:"execute",status:"indeterminate"},
+  ])("refuses a $status $operation operation as transition_not_reconcilable before provider inspection",async({operation,status})=>{
+    const f=await reconcileFixture({operation,status}),dispatch=noDispatch();
+    const before=structuredClone(f.db.computer);
+    const response=await reconcile(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"transition_not_reconcilable"});
+    expect(f.db.computer).toEqual(before);
+    expect(f.db.operations.get("tenant-a:transition-x")).toMatchObject({status});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {name:"computer is no longer in recovery",patch:{state:"running"}},
+    {name:"another operation holds the computer",patch:{active_operation_id:"op-other"}},
+    {name:"allocation generation advanced",patch:{allocation_generation:2}},
+  ])("refuses with transition_reconciliation_fence_changed when the $name",async({patch})=>{
+    const f=await reconcileFixture(),dispatch=noDispatch();
+    f.db.computer={...f.db.computer,...patch};
+    const response=await reconcile(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"transition_reconciliation_fence_changed"});
+    expect(f.db.operations.get("tenant-a:transition-x")).toMatchObject({status:"indeterminate"});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {name:"allocation already moved to the target state",patch:{status:"sleeping"}},
+    {name:"allocation was created by this operation",patch:{operation_id:operationId}},
+    {name:"allocation belongs to another connection",patch:{connection_id:"connection-b"}},
+    {name:"allocation has no provider identity",patch:{external_id:null}},
+    {name:"allocation image digest differs from the template",patch:{image_digest:`sha256:${"c".repeat(64)}`}},
+    {name:"allocation is missing",patch:null},
+  ])("refuses with transition_allocation_fence_changed when the $name",async({patch})=>{
+    const f=await reconcileFixture(),dispatch=noDispatch();
+    f.db.allocation=patch===null?null:{...f.db.allocation!,...patch};
+    const response=await reconcile(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"transition_allocation_fence_changed"});
+    expect(f.db.computer).toMatchObject({state:"recovery_required",active_operation_id:operationId});
+    expect(f.db.operations.get("tenant-a:transition-x")).toMatchObject({status:"indeterminate"});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("requires a verified execution key before inspecting a transition",async()=>{
+    const f=await reconcileFixture(),dispatch=noDispatch();
+    f.db.computer={...f.db.computer,execution_key_check_status:"failed"};
+    const response=await reconcile(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"agent37_execution_key_not_verified"});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {name:"provider HTTP 503",respond:()=>Response.json({},{status:503}),code:"agent37_http_503"},
+    {name:"network failure",respond:()=>{throw new TypeError("fetch failed");},code:"agent37_transition_inspection_unavailable"},
+  ])("keeps the transition indeterminate when inspection fails with $name",async({respond,code})=>{
+    const f=await reconcileFixture();
+    const fetcher=vi.fn(async(_input:URL|RequestInfo,init?:RequestInit)=>{expect(init?.method??"GET").toBe("GET");return respond();});
+    vi.stubGlobal("fetch",fetcher as typeof fetch);
+    const response=await reconcile(f);
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({operation:{id:operationId,status:"indeterminate",errorCode:code,actionReplayed:false}});
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(f.db.computer).toMatchObject({state:"recovery_required",active_operation_id:operationId});
+    expect(f.db.allocation).toMatchObject({status:"active"});
+    expect(f.db.operations.get("tenant-a:transition-x")).toMatchObject({status:"indeterminate"});
+  });
+
+  it.each([
+    {name:"the owner revokes the connection",mutate:(f:Awaited<ReturnType<typeof setup>>)=>{f.db.connectionStatus="revoked";}},
+    {name:"another operation takes the computer",mutate:(f:Awaited<ReturnType<typeof setup>>)=>{f.db.computer={...f.db.computer,active_operation_id:"op-other"};}},
+    {name:"the computer leaves recovery",mutate:(f:Awaited<ReturnType<typeof setup>>)=>{f.db.computer={...f.db.computer,state:"deleting"};}},
+    {name:"the operation is resolved elsewhere",mutate:(f:Awaited<ReturnType<typeof setup>>)=>{f.db.operations.get("tenant-a:transition-x")!.status="complete";}},
+    {name:"the allocation status changes",mutate:(f:Awaited<ReturnType<typeof setup>>)=>{f.db.allocation={...f.db.allocation!,status:"sleeping"};}},
+    {name:"the allocation is replaced",mutate:(f:Awaited<ReturnType<typeof setup>>)=>{f.db.allocation={...f.db.allocation!,id:"allocation-b"};}},
+    {name:"the allocation image digest changes",mutate:(f:Awaited<ReturnType<typeof setup>>)=>{f.db.allocation={...f.db.allocation!,image_digest:`sha256:${"d".repeat(64)}`};}},
+  ])("does not commit a matching inspection when $name during the provider read",async({mutate})=>{
+    const f=await reconcileFixture();
+    const batch=vi.spyOn(f.db,"batch");
+    const fetcher=vi.fn(async()=>{mutate(f);return Response.json({id:"ab12cd34ef",status:"sleeping",image_digest:digest});});
+    vi.stubGlobal("fetch",fetcher as typeof fetch);
+    const response=await reconcile(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"transition_reconciliation_fence_changed"});
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(batch).not.toHaveBeenCalled();
+  });
+});
