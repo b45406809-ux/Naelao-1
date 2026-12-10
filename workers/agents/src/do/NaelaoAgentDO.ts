@@ -1,3 +1,4 @@
+import { isStagingContainerFixture, STAGING_CONTAINER_COMMAND, STAGING_CONTAINER_MARKER } from "@naelao/types";
 import { auditBudgetCheck, auditGateFor } from "../shared/audit-gate.js";
 import { loadBotAppGrantsForRun } from "../connectors/bot-app-grants.js";
 import {issueApprovalDecisions,applyApprovalDecision} from "../communications/approval-decisions.js";
@@ -2034,6 +2035,10 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       }
       if (method === "GET" && url.pathname === "/sub-agents") {
         return this.handleListSubAgents(url.searchParams.get("parent_run_id") ?? "");
+      }
+
+      if (method === "POST" && url.pathname === "/internal/qa/cloudflare-smoke") {
+        return this.handleStagingCloudflareSmoke(request);
       }
 
       // POST /triggers/fire — @naelao/events dispatch target (called via the agents worker's
@@ -7682,6 +7687,64 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    * an admin/assistant already authored this exact (event, script) pairing when they created
    * the trigger — the same trust level as an explicitly authorized project command.
    */
+  private async handleStagingCloudflareSmoke(request: Request): Promise<Response> {
+    const input = await request.json<{ tenantId: string; spaceId: string; projectId: string; userId: string; airGappedOnly?: boolean }>().catch(() => null);
+    const bindings = this.env as unknown as import("../index.js").AgentsEnv;
+    if (!input || !isStagingContainerFixture(bindings.ENVIRONMENT, bindings.QA_SEED_ENABLED, input.spaceId, input.projectId)
+      || !input.tenantId || !input.userId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, input.tenantId, this.env.PLATFORM_SECRET))
+      return Response.json({ error_code: "not_found" }, { status: 404 });
+    const { tenantId, spaceId, projectId, userId } = input;
+    if (input.airGappedOnly) return Response.json({ error_code: "staging_qa_air_gap_enabled" }, { status: 403 });
+    const agentId = "naelao-agent";
+    const runId = "staging-container-smoke-v1";
+    const role = "product_end_user";
+    const gate = await this.enforceRunGates({ tenantId, spaceId, projectId, userId, callerRole: role, agentId, runId });
+    if (!gate.ok) return gate.response;
+    if (gate.effectiveRole !== "owner" || gate.maxTier !== 6)
+      return Response.json({ error_code: "staging_qa_native_authority_required" }, { status: 403 });
+
+    const env = await this.buildScriptEngineEnv(spaceId, agentId, tenantId, userId, projectId, undefined, false, undefined, undefined, role);
+    if (!env?.codeRunner) return Response.json({ error_code: "staging_qa_runner_unavailable" }, { status: 503 });
+    env.runId = runId;
+    env.taskId = runId;
+    env.humanInvokerId = userId;
+    env.effectiveRole = gate.effectiveRole;
+    env.maxTier = gate.maxTier;
+    if (env.memoryRoleRank) env.memoryRoleRank.value = roleRankFor(gate.effectiveRole);
+    new ScriptToolSurface(env, ["code-exec"]);
+    if (!env.nativeExecutionAllowed)
+      return Response.json({ error_code: "staging_qa_native_authority_required" }, { status: 403 });
+
+    const key = "qa-cloudflare-smoke:v1";
+    type Receipt = { status: "started" | "passed" | "unverified"; run_id: string; tier?: number; elapsed_ms?: number };
+    const claim = await this.ctx.storage.transaction(async tx => {
+      const prior = await tx.get<Receipt>(key);
+      if (prior) return { prior };
+      await tx.put(key, { status: "started", run_id: runId } satisfies Receipt);
+      return { prior: null };
+    });
+    if (claim.prior) return Response.json({ ...claim.prior, replayed: true }, { status: claim.prior.status === "passed" ? 200 : 409 });
+    // The normal code runner rechecks native authority; DynamicSandboxDO atomically reserves
+    // capacity and budget before allocating. An ambiguous invocation is never dispatched again.
+    try {
+      const result = await env.codeRunner.run({
+        name: "code-exec.execute_bash", code: BASH_HARNESS,
+        args: { commands: STAGING_CONTAINER_COMMAND, timeout: 10 }, tier: 6,
+        tenantId, spaceId, projectId, agentId, userId, maxTier: 6, runId, executionId: runId,
+      });
+      const output = result.output as { stdout?: unknown; exit_code?: unknown } | undefined;
+      const passed = result.ok && result.actual_tier === 6 && result.engine === "container"
+        && output?.stdout === STAGING_CONTAINER_MARKER && output.exit_code === 0;
+      const receipt: Receipt = { status: passed ? "passed" : "unverified", run_id: runId, ...(result.actual_tier === undefined ? {} : { tier: result.actual_tier }), elapsed_ms: result.duration_ms };
+      await this.ctx.storage.put(key, receipt);
+      return Response.json(receipt, { status: passed ? 200 : 409 });
+    } catch {
+      const receipt: Receipt = { status: "unverified", run_id: runId };
+      await this.ctx.storage.put(key, receipt);
+      return Response.json(receipt, { status: 409 });
+    }
+  }
+
   private async handleTriggerFire(request: Request): Promise<Response> {
     const body = await request.json<{
       spaceId: string;

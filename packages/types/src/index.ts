@@ -353,3 +353,5 @@ export interface ManagedServiceOperationReceipt {
 }
 
 export * from "./bot-avatar.js";
+
+export * from "./staging-container-smoke.js";

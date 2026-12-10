@@ -693,6 +693,7 @@ export const PRODUCT_END_USER_PATH_PATTERNS: RegExp[] = [
   // arbitrary project subroutes through product-session authentication.
   /^\/spaces\/([^/]+)\/projects\/[^/]+\/usage$/,
   /^\/spaces\/([^/]+)\/projects\/[^/]+\/main-runtime-profile$/,
+  /^\/spaces\/([^/]+)\/projects\/[^/]+\/staging-container-smoke$/,
   /^\/spaces\/([^/]+)\/projects\/[^/]+\/space-shared-channel-knowledge$/,
   /^\/spaces\/([^/]+)\/projects\/[^/]+\/space-shared-channel-knowledge\/[^/]+\/knowledge-grants$/,
   /^\/spaces\/([^/]+)\/projects\/[^/]+\/learnings$/,
@@ -1772,6 +1773,10 @@ api.post("/spaces/:spaceId/projects/:projectId/runtime-installations/:installati
 api.all("/spaces/:spaceId/projects/:projectId/runtime-installations/:installationId/containers/:containerId/:action", async (c) =>
   proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET)
 );
+api.post("/spaces/:spaceId/projects/:projectId/staging-container-smoke", async c => {
+  if (c.env.ENVIRONMENT !== "staging") return c.json({ error_code: "not_found" }, 404);
+  return proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET);
+});
 api.all("/spaces/:spaceId/projects/:projectId/main-runtime-profile", async (c) =>
   proxyTo(c.env.AGENTS_WORKER, c.get("claims"), c.req.raw, c.env.PLATFORM_SECRET)
 );

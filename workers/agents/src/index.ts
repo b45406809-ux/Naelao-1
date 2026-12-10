@@ -1,3 +1,4 @@
+import { isStagingContainerFixture } from "@naelao/types";
 import { receiveAssistantEmail } from "./communications/inbound.js";
 import { registerPhoneWebhooks } from "./communications/phone-webhooks.js";
 import { registerTelnyxWebhook } from "./communications/telnyx-webhook.js";
@@ -7424,6 +7425,26 @@ app.post("/spaces/:spaceId/projects/:projectId/main-runtime-private-state/backup
   const { spaceId, projectId, backupId } = c.req.param();
   const { tenantId } = await requireProjectAccessForManagedProfile(c, spaceId, projectId, true);
   return invokeProjectMainPrivateState(c, { spaceId,projectId,tenantId,body: { action: "restore", backupId } });
+});
+
+// Fixed-command, isolated staging E2E fixture. This neither accepts a script nor delegates to a system actor.
+app.post("/spaces/:spaceId/projects/:projectId/staging-container-smoke", async c => {
+  const { spaceId, projectId } = c.req.param();
+  if (!isStagingContainerFixture(c.env.ENVIRONMENT, c.env.QA_SEED_ENABLED, spaceId, projectId))
+    return c.json({ error_code: "not_found" }, 404);
+  const { tenantId, userId } = await requireProjectAccessForManagedProfile(c, spaceId, projectId, true);
+  if (getCallerIdentity(c).role !== "product_end_user"
+    || await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, userId, tenantId) !== "owner")
+    return c.json({ error_code: "staging_qa_owner_required" }, 403);
+  const policy = await c.env.PLATFORM_DB.prepare("SELECT config_json FROM spaces WHERE id = ? AND tenant_id = ? AND status = 'active'")
+    .bind(spaceId, tenantId).first<{ config_json: string | null }>();
+  if (!policy || airGappedOnlyFromConfig(policy.config_json)) return c.json({ error_code: "staging_qa_cloud_policy_unavailable" }, 403);
+  const stub = getScopedActorDO(c.env, { spaceId, projectId });
+  return stub.fetch(new Request("http://agent-do/internal/qa/cloudflare-smoke", {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
+    body: JSON.stringify({ tenantId, spaceId, projectId, userId, airGappedOnly: false }),
+  }));
 });
 
 app.put("/spaces/:spaceId/projects/:projectId/main-runtime-profile", async c => {

@@ -1,4 +1,6 @@
 "use client";
+import { isStagingContainerFixture } from "@naelao/types";
+import { apiFetch as runStagingQARequest } from "@/lib/api";
 import { resolveOrigamiDropKey } from "@naelao/types";
 
 
@@ -234,6 +236,25 @@ export default function ProjectDetailPage() {
   const [mentionPolicyLoadFailed, setMentionPolicyLoadFailed] = React.useState(false);
 
   const creds = session ? { sessionToken: session.session_token, endUserId: session.end_user_id } : null;
+  const [containerQA, setContainerQA] = React.useState("");
+  const [containerQABusy, setContainerQABusy] = React.useState(false);
+  const isContainerQA = typeof window !== "undefined" && window.location.hostname === "naelao-shell-staging.pages.dev"
+    && isStagingContainerFixture("staging", "true", activeSpaceId, params.projectId);
+  async function runContainerQA() {
+    if (!creds || !isContainerQA || containerQABusy) return;
+    setContainerQABusy(true);
+    try {
+      const result = await runStagingQARequest<{ status: string; run_id: string; elapsed_ms?: number; replayed?: boolean }>(
+        `/v1/spaces/${encodeURIComponent(activeSpaceId)}/projects/${encodeURIComponent(params.projectId)}/staging-container-smoke`,
+        { method: "POST", session: creds },
+      );
+      setContainerQA(result.status === "passed"
+        ? `Native Cloudflare command passed (${result.elapsed_ms ?? 0} ms).${result.replayed ? " Reused existing result." : ""} Check teardown and usage separately.`
+        : "Cloudflare command could not be verified.");
+    } catch (error) {
+      setContainerQA(error instanceof Error ? error.message : "Cloudflare command could not be verified.");
+    } finally { setContainerQABusy(false); }
+  }
   const rehearsalCreds = React.useMemo(
     () => (session ? { sessionToken: session.session_token, endUserId: session.end_user_id } : null),
     [session],
@@ -2226,6 +2247,16 @@ export default function ProjectDetailPage() {
                 <button type="button" className="lp-bx-btn lp-bx-btn-sm" onClick={() => void handleSaveSettings()} disabled={savingSettings}>{savingSettings ? "Saving…" : "Save settings"}</button>
               </div>
               </section>
+              {isContainerQA && (
+                <section className="lp-bx-sub" aria-label="Staging Cloudflare QA">
+                  <h3>Staging Cloudflare QA</h3>
+                  <p>Runs one fixed, model-free command in this QA Bot’s managed container. Uses the normal compute budget.</p>
+                  <button type="button" className="lp-bx-btn lp-bx-btn-sm" onClick={() => void runContainerQA()} disabled={containerQABusy}>
+                    {containerQABusy ? "Checking…" : "Run Cloudflare smoke test"}
+                  </button>
+                  {containerQA && <p role="status">{containerQA}</p>}
+                </section>
+              )}
               <section className="lp-bx-sub lp-bs-legacy" aria-label="Usage detail">
       <div className="page-header" style={{ marginTop: 24 }}>
         <div className="section-label" style={{ marginBottom: 0 }}>Project usage</div>
