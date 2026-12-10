@@ -118,7 +118,7 @@ jobs:
             echo 'Query failed the read-only SQL guard' >&2
             exit 1
           fi
-          npx --yes wrangler@4.149.0 d1 execute naelao-platform-staging --config workers/agents/wrangler.toml --env staging --remote --command "$(cat "$query")" --json > "$RUNNER_TEMP/container-budget-preflight.json"
+          npx --yes wrangler@4.149.0 d1 execute naelao-platform-staging --config workers/agents/wrangler.toml --env staging --remote --command="$(sed '/^--/d' "$query")" --json > "$RUNNER_TEMP/container-budget-preflight.json"
           node --input-type=module - "$RUNNER_TEMP/container-budget-preflight.json" <<'NODE'
           import { readFileSync } from 'node:fs';
           const responses = JSON.parse(readFileSync(process.argv[2], 'utf8'));
