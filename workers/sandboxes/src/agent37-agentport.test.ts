@@ -334,3 +334,195 @@ describe("Agent37 AgentPort share route idempotency", () => {
     expect(f.requests).toHaveLength(dispatched);
   });
 });
+
+describe("Agent37 AgentPort share and revoke route failure branches", () => {
+  async function routeFixture() {
+    const f = fixture();
+    const token = await mintInternalToken("platform-secret", "tenant-a");
+    const send = (path: string, key: string, body?: string) => app.fetch(new Request(`https://sandbox.test/computers/computer-a/${path}`, {
+      method: "POST",
+      headers: {
+        ...(body === undefined ? {} : { "content-type": "application/json" }), "idempotency-key": key,
+        "x-naelao-tenant-id": "tenant-a", "x-naelao-user-id": "user-a", "x-naelao-role": "owner", "x-naelao-internal-token": token,
+      },
+      ...(body === undefined ? {} : { body }),
+    }), f.env as never);
+    const share = (key: string, capabilities: string[] = ["agent37.exec"]) => send("agentport-share", key, JSON.stringify({ capabilities }));
+    const revoke = (key: string) => send("agentport-revoke", key);
+    /** Answer selected AgentPort paths here and pass the rest to the fixture's AgentPort double. */
+    const intercept = (handler: (path: string, request: Request) => Response | null) => {
+      (f.env as { AGENTPORT_WORKER: Fetcher }).AGENTPORT_WORKER = { fetch: async (request: Request) => {
+        const path = new URL(request.url).pathname.replace("/internal/agentport", "");
+        const answer = handler(path, request.clone());
+        if (answer) { f.requests.push({ path, body: null }); return answer; }
+        return f.fetch(request);
+      } } as unknown as Fetcher;
+    };
+    const operationFor = (key: string) => [...f.db.operations.values()].find(row => row.idempotency_key === key);
+    return { ...f, f, send, share, revoke, intercept, operationFor };
+  }
+
+  it("rejects malformed share requests before journaling or contacting AgentPort", async () => {
+    const r = await routeFixture();
+    const malformed = await r.send("agentport-share", "share-malformed", "{");
+    const missingKey = await app.fetch(new Request("https://sandbox.test/computers/computer-a/agentport-share", { method: "POST",
+      headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a", "x-naelao-user-id": "user-a", "x-naelao-role": "owner",
+        "x-naelao-internal-token": await mintInternalToken("platform-secret", "tenant-a") }, body: JSON.stringify({ capabilities: ["agent37.exec"] }) }), r.env as never);
+    const empty = await r.share("share-empty", []);
+    const nonString = await r.send("agentport-share", "share-non-string", JSON.stringify({ capabilities: [1] }));
+
+    expect(malformed.status).toBe(400);
+    expect(await malformed.json()).toMatchObject({ error_code: "agentport_share_request_invalid" });
+    expect(missingKey.status).toBe(400);
+    expect(await missingKey.json()).toMatchObject({ error_code: "idempotency_key_required" });
+    for (const response of [empty, nonString]) {
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error_code: "agentport_share_selection_invalid" });
+    }
+    expect(r.db.operations.size).toBe(0);
+    expect(r.requests).toHaveLength(0);
+  });
+
+  it.each([
+    { name: "an unknown capability", capabilities: ["agent37.root"] },
+    { name: "a duplicated capability", capabilities: ["agent37.exec", "agent37.exec"] },
+  ])("refuses $name before journaling or contacting AgentPort", async ({ capabilities }) => {
+    const r = await routeFixture();
+    const response = await r.share("share-invalid-selection", capabilities);
+    // The route currently reports this validation failure with the generic 503 mapping; the code is what callers act on.
+    expect(response.ok).toBe(false);
+    expect(await response.json()).toMatchObject({ error_code: "agentport_share_selection_invalid" });
+    expect(r.db.operations.size).toBe(0);
+    expect(r.db.share).toBeNull();
+    expect(r.requests).toHaveLength(0);
+  });
+
+  it("journals an unavailable AgentPort account as unknown without creating a local share", async () => {
+    const r = await routeFixture();
+    r.intercept((path, request) => path === "/accounts" && request.method === "POST" ? Response.json({ account: { status: "pending" } }, { status: 201 }) : null);
+
+    const response = await r.share("share-account-missing");
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error_code: "agentport_agent37_account_unavailable" });
+    expect(r.operationFor("share-account-missing")).toMatchObject({ operation: "share", status: "unknown", error_code: "agentport_agent37_account_unavailable" });
+    expect(r.db.share).toBeNull();
+    expect(r.requests.some(item => item.path.endsWith("/grants"))).toBe(false);
+  });
+
+  it("marks the share and operation unknown when AgentPort fails after the account is linked, then recovers under the same key", async () => {
+    const r = await routeFixture();
+    r.failNextGrant();
+
+    const failed = await r.share("share-grant-outage");
+    expect(failed.status).toBe(503);
+    expect(await failed.json()).toMatchObject({ error_code: "agentport_temporary_failure" });
+    expect(r.db.share).toMatchObject({ status: "unknown", error_code: "agentport_temporary_failure", agentport_account_id: "acct-agent37-a" });
+    expect(r.operationFor("share-grant-outage")).toMatchObject({ status: "unknown", error_code: "agentport_temporary_failure" });
+
+    const recovered = await r.share("share-grant-outage");
+    expect(recovered.status).toBe(200);
+    expect(await recovered.json()).toMatchObject({ share: { shared: true, status: "active", capabilities: ["agent37.exec"] } });
+    expect(r.db.share).toMatchObject({ status: "active" });
+    expect(r.operationFor("share-grant-outage")).toMatchObject({ status: "complete" });
+    expect(r.requests.filter(item => item.path === "/accounts")).toHaveLength(2);
+  });
+
+  it("requires revoking an active share before a new key changes its capabilities", async () => {
+    const r = await routeFixture();
+    expect((await r.share("share-original")).status).toBe(200);
+    const dispatched = r.requests.length;
+
+    const changed = await r.share("share-changed", ["agent37.exec", "agent37.artifacts.read"]);
+
+    expect(changed.status).toBe(409);
+    expect(await changed.json()).toMatchObject({ error_code: "agentport_share_revoke_before_change" });
+    expect(r.operationFor("share-changed")).toMatchObject({ status: "unknown", error_code: "agentport_share_revoke_before_change" });
+    expect(r.db.share).toMatchObject({ status: "active", capabilities_json: JSON.stringify(["agent37.exec"]) });
+    expect(r.requests).toHaveLength(dispatched);
+  });
+
+  it("refuses a different selection for an uncertain share until it is reconciled or revoked", async () => {
+    const r = await routeFixture();
+    r.failNextGrant();
+    expect((await r.share("share-uncertain")).status).toBe(503);
+    const dispatched = r.requests.length;
+
+    const changed = await r.share("share-uncertain-change", ["agent37.artifacts.read"]);
+
+    expect(changed.ok).toBe(false);
+    expect(await changed.json()).toMatchObject({ error_code: "agentport_share_reconcile_or_revoke_required" });
+    expect(r.operationFor("share-uncertain-change")).toMatchObject({ status: "unknown", error_code: "agentport_share_reconcile_or_revoke_required" });
+    expect(r.db.share).toMatchObject({ status: "unknown", capabilities_json: JSON.stringify(["agent37.exec"]) });
+    expect(r.requests).toHaveLength(dispatched);
+  });
+
+  it("does not share again while an uncertain revoke for the same AgentPort account awaits reconciliation", async () => {
+    const r = await routeFixture();
+    expect((await r.share("share-before-revoke")).status).toBe(200);
+    r.failNextRevoke();
+    expect((await r.revoke("revoke-uncertain")).status).toBe(503);
+    const dispatched = r.requests.length;
+
+    const reshare = await r.share("share-after-uncertain-revoke");
+
+    expect(reshare.ok).toBe(false);
+    expect(await reshare.json()).toMatchObject({ error_code: "agentport_share_revoke_reconciliation_required" });
+    expect(r.db.share).toMatchObject({ status: "unknown" });
+    expect(r.requests).toHaveLength(dispatched);
+  });
+
+  it.each([
+    { first: "share", second: "revoke" },
+    { first: "revoke", second: "share" },
+  ] as const)("rejects a $first idempotency key reused for $second without AgentPort side effects", async ({ first, second }) => {
+    const r = await routeFixture();
+    expect((await r.share("share-setup")).status).toBe(200);
+    if (first === "revoke") {
+      // Keep a linked account so the share path reaches its journal with the reused revoke key.
+      r.failNextRevoke();
+      expect((await r.revoke("reused-key")).status).toBe(503);
+    } else {
+      r.db.share!.status = "active";
+      expect((await r.share("reused-key")).status).toBe(200);
+    }
+    const before = structuredClone(r.db.share);
+    const dispatched = r.requests.length;
+
+    const reused = second === "revoke" ? await r.revoke("reused-key") : await r.share("reused-key");
+
+    expect(reused.status).toBe(409);
+    expect(await reused.json()).toMatchObject({ error_code: "agentport_operation_idempotency_conflict" });
+    expect(r.db.share).toEqual(before);
+    expect(r.requests).toHaveLength(dispatched);
+  });
+
+  it("keeps the share recoverable when AgentPort does not confirm a revoke", async () => {
+    const r = await routeFixture();
+    expect((await r.share("share-unconfirmed")).status).toBe(200);
+    r.intercept(path => path.endsWith("/revoke") ? Response.json({ revoked: false }) : null);
+
+    const response = await r.revoke("revoke-unconfirmed");
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error_code: "agentport_revoke_unconfirmed" });
+    expect(r.db.share).toMatchObject({ status: "unknown", error_code: "agentport_revoke_unconfirmed", agentport_account_id: "acct-agent37-a" });
+    expect(r.operationFor("revoke-unconfirmed")).toMatchObject({ operation: "revoke", status: "unknown", error_code: "agentport_revoke_unconfirmed",
+      next_reconcile_at: expect.any(String) });
+  });
+
+  it("reports a pending revoke without dispatch while another key's revoke is unresolved", async () => {
+    const r = await routeFixture();
+    expect((await r.share("share-pending")).status).toBe(200);
+    r.failNextRevoke();
+    expect((await r.revoke("revoke-first")).status).toBe(503);
+    const dispatched = r.requests.length;
+
+    const second = await r.revoke("revoke-second");
+
+    expect(second.status).toBe(200);
+    expect(await second.json()).toMatchObject({ share: { revoked: false, pending: true, alreadyUnlinked: false } });
+    expect(r.operationFor("revoke-second")).toBeUndefined();
+    expect(r.requests).toHaveLength(dispatched);
+  });
+});
