@@ -61,9 +61,11 @@ class FakeD1 {
       return (row ? { ...row } : null) as T | null;
     }
     if (sql.includes("FROM sandbox_provider_deletion_manual_receipts"))
-      return this.manualDeletionReceipt as T | null;
+      return (this.manualDeletionReceipt?.operation_id === values[0] &&
+        this.manualDeletionReceipt?.tenant_id === values[1] ? this.manualDeletionReceipt : null) as T | null;
     if (sql.includes("FROM sandbox_provider_deletion_operations o"))
-      return this.deletionOperation as T | null;
+      return (sql.includes("WHERE o.id=? AND o.tenant_id=?") && this.deletionOperation?.id === values[0] &&
+        this.deletionOperation?.tenant_id === values[1] ? this.deletionOperation : null) as T | null;
     if (sql.includes("AS project_erased"))
       return { project_erased: 0, tenant_erased: 0 } as T;
     if (
@@ -208,7 +210,7 @@ describe("sandbox control plane boundary", () => {
       filesystemId: "fs_1",
       resources: { cpu: 1, memoryMiB: 1024, diskGiB: 10 },
     });
-    const request = (role = "owner") =>
+    const request = (role = "owner", requestBody = body) =>
       app.fetch(
         new Request("http://sandbox/computers", {
           method: "POST",
@@ -220,7 +222,7 @@ describe("sandbox control plane boundary", () => {
             "x-naelao-role": role,
             "x-naelao-internal-token": token,
           },
-          body,
+          body: requestBody,
         }),
         env
       );
@@ -230,10 +232,42 @@ describe("sandbox control plane boundary", () => {
     const second = await request();
     expect(first.status).toBe(201);
     expect(second.status).toBe(200);
+    const writes = structuredClone(db.writes);
+    const conflict = await request("owner", JSON.stringify({ ...JSON.parse(body), resources: { cpu: 2, memoryMiB: 1024, diskGiB: 10 } }));
+    expect(conflict.status).toBe(409);
+    expect(await conflict.json()).toMatchObject({ error_code: "idempotency_conflict" });
+    expect(db.writes).toEqual(writes);
     expect(db.computers.size).toBe(1);
     expect(
       ((await first.json()) as { computer: { state: string } }).computer.state
     ).toBe("configured");
+  });
+
+  it("persists the same customer ownership it returns for a connected computer", async () => {
+    const secret = "synthetic-computer-ownership";
+    const db = new FakeD1();
+    const originalFirst = db.first.bind(db);
+    db.first = async <T>(sql: string, values: unknown[]) => {
+      if (sql.includes("FROM sandbox_connections") && sql.includes("provider='agent37'")) {
+        expect(sql).toContain("id=? AND tenant_id=? AND owner_id=?");
+        expect(values).toEqual(["connection-a", "tenant_1", "user_1"]);
+        return { id: "connection-a" } as T;
+      }
+      return originalFirst<T>(sql, values);
+    };
+    const response = await app.fetch(new Request("http://sandbox/computers", {
+      method: "POST",
+      headers: { "content-type": "application/json", "idempotency-key": "customer-owned-create",
+        "x-naelao-tenant-id": "tenant_1", "x-naelao-user-id": "user_1", "x-naelao-role": "owner",
+        "x-naelao-internal-token": await mintInternalToken(secret, "tenant_1") },
+      body: JSON.stringify({ scope: {}, templateId: "node", templateVersion: "1", filesystemId: "fs_owned",
+        resources: { cpu: 1, memoryMiB: 1024, diskGiB: 10 }, provider: "agent37", connectionId: "connection-a" }),
+    }), { PLATFORM_SECRET: secret, PLATFORM_DB: db as unknown as D1Database });
+    expect(response.status).toBe(201);
+    expect(await response.json()).toMatchObject({ computer: { ownership: "customer_owned", providerPreference: "agent37", state: "configured" } });
+    const write = db.writes.find(entry => entry.sql.includes("INSERT INTO sandbox_computers"));
+    expect(write?.values[8]).toBe("customer_owned");
+    expect(write?.values.at(-1)).toBe("connection-a");
   });
 
   it("exposes settled runtime credits only to owners/admins and labels them as Naelao credits", async () => {
@@ -612,17 +646,24 @@ describe("sandbox control plane boundary", () => {
     };
     const env = { PLATFORM_DB: db as unknown as D1Database, PLATFORM_SECRET: secret };
     const observedAt = new Date(Date.now() - 1000).toISOString();
-    const send = (role: string) => app.fetch(new Request(`http://sandbox/provider-deletions/${operationId}/receipt`, {
+    const send = async (role: string, tenant = "tenant_1", evidenceRef = "provider-ticket-9031") => app.fetch(new Request(`http://sandbox/provider-deletions/${operationId}/receipt`, {
       method: "POST",
       headers: {
-        "content-type": "application/json", "x-naelao-tenant-id": "tenant_1", "x-naelao-user-id": "operator_1",
-        "x-naelao-role": role, "x-naelao-internal-token": token,
+        "content-type": "application/json", "x-naelao-tenant-id": tenant, "x-naelao-user-id": "operator_1",
+        "x-naelao-role": role, "x-naelao-internal-token": tenant === "tenant_1" ? token : await mintInternalToken(secret, tenant),
       },
-      body: JSON.stringify({ confirm: true, evidenceRef: "provider-ticket-9031", observedAt }),
+      body: JSON.stringify({ confirm: true, evidenceRef, observedAt }),
     }), env);
 
     expect((await send("member")).status).toBe(403);
     expect(db.manualDeletionReceipt).toBeNull();
+    const beforeDenial = structuredClone(db.deletionOperation);
+    const foreign = await send("admin", "tenant_2");
+    expect(foreign.status).toBe(409);
+    expect(await foreign.json()).toMatchObject({ error_code: "sandbox_provider_deletion_operation_unavailable" });
+    expect(db.deletionOperation).toEqual(beforeDenial);
+    expect(db.manualDeletionReceipt).toBeNull();
+    expect(db.writes).toEqual([]);
     const accepted = await send("admin");
     expect(accepted.status).toBe(200);
     expect(await accepted.json()).toMatchObject({ operationId, status: "confirmed_deleted", replay: false, evidenceRecorded: true });
@@ -639,6 +680,12 @@ describe("sandbox control plane boundary", () => {
     expect(replay.status).toBe(200);
     expect(await replay.json()).toMatchObject({ operationId, status: "confirmed_deleted", replay: true, evidenceRecorded: true });
     expect(db.manualDeletionReceipt).toEqual(receiptBeforeReplay);
+    const writesBeforeConflict = structuredClone(db.writes);
+    const denied = await send("admin", "tenant_1", "different-ticket-9032");
+    expect(denied.status).toBe(409);
+    expect(await denied.json()).toMatchObject({ error_code: "sandbox_provider_deletion_evidence_conflict" });
+    expect(db.manualDeletionReceipt).toEqual(receiptBeforeReplay);
+    expect(db.writes).toEqual(writesBeforeConflict);
     expect(db.writes.filter(write => write.sql.includes("INSERT OR IGNORE INTO sandbox_provider_deletion_manual_receipts"))).toHaveLength(receiptInsertCount);
   });
 
