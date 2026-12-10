@@ -7688,7 +7688,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    * the trigger — the same trust level as an explicitly authorized project command.
    */
   private async handleStagingCloudflareSmoke(request: Request): Promise<Response> {
-    const input = await request.json<{ tenantId: string; spaceId: string; projectId: string; userId: string; airGappedOnly?: boolean; inspect?: boolean }>().catch(() => null);
+    const input = await request.json<{ tenantId: string; spaceId: string; projectId: string; userId: string; airGappedOnly?: boolean; inspect?: boolean; inspectFresh?: boolean }>().catch(() => null);
     const bindings = this.env as unknown as import("../index.js").AgentsEnv;
     if (!input || !isStagingContainerFixture(bindings.ENVIRONMENT, bindings.QA_SEED_ENABLED, input.spaceId, input.projectId)
       || !input.tenantId || !input.userId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, input.tenantId, this.env.PLATFORM_SECRET))
@@ -7696,20 +7696,29 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const { tenantId, spaceId, projectId, userId } = input;
     if (input.airGappedOnly) return Response.json({ error_code: "staging_qa_air_gap_enabled" }, { status: 403 });
     const agentId = "naelao-agent";
-    const runId = "staging-container-smoke-v1";
-    if (input.inspect === true) {
-      const receipt = await this.ctx.storage.get<{ status?: string }>("qa-cloudflare-smoke:v1");
+    const runId = "staging-container-smoke-v2";
+    const key = "qa-cloudflare-smoke:v2";
+    const inspect = async (fresh: boolean) => {
       const namespace = bindings.DYNAMIC_SANDBOX;
       if (!namespace) return Response.json({ error_code: "staging_qa_runner_unavailable" }, { status: 503 });
       const stub = namespace.get(namespace.idFromName(sandboxInstanceName(spaceId, projectId)));
       const result = await stub.fetch(new Request("http://sandbox/_internal/qa/cloudflare-smoke-inspect", {
         method: "POST",
         headers: { "content-type": "application/json", "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) },
-        body: JSON.stringify({ tenantId, spaceId, projectId }),
+        body: JSON.stringify({ tenantId, spaceId, projectId, fresh }),
       }));
       if (!result.ok) return Response.json({ error_code: "staging_qa_inspection_unavailable" }, { status: 503 });
-      const observed = await result.json<{ original_execution: string; provider: string; meter_held?: boolean }>();
-      return Response.json({ status: receipt?.status ?? "not_started", ...observed },
+      return result;
+    };
+    type Receipt = { status: "started" | "passed" | "unverified"; run_id: string; tier?: number;
+      elapsed_ms?: number; startup?: "ready" | "failed" | "unknown"; command?: "matched" | "unverified" | "not_dispatched";
+      failure?: string };
+    if (input.inspect === true || input.inspectFresh === true) {
+      const fresh = input.inspectFresh === true;
+      const receipt = await this.ctx.storage.get<Receipt>(fresh ? key : "qa-cloudflare-smoke:v1");
+      const result = await inspect(fresh);
+      if (!result.ok) return result;
+      return Response.json({ status: "not_started", ...receipt, ...await result.json<Record<string, unknown>>() },
         { headers: { "cache-control": "private, no-store" } });
     }
     const role = "product_end_user";
@@ -7730,8 +7739,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (!env.nativeExecutionAllowed)
       return Response.json({ error_code: "staging_qa_native_authority_required" }, { status: 403 });
 
-    const key = "qa-cloudflare-smoke:v1";
-    type Receipt = { status: "started" | "passed" | "unverified"; run_id: string; tier?: number; elapsed_ms?: number };
+    if (!await this.ctx.storage.get<Receipt>(key)) {
+      const original = await inspect(false);
+      const state = original.ok ? await original.json<{ provider?: string; meter_held?: boolean }>() : null;
+      if (state?.provider !== "stopped" || state.meter_held !== false)
+        return Response.json({ error_code: "staging_qa_prior_shutdown_unverified" }, { status: 409 });
+    }
     const claim = await this.ctx.storage.transaction(async tx => {
       const prior = await tx.get<Receipt>(key);
       if (prior) return { prior };
@@ -7741,22 +7754,39 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (claim.prior) return Response.json({ ...claim.prior, replayed: true }, { status: claim.prior.status === "passed" ? 200 : 409 });
     // The normal code runner rechecks native authority; DynamicSandboxDO atomically reserves
     // capacity and budget before allocating. An ambiguous invocation is never dispatched again.
+    const phases: { startup: NonNullable<Receipt["startup"]> } = { startup: "unknown" };
+    const recognizedFailure = (raw: string | undefined) => {
+      const sanitized = raw?.split("\n", 1)[0]?.replace(/^Error: /, "").split(/[: ]/, 1)[0];
+      return sanitized && [
+        "container_startup_interrupted", "container_execution_time_limit_exceeded",
+        "container_execution_conflict", "container_capacity_wait_cancelled", "container_execution_denied",
+        "project_main_budget_reservation_unavailable", "project_main_prior_shutdown_unverified", "reservation_already_settled",
+        "workspace_runtime_registry_unavailable", "container_execution_reconciliation_required",
+      ].includes(sanitized) ? sanitized : "unclassified_failure";
+    };
     try {
       const result = await env.codeRunner.run({
         name: "code-exec.execute_bash", code: BASH_HARNESS,
         args: { commands: STAGING_CONTAINER_COMMAND, timeout: 10 }, tier: 6,
         tenantId, spaceId, projectId, agentId, userId, maxTier: 6, runId, executionId: runId,
+        onContainerPrewarm: warmed => {
+          const proof = warmed.output as { status?: unknown; mutation_executed?: unknown } | undefined;
+          phases.startup = warmed.ok && proof?.status === "warm" && proof.mutation_executed === false ? "ready" : "failed";
+        },
       });
       const output = result.output as { stdout?: unknown; exit_code?: unknown } | undefined;
       const passed = result.ok && result.actual_tier === 6 && result.engine === "container"
         && output?.stdout === STAGING_CONTAINER_MARKER && output.exit_code === 0;
-      const receipt: Receipt = { status: passed ? "passed" : "unverified", run_id: runId, ...(result.actual_tier === undefined ? {} : { tier: result.actual_tier }), elapsed_ms: result.duration_ms };
+      const receipt: Receipt = { status: passed ? "passed" : "unverified", run_id: runId, ...phases,
+        command: passed ? "matched" : phases.startup === "failed" ? "not_dispatched" : "unverified",
+        ...(!passed ? { failure: recognizedFailure(result.error) } : {}),
+        ...(result.actual_tier === undefined ? {} : { tier: result.actual_tier }), elapsed_ms: result.duration_ms };
       await this.ctx.storage.put(key, receipt);
-      return Response.json(receipt, { status: passed ? 200 : 409 });
+      return Response.json(receipt);
     } catch {
-      const receipt: Receipt = { status: "unverified", run_id: runId };
+      const receipt: Receipt = { status: "unverified", run_id: runId, ...phases, command: "unverified", failure: "unclassified_failure" };
       await this.ctx.storage.put(key, receipt);
-      return Response.json(receipt, { status: 409 });
+      return Response.json(receipt);
     }
   }
 

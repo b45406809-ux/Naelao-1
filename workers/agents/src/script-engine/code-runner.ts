@@ -344,6 +344,7 @@ async function runContainer(
   let prewarmed = false;
   if (params.containerOptions?.lockfiles) {
     const warmed = await runContainerRequest(stub, opts, { ...preparation, name: "container.prewarm", code: "", args: {} }, started, false, undefined, authorizationRevision);
+    params.onContainerPrewarm?.(warmed);
     if (!warmed.ok) return warmed;
     prewarmed = true;
     const rehydrated = await runContainerRequest(stub, { ...opts, containerTimeoutMs: 2500 }, {
@@ -353,6 +354,7 @@ async function runContainer(
   }
   if (!prewarmed && (params.name === "Bash" || params.name === "code-exec.execute_bash")) {
     const warmed = await runContainerRequest(stub, opts, { ...preparation, name: "container.prewarm", code: "", args: {} }, started, false, undefined, authorizationRevision);
+    params.onContainerPrewarm?.(warmed);
     if (!warmed.ok) return warmed;
   }
   const result = await runContainerRequest(stub, opts, params, started, false, undefined, authorizationRevision);

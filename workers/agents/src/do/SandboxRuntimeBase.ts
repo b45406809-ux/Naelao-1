@@ -308,13 +308,15 @@ export abstract class SandboxRuntimeBase extends DurableObject {
   }
 
   /** Fixed staging diagnostic only. It reads the original receipt and never starts or stops a provider. */
-  protected async inspectStagingSmoke(scope: { tenantId: string; spaceId: string; projectId: string }, executionId: string): Promise<Response> {
+  protected async inspectStagingSmoke(scope: { tenantId: string; spaceId: string; projectId: string }, executionId: string, fresh = false): Promise<Response> {
     const original = await this.ctx.storage.get<ExecutionRecord>("execution:" + executionId);
-    if (!original || original.scope.tenantId !== scope.tenantId || original.scope.spaceId !== scope.spaceId
-      || original.scope.projectId !== scope.projectId || original.scope.runId !== executionId)
+    const scopeReceipt = original ?? (fresh ? await this.ctx.storage.get<ExecutionRecord>("execution:staging-container-smoke-v1") : undefined);
+    if (!scopeReceipt || scopeReceipt.scope.tenantId !== scope.tenantId || scopeReceipt.scope.spaceId !== scope.spaceId
+      || scopeReceipt.scope.projectId !== scope.projectId || (original && original.scope.runId !== executionId))
       return Response.json({ original_execution: "unknown", provider: "unknown" });
-    let originalExecution: string = original.status === "committed" ? "committed_without_startup_proof" : original.status;
-    if (original.status === "committed" && original.response?.status === 200) {
+    let originalExecution: string = original?.status ?? "not_recorded";
+    if (!fresh && original?.status === "committed") originalExecution = "committed_without_startup_proof";
+    if (!fresh && original?.status === "committed" && original.response?.status === 200) {
       try {
         const body = JSON.parse(original.response.body) as { result?: { status?: unknown; mutation_executed?: unknown } };
         if (body.result?.status === "warm" && body.result.mutation_executed === false) originalExecution = "prewarm_committed";
@@ -667,7 +669,22 @@ export abstract class SandboxRuntimeBase extends DurableObject {
     const creditsPerHour = this.allocationCreditsPerHour();
     const mainAttempt = this.projectMainRuntimeEnabled() && scope.projectId && !scope.installationId
       ? await this.ctx.storage.get<ProjectMainGenerationAttempt>("project_main_generation_attempt") : undefined;
-    const reuseReservationId = mainAttempt?.branch === (scope.workspaceBranch ?? "main") ? mainAttempt.budgetReservationId : undefined;
+    let reuseReservationId = mainAttempt?.branch === (scope.workspaceBranch ?? "main") ? mainAttempt.budgetReservationId : undefined;
+    // A provider attempt which stopped and was settled cannot reserve against the old
+    // Billing id again. Keep the previous D1 generation and start a new one. A lost
+    // D1 acknowledgement, a pending charge, or ambiguous provider stop is not terminal.
+    if (reuseReservationId && mainAttempt && !await this.ctx.storage.get("container_reservation_pending")) {
+      const settled = await this.ctx.storage.get<ContainerMeter>("last_container_gas");
+      if (settled?.reservationId === reuseReservationId && settled.tenantId === scope.tenantId &&
+        settled.spaceId === scope.spaceId && settled.endedAt !== undefined
+        && mainAttempt.generation === await this.ctx.storage.get<number>("workspace_runtime_generation")) {
+        const provider = this.container;
+        const actual = provider?.inspect ? await provider.inspect().catch(() => undefined) : undefined;
+        if (!provider || provider.running || actual !== null) throw new Error("project_main_prior_shutdown_unverified");
+        await this.ctx.storage.delete("project_main_generation_attempt");
+        reuseReservationId = undefined;
+      }
+    }
     const meter: ContainerMeter = { ...(creditsPerHour === undefined ? {} : { creditsPerHour }), tenantId: scope.tenantId, spaceId: scope.spaceId,
       reservationId: reuseReservationId ?? "container:" + crypto.randomUUID(), startedAt: now, expiresAt: now + 360000 };
     // Persist the reservation intent before contacting billing so retries use the same key.
@@ -933,7 +950,9 @@ export abstract class SandboxRuntimeBase extends DurableObject {
         await this.flushExecutionWorkspaceMetrics(scope);
         metered = false;
       }
-      await this.stopContainer().catch(() => this.ctx.storage.setAlarm(Date.now() + 1000));
+      // Refusing a new reservation must not mutate a possibly still-live prior allocation.
+      if (!(error instanceof Error && error.message === "project_main_prior_shutdown_unverified"))
+        await this.stopContainer().catch(() => this.ctx.storage.setAlarm(Date.now() + 1000));
       if (capacityWait) return Response.json({ ok: false, status: "waiting_for_capacity", admission_id: scope.executionId,
         retry_same_invocation: true, execution_started: false }, { status: 429, headers: { "retry-after": "5" } });
       if (capacityQueueFull) return Response.json({ ok: false, status: "capacity_queue_full", error: "container_admission_queue_full",

@@ -230,6 +230,8 @@ function runtime(options: { tier?: string; cpu?: number; memory?: number; profil
         if (path.endsWith("/reserve") && options.budgetReserveStatus !== undefined) {
           return Response.json({ error_code: "test_budget_denied" }, { status: options.budgetReserveStatus });
         }
+        if (path.endsWith("/reserve") && budgetReservations.get(body.reservation_id)?.status === "settled")
+          return Response.json({ error_code: "reservation_already_settled" }, { status: 409 });
         if (path.endsWith("/reserve") && !options.omitBudgetReservationReceipt) budgetReservations.set(body.reservation_id, { id: body.reservation_id,
           tenantId: request.headers.get("x-naelao-tenant-id") ?? "", spaceId: body.space_id,
           projectId: options.budgetProjectId ?? body.project_id, status: "held", expiresAt: body.expires_at });
@@ -602,11 +604,16 @@ describe("Cloudflare dynamic execution", () => {
       platformSecret: "secret",
       authorizeContainer: async () => true,
     });
+    const onContainerPrewarm = vi.fn();
     const result = await runner.run({ name: "code-exec.execute_bash", code: BASH_HARNESS, tier: 6,
+      onContainerPrewarm,
       args: { commands: "bash -c 'printf %s acceptance'", timeout: 10 },
       tenantId: "tenant", spaceId: "space", projectId: "project",
       agentId: "worker", userId: "owner", maxTier: 6, runId: "qa-smoke-run", executionId: "qa-smoke-exec",
     });
+    expect(onContainerPrewarm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      ok: true, output: expect.objectContaining({ status: "warm", mutation_executed: false }),
+    }));
     expect(result.error, "sandbox should not reject the request").toBeUndefined();
     expect(result).toMatchObject({ ok: true, actual_tier: 6, engine: "container", output: { stdout: "acceptance", exit_code: 0 } });
     expect(r.records.get("execution:qa-smoke-exec")).toMatchObject({ status: "committed" });
@@ -618,8 +625,8 @@ describe("Cloudflare dynamic execution", () => {
     const r = runtime();
     const scope = { tenantId: "tenant", spaceId: STAGING_CONTAINER_SPACE, projectId: STAGING_CONTAINER_PROJECT };
     const runId = "staging-container-smoke-v1";
-    const query = (token: string) => r.fetch(new Request("http://sandbox/_internal/qa/cloudflare-smoke-inspect", {
-      method: "POST", headers: { "x-naelao-internal-token": token }, body: JSON.stringify(scope),
+    const query = (token: string, fresh = false) => r.fetch(new Request("http://sandbox/_internal/qa/cloudflare-smoke-inspect", {
+      method: "POST", headers: { "x-naelao-internal-token": token }, body: JSON.stringify({ ...scope, fresh }),
     }));
     const token = await mintInternalToken("secret", scope.tenantId);
     Object.assign(r.env, { ENVIRONMENT: "production", QA_SEED_ENABLED: "true" });
@@ -632,6 +639,10 @@ describe("Cloudflare dynamic execution", () => {
     expect(await (await query(token)).json()).toEqual({ original_execution: "prewarm_committed", provider: "stopped", meter_held: false });
     r.transport.inspect.mockRejectedValueOnce(new Error("provider unavailable"));
     expect(await (await query(token)).json()).toEqual({ original_execution: "prewarm_committed", provider: "unknown", meter_held: false });
+    expect(await (await query(token, true)).json()).toEqual({ original_execution: "not_recorded", provider: "stopped", meter_held: false });
+    const freshId = "staging-container-smoke-v2";
+    r.records.set("execution:" + freshId, { scope: { ...scope, runId: freshId }, status: "committed" });
+    expect(await (await query(token, true)).json()).toEqual({ original_execution: "committed", provider: "stopped", meter_held: false });
     expect(r.transport.start).not.toHaveBeenCalled();
     expect(r.transport.destroy).not.toHaveBeenCalled();
     expect(r.billing).toEqual([]);
@@ -694,6 +705,35 @@ describe("Cloudflare dynamic execution", () => {
     expect(response.status).toBe(503);
     expect(r.transport.start).toHaveBeenCalledOnce();
     expect(r.projectMainRegistry.get(key)?.allocationGeneration).toBe(4);
+  });
+
+  it("starts the next main generation only after the failed start was stopped and settled", async () => {
+    const r = runtime();
+    r.failNextStartAfterAllocation();
+    expect((await r.invoke("/prewarm", { mainComputer: true, executionId: "cold-failed" })).status).toBe(409);
+    expect(r.transport.running).toBe(false);
+    const failed = r.projectMainRegistry.get("tenant:space:project")!;
+    expect(failed).toMatchObject({ allocationGeneration: 1, state: "recovery_required" });
+    const settledId = failed.budgetReservationId!;
+    expect(r.budgetReservations.get(settledId)?.status).toBe("settled");
+
+    r.restart();
+    r.transport.inspect.mockRejectedValueOnce(new Error("provider inspection unavailable"));
+    const before = r.billing.length;
+    const refused = await r.invoke("/prewarm", { mainComputer: true, executionId: "cold-no-proof" });
+    expect(await refused.json()).toMatchObject({ ok: false, error: "Error: project_main_prior_shutdown_unverified" });
+    expect(r.billing).toHaveLength(before);
+    expect(r.transport.start).toHaveBeenCalledTimes(1);
+    expect(r.transport.destroy).toHaveBeenCalledTimes(1);
+    expect(r.records.get("project_main_generation_attempt")).toMatchObject({ generation: 1, budgetReservationId: settledId });
+
+    const next = await r.invoke("/prewarm", { mainComputer: true, executionId: "cold-next" });
+    expect(next.status, await next.clone().text()).toBe(200);
+    expect(r.transport.start).toHaveBeenCalledTimes(2);
+    const active = r.projectMainRegistry.get("tenant:space:project")!;
+    expect(active).toMatchObject({ allocationGeneration: 2, state: "active" });
+    expect(active.budgetReservationId).not.toBe(settledId);
+    expect(r.budgetReservations.get(settledId)?.status).toBe("settled");
   });
 
   it("recovers a main allocation generation when the D1 claim acknowledgement is lost", async () => {

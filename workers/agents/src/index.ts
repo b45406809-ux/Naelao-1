@@ -7443,7 +7443,7 @@ app.post("/spaces/:spaceId/projects/:projectId/staging-container-smoke", async c
   return stub.fetch(new Request("http://agent-do/internal/qa/cloudflare-smoke", {
     method: "POST",
     headers: { "content-type": "application/json", "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
-    body: JSON.stringify({ tenantId, spaceId, projectId, userId, airGappedOnly: false, inspect: c.req.query("inspect") === "1" }),
+    body: JSON.stringify({ tenantId, spaceId, projectId, userId, airGappedOnly: false, inspect: c.req.query("inspect") === "1", inspectFresh: c.req.query("inspect") === "2" }),
   }));
 });
 

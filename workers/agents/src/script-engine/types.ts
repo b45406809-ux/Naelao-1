@@ -535,6 +535,8 @@ export interface TieredCodeRunner {
     pythonHarness?: string;
     signal?: AbortSignal;
     onOutput?: (output: { stdout: string; stderr: string }) => void;
+    /** Host-only observer for the native Bash preparation phase. */
+    onContainerPrewarm?: (result: ScriptRunResult) => void;
     /** Explicit invocation grant. Omission grants pure computation, never storage/network/tools. */
     capabilities?: readonly string[];
     installationId?: string;

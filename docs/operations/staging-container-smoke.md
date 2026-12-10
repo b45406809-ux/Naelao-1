@@ -88,3 +88,21 @@ execution. Neither is an admissible model-free native test entry point.
 Resume when the existing authenticated direct-script workflow can invoke the
 fixed fixture with verified capacity and compute headroom. Keep this live
 gate open while continuing independent W1 checks under §12.1.
+
+## Second attempt: independent receipts (2026-12-10)
+
+The first live diagnostic saw the provider stopped and no live compute hold, but
+its prewarm receipt was indeterminate. It does not prove that startup finished
+or that the original command ran. Keep its receipt unchanged.
+
+A model-free regression then showed that an ordinary main runtime whose failed
+start was stopped and settled would reuse the settled Billing reservation on
+the next attempt (409). An independently confirmed stop and matching local
+settlement now allow a new reservation and generation; pending reservations and
+lost acknowledgements retain the existing identity. These are local findings.
+
+The same fixed staging fixture has a single new run ID, separate from the
+original, and exposes a startup result, exact marker/exit-code match, and a
+read-only check for the command receipt, provider stop and compute hold.
+Only launch after current budget and admission checks. Never launch again on
+a browser timeout or missing response. No claim of live passage yet.

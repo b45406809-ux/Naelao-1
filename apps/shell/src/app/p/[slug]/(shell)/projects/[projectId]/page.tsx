@@ -240,21 +240,25 @@ export default function ProjectDetailPage() {
   const [containerQABusy, setContainerQABusy] = React.useState(false);
   const isContainerQA = typeof window !== "undefined" && window.location.hostname === "naelao-shell-staging.pages.dev"
     && isStagingContainerFixture("staging", "true", activeSpaceId, params.projectId);
-  async function runContainerQA(inspect = false) {
+  async function runContainerQA(inspect: 0 | 1 | 2 = 0) {
     if (!creds || !isContainerQA || containerQABusy) return;
     setContainerQABusy(true);
     try {
-      const result = await runStagingQARequest<{ status: string; run_id?: string; elapsed_ms?: number; replayed?: boolean; original_execution?: string; provider?: string; meter_held?: boolean }>(
-        `/v1/spaces/${encodeURIComponent(activeSpaceId)}/projects/${encodeURIComponent(params.projectId)}/staging-container-smoke${inspect ? "?inspect=1" : ""}`,
+      const result = await runStagingQARequest<{ status: string; run_id?: string; elapsed_ms?: number; replayed?: boolean; original_execution?: string; provider?: string; meter_held?: boolean; startup?: string; command?: string; failure?: string }>(
+        `/v1/spaces/${encodeURIComponent(activeSpaceId)}/projects/${encodeURIComponent(params.projectId)}/staging-container-smoke${inspect ? `?inspect=${inspect}` : ""}`,
         { method: "POST", session: creds },
       );
-      if (inspect) {
+      if (inspect === 2) {
+        setContainerQA(`Fresh attempt: ${result.status}; startup: ${result.startup ?? "unknown"}; command: ${result.command ?? "unknown"}; command receipt: ${result.original_execution ?? "unknown"}; provider: ${result.provider ?? "unknown"}; compute hold: ${result.meter_held === undefined ? "unknown" : result.meter_held ? "held" : "none"}.${result.failure ? ` Failure: ${result.failure}.` : ""}`);
+        return;
+      }
+      if (inspect === 1) {
         setContainerQA(`Original attempt: ${result.status}; sandbox receipt: ${result.original_execution ?? "unknown"}; provider: ${result.provider ?? "unknown"}; compute hold: ${result.meter_held === undefined ? "unknown" : result.meter_held ? "held" : "none"}.`);
         return;
       }
       setContainerQA(result.status === "passed"
         ? `Native Cloudflare command passed (${result.elapsed_ms ?? 0} ms).${result.replayed ? " Reused existing result." : ""} Check teardown and usage separately.`
-        : "Cloudflare command could not be verified.");
+        : `Startup: ${result.startup ?? "unknown"}; command: ${result.command ?? "unverified"}.${result.failure ? ` Failure: ${result.failure}.` : ""}`);
     } catch (error) {
       setContainerQA(error instanceof Error ? error.message : "Cloudflare command could not be verified.");
     } finally { setContainerQABusy(false); }
@@ -2256,10 +2260,13 @@ export default function ProjectDetailPage() {
                   <h3>Staging Cloudflare QA</h3>
                   <p>Runs one fixed, model-free command in this QA Bot’s managed container. Uses the normal compute budget.</p>
                   <button type="button" className="lp-bx-btn lp-bx-btn-sm" onClick={() => void runContainerQA()} disabled={containerQABusy}>
-                    {containerQABusy ? "Checking…" : "Run Cloudflare smoke test"}
+                    {containerQABusy ? "Checking…" : "Run fresh Cloudflare smoke test"}
                   </button>
-                  <button type="button" disabled={containerQABusy} onClick={() => void runContainerQA(true)}>
+                  <button type="button" disabled={containerQABusy} onClick={() => void runContainerQA(1)}>
                     Inspect original smoke test
+                  </button>
+                  <button type="button" disabled={containerQABusy} onClick={() => void runContainerQA(2)}>
+                    Inspect fresh smoke test
                   </button>
                   {containerQA && <p role="status">{containerQA}</p>}
                 </section>

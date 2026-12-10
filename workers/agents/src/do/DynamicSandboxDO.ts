@@ -103,12 +103,12 @@ export class DynamicSandboxDO extends SandboxRuntimeBase {
 
   override async fetch(request: Request): Promise<Response> {
     if (new URL(request.url).pathname === "/_internal/qa/cloudflare-smoke-inspect") {
-      const scope = await request.json<{ tenantId: string; spaceId: string; projectId: string }>().catch(() => null);
+      const scope = await request.json<{ tenantId: string; spaceId: string; projectId: string; fresh?: boolean }>().catch(() => null);
       if (request.method !== "POST" || !scope || !scope.tenantId
         || !isStagingContainerFixture(this.bindings.ENVIRONMENT ?? "", this.bindings.QA_SEED_ENABLED, scope.spaceId, scope.projectId)
         || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, scope.tenantId, this.bindings.PLATFORM_SECRET))
         return new Response(null, { status: 404 });
-      return this.enqueueSerialized(() => this.inspectStagingSmoke(scope, "staging-container-smoke-v1"));
+      return this.enqueueSerialized(() => this.inspectStagingSmoke(scope, scope.fresh === true ? "staging-container-smoke-v2" : "staging-container-smoke-v1", scope.fresh === true));
     }
     if (new URL(request.url).pathname === "/_internal/private-state") {
       const body = await request.json<{ tenantId?: string; scope?: unknown; action?: string; requestId?: string;
