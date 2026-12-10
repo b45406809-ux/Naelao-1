@@ -42,11 +42,38 @@ async function setup(status = "configured_unverified") {
   const getUsage = (from:string,to:string,userId="user-a",role="owner") => app.fetch(new Request(`https://sandbox.test/connections/connection-a/usage?from=${from}&to=${to}`, {
     method:"GET",headers:{"x-naelao-tenant-id":"tenant-a","x-naelao-user-id":userId,"x-naelao-role":role,"x-naelao-internal-token":token},
   }),env);
-  return { connection, send, sendPath, getUsage, writes };
+  const foreignCall = async (method: "GET" | "POST", path: string, tenant: string, userId: string, role = "owner") =>
+    app.fetch(new Request(`https://sandbox.test${path}`, {
+      method,
+      headers: { "x-naelao-tenant-id": tenant, "x-naelao-user-id": userId, "x-naelao-role": role,
+        "x-naelao-internal-token": await mintInternalToken(secret, tenant) },
+    }), env);
+  return { connection, send, sendPath, getUsage, writes, foreignCall };
 }
 
 describe("Agent37 connection verification", () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ["POST", "/connections/connection-a/verify", "connection_not_found"],
+    ["GET", "/connections/connection-a/usage", "provider_connection_not_found"],
+  ] as const)("%s %s denies a viewer and foreign tenant or owner without touching credits or credentials", async (method, path, code) => {
+    const f = await setup();
+    const stored = structuredClone(f.connection);
+    const dispatch = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", dispatch);
+    const denied = await f.foreignCall(method, path, "tenant-a", "user-a", "viewer");
+    expect(denied.status).toBe(403);
+    expect(await denied.json()).toMatchObject({ error_code: "forbidden" });
+    for (const [tenant, owner] of [["tenant-b", "user-a"], ["tenant-a", "other-user"]] as const) {
+      const response = await f.foreignCall(method, path, tenant, owner);
+      expect(response.status).toBe(404);
+      expect(await response.json()).toMatchObject({ error_code: code });
+    }
+    expect(f.connection).toEqual(stored);
+    expect(f.writes).toEqual([]);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
 
   it("checks control-plane credentials without claiming runtime acceptance", async () => {
     const f = await setup();
