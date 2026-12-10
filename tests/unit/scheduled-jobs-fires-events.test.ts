@@ -91,6 +91,9 @@ function makeEnv() {
     SCHEDULED_JOBS_AGENT_GOAL_MIGRATION,
     SCHEDULED_JOB_RUNS_MIGRATION,
     SCHEDULED_JOB_QUIET_HOURS_MIGRATION,
+    readMigration("0282_scheduled_job_service_grants.sql"),
+    readMigration("0319_scheduled_job_manual_runs.sql"),
+    readMigration("0320_workflow_templates.sql"),
   ]);
   fakeDb.db.exec("INSERT INTO spaces (id, tenant_id, status, name) VALUES ('space-1', 'tenant-1', 'active', 'Test Space')");
   const { namespace, calls } = makeStatefulSpaceDoNamespaceWithEnv({ PLATFORM_SECRET, PLATFORM_DB: fakeDb });
@@ -133,6 +136,32 @@ describe("scheduled-jobs CRUD fires scheduled_job.* events end to end (through t
     );
     expect(res.status).toBe(201);
     expect(await scriptNamesFired(calls)).toEqual(["on-cron-created"]);
+  });
+
+  it("POST creates a paused workflow without firing a creation trigger; explicit enable still fires", async () => {
+    const { env, calls } = makeEnv();
+    await registerTrigger(env, "scheduled_job.created", "on-cron-created");
+    await registerTrigger(env, "scheduled_job.enabled", "on-cron-enabled");
+    const res = await spacesWorker.fetch(
+      await builderReq("/spaces/space-1/scheduled-jobs", {
+        method: "POST",
+        body: JSON.stringify({ name: "Paused review", cron_expression: "0 9 * * 1", goal: "Review", project_id: "project-1", enabled: false }),
+      }),
+      env as never, execCtx
+    );
+    expect(res.status).toBe(201);
+    const created = await res.json<{ id: string; enabled: boolean }>();
+    expect(created.enabled).toBe(false);
+    expect(await env.PLATFORM_DB.prepare("SELECT enabled, last_run_at FROM scheduled_jobs WHERE id = ?")
+      .bind(created.id).first()).toEqual({ enabled: 0, last_run_at: null });
+    expect(calls).toHaveLength(0);
+
+    const activation = await spacesWorker.fetch(
+      await builderReq(`/spaces/space-1/scheduled-jobs/${created.id}`, { method: "PATCH", body: JSON.stringify({ enabled: true }) }),
+      env as never, execCtx
+    );
+    expect(activation.status).toBe(200);
+    expect(await scriptNamesFired(calls)).toEqual(["on-cron-enabled"]);
   });
 
   it("PATCH {enabled:false} fires scheduled_job.paused, not scheduled_job.updated", async () => {

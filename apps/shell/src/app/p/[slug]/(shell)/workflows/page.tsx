@@ -296,9 +296,8 @@ export default function WorkflowsPage() {
     }
   }
 
-  async function createFromSentence(event: React.FormEvent) {
-    event.preventDefault();
-    if (!session || !selectedProject || !sentence.trim()) return;
+  async function createFromSentence(enabled: boolean) {
+    if (creating || !session || !selectedProject || !sentence.trim()) return;
     setCreating(true);
     setCreateError(null);
     try {
@@ -307,6 +306,7 @@ export default function WorkflowsPage() {
         cron_expression: when,
         goal: sentence.trim(),
         project_id: selectedProject.id,
+        enabled,
         approved_actions: [],
         max_run_credits: 0,
       });
@@ -376,7 +376,7 @@ export default function WorkflowsPage() {
 
   const overview = (
     <>
-      <form className="lwf-card lwf-describe" onSubmit={createFromSentence} aria-label="Describe a workflow">
+      <form className="lwf-card lwf-describe" onSubmit={event => { event.preventDefault(); void createFromSentence(true); }} aria-label="Describe a workflow">
         <div className="lwf-card-head">
           <h2>Describe a workflow</h2>
           <span className="lwf-card-end lwf-note">One sentence is enough</span>
@@ -398,9 +398,10 @@ export default function WorkflowsPage() {
             {WHEN_PRESETS.map(preset => <option key={preset.cron} value={preset.cron}>{preset.label}</option>)}
           </select>
           <button type="submit" className="lwf-btn lwf-btn-dark lwf-btn-sm" disabled={creating || !sentence.trim() || !selectedProject}>{creating ? "Creating…" : "Create workflow"}</button>
+          <button type="button" className="lwf-btn lwf-btn-sm" disabled={creating || !sentence.trim() || !selectedProject} onClick={() => void createFromSentence(false)}>Create paused</button>
           <button type="button" className="lwf-btn lwf-btn-sm" onClick={() => setBuilderOpen(true)}>Build step by step</button>
         </div>
-        <p className="lwf-note" style={{ marginTop: 10 }}>It starts with no actions granted and no spend. Grant actions and a spend ceiling under Settings.</p>
+        <p className="lwf-note" style={{ marginTop: 10 }}>A paused workflow won't run until you turn it on. Set action permissions and a spend ceiling under Settings.</p>
         {createError ? <p role="alert" className="lwf-alert" style={{ marginTop: 10 }}>{createError}</p> : null}
       </form>
 

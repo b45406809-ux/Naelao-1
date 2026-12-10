@@ -3268,6 +3268,7 @@ export async function createScheduledJob(
     quiet_hours_start?: string | null;
     quiet_hours_end?: string | null;
     quiet_hours_timezone?: string;
+    enabled?: boolean;
     approved_actions?: string[];
     max_run_credits?: number;
   }

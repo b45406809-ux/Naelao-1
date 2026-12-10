@@ -9832,28 +9832,33 @@ app.post("/spaces/:spaceId/scheduled-jobs", async (c) => {
 
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
+  const enabled = body.enabled !== false;
   // created_by_user_id (migration 0319) lets the creator start their own job by hand later.
   const inserted = await insertScheduledJobRow(c.env.PLATFORM_DB, {
     id, spaceId, tenantId: owned.tenantId, projectId: body.project_id, name: body.name, cronExpression: body.cron_expression,
     scriptName: body.script_name ?? "", paramsJson: JSON.stringify(body.params ?? {}), agentId: body.agent_id ?? null,
     goal: body.goal ?? null, quietHoursStart: body.quiet_hours_start || null, quietHoursEnd: body.quiet_hours_end || null,
     quietHoursTimezone: body.quiet_hours_timezone ?? "UTC", approvedActionsJson: JSON.stringify(grantConfig.approvedActions),
-    maxRunCredits: grantConfig.maxRunCredits, enabled: body.enabled !== false, createdAt: now, createdByUserId: getCallerIdentity(c).userId || null,
+    maxRunCredits: grantConfig.maxRunCredits, enabled, createdAt: now, createdByUserId: getCallerIdentity(c).userId || null,
     workflowTemplateId,
   });
   if (!inserted) return c.json({ error_code: "scheduled_job_id_conflict" }, 409);
 
-  await fireScheduledJobEvent(c.env, spaceId, owned.tenantId, "scheduled_job.created", id, body.project_id, {
-    name: body.name,
-    cron_expression: body.cron_expression,
-  });
+  // A dormant workflow must not wake a script through a scheduled_job.created trigger.
+  // Explicit activation still emits the existing scheduled_job.enabled event.
+  if (enabled) {
+    await fireScheduledJobEvent(c.env, spaceId, owned.tenantId, "scheduled_job.created", id, body.project_id, {
+      name: body.name,
+      cron_expression: body.cron_expression,
+    });
+  }
 
   return c.json({
     id, name: body.name, cron_expression: body.cron_expression, script_name: body.script_name ?? "",
     quiet_hours_start: body.quiet_hours_start || null, quiet_hours_end: body.quiet_hours_end || null, quiet_hours_timezone: body.quiet_hours_timezone ?? "UTC",
     project_id: body.project_id, agent_id: body.agent_id ?? null, goal: body.goal ?? null,
     approved_actions: grantConfig.approvedActions, max_run_credits: grantConfig.maxRunCredits,
-    enabled: body.enabled !== false, last_run_at: null, created_at: now, workflow_template_id: workflowTemplateId,
+    enabled, last_run_at: null, created_at: now, workflow_template_id: workflowTemplateId,
   }, 201);
 });
 
