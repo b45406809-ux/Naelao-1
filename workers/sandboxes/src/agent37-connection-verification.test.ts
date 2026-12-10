@@ -248,3 +248,72 @@ describe("Agent37 connection verification", () => {
     expect(f.writes).toHaveLength(0);
   });
 });
+
+describe("Agent37 provider usage changed-credential and outage branches", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const usageBody = { from:"2026-11-01",to:"2026-11-02",total_micros:1,by_integration:{compute:{cost_micros:1}} };
+  async function verifiedSetup() {
+    const f = await setup();
+    f.connection.credential_check_status = "verified";
+    f.connection.control_plane_verified_at = new Date().toISOString();
+    return f;
+  }
+
+  it.each([
+    { name: "the credentials are replaced", mutate: async (connection: Record<string, unknown>) => {
+      const replaced = await sealConnection(secret, "tenant-a", "user-a", "connection-a", JSON.stringify({ apiKey: "rotated-api", instanceKey: "rotated-instance" }));
+      connection.credential_ciphertext = replaced.ciphertext; connection.credential_iv = replaced.iv; } },
+    { name: "the connection is re-verified", mutate: async (connection: Record<string, unknown>) => {
+      connection.control_plane_verified_at = new Date(Date.now() + 1000).toISOString(); } },
+    { name: "the control-plane check fails", mutate: async (connection: Record<string, unknown>) => {
+      connection.credential_check_status = "failed"; } },
+  ])("does not return or persist usage when $name during the provider read", async ({ mutate }) => {
+    const f = await verifiedSetup();
+    vi.stubGlobal("fetch", vi.fn(async () => { await mutate(f.connection); return Response.json(usageBody); }));
+
+    const response = await f.getUsage("2026-11-01","2026-11-02");
+
+    expect(response.status).toBe(409);
+    const text = await response.text();
+    expect(JSON.parse(text)).toMatchObject({ error_code: "provider_connection_changed_during_usage_read" });
+    expect(text).not.toContain("total_micros");
+    expect(f.writes).toHaveLength(0);
+  });
+
+  it.each([
+    { name: "a provider HTTP 503", respond: () => Response.json({ error: "down" }, { status: 503 }), detail: "agent37_http_503" },
+    { name: "a provider HTTP 401", respond: () => Response.json({ error: "unauthorized" }, { status: 401 }), detail: "agent37_http_401" },
+    { name: "a network failure", respond: () => { throw new TypeError("fetch failed"); }, detail: "agent37_usage_unavailable" },
+    { name: "a malformed usage response", respond: () => Response.json({ from:"2026-11-01",to:"2026-11-02",by_integration:[] }), detail: "agent37_usage_response_invalid" },
+  ])("reports $name as agent37_usage_unavailable without persisting a snapshot or exposing credentials", async ({ respond, detail }) => {
+    const f = await verifiedSetup();
+    const fetcher = vi.fn(async () => respond());
+    vi.stubGlobal("fetch", fetcher);
+
+    const response = await f.getUsage("2026-11-01","2026-11-02");
+
+    expect(response.status).toBe(502);
+    const text = await response.text();
+    expect(JSON.parse(text)).toMatchObject({ error_code: "agent37_usage_unavailable" });
+    expect(text).toContain(detail);
+    expect(text).not.toContain("agent37-api-secret");
+    expect(text).not.toContain("agent37-instance-secret");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(f.writes).toHaveLength(0);
+  });
+
+  it("refuses a stored credential record that cannot be opened for this owner before any provider read", async () => {
+    const f = await verifiedSetup();
+    const foreign = await sealConnection(secret, "tenant-a", "user-b", "connection-a", JSON.stringify({ apiKey: "foreign-api", instanceKey: "foreign-instance" }));
+    f.connection.credential_ciphertext = foreign.ciphertext; f.connection.credential_iv = foreign.iv;
+    const fetcher = vi.fn(async () => Response.json(usageBody));
+    vi.stubGlobal("fetch", fetcher);
+
+    const response = await f.getUsage("2026-11-01","2026-11-02");
+
+    expect(response.status).toBe(502);
+    expect(await response.json()).toMatchObject({ error_code: "agent37_usage_unavailable" });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(f.writes).toHaveLength(0);
+  });
+});

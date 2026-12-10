@@ -1149,3 +1149,95 @@ describe("Sandboxes pre-dispatch validation", () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 });
+
+describe("Sandboxes operator template persistence branches", () => {
+  const secret = "sandbox-template-persistence-secret";
+  const operatorSecret = "synthetic-runtime-operator-secret";
+  /** Records batched statements; can report no matched template row or fail the whole batch. */
+  class ScriptedTemplateD1 {
+    readonly batchCalls: Array<{ sql: string; values: unknown[] }> = [];
+    constructor(private readonly mode: "missing" | "unavailable") {}
+    prepare(sql: string) {
+      let values: unknown[] = [];
+      const statement = { sql, get values() { return values; }, bind(...bound: unknown[]) { values = bound; return statement; } };
+      return statement;
+    }
+    async batch(statements: Array<{ sql: string; values: unknown[] }>) {
+      for (const statement of statements) this.batchCalls.push({ sql: statement.sql, values: [...statement.values] });
+      if (this.mode === "unavailable") throw new Error("simulated D1 unavailable");
+      return statements.map(() => ({ success: true, meta: { changes: 0 } }));
+    }
+  }
+  const send = async (db: ScriptedTemplateD1, action: "verify" | "disable", body?: string) => app.fetch(new Request(`https://sandbox/operator/templates/node/2026-11/${action}`, {
+    method: "POST",
+    headers: {
+      "x-naelao-tenant-id": "tenant_1", "x-naelao-user-id": "user_1", "x-naelao-role": "member",
+      "x-naelao-internal-token": await mintInternalToken(secret, "tenant_1"),
+      "x-runtime-operator-secret": operatorSecret, "x-runtime-operator-id": "synthetic-operator",
+      ...(body ? { "content-type": "application/json" } : {}),
+    },
+    ...(body ? { body } : {}),
+  }), { PLATFORM_DB: db as never, PLATFORM_SECRET: secret, SANDBOX_RUNTIME_OPERATOR_SECRET: operatorSecret });
+  const evidence = JSON.stringify({ digest: `sha256:${"a".repeat(64)}`, constraints: { provider: "agent37", region: "us", instanceType: "default",
+    capabilities: ["exec", "files"], resources: [{ cpu: 2, memoryMiB: 4096, minDiskGiB: 2, maxDiskGiB: 12 }] },
+    evidenceUrls: ["https://www.agent37.com/docs/agents-api/instances/create"], validUntil: new Date(Date.now() + 24 * 60 * 60_000).toISOString() });
+
+  it("returns template_not_found when disable matches no enabled template version, without an audit row taking effect", async () => {
+    const db = new ScriptedTemplateD1("missing");
+    const response = await send(db, "disable");
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({ error_code: "template_not_found" });
+    expect(db.batchCalls).toHaveLength(2);
+    // The audit insert is conditional on a disabled row existing, so it cannot record a phantom disable.
+    expect(db.batchCalls[1]?.sql).toContain("WHERE EXISTS (SELECT 1 FROM sandbox_template_versions WHERE template_id=? AND version=? AND status='disabled')");
+  });
+
+  it("returns template_audit_persistence_failed when the disable batch cannot be written", async () => {
+    const db = new ScriptedTemplateD1("unavailable");
+    const response = await send(db, "disable");
+    expect(response.status).toBe(500);
+    expect(await response.json()).toMatchObject({ error_code: "template_audit_persistence_failed" });
+  });
+
+  it("returns template_verification_persistence_failed when the verified template and audit cannot be written together", async () => {
+    const db = new ScriptedTemplateD1("unavailable");
+    const response = await send(db, "verify", evidence);
+    expect(response.status).toBe(500);
+    expect(await response.json()).toMatchObject({ error_code: "template_verification_persistence_failed" });
+    expect(db.batchCalls.map(call => call.sql)).toEqual([
+      expect.stringContaining("INSERT INTO sandbox_template_versions"),
+      expect.stringContaining("INSERT INTO sandbox_template_audit"),
+    ]);
+  });
+});
+
+describe("Sandboxes provider cost receipt summary filters", () => {
+  const secret = "sandbox-receipt-filter-secret";
+  const operatorSecret = "synthetic-billing-operator-secret";
+  const summarize = async (query: string) => {
+    const db = new NoAccessD1();
+    const response = await app.fetch(new Request(`https://sandbox/ops/provider-cost-receipts?${query}`, {
+      headers: { "x-naelao-tenant-id": "tenant_1", "x-naelao-user-id": "user_1", "x-naelao-role": "owner",
+        "x-naelao-internal-token": await mintInternalToken(secret, "tenant_1"), "x-sandbox-billing-operator-key": operatorSecret },
+    }), { PLATFORM_DB: db as unknown as D1Database, PLATFORM_SECRET: secret, SANDBOX_BILLING_OPERATOR_SECRET: operatorSecret });
+    return { response, db };
+  };
+
+  it.each([
+    { name: "a missing provider", query: "periodStart=2026-11-01&periodEnd=2026-12-01" },
+    { name: "a missing period start", query: "provider=agent37&periodEnd=2026-12-01" },
+    { name: "a missing period end", query: "provider=agent37&periodStart=2026-11-01" },
+    { name: "an unknown provider", query: "provider=unknown-cloud&periodStart=2026-11-01&periodEnd=2026-12-01" },
+    { name: "an unparseable period start", query: "provider=agent37&periodStart=not-a-date&periodEnd=2026-12-01" },
+    { name: "an over-long period value", query: `provider=agent37&periodStart=2026-11-01${"0".repeat(40)}&periodEnd=2026-12-01` },
+    { name: "a period that ends before it starts", query: "provider=agent37&periodStart=2026-12-01&periodEnd=2026-11-01" },
+    { name: "an empty period", query: "provider=agent37&periodStart=2026-11-01&periodEnd=2026-11-01" },
+    { name: "a lower-case currency", query: "provider=agent37&periodStart=2026-11-01&periodEnd=2026-12-01&currency=usd" },
+    { name: "a non-ISO currency", query: "provider=agent37&periodStart=2026-11-01&periodEnd=2026-12-01&currency=DOLLARS" },
+  ])("rejects $name with provider_cost_summary_invalid before reading receipts", async ({ query }) => {
+    const { response, db } = await summarize(query);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error_code: "provider_cost_summary_invalid" });
+    expect(db.calls).toBe(0);
+  });
+});

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mintInternalToken } from "@naelao/http";
 import { sealConnection } from "./connection-crypto.js";
+import { sealSandboxRecord } from "./record-crypto.js";
 import { projectAccountName } from "@naelao/sandboxes-core";
 import app from "./index.js";
 
@@ -25,6 +26,7 @@ class RuntimeDb {
   computer:Record<string,unknown>;
   connectionStatus="configured_unverified";
   failNextBatch=false;
+  loseNextClaim=false;
   workspaceErased=false;
   constructor(row:Record<string,unknown>){this.computer=row;}
   prepare(sql:string){return new Statement(this,sql);}
@@ -80,7 +82,17 @@ class RuntimeDb {
       if(this.operations.has(key))throw new Error("duplicate operation key");
       this.operations.set(key,row);
     }else if(sql.includes("UPDATE sandbox_operations SET status='running'")){
-      const row=[...this.operations.values()].find(item=>item.id===v[2]);if(row)row.status="running";else changes=0;
+      const row=[...this.operations.values()].find(item=>item.id===v[2]);
+      if(this.loseNextClaim){this.loseNextClaim=false;changes=0;}else if(row)row.status="running";else changes=0;
+    }else if(sql.includes("UPDATE sandbox_operations SET status='conflicted'")){
+      const row=[...this.operations.values()].find(item=>item.id===v[1]&&item.status==="pending");
+      if(row){row.status="conflicted";row.error_code=sql.match(/error_code='([^']+)'/)?.[1]??null;}else changes=0;
+    }else if(sql.includes("UPDATE sandbox_allocations SET status='error'")||sql.includes("UPDATE sandbox_allocations SET status='unknown'")){
+      if(this.allocation&&this.allocation.id===v[1]&&this.allocation.status==="intent")this.allocation={...this.allocation,status:sql.includes("'error'")?"error":"unknown"};else changes=0;
+    }else if(sql.includes("UPDATE sandbox_computers SET state='configured',active_operation_id=NULL")){
+      if(this.computer.active_operation_id===v[2])this.computer={...this.computer,state:"configured",active_operation_id:null};else changes=0;
+    }else if(sql.includes("UPDATE sandbox_connections SET execution_key_check_status='failed'")){
+      this.computer={...this.computer,execution_key_check_status:"failed",execution_key_check_error_code:v[0]};
     }else if(sql.includes("UPDATE sandbox_operations SET status='complete'")){
       const row=[...this.operations.values()].find(item=>item.id===v[2]);if(row){row.status="complete";row.result_json=v[0];row.error_code=null;}
     }else if(sql.includes("UPDATE sandbox_operations SET status='failed'")){
@@ -123,7 +135,7 @@ class RuntimeDb {
     }else if(sql.includes("UPDATE sandbox_executions SET status=?")){
       const row=this.executions.get(String(v[8]));if(row){row.status=v[0];row.exit_code=v[1];row.truncated=v[2];row.publication_id=v[3];row.workspace_state=v[4];row.result_ciphertext=v[5];row.result_iv=v[6];}
     }else if(sql.includes("UPDATE sandbox_computers SET state='recovery_required'")){
-      this.computer={...this.computer,state:"recovery_required"};
+      this.computer={...this.computer,state:"recovery_required",...(sql.includes("active_operation_id=NULL")?{active_operation_id:null}:{})};
     }else if(sql.includes("UPDATE sandbox_artifact_transfers SET status='failed'")){
       const row=this.transfers.get(String(v[2]));if(row){row.status="failed";row.error_code=v[0];row.updated_at=v[1];}
     }else if(sql.includes("UPDATE sandbox_artifact_transfers SET")){
@@ -976,5 +988,792 @@ describe("Agent37 runtime caller",()=>{
       expect(await (await f.send("/computers/computer-a/artifacts","POST",JSON.stringify({direction:"import",paths:["a.txt"]}),{"idempotency-key":"xfer","x-naelao-project-id":"project-a"})).json())
         .toMatchObject({error_code:"shared_computer_artifact_transfer_unsupported"});
     });
+  });
+});
+
+describe("Agent37 start/sleep journal and provider outcome branches",()=>{
+  afterEach(()=>vi.unstubAllGlobals());
+  const instance="https://api.agent37.com/v1/instances/ab12cd34ef";
+  const transitions=[
+    {action:"start",state:"sleeping",allocationStatus:"sleeping",target:"running"},
+    {action:"sleep",state:"running",allocationStatus:"active",target:"sleeping"},
+  ] as const;
+  async function transitionFixture(action:"start"|"sleep"){
+    const spec=transitions.find(item=>item.action===action)!;
+    const f=await setup({state:"running"});
+    f.db.computer={...f.db.computer,state:spec.state};
+    f.db.allocation={...f.db.allocation!,status:spec.allocationStatus};
+    return {f,spec};
+  }
+  const operationFor=(f:Awaited<ReturnType<typeof setup>>,key:string)=>f.db.operations.get(`tenant-a:${key}`);
+
+  it.each(transitions)("$action reports computer_state_conflict and marks its journal row conflicted when another transition holds the computer",async({action})=>{
+    const {f,spec}=await transitionFixture(action);
+    f.db.computer={...f.db.computer,active_operation_id:"op-in-flight"};
+    const dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});
+    vi.stubGlobal("fetch",dispatch as typeof fetch);
+
+    const response=await f.send(`/computers/computer-a/${action}`,"POST","{}",{"idempotency-key":`race-${action}`});
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"computer_state_conflict"});
+    // The reservation insert is journaled, then fenced as conflicted rather than left pending.
+    expect(operationFor(f,`race-${action}`)).toMatchObject({operation:action,status:"conflicted",error_code:"computer_state_conflict"});
+    expect(f.db.computer).toMatchObject({state:spec.state,active_operation_id:"op-in-flight"});
+    expect(f.db.allocation).toMatchObject({status:spec.allocationStatus,generation:1});
+    expect(dispatch).not.toHaveBeenCalled();
+
+    // A replay of the same key returns the stored conflicted receipt without a second reservation.
+    const replay=await f.send(`/computers/computer-a/${action}`,"POST","{}",{"idempotency-key":`race-${action}`});
+    expect(replay.status).toBe(202);
+    expect(await replay.json()).toMatchObject({operation:{type:action,status:"conflicted",errorCode:"computer_state_conflict"}});
+    expect(f.db.operations.size).toBe(1);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each(transitions)("$action returns operation_journal_conflict without dispatch when the reservation batch fails",async({action})=>{
+    const {f,spec}=await transitionFixture(action);
+    f.db.failNextBatch=true;
+    const dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});
+    vi.stubGlobal("fetch",dispatch as typeof fetch);
+
+    const response=await f.send(`/computers/computer-a/${action}`,"POST","{}",{"idempotency-key":`journal-${action}`});
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"operation_journal_conflict"});
+    expect(f.db.operations.size).toBe(0);
+    expect(f.db.computer).toMatchObject({state:spec.state,active_operation_id:null});
+    expect(f.db.allocation).toMatchObject({status:spec.allocationStatus});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each(transitions)("$action returns operation_claim_lost without dispatch when its pending row is claimed elsewhere",async({action})=>{
+    const {f}=await transitionFixture(action);
+    f.db.loseNextClaim=true;
+    const dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});
+    vi.stubGlobal("fetch",dispatch as typeof fetch);
+
+    const response=await f.send(`/computers/computer-a/${action}`,"POST","{}",{"idempotency-key":`claim-${action}`});
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"operation_claim_lost"});
+    expect(operationFor(f,`claim-${action}`)).toMatchObject({status:"pending"});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  const outcomes=[
+    {name:"provider HTTP 500",post:500,observed:null,code:"agent37_http_500"},
+    {name:"provider HTTP 402",post:402,observed:null,code:"agent37_http_402"},
+    {name:"provider HTTP 400",post:400,observed:null,code:"agent37_http_400"},
+    {name:"network failure",post:"throw",observed:null,code:"agent37_transition_outcome_unknown"},
+    {name:"accepted request but unchanged provider state",post:200,observed:"unchanged",code:"agent37_transition_outcome_unknown"},
+    {name:"accepted request but provider inspect failure",post:200,observed:503,code:"agent37_http_503"},
+  ] as const;
+  const cases=transitions.flatMap(transition=>outcomes.map(outcome=>({...transition,...outcome})));
+
+  it.each(cases)("$action journals $name as indeterminate ($code) and fences the computer for owner reconciliation",async({action,state,allocationStatus,post,observed,code})=>{
+    const {f}=await transitionFixture(action);
+    const requests:string[]=[];
+    vi.stubGlobal("fetch",vi.fn(async(input:URL|RequestInfo,init?:RequestInit)=>{
+      const method=init?.method??"GET",url=String(input);requests.push(`${method} ${url}`);
+      if(method==="POST"&&url===`${instance}/${action}`){
+        if(post==="throw")throw new TypeError("network connection lost");
+        return Response.json({},{status:post});
+      }
+      if(method==="GET"&&url===instance){
+        if(typeof observed==="number")return Response.json({},{status:observed});
+        return Response.json({status:state});
+      }
+      throw new Error("unexpected provider dispatch");
+    }) as typeof fetch);
+
+    const response=await f.send(`/computers/computer-a/${action}`,"POST","{}",{"idempotency-key":`outcome-${action}`});
+
+    expect(response.status).toBe(202);
+    const body=await response.json() as {operation:{id:string}};
+    expect(body).toMatchObject({operation:{id:expect.any(String),type:action,status:"indeterminate",errorCode:code}});
+    // Even provider 4xx codes are not treated as no-effect for transitions: the owner must confirm.
+    expect(operationFor(f,`outcome-${action}`)).toMatchObject({id:body.operation.id,operation:action,status:"indeterminate",error_code:code});
+    expect(f.db.computer).toMatchObject({state:"recovery_required",active_operation_id:body.operation.id});
+    expect(f.db.allocation).toMatchObject({id:"allocation-a",status:allocationStatus,generation:1});
+    expect(requests[0]).toBe(`POST ${instance}/${action}`);
+    expect(requests.filter(request=>request.startsWith("POST"))).toHaveLength(1);
+
+    // Replaying the key returns the journaled indeterminate receipt without another provider request.
+    const before=requests.length;
+    const replay=await f.send(`/computers/computer-a/${action}`,"POST","{}",{"idempotency-key":`outcome-${action}`});
+    expect(replay.status).toBe(202);
+    expect(await replay.json()).toMatchObject({operation:{id:body.operation.id,status:"indeterminate",errorCode:code}});
+    expect(requests).toHaveLength(before);
+
+    // A fresh key cannot start another transition while the computer awaits reconciliation.
+    const fresh=await f.send(`/computers/computer-a/${action}`,"POST","{}",{"idempotency-key":`outcome-${action}-fresh`});
+    expect(fresh.status).toBe(409);
+    expect(requests).toHaveLength(before);
+  });
+});
+
+describe("Agent37 first start provider failure branches",()=>{
+  afterEach(()=>vi.unstubAllGlobals());
+  const startBody=JSON.stringify({providerBillingConsent:true});
+
+  it.each([
+    {status:400,code:"agent37_http_400"},
+    {status:402,code:"agent37_http_402"},
+  ])("releases the journaled create on known no-effect $code and lets a new key retry",async({status,code})=>{
+    const f=await setup();
+    const fetcher=vi.fn(async()=>Response.json({error:"refused"},{status}));
+    vi.stubGlobal("fetch",fetcher as typeof fetch);
+
+    const response=await f.send("/computers/computer-a/start","POST",startBody,{"idempotency-key":`refused-${status}`});
+
+    expect(response.status).toBe(502);
+    expect(await response.json()).toMatchObject({error_code:"agent37_create_refused"});
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(f.db.operations.get(`tenant-a:refused-${status}`)).toMatchObject({status:"failed",error_code:code});
+    expect(f.db.allocation).toMatchObject({status:"error",external_id:null,generation:1});
+    expect(f.db.computer).toMatchObject({state:"configured",active_operation_id:null});
+    expect(f.db.deletions.size).toBe(0);
+  });
+
+  it.each([
+    {name:"provider HTTP 500",respond:()=>Response.json({},{status:500}),code:"agent37_http_500"},
+    {name:"network failure",respond:()=>{throw new TypeError("socket hang up");},code:"agent37_create_outcome_unknown"},
+    {name:"malformed instance id",respond:()=>Response.json({id:"NOT-VALID"},{status:201}),code:"agent37_invalid_instance_response"},
+  ])("journals $name as indeterminate and requires read-only reconciliation",async({respond,code})=>{
+    const f=await setup();
+    const fetcher=vi.fn(async()=>respond());
+    vi.stubGlobal("fetch",fetcher as typeof fetch);
+
+    const response=await f.send("/computers/computer-a/start","POST",startBody,{"idempotency-key":"create-unknown"});
+
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({operation:{type:"start",status:"indeterminate",errorCode:code,reconciliation:"read_only_provider_discovery"}});
+    expect(f.db.operations.get("tenant-a:create-unknown")).toMatchObject({status:"indeterminate",error_code:code});
+    expect(f.db.allocation).toMatchObject({status:"unknown",external_id:null});
+    expect(f.db.computer).toMatchObject({state:"recovery_required"});
+    expect(fetcher).toHaveBeenCalledTimes(1);
+
+    const replay=await f.send("/computers/computer-a/start","POST",startBody,{"idempotency-key":"create-unknown"});
+    expect(replay.status).toBe(202);
+    expect(await replay.json()).toMatchObject({operation:{status:"indeterminate",errorCode:code}});
+    const fresh=await f.send("/computers/computer-a/start","POST",startBody,{"idempotency-key":"create-unknown-fresh"});
+    expect(fresh.status).toBe(409);
+    expect(await fresh.json()).toMatchObject({error_code:"allocation_reconciliation_required"});
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it("fails admission and keeps the allocation reachable when the provider image digest does not match",async()=>{
+    const f=await setup(),requests:string[]=[];
+    vi.stubGlobal("fetch",vi.fn(async(input:URL|RequestInfo,init?:RequestInit)=>{
+      const url=String(input),method=init?.method??"GET";requests.push(`${method} ${url}`);
+      if(url==="https://api.agent37.com/v1/instances"&&method==="POST")return Response.json({id:"ab12cd34ef"},{status:201});
+      if(url==="https://api.agent37.com/v1/instances/ab12cd34ef")return Response.json({id:"ab12cd34ef",status:"running",image_digest:`sha256:${"b".repeat(64)}`});
+      throw new Error("unexpected provider dispatch");
+    }) as typeof fetch);
+
+    const response=await f.send("/computers/computer-a/start","POST",startBody,{"idempotency-key":"digest-mismatch"});
+
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({operation:{status:"failed",errorCode:"agent37_image_digest_unconfirmed",allocation:{generation:1,externalId:"ab12cd34ef"}}});
+    expect(f.db.operations.get("tenant-a:digest-mismatch")).toMatchObject({status:"failed",error_code:"agent37_image_digest_unconfirmed"});
+    expect(f.db.computer).toMatchObject({state:"recovery_required",active_operation_id:null});
+    expect(f.db.allocation).toMatchObject({external_id:"ab12cd34ef",status:"active",image_digest:`sha256:${"b".repeat(64)}`});
+    expect(f.db.computer.execution_key_check_status).toBe("not_checked");
+    // The instance plane is never contacted with the execution key for an unadmitted image.
+    expect(requests.some(request=>request.includes(".agent37.app/"))).toBe(false);
+  });
+
+  it("records a failed execution-key check without exposing the key and fails admission",async()=>{
+    const f=await setup();
+    vi.stubGlobal("fetch",vi.fn(async(input:URL|RequestInfo,init?:RequestInit)=>{
+      const url=String(input),method=init?.method??"GET";
+      if(url==="https://api.agent37.com/v1/instances"&&method==="POST")return Response.json({id:"ab12cd34ef",image_digest:digest},{status:201});
+      if(url==="https://api.agent37.com/v1/instances/ab12cd34ef")return Response.json({id:"ab12cd34ef",status:"running",image_digest:digest});
+      if(url.startsWith("https://ab12cd34ef.agent37.app/"))return Response.json({error:"unauthorized"},{status:401});
+      throw new Error("unexpected provider dispatch");
+    }) as typeof fetch);
+
+    const response=await f.send("/computers/computer-a/start","POST",startBody,{"idempotency-key":"key-check-failed"});
+
+    expect(response.status).toBe(202);
+    const text=await response.text();
+    expect(JSON.parse(text)).toMatchObject({operation:{status:"failed",errorCode:"agent37_execution_key_check_failed",allocation:{externalId:"ab12cd34ef"}}});
+    expect(text).not.toContain("instance-secret");
+    expect(text).not.toContain("control-secret");
+    expect(f.db.computer).toMatchObject({execution_key_check_status:"failed",state:"recovery_required",active_operation_id:null});
+    expect(String(f.db.computer.execution_key_check_error_code)).toMatch(/^agent37_/);
+    expect(f.db.operations.get("tenant-a:key-check-failed")).toMatchObject({status:"failed",error_code:"agent37_execution_key_check_failed"});
+    expect(f.db.allocation).toMatchObject({external_id:"ab12cd34ef",status:"active"});
+  });
+
+  it("returns operation_claim_lost without a paid create when the journaled start is claimed elsewhere",async()=>{
+    const f=await setup();
+    f.db.loseNextClaim=true;
+    const fetcher=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});
+    vi.stubGlobal("fetch",fetcher as typeof fetch);
+
+    const response=await f.send("/computers/computer-a/start","POST",startBody,{"idempotency-key":"create-claim-lost"});
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"operation_claim_lost"});
+    expect(f.db.operations.get("tenant-a:create-claim-lost")).toMatchObject({status:"pending"});
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
+describe("Agent37 transition reconciliation refusal and race branches",()=>{
+  afterEach(()=>vi.unstubAllGlobals());
+  const operationId="op-transition-x";
+  async function reconcileFixture(input:{operation?:string;status?:string;allocationStatus?:string}={}){
+    const operation=input.operation??"sleep";
+    const f=await setup({state:"running"});
+    f.db.computer={...f.db.computer,state:"recovery_required",active_operation_id:operationId};
+    f.db.allocation={...f.db.allocation!,status:input.allocationStatus??(operation==="start"?"sleeping":"active"),operation_id:"op-original-create"};
+    f.db.operations.set("tenant-a:transition-x",{id:operationId,tenant_id:"tenant-a",computer_id:"computer-a",operation,
+      idempotency_key:"transition-x",payload_hash:"hash",status:input.status??"indeterminate",generation:1,error_code:"agent37_transition_outcome_unknown"});
+    return f;
+  }
+  const reconcile=(f:Awaited<ReturnType<typeof setup>>,id=operationId)=>
+    f.send(`/computers/computer-a/operations/${id}/reconcile`,"POST",JSON.stringify({confirm:true}));
+  const noDispatch=()=>{const dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});vi.stubGlobal("fetch",dispatch as typeof fetch);return dispatch;};
+
+  it("returns operation_not_found for an unknown operation id without inspecting the provider",async()=>{
+    const f=await reconcileFixture(),dispatch=noDispatch();
+    const response=await reconcile(f,"op-missing");
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({error_code:"operation_not_found"});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {operation:"sleep",status:"complete"},
+    {operation:"sleep",status:"failed"},
+    {operation:"sleep",status:"pending"},
+    {operation:"sleep",status:"running"},
+    {operation:"sleep",status:"conflicted"},
+    {operation:"start",status:"complete"},
+    {operation:"delete",status:"indeterminate"},
+    {operation:"execute",status:"indeterminate"},
+  ])("refuses a $status $operation operation as transition_not_reconcilable before provider inspection",async({operation,status})=>{
+    const f=await reconcileFixture({operation,status}),dispatch=noDispatch();
+    const before=structuredClone(f.db.computer);
+    const response=await reconcile(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"transition_not_reconcilable"});
+    expect(f.db.computer).toEqual(before);
+    expect(f.db.operations.get("tenant-a:transition-x")).toMatchObject({status});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {name:"computer is no longer in recovery",patch:{state:"running"}},
+    {name:"another operation holds the computer",patch:{active_operation_id:"op-other"}},
+    {name:"allocation generation advanced",patch:{allocation_generation:2}},
+  ])("refuses with transition_reconciliation_fence_changed when the $name",async({patch})=>{
+    const f=await reconcileFixture(),dispatch=noDispatch();
+    f.db.computer={...f.db.computer,...patch};
+    const response=await reconcile(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"transition_reconciliation_fence_changed"});
+    expect(f.db.operations.get("tenant-a:transition-x")).toMatchObject({status:"indeterminate"});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {name:"allocation already moved to the target state",patch:{status:"sleeping"}},
+    {name:"allocation was created by this operation",patch:{operation_id:operationId}},
+    {name:"allocation belongs to another connection",patch:{connection_id:"connection-b"}},
+    {name:"allocation has no provider identity",patch:{external_id:null}},
+    {name:"allocation image digest differs from the template",patch:{image_digest:`sha256:${"c".repeat(64)}`}},
+    {name:"allocation is missing",patch:null},
+  ])("refuses with transition_allocation_fence_changed when the $name",async({patch})=>{
+    const f=await reconcileFixture(),dispatch=noDispatch();
+    f.db.allocation=patch===null?null:{...f.db.allocation!,...patch};
+    const response=await reconcile(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"transition_allocation_fence_changed"});
+    expect(f.db.computer).toMatchObject({state:"recovery_required",active_operation_id:operationId});
+    expect(f.db.operations.get("tenant-a:transition-x")).toMatchObject({status:"indeterminate"});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("requires a verified execution key before inspecting a transition",async()=>{
+    const f=await reconcileFixture(),dispatch=noDispatch();
+    f.db.computer={...f.db.computer,execution_key_check_status:"failed"};
+    const response=await reconcile(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"agent37_execution_key_not_verified"});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {name:"provider HTTP 503",respond:()=>Response.json({},{status:503}),code:"agent37_http_503"},
+    {name:"network failure",respond:()=>{throw new TypeError("fetch failed");},code:"agent37_transition_inspection_unavailable"},
+  ])("keeps the transition indeterminate when inspection fails with $name",async({respond,code})=>{
+    const f=await reconcileFixture();
+    const fetcher=vi.fn(async(_input:URL|RequestInfo,init?:RequestInit)=>{expect(init?.method??"GET").toBe("GET");return respond();});
+    vi.stubGlobal("fetch",fetcher as typeof fetch);
+    const response=await reconcile(f);
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({operation:{id:operationId,status:"indeterminate",errorCode:code,actionReplayed:false}});
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(f.db.computer).toMatchObject({state:"recovery_required",active_operation_id:operationId});
+    expect(f.db.allocation).toMatchObject({status:"active"});
+    expect(f.db.operations.get("tenant-a:transition-x")).toMatchObject({status:"indeterminate"});
+  });
+
+  it.each([
+    {name:"the owner revokes the connection",mutate:(f:Awaited<ReturnType<typeof setup>>)=>{f.db.connectionStatus="revoked";}},
+    {name:"another operation takes the computer",mutate:(f:Awaited<ReturnType<typeof setup>>)=>{f.db.computer={...f.db.computer,active_operation_id:"op-other"};}},
+    {name:"the computer leaves recovery",mutate:(f:Awaited<ReturnType<typeof setup>>)=>{f.db.computer={...f.db.computer,state:"deleting"};}},
+    {name:"the operation is resolved elsewhere",mutate:(f:Awaited<ReturnType<typeof setup>>)=>{f.db.operations.get("tenant-a:transition-x")!.status="complete";}},
+    {name:"the allocation status changes",mutate:(f:Awaited<ReturnType<typeof setup>>)=>{f.db.allocation={...f.db.allocation!,status:"sleeping"};}},
+    {name:"the allocation is replaced",mutate:(f:Awaited<ReturnType<typeof setup>>)=>{f.db.allocation={...f.db.allocation!,id:"allocation-b"};}},
+    {name:"the allocation image digest changes",mutate:(f:Awaited<ReturnType<typeof setup>>)=>{f.db.allocation={...f.db.allocation!,image_digest:`sha256:${"d".repeat(64)}`};}},
+  ])("does not commit a matching inspection when $name during the provider read",async({mutate})=>{
+    const f=await reconcileFixture();
+    const batch=vi.spyOn(f.db,"batch");
+    const fetcher=vi.fn(async()=>{mutate(f);return Response.json({id:"ab12cd34ef",status:"sleeping",image_digest:digest});});
+    vi.stubGlobal("fetch",fetcher as typeof fetch);
+    const response=await reconcile(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"transition_reconciliation_fence_changed"});
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(batch).not.toHaveBeenCalled();
+  });
+});
+
+describe("Agent37 execution allocation, journal and receipt branches",()=>{
+  afterEach(()=>vi.unstubAllGlobals());
+  const body=JSON.stringify({command:"printf",args:["ok"],timeoutMs:5000});
+  const noDispatch=()=>{const dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});vi.stubGlobal("fetch",dispatch as typeof fetch);return dispatch;};
+
+  it.each([
+    {name:"no current allocation",allocation:null,state:"running"},
+    {name:"a sleeping allocation",allocation:{status:"sleeping"},state:"running"},
+    {name:"an allocation without provider identity",allocation:{external_id:null},state:"running"},
+    {name:"an unknown allocation",allocation:{status:"unknown"},state:"running"},
+    {name:"a computer in recovery",allocation:{},state:"recovery_required"},
+    {name:"a sleeping computer",allocation:{},state:"sleeping"},
+  ])("refuses execution on $name before journaling or dispatch",async({allocation,state})=>{
+    const f=await setup({state:"running"}),dispatch=noDispatch();
+    f.db.allocation=allocation===null?null:{...f.db.allocation!,...allocation};
+    f.db.computer={...f.db.computer,state};
+    const response=await f.send("/computers/computer-a/executions","POST",body,{"idempotency-key":"exec-guard"});
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"computer_not_running"});
+    expect(f.db.executions.size).toBe(0);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("requires a verified execution key before journaling a command",async()=>{
+    const f=await setup({state:"running",executionKey:"failed"}),dispatch=noDispatch();
+    const response=await f.send("/computers/computer-a/executions","POST",body,{"idempotency-key":"exec-key"});
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"agent37_execution_key_not_verified"});
+    expect(f.db.executions.size).toBe(0);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("returns execution_journal_failed without dispatch when the execution journal is unavailable",async()=>{
+    const f=await setup({state:"running"}),dispatch=noDispatch();
+    const original=f.db.run.bind(f.db);
+    vi.spyOn(f.db,"run").mockImplementation((sql:string,values:unknown[])=>{
+      if(sql.includes("INSERT INTO sandbox_executions"))throw new Error("simulated D1 unavailable");
+      return original(sql,values);
+    });
+    const response=await f.send("/computers/computer-a/executions","POST",body,{"idempotency-key":"exec-journal-down"});
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({error_code:"execution_journal_failed"});
+    expect(f.db.executions.size).toBe(0);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {name:"the same payload",samePayload:true,status:202,code:null},
+    {name:"a different payload",samePayload:false,status:409,code:"idempotency_conflict"},
+  ])("resolves a concurrent journal insert for $name without a second dispatch",async({samePayload,status,code})=>{
+    const f=await setup({state:"running"}),dispatch=noDispatch();
+    const original=f.db.run.bind(f.db);
+    vi.spyOn(f.db,"run").mockImplementation((sql:string,values:unknown[])=>{
+      if(sql.includes("INSERT INTO sandbox_executions")){
+        // Another request with the same key won the unique insert first.
+        f.db.executions.set("exec-raced",{id:"exec-raced",computer_id:"computer-a",idempotency_key:"exec-race",
+          payload_hash:samePayload?values[5]:"different-hash",status:"running",result_ciphertext:null,result_iv:null});
+        throw new Error("UNIQUE constraint failed");
+      }
+      return original(sql,values);
+    });
+    const response=await f.send("/computers/computer-a/executions","POST",body,{"idempotency-key":"exec-race"});
+    expect(response.status).toBe(status);
+    const json=await response.json();
+    if(code)expect(json).toMatchObject({error_code:code});
+    else expect(json).toEqual({execution:{id:"exec-raced",status:"running"}});
+    expect(f.db.executions.size).toBe(1);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  async function seedExecution(f:Awaited<ReturnType<typeof setup>>,patch:Record<string,unknown>={}){
+    const id="exec-seeded";
+    const request=await sealSandboxRecord(secret,"tenant-a","user-a",id,"request",JSON.stringify({command:"printf",args:["ok"],timeoutMs:5000,environment:{}}));
+    const row={id,tenant_id:"tenant-a",owner_id:"user-a",computer_id:"computer-a",idempotency_key:"exec-seeded",payload_hash:"hash",status:"indeterminate",
+      request_ciphertext:request.ciphertext,request_iv:request.iv,result_ciphertext:null,result_iv:null,provider_execution_name:`naelao-${id}`,
+      recovery_after:new Date(Date.now()+60_000).toISOString(),allocation_id:"allocation-a",allocation_generation:1,agentport_agent_id:null,...patch};
+    f.db.executions.set(id,row);
+    return row;
+  }
+  const reconcile=(f:Awaited<ReturnType<typeof setup>>,id="exec-seeded")=>f.send(`/computers/computer-a/executions/${id}/reconcile`,"POST");
+
+  it("returns execution_not_found for an unknown execution",async()=>{
+    const f=await setup({state:"running"}),dispatch=noDispatch();
+    const response=await reconcile(f,"exec-missing");
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({error_code:"execution_not_found"});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("refuses to replay a request record that cannot be opened for this execution",async()=>{
+    const f=await setup({state:"running"}),dispatch=noDispatch();
+    // A request sealed for a different execution id must not decrypt here.
+    const foreign=await sealSandboxRecord(secret,"tenant-a","user-a","exec-other","request",JSON.stringify({command:"printf",args:["foreign"],timeoutMs:5000,environment:{}}));
+    await seedExecution(f,{request_ciphertext:foreign.ciphertext,request_iv:foreign.iv});
+    const response=await reconcile(f);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({error_code:"execution_recovery_record_unavailable"});
+    expect(f.db.executions.get("exec-seeded")).toMatchObject({status:"indeterminate"});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {name:"a missing request record",patch:{request_ciphertext:null}},
+    {name:"a missing request iv",patch:{request_iv:null}},
+    {name:"an unrecognized status",patch:{status:"queued"}},
+  ])("refuses $name as execution_not_reconcilable",async({patch})=>{
+    const f=await setup({state:"running"}),dispatch=noDispatch();
+    await seedExecution(f,patch);
+    const response=await reconcile(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"execution_not_reconcilable"});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {name:"an expired replay window",patch:{recovery_after:new Date(Date.now()-1000).toISOString()}},
+    {name:"a missing replay window",patch:{recovery_after:null}},
+  ])("refuses $name before replaying the named execution",async({patch})=>{
+    const f=await setup({state:"running"}),dispatch=noDispatch();
+    await seedExecution(f,patch);
+    const response=await reconcile(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"agent37_named_execution_replay_window_expired"});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {name:"a replaced allocation",execution:{allocation_id:"allocation-old"},allocation:{}},
+    {name:"a newer allocation generation",execution:{},allocation:{generation:2}},
+    {name:"a sleeping allocation",execution:{},allocation:{status:"sleeping"}},
+  ])("refuses to replay onto $name",async({execution,allocation})=>{
+    const f=await setup({state:"running"}),dispatch=noDispatch();
+    await seedExecution(f,execution);
+    f.db.allocation={...f.db.allocation!,...allocation};
+    const response=await reconcile(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"execution_allocation_changed"});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each(["succeeded","failed","cancelled"])("returns execution_result_unavailable for a %s execution whose result receipt is corrupt",async(status)=>{
+    const f=await setup({state:"running"}),dispatch=noDispatch();
+    const foreign=await sealSandboxRecord(secret,"tenant-b","user-a","exec-seeded","result",JSON.stringify({id:"exec-seeded",status,stdout:"leak"}));
+    await seedExecution(f,{status,result_ciphertext:foreign.ciphertext,result_iv:foreign.iv});
+    const response=await reconcile(f);
+    expect(response.status).toBe(503);
+    const text=await response.text();
+    expect(JSON.parse(text)).toMatchObject({error_code:"execution_result_unavailable"});
+    expect(text).not.toContain("leak");
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("returns a status-only receipt for a terminal execution with no stored result",async()=>{
+    const f=await setup({state:"running"}),dispatch=noDispatch();
+    await seedExecution(f,{status:"failed"});
+    const response=await reconcile(f);
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({execution:{id:"exec-seeded",status:"failed"}});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+});
+
+describe("Agent37 artifact transfer allocation, receipt and publication branches",()=>{
+  afterEach(()=>vi.unstubAllGlobals());
+  const sessionId="ws_12345678-1234-1234-1234-123456789012";
+  const importBody=JSON.stringify({direction:"import",paths:["report.txt"]});
+  const sha=async(text:string)=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text)))].map(value=>value.toString(16).padStart(2,"0")).join("");
+  const noDispatch=()=>{const dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});vi.stubGlobal("fetch",dispatch as typeof fetch);return dispatch;};
+
+  it.each([
+    {name:"no current allocation",allocation:null,state:"running",code:"computer_not_running"},
+    {name:"a sleeping allocation",allocation:{status:"sleeping"},state:"running",code:"computer_not_running"},
+    {name:"a computer in recovery",allocation:{},state:"recovery_required",code:"computer_not_running"},
+    {name:"an allocation without an observed image digest",allocation:{image_digest:null},state:"running",code:"allocation_image_digest_unverified"},
+    {name:"an allocation running a different image",allocation:{image_digest:`sha256:${"e".repeat(64)}`},state:"running",code:"allocation_image_digest_unverified"},
+  ])("refuses a transfer on $name before journaling or workspace access",async({allocation,state,code})=>{
+    const f=await setup({state:"running",workspace:true}),dispatch=noDispatch();
+    f.db.allocation=allocation===null?null:{...f.db.allocation!,...allocation};
+    f.db.computer={...f.db.computer,state};
+    const response=await f.send("/computers/computer-a/artifacts","POST",importBody,{"idempotency-key":"xfer-guard"});
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:code});
+    expect(f.db.transfers.size).toBe(0);
+    expect(f.workspaceOperations).toEqual([]);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("returns workspace_coordinator_unavailable before journaling when the workspace binding is absent",async()=>{
+    const f=await setup({state:"running"}),dispatch=noDispatch();
+    const response=await f.send("/computers/computer-a/artifacts","POST",importBody,{"idempotency-key":"xfer-no-workspace"});
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({error_code:"workspace_coordinator_unavailable"});
+    expect(f.db.transfers.size).toBe(0);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("returns artifact_transfer_journal_failed without workspace or provider access when the journal is unavailable",async()=>{
+    const f=await setup({state:"running",workspace:true}),dispatch=noDispatch();
+    const original=f.db.run.bind(f.db);
+    vi.spyOn(f.db,"run").mockImplementation((sql:string,values:unknown[])=>{
+      if(sql.includes("INSERT INTO sandbox_artifact_transfers"))throw new Error("simulated D1 unavailable");
+      return original(sql,values);
+    });
+    const response=await f.send("/computers/computer-a/artifacts","POST",importBody,{"idempotency-key":"xfer-journal-down"});
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({error_code:"artifact_transfer_journal_failed"});
+    expect(f.db.transfers.size).toBe(0);
+    expect(f.workspaceOperations).toEqual([]);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  async function seedOutput(f:Awaited<ReturnType<typeof setup>>,patch:Record<string,unknown>={},receiptPatch:Record<string,unknown>={}){
+    const hash=await sha("data");
+    f.db.transfers.set("xfer-r",{id:"xfer-r",tenant_id:"tenant-a",owner_id:"user-a",computer_id:"computer-a",allocation_id:"allocation-a",allocation_generation:1,
+      direction:"stage_output",idempotency_key:"artifact-r",status:"indeterminate",workspace_session_id:sessionId,workspace_fence:2,base_revision:9,stage_id:"agent37-xfer-r",
+      request_json:JSON.stringify({paths:["artifact.txt"],publish:false}),
+      receipt_json:JSON.stringify({direction:"stage_output",sourceRevision:9,allocationId:"allocation-a",allocationGeneration:1,imageDigest:digest,stageId:"agent37-xfer-r",
+        files:[{path:"artifact.txt",sha256:hash,size:4,contentType:"text/plain; charset=utf-8",expectedHash:null,executable:false}],...receiptPatch}),
+      error_code:"artifact_stage_response_lost",...patch});
+  }
+  const reconcile=(f:Awaited<ReturnType<typeof setup>>,id="xfer-r")=>f.send(`/computers/computer-a/artifact-transfers/${id}/reconcile`,"POST");
+  const providerFile=(text:string)=>vi.fn(async(input:URL|RequestInfo,init?:RequestInit)=>{
+    const url=new URL(String(input)),method=init?.method??"GET";
+    if(url.hostname==="ab12cd34ef.agent37.app"&&url.pathname==="/v1/files/content"&&method==="GET"){
+      const bytes=new TextEncoder().encode(text);return new Response(bytes,{headers:{"content-length":String(bytes.byteLength)}});
+    }
+    if(url.hostname==="ab12cd34ef.agent37.app"&&url.pathname==="/v1/files")return Response.json({path:url.searchParams.get("path"),entries:[],truncated:false});
+    return Response.json({error:"unexpected_provider_request"},{status:404});
+  });
+
+  it("returns artifact_transfer_not_found for an unknown transfer",async()=>{
+    const f=await setup({state:"running",workspace:true}),dispatch=noDispatch();
+    const response=await reconcile(f,"xfer-missing");
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({error_code:"artifact_transfer_not_found"});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each(["staged","pending","cancelled"])("refuses a %s transfer as artifact_transfer_not_reconcilable",async(status)=>{
+    const f=await setup({state:"running",workspace:true}),dispatch=noDispatch();
+    await seedOutput(f,{status});
+    const response=await reconcile(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"artifact_transfer_not_reconcilable"});
+    expect(f.workspaceOperations).toEqual([]);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {name:"a stale image digest",allocation:{image_digest:`sha256:${"f".repeat(64)}`},transfer:{}},
+    {name:"a missing image digest",allocation:{image_digest:null},transfer:{}},
+    {name:"a replaced allocation",allocation:{},transfer:{allocation_id:"allocation-old"}},
+    {name:"an older allocation generation",allocation:{},transfer:{allocation_generation:0}},
+  ])("refuses reconciliation on $name",async({allocation,transfer})=>{
+    const f=await setup({state:"running",workspace:true}),dispatch=noDispatch();
+    await seedOutput(f,transfer);
+    f.db.allocation={...f.db.allocation!,...allocation};
+    const response=await reconcile(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"artifact_transfer_allocation_changed"});
+    expect(f.db.transfers.get("xfer-r")).toMatchObject({status:"indeterminate"});
+    expect(f.workspaceOperations).toEqual([]);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {name:"malformed request JSON",request:"{"},
+    {name:"an empty path list",request:JSON.stringify({paths:[]})},
+    {name:"a missing path list",request:JSON.stringify({publish:false})},
+    {name:"a path outside the workspace",request:JSON.stringify({paths:["../secrets.txt"]})},
+  ])("returns artifact_transfer_request_corrupt for $name before provider access",async({request})=>{
+    const f=await setup({state:"running",workspace:true}),dispatch=noDispatch();
+    await seedOutput(f,{request_json:request});
+    const response=await reconcile(f);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({error_code:"artifact_transfer_request_corrupt"});
+    expect(f.db.transfers.get("xfer-r")).toMatchObject({status:"indeterminate"});
+    expect(f.workspaceOperations).toEqual([]);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {name:"no workspace session",patch:{workspace_session_id:null}},
+    {name:"no stage id",patch:{stage_id:null}},
+    {name:"a non-integer fence",patch:{workspace_fence:"2"}},
+    {name:"no base revision",patch:{base_revision:null}},
+  ])("returns artifact_transfer_journal_incomplete for a saved receipt with $name",async({patch})=>{
+    const f=await setup({state:"running",workspace:true}),dispatch=noDispatch();
+    await seedOutput(f,patch);
+    const response=await reconcile(f);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({error_code:"artifact_transfer_journal_incomplete"});
+    expect(f.workspaceOperations).toEqual([]);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {name:"a receipt covering a different number of files",receipt:{files:[]}},
+    {name:"a receipt file without a hash",receipt:{files:[{path:"artifact.txt",size:4,contentType:"text/plain; charset=utf-8"}]}},
+    {name:"a receipt file without a content type",receipt:{files:[{path:"artifact.txt",sha256:"a".repeat(64),size:4}]}},
+    {name:"a receipt for a different path",receipt:{files:[{path:"other.txt",sha256:"a".repeat(64),size:4,contentType:"text/plain"}]}},
+    {name:"a receipt whose files field is not a list",receipt:{files:"artifact.txt"}},
+  ])("returns artifact_transfer_receipt_corrupt for $name without staging",async({receipt})=>{
+    const f=await setup({state:"running",workspace:true}),dispatch=noDispatch();
+    await seedOutput(f,{},receipt);
+    const response=await reconcile(f);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({error_code:"artifact_transfer_receipt_corrupt"});
+    expect(f.workspaceOperations).toEqual([]);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("keeps a transfer indeterminate when its saved receipt JSON cannot be parsed",async()=>{
+    const f=await setup({state:"running",workspace:true}),dispatch=noDispatch();
+    await seedOutput(f,{receipt_json:"{not json"});
+    const response=await reconcile(f);
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({transfer:{id:"xfer-r",status:"indeterminate",errorCode:"artifact_transfer_outcome_unknown",
+      reconcileUrl:"/computers/computer-a/artifact-transfers/xfer-r/reconcile"}});
+    expect(f.db.transfers.get("xfer-r")).toMatchObject({status:"indeterminate",error_code:"artifact_transfer_outcome_unknown"});
+    expect(f.workspaceOperations).toEqual([]);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("returns artifact_transfer_direction_invalid for a saved transfer with an unknown direction",async()=>{
+    const f=await setup({state:"running",workspace:true}),dispatch=noDispatch();
+    await seedOutput(f,{direction:"export"});
+    const response=await reconcile(f);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({error_code:"artifact_transfer_direction_invalid"});
+    expect(f.workspaceOperations).toEqual([]);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("marks the transfer conflicted when the computer's output changed since the saved receipt",async()=>{
+    const f=await setup({state:"running",workspace:true});
+    await seedOutput(f);
+    const fetcher=providerFile("DATA, edited later");
+    vi.stubGlobal("fetch",fetcher as typeof fetch);
+    const response=await reconcile(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"artifact_output_changed_since_transfer"});
+    expect(f.db.transfers.get("xfer-r")).toMatchObject({status:"conflicted",error_code:"artifact_output_changed_since_transfer"});
+    expect(f.workspaceOperations).toEqual([]);
+    expect(fetcher.mock.calls.every(([,init])=>(init?.method??"GET")==="GET")).toBe(true);
+  });
+
+  it("marks an import conflicted and closes the workspace session when the committed source changed",async()=>{
+    const bytes=new TextEncoder().encode("input v2"),hash=await sha("input v2");
+    const f=await setup({state:"running",workspace:true,workspaceHandler:async(body)=>{
+      if(body.operation==="open")return Response.json({session:{id:sessionId,fence:3}});
+      if(body.operation==="snapshot")return Response.json({session:{baseRevision:10,allocationGeneration:1},entries:[{path:"input.txt",sha256:hash,size:bytes.byteLength,executable:false,contentType:"text/plain; charset=utf-8"}]});
+      if(body.operation==="content")return new Response(bytes,{headers:{"content-length":String(bytes.byteLength),"x-content-sha256":hash,"x-executable":"false","content-type":"text/plain; charset=utf-8"}});
+      return Response.json({status:"closed"});
+    }});
+    f.db.transfers.set("xfer-i",{id:"xfer-i",tenant_id:"tenant-a",owner_id:"user-a",computer_id:"computer-a",allocation_id:"allocation-a",allocation_generation:1,
+      direction:"import",idempotency_key:"import-i",status:"indeterminate",request_json:JSON.stringify({paths:["input.txt"],publish:false}),
+      receipt_json:JSON.stringify({direction:"import",sourceRevision:9,files:[{path:"input.txt",sha256:await sha("input v1"),size:8,contentType:"text/plain; charset=utf-8"}]})});
+    const dispatch=noDispatch();
+
+    const response=await reconcile(f,"xfer-i");
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"artifact_source_revision_changed"});
+    expect(f.db.transfers.get("xfer-i")).toMatchObject({status:"conflicted",error_code:"artifact_source_revision_changed"});
+    expect(f.workspaceOperations).toEqual(["open","snapshot","content","close"]);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  async function seedStaged(f:Awaited<ReturnType<typeof setup>>,patch:Record<string,unknown>={}){
+    f.db.transfers.set("xfer-p",{id:"xfer-p",tenant_id:"tenant-a",owner_id:"user-a",computer_id:"computer-a",allocation_id:"allocation-a",allocation_generation:1,
+      direction:"stage_output",status:"staged",workspace_session_id:sessionId,workspace_fence:2,base_revision:9,stage_id:"stage-p",
+      receipt_json:JSON.stringify({direction:"stage_output",stageId:"stage-p"}),...patch});
+  }
+  const publish=(f:Awaited<ReturnType<typeof setup>>)=>f.send("/computers/computer-a/artifact-transfers/xfer-p/publish","POST");
+
+  it("keeps a staged transfer retryable when the publication outcome is unknown and retries under the same key",async()=>{
+    const requests:Record<string,unknown>[]=[];let attempt=0;
+    const f=await setup({state:"running",workspace:true,workspaceHandler:async body=>{
+      requests.push(body);
+      if(body.operation==="publish"){attempt++;return attempt===1?Response.json({error:"timeout"},{status:504}):Response.json({publication:{id:"publication-p",status:"published"}});}
+      return Response.json({status:"closed"});
+    }});
+    await seedStaged(f);
+    const dispatch=noDispatch();
+
+    const uncertain=await publish(f);
+    expect(uncertain.status).toBe(202);
+    expect(await uncertain.json()).toMatchObject({error_code:"artifact_publication_outcome_unknown"});
+    expect(f.db.transfers.get("xfer-p")).toMatchObject({status:"staged"});
+
+    const retried=await publish(f);
+    expect(retried.status).toBe(200);
+    expect(await retried.json()).toMatchObject({transfer:{id:"xfer-p",status:"published",receipt:{publicationId:"publication-p"}}});
+    const publishes=requests.filter(request=>request.operation==="publish");
+    expect(publishes).toHaveLength(2);
+    expect(publishes.map(request=>request.idempotencyKey)).toEqual(["agent37-artifact:xfer-p","agent37-artifact:xfer-p"]);
+    expect(f.db.transfers.get("xfer-p")).toMatchObject({status:"published"});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("records a conflicted publication without closing the workspace session",async()=>{
+    const requests:Record<string,unknown>[]=[];
+    const f=await setup({state:"running",workspace:true,workspaceHandler:async body=>{
+      requests.push(body);
+      if(body.operation==="publish")return Response.json({publication:{id:"publication-c",status:"conflicted"}});
+      return Response.json({status:"closed"});
+    }});
+    await seedStaged(f);
+    noDispatch();
+    const response=await publish(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({transfer:{status:"conflicted",receipt:{publicationId:"publication-c",status:"conflicted"}}});
+    expect(f.db.transfers.get("xfer-p")).toMatchObject({status:"conflicted"});
+    expect(requests.map(request=>request.operation)).toEqual(["publish"]);
+  });
+
+  it.each([
+    {name:"an import transfer",patch:{direction:"import"}},
+    {name:"an indeterminate transfer",patch:{status:"indeterminate"}},
+    {name:"a transfer without a stage id",patch:{stage_id:null}},
+    {name:"a transfer without a workspace session",patch:{workspace_session_id:null}},
+    {name:"a transfer with a non-integer fence",patch:{workspace_fence:null}},
+  ])("refuses to publish $name",async({patch})=>{
+    const f=await setup({state:"running",workspace:true});
+    await seedStaged(f,patch);
+    noDispatch();
+    const response=await publish(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"artifact_transfer_not_publishable"});
+    expect(f.workspaceOperations).toEqual([]);
   });
 });

@@ -470,7 +470,7 @@ app.delete("/connections/:id", async (c) => {
   if (!connection || connection.status === "revoked") return fail("connection_not_found",404);
   const computers = await c.env.PLATFORM_DB.prepare(`SELECT id FROM sandbox_computers
     WHERE connection_id=? AND tenant_id=? AND owner_id=? AND deleted_at IS NULL`).bind(connectionId,c.get("tenantId"),c.get("userId")).all<{id:string}>();
-  const shares = await c.env.PLATFORM_DB.prepare(`SELECT s.id,c.tenant_id,c.owner_id,c.space_id,c.project_id,c.connection_id
+  const shares = await c.env.PLATFORM_DB.prepare(`SELECT c.id AS id,c.tenant_id,c.owner_id,c.space_id,c.project_id,c.connection_id
     FROM sandbox_agentport_shares s JOIN sandbox_computers c ON c.id=s.computer_id AND c.tenant_id=s.tenant_id
     WHERE c.connection_id=? AND c.tenant_id=? AND c.owner_id=? AND s.status!='revoked'`)
     .bind(connectionId,c.get("tenantId"),c.get("userId")).all<{id:string;tenant_id:string;owner_id:string;space_id:string;project_id:string;connection_id:string}>();
@@ -841,7 +841,9 @@ app.post("/computers", async (c) => {
     )
       .bind(tenantId, key)
       .first<{ payload_hash: string; result_json: string | null }>();
-    if (raced?.payload_hash !== payloadHash)
+    // No journaled row means nothing was stored: report a retryable failure, not a key conflict.
+    if (!raced) return fail("computer_create_failed", 503);
+    if (raced.payload_hash !== payloadHash)
       return fail("idempotency_conflict", 409);
     if (raced.result_json) return json(JSON.parse(raced.result_json), 200);
     return fail("operation_indeterminate", 409);

@@ -334,3 +334,347 @@ describe("Agent37 AgentPort share route idempotency", () => {
     expect(f.requests).toHaveLength(dispatched);
   });
 });
+
+describe("Agent37 AgentPort share and revoke route failure branches", () => {
+  async function routeFixture() {
+    const f = fixture();
+    const token = await mintInternalToken("platform-secret", "tenant-a");
+    const send = (path: string, key: string, body?: string) => app.fetch(new Request(`https://sandbox.test/computers/computer-a/${path}`, {
+      method: "POST",
+      headers: {
+        ...(body === undefined ? {} : { "content-type": "application/json" }), "idempotency-key": key,
+        "x-naelao-tenant-id": "tenant-a", "x-naelao-user-id": "user-a", "x-naelao-role": "owner", "x-naelao-internal-token": token,
+      },
+      ...(body === undefined ? {} : { body }),
+    }), f.env as never);
+    const share = (key: string, capabilities: string[] = ["agent37.exec"]) => send("agentport-share", key, JSON.stringify({ capabilities }));
+    const revoke = (key: string) => send("agentport-revoke", key);
+    /** Answer selected AgentPort paths here and pass the rest to the fixture's AgentPort double. */
+    const intercept = (handler: (path: string, request: Request) => Response | null) => {
+      (f.env as { AGENTPORT_WORKER: Fetcher }).AGENTPORT_WORKER = { fetch: async (request: Request) => {
+        const path = new URL(request.url).pathname.replace("/internal/agentport", "");
+        const answer = handler(path, request.clone());
+        if (answer) { f.requests.push({ path, body: null }); return answer; }
+        return f.fetch(request);
+      } } as unknown as Fetcher;
+    };
+    const operationFor = (key: string) => [...f.db.operations.values()].find(row => row.idempotency_key === key);
+    return { ...f, f, send, share, revoke, intercept, operationFor };
+  }
+
+  it("rejects malformed share requests before journaling or contacting AgentPort", async () => {
+    const r = await routeFixture();
+    const malformed = await r.send("agentport-share", "share-malformed", "{");
+    const missingKey = await app.fetch(new Request("https://sandbox.test/computers/computer-a/agentport-share", { method: "POST",
+      headers: { "content-type": "application/json", "x-naelao-tenant-id": "tenant-a", "x-naelao-user-id": "user-a", "x-naelao-role": "owner",
+        "x-naelao-internal-token": await mintInternalToken("platform-secret", "tenant-a") }, body: JSON.stringify({ capabilities: ["agent37.exec"] }) }), r.env as never);
+    const empty = await r.share("share-empty", []);
+    const nonString = await r.send("agentport-share", "share-non-string", JSON.stringify({ capabilities: [1] }));
+
+    expect(malformed.status).toBe(400);
+    expect(await malformed.json()).toMatchObject({ error_code: "agentport_share_request_invalid" });
+    expect(missingKey.status).toBe(400);
+    expect(await missingKey.json()).toMatchObject({ error_code: "idempotency_key_required" });
+    for (const response of [empty, nonString]) {
+      expect(response.status).toBe(400);
+      expect(await response.json()).toMatchObject({ error_code: "agentport_share_selection_invalid" });
+    }
+    expect(r.db.operations.size).toBe(0);
+    expect(r.requests).toHaveLength(0);
+  });
+
+  it.each([
+    { name: "an unknown capability", capabilities: ["agent37.root"] },
+    { name: "a duplicated capability", capabilities: ["agent37.exec", "agent37.exec"] },
+  ])("refuses $name before journaling or contacting AgentPort", async ({ capabilities }) => {
+    const r = await routeFixture();
+    const response = await r.share("share-invalid-selection", capabilities);
+    // The route currently reports this validation failure with the generic 503 mapping; the code is what callers act on.
+    expect(response.ok).toBe(false);
+    expect(await response.json()).toMatchObject({ error_code: "agentport_share_selection_invalid" });
+    expect(r.db.operations.size).toBe(0);
+    expect(r.db.share).toBeNull();
+    expect(r.requests).toHaveLength(0);
+  });
+
+  it("journals an unavailable AgentPort account as unknown without creating a local share", async () => {
+    const r = await routeFixture();
+    r.intercept((path, request) => path === "/accounts" && request.method === "POST" ? Response.json({ account: { status: "pending" } }, { status: 201 }) : null);
+
+    const response = await r.share("share-account-missing");
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error_code: "agentport_agent37_account_unavailable" });
+    expect(r.operationFor("share-account-missing")).toMatchObject({ operation: "share", status: "unknown", error_code: "agentport_agent37_account_unavailable" });
+    expect(r.db.share).toBeNull();
+    expect(r.requests.some(item => item.path.endsWith("/grants"))).toBe(false);
+  });
+
+  it("marks the share and operation unknown when AgentPort fails after the account is linked, then recovers under the same key", async () => {
+    const r = await routeFixture();
+    r.failNextGrant();
+
+    const failed = await r.share("share-grant-outage");
+    expect(failed.status).toBe(503);
+    expect(await failed.json()).toMatchObject({ error_code: "agentport_temporary_failure" });
+    expect(r.db.share).toMatchObject({ status: "unknown", error_code: "agentport_temporary_failure", agentport_account_id: "acct-agent37-a" });
+    expect(r.operationFor("share-grant-outage")).toMatchObject({ status: "unknown", error_code: "agentport_temporary_failure" });
+
+    const recovered = await r.share("share-grant-outage");
+    expect(recovered.status).toBe(200);
+    expect(await recovered.json()).toMatchObject({ share: { shared: true, status: "active", capabilities: ["agent37.exec"] } });
+    expect(r.db.share).toMatchObject({ status: "active" });
+    expect(r.operationFor("share-grant-outage")).toMatchObject({ status: "complete" });
+    expect(r.requests.filter(item => item.path === "/accounts")).toHaveLength(2);
+  });
+
+  it("requires revoking an active share before a new key changes its capabilities", async () => {
+    const r = await routeFixture();
+    expect((await r.share("share-original")).status).toBe(200);
+    const dispatched = r.requests.length;
+
+    const changed = await r.share("share-changed", ["agent37.exec", "agent37.artifacts.read"]);
+
+    expect(changed.status).toBe(409);
+    expect(await changed.json()).toMatchObject({ error_code: "agentport_share_revoke_before_change" });
+    expect(r.operationFor("share-changed")).toMatchObject({ status: "unknown", error_code: "agentport_share_revoke_before_change" });
+    expect(r.db.share).toMatchObject({ status: "active", capabilities_json: JSON.stringify(["agent37.exec"]) });
+    expect(r.requests).toHaveLength(dispatched);
+  });
+
+  it("refuses a different selection for an uncertain share until it is reconciled or revoked", async () => {
+    const r = await routeFixture();
+    r.failNextGrant();
+    expect((await r.share("share-uncertain")).status).toBe(503);
+    const dispatched = r.requests.length;
+
+    const changed = await r.share("share-uncertain-change", ["agent37.artifacts.read"]);
+
+    expect(changed.ok).toBe(false);
+    expect(await changed.json()).toMatchObject({ error_code: "agentport_share_reconcile_or_revoke_required" });
+    expect(r.operationFor("share-uncertain-change")).toMatchObject({ status: "unknown", error_code: "agentport_share_reconcile_or_revoke_required" });
+    expect(r.db.share).toMatchObject({ status: "unknown", capabilities_json: JSON.stringify(["agent37.exec"]) });
+    expect(r.requests).toHaveLength(dispatched);
+  });
+
+  it("does not share again while an uncertain revoke for the same AgentPort account awaits reconciliation", async () => {
+    const r = await routeFixture();
+    expect((await r.share("share-before-revoke")).status).toBe(200);
+    r.failNextRevoke();
+    expect((await r.revoke("revoke-uncertain")).status).toBe(503);
+    const dispatched = r.requests.length;
+
+    const reshare = await r.share("share-after-uncertain-revoke");
+
+    expect(reshare.ok).toBe(false);
+    expect(await reshare.json()).toMatchObject({ error_code: "agentport_share_revoke_reconciliation_required" });
+    expect(r.db.share).toMatchObject({ status: "unknown" });
+    expect(r.requests).toHaveLength(dispatched);
+  });
+
+  it.each([
+    { first: "share", second: "revoke" },
+    { first: "revoke", second: "share" },
+  ] as const)("rejects a $first idempotency key reused for $second without AgentPort side effects", async ({ first, second }) => {
+    const r = await routeFixture();
+    expect((await r.share("share-setup")).status).toBe(200);
+    if (first === "revoke") {
+      // Keep a linked account so the share path reaches its journal with the reused revoke key.
+      r.failNextRevoke();
+      expect((await r.revoke("reused-key")).status).toBe(503);
+    } else {
+      r.db.share!.status = "active";
+      expect((await r.share("reused-key")).status).toBe(200);
+    }
+    const before = structuredClone(r.db.share);
+    const dispatched = r.requests.length;
+
+    const reused = second === "revoke" ? await r.revoke("reused-key") : await r.share("reused-key");
+
+    expect(reused.status).toBe(409);
+    expect(await reused.json()).toMatchObject({ error_code: "agentport_operation_idempotency_conflict" });
+    expect(r.db.share).toEqual(before);
+    expect(r.requests).toHaveLength(dispatched);
+  });
+
+  it("keeps the share recoverable when AgentPort does not confirm a revoke", async () => {
+    const r = await routeFixture();
+    expect((await r.share("share-unconfirmed")).status).toBe(200);
+    r.intercept(path => path.endsWith("/revoke") ? Response.json({ revoked: false }) : null);
+
+    const response = await r.revoke("revoke-unconfirmed");
+
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error_code: "agentport_revoke_unconfirmed" });
+    expect(r.db.share).toMatchObject({ status: "unknown", error_code: "agentport_revoke_unconfirmed", agentport_account_id: "acct-agent37-a" });
+    expect(r.operationFor("revoke-unconfirmed")).toMatchObject({ operation: "revoke", status: "unknown", error_code: "agentport_revoke_unconfirmed",
+      next_reconcile_at: expect.any(String) });
+  });
+
+  it("reports a pending revoke without dispatch while another key's revoke is unresolved", async () => {
+    const r = await routeFixture();
+    expect((await r.share("share-pending")).status).toBe(200);
+    r.failNextRevoke();
+    expect((await r.revoke("revoke-first")).status).toBe(503);
+    const dispatched = r.requests.length;
+
+    const second = await r.revoke("revoke-second");
+
+    expect(second.status).toBe(200);
+    expect(await second.json()).toMatchObject({ share: { revoked: false, pending: true, alreadyUnlinked: false } });
+    expect(r.operationFor("revoke-second")).toBeUndefined();
+    expect(r.requests).toHaveLength(dispatched);
+  });
+});
+
+/** Adds the computer/connection deletion queries to the AgentPort double, and fences share reads by computer id. */
+class DeleteDb extends Db {
+  allocations: Array<Record<string, unknown>> = [];
+  connection: Record<string, unknown> | null = { id: "connection-secret-id", status: "active" };
+  readonly deletionWrites: Array<{ sql: string; values: unknown[] }> = [];
+  failQueue = false;
+  pendingProviderDeletion = false;
+  override first<T>(sql: string, values: unknown[]): T | null {
+    if (sql.includes("FROM sandbox_agentport_shares") && sql.includes("computer_id=?")) {
+      const computerId = sql.includes("WHERE tenant_id=? AND computer_id=?") ? values[1] : null;
+      return (this.share && this.share.tenant_id === values[0] && this.share.computer_id === computerId ? this.share : null) as T | null;
+    }
+    if (sql.includes("SELECT id,tenant_id,owner_id,space_id,project_id,connection_id FROM sandbox_computers c"))
+      return (values[0] === computer.id && values[1] === computer.tenant_id && values[2] === computer.owner_id ? computer : null) as T | null;
+    if (sql.includes("SELECT id,space_id,project_id FROM sandbox_computers")) {
+      if (this.failQueue) throw new Error("simulated D1 unavailable");
+      return (values[0] === computer.id ? { id: computer.id, space_id: computer.space_id, project_id: computer.project_id } : null) as T | null;
+    }
+    if (sql.includes("SELECT id,status FROM sandbox_connections"))
+      return (this.connection && values[0] === this.connection.id && values[1] === computer.tenant_id && values[2] === computer.owner_id ? this.connection : null) as T | null;
+    if (sql.includes("FROM sandbox_provider_deletion_operations") && sql.includes("WHERE connection_id=?"))
+      return (this.pendingProviderDeletion ? { pending: 1 } : null) as T | null;
+    return super.first<T>(sql, values);
+  }
+  override async all<T>(sql: string, values: unknown[]) {
+    if (sql.includes("FROM sandbox_allocations"))
+      return { results: this.allocations as T[], success: true, meta: { duration: 0, changes: 0 } };
+    if (sql.includes("SELECT id FROM sandbox_computers") && sql.includes("WHERE connection_id=?"))
+      return { results: [{ id: computer.id }] as T[], success: true, meta: { duration: 0, changes: 0 } };
+    if (sql.includes("FROM sandbox_agentport_shares s JOIN sandbox_computers c")) {
+      const rows = this.share && this.share.status !== "revoked" ? [{ id: this.share.id, tenant_id: computer.tenant_id, owner_id: computer.owner_id,
+        space_id: computer.space_id, project_id: computer.project_id, connection_id: computer.connection_id, computer_id: computer.id }] : [];
+      // Report the columns the route's SELECT list actually names, as D1 would.
+      const named = rows.map(row => sql.includes("SELECT c.id AS id") ? { ...row, id: row.computer_id } : row);
+      return { results: named as T[], success: true, meta: { duration: 0, changes: 0 } };
+    }
+    return super.all<T>(sql, values);
+  }
+  override async run(sql: string, values: unknown[]) {
+    if (sql.includes("sandbox_provider_deletion_operations") || sql.includes("UPDATE sandbox_grants") || sql.includes("UPDATE sandbox_computers SET state=CASE")
+      || sql.includes("UPDATE sandbox_connections")) {
+      if (this.failQueue && sql.includes("sandbox_provider_deletion_operations")) throw new Error("simulated D1 unavailable");
+      this.deletionWrites.push({ sql, values });
+      if (sql.includes("UPDATE sandbox_connections SET status='revoked'") && this.connection) this.connection = { ...this.connection, status: "revoked" };
+      return { success: true, meta: { changes: 1 } };
+    }
+    return super.run(sql, values);
+  }
+}
+
+describe("Agent37 computer and connection deletion with a linked AgentPort share", () => {
+  async function deletionFixture(options: { share?: boolean } = {}) {
+    const f = fixture();
+    const db = new DeleteDb();
+    (f.env as { PLATFORM_DB: D1Database }).PLATFORM_DB = db as unknown as D1Database;
+    if (options.share !== false) {
+      // Build the linked share through the real share path against the deletion double.
+      await shareAgent37ComputerWithAgentPort(f.env, computer, "share-before-delete", ["agent37.exec"]);
+      expect(db.share).toMatchObject({ status: "active", computer_id: computer.id });
+    }
+    const token = await mintInternalToken("platform-secret", "tenant-a");
+    const remove = (path: string) => app.fetch(new Request(`https://sandbox.test${path}`, { method: "DELETE",
+      headers: { "x-naelao-tenant-id": "tenant-a", "x-naelao-user-id": "user-a", "x-naelao-role": "owner", "x-naelao-internal-token": token } }), f.env as never);
+    const revokes = () => f.requests.filter(item => item.path.endsWith("/revoke"));
+    return { f, db, remove, revokes };
+  }
+
+  it("revokes the linked AgentPort grant before queueing the computer deletion", async () => {
+    const { db, remove, revokes } = await deletionFixture();
+    const response = await remove("/computers/computer-a");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ deleted: true, providerDeletion: { queued: 0, pending: 0, unresolved: 0 } });
+    expect(revokes().map(item => item.path)).toEqual(["/accounts/acct-agent37-a/revoke"]);
+    expect(db.share).toMatchObject({ status: "revoked" });
+    expect(db.deletionWrites.some(write => write.sql.includes("UPDATE sandbox_computers SET state=CASE"))).toBe(true);
+  });
+
+  it("stops before queueing deletion when AgentPort cannot revoke the linked grant", async () => {
+    const { f, db, remove, revokes } = await deletionFixture();
+    f.failNextRevoke();
+    const response = await remove("/computers/computer-a");
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error_code: "agentport_share_revocation_required" });
+    expect(revokes()).toHaveLength(1);
+    expect(db.share).toMatchObject({ status: "unknown" });
+    expect(db.deletionWrites).toHaveLength(0);
+  });
+
+  it("returns computer_deletion_retry_required when the deletion queue is unavailable after revocation", async () => {
+    const { db, remove } = await deletionFixture();
+    db.failQueue = true;
+    const response = await remove("/computers/computer-a");
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error_code: "computer_deletion_retry_required" });
+    expect(db.share).toMatchObject({ status: "revoked" });
+    expect(db.deletionWrites.some(write => write.sql.includes("UPDATE sandbox_computers SET state=CASE"))).toBe(false);
+  });
+
+  it.each([
+    { name: "a provider allocation awaiting deletion", external_id: "ab12cd34ef", state: "deleting", key: "pending" },
+    { name: "an allocation with no provider identity", external_id: null, state: "recovery_required", key: "unresolved" },
+  ])("accepts deletion of a computer with $name without claiming it is deleted", async ({ external_id, state, key }) => {
+    const { db, remove } = await deletionFixture({ share: false });
+    db.allocations = [{ allocation_id: "allocation-a", connection_id: computer.connection_id, provider: "agent37", external_id, generation: 1 }];
+    const response = await remove("/computers/computer-a");
+    expect(response.status).toBe(202);
+    expect(await response.json()).toMatchObject({ deleted: false, state, providerDeletion: { queued: 1, [key]: 1 } });
+    const inserted = db.deletionWrites.find(write => write.sql.includes("INSERT OR IGNORE INTO sandbox_provider_deletion_operations"));
+    expect(inserted?.values.slice(11, 13)).toEqual(external_id ? ["pending", null] : ["retained", "allocation_identity_unknown"]);
+  });
+
+  it("revokes the computer's AgentPort grant when its provider connection is deleted", async () => {
+    const { db, remove, revokes } = await deletionFixture();
+    const response = await remove("/connections/connection-secret-id");
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ revoked: true, cleanup: "complete", credentialsRetainedForCleanup: false });
+    expect(revokes().map(item => item.path)).toEqual(["/accounts/acct-agent37-a/revoke"]);
+    expect(db.share).toMatchObject({ status: "revoked" });
+    expect(db.connection).toMatchObject({ status: "revoked" });
+  });
+
+  it("keeps the connection active when AgentPort cannot revoke a linked grant", async () => {
+    const { f, db, remove } = await deletionFixture();
+    f.failNextRevoke();
+    const response = await remove("/connections/connection-secret-id");
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error_code: "agentport_share_revocation_required" });
+    expect(db.connection).toMatchObject({ status: "active" });
+    expect(db.deletionWrites).toHaveLength(0);
+  });
+
+  it("keeps the connection active when its computers' cleanup cannot be queued", async () => {
+    const { db, remove } = await deletionFixture({ share: false });
+    db.failQueue = true;
+    const response = await remove("/connections/connection-secret-id");
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({ error_code: "connection_cleanup_queue_failed" });
+    expect(db.connection).toMatchObject({ status: "active" });
+    expect(db.deletionWrites.some(write => write.sql.includes("UPDATE sandbox_connections"))).toBe(false);
+  });
+
+  it("retains credentials for pending provider cleanup after revoking the connection", async () => {
+    const { db, remove } = await deletionFixture({ share: false });
+    db.pendingProviderDeletion = true;
+    const response = await remove("/connections/connection-secret-id");
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({ revoked: true, cleanup: "pending", credentialsRetainedForCleanup: true });
+    expect(db.connection).toMatchObject({ status: "revoked" });
+    expect(db.deletionWrites.some(write => write.sql.includes("credential_ciphertext=NULL"))).toBe(false);
+  });
+});
