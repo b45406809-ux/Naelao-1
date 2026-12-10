@@ -6,6 +6,8 @@
 
 import "@/app/live-pages.css";
 import * as React from "react";
+import { resolveOrigamiDropKey } from "@naelao/types";
+import type { Project } from "@/lib/api";
 import { botColor, initialOf } from "@/lib/bot-color";
 import { OrigamiDropAvatar } from "@/lib/origamiDrop";
 
@@ -128,6 +130,33 @@ export function LiveChips<K extends string>({
         </button>
       ))}
     </div>
+  );
+}
+
+/** Use the source Project's saved avatar on every surface that already has that record.
+ * The canonical Space bot keeps its existing mark unless it has a selected avatar.
+ * Missing or inaccessible Project records must not masquerade as a different bot. */
+export function LiveProjectAvatar({
+  project,
+  name,
+  id,
+  size = 28,
+}: {
+  project: Pick<Project, "id" | "name" | "role" | "avatar_key"> | null | undefined;
+  name?: string | null;
+  id?: string | null;
+  size?: number;
+}) {
+  const avatarKey = project && (project.role === "space"
+    ? project.avatar_key
+    : resolveOrigamiDropKey(project.id, project.avatar_key));
+  return (
+    <LiveBotAvatar
+      id={project?.id ?? id}
+      name={name ?? project?.name}
+      avatarKey={avatarKey}
+      size={size}
+    />
   );
 }
 

@@ -16,6 +16,7 @@
 import * as React from "react";
 import Link from "next/link";
 import "@/app/live-dash.css";
+import { LiveProjectAvatar } from "@/components/live/LivePage";
 import { botColor, initialOf } from "@/lib/bot-color";
 import { botChatHref, botHref } from "@/lib/bot-routes";
 import { subscribeLiveRun, type LiveRunSnapshot } from "@/lib/live-run-bus";
@@ -648,7 +649,7 @@ export default function DashboardPage() {
                       style={{ background: `rgba(${color.rgb},0.06)` }}
                     >
                       <span className="ld-crew-top">
-                        <Avatar id={bot.id} name={bot.name} size={28} />
+                        <LiveProjectAvatar project={bot} size={28} />
                         <span className="ld-crew-name">
                           <strong>{bot.name}</strong>
                           <span>{bot.role === "space" ? "Space bot" : bot.description || "Bot"}</span>
@@ -681,7 +682,7 @@ export default function DashboardPage() {
                 return (
                   <div key={j.id} className="ld-upcoming">
                     <span className="ld-upcoming-time">{clockLabel(j.next_run_at ?? 0, nowDate)}</span>
-                    <Avatar id={owner?.id ?? j.agent_id ?? j.id} name={owner?.name ?? j.name} size={20} />
+                    {owner ? <LiveProjectAvatar project={owner} size={20} /> : <Avatar id={j.agent_id ?? j.id} name={j.name} size={20} />}
                     <span className="ld-upcoming-text" title={j.goal ?? j.name}>
                       {owner ? `${owner.name}: ` : ""}
                       {j.name || j.goal || "Scheduled work"}
@@ -737,7 +738,7 @@ export default function DashboardPage() {
                 const bot = t.project_id ? botById.get(t.project_id) : undefined;
                 return (
                   <Link key={t.id} href={threadHref(t)} className="ld-done">
-                    <Avatar id={bot?.id ?? t.project_id} name={bot?.name ?? t.title} size={24} />
+                    {bot ? <LiveProjectAvatar project={bot} size={24} /> : <Avatar id={t.project_id} name={t.title} size={24} />}
                     <span className="ld-done-text">
                       <strong>{t.title ?? "Untitled chat"}</strong>
                       <span>

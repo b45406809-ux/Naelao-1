@@ -11,7 +11,7 @@
 
 import * as React from "react";
 import { useToast, Toast } from "@naelao/ui";
-import { LiveBotAvatar, LiveChips, LivePage, LivePageHeader, liveTime } from "@/components/live/LivePage";
+import { LiveProjectAvatar, LiveChips, LivePage, LivePageHeader, liveTime } from "@/components/live/LivePage";
 import "@/app/live-content.css";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
@@ -409,7 +409,7 @@ export default function KnowledgePage() {
               {learnings.map((row) => (
                 <div key={row.id} className="lc-ok">
                   <span className="lc-ok-who">
-                    <LiveBotAvatar id={row.project.id} name={row.project.name} size={22} />
+                    <LiveProjectAvatar project={row.project} size={22} />
                     <strong>{row.project.name}</strong>
                     <span>suggested {liveTime(row.created_at)}</span>
                   </span>

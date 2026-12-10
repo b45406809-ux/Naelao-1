@@ -14,7 +14,7 @@ import { useActiveSpace } from "@/lib/active-space-context";
 import { listProjects, listWorkspaceFiles, readWorkspaceFile, type Project, type WorkspaceFile, type WorkspaceFileContent } from "@/lib/api";
 import { botHref } from "@/lib/bot-routes";
 import { FileViewer } from "@/components/FileViewer";
-import { LiveBotAvatar, LiveChips, LivePage, LivePageHeader, liveTime } from "@/components/live/LivePage";
+import { LiveProjectAvatar, LiveChips, LivePage, LivePageHeader, liveTime } from "@/components/live/LivePage";
 import "@/app/live-content.css";
 
 type Kind = "all" | "doc" | "sheet" | "page" | "image";
@@ -218,7 +218,7 @@ export default function FilesPage() {
                     <i style={{ background: "#5F636B" }} /><i /><i /><i />
                   </span>
                   <span className="lc-file-foot">
-                    {currentBot ? <LiveBotAvatar id={currentBot.id} name={currentBot.name} size={20} /> : null}
+                    {currentBot ? <LiveProjectAvatar project={currentBot} size={20} /> : null}
                     <span>
                       <strong>{name}</strong>
                       <small>{count} file{count === 1 ? "" : "s"}</small>
@@ -244,7 +244,7 @@ export default function FilesPage() {
                       <i style={{ background: color }} /><i /><i /><i />
                     </span>
                     <span className="lc-file-foot">
-                      <LiveBotAvatar id={row.project.id} name={row.project.name} size={20} />
+                      <LiveProjectAvatar project={row.project} size={20} />
                       <span>
                         <strong>{name}</strong>
                         <small>{row.project.name} · {liveTime(row.uploaded)}</small>
@@ -266,7 +266,7 @@ export default function FilesPage() {
             ) : (
               <>
                 <div className="lc-history-row">
-                  <LiveBotAvatar id={selected.project.id} name={selected.project.name} size={24} />
+                  <LiveProjectAvatar project={selected.project} size={24} />
                   <span>Saved by {selected.project.name} · {formatSize(selected.size)} · {selected.path}</span>
                   <span className="lc-muted">{liveTime(selected.uploaded)}</span>
                   <Link className="lc-pill-btn lc-sm" href={botHref(product.slug, selected.project.id)}>Open bot</Link>

@@ -118,6 +118,7 @@ import { LiveApprovalCard, LiveFileCard, LiveQuestionCard } from "./live/chat/Li
 import { highlightMentions, splitMentionText, type MentionTarget } from "./live/chat/mention-highlight";
 import { LiveComposerSlot } from "./live/chat/LiveComposerSlot";
 import { LiveCanvasModelSelector } from "./live/LiveCanvasModelSelector";
+import { LiveProjectAvatar } from "./live/LivePage";
 
 const POLL_INTERVAL_MS = 1500;
 // A STALL deadline, not a total cap. It used to be a flat 60s ceiling on the whole run, which
@@ -2437,7 +2438,7 @@ export function Chat({
           <div className="thread-title-wrap">
             <div className="thread-title">
               {phoneTabs && project ? (
-                <span className="lp-mchat-avatar" aria-hidden="true">{initialOf(project.name)}</span>
+                <LiveProjectAvatar project={project} size={28} />
               ) : phoneGroupChrome ? (
                 <span className="lp-mchat-avatar" aria-hidden="true">{initialOf(title || "Group")}</span>
               ) : null}

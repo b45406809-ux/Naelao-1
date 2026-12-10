@@ -39,9 +39,10 @@ import {
 import { AssistantSidePanelBody } from "@/components/AssistantSidePanels";
 import { WorkflowPlanComposer } from "@/components/WorkflowPlanComposer";
 import { describeWorkflowError } from "@/lib/workflow-error-message";
-import { LiveBotAvatar, liveTime } from "@/components/live/LivePage";
+import { LiveProjectAvatar, liveTime } from "@/components/live/LivePage";
 import { botChatHref, botHref } from "@/lib/bot-routes";
 import { botColor } from "@/lib/bot-color";
+import { subscribeToBotListChanges } from "@/lib/bot-list-events";
 import { tierForChatKind } from "@/lib/chat-kinds";
 import "@/app/live-flows.css";
 
@@ -138,14 +139,23 @@ export default function WorkflowsPage() {
   React.useEffect(() => {
     if (!session) return;
     let live = true;
+    const updatedAvatars = new Map<string, string>();
+    const unsubscribeAvatars = subscribeToBotListChanges(activeSpaceId, session.endUserId, ({ avatar }) => {
+      if (!avatar) return;
+      updatedAvatars.set(avatar.botId, avatar.key);
+      setProjects((items) => items.map((item) => item.id === avatar.botId ? { ...item, avatar_key: avatar.key } : item));
+    });
     setLoading(true); setError(null); setProjects([]); setProjectId("");
     listProjects(activeSpaceId, session).then(items => {
       if (!live) return;
-      const active = items.filter(p => p.status !== "archived");
+      const active = items.filter(p => p.status !== "archived").map((item) => {
+        const key = updatedAvatars.get(item.id);
+        return key === undefined ? item : { ...item, avatar_key: key };
+      });
       setProjects(active); setProjectId(active[0]?.id ?? "");
     }).catch(cause => { if (live) setError(describeWorkflowError(cause, "Couldn't load projects.")); })
       .finally(() => { if (live) setLoading(false); });
-    return () => { live = false; };
+    return () => { live = false; unsubscribeAvatars(); };
   }, [activeSpaceId, session, retry]);
 
   const loadJobs = React.useCallback(async () => {
@@ -422,7 +432,7 @@ export default function WorkflowsPage() {
                 <strong>{job.name}</strong>
                 <span>{describeCron(job.cron_expression)}{job.consecutive_failures > 0 ? ` · ${job.consecutive_failures} failed in a row` : ""}</span>
               </button>
-              {jobBot ? <LiveBotAvatar id={jobBot.id} name={jobBot.name} size={20} /> : <span className="lwf-note">Assistant</span>}
+              {jobBot ? <LiveProjectAvatar project={jobBot} size={20} /> : <span className="lwf-note">Assistant</span>}
               <span className="lwf-item-time">{!job.enabled ? "Paused" : job.last_run_at ? `Ran ${liveTime(job.last_run_at)}` : "Not run yet"}</span>
             </div>
           );
@@ -443,7 +453,7 @@ export default function WorkflowsPage() {
         : <div className="lwf-list">
           {threads.slice(0, limit).map(thread => (
             <Link key={thread.id} className="lwf-item" href={botChatHref(product.slug, bot.id, thread.id)}>
-              <LiveBotAvatar id={bot.id} name={bot.name} size={22} />
+              <LiveProjectAvatar project={bot} size={22} />
               <span className="lwf-item-text">
                 <strong>{thread.title?.trim() || "Untitled chat"}</strong>
                 <span>{thread.thread_kind === "group" ? "Group chat" : bot.name}{thread.status && thread.status !== "active" ? ` · ${thread.status}` : ""}</span>
@@ -540,7 +550,7 @@ export default function WorkflowsPage() {
       {bot ? (
         <div className="lwf-list">
           <Link className="lwf-item" href={botHref(product.slug, bot.id)}>
-            <LiveBotAvatar id={bot.id} name={bot.name} size={30} />
+            <LiveProjectAvatar project={bot} size={30} />
             <span className="lwf-item-text">
               <strong>{bot.name}</strong>
               <span>Does the work{featured.goal ? `: ${featured.goal}` : ""}</span>
@@ -663,7 +673,7 @@ function PlanCard({ job, bot, runs, onEdit, onRun, run }: {
     },
     {
       key: "work",
-      icon: bot ? <LiveBotAvatar id={bot.id} name={bot.name} size={28} /> : <span className="lwf-node-icon">A</span>,
+      icon: bot ? <LiveProjectAvatar project={bot} size={28} /> : <span className="lwf-node-icon">A</span>,
       title: job.goal?.trim() || "Runs its routine",
       sub: workState === "done" ? <>{botName} · <span className="is-done">✓ done {latest ? liveTime(latest.fired_at) : ""}</span></>
         : workState === "needs" ? <>{botName} · <span className="is-needs">{latest?.outcome_status === "failed" ? "failed · needs you" : "check the outcome"}</span></>
@@ -689,7 +699,7 @@ function PlanCard({ job, bot, runs, onEdit, onRun, run }: {
       <div className="lwf-card-head">
         <h2>Plan · {latest ? `${doneCount} of ${nodes.length} steps done` : `${nodes.length} steps`}</h2>
         <span className="lwf-card-end">
-          {bot ? <span className="lwf-legend"><span><LiveBotAvatar id={bot.id} name={bot.name} size={14} />{bot.name}</span></span> : null}
+          {bot ? <span className="lwf-legend"><span><LiveProjectAvatar project={bot} size={14} />{bot.name}</span></span> : null}
           <button type="button" className="lwf-btn lwf-btn-sm" onClick={onEdit}>Edit plan</button>
           <button type="button" className="lwf-btn lwf-btn-dark lwf-btn-sm" disabled={!job.enabled || run?.state === "starting" || run?.state === "queued"}
             title={job.enabled ? "Start this workflow now, the same way its schedule would" : "Turn the workflow on to run it"} onClick={onRun}>

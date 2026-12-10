@@ -21,6 +21,7 @@ import { useProduct } from "@/lib/product-context";
 import { useProductAuth } from "@/lib/auth-provider";
 import { useActiveSpace } from "@/lib/active-space-context";
 import { botChatHref } from "@/lib/bot-routes";
+import { LiveProjectAvatar } from "@/components/live/LivePage";
 import { botColor, initialOf } from "@/lib/bot-color";
 import {
   createThread,
@@ -299,7 +300,7 @@ export default function NewSessionPage() {
         }}
         ariaLabel={`Ask ${bot.name}`}
       >
-        <Avatar id={bot.id} name={bot.name} size={18} />
+        <LiveProjectAvatar project={bot} size={18} />
         {compact || !bot.description ? bot.name : `${bot.name} · ${bot.description.slice(0, 24)}`}
       </LiveComposerChip>
     );
@@ -398,7 +399,7 @@ export default function NewSessionPage() {
                 aria-pressed={bot.id === (selected?.id ?? spaceBotId)}
                 onClick={() => setBotId(bot.id)}
               >
-                <Avatar id={bot.id} name={bot.name} size={18} />
+                <LiveProjectAvatar project={bot} size={18} />
                 {bot.description ? bot.description.slice(0, 18) : bot.name}
               </button>
             ))}
@@ -480,7 +481,7 @@ export default function NewSessionPage() {
                     </span>
                     <span className="lnw-need-body">
                       <span className="lnw-need-head">
-                        <Avatar id={id} name={name} size={22} />
+                        {bot ? <LiveProjectAvatar project={bot} name={name} size={22} /> : <Avatar id={id} name={name} size={22} />}
                         <strong>{name}</strong>
                       </span>
                       <span className="lnw-need-text">{a.kind === "question" && a.question ? a.question : a.action_description || a.tool_name}</span>
