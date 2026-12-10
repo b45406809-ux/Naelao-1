@@ -452,6 +452,42 @@ describe("Sandboxes computer sync route", () => {
   });
 });
 
+describe("Sandboxes workspace sync early errors", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    { code: "computer_not_writable", state: "recovery_required", body: "{}", status: 409 },
+    { code: "filesystem_bridge_unavailable", state: "running", noBridge: true, body: "{}", status: 503 },
+    { code: "invalid_sync_request", state: "running", body: "{", status: 400 },
+    { code: "request_body_too_large", state: "running", body: " ".repeat(6 * 1024 * 1024 + 1), status: 413 },
+  ] satisfies Array<{ code: string; state: string; noBridge?: boolean; body: string; status: number }>)(
+    "rejects $code without publishing or changing storage",
+    async ({ code, state, noBridge, body, status }) => {
+      const secret = "synthetic-workspace-sync";
+      const dispatch = vi.fn(async () => { throw new Error("unexpected bridge request"); });
+      vi.stubGlobal("fetch", dispatch);
+      const row = { id: "cmp_owned", filesystem_id: "fs_1", state, tenant_id: "tenant_1", space_id: "space_1", project_id: "project_1" };
+      const write = vi.fn();
+      const batch = vi.fn();
+      const bind = vi.fn(() => ({ first: async () => ({ ...row }), run: write }));
+      const response = await app.fetch(new Request("https://sandbox.test/computers/cmp_owned/sync", {
+        method: "POST", body, headers: { "x-naelao-tenant-id": "tenant_1", "x-naelao-user-id": "user_1", "x-naelao-role": "owner",
+          "x-naelao-internal-token": await mintInternalToken(secret, "tenant_1") },
+      }), {
+        PLATFORM_SECRET: secret,
+        PLATFORM_DB: { prepare: () => ({ bind }), batch } as unknown as D1Database,
+        ...(noBridge ? {} : { AGENTS_WORKER: { fetch: dispatch } as unknown as Fetcher }),
+      });
+      expect(response.status).toBe(status);
+      expect(await response.json()).toMatchObject({ error_code: code });
+      expect(bind.mock.calls).toEqual([["cmp_owned", "tenant_1", "user_1"]]);
+      expect(write).not.toHaveBeenCalled();
+      expect(batch).not.toHaveBeenCalled();
+      expect(dispatch).not.toHaveBeenCalled();
+    },
+  );
+});
+
 describe("Sandboxes computer deletion route", () => {
   it("hides another owner's computer before any deletion or provider-revocation write", async () => {
     const secret = "sandbox-delete-test-secret";

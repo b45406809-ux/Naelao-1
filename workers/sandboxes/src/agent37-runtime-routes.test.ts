@@ -372,6 +372,45 @@ describe("Agent37 runtime caller",()=>{
     },
   );
 
+  it.each([
+    { suffix: "executions/execution-a/reconcile", record: "executions", seed: { status: "pending" }, code: "execution_not_reconcilable" },
+    { suffix: "executions/execution-a/reconcile", record: "executions",
+      seed: { status: "running", request_ciphertext: "fixture", request_iv: "fixture", recovery_after: "2000-01-01T00:00:00.000Z" },
+      code: "agent37_named_execution_replay_window_expired" },
+    { suffix: "executions/execution-a/reconcile", record: "executions",
+      seed: { status: "running", request_ciphertext: "fixture", request_iv: "fixture", recovery_after: new Date(Date.now() + 60_000).toISOString(),
+        allocation_id: "old-allocation", allocation_generation: 0 },
+      code: "execution_allocation_changed" },
+    { suffix: "artifact-transfers/transfer-a/reconcile", record: "transfers", seed: { status: "pending" },
+      code: "artifact_transfer_not_reconcilable" },
+    { suffix: "artifact-transfers/transfer-a/reconcile", record: "transfers",
+      seed: { status: "indeterminate", allocation_id: "old-allocation", allocation_generation: 0 },
+      code: "artifact_transfer_allocation_changed" },
+    { suffix: "artifact-transfers/transfer-a/publish", record: "transfers",
+      seed: { status: "running", direction: "stage_output" },
+      code: "artifact_transfer_not_publishable" },
+  ] as const)("$suffix leaves its existing journal unchanged on $code", async ({ suffix, record, seed, code }) => {
+    const f = await setup({ state: "running" });
+    const id = record === "executions" ? "execution-a" : "transfer-a";
+    const receipt = { id, tenant_id: "tenant-a", owner_id: "user-a", computer_id: "computer-a", ...seed };
+    f.db[record].set(id, { ...receipt });
+    const dispatch = vi.fn(async () => { throw new Error("unexpected runtime dispatch"); });
+    vi.stubGlobal("fetch", dispatch);
+    const write = vi.spyOn(f.db, "run");
+    const batch = vi.spyOn(f.db, "batch");
+    const originalComputer = structuredClone(f.db.computer);
+    const originalAllocation = structuredClone(f.db.allocation);
+    const response = await f.send(`/computers/computer-a/${suffix}`, "POST", "{}");
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error_code: code });
+    expect([...f.db[record].values()]).toEqual([receipt]);
+    expect(f.db.computer).toEqual(originalComputer);
+    expect(f.db.allocation).toEqual(originalAllocation);
+    expect(write).not.toHaveBeenCalled();
+    expect(batch).not.toHaveBeenCalled();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
   it("journals an allocation, verifies both credential planes and deduplicates create",async()=>{
     const f=await setup(),requests:string[]=[];
     const fetcher=vi.fn(async(input:URL|RequestInfo,init?:RequestInit)=>{
