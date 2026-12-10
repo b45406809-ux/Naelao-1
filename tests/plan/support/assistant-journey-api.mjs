@@ -123,6 +123,23 @@ const server = createServer(async (request, response) => {
     });
     return json(response, upstream.status, await upstream.json().catch(() => ({ error_code: "router_invalid_json" })));
   }
+  // Loopback-only STT fixture: verify the actual bytes on the wire rather than relying
+  // on Playwright's per-engine Blob request introspection. No provider is ever called.
+  if (request.method === "POST" && /^\/v1\/spaces\/[^/]+\/voice\/transcribe$/.test(path)) {
+    const chunks = [];
+    let bytes = 0;
+    for await (const chunk of request) {
+      bytes += chunk.length;
+      if (bytes > 128) return json(response, 413, { error_code: "unexpected_synthetic_audio_size" });
+      chunks.push(chunk);
+    }
+    if (!Buffer.concat(chunks).equals(Buffer.from("synthetic audio"))
+      || request.headers["content-type"] !== "audio/webm;codecs=opus"
+      || !(Number(url.searchParams.get("duration_ms")) >= 400)) {
+      return json(response, 400, { error_code: "invalid_synthetic_audio" });
+    }
+    return json(response, 200, { ok: true, text: "synthetic transcript", model: "synthetic", payer: "platform", seconds: 1 });
+  }
   if (/^\/v1\/spaces\/[^/]+\/scheduled-jobs$/.test(path))
     return json(response, 200, { data: [] });
   if (/^\/v1\/spaces\/[^/]+\/project-steward\/reviews$/.test(path))

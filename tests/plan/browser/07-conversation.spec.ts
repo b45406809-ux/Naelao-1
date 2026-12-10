@@ -198,8 +198,10 @@ test("J3.6 Phase 1: Live dictation appends to a draft without sending", async ({
   const { spaceId, productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Live dictation");
   const transcript = "synthetic transcript";
   const shipments: string[] = [];
-  const speechRequests: { projectId: string | null; body: string | null; type: string | undefined }[] = [];
+  const speechPath = `/v1/spaces/${spaceId}/voice/transcribe`;
+  const speechRequests: string[] = [];
   page.on("request", (r) => {
+    if (r.method() === "POST" && new URL(r.url()).pathname === speechPath) speechRequests.push(r.url());
     if (r.method() === "POST" && /\/(?:agent\/(?:run|mention-run)|sessions\/[^/]+\/messages)$/.test(new URL(r.url()).pathname)) shipments.push(r.url());
   });
   await page.addInitScript(() => {
@@ -224,24 +226,19 @@ test("J3.6 Phase 1: Live dictation appends to a draft without sending", async ({
     }
     Object.defineProperty(window, "MediaRecorder", { configurable: true, value: SyntheticRecorder });
   });
-  await page.route((u) => u.origin === "http://127.0.0.1:8787" && u.pathname === `/v1/spaces/${spaceId}/voice/transcribe`, async (route) => {
-    const request = route.request();
-    if (request.method() === "OPTIONS") return route.continue();
-    expect(request.method()).toBe("POST");
-    speechRequests.push({
-      projectId: new URL(request.url()).searchParams.get("project_id"),
-      body: request.postData(),
-      type: request.headers()["content-type"],
-    });
-    return route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { ok: true, text: transcript, model: "synthetic", payer: "platform", seconds: 1 } });
-  });
   await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
   const textarea = page.locator("textarea:visible");
   await textarea.fill("Keep my draft");
   await page.getByRole("button", { name: "Dictate message", exact: true }).click();
+  const speechResponse = page.waitForResponse((res) => {
+    const u = new URL(res.url());
+    return u.origin === "http://127.0.0.1:8787" && u.pathname === speechPath && res.request().method() === "POST";
+  });
   await page.getByRole("button", { name: "Stop dictation", exact: true }).click();
   await expect(textarea).toHaveValue(`Keep my draft ${transcript}`);
-  expect(speechRequests).toEqual([{ projectId, body: "synthetic audio", type: "audio/webm;codecs=opus" }]);
+  expect((await speechResponse).ok()).toBe(true); // the loopback server validated bytes, media type and duration
+  expect(speechRequests).toHaveLength(1);
+  expect(new URL(speechRequests[0]!).searchParams.get("project_id")).toBe(projectId);
   expect(shipments).toEqual([]);
 });
 

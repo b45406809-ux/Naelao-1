@@ -34,7 +34,7 @@ function harness() {
 }
 
 describe("POST /spaces/:spaceId/scheduled-jobs", () => {
-  it("creates a disabled job for an authorized Space owner and reports its persisted state", async () => {
+  it("creates a disabled job for an authorized Space owner without firing a trigger", async () => {
     const h = harness();
     const token = await mintInternalToken(secret, "tenant-1");
     const response = await spacesWorker.fetch(new Request("https://spaces.test/spaces/space-1/scheduled-jobs", {
@@ -49,7 +49,8 @@ describe("POST /spaces/:spaceId/scheduled-jobs", () => {
     expect(await response.json()).toMatchObject({ name: "QA inert schedule", enabled: false, project_id: "bot-1" });
     expect(h.db.db.prepare("SELECT enabled, created_by_user_id FROM scheduled_jobs").all())
       .toEqual([{ enabled: 0, created_by_user_id: "owner-1" }]);
-    expect(h.doCalls).toContain("/internal/events/fire");
+    expect(h.doCalls).toContain("/projects/bot-1/automation-access");
+    expect(h.doCalls).not.toContain("/internal/events/fire");
   });
 
   it("rejects non-boolean enabled values without writing", async () => {
