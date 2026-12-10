@@ -77,6 +77,15 @@ policy classes and login-vault questions. That file is absent from `docs/specs/`
 Record it as a missing dependency; do not infer its contents or import a replacement. The attachment
 remains unchanged, including its relative reference.
 
+#### SOC 2 readiness and queued product decisions
+
+The [SOC 2 readiness and queued product decisions addendum](naelao-soc2-readiness-and-pending-work.md)
+is the repository source for enterprise security preparation and the remaining product decisions
+previously held in the supervision queue. Follow its evidence and scope rules; distinguish audit
+readiness from independent attestation, and proposals from approved implementation. It does not
+change Wave 1 order, authorize an audit or spend, or replace existing staging and deployment gates.
+Use the implementation queue only for progress and references, not as a second specification.
+
 ### 0.2 Non-negotiables
 
 | # | Rule | Why |
