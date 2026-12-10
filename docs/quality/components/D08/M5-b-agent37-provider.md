@@ -32,3 +32,18 @@ When inspection does not confirm sleep, both responses are 202, the allocation s
 unchanged, and the computer remains in recovery-required. No retry is sent to the provider.
 Sandboxes: 145/145 tests across 19 files; typecheck and diff check pass. No runtime change,
 live provider, or staging deployment was needed to verify these cases.
+
+### Start/sleep guarded transition checkpoint
+
+2026-12-10, W1/D08.8 item 7, parent `c8ce9519`. T0 local route evidence:
+six cases cover start and sleep when another operation owns the computer,
+the transition journal is unavailable, or the durable claim is lost.
+Each returns its exact 409 code, sends zero provider requests, and leaves
+the existing allocation untouched. The test does not claim to prove D1
+storage durability. Sandboxes: 151/151 across 19 files; typecheck and diff
+check passed. This is a test-only follow-up for customer-owned compatibility,
+not a provider selection for managed computers.
+
+Remains: full 35-route acceptance and staging-live evidence. Next: check
+known provider refusal and reconciliation for both transitions before claiming
+the start/sleep branches closed. No new runtime change or live spend.

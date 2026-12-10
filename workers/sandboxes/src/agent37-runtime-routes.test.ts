@@ -333,6 +333,49 @@ describe("Agent37 runtime caller",()=>{
     expect(batch).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { action: "start", failure: "busy", code: "computer_state_conflict" },
+    { action: "sleep", failure: "busy", code: "computer_state_conflict" },
+    { action: "start", failure: "journal", code: "operation_journal_conflict" },
+    { action: "sleep", failure: "journal", code: "operation_journal_conflict" },
+    { action: "start", failure: "claim", code: "operation_claim_lost" },
+    { action: "sleep", failure: "claim", code: "operation_claim_lost" },
+  ] as const)("does not dispatch $action after $failure", async ({ action, failure, code }) => {
+    const f = await setup({ state: "running" });
+    if (action === "start") {
+      f.db.computer.state = "sleeping";
+      f.db.allocation = { ...f.db.allocation!, status: "sleeping" };
+    }
+    if (failure === "busy") f.db.computer.active_operation_id = "other-operation";
+    if (failure === "journal") f.db.failNextBatch = true;
+    const initialAllocation = { ...f.db.allocation };
+    const initialComputer = { ...f.db.computer };
+    if (failure === "claim") {
+      const execute = f.db.run.bind(f.db);
+      vi.spyOn(f.db, "run").mockImplementation((sql, args) =>
+        sql.includes("UPDATE sandbox_operations SET status='running'")
+          ? { success: true, meta: { changes: 0 } }
+          : execute(sql, args)
+      );
+    }
+    const fetcher = vi.fn();
+    vi.stubGlobal("fetch", fetcher);
+    const response = await f.send(`/computers/computer-a/${action}`, "POST", "{}", {
+      "idempotency-key": `reject-${action}-${failure}`,
+    });
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error_code: code });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(f.db.allocation).toEqual(initialAllocation);
+    if (failure === "claim") {
+      expect(f.db.computer.state).toBe(action === "start" ? "starting" : "stopping");
+      expect(f.db.computer.active_operation_id).toBeTruthy();
+    } else {
+      expect(f.db.computer).toEqual(initialComputer);
+    }
+  });
+
   it("rejects reuse of a start idempotency key for sleep without another provider call",async()=>{
     const f=await setup(),requests:string[]=[];
     const fetcher=vi.fn(async(input:URL|RequestInfo,init?:RequestInit)=>{

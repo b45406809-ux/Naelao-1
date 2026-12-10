@@ -61,3 +61,20 @@ desktop, R2 persistence and concurrency remain separate phase gates.
 Local preflight: `code-exec-container-smoke.test.ts` checks virtual vs native
 dispatch and denial at the lower execution ceiling with a mock runner; it does
 not contact Cloudflare.
+
+## Staging preflight update (2026-12-10)
+
+The synthetic QA Bot's execution ceiling was changed from Tier 5 to Tier 6
+and verified after a signed-in reload. Its 100-credit daily Bot cap was
+unchanged; that display is not the runtime ledger or proof of provider
+capacity. The standard-1 tariff in the pinned code calculates about
+8.51 internal credits/hour, so a six-minute base reservation rounds up to
+one internal credit at that profile. This is a code-derived estimate, not
+verified headroom, an account quota, or a Cloudflare invoice. Check the
+effective profile and authoritative payer holds before testing.
+
+The signed-in Workflows form creates model-driven goals and Rehearse skips
+execution. Neither is an admissible model-free native test entry point.
+Resume when the existing authenticated direct-script workflow can invoke the
+fixed fixture with verified capacity and compute headroom. Keep this live
+gate open while continuing independent W1 checks under §12.1.
