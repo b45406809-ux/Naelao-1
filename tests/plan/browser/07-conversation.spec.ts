@@ -74,7 +74,7 @@ async function createConversationFixture(page: import("@playwright/test").Page, 
   return { spaceId: userSpace.id, productSlug, projectId: project.id, threadId: thread.id, projectName: project.name, avatarKey: project.avatar_key };
 }
 
-test("Phase 1: a signed-in Spaces retry recovers without a page reload", async ({ page }, testInfo) => {
+test("J3.6 Phase 1: a signed-in Spaces retry recovers without a page reload", async ({ page }, testInfo) => {
   const { productSlug } = await createConversationFixture(page, testInfo, "Spaces recovery");
   let requests = 0;
   let outage = true;
@@ -154,6 +154,95 @@ test("J3.6: a paused Workflow Plan uses the saved Bot avatar after reload", asyn
     await expect(page.getByRole("region", { name: "Bots", exact: true }).locator(bodyPath)).toHaveAttribute("d", savedShape!);
     if (visit === 0) await page.reload({ waitUntil: "domcontentloaded" });
   }
+});
+
+test("J3.6 Phase 1: Create paused opens the saved Plan without dispatch", async ({ page }, testInfo) => {
+  const { spaceId, productSlug, projectId } = await createConversationFixture(page, testInfo, "Create paused");
+  const listPath = `/v1/spaces/${spaceId}/scheduled-jobs`;
+  const goal = "Summarize synthetic inbox without sending anything";
+  const jobId = "created-paused-browser-fixture";
+  const wire = { headers: { "access-control-allow-origin": "*" } };
+  const writes: Record<string, unknown>[] = [];
+  const dispatches: string[] = [];
+  let job: Record<string, unknown> | undefined;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && /\/(?:agent\/(?:run|mention-run)|scheduled-jobs\/[^/]+\/(?:run|start))$/.test(new URL(request.url()).pathname)) {
+      dispatches.push(request.url());
+    }
+  });
+  await page.route((u) => u.origin === "http://127.0.0.1:8787" && u.pathname === listPath, async (route) => {
+    const request = route.request();
+    if (request.method() === "OPTIONS") return route.continue();
+    if (request.method() === "GET") return route.fulfill({ ...wire, json: { data: job ? [job] : [] } });
+    expect(request.method()).toBe("POST");
+    const payload = request.postDataJSON() as Record<string, unknown>;
+    writes.push(payload);
+    expect(payload).toMatchObject({ goal, project_id: projectId, enabled: false, approved_actions: [], max_run_credits: 0 });
+    job = { ...payload, id: jobId, enabled: false, consecutive_failures: 0, last_run_at: null };
+    return route.fulfill({ ...wire, status: 201, json: job });
+  });
+  await page.route((u) => u.origin === "http://127.0.0.1:8787" && u.pathname === `/v1/spaces/${spaceId}/scheduled-job-runs`,
+    (route) => route.request().method() === "OPTIONS" ? route.continue() : route.fulfill({ ...wire, json: { data: [] } }));
+  await page.goto(`/p/${productSlug}/workflows`, { waitUntil: "domcontentloaded" });
+  await page.getByRole("combobox", { name: "Which bot runs it" }).selectOption(projectId);
+  await page.getByRole("textbox", { name: "What should happen" }).fill(goal);
+  await page.getByRole("button", { name: "Create paused", exact: true }).click();
+  const plan = page.getByRole("region", { name: "Plan", exact: true });
+  await expect(plan.getByRole("listitem").filter({ hasText: goal })).toBeVisible();
+  await expect(plan.getByRole("button", { name: "Run from here" })).toBeDisabled();
+  expect(writes).toHaveLength(1);
+  expect(dispatches).toEqual([]);
+});
+
+test("J3.6 Phase 1: Live dictation appends to a draft without sending", async ({ page }, testInfo) => {
+  const { spaceId, productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Live dictation");
+  const transcript = "synthetic transcript";
+  const shipments: string[] = [];
+  const speechRequests: { projectId: string | null; body: string | null; type: string | undefined }[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && /\/(?:agent\/(?:run|mention-run)|sessions\/[^/]+\/messages)$/.test(new URL(r.url()).pathname)) shipments.push(r.url());
+  });
+  await page.addInitScript(() => {
+    // Browser-side recorder fixture only. No permission request, real speech or external provider.
+    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
+      getUserMedia: async () => ({ getTracks: () => [{ stop() {} }] }),
+    } });
+    class SyntheticRecorder {
+      static isTypeSupported() { return true; }
+      state = "inactive";
+      mimeType = "audio/webm;codecs=opus";
+      ondataavailable: ((event: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      start() { this.state = "recording"; }
+      stop() {
+        this.state = "inactive";
+        window.setTimeout(() => {
+          this.ondataavailable?.({ data: new Blob(["synthetic audio"], { type: this.mimeType }) });
+          this.onstop?.();
+        }, 450);
+      }
+    }
+    Object.defineProperty(window, "MediaRecorder", { configurable: true, value: SyntheticRecorder });
+  });
+  await page.route((u) => u.origin === "http://127.0.0.1:8787" && u.pathname === `/v1/spaces/${spaceId}/voice/transcribe`, async (route) => {
+    const request = route.request();
+    if (request.method() === "OPTIONS") return route.continue();
+    expect(request.method()).toBe("POST");
+    speechRequests.push({
+      projectId: new URL(request.url()).searchParams.get("project_id"),
+      body: request.postData(),
+      type: request.headers()["content-type"],
+    });
+    return route.fulfill({ headers: { "access-control-allow-origin": "*" }, json: { ok: true, text: transcript, model: "synthetic", payer: "platform", seconds: 1 } });
+  });
+  await page.goto(`/p/${productSlug}/projects/${projectId}/threads/${threadId}`, { waitUntil: "domcontentloaded" });
+  const textarea = page.locator("textarea:visible");
+  await textarea.fill("Keep my draft");
+  await page.getByRole("button", { name: "Dictate message", exact: true }).click();
+  await page.getByRole("button", { name: "Stop dictation", exact: true }).click();
+  await expect(textarea).toHaveValue(`Keep my draft ${transcript}`);
+  expect(speechRequests).toEqual([{ projectId, body: "synthetic audio", type: "audio/webm;codecs=opus" }]);
+  expect(shipments).toEqual([]);
 });
 
 test("J3.5: reject more than six pending chat attachments without uploading or starting a run", async ({ page }, testInfo) => {
