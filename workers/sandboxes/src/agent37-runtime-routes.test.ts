@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mintInternalToken } from "@naelao/http";
 import { sealConnection } from "./connection-crypto.js";
+import { sealSandboxRecord } from "./record-crypto.js";
 import { projectAccountName } from "@naelao/sandboxes-core";
 import app from "./index.js";
 
@@ -1340,5 +1341,167 @@ describe("Agent37 transition reconciliation refusal and race branches",()=>{
     expect(await response.json()).toMatchObject({error_code:"transition_reconciliation_fence_changed"});
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(batch).not.toHaveBeenCalled();
+  });
+});
+
+describe("Agent37 execution allocation, journal and receipt branches",()=>{
+  afterEach(()=>vi.unstubAllGlobals());
+  const body=JSON.stringify({command:"printf",args:["ok"],timeoutMs:5000});
+  const noDispatch=()=>{const dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});vi.stubGlobal("fetch",dispatch as typeof fetch);return dispatch;};
+
+  it.each([
+    {name:"no current allocation",allocation:null,state:"running"},
+    {name:"a sleeping allocation",allocation:{status:"sleeping"},state:"running"},
+    {name:"an allocation without provider identity",allocation:{external_id:null},state:"running"},
+    {name:"an unknown allocation",allocation:{status:"unknown"},state:"running"},
+    {name:"a computer in recovery",allocation:{},state:"recovery_required"},
+    {name:"a sleeping computer",allocation:{},state:"sleeping"},
+  ])("refuses execution on $name before journaling or dispatch",async({allocation,state})=>{
+    const f=await setup({state:"running"}),dispatch=noDispatch();
+    f.db.allocation=allocation===null?null:{...f.db.allocation!,...allocation};
+    f.db.computer={...f.db.computer,state};
+    const response=await f.send("/computers/computer-a/executions","POST",body,{"idempotency-key":"exec-guard"});
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"computer_not_running"});
+    expect(f.db.executions.size).toBe(0);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("requires a verified execution key before journaling a command",async()=>{
+    const f=await setup({state:"running",executionKey:"failed"}),dispatch=noDispatch();
+    const response=await f.send("/computers/computer-a/executions","POST",body,{"idempotency-key":"exec-key"});
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"agent37_execution_key_not_verified"});
+    expect(f.db.executions.size).toBe(0);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("returns execution_journal_failed without dispatch when the execution journal is unavailable",async()=>{
+    const f=await setup({state:"running"}),dispatch=noDispatch();
+    const original=f.db.run.bind(f.db);
+    vi.spyOn(f.db,"run").mockImplementation((sql:string,values:unknown[])=>{
+      if(sql.includes("INSERT INTO sandbox_executions"))throw new Error("simulated D1 unavailable");
+      return original(sql,values);
+    });
+    const response=await f.send("/computers/computer-a/executions","POST",body,{"idempotency-key":"exec-journal-down"});
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({error_code:"execution_journal_failed"});
+    expect(f.db.executions.size).toBe(0);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {name:"the same payload",samePayload:true,status:202,code:null},
+    {name:"a different payload",samePayload:false,status:409,code:"idempotency_conflict"},
+  ])("resolves a concurrent journal insert for $name without a second dispatch",async({samePayload,status,code})=>{
+    const f=await setup({state:"running"}),dispatch=noDispatch();
+    const original=f.db.run.bind(f.db);
+    vi.spyOn(f.db,"run").mockImplementation((sql:string,values:unknown[])=>{
+      if(sql.includes("INSERT INTO sandbox_executions")){
+        // Another request with the same key won the unique insert first.
+        f.db.executions.set("exec-raced",{id:"exec-raced",computer_id:"computer-a",idempotency_key:"exec-race",
+          payload_hash:samePayload?values[5]:"different-hash",status:"running",result_ciphertext:null,result_iv:null});
+        throw new Error("UNIQUE constraint failed");
+      }
+      return original(sql,values);
+    });
+    const response=await f.send("/computers/computer-a/executions","POST",body,{"idempotency-key":"exec-race"});
+    expect(response.status).toBe(status);
+    const json=await response.json();
+    if(code)expect(json).toMatchObject({error_code:code});
+    else expect(json).toEqual({execution:{id:"exec-raced",status:"running"}});
+    expect(f.db.executions.size).toBe(1);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  async function seedExecution(f:Awaited<ReturnType<typeof setup>>,patch:Record<string,unknown>={}){
+    const id="exec-seeded";
+    const request=await sealSandboxRecord(secret,"tenant-a","user-a",id,"request",JSON.stringify({command:"printf",args:["ok"],timeoutMs:5000,environment:{}}));
+    const row={id,tenant_id:"tenant-a",owner_id:"user-a",computer_id:"computer-a",idempotency_key:"exec-seeded",payload_hash:"hash",status:"indeterminate",
+      request_ciphertext:request.ciphertext,request_iv:request.iv,result_ciphertext:null,result_iv:null,provider_execution_name:`naelao-${id}`,
+      recovery_after:new Date(Date.now()+60_000).toISOString(),allocation_id:"allocation-a",allocation_generation:1,agentport_agent_id:null,...patch};
+    f.db.executions.set(id,row);
+    return row;
+  }
+  const reconcile=(f:Awaited<ReturnType<typeof setup>>,id="exec-seeded")=>f.send(`/computers/computer-a/executions/${id}/reconcile`,"POST");
+
+  it("returns execution_not_found for an unknown execution",async()=>{
+    const f=await setup({state:"running"}),dispatch=noDispatch();
+    const response=await reconcile(f,"exec-missing");
+    expect(response.status).toBe(404);
+    expect(await response.json()).toMatchObject({error_code:"execution_not_found"});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("refuses to replay a request record that cannot be opened for this execution",async()=>{
+    const f=await setup({state:"running"}),dispatch=noDispatch();
+    // A request sealed for a different execution id must not decrypt here.
+    const foreign=await sealSandboxRecord(secret,"tenant-a","user-a","exec-other","request",JSON.stringify({command:"printf",args:["foreign"],timeoutMs:5000,environment:{}}));
+    await seedExecution(f,{request_ciphertext:foreign.ciphertext,request_iv:foreign.iv});
+    const response=await reconcile(f);
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({error_code:"execution_recovery_record_unavailable"});
+    expect(f.db.executions.get("exec-seeded")).toMatchObject({status:"indeterminate"});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {name:"a missing request record",patch:{request_ciphertext:null}},
+    {name:"a missing request iv",patch:{request_iv:null}},
+    {name:"an unrecognized status",patch:{status:"queued"}},
+  ])("refuses $name as execution_not_reconcilable",async({patch})=>{
+    const f=await setup({state:"running"}),dispatch=noDispatch();
+    await seedExecution(f,patch);
+    const response=await reconcile(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"execution_not_reconcilable"});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {name:"an expired replay window",patch:{recovery_after:new Date(Date.now()-1000).toISOString()}},
+    {name:"a missing replay window",patch:{recovery_after:null}},
+  ])("refuses $name before replaying the named execution",async({patch})=>{
+    const f=await setup({state:"running"}),dispatch=noDispatch();
+    await seedExecution(f,patch);
+    const response=await reconcile(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"agent37_named_execution_replay_window_expired"});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    {name:"a replaced allocation",execution:{allocation_id:"allocation-old"},allocation:{}},
+    {name:"a newer allocation generation",execution:{},allocation:{generation:2}},
+    {name:"a sleeping allocation",execution:{},allocation:{status:"sleeping"}},
+  ])("refuses to replay onto $name",async({execution,allocation})=>{
+    const f=await setup({state:"running"}),dispatch=noDispatch();
+    await seedExecution(f,execution);
+    f.db.allocation={...f.db.allocation!,...allocation};
+    const response=await reconcile(f);
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({error_code:"execution_allocation_changed"});
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it.each(["succeeded","failed","cancelled"])("returns execution_result_unavailable for a %s execution whose result receipt is corrupt",async(status)=>{
+    const f=await setup({state:"running"}),dispatch=noDispatch();
+    const foreign=await sealSandboxRecord(secret,"tenant-b","user-a","exec-seeded","result",JSON.stringify({id:"exec-seeded",status,stdout:"leak"}));
+    await seedExecution(f,{status,result_ciphertext:foreign.ciphertext,result_iv:foreign.iv});
+    const response=await reconcile(f);
+    expect(response.status).toBe(503);
+    const text=await response.text();
+    expect(JSON.parse(text)).toMatchObject({error_code:"execution_result_unavailable"});
+    expect(text).not.toContain("leak");
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it("returns a status-only receipt for a terminal execution with no stored result",async()=>{
+    const f=await setup({state:"running"}),dispatch=noDispatch();
+    await seedExecution(f,{status:"failed"});
+    const response=await reconcile(f);
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({execution:{id:"exec-seeded",status:"failed"}});
+    expect(dispatch).not.toHaveBeenCalled();
   });
 });
