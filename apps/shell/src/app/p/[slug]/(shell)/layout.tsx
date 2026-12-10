@@ -14,6 +14,7 @@ import * as React from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Toast, useToast, useTheme } from "@naelao/ui";
 import { NaelaoLoadingSplash } from "@naelao/ui";
+import { describeSpacesLoadFailure } from "@/lib/spaces-load-error";
 import { subscribeToBotListChanges } from "@/lib/bot-list-events";
 import { LiveSidebar, type LiveNavEntry } from "@/components/live/LiveSidebar";
 import { CommandPalette, type PaletteItem } from "@/components/live/CommandPalette";
@@ -130,7 +131,8 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
   const [projectThreads, setProjectThreads] = React.useState<ThreadSummary[]>([]);
   const [spaces, setSpaces] = React.useState<SpaceSummary[]>([]);
   const [spacesLoaded, setSpacesLoaded] = React.useState(false);
-  const [spacesError, setSpacesError] = React.useState(false);
+  const [spacesError, setSpacesError] = React.useState<ReturnType<typeof describeSpacesLoadFailure> | null>(null);
+  const [spacesRetry, setSpacesRetry] = React.useState(0);
   const canListBots = spacesLoaded && !spacesError && spaces.some((space) => space.id === activeSpaceId);
   const projects = canListBots && botList && botList.spaceId === activeSpaceId && botList.viewerId === session?.end_user_id ? botList.items : [];
   // How many actions an agent has paused on, waiting for this person. A parked action is
@@ -215,12 +217,12 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
     if (!session) return;
     let cancelled = false;
     setSpacesLoaded(false);
-    setSpacesError(false);
+    setSpacesError(null);
     listMySpaces(product.space_id, { sessionToken: session.session_token, endUserId: session.end_user_id })
       .then((items) => { if (!cancelled) { setSpaces(items); setSpacesLoaded(true); } })
-      .catch(() => { if (!cancelled) { setSpacesError(true); setSpacesLoaded(true); } });
+      .catch((cause: unknown) => { if (!cancelled) { setSpacesError(describeSpacesLoadFailure(cause)); setSpacesLoaded(true); } });
     return () => { cancelled = true; };
-  }, [session?.session_token, session?.end_user_id, product.space_id]);
+  }, [session?.session_token, session?.end_user_id, product.space_id, spacesRetry]);
 
   React.useEffect(() => {
     if (!activeSpaceHydrated || !spacesLoaded || spacesError) return;
@@ -371,7 +373,22 @@ function ShellLayoutInner({ children }: { children: React.ReactNode }) {
     return <NaelaoLoadingSplash />;
   }
 
-  if (spacesError) return <div role="alert" style={{ padding: 24 }}>Could not load your Spaces. <button onClick={() => window.location.reload()}>Try again</button></div>;
+  if (spacesError) return (
+    <main style={{ minHeight: "100svh", background: "#fafaf7", color: "#17181c", display: "grid", placeItems: "center", padding: 24 }}>
+      <section role="alert" style={{ maxWidth: 420, width: "100%" }}>
+        <h1 style={{ margin: 0 }}>Could not load your Spaces</h1>
+        <p style={{ margin: "12px 0", lineHeight: 1.5 }}>{spacesError.detail}</p>
+        {spacesError.reference && <p style={{ overflowWrap: "anywhere" }}>Support reference: {spacesError.reference}</p>}
+        <button
+          type="button"
+          onClick={() => { setSpacesLoaded(false); setSpacesRetry((current) => current + 1); }}
+          style={{ background: "#2f55e8", color: "#fff", border: "1px solid #2f55e8", borderRadius: 12, minHeight: 44, padding: "0 18px", cursor: "pointer" }}
+        >
+          Try again
+        </button>
+      </section>
+    </main>
+  );
   const selectedSpaceAvailable = spaces.some((space) => space.id === activeSpaceId);
   if (!selectedSpaceAvailable && !onSpacePicker) {
     return <div style={{ padding: 24 }}>Opening your Spaces…</div>;
