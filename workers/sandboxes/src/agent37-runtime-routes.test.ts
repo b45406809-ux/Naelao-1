@@ -318,6 +318,48 @@ describe("Agent37 runtime caller",()=>{
     expect(dispatch).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { path: "start", body: "{}", patch: { connection_region: "eu" }, status: 409, code: "agent37_connection_region_mismatch" },
+    { path: "sleep", body: "{}", patch: { resources_json: '{"cpu":40,"memoryMiB":4096,"diskGiB":10}' }, status: 409, code: "agent37_resource_profile_not_admitted" },
+    { path: "start", body: "{}", patch: { template_status: "disabled" }, status: 409, code: "agent37_template_not_currently_verified" },
+    { path: "sleep", body: "{}", patch: { template_capabilities_json: '["exec"]' }, status: 409, code: "agent37_template_capability_mismatch" },
+    { path: "start", body: "{}", patch: { template_constraints_json: "{" }, status: 409, code: "agent37_template_constraints_invalid" },
+    { path: "sleep", body: "{}", patch: { credential_ciphertext: null }, status: 409, code: "agent37_customer_connection_required" },
+    { path: "sleep", body: "{}", patch: { control_plane_verified_at: null }, status: 409, code: "agent37_control_plane_credentials_need_verification" },
+    { path: "start", body: "{}", patch: { ownership: "managed" }, status: 409, code: "agent37_customer_owned_computer_required" },
+    { path: "executions", body: "{", status: 400, code: "invalid_execution_request" },
+    { path: "executions", body: '{"command":"printf ok","timeoutMs":100}', status: 400, code: "invalid_execution_timeout" },
+    { path: "executions", body: '{"command":"printf ok","environment":{"1":"bad"}}', status: 400, code: "invalid_execution_environment" },
+    { path: "executions/execution-a/reconcile", body: "{}", status: 404, code: "execution_not_found" },
+    { path: "operations/operation-a/reconcile", body: "{", status: 400, code: "invalid_reconciliation_request" },
+    { path: "operations/operation-a/reconcile", body: '{"confirm":true}', status: 404, code: "operation_not_found" },
+    { path: "artifacts", body: "{", status: 400, code: "invalid_artifact_transfer", workspace: true },
+    { path: "artifacts", body: '{"direction":"import","paths":[""]}', status: 400, code: "invalid_artifact_path", workspace: true },
+    { path: "artifacts", body: '{"direction":"import","paths":["notes.txt","notes.txt"]}', status: 400, code: "invalid_artifact_path_set", workspace: true },
+    { path: "artifacts", body: '{"direction":"import","paths":["notes.txt"]}', status: 503, code: "workspace_coordinator_unavailable" },
+    { path: "artifact-transfers/transfer-a/reconcile", body: "{}", status: 404, code: "artifact_transfer_not_found" },
+    { path: "artifact-transfers/transfer-a/publish", body: "{}", status: 404, code: "artifact_transfer_not_found" },
+  ] satisfies Array<{ path: string; body: string; status: number; code: string; workspace?: boolean; patch?: Record<string, unknown> }>)(
+    "$path rejects $code before a provider or write",
+    async ({ path, body, status, code, workspace, patch }) => {
+      const f = await setup(workspace ? { state: "running", workspace } : { state: "running" });
+      Object.assign(f.db.computer, patch);
+      const initial = { computer: structuredClone(f.db.computer), allocation: structuredClone(f.db.allocation) };
+      const dispatch = vi.fn(async () => { throw new Error("unexpected runtime dispatch"); });
+      const write = vi.spyOn(f.db, "run"), batch = vi.spyOn(f.db, "batch");
+      vi.stubGlobal("fetch", dispatch);
+      const response = await f.send(`/computers/computer-a/${path}`, "POST", body, { "idempotency-key": "input-validation" });
+      expect(response.status).toBe(status);
+      expect(await response.json()).toMatchObject({ error_code: code });
+      expect({ computer: f.db.computer, allocation: f.db.allocation }).toEqual(initial);
+      expect(f.db.operations.size + f.db.executions.size + f.db.transfers.size + f.db.deletions.size).toBe(0);
+      expect(f.workspaceOperations).toEqual([]);
+      expect(write).not.toHaveBeenCalled();
+      expect(batch).not.toHaveBeenCalled();
+      expect(dispatch).not.toHaveBeenCalled();
+    },
+  );
+
   it("journals an allocation, verifies both credential planes and deduplicates create",async()=>{
     const f=await setup(),requests:string[]=[];
     const fetcher=vi.fn(async(input:URL|RequestInfo,init?:RequestInit)=>{
