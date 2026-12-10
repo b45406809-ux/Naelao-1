@@ -420,7 +420,10 @@ describe("Execution Ladder & Code Runner", () => {
 
     expect(result.ok).toBe(true);
     expect(requests.map(request => new URL(request.url).pathname)).toEqual(["/prewarm", "/exec"]);
-    for (const request of requests) expect(JSON.parse(request.headers.get("x-naelao-container-scope")!).executionId).toBe("validation-worker-attempt-1");
+    const [prewarm, exec] = requests.map(request => JSON.parse(request.headers.get("x-naelao-container-scope")!));
+    expect(prewarm).toMatchObject({ executionId: expect.any(String), runId: "validation-run" });
+    expect(prewarm.executionId).not.toBe("validation-worker-attempt-1");
+    expect(exec).toMatchObject({ executionId: "validation-worker-attempt-1", runId: "validation-run" });
   });
 
   it("forwards the pinned coordinator head in the authenticated worker runtime scope", async () => {
@@ -448,7 +451,7 @@ describe("Execution Ladder & Code Runner", () => {
       authorizeContainer: async () => true, platformSecret: "secret" });
     const result = await runner.run({ name: "Bash", code: "npm test", tier: 6, args: { commands: "npm test" },
       tenantId: "t1", spaceId: "s1", projectId: "p1", agentId: "a1", userId: "u1", runId: "run",
-      workspaceBranch: "workers/lockfile", maxTier: 6,
+      workspaceBranch: "workers/lockfile", maxTier: 6, executionId: "locked-command",
       containerOptions: { lockfiles: { "package-lock.json": "{}" } } });
 
     expect(result.ok).toBe(true);
@@ -457,6 +460,9 @@ describe("Execution Ladder & Code Runner", () => {
       expect(request.headers.get("x-naelao-internal-token")).toBeTruthy();
       expect(JSON.parse(request.headers.get("x-naelao-container-scope") ?? "{}")).toMatchObject({ workspaceBranch: "workers/lockfile" });
     }
+    const executionIds = requests.map(request => JSON.parse(request.headers.get("x-naelao-container-scope")!).executionId);
+    expect(new Set(executionIds).size).toBe(3);
+    expect(executionIds[2]).toBe("locked-command");
     expect(await requests[1]!.clone().json()).toMatchObject({ lockfiles: { "package-lock.json": "{}" }, workspaceBranch: "workers/lockfile" });
   });
 

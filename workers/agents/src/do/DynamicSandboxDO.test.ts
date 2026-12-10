@@ -1,7 +1,10 @@
+import { STAGING_CONTAINER_SPACE, STAGING_CONTAINER_PROJECT } from "@naelao/types";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { mintInternalToken } from "@naelao/http";
 import { DynamicSandboxDO } from "./DynamicSandboxDO.js";
 import { assertDynamicPlan, dynamicCreditsPerHour, selectDynamicProfile } from "../script-engine/dynamic-containers.js";
+import { buildCodeRunner } from "../script-engine/code-runner.js";
+import { BASH_HARNESS } from "../script-engine/prebuilt/code-exec.js";
 import { sidecarKey } from "../script-engine/container-policy.js";
 import { sandboxInstanceName, workspaceBranchScope } from "../script-engine/sandbox-routing.js";
 
@@ -97,6 +100,7 @@ function runtime(options: { tier?: string; cpu?: number; memory?: number; profil
     getTcpPort: () => ({ fetch: async (request: Request) => {
       const path = new URL(request.url).pathname;
       if (["/build", "/exec"].includes(path) && task) { markTaskStarted?.(); return task; }
+      if (path === "/exec") return Response.json({ ok: true, result: { stdout: "acceptance", stderr: "", exit_code: 0 } });
       if (path === "/control/init" && !controlReady) return Response.json({ ok: false }, { status: 503 });
       if (path === "/workspace/write") {
         const body = await request.clone().json() as { files?: Record<string, string>; files_base64?: Record<string, string> };
@@ -273,7 +277,7 @@ function runtime(options: { tier?: string; cpu?: number; memory?: number; profil
     return sandbox.fetch(new Request("http://sandbox/_internal/workspace/erase", { method: "POST", body: JSON.stringify({ scope, confirm: true }),
       headers: { "content-type": "application/json", "x-naelao-internal-token": await mintInternalToken("secret", "tenant") } }));
   }
-  return { invoke, profile, privateState, transport, records, capacity, env, billing, projectMainRegistry, budgetReservations, snapshotRetentionWrites, recoveryObjects, workspaceWrites, get alarmAt() { return alarmAt; }, alarm: () => sandbox.alarm(),
+  return { invoke, fetch: (request: Request) => sandbox.fetch(request), profile, privateState, transport, records, capacity, env, billing, projectMainRegistry, budgetReservations, snapshotRetentionWrites, recoveryObjects, workspaceWrites, get alarmAt() { return alarmAt; }, alarm: () => sandbox.alarm(),
     setSnapshotRetentionFails: (value: boolean) => { snapshotRetentionFails = value; },
     failNextStartAfterAllocation: () => { startFailsAfterAllocation = true; },
     setImageProfile: (imageProfileId: string, profile = "standard-1") => { configuredImageProfileId = imageProfileId; configuredProfile = profile; },
@@ -570,6 +574,67 @@ describe("Cloudflare dynamic execution", () => {
     expect(r.snapshotRetentionWrites.some(sql => sql.includes("SET\n    state=CASE"))).toBe(true);
     expect(r.workspaceWrites.at(-1)).toMatchObject({ image: projectProfileImage, files: { "README.md": "canonical-project-workspace" } });
     expect(branchHeads.has("main")).toBe(true);
+  });
+
+  it("prewarms then executes the real Tier 6 runner path without colliding with the command receipt", async () => {
+    const r = runtime();
+    const scope = { tenantId: "tenant", spaceId: "space", projectId: "project", jurisdiction: "global" };
+    const head = { version: 1, scope, branch: "main", revision: 1, manifestHash: "f".repeat(64),
+      parentRevision: null, publicationId: null, updatedAt: new Date().toISOString() };
+    Object.assign(r.env, { UNIFIED_WORKSPACE_ENABLED: "true",
+      WORKSPACE_COORDINATOR: { idFromName: (name: string) => name, get: () => ({ fetch: async (request: Request) => {
+        const url = new URL(request.url);
+        const branch = url.searchParams.get("branch") ?? "main";
+        switch (url.pathname) {
+          case "/v1/head": return Response.json({ head: { ...head, branch } });
+          case "/v1/read": return Response.json({ head: { ...head, branch }, entries: [] });
+          case "/v1/open": return Response.json({ session: { id: "qa-fenced-session", fence: 1, allocationGeneration: 1,
+            branch: (await request.json<{ branch: string }>()).branch } });
+          case "/v1/close": return Response.json({ closed: true });
+          case "/v1/branch": return Response.json({ created: true });
+          default: return new Response(null, { status: 404 });
+        }
+      } }) },
+      SCRIPTS_R2: { get: async () => null, head: async () => null, list: async () => ({ objects: [], truncated: false }) },
+    });
+    const runner = buildCodeRunner({
+      toolSandbox: { idFromName: (name: string) => name, get: () => ({ fetch: r.fetch }) } as never,
+      platformSecret: "secret",
+      authorizeContainer: async () => true,
+    });
+    const result = await runner.run({ name: "code-exec.execute_bash", code: BASH_HARNESS, tier: 6,
+      args: { commands: "bash -c 'printf %s acceptance'", timeout: 10 },
+      tenantId: "tenant", spaceId: "space", projectId: "project",
+      agentId: "worker", userId: "owner", maxTier: 6, runId: "qa-smoke-run", executionId: "qa-smoke-exec",
+    });
+    expect(result.error, "sandbox should not reject the request").toBeUndefined();
+    expect(result).toMatchObject({ ok: true, actual_tier: 6, engine: "container", output: { stdout: "acceptance", exit_code: 0 } });
+    expect(r.records.get("execution:qa-smoke-exec")).toMatchObject({ status: "committed" });
+    expect(r.transport.start).toHaveBeenCalledTimes(1);
+    expect(r.billing.filter((entry) => entry.path.endsWith("/reserve"))).toHaveLength(1);
+  });
+
+  it("inspects only the original QA receipt and never starts or destroys a provider", async () => {
+    const r = runtime();
+    const scope = { tenantId: "tenant", spaceId: STAGING_CONTAINER_SPACE, projectId: STAGING_CONTAINER_PROJECT };
+    const runId = "staging-container-smoke-v1";
+    const query = (token: string) => r.fetch(new Request("http://sandbox/_internal/qa/cloudflare-smoke-inspect", {
+      method: "POST", headers: { "x-naelao-internal-token": token }, body: JSON.stringify(scope),
+    }));
+    const token = await mintInternalToken("secret", scope.tenantId);
+    Object.assign(r.env, { ENVIRONMENT: "production", QA_SEED_ENABLED: "true" });
+    expect((await query(token)).status).toBe(404);
+    Object.assign(r.env, { ENVIRONMENT: "staging" });
+    expect((await query("invalid")).status).toBe(404);
+    expect(await (await query(token)).json()).toEqual({ original_execution: "unknown", provider: "unknown" });
+    r.records.set("execution:" + runId, { scope: { ...scope, runId }, status: "committed",
+      response: { status: 200, body: JSON.stringify({ ok: true, result: { status: "warm", mutation_executed: false } }) } });
+    expect(await (await query(token)).json()).toEqual({ original_execution: "prewarm_committed", provider: "stopped", meter_held: false });
+    r.transport.inspect.mockRejectedValueOnce(new Error("provider unavailable"));
+    expect(await (await query(token)).json()).toEqual({ original_execution: "prewarm_committed", provider: "unknown", meter_held: false });
+    expect(r.transport.start).not.toHaveBeenCalled();
+    expect(r.transport.destroy).not.toHaveBeenCalled();
+    expect(r.billing).toEqual([]);
   });
 
   it.each([402, 503] as const)(

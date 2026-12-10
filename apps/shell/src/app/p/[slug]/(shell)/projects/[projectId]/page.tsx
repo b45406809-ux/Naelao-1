@@ -240,14 +240,18 @@ export default function ProjectDetailPage() {
   const [containerQABusy, setContainerQABusy] = React.useState(false);
   const isContainerQA = typeof window !== "undefined" && window.location.hostname === "naelao-shell-staging.pages.dev"
     && isStagingContainerFixture("staging", "true", activeSpaceId, params.projectId);
-  async function runContainerQA() {
+  async function runContainerQA(inspect = false) {
     if (!creds || !isContainerQA || containerQABusy) return;
     setContainerQABusy(true);
     try {
-      const result = await runStagingQARequest<{ status: string; run_id: string; elapsed_ms?: number; replayed?: boolean }>(
-        `/v1/spaces/${encodeURIComponent(activeSpaceId)}/projects/${encodeURIComponent(params.projectId)}/staging-container-smoke`,
+      const result = await runStagingQARequest<{ status: string; run_id?: string; elapsed_ms?: number; replayed?: boolean; original_execution?: string; provider?: string; meter_held?: boolean }>(
+        `/v1/spaces/${encodeURIComponent(activeSpaceId)}/projects/${encodeURIComponent(params.projectId)}/staging-container-smoke${inspect ? "?inspect=1" : ""}`,
         { method: "POST", session: creds },
       );
+      if (inspect) {
+        setContainerQA(`Original attempt: ${result.status}; sandbox receipt: ${result.original_execution ?? "unknown"}; provider: ${result.provider ?? "unknown"}; compute hold: ${result.meter_held === undefined ? "unknown" : result.meter_held ? "held" : "none"}.`);
+        return;
+      }
       setContainerQA(result.status === "passed"
         ? `Native Cloudflare command passed (${result.elapsed_ms ?? 0} ms).${result.replayed ? " Reused existing result." : ""} Check teardown and usage separately.`
         : "Cloudflare command could not be verified.");
@@ -2253,6 +2257,9 @@ export default function ProjectDetailPage() {
                   <p>Runs one fixed, model-free command in this QA Bot’s managed container. Uses the normal compute budget.</p>
                   <button type="button" className="lp-bx-btn lp-bx-btn-sm" onClick={() => void runContainerQA()} disabled={containerQABusy}>
                     {containerQABusy ? "Checking…" : "Run Cloudflare smoke test"}
+                  </button>
+                  <button type="button" disabled={containerQABusy} onClick={() => void runContainerQA(true)}>
+                    Inspect original smoke test
                   </button>
                   {containerQA && <p role="status">{containerQA}</p>}
                 </section>

@@ -307,6 +307,31 @@ export abstract class SandboxRuntimeBase extends DurableObject {
     };
   }
 
+  /** Fixed staging diagnostic only. It reads the original receipt and never starts or stops a provider. */
+  protected async inspectStagingSmoke(scope: { tenantId: string; spaceId: string; projectId: string }, executionId: string): Promise<Response> {
+    const original = await this.ctx.storage.get<ExecutionRecord>("execution:" + executionId);
+    if (!original || original.scope.tenantId !== scope.tenantId || original.scope.spaceId !== scope.spaceId
+      || original.scope.projectId !== scope.projectId || original.scope.runId !== executionId)
+      return Response.json({ original_execution: "unknown", provider: "unknown" });
+    let originalExecution: string = original.status === "committed" ? "committed_without_startup_proof" : original.status;
+    if (original.status === "committed" && original.response?.status === 200) {
+      try {
+        const body = JSON.parse(original.response.body) as { result?: { status?: unknown; mutation_executed?: unknown } };
+        if (body.result?.status === "warm" && body.result.mutation_executed === false) originalExecution = "prewarm_committed";
+      } catch { /* No classified startup proof. */ }
+    }
+    const container = this.container;
+    let provider = "unknown";
+    if (container?.inspect) {
+      try {
+        const actual = await container.inspect();
+        provider = actual === null && !container.running ? "stopped" : actual !== null && container.running ? "running" : "unknown";
+      } catch { /* Report an unavailable check, never assume stopped. */ }
+    }
+    return Response.json({ original_execution: originalExecution, provider, meter_held: Boolean(
+      await this.ctx.storage.get("container_meter") || await this.ctx.storage.get("container_reservation_pending")) });
+  }
+
   protected async prepareAllocation(_scope: ContainerInvocationScope): Promise<void> {}
   /** Called only after the Project registry confirms the newly started generation is active. */
   protected async afterProjectMainGenerationActivated(_scope: ContainerInvocationScope): Promise<void> {}

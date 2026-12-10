@@ -1,3 +1,4 @@
+import { isStagingContainerFixture } from "@naelao/types";
 import { applyDurableObjectJurisdiction } from "@naelao/security";
 import { mintInternalToken, verifyInternalToken, readBoundedResponseJson } from "@naelao/http";
 import { EntitlementsChecker } from "@naelao/entitlements";
@@ -11,6 +12,8 @@ import { createPrivateStateBackup, privateStateBackupConfig, readPrivateStateBac
 import { validateWorkspaceScope, type WorkspaceScope } from "../workspace/workspace-contract.js";
 
 interface DynamicBindings {
+  ENVIRONMENT?: string;
+  QA_SEED_ENABLED?: string;
   PLATFORM_SECRET: string;
   DATA_JURISDICTION?: "eu";
   PLATFORM_DB?: D1Database;
@@ -99,6 +102,14 @@ export class DynamicSandboxDO extends SandboxRuntimeBase {
   }
 
   override async fetch(request: Request): Promise<Response> {
+    if (new URL(request.url).pathname === "/_internal/qa/cloudflare-smoke-inspect") {
+      const scope = await request.json<{ tenantId: string; spaceId: string; projectId: string }>().catch(() => null);
+      if (request.method !== "POST" || !scope || !scope.tenantId
+        || !isStagingContainerFixture(this.bindings.ENVIRONMENT ?? "", this.bindings.QA_SEED_ENABLED, scope.spaceId, scope.projectId)
+        || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, scope.tenantId, this.bindings.PLATFORM_SECRET))
+        return new Response(null, { status: 404 });
+      return this.enqueueSerialized(() => this.inspectStagingSmoke(scope, "staging-container-smoke-v1"));
+    }
     if (new URL(request.url).pathname === "/_internal/private-state") {
       const body = await request.json<{ tenantId?: string; scope?: unknown; action?: string; requestId?: string;
         expectedManifestVersion?: number; backupId?: string }>().catch(() => ({} as { tenantId?: string; scope?: unknown; action?: string;

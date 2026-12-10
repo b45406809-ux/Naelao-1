@@ -7688,7 +7688,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
    * the trigger — the same trust level as an explicitly authorized project command.
    */
   private async handleStagingCloudflareSmoke(request: Request): Promise<Response> {
-    const input = await request.json<{ tenantId: string; spaceId: string; projectId: string; userId: string; airGappedOnly?: boolean }>().catch(() => null);
+    const input = await request.json<{ tenantId: string; spaceId: string; projectId: string; userId: string; airGappedOnly?: boolean; inspect?: boolean }>().catch(() => null);
     const bindings = this.env as unknown as import("../index.js").AgentsEnv;
     if (!input || !isStagingContainerFixture(bindings.ENVIRONMENT, bindings.QA_SEED_ENABLED, input.spaceId, input.projectId)
       || !input.tenantId || !input.userId || !await verifyInternalToken(request.headers.get("x-naelao-internal-token") ?? undefined, input.tenantId, this.env.PLATFORM_SECRET))
@@ -7697,6 +7697,21 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     if (input.airGappedOnly) return Response.json({ error_code: "staging_qa_air_gap_enabled" }, { status: 403 });
     const agentId = "naelao-agent";
     const runId = "staging-container-smoke-v1";
+    if (input.inspect === true) {
+      const receipt = await this.ctx.storage.get<{ status?: string }>("qa-cloudflare-smoke:v1");
+      const namespace = bindings.DYNAMIC_SANDBOX;
+      if (!namespace) return Response.json({ error_code: "staging_qa_runner_unavailable" }, { status: 503 });
+      const stub = namespace.get(namespace.idFromName(sandboxInstanceName(spaceId, projectId)));
+      const result = await stub.fetch(new Request("http://sandbox/_internal/qa/cloudflare-smoke-inspect", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-naelao-internal-token": await mintInternalToken(this.env.PLATFORM_SECRET, tenantId) },
+        body: JSON.stringify({ tenantId, spaceId, projectId }),
+      }));
+      if (!result.ok) return Response.json({ error_code: "staging_qa_inspection_unavailable" }, { status: 503 });
+      const observed = await result.json<{ original_execution: string; provider: string; meter_held?: boolean }>();
+      return Response.json({ status: receipt?.status ?? "not_started", ...observed },
+        { headers: { "cache-control": "private, no-store" } });
+    }
     const role = "product_end_user";
     const gate = await this.enforceRunGates({ tenantId, spaceId, projectId, userId, callerRole: role, agentId, runId });
     if (!gate.ok) return gate.response;

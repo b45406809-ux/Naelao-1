@@ -1,9 +1,19 @@
 # Naelao staging: first live Cloudflare Container smoke
 
-**Status: not run.** [Deploy #809](https://github.com/b45406809-ux/Naelao-1/actions/runs/48509881598)
-published the image and bound `DYNAMIC_SANDBOX` in staging. That is deployment
-evidence, not proof that a Cloudflare allocation executed a command. A local
-Docker run is also not live evidence.
+**Status: first live attempt unverified.** [Deploy #810](https://github.com/b45406809-ux/Naelao-1/actions/runs/48550709009)
+shipped the signed-in staging-only smoke control. The [read-only post-run check](https://github.com/b45406809-ux/Naelao-1/actions/runs/48553230015)
+found generation 1 in `recovery_required`, one settled compute credit, and no
+outstanding holds. Neither native command output nor provider shutdown was verified.
+The first attempt is preserved; do not re-dispatch it.
+
+The runner/DO integration regression exposed a deterministic bug: `/prewarm`
+and `/exec` reused the supplied command execution ID. The DO correctly rejects a
+second payload bound to the same ID. The fix allocates independent IDs for prewarm
+and lockfile rehydration, and preserves the host command ID for command receipts
+and reconciliation. The old staging response did not retain the failure phase:
+the collision is confirmed in code and tests, not established as the only live
+failure. Reconcile the first allocation and require a fresh scoped receipt
+before declaring the live check complete.
 
 ## Admission
 
