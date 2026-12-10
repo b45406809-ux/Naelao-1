@@ -3200,7 +3200,7 @@ For D08.8 item 9, compared the active host-created run context, `runBash` Tier 1
 
 ### 2026-12-10 — W1/D08.8 item 7, Phase 2: start route admission matrix
 Commit: this checkpoint, parent `bacb6cfd7cb7abb0ae27a14f032c2eb5b50fdcf7`. Evidence: local synthetic HTTP.
-Passed: 141 tests across 19 Sandboxes files; Sandboxes typecheck; diff check. Source and reviewed inventory both contain 34 Sandboxes routes.
+Passed: 141 tests across 19 Sandboxes files; Sandboxes typecheck; diff check. The inventory lists 34 declarations. At runtime the dynamic start/sleep declaration expands to two endpoints, for 35 concrete method/path pairs (33 literal + 2 dynamic). The full acceptance matrix must count both separately.
 Metrics: eight additional branch cases, zero D1 writes, batches or provider dispatches on rejection. [Component Record](../quality/components/D08/M5-b-agent37-provider.md).
 Defects: no new defect; D-047 and the exact-SHA CI comparison remain open.
 Rulings: keep the already-staged Phase 1 commit as ancestor; current remote default was verified as its ancestor. Carry Phase 1 phone/role gates separately. Agent37 fixtures cover legacy customer-owned compatibility only; managed computers remain Cloudflare Containers.
