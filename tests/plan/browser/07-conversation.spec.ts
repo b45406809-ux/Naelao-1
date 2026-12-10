@@ -41,7 +41,7 @@ async function createConversationFixture(page: import("@playwright/test").Page, 
     data: { name: `J3 Project ${testInfo.project.name}`, kind: "DualPane" },
   });
   expect(projectResponse.status()).toBe(201);
-  const project = await projectResponse.json() as { id: string };
+  const project = await projectResponse.json() as { id: string; name: string; avatar_key?: string };
   const threadResponse = await page.request.post(`http://127.0.0.1:8787/v1/spaces/${userSpace.id}/threads`, {
     headers: sessionHeaders,
     data: { project_id: project.id, title },
@@ -71,8 +71,53 @@ async function createConversationFixture(page: import("@playwright/test").Page, 
     sessionStorage.setItem(`naelao:active-space:${id}`, JSON.stringify({ id: activeSpaceId, name: null }));
     if (chatSessionId) sessionStorage.setItem(`naelao_chat_session:${activeSpaceId}:${threadId}`, chatSessionId);
   }, { id: spaceId, credentials: session, activeSpaceId: userSpace.id, threadId: thread.id, chatSessionId });
-  return { spaceId: userSpace.id, productSlug, projectId: project.id, threadId: thread.id };
+  return { spaceId: userSpace.id, productSlug, projectId: project.id, threadId: thread.id, projectName: project.name, avatarKey: project.avatar_key };
 }
+
+test("J3.6: a paused Workflow Plan uses the saved Bot avatar after reload", async ({ page }, testInfo) => {
+  const { spaceId, productSlug, projectId, projectName, avatarKey } = await createConversationFixture(page, testInfo, "Workflow avatar");
+  // The local product API assigns and persists the avatar when the fixture Bot is created.
+  expect(avatarKey).toMatch(/^origami-drop:[a-z]+:(blue|violet|teal|pink)$/);
+  const colors: Record<string, string> = { blue: "#2F55E8", violet: "#7B4DEB", teal: "#0FA39A", pink: "#E04A82" };
+  const color = colors[avatarKey!.split(":")[2]!];
+  const bodyPath = `svg .naelao-drop-bob > path[fill="${color}"]`;
+
+  // Stub only local schedule/history reads. Never add a scheduled job or dispatch a run.
+  const jobId = "disabled-workflow-avatar-fixture";
+  const name = "Paused avatar QA workflow";
+  const goal = "Inert workflow fixture";
+  const wire = { headers: { "access-control-allow-origin": "*" } };
+  await page.route((url) => url.origin === "http://127.0.0.1:8787" && url.pathname === `/v1/spaces/${spaceId}/scheduled-jobs`, async (route) => {
+    if (route.request().method() === "OPTIONS") return route.continue();
+    expect(route.request().method()).toBe("GET");
+    return route.fulfill({ ...wire, json: { data: [{
+      id: jobId, name, goal, project_id: projectId, cron_expression: "0 9 * * 1", enabled: 0,
+      approved_actions: [], max_run_credits: 0, consecutive_failures: 0, last_run_at: null,
+    }] } });
+  });
+  await page.route((url) => url.origin === "http://127.0.0.1:8787" && url.pathname === `/v1/spaces/${spaceId}/scheduled-job-runs`, (route) => {
+    if (route.request().method() === "OPTIONS") return route.continue();
+    expect(route.request().method()).toBe("GET");
+    return route.fulfill({ ...wire, json: { data: [] } });
+  });
+
+  await page.goto(`/p/${productSlug}/workflows?workflow=${jobId}`, { waitUntil: "domcontentloaded" });
+  const plan = page.getByRole("region", { name: "Plan", exact: true });
+  const sidebarAvatar = page.locator("#sidebar .lp-bot-row").filter({ has: page.locator("strong", { hasText: projectName }) }).locator(bodyPath);
+  for (let visit = 0; visit < 2; visit++) {
+    await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+    await expect(plan.getByRole("button", { name: "Run from here" })).toBeDisabled();
+    await expect(sidebarAvatar).toHaveCount(1);
+    const savedShape = await sidebarAvatar.getAttribute("d");
+    expect(savedShape).toBeTruthy();
+    await expect(plan.locator(".lwf-legend").locator(bodyPath)).toHaveAttribute("d", savedShape!);
+    const assigned = plan.getByRole("listitem").filter({ hasText: goal });
+    await expect(assigned.locator(bodyPath)).toHaveAttribute("d", savedShape!);
+    await page.getByRole("tab", { name: "Bots 1", exact: true }).click();
+    await expect(page.getByRole("region", { name: "Bots", exact: true }).locator(bodyPath)).toHaveAttribute("d", savedShape!);
+    if (visit === 0) await page.reload({ waitUntil: "domcontentloaded" });
+  }
+});
 
 test("J3.5: reject more than six pending chat attachments without uploading or starting a run", async ({ page }, testInfo) => {
   const { spaceId, productSlug, projectId, threadId } = await createConversationFixture(page, testInfo, "Attachment validation");
