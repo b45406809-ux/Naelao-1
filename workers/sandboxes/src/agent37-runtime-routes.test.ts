@@ -71,7 +71,8 @@ class RuntimeDb {
   run(sql:string,v:unknown[]){
     let changes=1;
     if(sql.includes("INSERT INTO sandbox_operations")){
-      const completed=sql.includes("'complete'"), transition=sql.includes("VALUES (?,?,?, ?,?,?");
+      const completed = sql.includes("'complete'");
+      const transition = sql.includes("VALUES (?,?,?, ?,?,?");
       const offset=transition?1:0;
       const row={id:v[0],tenant_id:v[1],computer_id:v[2],operation:transition?v[3]:"start",idempotency_key:v[3+offset],
         payload_hash:v[4+offset],status:completed?"complete":"pending",generation:v[5+offset],result_json:completed?v[6]:null,error_code:null};
@@ -189,9 +190,11 @@ describe("Agent37 runtime caller",()=>{
     {connectionId: "invalid connection", status: 400, code: "invalid_provider_connection"},
     {connectionId: "connection-b", status: 409, code: "provider_connection_conflict"},
   ])("rejects $code without changing the bound connection or dispatching", async ({connectionId,status,code})=>{
-    const f=await setup(), dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});
+    const f=await setup();
+    const dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});
     vi.stubGlobal("fetch",dispatch as typeof fetch);
-    const write=vi.spyOn(f.db,"run"), batch=vi.spyOn(f.db,"batch");
+    const write=vi.spyOn(f.db,"run");
+    const batch=vi.spyOn(f.db,"batch");
 
     const response=await f.send("/computers/computer-a/start","POST",JSON.stringify({connectionId,providerBillingConsent:true}),
       {"idempotency-key":"start-connection-validation"});
@@ -213,11 +216,14 @@ describe("Agent37 runtime caller",()=>{
     {status: "active", executionKey: "verified", state: "recovery_required", code: "allocation_recovery_required"},
     {status: "sleeping", executionKey: "not_checked", state: "sleeping", code: "agent37_execution_key_not_verified"},
   ])("does not start a $status allocation in $state with $executionKey",async({status,executionKey,state,code})=>{
-    const f=await setup({state:"running",executionKey}), dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});
+    const f=await setup({state:"running",executionKey});
+    const dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});
     f.db.computer={...f.db.computer,state};
-    f.db.allocation={...f.db.allocation!,status};
+    if (!f.db.allocation) throw new Error("expected synthetic running allocation");
+    f.db.allocation = { ...f.db.allocation, status };
     vi.stubGlobal("fetch",dispatch as typeof fetch);
-    const write=vi.spyOn(f.db,"run"), batch=vi.spyOn(f.db,"batch");
+    const write=vi.spyOn(f.db,"run");
+    const batch=vi.spyOn(f.db,"batch");
 
     const response=await f.send("/computers/computer-a/start","POST",JSON.stringify({providerBillingConsent:true}),
       {"idempotency-key":"start-allocation-guard"});
@@ -233,9 +239,11 @@ describe("Agent37 runtime caller",()=>{
   });
 
   it("returns the same completed receipt when an already-running computer is started twice",async()=>{
-    const f=await setup({state:"running"}), dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});
+    const f=await setup({state:"running"});
+    const dispatch=vi.fn(async()=>{throw new Error("unexpected provider dispatch");});
     vi.stubGlobal("fetch",dispatch as typeof fetch);
-    const write=vi.spyOn(f.db,"run"), batch=vi.spyOn(f.db,"batch");
+    const write=vi.spyOn(f.db,"run");
+    const batch=vi.spyOn(f.db,"batch");
     const headers={"idempotency-key":"active-start-replay"};
     // No billing consent is needed: this request must not start or wake another allocation.
     const first=await f.send("/computers/computer-a/start","POST","{}",headers);
@@ -269,7 +277,9 @@ describe("Agent37 runtime caller",()=>{
 
   it.each(scopedRuntimeRoutes)("%s denies a different signed tenant and owner before runtime side effects", async (suffix, body, code) => {
     const f = await setup();
-    const write = vi.spyOn(f.db, "run"), batch = vi.spyOn(f.db, "batch"), read = vi.spyOn(f.db, "first");
+    const write = vi.spyOn(f.db, "run");
+    const batch = vi.spyOn(f.db, "batch");
+    const read = vi.spyOn(f.db, "first");
     const dispatch = vi.fn(async () => { throw new Error("unexpected runtime dispatch"); });
     vi.stubGlobal("fetch", dispatch);
     const initial = structuredClone(f.db.computer);
@@ -305,7 +315,8 @@ describe("Agent37 runtime caller",()=>{
       .map(b => b.toString(16).padStart(2, "0")).join("");
     const saved = { id: "previous", computer_id: "computer-a", idempotency_key: "prior-key", payload_hash: payloadHash, status: "running" };
     f.db[record].set(saved.id, { ...saved });
-    const write = vi.spyOn(f.db, "run"), batch = vi.spyOn(f.db, "batch");
+    const write = vi.spyOn(f.db, "run");
+    const batch = vi.spyOn(f.db, "batch");
     const dispatch = vi.fn(async () => { throw new Error("unexpected runtime dispatch"); });
     vi.stubGlobal("fetch", dispatch);
     const response = await f.send(`/computers/computer-a/${path}`, "POST", JSON.stringify(changed), { "idempotency-key": "prior-key" });
@@ -346,7 +357,8 @@ describe("Agent37 runtime caller",()=>{
       Object.assign(f.db.computer, patch);
       const initial = { computer: structuredClone(f.db.computer), allocation: structuredClone(f.db.allocation) };
       const dispatch = vi.fn(async () => { throw new Error("unexpected runtime dispatch"); });
-      const write = vi.spyOn(f.db, "run"), batch = vi.spyOn(f.db, "batch");
+      const write = vi.spyOn(f.db, "run");
+      const batch = vi.spyOn(f.db, "batch");
       vi.stubGlobal("fetch", dispatch);
       const response = await f.send(`/computers/computer-a/${path}`, "POST", body, { "idempotency-key": "input-validation" });
       expect(response.status).toBe(status);
@@ -387,22 +399,27 @@ describe("Agent37 runtime caller",()=>{
   ] as const)("completes $action and replays without another provider request",async({action,state,beforeAllocation,observed,terminal})=>{
     const f=await setup({state:"running"});
     f.db.computer={...f.db.computer,state};
-    f.db.allocation={...f.db.allocation!,status:beforeAllocation};
-    const requests:string[]=[],instance="https://api.agent37.com/v1/instances/ab12cd34ef";
+    if (!f.db.allocation) throw new Error("expected synthetic running allocation");
+    f.db.allocation = { ...f.db.allocation, status: beforeAllocation };
+    const requests:string[]=[];
+    const instance="https://api.agent37.com/v1/instances/ab12cd34ef";
     vi.stubGlobal("fetch",vi.fn(async (input:URL|RequestInfo,init?:RequestInit)=>{
-      const method=init?.method??"GET",url=String(input);
+      const method=init?.method??"GET";
+      const url=String(input);
       requests.push(`${method} ${url}`);
       if(method==="POST"&&url===`${instance}/${action}`)return Response.json({});
       if(method==="GET"&&url===instance)return Response.json({status:observed});
       throw new Error("unexpected provider dispatch");
     }));
-    const path=`/computers/computer-a/${action}`,headers={"idempotency-key":`terminal-${action}`};
+    const path=`/computers/computer-a/${action}`;
+    const headers={"idempotency-key":`terminal-${action}`};
     const first=await f.send(path,"POST","{}",headers);
     expect(first.status).toBe(200);
     const {operation}=await first.json() as {operation:Record<string,unknown>};
     expect(operation).toMatchObject({id:expect.any(String),type:action,status:"complete",
       result:{computerId:"computer-a",state:observed,allocationGeneration:1}});
-    const write=vi.spyOn(f.db,"run"), batch=vi.spyOn(f.db,"batch");
+    const write=vi.spyOn(f.db,"run");
+    const batch=vi.spyOn(f.db,"batch");
     const replay=await f.send(path,"POST","{}",headers);
 
     expect(replay.status).toBe(200);

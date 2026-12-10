@@ -75,6 +75,25 @@ describe("Agent37 connection verification", () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { method: "POST", path: "/connections/connection-a/verify", patch: { provider: "opensandbox" }, code: "provider_connection_verification_unsupported" },
+    { method: "GET", path: "/connections/connection-a/usage", patch: { ownership: "naelao_managed" }, code: "provider_usage_unsupported" },
+    { method: "POST", path: "/connections/connection-a/verify", patch: { credential_iv: null }, code: "provider_credentials_unavailable" },
+    { method: "GET", path: "/connections/connection-a/usage", patch: { credential_ciphertext: null }, code: "provider_credentials_unavailable" },
+  ] as const)("$method $path returns $code before write or dispatch", async ({ method, path, patch, code }) => {
+    const f = await setup();
+    Object.assign(f.connection, patch);
+    const stored = structuredClone(f.connection);
+    const dispatch = vi.fn<typeof fetch>();
+    vi.stubGlobal("fetch", dispatch);
+    const response = await f.foreignCall(method, path, "tenant-a", "user-a");
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ error_code: code });
+    expect(f.writes).toEqual([]);
+    expect(f.connection).toEqual(stored);
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
   it("checks control-plane credentials without claiming runtime acceptance", async () => {
     const f = await setup();
     const fetcher = vi.fn<typeof fetch>(async () => Response.json({ instances: [] }));
