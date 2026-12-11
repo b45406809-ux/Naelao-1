@@ -8,6 +8,8 @@ import { readBoundedResponseJson } from "@naelao/http";
 export * from "./providers/index.js";
 export * from "./price-floor.js";
 export * from "./audit-spend-gate.js";
+export * from "./context-price.js";
+export * from "./inherited-budget.js";
 // model-benchmarks.ts and effort.ts import ALLOWED_MODELS back from THIS file (a deliberate
 // circular re-export, not a mistake) — they must be re-exported only AFTER everything they
 // depend on (ALLOWED_MODELS, capabilityForModel, etc.) is actually defined below, or their own
