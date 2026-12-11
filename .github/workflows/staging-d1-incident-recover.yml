@@ -1,0 +1,142 @@
+name: Recover one verified staging D1 release lock
+on:
+  push:
+    branches: [dot/staging-d1-incident-20261211]
+    paths: [.github/workflows/staging-d1-incident-recover.yml]
+permissions:
+  contents: read
+concurrency:
+  group: deploy-staging
+  cancel-in-progress: false
+jobs:
+  recover:
+    if: github.repository == 'b45406809-ux/Naelao-1' && github.ref == 'refs/heads/dot/staging-d1-incident-20261211' && github.run_attempt == 1
+    environment: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 2c6e2dae581265ec6b1c92ff3dc02a8b844f7ad8
+          persist-credentials: false
+      - name: Verify the complete staging schema and reconcile only the failed run's lock
+        env:
+          CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import sys
+          import urllib.error
+          import urllib.request
+
+          sys.path.insert(0, "infra/scripts")
+          import release_migrations as release
+
+          DB = "739edf99-bbd5-4038-9e75-20f04c6fa9cd"
+          OWNER = "Deploy (launch stack)-48818335439"
+          ACQUIRED = "2026-12-11 15:59:05"
+          VERSION = "0345_usage_quota_daily_rollups"
+          LOCK = "owner='Deploy (launch stack)-48818335439' AND acquired_at='2026-12-11 15:59:05' AND last_migration IS NULL AND last_error IS NULL"
+          MARKER_SQL = (
+              f"INSERT INTO {release.META_TABLE}(key,value) VALUES('current_schema_version',{release.sql_quote(VERSION)}) "
+              "ON CONFLICT(key) DO UPDATE SET value=excluded.value;\n"
+          )
+          RELEASE_SQL = (
+              f"DELETE FROM {release.LOCK_TABLE} WHERE lock_id='schema' AND {LOCK} "
+              f"AND EXISTS (SELECT 1 FROM {release.META_TABLE} WHERE key='current_schema_version' "
+              f"AND value={release.sql_quote(VERSION)})"
+          )
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+
+          class StagingD1:
+              checked = False
+
+              def __init__(self, account, token):
+                  self.client = urllib.request.build_opener(NoRedirect())
+                  self.endpoint = f"https://api.cloudflare.com/client/v4/accounts/{account}/d1/database/{DB}/query"
+                  self.token = token
+
+              def request(self, sql):
+                  request = urllib.request.Request(self.endpoint, method="POST", data=json.dumps({"sql": sql}).encode(),
+                     headers={"Authorization": "Bearer " + self.token, "Content-Type": "application/json"})
+                  try:
+                      with self.client.open(request, timeout=15) as response:
+                          body = json.load(response)
+                  except urllib.error.HTTPError as exc:
+                      raise SystemExit(f"D1 operation failed (HTTP {exc.code}); inspect state before retry") from None
+                  except (OSError, ValueError):
+                      raise SystemExit("D1 connection or response failure; inspect state before retry") from None
+                  if not body.get("success") or len(body.get("result", [])) != 1 or not body["result"][0].get("success"):
+                      raise SystemExit("D1 refused the operation; inspect state before retry")
+                  return body["result"][0]
+
+              def query(self, sql):
+                  if not re.match(r"^(SELECT |PRAGMA table_info[(])", sql):
+                      raise SystemExit("Unexpected non-read query; no recovery attempted")
+                  return self.request(sql)["results"]
+
+              def execute_file(self, sql):
+                  # The existing schema verifier writes a marker after checking all required
+                  # fields. This recovery accepts only an already-written marker; no meta write.
+                  if sql != MARKER_SQL:
+                      raise SystemExit("Unexpected write during verification; no recovery attempted")
+                  self.checked = True
+
+              def release_exact_lock(self):
+                  if not self.checked:
+                      raise SystemExit("Schema verification has not completed")
+                  meta = self.request(RELEASE_SQL).get("meta", {})
+                  if meta.get("changes") != 1:
+                      raise SystemExit("Exact lock was not released; inspect state before retry")
+
+          def verify_and_recover(db, manifest):
+              if manifest.get("requiredSchemaVersion") != VERSION or len(manifest.get("migrations", [])) != 345:
+                  raise SystemExit("Unexpected source manifest; no recovery attempted")
+              state = release.inspect_lock_state(db, environment="staging", database_id=DB, required_migration=VERSION + ".sql")
+              expected = dict(owner=OWNER, acquired_at=ACQUIRED, last_migration=None, last_error=None)
+              if not state["lock"] or any(state["lock"].get(k) != v for k, v in expected.items()):
+                  raise SystemExit("Staging lock changed; no recovery attempted")
+              release.verify_meta(db, "staging", DB)
+              ledger = release.validate_ledger(release._table_rows(db, release.MIGRATION_TABLE), manifest)
+              if len(ledger) != 345 or ledger.get(VERSION + ".sql", {}).get("status") != "applied":
+                  raise SystemExit("Release ledger is incomplete; no recovery attempted")
+              release._required_schema_check(db, manifest, ledger)
+              marker = db.query(f"SELECT value FROM {release.META_TABLE} WHERE key='current_schema_version'")
+              if marker != [{"value": VERSION}]:
+                  raise SystemExit("Durable schema marker is not at 0345; no recovery attempted")
+              db.release_exact_lock()
+              if db.query(f"SELECT lock_id FROM {release.LOCK_TABLE} WHERE lock_id='schema'"):
+                  raise SystemExit("Unexpected lock after reconciliation; inspect before deploying")
+              print("Verified all 345 ledger receipts and required staging schema; released the exact failed run's lock.")
+
+          # Check the write guard without connecting before using the staging binding.
+          test = StagingD1("0" * 32, "mock")
+          test.request = lambda sql: (_ for _ in ()).throw(AssertionError("write must not be sent"))
+          try:
+              test.release_exact_lock()
+          except SystemExit:
+              pass
+          else:
+              raise AssertionError("release must require schema verification")
+          try:
+              test.execute_file("DROP TABLE fake;")
+          except SystemExit:
+              pass
+          else:
+              raise AssertionError("schema verifier must not send arbitrary writes")
+
+          account = os.environ.get("CF_ACCOUNT_ID", "")
+          token = os.environ.get("CF_API_TOKEN", "")
+          if not re.fullmatch(r"[0-9a-f]{32}", account) or not token:
+              raise SystemExit("Missing staging D1 credentials")
+          manifest = release.load_manifest()
+          if release.validate_manifest(manifest):
+              raise SystemExit("Staging release manifest failed source validation")
+          verify_and_recover(StagingD1(account, token), manifest)
+          PY
