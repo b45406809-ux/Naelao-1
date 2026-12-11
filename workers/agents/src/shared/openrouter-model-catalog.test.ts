@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fetchOpenRouterCatalog, findFreshOpenRouterPriceCandidate, findOpenRouterCatalogCandidate, isCheaperCompatiblePlannerFallback, isOpenRouterPlannerCandidate, normalizeOpenRouterCapabilities, openRouterCatalogForTest } from "./openrouter-model-catalog.js";
+import { fetchOpenRouterCatalog, findFreshOpenRouterPriceCandidate, findOpenRouterCatalogCandidate, isCheaperCompatiblePlannerFallback, isOpenRouterPlannerCandidate, normalizeOpenRouterCapabilities, openRouterCatalogForTest, priceScheduleFromPricing } from "./openrouter-model-catalog.js";
 
 describe("OpenRouter model catalog", () => {
   beforeEach(() => { vi.restoreAllMocks(); openRouterCatalogForTest.reset(); });
@@ -51,6 +53,10 @@ describe("OpenRouter model catalog", () => {
       inputModalities: ["text", "image"], outputModalities: ["text"],
       supportedParameters: ["tools", "temperature"],
       catalogObservedAt: new Date(1).toISOString(),
+      priceSchedule: {
+        model: "openrouter/vendor/model-a", source: "catalog", observedAt: new Date(1).toISOString(),
+        tiers: [{ fromInputTokens: 0, inUsdPer1M: expect.closeTo(1, 9), outUsdPer1M: expect.closeTo(2, 9) }],
+      },
     }]);
     expect(fetcher).toHaveBeenCalledTimes(2);
   });
@@ -161,5 +167,162 @@ describe("fetchPublicOpenRouterCatalog (keyless, KV cached)", () => {
     const stale = await fetchPublicOpenRouterCatalog(store as never, { fetch: fetcher, now: 1_000 + PUBLIC_CATALOG_TTL_MS + 1 });
     expect(calls).toBe(2); expect(stale.stale).toBe(true); expect(stale.models).toHaveLength(1);
     await expect(fetchPublicOpenRouterCatalog(undefined, { fetch: fetcher })).rejects.toThrow();
+  });
+});
+
+describe("OpenRouter catalog price schedules (WP2)", () => {
+  type FixtureRow = { id: string; pricing: Record<string, unknown> };
+  const fixture = JSON.parse(readFileSync(fileURLToPath(new URL("./__fixtures__/openrouter-models-pricing.json", import.meta.url)), "utf8")) as { data: FixtureRow[] };
+  const NOW = Date.parse("2026-12-11T12:00:00Z");
+  const parseAt = (now: number, data: unknown[]) => openRouterCatalogForTest.parse({ data }, now, new Date(now).toISOString());
+  const fixtureModel = (id: string, now = NOW) => {
+    const found = parseAt(now, fixture.data).find(candidate => candidate.id === id);
+    if (!found) throw new Error(`fixture missing ${id}`);
+    return found;
+  };
+  const row = (id: string, pricing: Record<string, unknown>) => ({ id, name: id, pricing });
+  const base = { prompt: "0.000001", completion: "0.000002" };
+  const close = (tier: { inUsdPer1M: number; outUsdPer1M: number; cacheReadUsdPer1M?: number } | undefined, expected: { in: number; out: number; cache?: number }) => {
+    expect(tier?.inUsdPer1M).toBeCloseTo(expected.in, 9);
+    expect(tier?.outUsdPer1M).toBeCloseTo(expected.out, 9);
+    if (expected.cache === undefined) expect(tier).not.toHaveProperty("cacheReadUsdPer1M");
+    else expect(tier?.cacheReadUsdPer1M).toBeCloseTo(expected.cache, 9);
+  };
+
+  it("parses the GLM 5.3 Flash fixture into one tier with a cache read price", () => {
+    const schedule = fixtureModel("z-ai/glm-5.3-flash").priceSchedule;
+    expect(schedule).toMatchObject({ model: "openrouter/z-ai/glm-5.3-flash", source: "catalog", observedAt: new Date(NOW).toISOString() });
+    expect(schedule?.tiers).toHaveLength(1);
+    expect(schedule?.tiers[0]?.fromInputTokens).toBe(0);
+    close(schedule?.tiers[0], { in: 0.105, out: 0.34, cache: 0.02 });
+  });
+
+  it("parses the Claude Haiku 5.5 fixture into a base tier and a tier from 100,001 tokens", () => {
+    const tiers = fixtureModel("anthropic/claude-haiku-5.5").priceSchedule?.tiers;
+    expect(tiers).toHaveLength(2);
+    expect(tiers?.[0]?.fromInputTokens).toBe(0);
+    close(tiers?.[0], { in: 0.1, out: 0.5, cache: 0.01 });
+    expect(tiers?.[1]?.fromInputTokens).toBe(100_001);
+    close(tiers?.[1], { in: 0.5, out: 2.5, cache: 0.05 });
+  });
+
+  it("parses the Qwen 3.7 Flash fixture into three tiers from 0, 32,001 and 256,001 tokens", () => {
+    const tiers = fixtureModel("qwen/qwen3.7-flash").priceSchedule?.tiers;
+    expect(tiers?.map(tier => tier.fromInputTokens)).toEqual([0, 32_001, 256_001]);
+    close(tiers?.[0], { in: 0.03, out: 0.13, cache: 0.006 });
+    close(tiers?.[1], { in: 0.1, out: 0.4, cache: 0.02 });
+    close(tiers?.[2], { in: 0.2, out: 0.8, cache: 0.04 });
+  });
+
+  it("resolves the MiniMax time-of-day price for the UTC window that contains the instant", () => {
+    const inWrapWindow = fixtureModel("minimax/minimax-m3.1-flash", Date.parse("2026-12-11T20:00:00Z")).priceSchedule;
+    const inDayWindow = fixtureModel("minimax/minimax-m3.1-flash", NOW).priceSchedule;
+    expect(inWrapWindow?.tiers).toHaveLength(1);
+    expect(inDayWindow?.tiers).toHaveLength(1);
+    close(inWrapWindow?.tiers[0], { in: 0.075, out: 0.3, cache: 0.0075 });
+    close(inDayWindow?.tiers[0], { in: 0.15, out: 0.6, cache: 0.015 });
+  });
+
+  it("switches the MiniMax price exactly at the window boundaries (end exclusive, start inclusive)", () => {
+    const at = (hhmm: string) => fixtureModel("minimax/minimax-m3.1-flash", Date.parse(`2026-12-11T${hhmm}:00Z`)).priceSchedule?.tiers[0];
+    close(at("00:59"), { in: 0.075, out: 0.3, cache: 0.0075 });
+    close(at("01:00"), { in: 0.15, out: 0.6, cache: 0.015 });
+    close(at("14:59"), { in: 0.15, out: 0.6, cache: 0.015 });
+    close(at("15:00"), { in: 0.075, out: 0.3, cache: 0.0075 });
+  });
+
+  it("parses the plain GLM 4.7 Flash fixture without a cache read key", () => {
+    const schedule = fixtureModel("z-ai/glm-4.7-flash").priceSchedule;
+    expect(schedule?.tiers).toHaveLength(1);
+    close(schedule?.tiers[0], { in: 0.0605, out: 0.4 });
+  });
+
+  it("keeps the existing per-token price fields unchanged for every fixture entry", () => {
+    for (const entry of fixture.data) {
+      const candidate = fixtureModel(entry.id);
+      expect(candidate.promptPriceUsdPerToken).toBe(Number(entry.pricing.prompt));
+      expect(candidate.completionPriceUsdPerToken).toBe(Number(entry.pricing.completion));
+    }
+  });
+
+  it("starts a tier at min_prompt_tokens + 1 so the threshold itself keeps the base price", () => {
+    const schedule = priceScheduleFromPricing("openrouter/synthetic", { ...base, overrides: [{ min_prompt_tokens: 100000, prompt: "0.000003" }] }, NOW, "2026-12-11T12:00:00.000Z");
+    expect(schedule?.tiers.map(tier => tier.fromInputTokens)).toEqual([0, 100_001]);
+    close(schedule?.tiers[0], { in: 1, out: 2 });
+    close(schedule?.tiers[1], { in: 3, out: 2 });
+  });
+
+  it("applies a time-window override only inside its UTC window (start inclusive, end exclusive)", () => {
+    const pricing = { ...base, overrides: [{ utc_start: 900, utc_end: 1700, prompt: "0.000005" }] };
+    const at = (hhmm: string) => priceScheduleFromPricing("openrouter/synthetic", pricing, Date.parse(`2026-12-11T${hhmm}:00Z`), "x")?.tiers[0];
+    close(at("08:59"), { in: 1, out: 2 });
+    close(at("09:00"), { in: 5, out: 2 });
+    close(at("16:59"), { in: 5, out: 2 });
+    close(at("17:00"), { in: 1, out: 2 });
+  });
+
+  it("applies a window that wraps past midnight", () => {
+    const pricing = { ...base, overrides: [{ utc_start: 2200, utc_end: 300, prompt: "0.000005" }] };
+    const at = (hhmm: string) => priceScheduleFromPricing("openrouter/synthetic", pricing, Date.parse(`2026-12-11T${hhmm}:00Z`), "x")?.tiers[0];
+    close(at("21:59"), { in: 1, out: 2 });
+    close(at("22:00"), { in: 5, out: 2 });
+    close(at("23:30"), { in: 5, out: 2 });
+    close(at("02:59"), { in: 5, out: 2 });
+    close(at("03:00"), { in: 1, out: 2 });
+  });
+
+  it("limits a utc_days override to the listed weekdays (names case-insensitive, or 0 = Sunday)", () => {
+    const pricing = { ...base, overrides: [{ utc_days: ["SAT", 0], prompt: "0.000005" }] };
+    const priceOn = (day: string) => priceScheduleFromPricing("openrouter/synthetic", pricing, Date.parse(`${day}T10:00:00Z`), "x")?.tiers[0]?.inUsdPer1M;
+    expect(priceOn("2026-12-11")).toBeCloseTo(1, 9); // Friday
+    expect(priceOn("2026-12-12")).toBeCloseTo(5, 9); // Saturday
+    expect(priceOn("2026-12-13")).toBeCloseTo(5, 9); // Sunday
+    expect(priceOn("2026-12-14")).toBeCloseTo(1, 9); // Monday
+  });
+
+  it("returns undefined for an override with an unrecognised condition field", () => {
+    expect(priceScheduleFromPricing("openrouter/synthetic", { ...base, overrides: [{ region: "eu", prompt: "0.000003" }] }, NOW, "x")).toBeUndefined();
+  });
+
+  it("leaves a candidate without priceSchedule and otherwise unchanged when a condition field is unknown", () => {
+    const withUnknown = parseAt(NOW, [row("vendor/a", { ...base, overrides: [{ region: "eu", prompt: "0.000003" }] })])[0];
+    const plain = parseAt(NOW, [row("vendor/a", base)])[0];
+    const { priceSchedule: _ignored, ...rest } = plain!;
+    expect(withUnknown).not.toHaveProperty("priceSchedule");
+    expect(withUnknown).toEqual(rest);
+  });
+
+  it("returns undefined for malformed condition values or structure", () => {
+    const malformed: unknown[] = [
+      { min_prompt_tokens: -5, prompt: "0.000003" },
+      { min_prompt_tokens: "abc", prompt: "0.000003" },
+      { min_prompt_tokens: 1.5, prompt: "0.000003" },
+      { utc_start: 900, prompt: "0.000003" },
+      { utc_start: 900, utc_end: 2500, prompt: "0.000003" },
+      { utc_days: ["funday"], prompt: "0.000003" },
+      { utc_days: "sat", prompt: "0.000003" },
+      { prompt: "not-a-price" },
+      null,
+    ];
+    for (const override of malformed) {
+      expect(priceScheduleFromPricing("openrouter/synthetic", { ...base, overrides: [override] }, NOW, "x")).toBeUndefined();
+    }
+    expect(priceScheduleFromPricing("openrouter/synthetic", { ...base, overrides: {} }, NOW, "x")).toBeUndefined();
+    expect(priceScheduleFromPricing("openrouter/synthetic", { completion: "0.000002" }, NOW, "x")).toBeUndefined();
+  });
+
+  it("keeps the rest of the candidate unchanged when a malformed tier is present", () => {
+    const malformed = parseAt(NOW, [row("vendor/b", { ...base, overrides: [{ min_prompt_tokens: -5, prompt: "0.000003" }] })])[0];
+    expect(malformed).not.toHaveProperty("priceSchedule");
+    expect(malformed).toMatchObject({ promptPriceUsdPerToken: 0.000001, completionPriceUsdPerToken: 0.000002 });
+  });
+
+  it("lets later entries win per key and inherits absent keys from earlier entries or the base", () => {
+    const schedule = priceScheduleFromPricing("openrouter/synthetic", {
+      prompt: "0.000001", completion: "0.000002", input_cache_read: "0.0000001",
+      overrides: [{ prompt: "0.000002", input_cache_read: "0.0000002" }, { prompt: "0.000003" }],
+    }, NOW, "x");
+    expect(schedule?.tiers).toHaveLength(1);
+    close(schedule?.tiers[0], { in: 3, out: 2, cache: 0.2 });
   });
 });
