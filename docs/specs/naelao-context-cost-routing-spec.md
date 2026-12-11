@@ -3,7 +3,7 @@
 **Naelao decides what context is worth paying for; OpenRouter picks a model from the options Naelao allows.**
 
 **Status:** Approved by the owner on 2026-12-11 (decisions in §12) and linked from the [master spec](naelao-master-spec.md) Part 0.1. Implementation spec for D06.M1 (model policy and routing), D06.M2 (request assembly), D06.M5 (spend control) and their D10.M3/M4 admission dependencies. Coding may start with WP0. Turning any flag on in any environment, production deploys and live spend outside §11 still need separate authorization. It does not change Wave 1 order.
-**Scope in one line:** the **planner** uses the model the user selected, or the default when none is selected. **Workers** never inherit the planner's model: OpenRouter picks each worker's model from Naelao's cheap pool (the free-plan catalog). Free and growth plans cannot pick a speed; business and enterprise plans can pick any speed.
+**Scope in one line:** the **planner** uses the model the user selected (or the default); Standard through Ultra apply only to the planner. **Workers** inherit neither the planner's model nor its speed. They use independent price-first routing among eligible models in Naelao's existing Free plan catalog.
 **Code baseline:** `b45406809-ux/Naelao-1` @ `b2d2657` (2026-12-11).
 **Written for:** a smaller coding agent. Every work package is small, names the exact files, gives inputs and outputs, lists tests to write first, and says what it must not do.
 **Source idea:** the owner's summary of an outside chat (2026-12-11). The owner's product decisions are recorded as decided (§12). The outside chat's specific prices and OpenRouter routing guarantees are still **not verified for Naelao**: every provider behaviour or price in this file is marked **Assumption (verify in WP0)** unless it cites repo code.
@@ -33,7 +33,7 @@
 ### Goals
 
 - **G1 Worker routing with Naelao in charge.** For **worker** steps, Naelao builds the set of models the step may use (the *eligible set*) from the **free-plan catalog**, the tools and modalities the step needs, the payer, and the budget the worker inherited. OpenRouter may choose among that set only. Manual mode (one pinned worker model) stays available for predictable runs. Workers never inherit the planner's model. **Planner** steps are never routed: they use the model the user selected from any model their plan allows, or the default when none is selected.
-- **G1b Speed follows the plan.** Free and growth plans cannot pick a speed and always use Standard (cheapest reliable providers, which can be slower). Business and enterprise plans can pick any speed (§4.4).
+- **G1b Planner speed follows the plan.** Free and growth planners use Standard; business and enterprise planners can pick any speed. Worker routing and billing are independent of that choice (§4.4).
 - **G2 Long-context price cliff.** Before a request would cross into a pricier price tier, deterministic code compares three options: keep the context, compact it, or switch to an eligible model. If the run is nearly done, paying the premium can be the cheapest option, and the code must be able to choose it.
 - **G3 Code decides; a cheap model may advise.** Code checks prices, cache effects and hard limits. Only when two options are genuinely close may a cheap decision model see a **small task summary** (never the conversation) and recommend one. Its answer can never override a budget or limit.
 - **G4 Rules first.** Ship deterministic rules and trimming of redundant tool output first. Add the judge only if a benchmark shows it lowers **cost per successful run**.
@@ -64,7 +64,7 @@
 - **Planner**: the run's top-level reasoner (depth 0) that talks to the user and plans. Its model is the user's choice.
 - **Worker**: a delegated child run (depth ≥ 1) that executes a planned task. Its model comes from the worker pool.
 - **Worker pool**: the free-plan catalog (`PLAN_CATALOG_DATA.free`), filtered by live evidence and the checks in §4.1.
-- **Speed policy**: the mapping from plan tier to whether the user may pick a speed, and so to the OpenRouter `provider` routing object (§4.4).
+- **Planner speed policy**: the mapping from plan tier to whether the user may pick a planner speed and its OpenRouter `provider` routing object (§4.4).
 
 ---
 
@@ -100,7 +100,7 @@
 | Model | The model the user selected, from any model their plan allows (`evaluatePlanModelAccess`), or the default (`defaultModelForPlan`, GLM 5.3 Flash) when none is selected. Unchanged by this spec. | Never the planner's model by inheritance. OpenRouter picks from Naelao's cheap pool (`openrouter_select`); if that is unavailable, Naelao picks the cheapest eligible pool model (WP12). |
 | Selection mode | Always `manual`. | `openrouter_select` when routing is enabled; `manual` (one pinned pool model) stays available for predictable runs. |
 | Cliff options (§6) | `keep` or `compact`. Never `switch`. | `keep`, `compact`, or `switch` within the worker pool. |
-| Speed / provider routing | The user's speed choice if their plan allows it, else Standard (§4.4). | The run's effective speed (§4.4). |
+| Speed / provider routing | The user's speed choice if their plan allows it, else Standard (§4.4). | Independent price-first routing for the worker's task and budget (§4.4); no planner speed or multiplier. |
 | BYOK | Unchanged. | Unchanged: a BYOK worker keeps its authorized route (`resolveWorkerModel`). |
 
 How to tell them apart in code: use the existing delegation depth (`modelForDelegationDepth` / `DEPTH_MODELS` in `reasoner.ts`, and the worker path through `selectWorkerModel` in `worker-model-routing.ts`). Do not add a new role field if depth already identifies the role; WP4 records which signal it used.
@@ -125,10 +125,10 @@ Sort the result by worst-case next-request cost, ascending, then by model id (st
 
 | Mode | Body sent | When |
 |---|---|---|
-| `manual` | Exactly today's body: one `model` + the run's provider routing. | Every planner step; a worker step when any condition in the next row fails or the run config asks for `manual`. |
-| `openrouter_select` | The eligible set in the request shape verified by WP0, plus the same provider routing object. | Flag `OPENROUTER_MODEL_SELECTION_ENABLED === "true"` **and** run config `modelSelection` is not `"manual"` (default `"auto"`) **and** the step is a **worker** step **and** payer is `platform` **and** eligible set has ≥ 2 models. |
+| `manual` | One `model` plus provider routing for the current step's role. | Every planner step; a worker step when any condition in the next row fails or the run config asks for `manual`. |
+| `openrouter_select` | The eligible set in the request shape verified by WP0, plus the worker's independent provider routing object. | Flag `OPENROUTER_MODEL_SELECTION_ENABLED === "true"` **and** run config `modelSelection` is not `"manual"` (default `"auto"`) **and** the step is a **worker** step **and** payer is `platform` **and** eligible set has ≥ 2 models. |
 
-**Verified by WP0 (catalog evidence, [`docs/research/context-cost-routing-verification.md`](../research/context-cost-routing-verification.md), 2026-12-11):** use **Shape A**. Send `models: [<eligible ids>]` instead of `model`, and change only `provider.sort` from `"price"` to `{ "by": "price", "partition": "none" }`, so OpenRouter ranks the endpoints of all listed models together. Keep every other field of the run's provider routing object (`require_parameters`, `quantizations`, `preferred_*`). The served model is in the response body `model` (and in the generation record). The docs say OpenRouter does not go outside the list, but this is not yet confirmed by a live call, so R1 stays mandatory. Accept either the plain id or a dated canonical slug of a set member as "in the set". The Auto Router (Shape B) is not used. If the live check in WP9 Phase 2 shows the served model can leave the list, set `OPENROUTER_MODEL_SELECTION_ENABLED` back to `"false"` and use WP12's Naelao-side choice.
+**Verified by WP0 (catalog evidence, [`docs/research/context-cost-routing-verification.md`](../research/context-cost-routing-verification.md), 2026-12-11):** use **Shape A**. Send `models: [<eligible ids>]` instead of `model`, and change only `provider.sort` from `"price"` to `{ "by": "price", "partition": "none" }`, so OpenRouter ranks the endpoints of all listed models together. Keep every other field of the worker's provider routing object (`require_parameters`, `quantizations`, `preferred_*`). The served model is in the response body `model` (and in the generation record). The docs say OpenRouter does not go outside the list, but this is not yet confirmed by a live call, so R1 stays mandatory. Accept either the plain id or a dated canonical slug of a set member as "in the set". The Auto Router (Shape B) is not used. If the live check in WP9 Phase 2 shows the served model can leave the list, set `OPENROUTER_MODEL_SELECTION_ENABLED` back to `"false"` and use WP12's Naelao-side choice.
 
 ### 4.3 Guarantees the code must enforce
 
@@ -139,11 +139,11 @@ Sort the result by worst-case next-request cost, ascending, then by model id (st
 - **R5 Manual means manual.** In manual mode the cliff logic may choose `keep` or `compact`, never `switch`.
 - **R6 The planner is never rerouted.** A planner request is always manual on the user's chosen model. No code path in this spec changes the planner's model.
 
-### 4.4 Speed and provider routing by plan (owner decision, 2026-12-11)
+### 4.4 Planner speed by plan and independent worker routing (owner decision, 2026-12-11)
 
 `providerRoutingFor({ plan, requestedSpeed }) → { routing, speed, downgraded, reason? }` is a pure function in `packages/billing-core/src/provider-policy.ts`. It never invents a routing object: it returns one of the existing `speed.ts` tiers, so billing multipliers (`priceForSpeed`) stay correct.
 
-| Plan (`normalizeCatalogPlan`) | Can pick a speed? | Effective speed for planner and workers |
+| Plan (`normalizeCatalogPlan`) | Can pick a planner speed? | Effective planner speed |
 |---|---|---|
 | `free` | No | `standard` |
 | `growth` (includes `starter` and `pro` through `normalizeCatalogPlan`) | No | `standard` |
@@ -154,9 +154,9 @@ Rules:
 - "Free and low plans" means `free` and `growth` (Ruling: `growth` is the lowest paid tier in `PlanTier`; `starter`/`pro` already normalize to it — cost if wrong: one row of the constant changes).
 - On `free`/`growth`, a request with any speed other than `standard` is **downgraded to `standard`**, with `downgraded: true` and the reason "Speed choice is available on Business and Enterprise plans." It is never silently upgraded. The API keeps accepting the field so old clients do not break.
 - `standard` is today's `OPENROUTER_CHEAPEST_PROVIDER_ROUTING` (cheapest non-4-bit; latency and throughput are preferences only), so free and growth users get the lowest-cost reliable providers, which may be slower. 4-bit endpoints stay excluded at every speed.
-- Workers use the same effective speed as their run and bill at it through `priceForSpeed`.
+- Standard, Fast, Very Fast and Ultra are planner-only. Workers do not receive the planner's requested or effective speed, provider preferences, or `priceForSpeed` multiplier. For platform workers, rank eligible non-4-bit endpoints from the existing Free plan catalog by price, subject to required tool and modality support, explicit endpoint price bounds, and the worker's own available budget. Use actual worker usage and its own applicable pricing for billing. With the worker task, payer, catalog and budget held constant, changing planner speed cannot change the worker's eligible set, routing, or billing policy.
 - Keep the table in one exported constant (`PLAN_SPEED_POLICY`) so it can be changed in one place.
-- Applied only when flag `PLAN_PROVIDER_POLICY_ENABLED === "true"`. Off = today's behaviour (any plan may pick any speed).
+- Apply the planner plan-tier restriction only when `PLAN_PROVIDER_POLICY_ENABLED === "true"`. Keep the flag off until the model-free worker isolation regression passes and the owner separately authorizes enabling it. Flag-off rollout compatibility is not evidence that worker isolation is implemented.
 
 ---
 
@@ -415,13 +415,13 @@ Each package is one PR-sized change. "Tests first" means: create the test file, 
 - **Tests first (fake `FastDecisionGateway`):** summary never contains conversation text, tool output or user ids (feed a fixture with a planted secret string and assert it is absent); summary ≤ 1,500 characters for a long goal; judge picks a feasible option → used; picks an infeasible one → ignored with reason; throws/times out → deterministic choice; `clear` decisions never call the gateway (call count 0).
 - **Approval:** enabling the flag needs the owner. Live judge calls happen only inside WP9 Phase 2 arm C, against the `decisions` allocation.
 
-### WP11 — Provider policy by plan tier (pure, then flagged wiring)
+### WP11 — Planner provider policy by plan tier (pure, then flagged wiring)
 
 - **Read first:** §4.4, §8.
 - **Depends on:** none (can run any time after WP0).
-- **Files:** create `packages/billing-core/src/provider-policy.ts` and `provider-policy.test.ts`; one export line in `packages/billing-core/src/index.ts`. Wiring (second commit): `workers/agents/src/index.ts` where `effectiveSpeed` is computed (~line 2724) so the downgrade happens once at the edge, plus `workers/agents/src/do/NaelaoAgentDO.ts` where `runSpeed` is read (~8756) as defence in depth, both behind `PLAN_PROVIDER_POLICY_ENABLED`. Use the plan tier the request already resolves for model access in that handler; do not add a new lookup.
+- **Files:** create `packages/billing-core/src/provider-policy.ts` and `provider-policy.test.ts`; one export line in `packages/billing-core/src/index.ts`. Wiring (second commit): `workers/agents/src/index.ts` where `effectiveSpeed` is computed (~line 2724) so the downgrade happens once at the edge, plus `workers/agents/src/do/NaelaoAgentDO.ts` where `runSpeed` is read (~8756) as defence in depth, both behind `PLAN_PROVIDER_POLICY_ENABLED`. Use the plan tier the request already resolves for model access in that handler; do not add a new lookup. Constrain the effective speed and multiplier to planner requests; worker requests use the independent policy in §4.4. Reconcile the existing flagged wiring before enabling it.
 - **Function:** §4.4 `providerRoutingFor({ plan, requestedSpeed })`, using `normalizeCatalogPlan`, `SPEED_LEVELS` and `openRouterRoutingForSpeed`. The table lives in one exported constant so the owner can change it in one place.
-- **Tests first:** every row of the §4.4 table; `free` + requested `ultra` → `standard`, `downgraded: true`, reason set; `growth`, `starter` and `pro` + `fast` → `standard`, downgraded; `business` + `ultra` → `ultra`, not downgraded; `enterprise` + no speed → `standard`; unknown plan string → treated as `free` (matches `normalizeCatalogPlan`); a worker spawned from a `business` run at `very_fast` uses `very_fast`; returned routing deep-equals `openRouterRoutingForSpeed(speed)` and still excludes 4-bit; flag off → `NaelaoAgentDO` passes today's routing unchanged (wiring test).
+- **Tests first:** every row of the §4.4 table; `free` + requested `ultra` → `standard`, `downgraded: true`, reason set; `growth`, `starter` and `pro` + `fast` → `standard`, downgraded; `business` + `ultra` → `ultra`, not downgraded; `enterprise` + no speed → `standard`; unknown plan string → treated as `free` (matches `normalizeCatalogPlan`); at fixed worker task, payer, catalog and budget, change a `business` planner from Standard to Ultra and assert the worker's eligible set, serialized provider routing and billing multiplier are unchanged; planner routing deep-equals `openRouterRoutingForSpeed(speed)` and still excludes 4-bit; flag off → `NaelaoAgentDO` passes today's routing unchanged (wiring test).
 - **Non-goals:** no new routing objects, no change to `speed.ts` prices or multipliers, no UI.
 - **Approval:** the policy itself is decided (§12, D5). Enabling `PLAN_PROVIDER_POLICY_ENABLED` in an environment needs the owner.
 
@@ -450,7 +450,7 @@ Each package is one PR-sized change. "Tests first" means: create the test file, 
 | WP8 | Selection body (off, conditional) | `ai-client.ts`, `reasoner.ts` | WP0, WP4, WP7 | T1 |
 | WP9 | Benchmark | `scripts/qa/context-cost-benchmark.mjs` | WP7 | T1, then T3 with approval |
 | WP10 | Judge (off) | `context-cliff-judge.ts` | WP6, WP9 P1 | T1 |
-| WP11 | Provider policy by plan | `packages/billing-core/src/provider-policy.ts`, then `NaelaoAgentDO.ts` wiring | — | T0, then T1 |
+| WP11 | Planner provider policy by plan | `packages/billing-core/src/provider-policy.ts`, then `NaelaoAgentDO.ts` wiring | — | T0, then T1 |
 | WP12 | Worker pool = free catalog (off) | `NaelaoAgentDO.ts` (~5577) | WP4 | T1 |
 
 WP1, WP3, WP5 and WP11 (pure part) can run in parallel (disjoint files).
@@ -492,7 +492,7 @@ WP1, WP3, WP5 and WP11 (pure part) can run in parallel (disjoint files).
 | D2 | Paid benchmark calls may draw from the shared $2 campaign (`glm` and `decisions` allocations). | WP9 Phase 2 is approved within those allocations. | Part 15.5 note. |
 | D3 | Trimming repeated tool output comes first; the price-cliff logic comes later, accepting that the 32k per-call ceiling limits its effect today. | Package order (WP5 before WP6/WP7). | None. |
 | D4 | Workers **do not inherit** the planner's model. Each worker uses a model picked from the cheap pool. The pool is the free-plan catalog (`PLAN_CATALOG_DATA.free`) on every plan. | §4.0, §4.1 check 2, WP12. | D06.M1.1.d contract replaced. |
-| D5 | Free and low plans (`free`, `growth`) cannot pick a speed; they always use Standard (cheapest reliable providers). Business and enterprise can pick any speed. | §4.4, WP11. Replaces the earlier proposed table. | New D06.M1.2.b contract. |
+| D5 | Only planners have speed tiers. Free and growth planners use Standard; business and enterprise planners can pick any tier. Workers use independent price-first routing and billing without inheriting planner speed. | §4.4, WP11. Replaces the earlier proposed table. | New D06.M1.2.b contract. |
 
 ### Constraints (no decision needed; the packages already respect them)
 
@@ -509,7 +509,7 @@ WP1, WP3, WP5 and WP11 (pure part) can run in parallel (disjoint files).
 
 ## 13. Master spec and queue links
 
-- Master spec Part 0.1 links this spec as the approved target for worker model routing, speed by plan and context-cost decisions (2026-12-11).
+- Master spec Part 0.1 links this spec as the approved target for worker model routing, planner speed by plan and context-cost decisions (2026-12-11).
 - Master spec D06.0, D06.M1.1.b, D06.M1.1.d, D06.M1.2.b and Part 15.5 carry the decisions in §12.
 - The implementation queue has one entry, "Queued / ready — Context-cost routing", which is where checkpoints go.
 
