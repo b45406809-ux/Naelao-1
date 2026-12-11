@@ -460,7 +460,10 @@ PROVIDER_EVENT_MODULE_ENABLED = "false"
 WORKER_BRANCH_RETENTION_ENABLED = "false"
 RUN_LOG_RETENTION_ENABLED = "false"
 UNIFIED_WORKSPACE_ENABLED = "false"
-AUDIT_SPEND_ENABLED = "false"
+# Owner-approved 2026-12-11 for the D08.8 item 9 / NPR6 staging proof only: $0.05 and 12 requests per
+# run, day and campaign; GLM 5.3 Flash only; Part 14.3 planning price limits. Switch back to "false" after the run.
+AUDIT_SPEND_ENABLED = "true"
+AUDIT_SPEND_CONFIG = '{"run":{"maxMicroUsd":50000,"maxRequests":12},"day":{"maxMicroUsd":50000,"maxRequests":12},"campaign":{"maxMicroUsd":50000,"maxRequests":12},"maxConcurrent":1,"priceBounds":{"inputUsdPerMTok":0.15,"outputUsdPerMTok":0.5}}'
 WORKSPACE_DUAL_READ_ENABLED = "false"
 LIVE_WORKSPACE_ENABLED = "false"
 HIGGSFIELD_BYO_ENABLED = "false"
