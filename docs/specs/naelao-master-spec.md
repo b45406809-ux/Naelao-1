@@ -77,6 +77,20 @@ policy classes and login-vault questions. That file is absent from `docs/specs/`
 Record it as a missing dependency; do not infer its contents or import a replacement. The attachment
 remains unchanged, including its relative reference.
 
+#### Context-cost routing addendum (owner-approved 2026-12-11)
+
+The [Context-Cost Routing specification](naelao-context-cost-routing-spec.md) is the approved target for
+worker model routing, speed by plan, context-cost decisions (keep, compact or switch) and trimming of
+repeated tool output. Owner decisions on 2026-12-11: the planner uses the model the user selected, or the
+default when none is selected; workers never inherit the planner's model and use a model OpenRouter picks
+from Naelao's cheap pool (the free-plan catalog, `PLAN_CATALOG_DATA.free`); free and growth plans cannot
+pick a speed and always run at Standard, while business and enterprise can pick any speed; trimming
+repeated tool output comes before the price-cliff logic; the addendum's paid benchmark may draw from the
+shared $2 campaign's `glm` and `decisions` allocations (Part 15.5). Where D06.0, D06.M1.1.b, D06.M1.1.d or
+D06.M1.2.b differed, the amended text below governs. This master spec continues to govern approvals,
+security, the test model, the spend ceiling, evidence and Wave 1 order. The addendum does not authorize
+turning on its flags in any environment, production deploys, or spend outside those allocations.
+
 #### SOC 2 readiness and queued product decisions
 
 The [SOC 2 readiness and queued product decisions addendum](naelao-soc2-readiness-and-pending-work.md)
@@ -2335,7 +2349,10 @@ fp8/fp16/bf16/unknown, preferred p90 throughput 50 and latency 3), every call th
 **D06.0 Purpose and user promise**
 
 - A bot answers the person or does the job using the model the owner picked (default GLM 5.3 Flash) and never
-  silently uses another model, provider or payer.
+  silently uses another model, provider or payer **for the planner** (the model the person talks to). Workers
+  (delegated child runs) do not inherit the planner's model: each uses a model OpenRouter picks from Naelao's
+  cheap pool (the free-plan catalog), and the run trace always shows which model served each worker step
+  ([Context-cost routing addendum](naelao-context-cost-routing-spec.md), owner decision 2026-12-11).
 - One message can drive a multi-step task (look up, act, verify, answer) and the loop stops when the work is done,
   not when an arbitrary step counter runs out; it stops early and honestly when budget, time or progress runs out.
 - Each step costs as few tokens as possible: the stable part of the prompt is cached, history is compacted
@@ -2486,7 +2503,9 @@ Leaves:
 
 **D06.M1.1.b Owner/Space override**
 - *Contract*: `productConfig.modelConfig.model` (Space) beats default; an explicit per-message model beats both only
-  if the plan catalog admits it; guest model rules (owner decision 5) apply in groups.
+  if the plan catalog admits it; guest model rules (owner decision 5) apply in groups. This resolves the **planner**
+  model only: the user's selection, or the default (`defaultModelForPlan`) when none is selected. It never sets a
+  worker's model (D06.M1.1.d).
 - *Code*: `NaelaoAgentDO.ts` `resolveBusinessLlmOverride`, `planModelCatalog` (`openrouter-plan-catalog.ts:100`).
 - *Failure modes*: override admitted at `/agent/run` but stale at dispatch; plan downgrade mid-run.
 - *Tests*: T0-1 matrix (no override / Space override / message override / plan denies) → expected model; T0-2 plan
@@ -2507,11 +2526,20 @@ Leaves:
 - *Levers*: cache catalog per isolate for 10 min.
 
 **D06.M1.1.d Depth and worker model**
-- *Contract*: depth-3 callers always get `DEPTH_MODELS[3]`; workers inherit the planner's OpenRouter model unless the
-  roster tier maps elsewhere; BYOK workers never switch route on resume.
+- *Contract (amended 2026-12-11)*: workers **do not inherit** the planner's model. For platform-paid OpenRouter runs,
+  each worker uses a model picked from Naelao's cheap pool, the free-plan catalog (`PLAN_CATALOG_DATA.free` in
+  `packages/billing-core/src/openrouter-plan-catalog.data.ts`), filtered by fresh capability evidence, required
+  tools and modalities, payer, inherited budget and the economy price cap. OpenRouter picks within that eligible
+  set where the verified request shape allows; otherwise Naelao picks the cheapest eligible model. The served
+  model must be in the set and is recorded in the trace. A resumed worker keeps the model that served its last
+  committed step. An owner-configured worker pool, BYOK, private and local routes keep their current behaviour;
+  BYOK workers never switch route on resume. Depth-3 callers always get `DEPTH_MODELS[3]`. Implementation:
+  [Context-cost routing](naelao-context-cost-routing-spec.md) WP4, WP8, WP12.
 - *Code*: `reasoner.ts:34`, `worker-model-routing.ts`, NPR6 fix "route pin".
 - *Failure modes*: `byok_worker_model_route_changed_on_resume` regressions.
-- *Tests*: T0 per depth; T0 resume with planner model changed → worker keeps pinned model.
+- *Tests*: T0 per depth; T0 resume with planner model changed → worker keeps pinned model; T0 a worker under an
+  expensive planner model gets a free-catalog model, never the planner's; T0 served model outside the eligible set
+  → recorded and the run falls back to the cheapest eligible model.
 - *Levers*: roster `tier` could map economy→light reasoning.
 
 **D06.M1.2.a Cheapest non-4-bit routing**
@@ -2529,7 +2557,12 @@ Leaves:
   to a leaf package `@naelao/model-policy`).
 
 **D06.M1.2.b Speed tier routing**
-- *Contract*: tier → routing and multiplier per `speed.ts`; price shown equals price charged.
+- *Contract*: tier → routing and multiplier per `speed.ts`; price shown equals price charged. **Speed by plan
+  (owner decision 2026-12-11):** `free` and `growth` plans (including `starter`/`pro`, which normalize to
+  `growth`) cannot pick a speed: every request runs at Standard, the cheapest reliable non-4-bit providers, which
+  may be slower; a different requested speed is downgraded to Standard with a visible reason, never upgraded.
+  `business` and `enterprise` can pick any speed. Workers run at their run's effective speed and bill at it.
+  Implementation: [Context-cost routing](naelao-context-cost-routing-spec.md) §4.4, WP11.
 - *Code*: `packages/billing-core/src/speed.ts`.
 - *Failure modes*: `max_price` caps stale vs provider price moves → requests fail with no endpoint.
 - *Tests*: T0 multiplier table; T1 replay a 404 "no endpoints" → user message names the tier and suggests Standard;
@@ -8942,6 +8975,11 @@ migrate the caller only where the contract and live account allow.
   identity proof, or an action receipt. If a model recommends an action or returns
   low confidence, the host still applies exact scope, policy and approval checks.
   When a required check cannot decide, use the established refusal or review path.
+
+**Context-cost routing benchmark (owner decision 2026-12-11).** The paid arms of the
+[context-cost routing](naelao-context-cost-routing-spec.md) WP9 benchmark may draw from the
+`glm` and `decisions` allocations above, through the NQA02 gate and the shared spend ledger,
+and stop when those allocations are used. No new money is added to the $2 total.
 
 **Budget amendment to 15.5.** Keep the single **$2.00 total**. Reduce the shared reserve
 from $0.25 to $0.15 and allocate **$0.10 to paid Decisions inference**, including
