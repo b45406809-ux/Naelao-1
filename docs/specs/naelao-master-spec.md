@@ -80,11 +80,12 @@ remains unchanged, including its relative reference.
 #### Context-cost routing addendum (owner-approved 2026-12-11)
 
 The [Context-Cost Routing specification](naelao-context-cost-routing-spec.md) is the approved target for
-worker model routing, speed by plan, context-cost decisions (keep, compact or switch) and trimming of
+worker model routing, planner speed by plan, context-cost decisions (keep, compact or switch) and trimming of
 repeated tool output. Owner decisions on 2026-12-11: the planner uses the model the user selected, or the
-default when none is selected; workers never inherit the planner's model and use a model OpenRouter picks
-from Naelao's cheap pool (the free-plan catalog, `PLAN_CATALOG_DATA.free`); free and growth plans cannot
-pick a speed and always run at Standard, while business and enterprise can pick any speed; trimming
+default when none is selected. Free and growth planners use Standard; business and enterprise planners can
+pick any planner speed. Workers inherit neither the planner's model nor its speed or billing multiplier;
+workers route independently among eligible models in the existing Free plan catalog (`PLAN_CATALOG_DATA.free`)
+subject to tool compatibility and their own budget. Trimming
 repeated tool output comes before the price-cliff logic; the addendum's paid benchmark may draw from the
 shared $2 campaign's `glm` and `decisions` allocations (Part 15.5). Where D06.0, D06.M1.1.b, D06.M1.1.d or
 D06.M1.2.b differed, the amended text below governs. This master spec continues to govern approvals,
@@ -2556,17 +2557,21 @@ Leaves:
 - *Levers*: replace copies with an import (llm-gateway may take billing-core as a dependency, or move the constant
   to a leaf package `@naelao/model-policy`).
 
-**D06.M1.2.b Speed tier routing**
-- *Contract*: tier → routing and multiplier per `speed.ts`; price shown equals price charged. **Speed by plan
-  (owner decision 2026-12-11):** `free` and `growth` plans (including `starter`/`pro`, which normalize to
-  `growth`) cannot pick a speed: every request runs at Standard, the cheapest reliable non-4-bit providers, which
-  may be slower; a different requested speed is downgraded to Standard with a visible reason, never upgraded.
-  `business` and `enterprise` can pick any speed. Workers run at their run's effective speed and bill at it.
-  Implementation: [Context-cost routing](naelao-context-cost-routing-spec.md) §4.4, WP11.
+**D06.M1.2.b Planner speed tier routing**
+- *Contract*: tier → planner routing and multiplier per `speed.ts`; price shown equals price charged. **Planner
+  speed by plan (owner decision 2026-12-11):** `free` and `growth` (including normalized `starter`/`pro`)
+  use Standard; requests for a different planner speed are downgraded visibly, never upgraded.
+  `business` and `enterprise` can pick any planner speed. Standard uses the cheapest reliable non-4-bit
+  providers, which may be slower. Workers never inherit planner speed, provider preferences or its billing
+  multiplier. They pick independently from eligible Free catalog models under the worker's own pricing and
+  budget constraints. At fixed worker inputs and budget, planner Standard and Ultra must produce identical
+  worker routing and billing policy. Implementation: [Context-cost routing](naelao-context-cost-routing-spec.md)
+  §4.4, WP11 and WP12.
 - *Code*: `packages/billing-core/src/speed.ts`.
 - *Failure modes*: `max_price` caps stale vs provider price moves → requests fail with no endpoint.
-- *Tests*: T0 multiplier table; T1 replay a 404 "no endpoints" → user message names the tier and suggests Standard;
-  T3 `routing-probe tiers` n=5 per tier → median latency ordering standard ≥ fast ≥ very_fast ≥ ultra.
+- *Tests*: T0 planner multiplier table and Standard-versus-Ultra worker isolation regression; T1 replay a 404
+  "no endpoints" → user message names the tier and suggests Standard; T3 `routing-probe tiers` n=5 per planner
+  tier → median latency ordering standard ≥ fast ≥ very_fast ≥ ultra.
 - *Metrics*: tier latency ratio vs Standard (target (proposed): fast ≤ 0.6x, ultra ≤ 0.4x median).
 
 **D06.M1.2.c Reasoning level wire shape**
