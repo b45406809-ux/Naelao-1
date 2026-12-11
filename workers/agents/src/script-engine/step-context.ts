@@ -52,6 +52,14 @@ export interface StepContextLimits {
   keepRecent: number;
   /** Single observations longer than this are truncated rather than allowed to evict the rest. */
   maxObservationChars: number;
+  /**
+   * Opt-in (absent or false: off, output unchanged). When true, an observation that repeats an
+   * earlier successful one is replaced by a short marker naming the step that holds it: a re-read of
+   * an unchanged file, or a repeated call with the same name, arguments and output. Failed steps are
+   * never folded. Each decision looks only backwards, so the digest for steps 1..n stays a prefix of
+   * the digest for steps 1..n+1.
+   */
+  dedupeObservations?: boolean;
 }
 
 export const DEFAULT_STEP_CONTEXT_LIMITS: StepContextLimits = {
@@ -100,6 +108,98 @@ function safeStringify(value: unknown): string {
   } catch {
     return String(value);
   }
+}
+
+/** JSON with object keys sorted at every depth, so equal values serialise identically whatever their
+ *  key order. Returns undefined for values that cannot be canonicalised (cycles, BigInt): those are
+ *  never treated as duplicates of anything. */
+function canonicalJson(value: unknown): string | undefined {
+  const stack: object[] = [];
+  const walk = (v: unknown): string => {
+    if (v === null || typeof v !== "object") return JSON.stringify(v) ?? String(v);
+    if (stack.includes(v)) throw new TypeError("cyclic value");
+    stack.push(v);
+    const toJSON = (v as { toJSON?: unknown }).toJSON;
+    let out: string;
+    if (typeof toJSON === "function") {
+      out = walk(toJSON.call(v));
+    } else if (Array.isArray(v)) {
+      out = `[${v.map((item) => walk(item === undefined ? null : item)).join(",")}]`;
+    } else {
+      const record = v as Record<string, unknown>;
+      out = `{${Object.keys(record).sort().flatMap((key) => {
+        const item = record[key];
+        return item === undefined || typeof item === "function" || typeof item === "symbol" ? [] : [`${JSON.stringify(key)}:${walk(item)}`];
+      }).join(",")}}`;
+    }
+    stack.pop();
+    return out;
+  };
+  try {
+    return walk(value);
+  } catch {
+    return undefined;
+  }
+}
+
+/** 32-bit FNV-1a over UTF-16 code units, rendered as 8 hex chars. */
+function fnv1a32(text: string, seed: number): string {
+  let hash = seed;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+/** A 64-bit fingerprint (two seeded FNV-1a passes) for telling repeated observations apart within one
+ *  run. It is not a security boundary: a collision could only fold two outputs that differ, so keep it
+ *  to the dedupe decision and never to anything that is trusted. */
+function fingerprint(text: string): string {
+  return fnv1a32(text, 0x811c9dc5) + fnv1a32(text, 0x9e3779b9);
+}
+
+/** The file a step read, for the Read rule. Both tool spellings count; the path must be a string. */
+function readPath(step: LoopStep): string | undefined {
+  if (step.name !== "Read" && step.name !== "read.file") return undefined;
+  const params = step.params ?? {};
+  const path = params.file_path ?? params.path;
+  return typeof path === "string" ? path : undefined;
+}
+
+/**
+ * Replace repeated successful observations with a marker naming the earlier step that holds them.
+ *
+ * Returns a COPY of the array with copied steps where a marker applies; the input and its step objects
+ * are never mutated. Only successful steps are folded or used as the earlier match, so a failure always
+ * stays visible in full. Decisions depend only on earlier steps, which keeps the digest append-only.
+ */
+function dedupeRepeatedObservations(steps: LoopStep[]): LoopStep[] {
+  const lastRead = new Map<string, { index: number; print: string | undefined }>();
+  const firstByKey = new Map<string, number>();
+  return steps.map((step, i) => {
+    if (!step.ok) return step;
+    const index = i + 1;
+    const output = canonicalJson(step.output);
+    const print = output === undefined ? undefined : fingerprint(output);
+
+    let marker: string | undefined;
+    const path = readPath(step);
+    if (path !== undefined) {
+      const previous = lastRead.get(path);
+      if (previous && print !== undefined && previous.print === print) marker = `[unchanged since step ${previous.index}]`;
+      lastRead.set(path, { index, print });
+    }
+
+    const params = canonicalJson(step.params ?? {});
+    const key = print !== undefined && params !== undefined ? `${step.name}\u0000${params}\u0000${print}` : undefined;
+    if (key !== undefined) {
+      const first = firstByKey.get(key);
+      if (first === undefined) firstByKey.set(key, index);
+      else if (marker === undefined) marker = `[same output as step ${first}]`;
+    }
+    return marker === undefined ? step : { ...step, output: marker };
+  });
 }
 
 /** What one step costs in the payload, including the structural overhead of its own JSON. */
@@ -156,7 +256,8 @@ export function compactSteps(
   steps: LoopStep[],
   limits: StepContextLimits = DEFAULT_STEP_CONTEXT_LIMITS
 ): CompactedSteps {
-  const all = Array.isArray(steps) ? steps.filter((s): s is LoopStep => Boolean(s) && typeof s.name === "string") : [];
+  const valid = Array.isArray(steps) ? steps.filter((s): s is LoopStep => Boolean(s) && typeof s.name === "string") : [];
+  const all = limits.dedupeObservations === true ? dedupeRepeatedObservations(valid) : valid;
   if (all.length === 0) return { recent: [], digest: [], omitted: 0, compacted: false };
 
   const recent: LoopStep[] = [];
