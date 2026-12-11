@@ -3262,3 +3262,10 @@ Passed: master spec and addendum agree on planner tiers and independent worker r
 Ruling: Standard through Ultra apply only to planners; workers use independent price-first routing from eligible Free catalog models — matches the owner's correction and avoids coupling worker spend to planner speed — cost if wrong: worker choices and charges could shift when a user changes planner speed.
 Remains: reconcile WP11 wiring and verify worker candidate set, provider payload and billing are unchanged when only planner speed changes; keep `PLAN_PROVIDER_POLICY_ENABLED` off. No change to Wave 1 order, staging spend, or item 9 evidence.
 Next action: before any WP11 flag activation, add the regression described in `docs/specs/naelao-context-cost-routing-spec.md` §4.4/WP11 and fix any inherited speed or multiplier.
+
+### 2026-12-11 — Queued product direction / D17: Autonomous media and marketing template family
+Commit: this documentation checkpoint. Evidence: local (spec and links only).
+Passed: Scope, Cloudflare ladder, spend and Signals precedence reviewed; no runtime changes.
+Ruling: record Agent37 only as an optional scoped native-mobile tool candidate — the owner wants agents to operate the full workflow while Cloudflare remains the runtime — cost if wrong: vendor choice can change without altering the template or ladder.
+Remains: current Wave 1 work and gates are unchanged; no implementation or live testing started for this template family.
+Next action: when eligible, read [the template family addendum](../specs/naelao-autonomous-media-marketing-spec.md) and validate one owned or licensed content-to-review workflow before wider rollout.
