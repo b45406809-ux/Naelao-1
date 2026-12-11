@@ -101,6 +101,17 @@ readiness from independent attestation, and proposals from approved implementati
 change Wave 1 order, authorize an audit or spend, or replace existing staging and deployment gates.
 Use the implementation queue only for progress and references, not as a second specification.
 
+#### Autonomous media and marketing template family (owner direction 2026-12-11)
+
+The [Autonomous Media and Marketing specification](naelao-autonomous-media-marketing-spec.md)
+records the queued commercial template family: Marketing Department, Influencer Agency and
+Clipping Agency first; Naelao Labs validates the operating model; Bo-Chang remains internal and
+uses only approved, opted-in extension signals if that capability is separately authorized.
+Agent37 is a candidate only for an optional, separately approved native-mobile tool; it is not
+managed compute or a D08 ladder rung and does not supersede Cloudflare. Product direction only:
+no implementation kickoff, provider provisioning, publish/send, deploy, flag, spend, or change to
+Part 12 wave order is authorized by this addendum.
+
 ### 0.2 Non-negotiables
 
 | # | Rule | Why |
