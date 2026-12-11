@@ -1113,6 +1113,7 @@ async function handleAgent37AgentPortShare(c: Context<{ Bindings: Env; Variables
     return json({ share });
   } catch (error) {
     const code = error instanceof Error ? error.message : "agentport_share_failed";
+    if (code === "agentport_share_selection_invalid") return fail(code, 400);
     return fail(code, code.includes("conflict") || code.includes("revoke_before_change") ? 409 : 503);
   }
 }

@@ -389,8 +389,7 @@ describe("Agent37 AgentPort share and revoke route failure branches", () => {
   ])("refuses $name before journaling or contacting AgentPort", async ({ capabilities }) => {
     const r = await routeFixture();
     const response = await r.share("share-invalid-selection", capabilities);
-    // The route currently reports this validation failure with the generic 503 mapping; the code is what callers act on.
-    expect(response.ok).toBe(false);
+    expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ error_code: "agentport_share_selection_invalid" });
     expect(r.db.operations.size).toBe(0);
     expect(r.db.share).toBeNull();
