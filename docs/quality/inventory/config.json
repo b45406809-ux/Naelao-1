@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "wrangler.toml vars; secrets from \"wrangler secret put\" comments and heuristic Env-interface scan (secret_candidate)",
-    "rows": 423,
+    "rows": 426,
     "todo": "required/optional/feature-gated classification moves to infra/environment/required-config.json (NQA04)"
   },
   "workers": [
@@ -57,6 +57,7 @@
     {"worker":"agents","scope":"production","kind":"var","name":"MANAGED_RECONCILIATION_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"production","kind":"var","name":"MANAGED_RESOURCES_PANEL_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"production","kind":"var","name":"MANAGED_SUBSCRIPTIONS_ENABLED","class":"public","flag":true,"value":"false"},
+    {"worker":"agents","scope":"production","kind":"var","name":"PLAN_PROVIDER_POLICY_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"production","kind":"var","name":"PLATFORM_APEX","class":"public","value":"naelao.com"},
     {"worker":"agents","scope":"production","kind":"var","name":"PORTAL_APEX","class":"public","value":"naelao.app"},
     {"worker":"agents","scope":"production","kind":"var","name":"PROVIDER_EVENT_MODULE_ENABLED","class":"public","flag":true,"value":"false"},
@@ -96,6 +97,7 @@
     {"worker":"agents","scope":"staging","kind":"var","name":"MANAGED_RECONCILIATION_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"staging","kind":"var","name":"MANAGED_RESOURCES_PANEL_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"staging","kind":"var","name":"MANAGED_SUBSCRIPTIONS_ENABLED","class":"public","flag":true,"value":"false"},
+    {"worker":"agents","scope":"staging","kind":"var","name":"PLAN_PROVIDER_POLICY_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"staging","kind":"var","name":"PLATFORM_APEX","class":"public","value":"naelao.com"},
     {"worker":"agents","scope":"staging","kind":"var","name":"PORTAL_APEX","class":"public","value":"naelao.app"},
     {"worker":"agents","scope":"staging","kind":"var","name":"PROVIDER_EVENT_MODULE_ENABLED","class":"public","flag":true,"value":"false"},
@@ -134,6 +136,7 @@
     {"worker":"agents","scope":"top-level","kind":"var","name":"MANAGED_RECONCILIATION_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"top-level","kind":"var","name":"MANAGED_RESOURCES_PANEL_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"top-level","kind":"var","name":"MANAGED_SUBSCRIPTIONS_ENABLED","class":"public","flag":true,"value":"false"},
+    {"worker":"agents","scope":"top-level","kind":"var","name":"PLAN_PROVIDER_POLICY_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"agents","scope":"top-level","kind":"var","name":"PLATFORM_APEX","class":"public","value":"naelao.com"},
     {"worker":"agents","scope":"top-level","kind":"var","name":"PORTAL_APEX","class":"public","value":"naelao.app"},
     {"worker":"agents","scope":"top-level","kind":"var","name":"PROVIDER_EVENT_MODULE_ENABLED","class":"public","flag":true,"value":"false"},

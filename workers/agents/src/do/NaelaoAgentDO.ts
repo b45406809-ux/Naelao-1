@@ -122,7 +122,7 @@ import type { ScheduledJobGrantConfig } from "@naelao/security";
 import { renderExtensionVoiceResponse } from "../communications/voice-response.js";
 import { moderateInput } from "@naelao/llm-gateway";
 import { moderateText } from "@naelao/moderation";
-import { isPlatformPaidModel, evaluatePlanModelAccess, platformModelPricing, resolveDeferredOpenRouterPrice, tokensToCredits, tokensToCreditsAtPrice, usdCostToCredits, estimateRequestCostCredits, infraTimeToCredits, providerCostMicrosFromUsd, chargeMicrosFromProviderCost, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
+import { isPlatformPaidModel, evaluatePlanModelAccess, platformModelPricing, resolveDeferredOpenRouterPrice, tokensToCredits, tokensToCreditsAtPrice, usdCostToCredits, estimateRequestCostCredits, infraTimeToCredits, providerCostMicrosFromUsd, chargeMicrosFromProviderCost, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, applyPlanSpeedPolicy, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
 import { getExecutionLimits, getPlanLimits } from "@naelao/entitlements";
 import { externalAnswerCredits, releaseExternalAnswerSpend, settleExternalAnswerSpend } from "./external-channel-spend.js";
 import { channelConnectorCallUsageEvent, projectLlmUsageEvent } from "./project-llm-usage.js";
@@ -705,6 +705,8 @@ export interface AgentDOEnv {
   GOAL_REDUNDANT_CANCELLATION_ENABLED?: string;
   /** MS-18 / D8: per-goal credit ceiling. Off = no ceiling rows are written and dispatch is unchanged. */
   GOAL_CREDIT_CEILING_ENABLED?: string;
+  /** Context-cost routing WP11: speed by plan (free/growth fixed to Standard); off = any plan may pick any speed. */
+  PLAN_PROVIDER_POLICY_ENABLED?: string;
   WORKER_PREFERENCES_ENABLED?: string;
   DATA_JURISDICTION?: "eu";
   SYSTEM_ONE_MODEL?: string;
@@ -7928,6 +7930,8 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       /** Speed tier (billing-core's SpeedLevel) validated by /agent/run; absent = standard. Picks
        *  the OpenRouter provider routing and scales this run's price by the tier's multiplier. */
       speed?: string;
+      /** Plan the edge resolved for the speed policy (WP11); used only when PLAN_PROVIDER_POLICY_ENABLED is on. */
+      speedPolicyPlan?: string;
       // §A1 Harness Excellence Phase HX2: resolved by the caller (index.ts) from
       // productConfig.limits.sessionCreditCeiling — this DO has no PLATFORM_DB binding.
       sessionCreditCeiling?: number;
@@ -8753,7 +8757,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         engineEnv.workerModelCandidates = [];
       }
     }
-    const runSpeed = isSpeedLevel(body.speed) && body.speed !== "standard" ? body.speed : undefined;
+    // Context-cost routing WP11 defence in depth: re-apply the plan speed policy with the plan the edge
+    // already resolved. Off, or no plan sent = today's behaviour.
+    const runSpeed = applyPlanSpeedPolicy({
+      enabled: this.env.PLAN_PROVIDER_POLICY_ENABLED === "true" && typeof body.speedPolicyPlan === "string",
+      plan: body.speedPolicyPlan,
+      requestedSpeed: body.speed,
+    }).speed;
     let modelPricing: { inputUsdPerToken: number; outputUsdPerToken: number; rateCardVersion?: string } | undefined;
     let fallbackModelPricing: { inputUsdPerToken: number; outputUsdPerToken: number; rateCardVersion?: string } | undefined;
     try {
