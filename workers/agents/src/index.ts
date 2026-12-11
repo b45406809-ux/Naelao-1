@@ -51,7 +51,7 @@ import { transcribeDictation, dictationSettingsView, MAX_DICTATION_AUDIO_BYTES }
 import { planSttCatalog, DEFAULT_STT_MODEL } from "@naelao/billing-core";
 import { readBoundedResponseJson, errorResponse, requestId, notFound, badRequest, unauthorized, forbidden, mintInternalToken, parseBoundedInteger, verifyInternalToken, verifyQaSeedRequest, isQaLabTenant } from "@naelao/http";
 import { EntitlementsChecker, getPlanLimits } from "@naelao/entitlements";
-import { contextWindowForModel, normalizeCatalogPlan, evaluatePlanModelAccess, planModelCatalog, defaultModelForPlan, PLAN_CATALOG_SNAPSHOT, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M, isAllowedModel, ALLOWED_MODELS, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, isPlatformPaidModel, planAllowsPlatformExtraModels, platformModelPricing, resolveOpenRouterPayer, isValidReasoningLevel, capabilityForModel, isValidEffortLevel, isSpeedLevel, type EffortLevel } from "@naelao/billing-core";
+import { contextWindowForModel, normalizeCatalogPlan, evaluatePlanModelAccess, planModelCatalog, defaultModelForPlan, PLAN_CATALOG_SNAPSHOT, PLAN_EXTRA_MODEL_BLEND_CAP_USD_PER_1M, isAllowedModel, ALLOWED_MODELS, DEFAULT_WORKING_MODEL, GLM_5_3_FLASH_MODEL, isPlatformPaidModel, planAllowsPlatformExtraModels, platformModelPricing, resolveOpenRouterPayer, isValidReasoningLevel, capabilityForModel, isValidEffortLevel, isSpeedLevel, applyPlanSpeedPolicy, type EffortLevel } from "@naelao/billing-core";
 import { isValidWorkerUsageSelector } from "./worker-usage-selector.js";
 import { getDOName, signHmac, verifyHmac } from "@naelao/crypto";
 import { detectPromptInjection, detectPolicyViolations } from "@naelao/moderation";
@@ -404,6 +404,8 @@ export interface AgentsEnv extends Cloudflare.Env {
   QA_SEED_SECRET?: string;
   /** MS-18 / D8: per-goal credit ceiling and its raise route; off = the route answers not-found. */
   GOAL_CREDIT_CEILING_ENABLED?: string;
+  /** Context-cost routing WP11: speed by plan (free/growth fixed to Standard); off = any plan may pick any speed. */
+  PLAN_PROVIDER_POLICY_ENABLED?: string;
   /** MS-25 / D10: apply Space/Project/user worker preferences at goal start; off = today's behavior. */
   WORKER_PREFERENCES_ENABLED?: string;
   /** MS-28 / V-spec MD-3: offering and agreement admin routes; off = not-found shape. */
@@ -2721,7 +2723,12 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   if (rawBody.speed !== undefined && !isSpeedLevel(rawBody.speed)) {
     throw badRequest(`speed '${String(rawBody.speed)}' is not one of standard, fast, very_fast, ultra`);
   }
-  const effectiveSpeed = rawBody.speed && rawBody.speed !== "standard" ? rawBody.speed : undefined;
+  // Context-cost routing WP11: when PLAN_PROVIDER_POLICY_ENABLED is on, free and growth plans run at
+  // Standard and a different requested speed is downgraded with a visible reason. Off = unchanged.
+  const planSpeedPolicyEnabled = c.env.PLAN_PROVIDER_POLICY_ENABLED === "true";
+  const speedPolicyPlan = planSpeedPolicyEnabled ? ((await planRowP)?.plan_tier ?? "free") : undefined;
+  const speedGate = applyPlanSpeedPolicy({ enabled: planSpeedPolicyEnabled, plan: speedPolicyPlan, requestedSpeed: rawBody.speed });
+  const effectiveSpeed = speedGate.speed;
   const effectiveEffort: EffortLevel =
     (rawBody.effort as EffortLevel | undefined) ??
     (modelConfig.effort && isValidEffortLevel(effectiveModelForReasoning, modelConfig.effort)
@@ -2912,6 +2919,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         // Escalation-budget dial — see effectiveEffort's own comment above.
         effort: effectiveEffort,
         ...(effectiveSpeed ? { speed: effectiveSpeed } : {}),
+        ...(speedPolicyPlan !== undefined ? { speedPolicyPlan } : {}),
         // Phase 2 item 13 — see effectiveProgressiveToolDisclosure's own comment above.
         progressiveToolDisclosure: effectiveProgressiveToolDisclosure,
         ...appToolFields,
@@ -2929,6 +2937,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         run_id: taskId,
         id: taskId,
         status: "queued",
+        ...(speedGate.downgrade ? { speed_downgrade: speedGate.downgrade } : {}),
         status_url: `/spaces/${spaceId}/tasks/${taskId}`,
       },
       202,
@@ -2997,6 +3006,7 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
         // Escalation-budget dial — see effectiveEffort's own comment above.
         effort: effectiveEffort,
         ...(effectiveSpeed ? { speed: effectiveSpeed } : {}),
+        ...(speedPolicyPlan !== undefined ? { speedPolicyPlan } : {}),
         // Phase 2 item 13 — see effectiveProgressiveToolDisclosure's own comment above.
         progressiveToolDisclosure: effectiveProgressiveToolDisclosure,
         ...appToolFields,
@@ -3020,6 +3030,9 @@ app.post("/spaces/:spaceId/sessions/:sessionId/agent/run", async (c) => {
   // A-2 cutover: handleScriptRun can also return 402 (spend cap / tenant quota gate),
   // 403 (revenue-reporting-lapsed gate), and 503 (script engine unavailable) — handleRun never
   // did, so the status union widens accordingly.
+  if (speedGate.downgrade && doBody !== null && typeof doBody === "object" && !Array.isArray(doBody)) {
+    return c.json({ ...doBody, speed_downgrade: speedGate.downgrade }, doResponse.status as 200 | 201 | 400 | 402 | 403 | 404 | 422 | 500 | 503);
+  }
   return c.json(doBody, doResponse.status as 200 | 201 | 400 | 402 | 403 | 404 | 422 | 500 | 503);
 });
 

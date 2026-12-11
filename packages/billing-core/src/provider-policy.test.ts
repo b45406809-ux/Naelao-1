@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { providerRoutingFor, PLAN_SPEED_POLICY, SPEED_CHOICE_UNAVAILABLE_REASON } from "./provider-policy.js";
+import { applyPlanSpeedPolicy, providerRoutingFor, PLAN_SPEED_POLICY, SPEED_CHOICE_UNAVAILABLE_REASON } from "./provider-policy.js";
 import { SPEED_LEVELS, openRouterRoutingForSpeed, type SpeedLevel } from "./speed.js";
 
 const EXPECTED: Record<"free" | "growth" | "business" | "enterprise", Record<SpeedLevel, { speed: SpeedLevel; downgraded: boolean }>> = {
@@ -139,5 +139,58 @@ describe("provider policy: routing object", () => {
     a.routing.provider.quantizations.push("int4");
     expect(b.routing.provider.quantizations).not.toContain("int4");
     expect(providerRoutingFor({ plan: "business", requestedSpeed: "fast" }).routing.provider.quantizations).not.toContain("int4");
+  });
+});
+
+describe("provider policy: plan speed gate (applyPlanSpeedPolicy)", () => {
+  it("flag off: any plan may pick any speed, unchanged, with no downgrade key", () => {
+    for (const plan of ["free", "growth", "business", "enterprise", "platinum", null, undefined]) {
+      for (const requested of SPEED_LEVELS) {
+        const gate = applyPlanSpeedPolicy({ enabled: false, plan, requestedSpeed: requested });
+        expect(gate.speed).toBe(requested === "standard" ? undefined : requested);
+        expect("downgrade" in gate).toBe(false);
+      }
+    }
+  });
+
+  it("flag off + free + ultra keeps ultra", () => {
+    const gate = applyPlanSpeedPolicy({ enabled: false, plan: "free", requestedSpeed: "ultra" });
+    expect(gate.speed).toBe("ultra");
+    expect("downgrade" in gate).toBe(false);
+  });
+
+  it("flag off + standard is undefined", () => {
+    expect(applyPlanSpeedPolicy({ enabled: false, plan: "pro", requestedSpeed: "standard" }).speed).toBeUndefined();
+  });
+
+  it("flag on + free + ultra is downgraded to standard with the reason", () => {
+    const gate = applyPlanSpeedPolicy({ enabled: true, plan: "free", requestedSpeed: "ultra" });
+    expect(gate.speed).toBeUndefined();
+    expect(gate.downgrade).toEqual({ requested: "ultra", effective: "standard", reason: SPEED_CHOICE_UNAVAILABLE_REASON });
+  });
+
+  it("flag on + pro + fast is downgraded", () => {
+    const gate = applyPlanSpeedPolicy({ enabled: true, plan: "pro", requestedSpeed: "fast" });
+    expect(gate.speed).toBeUndefined();
+    expect(gate.downgrade?.requested).toBe("fast");
+    expect(gate.downgrade?.effective).toBe("standard");
+  });
+
+  it("flag on + business + very_fast keeps very_fast with no downgrade", () => {
+    const gate = applyPlanSpeedPolicy({ enabled: true, plan: "business", requestedSpeed: "very_fast" });
+    expect(gate.speed).toBe("very_fast");
+    expect("downgrade" in gate).toBe(false);
+  });
+
+  it("flag on + enterprise + no speed is undefined with no downgrade", () => {
+    const gate = applyPlanSpeedPolicy({ enabled: true, plan: "enterprise", requestedSpeed: undefined });
+    expect(gate.speed).toBeUndefined();
+    expect("downgrade" in gate).toBe(false);
+  });
+
+  it("flag on + null plan + fast is downgraded", () => {
+    const gate = applyPlanSpeedPolicy({ enabled: true, plan: null, requestedSpeed: "fast" });
+    expect(gate.speed).toBeUndefined();
+    expect(gate.downgrade?.effective).toBe("standard");
   });
 });
