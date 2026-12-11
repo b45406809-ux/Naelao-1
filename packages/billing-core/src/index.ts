@@ -218,6 +218,7 @@ export type { ExtensionResourceUnits, ExtensionResourceUnitPrice } from "./credi
 export * from "./model-benchmarks.js";
 export * from "./effort.js";
 export * from "./speed.js";
+export * from "./provider-policy.js";
 export * from "./plans.js";
 export * from "./marketplace-policy.js";
 export * from "./managed-offering-admission.js";
