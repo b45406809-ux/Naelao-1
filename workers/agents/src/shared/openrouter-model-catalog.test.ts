@@ -198,7 +198,11 @@ describe("OpenRouter catalog price schedules (WP2)", () => {
   });
 
   it("parses the Claude Haiku 5.5 fixture into a base tier and a tier from 100,001 tokens", () => {
-    const tiers = fixtureModel("anthropic/claude-haiku-5.5").priceSchedule?.tiers;
+    // Looked up by its pricing shape: worker source must not carry provider model literals (D06.M1.1.a).
+    const longContextRow = fixture.data.find(entry => (entry.pricing.overrides as Array<{ min_prompt_tokens?: number }> | undefined)?.length === 1
+      && (entry.pricing.overrides as Array<{ min_prompt_tokens?: number }>)[0]?.min_prompt_tokens === 100_000);
+    if (!longContextRow) throw new Error("fixture missing the one-tier long-context entry");
+    const tiers = fixtureModel(longContextRow.id).priceSchedule?.tiers;
     expect(tiers).toHaveLength(2);
     expect(tiers?.[0]?.fromInputTokens).toBe(0);
     close(tiers?.[0], { in: 0.1, out: 0.5, cache: 0.01 });
