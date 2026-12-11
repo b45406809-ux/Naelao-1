@@ -67,3 +67,147 @@ describe("D06.M2.5 step compaction", () => {
     expect(estimateStepTokens(chinese)).toBeGreaterThan(1_500);
   });
 });
+
+describe("dedupeObservations", () => {
+  const base = { maxTokens: 6_000, keepRecent: 3, maxObservationChars: 2_000 };
+  const on = { ...base, dedupeObservations: true };
+  const folding = { maxTokens: 1, keepRecent: 1, maxObservationChars: 1_000, dedupeObservations: true };
+  const okStep = (name: string, params: Record<string, unknown>, output: unknown) => ({ name, params, ok: true, output });
+  const failStep = (name: string, params: Record<string, unknown>, error: string) => ({ name, params, ok: false, error });
+
+  it("replaces a repeated successful call with a marker pointing at the first occurrence", () => {
+    const result = compactSteps([
+      okStep("web.search", { q: "naelao", limit: 2 }, { hits: [1, 2] }),
+      okStep("web.search", { limit: 2, q: "naelao" }, { hits: [1, 2] }),
+      okStep("web.search", { q: "naelao", limit: 2 }, { hits: [1, 2] }),
+    ], on);
+    expect(result.recent.map((s) => s.output)).toEqual([{ hits: [1, 2] }, "[same output as step 1]", "[same output as step 1]"]);
+  });
+
+  it("keeps the output when the same call returns different data", () => {
+    const result = compactSteps([okStep("clock.now", {}, "10:00"), okStep("clock.now", {}, "10:05")], on);
+    expect(result.recent.map((s) => s.output)).toEqual(["10:00", "10:05"]);
+  });
+
+  it("keeps failed steps visible and never uses them as the earlier match", () => {
+    const result = compactSteps([
+      failStep("deploy", {}, "quota exceeded"),
+      failStep("deploy", {}, "quota exceeded"),
+      okStep("deploy", {}, "done"),
+      okStep("deploy", {}, "done"),
+    ], on);
+    expect(result.recent.slice(0, 2).map((s) => s.error)).toEqual(["quota exceeded", "quota exceeded"]);
+    expect(result.recent[2]!.output).toBe("done");
+    expect(result.recent[3]!.output).toBe("[same output as step 3]");
+  });
+
+  it("marks an unchanged re-read of the same path with the step it repeats", () => {
+    const result = compactSteps([
+      okStep("Read", { file_path: "notes/a.md" }, "alpha"),
+      okStep("Bash", { command: "ls" }, "a.md"),
+      okStep("read.file", { path: "notes/a.md" }, "alpha"),
+    ], on);
+    expect(result.recent[2]!.output).toBe("[unchanged since step 1]");
+  });
+
+  it("keeps the full output when a re-read of the same path returns changed content", () => {
+    const result = compactSteps([
+      okStep("Read", { file_path: "a.md" }, "v1"),
+      okStep("Read", { file_path: "a.md" }, "v2"),
+      okStep("Read", { file_path: "a.md" }, "v2"),
+    ], on);
+    expect(result.recent.map((s) => s.output)).toEqual(["v1", "v2", "[unchanged since step 2]"]);
+  });
+
+  it("shows the marker in the digest for a folded duplicate", () => {
+    const result = compactSteps([
+      okStep("op.a", { x: 1 }, "same"),
+      okStep("op.b", {}, "other"),
+      okStep("op.a", { x: 1 }, "same"),
+      okStep("op.c", {}, "c"),
+      okStep("op.d", {}, "d"),
+      okStep("op.e", {}, "e"),
+      okStep("op.f", {}, "f"),
+    ], folding);
+    expect(result.compacted).toBe(true);
+    expect(result.digest[2]).toBe(`3. op.a({"x":1}) → ok: [same output as step 1]`);
+  });
+
+  it("leaves compaction and rendering unchanged when the option is absent or false", () => {
+    const mixed = [
+      okStep("Read", { file_path: "a.md" }, "alpha"),
+      okStep("web.search", { q: "x", limit: 2 }, { hits: [1, 2] }),
+      okStep("Read", { file_path: "a.md" }, "alpha"),
+      failStep("deploy", {}, "quota exceeded"),
+      failStep("deploy", {}, "quota exceeded"),
+      okStep("web.search", { limit: 2, q: "x" }, { hits: [1, 2] }),
+      okStep("Read", { file_path: "a.md" }, "beta"),
+      okStep("Read", { file_path: "a.md" }, "beta"),
+    ];
+    const inputs = [mixed, mixed.slice(0, 3), mixed.concat(mixed)];
+    const limitSets = [base, { maxTokens: 1, keepRecent: 1, maxObservationChars: 1_000 }, { maxTokens: 2_500, keepRecent: 3, maxObservationChars: 1_000 }];
+    const render = (compacted: ReturnType<typeof compactSteps>, maxObservationChars: number) =>
+      JSON.stringify(renderStepsForReasoner(compacted.recent, compacted.digest, maxObservationChars));
+
+    expect(compactSteps(mixed, base).recent[2]!.output).toBe("alpha");
+    for (const steps of inputs) {
+      for (const limits of limitSets) {
+        const reference = compactSteps(steps, limits);
+        const explicit = compactSteps(steps, { ...limits, dedupeObservations: false });
+        expect(explicit).toEqual(reference);
+        expect(render(explicit, limits.maxObservationChars)).toBe(render(reference, limits.maxObservationChars));
+      }
+    }
+  });
+
+  it("keeps the digest for steps 1..n a prefix of the digest for steps 1..n+1", () => {
+    const sequence = [
+      okStep("Read", { file_path: "a.md" }, "alpha"),
+      okStep("web.search", { q: "x" }, { hits: [1] }),
+      okStep("Read", { file_path: "a.md" }, "alpha"),
+      failStep("deploy", {}, "quota exceeded"),
+      okStep("Read", { file_path: "b.md" }, "bravo"),
+      okStep("web.search", { q: "x" }, { hits: [1] }),
+      okStep("Read", { file_path: "a.md" }, "alpha"),
+      failStep("deploy", {}, "quota exceeded"),
+      okStep("Read", { file_path: "a.md" }, "charlie"),
+      okStep("web.search", { q: "x" }, { hits: [1] }),
+      okStep("Read", { file_path: "b.md" }, "bravo"),
+      okStep("Read", { file_path: "a.md" }, "charlie"),
+    ];
+    expect(compactSteps(sequence, folding).digest.length).toBeGreaterThan(5);
+    for (let n = 1; n < sequence.length; n++) {
+      const shorter = compactSteps(sequence.slice(0, n), folding).digest;
+      const longer = compactSteps(sequence.slice(0, n + 1), folding).digest;
+      expect(longer.slice(0, shorter.length), `n=${n}`).toEqual(shorter);
+    }
+  });
+
+  it("never mutates the input array or its step objects", () => {
+    const steps = [
+      okStep("Read", { file_path: "a.md" }, "alpha"),
+      okStep("web.search", { q: "x" }, { hits: [1] }),
+      okStep("Read", { file_path: "a.md" }, "alpha"),
+      okStep("web.search", { q: "x" }, { hits: [1] }),
+      failStep("deploy", {}, "quota exceeded"),
+      failStep("deploy", {}, "quota exceeded"),
+    ];
+    const before = structuredClone(steps);
+    const result = compactSteps(steps, on);
+    compactSteps(steps, folding);
+    renderStepsForReasoner(result.recent, result.digest, 1_000);
+    expect(steps).toEqual(before);
+  });
+
+  it("survives cyclic outputs without treating them as duplicates", () => {
+    const cyclic: Record<string, unknown> = { name: "loop" };
+    cyclic.self = cyclic;
+    const result = compactSteps([okStep("op", {}, cyclic), okStep("op", {}, cyclic)], on);
+    expect(result.recent[1]!.output).toBe(cyclic);
+  });
+
+  it("does not treat different dates as the same output", () => {
+    const result = compactSteps([okStep("clock", {}, new Date(0)), okStep("clock", {}, new Date(1_000))], on);
+    expect(result.recent[1]!.output).toEqual(new Date(1_000));
+  });
+});
