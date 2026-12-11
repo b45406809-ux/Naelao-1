@@ -2694,6 +2694,12 @@ Leaves:
 - *Metrics*: cache hit ratio (cached_tokens/prompt_tokens) ≥ 60% on steps ≥ 2 (target (proposed)); cost per
   3-task goal plan.
 - *Levers*: this is the biggest token-cost lever; measure with D06.6 TPT benchmark.
+- *Idea to test (not committed scope; from the Freehand paper check, 2026-12-11)*: outside evidence for this
+  contract. Freehand ([arXiv 2612.02442](https://arxiv.org/pdf/2612.02442)) keeps agent history as an append-only
+  array of the provider's native messages, so the prompt prefix stays stable and caches; its ablation found this was
+  mainly a cost win (about 7–19% cheaper), with no accuracy change. This is the same fix as D06.1 risk 1 (per-step
+  resend). Freehand was measured on frontier models, so confirm the cache and cost effect on GLM 5.3 Flash with the
+  T3 cache test above and the D06.6 TPT benchmark before treating it as proven for Naelao. No wave order change.
 
 **D06.M3.1 Dispatch and audit gate**
 - *Contract*: every OpenRouter call in audit mode passes `audit-gate` with a deterministic idempotency key; the
@@ -2749,6 +2755,13 @@ Leaves:
 - *Tests*: T0 state with largest call 14k and remaining 12k → final (fails today); T0 deadline margin uses longest
   step; property: tokensUsed never exceeds maxTokens + one call.
 - *Metrics*: budget overshoot per run ≤ 1 call.
+- *Idea to test (not committed scope; from the Freehand paper check, 2026-12-11)*: a per-step meter line. After
+  each tool result, append one neutral line such as `step 7 · context 11.2k tok · run 64k tok · $0.004 · 1m12s ·
+  budget left 56k tok / 43 steps`, with no advice. Freehand shows the model a similar footer every turn. It may
+  reduce budget overshoot and help the model stop early and honestly, but the paper only used it with frontier
+  models, so test it at T3 on GLM 5.3 Flash (overshoot per run, honest stops, extra tokens per step) before
+  adopting it. Place the line in the volatile tail (D06.M2.8) so it does not break the cached prefix. No flag
+  is added or enabled by this note.
 
 **D06.M4.2 Stall and repeat guard**
 - *Contract*: 6 consecutive no-progress steps → exhausted; identical successful call not repeated.
