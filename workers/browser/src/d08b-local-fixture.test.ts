@@ -76,6 +76,7 @@ type LocalPlaywrightPage = {
   close(): Promise<void>;
 };
 const sessions = new Map<string, BrowserSession>();
+const routedOrigins = new Set<string>();
 let browserSessionCounter = 0;
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const fixtureRoot = join(repoRoot, "tests/fixtures/web/d08b");
@@ -136,6 +137,7 @@ function browserPage(value: unknown) {
         interceptionSetup = interceptionSetup.then(() =>
           page.route("**/*", async (route) => {
             const request = route.request();
+            routedOrigins.add(new URL(request.url()).origin);
             await new Promise<void>((resolveDecision) => {
               let decided = false;
               const finish = async (decision: () => Promise<void>) => {
@@ -210,7 +212,14 @@ async function launchLocalChromium() {
   const browser = await chromium.launch({
     executablePath: chromiumPath,
     headless: true,
-    args: ["--no-sandbox", "--disable-dev-shm-usage"],
+    args: [
+      "--no-sandbox",
+      "--disable-dev-shm-usage",
+      "--disable-background-networking",
+      "--disable-extensions",
+      "--no-first-run",
+      "--disable-default-apps",
+    ],
   });
   const context = await browser.newContext({ serviceWorkers: "block" });
   const sessionId = `local-chromium-${++browserSessionCounter}`;
@@ -401,6 +410,8 @@ describe.skipIf(!chromiumPath)(
     afterEach(async () => {
       for (const session of sessions.values()) await session.close();
       sessions.clear();
+      expect([...routedOrigins]).toEqual([localOrigin.value]);
+      routedOrigins.clear();
       if (server?.listening)
         await new Promise<void>((resolveClose) =>
           server.close(() => resolveClose())
