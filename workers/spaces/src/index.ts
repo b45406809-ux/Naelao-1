@@ -33,6 +33,7 @@ import { validateCronExpression, computeNextRun } from "@naelao/events";
 import { registerBuilderRoutes } from "./builder-routes.js";
 import { isProductWhatsAppLoginAvailable, registerProductEndUserRoutes } from "./product-end-user-routes.js";
 import { createSpaceRecord, SpaceCreationError } from "./create-space.js";
+import { runPrivateStagingSeedSmoke } from "./qa-seed-private-runner.js";
 import { ensureLaunchpad } from "./launchpad-bootstrap.js";
 import { dispatchPendingProvisioningOutbox } from "./provisioning-outbox.js";
 import { dispatchPendingProductAccountSecurityOutbox } from "./product-account-security-outbox.js";
@@ -141,6 +142,8 @@ export interface Env {
   PLATFORM_SECRET: string;
   QA_SEED_ENABLED?: string;
   QA_SEED_SECRET?: string;
+  QA_SEED_RUN_REQUEST?: string;
+  QA_SEED_AUTH_WORKER?: Fetcher;
   PLATFORM_DB: D1Database;
   SPACE_DO: DurableObjectNamespace<SpaceDO>;
   SPACE_TYPE_REGISTRY_DO: DurableObjectNamespace<SpaceTypeRegistryDO>;
@@ -12673,6 +12676,10 @@ export default {
     }
   },
   async scheduled(_controller: ScheduledController, env: Env): Promise<void> {
+    if (env.ENVIRONMENT === "staging" && env.QA_SEED_RUN_REQUEST) {
+      try { await runPrivateStagingSeedSmoke(env, _controller.scheduledTime); }
+      catch (error) { console.error("[staging-qa]", error instanceof Error && /^w0_[a-z_]+$/.test(error.message) ? error.message : "w0_unexpected_failure"); }
+    }
     if (env.NAELAO_DASHBOARD_TENANT_ID) {
       try { await ensureLaunchpad(env); }
       catch (error) { console.error("Launchpad bootstrap failed", error); }

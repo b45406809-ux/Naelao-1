@@ -285,6 +285,10 @@ service = "naelao-spaces-staging"
 binding = "ANALYTICS"
 dataset = "naelao_agent_events"
 
+[[env.staging.services]]
+binding = "QA_SEED_AUTH_WORKER"
+service = "naelao-auth-staging"
+
 [env.staging.triggers]
 crons = ["*/5 * * * *"]
 
