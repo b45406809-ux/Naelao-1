@@ -350,6 +350,13 @@ describe("llm reservation trim", () => {
       price_status: "estimated", price_capped: true });
     expect(db.db.prepare("SELECT charge_micros,provider_cost_micros,price_status,metadata_json FROM usage_events WHERE run_id='capped'").get())
       .toEqual({ charge_micros: 15_000, provider_cost_micros: 999_000_000, price_status: "estimated", metadata_json: '{"price_capped":true}' });
+    expect(db.db.prepare("SELECT id,status,max_charge_micros FROM llm_token_reservations WHERE run_id='capped'").get())
+      .toEqual({ id: "capped:1", status: "settled", max_charge_micros: 15_000 });
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/settle", {
+      run_id: "capped", actual_tokens: 10, model_id: "openrouter/example/model", provider_cost_usd: 999,
+    })).body).toMatchObject({ settled: true, deduplicated: true, max_charge_micros: 15_000 });
+    expect(db.db.prepare("SELECT COUNT(*) AS count FROM usage_events WHERE run_id='capped'").get()).toEqual({ count: 1 });
+    expect(db.db.prepare("SELECT COUNT(*) AS count FROM credit_wallet_usage_ledger").get()).toEqual({ count: 0 });
   });
 
   it("reprices a missing-cost row once from deferred evidence and respects the original ceiling", async () => {
