@@ -98,10 +98,11 @@ Model & context (Config, model picker, context meter, agent policy), Web preview
 - [x] **LP7 — Workspace pages.** Knowledge, Workflows, Apps, Discover, Analytics, Usage, Spaces,
   Settings, Activity, Files, Login. Checked 2026-12-12: all routes exist (Apps is `/connectors`,
   Activity is `/notifications`, Login is `/p/[slug]/login`). **Blocked: Files versions and restore**
-  (the Files board's restore list). The workspace API has no version or restore contract, and a
-  restore would change canonical workspace state, which only the WorkspaceCoordinatorDO checked
-  publication may do. **Resume condition:** owner approves a versions contract specified under the
-  master spec's D15 publishing rules. Until then `/files` shows the existing honest note.
+  (the Files board's restore list). Corrected 2026-12-12: the canonical coordinator already has
+  `/v1/history` and `/v1/revision-restore`; what is missing is a user-facing route and the shell UI.
+  Versions exist only for canonical projects; legacy R2 projects have no history.
+  **Resume condition:** owner approves [the Files versioning spec](../specs/naelao-files-versioning-spec.md)
+  (answers to questions A–C). Until then `/files` shows the existing honest note.
 - [x] **LP8 — Mobile pass.** Each page against its `M*` board at 390 px; touch targets ≥ 44 px.
 - [ ] **LP9 — Staging acceptance.** `infra/scripts/shell-screenshot.mjs` and
   `shell-mobile-check.mjs` captures of every route on staging, compared with the boards; browser

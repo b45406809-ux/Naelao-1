@@ -1,0 +1,101 @@
+# Files versioning and restore — spec for owner approval
+
+Status: **proposed, awaiting owner approval** (2026-12-12). No code is changed by this document.
+Parent: [Master Spec](naelao-master-spec.md) D15.0 ("every published revision can be restored"),
+D15.M1.3 (checked publication), D15.M1.5 (history), D15.M1.6 (revision restore), D15.M1.7 (GC retention).
+UI slice: [Live plan UI LP7](../research/live-plan-ui-plan.md), the Files board ("versions and restore").
+
+## 1. Why this is not a backend gap
+
+The earlier LP7 note said the workspace API had no version or restore contract. That was wrong for the
+canonical store. `WorkspaceCoordinatorDO` already exposes:
+
+- `GET /v1/history?branch&path&afterRevision&limit` (`workers/agents/src/workspace/WorkspaceCoordinatorDO.ts:2047`).
+  It returns at most 100 revisions per call. History is truncated at the retention window.
+- `POST /v1/revision-restore` (`:1449`). It writes a new forward revision that equals the target manifest;
+  history is never rewritten (D15.M1.6).
+
+What is missing is a **user-facing route**. Today the only routes are internal, HMAC-authenticated
+`/internal/workspaces/revision-restore` (`workers/agents/src/index.ts:1709`) and the Files read routes in
+`workers/spaces/src/index.ts:7773`. The shell has no client for either.
+
+## 2. Constraint found in the code
+
+The Files read route picks its store per project. When the project is on the canonical coordinator, it reads
+the coordinator. Otherwise it reads the legacy R2 store (`readWorkspaceCompat`, `compat.kind`), which keeps no
+revision history. Under `UNIFIED_WORKSPACE_ENABLED` and `WORKSPACE_DUAL_READ_ENABLED` the legacy store stays the
+authoritative UI view. So:
+
+- **Versions exist only for canonical projects.** A legacy project must show "Versions are not available for
+  this bot's workspace yet". It must not fall back to R2 or show an empty list (D15.M1.5: never silently empty).
+- Enabling versions for a project therefore depends on that project's migration state, which is an owner
+  rollout decision, not a UI change.
+
+## 3. Proposed contract
+
+All routes are on `workers/spaces` under the existing project path and pass `requireSpaceMembership` and tenant
+checks like the Files routes.
+
+### 3.1 List history — `GET /spaces/:spaceId/projects/:projectId/workspace/history`
+
+- Query: `path` (optional, filter to one file), `branch` (default `main`), `afterRevision`, `limit` (≤ 100).
+- Auth: space **member**, the same as `GET workspace/files`.
+- Proxies to the coordinator `/v1/history` and returns revision id, timestamp, publication id, and changed paths.
+- Errors: `workspace_versions_unavailable` (409) for a legacy project; `history_truncated` when the cursor is older
+  than retention; `invalid_history_query` (400); cross-tenant or unknown project → 404 (never 403 with data).
+
+### 3.2 Restore — `POST /spaces/:spaceId/projects/:projectId/workspace/revision-restore`
+
+Body: `{ branch, targetRevision, expectedHead: { revision, manifestHash }, restoreId }`.
+
+- `restoreId` is an idempotency key. A replay with the same body returns the original result; the same key with a
+  different body returns 409 `idempotency_conflict`.
+- `expectedHead` is a fence. If the head moved, return 409 `workspace_revision_restore_head_changed` with the
+  current head. Nothing is written.
+- The result is a new forward revision, and the response returns the new head (D15.M1.6).
+- Auth: **proposed `admin`** (`requireSpaceMembership({ POST: "admin" })`). See open question A.
+- Server-side the call goes through the same internal coordinator route, with the platform HMAC and the migration
+  lease that already exists (`withWorkspaceMigrationLease`).
+- No restore is allowed while the project is erased, mid-migration, or in `shadow` read policy.
+
+### 3.3 Shell
+
+- Files page: a **Versions** section for the selected file (and for the bot's workspace). Each row shows time,
+  author if known, and changed paths.
+- "Restore this version" asks for confirmation, sends `expectedHead` from the list it loaded, and on
+  `head_changed` reloads and explains that the bot changed the files meanwhile.
+- A legacy project shows the unavailable notice from 2 above. The existing honest note stays for other cases.
+- Every restore needs the confirmation step. No restore runs from a keyboard shortcut.
+
+## 4. Tests (per D15.M1.5/M1.6 and the zero-bug rules)
+
+- T0 authorization: member reads history (200); non-member 403; non-admin restore 403; other-tenant project 404.
+- T0 restore: restoring revision N writes revision N+k with the manifest hash of N; history keeps every old revision.
+- T0 fence: stale `expectedHead` → 409 and no write (head and bytes unchanged).
+- T0 idempotency: same `restoreId` and body replayed → same result, one revision; different body → 409.
+- T0 retention: cursor older than retention → `history_truncated`, never an empty list.
+- T0 legacy: legacy project → `workspace_versions_unavailable`; no R2 reads for versions.
+- T1 model: restore and concurrent checkpoints in a fast-check model → no lost update (reuses the M1.3 model).
+- T2 journey: sign in as owner, open Files, restore a file from yesterday, check its content in the Files viewer.
+  Runs only on staging, behind the rollout flag.
+
+## 5. Rollout
+
+- Ships behind a flag that defaults **off** in every environment. Enabling it on staging needs a staging deploy
+  only. Enabling it anywhere else is a separate owner authorization (CLAUDE.md authorization gates).
+- Nothing changes for projects that are not on the coordinator.
+
+## 6. Open questions for the owner (answers needed before implementation)
+
+- **A. Who may restore?** Proposal: space admins only. Alternative: any member who can write the project.
+- **B. Legacy projects.** Proposal: show "not available" until the project is migrated. Alternative: migrate on
+  first view (needs a migration decision of its own).
+- **C. Retention window.** The master spec quotes 500 events (D15.M1.5). Confirm that is the window users should
+  be promised, or set a different one.
+- **D. Approval.** Approve this spec (with answers to A–C) so implementation can start under LP7.
+
+## 7. Done when
+
+- Sections 3–4 pass on staging with the flag on, against a canonical project.
+- The LP7 Files board's restore list is live, with the legacy notice visible for legacy projects.
+- The plan's LP7 blocker is replaced by the staging evidence.
