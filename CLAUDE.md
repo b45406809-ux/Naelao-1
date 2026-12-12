@@ -2,7 +2,9 @@
 
 ## Current task
 
-Live plan UI (owner request, 2026-12-06): the owner made the "V3 · Live plan in the sidebar" design the official Naelao UI. Follow [the Live plan UI plan](docs/research/live-plan-ui-plan.md) slice by slice (LP1 app chrome → LP9 staging acceptance); each verified slice is pushed to `Mcbt5s-Backup-2`, which deploys staging. The previous pointer (NQA11 J3, model-free portion complete; provider cases blocked by NQA-022) stays in the queue.
+W1 Core loop (owner request, 2026-12-12): finish Wave 1 of the [master spec](docs/specs/naelao-master-spec.md) §12.1 — D06 agent loop, D08 tools, D08b web, D10 billing admission — leaf by leaf, following each leaf's component record in `docs/quality/components/` and the spec text in §10. The master spec is the source of truth; when this file, the queue or a record disagrees with it, the spec wins and the difference is recorded. Each verified substep is committed and pushed. Staging acceptance and any production change still need a fresh owner instruction. The active leaf, its checkpoint and its blockers are recorded at the top of [the implementation queue](docs/operations/implementation-queue.md). The Live plan UI plan ([docs](docs/research/live-plan-ui-plan.md)) remains open at LP9 and resumes after W1.
+
+Owner inputs for W0 (2026-12-12): the mail sink is the dummy recipient `qa-mail-sink@example.invalid` (a reserved domain that cannot receive mail). The second staging owner is a synthetic QA account created through the existing QA seed fixtures. The OpenRouter key and its $0.60 budget are supplied by the owner through the secure credential form, not in chat.
 
 ## Autonomous run mode
 
