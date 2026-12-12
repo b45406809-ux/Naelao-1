@@ -6,6 +6,7 @@ import { registerSpaceCoordinationRoutes } from "./routes/space-coordination.js"
 import { registerSpaceProvisioningRetryRoute } from "./routes/space-provisioning-retry.js";
 import { registerMemberRemovalRoutes, registerMemberRoleRoutes, type MemberProjector } from "./member-role-change.js";
 import { decideSpaceLeave } from "./member-leave.js";
+import { decideBotUpdate, isBotOwner } from "./bot-owner-authority.js";
 import { registerChatRetentionRoutes, sweepChatRetention } from "./chat-retention.js";
 import { attachDepartmentLeads, parseLeadPatch, setDepartmentLead } from "./department-leads.js";
 import { registerInternalReconcileRoutes } from "./routes/internal-reconcile.js";
@@ -6042,7 +6043,7 @@ app.get("/internal/spaces/:spaceId/action-receipts/verify", async (c) => {
 app.use("/spaces/:spaceId/projects", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
 app.use("/spaces/:spaceId/projects", requireSpaceMembership({ GET: "member", POST: "member" }));
 app.use("/spaces/:spaceId/projects/:projectId", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
-app.use("/spaces/:spaceId/projects/:projectId", requireSpaceMembership({ GET: "member" }));
+app.use("/spaces/:spaceId/projects/:projectId", requireSpaceMembership({ GET: "member", PATCH: "member", DELETE: "member" }));
 const botGuestModelPolicyPath = "/spaces/:spaceId/projects/:projectId/guest-model-policy";
 app.use(botGuestModelPolicyPath, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
 app.use(botGuestModelPolicyPath, requireSpaceMembership({ GET: "member", PUT: "member" }));
@@ -8269,10 +8270,30 @@ app.patch("/spaces/:spaceId/projects/:projectId", async (c) => {
     archivesProject = !!body && typeof body === "object" && body.status === "archived";
   } catch { /* Preserve the existing SpaceDO validation response for malformed JSON. */ }
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  let forwardedBody: BodyInit | null = c.req.raw.body;
+  if (c.req.header("x-naelao-role") === "product_end_user") {
+    // D03.M1.3: a product end user may PATCH only their own bot, or (as Space admin) the
+    // oversight fields. The decision needs the body keys, so read it once and forward the text.
+    const endUserId = c.req.header("x-naelao-user-id") ?? "";
+    const bodyText = await readBoundedRequestText(c.req.raw, 64 * 1024).catch(() => null);
+    if (bodyText === null) return c.json({ error_code: "invalid_project_update_request" }, 400);
+    let fields: string[] = [];
+    try {
+      const parsed = JSON.parse(bodyText) as unknown;
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) fields = Object.keys(parsed);
+    } catch { /* Malformed JSON gets no field allowance; the SpaceDO validation response still applies. */ }
+    const access = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(projectId)}?viewer_id=${encodeURIComponent(endUserId)}`, "GET");
+    if (!access.ok) return c.json({ error_code: access.status === 404 ? "project_not_found" : "project_forbidden" }, access.status === 404 ? 404 : 403);
+    const bot = await access.json<{ owner_user_id?: string | null }>().catch(() => ({} as { owner_user_id?: string | null }));
+    const callerRole = await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, endUserId, tenantId);
+    const decision = decideBotUpdate({ callerRole, isOwner: isBotOwner(bot.owner_user_id, endUserId), fields });
+    if (!decision.allowed) return c.json({ error_code: decision.error_code }, 403, { "cache-control": "no-store" });
+    forwardedBody = bodyText;
+  }
   // §A1.17 Phase V: tenant_id rides the query string (not a header, since forwardToSpaceDO
   // doesn't forward client headers, and the body is streamed through unparsed) so
   // updateProject can live-sync via broadcastSpaceEvent.
-  const res = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(projectId)}?tenant_id=${encodeURIComponent(tenantId)}`, "PATCH", c.req.raw.body);
+  const res = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(projectId)}?tenant_id=${encodeURIComponent(tenantId)}`, "PATCH", forwardedBody);
   if (res.ok && archivesProject) {
     try {
       await retireProjectCoordination(c.env.PLATFORM_DB, tenantId, spaceId, projectId);
@@ -8287,14 +8308,13 @@ app.patch("/spaces/:spaceId/projects/:projectId", async (c) => {
 // no longer admitted. Coordinator erasure revokes workspace sessions/subscriptions and removes
 // aliases/staging; legacy project-prefix objects are then deleted a bounded page at a time.
 // Tenant provider connections live outside this project-owned prefix and remain untouched.
-app.use("/spaces/:spaceId/projects/:projectId", requireSpaceMembership({ DELETE: "admin" }));
+app.use("/spaces/:spaceId/projects/:projectId", requireSpaceMembership({ DELETE: "member" }));
 app.delete("/spaces/:spaceId/projects/:projectId", async c => {
   const { spaceId, projectId } = c.req.param();
   const identity = getCallerIdentity(c);
   const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
   if (!tenantId || !identity.userId) return c.json({ error_code: "unauthorized" }, 401);
   const actorRole = identity.role === "product_end_user" ? await resolveEndUserSpaceRole(c.env.PLATFORM_DB, spaceId, identity.userId, tenantId) : identity.role;
-  if (actorRole !== "owner" && actorRole !== "admin") return c.json({ error_code: "space_admin_required" }, 403);
   let body: { confirm?: unknown; cursor?: unknown };
   try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 16 * 1024)) as typeof body; }
   catch { return c.json({ error_code: "invalid_project_deletion_request" }, 400); }
@@ -8304,6 +8324,10 @@ app.delete("/spaces/:spaceId/projects/:projectId", async c => {
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
   const access = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(projectId)}?viewer_id=${encodeURIComponent(identity.userId)}`, "GET");
   if (!access.ok) return c.json({ error_code: access.status === 404 ? "project_not_found" : "project_forbidden" }, access.status === 404 ? 404 : 403);
+  // D03.M1.3: the bot's owner may delete it; so may the Space owner and admins. Other members may not.
+  const bot = await access.json<{ owner_user_id?: string | null }>().catch(() => ({} as { owner_user_id?: string | null }));
+  const ownsBot = isBotOwner(bot.owner_user_id, identity.userId);
+  if (!ownsBot && actorRole !== "owner" && actorRole !== "admin") return c.json({ error_code: "space_admin_required" }, 403);
   const archived = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(projectId)}?tenant_id=${encodeURIComponent(tenantId)}`, "PATCH", JSON.stringify({ status: "archived" }));
   if (!archived.ok) return new Response(archived.body, { status: archived.status, headers: { "content-type": "application/json" } });
   // D9: record the first deletion time so project memory can expire 30 days later. Best effort;
