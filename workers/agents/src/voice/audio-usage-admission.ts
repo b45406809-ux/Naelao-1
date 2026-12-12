@@ -43,7 +43,7 @@ export function createVoiceAudioAdmission(scope: VoiceUsageScope): Pick<OpenRout
       ...(generationId ? { generationId } : {}) };
     await scope.journal.put(prefix + record.requestId, next);
     const result = await send("settle", { run_id: record.runId, actual_tokens: actualTokens,
-      model_id: record.model, cost_credits: costUsd !== undefined ? Math.ceil(costUsd * 115) : Math.ceil(estimatedChargeMicros! / 10_000),
+      model_id: record.model,
       ...(costUsd !== undefined ? { provider_cost_usd: costUsd } : { charge_micros: estimatedChargeMicros, price_status: "estimated" }),
       rate_card_version: "openrouter-audio-usage-v1" });
     if (!result.settled) throw new Error("voice_usage_settlement_unconfirmed");

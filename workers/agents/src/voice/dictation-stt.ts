@@ -10,7 +10,7 @@
  */
 import { mintInternalToken, readBoundedResponseJson } from "@naelao/http";
 import {
-  estimateSttCostUsd, resolveSttModel, resolveSttPayer, sttCostToCredits, sttFormatForContentType, sttCatalogRow,
+  estimateSttCostUsd, resolveSttModel, resolveSttPayer, sttFormatForContentType, sttCatalogRow,
   STT_RATE_CARD_VERSION, DEFAULT_STT_MODEL, STT_FALLBACK_MODEL, type SttModelResolution,
 } from "@naelao/billing-core";
 
@@ -173,7 +173,7 @@ export async function transcribeDictation(env: DictationEnv, input: DictationInp
     const costUsd = reportedCost ?? estimateSttCostUsd(usedModel, billedSeconds);
     try {
       const settle = await billing("settle", {
-        run_id: runId, seconds: Math.min(billedSeconds, 3600), model_id: usedModel, cost_credits: sttCostToCredits(costUsd), cost_usd: costUsd,
+        run_id: runId, seconds: Math.min(billedSeconds, 3600), model_id: usedModel, cost_usd: costUsd,
         price_source: reportedCost === undefined ? "model_estimate" : "provider_usage",
         rate_card_version: `${STT_RATE_CARD_VERSION}`.slice(0, 80), ...(generationId ? { generation_id: generationId } : {}),
       });

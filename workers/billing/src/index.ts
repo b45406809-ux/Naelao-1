@@ -1439,7 +1439,8 @@ app.post("/internal/usage/stt/settle", async (c) => {
   const body = await c.req.json<{ run_id?: string; seconds?: number; model_id?: string; cost_credits?: number; cost_usd?: number; price_source?: "provider_usage" | "model_estimate"; rate_card_version?: string; generation_id?: string }>().catch(() => null);
   if (!orgId || !body?.run_id || !/^stt:[A-Za-z0-9._:-]{1,120}$/.test(body.run_id) || typeof body.seconds !== "number" || !Number.isFinite(body.seconds) || body.seconds < 0 || body.seconds > 3600
     || typeof body.model_id !== "string" || body.model_id.length < 1 || body.model_id.length > 160
-    || !Number.isSafeInteger(body.cost_credits) || (body.cost_credits ?? -1) < 0
+    // Spec D10.M1.1: USD is the source of truth. cost_credits is required only for legacy callers that send no cost_usd.
+    || (body.cost_usd === undefined && !Number.isSafeInteger(body.cost_credits)) || (body.cost_credits !== undefined && (!Number.isSafeInteger(body.cost_credits) || body.cost_credits < 0))
     || (body.cost_usd === undefined && (body.cost_credits ?? 0) > Number.MAX_SAFE_INTEGER / 10_000)
     || (body.rate_card_version !== undefined && (typeof body.rate_card_version !== "string" || body.rate_card_version.length > 80))
     || (body.cost_usd !== undefined && (!Number.isFinite(body.cost_usd) || body.cost_usd < 0 || body.cost_usd > 1_000_000))
