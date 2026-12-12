@@ -102,12 +102,16 @@ jobs:
             const rows = tel.result?.events?.events;
             if (!tel.success || !Array.isArray(rows)) throw new Error("diagnostic_logs_unavailable");
             const counts = {};
+            const cronTimes = [];
             for (const r of rows) {
               if (r?.$metadata?.service!==service || (r.$workers?.scriptName && r.$workers.scriptName!==service) || !(r.timestamp>=from&&r.timestamp<to)) continue;
               const line = JSON.stringify(r);
+              const w = r.$workers ?? {};
+              const ts = w.event?.scheduledTime ?? w.scheduledTime;
+              if (line.includes("provisioning-outbox")) cronTimes.push({logAfterTargetMs:r.timestamp-from, scheduledAfterTargetMs:typeof ts === "number" && Number.isSafeInteger(ts) ? ts-from : null, cronEvent:w.eventType === "cron" || w.eventType === "scheduled", outcomeOk:w.outcome === "ok"});
               for (const marker of known) if (line.includes(marker)) counts[marker]=(counts[marker]??0)+1;
             }
-            console.log(JSON.stringify({phase, window:"02:45–02:48 UTC", candidates:rows.length, exactMarkers:counts}));
+            console.log(JSON.stringify({phase, window:"02:45–02:48 UTC", candidates:rows.length, exactMarkers:counts, cronTimes:cronTimes.slice(0,8)}));
             process.exit(0);
           }
           if (phase === "observe") {
