@@ -13,3 +13,14 @@ This is the first narrow live slice of Master Spec §4.4, not Wave 0 closure. It
 ## Evidence
 
 Local smoke-core Vitest: 4/4 (scope/time/opt-in, exact success receipts, ambiguous delivery and cleanup, mismatched cleanup). No staging activation, seed, or cleanup has occurred for this change.
+
+## Cron clock tolerance (2026-12-12)
+
+The armed prepare request `prepare:1797043500000` (02:45:00.000Z) produced no runner marker at its tick. The
+Workers telemetry for the cron showed the provisioning outbox about 4.1 s after the tick, with a `scheduledTime`
+value of 1797043503, which reads as 02:45:03Z in epoch seconds. The guard required an exact millisecond tick
+equal to the cron clock, so the runner most likely returned silently (no runner marker was logged). The fix (this change) takes the run identity from the
+armed tick and bounds the cron clock: it is normalised from seconds to milliseconds when below 1e11, and must
+fall 0–120 s after the armed tick. Lock and batch ids use the armed tick. Tests cover drift, seconds units, wrong
+ticks, malformed ticks, expiry, production denial and extra segments. The units claim rests on telemetry, not the
+runtime's `ScheduledController` type; the official docs did not state the unit. Staging evidence still to come.

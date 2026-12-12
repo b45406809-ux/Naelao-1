@@ -1,7 +1,7 @@
 import { getDOName } from "@naelao/crypto";
 import { mintInternalToken } from "@naelao/http";
 import { createSpaceRecord, type CreateSpaceEnv } from "./create-space.js";
-import { getQaSeedRunMode, runQaSeedBatch } from "./qa-seed-smoke.js";
+import { getQaSeedRunMode, QA_SEED_TICK_MS, runQaSeedBatch } from "./qa-seed-smoke.js";
 
 const TENANT = "3bc4f42b-cec3-4bb2-8a70-e4abab3aa5e4";
 const OWNER = "89801a91-e670-47d2-a10d-1ac8bfdc7c71";
@@ -21,9 +21,12 @@ export async function runPrivateStagingSeedSmoke(env: RunnerEnv, scheduledTime: 
   // Cleanup explicitly reuses the exact failed smoke batch, never the new tick.
   const parts = raw?.split(":") ?? [];
   const mode = getQaSeedRunMode(env.ENVIRONMENT ?? "", env.QA_SEED_ENABLED, parts.slice(0, 2).join(":"), scheduledTime, Date.now());
-  const targetTick = mode === "cleanup" ? Number(parts[2]) : scheduledTime;
+  // The armed tick (the request's own tick) identifies the run: it keys the lock and the batch.
+  // The cron clock only decides whether the run may happen now (bounded drift, see getQaSeedRunMode).
+  const armedTick = Number(parts[1]);
+  const targetTick = mode === "cleanup" ? Number(parts[2]) : armedTick;
   if (!mode || (mode === "cleanup" ? parts.length !== 3 : parts.length !== 2) ||
-      !Number.isSafeInteger(targetTick) || (mode === "cleanup" && (!parts[2] || String(targetTick) !== parts[2] || targetTick <= 0 || targetTick >= scheduledTime || targetTick % 300_000 !== 0))) return;
+      !Number.isSafeInteger(targetTick) || (mode === "cleanup" && (!parts[2] || String(targetTick) !== parts[2] || targetTick <= 0 || targetTick >= armedTick || targetTick % QA_SEED_TICK_MS !== 0))) return;
   if (!env.PLATFORM_SECRET || !env.QA_SEED_SECRET || !env.LOCK_DO || !env.PROVISION_QUEUE ||
       !env.QA_SEED_AUTH_WORKER || !env.BILLING_WORKER || !env.AGENTS_WORKER) throw new Error("w0_private_bindings_incomplete");
 
@@ -32,7 +35,7 @@ export async function runPrivateStagingSeedSmoke(env: RunnerEnv, scheduledTime: 
   ).bind(TENANT, OWNER).first<{ qa_lab: number }>();
   if (!owner) throw new Error("w0_target_not_the_disposable_owner");
 
-  const lockName = await getDOName("w0-private-qa", String(scheduledTime), TENANT, env.PLATFORM_SECRET);
+  const lockName = await getDOName("w0-private-qa", String(armedTick), TENANT, env.PLATFORM_SECRET);
   const lock = env.LOCK_DO.get(env.LOCK_DO.idFromName(lockName));
   const acquired = await lock.fetch(new Request("http://lock/acquire", {
     method: "POST", headers: { "content-type": "application/json" },
