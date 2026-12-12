@@ -125,6 +125,22 @@ describe("billing STT routes", () => {
     expect(db.db.prepare("SELECT COUNT(*) AS count FROM credit_wallet_usage_ledger").get()).toEqual({ count: 0 });
   });
 
+  it("settles from USD alone, with no legacy credit field, and writes micros only", async () => {
+    const db = makeDb("growth");
+    expect((await call(db, "/internal/usage/stt/reserve", { run_id: "stt:usd", space_id: "space-1", seconds: 12 })).status).toBe(201);
+    const settled = await call(db, "/internal/usage/stt/settle", { run_id: "stt:usd", seconds: 2, model_id: "x-ai/grok-stt-2.0",
+      cost_usd: 0.00001, price_source: "provider_usage" });
+    expect(settled.status).toBe(200);
+    expect(settled.body).toMatchObject({ settled: true });
+    expect(db.db.prepare("SELECT cost_credits,charge_micros,provider_cost_micros FROM usage_events WHERE run_id='stt:usd'").get())
+      .toEqual({ cost_credits: null, charge_micros: 12, provider_cost_micros: 10 }); // spec D10.M1.1 T0-1: ceil(c x 1e6 x 1.15) = ceil(11.5)
+  });
+  it("still rejects a settle with neither USD nor credits, and a negative credit", async () => {
+    const db = makeDb("growth");
+    expect((await call(db, "/internal/usage/stt/reserve", { run_id: "stt:bad", space_id: "space-1", seconds: 12 })).status).toBe(201);
+    expect((await call(db, "/internal/usage/stt/settle", { run_id: "stt:bad", seconds: 2, model_id: "x-ai/grok-stt-2.0" })).status).toBe(400);
+    expect((await call(db, "/internal/usage/stt/settle", { run_id: "stt:bad", seconds: 2, model_id: "x-ai/grok-stt-2.0", cost_credits: -1 })).status).toBe(400);
+  });
   it("converts compatibility credit input to canonical micros", async () => {
     const db = makeDb("growth");
     expect((await call(db, "/internal/usage/stt/reserve", { run_id: "stt:legacy", space_id: "space-1", seconds: 12 })).status).toBe(201);

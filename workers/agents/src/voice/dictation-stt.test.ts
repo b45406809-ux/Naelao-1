@@ -36,7 +36,8 @@ describe("dictation via OpenRouter STT", () => {
     expect(call!.body).not.toHaveProperty("language");
     expect(h.billingCalls.map((c) => c.path)).toEqual(["reserve", "settle"]);
     expect(h.billingCalls[0]!.body).toMatchObject({ run_id: "stt:test-1", space_id: "sp1", project_id: "bot-1", chat_id: "chat-1", originator_user_id: "user-a", seconds: 1 });
-    expect(h.billingCalls[1]!.body).toMatchObject({ seconds: 3.5, model_id: DEFAULT_STT_MODEL, cost_usd: 0.000011655, cost_credits: 1, generation_id: "gen-abc" });
+    expect(h.billingCalls[1]!.body).toMatchObject({ seconds: 3.5, model_id: DEFAULT_STT_MODEL, cost_usd: 0.000011655, generation_id: "gen-abc" });
+    expect(h.billingCalls[1]!.body).not.toHaveProperty("cost_credits");
   });
 
   it("maps Safari mp4 to m4a and passes language", async () => {

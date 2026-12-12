@@ -31,12 +31,14 @@ status: open
 | local | Billing core `rate-card.test.ts`; `tsc --noEmit` | 9/9 tests pass; typecheck passes. Covers 10,001 costs from $0 to $10, 10,000 tiny receipts, zero, invalid/nonfinite/negative/unsafe inputs. | 2026-12-07 |
 | local | Billing DAO tests; migration smoke test; release-manifest validation and tests | DAO 3/3, QA migration 4/4, release-manifest tests 5/5, release-migration tests 25/25; additive null-preserving columns verified. | 2026-12-07 |
 | local | Decision settlement, receipt validation, usage summary, billing-core tests | 14/14 focused tests pass; Agents/Billing typechecks pass; provider cost $0.005 stores as 5,000 micros, charge as 5,750 micros, legacy usage credits stay NULL, report shows 0.575 credits; duplicate settlement returns the same micros. | 2026-12-07 |
+| local | Audio admission 23/23 (with STT), STT settle route 12/12 incl. new USD-only test, billing `tsc --noEmit` clean, agents `tsc` unchanged (7 pre-existing `@agentport/sdk` errors) | Dictation STT and audio admission settle with `cost_usd`/`provider_cost_usd` only; the STT settle route accepts USD without `cost_credits` and writes `charge_micros = ceil(c × 1e6 × 1.15)` (spec T0-1). Legacy credit input still converts. | 2026-12-12 |
 
 ## Defects and rulings
 
 - Open defects: LLM, STT, infra, and generic usage-event writers still need migration; no staging migration has been applied.
 - Ruling: cap one provider receipt at $1,000,000 until callers establish a reconciled larger-value path; cost if wrong: an exceptional high-cost receipt needs explicit handling.
-- Resume: migrate remaining charge-producing usage writers (LLM, STT, infra, generic) and their summaries in order; apply additive schemas only through the approved staging workflow.
+- Done 2026-12-12: STT and audio-admission writers send USD only; STT settle accepts USD without `cost_credits`.
+- Remaining: `NaelaoAgentDO` `cost_credits` fallbacks (token settle when `llmChargeMicros` is undefined, and the zero-cost job row), generic writers, and the summaries that still bucket credits. Apply additive schemas only through the approved staging workflow.
 
 ## Closure
 
