@@ -64,32 +64,33 @@ describe("Project visibility + membership (§A1.17 Phase T1)", () => {
     expect(carolView.json.data).toHaveLength(1);
   });
 
-  it("explicit project_members CRUD: add, list, and remove", async () => {
+  it("project member writes are retired (D03.W3): add and remove return 410, and the list shows only the owner", async () => {
     const doInstance = makeSpaceDO();
     const created = await call(doInstance, "/projects", "POST", { space_id: "space-1", name: "Shared", visibility: "private", created_by: "alice" });
     const projectId = created.json.id;
 
     const added = await call(doInstance, `/projects/${projectId}/members`, "POST", { user_id: "dave", role: "viewer" });
-    expect(added.status).toBe(201);
+    expect(added.status).toBe(410);
+    expect(added.json).toMatchObject({ error_code: "project_membership_retired" });
 
     const listed = await call(doInstance, `/projects/${projectId}/members`, "GET");
-    expect(listed.json.data.map((m: { user_id: string; role: string }) => `${m.user_id}:${m.role}`).sort()).toEqual(["alice:owner", "dave:viewer"]);
+    expect(listed.json.data.map((m: { user_id: string; role: string }) => `${m.user_id}:${m.role}`)).toEqual(["alice:owner"]);
 
-    // dave (now a member, even as viewer) can see the private project.
+    // dave was never added, so the private project stays hidden from him.
     const daveView = await call(doInstance, `/projects?space_id=space-1&viewer_id=dave`, "GET");
-    expect(daveView.json.data).toHaveLength(1);
+    expect(daveView.json.data).toHaveLength(0);
 
-    const removed = await call(doInstance, `/projects/${projectId}/members/dave`, "DELETE");
-    expect(removed.status).toBe(200);
-    const daveViewAfter = await call(doInstance, `/projects?space_id=space-1&viewer_id=dave`, "GET");
-    expect(daveViewAfter.json.data).toHaveLength(0);
+    const removed = await call(doInstance, `/projects/${projectId}/members/alice`, "DELETE");
+    expect(removed.status).toBe(410);
+    const aliceView = await call(doInstance, `/projects?space_id=space-1&viewer_id=alice`, "GET");
+    expect(aliceView.json.data).toHaveLength(1);
   });
 
-  it("rejects an unknown member role", async () => {
+  it("refuses a member write for any role, including an unknown one, with 410", async () => {
     const doInstance = makeSpaceDO();
     const created = await call(doInstance, "/projects", "POST", { space_id: "space-1", name: "P1" });
     const added = await call(doInstance, `/projects/${created.json.id}/members`, "POST", { user_id: "x", role: "superadmin" });
-    expect(added.status).toBe(400);
+    expect(added.status).toBe(410);
   });
 
   it("a PATCH can flip visibility from private to public and back", async () => {

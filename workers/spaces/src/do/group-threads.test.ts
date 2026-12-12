@@ -530,7 +530,7 @@ describe("group threads", () => {
     const privateBot = await call("POST", "/projects", { space_id: "s1", name: "Private after retirement", created_by: "owner-p1" });
     expect(await privateBot.json()).toMatchObject({ visibility: "private" });
     expect((await call("PATCH", "/projects/p1", { visibility: "public" })).status).toBe(409);
-    expect((await call("POST", "/projects/p1/members", { user_id: "owner-p2", role: "viewer" })).status).toBe(409);
+    expect((await call("POST", "/projects/p1/members", { user_id: "owner-p2", role: "viewer" })).status).toBe(410);
     await call("POST", "/threads", { id: "owner-private-chat", space_id: "s1", project_id: "p1", created_by: "owner-p1" });
     expect((await call("GET", "/threads/owner-private-chat?viewer_id=space-admin&space_manager=1")).status).toBe(404);
     expect((await call("GET", "/threads/owner-private-chat?viewer_id=owner-p1")).status).toBe(200);

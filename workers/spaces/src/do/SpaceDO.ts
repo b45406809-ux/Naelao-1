@@ -12406,7 +12406,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       this.ctx.storage.sql as never,
       `SELECT m.*,COALESCE(r.revision,1) AS authorization_revision FROM project_members m
        LEFT JOIN membership_authority_revisions r ON r.scope_type='project' AND r.scope_id=m.project_id AND r.user_id=m.user_id
-       WHERE m.project_id = ? ORDER BY m.added_at`,
+       WHERE m.project_id = ? AND m.role = 'owner' ORDER BY m.added_at`,
       projectId
     );
     return Response.json({ data: rows, count: rows.length });
@@ -12432,88 +12432,15 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   }
 
   private async addProjectMember(
-    projectId: string,
-    request: Request
+    _projectId: string,
+    _request: Request
   ): Promise<Response> {
-    const body = await request
-      .json<{ user_id?: string; role?: string; assistant_mode?: string; tenant_id?: string }>()
-      .catch(() => ({}) as Record<string, never>);
-    if (!body.user_id)
-      return Response.json(
-        { error_code: "bad_request", message: "user_id is required" },
-        { status: 400 }
-      );
-    const role = body.role ?? "viewer";
-    if (!["owner", "editor", "viewer"].includes(role)) {
-      return Response.json(
-        {
-          error_code: "bad_request",
-          message: "role must be one of owner, editor, viewer",
-        },
-        { status: 400 }
-      );
-    }
-    // F-36: per (project, user) clamp on what an assistant acting ON BEHALF OF this user may do.
-    const assistantMode = body.assistant_mode ?? "inherit";
-    if (!["inherit", "read_only", "none"].includes(assistantMode)) {
-      return Response.json(
-        {
-          error_code: "bad_request",
-          message: "assistant_mode must be one of inherit, read_only, none",
-        },
-        { status: 400 }
-      );
-    }
-    const project = queryOne<{ id: string; space_id: string; created_by: string | null }>(
-      this.ctx.storage.sql as never,
-      "SELECT id,space_id,created_by FROM projects WHERE id = ?",
-      projectId
-    );
-    if (!project)
-      return Response.json(
-        { error_code: "not_found", message: "Project not found" },
-        { status: 404 }
-      );
-    if (this.isLegacySharingRetired(project.space_id) && body.user_id !== project.created_by) {
-      return Response.json({ error_code: "legacy_sharing_retired", message: "Additional project members are retired; invite their bot to a group instead" }, { status: 409 });
-    }
-    const beforeMode = this.getProjectMode(projectId);
-    execute(
-      this.ctx.storage.sql as never,
-      `INSERT INTO project_members (project_id, user_id, role, assistant_mode, added_at) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT(project_id, user_id) DO UPDATE SET role = excluded.role, assistant_mode = excluded.assistant_mode`,
-      projectId,
-      body.user_id,
-      role,
-      assistantMode,
-      new Date().toISOString()
-    );
-    const mode = this.getProjectMode(projectId);
-    if (mode !== beforeMode) {
-      if (mode === "multiplayer_office") {
-        const tenantId = body.tenant_id ?? request.headers.get("x-naelao-tenant-id") ?? "";
-        await this.promoteProject(projectId, new Request("http://space/projects/" + encodeURIComponent(projectId) + "/promote", {
-          method: "POST",
-          headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId },
-          body: JSON.stringify({ promoted_by: body.user_id, tenant_id: tenantId }),
-        }));
-      } else {
-        execute(this.ctx.storage.sql as never, "UPDATE projects SET mode = ? WHERE id = ?", mode, projectId);
-      }
-    }
-    return Response.json(
-      {
-        project_id: projectId,
-        user_id: body.user_id,
-        role,
-        assistant_mode: assistantMode,
-        mode,
-      },
-      { status: 201 }
-    );
+    // D03.W3: bots have one owner (projects.owner_user_id). Other members cannot be added; sharing
+    // a bot is a bot group membership instead. The owner row is written only by project creation
+    // and owner transfer.
+    return Response.json({ error_code: "project_membership_retired", message: "Bots have one owner; share through a group instead" }, { status: 410 });
   }
 
-  /** Resolve from live membership so promotion is correct even for legacy/imported rows. */
   private getProjectMode(projectId: string): "solo_cockpit" | "multiplayer_office" {
     const row = queryOne<{ count: number }>(
       this.ctx.storage.sql as never,
@@ -12740,22 +12667,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
   }
 
   private removeProjectMember(projectId: string, userId: string): Response {
-    execute(
-      this.ctx.storage.sql as never,
-      "DELETE FROM project_members WHERE project_id = ? AND user_id = ?",
-      projectId,
-      userId
-    );
-    return Response.json({ removed: true });
+    // D03.W3: see addProjectMember. Only owner transfer changes the owner row.
+    return Response.json({ error_code: "project_membership_retired", message: "Bots have one owner; share through a group instead" }, { status: 410 });
   }
 
-  // §A1.17 Phase T3: hybrid thread locking, hard half. Soft locking (the default) is just the
-  // existing `lock` prebuilt used by scripts that mutate shared project state — no engine change
-  // needed here. This endpoint is the opt-in hard "exclusive mode": a client acquires the lock
-  // when a user opens/focuses a thread (not on every message — see the migration-v23 comment for
-  // why message-level enforcement isn't wired), and a DIFFERENT thread trying to activate while
-  // one is already active gets a 409 with who holds it, never a silent block — `take_over`
-  // reassigns explicitly so this can never deadlock a project.
   private async activateProjectThread(
     projectId: string,
     request: Request
