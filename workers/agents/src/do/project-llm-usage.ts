@@ -50,8 +50,10 @@ export function serviceProjectLlmUsageEvent(input: {
 }): Record<string, unknown> {
   return projectLlmUsageEvent({
     spaceId: input.spaceId, projectId: input.projectId, runId: input.runId, modelId: input.modelId,
-    tokens: input.tokens, inputTokens: input.inputTokens, outputTokens: input.outputTokens,
-    cachedInputTokens: input.cachedInputTokens,
+    tokens: input.tokens,
+    ...(input.inputTokens !== undefined ? { inputTokens: input.inputTokens } : {}),
+    ...(input.outputTokens !== undefined ? { outputTokens: input.outputTokens } : {}),
+    ...(input.cachedInputTokens !== undefined ? { cachedInputTokens: input.cachedInputTokens } : {}),
     ...(input.chargeMicros !== undefined ? { chargeMicros: input.chargeMicros,
       ...(input.providerCostMicros !== undefined ? { providerCostMicros: input.providerCostMicros } : {}) }
       : !input.priceMissing ? { costCredits: input.tokenCredits } : {}),
