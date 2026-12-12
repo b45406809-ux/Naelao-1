@@ -8,6 +8,21 @@ export function boundedObservationText(value: string, maxChars = 1_200): string 
   return Array.from(value).slice(0, Math.max(0, Math.floor(maxChars))).join("");
 }
 
+/** Return one bounded code-point page and whether another page can be requested. */
+export function pagedObservationText(
+  value: string,
+  page: number,
+  pageSize = 1_200,
+): { text: string; page: number; hasMore: boolean } {
+  const codePoints = Array.from(value);
+  const start = (page - 1) * pageSize;
+  return {
+    text: codePoints.slice(start, start + pageSize).join(""),
+    page,
+    hasMore: codePoints.length > start + pageSize,
+  };
+}
+
 export function redactObservationText(value: string, secrets: readonly string[]): string {
   return secrets.reduce((text, secret) => secret ? text.replaceAll(secret, "[private verification]") : text, value);
 }

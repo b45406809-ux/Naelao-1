@@ -17,6 +17,8 @@ export interface BrowserObservedElement {
 export interface BrowserObservation {
   schema: 1; sessionId: string; revision: string; engine: BrowserRuntimeEngine;
   url: string; title: string; text: string; elements: readonly BrowserObservedElement[];
+  /** Page number for the bounded text slice; omitted by older stored observations. */
+  textPage?: number; hasMoreText?: boolean;
   untrusted: true; capturedAt: number; expiresAt: number;
   screenshot?: { path: string; mimeType: "image/png"; bytes: number; sha256: string };
   features: { interactive: boolean; pixelAccurate: boolean; persistentLogin: boolean };

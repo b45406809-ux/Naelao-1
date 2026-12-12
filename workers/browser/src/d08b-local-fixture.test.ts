@@ -270,6 +270,7 @@ async function startFixtureServer(): Promise<FixtureServer> {
     ["/form", await readFile(join(fixtureRoot, "form.html"), "utf8")],
     ["/search", await readFile(join(fixtureRoot, "search.html"), "utf8")],
     ["/marker", await readFile(join(fixtureRoot, "marker.html"), "utf8")],
+    ["/long", `<title>Long text</title><main>${"a".repeat(1_199)}🙂page-two-marker-${"b".repeat(1_300)}</main>`],
   ]);
   const assetTags = Array.from(
     { length: 200 },
@@ -537,6 +538,31 @@ describe.skipIf(!chromiumPath)(
           text: expect.stringContaining("inert-fixture-marker-42"),
         },
       });
+    });
+
+    it("returns bounded, code-point-safe text pages from the current observation", async () => {
+      const { response, session } = await open("/long");
+      expect(response.status).toBe(200);
+      const first = ((await response.json()) as { result: { text: string; textPage?: number; hasMoreText?: boolean; revision: string } }).result;
+      expect(Array.from(first.text)).toHaveLength(1_200);
+      expect(first).toMatchObject({ textPage: 1, hasMoreText: true });
+      expect(first.text).not.toContain("page-two-marker");
+
+      const secondResponse = await session.call("observe", { page: 2 });
+      expect(secondResponse.status).toBe(200);
+      const second = ((await secondResponse.json()) as { result: { text: string; textPage?: number; hasMoreText?: boolean; revision: string } }).result;
+      expect(second).toMatchObject({ textPage: 2, hasMoreText: true });
+      expect(second.text).toContain("page-two-marker");
+      expect(second.revision).not.toBe(first.revision);
+      expect(Array.from(second.text)).toHaveLength(1_200);
+      expect(second.text).not.toContain("\uFFFD");
+    });
+
+    it("rejects invalid observation pages before provider work", async () => {
+      const { session } = await open("/marker");
+      const invalid = await session.call("observe", { page: 0 });
+      expect(invalid.status).toBe(422);
+      expect(await invalid.json()).toMatchObject({ error_code: "browser_observation_page_invalid" });
     });
   }
 );

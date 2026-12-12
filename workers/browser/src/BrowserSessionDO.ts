@@ -8,7 +8,7 @@ import { assertBrowserAction, assertBrowserUrl, browserEngineFor, browserSubrequ
 import { BrowserActionJournal, browserActionLimitReached, browserErasureScope, browserSessionId, browserScreenshotPath, discardScreenshotWithCleanupIntent, sameBrowserOwner, selectBrowserEngineForSession,
   uploadScreenshotWithCleanupIntent, type BrowserSessionRecord } from "./browser-session-state.js";
 import { cookiesForAuthorizedOrigins, localStorageForOrigin, profileOwner, sealProfile, openProfile, type WebsiteState } from "./website-profile.js";
-import { boundedObservationText, boundedValues, collectBoundedFrameIds, redactObservationText } from "./browser-observation-bounds.js";
+import { boundedValues, collectBoundedFrameIds, pagedObservationText, redactObservationText } from "./browser-observation-bounds.js";
 
 export interface BrowserEnv {
   ENVIRONMENT: string; PLATFORM_SECRET: string; PLATFORM_DB: D1Database; BROWSER?: Fetcher;
@@ -20,11 +20,12 @@ export interface BrowserRequest {
   /** Set only by the authenticated user sign-in route, never forwarded from model arguments. */
   humanLogin?: boolean;
   sensitiveNavigation?: boolean; secretValueUsed?: boolean;
-  interactive?: boolean; visual?: boolean; pixelAccurate?: boolean; webgl?: boolean; path?: string;
+  interactive?: boolean; visual?: boolean; pixelAccurate?: boolean; webgl?: boolean; path?: string; page?: number;
 }
 interface AXNode { backendDOMNodeId?: number; frameId?: string; role?: { value?: string }; name?: { value?: string }; properties?: Array<{ name: string; value?: { value?: unknown } }> }
 interface ElementReference { backendNodeId: number; frameId: string; role: string; name: string }
 const IDLE_MS = 120_000;
+const MAX_OBSERVATION_PAGE = 50;
 const RECORD = "browser-session";
 
 /** One task-owned remote page. CDP/provider identifiers never cross the agent boundary. */
@@ -156,6 +157,7 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
   private async operate(existing: BrowserSessionRecord | undefined, body: BrowserRequest, method: string): Promise<BrowserObservation> {
     if (!this.env.BROWSER) throw new Error("browser_provider_unavailable");
     if (!["navigate", "observe", "act"].includes(method)) throw new Error("browser_operation_invalid");
+    if (body.page !== undefined && (!Number.isSafeInteger(body.page) || body.page < 1 || body.page > MAX_OBSERVATION_PAGE)) throw new Error("browser_observation_page_invalid");
     if (method === "act" && (!existing?.observation || !body.action)) throw new Error("browser_observation_required");
     if (body.scope.connectionId) body.interactive = true;
     const visual = body.visual || body.pixelAccurate;
@@ -299,8 +301,9 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
       }
       const scrub=(value:string)=>redactObservationText(value,redactions);
       const revision = crypto.randomUUID();
+      const textPage = pagedObservationText(scrub(String(await page.evaluate("document.body?.innerText || ''"))), body.page ?? 1);
       const observation: BrowserObservation = { schema: 1, sessionId: body.scope.sessionId, revision, engine,
-        url: body.sensitiveNavigation || record.sensitiveNavigation ? new URL(page.url()).origin+new URL(page.url()).pathname : scrub(page.url()), title: scrub(await page.title()), text: boundedObservationText(scrub(String(await page.evaluate("document.body?.innerText || ''"))), 1200),
+        url: body.sensitiveNavigation || record.sensitiveNavigation ? new URL(page.url()).origin+new URL(page.url()).pathname : scrub(page.url()), title: scrub(await page.title()), text: textPage.text, textPage: textPage.page, hasMoreText: textPage.hasMore,
         elements: [], untrusted: true, capturedAt: Date.now(), expiresAt: Math.min(body.scope.expiresAt, Date.now() + 30_000),
         features: { interactive: engine === "chromium", pixelAccurate: engine === "chromium", persistentLogin: engine === "chromium" } };
       const tree = await client.send("Page.getFrameTree");
