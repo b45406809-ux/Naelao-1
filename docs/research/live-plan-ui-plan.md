@@ -90,13 +90,18 @@ Model & context (Config, model picker, context meter, agent policy), Web preview
   Mobile: canvas becomes tabs with a plan strip; colour, lock tab order and picker in a sheet.
 - [x] **LP5 — Group chat canvas.** Checked 2026-12-12: `ProjectCanvas` renders `ChatCanvas` with
   `kind="group"` (chat, task board, members); mobile shows Chat / Tasks / Members.
-- [ ] **LP6 — Core pages.** New, Dashboard, Approvals, Bots, Bot settings, Hire a bot, Sessions.
-  Checked 2026-12-12: New, Dashboard, Approvals, Bots, Sessions render in `LivePage`. **Open:** no
-  `/bots/[id]` settings route (the plan's Bot settings board) and no dedicated "Hire a bot" flow.
-- [ ] **LP7 — Workspace pages.** Knowledge, Workflows, Apps, Discover, Analytics, Usage, Spaces,
+- [x] **LP6 — Core pages.** New, Dashboard, Approvals, Bots, Bot settings, Hire a bot, Sessions.
+  Checked 2026-12-12: New, Dashboard, Approvals, Bots, Sessions render in `LivePage`. Bot settings:
+  `/p/[slug]/bots/[id]` is rewritten to the existing settings page (`projects/[projectId]`, with
+  group, mention and guest sections). Hire a bot: the job-description wizard at `projects/all` with a
+  drafted-plan step. (An earlier note here said these were missing; that was a route misread.)
+- [x] **LP7 — Workspace pages.** Knowledge, Workflows, Apps, Discover, Analytics, Usage, Spaces,
   Settings, Activity, Files, Login. Checked 2026-12-12: all routes exist (Apps is `/connectors`,
-  Activity is `/notifications`, Login is `/p/[slug]/login`). **Open:** the Files board's versions
-  and restore; `/files` is read-only today.
+  Activity is `/notifications`, Login is `/p/[slug]/login`). **Blocked: Files versions and restore**
+  (the Files board's restore list). The workspace API has no version or restore contract, and a
+  restore would change canonical workspace state, which only the WorkspaceCoordinatorDO checked
+  publication may do. **Resume condition:** owner approves a versions contract specified under the
+  master spec's D15 publishing rules. Until then `/files` shows the existing honest note.
 - [x] **LP8 — Mobile pass.** Each page against its `M*` board at 390 px; touch targets ≥ 44 px.
 - [ ] **LP9 — Staging acceptance.** `infra/scripts/shell-screenshot.mjs` and
   `shell-mobile-check.mjs` captures of every route on staging, compared with the boards; browser
