@@ -5,13 +5,32 @@
 type Requester = (path: string, body: Record<string, unknown>) => Promise<Response>;
 export type QaSeedLeg = { name: "billing" | "artifact"; call: Requester; seed: string; unseed: string; rows: Record<string, unknown>[] };
 
+export const QA_SEED_TICK_MS = 300_000;
+export const QA_SEED_ADMISSION_MS = 120_000;
+
+/**
+ * Cron `scheduledTime` may arrive in epoch seconds or epoch milliseconds. Values below 1e11 are
+ * seconds (1e11 ms is 1973; 1e11 s is far in the future), so they are scaled to milliseconds.
+ */
+export function normalizeCronScheduledTime(value: number): number {
+  return Number.isSafeInteger(value) && value > 0 && value < 100_000_000_000 ? value * 1000 : value;
+}
+
+/**
+ * Accepts a request only for its own armed tick. The cron may run a few seconds after the tick
+ * (bounded drift, never before it), and the request is honoured only inside the admission window.
+ * The tick in the request is the identity of the run; the cron clock only bounds when it can run.
+ */
 export function getQaSeedRunMode(environment: string, seedEnabled: string | undefined,
   request: string | undefined, scheduledTime: number, now: number): "prepare" | "smoke" | "cleanup" | null {
   if (environment !== "staging" || seedEnabled !== "true" || !request ||
-    !Number.isFinite(now) || !Number.isSafeInteger(scheduledTime) || scheduledTime % 300_000 !== 0 ||
-    now < scheduledTime || now - scheduledTime >= 120_000) return null;
+    !Number.isFinite(now) || !Number.isSafeInteger(scheduledTime)) return null;
   const [mode, tick, extra] = request.split(":");
-  if (extra !== undefined || tick !== String(scheduledTime)) return null;
+  if (extra !== undefined || !/^\d+$/.test(tick ?? "")) return null;
+  const tickMs = Number(tick);
+  if (!Number.isSafeInteger(tickMs) || tickMs <= 0 || tickMs % QA_SEED_TICK_MS !== 0) return null;
+  const drift = normalizeCronScheduledTime(scheduledTime) - tickMs;
+  if (drift < 0 || drift >= QA_SEED_ADMISSION_MS || now < tickMs || now - tickMs >= QA_SEED_ADMISSION_MS) return null;
   return mode === "prepare" || mode === "smoke" || mode === "cleanup" ? mode : null;
 }
 
