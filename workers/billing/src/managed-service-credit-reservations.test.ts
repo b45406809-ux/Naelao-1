@@ -179,6 +179,18 @@ describe("unpriced scheduled Knowledge refresh usage receipts", () => {
         cost_credits: 0, unpriced_event_count: 1 }] });
   });
 
+  it("stores an agent-sent micro-USD charge as-is instead of rebuilding it from credits", async () => {
+    const h = harness();
+    const reservation = { reservation_id: "run-micros-1:1", run_id: "run-micros-1", space_id: "space-a", estimated_tokens: 50 };
+    expect((await h.post("/internal/usage/llm-tokens/reservations/reserve", reservation)).status).toBe(201);
+    // An agent call priced from catalog rates: the spec charge is 12 micro-USD, which one credit (10,000 micro-USD) would have overstated.
+    const settled = await h.post("/internal/usage/llm-tokens/reservations/settle", { run_id: "run-micros-1",
+      actual_tokens: 32, model_id: "openrouter/z-ai/glm-5.3-flash", cost_credits: 1, charge_micros: 12, rate_card_version: "test-v1" });
+    expect(settled.status).toBe(200);
+    expect(h.db.db.prepare("SELECT charge_micros FROM usage_events WHERE run_id=? AND event_type='llm_tokens'").get(reservation.run_id))
+      .toEqual({ charge_micros: 12 });
+  });
+
   it("pins the scheduled identity and job revision from LLM reservation through settlement", async () => {
     const h = harness();
     const reservation = { reservation_id: "run-scheduled-1:1", run_id: "run-scheduled-1", space_id: "space-a",

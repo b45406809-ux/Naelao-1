@@ -122,7 +122,7 @@ import type { ScheduledJobGrantConfig } from "@naelao/security";
 import { renderExtensionVoiceResponse } from "../communications/voice-response.js";
 import { moderateInput } from "@naelao/llm-gateway";
 import { moderateText } from "@naelao/moderation";
-import { isPlatformPaidModel, evaluatePlanModelAccess, platformModelPricing, resolveDeferredOpenRouterPrice, tokensToCredits, tokensToCreditsAtPrice, usdCostToCredits, estimateRequestCostCredits, infraTimeToCredits, providerCostMicrosFromUsd, chargeMicrosFromProviderCost, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, applyPlanSpeedPolicy, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
+import { isPlatformPaidModel, evaluatePlanModelAccess, platformModelPricing, resolveDeferredOpenRouterPrice, tokensToCredits, tokensToCreditsAtPrice, tokenChargeMicrosAtPrice, usdCostToCredits, estimateRequestCostCredits, infraTimeToCredits, providerCostMicrosFromUsd, chargeMicrosFromProviderCost, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, applyPlanSpeedPolicy, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
 import { getExecutionLimits, getPlanLimits } from "@naelao/entitlements";
 import { externalAnswerCredits, releaseExternalAnswerSpend, settleExternalAnswerSpend } from "./external-channel-spend.js";
 import { channelConnectorCallUsageEvent, projectLlmUsageEvent } from "./project-llm-usage.js";
@@ -12465,8 +12465,15 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
     const billedFromProviderCost = Boolean(tokensUsed && model?.startsWith("openrouter/") && typeof providerCostUsd === "number"
       && Number.isFinite(providerCostUsd) && providerCostUsd >= 0 && providerCostUsd < 1_000);
     const providerCostMicros = billedFromProviderCost ? providerCostMicrosFromUsd(providerCostUsd!) : undefined;
+    // D10.M1.1: a catalog-priced OpenRouter call is charged at the spec formula ceil(c x 1e6 x margin),
+    // without the one-credit floor that the credit conversion applies. Provider-reported costs keep
+    // their own path, and the fixed-rate path is unchanged.
+    const dynamicChargeMicros = !priceMissing && !billedFromProviderCost && tokensUsed && (inputTokens || outputTokens)
+      && model?.startsWith("openrouter/") && modelPricing
+      ? tokenChargeMicrosAtPrice(inputTokens, outputTokens, modelPricing.inputUsdPerToken, modelPricing.outputUsdPerToken)
+      : undefined;
     const llmChargeMicros = priceMissing ? undefined : billedFromProviderCost ? chargeMicrosFromProviderCost(providerCostUsd!)
-      : Number.isSafeInteger(tokenCredits * 10_000) ? tokenCredits * 10_000 : undefined;
+      : dynamicChargeMicros ?? (Number.isSafeInteger(tokenCredits * 10_000) ? tokenCredits * 10_000 : undefined);
     const runRateCard = billedFromProviderCost ? "openrouter-usage-cost" : modelPricing?.rateCardVersion ?? BILLING_CORE_RATE_CARD_VERSION;
     if (tokensUsed && model?.startsWith("openrouter/")) console.log(JSON.stringify({ event: "run_billing_price", runId, model,
       priced_by: billedFromProviderCost ? "provider_cost" : modelPricing ? "token_fallback" : "price_missing",
@@ -12561,6 +12568,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
           model_id: model ?? DEFAULT_WORKING_MODEL,
           // D10.M1.1: a provider-priced settlement is unified in micro-USD, so no credit figure is sent.
           ...(billedFromProviderCost ? {} : { cost_credits: tokenCredits }),
+          ...(dynamicChargeMicros !== undefined ? { charge_micros: dynamicChargeMicros } : {}),
           rate_card_version: runRateCard,
           ...(billedFromProviderCost && providerCostUsd !== undefined ? { provider_cost_usd: providerCostUsd } : {}),
           ...(model?.startsWith("openrouter/") && params.providerGenerationIds?.length ? { provider_generation_ids: params.providerGenerationIds } : {}),
