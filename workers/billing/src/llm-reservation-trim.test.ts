@@ -222,6 +222,8 @@ describe("llm reservation trim", () => {
     expect(events).toHaveLength(1);
     expect(db.db.prepare("SELECT COUNT(*) AS count FROM credit_wallet_usage_ledger WHERE usage_event_id='llm-run:released-micros'").get())
       .toEqual({ count: 1 });
+    expect(db.db.prepare("SELECT COUNT(*) AS count FROM credit_ledger WHERE entry_type='debit'").get())
+      .toEqual({ count: 0 });
   });
 
   it("settles concurrent duplicate receipts once and sends one meter event", async () => {
