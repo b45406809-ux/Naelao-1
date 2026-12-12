@@ -12570,7 +12570,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         }
         const settledReservation = await this.settleLlmTokenReservation(tenantId, runId, tokensUsed, notes, {
           model_id: model ?? DEFAULT_WORKING_MODEL,
-          ...planLlmReservationSettlement({ tokenCredits, ...(tokenMicros !== undefined ? { chargeMicros: tokenMicros } : {}), priceMissing }),
+          ...planLlmReservationSettlement({ tokenCredits, ...(llmChargeMicros !== undefined ? { chargeMicros: llmChargeMicros } : {}), priceMissing }),
           rate_card_version: runRateCard,
           ...(billedFromProviderCost && providerCostUsd !== undefined ? { provider_cost_usd: providerCostUsd } : {}),
           ...(model?.startsWith("openrouter/") && params.providerGenerationIds?.length ? { provider_generation_ids: params.providerGenerationIds } : {}),

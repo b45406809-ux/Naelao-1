@@ -34,6 +34,21 @@ async function post(db: ReturnType<typeof makeDb>, path: string, body: unknown, 
 const held = (db: ReturnType<typeof makeDb>) => (db.db.prepare("SELECT estimated_tokens FROM llm_token_reservations WHERE id='r:1'").get() as { estimated_tokens: number }).estimated_tokens;
 
 describe("llm reservation trim", () => {
+  it("persists the legacy-equivalent known fallback as canonical micros once", async () => {
+    const db = makeDb();
+    await post(db, "/internal/usage/llm-tokens/reservations/reserve", {
+      reservation_id: "fallback:1", run_id: "fallback-run", space_id: "s", estimated_tokens: 10, max_charge_micros: 100_000,
+    });
+    const settle = { run_id: "fallback-run", actual_tokens: 7, model_id: "openrouter/example/model", charge_micros: 70_000 };
+    const first = await post(db, "/internal/usage/llm-tokens/reservations/settle", settle);
+    const replay = await post(db, "/internal/usage/llm-tokens/reservations/settle", settle);
+    expect(first.body).toMatchObject({ settled: true, charge_micros: 70_000 });
+    expect(replay.body).toMatchObject({ settled: true, deduplicated: true });
+    expect(db.db.prepare("SELECT cost_credits,charge_micros,price_status FROM usage_events WHERE run_id='fallback-run'").get())
+      .toEqual({ cost_credits: null, charge_micros: 70_000, price_status: "priced" });
+    expect(db.db.prepare("SELECT COUNT(*) AS count FROM usage_events WHERE run_id='fallback-run'").get()).toEqual({ count: 1 });
+  });
+
   it("persists the default rate-card hash and exact micro charge once on replay", async () => {
     const db = makeDb();
     const body = { schema_version: 2, event_type: "project_llm_tokens", quantity: 7, unit: "tokens",

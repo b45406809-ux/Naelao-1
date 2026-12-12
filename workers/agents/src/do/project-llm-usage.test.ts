@@ -5,6 +5,8 @@ describe("projectLlmUsageEvent", () => {
   it("uses canonical micros for known plan prices and leaves unknown prices uncharged", () => {
     expect(planLlmReservationSettlement({ tokenCredits: 8, chargeMicros: 23_001, priceMissing: false }))
       .toEqual({ charge_micros: 23_001 });
+    expect(planLlmReservationSettlement({ tokenCredits: 7, chargeMicros: 70_000, priceMissing: false }))
+      .toEqual({ charge_micros: 70_000 });
     expect(planLlmReservationSettlement({ tokenCredits: 0, priceMissing: true }))
       .toEqual({ price_missing: true });
     expect(planLlmReservationSettlement({ tokenCredits: 8, priceMissing: false })).toEqual({ cost_credits: 8 });
