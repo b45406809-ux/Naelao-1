@@ -24,15 +24,19 @@ describe("projectLlmUsageEvent", () => {
   });
 
   it("stores a canonical charge and optional provider receipt when supplied", () => {
-    expect(projectLlmUsageEvent({
+    const event = projectLlmUsageEvent({
       spaceId: "s", projectId: "p", runId: "r2", modelId: "openrouter/example/model", tokens: 10,
       costCredits: 1, chargeMicros: 11_500, providerCostMicros: 10_000,
       rateCardVersion: "openrouter-usage-cost", payer: "platform",
-    })).toMatchObject({ charge_micros: 11_500, provider_cost_micros: 10_000 });
-    expect(projectLlmUsageEvent({
-      spaceId: "s", projectId: "p", runId: "r2", modelId: "openrouter/example/model", tokens: 10,
-      costCredits: 1, chargeMicros: 11_500, rateCardVersion: "openrouter-usage-cost", payer: "platform",
-    })).not.toHaveProperty("cost_credits");
+    });
+    expect(event).toEqual({
+      event_type: "project_llm_tokens", quantity: 10, unit: "tokens", schema_version: 2,
+      idempotency_key: "run:r2:project-llm", space_id: "s", project_id: "p", run_id: "r2",
+      provider: "openrouter", model_id: "openrouter/example/model", charge_micros: 11_500,
+      provider_cost_micros: 10_000, rate_card_version: "openrouter-usage-cost",
+      payer_kind: "platform", decision: "allowed",
+    });
+    expect(event).not.toHaveProperty("cost_credits");
   });
 
   it("records an external channel delivery attempt without inventing a provider price", () => {

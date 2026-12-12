@@ -12536,7 +12536,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
         await this.recordCanonicalUsageEvent(tenantId, { ...projectLlmUsageEvent({
           spaceId, projectId, runId, modelId, tokens: tokensUsed, inputTokens, outputTokens,
           ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
-          ...(priceMissing && llmChargeMicros === undefined ? {} : { costCredits: tokenCredits }),
+          ...(llmChargeMicros === undefined && !priceMissing ? { costCredits: tokenCredits } : {}),
           ...(llmChargeMicros !== undefined ? { chargeMicros: llmChargeMicros,
             ...(providerCostMicros !== undefined ? { providerCostMicros } : {}) } : {}),
           rateCardVersion: runRateCard,
