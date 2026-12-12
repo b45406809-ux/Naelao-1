@@ -2,13 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { mintInternalToken } from "@naelao/http";
+import { RATE_CARD_VERSION } from "@naelao/billing-core";
 import { createFakeD1 } from "../../../tests/stubs/d1-sqlite";
 import billing, { expireLlmTokenReservations } from "./index.js";
 
 const SECRET = "test-secret";
 const migration = (name: string) => readFileSync(join(__dirname, "../../../infra/migrations", name), "utf8");
 const USAGE_EVENTS = `CREATE TABLE usage_events(id TEXT PRIMARY KEY,org_id TEXT NOT NULL,space_id TEXT,event_type TEXT NOT NULL,quantity INTEGER NOT NULL DEFAULT 1,recorded_at TEXT NOT NULL DEFAULT (datetime('now')),
-  event_hash TEXT,schema_version INTEGER NOT NULL DEFAULT 1,unit TEXT,rate_card_version TEXT,cost_credits INTEGER,project_id TEXT,run_id TEXT,provider TEXT,model_id TEXT,payer_kind TEXT,decision TEXT,metadata_json TEXT,
+  event_hash TEXT UNIQUE,schema_version INTEGER NOT NULL DEFAULT 1,unit TEXT,rate_card_version TEXT,cost_credits INTEGER,project_id TEXT,run_id TEXT,provider TEXT,model_id TEXT,payer_kind TEXT,decision TEXT,metadata_json TEXT,
   service_identity_id TEXT,service_authorization_revision TEXT,installation_id TEXT,connector_provider TEXT,runtime_tier INTEGER,subject_hash TEXT,seed_batch_id TEXT,
   charge_micros INTEGER,provider_cost_micros INTEGER,price_status TEXT)`;
 
@@ -33,6 +34,19 @@ async function post(db: ReturnType<typeof makeDb>, path: string, body: unknown, 
 const held = (db: ReturnType<typeof makeDb>) => (db.db.prepare("SELECT estimated_tokens FROM llm_token_reservations WHERE id='r:1'").get() as { estimated_tokens: number }).estimated_tokens;
 
 describe("llm reservation trim", () => {
+  it("persists the default rate-card hash and exact micro charge once on replay", async () => {
+    const db = makeDb();
+    const body = { schema_version: 2, event_type: "project_llm_tokens", quantity: 7, unit: "tokens",
+      idempotency_key: "rate-card-run:llm", space_id: "s", project_id: "project-rate", run_id: "rate-card-run",
+      charge_micros: 12_345, provider_cost_micros: 10_000, payer_kind: "platform", decision: "charged" };
+    expect((await post(db, "/billing/usage", body)).status).toBe(201);
+    expect((await post(db, "/billing/usage", body)).body).toMatchObject({ recorded: false, deduplicated: true });
+    expect(db.db.prepare("SELECT rate_card_version,cost_credits,charge_micros,provider_cost_micros,quantity,unit FROM usage_events WHERE run_id='rate-card-run'").get())
+      .toEqual({ rate_card_version: RATE_CARD_VERSION, cost_credits: null, charge_micros: 12_345,
+        provider_cost_micros: 10_000, quantity: 7, unit: "tokens" });
+    expect(db.db.prepare("SELECT COUNT(*) AS count FROM usage_events WHERE run_id='rate-card-run'").get()).toEqual({ count: 1 });
+  });
+
   it("keeps plan-credit window evaluation non-blocking and internal to the tenant Space", async () => {
     const db = makeDb();
     db.db.prepare(`INSERT INTO usage_events(id,org_id,space_id,event_type,quantity,recorded_at,charge_micros,payer_kind)
