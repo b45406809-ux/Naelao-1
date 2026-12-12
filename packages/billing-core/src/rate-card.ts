@@ -130,3 +130,22 @@ export function meterCredits(kind: MeterKind, quantity: number, override?: { uni
   if (!Number.isFinite(unitCostUsd) || unitCostUsd < 0) throw new RangeError("unitCostUsd must be a finite non-negative number");
   return Math.ceil(quantity * unitCostUsd * entry.margin * CREDITS_PER_USD - 1e-9);
 }
+
+/**
+ * Spec T0-1 charge for a token call priced from verified per-token USD rates:
+ * `charge_micros = ceil(c × 1e6 × margin)` with no minimum floor. Zero usage is zero.
+ * Callers must pass fresh provider price evidence (the same bound as `tokensToCreditsAtPrice`).
+ */
+export function tokenChargeMicrosAtPrice(input: number, output: number, inputUsdPerToken: number, outputUsdPerToken: number, margin = DEFAULT_MARGIN): number {
+  if (!Number.isSafeInteger(input) || input < 0 || !Number.isSafeInteger(output) || output < 0)
+    throw new RangeError("token counts must be non-negative safe integers");
+  if (!Number.isFinite(inputUsdPerToken) || inputUsdPerToken < 0 || inputUsdPerToken > 1
+    || !Number.isFinite(outputUsdPerToken) || outputUsdPerToken < 0 || outputUsdPerToken > 1)
+    throw new RangeError("token prices must be finite non-negative USD/token values at most 1");
+  if (!Number.isFinite(margin) || margin < 1 || margin > 10) throw new RangeError("margin must be between 1 and 10");
+  if (input === 0 && output === 0) return 0;
+  const providerUsd = input * inputUsdPerToken + output * outputUsdPerToken;
+  const amount = providerUsd * MICROS_PER_USD * margin;
+  if (!Number.isSafeInteger(Math.ceil(amount))) throw new RangeError("charge exceeds safe micro-USD range");
+  return Math.ceil(amount - 1e-9);
+}
