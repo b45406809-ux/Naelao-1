@@ -41,6 +41,24 @@ export function projectLlmUsageEvent(input: {
   return llmUsageEvent("project_llm_tokens", input);
 }
 
+/** Build the service/automation ledger event without sending a parallel legacy price. */
+export function serviceProjectLlmUsageEvent(input: {
+  spaceId: string; projectId: string; runId: string; modelId: string; tokens: number;
+  inputTokens?: number; outputTokens?: number; cachedInputTokens?: number;
+  tokenCredits: number; chargeMicros?: number; providerCostMicros?: number;
+  priceMissing: boolean; rateCardVersion: string;
+}): Record<string, unknown> {
+  return projectLlmUsageEvent({
+    spaceId: input.spaceId, projectId: input.projectId, runId: input.runId, modelId: input.modelId,
+    tokens: input.tokens, inputTokens: input.inputTokens, outputTokens: input.outputTokens,
+    cachedInputTokens: input.cachedInputTokens,
+    ...(input.chargeMicros !== undefined ? { chargeMicros: input.chargeMicros,
+      ...(input.providerCostMicros !== undefined ? { providerCostMicros: input.providerCostMicros } : {}) }
+      : !input.priceMissing ? { costCredits: input.tokenCredits } : {}),
+    rateCardVersion: input.rateCardVersion, payer: "platform",
+  });
+}
+
 
 export function channelConnectorCallUsageEvent(input: {
   spaceId: string;

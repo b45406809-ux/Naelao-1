@@ -125,7 +125,7 @@ import { moderateText } from "@naelao/moderation";
 import { isPlatformPaidModel, evaluatePlanModelAccess, platformModelPricing, resolveDeferredOpenRouterPrice, tokensToCredits, tokensToCreditsAtPrice, tokenChargeMicrosAtPrice, tokenChargeMicros, usdCostToCredits, estimateRequestCostCredits, infraTimeToCredits, providerCostMicrosFromUsd, chargeMicrosFromProviderCost, capabilityForModel, contextWindowForModel, DEFAULT_WORKING_MODEL, UTILITY_MODEL, isValidEffortLevel, nativeReasoningForEffort, resolveEscalationModel, isSpeedLevel, applyPlanSpeedPolicy, priceForSpeed, openRouterRoutingForSpeed, BILLING_CORE_RATE_CARD_VERSION, type EffortLevel } from "@naelao/billing-core";
 import { getExecutionLimits, getPlanLimits } from "@naelao/entitlements";
 import { externalAnswerCredits, releaseExternalAnswerSpend, settleExternalAnswerSpend } from "./external-channel-spend.js";
-import { channelConnectorCallUsageEvent, projectLlmUsageEvent } from "./project-llm-usage.js";
+import { channelConnectorCallUsageEvent, projectLlmUsageEvent, serviceProjectLlmUsageEvent } from "./project-llm-usage.js";
 import { enqueueUsageEvent, flushUsageEventOutbox, initUsageEventOutbox, type UsageEventOutboxSql } from "./usage-event-outbox.js";
 import { classifyFailure } from "@naelao/events";
 import type { ReasoningRequest, GatewayOpts } from "../shared/ai-client.js";
@@ -12533,14 +12533,12 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
             ...(serviceIdentityId && serviceAuthorizationRevision ? { serviceIdentityId, serviceAuthorizationRevision } : {}) }) : undefined;
         const deferredKey = `llm-deferred-price:${runId}`;
         if (deferredJob) await this.ctx.storage.put(deferredKey, { ...deferredJob, status: "awaiting_ledger", nextAttemptAt: Date.now() });
-        await this.recordCanonicalUsageEvent(tenantId, { ...projectLlmUsageEvent({
+        await this.recordCanonicalUsageEvent(tenantId, { ...serviceProjectLlmUsageEvent({
           spaceId, projectId, runId, modelId, tokens: tokensUsed, inputTokens, outputTokens,
           ...(cachedInputTokens !== undefined ? { cachedInputTokens } : {}),
-          ...(llmChargeMicros === undefined && !priceMissing ? { costCredits: tokenCredits } : {}),
-          ...(llmChargeMicros !== undefined ? { chargeMicros: llmChargeMicros,
-            ...(providerCostMicros !== undefined ? { providerCostMicros } : {}) } : {}),
+          tokenCredits, ...(llmChargeMicros !== undefined ? { chargeMicros: llmChargeMicros } : {}),
+          ...(providerCostMicros !== undefined ? { providerCostMicros } : {}), priceMissing,
           rateCardVersion: runRateCard,
-          payer: "platform",
         }), payer_id: tenantId, ...(userId ? { originator_user_id: userId } : {}), ...tokenSplit, ...(priceMissing ? { price_missing: true,
           ...(deferredJob ? { price_cap_micros: deferredJob.maxChargeMicros } : {}) } : {}), ...serviceAttribution });
         if (deferredJob) {
@@ -12846,7 +12844,7 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       if (job.status === "awaiting_settlement") {
         const retryNotes: string[] = [];
         const settlement = await this.settleLlmTokenReservation(job.tenantId, job.runId, job.actualTokens ?? job.inputTokens + job.outputTokens, retryNotes, {
-          model_id: job.model, cost_credits: 0, rate_card_version: job.rateCardVersion ?? BILLING_CORE_RATE_CARD_VERSION,
+          model_id: job.model, rate_card_version: job.rateCardVersion ?? BILLING_CORE_RATE_CARD_VERSION,
           input_tokens: job.inputTokens, output_tokens: job.outputTokens, provider_generation_ids: job.generationIds, price_missing: true,
         });
         if (settlement?.max_charge_micros === job.maxChargeMicros) {

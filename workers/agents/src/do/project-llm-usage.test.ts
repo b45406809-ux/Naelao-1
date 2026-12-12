@@ -1,7 +1,25 @@
 import { describe, expect, it } from "vitest";
-import { channelConnectorCallUsageEvent, projectLlmUsageEvent } from "./project-llm-usage";
+import { channelConnectorCallUsageEvent, projectLlmUsageEvent, serviceProjectLlmUsageEvent } from "./project-llm-usage";
 
 describe("projectLlmUsageEvent", () => {
+  it("builds the service branch payload with only canonical micros and the stable run key", () => {
+    const event = serviceProjectLlmUsageEvent({ spaceId: "s", projectId: "p", runId: "service-run",
+      modelId: "openrouter/example/model", tokens: 10, tokenCredits: 4, chargeMicros: 11_500,
+      providerCostMicros: 10_000, priceMissing: false, rateCardVersion: "openrouter-usage-cost" });
+    expect(event).toEqual({ event_type: "project_llm_tokens", quantity: 10, unit: "tokens", schema_version: 2,
+      idempotency_key: "run:service-run:project-llm", space_id: "s", project_id: "p", run_id: "service-run",
+      provider: "openrouter", model_id: "openrouter/example/model", charge_micros: 11_500,
+      provider_cost_micros: 10_000, rate_card_version: "openrouter-usage-cost", payer_kind: "platform", decision: "allowed" });
+    expect(event).not.toHaveProperty("cost_credits");
+  });
+
+  it("keeps legacy fallback and unpriced service semantics", () => {
+    const input = { spaceId: "s", projectId: "p", runId: "service-run", modelId: "openrouter/example/model",
+      tokens: 10, tokenCredits: 4, rateCardVersion: "v", priceMissing: false };
+    expect(serviceProjectLlmUsageEvent(input)).toHaveProperty("cost_credits", 4);
+    expect(serviceProjectLlmUsageEvent({ ...input, priceMissing: true })).not.toHaveProperty("cost_credits");
+  });
+
   it("attributes planner inference to its project, model, rate card, and subscription quota", () => {
     expect(projectLlmUsageEvent({
       spaceId: "space-1", projectId: "project-1", runId: "run-1",
