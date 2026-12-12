@@ -1,78 +1,88 @@
-name: Provision W0 seed credential (staging only)
-
+name: Arm one private W0 staging tick
 on:
   workflow_dispatch:
     inputs:
       confirm:
-        description: Type provision-w0-seed-staging
+        description: Type arm-private-w0-staging
         required: true
         type: string
-
+      phase:
+        description: Step of the staging smoke
+        type: choice
+        options: [prepare, smoke]
+        required: true
+      deploy_run_id:
+        description: Successful exact-SHA staging deployment run ID
+        type: string
+        required: true
 permissions:
   contents: read
-
+  actions: read
 concurrency:
   group: deploy-staging
   cancel-in-progress: false
-
 jobs:
-  provision:
-    if: ${{ inputs.confirm == 'provision-w0-seed-staging' && github.ref == 'refs/heads/dot/w0-seed-preflight-20261212' }}
+  arm:
+    if: ${{ inputs.confirm == 'arm-private-w0-staging' && github.ref == 'refs/heads/dot/w0-seed-preflight-20261212' }}
     runs-on: ubuntu-latest
     environment: staging
-    timeout-minutes: 5
+    timeout-minutes: 3
     steps:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Add only the missing staging QA secret and verify bindings
+      - name: Verify exact deploy and arm one isolated staging tick
         env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_PHASE: ${{ inputs.phase }}
+          DEPLOY_RUN_ID: ${{ inputs.deploy_run_id }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
         run: |
           node --input-type=module <<'NODE'
-          import { randomBytes } from "node:crypto";
+          const runner = "339c04b25816cf70e18a2172e6d7230d1965aecc";
           const account = process.env.CLOUDFLARE_ACCOUNT_ID;
-          const token = process.env.CLOUDFLARE_API_TOKEN;
-          if (!account || !token) throw new Error("staging_api_credentials_unavailable");
-          const base = "https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(account);
-          const workers = ["auth", "billing", "spaces", "agents", "artifact"].map(x => "naelao-" + x + "-staging");
-          const key = "QA_SEED_SECRET";
-          async function api(path, method = "GET", data) {
-            try {
-              const res = await fetch(base + path, { method, redirect: "error", signal: AbortSignal.timeout(20000),
-                headers: { authorization: "Bearer " + token, "content-type": "application/json" },
-                ...(data === undefined ? {} : { body: JSON.stringify(data) }) });
-              if (!res.ok) return { status: res.status, ok: false };
-              const reply = await res.json();
-              return { status: res.status, ok: reply.success === true, result: reply.result };
-            } catch { return { status: null, ok: false }; }
+          const cloudToken = process.env.CLOUDFLARE_API_TOKEN;
+          const gitToken = process.env.GH_TOKEN;
+          const phase = process.env.REQUESTED_PHASE;
+          const runId = process.env.DEPLOY_RUN_ID ?? "";
+          if (!account || !cloudToken || !gitToken || !["prepare", "smoke"].includes(phase) || !/^[1-9][0-9]{6,14}$/.test(runId))
+            throw new Error("invalid_arming_request_no_mutations");
+          const gh = "https://api.github.com/repos/b45406809-ux/Naelao-1";
+          const cf = "https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(account);
+          async function read(url, token, method = "GET", payload) {
+            const result = await fetch(url, { method, redirect:"error", signal:AbortSignal.timeout(15000),
+              headers:{authorization:"Bearer "+token, "content-type":"application/json"},
+              ...(payload === undefined ? {} : {body:JSON.stringify(payload)}) });
+            if (!result.ok) throw new Error("api_request_status_"+result.status);
+            return result.json();
           }
-          const q = await api("/d1/database/739edf99-bbd5-4038-9e75-20f04c6fa9cd/query", "POST", {
-            sql: "SELECT EXISTS(SELECT 1 FROM orgs WHERE id=?1 AND status='active') AS target_active, (SELECT count(*) FROM orgs WHERE status='active' AND qa_lab=1) AS active_lab_orgs",
-            params: ["3bc4f42b-cec3-4bb2-8a70-e4abab3aa5e4"]
+          const run = await read(gh+"/actions/runs/"+runId, gitToken);
+          const jobs = await read(gh+"/actions/runs/"+runId+"/jobs", gitToken);
+          if (run.head_sha !== runner || run.path !== ".github/workflows/deploy.yml" || run.conclusion !== "success" ||
+              !jobs.jobs?.some(job => job.name === "Deploy staging" && job.conclusion === "success"))
+            throw new Error("exact_staging_deploy_not_verified");
+          const worker = cf+"/workers/scripts/naelao-spaces-staging";
+          const bindings = await read(worker+"/bindings", cloudToken);
+          function binding(name) { return bindings.result?.find(b => b.name === name); }
+          if (!bindings.success || binding("ENVIRONMENT")?.text !== "staging" ||
+              binding("QA_SEED_ENABLED")?.text !== "true" || binding("QA_SEED_SECRET")?.type !== "secret_text" ||
+              binding("QA_SEED_AUTH_WORKER")?.service !== "naelao-auth-staging" ||
+              (phase === "prepare" && binding("QA_SEED_RUN_REQUEST"))) throw new Error("runner_bindings_not_ready");
+          const org = await read(cf+"/d1/database/739edf99-bbd5-4038-9e75-20f04c6fa9cd/query", cloudToken, "POST", {
+            sql:"SELECT EXISTS(SELECT 1 FROM orgs WHERE id=?1 AND owner_id=?2 AND status='active') AS target, (SELECT count(*) FROM spaces WHERE tenant_id=?1 AND status!='deleted') AS spaces, (SELECT count(*) FROM spaces WHERE tenant_id=?1 AND created_by=?2 AND name='W0 Isolated Seed Smoke' AND status='active') AS ready",
+            params:["3bc4f42b-cec3-4bb2-8a70-e4abab3aa5e4","89801a91-e670-47d2-a10d-1ac8bfdc7c71"]
           });
-          const row = q.result?.[0]?.results?.[0];
-          if (!q.ok || row?.target_active !== 1 || row?.active_lab_orgs !== 0) throw new Error("staging_org_preflight_denied_no_changes");
-          const prior = await Promise.all(workers.map(name => api("/workers/scripts/" + name + "/bindings")));
-          if (!prior.every(x => x.ok && Array.isArray(x.result)
-              && x.result.some(b => b.name === "ENVIRONMENT" && b.text === "staging")
-              && x.result.some(b => b.name === "QA_SEED_ENABLED" && b.text === "true")
-              && !x.result.some(b => b.name === key))) throw new Error("worker_preflight_denied_no_changes");
-          const sharedSecret = randomBytes(32).toString("base64url");
-          const writes = [];
-          for (const worker of workers) {
-            const {ok, status} = await api("/workers/scripts/" + worker + "/secrets", "PUT",
-              { name: key, type: "secret_text", text: sharedSecret });
-            writes.push({worker, ok, status});
-            if (!ok) break;
-          }
-          const verified = await Promise.all(workers.map(async worker => {
-            const result = await api("/workers/scripts/" + worker + "/bindings");
-            return {worker, present: result.ok && Array.isArray(result.result)
-                ? result.result.some(b => b.name === key && b.type === "secret_text") : null};
-          }));
-          const success = writes.length === workers.length && writes.every(x => x.ok) && verified.every(x => x.present === true);
-          console.log(JSON.stringify({ environment:"staging", setting:key, writes, verified, success, tenantMarked:false, seedRun:false }));
-          if (!success) process.exitCode = 1;
+          const row = org.result?.[0]?.results?.[0];
+          if (!org.success || row?.target !== 1 || (phase === "prepare" ? row.spaces !== 0 : row.spaces !== 1 || row.ready !== 1))
+            throw new Error("isolated_lab_state_not_ready");
+          const scheduledTime = Math.ceil((Date.now()+120000)/300000)*300000;
+          const result = await read(worker+"/secrets", cloudToken,"PUT",{
+            name:"QA_SEED_RUN_REQUEST", type:"secret_text", text:phase+":"+scheduledTime
+          });
+          if (!result.success) throw new Error("staging_arm_not_confirmed");
+          const verified = await read(worker+"/bindings", cloudToken);
+          if (!verified.success || !verified.result?.some(b=>b.name==="QA_SEED_RUN_REQUEST" && b.type==="secret_text"))
+            throw new Error("staging_arm_binding_not_verified_no_retry");
+          console.log(JSON.stringify({environment:"staging", runner, deployRunId:runId, phase, scheduledTime, atUtc:new Date(scheduledTime).toISOString(), armed:true}));
           NODE
