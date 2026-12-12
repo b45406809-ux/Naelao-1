@@ -127,7 +127,16 @@ jobs:
             }
             for (const child of Object.values(value)) visit(child);
           }
-          events.on("line", line => { try { visit(JSON.parse(line)); } catch { /* discard non-events */ } });
+          // Wrangler versions may emit one JSON line or a pretty-printed JSON block.
+          let pending = "";
+          events.on("line", line => {
+            const trimmed = line.trim();
+            if (!pending && !trimmed.startsWith("{")) return;
+            pending += line + "\n";
+            if (pending.length > 262144) { pending = ""; return; }
+            if (!(trimmed.endsWith("}") || line === "}")) return;
+            try { visit(JSON.parse(pending)); pending = ""; } catch { if (line === "}") pending = ""; }
+          });
           events.on("close", () => {
             if (receipt) console.log(JSON.stringify(receipt));
             if (!receipt || !receipt.success || receipt.cleanupOnly ||
