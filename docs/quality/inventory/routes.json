@@ -234,7 +234,6 @@
     {"worker":"router","kind":"exact","path":"/reset","file":"workers/router/src/RateLimitDO.ts","line":137},
     {"worker":"security-gateway","kind":"prefix","path":"/v1/auth/","file":"workers/security-gateway/src/index.ts","line":106},
     {"worker":"spaces","kind":"prefix","path":"/","file":"workers/spaces/src/workspace-compat.ts","line":25},
-    {"worker":"spaces","kind":"prefix","path":"/","file":"workers/spaces/src/workspace-versions.ts","line":27},
     {"worker":"spaces","kind":"exact","path":"/acquire","file":"workers/spaces/src/do/LockDO.ts","line":58},
     {"worker":"spaces","kind":"exact","path":"/agent-activity","file":"workers/spaces/src/do/SpaceDO.ts","line":7830},
     {"worker":"spaces","kind":"exact","path":"/agent-activity","file":"workers/spaces/src/do/SpaceDO.ts","line":7833},

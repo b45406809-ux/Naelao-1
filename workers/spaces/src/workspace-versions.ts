@@ -24,7 +24,7 @@ export function parseWorkspaceHistoryQuery(params: URLSearchParams): WorkspaceHi
   const branch = params.get("branch") ?? "main";
   if (!BRANCH.test(branch) || branch.includes("..")) return { ok: false, status: 400, error_code: "invalid_history_query" };
   const path = params.get("path") ?? "";
-  if (!path || path.length > MAX_PATH_LENGTH || path.includes("\0") || path.startsWith("/") || path.split("/").includes("..")) {
+  if (!path || path.length > MAX_PATH_LENGTH || path.includes("\0") || path.charAt(0) === "/" || path.split("/").includes("..")) {
     return { ok: false, status: 400, error_code: "invalid_history_query" };
   }
   let afterRevision: number | undefined;
