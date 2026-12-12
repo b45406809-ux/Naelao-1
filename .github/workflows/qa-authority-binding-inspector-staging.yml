@@ -9,7 +9,7 @@ on:
       phase:
         description: Step of the staging smoke
         type: choice
-        options: [prepare, smoke, observe]
+        options: [prepare, smoke, observe, diagnose]
         required: true
       deploy_run_id:
         description: Successful exact-SHA staging deployment run ID
@@ -38,6 +38,7 @@ jobs:
         id: arm
         env:
           GH_TOKEN: ${{ github.token }}
+          CF_OBSERVABILITY_TOKEN: ${{ secrets.CF_ANALYTICS_API_TOKEN || secrets.CF_API_TOKEN }}
           REQUESTED_PHASE: ${{ inputs.phase }}
           DEPLOY_RUN_ID: ${{ inputs.deploy_run_id }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
@@ -50,7 +51,7 @@ jobs:
           const gitToken = process.env.GH_TOKEN;
           const phase = process.env.REQUESTED_PHASE;
           const runId = process.env.DEPLOY_RUN_ID ?? "";
-          if (!account || !cloudToken || !gitToken || !["prepare", "smoke", "observe"].includes(phase) || !/^[1-9][0-9]{6,14}$/.test(runId))
+          if (!account || !cloudToken || !gitToken || !["prepare", "smoke", "observe", "diagnose"].includes(phase) || !/^[1-9][0-9]{6,14}$/.test(runId))
             throw new Error("invalid_arming_request_no_mutations");
           const gh = "https://api.github.com/repos/b45406809-ux/Naelao-1";
           const cf = "https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(account);
@@ -78,6 +79,37 @@ jobs:
             params:["3bc4f42b-cec3-4bb2-8a70-e4abab3aa5e4","89801a91-e670-47d2-a10d-1ac8bfdc7c71"]
           });
           const row = org.result?.[0]?.results?.[0];
+          if (phase === "diagnose") {
+            const roster = await read(cf+"/d1/database/739edf99-bbd5-4038-9e75-20f04c6fa9cd/query", cloudToken, "POST", {
+              sql:"SELECT EXISTS(SELECT 1 FROM orgs o JOIN users u ON u.id=o.owner_id AND u.org_id=o.id WHERE o.id=?1 AND o.owner_id=?2 AND o.status='active' AND u.status='active' AND u.email GLOB 'naelao-qa-seed-*@example.invalid') AS fixture_ok, EXISTS(SELECT 1 FROM spacetypes WHERE id='launchpad') AS launchpad_present",
+              params:["3bc4f42b-cec3-4bb2-8a70-e4abab3aa5e4","89801a91-e670-47d2-a10d-1ac8bfdc7c71"]
+            });
+            const checks = roster.result?.[0]?.results?.[0];
+            console.log(JSON.stringify({phase, target:row?.target === 1, spaces:row?.spaces, ready:row?.ready,
+              fixtureMatchesRunner:checks?.fixture_ok === 1, launchpadPresent:checks?.launchpad_present === 1,
+              requestBindingPresent:binding("QA_SEED_RUN_REQUEST")?.type === "secret_text",
+              provisionQueuePresent:!!binding("PROVISION_QUEUE"), lockBindingPresent:!!binding("LOCK_DO")}));
+            const service = "naelao-spaces-staging";
+            const from = Date.parse("2026-12-12T02:45:00Z"), to = Date.parse("2026-12-12T02:48:00Z");
+            const known = ["w0_unexpected_failure","w0_private_bindings_incomplete","w0_target_not_the_disposable_owner",
+              "w0_lock_unavailable","w0_target_has_unexpected_spaces","w0_lab_space_not_active",
+              "w0_staging_qa_space_created","provisioning-outbox"];
+            const tel = await read(cf+"/workers/observability/telemetry/query",process.env.CF_OBSERVABILITY_TOKEN || cloudToken,"POST",{
+              queryId:"naelao-w0-prepare-20261212-0245",timeframe:{from,to},view:"events",limit:100,dry:true,
+              parameters:{datasets:["cloudflare-workers"],filters:[{key:"$metadata.service",operation:"eq",type:"string",value:service}],
+                needle:{value:known.join("|"),isRegex:true,matchCase:false}}
+            });
+            const rows = tel.result?.events?.events;
+            if (!tel.success || !Array.isArray(rows)) throw new Error("diagnostic_logs_unavailable");
+            const counts = {};
+            for (const r of rows) {
+              if (r?.$metadata?.service!==service || (r.$workers?.scriptName && r.$workers.scriptName!==service) || !(r.timestamp>=from&&r.timestamp<to)) continue;
+              const line = JSON.stringify(r);
+              for (const marker of known) if (line.includes(marker)) counts[marker]=(counts[marker]??0)+1;
+            }
+            console.log(JSON.stringify({phase, window:"02:45–02:48 UTC", candidates:rows.length, exactMarkers:counts}));
+            process.exit(0);
+          }
           if (phase === "observe") {
             if (!org.success || row?.target !== 1) throw new Error("isolated_lab_read_unavailable");
             console.log(JSON.stringify({environment:"staging", phase, deployRunId:runId, expectedSpaceActive:row.spaces === 1 && row.ready === 1, isolatedSpaceCount:row.spaces}));
