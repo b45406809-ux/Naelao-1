@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "workers/*/wrangler.toml",
-    "rows": 617,
+    "rows": 618,
     "note": "KV/D1 ids are not emitted; only presence"
   },
   "service_edges": [
@@ -153,6 +153,7 @@
     {"from":"spaces","scope":"staging","binding":"CONFORMANCE_EXECUTOR","to":"naelao-spaces-staging"},
     {"from":"spaces","scope":"staging","binding":"KNOWLEDGE_WORKER","to":"naelao-knowledge-staging"},
     {"from":"spaces","scope":"staging","binding":"NOTIFICATIONS_WORKER","to":"naelao-notifications-staging"},
+    {"from":"spaces","scope":"staging","binding":"QA_SEED_AUTH_WORKER","to":"naelao-auth-staging"},
     {"from":"spaces","scope":"staging","binding":"WS_GATEWAY","to":"naelao-ws-gateway-staging"},
     {"from":"spaces","scope":"top-level","binding":"AGENTS_WORKER","to":"naelao-agents"},
     {"from":"spaces","scope":"top-level","binding":"BILLING_WORKER","to":"naelao-billing"},
@@ -672,6 +673,7 @@
     {"worker":"spaces","scope":"staging","kind":"service","binding":"CONFORMANCE_EXECUTOR","target":"naelao-spaces-staging"},
     {"worker":"spaces","scope":"staging","kind":"service","binding":"KNOWLEDGE_WORKER","target":"naelao-knowledge-staging"},
     {"worker":"spaces","scope":"staging","kind":"service","binding":"NOTIFICATIONS_WORKER","target":"naelao-notifications-staging"},
+    {"worker":"spaces","scope":"staging","kind":"service","binding":"QA_SEED_AUTH_WORKER","target":"naelao-auth-staging"},
     {"worker":"spaces","scope":"staging","kind":"service","binding":"WS_GATEWAY","target":"naelao-ws-gateway-staging"},
     {"worker":"spaces","scope":"staging","kind":"worker_loader","binding":"LOADER","target":null},
     {"worker":"spaces","scope":"staging","kind":"workflow","binding":"BLUEPRINT_CONFORMANCE_WORKFLOW","target":"BlueprintConformanceWorkflow-staging","detail":{"class_name":"BlueprintConformanceWorkflow"}},
