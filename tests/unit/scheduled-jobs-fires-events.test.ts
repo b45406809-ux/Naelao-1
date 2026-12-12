@@ -36,6 +36,13 @@ const SCHEDULED_JOBS_FAILURES_MIGRATION = readMigration("0042_scheduled_jobs_fai
 const SCHEDULED_JOBS_AGENT_GOAL_MIGRATION = readMigration("0043_scheduled_jobs_agent_goal.sql");
 const SCHEDULED_JOB_RUNS_MIGRATION = readMigration("0071_scheduled_job_runs.sql");
 const SCHEDULED_JOB_QUIET_HOURS_MIGRATION = readMigration("0106_scheduled_job_quiet_hours.sql");
+const SCHEDULED_JOB_SERVICE_GRANTS_MIGRATION = readMigration("0282_scheduled_job_service_grants.sql");
+const SCHEDULED_JOB_DISPATCH_CLAIMS_MIGRATION = readMigration("0105_scheduled_job_dispatch_claims.sql");
+const SCHEDULED_JOB_OUTCOME_RECONCILIATION_MIGRATION = readMigration("0283_scheduled_job_outcome_reconciliation.sql");
+const SCHEDULED_JOB_MANUAL_RUNS_MIGRATION = readMigration("0319_scheduled_job_manual_runs.sql");
+const SCHEDULED_JOBS_QA_SEED_BATCH_MIGRATION = readMigration("0323_scheduled_jobs_qa_seed_batch.sql");
+const SCHEDULED_JOB_RUNS_QA_SEED_BATCH_MIGRATION = readMigration("0324_scheduled_job_runs_qa_seed_batch.sql");
+const SCHEDULED_JOB_WORKFLOW_TEMPLATES_MIGRATION = readMigration("0320_workflow_templates.sql");
 
 /** A stateful DO namespace like fake-do-namespace.ts's own makeStatefulDoNamespace, but ALSO
  *  injects a fixed env (PLATFORM_SECRET + a capturing AGENTS_WORKER fake) into every SpaceDO
@@ -91,6 +98,7 @@ function makeEnv() {
     SCHEDULED_JOBS_AGENT_GOAL_MIGRATION,
     SCHEDULED_JOB_RUNS_MIGRATION,
     SCHEDULED_JOB_QUIET_HOURS_MIGRATION,
+    SCHEDULED_JOB_SERVICE_GRANTS_MIGRATION, SCHEDULED_JOB_DISPATCH_CLAIMS_MIGRATION, SCHEDULED_JOB_OUTCOME_RECONCILIATION_MIGRATION, SCHEDULED_JOB_MANUAL_RUNS_MIGRATION, SCHEDULED_JOBS_QA_SEED_BATCH_MIGRATION, SCHEDULED_JOB_RUNS_QA_SEED_BATCH_MIGRATION, SCHEDULED_JOB_WORKFLOW_TEMPLATES_MIGRATION,
   ]);
   fakeDb.db.exec("INSERT INTO spaces (id, tenant_id, status, name) VALUES ('space-1', 'tenant-1', 'active', 'Test Space')");
   const { namespace, calls } = makeStatefulSpaceDoNamespaceWithEnv({ PLATFORM_SECRET, PLATFORM_DB: fakeDb });

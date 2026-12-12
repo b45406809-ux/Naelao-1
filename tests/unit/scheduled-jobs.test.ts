@@ -30,6 +30,13 @@ const SCHEDULED_JOB_RUNS_MIGRATION = readFileSync(
   "utf8"
 );
 const SCHEDULED_JOB_QUIET_HOURS_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0106_scheduled_job_quiet_hours.sql"), "utf8");
+const SCHEDULED_JOB_SERVICE_GRANTS_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0282_scheduled_job_service_grants.sql"), "utf8");
+const SCHEDULED_JOB_DISPATCH_CLAIMS_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0105_scheduled_job_dispatch_claims.sql"), "utf8");
+const SCHEDULED_JOB_OUTCOME_RECONCILIATION_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0283_scheduled_job_outcome_reconciliation.sql"), "utf8");
+const SCHEDULED_JOB_MANUAL_RUNS_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0319_scheduled_job_manual_runs.sql"), "utf8");
+const SCHEDULED_JOBS_QA_SEED_BATCH_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0323_scheduled_jobs_qa_seed_batch.sql"), "utf8");
+const SCHEDULED_JOB_RUNS_QA_SEED_BATCH_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0324_scheduled_job_runs_qa_seed_batch.sql"), "utf8");
+const SCHEDULED_JOB_WORKFLOW_TEMPLATES_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0320_workflow_templates.sql"), "utf8");
 const SPACES_TABLE_SQL = `
   CREATE TABLE spaces (
     id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
@@ -39,7 +46,7 @@ const SPACES_TABLE_SQL = `
 `;
 
 function makeSpacesEnv(spaceId: string, tenantId: string, visibleProjectIds = ["proj-1"]): Record<string, unknown> {
-  const fakeDb = createFakeD1([SPACES_TABLE_SQL, SCHEDULED_JOBS_MIGRATION, SCHEDULED_JOBS_FAILURES_MIGRATION, SCHEDULED_JOBS_AGENT_GOAL_MIGRATION, SCHEDULED_JOB_RUNS_MIGRATION, SCHEDULED_JOB_QUIET_HOURS_MIGRATION]);
+  const fakeDb = createFakeD1([SPACES_TABLE_SQL, SCHEDULED_JOBS_MIGRATION, SCHEDULED_JOBS_FAILURES_MIGRATION, SCHEDULED_JOBS_AGENT_GOAL_MIGRATION, SCHEDULED_JOB_RUNS_MIGRATION, SCHEDULED_JOB_QUIET_HOURS_MIGRATION, SCHEDULED_JOB_SERVICE_GRANTS_MIGRATION, SCHEDULED_JOB_DISPATCH_CLAIMS_MIGRATION, SCHEDULED_JOB_OUTCOME_RECONCILIATION_MIGRATION, SCHEDULED_JOB_MANUAL_RUNS_MIGRATION, SCHEDULED_JOBS_QA_SEED_BATCH_MIGRATION, SCHEDULED_JOB_RUNS_QA_SEED_BATCH_MIGRATION, SCHEDULED_JOB_WORKFLOW_TEMPLATES_MIGRATION]);
   fakeDb.db.exec(`INSERT INTO spaces (id, tenant_id, status, name) VALUES ('${spaceId}', '${tenantId}', 'active', 'Test Space')`);
   return { PLATFORM_SECRET: "s", ENVIRONMENT: "test", PLATFORM_DB: fakeDb, SPACE_DO: {
     idFromName: (name: string) => name,
