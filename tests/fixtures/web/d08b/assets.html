@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8">
+  <title>Local first-party asset fixture</title>
+  <body>
+    <h1>First-party asset fixture</h1>
+    <script>
+      window.fixtureAssetCount = 0;
+    </script>
+    <!-- The test server expands this marker into 200 local script references. -->
+    __ASSET_SCRIPT_TAGS__
+  </body>
+</html>

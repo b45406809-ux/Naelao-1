@@ -254,7 +254,16 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
         if (body.scope.connectionId) await this.profile(body.scope, "/load");
         const action = body.action!;
         assertBrowserAction(body.scope, record.observation!, action);
-        if (action.type === "press") await page.keyboard.press(action.key!);
+        if (action.type === "press") {
+          // Enter may submit a form and replace the document before the observation is collected.
+          // Arm the listener before dispatch so the resulting page is observed, while keeping
+          // non-submitting Enter actions bounded by the navigation timeout.
+          const navigation = action.key === "Enter"
+            ? page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 5_000 }).catch(() => undefined)
+            : undefined;
+          await page.keyboard.press(action.key!);
+          if (navigation) await navigation;
+        }
         else if (action.type === "scroll") await page.evaluate("window.scrollBy(" + JSON.stringify(action.x ?? 0) + "," + JSON.stringify(action.y ?? 0) + ")");
         else {
           const ref = await this.ctx.storage.get<ElementReference>("element:" + record.observation!.revision + ":" + action.handle);
