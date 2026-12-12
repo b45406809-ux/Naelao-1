@@ -10,6 +10,7 @@ function agentWithJobs(jobs: Map<string, unknown>, billingFetch: (request: Reque
     ...sql,
     list: async ({ prefix = "", limit = 1000 }: { prefix?: string; limit?: number }) => new Map([...jobs].filter(([key]) => key.startsWith(prefix)).slice(0, limit)),
     put: async (key: string, value: unknown) => { jobs.set(key, value); },
+    delete: async (key: string) => jobs.delete(key),
     setAlarm: async () => {},
     deleteAlarm: async () => {},
   };
@@ -23,6 +24,70 @@ function agentWithJobs(jobs: Map<string, unknown>, billingFetch: (request: Reque
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("deferred OpenRouter price reconciliation", () => {
+  it("defers an initial missing-cost run and reprices its linked reservation once after a matching generation receipt", async () => {
+    vi.useFakeTimers();
+    const start = new Date("2026-12-12T14:00:00.000Z").getTime();
+    vi.setSystemTime(start);
+    const runId = "run-initial-missing-cost";
+    const generationId = "gen-initial-123";
+    const reservationId = `${runId}:1`;
+    const maxChargeMicros = 15_000;
+    const jobs = new Map<string, unknown>([[`llm-price-reservation:${runId}:1`, { reservationId, maxChargeMicros }]]);
+    const usageEvents: Array<Record<string, unknown>> = [];
+    const reprices: Array<Record<string, unknown>> = [];
+    const billingFetch = vi.fn(async (request: Request) => {
+      const path = new URL(request.url).pathname;
+      const body = await request.json() as Record<string, unknown>;
+      if (path === "/billing/usage") {
+        usageEvents.push(body);
+        return Response.json({ accepted: true }, { status: 201 });
+      }
+      if (path.endsWith("/reservations/reprice")) {
+        reprices.push(body);
+        return Response.json({ repriced: true, deduplicated: reprices.length > 1 });
+      }
+      throw new Error(`unexpected_billing_route:${path}`);
+    });
+    const generationFetch = vi.fn(async (input: string | URL | Request) => {
+      expect(new URL(String(input)).searchParams.get("id")).toBe(generationId);
+      return Response.json({ data: { id: generationId, model: "openrouter/vendor/model", tokens_prompt: 80,
+        tokens_completion: 20, total_cost: 0.001, created_at: new Date(start).toISOString() } });
+    });
+    vi.stubGlobal("fetch", generationFetch);
+    const { agent, billing } = agentWithJobs(jobs, billingFetch);
+    (agent as unknown as { ensureInit(): void }).ensureInit();
+    const settle = (agent as unknown as { settleRunBilling(params: Record<string, unknown>): Promise<void> }).settleRunBilling.bind(agent);
+
+    await settle({ spaceId: "space-1", tenantId: "tenant-1", projectId: "project-1", hasSpendCap: false,
+      tokensUsed: 100, inputTokens: 80, outputTokens: 20, model: "openrouter/vendor/model", notes: [], runId,
+      providerGenerationIds: [generationId] });
+
+    expect(jobs.get(`llm-deferred-price:${runId}`)).toMatchObject({ status: "pending", tenantId: "tenant-1", runId,
+      reservationId: runId, generationIds: [generationId], maxChargeMicros, inputTokens: 80, outputTokens: 20 });
+    expect(usageEvents).toHaveLength(1);
+    expect(usageEvents[0]).toMatchObject({ run_id: runId, idempotency_key: `run:${runId}:project-llm`,
+      quantity: 100, unit: "tokens", price_missing: true, price_cap_micros: maxChargeMicros });
+    expect(usageEvents[0]).not.toHaveProperty("charge_micros");
+    expect(usageEvents[0]).not.toHaveProperty("cost_credits");
+    expect(reprices).toHaveLength(0);
+    expect(generationFetch).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(1_000);
+    await agent.alarm();
+
+    expect(generationFetch).toHaveBeenCalledOnce();
+    expect(reprices).toEqual([{ run_id: runId, provider_cost_usd: 0.001, charge_micros: 1_150, price_status: "priced", price_capped: false }]);
+    expect(jobs.get(`llm-deferred-price:${runId}`)).toMatchObject({ status: "settled", settledChargeMicros: 1_150,
+      providerCostUsd: 0.001, reservationId: runId, generationIds: [generationId], maxChargeMicros });
+    expect(billing.fetch).toHaveBeenCalledTimes(2);
+
+    await agent.alarm();
+    expect(generationFetch).toHaveBeenCalledOnce();
+    expect(reprices).toHaveLength(1);
+    expect(billing.fetch).toHaveBeenCalledTimes(2);
+    expect(usageEvents).toHaveLength(1);
+  });
+
   it("waits until retry time, bounds each lookup, and retains invalid receipt review without billing", async () => {
     vi.useFakeTimers();
     const start = new Date("2026-12-12T12:00:00.000Z").getTime();
