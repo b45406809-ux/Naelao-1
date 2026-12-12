@@ -4043,6 +4043,20 @@ const MIGRATIONS: Migration[] = [
     description: "optional stable per-bot Origami Drop avatar selection",
     up: "ALTER TABLE projects ADD COLUMN avatar_key TEXT",
   },
+  {
+    // D03.W1: every bot gets one owner. Backfill: the project_members owner, else the creator,
+    // else the Space owner. The system Space bot has no creator and no owner row, so it stays NULL
+    // (system-owned, per the Space assistant ruling).
+    version: 188,
+    description: "bot owner_user_id (D03.W1) with backfill from project_members, created_by and the Space owner",
+    up: `ALTER TABLE projects ADD COLUMN owner_user_id TEXT;
+      UPDATE projects SET owner_user_id = COALESCE(
+        (SELECT pm.user_id FROM project_members pm WHERE pm.project_id = projects.id AND pm.role = 'owner' ORDER BY pm.added_at, pm.user_id LIMIT 1),
+        projects.created_by,
+        (SELECT sm.user_id FROM space_members sm WHERE sm.space_id = projects.space_id AND sm.role = 'owner' ORDER BY sm.joined_at, sm.user_id LIMIT 1)
+      ) WHERE owner_user_id IS NULL;
+      CREATE INDEX IF NOT EXISTS idx_projects_owner ON projects(owner_user_id)`,
+  },
 ];
 
 interface TemplateResourceProposalRow { id: string; blueprint_id: string; requirement_key: string; resource_type: string; required: number;
@@ -10690,8 +10704,8 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     try {
       execute(
         this.ctx.storage.sql as never,
-        `INSERT INTO projects (id, space_id, subspace_id, name, description, status, kind, is_singleton_kind, default_agent_id, max_threads, allowed_agent_ids, visibility, created_by, created_at, lifecycle, execution_ceiling, template_mode, viewport_config, daily_spend_cap_credits, avatar_key)
-         VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO projects (id, space_id, subspace_id, name, description, status, kind, is_singleton_kind, default_agent_id, max_threads, allowed_agent_ids, visibility, created_by, owner_user_id, created_at, lifecycle, execution_ceiling, template_mode, viewport_config, daily_spend_cap_credits, avatar_key)
+         VALUES (?, ?, ?, ?, ?, 'active', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT DO NOTHING`,
         id,
         body.space_id,
@@ -10704,6 +10718,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         body.max_threads ?? 0,
         allowedAgentIdsJson,
         body.visibility ?? (legacySharingRetired ? "private" : "public"),
+        body.created_by ?? null,
         body.created_by ?? null,
         now,
         body.lifecycle ?? "finite",
