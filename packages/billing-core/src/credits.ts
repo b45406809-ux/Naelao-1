@@ -33,6 +33,15 @@ export function tokensToCredits(input: number, output: number, model: string, by
   return Math.max(1, Math.ceil(providerCostMicros * DEFAULT_MARGIN * CREDITS_PER_USD / 1_000_000));
 }
 
+/** Spec T0-1 charge for a fixed-rate model: `ceil(provider micro-USD x margin)`, with no minimum floor.
+ * Matches `tokensToCredits` at 100 credits/USD, but keeps the sub-cent precision the floor discards. */
+export function tokenChargeMicros(input: number, output: number, model: string, byok = false): number {
+  quantity(input);
+  quantity(output);
+  if (byok || (input === 0 && output === 0)) return 0;
+  return Math.ceil(computeTokenCostMicro(input, output, model) * DEFAULT_MARGIN);
+}
+
 /** Settle a dynamic catalog model from its verified per-token USD prices. Callers must only pass
  * fresh provider evidence; values are bounded here as a second guard against malformed metadata. */
 export function tokensToCreditsAtPrice(input: number, output: number, inputUsdPerToken: number, outputUsdPerToken: number): number {
