@@ -49,4 +49,12 @@ describe("OpenRouter generation usage reconciliation", () => {
     const mismatch = await fetchOpenRouterGenerationUsage((async () => Response.json({ ...usage, data: { ...usage.data, id: "gen-dec-other" } })) as typeof fetch, "provider-key", expected, now);
     expect(mismatch).toEqual({ state: "review", reason: "generation_receipt_unverifiable" });
   });
+  it("classifies a transport failure as retryable without exposing its error", async () => {
+    const failure = new Error("private transport detail");
+    const fetcher = vi.fn(async () => { throw failure; });
+    await expect(fetchOpenRouterGenerationUsage(fetcher as typeof fetch, "provider-key", expected, now)).resolves.toEqual({
+      state: "retry", reason: "generation_lookup_network_error", retryAfter: null,
+    });
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
 });
