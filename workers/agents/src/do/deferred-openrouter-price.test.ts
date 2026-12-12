@@ -130,6 +130,28 @@ describe("deferred OpenRouter price reconciliation", () => {
       generationIds: ["gen-due-123"], maxChargeMicros: 20_000 });
   });
 
+  it("moves an exhausted retry to durable review without settling or losing reservation identity", async () => {
+    vi.useFakeTimers();
+    const start = new Date("2026-12-12T15:00:00.000Z").getTime();
+    vi.setSystemTime(start);
+    const job = createDeferredOpenRouterPriceJob({ tenantId: "tenant-1", runId: "run-exhausted", reservationId: "reservation-exhausted",
+      model: "openrouter/vendor/model", generationIds: ["gen-exhausted-123"], inputTokens: 8, outputTokens: 2,
+      maxChargeMicros: 20_000 }, start - 1_000);
+    const jobs = new Map<string, unknown>([["llm-deferred-price:run-exhausted", { ...job, status: "retry", attempts: 11,
+      nextAttemptAt: start, failure: "generation_lookup_http_503" }]]);
+    const providerFetch = vi.fn(async () => new Response(null, { status: 503, headers: { "retry-after": "30" } }));
+    vi.stubGlobal("fetch", providerFetch);
+    const { agent, billing } = agentWithJobs(jobs, async () => { throw new Error("exhausted retries must not bill"); });
+
+    await agent.alarm();
+
+    expect(providerFetch).toHaveBeenCalledOnce();
+    expect(jobs.get("llm-deferred-price:run-exhausted")).toMatchObject({ status: "review", attempts: 12,
+      nextAttemptAt: 0, failure: "generation_lookup_http_503", tenantId: "tenant-1", runId: "run-exhausted",
+      reservationId: "reservation-exhausted", generationIds: ["gen-exhausted-123"], maxChargeMicros: 20_000 });
+    expect(billing.fetch).not.toHaveBeenCalled();
+  });
+
   it("does not let plan overage admission bypass a Project spend cap", async () => {
     const jobs = new Map<string, unknown>();
     const { agent, billing, spaces } = agentWithJobs(jobs, async () => Response.json({ reserved: true, overage: true }, { status: 201 }), async (request) => {
