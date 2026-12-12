@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { mintInternalToken } from "@naelao/http";
-import { GLM_5_3_FLASH_MODEL, OPENROUTER_PLAN_FALLBACK_RATE_CARD, planModelCatalog, platformModelPricing, tokensToCreditsAtPrice, usdCostToCredits } from "@naelao/billing-core";
+import { GLM_5_3_FLASH_MODEL, OPENROUTER_PLAN_FALLBACK_RATE_CARD, planModelCatalog, platformModelPricing, chargeMicrosFromProviderCost } from "@naelao/billing-core";
 import { validateDynamicOpenRouterPlannerModel, implicitSpaceDefaultModel } from "../../workers/agents/src/index.js";
 import { NaelaoAgentDO } from "../../workers/agents/src/do/NaelaoAgentDO.js";
 import { createDOSqlStorage } from "./helpers/sqlite-do-shim.js";
@@ -137,14 +137,16 @@ describe("DO: reservation and settlement", () => {
     expect(await capped.dobj.reserveRunInferenceCost({ ...base, serializedRequestBytes: 400, maxOutputTokens: 256, sequence: 1, modelPricing: pricing, onReserved: () => {} })).toBe(false);
   });
 
-  it("settles a platform run at actual tokens x snapshot price against the plan quota", async () => {
+  it("keeps a platform run unpriced when OpenRouter omits its cost receipt", async () => {
     const { dobj, billing } = makeDo();
     const pricing = platformModelPricing(GLM_5_3_FLASH_MODEL)!;
     await dobj.settleRunBilling({ ...base, hasSpendCap: false, tokensUsed: 1500, inputTokens: 1000, outputTokens: 500, notes: [], modelPricing: pricing,
       openRouterPayer: "platform", llmQuotaReserved: true });
     const settle = billing.find((b) => b.path.endsWith("/reservations/settle"))!;
-    expect(settle.body).toMatchObject({ run_id: "run-1", actual_tokens: 1500, model_id: GLM_5_3_FLASH_MODEL, rate_card_version: OPENROUTER_PLAN_FALLBACK_RATE_CARD,
-      cost_credits: tokensToCreditsAtPrice(1000, 500, pricing.inputUsdPerToken, pricing.outputUsdPerToken) });
+    expect(settle.body).toMatchObject({ run_id: "run-1", actual_tokens: 1500, model_id: GLM_5_3_FLASH_MODEL,
+      rate_card_version: OPENROUTER_PLAN_FALLBACK_RATE_CARD, price_missing: true });
+    expect(settle.body).not.toHaveProperty("charge_micros");
+    expect(settle.body).not.toHaveProperty("cost_credits");
     expect(billing.some((b) => b.body.event_type === "llm_tokens_byok")).toBe(false);
   });
 
@@ -152,7 +154,9 @@ describe("DO: reservation and settlement", () => {
     const { dobj, billing } = makeDo();
     await dobj.settleRunBilling({ ...base, tokensUsed: 1500, inputTokens: 1000, outputTokens: 500, notes: [], modelPricing: platformModelPricing(GLM_5_3_FLASH_MODEL)!,
       openRouterPayer: "platform", llmQuotaReserved: true, providerCostUsd: 0.0003 });
-    expect(billing.find((b) => b.path.endsWith("/reservations/settle"))!.body).toMatchObject({ cost_credits: usdCostToCredits(0.0003), rate_card_version: "openrouter-usage-cost" });
+    const settle = billing.find((b) => b.path.endsWith("/reservations/settle"))!.body;
+    expect(settle).toMatchObject({ charge_micros: chargeMicrosFromProviderCost(0.0003), rate_card_version: "openrouter-usage-cost" });
+    expect(settle).not.toHaveProperty("cost_credits");
   });
 
   it("meters a person's project run (Space chat runs in the Space bot project) against the plan quota", async () => {
