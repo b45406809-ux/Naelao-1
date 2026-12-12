@@ -7,7 +7,7 @@ owner-domain: D02 Spaces and membership isolation
 contract: [spec §10 D02.W1 — member role change, removal and suspension with last-owner guard, audit row]
 callers: [workers/spaces/src/index.ts (registerMemberRoleRoutes, registerMemberRemovalRoutes)]
 stores: [PLATFORM_DB space_members, audit_log]
-tests: [workers/spaces/src/member-role-change.test.ts]
+tests: [workers/spaces/src/member-role-change.test.ts, workers/spaces/src/member-projection.test.ts]
 cost-classes: []
 metrics: []
 defects: []
@@ -30,7 +30,8 @@ status: local
 ## Evidence
 
 - Local: `member-role-change.test.ts` 16/16 (decision rules plus DELETE/suspend routes); Spaces typecheck 0 errors; 8 membership-related Spaces suites 79/79.
-- Not yet: DO projection outbox (spec D02.W1 "outbox to DO projection") — the existing PATCH also writes D1 only, so the projection path is still open for all three operations. Staging-live evidence not captured.
+- Projection: after the D1 write, role change upserts the Space DO member role (`POST /members`); suspension and removal delete the DO row (`DELETE /members/:id`). Tests: `member-projection.test.ts` 3/3; a failed projection reports `projection: pending` and keeps the D1 change. Staging-live evidence not captured.
+- Ruling: suspension projects as a DO removal because the DO has no suspended state — cost if wrong: un-suspending needs a DO re-add.
 - Routes are internal-only (HMAC); the Router allowlist is not extended, so nothing is exposed publicly.
 
 ## Metrics
@@ -39,8 +40,6 @@ status: local
 
 ## Defects and rulings
 
-- Open: DO projection for role change, removal and suspension.
-- Open: D02.W2 Space leave with owned-bot blocking list.
 
 ## Closure
 

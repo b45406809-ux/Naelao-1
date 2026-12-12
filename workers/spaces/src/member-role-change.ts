@@ -8,7 +8,7 @@
 //  - a Space always keeps at least one active owner.
 // Every applied change writes an audit_log row in the same D1 batch.
 
-import type { Hono } from "hono";
+import type { Context, Hono } from "hono";
 import { requireInternalHmac } from "@naelao/http";
 import type { Env } from "./index.js";
 import { resolveEndUserSpaceRole, type SpaceRole } from "./space-auth.js";
@@ -54,7 +54,10 @@ export function decideMemberRoleChange(input: {
 
 const MEMBERSHIP_PATH = "/spaces/:spaceId/memberships/:endUserId";
 
-export function registerMemberRoleRoutes(app: Hono<{ Bindings: Env }>) {
+/** Projects a D1 membership change into the Space DO. `role: null` means the member left the DO list. */
+export type MemberProjector = (c: Context<{ Bindings: Env }>, spaceId: string, tenantId: string, userId: string, role: string | null) => Promise<boolean>;
+
+export function registerMemberRoleRoutes(app: Hono<{ Bindings: Env }>, project?: MemberProjector) {
   app.use(MEMBERSHIP_PATH, requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
   app.patch(MEMBERSHIP_PATH, async (c) => {
     const spaceId = c.req.param("spaceId");
@@ -103,7 +106,9 @@ export function registerMemberRoleRoutes(app: Hono<{ Bindings: Env }>) {
         JSON.stringify({ space_id: spaceId, end_user_id: targetId, from: targetRole, to: newRole }), now),
     ]);
     if ((update?.meta.changes ?? 0) !== 1) return c.json({ error_code: "member_role_conflict" }, 409);
-    return c.json({ end_user_id: targetId, role: newRole, changed: true });
+    if (!project) return c.json({ end_user_id: targetId, role: newRole, changed: true });
+    const projected = await project(c, spaceId, tenantId, targetId, newRole);
+    return c.json({ end_user_id: targetId, role: newRole, changed: true, projection: projected ? "applied" : "pending" });
   });
 }
 
@@ -135,7 +140,7 @@ const SUSPEND_PATH = "/spaces/:spaceId/memberships/:endUserId/suspend";
 
 type MemberAction = "remove" | "suspend";
 
-async function handleMemberAction(c: import("hono").Context<{ Bindings: Env }>, action: MemberAction) {
+async function handleMemberAction(c: Context<{ Bindings: Env }>, action: MemberAction, project?: MemberProjector) {
   const spaceId = c.req.param("spaceId") ?? "";
   const targetId = c.req.param("endUserId") ?? "";
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
@@ -178,15 +183,18 @@ async function handleMemberAction(c: import("hono").Context<{ Bindings: Env }>, 
       JSON.stringify({ space_id: spaceId, end_user_id: targetId, role: targetRole }), now),
   ]);
   if ((result?.meta.changes ?? 0) !== 1) return c.json({ error_code: "member_change_conflict" }, 409);
+  // Suspension and removal both leave the Space DO member list: the DO has no suspended state.
+  const projected = project ? await project(c, spaceId, tenantId, targetId, null) : undefined;
+  const projection = projected === undefined ? {} : { projection: projected ? "applied" : "pending" };
   return action === "remove"
-    ? c.json({ end_user_id: targetId, removed: true })
-    : c.json({ end_user_id: targetId, suspended: true, changed: true });
+    ? c.json({ end_user_id: targetId, removed: true, ...projection })
+    : c.json({ end_user_id: targetId, suspended: true, changed: true, ...projection });
 }
 
-export function registerMemberRemovalRoutes(app: Hono<{ Bindings: Env }>) {
+export function registerMemberRemovalRoutes(app: Hono<{ Bindings: Env }>, project?: MemberProjector) {
   const hmac = requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET);
   app.use(MEMBER_PATH, hmac);
   app.use(SUSPEND_PATH, hmac);
-  app.delete(MEMBER_PATH, (c) => handleMemberAction(c, "remove"));
-  app.post(SUSPEND_PATH, (c) => handleMemberAction(c, "suspend"));
+  app.delete(MEMBER_PATH, (c) => handleMemberAction(c, "remove", project));
+  app.post(SUSPEND_PATH, (c) => handleMemberAction(c, "suspend", project));
 }

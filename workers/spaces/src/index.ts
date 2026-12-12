@@ -4,7 +4,7 @@ import { applyTemplateRuntimeProfiles, attachBlueprintRuntimeProfiles, evaluateT
 import { buildResourceRequirementPreview, decideTemplateResourceProposal, parseResourceProposalDecision, proposalsFromRequirements, templateResourceRequirementsEnabled } from "./template-resource-requirements.js";
 import { registerSpaceCoordinationRoutes } from "./routes/space-coordination.js";
 import { registerSpaceProvisioningRetryRoute } from "./routes/space-provisioning-retry.js";
-import { registerMemberRemovalRoutes, registerMemberRoleRoutes } from "./member-role-change.js";
+import { registerMemberRemovalRoutes, registerMemberRoleRoutes, type MemberProjector } from "./member-role-change.js";
 import { decideSpaceLeave } from "./member-leave.js";
 import { registerChatRetentionRoutes, sweepChatRetention } from "./chat-retention.js";
 import { attachDepartmentLeads, parseLeadPatch, setDepartmentLead } from "./department-leads.js";
@@ -572,8 +572,17 @@ registerAssistantChannelRoutes(app);
 registerAssistantVoiceRoutes(app);
 registerSpaceCoordinationRoutes(app);
 registerSpaceProvisioningRetryRoute(app);
-registerMemberRoleRoutes(app);
-registerMemberRemovalRoutes(app);
+// D02.W1 projection: after the D1 write, the Space DO member list is updated. Role changes upsert
+// the role; suspension and removal delete the DO row, because the DO has no suspended state.
+const projectSpaceMember: MemberProjector = async (c, spaceId, tenantId, userId, role) => {
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const response = role === null
+    ? await forwardToSpaceDO(stub, `/members/${encodeURIComponent(userId)}?space_id=${encodeURIComponent(spaceId)}`, "DELETE")
+    : await forwardToSpaceDO(stub, "/members", "POST", JSON.stringify({ space_id: spaceId, user_id: userId, role }));
+  return response.ok;
+};
+registerMemberRoleRoutes(app, projectSpaceMember);
+registerMemberRemovalRoutes(app, projectSpaceMember);
 
 // D02.W2 Space leave. D1 is the access authority, so the membership row is removed there first
 // (the last-owner rule re-checked inside the batch); the Space DO's member list is then updated as
