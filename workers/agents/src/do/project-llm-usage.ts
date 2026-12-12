@@ -59,6 +59,16 @@ export function serviceProjectLlmUsageEvent(input: {
   });
 }
 
+export function planLlmReservationSettlement(input: {
+  tokenCredits: number; chargeMicros?: number; priceMissing: boolean;
+}): { cost_credits?: number; charge_micros?: number; price_missing?: true } {
+  return {
+    ...(input.chargeMicros !== undefined ? { charge_micros: input.chargeMicros }
+      : !input.priceMissing ? { cost_credits: input.tokenCredits } : {}),
+    ...(input.priceMissing ? { price_missing: true as const } : {}),
+  };
+}
+
 
 export function channelConnectorCallUsageEvent(input: {
   spaceId: string;

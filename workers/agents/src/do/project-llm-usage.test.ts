@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { channelConnectorCallUsageEvent, projectLlmUsageEvent, serviceProjectLlmUsageEvent } from "./project-llm-usage";
+import { channelConnectorCallUsageEvent, planLlmReservationSettlement, projectLlmUsageEvent, serviceProjectLlmUsageEvent } from "./project-llm-usage";
 
 describe("projectLlmUsageEvent", () => {
+  it("uses canonical micros for known plan prices and leaves unknown prices uncharged", () => {
+    expect(planLlmReservationSettlement({ tokenCredits: 8, chargeMicros: 23_001, priceMissing: false }))
+      .toEqual({ charge_micros: 23_001 });
+    expect(planLlmReservationSettlement({ tokenCredits: 0, priceMissing: true }))
+      .toEqual({ price_missing: true });
+    expect(planLlmReservationSettlement({ tokenCredits: 8, priceMissing: false })).toEqual({ cost_credits: 8 });
+  });
+
   it("builds the service branch payload with only canonical micros and the stable run key", () => {
     const event = serviceProjectLlmUsageEvent({ spaceId: "s", projectId: "p", runId: "service-run",
       modelId: "openrouter/example/model", tokens: 10, tokenCredits: 4, chargeMicros: 11_500,
