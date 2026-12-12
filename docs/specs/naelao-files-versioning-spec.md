@@ -1,6 +1,6 @@
 # Files versioning and restore — spec for owner approval
 
-Status: **proposed, awaiting owner approval** (2026-12-12). No code is changed by this document.
+Status: **approved by owner 2026-12-12** (answers A–C below). Implementation in steps, each committed separately.
 Parent: [Master Spec](naelao-master-spec.md) D15.0 ("every published revision can be restored"),
 D15.M1.3 (checked publication), D15.M1.5 (history), D15.M1.6 (revision restore), D15.M1.7 (GC retention).
 UI slice: [Live plan UI LP7](../research/live-plan-ui-plan.md), the Files board ("versions and restore").
@@ -53,7 +53,8 @@ Body: `{ branch, targetRevision, expectedHead: { revision, manifestHash }, resto
 - `expectedHead` is a fence. If the head moved, return 409 `workspace_revision_restore_head_changed` with the
   current head. Nothing is written.
 - The result is a new forward revision, and the response returns the new head (D15.M1.6).
-- Auth: **proposed `admin`** (`requireSpaceMembership({ POST: "admin" })`). See open question A.
+- Auth: **any member who can write the project** (owner ruling A). Use the same write check as the project's
+  existing write routes, not a space-admin check.
 - Server-side the call goes through the same internal coordinator route, with the platform HMAC and the migration
   lease that already exists (`withWorkspaceMigrationLease`).
 - No restore is allowed while the project is erased, mid-migration, or in `shadow` read policy.
@@ -64,7 +65,10 @@ Body: `{ branch, targetRevision, expectedHead: { revision, manifestHash }, resto
   author if known, and changed paths.
 - "Restore this version" asks for confirmation, sends `expectedHead` from the list it loaded, and on
   `head_changed` reloads and explains that the bot changed the files meanwhile.
-- A legacy project shows the unavailable notice from 2 above. The existing honest note stays for other cases.
+- A legacy project: the Versions panel offers to turn versions on. The first time a member opens Versions for a
+  legacy project, the panel calls a **POST** that starts the existing migration (`/v1/migration/import`, then the
+  verify and cutover steps). It is a button-initiated POST, not a GET side effect (owner ruling B: migrate on first view).
+  While it runs, the panel shows progress; on failure it keeps the legacy view and shows the error code.
 - Every restore needs the confirmation step. No restore runs from a keyboard shortcut.
 
 ## 4. Tests (per D15.M1.5/M1.6 and the zero-bug rules)
@@ -81,18 +85,28 @@ Body: `{ branch, targetRevision, expectedHead: { revision, manifestHash }, resto
 
 ## 5. Rollout
 
-- Ships behind a flag that defaults **off** in every environment. Enabling it on staging needs a staging deploy
+- Ships behind a flag that defaults **off** in every environment (`WORKSPACE_VERSIONS_ENABLED`, a new flag name for this spec). Enabling it on staging needs a staging deploy
   only. Enabling it anywhere else is a separate owner authorization (CLAUDE.md authorization gates).
 - Nothing changes for projects that are not on the coordinator.
 
-## 6. Open questions for the owner (answers needed before implementation)
+## 6. Owner rulings (2026-12-12)
 
-- **A. Who may restore?** Proposal: space admins only. Alternative: any member who can write the project.
-- **B. Legacy projects.** Proposal: show "not available" until the project is migrated. Alternative: migrate on
-  first view (needs a migration decision of its own).
-- **C. Retention window.** The master spec quotes 500 events (D15.M1.5). Confirm that is the window users should
-  be promised, or set a different one.
-- **D. Approval.** Approve this spec (with answers to A–C) so implementation can start under LP7.
+- **A. Who may restore:** any member who can write the project.
+- **B. Legacy projects:** migrate on first view (implemented as the explicit POST in 3.3, not a silent GET).
+- **C. Retention:** the 500-event window from D15.M1.5 is the promised window.
+
+**Ruling (lead):** a migration changes which store serves a bot's live files. Running it on a real project is a
+production data change under CLAUDE.md's authorization gates. Owner approval covers building the migrate-on-view
+path and running it on staging. Running it on any production project needs a separate, explicit authorization.
+Cost if wrong: a migration runs earlier than intended. Mitigation: the flag stays off outside staging.
+
+## 6a. Implementation steps (each committed and pushed on its own)
+
+1. Read-only history route and its authorization and error tests (3.1).
+2. Restore route with fence, idempotency and tests (3.2).
+3. Migrate-on-view POST for legacy projects, behind the flag (3.3, B).
+4. Shell Versions panel and the legacy notice (3.3).
+5. Staging T2 journey with the flag on, against a canonical project.
 
 ## 7. Done when
 
