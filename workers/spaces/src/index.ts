@@ -5,6 +5,7 @@ import { buildResourceRequirementPreview, decideTemplateResourceProposal, parseR
 import { registerSpaceCoordinationRoutes } from "./routes/space-coordination.js";
 import { registerSpaceProvisioningRetryRoute } from "./routes/space-provisioning-retry.js";
 import { registerMemberRemovalRoutes, registerMemberRoleRoutes } from "./member-role-change.js";
+import { decideSpaceLeave } from "./member-leave.js";
 import { registerChatRetentionRoutes, sweepChatRetention } from "./chat-retention.js";
 import { attachDepartmentLeads, parseLeadPatch, setDepartmentLead } from "./department-leads.js";
 import { registerInternalReconcileRoutes } from "./routes/internal-reconcile.js";
@@ -573,6 +574,48 @@ registerSpaceCoordinationRoutes(app);
 registerSpaceProvisioningRetryRoute(app);
 registerMemberRoleRoutes(app);
 registerMemberRemovalRoutes(app);
+
+// D02.W2 Space leave. D1 is the access authority, so the membership row is removed there first
+// (the last-owner rule re-checked inside the batch); the Space DO's member list is then updated as
+// a projection. A failed projection is reported, not hidden, because D1 already denies access.
+app.use("/spaces/:spaceId/leave", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.post("/spaces/:spaceId/leave", async (c) => {
+  const spaceId = c.req.param("spaceId") ?? "";
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  const actorId = c.req.header("x-naelao-user-id") ?? "";
+  if (c.req.header("x-naelao-role") !== "product_end_user" || !tenantId || !actorId)
+    return c.json({ error_code: "forbidden" }, 403);
+  const db = c.env.PLATFORM_DB;
+  const actorRole = await resolveEndUserSpaceRole(db, spaceId, actorId, tenantId);
+  const owners = await db.prepare(
+    `SELECT COUNT(*) AS count FROM space_members WHERE space_id=? AND tenant_id=? AND role='owner' AND suspended_at IS NULL`
+  ).bind(spaceId, tenantId).first<{ count: number }>();
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const ownedResponse = await forwardToSpaceDO(stub, `/members/${encodeURIComponent(actorId)}/owned-projects?space_id=${encodeURIComponent(spaceId)}`, "GET");
+  if (!ownedResponse.ok) return c.json({ error_code: "owned_bots_unavailable" }, 503);
+  const owned = await ownedResponse.json<{ projects: Array<{ id: string; name: string }> }>();
+  const decision = decideSpaceLeave({
+    actorRole, activeOwnerCount: Number(owners?.count ?? 0),
+    ownedBots: owned.projects.map(p => ({ id: p.id, name: p.name })),
+  });
+  if (!decision.ok) return c.json({ error_code: decision.error_code, ...(decision.bots ? { bots: decision.bots } : {}) }, decision.status);
+
+  const now = new Date().toISOString();
+  const [removed] = await db.batch([
+    db.prepare(`DELETE FROM space_members WHERE space_id=? AND tenant_id=? AND end_user_id=?
+        AND (role!='owner' OR (SELECT COUNT(*) FROM space_members o WHERE o.space_id=? AND o.tenant_id=?
+          AND o.role='owner' AND o.suspended_at IS NULL) > 1)`)
+      .bind(spaceId, tenantId, actorId, spaceId, tenantId),
+    db.prepare(
+      `INSERT INTO audit_log (id,tenant_id,actor_id,actor_type,event_type,resource_type,resource_id,event_data,created_at)
+       SELECT ?,?,?,'product_end_user','space_member_left','space_member',?,?,? WHERE changes()=1`
+    ).bind(crypto.randomUUID(), tenantId, actorId, `${spaceId}:${actorId}`,
+      JSON.stringify({ space_id: spaceId, end_user_id: actorId, role: actorRole }), now),
+  ]);
+  if ((removed?.meta.changes ?? 0) !== 1) return c.json({ error_code: "member_change_conflict" }, 409);
+  const projection = await forwardToSpaceDO(stub, `/members/${encodeURIComponent(actorId)}?space_id=${encodeURIComponent(spaceId)}`, "DELETE");
+  return c.json({ left: true, space_id: spaceId, projection: projection.ok ? "applied" : "pending" });
+});
 registerChatRetentionRoutes(app);
 registerInternalReconcileRoutes(app);
 

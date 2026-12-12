@@ -7653,6 +7653,17 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       if (method === "POST" && projectPromotionMatch?.[1]) {
         return this.promoteProject(projectPromotionMatch[1], request);
       }
+      // GET /members/:userId/owned-projects — active bots this member owns in this Space
+      // (project_members role=owner). Used by the D1 leave route to list blocking bots.
+      const ownedProjectsMatch = url.pathname.match(/^\/members\/([^/]+)\/owned-projects$/);
+      if (method === "GET" && ownedProjectsMatch?.[1]) {
+        const rows = queryAll<{ id: string; name: string }>(this.ctx.storage.sql as never,
+          `SELECT p.id AS id, p.name AS name FROM projects p
+             JOIN project_members m ON m.project_id = p.id
+            WHERE m.user_id = ? AND m.role = 'owner' AND p.status = 'active'
+            ORDER BY p.created_at, p.id`, decodeURIComponent(ownedProjectsMatch[1]));
+        return Response.json({ projects: rows });
+      }
       const automationAccessMatch = url.pathname.match(
         /^\/projects\/([^/]+)\/automation-access$/
       );
