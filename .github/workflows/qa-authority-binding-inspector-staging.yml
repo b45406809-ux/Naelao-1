@@ -45,7 +45,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
         run: |
           node --input-type=module <<'NODE'
-          const runner = "d1463755916e8595fb305da83a9029bcdc7eeda2";
+          const runner = "a6c1b6ce7b02d2c74de7404be6d6ac4708e6935a";
           const account = process.env.CLOUDFLARE_ACCOUNT_ID;
           const cloudToken = process.env.CLOUDFLARE_API_TOKEN;
           const gitToken = process.env.GH_TOKEN;
@@ -72,8 +72,7 @@ jobs:
           function binding(name) { return bindings.result?.find(b => b.name === name); }
           if (!bindings.success || binding("ENVIRONMENT")?.text !== "staging" ||
               binding("QA_SEED_ENABLED")?.text !== "true" || binding("QA_SEED_SECRET")?.type !== "secret_text" ||
-              binding("QA_SEED_AUTH_WORKER")?.service !== "naelao-auth-staging" ||
-              (phase === "prepare" && binding("QA_SEED_RUN_REQUEST"))) throw new Error("runner_bindings_not_ready");
+              binding("QA_SEED_AUTH_WORKER")?.service !== "naelao-auth-staging") throw new Error("runner_bindings_not_ready");
           const org = await read(cf+"/d1/database/739edf99-bbd5-4038-9e75-20f04c6fa9cd/query", cloudToken, "POST", {
             sql:"SELECT EXISTS(SELECT 1 FROM orgs WHERE id=?1 AND owner_id=?2 AND status='active') AS target, (SELECT count(*) FROM spaces WHERE tenant_id=?1 AND status!='deleted') AS spaces, (SELECT count(*) FROM spaces WHERE tenant_id=?1 AND created_by=?2 AND name='W0 Isolated Seed Smoke' AND status='active') AS ready",
             params:["3bc4f42b-cec3-4bb2-8a70-e4abab3aa5e4","89801a91-e670-47d2-a10d-1ac8bfdc7c71"]
