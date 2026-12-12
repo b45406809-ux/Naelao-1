@@ -38,7 +38,8 @@ checks like the Files routes.
 
 ### 3.1 List history — `GET /spaces/:spaceId/projects/:projectId/workspace/history`
 
-- Query: `path` (optional, filter to one file), `branch` (default `main`), `afterRevision`, `limit` (≤ 100).
+- Query: `path` (**required**: the coordinator keys history per file, and the Files UI shows one selected file),
+  `branch` (default `main`), `afterRevision`, `limit` (≤ 100, default 50).
 - Auth: space **member**, the same as `GET workspace/files`.
 - Proxies to the coordinator `/v1/history` and returns revision id, timestamp, publication id, and changed paths.
 - Errors: `workspace_versions_unavailable` (409) for a legacy project; `history_truncated` when the cursor is older
@@ -100,9 +101,16 @@ production data change under CLAUDE.md's authorization gates. Owner approval cov
 path and running it on staging. Running it on any production project needs a separate, explicit authorization.
 Cost if wrong: a migration runs earlier than intended. Mitigation: the flag stays off outside staging.
 
+**Ruling (lead, 2026-12-12): migrate-on-view versus the existing admin rule.** The current
+`workspace/migrate` route allows only owner and admin (`space_admin_required`). Owner ruling B says migrate on first
+view. Decision: keep the admin check on the migrate POST. The first view by an owner or admin starts the migration.
+A member who opens Versions on a legacy project sees "An admin can turn on versions for this bot" with no action.
+Cost if wrong: a member may need to ask an admin once. This keeps the existing migration authority unchanged.
+
 ## 6a. Implementation steps (each committed and pushed on its own)
 
-1. Read-only history route and its authorization and error tests (3.1).
+1. Read-only history route and its tests (3.1). **Done in this commit:** agents internal route, Spaces route and
+   handler (`workers/spaces/src/workspace-versions.ts`, 13 tests), flag `WORKSPACE_VERSIONS_ENABLED` off by default.
 2. Restore route with fence, idempotency and tests (3.2).
 3. Migrate-on-view POST for legacy projects, behind the flag (3.3, B).
 4. Shell Versions panel and the legacy notice (3.3).

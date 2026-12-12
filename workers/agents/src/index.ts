@@ -1527,6 +1527,23 @@ app.post("/internal/workspaces/migration-status", async (c) => {
   const response = await workspaceCoordinatorRequest(c.env as unknown as WorkspaceCoordinatorBindings, body.scope, "/v1/migration/status", {});
   return new Response(response.body, { status: response.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
 });
+// Files versioning (spec §3.1): read-only history of one file on a canonical workspace. The coordinator
+// requires `path` and caps `limit` at 100; both are re-validated there.
+app.post("/internal/workspaces/history", async (c) => {
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
+  if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
+  let body: { scope?: unknown; branch?: unknown; path?: unknown; afterRevision?: unknown; limit?: unknown };
+  try { body = JSON.parse(await readBoundedRequestText(c.req.raw, 8 * 1024)) as typeof body; }
+  catch { return c.json({ error_code: "invalid_workspace_history_request" }, 400); }
+  if (!validateWorkspaceScope(body.scope) || body.scope.tenantId !== tenantId || !validateWorkspaceBranch(body.branch) || typeof body.path !== "string") {
+    return c.json({ error_code: "invalid_workspace_history_request" }, 400);
+  }
+  const params = new URLSearchParams({ branch: body.branch, path: body.path });
+  if (body.afterRevision !== undefined) params.set("afterRevision", String(body.afterRevision));
+  if (body.limit !== undefined) params.set("limit", String(body.limit));
+  const response = await workspaceCoordinatorRequest(c.env as unknown as WorkspaceCoordinatorBindings, body.scope, `/v1/history?${params.toString()}`, { method: "GET" });
+  return new Response(response.body, { status: response.status, headers: { "content-type": "application/json", "cache-control": "no-store" } });
+});
 app.post("/internal/workspaces/archive/export", async c => {
   const tenantId = c.req.header("x-naelao-tenant-id") ?? "";
   if (!tenantId || !await verifyInternalToken(c.req.header("x-naelao-internal-token") ?? undefined, tenantId, c.env.PLATFORM_SECRET)) return c.json({ error_code: "forbidden" }, 403);
