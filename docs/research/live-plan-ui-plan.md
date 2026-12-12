@@ -83,15 +83,20 @@ Model & context (Config, model picker, context meter, agent policy), Web preview
 - [x] **LP3 — Live plan in the sidebar.** Show the working bot's current plan steps under its row,
   from the run/plan state the chat already receives; no new backend contract unless P0 finds the
   data missing (then record a blocker and show status only).
-- [ ] **LP4 — One-bot chat canvas.** Bot-colour canvas around the deliverable and chat; colour
+- [x] **LP4 — One-bot chat canvas.** Checked 2026-12-12 in code: `components/live/ChatCanvas.tsx` (colour picker, lock/unlock, drag, resize, hide, reset, + Tabs 2-column picker) rendered for bots by `ProjectCanvas`; phone tabs via `MobileChatTabs`. Staging proof comes with LP9.
+  Original scope: Bot-colour canvas around the deliverable and chat; colour
   picker; lock/unlock with drag, resize, hide and reset (layout persisted per bot per user in
   local storage first); + Tabs picker (2-column bento) adding side panels as canvas cards.
   Mobile: canvas becomes tabs with a plan strip; colour, lock tab order and picker in a sheet.
-- [ ] **LP5 — Group chat canvas.** Same canvas with chat, task board and members as the default
-  locked layout; same picker. Mobile: Chat / Tasks / Members tabs.
+- [x] **LP5 — Group chat canvas.** Checked 2026-12-12: `ProjectCanvas` renders `ChatCanvas` with
+  `kind="group"` (chat, task board, members); mobile shows Chat / Tasks / Members.
 - [ ] **LP6 — Core pages.** New, Dashboard, Approvals, Bots, Bot settings, Hire a bot, Sessions.
+  Checked 2026-12-12: New, Dashboard, Approvals, Bots, Sessions render in `LivePage`. **Open:** no
+  `/bots/[id]` settings route (the plan's Bot settings board) and no dedicated "Hire a bot" flow.
 - [ ] **LP7 — Workspace pages.** Knowledge, Workflows, Apps, Discover, Analytics, Usage, Spaces,
-  Settings, Activity, Files, Login.
+  Settings, Activity, Files, Login. Checked 2026-12-12: all routes exist (Apps is `/connectors`,
+  Activity is `/notifications`, Login is `/p/[slug]/login`). **Open:** the Files board's versions
+  and restore; `/files` is read-only today.
 - [x] **LP8 — Mobile pass.** Each page against its `M*` board at 390 px; touch targets ≥ 44 px.
 - [ ] **LP9 — Staging acceptance.** `infra/scripts/shell-screenshot.mjs` and
   `shell-mobile-check.mjs` captures of every route on staging, compared with the boards; browser
