@@ -20,9 +20,51 @@ function agentWithJobs(jobs: Map<string, unknown>, billingFetch: (request: Reque
   return { agent, billing, spaces };
 }
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 describe("deferred OpenRouter price reconciliation", () => {
+  it("waits until retry time, bounds each lookup, and retains invalid receipt review without billing", async () => {
+    vi.useFakeTimers();
+    const start = new Date("2026-12-12T12:00:00.000Z").getTime();
+    vi.setSystemTime(start);
+    const job = createDeferredOpenRouterPriceJob({ tenantId: "tenant-1", runId: "run-due", reservationId: "reservation-due",
+      model: "openrouter/vendor/model", generationIds: ["gen-due-123"], inputTokens: 8, outputTokens: 2,
+      maxChargeMicros: 20_000 }, start);
+    const jobs = new Map<string, unknown>([["llm-deferred-price:run-due", { ...job, status: "retry", attempts: 1,
+      nextAttemptAt: start + 30_000, failure: "generation_lookup_http_503" }]]);
+    let providerCalls = 0;
+    const providerFetch = vi.fn(async () => {
+      providerCalls++;
+      return providerCalls === 1
+        ? new Response(null, { status: 503, headers: { "retry-after": "30" } })
+        : Response.json({ data: { id: "gen-due-123", model: "openrouter/wrong-model", tokens_prompt: 8,
+          tokens_completion: 2, total_cost: 0.001, created_at: new Date(start).toISOString() } });
+    });
+    vi.stubGlobal("fetch", providerFetch);
+    const { agent, billing } = agentWithJobs(jobs, async () => Response.json({ repriced: true }));
+    const reconcile = () => agent.alarm();
+
+    await reconcile();
+    expect(providerFetch).not.toHaveBeenCalled();
+    expect(billing.fetch).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(30_000);
+    await reconcile();
+    expect(providerFetch).toHaveBeenCalledOnce();
+    expect(jobs.get("llm-deferred-price:run-due")).toMatchObject({ status: "retry", attempts: 2,
+      runId: "run-due", reservationId: "reservation-due", maxChargeMicros: 20_000 });
+    await reconcile();
+    expect(providerFetch).toHaveBeenCalledOnce();
+    expect(billing.fetch).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(60_000);
+    await reconcile();
+    expect(providerFetch).toHaveBeenCalledTimes(2);
+    expect(billing.fetch).not.toHaveBeenCalled();
+    expect(jobs.get("llm-deferred-price:run-due")).toMatchObject({ status: "review", nextAttemptAt: 0,
+      attempts: 2, failure: "generation_receipt_unverifiable", runId: "run-due", reservationId: "reservation-due",
+      generationIds: ["gen-due-123"], maxChargeMicros: 20_000 });
+  });
+
   it("does not let plan overage admission bypass a Project spend cap", async () => {
     const jobs = new Map<string, unknown>();
     const { agent, billing, spaces } = agentWithJobs(jobs, async () => Response.json({ reserved: true, overage: true }, { status: 201 }), async (request) => {
