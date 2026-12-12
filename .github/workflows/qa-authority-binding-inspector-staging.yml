@@ -9,7 +9,7 @@ on:
       phase:
         description: Step of the staging smoke
         type: choice
-        options: [prepare, smoke]
+        options: [prepare, smoke, observe]
         required: true
       deploy_run_id:
         description: Successful exact-SHA staging deployment run ID
@@ -46,7 +46,7 @@ jobs:
           const gitToken = process.env.GH_TOKEN;
           const phase = process.env.REQUESTED_PHASE;
           const runId = process.env.DEPLOY_RUN_ID ?? "";
-          if (!account || !cloudToken || !gitToken || !["prepare", "smoke"].includes(phase) || !/^[1-9][0-9]{6,14}$/.test(runId))
+          if (!account || !cloudToken || !gitToken || !["prepare", "smoke", "observe"].includes(phase) || !/^[1-9][0-9]{6,14}$/.test(runId))
             throw new Error("invalid_arming_request_no_mutations");
           const gh = "https://api.github.com/repos/b45406809-ux/Naelao-1";
           const cf = "https://api.cloudflare.com/client/v4/accounts/" + encodeURIComponent(account);
@@ -74,6 +74,11 @@ jobs:
             params:["3bc4f42b-cec3-4bb2-8a70-e4abab3aa5e4","89801a91-e670-47d2-a10d-1ac8bfdc7c71"]
           });
           const row = org.result?.[0]?.results?.[0];
+          if (phase === "observe") {
+            if (!org.success || row?.target !== 1) throw new Error("isolated_lab_read_unavailable");
+            console.log(JSON.stringify({environment:"staging", phase, deployRunId:runId, expectedSpaceActive:row.spaces === 1 && row.ready === 1, isolatedSpaceCount:row.spaces}));
+            process.exit(0);
+          }
           if (!org.success || row?.target !== 1 || (phase === "prepare" ? row.spaces !== 0 : row.spaces !== 1 || row.ready !== 1))
             throw new Error("isolated_lab_state_not_ready");
           const scheduledTime = Math.ceil((Date.now()+120000)/300000)*300000;
