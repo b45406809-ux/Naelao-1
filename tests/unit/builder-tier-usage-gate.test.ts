@@ -43,6 +43,17 @@ async function makeDO(quota: { allowed: boolean; current?: number; limit?: numbe
     PLATFORM_SECRET: "test",
     KNOWLEDGE_WORKER: { fetch: async () => new Response("{}") } as unknown as Fetcher,
     BILLING_WORKER: billingWorker,
+    SPACES_WORKER: { fetch: async (input: RequestInfo) => {
+      const request = input as Request;
+      const url = new URL(typeof input === "string" ? input : request.url);
+      if (url.pathname.endsWith("/space-bot")) return Response.json({ id: "space-bot-project", role: "space", default_agent_id: "naelao-agent" });
+      if (url.pathname.endsWith("/group-workspace-authority")) return Response.json({ data: { is_group: false } });
+      if (url.pathname.endsWith("/internal/user-budget/debit")) return Response.json({ ok: true });
+      if (url.pathname.endsWith("/model-policy")) return Response.json({ policy: { mode: "open", allowedModelIds: [] } });
+      if (url.pathname.includes("/assistant-access")) return Response.json({ effective_role: "owner" });
+      if (url.pathname.includes("/projects/space-bot-project")) return new Response("not found", { status: 404 });
+      return new Response("not found", { status: 404 });
+    } } as unknown as Fetcher,
     SCRIPTS_R2: r2,
   };
   const spaceDO = new NaelaoAgentDO(ctx as never, env as never);

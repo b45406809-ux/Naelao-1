@@ -12156,7 +12156,13 @@ export class NaelaoAgentDO extends DurableObject<AgentDOEnv> {
       }
       // status === "not_found": no project config row — permissive by design, unchanged.
 
-    } else if (BUILDER_CALLER_ROLES.has(callerRole ?? "") || callerRole === "product_end_user") {
+    }
+
+    // The Space bot now resolves to its own ordinary Project before admission. Keep its owning
+    // tenant's plan quota in force, while explicit client Projects continue through their
+    // project wallet/cap path above.
+    if ((BUILDER_CALLER_ROLES.has(callerRole ?? "") || callerRole === "product_end_user") &&
+        (!projectId || await this.isSpaceBotProject(spaceId, projectId, tenantId))) {
       // Space members and legacy external Space identities share the owning tenant's plan quota.
       // This replaces per-person credit wallets and keeps usage aligned with subscription limits.
       // Reuses the per-tenant plan-tier/usage-quota infrastructure (@naelao/entitlements's numbers,
