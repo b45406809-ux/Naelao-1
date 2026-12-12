@@ -35,7 +35,10 @@ status: open
 
 ## Defects and rulings
 
-- Open defects: LLM, STT, infra, and generic usage-event writers still need migration; no staging migration has been applied.
+- Evidence (2026-12-12): the agent's plan-metered reservation settle sends no `cost_credits` when the run is billed from an OpenRouter provider cost; billing already takes `provider_cost_usd` precedence. Local: agents typecheck at the 7 known `@agentport/sdk` baseline errors; `decision-usage-reconciliation`, `managed-service-cost-budgets` suites pass where they load (the latter needs the missing `@agentport/sdk` dependency, pre-existing).
+- Evidence (2026-12-12, local): `tokenChargeMicrosAtPrice` in billing-core implements the spec T0-1 formula `ceil(c × 1e6 × margin)` with no floor; 4 tests pass and billing-core passes 38 files / 366 tests. No caller uses it yet.
+- Decision needed (owner): the token-credit fallback rounds to 1 credit ($0.01) minimum (`CREDITS_PER_USD = 100`, `Math.max(1, …)` in `credits.ts`), so tiny calls are charged $0.01 where the spec formula gives micros. Wiring the spec formula changes customer charges and reservation caps; not wired until ruled.
+- Open defects: LLM fallback writers that still send `cost_credits` when no provider cost exists (token-credit path, `NaelaoAgentDO`), the deferred generation settlement, infra and generic usage-event writers, and summaries still need migration; no staging migration has been applied.
 - Ruling: cap one provider receipt at $1,000,000 until callers establish a reconciled larger-value path; cost if wrong: an exceptional high-cost receipt needs explicit handling.
 - Done 2026-12-12: STT and audio-admission writers send USD only; STT settle accepts USD without `cost_credits`.
 - Remaining: `NaelaoAgentDO` `cost_credits` fallbacks (token settle when `llmChargeMicros` is undefined, and the zero-cost job row), generic writers, and the summaries that still bucket credits. Apply additive schemas only through the approved staging workflow.

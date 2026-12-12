@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { mintInternalToken } from "@naelao/http";
 import type { Env } from "./index.js";
-import { decideMemberRoleChange, registerMemberRoleRoutes } from "./member-role-change.js";
+import { decideMemberRemoval, decideMemberRoleChange, registerMemberRemovalRoutes, registerMemberRoleRoutes } from "./member-role-change.js";
 import { PLATFORM_SCHEMA, sqliteD1 } from "./sqlite-d1-test-helpers.js";
 
 const secret = "member-role-test-secret";
@@ -41,6 +41,7 @@ async function harness(members: Array<[string, string]>) {
   }
   const app = new Hono<{ Bindings: Env }>();
   registerMemberRoleRoutes(app);
+  registerMemberRemovalRoutes(app);
   const env = { PLATFORM_DB: platform, PLATFORM_SECRET: secret } as unknown as Env;
   const patch = async (actor: string, target: string, role: unknown) => app.request(`/spaces/s1/memberships/${target}`, {
     method: "PATCH",
@@ -48,9 +49,16 @@ async function harness(members: Array<[string, string]>) {
       "x-naelao-role": "product_end_user", "x-naelao-internal-token": await mintInternalToken(secret, "t1") },
     body: JSON.stringify({ role }),
   }, env);
+  const act = async (method: "DELETE" | "POST", actor: string, target: string, suffix = "") => app.request(`/spaces/s1/memberships/${target}${suffix}`, {
+    method,
+    headers: { "x-naelao-tenant-id": "t1", "x-naelao-user-id": actor,
+      "x-naelao-role": "product_end_user", "x-naelao-internal-token": await mintInternalToken(secret, "t1") },
+  }, env);
+  const suspendedOf = (id: string) => (db.prepare("SELECT suspended_at FROM space_members WHERE end_user_id=?").get(id) as { suspended_at: string | null } | undefined)?.suspended_at ?? null;
+  const exists = (id: string) => db.prepare("SELECT 1 FROM space_members WHERE end_user_id=?").get(id) !== undefined;
   const roleOf = (id: string) => (db.prepare("SELECT role FROM space_members WHERE end_user_id=?").get(id) as { role: string }).role;
   const audits = () => db.prepare("SELECT event_type,actor_id,resource_id,event_data FROM audit_log").all() as Array<Record<string, string>>;
-  return { patch, roleOf, audits };
+  return { patch, act, roleOf, suspendedOf, exists, audits };
 }
 
 describe("PATCH /spaces/:spaceId/memberships/:endUserId", () => {
@@ -96,5 +104,66 @@ describe("PATCH /spaces/:spaceId/memberships/:endUserId", () => {
     const h = await harness([["owner", "owner"], ["bob", "member"]]);
     expect(await (await h.patch("owner", "bob", "member")).json()).toEqual({ end_user_id: "bob", role: "member", changed: false });
     expect(h.audits()).toEqual([]);
+  });
+});
+
+describe("decideMemberRemoval", () => {
+  const base = { actorId: "a", targetId: "t", activeOwnerCount: 2 } as const;
+  it("lets owners and admins remove members but not owners unless owner", () => {
+    expect(decideMemberRemoval({ ...base, actorRole: "admin", targetRole: "member" })).toEqual({ ok: true });
+    expect(decideMemberRemoval({ ...base, actorRole: "admin", targetRole: "owner" }))
+      .toEqual({ ok: false, status: 403, error_code: "owner_required_for_owner_change" });
+    expect(decideMemberRemoval({ ...base, actorRole: "owner", targetRole: "owner" })).toEqual({ ok: true });
+  });
+  it("never removes or suspends the last active owner", () => {
+    expect(decideMemberRemoval({ ...base, actorRole: "owner", targetRole: "owner", activeOwnerCount: 1 }))
+      .toEqual({ ok: false, status: 409, error_code: "last_owner_required" });
+  });
+  it("refuses self-targeting and non-managers", () => {
+    expect(decideMemberRemoval({ actorId: "a", targetId: "a", actorRole: "owner", targetRole: "owner", activeOwnerCount: 2 }))
+      .toEqual({ ok: false, status: 403, error_code: "use_leave_route" });
+    expect(decideMemberRemoval({ ...base, actorRole: "member", targetRole: "member" }))
+      .toEqual({ ok: false, status: 403, error_code: "owner_or_admin_required" });
+    expect(decideMemberRemoval({ ...base, actorRole: "owner", targetRole: null }))
+      .toEqual({ ok: false, status: 404, error_code: "member_not_found" });
+  });
+});
+
+describe("DELETE and suspend /spaces/:spaceId/memberships/:endUserId", () => {
+  it("removes a member and writes one audit row", async () => {
+    const h = await harness([["owner", "owner"], ["bob", "member"]]);
+    const response = await h.act("DELETE", "owner", "bob");
+    expect(response.status).toBe(200);
+    expect(h.exists("bob")).toBe(false);
+    expect(h.audits()).toEqual([expect.objectContaining({ event_type: "space_member_removed", actor_id: "owner", resource_id: "s1:bob" })]);
+  });
+
+  it("suspends a member, keeps the row, and is idempotent", async () => {
+    const h = await harness([["owner", "owner"], ["bob", "member"]]);
+    expect(await (await h.act("POST", "owner", "bob", "/suspend")).json()).toEqual({ end_user_id: "bob", suspended: true, changed: true });
+    expect(h.suspendedOf("bob")).not.toBeNull();
+    expect(await (await h.act("POST", "owner", "bob", "/suspend")).json()).toEqual({ end_user_id: "bob", suspended: true, changed: false });
+    expect(h.audits().filter(a => a.event_type === "space_member_suspended")).toHaveLength(1);
+  });
+
+  it("refuses removing the last owner and leaves the row and audit untouched", async () => {
+    const h = await harness([["owner", "owner"], ["bob", "member"]]);
+    const refused = await h.act("DELETE", "bob", "owner");
+    expect(refused.status).toBe(403);
+    expect(h.exists("owner")).toBe(true);
+    expect(h.audits()).toEqual([]);
+  });
+
+  it("lets an admin remove a member but not suspend an owner", async () => {
+    const h = await harness([["owner", "owner"], ["adm", "admin"], ["bob", "member"]]);
+    expect((await h.act("DELETE", "adm", "bob")).status).toBe(200);
+    expect((await h.act("POST", "adm", "owner", "/suspend")).status).toBe(403);
+    expect(h.suspendedOf("owner")).toBeNull();
+  });
+
+  it("refuses a self-targeting removal", async () => {
+    const h = await harness([["owner", "owner"], ["bob", "member"]]);
+    expect((await h.act("DELETE", "owner", "owner")).status).toBe(403);
+    expect(h.exists("owner")).toBe(true);
   });
 });

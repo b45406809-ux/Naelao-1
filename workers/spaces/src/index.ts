@@ -4,7 +4,7 @@ import { applyTemplateRuntimeProfiles, attachBlueprintRuntimeProfiles, evaluateT
 import { buildResourceRequirementPreview, decideTemplateResourceProposal, parseResourceProposalDecision, proposalsFromRequirements, templateResourceRequirementsEnabled } from "./template-resource-requirements.js";
 import { registerSpaceCoordinationRoutes } from "./routes/space-coordination.js";
 import { registerSpaceProvisioningRetryRoute } from "./routes/space-provisioning-retry.js";
-import { registerMemberRoleRoutes } from "./member-role-change.js";
+import { registerMemberRemovalRoutes, registerMemberRoleRoutes } from "./member-role-change.js";
 import { registerChatRetentionRoutes, sweepChatRetention } from "./chat-retention.js";
 import { attachDepartmentLeads, parseLeadPatch, setDepartmentLead } from "./department-leads.js";
 import { registerInternalReconcileRoutes } from "./routes/internal-reconcile.js";
@@ -572,6 +572,7 @@ registerAssistantVoiceRoutes(app);
 registerSpaceCoordinationRoutes(app);
 registerSpaceProvisioningRetryRoute(app);
 registerMemberRoleRoutes(app);
+registerMemberRemovalRoutes(app);
 registerChatRetentionRoutes(app);
 registerInternalReconcileRoutes(app);
 
