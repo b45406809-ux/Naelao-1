@@ -118,11 +118,13 @@ describe("deferred OpenRouter price reconciliation", () => {
     const jobs = new Map<string, unknown>([["llm-deferred-price:run-3", { ...job, status: "awaiting_settlement", actualTokens: 100,
       rateCardVersion: "test-card", nextAttemptAt: 0 }]]);
     let settlementCalls = 0;
+    const settlementBodies: Array<Record<string, unknown>> = [];
     let reprices = 0;
     const billingFetch = vi.fn(async (request: Request) => {
       const path = new URL(request.url).pathname;
       if (path.endsWith("/settle")) {
         settlementCalls++;
+        settlementBodies.push(await request.clone().json() as Record<string, unknown>);
         return settlementCalls === 1 ? Response.json({ error_code: "temporary" }, { status: 503 }) : Response.json({ settled: true, max_charge_micros: 15_000 });
       }
       if (path.endsWith("/reprice")) { reprices++; return Response.json({ repriced: true }); }
@@ -144,6 +146,10 @@ describe("deferred OpenRouter price reconciliation", () => {
     await (createAgent() as unknown as { reconcileDeferredOpenRouterPrices(): Promise<void> }).reconcileDeferredOpenRouterPrices();
 
     expect(settlementCalls).toBe(2);
+    expect(settlementBodies).toEqual([1, 2].map(() => ({ run_id: "run-3", actual_tokens: 100,
+      model_id: "openrouter/vendor/model", rate_card_version: "test-card", input_tokens: 80, output_tokens: 20,
+      provider_generation_ids: ["gen-ghi-789"], price_missing: true })));
+    expect(settlementBodies[0]).not.toHaveProperty("cost_credits");
     expect(reprices).toBe(1);
     expect(generationFetch).toHaveBeenCalledOnce();
     expect(jobs.get("llm-deferred-price:run-3")).toMatchObject({ status: "settled", settledChargeMicros: 1_150 });
