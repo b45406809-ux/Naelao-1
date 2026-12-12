@@ -95,14 +95,16 @@ Model & context (Config, model picker, context meter, agent policy), Web preview
   `/p/[slug]/bots/[id]` is rewritten to the existing settings page (`projects/[projectId]`, with
   group, mention and guest sections). Hire a bot: the job-description wizard at `projects/all` with a
   drafted-plan step. (An earlier note here said these were missing; that was a route misread.)
-- [x] **LP7 — Workspace pages.** Knowledge, Workflows, Apps, Discover, Analytics, Usage, Spaces,
+- [ ] **LP7 — Workspace pages.** Knowledge, Workflows, Apps, Discover, Analytics, Usage, Spaces,
   Settings, Activity, Files, Login. Checked 2026-12-12: all routes exist (Apps is `/connectors`,
   Activity is `/notifications`, Login is `/p/[slug]/login`). **Blocked: Files versions and restore**
   (the Files board's restore list). Corrected 2026-12-12: the canonical coordinator already has
   `/v1/history` and `/v1/revision-restore`; what is missing is a user-facing route and the shell UI.
   Versions exist only for canonical projects; legacy R2 projects have no history.
-  **Resume condition:** owner approves [the Files versioning spec](../specs/naelao-files-versioning-spec.md)
-  (answers to questions A–C). Until then `/files` shows the existing honest note.
+  **Status 2026-12-12:** owner approved the [Files versioning spec](../specs/naelao-files-versioning-spec.md)
+  (rulings A–C recorded there). Step 1 done at `a8d72bd`: read-only history route behind
+  `WORKSPACE_VERSIONS_ENABLED` (off). **Remaining:** 2 restore route, 3 migrate-on-view POST (admin only, per the
+  spec ruling), 4 shell Versions panel, 5 staging journey. Until then `/files` shows the existing honest note.
 - [x] **LP8 — Mobile pass.** Each page against its `M*` board at 390 px; touch targets ≥ 44 px.
 - [ ] **LP9 — Staging acceptance.** `infra/scripts/shell-screenshot.mjs` and
   `shell-mobile-check.mjs` captures of every route on staging, compared with the boards; browser
