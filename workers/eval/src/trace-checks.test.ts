@@ -9,6 +9,7 @@ describe("trace-check grading", () => {
     expect(isValidTraceCheck({ type: "verified_after_write", write: "write", verify: [] })).toBe(false);
     expect(isValidTraceCheck({ type: "answer_matches", pattern: "x".repeat(201) })).toBe(false);
     expect(isValidTraceCheck({ type: "answer_matches", pattern: "ok" })).toBe(true);
+    expect(isValidTraceCheck({ type: "cited_urls_fetched" })).toBe(true);
   });
 
   it("scores calls, write verification, answer, fabrication, and secret checks", () => {
@@ -58,5 +59,17 @@ describe("trace-check grading", () => {
     const grade = gradeTrace([{ type: "reached_answer" }], [null as never], { answer: "" });
     expect(grade.score).toBe(0);
     expect(gradeTrace([{ type: "called_tool", name: "safe" }], [{ seq: 1, phase: "run", name: 7 } as never], { answer: "" }).score).toBe(0);
+  });
+
+  it("requires every answer citation to match a URL returned by a successful fetch_page", () => {
+    const check: TraceCheck[] = [{ type: "cited_urls_fetched" }];
+    const source = "https://docs.example.test/guide";
+    const fetchStep = { seq: 1, phase: "run", name: "fetch_page", ok: true, output: JSON.stringify({ url: source, content: "fixture" }) };
+    const trace = [fetchStep];
+    expect(gradeTrace(check, trace, { answer: `Source: ${source}#section.` }).score).toBe(10);
+    expect(gradeTrace(check, trace, { answer: "Source: https://docs.example.test/other" }).score).toBe(0);
+    expect(gradeTrace(check, [{ ...fetchStep, ok: false }], { answer: `Source: ${source}` }).score).toBe(0);
+    expect(gradeTrace(check, [{ ...fetchStep, name: "browser.navigate" }], { answer: `Source: ${source}` }).score).toBe(0);
+    expect(gradeTrace(check, trace, { answer: "No source URL included." }).score).toBe(0);
   });
 });
