@@ -45,6 +45,7 @@ PLATFORM_APEX = "naelao.com"
 ENVIRONMENT = "development"
 UNIFIED_WORKSPACE_ENABLED = "false"
 WORKSPACE_DUAL_READ_ENABLED = "false"
+WORKSPACE_VERSIONS_ENABLED = "false"
 PROJECT_MEMORY_RETENTION_ENABLED = "false"
 SUBSPACE_RESOURCE_LINKS_ENABLED = "false"
 TEMPLATE_RESOURCE_REQUIREMENTS_ENABLED = "false"
@@ -220,7 +221,7 @@ service = "naelao-knowledge"
 # wrangler does NOT merge [env.X].vars with the top-level [vars] block — it replaces it
 # entirely, so PRODUCT_SHELL_URL must be repeated here or it's undefined in staging. Override
 # with the real staging shell URL once one is deployed.
-vars = { PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", QA_SEED_ENABLED = "true", PRODUCT_SHELL_URL = "https://staging-app.naelao.com", UNIFIED_WORKSPACE_ENABLED = "false", WORKSPACE_DUAL_READ_ENABLED = "false", PROJECT_MEMORY_RETENTION_ENABLED = "false", SUBSPACE_RESOURCE_LINKS_ENABLED = "false", TEMPLATE_RESOURCE_REQUIREMENTS_ENABLED = "false", TEMPLATE_RUNTIME_PROFILE_ENABLED = "false", PLAN_GATING_ENFORCED = "false", PLAN_CHANGE_SELF_SERVE_ENABLED = "false", PLATFORM_OPERATOR_ORG_IDS = "2201442e-6e71-404f-834b-6add4fe8d84b" }
+vars = { PLATFORM_APEX = "naelao.com", ENVIRONMENT = "staging", QA_SEED_ENABLED = "true", PRODUCT_SHELL_URL = "https://staging-app.naelao.com", UNIFIED_WORKSPACE_ENABLED = "false", WORKSPACE_DUAL_READ_ENABLED = "false", WORKSPACE_VERSIONS_ENABLED = "true", PROJECT_MEMORY_RETENTION_ENABLED = "false", SUBSPACE_RESOURCE_LINKS_ENABLED = "false", TEMPLATE_RESOURCE_REQUIREMENTS_ENABLED = "false", TEMPLATE_RUNTIME_PROFILE_ENABLED = "false", PLAN_GATING_ENFORCED = "false", PLAN_CHANGE_SELF_SERVE_ENABLED = "false", PLATFORM_OPERATOR_ORG_IDS = "2201442e-6e71-404f-834b-6add4fe8d84b" }
 
 [[env.staging.services]]
 binding = "BILLING_WORKER"
@@ -243,7 +244,7 @@ service = "naelao-knowledge-staging"
 # worker use bare `wrangler deploy` (top-level [vars]), not --env production (item 83's own
 # documented convention for naelao-agents applies here too) — kept in sync anyway so a future
 # --env production deploy doesn't silently regress to an empty PRODUCT_SHELL_URL.
-vars = { PLATFORM_APEX = "naelao.com", ENVIRONMENT = "production", QA_SEED_ENABLED = "false", PRODUCT_SHELL_URL = "https://app.naelao.com", UNIFIED_WORKSPACE_ENABLED = "false", WORKSPACE_DUAL_READ_ENABLED = "false", PROJECT_MEMORY_RETENTION_ENABLED = "false", SUBSPACE_RESOURCE_LINKS_ENABLED = "false", TEMPLATE_RESOURCE_REQUIREMENTS_ENABLED = "false", TEMPLATE_RUNTIME_PROFILE_ENABLED = "false", PLAN_GATING_ENFORCED = "false", PLAN_CHANGE_SELF_SERVE_ENABLED = "false", PLATFORM_OPERATOR_ORG_IDS = "2201442e-6e71-404f-834b-6add4fe8d84b" }
+vars = { PLATFORM_APEX = "naelao.com", ENVIRONMENT = "production", QA_SEED_ENABLED = "false", PRODUCT_SHELL_URL = "https://app.naelao.com", UNIFIED_WORKSPACE_ENABLED = "false", WORKSPACE_DUAL_READ_ENABLED = "false", WORKSPACE_VERSIONS_ENABLED = "false", PROJECT_MEMORY_RETENTION_ENABLED = "false", SUBSPACE_RESOURCE_LINKS_ENABLED = "false", TEMPLATE_RESOURCE_REQUIREMENTS_ENABLED = "false", TEMPLATE_RUNTIME_PROFILE_ENABLED = "false", PLAN_GATING_ENFORCED = "false", PLAN_CHANGE_SELF_SERVE_ENABLED = "false", PLATFORM_OPERATOR_ORG_IDS = "2201442e-6e71-404f-834b-6add4fe8d84b" }
 
 [[env.production.services]]
 binding = "BILLING_WORKER"

@@ -17,6 +17,7 @@ import { createBlackboardRequestIfPublished, retireProjectCoordination, unpublis
 import { Hono, type Context } from "hono";
 import { errorResponse, requestId, notFound, requireInternalHmac, mintInternalToken, verifyInternalToken, forbidden, mintLocalTunnelToken, readBoundedRequestBytes, readBoundedRequestText, readBoundedResponseJson, readBoundedResponseText, RequestBodyTooLargeError, verifyQaSeedRequest, isQaLabTenant } from "@naelao/http";
 import { readWorkspaceCompat } from "./workspace-compat.js";
+import { serveWorkspaceHistory } from "./workspace-versions.js";
 import { verifyWorkspaceDualRead } from "./workspace-dual-read.js";
 import { getDOName, signHmac, verifyHmac } from "@naelao/crypto";
 import { normalizePreferredLanguage, resolveFileContentType, validateScheduledQuietHours } from "@naelao/types";
@@ -138,6 +139,8 @@ export interface Env {
   PLAN_CHANGE_SELF_SERVE_ENABLED?: string;
   /** Opt-in bounded hash-only verification; does not change the read source. */
   WORKSPACE_DUAL_READ_ENABLED?: string;
+  /** Files versioning read/restore (spec §5). Off unless explicitly enabled per environment. */
+  WORKSPACE_VERSIONS_ENABLED?: string;
   PROJECT_MEMORY_RETENTION_ENABLED?: string;
   PLATFORM_SECRET: string;
   QA_SEED_ENABLED?: string;
@@ -7771,6 +7774,27 @@ async function readWorkspaceObject(obj: R2ObjectBody, relative: string, expected
   const contentType = resolveFileContentType(relative, expected?.contentType ?? obj.httpMetadata?.contentType);
   return Response.json({ path: relative, size: obj.size, content_type: contentType, ...encodeWorkspaceFileContent(new Uint8Array(bytes), contentType) });
 }
+// Files versioning, read side (spec §3.1). Members may read history, the same as they may read files.
+app.use("/spaces/:spaceId/projects/:projectId/workspace/history", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
+app.use("/spaces/:spaceId/projects/:projectId/workspace/history", requireSpaceMembership({ GET: "member" }));
+app.get("/spaces/:spaceId/projects/:projectId/workspace/history", async (c) => {
+  const { spaceId, projectId } = c.req.param();
+  const identity = getCallerIdentity(c);
+  const tenantId = c.req.header("x-naelao-tenant-id") ?? identity.tenantId;
+  if (!tenantId || !identity.userId || !c.env.AGENTS_WORKER) return c.json({ error_code: "workspace_versions_unavailable" }, 503);
+  const stub = await spaceDoStub(c.env, spaceId, tenantId);
+  const access = await forwardToSpaceDO(stub, `/projects/${encodeURIComponent(projectId)}?viewer_id=${encodeURIComponent(identity.userId)}`, "GET");
+  if (!access.ok) return new Response(access.body, { status: access.status, headers: { "content-type": "application/json" } });
+  const scope = { tenantId, spaceId, projectId, jurisdiction: c.env.DATA_JURISDICTION === "eu" ? "eu" as const : "global" as const };
+  return serveWorkspaceHistory(new URL(c.req.url).searchParams, {
+    enabled: c.env.WORKSPACE_VERSIONS_ENABLED === "true",
+    fetchHistory: async (query) => c.env.AGENTS_WORKER!.fetch(new Request("http://agents-worker/internal/workspaces/history", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-naelao-tenant-id": tenantId, "x-naelao-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, tenantId) },
+      body: JSON.stringify({ scope, ...query }),
+    })),
+  });
+});
 app.use("/spaces/:spaceId/projects/:projectId/workspace/files", requireInternalHmac((c) => (c as unknown as { env: Env }).env.PLATFORM_SECRET));
 app.use("/spaces/:spaceId/projects/:projectId/workspace/files", requireSpaceMembership({ GET: "member" }));
 app.get("/spaces/:spaceId/projects/:projectId/workspace/files", async (c) => {
