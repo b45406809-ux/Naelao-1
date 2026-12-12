@@ -26,12 +26,16 @@ jobs:
     if: ${{ inputs.confirm == 'arm-private-w0-staging' && github.ref == 'refs/heads/dot/w0-seed-preflight-20261212' }}
     runs-on: ubuntu-latest
     environment: staging
-    timeout-minutes: 3
+    timeout-minutes: 12
     steps:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: Prepare the pinned staging log client
+        if: ${{ inputs.phase == 'smoke' }}
+        run: npm install --prefix "$RUNNER_TEMP/w0-wrangler" --no-audit --no-fund wrangler@4.149.0
       - name: Verify exact deploy and arm one isolated staging tick
+        id: arm
         env:
           GH_TOKEN: ${{ github.token }}
           REQUESTED_PHASE: ${{ inputs.phase }}
@@ -89,5 +93,54 @@ jobs:
           const verified = await read(worker+"/bindings", cloudToken);
           if (!verified.success || !verified.result?.some(b=>b.name==="QA_SEED_RUN_REQUEST" && b.type==="secret_text"))
             throw new Error("staging_arm_binding_not_verified_no_retry");
+          if (phase === "smoke") (await import("node:fs")).appendFileSync(process.env.GITHUB_OUTPUT, "tick="+scheduledTime+"\n");
           console.log(JSON.stringify({environment:"staging", runner, deployRunId:runId, phase, scheduledTime, atUtc:new Date(scheduledTime).toISOString(), armed:true}));
           NODE
+      - name: Capture only the exact live seed receipt
+        if: ${{ inputs.phase == 'smoke' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
+          W0_TICK: ${{ steps.arm.outputs.tick }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/w0-receipt.cjs" <<'PARSER'
+          const readline = require("node:readline");
+          const batch = "w0-smoke-" + process.env.W0_TICK;
+          let receipt;
+          const events = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
+          function visit(value) {
+            if (typeof value === "string") {
+              if (value.startsWith("{") && value.includes(batch)) {
+                try { visit(JSON.parse(value)); } catch { /* discard unrelated or non-JSON events */ }
+              }
+              return;
+            }
+            if (!value || typeof value !== "object") return;
+            if (value.event === "w0_staging_qa_receipt" && value.batch === batch) {
+              const legs = Array.isArray(value.receipts) ? value.receipts
+                .filter(r => r && (r.name === "billing" || r.name === "artifact"))
+                .map(r => ({name:r.name,seeded:r.seeded === true,cleaned:r.cleaned === true,empty:r.empty === true})) : [];
+              receipt = {event:"w0_staging_qa_receipt",batch,cleanupOnly:value.cleanupOnly === true,
+                success:value.success === true,receipts:legs};
+              return;
+            }
+            for (const child of Object.values(value)) visit(child);
+          }
+          events.on("line", line => { try { visit(JSON.parse(line)); } catch { /* discard non-events */ } });
+          events.on("close", () => {
+            if (receipt) console.log(JSON.stringify(receipt));
+            if (!receipt || !receipt.success || receipt.cleanupOnly ||
+                JSON.stringify(receipt.receipts.map(r => r.name)) !== '["billing","artifact"]' ||
+                !receipt.receipts.every(r => r.seeded && r.cleaned && r.empty)) process.exitCode = 2;
+          });
+          PARSER
+          seconds=$(node -e 'const t=Number(process.env.W0_TICK);const s=Math.ceil((t+150000-Date.now())/1000);if(!Number.isSafeInteger(t)||s<1||s>585)process.exit(2);console.log(s)')
+          set +e
+          timeout --signal=INT "${seconds}s" "$RUNNER_TEMP/w0-wrangler/node_modules/.bin/wrangler" tail naelao-spaces-staging --format json 2>"$RUNNER_TEMP/w0-tail.stderr" | node "$RUNNER_TEMP/w0-receipt.cjs"
+          statuses=("${PIPESTATUS[@]}")
+          set -e
+          if [ "${statuses[1]}" -ne 0 ]; then
+            echo "Exact staging smoke receipt incomplete; tail exit ${statuses[0]}. Do not retry the seed without reconciliation."
+            exit 1
+          fi
