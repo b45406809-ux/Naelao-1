@@ -32,6 +32,7 @@ Contents
 - Part 10 — Domain specs D01–D24 (deep, per component)
 - Part 11 — Missing features (what users would leave for)
 - Part 12 — Execution order, checkpoints and the definition of done
+- [Part 24 — Shared Projects and reusable Bots](#part-24--shared-projects-and-reusable-bots) — W3 implementation and precedence
 - Appendix A — Component catalog (one row per source file, generated)
 - Appendix B — Sub-components inside the largest files (generated)
 - Appendix C — Every tracked file (`files.txt`, separate file)
@@ -46,6 +47,13 @@ Contents
 2. Read Part 12 for the wave order. Work wave by wave, domain by domain, leaf by leaf.
 3. For each leaf component in Part 10 run the **component method** (Part 2) to completion and record it.
 4. Never skip the recording step. An undocumented pass is a fail.
+
+#### Shared Projects precedence (2026-12-12)
+
+Read Part 24 before changing Bots, Groups, Project resources or run identity. It supersedes
+the permanent host, one Bot per Project and Bot-only naming assumptions wherever they occur,
+including D03, D04, D08, D10, Part 18 and the ladder addendum. Keep the ladder's engine,
+admission and metering rules. Apply Part 23 audience isolation within each Project.
 
 #### Supporting proposal and scope
 
@@ -148,26 +156,23 @@ Naelao lets anyone — a solo person, a shop, a company — create **bots** that
 their owner, answer customers on WhatsApp/phone/email/web, run on schedules, use tools (shell, code,
 browser, web search), connect to apps (MCP/connectors), remember what matters, plan multi-step goals
 and hand parts to worker roles, publish sites and files, and collaborate with other people's bots in
-**groups**. It runs on Cloudflare (Workers, Durable Objects, D1, R2, KV, Queues) with a Next.js shell
-app. All model calls go to OpenRouter; GLM 5.3 Flash is the default.
+**Projects**. Each Project keeps its chats, files, workflows and execution environment when
+Bots join or leave. It runs on Cloudflare (Workers, Durable Objects, D1, R2, KV, Queues) with
+a Next.js shell app. All model calls go to OpenRouter; GLM 5.3 Flash is the default.
 
 ### 1.2 The target model (owner decisions — fixed requirements)
 
-1. **Bot is the unit.** One job, one owner, its own files, apps, memory, settings and many chats.
-   UI/docs/public SDK wording moves to "bot" and "chat"; internal names (`project_id`) stay.
-2. **One owner per bot.** No project members or public projects. Ownership transfer with acceptance.
-   Space owners/admins keep oversight (settings, usage, pause, remove from groups) but cannot read
-   the owner's private chats.
-3. **Three chat kinds**: owner chat, group, customer chat. They replace the four `ThreadTier`s.
-4. **Groups**: a chat hosted by one bot; other bots (and their owners) are invited; bots answer on
-   @mention. Group creator picks a guest-access preset (read-only · add to shared files · edit a
-   named shared target · full). The joining bot's owner accepts. Effective access =
-   min(group preset, owner-accepted ceiling, bot's own grants, owner's current Space membership).
-   Side effects beyond the preset ask the bot's owner.
-5. **Billing — caller pays** by default; group host may fund a pool; bot owner sets a guest model and
+1. **Bots do work. Projects hold shared work.** A Bot retains its personal environment and
+   can participate in multiple Projects concurrently. Part 24 defines the two registry types.
+2. **One owner per Bot.** Keep Bots private, with accepted ownership transfer. Project
+   membership gives no access to a Bot's private chats. Keep Space oversight and pause controls.
+3. **Three chat kinds**: owner chat, Project chat (internal group kind), customer chat.
+4. **Projects** have a human owner, optional lead Bot, people and invited Bots. Keep mentions,
+   guest presets and Bot owner acceptance. Apply §24.3 before every effect.
+5. **Billing — caller pays** by default; Project owner may fund a pool; Bot owner sets a guest model and
    optional cheaper fallback; unaffordable without fallback → reply with price and balance, no run;
    bot→bot chains bill the originator with depth cap 3 and 5 bot replies per human message
-   (proposed defaults, changeable by the group host within platform maxima).
+   (proposed defaults, changeable by the Project owner within platform maxima).
 6. **Scheduled jobs**: job / current rules / source messages separate; limits are structured and
    enforced at the action gate; every change is a revision linked to a stable message id;
    tightening applies at once, loosening needs owner confirmation; only the job's owner changes it.
@@ -1386,6 +1391,8 @@ D04.M6 Collaboration memory
    defects.
 5. D04.W5 Server-side mention routing in the spaces message route; shared parser in `packages/agent-sdk`
    (unicode handles); client uses it for hints. Accept: A-D04-M3.4-1..3.
+**Part 24 amendment to steps 6–8.** Apply P24.01–20 to shared Projects. Host-specific behavior applies only to unmigrated Groups.
+
 6. D04.W6 Group host + guest presets + invite/accept + effective-access function at the action gate. Accept:
    M3.1–M3.3 tests.
 7. D04.W7 Caller-pays admission (with D10): reservation per caller, fallback model, price/balance reply. Accept:
@@ -6613,6 +6620,11 @@ Build these in wave W9 unless a domain section schedules them earlier. Each: why
 
 ### 12.1 Waves
 
+**W3 amendment (Part 24).** Preserve completed D03.W1–W3b. Before further host-dependent
+D04.W6–W8 work, follow §24.2–24.9 in order. Apply the same contracts to D03 lifecycle,
+D08 runtime and D10 billing work. Track individual P24 steps in the queue. Existing
+Group evidence covers legacy behavior only. Require §24.9 before closing shared Projects.
+
 The Execution Ladder addendum does not reorder this table or close any leaf. D10 metering/admission
 and the existing Part 15.5/22.4 gates remain prerequisites for eligible live ladder work.
 
@@ -6625,7 +6637,7 @@ condition.
 | W0 Lab | Seed tooling (4.4), fixture generators (3.4), spend ledger, Component Record template, scoreboard generator, journey runner extending `journeys.json`, CI job that fails if any production config enables `QA_SEED_ENABLED` | Everything else depends on it |
 | W1 Core loop | D06 agent loop + D08 tools + D08b web + D10 billing admission (per-step context, reservations, tool selection without hints, self-heal) | Every user task runs through it; known token waste |
 | W2 Trust | D14 security/approvals + D01 identity + D02 Spaces/membership isolation + D15 checked publication | Zero-leak guarantee before collaboration grows |
-| W3 Product model change | D03 bots (single owner, transfer, oversight) + D04 three chat kinds and groups + D10 caller-pays/pools/guest model + rename (bots/chats) | Owner decisions 1–5 |
+| W3 Product model change | D03 bots (single owner, transfer, oversight) + D04 Project chats + Part 24 shared Projects and reusable Bots + D10 caller-pays/pools/guest model | Owner decisions 1–5 |
 | W4 Memory & planning | D05 memory (deepest) + D07 planning/delegation + D17 templates/skills/extensions (group extensions: task board, leaderboard) | Flagship quality |
 | W5 Time & automation | D09 scheduled jobs (owner decision 6) + D18 notifications + D20 events/webhooks | Unattended work must be safe |
 | W6 Reach | D11 connectors + D12 channels + D12b email + D13 voice + D16 AgentPort | Customer-facing reliability |
@@ -10064,3 +10076,284 @@ session isolation mechanisms unverified. [Team Bot permissions and memory](https
   Use human sign-off for actual meeting admission, disclosure and audible
   phone behavior where model-free or automated provider evidence cannot
   establish it.
+
+## Part 24 — Shared Projects and reusable Bots
+
+**W3 requirement · 2026-12-12 · implementation pending.** A consultant creates a Project
+for each client and invites the same Bot to five clients. Each client gets a separate
+workspace, computer, history and automation. Two Bots working for one client can collaborate
+on the same files. Replacing either Bot leaves the client's work intact.
+
+### 24.1 Read this before implementing any step
+
+A Space contains private Bots and shared Projects. Both have a row in `projects`.
+Use **Bot** for the acting identity and **Project** for the shared environment in product copy.
+In code, distinguish the resource owner (`projectId`) from the performer (`actingBotId`).
+A Project has no personality, personal inbox, model identity, default agent or automatic
+reply behavior. It can exist with zero Bots. Never provision a placeholder Bot.
+
+| Example request | Resource projectId | actingBotId | Expected result |
+|---|---|---|---|
+| Alex works privately | alex | alex | Private files and private chat |
+| Alex works in Acme | acme | alex | Acme files and authorized Acme history |
+| Sam continues Alex's Acme task | acme | sam | Same files, separate session and attribution |
+| Alex works in Birch | birch | alex | Independent files, computer and session |
+| Acme runs an approved deterministic job | acme | absent | Named service identity with a current job grant |
+
+**Implement one numbered P24 step at a time.** Read §24.1, the current step and its
+referenced contracts. Start from the named symbol because line numbers move. Record the
+affected readers and writers, add the stated positive and negative cases, implement the
+smallest complete change and record the result under that ID in the queue per Part 12.
+Split multi-resource steps into one checkpoint per resource. A missing dependency keeps
+that operation disabled. Never substitute a host ID to make an old check pass.
+
+### 24.2 Registry and lifecycle
+
+**P24.01 — Inventory.** Start at `workers/spaces/src/do/SpaceDO.ts`. Trace create, list,
+get, patch, delete, archive, transfer, export and provisioning through the public routes
+and internal workers. Search for `default_agent_id`, `owner_user_id`, `created_by`,
+`host_bot_id`, `group_project_ids` and `project_members`. For each use of `project_id`
+label it resource, performer or both. Include non-null constraints, foreign keys, mirrored
+records and caches. Acceptance requires a file/symbol and intended replacement for each
+place that assumes a Project has a Bot. Preserve the D03.W2 owner checks, W3a retired
+member writes and W3b rejection of public Bots.
+
+**P24.02 — Type the registry.** Use the next available SpaceDO migration. Add
+`projects.entity_type` with allowed values `bot` and `shared_project`, default `bot`.
+Preserve existing IDs, kind, role, owner and agent bindings. Make agent binding optional
+for shared rows only. If a table rebuild is required, verify indexes, references and row
+counts before switching. Update projections and validators before enabling creation.
+Reject client attempts to change type. Existing Bot lists, model routing, mentions,
+templates and Bot counts must exclude shared rows. Verify upgrade from a populated old
+schema, fresh creation and restart. An unknown type must fail closed.
+
+**P24.03 — Create an empty Project.** Add a distinct `/shared-projects` collection under
+the existing authenticated Space API. POST takes a title and idempotency key. Derive the
+human owner from the authorized caller. Atomically create the private shared row, owner
+membership and first chat, or resume provisioning by the same key across stores. Bind the
+chat to the shared ID. Return the same IDs on identical retry, reject changed input under
+the same key. Do not require a host, create an agent or start billable compute. GET lists
+only authorized Projects. Reject a Bot ID on this resource and a shared ID on Bot routes.
+Verify a zero-Bot Project can reopen after restart and expose no automatic replies.
+
+### 24.3 Membership and authority
+
+**P24.04 — Store one grant per Project and principal.** Add a separate membership store
+keyed by Space, shared Project, principal type (human or Bot) and principal ID. Keep a
+stable membership ID, role, status, inviter, requested preset and target, accepted ceiling,
+accepting owner, revision and timestamps. Enforce one active or pending grant per key.
+Index reverse lookup by principal. Keep invite history and revocations. Multiple chats
+in one Project use the same membership. Never reopen retired Bot member endpoints.
+
+| Principal | Allowed within current grants |
+|---|---|
+| Human owner | Manage policy, members, pool, archive and accepted ownership transfer |
+| Human admin | Manage delegated settings and invitations, never transfer ownership |
+| Human member | Read and contribute within assigned permissions |
+| Participating Bot | Perform authorized tasks and answer mentions |
+| Lead Bot | Coordinate authorized tasks and delegate within existing grants |
+
+**P24.05 — Invite and revoke.** Use Project-scoped invitations, acceptance, decline, leave,
+remove and lead selection. Validate same tenant and Space, active membership and Bot type.
+Only the invited human or current Bot owner can accept their invitation. Pending grants
+allow invitation metadata only. Recheck the owner on acceptance. Keep D04 read-only,
+add, named-target edit and full presets. Increased access needs fresh acceptance. Reductions
+apply immediately. Increment revision on changes. Reject stale writes. An optional lead
+is an accepted Bot member and can be replaced or removed. Removing it clears the lead.
+Transfer the single human owner only after the successor accepts. A Bot transfer suspends
+its prior grants pending reacceptance. Verify duplicate invitations, declined invitations,
+ownership races, removal of the last Bot and membership in five distinct Projects.
+
+**P24.06 — Centralize authorization.** Resolve the chat's Project server-side. Intersect
+Project policy, requested action and target, accepted ceiling, Bot grants, current Space
+rights, caller or scheduled authority and audience. Deny an empty intersection. Only
+request approval for a policy-permitted escalation. Bind approval to Project, performer,
+action, target, expiry and revisions. Recheck before effects, retries, delivery and resume.
+On revocation invalidate tickets, cached grants, live subscriptions and pending approvals.
+An old callback cannot restart work. Test a forged Project ID, a stale approval, a removed
+owner and a named-target write outside its path. All must cause zero effects.
+
+### 24.4 Execution and isolation
+
+**P24.07 — Resolve one trusted context.** In `workers/agents/src/index.ts`, trace
+`getAgentDO` and `resolveActorAddress`. In `workers/agents/src/do/NaelaoAgentDO.ts`
+trace `guest-authority` and `buildScriptEngineEnv`. Replace host equality checks on the
+new path with §24.3. Keep legacy checks on unmigrated threads. Use a discriminated
+server-side record equivalent to the following. Map existing field names explicitly.
+
+```ts
+type Performer =
+  | { kind: "bot"; actingBotId: string; agentId: string; botOwnerId: string }
+  | { kind: "service"; serviceId: string; jobGrantRevision: string };
+
+type RunScope = {
+  tenantId: string;
+  spaceId: string;
+  projectId: string; // owns resources
+  entityType: "bot" | "shared_project";
+  performer: Performer;
+  authorityId: string; // current caller grant or scheduled authorization
+  authorityRevision: string;
+  membership?: { id: string; revision: string }; // required for a shared Bot run
+  threadId?: string;
+  sessionId: string;
+  runId: string;
+  billingReservationId?: string; // required before a billable effect
+};
+```
+
+Resolve the agent from the acting Bot. Verify the thread, session, task and grant all
+belong to the selected scope. Derive the payer independently. Persist immutable IDs on
+queued work and reload current authority on execution. A private Bot run requires the
+same resource and acting Bot ID. A shared Bot run requires distinct IDs and an accepted
+membership. Service execution requires an explicit job grant and cannot impersonate a Bot.
+Exercise all five §24.1 rows plus swapped session, performer and tenant IDs.
+
+**P24.08 — Isolate concurrent sessions.** Partition mutable conversation state by
+tenant, Space, Project, performer, audience and session. Bind a session to one tuple at
+creation. Reject mismatched resume, stream subscription, cancel or approval. Do not use
+a Bot-wide mutable current Project. Route mentions to accepted members using server IDs.
+Apply D04 reply limits. Carry scope through child tasks, callbacks and Part 23 updates.
+Use fair scheduling under existing capacity limits. Queue excess runs visibly. Verify
+that halting Acme leaves Alex's Birch run and private chat responsive.
+
+**P24.09 — Bind each resource.** Complete each row independently. For every row write
+distinct private, Acme and Birch markers under identical names. Read through the real
+adapter, retry after reload and attempt access with a mismatched scope. Only the intended
+marker may be visible. Missing Project data returns empty or denied, never personal data.
+
+| Checkpoint | Binding and expected behavior |
+|---|---|
+| 09a Files | Pass the resource ID to WorkspaceScope, coordinator, versions, artifacts, exports and signed links. Use existing conflict detection for concurrent edits. |
+| 09b Compute | Reuse the execution ladder and project sandbox naming. Bind browser profiles, snapshots, restore, caches, mounts and cleanup to the resource. Apply the strictest applicable execution ceiling. |
+| 09c Tools | Resolve Project installations, business connections and credential references at use time. A Bot skill brings its instructions, never private secrets or ambient account access. |
+| 09d Memory | Separate reusable Bot instructions, shared Project knowledge and private Bot-in-Project notes keyed by both IDs. Filter retrieval before prompt assembly. Never learn client content into general Bot memory automatically. |
+| 09e Delivery | Authorize search, previews, notifications, live events, logs and recaps for the current audience. Hide unauthorized existence and status. Invalidate cached results on revision changes. |
+
+Two Bots in Acme share authorized files and the Project computer. Isolate per-run scratch
+state and serialize conflicting interactive control. A second writer sees a conflict or
+a new version. A second browser controller waits or receives a busy result. Five Projects
+must never share a browser profile, even when they use the same Bot.
+
+### 24.5 Workflows, schedules and billing
+
+**P24.10 — Move automation ownership.** Start with
+`workers/agents/src/workflows/workflow-host.ts`, especially
+`workflow_group_trigger_scope_mismatch` and `workflow_group_capabilities_only`.
+Keep legacy group extensions restricted. Add a separate shared Project authorization
+path. Load the definition and installation by resource, then resolve the assigned Bot
+and intersect declared operations with §24.3. Validate installation generation at
+dispatch and resume. Test a permitted file operation, an undeclared connector and an
+old generation. Only the first may execute.
+
+**P24.11 — Persist independent jobs.** Follow Part 18 and the project keys in
+`infra/migrations/0073_project_scoped_automation.sql`. Store definitions, triggers,
+source messages, checkpoints, outputs and receipts under the Project. Store the executor
+separately. Allow a named Bot, an explicitly authorized eligible role or a deterministic
+service grant. Persist the chosen executor before dispatch. If authority lapses, pause
+with a reason and require authorized reassignment. Never select a replacement silently
+for a named Bot. A retry retains the logical effect key across reassignment. Reconcile
+uncertain effects before replay. Verify offline dispatch, restart, duplicate triggers,
+removal mid-wait and resumption without duplicate delivery.
+
+**P24.12 — Preserve D10 accounting.** Keep caller-pays, optional funded pools, agreed
+guest models, fallback consent and chain limits. For unattended runs require the approved
+funding source. Bind reservations, usage and settlement to Project, actual performer,
+originator or service grant, payer and run. Preserve rate calculations and caps. Never
+charge the lead Bot by inference. Check pool exhaustion, concurrent reservations,
+cancellation and duplicate settlement. A single effect yields one charge, visible in
+both authorized views without doubling aggregate spend.
+
+### 24.6 Product surfaces
+
+**P24.13 — Navigation.** In `apps/shell/src` start with the Bots and Sessions pages,
+`BotGroupsList.tsx`, `BotSettingsPhoneTabs.tsx` and `projects/[projectId]/page.tsx`.
+Expose Bots and Projects as peers. Rename Group actions to New Project, Invite Bot,
+Join Project and Leave Project. Keep existing Bot URLs working. Give shared Projects a
+distinct route such as `/p/[slug]/shared-projects/[id]`. Resolve old links through the
+authorized migration mapping. Do not globally replace internal group keys or unrelated
+uses of “group”. Show a Bot's authorized Projects, roles, pending invitations, running
+work, schedules and approvals. Separate pending invites from active work.
+
+**P24.14 — Project canvas.** Reuse `ProjectCanvas.tsx` and `live/ChatCanvas.tsx`.
+Open on Chat with Tasks and Members immediately available. Keep mentions, shared board,
+votes, invitations and accessible phone switching. Provide Workspace, Files, Computer,
+Workflows, Schedules, Knowledge, Instructions, Skills, Extensions, Connectors, Credentials,
+Activity, Budget and Settings through the configurable tabs. Drive availability from
+current capabilities. Display execution progress, performer, approvals and cancellation
+where the work occurs. Pass the shared ID to every resource panel. Keep Bot identity,
+personal model keys and personality controls on the Bot page. Verify desktop and phone,
+keyboard navigation, empty Project, read-only membership, direct URLs and two open
+Projects for the same Bot. Switching tabs must never retarget a pending action.
+
+### 24.7 Convert existing Groups
+
+**P24.15 — Dry run.** Inventory both legacy `group_project_ids` and current
+`bot_group_memberships` threads. Deduplicate by Space and thread. Reuse the SpaceDO
+legacy conversion and quarantine patterns. Record a unique source-to-destination map,
+phase, source revision, counts and reason for each skipped item. Resolve a single
+accepted host and verified current human owner. Quarantine missing, disputed or stale
+ownership, incompatible grants and unresolved funding. Leave these Groups on the
+legacy path. Never guess from the first participant. Dry run writes no live grants.
+
+**P24.16 — Copy and reconcile.** Allocate one shared ID per eligible Group. Assign the
+verified owner and make the former host the initial removable lead. Preserve chat and
+message IDs, board tasks, votes, member statuses, accepted ceilings, invitations and
+audit history. Map existing Bot owners' visibility without granting wider human access.
+Keep pending invites pending. Preserve pool balances and ledger references exactly once.
+Reauthorize installations and schedules before activation. Create a clean environment.
+Only explicitly shared assets may move with verified provenance and access. Never copy
+the host's personal workspace, cookies, memory, keys or unrelated jobs.
+
+**P24.17 — Cut over once.** Drain or fence old writers and dispatchers. Recheck source
+revision and reconcile IDs, counts, permissions and balances. Atomically switch the
+authoritative routing pointer after all stores acknowledge readiness. Invalidate old
+tickets and caches. Keep one writable destination. Repeat after interruption at each
+phase and require identical IDs, balances and effect counts. Before cutover discard
+only staged copies. After cutover disable execution and preserve new writes for repair.
+Never route new Project data back into the former host. Verify old links, host removal
+and archive after conversion.
+
+### 24.8 Lifecycle and rollout
+
+**P24.18 — Close the lifecycle.** Archive blocks new dispatch, pauses schedules, revokes
+interactive sessions and reconciles outstanding effects. Restore rechecks current grants
+before resuming. Delete follows existing retention, legal hold, export and erasure rules
+for the selected resource only. Removing a Bot preserves Project artifacts and history,
+revokes its access and pauses dependent jobs. Removing a Project preserves personal Bots
+and every other Project. Test both directions, including transferred ownership.
+
+**P24.19 — Stage by Space.** Enable schema reads first, then creation and scoped execution
+for isolated fixtures, then the canvas, then eligible legacy conversions in bounded batches.
+Keep independent switches for new creation, execution and conversion. A switch must
+never bypass access checks. Stop expansion on a scope mismatch, leaked marker, duplicate
+effect, missing history or ledger discrepancy. Record affected IDs and last safe phase
+without client content. Follow existing deployment and release gates.
+
+### 24.9 Required end-to-end evidence
+
+**P24.20 — Five clients, one Bot.** Use provider-free fixtures first. Seed Alex, Sam,
+five Projects A–E, a private Alex chat and a second tenant. Give each a different marker,
+an identically named file, knowledge item, mock business account and browser cookie.
+Grant Alex access to all five and Sam limited access to A. Add a pending Bot in B.
+
+1. Start five Alex runs behind a barrier with simulated capacity for five. Record five
+   overlapping intervals, distinct sessions and resource IDs. Ask Alex privately for
+   status while they run. Verify only authorized summaries return.
+2. Have Sam continue a task in A. Verify shared results and separate private notes.
+   Race two edits to one version. Require an explicit conflict or safe version history.
+3. Pause B, revoke Alex in C while an approval waits, restart D during a scheduled
+   workflow and deliver E's callback twice. A continues, B stays paused, C cannot act,
+   D resumes under current authority and E produces one effect and one settlement.
+4. Attempt cross-tenant reads, swapped tickets, stale links and pending-member actions.
+   Inspect prompts, search, files, memory, browser, receipts, event streams, notifications
+   and logs for foreign markers. Require zero unauthorized results or side effects.
+5. Repeat with capacity below five. Verify visible queuing, bounded resource use and
+   eventual progress. Measure wait time, private-chat latency and cost per completed run.
+6. Convert a populated Group twice, replace its lead, then remove its last Bot. Reopen
+   its chats, files and workflows as owner. Invite a successor and resume one paused job.
+   Confirm no private host data was imported and no other Project changed.
+
+Record fixture IDs, revisions, expected versus actual results, evidence paths and remaining
+gaps per Part 12. Distinguish simulated overlap from verified live capacity. A label change,
+successful migration or passing private Bot suite alone cannot close this requirement.
