@@ -184,6 +184,46 @@ describe("llm reservation trim", () => {
       .toEqual({ quantity: 37, decision: "charged_after_release" });
   });
 
+  it("settles a released reservation from canonical micros once with attribution and replay dedupe", async () => {
+    const db = makeDb();
+    const attribution = { project_id: "project-late", chat_id: "chat-late", payer_id: "org-a", originator_user_id: "user-late" };
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/reserve", {
+      reservation_id: "released-micros:1", run_id: "released-micros", space_id: "s", estimated_tokens: 100,
+      max_charge_micros: 10_000, ...attribution,
+    })).status).toBe(201);
+    expect((await post(db, "/internal/usage/llm-tokens/reservations/release", { run_id: "released-micros" })).body)
+      .toMatchObject({ released: true });
+
+    const events: Record<string, unknown>[] = [];
+    const receipt = { run_id: "released-micros", actual_tokens: 37, input_tokens: 30, output_tokens: 7,
+      model_id: "openrouter/example/model", charge_micros: 5_750, rate_card_version: "test-card" };
+    const settled = await post(db, "/internal/usage/llm-tokens/reservations/settle", receipt, events);
+    expect(settled).toMatchObject({ status: 200, body: { settled: true, charge_micros: 5_750,
+      price_status: "priced", max_charge_micros: 10_000, deduplicated: false } });
+    expect(db.db.prepare("SELECT status FROM llm_token_reservations WHERE id='released-micros:1'").get())
+      .toEqual({ status: "settled" });
+    expect(db.db.prepare(`SELECT project_id,chat_id,payer_id,originator_user_id,quantity,unit,rate_card_version,cost_credits,
+      charge_micros,provider_cost_micros,price_status,decision FROM usage_events WHERE run_id='released-micros'`).get())
+      .toEqual({ project_id: "project-late", chat_id: "chat-late", payer_id: "org-a", originator_user_id: "user-late",
+        quantity: 37, unit: "tokens", rate_card_version: "test-card", cost_credits: null, charge_micros: 5_750,
+        provider_cost_micros: null, price_status: "priced", decision: "charged_after_release" });
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ type: "meter", event_id: "llm-run:released-micros",
+      project_id: "project-late", chat_id: "chat-late", payer_id: "org-a", originator_user_id: "user-late",
+      quantity: 37, unit: "tokens", charge_micros: 5_750, payer_kind: "plan_quota", decision: "charged_after_release" });
+    expect(db.db.prepare("SELECT usage_event_id,payer_kind,payer_id,charge_micros FROM credit_wallet_usage_ledger").all())
+      .toEqual([{ usage_event_id: "llm-run:released-micros", payer_kind: "space_wallet", payer_id: "org-a", charge_micros: 5_750 }]);
+
+    const replay = await post(db, "/internal/usage/llm-tokens/reservations/settle", receipt, events);
+    expect(replay).toMatchObject({ status: 200, body: { settled: true, deduplicated: true,
+      actual_tokens: 37, max_charge_micros: 10_000 } });
+    expect(db.db.prepare("SELECT COUNT(*) AS count FROM usage_events WHERE run_id='released-micros'").get())
+      .toEqual({ count: 1 });
+    expect(events).toHaveLength(1);
+    expect(db.db.prepare("SELECT COUNT(*) AS count FROM credit_wallet_usage_ledger WHERE usage_event_id='llm-run:released-micros'").get())
+      .toEqual({ count: 1 });
+  });
+
   it("settles concurrent duplicate receipts once and sends one meter event", async () => {
     const db = makeDb();
     await post(db, "/internal/usage/llm-tokens/reservations/reserve", { reservation_id: "parallel-settle:1", run_id: "parallel-settle", space_id: "s", estimated_tokens: 500 });
