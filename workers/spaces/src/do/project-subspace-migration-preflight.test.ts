@@ -285,9 +285,10 @@ describe("project to subspace migration preflight", () => {
     expect(childProject.status, await childProject.clone().text()).toBe(201);
     const childListAfterCreate = await space.fetch(
       new Request(
-        `https://space/projects?space_id=root&subspace_id=${encodeURIComponent(result.subspace_id)}`
+        `https://space/projects?space_id=root&subspace_id=${encodeURIComponent(result.subspace_id)}&viewer_id=owner`
       )
     );
+    // D03.W3b: new bots are private to their owner, so the owner's listing is the one that includes them.
     expect(await childListAfterCreate.json()).toMatchObject({ count: 2 });
 
     storage.sql.exec(

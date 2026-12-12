@@ -35,19 +35,24 @@ describe("Project visibility + membership (§A1.17 Phase T1)", () => {
     expect(bobView.json.data).toHaveLength(0);
   });
 
-  it("a public project is visible to every viewer", async () => {
+  it("public visibility is retired (D03.W3b): create with public is refused, and a new bot is private by default", async () => {
     const doInstance = makeSpaceDO();
-    await call(doInstance, "/projects", "POST", { space_id: "space-1", name: "Team Docs", visibility: "public", created_by: "alice" });
+    const refused = await call(doInstance, "/projects", "POST", { space_id: "space-1", name: "Team Docs", visibility: "public", created_by: "alice" });
+    expect(refused.status).toBe(409);
+    expect(refused.json).toMatchObject({ error_code: "visibility_retired" });
 
+    await call(doInstance, "/projects", "POST", { space_id: "space-1", name: "Team Docs", created_by: "alice" });
     const bobView = await call(doInstance, "/projects?space_id=space-1&viewer_id=bob", "GET");
-    expect(bobView.json.data).toHaveLength(1);
+    expect(bobView.json.data).toHaveLength(0);
   });
 
-  it("with no viewer_id (legacy/internal callers), every project is returned regardless of visibility", async () => {
+  it("without a viewer or manager flag, private bots are not listed; the manager listing still returns them", async () => {
     const doInstance = makeSpaceDO();
     await call(doInstance, "/projects", "POST", { space_id: "space-1", name: "Private One", created_by: "alice" });
-    const listed = await call(doInstance, "/projects?space_id=space-1", "GET");
-    expect(listed.json.data).toHaveLength(1);
+    const anonymous = await call(doInstance, "/projects?space_id=space-1", "GET");
+    expect(anonymous.json.data).toHaveLength(0);
+    const manager = await call(doInstance, "/projects?space_id=space-1&space_manager=1", "GET");
+    expect(manager.json.data).toHaveLength(1);
   });
 
   it("the space owner/admin can see a private project even without being a project_member", async () => {
@@ -93,16 +98,17 @@ describe("Project visibility + membership (§A1.17 Phase T1)", () => {
     expect(added.status).toBe(410);
   });
 
-  it("a PATCH can flip visibility from private to public and back", async () => {
+  it("a PATCH cannot make a bot public, and moving it to private keeps it hidden from other members", async () => {
     const doInstance = makeSpaceDO();
     const created = await call(doInstance, "/projects", "POST", { space_id: "space-1", name: "Toggle", created_by: "alice" });
-    await call(doInstance, `/projects/${created.json.id}`, "PATCH", { visibility: "public" });
-    const bobView = await call(doInstance, "/projects?space_id=space-1&viewer_id=bob", "GET");
-    expect(bobView.json.data).toHaveLength(1);
+    const refused = await call(doInstance, `/projects/${created.json.id}`, "PATCH", { visibility: "public" });
+    expect(refused.status).toBe(409);
+    expect(refused.json).toMatchObject({ error_code: "visibility_retired" });
 
-    await call(doInstance, `/projects/${created.json.id}`, "PATCH", { visibility: "private" });
-    const bobViewAfter = await call(doInstance, "/projects?space_id=space-1&viewer_id=bob", "GET");
-    expect(bobViewAfter.json.data).toHaveLength(0);
+    const toPrivate = await call(doInstance, `/projects/${created.json.id}`, "PATCH", { visibility: "private" });
+    expect(toPrivate.status).toBe(200);
+    const bobView = await call(doInstance, "/projects?space_id=space-1&viewer_id=bob", "GET");
+    expect(bobView.json.data).toHaveLength(0);
   });
 });
 

@@ -10553,11 +10553,11 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         { status: 400 }
       );
     }
-    if (
-      body.visibility !== undefined &&
-      body.visibility !== "public" &&
-      body.visibility !== "private"
-    ) {
+    if (body.visibility === "public") {
+      // D03.W3b: bots are private to their owner and Space oversight; public visibility is retired.
+      return Response.json({ error_code: "visibility_retired", message: "Public bot visibility is retired; bots are private to their owner" }, { status: 409 });
+    }
+    if (body.visibility !== undefined && body.visibility !== "private") {
       return Response.json(
         {
           error_code: "bad_request",
@@ -10717,7 +10717,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         defaultAgentId,
         body.max_threads ?? 0,
         allowedAgentIdsJson,
-        body.visibility ?? (legacySharingRetired ? "private" : "public"),
+        "private",
         body.created_by ?? null,
         body.created_by ?? null,
         now,
@@ -12032,8 +12032,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         { error_code: "not_found", message: "Project not found" },
         { status: 404 }
       );
-    if (body.visibility === "public" && this.isLegacySharingRetired(existing.space_id)) {
-      return Response.json({ error_code: "legacy_sharing_retired", message: "Public bot visibility is retired in this Space" }, { status: 409 });
+    if (body.visibility === "public") {
+      // D03.W3b: public visibility is retired in every Space. Existing public rows are not rewritten here.
+      return Response.json({ error_code: "visibility_retired", message: "Public bot visibility is retired; bots are private to their owner" }, { status: 409 });
     }
     if ((existing as { role?: string | null }).role === "space" && (body.status === "archived" || body.visibility === "private")) {
       return Response.json(
@@ -12320,7 +12321,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       );
     }
     if (body.visibility !== undefined) {
-      if (body.visibility !== "public" && body.visibility !== "private") {
+      if (body.visibility !== "private") {
         return Response.json(
           {
             error_code: "bad_request",
