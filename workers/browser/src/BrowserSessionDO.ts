@@ -276,6 +276,9 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
           const resolved = await client.send("DOM.resolveNode", { backendNodeId: ref.backendNodeId });
           const objectId = resolved.object.objectId;
           if (!objectId) throw new Error("browser_observation_stale");
+          const navigation = action.type === "click"
+            ? page.waitForNavigation({ waitUntil: "domcontentloaded", timeout: 5_000 }).catch(() => undefined)
+            : undefined;
           try {
             const result = await client.send("Runtime.callFunctionOn", {
               objectId, returnByValue: true, userGesture: true,
@@ -283,6 +286,7 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
               arguments: [{ value: action.type }, { value: action.text ?? "" }, { value: action.value ?? "" }],
             });
             if (result.exceptionDetails) throw new Error("browser_action_failed");
+            if (navigation) await navigation;
           } finally { await client.send("Runtime.releaseObject", { objectId }).catch(() => undefined); }
         }
       }
@@ -303,7 +307,7 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
       const revision = crypto.randomUUID();
       const textPage = pagedObservationText(scrub(String(await page.evaluate("document.body?.innerText || ''"))), body.page ?? 1);
       const observation: BrowserObservation = { schema: 1, sessionId: body.scope.sessionId, revision, engine,
-        url: body.sensitiveNavigation || record.sensitiveNavigation ? new URL(page.url()).origin+new URL(page.url()).pathname : scrub(page.url()), title: scrub(await page.title()), text: textPage.text, textPage: textPage.page, hasMoreText: textPage.hasMore,
+        url: body.sensitiveNavigation || record.sensitiveNavigation ? new URL(page.url()).origin+new URL(page.url()).pathname : scrub(page.url()), title: scrub(await page.title()), text: textPage.text, textPage: textPage.page, hasMoreText: textPage.hasMore, textPaginationCapped: textPage.capped,
         elements: [], untrusted: true, capturedAt: Date.now(), expiresAt: Math.min(body.scope.expiresAt, Date.now() + 30_000),
         features: { interactive: engine === "chromium", pixelAccurate: engine === "chromium", persistentLogin: engine === "chromium" } };
       const tree = await client.send("Page.getFrameTree");

@@ -4,7 +4,7 @@ export function browserTextReceipt(output: unknown): unknown {
   if (!output || typeof output !== "object") return output;
   const source = output as Record<string, unknown>;
   const nested = source["result"] && typeof source["result"] === "object" ? source["result"] as Record<string, unknown> : source;
-  return { ...Object.fromEntries(["session_id", "observation_revision", "url", "elements", "engine", "features", "escalation_reason", "kind", "reason", "textPage", "hasMoreText"].filter(key => key in nested).map(key => [key, nested[key]])),
+  return { ...Object.fromEntries(["session_id", "observation_revision", "url", "elements", "engine", "features", "escalation_reason", "kind", "reason", "textPage", "hasMoreText", "textPaginationCapped"].filter(key => key in nested).map(key => [key, nested[key]])),
     accessibility_text: String(nested["accessibility_text"] ?? nested["text"] ?? "").slice(0, 1200), untrusted: true,
     ...(typeof nested["screenshot_path"] === "string" ? { screenshot_path: nested["screenshot_path"], screenshot_saved: true } : { screenshot_saved: false }) };
 }

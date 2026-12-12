@@ -13,13 +13,16 @@ export function pagedObservationText(
   value: string,
   page: number,
   pageSize = 1_200,
-): { text: string; page: number; hasMore: boolean } {
+  maxPages = 50,
+): { text: string; page: number; hasMore: boolean; capped: boolean } {
   const codePoints = Array.from(value);
   const start = (page - 1) * pageSize;
+  const hasMore = codePoints.length > start + pageSize;
   return {
     text: codePoints.slice(start, start + pageSize).join(""),
     page,
-    hasMore: codePoints.length > start + pageSize,
+    hasMore,
+    capped: hasMore && page >= maxPages,
   };
 }
 

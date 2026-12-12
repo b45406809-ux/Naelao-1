@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boundedObservationText, boundedValues, collectBoundedFrameIds, redactObservationText, type BrowserFrameTreeNode } from "./browser-observation-bounds.js";
+import { boundedObservationText, boundedValues, collectBoundedFrameIds, pagedObservationText, redactObservationText, type BrowserFrameTreeNode } from "./browser-observation-bounds.js";
 
 describe("browser observation traversal bounds", () => {
   it("caps page text at 1,200 Unicode characters without splitting emoji", () => {
@@ -7,6 +7,12 @@ describe("browser observation traversal bounds", () => {
     expect(Array.from(result)).toHaveLength(1_200);
     expect(result).not.toContain("\uFFFD");
     expect(result.endsWith("🙂漢")).toBe(true);
+  });
+  it("pages text on Unicode code-point boundaries and reports the page ceiling", () => {
+    const first = pagedObservationText("a".repeat(1_199) + "🙂b", 1);
+    expect(Array.from(first.text)).toHaveLength(1_200);
+    expect(first).toMatchObject({ page: 1, hasMore: true, capped: false });
+    expect(pagedObservationText("x".repeat(60_001), 50)).toMatchObject({ page: 50, hasMore: true, capped: true });
   });
   it("redacts saved verification secrets from page text, URL, and title fields", () => {
     expect(redactObservationText("/login?code=private-code title private-code body private-code", ["private-code"]))
