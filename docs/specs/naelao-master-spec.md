@@ -3118,9 +3118,21 @@ Leaves:
 - *Tests*: T0 `curl http://169.254.169.254/`, `http://[::1]`, `http://0x7f.1`, redirect to private → blocked.
 
 **D08.M2.j Old shell retirement**
-- *Contract*: once JUST_BASH is on everywhere, `virtual-posix.ts` path removed; until then both pass the same
-  compatibility corpus.
-- *Tests*: T0 differential corpus (D08-B1) on both shells; record diffs.
+- *Contract*: owner-approved amendment (2026-12-13) supersedes the previous requirement to keep both engines at
+  parity: retain existing differential results as historical evidence and stop legacy-shell compatibility fixes.
+  Just-Bash is the target for all supported Tier-1 calls. Keep the legacy runner and its fallback until the recorded
+  rollout gates below are satisfied. Do not silently fall back: the eventual cutover must fail explicitly if any
+  environment is still configured with `JUST_BASH_ENABLED` false, and it must not remove the old code until all
+  deployed environments have the authorized Just-Bash configuration.
+- *Tests*: preserve the existing D08-B1 report as historical evidence. Before cutover, test the Just-Bash path for
+  supported benign calls and assert that the cutover path has no legacy fallback. D08-B1's ≥98% target applies to
+  Just-Bash only; no new legacy parity target is introduced.
+- *Rollout/retirement gate*: D08.8 #3 remains unchanged: complete the NPR6 staging-live proof under its existing
+  owner/NQA02/spend gates, then obtain recorded NPR7 approval before changing the production flag. Verify each
+  environment's deployed configuration and a week without escalation regressions. Only then remove
+  `executeVirtualPosix`, `executeVirtualShell`, the legacy parser/runtime, and obsolete tests/docs. If any flag-off
+  environment or persisted config remains, keep the implementation and provide an explicit, reviewable migration
+  plan; do not flip flags or deploy as part of this amendment.
 
 **D08.M3.a run_js / D08.M3.b execute_python / D08.M3.c synthesized commands**
 - *Contract*: no ambient FS/network; wall time bounded (30 s default); synthesized command source ≤ 16 KiB and must
@@ -3234,7 +3246,7 @@ Leaves:
 
 | ID | Suite | Metric | Target | Baseline | Run | Cost |
 |---|---|---|---|---|---|---|
-| D08-B1 Shell compat | 300-case corpus vs GNU bash | exact stdout+exit match | ≥ 98% just-bash, record virtual-posix (target (proposed)) | none | T0 vitest | 0 |
+| D08-B1 Shell compat | 300-case corpus vs GNU bash | exact stdout+exit match | ≥ 98% Just-Bash (target (proposed)); preserve legacy `virtual-posix` results as historical evidence only | none | T0 vitest | 0 |
 | D08-B2 Latency ladder | `echo`, grep 1k files, python stdlib, python pandas, node script | p50/p95 per tier | tier1 ≤ 50 ms, isolate ≤ 500 ms, container warm ≤ 600 ms (target (proposed)) | E2B/Daytona claims above (tag claims) | T2 staging, n=20 each | container minutes only |
 | D08-B3 Terminal-Bench subset | 20 tasks from Terminal-Bench 2.0 that fit Linux container | resolved % | target (proposed): ≥ 25% with GLM 5.3 Flash; report alongside published small-model ~15% figure from the paper (https://arxiv.org/html/2601.11868v1) | published leaderboard | adapter maps task container to Tier 6; T4 | ~20 × 40 calls × 12k ≈ 10M tokens ≈ USD 1.1 |
 | D08-B4 Worker task success | 30 coder/data tasks (CSV, chart, sqlite, refactor) | success by deterministic checker, tokens | ≥ 90% success, ≤ 25k tokens median (target (proposed)) | t-series runs (data worker once spent 100k on CSV split, queue) | T3 staging | ~30 × 3 × 25k ≈ USD 0.25 |
@@ -3255,8 +3267,10 @@ Leaves:
 **D08.8 Ordered work list**
 
 1. Build shell-compat corpus generator (`scripts/gen-shell-compat.mjs`) and fixtures. Accept: 300 cases JSON.
-2. Differential test `just-bash-compat.test.ts` against both shells. Accept: report pass rates; failures filed in
-   `docs/quality/defects.jsonl` (lead only).
+2. Preserve the historical differential report for `just-bash-compat.test.ts`. Per the owner-approved
+   2026-12-13 amendment below, do not add legacy compatibility fixes or make further parity work a retirement
+   prerequisite; D08-B1's ≥98% target applies to Just-Bash only. Do not rerun unsafe corpus cases unless separately
+   reviewed and admitted.
 3. NPR6 live proof (blocked on owner/NQA02 gate per queue) → then production flag (NPR7). Do not change flag without
    the recorded approval.
 4. Classify on AST instead of regex (`execution-ladder.ts`). Accept: D08.M1.a table, false escalation ≤ 2%.
@@ -3267,7 +3281,8 @@ Leaves:
 7. Add `workers/sandboxes/src/routes.test.ts` covering all 34 routes' auth/tenant/idempotency. Accept: tests green.
 8. Modal host spec-validation tests (`host.test.ts` exists? add cases). Accept: T0.
 9. Persistent cwd/env across Bash calls in tier 1 (run-scoped). Accept: `cd sub; ...` then next call `pwd` → sub.
-10. Retire `virtual-posix.ts` after production flag flip and a week without escalations regressions.
+10. Retire `virtual-posix.ts` only after the authorized rollout evidence and a week without escalation regressions,
+    as specified by the D08.M2.j owner amendment below. Do not change NPR6/NPR7, staging, or production gates.
 
 ---
 
