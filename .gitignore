@@ -33,3 +33,9 @@ tests/.plan-state/
 
 # Claude Code helper-agent worktrees (temporary, never committed)
 .claude/worktrees/
+
+# W0 lab (master spec 4.1-4.2): E2E artifacts and per-run browser sign-in state
+artifacts/
+.env.qa-accounts
+.qa-storage-state/
+!.env.qa-accounts.example
