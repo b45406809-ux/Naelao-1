@@ -1293,18 +1293,16 @@
             },
             {
               "do": "click",
-              "text": "Bots",
-              "exact": true
-            },
-            {
-              "do": "click",
-              "selector": "button[aria-label=\"w0-j01 bot\"]"
+              "role": "button",
+              "name": "Bots",
+              "nth": "last"
             },
             {
               "do": "click",
               "role": "button",
-              "name": "Open chat with w0-j01 bot",
-              "exact": false
+              "name": "Chat with w0-j01 bot",
+              "exact": false,
+              "timeout_ms": 60000
             },
             {
               "do": "send_message",

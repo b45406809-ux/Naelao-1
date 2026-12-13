@@ -84,6 +84,7 @@ export function validateActions(actions) {
     if (a.do === "fill" && typeof a.value !== "string" && typeof a.secret !== "string") return `action_${i}_fill_value_missing`;
     if (a.do === "goto" && (typeof a.path !== "string" || !a.path.startsWith("/"))) return `action_${i}_goto_path_invalid`;
     if (a.do === "persona" && !["owner_a", "owner_b", "anonymous"].includes(a.name)) return `action_${i}_persona_unknown`;
+    if (a.nth !== undefined && a.nth !== "last" && !(Number.isInteger(a.nth) && a.nth >= 0)) return `action_${i}_nth_invalid`;
   }
   return null;
 }
@@ -120,8 +121,10 @@ export async function runCase({ journey, case: item }, { now = () => new Date() 
       log({ persona, session_refreshed: refreshed });
     }
   };
-  const locate = (a) => a.role ? page.getByRole(a.role, { name: a.name, exact: a.exact ?? true }).first()
-    : a.selector ? page.locator(a.selector).first() : page.getByText(a.text, { exact: a.exact ?? false }).first();
+  // `nth`: "last" or a 0-based index, for layouts that render the same control twice (phone tab bar + drawer).
+  const pick = (all, a) => a.nth === "last" ? all.last() : Number.isInteger(a.nth) ? all.nth(a.nth) : all.first();
+  const locate = (a) => pick(a.role ? page.getByRole(a.role, { name: a.name, exact: a.exact ?? true })
+    : a.selector ? page.locator(a.selector) : page.getByText(a.text, { exact: a.exact ?? false }), a);
   let step = -1;
   try {
     for (const a of item.actions) {

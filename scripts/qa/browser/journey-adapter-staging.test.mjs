@@ -10,6 +10,8 @@ test("validateActions accepts the vocabulary and rejects unknown or incomplete s
   assert.equal(validateActions([{ do: "persona", name: "owner_a" }, { do: "goto", path: "/" }]), null);
   assert.equal(validateActions([]), "actions_missing");
   assert.equal(validateActions([{ do: "teleport" }]), "action_0_unknown");
+  assert.equal(validateActions([{ do: "click", role: "button", name: "Bots", nth: "last" }]), null);
+  assert.equal(validateActions([{ do: "click", text: "x", nth: -1 }]), "action_0_nth_invalid");
   assert.equal(validateActions([{ do: "fill", selector: "#x" }]), "action_0_fill_value_missing");
   assert.equal(validateActions([{ do: "goto", path: "https://evil.example" }]), "action_0_goto_path_invalid");
   assert.equal(validateActions([{ do: "persona", name: "admin" }]), "action_0_persona_unknown");
