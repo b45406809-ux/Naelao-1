@@ -1,3 +1,5 @@
+import { validatePriceSchedule, type PriceSchedule, type PriceTier } from "@naelao/billing-core";
+
 /** Bounded OpenRouter key validation and public catalog adapter. Catalog membership is a
  * candidate list only: it does not prove that a particular key can invoke every listed model. */
 export interface OpenRouterModelCandidate {
@@ -11,6 +13,8 @@ export interface OpenRouterModelCandidate {
   contextLength?: number;
   promptPriceUsdPerToken?: number;
   completionPriceUsdPerToken?: number;
+  /** Input-tiered prices resolved for one instant (catalog evidence); absent when the catalog's pricing could not be read safely. */
+  priceSchedule?: PriceSchedule;
   inputModalities?: string[];
   outputModalities?: string[];
   /** Provider-declared request features. This is catalog evidence, not proof of key entitlement. */
@@ -142,7 +146,132 @@ function supportedParameters(value: unknown): string[] | undefined {
   return result.length ? result : undefined;
 }
 
-function parseCatalog(payload: unknown): OpenRouterModelCandidate[] {
+const PRICE_KEYS = new Set(["prompt", "completion", "input_cache_read"]);
+const IGNORED_PRICE_KEYS = new Set(["input_cache_write", "input_cache_write_1h", "input_cache_write_5m", "web_search",
+  "internal_reasoning", "image", "image_output", "audio", "audio_output", "input_audio_cache", "request", "discount"]);
+const CONDITION_KEYS = new Set(["min_prompt_tokens", "utc_start", "utc_end", "utc_days"]);
+const WEEKDAY_NAMES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
+/** Per-token price for the price schedule: a decimal string (as /models sends) or a finite number in [0, 1]. */
+function schedulePrice(value: unknown): number | undefined {
+  return typeof value === "number" ? (Number.isFinite(value) && value >= 0 && value <= 1 ? value : undefined) : optionalPrice(value);
+}
+
+/** An absent key is `{ ok: true }` with no value; a present but unreadable key is `{ ok: false }`. */
+function readOptionalPrice(source: Record<string, unknown>, key: string): { ok: true; value?: number } | { ok: false } {
+  if (source[key] === undefined) return { ok: true };
+  const value = schedulePrice(source[key]);
+  return value === undefined ? { ok: false } : { ok: true, value };
+}
+
+function hhmmValue(value: unknown): number | undefined {
+  return Number.isInteger(value) && (value as number) >= 0 && (value as number) <= 2400 ? value as number : undefined;
+}
+
+function weekdayValue(value: unknown): number | undefined {
+  if (typeof value === "number") return Number.isInteger(value) && value >= 0 && value <= 6 ? value : undefined;
+  if (typeof value !== "string") return undefined;
+  const index = WEEKDAY_NAMES.indexOf(value.toLowerCase());
+  return index >= 0 ? index : undefined;
+}
+
+interface ParsedPriceOverride {
+  minPromptTokens?: number;
+  window?: { start: number; end: number };
+  weekdays?: Set<number>;
+  prompt?: number;
+  completion?: number;
+  cacheRead?: number;
+}
+
+/** Undefined when the override has an unknown key or any malformed condition or price. */
+function parsePriceOverride(raw: unknown): ParsedPriceOverride | undefined {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const item = raw as Record<string, unknown>;
+  if (Object.keys(item).some(key => !CONDITION_KEYS.has(key) && !PRICE_KEYS.has(key) && !IGNORED_PRICE_KEYS.has(key))) return undefined;
+  const parsed: ParsedPriceOverride = {};
+  if (item.min_prompt_tokens !== undefined) {
+    if (!Number.isSafeInteger(item.min_prompt_tokens) || (item.min_prompt_tokens as number) < 0) return undefined;
+    parsed.minPromptTokens = item.min_prompt_tokens as number;
+  }
+  if ((item.utc_start === undefined) !== (item.utc_end === undefined)) return undefined;
+  if (item.utc_start !== undefined) {
+    const start = hhmmValue(item.utc_start), end = hhmmValue(item.utc_end);
+    // Equal bounds would describe an empty or all-day window; neither is stated by the catalog, so reject it.
+    if (start === undefined || end === undefined || start === end) return undefined;
+    parsed.window = { start, end };
+  }
+  if (item.utc_days !== undefined) {
+    if (!Array.isArray(item.utc_days) || item.utc_days.length === 0) return undefined;
+    const weekdays = new Set<number>();
+    for (const day of item.utc_days) {
+      const index = weekdayValue(day);
+      if (index === undefined) return undefined;
+      weekdays.add(index);
+    }
+    parsed.weekdays = weekdays;
+  }
+  const prompt = readOptionalPrice(item, "prompt"), completion = readOptionalPrice(item, "completion"), cache = readOptionalPrice(item, "input_cache_read");
+  if (!prompt.ok || !completion.ok || !cache.ok) return undefined;
+  if (prompt.value !== undefined) parsed.prompt = prompt.value;
+  if (completion.value !== undefined) parsed.completion = completion.value;
+  if (cache.value !== undefined) parsed.cacheRead = cache.value;
+  return parsed;
+}
+
+/** An override with a window wraps past midnight when its start is later than its end; end is exclusive. */
+function overrideAppliesAt(override: ParsedPriceOverride, hhmm: number, weekday: number): boolean {
+  if (override.window) {
+    const { start, end } = override.window;
+    const inWindow = start < end ? hhmm >= start && hhmm < end : hhmm >= start || hhmm < end;
+    if (!inWindow) return false;
+  }
+  return override.weekdays?.has(weekday) ?? true;
+}
+
+/**
+ * Input-tiered price schedule from one catalog `pricing` object, resolved for the UTC instant `now`.
+ * A tier starts one token above each `min_prompt_tokens` (OpenRouter applies an override when prompt
+ * tokens are strictly greater). Undefined means the pricing could not be read safely; never guess.
+ */
+export function priceScheduleFromPricing(model: string, pricing: unknown, now: number, observedAt: string): PriceSchedule | undefined {
+  if (!pricing || typeof pricing !== "object" || Array.isArray(pricing)) return undefined;
+  const source = pricing as Record<string, unknown>;
+  const prompt = schedulePrice(source.prompt), completion = schedulePrice(source.completion);
+  const cache = readOptionalPrice(source, "input_cache_read");
+  if (prompt === undefined || completion === undefined || !cache.ok) return undefined;
+  if (source.overrides !== undefined && !Array.isArray(source.overrides)) return undefined;
+  const overrides: ParsedPriceOverride[] = [];
+  for (const raw of (source.overrides as unknown[] | undefined) ?? []) {
+    const parsed = parsePriceOverride(raw);
+    if (!parsed) return undefined;
+    overrides.push(parsed);
+  }
+  const instant = new Date(now);
+  const hhmm = instant.getUTCHours() * 100 + instant.getUTCMinutes();
+  const active = overrides.filter(override => overrideAppliesAt(override, hhmm, instant.getUTCDay()));
+  const thresholds = new Set<number>([0]);
+  for (const override of active) if (override.minPromptTokens !== undefined) thresholds.add(override.minPromptTokens + 1);
+  try {
+    const tiers = [...thresholds].sort((a, b) => a - b).map((fromInputTokens): PriceTier => {
+      let inPrice = prompt, outPrice = completion, cacheRead = cache.value;
+      for (const override of active) {
+        if (override.minPromptTokens !== undefined && fromInputTokens <= override.minPromptTokens) continue;
+        if (override.prompt !== undefined) inPrice = override.prompt;
+        if (override.completion !== undefined) outPrice = override.completion;
+        if (override.cacheRead !== undefined) cacheRead = override.cacheRead;
+      }
+      const tier: PriceTier = { fromInputTokens, inUsdPer1M: inPrice * 1e6, outUsdPer1M: outPrice * 1e6 };
+      if (cacheRead !== undefined) tier.cacheReadUsdPer1M = cacheRead * 1e6;
+      return tier;
+    });
+    return validatePriceSchedule({ model, tiers, source: "catalog", observedAt });
+  } catch {
+    return undefined;
+  }
+}
+
+function parseCatalog(payload: unknown, now = Date.now(), observedAt = new Date(now).toISOString()): OpenRouterModelCandidate[] {
   const rows = (payload as { data?: unknown } | null)?.data;
   if (!Array.isArray(rows)) throw new Error("openrouter_catalog_shape_invalid");
   const seen = new Set<string>();
@@ -167,6 +296,10 @@ function parseCatalog(payload: unknown): OpenRouterModelCandidate[] {
     const prompt = optionalPrice(pricing.prompt), completion = optionalPrice(pricing.completion);
     if (prompt !== undefined) model.promptPriceUsdPerToken = prompt;
     if (completion !== undefined) model.completionPriceUsdPerToken = completion;
+    // Ruling: a time-of-day price is resolved at the catalog fetch instant (`now`) and is valid only for
+    // that instant. Callers that need another instant call priceScheduleFromPricing again on the raw pricing.
+    const schedule = priceScheduleFromPricing(model.model, item.pricing, now, observedAt);
+    if (schedule) model.priceSchedule = schedule;
     const architecture = item.architecture && typeof item.architecture === "object" ? item.architecture as Record<string, unknown> : {};
     const input = modalities(architecture.input_modalities), output = modalities(architecture.output_modalities);
     if (input) model.inputModalities = input;
@@ -204,7 +337,7 @@ export async function fetchOpenRouterCatalog(
     catalogPending = (async () => {
       const response = await fetcher(`${API}/models`, { method: "GET", redirect: "manual", signal: AbortSignal.timeout(12_000) });
       if (!response.ok) throw new Error(`openrouter_catalog_unavailable_${response.status}`);
-      return parseCatalog(await boundedJson(response, MAX_CATALOG_BYTES));
+      return parseCatalog(await boundedJson(response, MAX_CATALOG_BYTES), now, new Date(now).toISOString());
     })();
   }
   try {
@@ -331,7 +464,7 @@ export async function fetchPublicOpenRouterCatalog(
   try {
     const response = await (options.fetch ?? globalThis.fetch)(`${API}/models`, { method: "GET", redirect: "manual", signal: AbortSignal.timeout(12_000) });
     if (!response.ok) throw new Error(`openrouter_catalog_unavailable_${response.status}`);
-    const models = parseCatalog(await boundedJson(response, MAX_CATALOG_BYTES)).map(toPublicCatalogModel);
+    const models = parseCatalog(await boundedJson(response, MAX_CATALOG_BYTES), now, new Date(now).toISOString()).map(toPublicCatalogModel);
     try { await kv?.put(PUBLIC_CATALOG_KV_KEY, JSON.stringify({ observedAt: now, models }), { expirationTtl: PUBLIC_CATALOG_MAX_STALE_MS / 1000 }); } catch { /* cache is best effort */ }
     return { models, observedAt: new Date(now).toISOString(), stale: false };
   } catch (error) {
