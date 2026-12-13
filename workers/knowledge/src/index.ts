@@ -9,6 +9,7 @@ import { Hono } from "hono";
 import { HttpError, RequestBodyTooLargeError, requestId, errorResponse, notFound, badRequest, unauthorized, internalError, safeKvPut, requireInternalHmac, mintInternalToken, parseBoundedInteger, readBoundedRequestText, readBoundedResponseJson } from "@naelao/http";
 import { chunkTextWithOffsets, chunkSourceCoordinates, chunkStructuredMarkdown, embedText, embedBatch, googleModeSearch, searchPermissionedKnowledge, wrapContextChunk, UNTRUSTED_CONTEXT_INSTRUCTION, verifyCitationSourceSpan, type GroundedSearchHit, type RetrievalScope, type StructuralChunk, type TextChunkWithOffsets } from "@naelao/rag";
 import { htmlToMarkdown } from "./html-to-markdown.js";
+import { qaSeedKnowledgeDocuments, qaUnseedKnowledgeDocuments } from "./qa-seed-documents.js";
 import type { EmbedClient } from "@naelao/rag";
 import { buildRetrievalPredicate, checkSsrf, isRetrievalRecordAllowed, isSpaceNetworkEgressDenied, KNOWLEDGE_ROLE_MASK, type KnowledgeRole } from "@naelao/security";
 import { EntitlementsChecker, getPlanLimits } from "@naelao/entitlements";
@@ -78,6 +79,9 @@ interface KnowledgeEnv extends CloudflareWebSearchConfig {
   KNOWLEDGE_WEBSITE_REFRESH_SCHEDULE_ENABLED?: string;
   /** Multi-page website crawl discovery is implemented but remains disabled pending site-terms and live gates. */
   KNOWLEDGE_WEBSITE_CRAWL_ENABLED?: string;
+  /** W0.3 staging-only QA seeding (master spec 4.4); production config sets "false". */
+  QA_SEED_ENABLED?: string;
+  QA_SEED_SECRET?: string;
   KNOWLEDGE_ANALYTICS?: AnalyticsEngineDataset;
 }
 
@@ -4336,6 +4340,13 @@ app.post("/internal/web-search/download", async (c) => {
     return c.json({ url: rawUrl, status: 0, content: null, error: String(err) }, 502);
   }
 });
+
+// W0.3 staging-only bulk Knowledge seed/unseed: admitted by the QA gate, then replayed through the
+// product create/delete handlers above (same validation, idempotency and deletion ledger).
+app.post("/internal/qa/seed/kb-documents", (c) =>
+  qaSeedKnowledgeDocuments(c.req.raw, c.env, async (request) => await app.fetch(request, c.env, c.executionCtx)));
+app.post("/internal/qa/unseed/kb-documents", (c) =>
+  qaUnseedKnowledgeDocuments(c.req.raw, c.env, async (request) => await app.fetch(request, c.env, c.executionCtx)));
 
 // ── Error handler ─────────────────────────────────────────────────────────────
 

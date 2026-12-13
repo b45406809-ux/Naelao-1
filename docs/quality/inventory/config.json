@@ -1,7 +1,7 @@
 {
   "_meta": {
     "source": "wrangler.toml vars; secrets from \"wrangler secret put\" comments and heuristic Env-interface scan (secret_candidate)",
-    "rows": 430,
+    "rows": 433,
     "todo": "required/optional/feature-gated classification moves to infra/environment/required-config.json (NQA04)"
   },
   "workers": [
@@ -248,6 +248,7 @@
     {"worker":"knowledge","scope":"production","kind":"var","name":"KNOWLEDGE_RESPONSE_CACHE_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"knowledge","scope":"production","kind":"var","name":"KNOWLEDGE_WEBSITE_CRAWL_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"knowledge","scope":"production","kind":"var","name":"KNOWLEDGE_WEBSITE_REFRESH_SCHEDULE_ENABLED","class":"public","flag":true,"value":"false"},
+    {"worker":"knowledge","scope":"production","kind":"var","name":"QA_SEED_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"knowledge","scope":"production","kind":"var","name":"RETRIEVAL_CONFIDENCE_THRESHOLD","class":"public","value":"0.85"},
     {"worker":"knowledge","scope":"production","kind":"var","name":"RETRIEVAL_POLICY_VERSION","class":"public","value":"1"},
     {"worker":"knowledge","scope":"staging","kind":"var","name":"ENVIRONMENT","class":"public","value":"staging"},
@@ -255,6 +256,7 @@
     {"worker":"knowledge","scope":"staging","kind":"var","name":"KNOWLEDGE_RESPONSE_CACHE_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"knowledge","scope":"staging","kind":"var","name":"KNOWLEDGE_WEBSITE_CRAWL_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"knowledge","scope":"staging","kind":"var","name":"KNOWLEDGE_WEBSITE_REFRESH_SCHEDULE_ENABLED","class":"public","flag":true,"value":"false"},
+    {"worker":"knowledge","scope":"staging","kind":"var","name":"QA_SEED_ENABLED","class":"public","flag":true,"value":"true"},
     {"worker":"knowledge","scope":"staging","kind":"var","name":"RETRIEVAL_CONFIDENCE_THRESHOLD","class":"public","value":"0.85"},
     {"worker":"knowledge","scope":"staging","kind":"var","name":"RETRIEVAL_POLICY_VERSION","class":"public","value":"1"},
     {"worker":"knowledge","scope":"top-level","kind":"var","name":"ENVIRONMENT","class":"public","value":"development"},
@@ -262,6 +264,7 @@
     {"worker":"knowledge","scope":"top-level","kind":"var","name":"KNOWLEDGE_RESPONSE_CACHE_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"knowledge","scope":"top-level","kind":"var","name":"KNOWLEDGE_WEBSITE_CRAWL_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"knowledge","scope":"top-level","kind":"var","name":"KNOWLEDGE_WEBSITE_REFRESH_SCHEDULE_ENABLED","class":"public","flag":true,"value":"false"},
+    {"worker":"knowledge","scope":"top-level","kind":"var","name":"QA_SEED_ENABLED","class":"public","flag":true,"value":"false"},
     {"worker":"knowledge","scope":"top-level","kind":"var","name":"RETRIEVAL_CONFIDENCE_THRESHOLD","class":"public","value":"0.85"},
     {"worker":"knowledge","scope":"top-level","kind":"var","name":"RETRIEVAL_POLICY_VERSION","class":"public","value":"1"},
     {"worker":"marketplace","scope":"any","kind":"secret_candidate","name":"PLATFORM_SECRET","optional":false,"source":"Env interface (heuristic): workers/marketplace/src/index.ts:7"},
