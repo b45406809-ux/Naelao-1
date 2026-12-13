@@ -73,11 +73,13 @@ describe("project steward review route", () => {
     ];
     const env = {
       PLATFORM_SECRET: SECRET, ENVIRONMENT: "test", PLATFORM_DB: platformDb,
-      SPACE_DO: { idFromName: (name: string) => name, get: () => ({ fetch: async (request: Request) => request.url.includes("project-steward-facts")
+      SPACE_DO: { idFromName: (name: string) => name, get: () => ({ fetch: async (request: Request) => request.url.includes("extension-service-identity")
+        ? Response.json({ installation_id: "inst-1", generation: 1, status: "active", capabilities: ["space.project_steward.read_summary"] })
+        : request.url.includes("project-steward-facts")
         ? Response.json({ data: [{ project_id: "project-visible", project_name: "Visible", created_at: "2025-01-01T00:00:00Z", last_activity_at: null, pending_task_count: 0, in_progress_task_count: 0, blocked_task_count: 0, active_extension_count: 0 }] })
         : Response.json({ data: projects }) }) },
     };
-    const path = `https://spaces.naelao.com/internal/spaces/${SPACE}/project-steward/summary`;
+    const path = `https://spaces.naelao.com/internal/spaces/${SPACE}/project-steward/summary?installation_id=inst-1&generation=1`;
     const denied = await spacesWorker.fetch(new Request(path), env as never, ctx);
     expect(denied.status).toBe(403);
     const token = await mintInternalToken(SECRET, TENANT);
@@ -149,10 +151,17 @@ describe("project steward review route", () => {
   it("provisions a platform-managed Space-wide Steward via the normal extension install lifecycle", async () => {
     const platformDb = database();
     let forwarded: Record<string, unknown> | undefined;
+    let provisioned = false;
     const env = {
       PLATFORM_SECRET: SECRET, ENVIRONMENT: "test", PLATFORM_DB: platformDb,
       SPACE_DO: { idFromName: (name: string) => name, get: () => ({ fetch: async (request: Request) => {
+        if (request.url.includes("extension-service-identity")) {
+          return provisioned
+            ? Response.json({ installation_id: "installation-steward-1", generation: 1, status: "active", capabilities: ["space.project_steward.read_summary"] })
+            : new Response(null, { status: 404 });
+        }
         forwarded = await request.json() as Record<string, unknown>;
+        provisioned = true;
         return Response.json({ installationId: "installation-steward-1" }, { status: 201 });
       } }) },
     };
