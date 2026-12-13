@@ -5800,6 +5800,9 @@ async function readApprovalRow(stub: ReturnType<typeof getHitlDo>, approvalId: s
 async function approvalBelongsToSession(
   stub: ReturnType<typeof getHitlDo>, approvalId: string, sessionId: string,
 ): Promise<boolean> {
+  // "inbox" is the space-wide approvals view, not a conversation: no row stores it as session_id.
+  // Its authority is the approver/group check the route already applies, so it is not bound here.
+  if (sessionId === "inbox") return true;
   const row = await readApprovalRow(stub, approvalId);
   return typeof row?.["session_id"] === "string" && row["session_id"] === sessionId;
 }
@@ -5920,7 +5923,7 @@ app.get("/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId", async (c) 
   const stub = getHitlDo(c.env, spaceId);
   const userId = c.req.header("x-naelao-user-id") ?? "";
   const candidate = await readApprovalRow(stub, approvalId);
-  if (!candidate || candidate["session_id"] !== sessionId) return c.json({ error_code: "not_found" }, 404);
+  if (!candidate || (sessionId !== "inbox" && candidate["session_id"] !== sessionId)) return c.json({ error_code: "not_found" }, 404);
   const assignedOwner = typeof candidate["approver_user_id"] === "string" ? candidate["approver_user_id"] : null;
   const groupScoped = typeof candidate["approval_group_thread_id"] === "string" || typeof candidate["approval_guest_bot_id"] === "string";
   const productEndUser = c.req.header("x-naelao-role") === "product_end_user";
