@@ -21,6 +21,9 @@ async function requestTicket(configJson: string, role = "owner", tenantActive = 
       all: async () => ({ results: [] }),
     }) }) },
     SPACES_WORKER: { fetch: async () => { sessionChecks++; return Response.json({ id: "session-1" }); } },
+    // AgentPort identity provisioning (communications/core.ts ensureAgentPortAssistantIdentity):
+    // the ticket path needs a bound AgentPort that accepts the assistant identity.
+    AGENTPORT_WORKER: { fetch: async () => Response.json({ id: "agent" }, { status: 201 }) },
   } as unknown as AgentsEnv;
   const response = await app.fetch(new Request("https://agents.naelao.test/spaces/space-1/sessions/session-1/voice-ticket", {
     method: "POST",
