@@ -126,6 +126,8 @@ export interface NaelaoJwtClaims {
   jti: string;        // unique token ID for revocation
   // G-AD02: token version — must match users.token_version; incrementing revokes all tokens
   tv?: number;
+  /** Builder login may remain available for billing when the organization's subscription is inactive. */
+  billing_state?: "inactive";
 }
 
 // "product_end_user": a Three-Tier Platform Model end user authenticated against ProductUserDO

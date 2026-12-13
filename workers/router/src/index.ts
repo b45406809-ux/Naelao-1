@@ -1,5 +1,6 @@
 import { Hono, type Context } from "hono";
 import { requestId, jwtAuth, errorResponse, unauthorized, mintInternalToken, readDeskSession, readBoundedResponseJson } from "@naelao/http";
+import { isInactiveBillingRouteAllowed } from "./inactive-billing-access.js";
 import { signHmac } from "@naelao/crypto";
 import type { NaelaoJwtClaims } from "@naelao/types";
 import { loadSavedLanguagePreference } from "./preferred-language";
@@ -1307,6 +1308,17 @@ api.use("*", async (c, next) => {
     if (!(await isTenantActive(c.env.PLATFORM_DB, tenantId)) && !erasureLifecycleRoute) {
       return c.json({ error_code: "tenant_suspended", message: "This tenant is suspended" }, 403);
     }
+  }
+  return next();
+});
+
+// A valid builder session with no active subscription remains usable for plan recovery only.
+// Enforce this after identity verification and before every authenticated route, including the
+// broad /builder proxy, so a client cannot carry the billing claim into product data APIs.
+api.use("*", async (c, next) => {
+  const claims = c.get("claims") as NaelaoJwtClaims | undefined;
+  if (claims?.billing_state === "inactive" && !isInactiveBillingRouteAllowed(c.req.method, new URL(c.req.url).pathname)) {
+    return c.json({ error_code: "subscription_inactive", message: "An active subscription is required for this route." }, 403);
   }
   return next();
 });

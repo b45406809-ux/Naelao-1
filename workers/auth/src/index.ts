@@ -232,7 +232,11 @@ app.post("/login", async (c) => {
               u.token_version, m.role, s.plan_tier
        FROM users u
        JOIN org_members m ON m.user_id = u.id AND m.org_id = u.org_id
-       JOIN subscriptions s ON s.org_id = u.org_id AND s.status = 'active'
+       LEFT JOIN subscriptions s ON s.id = (
+         SELECT active.id FROM subscriptions active
+         WHERE active.org_id = u.org_id AND active.status = 'active'
+         ORDER BY active.created_at DESC LIMIT 1
+       )
        WHERE lower(u.email) = ?1
        ORDER BY CASE WHEN u.email = ?2 THEN 0 ELSE 1 END LIMIT 2`
     )
@@ -245,7 +249,7 @@ app.post("/login", async (c) => {
       org_id: string;
       token_version: number;
       role: string;
-      plan_tier: string;
+      plan_tier: string | null;
     }>();
   const user = matchingUsers.results.find((candidate) => candidate.email === submittedEmail)
     ?? (matchingUsers.results.length === 1 ? matchingUsers.results[0] : undefined);
@@ -274,6 +278,7 @@ app.post("/login", async (c) => {
       scopes: ["api:access"],
       // G-AD02: Embed token version so router can verify against D1 on each request
       tv: user.token_version ?? 0,
+      ...(user.plan_tier === null ? { billing_state: "inactive" as const } : {}),
     },
     c.env.JWT_SECRET,
     jwtExpirySeconds(c.env)
@@ -283,7 +288,8 @@ app.post("/login", async (c) => {
     {
       data: {
         token,
-        user: { id: user.id, email: user.email, role: user.role, plan_tier: user.plan_tier },
+        user: { id: user.id, email: user.email, role: user.role, plan_tier: user.plan_tier,
+          ...(user.plan_tier === null ? { billing_state: "inactive" as const } : {}) },
       },
       request_id: c.get("requestId"),
     },
