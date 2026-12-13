@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createPublicApiClient, resolveApiBaseUrl, seedFreshSpace, seedPrivateBot, seedOwnerChat, seedFreshBotAndOwnerChat, seedPublicFile, seedDisabledSchedule, unseedFreshSpace } from "./seed-public-api.mjs";
+import { runCli, createPublicApiClient, resolveApiBaseUrl, seedFreshSpace, seedPrivateBot, seedOwnerChat, seedFreshBotAndOwnerChat, seedPublicFile, seedDisabledSchedule, unseedFreshSpace } from "./seed-public-api.mjs";
 
 test("public seed API only accepts staging or loopback targets", () => {
   assert.equal(resolveApiBaseUrl(undefined), "http://127.0.0.1:8787");
   assert.equal(resolveApiBaseUrl("https://api.staging.naelao.com"), "https://api.staging.naelao.com");
+  assert.equal(resolveApiBaseUrl("https://naelao-router-staging.crzzphillip.workers.dev"), "https://naelao-router-staging.crzzphillip.workers.dev");
+  assert.throws(() => resolveApiBaseUrl("https://naelao-router.crzzphillip.workers.dev"), /qa_seed_api_host_not_allowed/);
+  assert.throws(() => resolveApiBaseUrl("http://naelao-router-staging.crzzphillip.workers.dev"), /qa_seed_api_host_not_allowed/);
   for (const url of ["https://api.naelao.com", "https://attacker.example", "http://api.staging.naelao.com", "https://api.staging.naelao.com/path"]) {
     assert.throws(() => resolveApiBaseUrl(url), /qa_seed_api_host_not_allowed/);
   }
@@ -163,6 +166,12 @@ test("public schedule seed is idempotent, reconciles a lost response, and refuse
   assert.equal(creates, 1);
   await assert.rejects(seedDisabledSchedule({ client: { async listScheduledJobs() { return [{ ...schedule, enabled: true }]; } },
     spaceId: "space-1", botId: "bot-1", batchId: "schedule-1" }), /qa_seed_batch_schedule_enabled/);
+  // The live API stores `enabled` as a SQLite integer.
+  const intDisabled = await seedDisabledSchedule({ client: { async listScheduledJobs() { return [{ ...schedule, enabled: 0 }]; } },
+    spaceId: "space-1", botId: "bot-1", batchId: "schedule-1" });
+  assert.equal(intDisabled.created, false);
+  await assert.rejects(seedDisabledSchedule({ client: { async listScheduledJobs() { return [{ ...schedule, enabled: 1 }]; } },
+    spaceId: "space-1", botId: "bot-1", batchId: "schedule-1" }), /qa_seed_batch_schedule_enabled/);
 });
 
 test("public seed API creates only disabled schedules with the private Bot", async () => {
@@ -211,4 +220,24 @@ test("public seed client uses Product routes and explicitly creates a private Bo
   assert.deepEqual(JSON.parse(createChat.init.body), {
     project_id: "bot-10", title: "NAELAO QA batch-10 Owner Chat", thread_tier: "tier_4_scratchpad", thread_kind: "primary",
   });
+});
+
+test("seed CLI skips the file step for product sessions unless asked", async () => {
+  const TITLE = "NAELAO QA cli-1 Owner Chat";
+  const calls = [];
+  const fetcher = async (url, init = {}) => {
+    const path = new URL(url).pathname;
+    calls.push(`${init.method ?? "GET"} ${path}`);
+    if (path.endsWith("/end-users/login")) return Response.json({ end_user_id: "u1", session_token: "nps_x" });
+    if (path.endsWith("/my-spaces")) return Response.json({ data: [{ id: "space-1", name: "NAELAO QA cli-1", status: "active" }] });
+    if (path.endsWith("/projects")) return Response.json({ data: [{ id: "bot-1", name: "NAELAO QA cli-1 Bot", visibility: "private", status: "active", default_agent_id: "a1" }] });
+    if (path.endsWith("/threads")) return Response.json({ data: [{ id: "chat-1", title: TITLE, project_id: "bot-1", status: "active", thread_tier: "tier_4_scratchpad", thread_kind: "primary" }] });
+    if (path.endsWith("/scheduled-jobs")) return Response.json({ data: [{ id: "job-1", name: "NAELAO QA cli-1 Schedule", enabled: 0 }] });
+    return Response.json({ error_code: "unexpected" }, { status: 500 });
+  };
+  const env = { NAELAO_QA_PRODUCT_ID: "product-1", NAELAO_QA_EMAIL: "qa@example.com", NAELAO_QA_PASSWORD: "x", NAELAO_QA_BATCH_ID: "cli-1" };
+  let out;
+  try { out = JSON.parse(await runCli(env, ["seed"], fetcher)); } catch (error) { assert.fail(`${error.message}: ${calls.join(" | ")}`); }
+  assert.deepEqual(out.file, { skipped: "product_session_has_no_file_route" });
+  assert.equal(calls.some((c) => c.includes("/artifacts")), false);
 });

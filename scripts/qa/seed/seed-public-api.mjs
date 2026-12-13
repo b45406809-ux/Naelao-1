@@ -6,6 +6,10 @@ const DEFAULT_API_BASE_URL = "http://127.0.0.1:8787";
 const PRODUCT_ID_PATTERN = /^[A-Za-z0-9._:-]{1,160}$/;
 const BATCH_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 
+// Staging only. The workers.dev name is the same staging Router Worker; it is used where the custom
+// staging host is not reachable (deploy.yml's health probe uses it too).
+const STAGING_API_HOSTS = ["api.staging.naelao.com", "naelao-router-staging.crzzphillip.workers.dev"];
+
 export function resolveApiBaseUrl(value = DEFAULT_API_BASE_URL) {
   let url;
   try {
@@ -14,7 +18,7 @@ export function resolveApiBaseUrl(value = DEFAULT_API_BASE_URL) {
     throw new Error("qa_seed_api_url_invalid");
   }
   const local = ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
-  if ((!local && (url.protocol !== "https:" || url.hostname !== "api.staging.naelao.com"))
+  if ((!local && (url.protocol !== "https:" || !STAGING_API_HOSTS.includes(url.hostname)))
     || (local && !["http:", "https:"].includes(url.protocol))
     || url.username || url.password || url.search || url.hash || (url.pathname !== "/" && url.pathname !== "")) {
     throw new Error("qa_seed_api_host_not_allowed");
@@ -183,6 +187,9 @@ export function qaScheduleName(batchId) {
   return `${qaSpaceName(batchId)} Schedule`;
 }
 
+// The scheduled-jobs API returns SQLite integers for `enabled` (0/1); treat 0 and false alike.
+const isDisabled = (job) => job?.enabled === false || job?.enabled === 0;
+
 export async function seedDisabledSchedule({ client, spaceId, botId, batchId }) {
   const name = qaScheduleName(batchId);
   const findExisting = async () => {
@@ -192,18 +199,18 @@ export async function seedDisabledSchedule({ client, spaceId, botId, batchId }) 
   };
   const existing = await findExisting();
   if (existing) {
-    if (existing.enabled !== false) throw new Error("qa_seed_batch_schedule_enabled");
+    if (!isDisabled(existing)) throw new Error("qa_seed_batch_schedule_enabled");
     return { schedule: existing, created: false };
   }
   try {
     const schedule = await client.createScheduledJob(spaceId, botId, name);
-    if (typeof schedule.id !== "string" || schedule.name !== name || schedule.enabled !== false)
+    if (typeof schedule.id !== "string" || schedule.name !== name || !isDisabled(schedule))
       throw new Error("qa_seed_schedule_create_response_invalid");
     return { schedule, created: true };
   } catch (error) {
     const reconciled = await findExisting();
     if (reconciled) {
-      if (reconciled.enabled !== false) throw new Error("qa_seed_batch_schedule_enabled");
+      if (!isDisabled(reconciled)) throw new Error("qa_seed_batch_schedule_enabled");
       return { schedule: reconciled, created: false, reconciled: true };
     }
     throw error;
@@ -324,7 +331,7 @@ function readArgs(argv) {
 export async function runCli(env = process.env, argv = process.argv.slice(2), fetcher = fetch) {
   const args = readArgs(argv);
   if (args.help) {
-    return "Usage: node scripts/qa/seed/seed-public-api.mjs <seed|unseed>\nRequired env: NAELAO_QA_PRODUCT_ID, NAELAO_QA_EMAIL, NAELAO_QA_PASSWORD, NAELAO_QA_BATCH_ID\nOptional env: NAELAO_QA_API_BASE_URL (local default; staging must be https://api.staging.naelao.com)";
+    return "Usage: node scripts/qa/seed/seed-public-api.mjs <seed|unseed>\nRequired env: NAELAO_QA_PRODUCT_ID, NAELAO_QA_EMAIL, NAELAO_QA_PASSWORD, NAELAO_QA_BATCH_ID\nOptional env: NAELAO_QA_SEED_FILE=1 (builder-session file route), NAELAO_QA_API_BASE_URL (local default; staging must be https://api.staging.naelao.com or https://naelao-router-staging.crzzphillip.workers.dev)";
   }
   const { NAELAO_QA_PRODUCT_ID: productId, NAELAO_QA_EMAIL: email, NAELAO_QA_PASSWORD: password, NAELAO_QA_BATCH_ID: batchId } = env;
   if (!productId || !email || !password || !batchId) throw new Error("qa_seed_environment_incomplete");
@@ -334,12 +341,17 @@ export async function runCli(env = process.env, argv = process.argv.slice(2), fe
     const result = await seedFreshSpace({ client, batchId });
     const botSeed = await seedFreshBotAndOwnerChat({ client, space: result.space, batchId });
     const scheduleSeed = await seedDisabledSchedule({ client, spaceId: result.space.id, botId: botSeed.bot.id, batchId });
-    const fileSeed = await seedPublicFile({ client, spaceId: result.space.id, batchId });
+    // Product sessions have no file-create route until a chat has a session (its first message),
+    // so the public seed skips the file by default; bulk files come from the staging seed writer.
+    const fileSeed = env.NAELAO_QA_SEED_FILE === "1"
+      ? await seedPublicFile({ client, spaceId: result.space.id, batchId })
+      : null;
     return JSON.stringify({ batch_id: batchId, space_created: result.created,
       space: { id: result.space.id, name: result.space.name, status: result.space.space_status ?? result.space.status },
       bot: { id: botSeed.bot.id, name: botSeed.bot.name, created: botSeed.botCreated },
       owner_chat: { id: botSeed.chat.id, title: botSeed.chat.title, created: botSeed.chatCreated },
-      file: { id: fileSeed.file.artifact_id, filename: fileSeed.file.filename, created: fileSeed.created },
+      file: fileSeed ? { id: fileSeed.file.artifact_id, filename: fileSeed.file.filename, created: fileSeed.created }
+        : { skipped: "product_session_has_no_file_route" },
       schedule: { id: scheduleSeed.schedule.id, name: scheduleSeed.schedule.name, enabled: scheduleSeed.schedule.enabled, created: scheduleSeed.created } });
   }
   return JSON.stringify({ batch_id: batchId, ...(await unseedFreshSpace({ client, batchId })) });
