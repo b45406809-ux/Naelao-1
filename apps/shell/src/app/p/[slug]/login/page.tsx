@@ -8,6 +8,7 @@ import { useProductAuth } from "@/lib/auth-provider";
 import { logIn, requestWhatsAppLogin, verifyWhatsAppLogin } from "@/lib/productAccount";
 import { DeskDropLogin } from "@/components/DeskDropLogin";
 import { AuthField, AuthFrame } from "@/components/live/AuthFrame";
+import { consumeWhatsAppLoginLink } from "@/lib/product-login-link";
 
 export default function LoginPage() {
   const product = useProduct();
@@ -27,8 +28,12 @@ export default function LoginPage() {
   }, [isHydrated, isAuthenticated, product.slug, router]);
 
   React.useEffect(() => {
-    const token = new URLSearchParams(window.location.search).get("wa_token");
-    if (!token || !isHydrated || isAuthenticated) return;
+    // Wait for product-session hydration before removing the fragment: otherwise the token could
+    // be scrubbed before this effect is allowed to submit it.
+    if (!isHydrated) return;
+    const { token, cleanHref } = consumeWhatsAppLoginLink(window.location.href);
+    if (token) window.history.replaceState(window.history.state, "", cleanHref);
+    if (!token || isAuthenticated) return;
     setMode("whatsapp");
     setSubmitting(true);
     verifyWhatsAppLogin(product.space_id, { token })

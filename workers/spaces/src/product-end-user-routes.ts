@@ -405,7 +405,7 @@ export function registerProductEndUserRoutes(app: Hono<any>): void { // eslint-d
     ]);
     const expiresAt = new Date(Date.now() + WHATSAPP_CHALLENGE_TTL_MS).toISOString();
     const magicUrl = env.PRODUCT_SHELL_URL && resolved.product.product_slug
-      ? `${env.PRODUCT_SHELL_URL}/p/${resolved.product.product_slug}/login?wa_token=${encodeURIComponent(magicToken)}`
+      ? `${env.PRODUCT_SHELL_URL.replace(/\/$/, "")}/p/${encodeURIComponent(resolved.product.product_slug)}/login#wa_token=${encodeURIComponent(magicToken)}`
       : null;
     const text = `Your ${resolved.product.product_slug ?? "Naelao"} sign-in code is ${otp}. It expires in 10 minutes.${magicUrl ? `\n\nSign in: ${magicUrl}` : ""}`;
 
