@@ -126,6 +126,8 @@ const RULES: Rule[] = [
       /rate[_ ]?limit/i,
       /too many requests/i,
       /\b429\b/,
+      /reasoner gateway error 502\b/i,
+      /\b502 bad gateway\b/i,
       /\b503\b/,
       /overloaded/i,
       /high demand/i,

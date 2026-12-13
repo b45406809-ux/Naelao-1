@@ -12,7 +12,7 @@ describe("interrupted run checkpoint", () => {
     persist({
       runId: "run-original", spaceId: "space-a", tenantId: "tenant-a", agentId: "agent-a", sessionId: "session-a",
       projectId: "project-a", userId: "user-a", callerRole: "owner", model: "openrouter/example/model",
-      goal: "create and verify", reason: "provider unavailable", deliberationRound: 1,
+      goal: "create and verify", reason: "reasoner gateway error 502: synthetic gateway unavailable", deliberationRound: 1,
       steps: [{ name: "project.create", params: { name: "Q3" }, ok: true, output: { id: "p-1" } },
         { name: "project.verify", params: { id: "p-1" }, ok: false, error: "timeout" }],
       payerEvidence: { payer: "platform", model: "openrouter/example/model", payerPlan: "free" },
@@ -28,7 +28,10 @@ describe("interrupted run checkpoint", () => {
 
     const get = (agent as unknown as { handleGetInterruptedRun(sessionId: string): Response }).handleGetInterruptedRun.bind(agent);
     const visible = await (await get("session-a")).json() as { interrupted: Record<string, unknown> };
-    expect(visible.interrupted).toMatchObject({ run_id: "run-original", steps_completed: 2 });
+    expect(visible.interrupted).toMatchObject({
+      run_id: "run-original", steps_completed: 2, failure_kind: "rate_limited", clears_on_its_own: true,
+      explanation: "Too many requests in a short window. This clears by itself within minutes.",
+    });
   });
 
   it("claims continuation once and re-enters with the original ledger key and completed steps", async () => {

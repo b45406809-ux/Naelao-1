@@ -200,6 +200,11 @@ describe("classifyFailure — an overloaded provider is self-clearing, not a bad
     expect(c.kind).toBe("model_unavailable");
     expect(c.clears_on_its_own).toBe(false);
   });
+
+  it("classifies an exhausted reasoner 502 outage as self-clearing and not agent-actionable", () => {
+    const c = classifyFailure("reasoner gateway error 502: synthetic gateway unavailable");
+    expect(c).toMatchObject({ kind: "rate_limited", clears_on_its_own: true, agent_actionable: false });
+  });
 });
 
 describe("inference reservation denials", () => {
