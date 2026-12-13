@@ -265,14 +265,15 @@ describe("llm reservation trim", () => {
       .toMatchObject({ status: 409, body: { error_code: "reservation_not_renewable" } });
   });
 
-  it("sweeps expired holds, excludes them from admission, and still settles late provider usage", async () => {
+  it("excludes an elapsed hold, sweeps only elapsed holds, counts a future hold, and settles late usage", async () => {
     const db = makeDb();
-    await post(db, "/internal/usage/llm-tokens/reservations/reserve", { reservation_id: "expiry:1", run_id: "expiry", space_id: "s", estimated_tokens: 500 });
-    db.db.prepare("UPDATE llm_token_reservations SET expires_at=? WHERE id='expiry:1'").run(new Date(Date.now() - 1_000).toISOString());
+    await post(db, "/internal/usage/llm-tokens/reservations/reserve", { reservation_id: "expiry:1", run_id: "expiry", space_id: "s", estimated_tokens: 1_000_000 });
+    db.db.prepare("UPDATE llm_token_reservations SET expires_at=? WHERE id='expiry:1'").run("2000-01-01T00:00:00.000Z");
+    // The expired 1M-token hold must not consume the free plan's 1M daily allowance.
     expect((await post(db, "/internal/usage/llm-tokens/reservations/reserve", {
-      reservation_id: "after-expiry:1", run_id: "after-expiry", space_id: "s", estimated_tokens: 1_000_000,
+      reservation_id: "after-expiry:1", run_id: "after-expiry", space_id: "s", estimated_tokens: 1,
     })).status).toBe(201);
-    expect(await expireLlmTokenReservations(db as never)).toBe(1);
+    expect(await expireLlmTokenReservations(db as never, "2026-12-13T00:00:00.000Z")).toBe(1);
     expect(db.db.prepare("SELECT status FROM llm_token_reservations WHERE id='expiry:1'").get()).toEqual({ status: "expired" });
     const settled = await post(db, "/internal/usage/llm-tokens/reservations/settle", {
       run_id: "expiry", actual_tokens: 25, model_id: "openrouter/example/model", cost_credits: 1,
@@ -280,6 +281,18 @@ describe("llm reservation trim", () => {
     expect(settled.body).toMatchObject({ settled: true, actual_tokens: 25 });
     expect(db.db.prepare("SELECT decision FROM usage_events WHERE run_id='expiry'").get()).toEqual({ decision: "charged_after_release" });
     expect(db.db.prepare("SELECT status FROM llm_token_reservations WHERE id='expiry:1'").get()).toEqual({ status: "settled" });
+
+    const futureDb = makeDb();
+    await post(futureDb, "/internal/usage/llm-tokens/reservations/reserve", {
+      reservation_id: "future:1", run_id: "future", space_id: "s", estimated_tokens: 1_000_000,
+    });
+    futureDb.db.prepare("UPDATE llm_token_reservations SET expires_at=? WHERE id='future:1'").run("2999-01-01T00:00:00.000Z");
+    // The future hold still fills the daily allowance, so a further token is refused.
+    expect((await post(futureDb, "/internal/usage/llm-tokens/reservations/reserve", {
+      reservation_id: "while-future-held:1", run_id: "while-future-held", space_id: "s", estimated_tokens: 1,
+    })).status).toBe(402);
+    expect(await expireLlmTokenReservations(futureDb as never, "2026-12-13T00:00:00.000Z")).toBe(0);
+    expect(futureDb.db.prepare("SELECT status FROM llm_token_reservations WHERE id='future:1'").get()).toEqual({ status: "held" });
   });
 
   it("persists caller, guest-owner and group attribution through reservation settlement", async () => {
