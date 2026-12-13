@@ -1,0 +1,134 @@
+name: NPR6 historical staging logs (read only)
+
+# One incident, one branch. Do not merge or trigger a staging deploy.
+on:
+  push:
+    branches: [dot/qa-npr6-historical-logs-20261211]
+    paths: [docs/operations/qa-npr6-query-20261211.md]
+
+permissions: {}
+
+jobs:
+  read-logs:
+    if: github.repository == 'b45406809-ux/Naelao-1' && github.ref == 'refs/heads/dot/qa-npr6-historical-logs-20261211' && github.run_attempt == 1
+    environment: staging
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Query Cloudflare and emit only allowlisted diagnostics
+        shell: bash
+        env:
+          CF_OBSERVABILITY_TOKEN: ${{ secrets.CF_ANALYTICS_API_TOKEN || secrets.CF_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import datetime as dt
+          import json
+          import os
+          import re
+          import sys
+          import urllib.error
+          import urllib.request
+          
+          SERVICE = "naelao-agents-staging"
+          START = dt.datetime(2026, 12, 11, 1, 1, tzinfo=dt.timezone.utc)
+          END = dt.datetime(2026, 12, 11, 1, 4, tzinfo=dt.timezone.utc)
+          LIMIT = 60
+          MARKERS = {
+              "reasoner gateway": r"reasoner gateway",
+              "audit": r"\baudit\b|audit_",
+              "give_up": r"\bgive_up\b",
+              "audit_budget_denied": r"\baudit_budget_denied\b",
+              "budget_unconfigured": r"\bbudget_unconfigured\b",
+              "cost cap": r"\bcost cap\b|\bcost_cap\b",
+              "request cap": r"\brequest cap\b|\brequest_cap\b",
+              "timeout": r"\btimeout\b|\btimed out\b",
+              "network error": r"\bnetwork error\b|\bnetwork_error\b",
+          }
+          QUERY = {
+              "queryId": "naelao-npr6-20261211-0102",
+              "timeframe": {"from": int(START.timestamp() * 1000), "to": int(END.timestamp() * 1000)},
+              "view": "events",
+              "limit": LIMIT,
+              "dry": True,
+              "parameters": {
+                  "datasets": ["cloudflare-workers"],
+                  "filters": [{"key": "$metadata.service", "operation": "eq",
+                               "type": "string", "value": SERVICE}],
+                  "needle": {"value": "reasoner gateway|audit|give_up", "isRegex": True, "matchCase": False},
+              },
+          }
+          
+          def summaries(rows):
+              for event in rows[:LIMIT]:
+                  if not isinstance(event, dict):
+                      continue
+                  metadata = event.get("$metadata")
+                  workers = event.get("$workers")
+                  metadata = metadata if isinstance(metadata, dict) else {}
+                  workers = workers if isinstance(workers, dict) else {}
+                  if metadata.get("service") != SERVICE:
+                      continue
+                  if workers.get("scriptName") not in (None, SERVICE):
+                      continue
+                  stamp = event.get("timestamp")
+                  if type(stamp) is not int or not QUERY["timeframe"]["from"] <= stamp < QUERY["timeframe"]["to"]:
+                      continue
+                  # Search free text, but print only constants and validated scalar metadata.
+                  selected = json.dumps(event, ensure_ascii=True)
+                  labels = [label for label, pattern in MARKERS.items() if re.search(pattern, selected, re.I)]
+                  if not any(label in labels for label in ("reasoner gateway", "audit", "give_up")):
+                      continue
+                  line = {"utc": dt.datetime.fromtimestamp(stamp / 1000, dt.timezone.utc).isoformat(),
+                          "markers": labels}
+                  status = metadata.get("statusCode")
+                  if type(status) is int and 100 <= status <= 599:
+                      line["http_status"] = status
+                  yield line
+          
+          def main():
+              token = os.getenv("CF_OBSERVABILITY_TOKEN", "")
+              account = os.getenv("CF_ACCOUNT_ID", "")
+              if not token or not re.fullmatch(r"[0-9a-fA-F]{32}", account):
+                  sys.exit("Missing Cloudflare credential or invalid account binding; no request made.")
+          
+              class NoRedirect(urllib.request.HTTPRedirectHandler):
+                  def redirect_request(self, *args, **kwargs):
+                      return None
+          
+              request = urllib.request.Request(
+                  "https://api.cloudflare.com/client/v4/accounts/" + account + "/workers/observability/telemetry/query",
+                  data=json.dumps(QUERY).encode(),
+                  headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+                  method="POST",
+              )
+              try:
+                  with urllib.request.build_opener(NoRedirect()).open(request, timeout=25) as response:
+                      raw = response.read(8_000_001)
+                  if len(raw) > 8_000_000:
+                      sys.exit("Cloudflare response exceeded the size limit; nothing emitted.")
+                  data = json.loads(raw)
+              except urllib.error.HTTPError as error:
+                  sys.exit("Cloudflare query HTTP status " + str(error.code) + "; response body not logged.")
+              except (OSError, ValueError):
+                  sys.exit("Cloudflare query failed: network or response decoding error; no raw data logged.")
+          
+              if not isinstance(data, dict) or data.get("success") is not True:
+                  sys.exit("Cloudflare did not accept the query; response body not logged.")
+              view = (data.get("result") or {}).get("events")
+              rows = view.get("events") if isinstance(view, dict) else None
+              if not isinstance(rows, list):
+                  sys.exit("Cloudflare did not return an event list; no finding can be inferred.")
+              sanitized = list(summaries(rows))
+              print("Staging only; 2026-12-11 01:01–01:04 UTC; time-window matches are not run correlation.")
+              print("Candidate events received:", len(rows), "| safe matching rows:", len(sanitized))
+              if len(rows) >= LIMIT:
+                  print("Result limit reached; additional events may exist.")
+              for line in sanitized:
+                  print(json.dumps(line))
+              print("Missing events are inconclusive; this does not establish OpenRouter charges.")
+          
+          if __name__ == "__main__":
+              main()
+          PY
