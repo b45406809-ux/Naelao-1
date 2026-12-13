@@ -3927,10 +3927,9 @@ app.delete("/internal/semantic-cache", async (c) => {
          operation_kind,erasure_request_id,cache_generation_to_purge,cache_cleanup_status)
         VALUES(?,?,?,NULL,0,'pending',?,?,?,'space_cache',?,'*','not_started')`)
         .bind(operationId, tenantId, spaceId, now, now, now, requestId),
-      c.env.PLATFORM_DB.prepare(`UPDATE gdpr_requests SET cache_cleanup_status='pending',updated_at=?
-        WHERE id=? AND tenant_id=? AND request_type='erasure' AND status='processing'`)
-        .bind(now, requestId, tenantId),
     ]);
+    // Cache cleanup state lives on the kb_document_deletion_operations row (migration 0232); the
+    // gdpr_requests table has no such column, so the erasure request is not written here.
     operation = await c.env.PLATFORM_DB.prepare(`SELECT * FROM kb_document_deletion_operations
       WHERE tenant_id=? AND space_id=? AND operation_kind='space_cache' AND erasure_request_id=?`)
       .bind(tenantId, spaceId, requestId).first<KnowledgeDocumentDeletion>();

@@ -409,7 +409,14 @@ app.get("/builder/erasure/:requestId", async (c) => {
   ).bind(identity.tenantId, identity.userId).first<{ id: string }>();
   if (!owner) return c.json({ error_code: "owner_required" }, 403);
   const request = await c.env.PLATFORM_DB.prepare(
-    "SELECT id, status, cache_cleanup_status, created_at, updated_at, completed_at FROM gdpr_requests WHERE id = ? AND tenant_id = ? AND requested_by = ? AND request_type = 'erasure'",
+    // Cache cleanup is journaled on kb_document_deletion_operations (migration 0232), keyed by the
+    // erasure request; gdpr_requests carries no cache-status column.
+    `SELECT g.id, g.status,
+      COALESCE((SELECT CASE WHEN MIN(CASE WHEN k.cache_cleanup_status = 'complete' THEN 1 ELSE 0 END) = 1
+        THEN 'complete' ELSE 'pending' END
+        FROM kb_document_deletion_operations k WHERE k.erasure_request_id = g.id), 'not_started') AS cache_cleanup_status,
+      g.created_at, g.updated_at, g.completed_at
+     FROM gdpr_requests g WHERE g.id = ? AND g.tenant_id = ? AND g.requested_by = ? AND g.request_type = 'erasure'`,
   ).bind(requestId, identity.tenantId, identity.userId)
     .first<{ id: string; status: string; cache_cleanup_status: "not_started" | "pending" | "complete"; created_at: string; updated_at: string; completed_at: string | null }>();
   if (!request) return c.json({ error_code: "not_found" }, 404);
