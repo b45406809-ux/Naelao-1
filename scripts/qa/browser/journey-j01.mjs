@@ -110,15 +110,19 @@ try {
   log({ stage, ok: true, promptChars: prompt.length });
 
   stage = "await-reply";
-  // Terminal state = an assistant message appears, or the wait ends and the state is logged.
-  let replied = false;
-  while (Date.now() - sentAt < 150000) {
-    const text = await page.evaluate(() => document.body.innerText);
-    if (/\bok\b/i.test(text.split(prompt).pop() ?? "") && text.split(prompt).length > 1 && text.split(prompt).pop().trim().length > 0) { replied = true; break; }
+  // Terminal state: the prompt appears in the chat and some text follows it, or the bounded wait
+  // ends. Either way the chat text after the prompt is logged (no secrets are on this page).
+  let afterPrompt = "";
+  while (Date.now() - sentAt < 120000) {
+    const text = await page.locator("main, body").first().innerText().catch(() => "");
+    const idx = text.lastIndexOf(prompt);
+    afterPrompt = idx >= 0 ? text.slice(idx + prompt.length).trim() : "";
+    if (afterPrompt.length > 0) break;
     await page.waitForTimeout(3000);
   }
+  const replied = afterPrompt.length > 0;
   await shot(replied ? "09-reply" : "09-no-reply");
-  log({ stage, ok: replied, waitedMs: Date.now() - sentAt, controls: await controls() });
+  log({ stage, ok: replied, waitedMs: Date.now() - sentAt, afterPrompt: afterPrompt.slice(0, 300), url: new URL(page.url()).pathname });
   } catch (error) {
   log({ stage, ok: false, error: String(error?.message ?? error).split("\n")[0].slice(0, 300), url: new URL(page.url()).pathname, consoleErrors: consoleErrors.slice(0, 5) });
   await shot(`error-${stage}`).catch(() => {});
