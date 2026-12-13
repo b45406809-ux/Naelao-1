@@ -5713,10 +5713,11 @@ async function forwardToSpaceDO(
   method: string,
   body?: BodyInit | null,
   requestId?: string,
+  extraHeaders?: Record<string, string>,
 ): Promise<Response> {
   return stub.fetch(new Request(`http://space-do${path}`, {
     method,
-    headers: { "content-type": "application/json", ...(requestId ? { "x-request-id": requestId } : {}) },
+    headers: { "content-type": "application/json", ...(requestId ? { "x-request-id": requestId } : {}), ...extraHeaders },
     ...(body !== undefined && body !== null ? { body, duplex: "half" as const } : {}),
   }));
 }
@@ -11028,7 +11029,12 @@ app.post("/internal/spaces/:spaceId/sessions/:sessionId/group-workspace-authorit
   const body = await c.req.json<{ actor_user_id?: string; bot_id?: string }>().catch(() => ({} as Record<string, never>));
   if (!body.bot_id) return routeError("bad_request", 400);
   const stub = await spaceDoStub(c.env, spaceId, tenantId);
-  const res = await forwardToSpaceDO(stub, `/sessions/${encodeURIComponent(sessionId)}/group-workspace-authority`, "POST", JSON.stringify(body), c.req.header("x-request-id"));
+  // Owner chats are private (tier_4_scratchpad) threads; SpaceDO's private-session guard admits only
+  // their creator, so pass the actor the Agents worker verified. Without it every owner chat failed
+  // closed with an unmarked 404 (D-056). A caller with no actor still gets the guard's 404.
+  const actorHeaders: Record<string, string> = typeof body.actor_user_id === "string" && body.actor_user_id
+    ? { "x-naelao-user-id": body.actor_user_id } : {};
+  const res = await forwardToSpaceDO(stub, `/sessions/${encodeURIComponent(sessionId)}/group-workspace-authority`, "POST", JSON.stringify(body), c.req.header("x-request-id"), actorHeaders);
   const headers = new Headers({ "content-type": res.headers.get("content-type") ?? "application/json", "cache-control": "no-store" });
   const doRoute = res.headers.get("x-naelao-authority-do-route");
   let postProbeStage: string | undefined;

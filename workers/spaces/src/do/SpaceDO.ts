@@ -7346,7 +7346,9 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
           // person-originated call still needs the creator's id.
           const internalMessageWrite = request.method === "POST" && url.pathname.endsWith("/messages")
             && !request.headers.has("x-naelao-user-id") && !request.headers.has("x-naelao-role");
-          if (!internalMessageWrite && privateThread.created_by !== request.headers.get("x-naelao-user-id")) return Response.json({ error_code: "not_found" }, { status: 404 });
+          if (!internalMessageWrite && privateThread.created_by !== request.headers.get("x-naelao-user-id")) {
+            return markGroupWorkspaceAuthorityStage(Response.json({ error_code: "not_found" }, { status: 404 }), "session_owner_guard");
+          }
           if (privateThread.client_encrypted === 1 && request.method === "POST" && url.pathname.endsWith("/messages")) {
             const message = await request.clone().json<{ content?: string }>();
             if (typeof message.content !== "string" || !parseScratchpadCiphertext(message.content)) return Response.json({ error_code: "scratchpad_ciphertext_required" }, { status: 400 });

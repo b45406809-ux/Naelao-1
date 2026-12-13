@@ -39,13 +39,13 @@ function integratedHarness() {
     idFromName: vi.fn(() => "space-do-integration-test"),
     get: vi.fn(() => stub),
   };
-  return { forwarded, stub, namespace, env: {
+  return { storage, forwarded, stub, namespace, env: {
     PLATFORM_SECRET: secret,
     SPACE_DO: namespace,
   } as never };
 }
 
-async function postAuthority(env: unknown, requestId = "authority-test-request") {
+async function postAuthority(env: unknown, requestId = "authority-test-request", actorUserId = "owner-test") {
   const token = await mintInternalToken(secret, tenantId);
   return worker.fetch(new Request(
     `https://spaces.test/internal/spaces/${spaceId}/sessions/${sessionId}/group-workspace-authority`,
@@ -57,7 +57,7 @@ async function postAuthority(env: unknown, requestId = "authority-test-request")
         "x-naelao-internal-token": token,
         "x-request-id": requestId,
       },
-      body: JSON.stringify({ actor_user_id: "owner-test", bot_id: "bot-test" }),
+      body: JSON.stringify({ actor_user_id: actorUserId, bot_id: "bot-test" }),
     }
   ), env as never, {} as ExecutionContext);
 }
@@ -236,6 +236,29 @@ describe("internal group-workspace-authority route forwarding", () => {
       });
       expect(Object.keys(authorityEvents[1]).sort()).toEqual(["duration_ms", "event", "request_id", "response_status"]);
       expect(authorityEvents[1].duration_ms).toEqual(expect.any(Number));
+    } finally {
+      info.mockRestore();
+    }
+  });
+
+  // D-056: owner chats are private tier_4_scratchpad threads. The internal call must carry the
+  // verified actor so SpaceDO's private-session guard admits the creator.
+  it("resolves a private owner chat for its creator and fails closed, marked, for anyone else", async () => {
+    const setup = integratedHarness();
+    setup.storage.sql.exec(`INSERT INTO threads(id,space_id,project_id,title,status,thread_kind,thread_tier,created_by,session_id)
+      VALUES('owner-chat','${spaceId}','bot-test','Owner chat','active','primary','tier_4_scratchpad','owner-test','${sessionId}')`);
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      const owner = await postAuthority(setup.env, "authority-private-owner");
+      expect(owner.status).toBe(200);
+      expect(owner.headers.get("x-naelao-authority-stage")).toBe("space_do_route_matched");
+      expect(await owner.json()).toEqual({ data: { is_group: false } });
+      expect(setup.forwarded[0].headers.get("x-naelao-user-id")).toBe("owner-test");
+
+      const other = await postAuthority(setup.env, "authority-private-other", "someone-else");
+      expect(other.status).toBe(404);
+      expect(other.headers.get("x-naelao-authority-stage")).not.toBe("space_do_route_matched");
+      expect(setup.forwarded.at(-1)?.headers.get("x-naelao-user-id")).toBe("someone-else");
     } finally {
       info.mockRestore();
     }
