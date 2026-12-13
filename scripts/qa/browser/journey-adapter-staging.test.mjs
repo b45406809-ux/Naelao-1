@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { readFileSync } from "node:fs";
-import { readEnvFile, runCase, validateActions } from "./journey-adapter-staging.mjs";
+import { ensureSignedIn, readEnvFile, runCase, validateActions } from "./journey-adapter-staging.mjs";
 
 test("validateActions accepts the vocabulary and rejects unknown or incomplete steps", () => {
   assert.equal(validateActions([{ do: "persona", name: "owner_a" }, { do: "goto", path: "/" }]), null);
@@ -40,4 +40,32 @@ test("every register case has actions or a recorded owning-wave dependency", () 
     if (item.actions) assert.equal(validateActions(item.actions), null, item.id);
     else assert.match(item.requires?.wave ?? "", /^W[0-9]$/, item.id);
   }
+});
+
+function fakeBrowser({ dashboardAfter }) {
+  const events = [];
+  let visits = 0;
+  const page = {
+    goto: async (url) => { events.push(["goto", new URL(url).pathname]); visits += 1; },
+    evaluate: async () => events.push(["clear-storage"]),
+    getByText: () => ({ first: () => ({ waitFor: async () => { if (visits < dashboardAfter || events.at(-1)?.[0] === "goto" && events.at(-1)[1] === "/login") throw new Error("hidden"); } }) }),
+    locator: (selector) => ({ first: () => ({ fill: async (value) => events.push(["fill", selector, value === "pw" ? "<password>" : value]) }) }),
+    getByRole: (role, { name }) => ({ first: () => ({ click: async () => { events.push(["click", name]); visits = dashboardAfter; } }) }),
+  };
+  const context = { clearCookies: async () => events.push(["clear-cookies"]), storageState: async ({ path }) => events.push(["save", path.endsWith("state.json")]) };
+  return { page, context, events };
+}
+
+test("ensureSignedIn keeps a live session and re-signs-in through the form when it was revoked", async () => {
+  const secrets = { QA_ACCOUNT_1_EMAIL: "a@example.com", QA_ACCOUNT_1_PASSWORD: "pw" };
+  const live = fakeBrowser({ dashboardAfter: 1 });
+  assert.deepEqual(await ensureSignedIn(live.page, live.context, { persona: "owner_a", statePath: "state.json", secrets, origin: "https://shell.test" }), { refreshed: false });
+  assert.deepEqual(live.events, [["goto", "/"]]);
+
+  const revoked = fakeBrowser({ dashboardAfter: 99 });
+  assert.deepEqual(await ensureSignedIn(revoked.page, revoked.context, { persona: "owner_a", statePath: "state.json", secrets, origin: "https://shell.test" }), { refreshed: true });
+  assert.deepEqual(revoked.events.map((e) => e[0]), ["goto", "clear-cookies", "clear-storage", "goto", "fill", "fill", "click", "save"]);
+  assert.deepEqual(revoked.events[5], ["fill", "#login-password", "<password>"]);
+  await assert.rejects(ensureSignedIn(fakeBrowser({ dashboardAfter: 99 }).page, revoked.context,
+    { persona: "owner_b", statePath: "state.json", secrets, origin: "https://shell.test" }), /persona_credentials_missing:owner_b/);
 });

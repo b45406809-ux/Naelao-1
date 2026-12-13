@@ -1293,8 +1293,8 @@
             },
             {
               "do": "click",
-              "role": "button",
-              "name": "Bots"
+              "text": "Bots",
+              "exact": true
             },
             {
               "do": "click",

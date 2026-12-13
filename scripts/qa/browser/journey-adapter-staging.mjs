@@ -34,6 +34,33 @@ const PERSONA_STATE = {
   owner_a: ".qa-storage-state/w0-signup-20261213T193625Z-1.json",
   owner_b: ".qa-storage-state/w0-owner-b-20261213T194000Z-1.json",
 };
+const PERSONA_ACCOUNT = { owner_a: "QA_ACCOUNT_1", owner_b: "QA_ACCOUNT_OWNER_B_1" };
+const SIGNED_IN = /^Dashboard$/;
+
+/**
+ * A saved session can be revoked legitimately (J1.3 signs out, which advances the account's security
+ * generation and ends every session). Sign in again through the real login form and save the fresh
+ * state over the old file, so later cases start signed in. Passwords come only from the env file.
+ */
+export async function ensureSignedIn(page, context, { persona, statePath, secrets, origin = SHELL_ORIGIN }) {
+  await page.goto(origin + "/", { waitUntil: "domcontentloaded", timeout: 60000 });
+  const signedIn = await page.getByText(SIGNED_IN).first().waitFor({ state: "visible", timeout: 20000 }).then(() => true, () => false);
+  if (signedIn) return { refreshed: false };
+  const prefix = PERSONA_ACCOUNT[persona];
+  const email = secrets[`${prefix}_EMAIL`], password = secrets[`${prefix}_PASSWORD`];
+  if (!email || !password) throw new Error(`persona_credentials_missing:${persona}`);
+  await context.clearCookies();
+  await page.evaluate(() => { try { localStorage.clear(); sessionStorage.clear(); } catch { /* opaque origin */ } });
+  await page.goto(origin + "/login", { waitUntil: "domcontentloaded", timeout: 60000 });
+  await page.locator("#login-email").first().fill(email, { timeout: 30000 });
+  await page.locator("#login-password").first().fill(password, { timeout: 30000 });
+  await page.getByRole("button", { name: "Sign in", exact: true }).first().click({ timeout: 30000 });
+  const ok = await page.getByText(SIGNED_IN).first().waitFor({ state: "visible", timeout: 60000 }).then(() => true, () => false);
+  if (!ok) throw new Error(`persona_sign_in_failed:${persona}`);
+  await context.storageState({ path: resolve(statePath) });
+  return { refreshed: true };
+}
+
 const KNOWN = new Set(["persona", "viewport", "goto", "reload", "click", "fill", "press", "wait_hydrated", "expect_text",
   "expect_no_text", "expect_url", "expect_hidden", "send_message", "await_reply", "http", "screenshot"]);
 
@@ -88,6 +115,10 @@ export async function runCase({ journey, case: item }, { now = () => new Date() 
     context = await browser.newContext({ ...(state ? { storageState: resolve(state) } : {}), viewport, deviceScaleFactor: 1 });
     page = await context.newPage();
     page.on("console", (m) => { if (m.type() === "error") consoleErrors.push(m.text().slice(0, 200)); });
+    if (state) {
+      const { refreshed } = await ensureSignedIn(page, context, { persona, statePath: state, secrets });
+      log({ persona, session_refreshed: refreshed });
+    }
   };
   const locate = (a) => a.role ? page.getByRole(a.role, { name: a.name, exact: a.exact ?? true }).first()
     : a.selector ? page.locator(a.selector).first() : page.getByText(a.text, { exact: a.exact ?? false }).first();
