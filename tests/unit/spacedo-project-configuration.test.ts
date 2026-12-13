@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import { SpaceDO } from "../../workers/spaces/src/do/SpaceDO.js";
 import { createDOStorage } from "./helpers/sqlite-do-shim.js";
+import { PROJECT_STEWARD_EXTENSION_MANIFEST } from "../../workers/spaces/src/project-steward-extension.js";
 
 // Customer-bot project config (migration v12) — drives the REAL SpaceDO over a real
 // in-memory SQLite engine (node:sqlite), exercising the actual migration + route code
@@ -100,7 +101,15 @@ describe("SpaceDO — generic project configuration", () => {
     const project = await call(spaceDO, "/projects", "POST", { space_id: "space1", name: "Care queue" });
     await call(spaceDO, "/tasks", "POST", { space_id: "space1", project_id: project.json.id, title: "Blocked", status: "blocked" });
     await call(spaceDO, "/tasks", "POST", { space_id: "space1", project_id: project.json.id, title: "Pending", status: "pending" });
-    const facts = await call(spaceDO, "/project-steward-facts?space_id=space1", "GET");
+    const install = await call(spaceDO, "/extensions", "POST", {
+      manifest: { ...PROJECT_STEWARD_EXTENSION_MANIFEST, declaredPermissions: [], gadgets: [], daemons: [], commands: [] },
+      installedBy: "naelao-platform", tenantId: "tenant1", spaceId: "space1", scope: "SPACE_SHARED",
+      gatekeeperCapabilities: ["space.project_steward.read_summary"],
+    });
+    expect(install.status).toBe(201);
+    const installationId = install.json.installationId as string;
+    const facts = await call(spaceDO, `/project-steward-facts?${new URLSearchParams({
+      space_id: "space1", tenant_id: "tenant1", installation_id: installationId, generation: "1" })}`, "GET");
     expect(facts.status).toBe(200);
     expect(facts.json.data).toEqual([expect.objectContaining({
       project_id: project.json.id, project_name: "Care queue", pending_task_count: 1,

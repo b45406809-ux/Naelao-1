@@ -23,11 +23,19 @@ async function hmacSha256Hex(secret: string, message: string): Promise<string> {
 }
 
 function makeEnv(capturedBodies: Array<Record<string, unknown>>): AgentsEnv {
-  const okStmt = {
-    bind() { return okStmt; },
-    async first() { return { id: SPACE_ID, tenant_id: TENANT_ID, status: "active", project_id: null }; },
-    async all() { return { results: [] }; },
-    async run() { return { meta: { changes: 1 } }; },
+  // Route-level gate: the channel must be an enabled channel_links row for this space
+  // (agents index ~9698-9704). Every other query answers the space row.
+  const stmtFor = (sql: string) => {
+    const stmt = {
+      bind() { return stmt; },
+      async first() {
+        if (sql.includes("FROM channel_links")) return { enabled: 1, project_id: null, extension_instance_id: null, extension_script_sha256: null, member_routing_mode: "shared" };
+        return { id: SPACE_ID, tenant_id: TENANT_ID, status: "active", project_id: null };
+      },
+      async all() { return { results: [] }; },
+      async run() { return { meta: { changes: 1 } }; },
+    };
+    return stmt;
   };
   const agentDoStub = {
     async fetch(req: Request) {
@@ -38,7 +46,7 @@ function makeEnv(capturedBodies: Array<Record<string, unknown>>): AgentsEnv {
   return {
     // Deliberately NO ANTHROPIC_API_KEY on this env at all — proves the route doesn't need it.
     PLATFORM_SECRET: SECRET,
-    PLATFORM_DB: { prepare: () => okStmt } as unknown as D1Database,
+    PLATFORM_DB: { prepare: (sql: string) => stmtFor(sql) } as unknown as D1Database,
     NAELAO_AGENT_DO: { idFromName: (n: string) => ({ toString: () => n }), get: () => agentDoStub },
     CREDENTIALS_WORKER: {
       fetch: async () => Response.json({ value: "whatsapp-app-secret" }),
