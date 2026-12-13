@@ -20,6 +20,16 @@ const SPACES_TABLE_SQL = `
   );
   CREATE UNIQUE INDEX idx_spaces_product_slug ON spaces(product_slug) WHERE product_slug IS NOT NULL;
 `;
+// The resolver reads product subdomains from the platform `products` registry (0156_product_registry),
+// not from `spaces`. Mirror that table's columns so seeded products are the ones the router checks.
+const PRODUCTS_TABLE_SQL = `
+  CREATE TABLE products (
+    id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, spacetype_id TEXT NOT NULL DEFAULT 'launchpad',
+    name TEXT NOT NULL DEFAULT '', product_slug TEXT NOT NULL UNIQUE, status TEXT NOT NULL,
+    config_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')), updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+`;
 const SPACE_DOMAINS_SQL = `CREATE TABLE space_domains (
   id TEXT PRIMARY KEY, space_id TEXT NOT NULL, tenant_id TEXT NOT NULL, domain TEXT NOT NULL,
   provider_hostname_id TEXT, config_json TEXT NOT NULL DEFAULT '{}', status TEXT NOT NULL,
@@ -36,7 +46,7 @@ function makeFakeKv() {
 }
 
 function makeEnv(opts: { withDb?: boolean; withKv?: boolean } = {}) {
-  const fakeDb = createFakeD1([SPACES_TABLE_SQL, SPACE_DOMAINS_SQL]);
+  const fakeDb = createFakeD1([SPACES_TABLE_SQL, PRODUCTS_TABLE_SQL, SPACE_DOMAINS_SQL]);
   const kv = makeFakeKv();
   return {
     ENVIRONMENT: "test",
@@ -52,8 +62,8 @@ function makeEnv(opts: { withDb?: boolean; withKv?: boolean } = {}) {
 
 async function seedProduct(env: ReturnType<typeof makeEnv>, slug: string, status = "active") {
   await env.__db.prepare(
-    "INSERT INTO spaces (id, tenant_id, status, product_slug) VALUES (?, 'tenant-1', ?, ?)"
-  ).bind(crypto.randomUUID(), status, slug).run();
+    "INSERT INTO products (id, tenant_id, product_slug, status) VALUES (?, 'tenant-1', ?, ?)"
+  ).bind(crypto.randomUUID(), slug, status).run();
 }
 
 async function seedCustomDomain(env: ReturnType<typeof makeEnv>, domain: string, status = "active") {
