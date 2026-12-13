@@ -59,6 +59,20 @@ describe("usage summary", () => {
     expect((await get(d1, "space_id=s1", "org-a", false)).status).toBe(403);
   });
 
+  it("counts ISO-stamped rows on the last day of the range (billing writers store toISOString)", async () => {
+    const d1 = createFakeD1([USAGE_EVENTS]);
+    d1.db.exec(`INSERT INTO usage_events(id,org_id,space_id,event_type,quantity,recorded_at,charge_micros,model_id,payer_kind,price_status) VALUES
+      ('iso-today','org-a','s1','llm_tokens',10,'2026-11-30T19:48:54.202Z',50800,'m1','plan_quota','priced'),
+      ('iso-first','org-a','s1','llm_tokens',10,'2026-11-01T00:00:01.000Z',10000,'m1','plan_quota','priced'),
+      ('sql-first','org-a','s1','llm_tokens',10,'2026-11-01 00:00:02',10000,'m1','plan_quota','priced'),
+      ('iso-before','org-a','s1','llm_tokens',10,'2026-10-31T23:59:59.000Z',10000,'m1','plan_quota','priced'),
+      ('iso-after','org-a','s1','llm_tokens',10,'2026-11-30T21:00:00.000Z',10000,'m1','plan_quota','priced')`);
+    const ok = await get(d1, "space_id=s1&from=2026-11-01T00:00:00Z&to=2026-11-30T20:00:00Z");
+    expect(ok.status).toBe(200);
+    expect(ok.body.totals.events).toBe(3);
+    expect(ok.body.by_day).toEqual({ "2026-11-01": 2, "2026-11-30": 5.08 });
+  });
+
   it("adds read-only window counters from the signed Space plan projection", async () => {
     const d1 = createFakeD1([USAGE_EVENTS, WINDOW_RESERVATIONS]);
     const now = new Date();

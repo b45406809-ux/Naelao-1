@@ -67,6 +67,10 @@ export function aggregateUsage(rows: Row[], base: { tenant_id: string; space_id:
 
 const ISO = /^\d{4}-\d{2}-\d{2}(?:[T ][0-9:.]+Z?)?$/;
 const toSql = (d: Date) => d.toISOString().slice(0, 19).replace("T", " ");
+// recorded_at holds both SQLite `YYYY-MM-DD HH:MM:SS` defaults and ISO `YYYY-MM-DDTHH:MM:SS.sssZ` writes.
+// Text comparison across the two formats drops same-day ISO rows (`T` sorts after a space), so the
+// day-prefix bounds keep the index range and julianday() applies the exact instant to both formats.
+const utcDay = (d: Date) => d.toISOString().slice(0, 10);
 
 // Minimal structural context so tests and Hono share the handler.
 interface Ctx { env: { PLATFORM_DB: D1Database; PLATFORM_SECRET?: string; SPACES_WORKER?: Fetcher };
@@ -89,8 +93,9 @@ export async function usageSummaryHandler(c: Ctx): Promise<Response> {
       COALESCE(SUM(CASE WHEN charge_micros IS NOT NULL THEN charge_micros / 10000.0 ELSE cost_credits END),0) AS cost_credits, COUNT(*) AS events,
       COALESCE(SUM(CASE WHEN price_status IN ('unpriced','missing') OR (price_status IS NULL AND charge_micros IS NULL AND cost_credits IS NULL) THEN 1 ELSE 0 END),0) AS unpriced_events
     FROM usage_events WHERE org_id=? AND space_id=? AND recorded_at>=? AND recorded_at<?
+      AND julianday(recorded_at)>=julianday(?) AND julianday(recorded_at)<julianday(?)
     GROUP BY event_type, model_id, payer_kind, project_id, chat_id, payer_id, substr(recorded_at,1,10) LIMIT 5001`)
-    .bind(tenantId, spaceId, toSql(from), toSql(to)).all<Row>();
+    .bind(tenantId, spaceId, utcDay(from), utcDay(new Date(to.getTime() + 86_400_000)), toSql(from), toSql(to)).all<Row>();
   const rows = result.results ?? [];
   let projection: UsageWindowProjection | null = null;
   if (c.env.SPACES_WORKER && c.env.PLATFORM_SECRET) {
