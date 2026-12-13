@@ -24,7 +24,7 @@ function makeEnv(opts: { credential?: string | null } = {}) {
     PLATFORM_SECRET: "platform-secret",
     // Network delivery is fail-closed when policy is absent. These tests exercise provider
     // formatting, so use a real row with an explicit non-air-gapped policy.
-    PLATFORM_DB: { prepare: (sql: string) => ({ bind: () => ({ run: async () => ({}), first: async () =>
+    PLATFORM_DB: { prepare: (sql: string) => ({ bind: () => ({ run: async () => ({ meta: { changes: 1 } }), first: async () =>
       sql.includes("FROM orgs") ? { status: "active" } : { config_json: "{}" } }) }) },
     CREDENTIALS_WORKER: {
       fetch: async () =>
@@ -86,7 +86,9 @@ describe("chat-channel replies", () => {
     const res = await notify(makeEnv({ credential: null }), {
       channel: "telegram", space_id: "space-1", to: "42", message: "hi",
     });
-    expect(res.status).toBe(502);
+    // Current outcome contract: a missing send credential is recorded as not_sent (403), and the
+    // reason still names the missing token and the receive-only state.
+    expect(res.status).toBe(403);
     const body = await res.json<{ reason: string }>();
     expect(body.reason).toContain("TELEGRAM_BOT_TOKEN");
     expect(body.reason).toContain("connected for receiving");

@@ -22,12 +22,12 @@ function jsonPost(body: unknown): RequestInit {
 describe("ProductUserDO — product-scoped sessions", () => {
   it("opens a session, returns an opaque token once, and verifies it", async () => {
     const doInstance = makeDO();
-    const openRes = await call(doInstance, "/sessions", jsonPost({ auth_provider: "clerk" }));
+    const openRes = await call(doInstance, "/sessions", jsonPost({ auth_provider: "clerk", security_generation: 0 }));
     expect(openRes.status).toBe(201);
     const opened = await openRes.json() as { session_id: string; session_token: string };
     expect(opened.session_token).toMatch(/^nps_/);
 
-    const verifyRes = await call(doInstance, "/sessions/verify", jsonPost({ session_token: opened.session_token }));
+    const verifyRes = await call(doInstance, "/sessions/verify", jsonPost({ session_token: opened.session_token, security_generation: 0 }));
     const verified = await verifyRes.json() as { valid: boolean; session_id: string };
     expect(verified.valid).toBe(true);
     expect(verified.session_id).toBe(opened.session_id);
@@ -35,27 +35,27 @@ describe("ProductUserDO — product-scoped sessions", () => {
 
   it("rejects a forged/unknown session token", async () => {
     const doInstance = makeDO();
-    const res = await call(doInstance, "/sessions/verify", jsonPost({ session_token: "nps_forged" }));
+    const res = await call(doInstance, "/sessions/verify", jsonPost({ session_token: "nps_forged", security_generation: 0 }));
     const body = await res.json() as { valid: boolean };
     expect(body.valid).toBe(false);
   });
 
   it("a revoked session no longer verifies", async () => {
     const doInstance = makeDO();
-    const opened = await (await call(doInstance, "/sessions", jsonPost({}))).json() as { session_id: string; session_token: string };
+    const opened = await (await call(doInstance, "/sessions", jsonPost({ security_generation: 0 }))).json() as { session_id: string; session_token: string };
     const revokeRes = await call(doInstance, "/sessions/revoke", jsonPost({ session_id: opened.session_id }));
     expect(revokeRes.status).toBe(204);
-    const verified = await (await call(doInstance, "/sessions/verify", jsonPost({ session_token: opened.session_token }))).json() as { valid: boolean };
+    const verified = await (await call(doInstance, "/sessions/verify", jsonPost({ session_token: opened.session_token, security_generation: 0 }))).json() as { valid: boolean };
     expect(verified.valid).toBe(false);
   });
 
   it("revoke-all invalidates every active session", async () => {
     const doInstance = makeDO();
-    const a = await (await call(doInstance, "/sessions", jsonPost({}))).json() as { session_token: string };
-    const b = await (await call(doInstance, "/sessions", jsonPost({}))).json() as { session_token: string };
+    const a = await (await call(doInstance, "/sessions", jsonPost({ security_generation: 0 }))).json() as { session_token: string };
+    const b = await (await call(doInstance, "/sessions", jsonPost({ security_generation: 0 }))).json() as { session_token: string };
     await call(doInstance, "/sessions/revoke", jsonPost({})); // no session_id → revoke all
-    const va = await (await call(doInstance, "/sessions/verify", jsonPost({ session_token: a.session_token }))).json() as { valid: boolean };
-    const vb = await (await call(doInstance, "/sessions/verify", jsonPost({ session_token: b.session_token }))).json() as { valid: boolean };
+    const va = await (await call(doInstance, "/sessions/verify", jsonPost({ session_token: a.session_token, security_generation: 0 }))).json() as { valid: boolean };
+    const vb = await (await call(doInstance, "/sessions/verify", jsonPost({ session_token: b.session_token, security_generation: 0 }))).json() as { valid: boolean };
     expect(va.valid).toBe(false);
     expect(vb.valid).toBe(false);
   });
@@ -101,7 +101,7 @@ describe("ProductUserDO — preferences, conversation refs, notifications", () =
 describe("ProductUserDO — GDPR Art. 20 export", () => {
   it("exports active user data without credentials or retired wallet fields", async () => {
     const doInstance = makeDO();
-    await call(doInstance, "/sessions", jsonPost({ auth_provider: "naelao-native" }));
+    await call(doInstance, "/sessions", jsonPost({ auth_provider: "naelao-native", security_generation: 0 }));
     await call(doInstance, "/conversation-refs", jsonPost({ thread_id: "t1", space_id: "s1", title: "Hi" }));
     await call(doInstance, "/preferences", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: "lang", value: "en" }) });
 
@@ -123,7 +123,7 @@ describe("ProductUserDO — GDPR Art. 20 export", () => {
 describe("ProductUserDO — GDPR Art. 17 erasure (Tier 2/3 follow-up: export existed, deletion didn't)", () => {
   it("wipes sessions, conversation refs, and preferences — the exact inverse of /export", async () => {
     const doInstance = makeDO();
-    await call(doInstance, "/sessions", jsonPost({ auth_provider: "naelao-native" }));
+    await call(doInstance, "/sessions", jsonPost({ auth_provider: "naelao-native", security_generation: 0 }));
     await call(doInstance, "/conversation-refs", jsonPost({ thread_id: "t1", space_id: "s1", title: "Hi" }));
     await call(doInstance, "/preferences", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: "lang", value: "en" }) });
 
