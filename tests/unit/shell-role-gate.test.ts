@@ -5,14 +5,14 @@ import { createFakeD1 } from "../stubs/d1-sqlite.js";
 
 // Space settings use the same ranked owner/admin role semantics as the spaces worker.
 
+const PRODUCT_END_USERS = `CREATE TABLE product_end_users (product_space_id TEXT NOT NULL, end_user_id TEXT NOT NULL, erasure_started_at TEXT, deleted_at TEXT, PRIMARY KEY (product_space_id, end_user_id));`;
 const SPACES_TABLE_SQL = `
   CREATE TABLE spaces (
     id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
     name TEXT NOT NULL DEFAULT '', spacetype_id TEXT NOT NULL DEFAULT 'launchpad',
     config_json TEXT NOT NULL DEFAULT '{}', parent_space_id TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT NOT NULL DEFAULT (datetime('now')), created_by TEXT
-  );
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')), created_by TEXT, product_id TEXT);
 `;
 const SPACE_MEMBERS_SQL = `
   CREATE TABLE space_members (
@@ -57,7 +57,7 @@ describe("shell Space-role gate", () => {
   });
 
   it("agrees with the backend role stored for a Space owner", async () => {
-    const fake = createFakeD1([SPACES_TABLE_SQL, SPACE_MEMBERS_SQL]);
+    const fake = createFakeD1([SPACES_TABLE_SQL, SPACE_MEMBERS_SQL, PRODUCT_END_USERS]);
     fake.db.exec("INSERT INTO spaces (id, tenant_id, status, name) VALUES ('space-1', 'tenant-1', 'active', 'Personal')");
     fake.db.exec("INSERT INTO space_members (space_id, end_user_id, role) VALUES ('space-1', 'owner-1', 'owner')");
 

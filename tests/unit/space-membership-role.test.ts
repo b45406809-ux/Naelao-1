@@ -2,11 +2,12 @@ import { describe, it, expect } from "vitest";
 import { resolveEndUserSpaceRole } from "../../workers/spaces/src/space-auth.js";
 import { createFakeD1 } from "../stubs/d1-sqlite.js";
 
-const SPACES = `CREATE TABLE spaces (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL DEFAULT 'tenant-1', status TEXT NOT NULL DEFAULT 'active');`;
+const SPACES = `CREATE TABLE spaces (id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL DEFAULT 'tenant-1', status TEXT NOT NULL DEFAULT 'active', product_id TEXT);`;
+const PRODUCT_END_USERS = `CREATE TABLE product_end_users (product_space_id TEXT NOT NULL, end_user_id TEXT NOT NULL, erasure_started_at TEXT, deleted_at TEXT, PRIMARY KEY (product_space_id, end_user_id));`;
 const MEMBERS = `CREATE TABLE space_members (space_id TEXT NOT NULL, end_user_id TEXT NOT NULL, role TEXT NOT NULL, suspended_at TEXT, PRIMARY KEY (space_id, end_user_id));`;
 
 function makeDb() {
-  const db = createFakeD1([SPACES, MEMBERS]);
+  const db = createFakeD1([SPACES, MEMBERS, PRODUCT_END_USERS]);
   db.db.exec("INSERT INTO spaces (id) VALUES ('space-a'), ('space-b')");
   db.db.exec("INSERT INTO space_members (space_id, end_user_id, role) VALUES ('space-a', 'alice', 'owner'), ('space-a', 'bob', 'member'), ('space-b', 'alice', 'admin')");
   return db;
