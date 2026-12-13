@@ -1,3 +1,9 @@
+### 2026-12-13 — W1/D10.M1.1 local summary reader regression
+
+Commit `3a0ce647c` integrates previously verified test-only change `30b4d9971` from the preserved checkout; default was fetched at `3e7735db1` and its intervening queue-only commit `3e7735db1` is recorded below. The fixture calls the real signed Billing summary endpoint with one priced row whose legacy `cost_credits` conflicts with `charge_micros`, plus one pre-micros legacy row. It asserts micros-first amount, legacy fallback, two-event count, project/chat/payer attribution and that stored history is unchanged. No writer, rate, authorization, tenant scope or historical row changed.
+
+**Evidence: local synthetic/model-free, Node 22.24.0 / pnpm 9.12.0, `/tmp/naelao-w1-current`.** Exact command: `npx --yes --package=node@22.24.0 --package=pnpm@9.12.0 -c 'pnpm --dir workers/billing exec vitest run src/usage-summary-micro-precedence.test.ts --reporter=dot'` — 1 file / 1 test passed. This is a signed in-memory fixture; it is not a staging API, UI journey or ledger write. **Next:** integrate the already-verified fixed-time D10.M3.5/T0-23 hold test as a separate checkpoint, preserving existing scheduler semantics, then verify its focused suite. D10 remains open for recorded T1 and authorized staging/accounting evidence; no Wave closure is claimed.
+
 ### 2026-12-13 — W0 §4.4 recheck; W1 continuation and CI gate
 
 Fetched `origin/Mcbt5s-Backup-2=3e7735db12f60b93c330097c56ef369efbec965e`; the only outside commit since the prior `1b14ebe19` checkpoint was Claude's queue checkpoint `3e7735db1`, preserved here. Controlling requirements: Master §§0.1, 2.10, 4.4, 12.1 and 12.2; §4.4 requires normal product/canonical seed paths, idempotent batch identity and exact cleanup receipts; §12.1 allows wave advance only after each leaf is closed or explicitly blocked; §2.10 distinguishes local proof from required `staging-live` acceptance.
