@@ -23,7 +23,14 @@ function makeRateLimitDoNamespace(allowed: boolean) {
     },
     get(_id: DurableObjectId) {
       return {
-        async fetch() {
+        async fetch(input: RequestInfo | URL) {
+          // Per-account login throttle (router accountLoginThrottle): answers /login/status with a
+          // blocked flag and records /login/failure|success. Unblocked here; its own behaviour is
+          // covered by the account-login tests. Pre-auth checks pass a string URL, so accept both.
+          const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
+          if (url.pathname.startsWith("/login/")) {
+            return Response.json({ blocked: false });
+          }
           return Response.json({ allowed, remaining: allowed ? 4 : 0, retry_after_ms: allowed ? 0 : 12_000 });
         },
       } as unknown as DurableObjectStub;
@@ -87,7 +94,7 @@ describe("router — pre-auth rate limiting on unauthenticated end-user routes",
       }),
       makeEnv(namespace) as never, execCtx
     );
-    expect(idFromNameCalls).toEqual(["preauth:end-user-login:203.0.113.9", "preauth:end-user-signup:203.0.113.9"]);
+    expect(idFromNameCalls.filter((k) => k.startsWith("preauth:"))).toEqual(["preauth:end-user-login:203.0.113.9", "preauth:end-user-signup:203.0.113.9"]);
   });
 
   it("fails closed when the pre-auth limiter is not wired (RATE_LIMIT_DO absent)", async () => {
@@ -198,7 +205,7 @@ describe("router — pre-auth rate limiting on /v1/auth/* (builder login/registe
       );
       expect(response.status).toBe(429);
     }
-    expect(idFromNameCalls).toEqual([
+    expect(idFromNameCalls.filter((k) => k.startsWith("preauth:"))).toEqual([
       "preauth:builder-token-verify:203.0.113.21",
       "preauth:builder-token-revoke:203.0.113.21",
     ]);
@@ -220,7 +227,7 @@ describe("router — pre-auth rate limiting on /v1/auth/* (builder login/registe
       }),
       makeEnv(namespace) as never, execCtx
     );
-    expect(idFromNameCalls).toEqual(["preauth:builder-login:203.0.113.9", "preauth:builder-register:203.0.113.9"]);
+    expect(idFromNameCalls.filter((k) => k.startsWith("preauth:"))).toEqual(["preauth:builder-login:203.0.113.9", "preauth:builder-register:203.0.113.9"]);
   });
 
   it("still forwards to the auth worker when the limiter allows it through", async () => {
