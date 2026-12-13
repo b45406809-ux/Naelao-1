@@ -303,6 +303,10 @@ const BUILDER_REGISTER_ACCEPTED = {
   message: "If registration can proceed, check your email for next steps.",
 };
 
+function stripBidiControls(value: string): string {
+  return value.replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "");
+}
+
 app.post("/register", async (c) => {
   const body = await readJsonObject(c.req.raw);
   if (typeof body.email !== "string" || typeof body.password !== "string" || !body.email.trim() || !body.password) throw badRequest("email and password required");
@@ -327,24 +331,29 @@ app.post("/register", async (c) => {
 
   const userId = crypto.randomUUID();
   const orgId = crypto.randomUUID();
-  const orgName = typeof body.org_name === "string" && body.org_name.trim() ? body.org_name.trim() : email.split("@")[0] ?? "My Org";
+  const submittedOrgName = typeof body.org_name === "string" ? stripBidiControls(body.org_name.trim()) : "";
+  const orgName = submittedOrgName || email.split("@")[0] || "My Org";
   const subId = crypto.randomUUID();
 
   // Every first-party client signup receives a platform-managed AgentPort principal. The client
   // may later link an independently owned AgentPort organization through OAuth.
   if (c.env.AGENTPORT_WORKER) {
-    const response = await c.env.AGENTPORT_WORKER.fetch(new Request("https://agentport.internal/internal/agentport/principals", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-agentport-actor-role": "client_system",
-        "x-agentport-actor-id": userId,
-        "x-agentport-tenant-id": orgId,
-        "x-agentport-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, orgId),
-      },
-      body: JSON.stringify({ id: `prn-user:${orgId}:${userId}`, externalId: userId, organizationName: orgName }),
-    }));
-    if (!response.ok) return c.json({ error_code: "agentport_identity_unavailable" }, 503);
+    try {
+      const response = await c.env.AGENTPORT_WORKER.fetch(new Request("https://agentport.internal/internal/agentport/principals", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-agentport-actor-role": "client_system",
+          "x-agentport-actor-id": userId,
+          "x-agentport-tenant-id": orgId,
+          "x-agentport-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, orgId),
+        },
+        body: JSON.stringify({ id: `prn-user:${orgId}:${userId}`, externalId: userId, organizationName: orgName }),
+      }));
+      if (!response.ok) return c.json(BUILDER_REGISTER_ACCEPTED, 202);
+    } catch {
+      return c.json(BUILDER_REGISTER_ACCEPTED, 202);
+    }
   }
 
   // Launch-readiness audit follow-up: this batch had THREE real, previously-undetected bugs
@@ -354,7 +363,8 @@ app.post("/register", async (c) => {
   // (infra/migrations/0002_orgs.sql); `users` also has no `updated_at` column
   // (infra/migrations/0001_users.sql); `org_members` has no `created_at` column at all — its
   // columns are `invited_at`/`joined_at` (same migration 0002). Fixed to match the real schema.
-  await db.batch([
+  try {
+    await db.batch([
     db
       .prepare(
         `INSERT INTO orgs (id, name, owner_id, status, created_at)
@@ -379,7 +389,15 @@ app.post("/register", async (c) => {
          VALUES (?1, ?2, 'free', 'active', datetime('now'), datetime('now'))`
       )
       .bind(subId, orgId),
-  ]);
+    ]);
+  } catch (error) {
+    // A concurrent request may have passed the existence check before its sibling committed.
+    // Preserve the neutral signup contract for that ordinary email uniqueness race.
+    if (error instanceof Error && /UNIQUE constraint failed: users\.email/i.test(error.message)) {
+      return c.json(BUILDER_REGISTER_ACCEPTED, 202);
+    }
+    throw error;
+  }
 
   return c.json(BUILDER_REGISTER_ACCEPTED, 202);
 });

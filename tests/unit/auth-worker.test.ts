@@ -73,12 +73,16 @@ describe("POST /register — builder signup", () => {
     expect(await env.__db.prepare("SELECT COUNT(*) AS count FROM users").first()).toMatchObject({ count: 1 });
   });
 
-  it("does not complete signup when the configured AgentPort identity service is unavailable", async () => {
+  it("keeps existing and new signup responses equal when AgentPort is unavailable", async () => {
     const env = makeEnv();
+    await authWorker.fetch(req("/register", { email: "existing@acme.com", password: "hunter2222" }), env as never, execCtx);
     (env as unknown as { AGENTPORT_WORKER: Fetcher }).AGENTPORT_WORKER = { fetch: async () => new Response(null, { status: 503 }) } as Fetcher;
-    const res = await authWorker.fetch(req("/register", { email: "jane@acme.com", password: "hunter2222" }), env as never, execCtx);
-    expect(res.status).toBe(503);
-    expect(await env.__db.prepare("SELECT COUNT(*) AS count FROM users").first()).toMatchObject({ count: 0 });
+    const existing = await authWorker.fetch(req("/register", { email: "existing@acme.com", password: "hunter2222" }), env as never, execCtx);
+    const fresh = await authWorker.fetch(req("/register", { email: "fresh@acme.com", password: "hunter2222" }), env as never, execCtx);
+    expect(existing.status).toBe(202);
+    expect(fresh.status).toBe(202);
+    expect(await existing.json()).toEqual(await fresh.json());
+    expect(await env.__db.prepare("SELECT COUNT(*) AS count FROM users").first()).toMatchObject({ count: 1 });
   });
 
   it("creates a real account against the ACTUAL migration schema (regression: this used to fail with 'no such column')", async () => {
@@ -166,6 +170,30 @@ describe("POST /register — builder signup", () => {
     expect(duplicate.status).toBe(202);
     expect(await duplicate.json()).toEqual({ ok: true, message: "If registration can proceed, check your email for next steps." });
     expect(await env.__db.prepare("SELECT COUNT(*) AS count FROM users").first<{ count: number }>()).toEqual({ count: 1 });
+  });
+
+  it("keeps ten concurrent duplicate registrations neutral and creates one account", async () => {
+    const env = makeEnv();
+    const responses = await Promise.all(Array.from({ length: 10 }, () =>
+      authWorker.fetch(req("/register", { email: "race@example.invalid", password: "synthetic race password" }), env as never, execCtx)));
+    expect(responses.map((response) => response.status)).toEqual(Array(10).fill(202));
+    for (const response of responses) {
+      expect(await response.json()).toEqual({ ok: true, message: "If registration can proceed, check your email for next steps." });
+    }
+    expect(await env.__db.prepare("SELECT COUNT(*) AS count FROM users WHERE email='race@example.invalid'").first()).toEqual({ count: 1 });
+  });
+
+  it("strips bidi control characters from the persisted and AgentPort organization name", async () => {
+    const env = makeEnv();
+    const requests: Request[] = [];
+    (env as unknown as { AGENTPORT_WORKER: Fetcher }).AGENTPORT_WORKER = {
+      fetch: async (request: Request) => { requests.push(request); return Response.json({ accountModel: "platform_managed" }, { status: 201 }); },
+    } as Fetcher;
+    const response = await authWorker.fetch(req("/register", { email: "evil@example.invalid", password: "synthetic password", org_name: "\u202Eevil\u2066 name\u2069" }), env as never, execCtx);
+    expect(response.status).toBe(202);
+    const org = await env.__db.prepare("SELECT name FROM orgs LIMIT 1").first<{ name: string }>();
+    expect(org?.name).toBe("evil name");
+    expect(await requests[0]!.json()).toMatchObject({ organizationName: "evil name" });
   });
 });
 
