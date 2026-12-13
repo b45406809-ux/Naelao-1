@@ -62,3 +62,10 @@ armed tick and bounds the cron clock: it is normalised from seconds to milliseco
 fall 0–120 s after the armed tick. Lock and batch ids use the armed tick. Tests cover drift, seconds units, wrong
 ticks, malformed ticks, expiry, production denial and extra segments. The units claim rests on telemetry, not the
 runtime's `ScheduledController` type; the official docs did not state the unit. Staging evidence still to come.
+
+## Staging smoke evidence — 2026-12-13
+
+- Exact staging runtime: `bd453b99aa9581214541cc21fd1a60468760bf05`, deployed by [49029594971](https://github.com/b45406809-ux/Naelao-1/actions/runs/49029594971). Private helper: `314758343354a039044163e075d2a4e8a32dbba7`.
+- Read-only [observe 49070029083](https://github.com/b45406809-ux/Naelao-1/actions/runs/49070029083) verified one active Space for the pinned synthetic staging owner. This is an observation, not a recovered original prepare receipt. No new Space was created.
+- [Smoke 49070113223](https://github.com/b45406809-ux/Naelao-1/actions/runs/49070113223/job/150941473879) armed exactly once at 05:15:00 UTC. The captured `w0_staging_qa_receipt` matched batch `w0-smoke-1797138900000`, with `success=true` and `cleanupOnly=false`. Billing and Artifact each returned `seeded=true`, `cleaned=true`, and `empty=true`. The approved runner confirmed its Auth/QA-lab prerequisite before running the batch; this does not separately prove that it wrote a new Auth marker. No model calls or production changes.
+- This closes the narrow live Billing and Artifact smoke, including its Agents service proxy and cleanup. Under §4.4 and §12.1, Wave 0 remains open: reconcile the original prepare evidence if required, and keep Spaces private-chat/schedule, Agents scheduled-history, public invitation, groups, and checked-publication coverage separate. This is not an NPR6 receipt or approval to remove the legacy shell runner.
