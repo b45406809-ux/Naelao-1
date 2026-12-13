@@ -1,6 +1,6 @@
 # W0 private staging seed smoke
 
-This is the first narrow live slice of Master Spec §4.4, not Wave 0 closure. It provisions a Space through the product helper under the dedicated synthetic staging organization and proves the Auth lab mark, a single Billing usage row, and a single Artifact object through Agents' existing service proxy. Spaces' synthetic chat/schedule routes, Agents scheduled-run history, and other W0 cases remain separate.
+This is the first narrow live slice of Master Spec §4.4, not Wave 0 closure. The existing `smoke` mode provisions a Space through the product helper under the dedicated synthetic staging organization and proves the Auth lab mark, a single Billing usage row, and a single Artifact object through Agents' existing service proxy. Do not rerun those legs for the foreground-chat task; they have their own receipts. Spaces' synthetic chat/schedule routes, Agents scheduled-run history, and other W0 cases remain separate.
 
 ## Admission and operation
 
@@ -9,6 +9,41 @@ This is the first narrow live slice of Master Spec §4.4, not Wave 0 closure. It
 - Only after confirming the active Space, replace the request with `smoke:<new five-minute UTC epoch milliseconds>`. The scoped lease prevents duplicate dispatch during the short admission window. The worker obtains a tenant-bound internal token without exporting either server secret. The usage row is a synthetic non-billable record, not an actual model call.
 - Save the redacted `w0_staging_qa_receipt` with exact deployment SHA, Space, batch and both unseed receipts. If cleanup is uncertain, do not retry seed. Use `cleanup:<new tick>:<original smoke tick>` only for the affected batch; it never seeds. An empty cleanup replay must return zero. Delete only the temporary request binding after collecting evidence; it is inert after its exact tick anyway.
 - Do not activate this in production, change any billing configuration or paid/provider limits, make model calls, generate mail, or seed an existing non-QA organization.
+
+## Existing private-chat foreground fixture (local preparation)
+
+The separate `foreground` cron mode is prepared to seed one inert row into an existing eligible
+owner chat in the same disposable owner/Space. It does not create a Space, bot, project, thread, or
+session, and it does not invoke the old Billing or Artifact legs. It first uses the canonical
+Spaces project and owner-private thread listing routes (`GET /spaces/:spaceId/projects` and
+`GET /spaces/:spaceId/threads?project_id=…&bot_chat=true`) through a staging-only Spaces service
+binding. It accepts exactly one active thread with `thread_kind=primary`,
+`thread_tier=tier_4_scratchpad`, `status=active`, owner creator, linked session, and
+`client_encrypted=0`; ambiguous or missing metadata fails before any write. It reads metadata only,
+not message contents. The canonical internal QA seed/unseed routes then validate the session,
+Space, tenant, owner, encryption flag, and batch again in SpaceDO.
+
+The fixture uses a one-element `messages` array with an inert synthetic user row. Cleanup always
+uses only that run's known batch and selected session; a lost seed response triggers cleanup only,
+never another seed. A successful foreground receipt requires `inserted_or_reconciled=1`, scoped
+`deleted=1`, and empty replay `deleted=0`. QA message writes skip session/project recency updates;
+otherwise cleanup would remove the row but leave an unintended recent-activity change behind.
+Operator output omits owner, Space, bot, session, and message content.
+
+Run mode is `foreground:<five-minute UTC epoch milliseconds>`. If cleanup is uncertain, use
+`foreground-cleanup:<new five-minute tick>:<original foreground tick>`; it performs no seed. Both
+modes require strict staging, `QA_SEED_ENABLED=true`, the existing secret/internal-token checks,
+the pinned active disposable owner and Space, `qa_lab=1`, the existing short admission window and
+lock, and the staging-only `QA_SEED_SPACES_WORKER` binding. Foreground mode refuses to set the QA
+lab mark itself. Production has no binding or runnable mode.
+
+**Evidence:** local synthetic/model-free only. Focused Spaces tests pass 19/19 under Node 22.24.0;
+the missing `template-stt.js.map` warning is non-failing. The self service binding has not been
+deployed or runtime-verified, and no staging metadata read, seed, cleanup, provider/model call,
+email, or state change occurred in this preparation pass. The next staging receipt requires an
+authorized staging deployment of the reviewed revision, followed by one explicitly armed
+`foreground` tick on that exact deployed SHA and redacted receipt review. Do not rerun the previous
+Billing/Artifact seed smoke.
 
 ## Evidence
 
