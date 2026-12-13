@@ -38,6 +38,13 @@ import { ScriptToolSurface } from "./tool-surface.js";
 import { runObserve } from "./observe.js";
 import { assessBudget, resolveLoopBudget, isContextOverflowError, type LoopBudget } from "./loop-budget.js";
 import { compactSteps, stepLimitsForModel, squeezeStepLimits } from "./step-context.js";
+import {
+  createContextCostState,
+  planContextCostStep,
+  recordCallUsage,
+  type ContextCostLoopOptions,
+  type ContextCostState,
+} from "./context-cost-loop.js";
 import { fingerprintSimilarity, isMatch, isPartial } from "./fingerprint.js";
 import { FIND_CONFIDENCE_FLOOR } from "./script-find.js";
 import { assessSkillHealth, isSafeToAutoRun } from "./skill-health.js";
@@ -649,6 +656,11 @@ export interface RunLoopOptions {
    * model API). Sizing history against the nominal figure would overflow it.
    */
   contextWindowTokens?: number;
+  /**
+   * Context-cost routing (spec WP7). Inert unless `enabled` is true; the host sets `enabled` from
+   * CONTEXT_COST_ROUTING_ENABLED === "true". Absent or disabled = request bytes unchanged.
+   */
+  contextCost?: ContextCostLoopOptions;
   /**
    * Action names interpreted according to `approvalMode` (default "gate_listed"):
    *   - "gate_listed": these are the actions that REQUIRE approval (agents.md's
@@ -1303,6 +1315,10 @@ export async function runScriptLoop(
         ...(opts.maxStallSteps !== undefined ? { maxStallSteps: opts.maxStallSteps } : {}),
       });
       let stepLimits = stepLimitsForModel(opts.contextWindowTokens ?? DEFAULT_ASSUMED_CONTEXT_WINDOW);
+      /** Context-cost routing state; undefined unless the host enabled it (spec WP7). */
+      const contextCostState: ContextCostState | undefined = opts.contextCost?.enabled === true
+        ? createContextCostState(opts.contextCost)
+        : undefined;
       /** Consecutive steps that produced no successful tool result — see LoopBudget.maxStallSteps. */
       let stallSteps = 0;
       /** Longest single step so far, so the deadline check knows whether another one fits. */
@@ -1465,7 +1481,18 @@ export async function runScriptLoop(
         // inside the model's real context window instead of overflowing it somewhere past step
         // twenty. The full `priorSteps` array is untouched — checkpoints and deferred approvals
         // need the real results.
-        const stepContext = compactSteps(priorSteps, stepLimits);
+        let stepContext: ReturnType<typeof compactSteps>;
+        if (contextCostState) {
+          const costStep = planContextCostStep(contextCostState, { stepLimits, ...(env.plan ? { plan: env.plan } : {}) });
+          if (costStep.decision) {
+            pushTrace({ phase: "reason", detail: "context_cost_decision", ok: costStep.decision.chosen.feasible, params: { cliff: costStep.decision } });
+          }
+          if (costStep.note) notes.push(costStep.note);
+          if (costStep.switchedTo !== undefined) opts.contextCost?.onSwitchModel?.(costStep.switchedTo);
+          stepContext = compactSteps(priorSteps, { ...costStep.limits, dedupeObservations: true });
+        } else {
+          stepContext = compactSteps(priorSteps, stepLimits);
+        }
         if (stepContext.compacted) {
           notes.push(`${level} folded ${stepContext.omitted} earlier step(s) to fit the context window`);
         }
@@ -1523,6 +1550,9 @@ export async function runScriptLoop(
         const stepUsage = usageOf(reasoner);
         addUsage(usageAcc, stepUsage);
         usageAcc.maxCallTokens = Math.max(usageAcc.maxCallTokens, stepUsage.input + stepUsage.output);
+        if (contextCostState && validProviderUsage(reasoner.lastUsage)) {
+          recordCallUsage(contextCostState, { input: stepUsage.input, output: stepUsage.output, cachedInput: stepUsage.cachedInput });
+        }
 
         // The model's context overflowed anyway — a candidate list, an observation snapshot or a
         // single enormous conversation can push a payload over even after the steps are compacted.
