@@ -99,12 +99,91 @@ export async function importLongMemEval({ inputPath, outputDirectory = "tests/fi
   return { examples: converted.truth.length, messages: converted.messages.length, outputDirectory: directory };
 }
 
+// MSC (ParlAI Multi-Session Chat) shape: one JSON object per line with `previous_dialogs` (earlier
+// sessions, each with `dialog` turns and a `time_num`/`time_unit` gap before the next session),
+// the current `dialog`, and `metadata.initial_data_id`. Speakers alternate; "Speaker 1" maps to user.
+// The real dataset's licence is unverified (W0.4 ruling), so importMsc refuses real data unless a
+// verified licence record is passed; the synthetic fixture exercises the same code path.
+const MSC_UNIT_MS = Object.freeze({ minutes: 60_000, hours: 3_600_000, days: 86_400_000, weeks: 604_800_000 });
+
+export function convertMsc(lines, { limit = 1, dataset = "msc", baseTime = Date.parse("2025-01-01T00:00:00Z") } = {}) {
+  if (!Array.isArray(lines) || !Number.isSafeInteger(limit) || limit < 1 || limit > 5) throw new Error("public_memory_input_invalid");
+  const messages = [];
+  const truth = [];
+  for (const row of lines.slice(0, limit)) {
+    const episodeId = String(row?.metadata?.initial_data_id ?? "");
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(episodeId) || !Array.isArray(row.previous_dialogs) || !Array.isArray(row.dialog)) {
+      throw new Error("public_memory_record_invalid");
+    }
+    const sessions = [...row.previous_dialogs, { dialog: row.dialog }];
+    let sessionStart = baseTime;
+    sessions.forEach((session, sessionIndex) => {
+      if (!Array.isArray(session?.dialog) || session.dialog.length === 0) throw new Error("public_memory_session_invalid");
+      const sessionId = episodeId + "-s" + (sessionIndex + 1);
+      session.dialog.forEach((turn, turnIndex) => {
+        if (!turn || typeof turn.text !== "string" || !turn.text.trim()) throw new Error("public_memory_turn_invalid");
+        const speaker = typeof turn.id === "string" ? turn.id : (turnIndex % 2 === 0 ? "Speaker 1" : "Speaker 2");
+        messages.push({ dataset, question_id: episodeId, source_session_id: sessionId,
+          message_id: episodeId + ":" + sessionId + ":" + turnIndex, role: speaker === "Speaker 1" ? "user" : "assistant",
+          content: turn.text, created_at: new Date(sessionStart + turnIndex).toISOString(), evidence: false });
+      });
+      if (sessionIndex < sessions.length - 1) {
+        const unit = MSC_UNIT_MS[session.time_unit];
+        const gap = Number(session.time_num);
+        if (!unit || !Number.isFinite(gap) || gap < 0) throw new Error("public_memory_session_gap_invalid");
+        sessionStart += gap * unit;
+      }
+    });
+    // MSC has no question/answer pairs; its truth is persona continuity across sessions.
+    const personas = Array.isArray(row.personas) ? row.personas : [];
+    truth.push({ question_id: episodeId, question: "Which facts about each speaker persist across sessions?",
+      answer: personas.map((list) => (Array.isArray(list) ? list.join(" ") : "")).join(" | "),
+      answer_session_ids: sessions.slice(0, -1).map((_, index) => episodeId + "-s" + (index + 1)) });
+  }
+  return { messages, truth };
+}
+
+export function parseJsonLines(text, { limit = 1 } = {}) {
+  if (typeof text !== "string") throw new Error("public_memory_input_invalid");
+  const rows = [];
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    try { rows.push(JSON.parse(line)); } catch { throw new Error("public_memory_record_json_invalid"); }
+    if (rows.length === limit) break;
+  }
+  if (rows.length < limit) throw new Error("public_memory_prefix_incomplete");
+  return rows;
+}
+
+export async function importMsc({ inputPath, outputDirectory, limit = 1, license = null, synthetic = false } = {}) {
+  if (typeof inputPath !== "string" || !inputPath || typeof outputDirectory !== "string") throw new Error("public_memory_input_required");
+  if (!synthetic && !(license && typeof license.spdx === "string" && typeof license.verified_at === "string")) {
+    throw new Error("msc_license_unverified");
+  }
+  const directory = resolve(outputDirectory);
+  const fixtureRoot = resolve("tests/fixtures");
+  if (directory !== fixtureRoot && !directory.startsWith(fixtureRoot + sep)) throw new Error("public_memory_output_path_invalid");
+  const converted = convertMsc(parseJsonLines(await readFile(resolve(inputPath), "utf8"), { limit }), {
+    limit, dataset: synthetic ? "msc-synthetic" : "msc" });
+  await mkdir(directory, { recursive: true });
+  await Promise.all([
+    writeFile(resolve(directory, "messages.jsonl"), converted.messages.map((row) => JSON.stringify(row)).join("\n") + "\n"),
+    writeFile(resolve(directory, "truth.jsonl"), converted.truth.map((row) => JSON.stringify(row)).join("\n") + "\n"),
+    writeFile(resolve(directory, "LICENSES.json"), JSON.stringify(synthetic
+      ? { dataset: "MSC-shaped synthetic fixture", spdx: "repository-owned", note: "Written for Naelao QA; contains no MSC data." }
+      : { dataset: "Multi-Session Chat", ...license }, null, 2) + "\n"),
+  ]);
+  return { examples: converted.truth.length, messages: converted.messages.length, outputDirectory: directory };
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const args = process.argv.slice(2);
     let inputPath;
     let outputDirectory;
     let limit = 1;
+    let format = "longmemeval";
+    let synthetic = false;
     for (let index = 0; index < args.length; index += 1) {
       const flag = args[index];
       const value = args[++index];
@@ -112,9 +191,13 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       if (flag === "--input") inputPath = value;
       else if (flag === "--out-dir") outputDirectory = value;
       else if (flag === "--limit") limit = Number(value);
+      else if (flag === "--format") format = value;
+      else if (flag === "--synthetic") synthetic = value === "true";
       else throw new Error("public_memory_usage");
     }
-    const result = await importLongMemEval({ inputPath, outputDirectory, limit });
+    const result = format === "msc"
+      ? await importMsc({ inputPath, outputDirectory, limit, synthetic })
+      : await importLongMemEval({ inputPath, outputDirectory, limit });
     process.stdout.write("public_memory_imported:examples=" + result.examples + ":messages=" + result.messages + "\n");
   } catch (error) {
     process.stderr.write((error instanceof Error ? error.message : "public_memory_import_failed") + "\n");
