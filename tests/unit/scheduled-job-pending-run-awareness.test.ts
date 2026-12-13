@@ -19,7 +19,7 @@ function makeEnv(opts: {
   activeRunStatus?: number;
 }): { env: AgentsEnv; calls: Array<{ url: string; method: string }>; updates: Update[] } {
   const jobRow = {
-    id: "job-1", space_id: "space-1", tenant_id: "tenant-1", project_id: null,
+    id: "job-1", space_id: "space-1", tenant_id: "tenant-1", project_id: "proj-1",
     cron_expression: "* * * * *", script_name: "", params: "{}",
     agent_id: "naelao-agent", goal: "Review revenue and report anything that needs attention.",
     last_run_at: null, created_at: Date.now() - 86_400_000, consecutive_failures: 0,
@@ -34,6 +34,8 @@ function makeEnv(opts: {
         bind(...a: unknown[]) { args = a; return stmt; },
         async first() {
           if (/FROM spaces s WHERE s.id =/.test(sql)) return { id: "space-1" };
+          // The dispatch re-checks the job row still matches the snapshot it was claimed under.
+          if (/SELECT 1 AS current FROM scheduled_jobs/.test(sql)) return { current: 1 };
           if (sql.includes("INSERT INTO scheduled_job_dispatches")) return { claim_token: "claim-1" };
           if (sql.includes("FROM scheduled_jobs")) return jobRow;
           return null;
@@ -76,8 +78,11 @@ function makeEnv(opts: {
     PLATFORM_DB: db,
     NAELAO_AGENT_DO: { idFromName: (n: string) => ({ toString: () => n }), get: () => agentDoStub },
     SPACES_WORKER: { async fetch(req: Request) {
+      // A project routine first opens its structural project thread, then links the run session.
+      if (new URL(req.url).pathname.endsWith("/threads")) return Response.json({ id: "thread-1" }, { status: 201 });
       if (new URL(req.url).pathname.endsWith("/sessions")) return Response.json({ id: "heartbeat-1" }, { status: 201 });
-      return new Response("{}", { status: 200 });
+      // Project routines are eligible only while their Project is active (SpaceDO lifecycle answer).
+      return Response.json({ active: true }, { status: 200 });
     } },
     AGENT_CACHE: { async get() { return null; }, async put() {} },
     ANALYTICS: { writeDataPoint() {} },
@@ -107,18 +112,25 @@ describe("scheduled_job dispatch — pending-run awareness", () => {
     expect(updates[0]!.consecutive_failures).toBe(0);
   });
 
-  it("fails OPEN (dispatches normally) when the busy-check itself throws", async () => {
-    const { env, calls } = makeEnv({ activeRunThrows: true });
+  // Ruling: an unknown busy state fails CLOSED. Two overlapping runs on one agent instance is the
+  // harm this check exists to prevent, and a skipped tick is retried by the next due sweep because
+  // last_run_at is left untouched. Source: admitAutonomousWake (autonomous-wake-admission.ts).
+  it("fails CLOSED (skips, no dispatch, nothing recorded) when the busy-check itself throws", async () => {
+    const { env, calls, updates } = makeEnv({ activeRunThrows: true });
     await handleAgentTick(env, { kind: "scheduled_job", spaceId: "space-1", tenantId: "tenant-1", jobId: "job-1" } as never);
 
-    // A transient failure to CHECK must never block a wake that would otherwise run fine.
-    expect(calls.some((c) => new URL(c.url).pathname.endsWith("/script/run"))).toBe(true);
+    expect(calls.some((c) => new URL(c.url).pathname.endsWith("/script/run"))).toBe(false);
+    // An unavailable check is an infrastructure failure: recorded, never counted as a run.
+    expect(updates).toHaveLength(1);
+    expect(updates[0]!.last_error).toContain("active_run_status_unavailable");
   });
 
-  it("fails OPEN when the busy-check returns a non-ok status", async () => {
-    const { env, calls } = makeEnv({ activeRunStatus: 500 });
+  it("fails CLOSED when the busy-check returns a non-ok status", async () => {
+    const { env, calls, updates } = makeEnv({ activeRunStatus: 500 });
     await handleAgentTick(env, { kind: "scheduled_job", spaceId: "space-1", tenantId: "tenant-1", jobId: "job-1" } as never);
 
-    expect(calls.some((c) => new URL(c.url).pathname.endsWith("/script/run"))).toBe(true);
+    expect(calls.some((c) => new URL(c.url).pathname.endsWith("/script/run"))).toBe(false);
+    expect(updates).toHaveLength(1);
+    expect(updates[0]!.last_error).toContain("active_run_status_unavailable");
   });
 });
