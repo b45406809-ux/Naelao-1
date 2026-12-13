@@ -55,6 +55,11 @@ These are granted by the owner on 2026-12-13, on top of earlier standing authori
    acceptance.
 6. **Staging only, normal path.** Deploy only by pushing to `Mcbt5s-Backup-2`, which runs the
    existing `deploy.yml` staging workflow. Reuse the existing approved QA Space where one is named.
+7. **No pull requests.** Commit and push every verified substep directly to the default branch
+   (`git push origin HEAD:refs/heads/Mcbt5s-Backup-2`). Don't open PRs and don't wait for reviews.
+   If you find unmerged work on another branch that belongs to W0, merge it into the default branch
+   yourself: resolve conflicts, rerun the affected checks, then push. All open work was landed on the
+   default branch on 2026-12-13 (§4).
 
 Still forbidden (spec N3, N4, N6, N7, Part 9.3):
 
@@ -108,20 +113,20 @@ No OpenRouter key is held in this runtime; don't ask for one in chat.
 - **Subagents (Part 8).** The lead owns git, deploys, secrets and registers. Subagents work
   read-only or on disjoint file sets and return patches.
 
-## 4. Where W0 stands (verified 2026-12-13 at `96d018713`)
+## 4. Where W0 stands (verified 2026-12-13 at `af8387302`)
 
 Read these before acting; compare with the code before repeating any step:
 
 - The queue entries "W0 closeout — §12.1 explicit blockers accepted (2026-12-07)" and
   "Blocked W0 items and resume conditions".
 - The W0.1–W0.8 checkpoints.
-- PR #109.
+- `docs/operations/w0-private-staging-seed-smoke.md` (staging Billing and Artifact receipts).
 
 | W0 leaf | Built | Still open |
 |---|---|---|
 | W0.1 CI guard against `QA_SEED_ENABLED` in production | `infra/scripts/validate_wrangler_env_isolation.py` + test, run in `ci.yml` | Component Record and closure |
 | W0.2 Public-API seed client | `scripts/qa/seed/seed-public-api.mjs` (Space, private Bot, owner chat, artifact, exact cleanup), 12/12 local | **No staging-live run.** Invitations and groups were blocked on mail sink and second owner; both inputs now exist (§2) |
-| W0.3 Staging seed routes | Auth seed-org, Billing usage rows, Spaces messages and scheduled jobs, Agents scheduled-job runs, Artifact R2. Migrations 0321–0324. Shared admission `@naelao/http` `verifyQaSeedRequest`. Private in-worker runner `workers/spaces/src/qa-seed-private-runner.ts` | Staging receipts are incomplete: prepare tick ran; observe showed one isolated Space; Billing/Artifact receipt from run `49070113223`. Exact unseed receipts and the PR #109 private-chat foreground smoke are not run. Workspace/Knowledge bulk file writer not built |
+| W0.3 Staging seed routes | Auth seed-org, Billing usage rows, Spaces messages and scheduled jobs, Agents scheduled-job runs, Artifact R2. Migrations 0321–0324. Shared admission `@naelao/http` `verifyQaSeedRequest`. Private in-worker runner `workers/spaces/src/qa-seed-private-runner.ts` | Staging receipts are incomplete: prepare tick ran; observe showed one isolated Space; Billing/Artifact receipt from run `49070113223`. The private-chat foreground operation is merged (former PR #109, `df8644761`) but its one staging tick has not run. Exact unseed receipts are not captured. Workspace/Knowledge bulk file writer not built |
 | W0.4 Fixture generators | long-history, company, i18n, attacks, channels, LongMemEval importer | MSC import (licence unverified). Recorded OpenRouter provider fixtures (`providers/openrouter/*`) need one T3 capture: blocked on key |
 | W0.5 Spend ledger | `scripts/qa/spend-ledger.mjs` + tests, allocations | Live-call integration blocked on OpenRouter key |
 | W0.6 Component Record template | `docs/quality/components/TEMPLATE.md` | — |
@@ -134,9 +139,12 @@ Other open items:
 - The root CI suite is red only on two lanes outside W0: `data-erasure-records` (owner
   classification pending) and `model-benchmarks-and-effort` (needs a spend-gated GLM eval). Leave
   them Blocked. Don't loosen them.
-- PR #109 is open, mergeable and unreviewed. PR-triggered CI does not run for PRs into
-  `Mcbt5s-Backup-2`.
-- PR #110 (W2 D01) is a draft. Leave it alone: it is not W0.
+- All recent open work is on the default branch: PR #109 (W0 foreground smoke) merged by the
+  owner; #108 (W0 staging receipts), #104 (spec cost ideas), #99/#100/#101 (context-cost routing
+  WP6/WP4/WP2) and #110 (W2 D01 auth, its own open items still open) merged on 2026-12-13.
+  Left unmerged on purpose: #92 (marked "do not merge"), #27–#33 and #83 (September branches with
+  no shared history), and #2–#4 (they target other branches). Don't merge those.
+- Push-triggered CI on `Mcbt5s-Backup-2` is the only CI that runs.
 
 ## 5. Work order
 
@@ -192,17 +200,16 @@ checkpoint.
      staging workflows, and the internal routes as reached by those workers.
    - Never mint internal tokens from secrets you hold locally. If a step needs a secret or binding
      this runtime does not have, record `Blocked:` with the exact binding name.
-   - **PR #109:** if it has a human review and its checks are green, merge it through the normal
-     path. Then verify the staging deploy (exact SHA, health, the `QA_SEED_SPACES_WORKER`
-     binding) and run **exactly one** model-free foreground tick against the existing approved QA
-     Space. The tick must:
+   - **Private-chat foreground smoke (merged as `df8644761`):** verify the staging deploy of the
+     current tip (exact SHA from the `Deploy (launch stack)` run, health, and the
+     `QA_SEED_SPACES_WORKER` binding). Then run **exactly one** model-free foreground tick against
+     the existing approved QA Space. The tick must:
      - select exactly one eligible chat through canonical metadata, and stop without writing if
        there are none or more than one;
      - write one inert insertion;
      - do one batch-scoped deletion;
      - make zero deletions on replay.
-     Do not rerun prepare or the Billing/Artifact legs. If PR #109 is unreviewed, leave it:
-     `Blocked: PR #109 merge — a human review`. You may not approve your own PR.
+     Do not rerun prepare or the Billing/Artifact legs; their receipts are already recorded.
 
 8. **W0.3 Workspace/Knowledge bulk files.**
    - Design a reviewed, batch-aware writer through each owning worker's canonical DAO:
@@ -256,7 +263,7 @@ checkpoint.
 | Email verification blocks a step | Defect in `defects.jsonl`; continue elsewhere |
 | Plan or quota limit reached | Correct behaviour: record it; use another throwaway account only if the suite needs volume (§4.2) |
 | Secret or binding absent (`QA_SEED_SECRET`, OpenRouter key) | `Blocked: <action> — <binding name> configured on staging` |
-| PR #109 has no review | `Blocked: merge — human review`; do not self-approve |
+| Unmerged W0 work on another branch | Merge it into the default branch, rerun checks, push; no PR |
 | Spend ceiling reached | Stop live work; record a blocker |
 | Anything production, migrations, purchases, outward messages | Never; record as Blocked if it would be needed |
 | Cross-tenant or private-chat leak observed | S0 defect, stop that journey, record evidence, continue other tasks |

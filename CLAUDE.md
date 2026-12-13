@@ -132,6 +132,8 @@ When the runtime can run subagents (up to six at once), use them under these rul
 
 - Read nested AGENTS.md files before editing their paths. Use the pinned Node and pnpm versions
   from the repo and a frozen lockfile. Preserve existing work and untracked files.
+- No pull requests (owner, 2026-12-13): commit and push verified work directly to the default
+  branch. Merge any needed work from other branches yourself, rerun its checks, then push.
 - Fetch and safely integrate `origin/Mcbt5s-Backup-2` before each authorized checkpoint push.
   Use `git push origin HEAD:refs/heads/Mcbt5s-Backup-2` once the fetched tip is an ancestor
   of the intended commit.
