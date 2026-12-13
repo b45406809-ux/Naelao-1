@@ -14,7 +14,10 @@ This is the first narrow live slice of Master Spec §4.4, not Wave 0 closure. Th
 
 The separate `foreground` cron mode is prepared to seed one inert row into an existing eligible
 owner chat in the same disposable owner/Space. It does not create a Space, bot, project, thread, or
-session, and it does not invoke the old Billing or Artifact legs. It first uses the canonical
+session, and it does not invoke the old Billing or Artifact legs. Existing `qa-seed-private-runner`
+had no chat mode. The public API CLI's `seedOwnerChat` creates a chat if its batch-named chat is
+absent and depends on product login credentials, so it is not suitable for this existing-chat-only
+operation. The new mode first uses the canonical
 Spaces project and owner-private thread listing routes (`GET /spaces/:spaceId/projects` and
 `GET /spaces/:spaceId/threads?project_id=…&bot_chat=true`) through a staging-only Spaces service
 binding. It accepts exactly one active thread with `thread_kind=primary`,
