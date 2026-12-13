@@ -113,16 +113,24 @@ try {
   // Terminal state: the prompt appears in the chat and some text follows it, or the bounded wait
   // ends. Either way the chat text after the prompt is logged (no secrets are on this page).
   let afterPrompt = "";
+  let failureText = "";
+  let settledPolls = 0;
   while (Date.now() - sentAt < 120000) {
     const text = await page.locator("main, body").first().innerText().catch(() => "");
     const idx = text.lastIndexOf(prompt);
     afterPrompt = idx >= 0 ? text.slice(idx + prompt.length).trim() : "";
-    if (afterPrompt.length > 0) break;
+    // The UI shows "<bot> is thinking" while a run is pending; that is not a reply.
+    const thinking = /is thinking/i.test(afterPrompt);
+    const failed = /Agent run failed|run failed|something went wrong/i.test(afterPrompt);
+    if (failed) { failureText = afterPrompt.slice(0, 300); break; }
+    const hasReply = afterPrompt.length > 0 && !thinking && !afterPrompt.includes(prompt);
+    settledPolls = hasReply ? settledPolls + 1 : 0;
+    if (settledPolls >= 2) break;
     await page.waitForTimeout(3000);
   }
-  const replied = afterPrompt.length > 0;
+  const replied = settledPolls >= 2;
   await shot(replied ? "09-reply" : "09-no-reply");
-  log({ stage, ok: replied, waitedMs: Date.now() - sentAt, afterPrompt: afterPrompt.slice(0, 300), url: new URL(page.url()).pathname });
+  log({ stage, ok: replied, waitedMs: Date.now() - sentAt, afterPrompt: afterPrompt.slice(0, 300), failureText: failureText || undefined, url: new URL(page.url()).pathname });
   } catch (error) {
   log({ stage, ok: false, error: String(error?.message ?? error).split("\n")[0].slice(0, 300), url: new URL(page.url()).pathname, consoleErrors: consoleErrors.slice(0, 5) });
   await shot(`error-${stage}`).catch(() => {});
