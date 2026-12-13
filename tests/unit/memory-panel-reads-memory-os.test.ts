@@ -22,9 +22,11 @@ function makeDO(): { doInstance: NaelaoAgentDO; storage: ReturnType<typeof creat
   return { doInstance, storage };
 }
 
-async function getMemory(doInstance: NaelaoAgentDO, category?: string): Promise<any> {
+async function getMemory(doInstance: NaelaoAgentDO, category?: string, role?: string): Promise<any> {
   const resp = await doInstance.fetch(
-    new Request(`http://agent-do/memory${category ? `?category=${category}` : ""}`)
+    new Request(`http://agent-do/memory${category ? `?category=${category}` : ""}`, {
+      headers: role ? { "x-naelao-role": role } : {},
+    })
   );
   return resp.json();
 }
@@ -107,9 +109,13 @@ describe("GET /memory surfaces what the agent actually records", () => {
       })
     );
 
-    const body = await getMemory(doInstance);
+    // Legacy agent_memory rows are returned only to admin-rank callers (roleRank >= 2).
+    const body = await getMemory(doInstance, undefined, "admin");
     const legacy = body.entries.find((e: { key: string }) => e.key === "tone");
     expect(legacy.value).toBe("concise");
+
+    const viewerBody = await getMemory(doInstance, undefined, "viewer");
+    expect(viewerBody.entries.find((e: { key: string }) => e.key === "tone")).toBeUndefined();
     expect(legacy.source).toBe("legacy");
   });
 });
