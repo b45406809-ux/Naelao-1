@@ -116,6 +116,7 @@ function fakeSql(): SqlStorageLike & { rows: { structured_facts: any[]; episodic
         return {
           toArray: () =>
             rows.episodic_log
+              .filter((e) => !/promoted = 0/.test(q) || e.promoted === 0)
               .filter((e) => e.user_id === u1 || e.user_id === u2)
               .filter((e) => e.text.toLowerCase().includes(needle))
               .sort((a, b) => b.created_at - a.created_at)
@@ -239,6 +240,28 @@ describe("memory-os — episodic notes + semantic recall", () => {
     expect(results.some((r) => r.layer === "semantic" && r.text === "long-term insight")).toBe(true);
     expect(results.some((r) => r.text === "at floor, excluded")).toBe(false);
     expect(results.some((r) => r.text === "above floor, included")).toBe(true);
+  });
+});
+
+describe("memory-os — promoted notes are recalled once, as semantic", () => {
+  it("a promoted episodic note with matching text is not also returned as an episodic hit", async () => {
+    const sql = fakeSql();
+    initMemorySchema(sql);
+    const embedder: Embedder = { embed: vi.fn().mockResolvedValue([0.1, 0.2]) };
+    const vectorIndex: VectorIndex = {
+      upsert: vi.fn(),
+      query: vi.fn().mockResolvedValue({
+        matches: [{ id: "promo-1", score: 0.95, metadata: { text: "long-term insight", userId: "alice" } }],
+      }),
+      deleteByIds: vi.fn(),
+    };
+    // The promoted authority row matches the query text, so only the episodic layer could return it twice.
+    sql.rows.episodic_log.push({ id: "promo-1", user_id: "alice", text: "long-term insight", importance: 1, promoted: 1, created_at: 1 });
+    const store = buildMemoryStore({ sql, spaceId: "space1", vectorIndex, embedder });
+    const results = await store.recall({ userId: "alice", text: "insight" });
+    const hits = results.filter((r) => r.text === "long-term insight");
+    expect(hits).toHaveLength(1);
+    expect(hits[0]?.layer).toBe("semantic");
   });
 });
 

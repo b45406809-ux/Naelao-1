@@ -370,7 +370,7 @@ export function buildMemoryStore(opts: MemoryOSOptions): MemoryStore {
       const episodicClause = factTerms.map(() => `text LIKE ? ESCAPE '\\'`).join(" OR ");
       const episodicRows = opts.sql
         .exec(
-          `SELECT * FROM episodic_log WHERE user_id IN (?, ?) AND (${episodicClause}) ORDER BY created_at DESC LIMIT ?`,
+          `SELECT * FROM episodic_log WHERE user_id IN (?, ?) AND promoted = 0 AND (${episodicClause}) ORDER BY created_at DESC LIMIT ?`,
           userId,
           UNSCOPED,
           ...factTerms,
