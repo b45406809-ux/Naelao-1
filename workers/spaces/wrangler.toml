@@ -290,6 +290,12 @@ dataset = "naelao_agent_events"
 binding = "QA_SEED_AUTH_WORKER"
 service = "naelao-auth-staging"
 
+# Self service binding keeps the private foreground fixture on the canonical Spaces routes.
+# Only the guarded staging runner uses it; production has no corresponding binding.
+[[env.staging.services]]
+binding = "QA_SEED_SPACES_WORKER"
+service = "naelao-spaces-staging"
+
 [env.staging.triggers]
 crons = ["*/5 * * * *"]
 

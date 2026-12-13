@@ -149,6 +149,8 @@ export interface Env {
   QA_SEED_SECRET?: string;
   QA_SEED_RUN_REQUEST?: string;
   QA_SEED_AUTH_WORKER?: Fetcher;
+  /** Staging-only self binding used by the guarded W0 runner for canonical read/write routes. */
+  QA_SEED_SPACES_WORKER?: Fetcher;
   PLATFORM_DB: D1Database;
   SPACE_DO: DurableObjectNamespace<SpaceDO>;
   SPACE_TYPE_REGISTRY_DO: DurableObjectNamespace<SpaceTypeRegistryDO>;

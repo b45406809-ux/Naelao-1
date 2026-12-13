@@ -12,6 +12,12 @@ describe("private W0 smoke", () => {
     expect(getQaSeedRunMode("staging", "true", raw, tick + 300_000, tick + 300_000)).toBeNull();
     expect(getQaSeedRunMode("staging", "true", raw, tick, tick - 1)).toBeNull();
   });
+  it("admits foreground seed and cleanup modes only through the same staging tick gate", () => {
+    expect(getQaSeedRunMode("staging", "true", "foreground:" + tick, tick + 3_000, tick + 4_000)).toBe("foreground");
+    expect(getQaSeedRunMode("staging", "true", "foreground-cleanup:" + tick, tick + 3_000, tick + 4_000)).toBe("foreground-cleanup");
+    expect(getQaSeedRunMode("production", "true", "foreground:" + tick, tick, tick)).toBeNull();
+    expect(getQaSeedRunMode("staging", "false", "foreground-cleanup:" + tick, tick, tick)).toBeNull();
+  });
   describe("cron clock drift and units", () => {
     const at = tick; // armed tick, 2026-12-12T02:45:00Z in ms
     it("accepts a cron that runs a few seconds after the armed tick (bounded drift)", () => {
