@@ -14,9 +14,37 @@ const RUN_HISTORY_MIGRATION = readFileSync(
   join(__dirname, "../../infra/migrations/0071_scheduled_job_runs.sql"),
   "utf8"
 );
+// Run-history columns used by recordScheduledJobRun (outcome_status, run_id, attempt_receipt) and
+// the requested-by column come from later migrations. Load the ordered chain the real database
+// runs: scheduled_jobs (0041), dispatch claims (0105), outcome reconciliation (0283), manual runs (0319).
+const SCHEDULED_JOBS_MIGRATION = readFileSync(
+  join(__dirname, "../../infra/migrations/0041_scheduled_jobs.sql"),
+  "utf8"
+);
+const DISPATCH_CLAIMS_MIGRATION = readFileSync(
+  join(__dirname, "../../infra/migrations/0105_scheduled_job_dispatch_claims.sql"),
+  "utf8"
+);
+const OUTCOME_RECONCILIATION_MIGRATION = readFileSync(
+  join(__dirname, "../../infra/migrations/0283_scheduled_job_outcome_reconciliation.sql"),
+  "utf8"
+);
+const MANUAL_RUNS_MIGRATION = readFileSync(
+  join(__dirname, "../../infra/migrations/0319_scheduled_job_manual_runs.sql"),
+  "utf8"
+);
+
+const SEED_BATCH_RUNS_MIGRATION = readFileSync(
+  join(__dirname, "../../infra/migrations/0324_scheduled_job_runs_qa_seed_batch.sql"),
+  "utf8"
+);
+const SEED_BATCH_JOBS_MIGRATION = readFileSync(
+  join(__dirname, "../../infra/migrations/0323_scheduled_jobs_qa_seed_batch.sql"),
+  "utf8"
+);
 
 function makeEnv() {
-  const fakeDb = createFakeD1([RUN_HISTORY_MIGRATION]);
+  const fakeDb = createFakeD1([SCHEDULED_JOBS_MIGRATION, RUN_HISTORY_MIGRATION, DISPATCH_CLAIMS_MIGRATION, OUTCOME_RECONCILIATION_MIGRATION, MANUAL_RUNS_MIGRATION, SEED_BATCH_JOBS_MIGRATION, SEED_BATCH_RUNS_MIGRATION]);
   fakeDb.db.exec("ALTER TABLE scheduled_job_runs ADD COLUMN project_id TEXT NOT NULL DEFAULT 'project-1'");
   return { PLATFORM_DB: fakeDb } as unknown as AgentsEnv;
 }
