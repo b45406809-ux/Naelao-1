@@ -54,7 +54,7 @@ function makeDb(airGapped = false) {
             const sp = spaces.get(String(args[0]));
             return (sp ? { ...sp } : null) as T | null;
           }
-          if (sql.includes("FROM channel_links")) return { project_id: null } as T;
+          if (sql.includes("FROM channel_links")) return { enabled: 1, project_id: null, member_routing_mode: "shared" } as T;
           return null as T | null;
         },
         async all() { return { results: [] }; },
