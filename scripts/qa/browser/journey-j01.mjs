@@ -121,7 +121,7 @@ try {
     afterPrompt = idx >= 0 ? text.slice(idx + prompt.length).trim() : "";
     // The UI shows "<bot> is thinking" while a run is pending; that is not a reply.
     const thinking = /is thinking/i.test(afterPrompt);
-    const failed = /Agent run failed|run failed|something went wrong/i.test(afterPrompt);
+    const failed = /Agent run failed|run failed|something went wrong|could not be verified|temporarily unavailable/i.test(afterPrompt);
     if (failed) { failureText = afterPrompt.slice(0, 300); break; }
     const hasReply = afterPrompt.length > 0 && !thinking && !afterPrompt.includes(prompt);
     settledPolls = hasReply ? settledPolls + 1 : 0;
