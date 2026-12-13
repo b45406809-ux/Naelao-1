@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assertBrowserAction, BROWSER_MAX_SUBREQUESTS, browserEngineFor, browserSubrequestAllowed, executionRungFor, isBrowserTrackerUrl, type BrowserObservation, type BrowserRuntimeScope } from "./browser-runtime.js";
+import { assertBrowserAction, BROWSER_MAX_SUBREQUESTS, browserEngineFor, browserSubrequestAllowed, browserTextPage, executionRungFor, isBrowserTrackerUrl, type BrowserObservation, type BrowserRuntimeScope } from "./browser-runtime.js";
 
 const scope: BrowserRuntimeScope = {
   tenantId: "tenant-a", spaceId: "space-a", actorId: "member-a", agentId: "agent-a", runId: "run-a", sessionId: "session-a",
@@ -22,9 +22,9 @@ describe("browser subrequest policy", () => {
     expect(browserSubrequestAllowed(scope, "http://example.com/redirect", 2)).toBe(false);
     expect(browserSubrequestAllowed(scope, "https://other.example/assets", 3)).toBe(false);
     expect(browserSubrequestAllowed(scope, "https://user:pass@example.com/", 4)).toBe(false);
-    expect(BROWSER_MAX_SUBREQUESTS).toBe(512);
-    expect(browserSubrequestAllowed(scope, "https://example.com/asset", 512)).toBe(true);
-    expect(browserSubrequestAllowed(scope, "https://example.com/asset", 513)).toBe(false);
+    expect(BROWSER_MAX_SUBREQUESTS).toBe(400);
+    expect(browserSubrequestAllowed(scope, "https://example.com/asset", 400)).toBe(true);
+    expect(browserSubrequestAllowed(scope, "https://example.com/asset", 401)).toBe(false);
     expect(browserSubrequestAllowed(scope, "https://example.com/asset", 129, 128)).toBe(false);
   });
 });
@@ -110,5 +110,17 @@ describe("browser tracker hosts", () => {
     expect(isBrowserTrackerUrl("https://notgoogle-analytics.com/x")).toBe(false);
     expect(isBrowserTrackerUrl("https://facebook.com/page")).toBe(false);
     expect(isBrowserTrackerUrl("not a url")).toBe(false);
+  });
+});
+
+describe("browser text pages", () => {
+  it("splits by code point into 4,000-character pages and refuses invalid pages", () => {
+    const text = "😀".repeat(4_001);
+    expect(browserTextPage(text)).toMatchObject({ page: 1, pages: 2 });
+    expect(Array.from(browserTextPage(text).text)).toHaveLength(4_000);
+    expect(browserTextPage(text, 2)).toEqual({ text: "😀", page: 2, pages: 2 });
+    expect(browserTextPage("")).toEqual({ text: "", page: 1, pages: 1 });
+    for (const page of [0, 3, 1.5, 51, Number.NaN]) expect(() => browserTextPage(text, page)).toThrow("browser_text_page_invalid");
+    expect(browserTextPage("x".repeat(4_000 * 60), 50).pages).toBe(50);
   });
 });

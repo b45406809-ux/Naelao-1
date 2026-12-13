@@ -329,6 +329,23 @@ describe("Execution Ladder & Code Runner", () => {
     expect(JSON.parse(await requests[0]!.clone().text()).pixelAccurate).toBe(false);
   });
 
+  it("forwards the requested text page and reports the page position to the model", async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const browserWorker = { fetch: async (request: Request) => {
+      bodies.push(await request.json() as Record<string, unknown>);
+      return Response.json({ ok: true, engine_used: "kitesurf", result: { schema: 1, sessionId: "s", revision: "r", engine: "kitesurf", url: "https://example.com/",
+        title: "t", text: "x".repeat(4_500), textPage: { page: 2, pages: 3 }, elements: [], untrusted: true, capturedAt: 1, expiresAt: Date.now() + 30_000,
+        features: { interactive: false, pixelAccurate: false, persistentLogin: false } } });
+    } };
+    const result = await buildCodeRunner({ browserWorker, platformSecret: "secret", authorizeBrowser: async () => true }).run({
+      name: "browser-use.observe", code: "", tier: 4, args: { url: "https://example.com", session_id: "s", page: 2 }, spaceId: "s1", agentId: "a1", tenantId: "t1", userId: "u1", runId: "run", maxTier: 6,
+    });
+    expect(bodies[0]).toMatchObject({ page: 2 });
+    expect(result.ok).toBe(true);
+    expect(result.output).toMatchObject({ text_page: 2, text_pages: 3 });
+    expect(String((result.output as Record<string, unknown>).accessibility_text)).toHaveLength(4_000);
+  });
+
   it("auto-elevates directly to Chromium when screenshots or WebGL are required", async () => {
     const calls = [];
     const mockBrowserWorker = {

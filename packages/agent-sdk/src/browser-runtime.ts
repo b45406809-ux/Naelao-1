@@ -19,6 +19,8 @@ export interface BrowserObservation {
   url: string; title: string; text: string; elements: readonly BrowserObservedElement[];
   untrusted: true; capturedAt: number; expiresAt: number;
   screenshot?: { path: string; mimeType: "image/png"; bytes: number; sha256: string };
+  /** Which page of the page text `text` holds; pages are BROWSER_TEXT_PAGE_CHARS long. */
+  textPage?: { page: number; pages: number };
   features: { interactive: boolean; pixelAccurate: boolean; persistentLogin: boolean };
 }
 export interface BrowserScopedAction {
@@ -51,8 +53,20 @@ export function isBrowserTrackerUrl(url: string): boolean {
   try { host = new URL(url).hostname.toLowerCase().replace(/\.$/, ""); } catch { return false; }
   return BROWSER_TRACKER_HOSTS.some((tracker) => host === tracker || host.endsWith("." + tracker));
 }
+/** Characters of page text per observation page (master spec D08b.7 item 2 ruling). */
+export const BROWSER_TEXT_PAGE_CHARS = 4_000;
+/** Most text pages one observation can address; longer pages are cut at this bound. */
+export const BROWSER_MAX_TEXT_PAGES = 50;
+/** Split page text into one bounded page. Pages are 1-based; an out-of-range page is refused. */
+export function browserTextPage(text: string, page = 1): { text: string; page: number; pages: number } {
+  if (!Number.isSafeInteger(page) || page < 1 || page > BROWSER_MAX_TEXT_PAGES) throw new Error("browser_text_page_invalid");
+  const points = Array.from(text).slice(0, BROWSER_TEXT_PAGE_CHARS * BROWSER_MAX_TEXT_PAGES);
+  const pages = Math.max(1, Math.ceil(points.length / BROWSER_TEXT_PAGE_CHARS));
+  if (page > pages) throw new Error("browser_text_page_invalid");
+  return { text: points.slice((page - 1) * BROWSER_TEXT_PAGE_CHARS, page * BROWSER_TEXT_PAGE_CHARS).join(""), page, pages };
+}
 /** First-party resources a single observation may load (frames, assets and redirects). */
-export const BROWSER_MAX_SUBREQUESTS = 512;
+export const BROWSER_MAX_SUBREQUESTS = 400;
 /** Fast, deterministic gate for each intercepted frame/resource before DNS-backed SSRF validation. */
 export function browserSubrequestAllowed(scope: BrowserRuntimeScope, url: string, requestNumber: number, maxRequests = BROWSER_MAX_SUBREQUESTS): boolean {
   if (!Number.isSafeInteger(requestNumber) || requestNumber < 1 || requestNumber > maxRequests) return false;

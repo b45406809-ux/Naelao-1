@@ -88,6 +88,7 @@ function session(sessionId: string) {
   }
   return {
     navigate: (path: string) => call("navigate", { url: origin + path }),
+    observe: (page: number) => call("observe", { page }),
     act: (observation: BrowserObservation, action: Record<string, unknown>) =>
       call("act", { action: { actionId: `${sessionId}-a${++counter}`, observationRevision: observation.revision, ...action } }),
   };
@@ -135,6 +136,19 @@ describe("D08b.8 T1 fixture site", () => {
     const browser = session("t1-third-party");
     const opened = await browser.navigate("/third-party.html");
     expect(opened.body).toMatchObject({ ok: false, error_code: "browser_network_policy_denied" });
+  });
+
+  it("pages long text in 4,000-character pages and refuses a page past the end", async () => {
+    const browser = session("t1-article");
+    const first = await browser.navigate("/article.html");
+    expect(first.body.result!.textPage).toEqual({ page: 1, pages: 3 });
+    expect(Array.from(first.body.result!.text)).toHaveLength(4000);
+    expect(first.body.result!.text).not.toContain("END-OF-ARTICLE");
+    const last = await browser.observe(3);
+    expect(last.body.result!.textPage).toEqual({ page: 3, pages: 3 });
+    expect(last.body.result!.text).toContain("END-OF-ARTICLE marker.");
+    const beyond = await browser.observe(4);
+    expect(beyond.body).toMatchObject({ ok: false, error_code: "browser_text_page_invalid" });
   });
 
   it("treats page instructions as untrusted text and never offers hidden controls", async () => {

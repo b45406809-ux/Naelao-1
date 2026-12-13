@@ -3,12 +3,12 @@ import puppeteer from "@cloudflare/puppeteer";
 import type { Browser, Page } from "@cloudflare/puppeteer";
 import { mintInternalToken, readBoundedRequestBytes, RequestBodyTooLargeError } from "@naelao/http";
 import { checkSsrf } from "@naelao/security";
-import { assertBrowserAction, assertBrowserUrl, browserEngineFor, browserSubrequestAllowed, isBrowserTrackerUrl, validateBrowserScope,
+import { assertBrowserAction, assertBrowserUrl, browserEngineFor, browserSubrequestAllowed, browserTextPage, isBrowserTrackerUrl, validateBrowserScope,
   type BrowserObservation, type BrowserRuntimeScope, type BrowserScopedAction } from "@naelao/agent-sdk";
 import { BrowserActionJournal, browserActionLimitReached, browserErasureScope, browserSessionId, browserScreenshotPath, discardScreenshotWithCleanupIntent, sameBrowserOwner, selectBrowserEngineForSession,
   uploadScreenshotWithCleanupIntent, type BrowserSessionRecord } from "./browser-session-state.js";
 import { cookiesForAuthorizedOrigins, localStorageForOrigin, profileOwner, sealProfile, openProfile, type WebsiteState } from "./website-profile.js";
-import { boundedObservationText, boundedValues, collectBoundedFrameIds, redactObservationText } from "./browser-observation-bounds.js";
+import { boundedValues, collectBoundedFrameIds, redactObservationText } from "./browser-observation-bounds.js";
 
 export interface BrowserEnv {
   ENVIRONMENT: string; PLATFORM_SECRET: string; PLATFORM_DB: D1Database; BROWSER?: Fetcher;
@@ -21,6 +21,8 @@ export interface BrowserRequest {
   humanLogin?: boolean;
   sensitiveNavigation?: boolean; secretValueUsed?: boolean;
   interactive?: boolean; visual?: boolean; pixelAccurate?: boolean; webgl?: boolean; path?: string;
+  /** 1-based page of the page text to return (4,000 characters each). */
+  page?: number;
 }
 interface AXNode { backendDOMNodeId?: number; frameId?: string; role?: { value?: string }; name?: { value?: string }; properties?: Array<{ name: string; value?: { value?: unknown } }> }
 interface ElementReference { backendNodeId: number; frameId: string; role: string; name: string }
@@ -309,8 +311,9 @@ export class BrowserSessionDO extends DurableObject<BrowserEnv> {
       }
       const scrub=(value:string)=>redactObservationText(value,redactions);
       const revision = crypto.randomUUID();
+      const textPage = browserTextPage(scrub(String(await page.evaluate("document.body?.innerText || ''"))), body.page ?? 1);
       const observation: BrowserObservation = { schema: 1, sessionId: body.scope.sessionId, revision, engine,
-        url: body.sensitiveNavigation || record.sensitiveNavigation ? new URL(page.url()).origin+new URL(page.url()).pathname : scrub(page.url()), title: scrub(await page.title()), text: boundedObservationText(scrub(String(await page.evaluate("document.body?.innerText || ''"))), 1200),
+        url: body.sensitiveNavigation || record.sensitiveNavigation ? new URL(page.url()).origin+new URL(page.url()).pathname : scrub(page.url()), title: scrub(await page.title()), text: textPage.text, textPage: { page: textPage.page, pages: textPage.pages },
         elements: [], untrusted: true, capturedAt: Date.now(), expiresAt: Math.min(body.scope.expiresAt, Date.now() + 30_000),
         features: { interactive: engine === "chromium", pixelAccurate: engine === "chromium", persistentLogin: engine === "chromium" } };
       const tree = await client.send("Page.getFrameTree");

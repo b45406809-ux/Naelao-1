@@ -94,6 +94,6 @@ export class BrowserPerceptionSession {
 
 export function browserPerceptionReceipt(observation: BrowserObservation): Record<string, unknown> {
   return { session_id: observation.sessionId, observation_revision: observation.revision, url: observation.url,
-    accessibility_text: observation.text.slice(0, 1200), elements: observation.elements.slice(0, 80), untrusted: true,
+    accessibility_text: observation.text.slice(0, 4000), ...(observation.textPage ? { text_page: observation.textPage.page, text_pages: observation.textPage.pages } : {}), elements: observation.elements.slice(0, 80), untrusted: true,
     engine: observation.engine, features: observation.features, ...(observation.screenshot ? { screenshot_path: observation.screenshot.path, screenshot_saved: true } : { screenshot_saved: false }) };
 }

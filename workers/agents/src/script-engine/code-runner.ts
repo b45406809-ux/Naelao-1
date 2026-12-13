@@ -168,7 +168,8 @@ async function runBrowser(
       ...(typeof params.args["url"] === "string" ? { url: params.args["url"] } : operation === "navigate" ? {url:rawUrl} : {}),
       interactive: Boolean(params.args["interactive"]), pixelAccurate: engine === "chromium", visual: operation === "screenshot" || Boolean(params.args["take_screenshot"]),
       webgl: Boolean(params.args["needsWebGL"] || params.args["needsCanvas"]),
-      ...(operation === "see" ? { path: String(params.args["path"] ?? "latest") } : {}) };
+      ...(operation === "see" ? { path: String(params.args["path"] ?? "latest") } : {}),
+      ...(["navigate", "observe", "extract"].includes(operation) && params.args["page"] !== undefined ? { page: Number(params.args["page"]) } : {}) };
     let verificationValue: string | undefined;
     if(typeof params.args["verification_id"] === "string") {
       if(!["type","navigate"].includes(operation)||!scope.connectionId||!opts.resolveBrowserVerification||typeof params.args["action_id"]!=="string")return fail("browser_verification_scope_required");
