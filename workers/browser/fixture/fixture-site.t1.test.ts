@@ -81,6 +81,7 @@ function session(sessionId: string) {
   const scope = () => ({ tenantId: "tenant-a", spaceId: "space-a", actorId: "member-a", agentId: "assistant", runId: "run-a",
     sessionId, expiresAt: Date.now() + 600_000, authorizedOrigins: [origin], authorizedActions: ["click", "type", "select", "press"], maxTier: 5 as const });
   let counter = 0;
+  async function raw(path: string, extra: Record<string, unknown>) { return call(path, extra); }
   async function call(path: string, extra: Record<string, unknown>) {
     const response = await instance.fetch(new Request(`http://browser/${path}`, { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ scope: scope(), interactive: true, ...extra }) }));
@@ -88,6 +89,7 @@ function session(sessionId: string) {
   }
   return {
     navigate: (path: string) => call("navigate", { url: origin + path }),
+    replay: (action: Record<string, unknown>) => raw("act", { action }),
     observe: (page: number) => call("observe", { page }),
     act: (observation: BrowserObservation, action: Record<string, unknown>) =>
       call("act", { action: { actionId: `${sessionId}-a${++counter}`, observationRevision: observation.revision, ...action } }),
@@ -122,6 +124,11 @@ describe("D08b.8 T1 fixture site", () => {
     const pressed = await browser.act(observation, { type: "press", key: "Enter" });
     expect(pressed.body).toMatchObject({ ok: true, result: { title: "Results for kettle" } });
     expect(pressed.body.result!.text).toContain('3 results for "kettle"');
+    // Retrying the committed press with the same action id replays the stored result, never a second key press.
+    const before = site.requests.filter(path => path.startsWith("/search?")).length;
+    const replayed = await browser.replay({ actionId: "t1-enter-a2", observationRevision: observation.revision, type: "press", key: "Enter" });
+    expect(replayed.body).toMatchObject({ ok: true, result: { revision: pressed.body.result!.revision, title: "Results for kettle" } });
+    expect(site.requests.filter(path => path.startsWith("/search?")).length).toBe(before);
   });
 
   it("loads a page with 200 first-party assets and three tracker scripts", async () => {
