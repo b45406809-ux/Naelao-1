@@ -53,6 +53,35 @@ jobs:
         # memory limit of smaller CI runners. Two concurrent projects retain useful parallelism.
         run: pnpm --recursive --workspace-concurrency=2 typecheck
 
+  browser-fixture:
+    name: Browser fixture site (T1)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build workspace packages
+        run: pnpm turbo run build --filter='./packages/*'
+
+      - name: Install Chromium
+        run: pnpm --filter @naelao/tests exec playwright install --with-deps chromium
+
+      # Drives the real BrowserSessionDO with a local Chromium against tests/fixtures/web
+      # (master spec D08b.8 items 4-6). No network leaves the runner.
+      - name: Run browser fixture tests
+        run: |
+          export NAELAO_FIXTURE_CHROMIUM="$(cd tests && node -e 'console.log(require("@playwright/test").chromium.executablePath())')"
+          pnpm --filter @naelao/browser-worker run test:fixture
+
   test:
     name: Unit & integration tests
     runs-on: ubuntu-latest
