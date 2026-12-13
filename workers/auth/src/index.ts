@@ -292,6 +292,11 @@ app.post("/login", async (c) => {
 });
 
 // ── POST /register ────────────────────────────────────────────────────────────
+const BUILDER_REGISTER_ACCEPTED = {
+  ok: true,
+  message: "If registration can proceed, check your email for next steps.",
+};
+
 app.post("/register", async (c) => {
   const body = await readJsonObject(c.req.raw);
   if (typeof body.email !== "string" || typeof body.password !== "string" || !body.email.trim() || !body.password) throw badRequest("email and password required");
@@ -303,15 +308,16 @@ app.post("/register", async (c) => {
 
   const db = c.env.PLATFORM_DB;
 
+  // Spend the same password-hashing work before the existence lookup. Duplicate addresses get
+  // the same accepted response as newly-created accounts; callers must use normal login/recovery.
+  const passwordHash = await hashPassword(body.password);
+
   // Check existing
   const existing = await db
     .prepare(`SELECT id FROM users WHERE lower(email) = ?1 LIMIT 1`)
     .bind(email)
     .first();
-  if (existing) throw badRequest("Email already registered");
-
-  // G-B02: PBKDF2 password hashing
-  const passwordHash = await hashPassword(body.password);
+  if (existing) return c.json(BUILDER_REGISTER_ACCEPTED, 202);
 
   const userId = crypto.randomUUID();
   const orgId = crypto.randomUUID();
@@ -369,29 +375,7 @@ app.post("/register", async (c) => {
       .bind(subId, orgId),
   ]);
 
-  const token = await signJwt(
-    {
-      sub: userId,
-      tid: orgId,
-      email,
-      role: "owner",
-      scopes: ["api:access"],
-      tv: 0,
-    },
-    c.env.JWT_SECRET,
-    jwtExpirySeconds(c.env)
-  );
-
-  return c.json(
-    {
-      data: {
-        token,
-        user: { id: userId, email, role: "owner", plan_tier: "free" },
-      },
-      request_id: c.get("requestId"),
-    },
-    201
-  );
+  return c.json(BUILDER_REGISTER_ACCEPTED, 202);
 });
 
 // ── POST /request-password-reset ────────────────────────────────────────────

@@ -237,12 +237,11 @@ export async function register(
   email: string,
   password: string,
   orgName?: string
-): Promise<AuthResponse> {
-  const res = await apiFetch<{ data: AuthResponse } | AuthResponse>("/auth/register", {
+): Promise<{ ok: true; message: string }> {
+  return apiFetch<{ ok: true; message: string }>("/auth/register", {
     method: "POST",
     body: JSON.stringify({ email, password, org_name: orgName }),
   });
-  return unwrapAuth(res);
 }
 
 // Launch-readiness audit follow-up: builders had no account-recovery path at all — a forgotten

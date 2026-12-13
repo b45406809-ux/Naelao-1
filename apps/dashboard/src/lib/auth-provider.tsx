@@ -18,7 +18,7 @@ export interface AuthContextValue {
   claims: NaelaoJwtClaims | null;
   planTier: string | null;
   login(email: string, password: string): Promise<void>;
-  register(email: string, password: string, orgName?: string): Promise<void>;
+  register(email: string, password: string, orgName?: string): Promise<{ ok: true; message: string }>;
   logout(): Promise<void>;
   isAuthenticated: boolean;
   /** False until localStorage has been read on mount. A hard reload of any nested route must
@@ -35,7 +35,7 @@ export const AuthContext = createContext<AuthContextValue>({
   claims: null,
   planTier: null,
   login: async () => {},
-  register: async () => {},
+  register: async () => ({ ok: true, message: "" }),
   logout: async () => {},
   isAuthenticated: false,
   isHydrated: false,
@@ -123,13 +123,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }): React
 
   const register = useCallback(
     async (email: string, password: string, orgName?: string) => {
-      const res = await apiRegister(email, password, orgName);
-      const decoded = decodeTokenClaims(res.token);
-      if (!decoded || isTokenExpired(decoded)) throw new Error("Authentication service returned an invalid token");
-      storeToken(res.token);
-      setToken(res.token);
-      setClaims(decoded);
-      setPlanTier(res.user.plan_tier);
+      return apiRegister(email, password, orgName);
     },
     []
   );

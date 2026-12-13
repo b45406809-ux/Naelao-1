@@ -10,16 +10,24 @@ export default function LoginPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    setNotice(null);
     setBusy(true);
     try {
-      if (mode === "login") await login(email, password);
-      else await register(email, password);
-      router.replace("/launch");
+      if (mode === "login") {
+        await login(email, password);
+        router.replace("/launch");
+      } else {
+        const result = await register(email, password);
+        setNotice(result.message);
+        setMode("login");
+        setPassword("");
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
@@ -49,6 +57,7 @@ export default function LoginPage() {
             className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm"
           />
           {error && <p className="text-sm text-red-600">{error}</p>}
+          {notice && <p className="text-sm text-green-700" role="status">{notice}</p>}
           <button
             type="submit" disabled={busy}
             className="w-full bg-indigo-600 text-white text-sm font-semibold py-2 rounded-lg disabled:opacity-60"
@@ -58,7 +67,7 @@ export default function LoginPage() {
         </form>
 
         <button
-          onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(null); }}
+          onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(null); setNotice(null); }}
           className="w-full text-sm text-gray-500 mt-4 hover:text-gray-700"
         >
           {mode === "login" ? "Need an account? Register" : "Have an account? Sign in"}
