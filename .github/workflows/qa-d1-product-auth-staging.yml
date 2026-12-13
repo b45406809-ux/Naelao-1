@@ -1,0 +1,44 @@
+name: QA staging D1 product-auth facts (read only)
+
+# J1.3 logout 500: the product-account security journal trigger raised
+# product_account_security_outbox_missing. These fixed, read-only queries report only counts and
+# schema object names for the public staging product id, so the failing join can be identified.
+# No row values, emails or tokens are selected, and no statement writes.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type read-staging-d1-product-auth
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    if: ${{ inputs.confirm == 'read-staging-d1-product-auth' && github.ref == 'refs/heads/Mcbt5s-Backup-2' }}
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Read fixed counts and trigger names
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
+        run: |
+          set -euo pipefail
+          DB_ID="$(python3 -c 'import json;print(json.load(open("infra/release/baselines/staging.json"))["databaseId"])')"
+          PRODUCT=5e6dd7ed-966d-40a6-8021-1cb90bd9c21e
+          q() { npx --yes wrangler@4.149.0 d1 execute "$DB_ID" --remote --json --command="$1" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const r=JSON.parse(s);console.log(JSON.stringify(r.map(x=>x.results)))})'; }
+          echo "spaces row for product:";            q "SELECT COUNT(*) AS n, MAX(status) AS status FROM spaces WHERE id='$PRODUCT'"
+          echo "products row for product:";          q "SELECT COUNT(*) AS n FROM products WHERE space_id='$PRODUCT'"
+          echo "product_end_users for product:";     q "SELECT COUNT(*) AS n, SUM(deleted_at IS NULL AND suspended_at IS NULL) AS active FROM product_end_users WHERE product_space_id='$PRODUCT'"
+          echo "security outbox rows (any):";        q "SELECT COUNT(*) AS n FROM product_account_security_outbox"
+          echo "triggers on product_end_users:";     q "SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name='product_end_users' ORDER BY name"
+          echo "journal trigger sql length:";        q "SELECT length(sql) AS len FROM sqlite_master WHERE type='trigger' AND name='product_account_security_generation_journal'"
