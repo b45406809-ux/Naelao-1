@@ -30,17 +30,20 @@ const SCHEDULED_JOB_RUNS_QA_SEED_BATCH_MIGRATION = readFileSync(join(__dirname, 
 const SCHEDULED_JOB_WORKFLOW_TEMPLATES_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0320_workflow_templates.sql"), "utf8");
 const SPACE_MEMBERS_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0021_space_members.sql"), "utf8");
 
+// resolveEndUserSpaceRole (workers/spaces/src/space-auth.ts) reads product_end_users and spaces.product_id.
+const PRODUCT_END_USERS_SQL = `CREATE TABLE product_end_users (product_space_id TEXT NOT NULL, end_user_id TEXT NOT NULL, erasure_started_at TEXT, deleted_at TEXT, PRIMARY KEY (product_space_id, end_user_id));`;
 const SPACES_TABLE_SQL = `
   CREATE TABLE spaces (
     id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
     name TEXT NOT NULL DEFAULT '', spacetype_id TEXT NOT NULL DEFAULT 'launchpad',
-    config_json TEXT, parent_space_id TEXT
+    config_json TEXT, parent_space_id TEXT, product_id TEXT
   );
 `;
 
 function makeEnv() {
   const fakeDb = createFakeD1([
     SPACES_TABLE_SQL,
+    PRODUCT_END_USERS_SQL,
     SCHEDULED_JOBS_MIGRATION,
     SCHEDULED_JOBS_FAILURES_MIGRATION,
     SCHEDULED_JOBS_AGENT_GOAL_MIGRATION,
