@@ -51,6 +51,14 @@ export class RateLimitDO extends DurableObject {
         rate_per_sec  REAL NOT NULL
       )
     `);
+    this.ctx.storage.sql.exec(`
+      CREATE TABLE IF NOT EXISTS login_attempts (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        failures INTEGER NOT NULL,
+        window_started_at INTEGER NOT NULL,
+        blocked_until INTEGER
+      )
+    `);
     this.initialized = true;
   }
 
@@ -64,6 +72,29 @@ export class RateLimitDO extends DurableObject {
     }
     this.ensureInit();
     const url = new URL(request.url);
+
+    if (request.method === "POST" && url.pathname === "/login/status") {
+      const row = this.ctx.storage.sql.exec("SELECT blocked_until FROM login_attempts WHERE id = 1").toArray()[0] as { blocked_until: number | null } | undefined;
+      const blockedUntil = row?.blocked_until ?? null;
+      return Response.json({ blocked: blockedUntil !== null && blockedUntil > Date.now(), retry_after_ms: blockedUntil !== null ? Math.max(0, blockedUntil - Date.now()) : 0 });
+    }
+
+    if (request.method === "POST" && url.pathname === "/login/failure") {
+      const now = Date.now();
+      const existing = this.ctx.storage.sql.exec("SELECT failures, window_started_at FROM login_attempts WHERE id = 1").toArray()[0] as { failures: number; window_started_at: number } | undefined;
+      const inWindow = existing !== undefined && existing.window_started_at > now - 15 * 60_000;
+      const failures = inWindow ? existing.failures + 1 : 1;
+      const windowStartedAt = inWindow ? existing.window_started_at : now;
+      const blockedUntil = failures >= 20 ? now + 15 * 60_000 : null;
+      this.ctx.storage.sql.exec("INSERT OR REPLACE INTO login_attempts (id, failures, window_started_at, blocked_until) VALUES (1, ?, ?, ?)", failures, windowStartedAt, blockedUntil);
+      await this.ctx.storage.setAlarm(now + 15 * 60_000);
+      return Response.json({ failures, blocked: blockedUntil !== null });
+    }
+
+    if (request.method === "POST" && url.pathname === "/login/success") {
+      this.ctx.storage.sql.exec("DELETE FROM login_attempts WHERE id = 1");
+      return new Response(null, { status: 204 });
+    }
 
     if (request.method === "POST" && url.pathname === "/check") {
       let body: { key?: unknown; limit?: unknown };
@@ -156,5 +187,6 @@ export class RateLimitDO extends DurableObject {
   // this bucket's storage since a sharded DO holds exactly one key's row.
   override async alarm(): Promise<void> {
     this.ctx.storage.sql.exec("DELETE FROM buckets");
+    this.ctx.storage.sql.exec("DELETE FROM login_attempts");
   }
 }

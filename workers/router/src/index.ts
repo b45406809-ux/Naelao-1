@@ -363,6 +363,41 @@ const AUTH_ROUTE_LIMITS: Record<string, [routeKey: string, limit: number]> = {
   revoke: ["builder-token-revoke", 10],
 };
 
+async function accountLoginEmail(request: Request): Promise<string | null> {
+  try {
+    const bytes = await readBoundedRequestBytes(request.clone(), 16 * 1024);
+    const body = JSON.parse(new TextDecoder().decode(bytes)) as { email?: unknown };
+    return typeof body.email === "string" && body.email.trim() ? body.email.trim().normalize("NFC").toLowerCase() : null;
+  } catch { return null; }
+}
+
+async function accountLoginThrottle(env: Env, scope: string, email: string) {
+  const key = `account-login:${await signHmac(`${scope}:${email}`, env.PLATFORM_SECRET)}`;
+  return env.RATE_LIMIT_DO.get(env.RATE_LIMIT_DO.idFromName(key));
+}
+
+async function accountLoginThrottleStatus(stub: DurableObjectStub): Promise<{ blocked: boolean } | null> {
+  try {
+    const response = await stub.fetch(new Request("https://rate-limit/login/status", { method: "POST" }));
+    if (!response.ok) return null;
+    const body = await response.json() as { blocked?: unknown };
+    return typeof body.blocked === "boolean" ? { blocked: body.blocked } : null;
+  } catch { return null; }
+}
+
+async function updateAccountLoginThrottle(stub: DurableObjectStub, operation: "failure" | "success"): Promise<boolean> {
+  try {
+    const response = await stub.fetch(new Request(`https://rate-limit/login/${operation}`, { method: "POST" }));
+    return response.ok;
+  } catch { return false; }
+}
+
+function genericLoginFailure(c: Context, population: "builder" | "product" = "builder"): Response {
+  return population === "product"
+    ? c.json({ error_code: "bad_request", message: "Incorrect email or password" }, 401)
+    : c.json({ error_code: "unauthorized", message: "Invalid email or password" }, 401);
+}
+
 // ── Auth routes (forwarded to auth worker) ───────────────────────────────────
 app.all("/v1/auth/*", async (c) => {
   const url = new URL(c.req.url);
@@ -375,9 +410,16 @@ app.all("/v1/auth/*", async (c) => {
       return c.json({ error_code: "rate_limited", message: "Too many requests", retry_after_ms: rl.retryAfterMs }, 429);
     }
   }
+  const loginEmail = suffix === "login" ? await accountLoginEmail(c.req.raw) : null;
+  const loginThrottle = loginEmail ? await accountLoginThrottle(c.env, "builder", loginEmail) : null;
+  if (loginThrottle) {
+    const status = await accountLoginThrottleStatus(loginThrottle);
+    if (!status) return c.json({ error_code: "auth_rate_limit_unavailable" }, 503);
+    if (status.blocked) return genericLoginFailure(c);
+  }
   const downstream = new URL(url.pathname.replace("/v1/auth", ""), "http://auth");
   downstream.search = url.search;
-  return c.env.AUTH_WORKER.fetch(
+  const response = await c.env.AUTH_WORKER.fetch(
     new Request(downstream.toString(), {
       method: c.req.method,
       // duplex: "half" is required by spec-compliant fetch implementations (Node's undici, used
@@ -388,6 +430,12 @@ app.all("/v1/auth/*", async (c) => {
       duplex: "half",
     } as RequestInit)
   );
+  if (loginThrottle && response.status === 401) {
+    if (!await updateAccountLoginThrottle(loginThrottle, "failure")) return c.json({ error_code: "auth_rate_limit_unavailable" }, 503);
+  } else if (loginThrottle && response.ok) {
+    if (!await updateAccountLoginThrottle(loginThrottle, "success")) return c.json({ error_code: "auth_rate_limit_unavailable" }, 503);
+  }
+  return response;
 });
 
 // ── Public connector webhook ingress (unauthenticated; HMAC signature is the auth) ──
@@ -584,12 +632,27 @@ app.all("/v1/spaces/:spaceId/end-users/*", async (c) => {
       return c.json({ error_code: "rate_limited", message: "Too many requests", retry_after_ms: rl.retryAfterMs }, 429);
     }
   }
+  const loginEmail = suffix === "end-users/login" ? await accountLoginEmail(c.req.raw) : null;
+  const loginThrottle = loginEmail ? await accountLoginThrottle(c.env, `product:${c.req.param("spaceId")}`, loginEmail) : null;
+  if (loginThrottle) {
+    const status = await accountLoginThrottleStatus(loginThrottle);
+    if (!status) return c.json({ error_code: "auth_rate_limit_unavailable" }, 503);
+    if (status.blocked) return genericLoginFailure(c, "product");
+  }
   // duplex: "half" is required by spec-compliant fetch implementations (Node's undici, used by
   // this repo's own tests) whenever a streaming body is attached — same fix already applied to
   // the session proxy and forwardToSpaceDO for the same reason (§A1.17 Phase 6).
-  return c.env.SPACES_WORKER.fetch(
-    new Request(u.toString(), { method: c.req.method, headers: c.req.raw.headers, body: c.req.raw.body, duplex: "half" } as RequestInit)
+  const headers = new Headers(c.req.raw.headers);
+  stripNaelaoHeaders(headers);
+  const response = await c.env.SPACES_WORKER.fetch(
+    new Request(u.toString(), { method: c.req.method, headers, body: c.req.raw.body, duplex: "half" } as RequestInit)
   );
+  if (loginThrottle && response.status === 401) {
+    if (!await updateAccountLoginThrottle(loginThrottle, "failure")) return c.json({ error_code: "auth_rate_limit_unavailable" }, 503);
+  } else if (loginThrottle && response.ok) {
+    if (!await updateAccountLoginThrottle(loginThrottle, "success")) return c.json({ error_code: "auth_rate_limit_unavailable" }, 503);
+  }
+  return response;
 });
 
 // Three-Tier Platform Model, Phase A (apps/shell): the shell resolves a product by its
