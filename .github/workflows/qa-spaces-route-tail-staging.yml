@@ -1,4 +1,4 @@
-name: QA Spaces authority route tail (staging, read only)
+name: QA Spaces route tail (staging, read only)
 
 # D-056: record, for every staging Spaces Worker invocation on the group-workspace-authority path
 # (the Hono route and the SpaceDO call), its status, outcome, script, entrypoint, exception names
@@ -17,6 +17,14 @@ on:
         required: false
         default: '180'
         type: string
+      path_contains:
+        description: Path fragment to keep (group-workspace-authority or end-users/logout)
+        required: false
+        default: group-workspace-authority
+        type: choice
+        options:
+          - group-workspace-authority
+          - end-users/logout
 
 permissions:
   contents: read
@@ -37,6 +45,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
           WINDOW: ${{ inputs.window_seconds }}
+          NEEDLE: ${{ inputs.path_contains }}
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/spaces-route-tail"
@@ -51,7 +60,7 @@ jobs:
           tail_status=$?
           set -e
           echo "TAIL_END=$(date -u +%Y-%m-%dT%H:%M:%SZ) exit=$tail_status"
-          node scripts/qa/diagnostics/sanitize-spaces-route-tail.mjs "$out/raw.jsonl" "$out/summary.json" "$WINDOW" "$tail_status"
+          node scripts/qa/diagnostics/sanitize-spaces-route-tail.mjs "$out/raw.jsonl" "$out/summary.json" "$WINDOW" "$tail_status" "${NEEDLE:-group-workspace-authority}"
           cat "$out/summary.json"
           rm -f "$out/raw.jsonl"
       - uses: actions/upload-artifact@v4

@@ -60,7 +60,20 @@ function logFacts(logs) {
   return [...names].slice(0, 20);
 }
 
-export function summarize(events) {
+/** Keep an exception message's shape (SQL/D1 error text) but drop emails, ids, tokens and long numbers. */
+export function scrubMessage(message) {
+  if (typeof message !== "string") return undefined;
+  return message
+    .replace(/[\w.+-]+@[\w.-]+/g, ":email")
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, ":id")
+    .replace(/\b(nps|sk|nk)_[A-Za-z0-9_-]+/g, ":token")
+    .replace(/\b(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{24,}\b/g, ":opaque")
+    .replace(/\d{6,}/g, ":n")
+    .replace(/[^\w\s:.,'()=<>!/-]/g, "")
+    .slice(0, 240);
+}
+
+export function summarize(events, pathNeedle = "group-workspace-authority") {
   const matches = [];
   const hosts = new Map();
   for (const ev of events) {
@@ -69,7 +82,7 @@ export function summarize(events) {
     let url;
     try { url = new URL(rawUrl); } catch { continue; }
     hosts.set(url.host, (hosts.get(url.host) ?? 0) + 1);
-    if (!url.pathname.includes("group-workspace-authority")) continue;
+    if (!url.pathname.includes(pathNeedle)) continue;
     const status = ev?.event?.response?.status;
     matches.push({
       at: typeof ev.eventTimestamp === "number" ? new Date(ev.eventTimestamp).toISOString() : undefined,
@@ -82,7 +95,9 @@ export function summarize(events) {
       script: safe(ev.scriptName),
       entrypoint: safe(ev.entrypoint),
       execution_model: safe(ev.executionModel),
-      exceptions: (Array.isArray(ev.exceptions) ? ev.exceptions : []).map((x) => safe(x?.name) ?? "Error").slice(0, 5),
+      exceptions: (Array.isArray(ev.exceptions) ? ev.exceptions : []).map((x) => ({ name: safe(x?.name) ?? "Error", message: scrubMessage(x?.message) })).slice(0, 5),
+      error_logs: (Array.isArray(ev.logs) ? ev.logs : []).filter((l) => l?.level === "error" || l?.level === "warn")
+        .flatMap((l) => (Array.isArray(l.message) ? l.message : [l.message]).map((m) => scrubMessage(typeof m === "string" ? m : JSON.stringify(m)))).slice(0, 5),
       log_facts: logFacts(ev.logs),
     });
   }
@@ -90,11 +105,13 @@ export function summarize(events) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const [raw, output, windowSeconds, tailExit] = process.argv.slice(2);
+  const [raw, output, windowSeconds, tailExit, needle = "group-workspace-authority"] = process.argv.slice(2);
+  const allowed = new Set(["group-workspace-authority", "end-users/logout"]);
+  if (!allowed.has(needle)) throw new Error("path_needle_not_allowed");
   let text = "";
   try { text = readFileSync(raw, "utf8"); } catch { /* empty capture */ }
   const events = parseJsonStream(text);
-  const { matches, hosts } = summarize(events);
+  const { matches, hosts } = summarize(events, needle);
   const summary = {
     environment: "staging",
     script: "naelao-spaces-staging",
@@ -102,6 +119,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     tail_exit_code: Number(tailExit),
     total_events: events.length,
     events_by_host: hosts,
+    path_needle: needle,
     authority_event_count: matches.length,
     authority_events: matches.slice(0, 50),
     raw_messages_or_entity_identifiers_included: false,

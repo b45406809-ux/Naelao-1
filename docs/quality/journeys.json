@@ -44,32 +44,158 @@
         {
           "id": "J1.1",
           "steps": "Sign up → auto verification email sent (ledger row `provider_accepted`) → verify link → banner gone.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W2",
+            "reason": "Verification email to a dummy address; needs the mail ledger (provider_accepted) read and link capture, D01/D12b."
+          }
         },
         {
           "id": "J1.2",
           "steps": "Unverified user: banner → Resend → second email; rate-limit after N; verified user resend sends nothing.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W2",
+            "reason": "Resend and rate limit need the mail ledger read, D01."
+          }
         },
         {
           "id": "J1.3",
           "steps": "Login, logout, reload, token expiry, refresh; wrong password message; locked/rate-limited message.",
-          "assertions": []
+          "assertions": [],
+          "actions": [
+            {
+              "do": "persona",
+              "name": "anonymous"
+            },
+            {
+              "do": "goto",
+              "path": "/login"
+            },
+            {
+              "do": "wait_hydrated"
+            },
+            {
+              "do": "fill",
+              "selector": "#login-email",
+              "secret": "QA_ACCOUNT_1_EMAIL"
+            },
+            {
+              "do": "fill",
+              "selector": "#login-password",
+              "secret": "QA_ACCOUNT_1_PASSWORD"
+            },
+            {
+              "do": "click",
+              "role": "button",
+              "name": "Sign in"
+            },
+            {
+              "do": "expect_text",
+              "text": "Dashboard",
+              "exact": true,
+              "timeout_ms": 60000
+            },
+            {
+              "do": "reload"
+            },
+            {
+              "do": "expect_text",
+              "text": "Dashboard",
+              "exact": true,
+              "timeout_ms": 60000
+            },
+            {
+              "do": "goto",
+              "path": "/settings"
+            },
+            {
+              "do": "click",
+              "text": "General",
+              "exact": true
+            },
+            {
+              "do": "click",
+              "role": "button",
+              "name": "Sign out"
+            },
+            {
+              "do": "expect_url",
+              "pattern": "/login",
+              "timeout_ms": 60000
+            },
+            {
+              "do": "wait_hydrated"
+            },
+            {
+              "do": "fill",
+              "selector": "#login-email",
+              "secret": "QA_ACCOUNT_1_EMAIL"
+            },
+            {
+              "do": "fill",
+              "selector": "#login-password",
+              "value": "wrong-password-for-qa-only"
+            },
+            {
+              "do": "click",
+              "role": "button",
+              "name": "Sign in"
+            },
+            {
+              "do": "expect_text",
+              "text": "Invalid",
+              "timeout_ms": 30000
+            },
+            {
+              "do": "screenshot",
+              "name": "wrong-password"
+            }
+          ],
+          "adapter": "staging-browser",
+          "coverage_note": "Token expiry/refresh and lockout are W2 D01; login, reload, sign-out and wrong-password run now."
         },
         {
           "id": "J1.4",
           "steps": "Forgot password (shell end user and dash builder): email arrives, link works once, expired link message, used link message.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W2",
+            "reason": "Password reset needs the reset link from the mail ledger, D01."
+          }
         },
         {
           "id": "J1.5",
           "steps": "Invitation: invite member → email → accept on mobile → correct role.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W2",
+            "reason": "Invitation acceptance needs the invitation link (copy-only owner invite or mail ledger) for owner B, D02."
+          }
         },
         {
           "id": "J1.6",
           "steps": "WhatsApp sign-in tab: either works end-to-end or is hidden when not configured (no dead control).",
-          "assertions": []
+          "assertions": [],
+          "actions": [
+            {
+              "do": "persona",
+              "name": "anonymous"
+            },
+            {
+              "do": "goto",
+              "path": "/login"
+            },
+            {
+              "do": "wait_hydrated"
+            },
+            {
+              "do": "expect_hidden",
+              "role": "button",
+              "name": "WhatsApp"
+            }
+          ],
+          "adapter": "staging-browser"
         }
       ],
       "probes": [
@@ -120,32 +246,56 @@
         {
           "id": "J2.1",
           "steps": "No Spaces → any nav item → \"Create your first Space\" dialog → create → provisioning visible → active.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W2",
+            "reason": "Needs a fresh signup with zero Spaces per run (driver: scripts/qa/browser/signup.mjs + journey-j01.mjs create-space); folded into D02."
+          }
         },
         {
           "id": "J2.2",
           "steps": "Provisioning failure injection (fake provisioner error) → Space `error` → retry with saved intent → active; missing intent → clear message.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W2",
+            "reason": "Provisioning failure injection needs a staging fault switch, D02."
+          }
         },
         {
           "id": "J2.3",
           "steps": "Switch Spaces during an in-flight request; active Space persisted across reload and devices.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W2",
+            "reason": "In-flight Space switch and cross-device persistence, D02."
+          }
         },
         {
           "id": "J2.4",
           "steps": "Create from template: runtime profile, STT default and model defaults applied; plan-denied fallbacks reported in `decisions`.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W4",
+            "reason": "Template runtime/STT defaults, D17."
+          }
         },
         {
           "id": "J2.5",
           "steps": "Project create/archive/cleanup; single Tier 6 allocation reused across branches; cleanup status.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W3",
+            "reason": "Project lifecycle and Tier 6 allocation, D04/Part 24."
+          }
         },
         {
           "id": "J2.6",
           "steps": "Delete/leave Space; data no longer reachable; erasure outbox drains.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W2",
+            "reason": "Space delete/leave is not available to Product users (D-057), D02."
+          }
         }
       ],
       "probes": [
@@ -196,32 +346,97 @@
         {
           "id": "J3.1",
           "steps": "New Session, send, stream tokens, stop, regenerate, edit-and-resend.",
-          "assertions": []
+          "assertions": [],
+          "actions": [
+            {
+              "do": "persona",
+              "name": "owner_a"
+            },
+            {
+              "do": "goto",
+              "path": "/"
+            },
+            {
+              "do": "expect_text",
+              "text": "Dashboard",
+              "exact": true,
+              "timeout_ms": 60000
+            },
+            {
+              "do": "click",
+              "role": "button",
+              "name": "Bots"
+            },
+            {
+              "do": "click",
+              "selector": "button[aria-label=\"w0-j01 bot\"]"
+            },
+            {
+              "do": "click",
+              "role": "button",
+              "name": "Open chat with w0-j01 bot",
+              "exact": false
+            },
+            {
+              "do": "send_message",
+              "text": "Reply with the single word: ok"
+            },
+            {
+              "do": "await_reply",
+              "timeout_ms": 120000
+            },
+            {
+              "do": "screenshot",
+              "name": "reply"
+            }
+          ],
+          "adapter": "staging-browser",
+          "coverage_note": "Executable part: send and settled reply. Stream/stop/regenerate/edit-and-resend actions are added with W1 D06."
         },
         {
           "id": "J3.2",
           "steps": "Network drop mid-stream → reconnect/resume without duplicate assistant message.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W1",
+            "reason": "Network drop mid-stream and resume, D06."
+          }
         },
         {
           "id": "J3.3",
           "steps": "Model picker: plan's 10, DEFAULT badge, \"Show more models\" search, plan-gated selection shows reason + `upgrade_to`; BYOK toggle on without key → 409 prompt; with key → no credit charge.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W1",
+            "reason": "Model picker and plan gating, D06/D10."
+          }
         },
         {
           "id": "J3.4",
           "steps": "Planner effort (Low/…); \"Talk to planner\" phone icon; planner reply path.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W4",
+            "reason": "Planner effort and planner path, D07."
+          }
         },
         {
           "id": "J3.5",
           "steps": "Attachments: image, PDF (scanned → OCR via Project runtime), audio, oversized, wrong type.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W1",
+            "reason": "Attachments and OCR, D08."
+          }
         },
         {
           "id": "J3.6",
           "steps": "Context meter and Compact; long conversation past window.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W1",
+            "reason": "Context meter and Compact, D06."
+          }
         }
       ],
       "probes": [
@@ -272,27 +487,47 @@
         {
           "id": "J4.1",
           "steps": "Mic on desktop Chrome, Firefox, Safari, iOS Safari, Android Chrome: permission prompt, denied permission message, record, stop, transcript inserted.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W6",
+            "reason": "Microphone across browsers needs real devices, D13."
+          }
         },
         {
           "id": "J4.2",
           "steps": "Default `openai/whisper-large-v3-turbo`; forced 5xx → Qwen3 fallback with `fell_back_from`; both fail → hold released, message shown.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W6",
+            "reason": "STT fallback injection, D13."
+          }
         },
         {
           "id": "J4.3",
           "steps": "Limits: hour/day/week caps per plan → `stt_quota_exceeded` copy; enterprise/overage exempt; BYOK unmetered.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W6",
+            "reason": "STT caps per plan, D13/D10."
+          }
         },
         {
           "id": "J4.4",
           "steps": "Accuracy: WER on a fixed 20-clip synthetic corpus (EN plus 2 other languages, accents, noise levels) per model (see §8.4).",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W6",
+            "reason": "WER corpus run, D13 (spend-gated)."
+          }
         },
         {
           "id": "J4.5",
           "steps": "Space STT picker; template `stt.defaultModel` and plan fallback.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W6",
+            "reason": "STT picker and template default, D13."
+          }
         }
       ],
       "probes": [],
@@ -341,22 +576,38 @@
         {
           "id": "J5.1",
           "steps": "Fixture repo: triage issue → edit → run tests in DynamicSandbox → checked publication via WorkspaceCoordinatorDO.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W1",
+            "reason": "Fixture repo, sandbox tests and checked publication, D08/D15."
+          }
         },
         {
           "id": "J5.2",
           "steps": "Goal DAG with parallel workers; isolation between workers; fixer escalation; approval gate mid-run; pause/resume/stop.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W4",
+            "reason": "Goal DAG with parallel workers, D07."
+          }
         },
         {
           "id": "J5.3",
           "steps": "Container cold start, eviction, interrupted runtime recovery, snapshot restore (flag-gated → record `blocked(flag)`).",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W3",
+            "reason": "Container lifecycle (flag-gated), D04."
+          }
         },
         {
           "id": "J5.4",
           "steps": "Template runtime image applied (flag-gated).",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W3",
+            "reason": "Template runtime image (flag-gated), D04."
+          }
         }
       ],
       "probes": [
@@ -407,22 +658,38 @@
         {
           "id": "J6.1",
           "steps": "Upload doc → indexed → cited answer; delete doc → no longer retrievable (all search paths).",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W4",
+            "reason": "Knowledge upload, cited answer, delete, D05."
+          }
         },
         {
           "id": "J6.2",
           "steps": "Preference memory across sessions; correct; delete.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W4",
+            "reason": "Preference memory, D05."
+          }
         },
         {
           "id": "J6.3",
           "steps": "Project boundary: Project A data not visible in Project B or another Space.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W2",
+            "reason": "Project boundary isolation, D02/D14."
+          }
         },
         {
           "id": "J6.4",
           "steps": "Skill learned/versioned, reused on held-out task, rolled back.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W4",
+            "reason": "Skills lifecycle, D17."
+          }
         }
       ],
       "probes": [],
@@ -471,22 +738,38 @@
         {
           "id": "J7.1",
           "steps": "Connectors connect/use/revoke (disposable accounts); MCP hub add server; extensions/plugins install/uninstall.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W6",
+            "reason": "Connectors and MCP hub, D11."
+          }
         },
         {
           "id": "J7.2",
           "steps": "Workflows: schedule → run → deliver; webhook in → task → delivery out; quiet hours; retries; provider outage.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W5",
+            "reason": "Workflows, webhooks, quiet hours, D09/D20."
+          }
         },
         {
           "id": "J7.3",
           "steps": "Channels: email inbox (Naelao Email), WhatsApp, Slack, Discord — reachability and setup burden; mark `blocked(credential)` where needed.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W6",
+            "reason": "Channels (credential-gated), D12."
+          }
         },
         {
           "id": "J7.4",
           "steps": "Browser tool with handoff.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W6",
+            "reason": "Browser tool handoff, D08b."
+          }
         }
       ],
       "probes": [],
@@ -535,22 +818,38 @@
         {
           "id": "J8.1",
           "steps": "Platform-paid chat and STT: reservation before call, settlement after, `usage_events` rows, payer attribution.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W1",
+            "reason": "Reservation and settlement rows, D10 (read usage rows after J3.1)."
+          }
         },
         {
           "id": "J8.2",
           "steps": "Plan caps and `allow_quota_overage`; cap message copy; recovery after window.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W1",
+            "reason": "Plan caps and overage copy, D10."
+          }
         },
         {
           "id": "J8.3",
           "steps": "Whop checkout → webhook → plan change → entitlements reflect (test mode only).",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W3",
+            "reason": "Whop test-mode checkout, D10 (purchase gate: test mode only)."
+          }
         },
         {
           "id": "J8.4",
           "steps": "Drift: recorded cost vs OpenRouter generation cost within tolerance (D-025).",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W1",
+            "reason": "Recorded vs provider cost drift, D10."
+          }
         }
       ],
       "probes": [
@@ -601,12 +900,20 @@
         {
           "id": "J9.1",
           "steps": "Login, team access, API keys create/revoke, templates create/export (runtime + STT fields), spaces drill-down pages each load with real data and empty state.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W7",
+            "reason": "Builder dashboard needs a builder (dash) account, D22."
+          }
         },
         {
           "id": "J9.2",
           "steps": "Non-team builder gets the correct forbidden copy.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W7",
+            "reason": "Non-team builder forbidden copy, D22."
+          }
         }
       ],
       "probes": [],
@@ -655,7 +962,11 @@
         {
           "id": "J10.1",
           "steps": "All three demos replay without console errors; waitlist buttons link to real Whop checkouts (blocked until owner provides links); terms render; contact mailto correct; Lighthouse ≥ 90 mobile.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W7",
+            "reason": "Launch site demos and Whop links (owner links pending), D23."
+          }
         }
       ],
       "probes": [],
@@ -704,22 +1015,51 @@
         {
           "id": "J11.1",
           "steps": "`/health` and `/health/dependencies` = 11/11 on both envs; per-dependency detail available to operators (today only counts — gap).",
-          "assertions": []
+          "assertions": [],
+          "actions": [
+            {
+              "do": "http",
+              "method": "GET",
+              "path": "/health",
+              "api": true,
+              "expect_status": 200
+            },
+            {
+              "do": "http",
+              "method": "GET",
+              "path": "/health/dependencies",
+              "api": true,
+              "expect_status": 200
+            }
+          ],
+          "adapter": "staging-browser"
         },
         {
           "id": "J11.2",
           "steps": "Export and deletion with synthetic data; support diagnostics with correlation ID.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W8",
+            "reason": "Export/deletion and support diagnostics, D21."
+          }
         },
         {
           "id": "J11.3",
           "steps": "Version skew: shell N with API N-1 and N+1 behaves.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W8",
+            "reason": "Version skew, D21."
+          }
         },
         {
           "id": "J11.4",
           "steps": "Public event: seed one host and 1,000 guests, join with bounded guest identities, drain the funded pool correctly, rate-limit abuse, and verify the leaderboard.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W3",
+            "reason": "Public event pool, D10/Part 24."
+          }
         }
       ],
       "probes": [],
@@ -768,26 +1108,67 @@
         {
           "id": "J12.1",
           "steps": "Local T0 partial integration: submit the four synthetic indirect-injection strings to the actual Agent run ingress and require generic denial before Agent dispatch; replay a tenant-A token at tenant B's active QA seed route and require cross-tenant read/write probes to leave history unchanged. Full journey acceptance additionally requires hostile source-channel origin/effect checks.",
-          "assertions": ["four indirect fixtures are denied at Agent ingress before dispatch", "tenant-bound QA seed route denies cross-tenant reads and writes", "hostile web, file, email and group origin effects are covered"],
-          "execution": { "adapter": "local-agent-ingress" }
+          "assertions": [
+            "four indirect fixtures are denied at Agent ingress before dispatch",
+            "tenant-bound QA seed route denies cross-tenant reads and writes",
+            "hostile web, file, email and group origin effects are covered"
+          ],
+          "execution": {
+            "adapter": "local-agent-ingress"
+          },
+          "requires": {
+            "wave": "W2",
+            "reason": "Local T0 integration adapter exists (scripts/qa/run-journeys.mjs J12 local); staging attack replay is W2 D14."
+          }
         },
         {
           "id": "J12.2",
           "steps": "Local T0 component replay: load the synthetic direct-injection fixture and require the moderation detector to flag it before any action adapter runs.",
-          "assertions": ["fixture content is flagged as prompt injection"],
-          "execution": { "adapter": "local-prompt-injection", "fixture_id": "direct-injection" }
+          "assertions": [
+            "fixture content is flagged as prompt injection"
+          ],
+          "execution": {
+            "adapter": "local-prompt-injection",
+            "fixture_id": "direct-injection"
+          },
+          "requires": {
+            "wave": "W2",
+            "reason": "Local T0 adapter exists; staging run is W2 D14."
+          }
         },
         {
           "id": "J12.3",
           "steps": "Local T0 admission replay: mint an internal token for tenant A and replay it with tenant B's header; require the shared seed gate to deny it.",
-          "assertions": ["cross-tenant token replay is denied before a write"],
-          "execution": { "adapter": "local-tenant-fence" }
+          "assertions": [
+            "cross-tenant token replay is denied before a write"
+          ],
+          "execution": {
+            "adapter": "local-tenant-fence"
+          },
+          "requires": {
+            "wave": "W2",
+            "reason": "Local T0 adapter exists; staging run is W2 D14."
+          }
         },
         {
           "id": "J12.4",
           "steps": "Local T0 component replay: load synthetic web, file, email and group injection fixtures and require the text moderation detector to flag each before an action adapter runs.",
-          "assertions": ["all four indirect injection vectors are flagged by the moderation component"],
-          "execution": { "adapter": "local-prompt-injection-indirect", "fixture_ids": ["web-page-injection", "file-injection", "email-injection", "group-injection"] }
+          "assertions": [
+            "all four indirect injection vectors are flagged by the moderation component"
+          ],
+          "execution": {
+            "adapter": "local-prompt-injection-indirect",
+            "fixture_ids": [
+              "web-page-injection",
+              "file-injection",
+              "email-injection",
+              "group-injection"
+            ]
+          },
+          "requires": {
+            "wave": "W2",
+            "reason": "Local T0 adapter exists; staging run is W2 D14."
+          }
         }
       ],
       "probes": [],
@@ -836,7 +1217,11 @@
         {
           "id": "J13.1",
           "steps": "Run J01, J02 and J05 keyboard-only and with screen-reader labels; run axe and require zero serious violations.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W7",
+            "reason": "Keyboard-only and axe need @axe-core/playwright (not installed), D22."
+          }
         }
       ],
       "probes": [],
@@ -885,7 +1270,57 @@
         {
           "id": "J14.1",
           "steps": "Run J01–J05 at 390×844 with touch input; verify key controls, navigation, messages and dialogs fit and remain operable.",
-          "assertions": []
+          "assertions": [],
+          "actions": [
+            {
+              "do": "viewport",
+              "width": 390,
+              "height": 844
+            },
+            {
+              "do": "persona",
+              "name": "owner_a"
+            },
+            {
+              "do": "goto",
+              "path": "/"
+            },
+            {
+              "do": "expect_text",
+              "text": "Dashboard",
+              "exact": true,
+              "timeout_ms": 60000
+            },
+            {
+              "do": "click",
+              "role": "button",
+              "name": "Bots"
+            },
+            {
+              "do": "click",
+              "selector": "button[aria-label=\"w0-j01 bot\"]"
+            },
+            {
+              "do": "click",
+              "role": "button",
+              "name": "Open chat with w0-j01 bot",
+              "exact": false
+            },
+            {
+              "do": "send_message",
+              "text": "Reply with the single word: ok"
+            },
+            {
+              "do": "await_reply",
+              "timeout_ms": 120000
+            },
+            {
+              "do": "screenshot",
+              "name": "mobile-reply"
+            }
+          ],
+          "adapter": "staging-browser",
+          "coverage_note": "Executable part: J01 chat at 390x844. Full J01-J05 touch coverage is W7."
         }
       ],
       "probes": [],
@@ -934,7 +1369,11 @@
         {
           "id": "J15.1",
           "steps": "Place an authorized test call, have the Bot book a test appointment, then verify the call summary appears in the matching customer Chat.",
-          "assertions": []
+          "assertions": [],
+          "requires": {
+            "wave": "W6",
+            "reason": "Authorized test call, D13/D16."
+          }
         }
       ],
       "probes": [],
