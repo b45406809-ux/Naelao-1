@@ -1,0 +1,47 @@
+{
+  "case": "server-error-5xx",
+  "recorded": false,
+  "derived_from": "OpenRouter error envelope",
+  "captured_at": "2026-12-13T22:44:04.159Z",
+  "request": {
+    "model": "z-ai/glm-5.3-flash",
+    "max_tokens": 64,
+    "provider": {
+      "sort": "price",
+      "require_parameters": true,
+      "quantizations": [
+        "fp8",
+        "fp16",
+        "bf16",
+        "unknown"
+      ],
+      "preferred_min_throughput": {
+        "p90": 50
+      },
+      "preferred_max_latency": {
+        "p90": 3
+      }
+    },
+    "messages": [
+      {
+        "role": "user",
+        "content": "Reply with the single word: ok"
+      }
+    ],
+    "usage": {
+      "include": true
+    }
+  },
+  "response": {
+    "status": 502,
+    "body": {
+      "error": {
+        "code": 502,
+        "message": "Provider returned error",
+        "metadata": {
+          "provider_name": "upstream"
+        }
+      }
+    }
+  }
+}
