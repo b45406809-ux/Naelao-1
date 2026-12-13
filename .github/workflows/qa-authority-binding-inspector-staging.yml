@@ -45,7 +45,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || '12e352dbea64627949c5e808c1ea92c3' }}
         run: |
           node --input-type=module <<'NODE'
-          const runner = "a6c1b6ce7b02d2c74de7404be6d6ac4708e6935a";
+          const runner = "bd453b99aa9581214541cc21fd1a60468760bf05";
           const account = process.env.CLOUDFLARE_ACCOUNT_ID;
           const cloudToken = process.env.CLOUDFLARE_API_TOKEN;
           const gitToken = process.env.GH_TOKEN;
