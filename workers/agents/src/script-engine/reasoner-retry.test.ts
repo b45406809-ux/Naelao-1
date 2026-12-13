@@ -80,14 +80,19 @@ describe("reasoner provider retry policy", () => {
     const fetcher = vi.fn()
       .mockRejectedValueOnce(new Error("synthetic socket reset"))
       .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: "done" }, finish_reason: "stop" }], usage: { prompt_tokens: 2, completion_tokens: 1 } }));
+    const reserveInferenceCost = vi.fn(async () => true);
+    const inferenceCompleted = vi.fn(async () => undefined);
     const reasoner = new GatewayReasoner({
       apiKey: "", gateway: { openRouterApiKey: "synthetic-key" }, ctx: { spaceId: "space", agentId: "agent", model }, model,
-      openRouterCapabilityEvidence: evidence, fetcher,
+      openRouterCapabilityEvidence: evidence, fetcher, reserveInferenceCost, inferenceCompleted,
     });
 
     await expect(reasoner.decide({ goal: "answer", level: "L2", snapshot: {}, candidates: [], availableOperations: [] } as never))
       .resolves.toMatchObject({ action: "answer", text: "done" });
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(waits).toEqual([500]);
+    expect(reserveInferenceCost).toHaveBeenCalledOnce();
+    expect(inferenceCompleted).toHaveBeenCalledOnce();
+    expect(inferenceCompleted).toHaveBeenCalledWith({ input_tokens: 2, output_tokens: 1 });
   });
 });
