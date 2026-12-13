@@ -701,6 +701,8 @@ describe("handleAgentTicksQueue (agents worker queue consumer)", () => {
     const agentDoStub = {
       async fetch(reqInput: Request | string, init?: RequestInit) {
         const url = typeof reqInput === "string" ? reqInput : reqInput.url;
+        // The pre-dispatch busy check: this instance is free. Not a dispatch, so not recorded.
+        if (url.endsWith("/active-run")) return Response.json({ active: false });
         const body = init?.body ? JSON.parse(init.body as string) : await (reqInput as Request).json().catch(() => null);
         fireCalls.push({ url, body, request_id: typeof reqInput === "string" ? null : reqInput.headers.get("x-request-id") });
         return new Response(status === 200 ? JSON.stringify({ result: { ok: true, output: { done: true } } }) : "boom", { status });
@@ -874,7 +876,8 @@ describe("handleAgentTicksQueue (agents worker queue consumer)", () => {
 
   it("processes multiple messages in one batch independently, acking each", async () => {
     const jobRow: ScheduledJobFullRow = {
-      id: "job-1", space_id: "space-3", tenant_id: "tenant-1", project_id: null,
+      // Every scheduled job belongs to a Project (migration 0073 made project_id NOT NULL).
+      id: "job-1", space_id: "space-3", tenant_id: "tenant-1", project_id: "proj-3",
       cron_expression: "* * * * *", script_name: "s", params: "{}", last_run_at: null,
       created_at: "2020-01-01 00:00:00", consecutive_failures: 0,
     };
