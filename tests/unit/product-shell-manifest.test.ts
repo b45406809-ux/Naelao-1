@@ -39,6 +39,13 @@ const EMAIL_VERIFICATION_MIGRATION = readFileSync(join(__dirname, "../../infra/m
 const SPACE_MEMBERS_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0021_space_members.sql"), "utf8");
 const PRODUCT_END_USER_LANGUAGE_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0096_product_end_user_language.sql"), "utf8");
 const PRODUCT_REGISTRY_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0156_product_registry.sql"), "utf8");
+const DELETED_AT_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0058_product_end_users_deleted_at.sql"), "utf8");
+const PASSWORD_RESET_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0054_password_reset_tokens.sql"), "utf8");
+const WHATSAPP_AUTH_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0080_whatsapp_passwordless_auth.sql"), "utf8");
+const WEBSITE_CONNECTIONS_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0129_website_connections.sql"), "utf8");
+const ASSISTANT_COMMUNICATIONS_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0130_assistant_communications.sql"), "utf8");
+const PRODUCT_ACCOUNT_RECOVERY_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0227_product_account_recovery_generation_and_email_outbox.sql"), "utf8");
+const PRODUCT_USER_ERASURE_FENCE_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0261_product_user_erasure_fence.sql"), "utf8");
 
 const FAKE_MANIFEST = {
   id: "launchpad",
@@ -83,7 +90,7 @@ const FAKE_PROJECT_TEMPLATES = [
 const FAKE_AGENTS = [{ id: "launchpad-support-v1", name: "Support Agent", description: "d" }];
 
 function makeEnv(opts: { withAgentsWorker?: boolean; templateFetchCalls?: number[] } = {}) {
-  const fakeDb = createFakeD1([USERS_MIGRATION, SPACES_TABLE_SQL, BUILDER_DASHBOARD_MIGRATION, CREDENTIALS_MIGRATION, EMAIL_VERIFICATION_MIGRATION, SPACE_MEMBERS_MIGRATION, PRODUCT_END_USER_LANGUAGE_MIGRATION, PRODUCT_REGISTRY_MIGRATION]);
+  const fakeDb = createFakeD1([USERS_MIGRATION, SPACES_TABLE_SQL, BUILDER_DASHBOARD_MIGRATION, CREDENTIALS_MIGRATION, PASSWORD_RESET_MIGRATION, EMAIL_VERIFICATION_MIGRATION, DELETED_AT_MIGRATION, SPACE_MEMBERS_MIGRATION, PRODUCT_END_USER_LANGUAGE_MIGRATION, WHATSAPP_AUTH_MIGRATION, WEBSITE_CONNECTIONS_MIGRATION, ASSISTANT_COMMUNICATIONS_MIGRATION, PRODUCT_REGISTRY_MIGRATION, PRODUCT_ACCOUNT_RECOVERY_MIGRATION, PRODUCT_USER_ERASURE_FENCE_MIGRATION]);
   const kvStore = new Map<string, string>();
   kvStore.set("space-type-manifest:v2:launchpad", JSON.stringify(FAKE_MANIFEST));
   // Routes by path like the real agents worker: the manifest handler now fetches TWO catalogues
