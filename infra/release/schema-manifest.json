@@ -1,7 +1,7 @@
 {
   "formatVersion": 1,
   "migrationDirectory": "infra/migrations",
-  "requiredSchemaVersion": "0345_usage_quota_daily_rollups",
+  "requiredSchemaVersion": "0346_product_account_security_journal_products_tenant",
   "legacyBaselinePolicy": "operator_verified_only",
   "migrations": [
     {
@@ -1383,6 +1383,10 @@
     {
       "filename": "0345_usage_quota_daily_rollups.sql",
       "sha256": "9f04679d71fe42fd7547c6fa70959603fdd5e44ee380518315d1534a4fdd9e3e"
+    },
+    {
+      "filename": "0346_product_account_security_journal_products_tenant.sql",
+      "sha256": "d37b4f6ada98a8762761151d6647b4b5816000885bba66eafc3f60490ffe768a"
     }
   ]
 }
