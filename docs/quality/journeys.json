@@ -144,7 +144,7 @@
             },
             {
               "do": "expect_text",
-              "text": "Invalid",
+              "text": "Incorrect email or password",
               "timeout_ms": 30000
             },
             {
