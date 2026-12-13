@@ -22,7 +22,7 @@ export function normalizeCronScheduledTime(value: number): number {
  * The tick in the request is the identity of the run; the cron clock only bounds when it can run.
  */
 export function getQaSeedRunMode(environment: string, seedEnabled: string | undefined,
-  request: string | undefined, scheduledTime: number, now: number): "prepare" | "smoke" | "cleanup" | null {
+  request: string | undefined, scheduledTime: number, now: number): "prepare" | "smoke" | "cleanup" | "foreground" | "foreground-cleanup" | null {
   if (environment !== "staging" || seedEnabled !== "true" || !request ||
     !Number.isFinite(now) || !Number.isSafeInteger(scheduledTime)) return null;
   const [mode, tick, extra] = request.split(":");
@@ -31,7 +31,7 @@ export function getQaSeedRunMode(environment: string, seedEnabled: string | unde
   if (!Number.isSafeInteger(tickMs) || tickMs <= 0 || tickMs % QA_SEED_TICK_MS !== 0) return null;
   const drift = normalizeCronScheduledTime(scheduledTime) - tickMs;
   if (drift < 0 || drift >= QA_SEED_ADMISSION_MS || now < tickMs || now - tickMs >= QA_SEED_ADMISSION_MS) return null;
-  return mode === "prepare" || mode === "smoke" || mode === "cleanup" ? mode : null;
+  return mode === "prepare" || mode === "smoke" || mode === "cleanup" || mode === "foreground" || mode === "foreground-cleanup" ? mode : null;
 }
 
 async function readCount(response: Response, batch: string, key: string, expected: number): Promise<boolean> {

@@ -9505,13 +9505,17 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
       body.qa_seed_batch_id ?? null
     );
 
-    // Update session updated_at
-    execute(
-      this.ctx.storage.sql as never,
-      "UPDATE sessions SET updated_at = ? WHERE id = ?",
-      now,
-      sessionId
-    );
+    // Staging QA rows are temporary fixtures: do not make an existing owner chat appear active
+    // or reorder its Project in the product UI. Unseed removes only the fixture row and should
+    // leave user-owned recency metadata untouched.
+    if (!isQaSeedWrite) {
+      execute(
+        this.ctx.storage.sql as never,
+        "UPDATE sessions SET updated_at = ? WHERE id = ?",
+        now,
+        sessionId
+      );
+    }
 
     // Migration v37: bump the project's own "recent" ordering on any thread-linked message write
     // — ordinary chat in a project thread AND consult subthreads alike, since both land here via
@@ -9524,7 +9528,7 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
         "SELECT project_id FROM threads WHERE session_id = ?",
         sessionId
       );
-      if (linkedThread?.project_id) {
+      if (!isQaSeedWrite && linkedThread?.project_id) {
         execute(
           this.ctx.storage.sql as never,
           "UPDATE projects SET last_activity_at = ? WHERE id = ?",

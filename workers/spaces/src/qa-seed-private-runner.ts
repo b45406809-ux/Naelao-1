@@ -2,6 +2,7 @@ import { getDOName } from "@naelao/crypto";
 import { mintInternalToken } from "@naelao/http";
 import { createSpaceRecord, type CreateSpaceEnv } from "./create-space.js";
 import { getQaSeedRunMode, QA_SEED_TICK_MS, runQaSeedBatch } from "./qa-seed-smoke.js";
+import { runPrivateChatSeedFixture } from "./qa-seed-private-chat.js";
 
 const TENANT = "3bc4f42b-cec3-4bb2-8a70-e4abab3aa5e4";
 const OWNER = "89801a91-e670-47d2-a10d-1ac8bfdc7c71";
@@ -12,6 +13,7 @@ interface RunnerEnv extends CreateSpaceEnv {
   QA_SEED_SECRET?: string;
   QA_SEED_RUN_REQUEST?: string;
   QA_SEED_AUTH_WORKER?: Fetcher;
+  QA_SEED_SPACES_WORKER?: Fetcher;
   BILLING_WORKER?: Fetcher;
   AGENTS_WORKER?: Fetcher;
 }
@@ -24,11 +26,15 @@ export async function runPrivateStagingSeedSmoke(env: RunnerEnv, scheduledTime: 
   // The armed tick (the request's own tick) identifies the run: it keys the lock and the batch.
   // The cron clock only decides whether the run may happen now (bounded drift, see getQaSeedRunMode).
   const armedTick = Number(parts[1]);
-  const targetTick = mode === "cleanup" ? Number(parts[2]) : armedTick;
-  if (!mode || (mode === "cleanup" ? parts.length !== 3 : parts.length !== 2) ||
-      !Number.isSafeInteger(targetTick) || (mode === "cleanup" && (!parts[2] || String(targetTick) !== parts[2] || targetTick <= 0 || targetTick >= armedTick || targetTick % QA_SEED_TICK_MS !== 0))) return;
-  if (!env.PLATFORM_SECRET || !env.QA_SEED_SECRET || !env.LOCK_DO || !env.PROVISION_QUEUE ||
-      !env.QA_SEED_AUTH_WORKER || !env.BILLING_WORKER || !env.AGENTS_WORKER) throw new Error("w0_private_bindings_incomplete");
+  const cleanupMode = mode === "cleanup" || mode === "foreground-cleanup";
+  const targetTick = cleanupMode ? Number(parts[2]) : armedTick;
+  if (!mode || (cleanupMode ? parts.length !== 3 : parts.length !== 2) ||
+      !Number.isSafeInteger(targetTick) || (cleanupMode && (!parts[2] || String(targetTick) !== parts[2] || targetTick <= 0 || targetTick >= armedTick || targetTick % QA_SEED_TICK_MS !== 0))) return;
+  if (!env.PLATFORM_SECRET || !env.QA_SEED_SECRET || !env.LOCK_DO || !env.PROVISION_QUEUE) throw new Error("w0_private_bindings_incomplete");
+  if ((mode === "smoke" || mode === "cleanup") && (!env.QA_SEED_AUTH_WORKER || !env.BILLING_WORKER || !env.AGENTS_WORKER)) {
+    throw new Error("w0_smoke_bindings_incomplete");
+  }
+  if ((mode === "foreground" || mode === "foreground-cleanup") && !env.QA_SEED_SPACES_WORKER) throw new Error("w0_foreground_spaces_binding_missing");
 
   const owner = await env.PLATFORM_DB.prepare(
     "SELECT o.qa_lab FROM orgs o JOIN users u ON u.id=o.owner_id AND u.org_id=o.id WHERE o.id=? AND o.owner_id=? AND o.status='active' AND u.status='active' AND u.email GLOB 'naelao-qa-seed-*@example.invalid'"
@@ -74,10 +80,28 @@ export async function runPrivateStagingSeedSmoke(env: RunnerEnv, scheduledTime: 
     }));
 
   if (owner.qa_lab !== 1) {
-    if (mode === "cleanup") throw new Error("w0_cleanup_lab_not_marked");
+    if (mode !== "smoke") throw new Error("w0_lab_not_marked_for_foreground");
+    if (!env.QA_SEED_AUTH_WORKER) throw new Error("w0_auth_binding_missing");
     const marked = await request(env.QA_SEED_AUTH_WORKER, "/internal/qa/seed-org", {});
     if (!marked.ok || (await marked.json() as { qa_lab?: boolean }).qa_lab !== true) throw new Error("w0_auth_lab_mark_unverified");
   }
+
+  if (mode === "foreground" || mode === "foreground-cleanup") {
+    const receipt = await runPrivateChatSeedFixture({
+      fetcher: env.QA_SEED_SPACES_WORKER!,
+      headers: { ...headers, "x-naelao-role": "owner" },
+      spaceId: space.id,
+      ownerId: OWNER,
+      batchId: "w0-foreground-" + targetTick,
+      createdAt: new Date(targetTick).toISOString(),
+      cleanupOnly: mode === "foreground-cleanup",
+    });
+    // Do not put the Space, bot, session, owner, or seeded content into operator logs.
+    console.log(JSON.stringify({ event: "w0_foreground_chat_receipt", ...receipt }));
+    if (!receipt.success) throw new Error("w0_foreground_seed_or_cleanup_unverified");
+    return;
+  }
+
   const receipt = await runQaSeedBatch(space.id, "w0-smoke-" + targetTick, [
     { name: "billing", call: (path, body) => request(env.BILLING_WORKER!, path, body),
       seed: "/internal/qa/seed/usage-rows", unseed: "/internal/qa/unseed",
