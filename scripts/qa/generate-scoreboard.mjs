@@ -25,7 +25,37 @@ function formatComparator(comparator) {
   return `${comparator.name} ${comparator.version}; documented support: ${comparator.item.support}; [source](${source})`;
 }
 
-export function renderScoreboard({ capabilities, comparators, benchmarkResults = [], asOf }) {
+// Latest result per journey case across every committed results file (spec 4.5 / W0.8).
+export function latestJourneyResults(records) {
+  const latest = new Map();
+  for (const record of records) {
+    if (!record || typeof record.case_id !== "string" || typeof record.status !== "string") continue;
+    const prior = latest.get(record.case_id);
+    if (!prior || String(record.started_at ?? "") >= String(prior.started_at ?? "")) latest.set(record.case_id, record);
+  }
+  const order = (id) => id.replace(/^J/, "").split(".").map(Number);
+  return [...latest.values()].sort((a, b) => {
+    const [x, y] = [order(a.case_id), order(b.case_id)];
+    return x[0] - y[0] || (x[1] ?? 0) - (y[1] ?? 0);
+  });
+}
+
+function renderJourneys(journeyResults) {
+  if (journeyResults.length === 0) return [];
+  const count = (status) => journeyResults.filter((record) => record.status === status).length;
+  return [
+    "## Journeys (latest result per case)",
+    "",
+    `${count("passed")} passed, ${count("failed")} failed, ${count("blocked")} blocked by a later wave, of ${journeyResults.length} cases with a recorded run. Source: docs/quality/journey-results/*.jsonl.`,
+    "",
+    "| Case | Status | Evidence | Run date | Detail |",
+    "|---|---|---|---|---|",
+    ...journeyResults.map((record) => `| ${esc(record.case_id)} | ${esc(record.status)} | ${esc(record.evidence)} | ${esc(String(record.started_at ?? "").slice(0, 10))} | ${esc(record.status === "passed" ? `${(record.assertions ?? []).length} assertions` : String(record.error ?? "").slice(0, 160))} |`),
+    "",
+  ];
+}
+
+export function renderScoreboard({ capabilities, comparators, benchmarkResults = [], journeyResults = [], asOf }) {
   if (!Array.isArray(capabilities) || !/^\d{4}-\d{2}-\d{2}$/.test(asOf)) throw new Error("scoreboard_input_invalid");
   const rows = capabilities.map((capability) => {
     if (typeof capability.id !== "string" || typeof capability.outcome !== "string") throw new Error("scoreboard_capability_invalid");
@@ -45,6 +75,7 @@ export function renderScoreboard({ capabilities, comparators, benchmarkResults =
     "|---|---|---|---|---|---|---|",
     ...rows,
     "",
+    ...renderJourneys(journeyResults),
   ].join("\n");
 }
 
@@ -62,12 +93,22 @@ export async function generateScoreboard({ check = false, date } = {}) {
       catch { throw new Error(`scoreboard_result_invalid:${name}:${index + 1}`); }
     }
   }
+  const journeyRecords = [];
+  const journeyFiles = (await readdir("docs/quality/journey-results").catch(() => [])).filter((name) => name.endsWith(".jsonl")).sort();
+  for (const name of journeyFiles) {
+    for (const [index, line] of (await readFile(`docs/quality/journey-results/${name}`, "utf8")).split(/\r?\n/).entries()) {
+      if (!line.trim()) continue;
+      try { journeyRecords.push(JSON.parse(line)); }
+      catch { throw new Error(`scoreboard_journey_result_invalid:${name}:${index + 1}`); }
+    }
+  }
   let asOf = date;
   if (!asOf) {
     try { asOf = (await readFile(OUTPUT, "utf8")).match(/^Updated: (\d{4}-\d{2}-\d{2})/m)?.[1]; } catch { /* first generation supplies --date */ }
   }
   if (!asOf) throw new Error("scoreboard_date_required_on_first_generation");
-  const output = renderScoreboard({ capabilities: capabilitiesDoc.capabilities, comparators, benchmarkResults, asOf });
+  const output = renderScoreboard({ capabilities: capabilitiesDoc.capabilities, comparators, benchmarkResults,
+    journeyResults: latestJourneyResults(journeyRecords), asOf });
   if (check) {
     const existing = await readFile(OUTPUT, "utf8").catch(() => "");
     if (existing !== output) throw new Error("scoreboard_stale_run_node_scripts_qa_generate_scoreboard_mjs");

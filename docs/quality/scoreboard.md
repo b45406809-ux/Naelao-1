@@ -68,3 +68,63 @@ Comparator entries report documented support, not matched benchmark values. 27 b
 | C-60 | Explicit context compaction that tells the model what was compacted | present-unverified | hermes v0.23.5 (stable, GitHub 'Latest'); newest pre-release canary.20261129T161541Z-v0.23.5; documented support: partial; [source](https://github.com/NousResearch/hermes-agent) | grok_bot Grok Bot 1.0 per x.ai news 'Introducing Grok Bot 1.0' (page date Nov 11, 2026; search snippets gave Nov 2 for the same launch, unreconciled). Earlier 'Introducing Grok Bot' dated Aug 11, 2026; 'Team Bots' dated Sep 28, 2026. Desktop app version not stated on any page read.; documented support: unknown; [source](https://docs.x.ai/grok-bot/) | Plan required — 2026-12-07: Verify the recovery tool on a long staging session. | 2026-12-07 |
 | C-61 | Batch trajectory generation for research runs | missing | hermes v0.23.5 (stable, GitHub 'Latest'); newest pre-release canary.20261129T161541Z-v0.23.5; documented support: yes; [source](https://github.com/NousResearch/hermes-agent) | No documented comparator | Plan required — 2026-12-07: Mark out of scope unless a research or eval use case is planned. | 2026-12-07 |
 | C-62 | Team-thread approval rules: only the requester approves, and group cards omit Always allow | missing | hermes v0.23.5 (stable, GitHub 'Latest'); newest pre-release canary.20261129T161541Z-v0.23.5; documented support: unknown; [source](https://github.com/NousResearch/hermes-agent) | grok_bot Grok Bot 1.0 per x.ai news 'Introducing Grok Bot 1.0' (page date Nov 11, 2026; search snippets gave Nov 2 for the same launch, unreconciled). Earlier 'Introducing Grok Bot' dated Aug 11, 2026; 'Team Bots' dated Sep 28, 2026. Desktop app version not stated on any page read.; documented support: yes; [source](https://docs.x.ai/grok-bot/approvals-security-and-privacy.md) | Plan required — 2026-12-07: Record for the shared-chat approvals design; not needed before team chat ships. | 2026-12-07 |
+
+## Journeys (latest result per case)
+
+8 passed, 0 failed, 45 blocked by a later wave, of 53 cases with a recorded run. Source: docs/quality/journey-results/*.jsonl.
+
+| Case | Status | Evidence | Run date | Detail |
+|---|---|---|---|---|
+| J1.1 | blocked | staging-live | 2026-12-13 | requires W2: Verification email to a dummy address; needs the mail ledger (provider_accepted) read and link capture, D01/D12b. |
+| J1.2 | blocked | staging-live | 2026-12-13 | requires W2: Resend and rate limit need the mail ledger read, D01. |
+| J1.3 | passed | staging-live | 2026-12-13 | 4 assertions |
+| J1.4 | blocked | staging-live | 2026-12-13 | requires W2: Password reset needs the reset link from the mail ledger, D01. |
+| J1.5 | blocked | staging-live | 2026-12-13 | requires W2: Invitation acceptance needs the invitation link (copy-only owner invite or mail ledger) for owner B, D02. |
+| J1.6 | passed | staging-live | 2026-12-13 | 1 assertions |
+| J2.1 | blocked | local | 2026-12-13 | requires W2: Needs a fresh signup with zero Spaces per run (driver: scripts/qa/browser/signup.mjs + journey-j01.mjs create-space); folded into D02. |
+| J2.2 | blocked | local | 2026-12-13 | requires W2: Provisioning failure injection needs a staging fault switch, D02. |
+| J2.3 | blocked | local | 2026-12-13 | requires W2: In-flight Space switch and cross-device persistence, D02. |
+| J2.4 | blocked | local | 2026-12-13 | requires W4: Template runtime/STT defaults, D17. |
+| J2.5 | blocked | local | 2026-12-13 | requires W3: Project lifecycle and Tier 6 allocation, D04/Part 24. |
+| J2.6 | blocked | local | 2026-12-13 | requires W2: Space delete/leave is not available to Product users (D-057), D02. |
+| J3.1 | passed | staging-live | 2026-12-13 | 2 assertions |
+| J3.2 | blocked | staging-live | 2026-12-13 | requires W1: Network drop mid-stream and resume, D06. |
+| J3.3 | blocked | staging-live | 2026-12-13 | requires W1: Model picker and plan gating, D06/D10. |
+| J3.4 | blocked | staging-live | 2026-12-13 | requires W4: Planner effort and planner path, D07. |
+| J3.5 | blocked | staging-live | 2026-12-13 | requires W1: Attachments and OCR, D08. |
+| J3.6 | blocked | staging-live | 2026-12-13 | requires W1: Context meter and Compact, D06. |
+| J4.1 | blocked | local | 2026-12-13 | requires W6: Microphone across browsers needs real devices, D13. |
+| J4.2 | blocked | local | 2026-12-13 | requires W6: STT fallback injection, D13. |
+| J4.3 | blocked | local | 2026-12-13 | requires W6: STT caps per plan, D13/D10. |
+| J4.4 | blocked | local | 2026-12-13 | requires W6: WER corpus run, D13 (spend-gated). |
+| J4.5 | blocked | local | 2026-12-13 | requires W6: STT picker and template default, D13. |
+| J5.1 | blocked | local | 2026-12-13 | requires W1: Fixture repo, sandbox tests and checked publication, D08/D15. |
+| J5.2 | blocked | local | 2026-12-13 | requires W4: Goal DAG with parallel workers, D07. |
+| J5.3 | blocked | local | 2026-12-13 | requires W3: Container lifecycle (flag-gated), D04. |
+| J5.4 | blocked | local | 2026-12-13 | requires W3: Template runtime image (flag-gated), D04. |
+| J6.1 | blocked | local | 2026-12-13 | requires W4: Knowledge upload, cited answer, delete, D05. |
+| J6.2 | blocked | local | 2026-12-13 | requires W4: Preference memory, D05. |
+| J6.3 | blocked | local | 2026-12-13 | requires W2: Project boundary isolation, D02/D14. |
+| J6.4 | blocked | local | 2026-12-13 | requires W4: Skills lifecycle, D17. |
+| J7.1 | blocked | local | 2026-12-13 | requires W6: Connectors and MCP hub, D11. |
+| J7.2 | blocked | local | 2026-12-13 | requires W5: Workflows, webhooks, quiet hours, D09/D20. |
+| J7.3 | blocked | local | 2026-12-13 | requires W6: Channels (credential-gated), D12. |
+| J7.4 | blocked | local | 2026-12-13 | requires W6: Browser tool handoff, D08b. |
+| J8.1 | blocked | local | 2026-12-13 | requires W1: Reservation and settlement rows, D10 (read usage rows after J3.1). |
+| J8.2 | blocked | local | 2026-12-13 | requires W1: Plan caps and overage copy, D10. |
+| J8.3 | blocked | local | 2026-12-13 | requires W3: Whop test-mode checkout, D10 (purchase gate: test mode only). |
+| J8.4 | blocked | local | 2026-12-13 | requires W1: Recorded vs provider cost drift, D10. |
+| J9.1 | blocked | local | 2026-12-13 | requires W7: Builder dashboard needs a builder (dash) account, D22. |
+| J9.2 | blocked | local | 2026-12-13 | requires W7: Non-team builder forbidden copy, D22. |
+| J10.1 | blocked | local | 2026-12-13 | requires W7: Launch site demos and Whop links (owner links pending), D23. |
+| J11.1 | passed | staging-live | 2026-12-13 | 2 assertions |
+| J11.2 | blocked | staging-live | 2026-12-13 | requires W8: Export/deletion and support diagnostics, D21. |
+| J11.3 | blocked | staging-live | 2026-12-13 | requires W8: Version skew, D21. |
+| J11.4 | blocked | staging-live | 2026-12-13 | requires W3: Public event pool, D10/Part 24. |
+| J12.1 | blocked | local | 2026-12-07 | No local adapter is defined for this journey case. |
+| J12.2 | passed | local | 2026-12-07 | 1 assertions |
+| J12.3 | passed | local | 2026-12-07 | 1 assertions |
+| J12.4 | passed | local | 2026-12-07 | 4 assertions |
+| J13.1 | blocked | local | 2026-12-13 | requires W7: Keyboard-only and axe need @axe-core/playwright (not installed), D22. |
+| J14.1 | passed | staging-live | 2026-12-13 | 2 assertions |
+| J15.1 | blocked | local | 2026-12-13 | requires W6: Authorized test call, D13/D16. |
