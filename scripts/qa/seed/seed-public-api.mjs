@@ -154,6 +154,11 @@ export function createPublicApiClient({ baseUrl, productId, fetcher = fetch }) {
       return request(`/spaces/${id}/scheduled-jobs`, { method: "POST", productScoped: false,
         body: { name, project_id: projectId, cron_expression: "0 0 1 1 *", script_name: "qa_fixture_noop", enabled: false } });
     },
+    async deleteScheduledJob(spaceId, jobId) {
+      const id = safeId(spaceId, "space_id");
+      const job = safeId(jobId, "job_id");
+      return request(`/spaces/${id}/scheduled-jobs/${job}`, { method: "DELETE", productScoped: false });
+    },
     async deleteSpace(spaceId) {
       const id = safeId(spaceId, "space_id");
       return request(`/spaces/${id}`, { method: "DELETE", productScoped: false });
@@ -316,7 +321,19 @@ export async function unseedFreshSpace({ client, batchId }) {
   const matches = (await client.listSpaces()).filter((space) => space?.name === name && space?.space_status !== "deleted");
   if (matches.length === 0) return { deleted: false, reason: "not_found" };
   if (matches.length !== 1 || typeof matches[0].id !== "string") throw new Error("qa_seed_batch_space_ambiguous");
-  await client.deleteSpace(matches[0].id);
+  try {
+    await client.deleteSpace(matches[0].id);
+  } catch (error) {
+    // Product sessions cannot delete a Space, Bot or chat through the public API (D-057). Remove
+    // the one batch object they can (its disabled schedule) and report the rest as named residue.
+    if (!/^qa_seed_http_(401|403)_/.test(error instanceof Error ? error.message : "") || !client.deleteScheduledJob) throw error;
+    const scheduleName = qaScheduleName(batchId);
+    const schedules = (await client.listScheduledJobs(matches[0].id)).filter((job) => job?.name === scheduleName);
+    if (schedules.length > 1) throw new Error("qa_seed_duplicate_batch_schedules");
+    for (const job of schedules) await client.deleteScheduledJob(matches[0].id, job.id);
+    return { deleted: false, spaceId: matches[0].id, reason: "product_session_cannot_delete_space",
+      schedule_deleted: schedules.length === 1, residue: ["space", "bot", "owner_chat"] };
+  }
   return { deleted: true, spaceId: matches[0].id };
 }
 

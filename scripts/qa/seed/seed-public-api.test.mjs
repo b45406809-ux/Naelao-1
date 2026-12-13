@@ -241,3 +241,19 @@ test("seed CLI skips the file step for product sessions unless asked", async () 
   assert.deepEqual(out.file, { skipped: "product_session_has_no_file_route" });
   assert.equal(calls.some((c) => c.includes("/artifacts")), false);
 });
+
+test("unseed falls back to deleting only the batch schedule when the Space delete is refused", async () => {
+  const deletedJobs = [];
+  const client = {
+    async listSpaces() { return [{ id: "space-4", name: "NAELAO QA batch-4", space_status: "active" }]; },
+    async deleteSpace() { throw new Error("qa_seed_http_401_unauthorized"); },
+    async listScheduledJobs() { return [{ id: "job-4", name: "NAELAO QA batch-4 Schedule", enabled: 0 }, { id: "other", name: "Customer job" }]; },
+    async deleteScheduledJob(spaceId, jobId) { deletedJobs.push(`${spaceId}/${jobId}`); },
+  };
+  const result = await unseedFreshSpace({ client, batchId: "batch-4" });
+  assert.deepEqual(deletedJobs, ["space-4/job-4"]);
+  assert.equal(result.deleted, false);
+  assert.equal(result.schedule_deleted, true);
+  assert.deepEqual(result.residue, ["space", "bot", "owner_chat"]);
+  await assert.rejects(unseedFreshSpace({ client: { ...client, async deleteSpace() { throw new Error("qa_seed_http_500_x"); } }, batchId: "batch-4" }), /qa_seed_http_500_x/);
+});
