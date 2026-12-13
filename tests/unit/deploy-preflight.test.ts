@@ -89,7 +89,7 @@ describe("deploy preflight fixtures", () => {
     editJson("live.json", (j) => { j.staging.secrets["naelao-agents-staging"] = ["PLATFORM_SECRET"]; });
     const r = fx("staging");
     expect(r.code).toBe(1);
-    expect(failFor(r, "D-012").some((x) => /NAELAO_AIG_TOKEN/.test(x.detail))).toBe(true);
+    expect(failFor(r, "D-012").some((x) => /OPENROUTER_API_KEY/.test(x.detail))).toBe(true);
   });
 
   it("D-015: no email binding on notifications fails", () => {

@@ -4,7 +4,7 @@
     "secrets": {
       "naelao-router-staging": ["PLATFORM_SECRET", "JWT_SECRET"],
       "naelao-spaces-staging": ["PLATFORM_SECRET", "NAELAO_DASHBOARD_TENANT_ID"],
-      "naelao-agents-staging": ["PLATFORM_SECRET", "NAELAO_AIG_TOKEN"],
+      "naelao-agents-staging": ["PLATFORM_SECRET", "OPENROUTER_API_KEY"],
       "naelao-analytics-staging": ["CF_ANALYTICS_API_TOKEN"]
     },
     "domains": [
@@ -20,7 +20,7 @@
     "secrets": {
       "naelao-router-production": ["PLATFORM_SECRET", "JWT_SECRET"],
       "naelao-spaces-production": ["PLATFORM_SECRET", "NAELAO_DASHBOARD_TENANT_ID"],
-      "naelao-agents-production": ["PLATFORM_SECRET", "NAELAO_AIG_TOKEN"],
+      "naelao-agents-production": ["PLATFORM_SECRET", "OPENROUTER_API_KEY"],
       "naelao-analytics-production": ["CF_ANALYTICS_API_TOKEN"]
     },
     "domains": [
