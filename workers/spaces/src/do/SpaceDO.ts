@@ -15186,7 +15186,10 @@ export class SpaceDO extends DurableObject<SpaceDOEnv> {
     } else if (!showSubThreads) {
       clauses.push("thread_kind = 'primary'");
     }
-    if (!includeSystem && !botChatOnly) clauses.push("system_internal = 0");
+    // An explicit parent_thread_id ask returns that parent's system subthreads too (the consult
+    // panel reads its consult rows this way). include_sub_threads alone never reveals system rows.
+    const explicitParentAsk = !sessionId && Boolean(parentThreadId);
+    if (!includeSystem && !botChatOnly && !explicitParentAsk) clauses.push("system_internal = 0");
     // Scratchpads never become visible through manager flags or broad project listings.
     if (viewerId) {
       clauses.push("(thread_tier != 'tier_4_scratchpad' OR created_by = ?)");
