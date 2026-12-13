@@ -40,6 +40,20 @@ function fakeSql(): SqlStorageLike & { rows: { structured_facts: any[]; episodic
         }
         return { toArray: () => [] };
       }
+      if (/^SELECT 1 AS found FROM structured_facts WHERE id = \? AND user_id = \? LIMIT 1/i.test(q)) {
+        const [id, userId] = params as [string, string];
+        return { toArray: () => rows.structured_facts.some((f) => f.id === id && f.user_id === userId) ? [{ found: 1 }] : [] };
+      }
+      if (/^SELECT 1 AS found FROM episodic_log WHERE id = \? AND user_id = \? LIMIT 1/i.test(q)) {
+        const [id, userId] = params as [string, string];
+        return { toArray: () => rows.episodic_log.some((e) => e.id === id && e.user_id === userId) ? [{ found: 1 }] : [] };
+      }
+      if (/^SELECT id,user_id FROM episodic_log WHERE promoted=1 AND user_id IN/i.test(q)) {
+        const [u1, u2, ...ids] = params as string[];
+        return { toArray: () => rows.episodic_log
+          .filter((e) => e.promoted === 1 && (e.user_id === u1 || e.user_id === u2) && ids.includes(e.id))
+          .map((e) => ({ id: e.id, user_id: e.user_id })) };
+      }
       if (/^DELETE FROM structured_facts/i.test(q)) {
         const [id] = params;
         rows.structured_facts = rows.structured_facts.filter((f) => f.id !== id);
@@ -91,7 +105,7 @@ function fakeSql(): SqlStorageLike & { rows: { structured_facts: any[]; episodic
         if (r) r.promoted = 1;
         return { toArray: () => [] };
       }
-      if (/^DELETE FROM episodic_log WHERE id = \?$/i.test(q)) {
+      if (/^DELETE FROM episodic_log WHERE id = \? AND user_id = \?$/i.test(q) || /^DELETE FROM episodic_log WHERE id = \?$/i.test(q)) {
         const [id] = params;
         rows.episodic_log = rows.episodic_log.filter((e) => e.id !== id);
         return { toArray: () => [] };
@@ -102,6 +116,7 @@ function fakeSql(): SqlStorageLike & { rows: { structured_facts: any[]; episodic
         return {
           toArray: () =>
             rows.episodic_log
+              .filter((e) => !/promoted = 0/.test(q) || e.promoted === 0)
               .filter((e) => e.user_id === u1 || e.user_id === u2)
               .filter((e) => e.text.toLowerCase().includes(needle))
               .sort((a, b) => b.created_at - a.created_at)
@@ -181,7 +196,7 @@ describe("memory-os — structured facts (Layer 3)", () => {
     initMemorySchema(sql);
     const store = buildMemoryStore({ sql, spaceId: "space1" });
     const { id } = await store.remember({ userId: "alice", text: "x", entity: "a", relation: "b", attribute: "c" });
-    await store.forget(id);
+    await store.forget(id, "alice");
     const results = await store.recall({ userId: "alice", text: "b" });
     expect(results).toHaveLength(0);
   });
@@ -212,11 +227,41 @@ describe("memory-os — episodic notes + semantic recall", () => {
       }),
       deleteByIds: vi.fn(),
     };
+    // Vectorize matches are only admitted when SQLite confirms a promoted row for the actor or shared scope.
+    sql.rows.episodic_log.push(
+      // Authority rows carry ids only; their text is not matched here so the episodic layer cannot
+      // shadow the semantic hit (the vector metadata supplies the semantic text).
+      { id: "sem1", user_id: "alice", text: "authority row 1", importance: 1, promoted: 1, created_at: 1 },
+      { id: "sem2", user_id: "alice", text: "authority row 2", importance: 1, promoted: 1, created_at: 2 },
+      { id: "sem3", user_id: "alice", text: "authority row 3", importance: 1, promoted: 1, created_at: 3 },
+    );
     const store = buildMemoryStore({ sql, spaceId: "space1", vectorIndex, embedder });
     const results = await store.recall({ userId: "alice", text: "insight" });
     expect(results.some((r) => r.layer === "semantic" && r.text === "long-term insight")).toBe(true);
     expect(results.some((r) => r.text === "at floor, excluded")).toBe(false);
     expect(results.some((r) => r.text === "above floor, included")).toBe(true);
+  });
+});
+
+describe("memory-os — promoted notes are recalled once, as semantic", () => {
+  it("a promoted episodic note with matching text is not also returned as an episodic hit", async () => {
+    const sql = fakeSql();
+    initMemorySchema(sql);
+    const embedder: Embedder = { embed: vi.fn().mockResolvedValue([0.1, 0.2]) };
+    const vectorIndex: VectorIndex = {
+      upsert: vi.fn(),
+      query: vi.fn().mockResolvedValue({
+        matches: [{ id: "promo-1", score: 0.95, metadata: { text: "long-term insight", userId: "alice" } }],
+      }),
+      deleteByIds: vi.fn(),
+    };
+    // The promoted authority row matches the query text, so only the episodic layer could return it twice.
+    sql.rows.episodic_log.push({ id: "promo-1", user_id: "alice", text: "long-term insight", importance: 1, promoted: 1, created_at: 1 });
+    const store = buildMemoryStore({ sql, spaceId: "space1", vectorIndex, embedder });
+    const results = await store.recall({ userId: "alice", text: "insight" });
+    const hits = results.filter((r) => r.text === "long-term insight");
+    expect(hits).toHaveLength(1);
+    expect(hits[0]?.layer).toBe("semantic");
   });
 });
 

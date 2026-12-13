@@ -35,7 +35,7 @@ function makeEnv(): AgentsEnv {
     PLATFORM_DB: { prepare: () => okStmt } as unknown as D1Database,
     HITL_APPROVAL_DO: {
       idFromName: (n: string) => ({ toString: () => n }),
-      get: () => ({ async fetch() { return Response.json({ status: "approved", resume_do_id: null }); } }),
+      get: () => ({ async fetch() { return Response.json({ status: "approved", resume_do_id: null, session_id: "sess-1" }); } }),
     },
     NAELAO_AGENT_DO: {
       idFromName: (n: string) => ({ toString: () => n }),

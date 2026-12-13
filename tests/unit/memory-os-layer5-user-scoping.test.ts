@@ -34,6 +34,15 @@ describe("Memory OS Layer 5 — semantic recall is scoped per user, not just per
       bob: [{ id: "sem-bob", score: 0.9, text: "bob's private long-term memory" }],
       "": [{ id: "sem-space", score: 0.9, text: "space-level shared memory" }],
     });
+    // The SQLite authority check admits a Vectorize hit only with a promoted episodic row for its owner.
+    const seedPromoted = (id: string, userId: string) =>
+      sql.exec(
+        "INSERT INTO episodic_log (id, user_id, text, importance, promoted, created_at) VALUES (?, ?, ?, 1, 1, 1)",
+        id, userId, `authority ${id}`,
+      );
+    seedPromoted("sem-alice", "alice");
+    seedPromoted("sem-bob", "bob");
+    seedPromoted("sem-space", "");
     const store = buildMemoryStore({ sql: sql as never, spaceId: "space1", vectorIndex, embedder });
 
     const bobResults = await store.recall({ userId: "bob", text: "memory" });

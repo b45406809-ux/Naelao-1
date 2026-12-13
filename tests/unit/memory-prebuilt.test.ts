@@ -24,13 +24,13 @@ describe("memory prebuilt — the Hermes-pattern self-managed memory tool", () =
     expect(remember).toHaveBeenCalledWith(expect.objectContaining({ userId: "alice", entity: "alice", relation: "likes", attribute: "tea" }));
   });
 
-  it("an explicit user_id in args overrides the run's userId (admin remembering on behalf of someone)", async () => {
+  it("an explicit other-user user_id is denied (spec D05.M1.1.a T0-1)", async () => {
     const remember = vi.fn().mockResolvedValue({ id: "m1" });
     const store: MemoryStore = { remember, recall: vi.fn(), forget: vi.fn() };
     const ctx = ctxWith(store, "alice");
 
-    await memory.operations["memory.remember"]!({ text: "x", user_id: "bob" }, ctx);
-    expect(remember).toHaveBeenCalledWith(expect.objectContaining({ userId: "bob" }));
+    await expect(memory.operations["memory.remember"]!({ text: "x", user_id: "bob" }, ctx)).rejects.toThrow("memory_scope_denied");
+    expect(remember).not.toHaveBeenCalled();
   });
 
   it("memory.recall forwards the query and returns results", async () => {
@@ -49,7 +49,7 @@ describe("memory prebuilt — the Hermes-pattern self-managed memory tool", () =
     const ctx = ctxWith(store, "alice");
 
     const result = await memory.operations["memory.forget"]!({ id: "f1" }, ctx);
-    expect(forget).toHaveBeenCalledWith("f1");
+    expect(forget).toHaveBeenCalledWith("f1", "alice");
     expect(result).toEqual({ ok: true });
   });
 

@@ -12,14 +12,14 @@ import { createFakeD1 } from "../stubs/d1-sqlite.js";
 const execCtx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
 const PLATFORM_SECRET = "test-platform-secret";
 
+const PRODUCT_END_USERS = `CREATE TABLE product_end_users (product_space_id TEXT NOT NULL, end_user_id TEXT NOT NULL, erasure_started_at TEXT, deleted_at TEXT, PRIMARY KEY (product_space_id, end_user_id));`;
 const SPACES_TABLE_SQL = `
   CREATE TABLE spaces (
     id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
     name TEXT NOT NULL DEFAULT '', spacetype_id TEXT NOT NULL DEFAULT 'launchpad',
     config_json TEXT NOT NULL DEFAULT '{}', parent_space_id TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT NOT NULL DEFAULT (datetime('now')), created_by TEXT
-  );
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')), created_by TEXT, product_id TEXT);
 `;
 const SPACE_MEMBERS_SQL = `
   CREATE TABLE space_members (
@@ -29,7 +29,7 @@ const SPACE_MEMBERS_SQL = `
 `;
 
 function makeEnv(tenantId = "tenant-1", authorized = true) {
-  const fakeDb = createFakeD1([SPACES_TABLE_SQL, SPACE_MEMBERS_SQL]);
+  const fakeDb = createFakeD1([SPACES_TABLE_SQL, SPACE_MEMBERS_SQL, PRODUCT_END_USERS]);
   fakeDb.db.exec(`INSERT INTO spaces (id, tenant_id, status, name) VALUES ('space-1', '${tenantId}', 'active', 'Space')`);
   if (authorized) fakeDb.db.exec(
     "INSERT INTO space_members (id, space_id, end_user_id, role) VALUES ('membership-1', 'space-1', 'cache-test-user', 'admin')"

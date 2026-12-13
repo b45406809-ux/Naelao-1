@@ -290,8 +290,10 @@ describe("resuming after a human approves", () => {
 
     expect(requestedInputs).toEqual([{ path: "a.txt", content: "changed after approval", expectedHash: null }]);
     expect(result.deferred_approvals?.[0]?.params).toEqual({ path: "a.txt", content: "changed after approval", expectedHash: null });
+    // The pre-approved step (exact approved content) may run on resume. The changed content must never be written.
     const listed = await env.scriptsBucket.list({ prefix: "spaces/space-1/" });
-    expect(listed.objects.some((object) => object.key.includes("a.txt"))).toBe(false);
+    const written = await Promise.all(listed.objects.map(async (object) => (await env.scriptsBucket.get(object.key))?.text()));
+    expect(written).not.toContain("changed after approval");
   });
 
   it("requires a fresh approval when the effective approval policy changed", async () => {

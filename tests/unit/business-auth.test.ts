@@ -8,19 +8,21 @@ import { createFakeD1 } from "../stubs/d1-sqlite.js";
 // Three-Tier Platform Model (§A1.17): requireBusinessMembership adds a floor for product_end_user
 // callers on routes that were previously builder-only (projects, threads, agent-definitions,
 // presence) — additive only, every other role's access must stay unchanged. All tests in this
-// file operate on "prod-1", a PRODUCT ROOT space (no parent_space_id) — a verified product
-// session for that exact space implies "member" (resolveEndUserBusinessRole's product-root
-// branch). Cross-business membership enforcement (a business space with parent_space_id set,
+// file operate on "prod-1", a PRODUCT ROOT space (no parent_space_id). A product end user needs an
+// explicit space_members row on the Space (resolveEndUserSpaceRole in space-auth.ts); there is no
+// implicit product-root membership. Cross-business membership enforcement (a business space with parent_space_id set,
 // requiring a real business_memberships row) is covered in business-membership-role.test.ts.
 
 const execCtx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
 const PLATFORM_SECRET = "test-platform-secret";
 
+// resolveEndUserSpaceRole (workers/spaces/src/space-auth.ts) reads product_end_users and spaces.product_id.
+const PRODUCT_END_USERS_SQL = `CREATE TABLE product_end_users (product_space_id TEXT NOT NULL, end_user_id TEXT NOT NULL, erasure_started_at TEXT, deleted_at TEXT, PRIMARY KEY (product_space_id, end_user_id));`;
 const SPACES_TABLE_SQL = `
   CREATE TABLE spaces (
     id TEXT PRIMARY KEY, tenant_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
     name TEXT NOT NULL DEFAULT '', spacetype_id TEXT NOT NULL DEFAULT 'launchpad',
-    config_json TEXT NOT NULL DEFAULT '{}', parent_space_id TEXT,
+    config_json TEXT NOT NULL DEFAULT '{}', parent_space_id TEXT, product_id TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now')), created_by TEXT
   );
@@ -41,9 +43,10 @@ const SPACE_MEMBERS_SQL = `
 `;
 
 function makeEnv() {
-  const fakeDb = createFakeD1([SPACES_TABLE_SQL, BUSINESS_MEMBERSHIPS_SQL, SPACE_MEMBERS_SQL]);
+  const fakeDb = createFakeD1([SPACES_TABLE_SQL, BUSINESS_MEMBERSHIPS_SQL, SPACE_MEMBERS_SQL, PRODUCT_END_USERS_SQL]);
   fakeDb.db.exec("INSERT INTO spaces (id, tenant_id, status, name) VALUES ('prod-1', 'tenant-1', 'active', 'Product Root')");
   fakeDb.db.exec("INSERT INTO space_members (id, space_id, end_user_id, role) VALUES ('member-1', 'prod-1', 'eu-1', 'member')");
+  fakeDb.db.exec("INSERT INTO space_members (id, space_id, end_user_id, role) VALUES ('member-2', 'prod-1', 'eu-2', 'member')");
   return {
     PLATFORM_SECRET,
     ENVIRONMENT: "test",
@@ -80,25 +83,39 @@ describe("requireBusinessMembership — projects", () => {
     expect(createRes.status).toBe(201);
   });
 
-  it("a product_end_user can GET a single project but NOT PATCH it (admin floor)", async () => {
+  it("a product_end_user can GET a project; only its owner can PATCH it (D03.M1.3 owner authority)", async () => {
     const env = makeEnv();
-    const headers = await internalHeaders("tenant-1", { "x-naelao-role": "product_end_user", "x-naelao-user-id": "eu-1" });
+    const ownerHeaders = await internalHeaders("tenant-1", { "x-naelao-role": "product_end_user", "x-naelao-user-id": "eu-1" });
     const created = await spacesWorker.fetch(
-      req("/spaces/prod-1/projects", headers, { method: "POST", body: JSON.stringify({ name: "P" }) }),
+      req("/spaces/prod-1/projects", ownerHeaders, { method: "POST", body: JSON.stringify({ name: "P" }) }),
       env as never, execCtx
     );
     const { id: projectId } = await created.json() as { id: string };
 
-    const getRes = await spacesWorker.fetch(req(`/spaces/prod-1/projects/${projectId}`, headers), env as never, execCtx);
+    const getRes = await spacesWorker.fetch(req(`/spaces/prod-1/projects/${projectId}`, ownerHeaders), env as never, execCtx);
     expect(getRes.status).toBe(200);
 
-    const patchRes = await spacesWorker.fetch(
-      req(`/spaces/prod-1/projects/${projectId}`, headers, { method: "PATCH", body: JSON.stringify({ name: "Renamed" }) }),
+    // eu-1 created the bot, so eu-1 is its owner and may change any field.
+    const ownerPatch = await spacesWorker.fetch(
+      req(`/spaces/prod-1/projects/${projectId}`, ownerHeaders, { method: "PATCH", body: JSON.stringify({ name: "Renamed" }) }),
       env as never, execCtx
     );
-    expect(patchRes.status).toBe(403);
-  });
+    expect(ownerPatch.status).toBe(200);
 
+    // eu-2 is a Space member but not the bot's owner: the bot is invisible to them and cannot be changed.
+    const otherHeaders = await internalHeaders("tenant-1", { "x-naelao-role": "product_end_user", "x-naelao-user-id": "eu-2" });
+    // Projects are private to their owner: a non-owner member cannot even read it.
+    const otherGet = await spacesWorker.fetch(req(`/spaces/prod-1/projects/${projectId}`, otherHeaders), env as never, execCtx);
+    expect(otherGet.status).toBe(404);
+    const otherPatch = await spacesWorker.fetch(
+      req(`/spaces/prod-1/projects/${projectId}`, otherHeaders, { method: "PATCH", body: JSON.stringify({ name: "Hijacked" }) }),
+      env as never, execCtx
+    );
+    // Hidden, not just refused: the same 404 a stranger gets. bot_owner_required (403) is covered in
+    // bot-owner-authority-route.test.ts for callers who can see the bot.
+    expect(otherPatch.status).toBe(404);
+    expect(await otherPatch.json()).toMatchObject({ error_code: "project_not_found" });
+  });
   it("a builder role (owner) is completely unaffected — can still PATCH", async () => {
     const env = makeEnv();
     const builderHeaders = await internalHeaders("tenant-1", { "x-naelao-role": "owner", "x-naelao-user-id": "builder-1" });

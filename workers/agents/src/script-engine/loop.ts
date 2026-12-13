@@ -1367,6 +1367,19 @@ export async function runScriptLoop(
         if (!approvedParams || typeof approvedParams !== "object" || Array.isArray(approvedParams)) continue;
         const actionParams = approvedParams as Record<string, unknown>;
         const gate = await gateCurrentPolicy(evidence.actionName, actionParams);
+        if (gate.verdict === "pending") {
+          // The replay has just requested the fresh approval for this exact input. Park it here so
+          // the model's own decision for the same call finds it in `deferred` and does not raise a
+          // second request.
+          deferred.push({
+            approval_id: gate.approvalId,
+            action_name: evidence.actionName,
+            params: actionParams,
+            ...(gate.expiresAt ? { expires_at: gate.expiresAt } : {}),
+            steps_completed: [...priorSteps],
+          });
+          continue;
+        }
         if (gate.verdict !== "proceed") continue;
         // A gated shell script is approved under its platform-commands subject but runs as Bash.
         const result = await runOnce(evidence.actionName === BASH_PLATFORM_COMMANDS_SUBJECT ? "Bash" : evidence.actionName, actionParams);

@@ -26,9 +26,12 @@ const SPACES_TABLE_SQL = `
 const BUILDER_DASHBOARD_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0045_builder_dashboard_api.sql"), "utf8");
 const GDPR_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0025_gdpr_requests.sql"), "utf8");
 const ERASURE_OUTBOX_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0118_gdpr_erasure_outbox.sql"), "utf8");
+// The status read joins the kb deletion journal that erasure cache cleanup writes (0228, extended by 0232).
+const KB_DELETION_TOMBSTONES_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0228_kb_document_deletion_tombstones.sql"), "utf8");
+const KB_CACHE_CLEANUP_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0232_semantic_cache_cleanup_operations.sql"), "utf8");
 
 function makeEnv() {
-  const fakeDb = createFakeD1([SPACES_TABLE_SQL, GDPR_MIGRATION, ERASURE_OUTBOX_MIGRATION, BUILDER_DASHBOARD_MIGRATION]);
+  const fakeDb = createFakeD1([SPACES_TABLE_SQL, GDPR_MIGRATION, ERASURE_OUTBOX_MIGRATION, BUILDER_DASHBOARD_MIGRATION, KB_DELETION_TOMBSTONES_MIGRATION, KB_CACHE_CLEANUP_MIGRATION]);
   const events: unknown[] = [];
   return {
     PLATFORM_SECRET: "s",

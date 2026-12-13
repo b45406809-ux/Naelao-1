@@ -71,7 +71,7 @@ describe("GET /spaces/:spaceId/sessions/:sessionId/approvals/:approvalId — fol
     const env = makeEnv({
       HITL_APPROVAL_DO: {
         idFromName: () => ({}),
-        get: () => ({ async fetch() { return Response.json({ id: "appr-1", status: "pending", resume_do_id: null }); } }),
+        get: () => ({ async fetch() { return Response.json({ id: "appr-1", session_id: "sess-1", status: "pending", resume_do_id: null }); } }),
       } as unknown as AgentsEnv["HITL_APPROVAL_DO"],
     });
     const res = await getApproval(env);
@@ -86,7 +86,7 @@ describe("GET /spaces/:spaceId/sessions/:sessionId/approvals/:approvalId — fol
     const env = makeEnv({
       HITL_APPROVAL_DO: {
         idFromName: () => ({}),
-        get: () => ({ async fetch() { return Response.json({ id: "appr-1", status: "approved", resume_do_id: "do-xyz" }); } }),
+        get: () => ({ async fetch() { return Response.json({ id: "appr-1", session_id: "sess-1", status: "approved", resume_do_id: "do-xyz" }); } }),
       } as unknown as AgentsEnv["HITL_APPROVAL_DO"],
       NAELAO_AGENT_DO: {
         idFromString: (n: string) => ({ toString: () => n }),
@@ -112,7 +112,7 @@ describe("GET /spaces/:spaceId/sessions/:sessionId/approvals/:approvalId — fol
     const env = makeEnv({
       HITL_APPROVAL_DO: {
         idFromName: () => ({}),
-        get: () => ({ async fetch() { return Response.json({ id: "appr-1", status: "approved", resume_do_id: "do-xyz" }); } }),
+        get: () => ({ async fetch() { return Response.json({ id: "appr-1", session_id: "sess-1", status: "approved", resume_do_id: "do-xyz" }); } }),
       } as unknown as AgentsEnv["HITL_APPROVAL_DO"],
       NAELAO_AGENT_DO: {
         idFromString: (n: string) => ({ toString: () => n }),

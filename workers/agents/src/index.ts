@@ -5795,6 +5795,18 @@ async function readApprovalRow(stub: ReturnType<typeof getHitlDo>, approvalId: s
   return await response.json<Record<string, unknown>>().catch(() => null);
 }
 
+/** Spec item 7: an approval is bound to the session that opened it. A route that names a different
+ *  session must not act on, or reveal, the approval. Compared against the stored session_id. */
+async function approvalBelongsToSession(
+  stub: ReturnType<typeof getHitlDo>, approvalId: string, sessionId: string,
+): Promise<boolean> {
+  // "inbox" is the space-wide approvals view, not a conversation: no row stores it as session_id.
+  // Its authority is the approver/group check the route already applies, so it is not bound here.
+  if (sessionId === "inbox") return true;
+  const row = await readApprovalRow(stub, approvalId);
+  return typeof row?.["session_id"] === "string" && row["session_id"] === sessionId;
+}
+
 async function approvalGroupScopeIsCurrent(
   env: AgentsEnv, tenantId: string, spaceId: string, userId: string, row: Record<string, unknown>,
 ): Promise<boolean> {
@@ -5844,10 +5856,11 @@ async function requireApprovalAuthority(
 }
 
 app.put("/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId/approve", async (c) => {
-  const { spaceId, approvalId } = c.req.param();
+  const { spaceId, sessionId, approvalId } = c.req.param();
   const tenantId = await requireApprovalAuthority(c, spaceId, approvalId);
   if (!await isActiveTenantSpace(c.env, spaceId, tenantId)) return c.json({ error_code: "tenant_suspended" }, 403);
   const stub = getHitlDo(c.env, spaceId);
+  if (!await approvalBelongsToSession(stub, approvalId, sessionId)) return c.json({ error_code: "not_found" }, 404);
   const res = await stub.fetch(`http://do/requests/${approvalId}/approve`, { method: "PUT" });
   // Approving is only half the job: if a run suspended waiting on this, it has to actually pick
   // back up. Fire-and-forget so the approver's click returns immediately — the resume can take
@@ -5905,12 +5918,12 @@ async function resumeSuspendedRun(env: AgentsEnv, tenantId: string, spaceId: str
 // elsewhere in this codebase (spaces worker, items 40/52/60/69); extending an already-registered
 // route's response carries none of that risk.
 app.get("/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId", async (c) => {
-  const { spaceId, approvalId } = c.req.param();
+  const { spaceId, sessionId, approvalId } = c.req.param();
   const tenantId = await requireOwnedSpace(c, spaceId);
   const stub = getHitlDo(c.env, spaceId);
   const userId = c.req.header("x-naelao-user-id") ?? "";
   const candidate = await readApprovalRow(stub, approvalId);
-  if (!candidate) return c.json({ error_code: "not_found" }, 404);
+  if (!candidate || (sessionId !== "inbox" && candidate["session_id"] !== sessionId)) return c.json({ error_code: "not_found" }, 404);
   const assignedOwner = typeof candidate["approver_user_id"] === "string" ? candidate["approver_user_id"] : null;
   const groupScoped = typeof candidate["approval_group_thread_id"] === "string" || typeof candidate["approval_guest_bot_id"] === "string";
   const productEndUser = c.req.header("x-naelao-role") === "product_end_user";
@@ -5947,10 +5960,11 @@ app.get("/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId", async (c) 
 });
 
 app.put("/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId/reject", async (c) => {
-  const { spaceId, approvalId } = c.req.param();
+  const { spaceId, sessionId, approvalId } = c.req.param();
   await requireApprovalAuthority(c, spaceId, approvalId);
   const body = await c.req.json<{ reason?: string }>().catch(() => ({}));
   const stub = getHitlDo(c.env, spaceId);
+  if (!await approvalBelongsToSession(stub, approvalId, sessionId)) return c.json({ error_code: "not_found" }, 404);
   return stub.fetch(`http://do/requests/${approvalId}/reject`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
@@ -6876,10 +6890,11 @@ app.post("/spaces/:spaceId/projects/:projectId/pull-request-cards/:cardId/decisi
 });
 
 app.put("/spaces/:spaceId/sessions/:sessionId/approvals/:approvalId/answer", async (c) => {
-  const { spaceId, approvalId } = c.req.param();
+  const { spaceId, sessionId, approvalId } = c.req.param();
   const tenantId = await requireApprovalAuthority(c, spaceId);
   const body = await c.req.json<{ answer?: string }>();
   const stub = getHitlDo(c.env, spaceId);
+  if (!await approvalBelongsToSession(stub, approvalId, sessionId)) return c.json({ error_code: "not_found" }, 404);
   // App-tool calls are answered only by the caller's own app, through agent/app-tools/results.
   const kindRow = await stub.fetch(`http://do/requests/${approvalId}`).then((r) => r.ok ? r.json<{ kind?: string }>() : null).catch(() => null);
   if (kindRow?.kind === "app_tool") return c.json({ error_code: "app_tool_needs_result" }, 400);

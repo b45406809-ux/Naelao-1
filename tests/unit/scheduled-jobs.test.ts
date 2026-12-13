@@ -661,6 +661,12 @@ describe("handleAgentTicksQueue (agents worker queue consumer)", () => {
     const fireCalls: Array<{ url: string; body: unknown; request_id: string | null }> = [];
     const updates: Array<{ id: string; last_run_at: number; consecutive_failures?: number; last_error?: string | null; enabled?: number }> = [];
     const db = {
+      // markScheduledJobDispatchOutcomeUnknown issues its writes as one batch.
+      async batch(stmts: Array<{ run: () => Promise<unknown> }>) {
+        const out: unknown[] = [];
+        for (const stmt of stmts) out.push(await stmt.run());
+        return out;
+      },
       prepare(sql: string) {
         let args: unknown[] = [];
         const stmt = {
@@ -668,6 +674,8 @@ describe("handleAgentTicksQueue (agents worker queue consumer)", () => {
           async first() {
             if (/INSERT INTO scheduled_job_dispatches/.test(sql)) return { claim_token: "claim-test" };
             if (/SELECT 1 AS current FROM mcp_servers/.test(sql)) return { current: 1 };
+            // dispatch snapshot gate (scheduled-job-dispatch.ts scheduledJobDispatchSnapshotCurrent)
+            if (/SELECT 1 AS current FROM scheduled_jobs/.test(sql)) return opts.jobRow ? { current: 1 } : null;
             if (/FROM scheduled_jobs WHERE id = \? AND space_id = \? AND tenant_id = \? AND enabled = 1/.test(sql)) return opts.jobRow ?? null;
             if (/FROM spaces s WHERE s.id =/.test(sql)) return { id: "space-1" };
             if (/SELECT name, config_json FROM spaces/.test(sql)) return { name: "Test Space", config_json: "{}" };
@@ -873,7 +881,8 @@ describe("handleAgentTicksQueue (agents worker queue consumer)", () => {
     const { env, fireCalls } = makeConsumerEnv({ jobRow });
     const { batch, acked } = makeBatch([
       { kind: "heartbeat", spaceId: "space-1", tenantId: "tenant-1" },
-      { kind: "connector_poll", spaceId: "space-2", tenantId: "tenant-1", connectorName: "gumroad" },
+      { kind: "connector_poll", spaceId: "space-2", tenantId: "tenant-1", connectorName: "gumroad",
+        connectorId: "conn-1", connectorAuthorizationRevision: "2026-11-30T00:00:00.000Z" },
       { kind: "scheduled_job", spaceId: "space-3", tenantId: "tenant-1", jobId: "job-1" },
     ]);
     await handleAgentTicksQueue(batch as never, env);

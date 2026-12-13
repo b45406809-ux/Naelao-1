@@ -7,6 +7,10 @@ import { createFakeD1, type FakeD1 } from "../stubs/d1-sqlite.js";
 const database = (): FakeD1 => createFakeD1([
   readFileSync(join(__dirname, "../../infra/migrations/0041_scheduled_jobs.sql"), "utf8"),
   readFileSync(join(__dirname, "../../infra/migrations/0105_scheduled_job_dispatch_claims.sql"), "utf8"),
+  // 0283 alters scheduled_job_runs, so the run-log table (0071) must exist first.
+  readFileSync(join(__dirname, "../../infra/migrations/0071_scheduled_job_runs.sql"), "utf8"),
+  // 0283 rebuilds the claims table (run_id, attempt_receipt, outcome_unknown); it must follow 0105.
+  readFileSync(join(__dirname, "../../infra/migrations/0283_scheduled_job_outcome_reconciliation.sql"), "utf8"),
 ]);
 
 describe("scheduled job dispatch claims (SQLite integration)", () => {

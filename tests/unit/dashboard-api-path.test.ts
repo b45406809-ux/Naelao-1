@@ -14,7 +14,7 @@ describe("dashboard API path identifiers", () => {
     await getSpace("space/a");
 
     const requested = new URL(fetchMock.mock.calls[0]![0] as string);
-    expect(requested.pathname).toBe("/spaces/space%2Fa");
+    expect(requested.pathname).toBe("/v1/spaces/space%2Fa");
   });
 
   it("rejects dot-segment identifiers before any request can be path-normalized", async () => {
@@ -35,7 +35,7 @@ describe("dashboard API path identifiers", () => {
     await listSpaces();
 
     const requested = new URL(fetchMock.mock.calls[0]![0] as string);
-    expect(requested.pathname).toBe("/spaces");
+    expect(requested.pathname).toBe("/v1/spaces");
   });
 
   it("does not add JSON Content-Type to bodyless requests", async () => {

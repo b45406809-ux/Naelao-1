@@ -58,15 +58,24 @@ describe("SpaceDO — threads (spec-canonical, sub-agent/channel subthreads)", (
     expect(defaultList.json.count).toBe(1);
     expect(defaultList.json.data[0].id).toBe(parent.json.id);
 
+    // include_sub_threads reveals ordinary subthreads only; a sub_agent row is system_internal and
+    // stays hidden from every broad listing.
     const fullList = await call(spaceDO, "/threads?space_id=space1&include_sub_threads=true", "GET");
-    expect(fullList.json.count).toBe(2);
-    const sub = fullList.json.data.find((t: any) => t.id === "sub-1");
+    expect(fullList.json.count).toBe(1);
+    expect(fullList.json.data[0].id).toBe(parent.json.id);
+
+    // The explicit parent_thread_id ask answers with that parent's sub_agent row in full.
+    const explicit = await call(spaceDO, `/threads?space_id=space1&parent_thread_id=${parent.json.id}`, "GET");
+    expect(explicit.json.count).toBe(1);
+    const sub = explicit.json.data[0];
+    expect(sub.id).toBe("sub-1");
     expect(sub.thread_kind).toBe("sub_agent");
     expect(sub.parent_thread_id).toBe(parent.json.id);
   });
 
   it("a project with show_sub_threads=1 reveals its subthreads without include_sub_threads", async () => {
-    const project = await call(spaceDO, "/projects", "POST", { space_id: "space1", name: "Support Bot" });
+    // A private project lists only for its owner, so the listing passes the owner as viewer.
+    const project = await call(spaceDO, "/projects", "POST", { space_id: "space1", name: "Support Bot", created_by: "owner-1" });
     await call(spaceDO, `/projects/${project.json.id}`, "PATCH", { show_sub_threads: true });
 
     await call(spaceDO, "/threads", "POST", { space_id: "space1", project_id: project.json.id, title: "Primary" });
@@ -79,7 +88,7 @@ describe("SpaceDO — threads (spec-canonical, sub-agent/channel subthreads)", (
       title: "whatsapp: +1555",
     });
 
-    const list = await call(spaceDO, `/threads?space_id=space1&project_id=${project.json.id}`, "GET");
+    const list = await call(spaceDO, `/threads?space_id=space1&project_id=${project.json.id}&viewer_id=owner-1`, "GET");
     // Listing the project lazily ensures its durable team room exists alongside these two
     // user-visible threads.
     expect(list.json.count).toBe(3);
@@ -169,7 +178,7 @@ describe("SpaceDO — threads (spec-canonical, sub-agent/channel subthreads)", (
   // all, so it was indistinguishable from a real assistant/Home session in the sessions list.
   describe("a project thread's own chat session (§A1.18 thread model, gap fix)", () => {
     it("POST /sessions with thread_id links the session to the thread", async () => {
-      const project = await call(spaceDO, "/projects", "POST", { space_id: "space1", name: "Project" });
+      const project = await call(spaceDO, "/projects", "POST", { space_id: "space1", name: "Project", created_by: "owner-1" });
       const thread = await call(spaceDO, "/threads", "POST", { space_id: "space1", project_id: project.json.id, title: "New thread" });
       expect(thread.json.session_id).toBeNull();
 
@@ -178,7 +187,8 @@ describe("SpaceDO — threads (spec-canonical, sub-agent/channel subthreads)", (
       });
       expect(created.status).toBe(201);
 
-      const got = await call(spaceDO, `/threads/${thread.json.id}`, "GET");
+      // Reading a project thread follows the project's visibility, so the owner reads it.
+      const got = await call(spaceDO, `/threads/${thread.json.id}?viewer_id=owner-1`, "GET");
       expect(got.json.session_id).toBe(created.json.id);
     });
 

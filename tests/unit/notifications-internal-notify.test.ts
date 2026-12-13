@@ -12,11 +12,13 @@ import { createFakeD1 } from "../stubs/d1-sqlite.js";
 
 const execCtx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
 const NOTIFICATIONS_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0010_notifications.sql"), "utf8");
+const NOTIFICATION_DELIVERY_OUTCOMES_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0234_notification_delivery_outcomes.sql"), "utf8");
+const NOTIFICATION_CHANNEL_EXPANSION_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0235_notification_delivery_channel_expansion.sql"), "utf8");
 const ORGS_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0002_orgs.sql"), "utf8");
 const SPACES_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0003_spaces.sql"), "utf8");
 
 function makeEnv(resendOk = true) {
-  const fakeDb = createFakeD1([ORGS_MIGRATION, SPACES_MIGRATION, NOTIFICATIONS_MIGRATION]);
+  const fakeDb = createFakeD1([ORGS_MIGRATION, SPACES_MIGRATION, NOTIFICATIONS_MIGRATION, NOTIFICATION_DELIVERY_OUTCOMES_MIGRATION, NOTIFICATION_CHANNEL_EXPANSION_MIGRATION]);
   fakeDb.db.exec(`INSERT INTO orgs (id, name, owner_id, status) VALUES ('tenant-1', 'Tenant', 'owner-1', 'active')`);
   fakeDb.db.exec(`INSERT INTO spaces (id, tenant_id, spacetype_id, name, status, config_json) VALUES ('space-1', 'tenant-1', 'type-1', 'Test Space', 'active', '{}')`);
   return {
@@ -131,11 +133,16 @@ describe("POST /internal/notify", () => {
     // resolve the space's bot token, so this must fail loudly rather than silently no-op.
     const env = makeEnv();
     const res = await notificationsWorker.fetch(
-      req({ channel: "slack", space_id: "space-1", channel_name: "#general", message: "hi" }),
+      req({ channel: "slack", space_id: "space-1", to: "#general", message: "hi" }),
       env as never, execCtx
     );
-    expect(res.status).toBe(502);
-    expect(await res.json()).toMatchObject({ delivered: false, channel: "slack" });
+    // Current contract: the route records the attempt as not_sent (outcome_recorded) and names the
+    // missing SLACK_BOT_TOKEN in the reason. Recipient field is `to`, not `channel_name`.
+    expect(res.status).toBe(403);
+    expect(await res.json()).toMatchObject({
+      delivered: false, outcome: "not_sent", channel: "slack", outcome_recorded: true,
+      reason: expect.stringContaining("SLACK_BOT_TOKEN"),
+    });
   });
 
   it("still reports honestly for push channels, which have no synchronous path at all", async () => {
@@ -144,8 +151,11 @@ describe("POST /internal/notify", () => {
       req({ channel: "fcm", space_id: "space-1", token: "t", payload: {} }),
       env as never, execCtx
     );
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ delivered: false, channel: "fcm" });
+    // Push has no synchronous path: the route records not_sent with channel_not_wired (501).
+    expect(res.status).toBe(501);
+    expect(await res.json()).toMatchObject({
+      delivered: false, outcome: "not_sent", channel: "push", reason: "channel_not_wired", outcome_recorded: true,
+    });
   });
 
   it("400s when an email notification has no 'to' address", async () => {

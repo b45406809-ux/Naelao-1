@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import spacesWorker from "../../workers/spaces/src/index.js";
 import { ProductUserDO } from "../../workers/spaces/src/do/ProductUserDO.js";
+import { SpaceDO } from "../../workers/spaces/src/do/SpaceDO.js";
 import { BuilderAccountDO } from "../../workers/spaces/src/do/BuilderAccountDO.js";
 import { SpaceTypeRegistryDO } from "../../workers/spaces/src/do/SpaceTypeRegistryDO.js";
 import { createFakeD1 } from "../stubs/d1-sqlite.js";
@@ -39,8 +40,12 @@ const PRODUCT_REGISTRY_MIGRATION = readFileSync(join(__dirname, "../../infra/mig
 const PRODUCT_ACCOUNT_RECOVERY_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0227_product_account_recovery_generation_and_email_outbox.sql"), "utf8");
 const PRODUCT_USER_ERASURE_FENCE_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0261_product_user_erasure_fence.sql"), "utf8");
 
+// Product-user erasure deletes dunning attempt receipts (migration 0233) on the platform database.
+const DUNNING_ATTEMPT_RECEIPTS_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0233_dunning_notification_attempt_receipts.sql"), "utf8");
+const DUNNING_PRODUCT_SCOPE_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0252_product_user_dunning_status_scope.sql"), "utf8");
+
 function makeEnv() {
-  const fakeDb = createFakeD1([USERS_MIGRATION, SPACES_TABLE_SQL, BUILDER_DASHBOARD_MIGRATION, CREDENTIALS_MIGRATION, PASSWORD_RESET_MIGRATION, EMAIL_VERIFICATION_MIGRATION, DELETED_AT_MIGRATION, PRODUCT_END_USER_LANGUAGE_MIGRATION, WHATSAPP_AUTH_MIGRATION, WEBSITE_CONNECTIONS_MIGRATION, ASSISTANT_COMMUNICATIONS_MIGRATION, PRODUCT_REGISTRY_MIGRATION, PRODUCT_ACCOUNT_RECOVERY_MIGRATION, PRODUCT_USER_ERASURE_FENCE_MIGRATION]);
+  const fakeDb = createFakeD1([USERS_MIGRATION, SPACES_TABLE_SQL, BUILDER_DASHBOARD_MIGRATION, CREDENTIALS_MIGRATION, PASSWORD_RESET_MIGRATION, EMAIL_VERIFICATION_MIGRATION, DELETED_AT_MIGRATION, PRODUCT_END_USER_LANGUAGE_MIGRATION, WHATSAPP_AUTH_MIGRATION, WEBSITE_CONNECTIONS_MIGRATION, ASSISTANT_COMMUNICATIONS_MIGRATION, PRODUCT_REGISTRY_MIGRATION, PRODUCT_ACCOUNT_RECOVERY_MIGRATION, PRODUCT_USER_ERASURE_FENCE_MIGRATION, DUNNING_ATTEMPT_RECEIPTS_MIGRATION, DUNNING_PRODUCT_SCOPE_MIGRATION]);
   const notifyCalls: Array<{ to: string; subject: string; body: string }> = [];
   return {
     PLATFORM_SECRET: "test-platform-secret",
@@ -48,6 +53,8 @@ function makeEnv() {
     PLATFORM_DB: fakeDb,
     BUILDER_ACCOUNT_DO: makeStatefulDoNamespace(BuilderAccountDO),
     PRODUCT_USER_DO: makeStatefulDoNamespace(ProductUserDO),
+    // Erasure walks every Space of the product, including the product Space itself, through SpaceDO.
+    SPACE_DO: makeStatefulDoNamespace(SpaceDO, { PLATFORM_SECRET: "test-platform-secret", PLATFORM_DB: fakeDb }),
     SPACE_TYPE_REGISTRY_DO: makeStatefulDoNamespace(SpaceTypeRegistryDO),
     // Account erasure calls the same internal services as production to revoke assistant
     // communication identities and website-login profiles before anonymizing the roster row.
