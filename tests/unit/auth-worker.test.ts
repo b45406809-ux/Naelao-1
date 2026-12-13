@@ -65,7 +65,7 @@ describe("POST /register — builder signup", () => {
       fetch: async (request: Request) => { requests.push(request); return Response.json({ accountModel: "naelao_managed" }, { status: 201 }); },
     } as Fetcher;
     const res = await authWorker.fetch(req("/register", { email: "jane@acme.com", password: "hunter2222", org_name: "Acme" }), env as never, execCtx);
-    expect(res.status).toBe(201);
+    expect(res.status).toBe(202);
     expect(requests).toHaveLength(1);
     expect(new URL(requests[0]!.url).pathname).toBe("/internal/agentport/principals");
     expect(requests[0]!.headers.get("x-agentport-actor-role")).toBe("client_system");
@@ -73,31 +73,32 @@ describe("POST /register — builder signup", () => {
     expect(await env.__db.prepare("SELECT COUNT(*) AS count FROM users").first()).toMatchObject({ count: 1 });
   });
 
-  it("does not complete signup when the configured AgentPort identity service is unavailable", async () => {
+  it("keeps existing and new signup responses equal when AgentPort is unavailable", async () => {
     const env = makeEnv();
+    await authWorker.fetch(req("/register", { email: "existing@acme.com", password: "hunter2222" }), env as never, execCtx);
     (env as unknown as { AGENTPORT_WORKER: Fetcher }).AGENTPORT_WORKER = { fetch: async () => new Response(null, { status: 503 }) } as Fetcher;
-    const res = await authWorker.fetch(req("/register", { email: "jane@acme.com", password: "hunter2222" }), env as never, execCtx);
-    expect(res.status).toBe(503);
-    expect(await env.__db.prepare("SELECT COUNT(*) AS count FROM users").first()).toMatchObject({ count: 0 });
+    const existing = await authWorker.fetch(req("/register", { email: "existing@acme.com", password: "hunter2222" }), env as never, execCtx);
+    const fresh = await authWorker.fetch(req("/register", { email: "fresh@acme.com", password: "hunter2222" }), env as never, execCtx);
+    expect(existing.status).toBe(202);
+    expect(fresh.status).toBe(202);
+    expect(await existing.json()).toEqual(await fresh.json());
+    expect(await env.__db.prepare("SELECT COUNT(*) AS count FROM users").first()).toMatchObject({ count: 1 });
   });
 
   it("creates a real account against the ACTUAL migration schema (regression: this used to fail with 'no such column')", async () => {
     const env = makeEnv();
     const res = await authWorker.fetch(req("/register", { email: "jane@acme.com", password: "hunter2222" }), env as never, execCtx);
-    expect(res.status).toBe(201);
-    const body = await res.json() as { data: { token: string; user: { id: string; email: string; role: string } } };
-    expect(body.data.user.email).toBe("jane@acme.com");
-    expect(body.data.user.role).toBe("owner");
-    expect(body.data.token).toBeTruthy();
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ ok: true, message: "If registration can proceed, check your email for next steps." });
+    const user = await env.__db.prepare("SELECT id, email FROM users LIMIT 1").first<{ id: string; email: string }>();
+    expect(user?.email).toBe("jane@acme.com");
   });
 
-  it("uses the configured token lifetime for both signup and login JWTs", async () => {
+  it("uses the configured token lifetime for login JWTs without issuing one from registration", async () => {
     const env = makeEnv();
     const registered = await authWorker.fetch(req("/register", { email: "jane@acme.com", password: "hunter2222" }), env as never, execCtx);
-    const registerBody = await registered.json() as { data: { token: string } };
-    const registerClaims = await verifyJwt(registerBody.data.token, env.JWT_SECRET);
-    expect(registerClaims.exp - registerClaims.iat).toBe(900);
-    expect(registerClaims.tv).toBe(0);
+    expect(registered.status).toBe(202);
+    expect(await registered.json()).not.toHaveProperty("data.token");
 
     const login = await authWorker.fetch(req("/login", { email: "jane@acme.com", password: "hunter2222" }), env as never, execCtx);
     const loginBody = await login.json() as { data: { token: string } };
@@ -121,11 +122,13 @@ describe("POST /register — builder signup", () => {
     expect(member?.joined_at).toBeTruthy();
   });
 
-  it("rejects a duplicate email", async () => {
+  it("returns the neutral accepted response for an existing email without creating another account", async () => {
     const env = makeEnv();
     await authWorker.fetch(req("/register", { email: "jane@acme.com", password: "hunter2222" }), env as never, execCtx);
     const res = await authWorker.fetch(req("/register", { email: "jane@acme.com", password: "hunter2222" }), env as never, execCtx);
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ ok: true, message: "If registration can proceed, check your email for next steps." });
+    expect(await env.__db.prepare("SELECT COUNT(*) AS count FROM users").first()).toMatchObject({ count: 1 });
   });
 
   it("rejects a short password", async () => {
@@ -153,19 +156,44 @@ describe("POST /register — builder signup", () => {
   it("normalizes email casing at registration so sign-in and recovery agree", async () => {
     const env = makeEnv();
     const response = await authWorker.fetch(req("/register", { email: "Jane@Acme.com", password: "hunter2222" }), env as never, execCtx);
-    expect(response.status).toBe(201);
+    expect(response.status).toBe(202);
     const stored = await env.__db.prepare("SELECT email FROM users LIMIT 1").first<{ email: string }>();
     expect(stored?.email).toBe("jane@acme.com");
     const login = await authWorker.fetch(req("/login", { email: "JANE@ACME.COM", password: "hunter2222" }), env as never, execCtx);
     expect(login.status).toBe(200);
   });
 
-  it("rejects a duplicate registration that differs only by email casing", async () => {
+  it("returns the same neutral response for a duplicate differing only by email casing", async () => {
     const env = makeEnv();
     await authWorker.fetch(req("/register", { email: "jane@acme.com", password: "hunter2222" }), env as never, execCtx);
     const duplicate = await authWorker.fetch(req("/register", { email: "JANE@ACME.COM", password: "hunter2222" }), env as never, execCtx);
-    expect(duplicate.status).toBe(400);
+    expect(duplicate.status).toBe(202);
+    expect(await duplicate.json()).toEqual({ ok: true, message: "If registration can proceed, check your email for next steps." });
     expect(await env.__db.prepare("SELECT COUNT(*) AS count FROM users").first<{ count: number }>()).toEqual({ count: 1 });
+  });
+
+  it("keeps ten concurrent duplicate registrations neutral and creates one account", async () => {
+    const env = makeEnv();
+    const responses = await Promise.all(Array.from({ length: 10 }, () =>
+      authWorker.fetch(req("/register", { email: "race@example.invalid", password: "synthetic race password" }), env as never, execCtx)));
+    expect(responses.map((response) => response.status)).toEqual(Array(10).fill(202));
+    for (const response of responses) {
+      expect(await response.json()).toEqual({ ok: true, message: "If registration can proceed, check your email for next steps." });
+    }
+    expect(await env.__db.prepare("SELECT COUNT(*) AS count FROM users WHERE email='race@example.invalid'").first()).toEqual({ count: 1 });
+  });
+
+  it("strips bidi control characters from the persisted and AgentPort organization name", async () => {
+    const env = makeEnv();
+    const requests: Request[] = [];
+    (env as unknown as { AGENTPORT_WORKER: Fetcher }).AGENTPORT_WORKER = {
+      fetch: async (request: Request) => { requests.push(request); return Response.json({ accountModel: "platform_managed" }, { status: 201 }); },
+    } as Fetcher;
+    const response = await authWorker.fetch(req("/register", { email: "evil@example.invalid", password: "synthetic password", org_name: "\u202Eevil\u2066 name\u2069" }), env as never, execCtx);
+    expect(response.status).toBe(202);
+    const org = await env.__db.prepare("SELECT name FROM orgs LIMIT 1").first<{ name: string }>();
+    expect(org?.name).toBe("evil name");
+    expect(await requests[0]!.json()).toMatchObject({ organizationName: "evil name" });
   });
 });
 
@@ -588,8 +616,9 @@ describe("password reset (launch-readiness audit follow-up: builders had no acco
 describe("token revocation verification", () => {
   it("rejects a still-unexpired JWT after /revoke increments its token version", async () => {
     const env = makeEnv();
-    const register = await authWorker.fetch(req("/register", { email: "jane@acme.com", password: "hunter2222" }), env as never, execCtx);
-    const { data } = await register.json() as { data: { token: string } };
+    await authWorker.fetch(req("/register", { email: "jane@acme.com", password: "hunter2222" }), env as never, execCtx);
+    const login = await authWorker.fetch(req("/login", { email: "jane@acme.com", password: "hunter2222" }), env as never, execCtx);
+    const { data } = await login.json() as { data: { token: string } };
     const authRequest = (path: string) => new Request(`https://auth.naelao.com${path}`, {
       method: "POST",
       headers: { authorization: `Bearer ${data.token}` },

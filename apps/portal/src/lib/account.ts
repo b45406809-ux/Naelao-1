@@ -70,12 +70,10 @@ export async function login(email: string, password: string): Promise<AccountUse
   return body.data.user;
 }
 
-export async function register(email: string, password: string): Promise<AccountUser> {
-  const body = await call<{ data: { token: string; user: AccountUser } }>("/v1/auth/register", {
+export async function register(email: string, password: string): Promise<{ ok: true; message: string }> {
+  return call<{ ok: true; message: string }>("/v1/auth/register", {
     method: "POST", body: JSON.stringify({ email, password }),
   }, false);
-  store(body.data.token, body.data.user);
-  return body.data.user;
 }
 
 // The BusinessDO-backed "one business per user" functions that used to live here

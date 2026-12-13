@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import spacesWorker from "../../workers/spaces/src/index.js";
@@ -16,6 +16,8 @@ import { mintInternalToken } from "@naelao/http";
 // 'naelao-native' specifically: real email+password signup/login scoped to one product.
 
 const execCtx = { waitUntil() {}, passThroughOnException() {} } as unknown as ExecutionContext;
+
+afterEach(() => vi.unstubAllGlobals());
 
 const USERS_MIGRATION = readFileSync(join(__dirname, "../../infra/migrations/0001_users.sql"), "utf8");
 const SPACES_TABLE_SQL = `
@@ -422,6 +424,27 @@ describe("email verification", () => {
     expect(res.status).toBe(201);
     const body = await res.json() as { session_token: string };
     expect(body.session_token).toMatch(/^nps_/);
+  });
+});
+
+describe("WhatsApp magic-login token transport", () => {
+  it("places the bearer only in the login URL fragment", async () => {
+    const env = { ...makeEnv(), PRODUCT_SHELL_URL: "https://app.naelao.com/", WHATSAPP_ACCESS_TOKEN: "synthetic-token", WHATSAPP_PHONE_NUMBER_ID: "1234567" };
+    await seedProduct(env, "prod-1", "tenant-1", undefined, "acme-store");
+    const outbound: Array<{ url: string; body: string }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      outbound.push({ url: request.url, body: await request.text() });
+      return Response.json({ messages: [{ id: "wamid.synthetic" }] });
+    }));
+    const response = await spacesWorker.fetch(req("/spaces/prod-1/end-users/request-whatsapp-login", { phone: "+27123456789" }), env as never, execCtx);
+    expect(response.status).toBe(200);
+    expect(outbound).toHaveLength(1);
+    const message = JSON.parse(outbound[0]!.body) as { text: { body: string } };
+    const magicLink = /https:\/\/app\.naelao\.com\/p\/acme-store\/login#wa_token=\S+/.exec(message.text.body)?.[0];
+    expect(magicLink).toBeTruthy();
+    expect(magicLink).not.toContain("?wa_token=");
+    expect(message.text.body).toContain("Your acme-store sign-in code is");
   });
 });
 

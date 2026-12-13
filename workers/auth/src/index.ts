@@ -232,7 +232,11 @@ app.post("/login", async (c) => {
               u.token_version, m.role, s.plan_tier
        FROM users u
        JOIN org_members m ON m.user_id = u.id AND m.org_id = u.org_id
-       JOIN subscriptions s ON s.org_id = u.org_id AND s.status = 'active'
+       LEFT JOIN subscriptions s ON s.id = (
+         SELECT active.id FROM subscriptions active
+         WHERE active.org_id = u.org_id AND active.status = 'active'
+         ORDER BY active.created_at DESC LIMIT 1
+       )
        WHERE lower(u.email) = ?1
        ORDER BY CASE WHEN u.email = ?2 THEN 0 ELSE 1 END LIMIT 2`
     )
@@ -245,7 +249,7 @@ app.post("/login", async (c) => {
       org_id: string;
       token_version: number;
       role: string;
-      plan_tier: string;
+      plan_tier: string | null;
     }>();
   const user = matchingUsers.results.find((candidate) => candidate.email === submittedEmail)
     ?? (matchingUsers.results.length === 1 ? matchingUsers.results[0] : undefined);
@@ -274,6 +278,7 @@ app.post("/login", async (c) => {
       scopes: ["api:access"],
       // G-AD02: Embed token version so router can verify against D1 on each request
       tv: user.token_version ?? 0,
+      ...(user.plan_tier === null ? { billing_state: "inactive" as const } : {}),
     },
     c.env.JWT_SECRET,
     jwtExpirySeconds(c.env)
@@ -283,7 +288,8 @@ app.post("/login", async (c) => {
     {
       data: {
         token,
-        user: { id: user.id, email: user.email, role: user.role, plan_tier: user.plan_tier },
+        user: { id: user.id, email: user.email, role: user.role, plan_tier: user.plan_tier,
+          ...(user.plan_tier === null ? { billing_state: "inactive" as const } : {}) },
       },
       request_id: c.get("requestId"),
     },
@@ -292,6 +298,15 @@ app.post("/login", async (c) => {
 });
 
 // ── POST /register ────────────────────────────────────────────────────────────
+const BUILDER_REGISTER_ACCEPTED = {
+  ok: true,
+  message: "If registration can proceed, check your email for next steps.",
+};
+
+function stripBidiControls(value: string): string {
+  return value.replace(/[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "");
+}
+
 app.post("/register", async (c) => {
   const body = await readJsonObject(c.req.raw);
   if (typeof body.email !== "string" || typeof body.password !== "string" || !body.email.trim() || !body.password) throw badRequest("email and password required");
@@ -303,36 +318,42 @@ app.post("/register", async (c) => {
 
   const db = c.env.PLATFORM_DB;
 
+  // Spend the same password-hashing work before the existence lookup. Duplicate addresses get
+  // the same accepted response as newly-created accounts; callers must use normal login/recovery.
+  const passwordHash = await hashPassword(body.password);
+
   // Check existing
   const existing = await db
     .prepare(`SELECT id FROM users WHERE lower(email) = ?1 LIMIT 1`)
     .bind(email)
     .first();
-  if (existing) throw badRequest("Email already registered");
-
-  // G-B02: PBKDF2 password hashing
-  const passwordHash = await hashPassword(body.password);
+  if (existing) return c.json(BUILDER_REGISTER_ACCEPTED, 202);
 
   const userId = crypto.randomUUID();
   const orgId = crypto.randomUUID();
-  const orgName = typeof body.org_name === "string" && body.org_name.trim() ? body.org_name.trim() : email.split("@")[0] ?? "My Org";
+  const submittedOrgName = typeof body.org_name === "string" ? stripBidiControls(body.org_name.trim()) : "";
+  const orgName = submittedOrgName || email.split("@")[0] || "My Org";
   const subId = crypto.randomUUID();
 
   // Every first-party client signup receives a platform-managed AgentPort principal. The client
   // may later link an independently owned AgentPort organization through OAuth.
   if (c.env.AGENTPORT_WORKER) {
-    const response = await c.env.AGENTPORT_WORKER.fetch(new Request("https://agentport.internal/internal/agentport/principals", {
-      method: "POST",
-      headers: {
-        "content-type": "application/json",
-        "x-agentport-actor-role": "client_system",
-        "x-agentport-actor-id": userId,
-        "x-agentport-tenant-id": orgId,
-        "x-agentport-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, orgId),
-      },
-      body: JSON.stringify({ id: `prn-user:${orgId}:${userId}`, externalId: userId, organizationName: orgName }),
-    }));
-    if (!response.ok) return c.json({ error_code: "agentport_identity_unavailable" }, 503);
+    try {
+      const response = await c.env.AGENTPORT_WORKER.fetch(new Request("https://agentport.internal/internal/agentport/principals", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-agentport-actor-role": "client_system",
+          "x-agentport-actor-id": userId,
+          "x-agentport-tenant-id": orgId,
+          "x-agentport-internal-token": await mintInternalToken(c.env.PLATFORM_SECRET, orgId),
+        },
+        body: JSON.stringify({ id: `prn-user:${orgId}:${userId}`, externalId: userId, organizationName: orgName }),
+      }));
+      if (!response.ok) return c.json(BUILDER_REGISTER_ACCEPTED, 202);
+    } catch {
+      return c.json(BUILDER_REGISTER_ACCEPTED, 202);
+    }
   }
 
   // Launch-readiness audit follow-up: this batch had THREE real, previously-undetected bugs
@@ -342,7 +363,8 @@ app.post("/register", async (c) => {
   // (infra/migrations/0002_orgs.sql); `users` also has no `updated_at` column
   // (infra/migrations/0001_users.sql); `org_members` has no `created_at` column at all — its
   // columns are `invited_at`/`joined_at` (same migration 0002). Fixed to match the real schema.
-  await db.batch([
+  try {
+    await db.batch([
     db
       .prepare(
         `INSERT INTO orgs (id, name, owner_id, status, created_at)
@@ -367,31 +389,17 @@ app.post("/register", async (c) => {
          VALUES (?1, ?2, 'free', 'active', datetime('now'), datetime('now'))`
       )
       .bind(subId, orgId),
-  ]);
+    ]);
+  } catch (error) {
+    // A concurrent request may have passed the existence check before its sibling committed.
+    // Preserve the neutral signup contract for that ordinary email uniqueness race.
+    if (error instanceof Error && /UNIQUE constraint failed: users\.email/i.test(error.message)) {
+      return c.json(BUILDER_REGISTER_ACCEPTED, 202);
+    }
+    throw error;
+  }
 
-  const token = await signJwt(
-    {
-      sub: userId,
-      tid: orgId,
-      email,
-      role: "owner",
-      scopes: ["api:access"],
-      tv: 0,
-    },
-    c.env.JWT_SECRET,
-    jwtExpirySeconds(c.env)
-  );
-
-  return c.json(
-    {
-      data: {
-        token,
-        user: { id: userId, email, role: "owner", plan_tier: "free" },
-      },
-      request_id: c.get("requestId"),
-    },
-    201
-  );
+  return c.json(BUILDER_REGISTER_ACCEPTED, 202);
 });
 
 // ── POST /request-password-reset ────────────────────────────────────────────
