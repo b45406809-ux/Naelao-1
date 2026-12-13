@@ -4,6 +4,10 @@ function baseUserFacingErrorMessage(raw: unknown, errorCode?: string, fallback =
   const value = `${errorCode ?? ""} ${message}`.toLowerCase();
 
   if (value.includes("destructive_mutation_denied") || value.includes("egress_dlp_blocked")) return message;
+  // The agent could not verify the shared group workspace before dispatch (no model call was made).
+  if (value.includes("group_authority_unavailable")) {
+    return "This group chat's shared workspace could not be verified, so the run did not start. Try again; if it keeps happening, reopen the chat.";
+  }
   // OpenRouter payer refusals (the plan's models run on Naelao's key; others and the BYOK setting need the Space's own).
   if (value.includes("byok_toggle_requires_key") || (value.includes("use my own openrouter key") && value.includes("no openrouter key"))) {
     return "\"Use my own OpenRouter key\" is on, but this Space has no OpenRouter key yet. Add a key in Space settings, or turn that setting off to use the plan's included models.";
