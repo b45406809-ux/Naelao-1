@@ -643,7 +643,6 @@ app.all("/v1/spaces/:spaceId/end-users/*", async (c) => {
   // this repo's own tests) whenever a streaming body is attached — same fix already applied to
   // the session proxy and forwardToSpaceDO for the same reason (§A1.17 Phase 6).
   const headers = new Headers(c.req.raw.headers);
-  stripNaelaoHeaders(headers);
   const response = await c.env.SPACES_WORKER.fetch(
     new Request(u.toString(), { method: c.req.method, headers, body: c.req.raw.body, duplex: "half" } as RequestInit)
   );
