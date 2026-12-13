@@ -27,12 +27,25 @@ const PROJECT_BOUND_CREDENTIALS_SQL = readFileSync(
 // Minimal stand-in for the real `spaces` table (see infra/migrations/0003_spaces.sql +
 // 0034_space_hierarchy.sql) — only the columns resolveCredential's product-root walk actually
 // reads. Full spaces-table migration coverage lives in create-space-record.test.ts and friends.
+// The Product link is spaces.product_id (migration 0156) and resolves against an active row in
+// the products registry (same migration), not a parent space.
 const SPACES_STUB_SQL = `
   CREATE TABLE IF NOT EXISTS spaces (
     id TEXT PRIMARY KEY,
     tenant_id TEXT NOT NULL DEFAULT 'tenant-1',
-    parent_space_id TEXT,
+    product_id TEXT,
     status TEXT NOT NULL DEFAULT 'active'
+  );
+  CREATE TABLE IF NOT EXISTS products (
+    id TEXT PRIMARY KEY,
+    tenant_id TEXT NOT NULL DEFAULT 'tenant-1',
+    spacetype_id TEXT NOT NULL DEFAULT 'st',
+    name TEXT NOT NULL DEFAULT 'product',
+    product_slug TEXT NOT NULL UNIQUE,
+    status TEXT NOT NULL DEFAULT 'active',
+    config_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL DEFAULT '2026-01-01T00:00:00Z',
+    updated_at TEXT NOT NULL DEFAULT '2026-01-01T00:00:00Z'
   );
   CREATE TABLE IF NOT EXISTS orgs (id TEXT PRIMARY KEY, status TEXT NOT NULL DEFAULT 'active');
 `;
@@ -53,9 +66,14 @@ function makeEnv(): CredentialsEnv & { PLATFORM_DB: unknown; ANALYTICS: unknown 
 }
 
 /** Insert a minimal spaces row so the product-root walk has something to find. */
-async function insertSpace(env: ReturnType<typeof makeEnv>, id: string, parentSpaceId: string | null = null): Promise<void> {
-  await env.PLATFORM_DB.prepare("INSERT INTO spaces (id, parent_space_id, status) VALUES (?, ?, 'active')")
-    .bind(id, parentSpaceId).run();
+/** A space under `productId` is linked to that Product; the Product must be an active registry row. */
+async function insertSpace(env: ReturnType<typeof makeEnv>, id: string, productId: string | null = null): Promise<void> {
+  if (productId) {
+    await env.PLATFORM_DB.prepare("INSERT OR IGNORE INTO products (id, product_slug, status) VALUES (?, ?, 'active')")
+      .bind(productId, productId).run();
+  }
+  await env.PLATFORM_DB.prepare("INSERT INTO spaces (id, product_id, status) VALUES (?, ?, 'active')")
+    .bind(id, productId).run();
 }
 
 let activeEnv: ReturnType<typeof makeEnv>;
