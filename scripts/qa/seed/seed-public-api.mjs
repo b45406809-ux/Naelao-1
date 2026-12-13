@@ -159,6 +159,10 @@ export function createPublicApiClient({ baseUrl, productId, fetcher = fetch }) {
       const job = safeId(jobId, "job_id");
       return request(`/spaces/${id}/scheduled-jobs/${job}`, { method: "DELETE", productScoped: false });
     },
+    async getUsage(spaceId) {
+      const id = safeId(spaceId, "space_id");
+      return request(`/spaces/${id}/usage`, { productScoped: false });
+    },
     async deleteSpace(spaceId) {
       const id = safeId(spaceId, "space_id");
       return request(`/spaces/${id}`, { method: "DELETE", productScoped: false });
